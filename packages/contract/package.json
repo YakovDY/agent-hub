@@ -1,0 +1,21 @@
+{
+  "name": "@agent-hub/contract",
+  "version": "0.1.0",
+  "private": true,
+  "description": "API v1 schemas (zod) and inferred types shared by the core and its clients.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "development": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "schema"
+  ],
+  "dependencies": {
+    "zod": "4.6.7"
+  }
+}

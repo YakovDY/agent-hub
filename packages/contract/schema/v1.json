@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "Generated from packages/contract/src/v1 by `npm run contract:check`. Do not edit.",
+  "apiVersion": 1,
+  "schemas": {
+    "ErrorBody": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "details": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ]
+    },
+    "ErrorEnvelope": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "details": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ]
+        }
+      },
+      "required": [
+        "error"
+      ]
+    },
+    "Meta": {
+      "type": "object",
+      "properties": {
+        "apiVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "minClientVersion": {
+          "type": "string"
+        },
+        "coreVersion": {
+          "type": "string"
+        },
+        "epoch": {
+          "type": "string",
+          "pattern": "^ep_[0-9A-HJKMNP-TV-Z]{26}$"
+        }
+      },
+      "required": [
+        "apiVersion",
+        "minClientVersion",
+        "coreVersion",
+        "epoch"
+      ]
+    }
+  }
+}

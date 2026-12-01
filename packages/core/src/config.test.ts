@@ -1,0 +1,99 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ConfigError, loadConfig, parseConfig } from "./config.ts";
+import { readSettings, SettingsError } from "./settings.ts";
+
+function failingKey(fn: () => unknown): string {
+  try {
+    fn();
+  } catch (error) {
+    if (error instanceof ConfigError) return error.keyPath;
+    throw error;
+  }
+  throw new Error("expected a ConfigError");
+}
+
+describe("config.json", () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "agent-hub-config-"));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("uses the arch-epic defaults when the file is missing", () => {
+    const { config, unknownKeys } = loadConfig(join(dir, "config.json"), 0);
+    expect(unknownKeys).toEqual([]);
+    expect(config).toMatchObject({
+      apiPort: 47800,
+      hookPort: 47801,
+      pollBusyMs: 4000,
+      pollIdleMs: 15000,
+      pollDebounceMs: 300,
+      pollMinGapMs: 1000,
+      pollTimeoutMs: 4000,
+      reconcilePollTimeoutMs: 2000,
+      hookGraceMs: 1000,
+      endTombstoneMs: 10000,
+      wakeJumpMs: 30000,
+      wakeTickMs: 1000,
+      rosterWindowHours: 48,
+      historyDays: 90,
+      swttch: { enabled: true, registryDir: join(homedir(), ".claude-code-gui/cli-registry") },
+      allowedHosts: [],
+    });
+    expect(config.claudeBin.length).toBeGreaterThan(0);
+  });
+
+  it("adds the port offset to both ports", () => {
+    const { config } = parseConfig({ apiPort: 50000 }, 100);
+    expect(config.apiPort).toBe(50100);
+    expect(config.hookPort).toBe(47901);
+  });
+
+  it("names the failing key path", () => {
+    expect(failingKey(() => parseConfig({ apiPort: "x" }, 0))).toBe("apiPort");
+    expect(failingKey(() => parseConfig({ swttch: { enabled: "yes" } }, 0))).toBe("swttch.enabled");
+    expect(failingKey(() => parseConfig({ pollBusyMs: -1 }, 0))).toBe("pollBusyMs");
+    expect(failingKey(() => parseConfig({ allowedHosts: [1] }, 0))).toBe("allowedHosts.0");
+    expect(failingKey(() => parseConfig({ apiPort: 65535 }, 1))).toBe("apiPort");
+    expect(failingKey(() => parseConfig([], 0))).toBe("(root)");
+  });
+
+  it("refuses a file that is not JSON", () => {
+    const path = join(dir, "config.json");
+    writeFileSync(path, "{nope");
+    expect(failingKey(() => loadConfig(path, 0))).toBe("(root)");
+  });
+
+  it("ignores unknown keys and reports them by name", () => {
+    const path = join(dir, "config.json");
+    writeFileSync(path, JSON.stringify({ hookPort: 50001, future: 1, swttch: { extra: true } }));
+    const { config, unknownKeys } = loadConfig(path, 0);
+    expect(config.hookPort).toBe(50001);
+    expect(unknownKeys).toEqual(["future", "swttch.extra"]);
+    expect("future" in config).toBe(false);
+  });
+});
+
+describe("environment settings", () => {
+  it("defaults to ~/.agent-hub, offset 0, not dev", () => {
+    expect(readSettings({})).toEqual({
+      home: join(homedir(), ".agent-hub"),
+      portOffset: 0,
+      dev: false,
+    });
+  });
+
+  it("reads AGENT_HUB_HOME, AGENT_HUB_PORT_OFFSET and AGENT_HUB_DEV", () => {
+    expect(
+      readSettings({ AGENT_HUB_HOME: "/tmp/x", AGENT_HUB_PORT_OFFSET: "100", AGENT_HUB_DEV: "1" }),
+    ).toEqual({ home: "/tmp/x", portOffset: 100, dev: true });
+  });
+
+  it("refuses a bad port offset", () => {
+    expect(() => readSettings({ AGENT_HUB_PORT_OFFSET: "-1" })).toThrow(SettingsError);
+    expect(() => readSettings({ AGENT_HUB_PORT_OFFSET: "abc" })).toThrow(SettingsError);
+  });
+});
