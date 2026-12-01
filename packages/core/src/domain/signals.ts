@@ -3,6 +3,7 @@
  * what they observe into one of these and hand it to `Roster.apply`. Story 1.8 adds
  * `registry`, story 1.7 `reconcile`.
  */
+import type { Health } from "@agent-hub/contract";
 import type { AgentRow } from "../adapters/agents-poller/row.ts";
 import type { HookEventName, HookMeta } from "../adapters/hook-ingress/meta.ts";
 
@@ -71,7 +72,29 @@ export interface HookSignal {
   at: Stamp;
 }
 
-export type Signal = PollSignal | PollFailedSignal | ProbeSignal | HookSignal;
+/**
+ * One admitted Swttch registry entry: its CLI and owner PIDs were alive at the scan. No
+ * `workingDir` and no control token: those stay in the adapter (AD-4, AD-18).
+ */
+export interface RegistryEntry {
+  pid: number;
+  sessionId: string;
+  ownerPid: number;
+}
+
+/**
+ * The full registry state after one scan (or after a `capabilities` result changed health):
+ * every admitted entry, and `health.swttch`. Entries outside every registered root never get
+ * here.
+ */
+export interface RegistrySignal {
+  kind: "registry";
+  entries: RegistryEntry[];
+  swttch: Health["swttch"];
+  at: Stamp;
+}
+
+export type Signal = PollSignal | PollFailedSignal | ProbeSignal | HookSignal | RegistrySignal;
 
 /** Timer seam so schedulers run on an injected clock in tests. */
 export interface Timers {

@@ -7,6 +7,18 @@ Newest first. Each entry: date, decision, reason. Supersede an entry by adding a
 - **Desktop alerts with every hub window closed (OQ-E03-2): option (a).** E03 shows no alert then; desktop notifications come only while the hub's Mac interface runs (AD-57). Revisit in E06 together with push. Reason: an alert with no hub window needs a push service or a core-side notifier, which E06 owns.
 - **Persistent "always allow" rules: option (a).** The hub offers only Claude Code's own session-scope permission suggestions (destination `session`; they change nothing on disk) and never one that writes a rule file (AD-54). E03 story 1 builds them for hub-launched agents and story 2 for prompts held through the hook. Reason: the hub must not write permission rules into client projects or the user's settings.
 
+## 2026-12-01 — Plugin enhancer: build-time calls (E01 story 8)
+
+- **The `capabilities` request body is `{"sessionId": <an admitted entry's sessionId>, "action": "capabilities"}`**, sent as `POST http://127.0.0.1:<control.port>/internal/session-control` with header `x-ccg-token`, timeout 2 s. Swttch 0.39.1 answers `capabilities` before it looks at `sessionId`; the plugin's own forwarder always sends one, so the hub does too. No other action, route or method is called in E01. Settles the arch-epic's deferred item.
+- **OQ-E01-5: Swttch 0.39.1 reports no version.** Its reply is `{"ok":true,"actions":[...]}`. `meta.swttch_capabilities` stores `{"backends":[{"ownerPid","actions","version","checkedAt"}]}` with `version: null`, and doctor (story 1.11) shows "unknown". A later version that sends `version` is kept.
+- **One call per backend, keyed by owner PID, port and token hash** (in adapter memory). A failed backend is asked again after 30 s or at once when its port or token changes. A pending first call does not count as failing.
+- **The registry signal carries the full state on every scan** (admitted entries without `workingDir` or token, plus `health.swttch`); the reducer is idempotent. An entry counts only while its CLI and owner PIDs are alive.
+- **The registry signal also upgrades `origin`** (`unknown`/`cli` → `plugin`), not only the next poll row, so `holder` and `origin` never disagree for up to one poll. `background` and `hub` sessions are never held. A session with no PID yet matches by `sessionId`. `origin` never goes back from `plugin`.
+- **Health precedence:** `disabled` (config; the dir is never read or watched) > `absent` (dir missing, or no `*.json`) > `failing` (a dir read error other than ENOENT, a file invalid on two scans in a row, an admitted entry without `control`, or the last `capabilities` call of a current backend failed) > `ok`. One bad read is ignored because the plugin writes entries non-atomically. With no registered project the dir is not read and health stays as it was.
+- **Scans:** on start, every 3 s, and ~100 ms after a file event (the watch starts once the dir exists). The periodic rescan bounds a missed file event to 3 s, inside the 5 s holder target.
+- **Process-tree CPU** (for E04) is one `ps -A -o pid=,ppid=,time=` after each 10 s probe tick, summed over each live session's PID and its descendants, kept only in the probe's memory (`treeCpuMs(pid)`). A `ps` failure keeps the previous sample.
+- **Tests never read the real registry:** spawned and dev cores in tests point `swttch.registryDir` at a temp dir, and `AGENT_HUB_TEST_PORT_OFFSETS="<min>-<max>"` keeps parallel runs to disjoint port ranges.
+
 ## 2026-12-01 — User approvals during the E01 build
 
 - **Story 1.6 (installer) approved** by the user at its plan checkpoint, as written.

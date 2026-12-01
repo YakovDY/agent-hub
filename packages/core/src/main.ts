@@ -16,6 +16,7 @@ import { boundPort, startHookIngress } from "./adapters/hook-ingress/ingress.ts"
 import { createHookRecorder, type HookRecorder } from "./adapters/hook-ingress/record.ts";
 import { ensureHookToken } from "./adapters/hook-ingress/token.ts";
 import { isAlive, ProcessProbe } from "./adapters/process-probe.ts";
+import { SwttchRegistry } from "./adapters/swttch/registry.ts";
 import { buildAdmin } from "./api/admin.ts";
 import { type AuthState, createAuthState } from "./api/auth/state.ts";
 import { buildApi } from "./api/server.ts";
@@ -56,6 +57,7 @@ interface Running {
   retentionInFlight: Promise<unknown> | null;
   poller: AgentsPoller;
   probe: ProcessProbe;
+  registry: SwttchRegistry;
 }
 
 function errorCode(error: unknown): string {
@@ -322,8 +324,22 @@ async function boot(): Promise<Running> {
     throw new BootExit(ExitCode.fatal);
   }
 
-  // Step: schedulers (retention, agents poll, process probe; registry, wake tick and sampler
-  // in later stories).
+  // Step: schedulers (retention, Swttch registry, agents poll, process probe; wake tick and
+  // sampler in later stories). The registry starts first so a first poll can already see it.
+  const registry = new SwttchRegistry({
+    enabled: config.swttch.enabled,
+    dir: config.swttch.registryDir,
+    roots,
+    onSignal: (signal) => applyAndCommit(sink, signal),
+    onCapabilities: (backends) => {
+      try {
+        setMeta(db, "swttch_capabilities", JSON.stringify({ backends }));
+      } catch (error) {
+        log.error("swttch_capabilities_store_failed", { code: errorCode(error) });
+      }
+    },
+    log,
+  });
   poller = new AgentsPoller({
     run: () => runAgentsJson(config.claudeBin, config.pollTimeoutMs),
     hasProjects: () => roots().length > 0,
@@ -340,6 +356,7 @@ async function boot(): Promise<Running> {
     onSignal: (signal) => applyAndCommit(sink, signal),
     onError: (error) =>
       log.error("probe_apply_failed", { name: error instanceof Error ? error.name : "unknown" }),
+    log,
   });
   const running: Running = {
     paths,
@@ -354,9 +371,11 @@ async function boot(): Promise<Running> {
     retentionTimer: setInterval(() => scheduleRetention(running, config), RETENTION_INTERVAL_MS),
     poller,
     probe,
+    registry,
   };
   running.retentionTimer.unref();
   scheduleRetention(running, config);
+  registry.start();
   poller.start();
   probe.start();
 
@@ -391,6 +410,7 @@ async function shutdown(running: Running, signal: string): Promise<never> {
   // Stops scheduling and kills an in-flight `agents --json` child; no signal applies after.
   running.poller.stop();
   running.probe.stop();
+  running.registry.stop();
   let exitCode: ExitCode = ExitCode.ok;
   try {
     running.auth.sockets.closeAll(1001, "core stopping");
