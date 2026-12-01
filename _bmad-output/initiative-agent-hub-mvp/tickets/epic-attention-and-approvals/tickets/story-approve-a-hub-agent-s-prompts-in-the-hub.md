@@ -51,23 +51,18 @@ It is the tracer for the whole epic: the attention domain with its compare-and-s
    **When** the user interrupts the session (E02), or the host exits
    **Then** the request becomes `gone` with `resolvedBy: interrupt` or `session_end`, and the card shows "No longer waiting".
 
-7. **The ingress stays out of host sessions** (AD-10)
-   **Given** the same prompt also fires the `PermissionRequest` hook
-   **When** the hook reaches the ingress
-   **Then** it gets `204` at once and no second request opens.
-
-8. **The attention list and card** (R1, R2; C11)
+7. **The attention list and card** (R1, R2; C11)
    **Given** open requests in two projects
    **When** the user opens "Attention (n)"
-   **Then** the list shows them oldest first with project colour, session title, kind, tool and "waiting since"; the card shows Claude Code's description and the input as text (a `<script>` in the command is shown literally), Allow and Deny with an optional message; a card resolved while shown fades with who answered.
+   **Then** the list shows them oldest first with project colour, session title, kind, tool and "waiting since"; the card shows the subagent label when a subagent asked, Claude Code's description and the input as text (a `<script>` in the command is shown literally), Allow and Deny with an optional message; a card resolved while shown fades with who answered.
 
-9. **No content at rest** (C6; AD-18)
+8. **No content at rest** (C6; AD-18)
    **Given** the run above
    **When** `hub.db`, the logs and the event ring buffer are inspected
    **Then** tool input appears only in `attention_requests.detail_json` of open rows, and nowhere once resolved.
 
-10. **Verification**
-    Unit tests cover the lifecycle, the compare-and-set races (two answers; answer vs host close; channel failure) and routing for `channel: host`; contract tests cover the routes, command errors and events; a host test answers through the fake CLI (E02); a web test covers criterion 8.
+9. **Verification**
+   Unit tests cover the lifecycle, the compare-and-set races (two answers; answer vs host close; channel failure) and routing for `channel: host`; contract tests cover the routes, command errors and events; a host test answers through the fake CLI (E02); a web test covers criterion 7. The ingress `204` for host sessions is proven in story 2 (criterion 9).
 
 ## Constraints
 

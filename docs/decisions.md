@@ -42,6 +42,12 @@ The [E03 arch-epic](../_bmad-output/initiative-agent-hub-mvp/tickets/epic-attent
 - **AD-59:** attention requests are the OKR-1 and OKR-2 source for approvals and questions, with a "desk" flag.
 - **AD-60:** doctor and the end-to-end check gain E03 steps.
 
+## 2026-12-01 — E03 validation: poll-only questions and the `answer_tool` check
+
+- **A poll-only "input needed" wait is a question answered at its host** (architect, binding). Claude Code reports an open `AskUserQuestion` as `waitingFor: "input needed"`; when no held hook or host request exists, the hub lists it as `kind: question` with no answer payload and shows where to answer. The E03 arch-epic (AD-50, AD-55) and its contract say so.
+- **OQ-E03-1 approved:** the E03 manual acceptance may call the plugin route `answer_tool` once on agent-hub's own PhpStorm session, under the standing permission above ("User approvals during the E01 build").
+- **The first-week OKR-2 reading belongs to E03's closure**, not to its last story.
+
 ## 2026-12-01 — The hub never treats a closed hook connection as an answer
 
 When the user answers a permission prompt in PhpStorm (the session's stdio host), Claude Code keeps the hub's `PermissionRequest` hook running until the hook times out or the CLI exits, and a hook answer sent after that is ignored (e03-probe b1, b1b). A deny in PhpStorm fires no `PostToolUse`, `PostToolUseFailure` or `PermissionDenied` (b3). So the hub detects answers given elsewhere from the matched `PostToolUse`, the agent's next hook and the poll, and releases its held hook itself. This refines the spine AD-10 signal list.
