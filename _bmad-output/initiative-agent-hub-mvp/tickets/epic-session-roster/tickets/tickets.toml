@@ -1,0 +1,135 @@
+# Stories of E01 Session roster, sliced 2026-12-01 from the arch-epic's suggested slicing (S1–S11).
+# Table order is build order; `id` is permanent and never reused. Full criteria live in each story file.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Core boots alone and keeps its store"
+description = "A single agent-hub-core starts from the new repo with no network, tunnel, PhpStorm or agents, refuses a second copy, migrates and backs up its metadata store, and serves its meta endpoint and the web shell."
+verify = "Start the dev core offline: /api/meta answers and / serves the shell; a second core exits 75; a newer store makes it exit 78; repo build, typecheck, lint and tests pass."
+covers = ["R4", "R7"]
+after = []
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Only paired devices reach the core"
+description = "The Mac sidebar becomes a paired device: the user pairs it from the Mac terminal with a one-time code, it signs in with its device key, and the core refuses every caller without a paired key, loopback included, and cuts off a revoked device at once."
+verify = "An unpaired loopback request gets 401; `agent-hub pair` plus the /pair page pair a browser that then opens the event stream; revoking it closes its socket with 4403."
+covers = ["R7"]
+after = [1]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Projects in their colours on a live sidebar"
+description = "The user registers, recolours, renames and removes project directories in the sidebar, which shows each project group in its palette colour from the core's snapshot and stays current over the event stream, catching up after a dropped link."
+verify = "Register two projects and see them in palette colours; recolour one and see it change on a second client; drop and restore a client's socket and see it catch up by replay or resync."
+covers = ["R1", "R7"]
+after = [2]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Sessions appear and track state by polling"
+description = "Every Claude Code session under a registered root appears in its project group by itself with its state from `claude agents --json`, and a session outside the roots is never shown or stored; a project's colour shows on its sessions and removing the project takes them off."
+verify = "With two registered sandbox folders and one outside, harness sessions in the two appear by the next poll (at most 15 s idle, 4 s busy) with the right state, the outside one never appears in a snapshot or hub.db; recolouring proj-a recolours its rows and removing proj-b takes its session off."
+covers = ["R1", "R2", "R3"]
+after = [3]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "Hooks make state and activity fast"
+description = "Hooks from every session reach the core through the silent shim, so state changes and the current activity kind and tool reach the sidebar in well under a second, and a session never shows a hook notice when the core is down."
+verify = "With the dev shim wired through --settings, a new harness session appears within 1 s of SessionStart, and its prompt, tool call and permission wait show on the sidebar within 1 s with the right activity; with the core stopped the shim exits 0 with empty output."
+covers = ["R2", "R3", "R8"]
+after = [4]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 6
+type = "story"
+title = "One command installs and uninstalls the hub"
+description = "The user runs `agent-hub install` to see and then apply the hook block, the LaunchAgent and the state dir at user level, keeping other hooks and a backup, and `agent-hub uninstall` restores the user config exactly."
+verify = "In a temp HOME with foreign hooks: install keeps them and adds the block, a repeat install changes nothing, uninstall restores settings.json byte for byte, and no file outside the temp HOME changes (launchctl stubbed)."
+covers = ["R4", "R8"]
+after = [5]
+hitl = false
+risk = "high"
+refine = true
+plan_checkpoint = true
+
+[[entry]]
+id = 8
+type = "story"
+title = "The plugin registry enriches sessions without being needed"
+description = "When the Swttch plugin is present the core marks the sessions it holds and reads its capabilities, and when its registry is missing or its route fails discovery and states still work; the process probe also samples per-session process CPU for E04."
+verify = "With a fixture registry entry for a harness PID the session shows origin plugin and holder plugin; with the registry dir empty health shows absent, with a closed control port failing, and discovery still passes."
+covers = ["R2", "R3"]
+after = [4, 5]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 7
+type = "story"
+title = "Statuses come back right after restart and wake"
+description = "After a core start, a killed core or a Mac wake, the core re-reads every source and shows each session in its live state or asleep within 5 s, keeps a parked-and-resumed session as one row, and never sends input to, launches or resumes an agent."
+verify = "Kill -9 and restart the dev core, then fake a clock jump: clients get resync and statuses are right within 5 s each time; a parked harness session resumed under a new PID stays one row; harness logs show no hub-sent input."
+covers = ["R3", "R4"]
+after = [5, 8]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 9
+type = "story"
+title = "Remove sessions and browse project history"
+description = "The user removes a finished session from the sidebar and it stays off until it is resumed, sessions that are not live and inactive for over 48 h leave the sidebar for history, and each project's history lists its non-live sessions back 90 days."
+verify = "Remove an asleep harness session: it leaves the sidebar, shows in history as removed with title and last activity, and returns when resumed; a session last active 49 h ago is in history and not in the snapshot."
+covers = ["R4", "R5", "R6"]
+after = [4, 5]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 10
+type = "story"
+title = "The hub measures freshness, waits and its own load"
+description = "The core records how fast each change reaches clients, every wait for the user, and its own CPU and memory including the poll children, and the user reads them weekly in the sidebar's metrics view."
+verify = "After a harness run the weekly read shows freshness rows for hook and poll sources, one wait episode and load samples; the load test with 10 fake sessions keeps total CPU at or under 5% of one core and RSS at or under 300 MB."
+covers = ["R10", "R11", "R12"]
+after = [5, 7]
+hitl = false
+risk = "low"
+refine = true
+
+[[entry]]
+id = 11
+type = "story"
+title = "Doctor and the end-to-end gate prove E01"
+description = "A doctor command reports drift in the Claude Code and plugin signals E01 relies on, and one scripted end-to-end run plus the user's one-time manual acceptance on this Mac prove the epic's Done when."
+verify = "`npm run e2e` passes all its steps; `doctor` passes on the installed versions and `doctor --fixture` with a renamed field reports drift; the user signs off the manual acceptance checklist."
+covers = ["R2", "R3", "R4", "R8", "R9"]
+after = [6, 7, 8, 9, 10]
+hitl = true
+risk = "medium"
+refine = true

@@ -1,0 +1,658 @@
+# agent-hub interface API v1 — E01 (Session roster) contract sketch.
+#
+# Canonical design-time contract for E01 (arch-epic-session-roster.md, AD-11, AD-31).
+# At build time `packages/contract/src/v1/` (zod 4.6.7) becomes the source of truth and
+# `packages/contract/schema/v1.json` is generated from it; this file then only documents
+# the E01 baseline. Later epics extend v1 additively (new fields, events, enum values,
+# commands). Clients ignore unknown fields and treat unknown enum values as generic.
+#
+# Conventions (spine Consistency conventions): fields camelCase; times UTC ISO 8601 with
+# milliseconds; hub ids are ULIDs with a type prefix (prj_, dev_, cmd_, ep_); Claude ids kept
+# as given; errors {error: {code, message, details?}}.
+
+openapi: 3.1.0
+info:
+  title: agent-hub interface API
+  version: "1"
+  x-status: final  # E01 arch-epic, 2026-12-01
+  description: >-
+    Served by agent-hub-core on 127.0.0.1:47800 (AD-6, AD-13). Every route except
+    GET /api/meta, POST /api/v1/pair and POST /api/v1/auth/* requires
+    `Authorization: Bearer <token>` from a paired device (AD-12, AD-30). Requests whose
+    Host header is not in the allow-list get 421 host_not_allowed.
+    Common responses not repeated per path: every route may return 400 bad_request,
+    421 host_not_allowed, 429 rate_limited and 500 internal; every token route may also
+    return 401 unauthenticated or token_expired; an unknown /api path returns 404
+    not_found. Every command may return 409 command_id_reused.
+    devices.createPairingCode results are never persisted: a repeat within the code's
+    5-minute life returns the same code from memory, later it is a new command.
+servers:
+  - url: http://localhost:47800
+
+security:
+  - deviceToken: []
+
+paths:
+  /api/meta:
+    get:
+      operationId: getMeta
+      security: []
+      responses:
+        "200":
+          description: Versions and boot epoch.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Meta" }
+
+  /api/v1/pair:
+    post:
+      operationId: pairDevice
+      security: []
+      description: >-
+        Redeem a one-time pairing code (8 Crockford base32 chars, shown as K7QM-2XRT,
+        single use, valid 5 min, burned after 5 wrong tries). Rate limit 10/min.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, name, publicKey]
+              properties:
+                code: { type: string, description: "With or without the dash; case-insensitive." }
+                name: { type: string, minLength: 1, maxLength: 64 }
+                publicKey: { $ref: "#/components/schemas/PublicKeyJwk" }
+      responses:
+        "200":
+          description: Paired.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [device]
+                properties:
+                  device: { $ref: "#/components/schemas/Device" }
+        "400": { $ref: "#/components/responses/Error" }   # bad_request, key_invalid
+        "401": { $ref: "#/components/responses/Error" }   # pairing_code_invalid, pairing_code_expired
+        "429": { $ref: "#/components/responses/Error" }   # rate_limited, pairing_locked
+
+  /api/v1/auth/challenge:
+    post:
+      operationId: authChallenge
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [deviceId]
+              properties:
+                deviceId: { type: string, pattern: "^dev_[0-9A-HJKMNP-TV-Z]{26}$" }
+      responses:
+        "200":
+          description: >-
+            Single-use nonce, valid 60 s. The client signs the UTF-8 bytes of
+            "agent-hub/v1/auth\n{deviceId}\n{nonce}" with ECDSA P-256 / SHA-256 (WebCrypto,
+            IEEE P1363 r||s, 64 bytes) and sends it base64url-encoded.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [nonce, expiresAt]
+                properties:
+                  nonce: { type: string, description: "32 random bytes, base64url." }
+                  expiresAt: { $ref: "#/components/schemas/Time" }
+        "401": { $ref: "#/components/responses/Error" }   # device_unknown
+        "429": { $ref: "#/components/responses/Error" }
+
+  /api/v1/auth/token:
+    post:
+      operationId: authToken
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [deviceId, nonce, signature]
+              properties:
+                deviceId: { type: string }
+                nonce: { type: string }
+                signature: { type: string, description: "base64url, 64 bytes." }
+      responses:
+        "200":
+          description: Bearer token, valid 12 h, held in core memory only (a core restart invalidates it).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, expiresAt, device]
+                properties:
+                  token: { type: string }
+                  expiresAt: { $ref: "#/components/schemas/Time" }
+                  device: { $ref: "#/components/schemas/Device" }
+        "401": { $ref: "#/components/responses/Error" }   # device_unknown, nonce_invalid, signature_invalid
+        "429": { $ref: "#/components/responses/Error" }   # rate_limited
+
+  /api/v1/snapshot:
+    get:
+      operationId: getSnapshot
+      responses:
+        "200":
+          description: Full roster state at (epoch, seq). Removed sessions and sessions outside the roster window are not included.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Snapshot" }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /api/v1/projects/{projectId}/history:
+    get:
+      operationId: getProjectHistory
+      parameters:
+        - { name: projectId, in: path, required: true, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string }, description: "Opaque; from nextCursor." }
+      responses:
+        "200":
+          description: Sessions of the project that are not live, newest activity first, back to historyDays (90).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/SessionHistoryItem" } }
+                  nextCursor: { type: [string, "null"] }
+        "404": { $ref: "#/components/responses/Error" }   # project_not_found
+        "503": { $ref: "#/components/responses/Error" }   # history_unavailable
+
+  /api/v1/devices:
+    get:
+      operationId: listDevices
+      responses:
+        "200":
+          description: All paired devices.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Device" } }
+
+  /api/v1/metrics/weekly:
+    get:
+      operationId: getWeeklyMetrics
+      parameters:
+        - name: week
+          in: query
+          schema: { type: string, pattern: "^[0-9]{4}-W[0-9]{2}$" }
+          description: ISO week in UTC; default is the current week.
+      responses:
+        "200":
+          description: OKR-4 freshness, OKR-2 waits, hub load and reconcile timings for the week.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WeeklyMetrics" }
+
+  /api/v1/commands/projects.register:
+    post:
+      operationId: projectsRegister
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/CommandBase"
+                - type: object
+                  required: [path]
+                  properties:
+                    path: { type: string, description: "Absolute or ~-prefixed; stored as realpath." }
+                    name: { type: string, minLength: 1, maxLength: 64, description: "Default: basename of the realpath." }
+                    color: { $ref: "#/components/schemas/Color" }
+      responses:
+        "200": { $ref: "#/components/responses/CommandAccepted" }   # result: {project: Project}
+        "400": { $ref: "#/components/responses/CommandRejected" }   # path_not_found, path_not_directory, path_forbidden, color_invalid, bad_request
+        "409": { $ref: "#/components/responses/CommandRejected" }   # path_already_registered, path_overlaps, command_id_reused
+
+  /api/v1/commands/projects.update:
+    post:
+      operationId: projectsUpdate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/CommandBase"
+                - type: object
+                  required: [projectId]
+                  properties:
+                    projectId: { type: string }
+                    name: { type: string, minLength: 1, maxLength: 64 }
+                    color: { $ref: "#/components/schemas/Color" }
+      responses:
+        "200": { $ref: "#/components/responses/CommandAccepted" }   # result: {project: Project}
+        "400": { $ref: "#/components/responses/CommandRejected" }   # color_invalid, bad_request
+        "404": { $ref: "#/components/responses/CommandRejected" }   # project_not_found
+        "409": { $ref: "#/components/responses/CommandRejected" }   # command_id_reused
+
+  /api/v1/commands/projects.remove:
+    post:
+      operationId: projectsRemove
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/CommandBase"
+                - type: object
+                  required: [projectId]
+                  properties:
+                    projectId: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/CommandAccepted" }   # result: {}
+        "404": { $ref: "#/components/responses/CommandRejected" }   # project_not_found
+        "409": { $ref: "#/components/responses/CommandRejected" }   # command_id_reused
+
+  /api/v1/commands/sessions.remove:
+    post:
+      operationId: sessionsRemove
+      description: Hub-only flag (AD-3). Never touches the agent, its process or its transcript.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/CommandBase"
+                - type: object
+                  required: [sessionId]
+                  properties:
+                    sessionId: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/CommandAccepted" }   # result: {}
+        "404": { $ref: "#/components/responses/CommandRejected" }   # session_not_found
+        "409": { $ref: "#/components/responses/CommandRejected" }   # session_active, command_id_reused
+
+  /api/v1/commands/devices.createPairingCode:
+    post:
+      operationId: devicesCreatePairingCode
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CommandBase" }
+      responses:
+        "200": { $ref: "#/components/responses/CommandAccepted" }   # result: PairingCode
+        "409": { $ref: "#/components/responses/CommandRejected" }   # command_id_reused
+
+  /api/v1/commands/devices.revoke:
+    post:
+      operationId: devicesRevoke
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/CommandBase"
+                - type: object
+                  required: [deviceId]
+                  properties:
+                    deviceId: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/CommandAccepted" }   # result: {}
+        "404": { $ref: "#/components/responses/CommandRejected" }   # device_not_found
+        "409": { $ref: "#/components/responses/CommandRejected" }   # command_id_reused
+
+components:
+  securitySchemes:
+    deviceToken:
+      type: http
+      scheme: bearer
+
+  responses:
+    Error:
+      description: Error envelope.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    CommandAccepted:
+      description: Command accepted. A repeat with the same commandId and body returns this same result.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [commandId, status, result]
+            properties:
+              commandId: { type: string }
+              status: { const: accepted }
+              result: { type: object }
+    CommandRejected:
+      description: Command rejected with a closed-list reason code.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [commandId, status, error]
+            properties:
+              commandId: { type: string }
+              status: { const: rejected }
+              error: { $ref: "#/components/schemas/ErrorBody" }
+
+  schemas:
+    Time:
+      type: string
+      format: date-time
+      description: UTC ISO 8601 with milliseconds, e.g. 2026-12-01T17:30:00.123Z.
+
+    Color:
+      type: string
+      pattern: "^#[0-9A-F]{6}$"
+      description: >-
+        sRGB hex, upper case. Palette (index order): #E5484D red, #F76B15 orange,
+        #FFC53D amber, #46A758 green, #12A594 teal, #00A2C7 cyan, #0090FF blue,
+        #3E63DD indigo, #8E4EC6 violet, #D6409F pink, #AD7F58 brown, #8B8D98 slate.
+
+    PublicKeyJwk:
+      type: object
+      required: [kty, crv, x, y]
+      properties:
+        kty: { const: EC }
+        crv: { const: P-256 }
+        x: { type: string }
+        y: { type: string }
+
+    ErrorBody:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: >-
+            Closed list per endpoint (open on the wire). E01 codes: bad_request, unauthenticated,
+            token_expired, device_unknown, nonce_invalid, signature_invalid, key_invalid,
+            pairing_code_invalid, pairing_code_expired, pairing_locked, rate_limited,
+            host_not_allowed, not_found (unknown /api path), project_not_found, session_not_found, device_not_found,
+            path_not_found, path_not_directory, path_forbidden, path_already_registered,
+            path_overlaps, color_invalid, session_active, command_id_reused,
+            history_unavailable, internal.
+        message: { type: string }
+        details: { type: object }
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error: { $ref: "#/components/schemas/ErrorBody" }
+
+    CommandBase:
+      type: object
+      required: [commandId]
+      properties:
+        commandId: { type: string, pattern: "^cmd_[0-9A-HJKMNP-TV-Z]{26}$", description: "Client-generated; results kept 24 h." }
+
+    Meta:
+      type: object
+      required: [apiVersion, minClientVersion, coreVersion, epoch]
+      properties:
+        apiVersion: { const: 1 }
+        minClientVersion: { type: string }
+        coreVersion: { type: string }
+        epoch: { type: string, description: "ep_<ULID>, new on every core start." }
+
+    Project:
+      type: object
+      required: [projectId, name, rootPath, color, createdAt, updatedAt]
+      properties:
+        projectId: { type: string, description: "prj_<ULID>" }
+        name: { type: string }
+        rootPath: { type: string, description: "realpath" }
+        color: { $ref: "#/components/schemas/Color" }
+        createdAt: { $ref: "#/components/schemas/Time" }
+        updatedAt: { $ref: "#/components/schemas/Time" }
+
+    SessionState:
+      type: string
+      enum: [working, waiting, idle, asleep, ended]
+    ActivityKind:
+      type: string
+      enum: [thinking, writing, searching, running, calling_user, idle, sleeping]
+    Origin:
+      type: string
+      enum: [plugin, cli, background, hub, unknown]
+      description: "hub is reserved for E02 (session host)."
+    Holder:
+      type: string
+      enum: [plugin, none]
+      description: "E02 adds host."
+    EndReason:
+      type: string
+      enum: [clear, resume, logout, prompt_input_exit, other]
+
+    Activity:
+      type: object
+      required: [kind, since, tool]
+      properties:
+        kind: { $ref: "#/components/schemas/ActivityKind" }
+        since: { $ref: "#/components/schemas/Time" }
+        tool: { type: [string, "null"], description: "Tool name of the main agent's open tool call (e.g. Bash, Edit, mcp__x__y)." }
+
+    Session:
+      type: object
+      required: [sessionId, projectId, title, cwd, relativeCwd, origin, holder, state, stateSince,
+                 waitingFor, activity, live, pid, backgroundId, backgroundState, startedAt,
+                 lastActivityAt, endReason]
+      properties:
+        sessionId: { type: string, description: "Claude Code sessionId (UUID); the identity (AD-3)." }
+        projectId: { type: string }
+        title: { type: [string, "null"], maxLength: 200 }
+        cwd: { type: string, description: "realpath of the session's working directory" }
+        relativeCwd: { type: string, description: "cwd relative to the project root; '' at the root" }
+        origin: { $ref: "#/components/schemas/Origin" }
+        holder: { $ref: "#/components/schemas/Holder" }
+        state: { $ref: "#/components/schemas/SessionState" }
+        stateSince: { $ref: "#/components/schemas/Time" }
+        waitingFor:
+          type: [string, "null"]
+          description: >-
+            Set only when state=waiting. snake_case of `claude agents --json` waitingFor
+            (permission_prompt, input_needed, sandbox_request, worker_request, dialog_open)
+            or hub-derived `question` (AskUserQuestion). Open enum.
+        activity: { $ref: "#/components/schemas/Activity" }
+        live: { type: boolean, description: "A process currently runs this session." }
+        pid: { type: [integer, "null"] }
+        backgroundId: { type: [string, "null"], description: "Short id of a --bg session." }
+        backgroundState: { type: [string, "null"], description: "working|blocked|done|failed|stopped (open)." }
+        startedAt: { oneOf: [ { $ref: "#/components/schemas/Time" }, { type: "null" } ] }
+        lastActivityAt: { $ref: "#/components/schemas/Time" }
+        endReason: { oneOf: [ { $ref: "#/components/schemas/EndReason" }, { type: "null" } ] }
+
+    SessionHistoryItem:
+      type: object
+      required: [sessionId, projectId, title, relativeCwd, state, removed, lastActivityAt, createdAt, origin, gitBranch]
+      properties:
+        sessionId: { type: string }
+        projectId: { type: string }
+        title: { type: [string, "null"], maxLength: 200 }
+        relativeCwd: { type: string }
+        state: { type: string, enum: [asleep, ended] }
+        removed: { type: boolean }
+        lastActivityAt: { $ref: "#/components/schemas/Time" }
+        createdAt: { oneOf: [ { $ref: "#/components/schemas/Time" }, { type: "null" } ] }
+        origin: { oneOf: [ { $ref: "#/components/schemas/Origin" }, { type: "null" } ] }
+        gitBranch: { type: [string, "null"] }
+
+    Device:
+      type: object
+      required: [deviceId, name, createdAt, lastSeenAt, current]
+      properties:
+        deviceId: { type: string, description: "dev_<ULID>" }
+        name: { type: string }
+        createdAt: { $ref: "#/components/schemas/Time" }
+        lastSeenAt: { oneOf: [ { $ref: "#/components/schemas/Time" }, { type: "null" } ] }
+        current: { type: boolean, description: "True only in HTTP responses, for the calling device; always false inside events (broadcast). Clients compare deviceId." }
+
+    PairingCode:
+      type: object
+      required: [code, expiresAt, url]
+      properties:
+        code: { type: string, description: "K7QM-2XRT" }
+        expiresAt: { $ref: "#/components/schemas/Time" }
+        url: { type: string, description: "http://localhost:47800/pair#code=K7QM-2XRT (QR payload)" }
+
+    Health:
+      type: object
+      required: [agentsPoll, swttch, history, lastPollAt, lastHookAt]
+      properties:
+        agentsPoll: { type: string, enum: [ok, failing] }
+        swttch: { type: string, enum: [ok, absent, failing, disabled] }
+        history: { type: string, enum: [ok, failing] }
+        lastPollAt: { oneOf: [ { $ref: "#/components/schemas/Time" }, { type: "null" } ] }
+        lastHookAt: { oneOf: [ { $ref: "#/components/schemas/Time" }, { type: "null" } ] }
+
+    Snapshot:
+      type: object
+      required: [epoch, seq, generatedAt, core, health, projects, sessions]
+      properties:
+        epoch: { type: string }
+        seq: { type: integer, minimum: 0, description: "Seq of the last event folded into this snapshot." }
+        generatedAt: { $ref: "#/components/schemas/Time" }
+        core:
+          type: object
+          required: [version, startedAt, reconciledAt]
+          properties:
+            version: { type: string }
+            startedAt: { $ref: "#/components/schemas/Time" }
+            reconciledAt: { $ref: "#/components/schemas/Time" }
+        health: { $ref: "#/components/schemas/Health" }
+        projects: { type: array, items: { $ref: "#/components/schemas/Project" } }
+        sessions: { type: array, items: { $ref: "#/components/schemas/Session" } }
+
+    FreshnessRow:
+      type: object
+      required: [eventType, source, count, p50Ms, p95Ms, maxMs, within2sPct, within5sPct]
+      properties:
+        eventType: { type: string }
+        source: { type: string, description: "hook:<Event> | poll | registry | command | reconcile" }
+        count: { type: integer }
+        p50Ms: { type: integer, description: "Upper bound of the histogram bucket holding the median." }
+        p95Ms: { type: integer }
+        maxMs: { type: integer }
+        within2sPct: { type: number }
+        within5sPct: { type: number }
+
+    WeeklyMetrics:
+      type: object
+      required: [week, from, to, freshness, waits, load, reconciles]
+      properties:
+        week: { type: string }
+        from: { $ref: "#/components/schemas/Time" }
+        to: { $ref: "#/components/schemas/Time" }
+        freshness: { type: array, items: { $ref: "#/components/schemas/FreshnessRow" } }
+        waits:
+          type: object
+          required: [count, medianMs, p90Ms, censored, byWaitingFor]
+          properties:
+            count: { type: integer }
+            medianMs: { type: [integer, "null"] }
+            p90Ms: { type: [integer, "null"] }
+            censored: { type: integer, description: "Episodes cut by core downtime; excluded from median." }
+            byWaitingFor:
+              type: array
+              items:
+                type: object
+                required: [waitingFor, count, medianMs]
+                properties:
+                  waitingFor: { type: string }
+                  count: { type: integer }
+                  medianMs: { type: [integer, "null"] }
+        load:
+          type: object
+          required: [hourly, summary]
+          properties:
+            hourly:
+              type: array
+              items:
+                type: object
+                required: [hourStart, cpuSelfPct, cpuPollPct, rssAvgBytes, rssMaxBytes, liveSessionsAvg]
+                properties:
+                  hourStart: { $ref: "#/components/schemas/Time" }
+                  cpuSelfPct: { type: number, description: "Core process CPU, % of one core." }
+                  cpuPollPct: { type: number, description: "CPU of `claude agents --json` children, % of one core." }
+                  rssAvgBytes: { type: integer }
+                  rssMaxBytes: { type: integer }
+                  liveSessionsAvg: { type: number }
+            summary:
+              type: object
+              required: [cpuSelfPctMaxHour, cpuTotalPctMaxHour, rssMaxBytes]
+              properties:
+                cpuSelfPctMaxHour: { type: number }
+                cpuTotalPctMaxHour: { type: number }
+                rssMaxBytes: { type: integer }
+        reconciles:
+          type: array
+          items:
+            type: object
+            required: [at, trigger, durationMs]
+            properties:
+              at: { $ref: "#/components/schemas/Time" }
+              trigger: { type: string, enum: [start, wake] }
+              durationMs: { type: integer }
+
+    # ---------------------------------------------------------------------------
+    # Event stream: WebSocket GET /api/v1/events (AD-11, AD-31). Not expressible in
+    # OpenAPI paths; frames are described here.
+    # ---------------------------------------------------------------------------
+    EventEnvelope:
+      type: object
+      required: [epoch, seq, type, at, data]
+      properties:
+        epoch: { type: string }
+        seq: { type: integer, minimum: 1, description: "+1 per event within an epoch." }
+        type:
+          type: string
+          description: >-
+            E01 types: project.registered {project}, project.updated {project},
+            project.removed {projectId} (after one session.removed {reason: project_removed}
+            per roster session of the project), session.added {session},
+            session.updated {session} (always the full object),
+            session.removed {sessionId, projectId, reason: user|project_removed|aged_out},
+            device.paired {device}, device.revoked {deviceId}, health.updated {health}.
+        at: { $ref: "#/components/schemas/Time" }
+        data: { type: object }
+    ClientFrame:
+      description: >-
+        Client to core. First frame within 5 s of connect:
+        {op: "auth", token, resume?: {epoch, seq}}; later {op: "ping"} / {op: "pong"}.
+      type: object
+      required: [op]
+      properties:
+        op: { type: string, enum: [auth, ping, pong] }
+        token: { type: string }
+        resume:
+          type: object
+          required: [epoch, seq]
+          properties:
+            epoch: { type: string }
+            seq: { type: integer }
+    ControlFrame:
+      description: >-
+        Core to client, besides EventEnvelope frames. {op: "ready", epoch, seq, replayed}
+        after auth; {op: "resync", epoch, seq, reason: epoch_changed|gap|reconcile} means
+        reload the snapshot; {op: "ping"} every 25 s, and either peer answers a ping with
+        {op: "pong"} within 10 s. Close codes: 4401 unauthenticated, or the token behind the
+        socket reached its 12 h end (re-auth and resume); 4403 device revoked; 4408 no auth
+        frame within 5 s or no client frame for 60 s; 4429 slow consumer.
+      type: object
+      required: [op]
+      properties:
+        op: { type: string, enum: [ready, resync, ping, pong] }
+        epoch: { type: string }
+        seq: { type: integer }
+        replayed: { type: integer }
+        reason: { type: string, enum: [epoch_changed, gap, reconcile] }

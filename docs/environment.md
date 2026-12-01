@@ -9,3 +9,8 @@ Observed on this Mac on 2026-12-01. Re-check versions before relying on them.
 - Never enable the plugin's remote access: it uses a Cloudflare quick tunnel (`*.trycloudflare.com`), which violates G2 in `docs/requirements.md`.
 - Those plugin sessions appear in `claude agents --json` as `kind: "interactive"` with `status` busy/idle, and each has a `~/.claude/sessions/<pid>.json` file.
 - PhpStorm also runs JetBrains' `air-plugin`, which can start its own `claude --resume <id> --settings <generated hooks file>` processes.
+- Sessions the plugin spawns run with `CLAUDE_CODE_ENTRYPOINT=swttch-jetbrains`, `TERM=dumb`, `CI=true`, and an inbox socket at `/tmp/cc-socks/<pid>.sock`.
+- `claude agents --json` (2.1.333) rows: `cwd`, `kind`, `name`, `pid`, `sessionId`, `startedAt`, `status`, `waitingFor`; background rows add `id` and `state`. One call costs ~0.13 s CPU.
+- `claude --bg` hands the session to a pre-warmed `claude bg-spare` daemon process, which ignores `--settings`.
+- Neither Tailscale nor WireGuard is installed yet.
+- The Claude Code auto-mode classifier refuses agent edits to `~/.claude/settings.json` and calls to the plugin's `/internal/session-control` `send_message`. The user runs or approves those steps.
