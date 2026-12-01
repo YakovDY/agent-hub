@@ -1,0 +1,62 @@
+---
+topic: Hub tools for Claude Code agent sessions
+type: technical
+decision: Choose which existing tool(s) to install on this Mac to discover, monitor, steer, launch and remotely (phone) control Claude Code sessions incl. subagents, and identify gaps to build
+preset: standard
+created: 2026-12-01T11:46
+---
+
+- (decision) Plan approved: technical type, select shape, breadth-first, 3 researchers (D1 official Anthropic, D2 OSS/3rd-party screen, D3 integration mechanics), round 2 = finalist evidence; standard preset, validation normal, red team off; loose (no initiative). Gates: G1 macOS+Claude Code CLI, G2 remote only private net/official RC, G3 no per-project file changes. Weights: R1 20, R5 20, R2 15, R6 15, R3 15, R4 10, eco 5.
+- (source) R1 D1: code.claude.com docs remote-control, agent-view, cross-session-messaging, hooks, monitoring-usage, headless + anthropics/claude-code CHANGELOG v2.1.333 (7 sources)
+- (source) R1 D3: code.claude.com sessions/hooks docs, anthropics/claude-code issues #32175 #107017, claudectl README, Tailscale Serve docs (8 sources)
+- (source) R1 D2: GitHub READMEs/API for claudectl, cmux, happy, agent-deck, claude-squad, claudecodeui, opcode, crystal, vibetunnel, omnara + HN thread (10 sources)
+- (event) Round 1 complete for D1,D2,D3. Contradiction to chase: agent view worktree default (D2: default worktrees under .claude/worktrees; D1: dispatch can target dir or worktree).
+- (event) Round 2 planned: finalist evidence on claudectl + agent-deck (R1-R5, hooks location, transport) and official gaps (agent view worktree opt-out at user level, RC in JetBrains terminal, statusline, deep links/channels, cmux relay E2E).
+- (claim) ref=[1] status=verified class=feature pub=2026-12 — remoteControlAtStartup:true in ~/.claude/settings.json auto-connects every interactive claude process to Remote Control (each gets own remote session)
+- (claim) ref=[1] status=verified class=security pub=2026-12 — Remote Control transport is outbound HTTPS via Anthropic API, no inbound ports; transcript stored on Anthropic servers while connected
+- (claim) ref=[1] status=unverified class=pricing pub=2026-12 — Remote Control requires Pro/Max/Ultra/Team/Enterprise login; API keys/gateways unsupported
+- (claim) ref=[2] status=verified class=feature pub=2026-12 — claude agents --json lists live interactive and background sessions with cwd, pid, status busy/waiting/idle, waitingFor
+- (claim) ref=[2] status=verified class=limitation pub=2026-12 — agent view TUI omits interactive sessions in other terminals until /bg; subagents not shown as rows
+- (claim) ref=[3] status=unverified class=feature pub=2026-12 — cross-session messaging (ListAgents/SendMessage) on by default on macOS; inbound policy crossSessionInbound accept/hold/refuse
+- (claim) ref=[4] status=verified class=feature pub=2026-12 — global hooks in ~/.claude/settings.json fire in all projects and inside subagents; SubagentStart/SubagentStop, PermissionRequest, Notification idle_prompt/permission_prompt, http hook type
+- (claim) ref=[8] status=unverified class=limitation pub=2026-12 — transcript JSONL format is internal and changes between versions
+- (claim) ref=[12] status=unverified class=bug pub=2026-11 — subagent hangs 30-90 min reported (#107017, v2.1.317), closed not planned, no official fix or stall signal
+- (claim) ref=[13] status=unverified class=security pub=2026-01 — Tailscale Serve exposes localhost port to tailnet only; Funnel is public
+- (source) R2 official gaps: code.claude.com agent-view, settings-reference, remote-control, settings, statusline, deep-links, channels, desktop; cmux.com/docs/ios; App Store Cmux Remote snippet (9 sources)
+- (source) R2 finalists: mercurialsolo/claudectl README, source (discovery/process/monitor/hooks/launch), terminal-support doc, issues via GitHub API; asheshgoplani/agent-deck README, architecture, faq, sessions, hooks, conductor, worktrees, remote-and-web, TELEMETRY (≈10 origins)
+- (claim) ref=[2] status=verified class=feature pub=2026-12 — dispatched bg sessions create worktrees under <project>/.claude/worktrees by default (D2 r1 and D1 r2 agree; same publisher, contradiction resolved)
+- (claim) ref=[26] status=unverified class=feature pub=2026-12 — worktree.bgIsolation scope 'Any file' so user-level ~/.claude/settings.json can disable worktree isolation
+- (claim) ref=[1] status=unverified class=limitation pub=2026-12 — RC server mode spawns only in its own directory; no phone picker for arbitrary local dir
+- (claim) ref=[11] status=verified class=feature pub=2026-11 — claudectl discovers sessions via ~/.claude/sessions/*.json pid files + ps (source code, consistent with docs.rs 0.32.0 read in r1)
+- (claim) ref=[14] status=unverified class=limitation pub=2026-11 — claudectl input/launch not supported in JetBrains terminals; no web/phone UI
+- (claim) ref=[22] status=verified class=limitation pub=2026-11 — agent-deck manages only its own agentdeck_* tmux sessions (FAQ + architecture doc + r1 README)
+- (claim) ref=[16] status=unverified class=limitation pub=2026-12 — cmux sees only sessions in its own panes (inferred from docs)
+- (claim) ref=[17] status=unverified class=security pub=2026 — cmux iOS streams phone-Mac directly via Tailscale/WireGuard, Tailscale Only option, TestFlight beta
+- (claim) ref=[25] status=unverified class=ecosystem pub=2026-12 — repo metrics snapshot: claudectl 205★ 2 contributors last rel 2026-11-02; agent-deck 1342★ rel 2026-11-29; cmux 29k★; happy 24.9k★
+- (claim) ref=[1] status=unverified class=feature pub=2026-12 — remoteControlAtStartup auto-connect: confirmed across D1 r1, D2 r1, D1 r2 reads of the same official page (single publisher; primary source)
+- (claim) ref=[2] status=unverified class=feature pub=2026-12 — claude agents --json fields: single official publisher, read twice; not independently verifiable
+- (event) Status correction: earlier 'verified' marks on ref [1]/[2]/[4] were single-publisher (Anthropic docs read by multiple researchers) — reissued where needed; official-doc claims stay high confidence as primary sources but count as unverified by the independence rule except where noted.
+- (claim) ref=[4] status=unverified class=feature pub=2026-12 — global hooks fire in all projects and inside subagents (single publisher, two reads)
+- (claim) ref=[11] status=unverified class=feature pub=2026-11 — claudectl pid-file discovery: vendor source only (docs.rs + GitHub are same publisher)
+- (claim) ref=[22] status=unverified class=limitation pub=2026-11 — agent-deck own-sessions-only: vendor docs only (same publisher)
+- (event) Semantic citation check: 8 mismatches (push vs auto-connect conflated; --bg RC auto-connect unsupported -> open question; Desktop sidebar overstated; claudectl JetBrains inference stated as fact; contributors not maintainers; claudectl stall vs needs-input mixed; 600s default not ceiling; cmux metadata always on servers). All corrected in text; matrix scores unchanged.
+- (event) Run complete: report + HTML briefing written; citations ok; 14 tracked claims all single-source (unverified by independence rule); doc_standards polish (bmad-review structure,prose) skipped — offered to user; earliest recheck 2027-01-01.
+- (decision) User correction 2026-12-01: PhpStorm work uses the 'Claude Code with GUI' JetBrains plugin (claude-code-gui), not the terminal.
+- (decision) User correction 2026-12-01: Remote Control rejected — session data must not be stored/relayed via Anthropic servers (sensitive client data). G2 tightened: phone access only via self-hosted hub over private network.
+- (decision) User correction 2026-12-01: discovery should be scoped to directories registered in the hub (auto-pickup of agents started there).
+- (decision) User correction 2026-12-01: G3 relaxed — untracked, local-only project files (not in git, e.g. .claude/settings.local.json) may be changed for hub integration. User plan: Max.
+- (event) Local observation (project context, not evidence): claude-code-gui v0.39.1 backend spawns 'claude -p --output-format stream-json --input-format stream-json --permission-prompt-tool stdio --session-id …'; these -p sessions appear in 'claude agents --json' as kind=interactive with busy/idle status and ~/.claude/sessions/<pid>.json files (Claude Code 2.1.333).
+- (source) Deepen D4: JetBrains Marketplace API plugin 30313 + updates; github.com/Swttch/swttch README + source (claude-process.ts, session-control-route.ts, cli-registry.ts, forward-to-holder.ts); issues search; npm @swttch/session-manager-mcp (≈8 sources)
+- (claim) ref=[32] status=unverified class=version pub=2026-11 — 'Claude Code with GUI' = third-party plugin 30313 by yhk1038, renamed Swttch, v0.39.1 2026-11-30, ~949k downloads, AGPL-3.0 (repo) vs GPL-3.0 (Marketplace)
+- (claim) ref=[33] status=unverified class=feature pub=2026-12 — Swttch spawns claude -p stream-json with --permission-prompt-tool stdio; no --bare; answers can_use_tool via control_response; only the owning backend may write stdin
+- (claim) ref=[33] status=unverified class=feature pub=2026-12 — Swttch exposes undocumented localhost POST /internal/session-control (x-ccg-token) with activity/send_message/answer_tool/interrupt/start_session; registry ~/.claude-code-gui/cli-registry/<pid>.json holds control port+token
+- (claim) ref=[33] status=unverified class=security pub=2026-12 — Swttch remote access uses Cloudflare quick tunnel (*.trycloudflare.com) — violates G2 if enabled
+- (event) Local observation (project context): ~/.claude-code-gui/cli-registry/<pid>.json exists for both live plugin sessions with keys pid, sessionId, workingDir, startedAt, owner.pid, owner.argv1, control.port, control.token — corroborates D4 finding on this machine (v0.39.1).
+- (source) Deepen D5: code.claude.com permissions, agent-sdk/permissions, hooks, cross-session-messaging, agent-view; CHANGELOG 2.1.333; tailscale.com/kb/1312; docs.ntfy.sh/config; webkit.org blog 13878; siteboon/claudecodeui (10 sources)
+- (claim) ref=[4] status=unverified class=feature pub=2026-12 — PermissionRequest hook runs alongside --permission-prompt-tool; whichever decides first applies; http hook default timeout 600s, fail-open unless onFailure block
+- (claim) ref=[37] status=unverified class=feature pub=2026-12 — evaluation order hooks→deny→ask→mode→allow→canUseTool/prompt tool
+- (claim) ref=[3] status=unverified class=feature pub=2026-12 — -p sessions bind inbox socket unless --bare; messages cannot approve; held messages expire after 5 min in -p unless crossSessionInbound accept
+- (claim) ref=[38] status=unverified class=security pub=2026-12 — ntfy iOS instant delivery needs upstream (ntfy.sh→APNs) that sees only message ID + topic hash
+- (claim) ref=[39] status=unverified class=feature pub=2023-02 — iOS Web Push requires Home-Screen web app on iOS/iPadOS 16.4+
+- (event) Deepen merged: new section 4, matrix v2 (A′ official-only 47, cmux 48, custom hub 81), exec summary/recommendations/open questions revised; RC recommendation withdrawn under tightened G2; citations ok.
+- (event) Local spike 2026-12-01 (project evidence, outside the research firewall): user-level hooks fire in Swttch -p sessions incl. live reload; PermissionRequest hook allow resolved the plugin card; agents --json reports waiting/'permission prompt' for plugin sessions; plugin parks idle sessions (SessionEnd ~75s, resumed under new PID). Open questions 1-3 answered; details spikes/hook-probe/README.md.

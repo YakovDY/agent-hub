@@ -1,0 +1,27 @@
+<!-- bmad:context -->
+<!-- Verified 2026-12-01 (fresh git repo, no commits yet). Managed by bmad-project-context; edits inside this block are replaced on refresh. Keep anything you want preserved outside the markers. -->
+
+## agent-hub
+
+Personal project: a hub that discovers, monitors, launches and remotely controls (including from a phone) the Claude Code agents and their subagents running in other projects on this Mac. Research-first: adopt an existing tool where one fits, build only the gaps. No code or stack chosen yet; the MVP PRD is final and architecture is next. Project context lives in `docs/`; BMad planning and research output in `_bmad-output/`.
+
+## Policy
+
+- Never read, search or edit tracked files in other folders under `~/Projects/`: each is an independent client project this repo has no context on. For hub integration you may add or change local untracked files there (e.g. `.claude/settings.local.json`); name the project first.
+- Before building any component, check `_bmad-output/` for research on existing tools; if none covers it, research first (`bmad-deep-recon`) instead of writing our own.
+- Never route session content through third-party relays or services, including Anthropic Remote Control: sessions carry sensitive client data. Remote access goes only to the hub's core on this Mac through a private tunnel authenticated by keys (self-hosted WireGuard or Tailscale); never expose the hub on a public port or via Tailscale Funnel.
+
+## Where things are
+
+- Project context index (imported below): `docs/index.md`. Open the linked file that matches your task before acting: requirements → `docs/requirements.md`, choosing tools or touching a client project → `docs/decisions.md`, running or integrating anything → `docs/environment.md`.
+- Record every new decision in `docs/decisions.md` and add any new context file to `docs/index.md`.
+
+@docs/index.md
+
+## Conventions that differ from defaults
+
+- Write code, comments, commits and docs (including `docs/` and `_bmad-output/`) in English; talk to the user in Ukrainian.
+- Every agent the hub launches runs the `claude` CLI with its working directory at the target project's root, so it loads that project's own CLAUDE.md/AGENTS.md; never launch from this repo or from Claude Desktop.
+- Never pass one session's transcript, memory or context into another session; the hub observes sessions, it never merges them.
+
+<!-- /bmad:context -->

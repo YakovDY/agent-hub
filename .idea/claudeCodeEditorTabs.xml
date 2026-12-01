@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="ClaudeCodeEditorTabs">
+    <option name="activeSessionId" value="97c1dce5-128c-4756-9dad-a06831c3a6db" />
+    <option name="openSessionIds">
+      <list>
+        <option value="c3e0c176-e0a0-474e-9e5a-0f74d0dd72c3" />
+        <option value="97c1dce5-128c-4756-9dad-a06831c3a6db" />
+      </list>
+    </option>
+    <option name="sessionPaths">
+      <map>
+        <entry key="97c1dce5-128c-4756-9dad-a06831c3a6db" value="/sessions/245276d1-e89e-4023-b02b-26edafa0ff1d" />
+        <entry key="c3e0c176-e0a0-474e-9e5a-0f74d0dd72c3" value="/sessions/6dba2c85-63d0-4bfc-ad09-0f8efa59b7e2" />
+      </map>
+    </option>
+    <option name="sessionTitles">
+      <map>
+        <entry key="97c1dce5-128c-4756-9dad-a06831c3a6db" value="Перевірка AGENT_HUB_PROBE" />
+        <entry key="c3e0c176-e0a0-474e-9e5a-0f74d0dd72c3" value="/bmad" />
+      </map>
+    </option>
+  </component>
+</project>
