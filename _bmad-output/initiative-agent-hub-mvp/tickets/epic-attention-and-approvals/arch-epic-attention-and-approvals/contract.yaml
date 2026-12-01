@@ -312,9 +312,9 @@ x-hook-ingress-hold:
   memory_only: "tool_input and permission_suggestions are kept in core memory and in attention_requests.detail_json only while the request is open (spine AD-18)."
 
 x-session-host-use:
-  description: "E03 uses E02's host frames unchanged (E02 AD-44)."
+  description: "E03 uses E02's host frames (E02 AD-44); the only addition is the optional updatedPermissions on permission.answer (architect, 2026-12-01)."
   request: "permission.request {requestId, toolUseId, toolName, agentId, inputPreview, input, suggestions, decisionReason} opens a request with channel host; kind question when toolName = AskUserQuestion."
-  answer: "permission.answer {id, requestId, behavior: allow, updatedInput: input (+ answers)} or {behavior: deny, message}; interrupt always false."
+  answer: "permission.answer {id, requestId, behavior: allow, updatedInput: input (+ answers), updatedPermissions?: [the chosen session-scope suggestion]} or {behavior: deny, message}; interrupt always false."
   closed: "permission.closed {reason: answered, by: core} confirms a hub answer; {reason: cancelled | interrupted} makes the request gone."
   replay: "ready.pending after a reconnect replaces the persisted host requests of that session (same requestId keeps the att_ id)."
 

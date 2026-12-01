@@ -497,7 +497,7 @@ x-session-host-protocol:
     - "hello (above)"
     - "message {t, id, text, msgId}  — pushed into the SDK input stream as one SDKUserMessage with a fresh uuid, which the ack returns as detail.uuid so the core can mark that user_text item origin hub"
     - "interrupt {t, id}  — Query.interrupt(); pending permission requests are closed with reason interrupted"
-    - "permission.answer {t, id, requestId, behavior: allow|deny, updatedInput|null, message|null, interrupt|false}  — E03 uses it; E02 builds and tests it"
+    - "permission.answer {t, id, requestId, behavior: allow|deny, updatedInput|null, updatedPermissions?|null, message|null, interrupt|false}  — E03 uses it; E02 builds and tests it; updatedPermissions (optional, session-scope suggestions only, passed to canUseTool unchanged) added 2026-12-01 for E03 story 1"
     - "set_permission_mode {t, id, mode}"
     - "stop {t, id, interrupt: bool}  — end the input stream; host exits after the SDK closes (max 10 s, then SIGTERM to its claude child)"
     - "ping {t}"
