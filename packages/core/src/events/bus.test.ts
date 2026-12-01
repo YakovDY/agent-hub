@@ -85,3 +85,54 @@ describe("event bus ring buffer", () => {
     expect(b.resume(EPOCH, 1)).toEqual({ resync: "gap" });
   });
 });
+
+describe("event bus hold (reconcile)", () => {
+  it("numbers and buffers held events without delivering them, then sends one notice", () => {
+    const { bus: b } = bus();
+    const live: number[] = [];
+    const notices: string[] = [];
+    b.subscribe((event) => live.push(event.seq));
+    b.onControl((reason) => notices.push(reason));
+    publishN(b, 1);
+    expect(b.held).toBe(false);
+    b.hold();
+    expect(b.held).toBe(true);
+    publishN(b, 2);
+    expect(live).toEqual([1]);
+    expect(b.seq).toBe(3);
+    // Held events are replayable.
+    expect(b.resume(EPOCH, 1)).toMatchObject({ events: [{ seq: 2 }, { seq: 3 }] });
+    b.release("reconcile");
+    expect(b.held).toBe(false);
+    expect(notices).toEqual(["reconcile"]);
+    // Held events are never delivered live afterwards; new ones are.
+    publishN(b, 1);
+    expect(live).toEqual([1, 4]);
+  });
+
+  it("release without a hold sends nothing; an unsubscribed listener gets nothing", () => {
+    const { bus: b } = bus();
+    const notices: string[] = [];
+    const off = b.onControl((reason) => notices.push(reason));
+    b.release("reconcile");
+    expect(notices).toEqual([]);
+    b.hold();
+    b.release("reconcile");
+    off();
+    b.hold();
+    b.release("reconcile");
+    expect(notices).toEqual(["reconcile"]);
+  });
+
+  it("a throwing control listener does not keep the notice from the others", () => {
+    const { bus: b } = bus();
+    const notices: string[] = [];
+    b.onControl(() => {
+      throw new Error("socket mid-close");
+    });
+    b.onControl((reason) => notices.push(reason));
+    b.hold();
+    b.release("reconcile");
+    expect(notices).toEqual(["reconcile"]);
+  });
+});

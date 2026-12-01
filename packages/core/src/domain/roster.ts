@@ -1,9 +1,9 @@
 /**
  * The roster reducer (AD-25): one synchronous `apply(signal) -> Change[]` that alone defines
  * session state. It implements the arch-epic transition table's poll rows (P1–P9, X1, X2),
- * hook rows H1–H14 (story 1.5; H15 `SessionEnd` effects and tombstones arrive with story 1.7),
- * membership, the activity table, the Swttch registry's `holder` / `origin` (story 1.8), row R1
- * and removal, the roster window with its hourly sweep (story 1.9) and the `agentsPoll` /
+ * hook rows H1–H15 (story 1.5; H15 `SessionEnd` and its tombstone, story 1.7), membership,
+ * the activity table, the Swttch registry's `holder` / `origin` (story 1.8), row R1 and
+ * removal, the roster window with its hourly sweep (story 1.9) and the `agentsPoll` /
  * `swttch` / `history` / `lastHookAt` health.
  *
  * Rows and hooks whose `cwd` is under no registered root (and whose `sessionId` is unknown)
@@ -56,6 +56,23 @@ const RESTING_STATES: ReadonlySet<SessionState> = new Set(["idle", "asleep", "en
 const WORKING_STATES: ReadonlySet<SessionState> = new Set(["working", "waiting"]);
 /** `historyDays` default (arch-epic Config), as ms. */
 export const DEFAULT_HISTORY_MS = 90 * 24 * 3_600_000;
+const END_REASONS: ReadonlySet<string> = new Set<EndReason>([
+  "clear",
+  "resume",
+  "logout",
+  "prompt_input_exit",
+  "other",
+]);
+/** H15: late hooks (H4) and poll rows (P2) of an ended process are ignored this long. */
+export const END_TOMBSTONE_MS = 10_000;
+
+/**
+ * H15: the `SessionEnd` `reason` as an `EndReason`. The contract enum is closed, so a missing
+ * or unknown value is `other` (every value outside the ended set already means asleep).
+ */
+export function endReasonOf(reason: string | undefined): EndReason {
+  return reason !== undefined && END_REASONS.has(reason) ? (reason as EndReason) : "other";
+}
 
 /** An open tool call (H7), keyed by `tool_use_id` in `openTools`. */
 export interface OpenTool {
@@ -97,8 +114,11 @@ export interface RosterEntry {
   probeDeadCount: number;
   /** Monotonic time of the last hook that changed `state` or `waitingFor`. */
   lastStateHookMono: number;
-  /** Set by `SessionEnd` (story 1.7): late rows of that PID are ignored until `untilMono`. */
-  tombstone: { pid: number; untilMono: number } | null;
+  /**
+   * Set by `SessionEnd` (H15): until `untilMono`, late hooks are ignored (H4) and so are poll
+   * rows with `pid` (P2). A null `pid` (never known) still guards H4.
+   */
+  tombstone: { pid: number | null; untilMono: number } | null;
   /** Open tool calls by `tool_use_id` (memory only); the activity tool comes from here. */
   openTools: Map<string, OpenTool>;
   /** The last `CLOSED_TOOL_IDS_MAX` closed `tool_use_id`s. */
@@ -139,6 +159,8 @@ export interface RosterOptions {
   rosterWindowMs: number;
   /** `historyDays` as ms: the sweep drops not-live sessions older than this from memory. */
   historyMs?: number;
+  /** H15 tombstone length (`endTombstoneMs`, default 10 000). */
+  endTombstoneMs?: number;
   membership?: Membership;
   log?: Logger;
 }
@@ -398,6 +420,7 @@ export class Roster {
       if (
         entry.tombstone &&
         signal.startedAt.mono < entry.tombstone.untilMono &&
+        entry.tombstone.pid !== null &&
         row.pid === entry.tombstone.pid
       ) {
         continue;
@@ -558,7 +581,7 @@ export class Roster {
   // --- hooks -----------------------------------------------------------------------------
 
   /**
-   * One hook (rows H1–H14). Order: known session, else membership (an outside hook is dropped
+   * One hook (rows H1–H15). Order: known session, else membership (an outside hook is dropped
    * with no trace) → H1/H2 for `SessionStart` → the H3/H4/H5 guards → the event's row →
    * `lastActivityAt`/`lastHookAt`/title → activity. Every admitted hook yields `hookSeen`.
    */
@@ -589,7 +612,7 @@ export class Roster {
     return changes;
   }
 
-  /** H1–H14 for a session the hub knows (or just created); true when a poll is due soon. */
+  /** H1–H15 for a session the hub knows (or just created); true when a poll is due soon. */
   private hookRows(entry: RosterEntry, signal: HookSignal, created: boolean): boolean {
     const { record } = entry;
     const { event, meta, at } = signal;
@@ -619,7 +642,7 @@ export class Roster {
       }
       pollSoon = this.hookRow(entry, signal);
     }
-    // `SessionEnd` only marks activity until H15 (story 1.7).
+    // `SessionEnd` carries no title.
     const title = event === "SessionEnd" ? null : titleOf(meta.session_title);
     if (title !== null) record.title = title;
     record.lastActivityAt = now;
@@ -632,7 +655,7 @@ export class Roster {
     return pollSoon;
   }
 
-  /** H6–H14 on a live session; true when the row asks for a debounced poll. */
+  /** H6–H15 on a live session; true when the row asks for a debounced poll. */
   private hookRow(entry: RosterEntry, signal: HookSignal): boolean {
     const { record } = entry;
     const { meta, at } = signal;
@@ -707,10 +730,34 @@ export class Roster {
         entry.openTools.clear();
         this.setState(entry, "idle", null, now);
         return false;
+      case "SessionEnd": // H15
+        this.endProcess(entry, signal);
+        return false;
       case "SessionStart":
-      case "SessionEnd": // H15 (state effects) arrives with story 1.7.
         return false;
     }
+  }
+
+  /**
+   * H15: the process ended. Not live; `ended` for a clear/logout/exit reason, else `asleep`;
+   * open tools and the wait go with it; the PID is tombstoned for `endTombstoneMs` (monotonic).
+   * `holder` becomes `none` through `followRegistry` (not live is never held).
+   */
+  private endProcess(entry: RosterEntry, signal: HookSignal): void {
+    const { record } = entry;
+    const reason = endReasonOf(signal.meta.reason);
+    const pid = record.pid ?? signal.pid;
+    const now = signal.at.wall;
+    record.live = false;
+    record.endReason = reason;
+    entry.missCount = 0;
+    entry.probeDeadCount = 0;
+    entry.openTools.clear();
+    this.setState(entry, ENDED_REASONS.has(reason) ? "ended" : "asleep", null, now);
+    entry.tombstone = {
+      pid,
+      untilMono: signal.at.mono + (this.options.endTombstoneMs ?? END_TOMBSTONE_MS),
+    };
   }
 
   /** H1 / H3: a session first seen through a hook, live and idle, origin unknown until a row. */

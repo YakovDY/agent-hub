@@ -7,7 +7,7 @@
  *
  * 1. An asleep session (one turn, then exited) and a live idle one (one turn) are removed:
  *    accepted, `session.removed {user}`, gone from the snapshot, the live process still runs
- *    and both transcripts keep their SHA-256.
+ *    and the asleep transcript keeps its SHA-256 (the live one keeps its earlier bytes as a prefix).
  * 2. The core is killed and restarted; polls run; neither returns.
  * 3. History lists the asleep one as removed (title, `lastActivityAt`), not the live one.
  * 4. Resuming the asleep one (`--resume`) and a new turn in the live one bring both back
@@ -144,7 +144,18 @@ describe.skipIf(!ENABLED)("remove and history (harness, real claude)", { timeout
 
     const transcripts = [asleep, live].map((s) => transcriptPath(dir, s.sessionId));
     for (const path of transcripts) expect(existsSync(path), "transcript exists").toBe(true);
+    // The asleep transcript has no writer: it must keep its hash. The live CLI may still append
+    // its own records, so the live one must keep its earlier bytes as a prefix.
     const before = transcripts.map(sha256);
+    const liveBefore = readFileSync(transcripts[1] as string);
+    const untouched = (): void => {
+      expect(sha256(transcripts[0] as string)).toBe(before[0]);
+      const liveNow = readFileSync(transcripts[1] as string);
+      expect(
+        liveNow.subarray(0, liveBefore.length).equals(liveBefore),
+        "live transcript prefix",
+      ).toBe(true);
+    };
 
     // Criterion 1: remove both.
     const start = await snapshot();
@@ -170,7 +181,7 @@ describe.skipIf(!ENABLED)("remove and history (harness, real claude)", { timeout
     expect(ids).not.toContain(asleep.sessionId);
     expect(ids).not.toContain(live.sessionId);
     expect(live.running).toBe(true);
-    expect(transcripts.map(sha256)).toEqual(before);
+    untouched();
 
     // Criterion 3, first half: kill the core, restart it on the same home; polls bring nothing.
     await core.kill();
@@ -195,7 +206,7 @@ describe.skipIf(!ENABLED)("remove and history (harness, real claude)", { timeout
     expect(item?.title).toBeTruthy();
     expect(Date.parse(item?.lastActivityAt ?? "")).toBeGreaterThan(Date.now() - 3_600_000);
     expect(history.items.map((i) => i.sessionId)).not.toContain(live.sessionId);
-    expect(transcripts.map(sha256)).toEqual(before);
+    untouched();
 
     // Criterion 3, second half: resume the asleep one, start a turn in the live one.
     const resumed = HarnessSession.start({ cwd: dir, settingsPath, resume: asleep.sessionId });

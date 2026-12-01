@@ -197,6 +197,47 @@ describe("event socket", { timeout: 15_000 }, () => {
     gap.socket.ws.close();
   });
 
+  it("holds event frames during a reconcile and sends resync {reason: reconcile} at its end", async () => {
+    api = await createTestApi({ listen: true });
+    const mac = await signedIn(api);
+    const token = mac.token ?? "";
+    const { socket, ready } = await authed(api, token);
+
+    api.bus.hold();
+    api.bus.publish("project.updated", { held: 1 });
+    // A socket that authenticates while held gets ready (and its replay) as usual.
+    const late = await authed(api, token, { epoch: api.bus.epoch, seq: ready.seq });
+    expect(late.ready).toMatchObject({ seq: ready.seq + 1, replayed: 1 });
+    api.bus.publish("project.updated", { held: 2 });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    // Only the ready frame so far: no held event went out live.
+    expect(socket.frames).toEqual([ready]);
+
+    api.bus.release("reconcile");
+    const expected = {
+      op: "resync",
+      epoch: api.bus.epoch,
+      seq: ready.seq + 2,
+      reason: "reconcile",
+    };
+    expect(ResyncFrame.parse(await socket.next())).toEqual(expected);
+    expect(socket.frames).toEqual([ready, expected]);
+    const lateResync = await late.socket.next((f) => (f as { op?: string }).op === "resync");
+    expect(lateResync).toEqual(expected);
+    // The late socket: ready, its replay of the first held event, then the resync only.
+    expect(late.socket.frames).toEqual([
+      late.ready,
+      expect.objectContaining({ seq: ready.seq + 1, data: { held: 1 } }),
+      expected,
+    ]);
+
+    // Live delivery resumes after the release.
+    api.bus.publish("project.updated", { live: 3 });
+    expect(EventEnvelope.parse(await socket.next()).seq).toBe(ready.seq + 3);
+    socket.ws.close();
+    late.socket.ws.close();
+  });
+
   it("closes every socket of a revoked device with 4403 at once and tells the others", async () => {
     api = await createTestApi({ listen: true });
     const mac = await signedIn(api, "Mac");
