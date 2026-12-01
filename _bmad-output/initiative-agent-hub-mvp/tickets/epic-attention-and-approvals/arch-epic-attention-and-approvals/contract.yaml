@@ -128,7 +128,9 @@ components:
     AttentionKind:
       type: string
       enum: [permission, question]
-      description: "question = AskUserQuestion. Open enum."
+      description: >-
+        question = AskUserQuestion, or a poll-only wait the poll reports as waitingFor "input
+        needed" (channel none, empty questions, answered at its host; AD-50, AD-55). Open enum.
 
     AttentionState:
       type: string
@@ -159,7 +161,7 @@ components:
         projectId: { type: string }
         agentId: { type: [string, "null"], description: "Subagent id; null for the main agent." }
         kind: { $ref: "#/components/schemas/AttentionKind" }
-        toolName: { type: string, description: "Claude tool name (e.g. Bash, Edit, AskUserQuestion, mcp__x__y); 'unknown' for a poll-only request." }
+        toolName: { type: string, description: "Claude tool name (e.g. Bash, Edit, AskUserQuestion, mcp__x__y); for a poll-only request the last PreToolUse's tool, else 'unknown'." }
         toolUseId: { type: [string, "null"], description: "Null until matched (AD-50)." }
         state: { $ref: "#/components/schemas/AttentionState" }
         channel: { $ref: "#/components/schemas/AttentionChannel" }
@@ -194,7 +196,7 @@ components:
         cut: { type: boolean }
         questions:
           type: array
-          description: "kind=question only; empty otherwise."
+          description: "kind=question only; empty otherwise, and empty for a poll-only question (channel none)."
           items:
             type: object
             required: [question, header, multiSelect, options]

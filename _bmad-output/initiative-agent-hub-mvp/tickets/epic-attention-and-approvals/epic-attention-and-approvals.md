@@ -34,7 +34,7 @@ No agent waits unnoticed at the desk, and the user answers it in the hub or in P
 
 ## Requirements
 
-- R1 (parent R3; PRD E03 saved note 1; requirements.md R5): Highlight — every session that waits for the user is visibly marked in the sidebar and listed in one attention list (project, session, kind, waiting since), oldest first; kinds are permission prompt, question and input needed; a turn that ended in an error gets its own weaker mark. Met when a wait is marked ≤5 s after it starts and unmarked ≤5 s after it ends (OKR-4 Passable).
+- R1 (parent R3; PRD E03 saved note 1; requirements.md R5): Highlight — every session that waits for the user is visibly marked in the sidebar and listed in one attention list (project, session, kind, waiting since), oldest first; kinds are permission prompt and question, and a wait the poll reports as input needed with no open request is listed as a question answered at its own host (Claude Code reports an open AskUserQuestion as input needed); a turn that ended in an error gets its own weaker mark. Met when a wait is marked ≤5 s after it starts and unmarked ≤5 s after it ends (OKR-4 Passable).
 - R2 (parent R3; PRD E03 done-when; AD-10): Approve or deny — the user sees a waiting permission prompt (tool, its input shown as text, the subagent if any) and allows it once, or denies it with an optional message, in the hub, for hub-hosted sessions and for plugin-held or terminal sessions while the hub holds their prompt. Met when an allowed prompt runs its tool and a denied one does not, for a hub-hosted and a plugin-style session.
 - R3 (parent R3; PRD E03 saved note 1; spine deferred AskUserQuestion row; AD-10): Answer questions — a session's `AskUserQuestion` is shown with its questions and options in the hub beside the conversation view, and the options the user picks (or a typed answer) reach the agent as its answers. Met when the answer picked in the hub is what the agent continues with.
 - R4 (parent R3; INV-2; PRD E03 saved note 2; OKR-4): First answer wins — an answer given elsewhere (PhpStorm or the session's own prompt) clears the hub within 5 s; a hub answer to a request already resolved is refused as already resolved and never reaches the agent; between two hub interfaces the first answer wins. Met when a PhpStorm-style answer clears the hub ≤5 s and a late hub answer gets `already_resolved`.
@@ -65,9 +65,10 @@ No agent waits unnoticed at the desk, and the user answers it in the hub or in P
 - An agent waiting on a permission is highlighted, the user approves it in the hub, and an answer given in PhpStorm clears the hub within 5 s (PRD E03; OKR-4 Passable).
 - A question asked by a hub-hosted agent is answered in the hub and the agent continues with that answer; a hub answer to an already-resolved request is refused (INV-2).
 - A prompt left open across a core restart is still answerable afterwards, and no agent was answered or messaged by the hub on its own (INV-6).
-- The core records wait start, wait end and answer origin per attention request, and the weekly read shows the median wait and the hub's share of answers (OKR-1, OKR-2; AD-22); the median wait at the desk is read in the first week of use against ≤5 min (OKR-2 Passable).
-- Install then uninstall restore the user config, and doctor passes on the installed versions.
-- All of the above pass as a scripted end-to-end check on this Mac in agent-hub's own sandbox folder.
+- The core records wait start, wait end and answer origin per attention request, and the weekly read shows the median wait and the hub's share of answers (OKR-1, OKR-2; AD-22).
+- Install then uninstall restore the user config (a test against a temp `HOME`), and doctor passes on the installed versions.
+- The first four checks and doctor pass as a scripted end-to-end check on this Mac in agent-hub's own sandbox folder (a harness plays PhpStorm), and the user's one-time manual acceptance with a real PhpStorm session and the installed app passes.
+- At the epic's closure, after the first week of use, the user reads the median wait at the desk against ≤5 min (OKR-2 Passable) and the hub's share of approvals and answers (OKR-1), and the reading goes into Notes.
 
 ## Boundaries
 
@@ -91,16 +92,18 @@ No agent waits unnoticed at the desk, and the user answers it in the hub or in P
 
 ## Notes
 
-- Assumption: user decision 2026-12-01 (option a): permission prompts of hub-launched agents stay unanswerable until E03; E03 makes them answerable through the session-host channel (E02 AD-44 `permission.answer`).
-- Assumption: attention kinds follow E01: waits are `permission_prompt`, `question` and `input_needed`; the idle state after a finished turn is not a wait (E01 AD-33) and gets no highlight; an error end (`StopFailure`, or a host turn ended with an error other than interrupt) gets a weaker mark, not an attention request.
-- Assumption: "at the desk" for OKR-2 is approximated by waits that start while at least one paired interface is connected; the weekly read also shows all waits.
-- Assumption: "allow once" and "deny with message" are the hub's answers; Claude Code's own permission suggestions are offered only when they change nothing on disk (destination `session`); others are shown as "answer in PhpStorm".
-- Assumption: desktop notifications are shown by the hub's own Mac interface while it runs (no push service); push for closed windows and the phone stays with E06.
-- Assumption: no ux-epic (personal stakes); the attention list is a panel of the E01 sidebar, and questions open beside the E02 conversation view.
+- Decision: 2026-12-01 — permission prompts of hub-launched agents stay unanswerable until E03 (user, option a); E03 makes them answerable through the session-host channel (E02 AD-44 `permission.answer`). Recorded in docs/decisions.md, "User approvals during the E01 build".
+- Decision: 2026-12-01 — attention kinds and "at the desk" are as the E03 arch-epic states them: waits are `permission` and `question` requests, and a poll-only wait the poll reports as `input needed` is a `question` with no answer payload, answered at its host (architect, binding; AD-50, AD-55); the idle state after a finished turn is not a wait (E01 AD-33); an error end gets a weaker mark, not a request (AD-58); "at the desk" means at least one paired interface was connected when the wait opened, and the weekly read also shows all waits (AD-59).
+- Decision: 2026-12-01 — no ux-epic for E03 (personal stakes); the attention UI follows the sidebar and panel pattern of E01 and E02: the attention list is a panel of the E01 sidebar, and questions open beside the E02 conversation view.
+- Decision: 2026-12-01 — the first-week OKR-2 reading belongs to the epic's closure, not to story 6; story 6 does not stay open a week.
+- Decision: 2026-12-01 — OQ-E03-1 approved: the manual acceptance in story 6 may call the plugin route `answer_tool` once on agent-hub's own PhpStorm session, under the user's standing permission for project operations (docs/decisions.md, "User approvals during the E01 build").
 - Decision: 2026-12-01 — stories are sliced only after the E03 arch-epic settles the spine's deferred rows owned by E03 (hold timeout and expiry, `AskUserQuestion` in plugin sessions, desktop notifications), using the e03-probe spike.
 - Decision: 2026-12-01 — stories adopt the arch-epic's suggested slicing S1–S6 verbatim (headless run); E03 stories name the E01 and E02 stories they need in `after`.
-- Decision: 2026-12-01 — stories 1 → 2 → 3 → 4 form one serial lane (shared `domain/attention` and ingress); story 5 waits only on story 1 and may run beside 2–4; each story adds its own `NNNN-e03-*.sql` migration, numbered at merge.
+- Decision: 2026-12-01 — stories 1 → 2 → 3 → 4 form one serial lane (shared `domain/attention` and ingress); story 5 waits only on story 1 and may run beside 2–4. Files the parallel builds share: each story adds its own `NNNN-e03-*.sql` migration, numbered at merge; story 5's reducer rows A1–A3 sit in the same E01 reducer table as story 3's row P5′; story 5's error mark and the attention mark of stories 1–3 share the sidebar session row. Whichever merges second rebases onto the first.
 - Decision: 2026-12-01 — `plan_checkpoint` on story 2 (it changes the installed `PermissionRequest` hook for every Claude Code session on the Mac) and story 4 (first use of the plugin route `answer_tool`); story 6 is `hitl` for the user's manual acceptance.
-- Open question: may the manual acceptance of story 6 call the plugin route `answer_tool` once on agent-hub's own PhpStorm session (arch-epic OQ-E03-1)? Until the user says yes, that step is skipped and released plugin prompts show "answer in PhpStorm".
+- Decision: 2026-12-01 — story 4 also waits on E02 story 5 (`after` 2.5), beyond the arch-epic's S4 row: its `answer_tool` fallback reuses that story's plugin control-route client and fake route, and both change `adapters/swttch`.
+- Assumption: OQ-E03-3 (how a real PhpStorm chat shows a hook Claude Code cancelled at the 24 h expiry) stays an accepted, untested risk; the prompt itself stays answerable in PhpStorm (AD-52, probe a2).
+- Open question: OQ-E03-2 — should the Mac alert the user when every hub window is closed? Recommendation: no alert in E03 (AD-57 notifies only while the hub's Mac interface runs); revisit in E06 with push.
+- Open question: should the hub offer Claude Code's persistent "always allow" rules? Recommendation: offer only session-scope suggestions (AD-54); until the user decides, the Boundaries line on rules written into settings files stands.
 - Waits on epic-session-roster because: it needs E01's roster, hook shim, hook ingress, installer, doctor and core interface.
 - Waits on epic-steer-and-launch because: questions are answered in E02's conversation view and hub-hosted prompts through its session-host channel.

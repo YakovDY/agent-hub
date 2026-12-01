@@ -14,9 +14,9 @@ risk: medium
 
 ## Description
 
-The core records each request's wait, resolution and origin and shows them in the weekly read, doctor checks E03's signals, and the scripted end-to-end run plus the user's one-time manual acceptance prove the epic's Done when.
+The core records each request's wait, resolution and origin and shows them in the weekly read, doctor checks E03's signals, and the scripted end-to-end run plus the user's one-time manual acceptance prove the epic's Done when; the first-week reading is taken at the epic's closure, not in this story.
 
-It delivers AD-59 (metric events, `desk`, `WeeklyMetrics.attention`, `answers.byKind` approval and question), the rest of AD-60's doctor checks, `e2e/src/run-e03.ts`, and the manual checklist. The user runs the manual acceptance (a person does part of the work); the `answer_tool` step needs the user's approval (epic OQ-E03-1).
+It delivers AD-59 (metric events, `desk`, `WeeklyMetrics.attention`, `answers.byKind` approval and question), AD-60's hook-field doctor checks (story 2 owns the hold checks), `e2e/src/run-e03.ts`, and the manual checklist. The user runs the manual acceptance (a person does part of the work). It takes over the manual checks of story 2 (a live PhpStorm prompt allowed in the hub and one answered in PhpStorm; with the hub stopped, a PhpStorm chat shows no hook notice), story 4 (one released PhpStorm prompt answered through `answer_tool` closes the plugin's card, approved under epic OQ-E03-1) and story 5 (a notification and the Dock badge in the installed app).
 
 ## Requirements
 
@@ -35,7 +35,7 @@ It delivers AD-59 (metric events, `desk`, `WeeklyMetrics.attention`, `answers.by
    **When** `GET /api/v1/metrics/weekly` is read
    **Then** `attention` shows `count`, `medianMs`, `p90Ms`, `deskMedianMs`, `byKind`, `byResolution`, and `answers.byKind` has `approval` and `question` with hub and elsewhere counts; the `/metrics` view shows them.
 
-4. **Doctor** (R8; AD-60)
+4. **Doctor hook-field checks** (R8; AD-60)
    **Given** the installed versions
    **When** `agent-hub doctor` runs, and with `--fixture` holding a renamed `tool_input` or a `can_use_tool` fixture without `tool_use_id`
    **Then** it passes, then reports drift; a `capabilities` list without `answer_tool` is a warning naming E03.
@@ -43,22 +43,19 @@ It delivers AD-59 (metric events, `desk`, `WeeklyMetrics.attention`, `answers.by
 5. **End-to-end** (Done when; AD-60)
    **Given** `npm run e2e` on this Mac
    **When** the E03 steps 1–10 of the arch-epic run in `sandbox/e2e/`
-   **Then** all pass, the run uses ≤ about 10 short haiku-class turns, and `git status` of agent-hub is unchanged.
+   **Then** all pass, the run uses ≤ about 10 short haiku-class turns, and `git status` of agent-hub is unchanged
+   **And** the same `npm run e2e` runs the installer round-trip against a temp `HOME` (install writes the 86400 s `PermissionRequest` group, uninstall restores the settings file byte for byte); it is a test step, not a session step.
 
 6. **Manual acceptance** (Done when; hitl)
    **Given** `agent-hub install` with the 86400 s hold
-   **When** the user walks the arch-epic's manual acceptance list (PhpStorm prompt allowed in the hub, one answered in PhpStorm, a PhpStorm question answered in the hub, a desktop notification and badge in the installed PWA, and, with approval, one `answer_tool` answer after `launchctl kickstart -k`)
+   **When** the user walks the arch-epic's manual acceptance list (PhpStorm prompt allowed in the hub, one answered in PhpStorm, a PhpStorm question answered in the hub, a desktop notification and badge in the installed PWA, with the hub stopped no hook notice in a PhpStorm chat, and one `answer_tool` answer after `launchctl kickstart -k`, approved under OQ-E03-1)
    **Then** each step behaves as written, and the user records the result in the epic's Notes.
-
-7. **First week** (R7; OKR-2)
-   **Given** one week of use after install
-   **When** the user reads `/metrics`
-   **Then** the desk median wait is compared with ≤5 min (OKR-2 Passable) and the hub's share of approvals and answers with OKR-1, and the reading goes into the epic's Notes.
 
 ## Boundaries
 
 - Must not change: E01 `session.wait` episodes and E02 `answer.*` names (AD-33, AD-46).
 - Must not touch: registered client projects; the e2e runs only in `sandbox/e2e/`.
+- Must not include: the first-week OKR-2 reading; it is taken at the epic's closure (epic Notes).
 
 ## References
 

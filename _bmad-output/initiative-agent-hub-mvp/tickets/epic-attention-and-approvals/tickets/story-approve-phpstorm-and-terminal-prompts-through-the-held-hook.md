@@ -4,7 +4,7 @@ type: story
 title: "Approve PhpStorm and terminal prompts through the held hook"
 parent: epic-attention-and-approvals
 covers: [R1, R2, R4, R8]
-after: [1, '1.5', '1.6', '1.8']
+after: [1, '1.5', '1.6', '1.8', '1.11']
 refined: true
 hitl: false
 risk: high
@@ -45,28 +45,28 @@ It delivers the held `PermissionRequest` in the ingress (AD-52), the 86400 s hol
    **When** the core processes the close
    **Then** the request stays `open` with `channel: none` and `answerAt: terminal` (story 4 adds the plugin route); with the next poll showing no wait it becomes `answered_elsewhere`.
 
-6. **Poll-only waits** (R1; AD-50)
-   **Given** a session the poll shows `waiting`/`permission prompt` with no hook request (a hook that never reached the hub)
+6. **Poll-only waits** (R1; AD-50, AD-55)
+   **Given** a session the poll shows `waiting` with no hook request (a hook that never reached the hub), once with `waitingFor: "permission prompt"` and once with `waitingFor: "input needed"`
    **When** the poll is applied
-   **Then** a request opens with `channel: none`, `toolName` from the last `PreToolUse` or `unknown`, and resolves when the wait ends.
+   **Then** the first opens `kind: permission` with `channel: none`, `toolName` from the last `PreToolUse` or `unknown`; the second opens `kind: question` with `channel: none`, empty `questions`, `answerable: false` and `answerAt` naming the session's host, and `attention.answer` on it is rejected `422 not_answerable`; each resolves when the wait ends.
 
 7. **Hold settings installed** (R8; AD-52)
    **Given** a temp `HOME` with a settings file holding foreign hooks
    **When** `agent-hub install` runs, then `uninstall`
    **Then** the `PermissionRequest` group is `{type: command, command: "<shim> PermissionRequest 86400", timeout: 86400}` without `async`, the other groups are unchanged, and uninstall restores the file byte for byte.
 
-8. **Doctor** (R8; AD-60)
-   **Given** the installed block and the hook census
-   **When** `agent-hub doctor` runs, and again with a fixture whose `PermissionRequest` lacks `tool_input` or whose timeout is 600
-   **Then** it passes, then reports both as drift.
+8. **Doctor hold checks** (R8; AD-60)
+   **Given** the installed block
+   **When** `agent-hub doctor` runs, and again with `doctor --fixture` whose installed `PermissionRequest` entry has `timeout: 600` or `async: true`
+   **Then** it passes, then reports each as drift. The hook-field checks are story 6's.
 
 9. **Holder routing** (AD-10, AD-54)
    **Given** a hub-launched session (story 1) and a harness session at once
    **When** both raise prompts
-   **Then** only the harness prompt is held; the host session's hook gets `204` at once.
+   **Then** only the harness prompt is held; the host session's `PermissionRequest` hook gets `204` at once and opens no second request.
 
 10. **Verification**
-    Ingress tests against a fake shim cover holding, the decision bodies, release, client close, `attentionMaxHeld` and an opt-in 6-minute hold; unit tests cover matching (both orders, duplicates, subagents) and every AD-53 signal; the harness runs criteria 1–5 with real `claude -p` sessions in `sandbox/e2e/`.
+    Ingress tests against a fake shim cover holding, the decision bodies, release, client close, `attentionMaxHeld` and an opt-in 6-minute hold; unit tests cover matching (both orders, duplicates, subagents), every AD-53 signal and both poll-only kinds (criterion 6); the harness runs criteria 1–5 with real `claude -p` sessions in `sandbox/e2e/`.
 
 ## Constraints
 

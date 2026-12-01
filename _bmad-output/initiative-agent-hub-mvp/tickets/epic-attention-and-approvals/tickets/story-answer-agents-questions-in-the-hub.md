@@ -16,7 +16,7 @@ risk: medium
 
 An agent's AskUserQuestion shows with its options in the hub, beside its conversation, and the options the user picks or types reach the agent as its answers, for hub-launched and hook-held sessions alike.
 
-It delivers `kind: question` requests, the answer building of AD-55 for the host and hook channels, `invalid_answers`, the question form, the open request pinned in the E02 conversation view, and reducer row P5′.
+It builds on story 2's held hook: a question in a PhpStorm or terminal session reaches the hub as a held `PermissionRequest`. It delivers `kind: question` requests, the answer building of AD-55 for the host and hook channels, `invalid_answers`, the question form, the open request pinned in the E02 conversation view, and reducer row P5′.
 
 ## Requirements
 

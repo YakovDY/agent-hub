@@ -4,7 +4,7 @@ type: story
 title: "Prompts survive restart, wake and hook expiry"
 parent: epic-attention-and-approvals
 covers: [R5]
-after: [3, '1.7', '2.3']
+after: [3, '1.7', '2.3', '2.5']
 refined: true
 hitl: false
 risk: high
@@ -16,7 +16,7 @@ risk: high
 
 A prompt still waiting when the core restarts, the Mac wakes or the hook expires stays in the hub, answerable where a channel exists and otherwise showing where to answer, and the hub never answers on its own.
 
-It delivers the reload of persisted open requests before the reconcile's first poll, their re-classification (AD-56), `answerAt` for every holder, the host replay mapping, and the capability-gated plugin route `answer_tool` fallback. The live `answer_tool` check on agent-hub's own PhpStorm session needs the user's approval (epic OQ-E03-1) and is in story 6's manual acceptance.
+It delivers the reload of persisted open requests before the reconcile's first poll, their re-classification (AD-56), `answerAt` for every holder, the host replay mapping, and the capability-gated plugin route `answer_tool` fallback (reusing E02 story 5's control-route client and fake route). The live `answer_tool` check on agent-hub's own PhpStorm session is approved (epic Notes, OQ-E03-1) and is in story 6's manual acceptance.
 
 ## Requirements
 
@@ -43,7 +43,7 @@ It delivers the reload of persisted open requests before the reconcile's first p
 5. **Plugin route fallback** (R5; AD-56)
    **Given** a released request of a session with a fixture registry entry whose fake route lists `answer_tool`, and a known `toolUseId`
    **When** the user allows it in the hub
-   **Then** the fake route receives `{sessionId, action: "answer_tool", toolUseId, approved: true, updatedInput}` with `x-ccg-token`, and the request is `answered_in_hub`; without the capability, or with `pluginAnswerFallback: false`, it is `channel: none, answerAt: phpstorm`; a route error returns `channel_failed` and the request falls back to `answerAt: phpstorm`.
+   **Then** the fake route receives `{sessionId, action: "answer_tool", toolUseId, approved: true, updatedInput}` with `x-ccg-token`, and the request is `answered_in_hub`; without the capability, or with `pluginAnswerFallback: false`, it is `channel: none, answerAt: phpstorm`. Route errors follow `x-plugin-route-use`: a `404` makes the request `gone` after a registry rescan; a `409` returns `channel_failed` and the request is `open` again; any other error returns `channel_failed` and the request is `open` with `channel: none` and `answerAt: phpstorm`.
 
 6. **Gone while away** (R5; AD-56)
    **Given** a persisted open request whose session is no longer waiting or not live at the reconcile
@@ -79,4 +79,4 @@ It delivers the reload of persisted open requests before the reconcile's first p
 
 ## Notes
 
-- High risk: also check by hand that a real PhpStorm prompt answered through `answer_tool` closes the plugin's card (story 6 manual acceptance, with the user's approval).
+- High risk: also check by hand that a real PhpStorm prompt answered through `answer_tool` closes the plugin's card (story 6 manual acceptance, approved under OQ-E03-1).
