@@ -59,6 +59,17 @@ import {
   SessionState,
 } from "./sessions.ts";
 import { Snapshot } from "./snapshot.ts";
+import {
+  ConversationFrame,
+  ConversationItem,
+  ConversationItemKind,
+  ConversationOrigin,
+  ConversationPage,
+  SubagentStatus,
+  SubscribeFrame,
+  SubscriptionFrame,
+  UnsubscribeFrame,
+} from "./steer.ts";
 
 export { AdminPairingCode, AdminStatus } from "./admin.ts";
 export {
@@ -134,6 +145,21 @@ export {
   SessionState,
 } from "./sessions.ts";
 export { Snapshot } from "./snapshot.ts";
+export {
+  CONVERSATION_LIMITS,
+  CONVERSATION_PAGE_LIMIT,
+  ConversationFrame,
+  ConversationItem,
+  ConversationItemKind,
+  ConversationOrigin,
+  ConversationPage,
+  ConversationStreamFrame,
+  MAX_SUBSCRIPTIONS_PER_SOCKET,
+  SubagentStatus,
+  SubscribeFrame,
+  SubscriptionFrame,
+  UnsubscribeFrame,
+} from "./steer.ts";
 
 /** API version served under `/api/v1` and reported by `GET /api/meta`. */
 export const API_VERSION = 1;
@@ -201,4 +227,13 @@ export const v1Schemas = {
   ProjectHistory,
   SessionsRemove,
   SessionsRemoveAccepted,
+  ConversationItemKind,
+  ConversationOrigin,
+  SubagentStatus,
+  ConversationItem,
+  ConversationPage,
+  SubscribeFrame,
+  UnsubscribeFrame,
+  ConversationFrame,
+  SubscriptionFrame,
 };

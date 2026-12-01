@@ -5,7 +5,7 @@ import { fetchHistory } from "../api/history.ts";
 import { useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { relativeSince, useNow } from "../components/SessionRow.tsx";
-import { linkTo } from "../router.ts";
+import { linkTo, sessionPath } from "../router.ts";
 
 const HISTORY_ROUTE = /^\/projects\/([^/]+)\/history\/?$/;
 
@@ -41,8 +41,9 @@ export function absoluteTime(iso: string): string {
 }
 
 /**
- * The history list as the core sent it: title (else short id), relative cwd, last activity
- * relative and absolute, state, a "removed" tag; "load more" while there is a next page.
+ * The history list as the core sent it: title (else short id), an "Open" link to its
+ * conversation, relative cwd, last activity relative and absolute, state, a "removed" tag;
+ * "load more" while there is a next page.
  * Agent-supplied strings render as text only.
  */
 export function HistoryList({
@@ -69,6 +70,14 @@ export function HistoryList({
             data-state={item.state}
           >
             <span className="session-title">{item.title ?? item.sessionId.slice(0, 8)}</span>
+            <a
+              className="small row-action"
+              href={sessionPath(item.sessionId)}
+              onClick={linkTo(sessionPath(item.sessionId))}
+              aria-label={`Open ${item.title ?? item.sessionId.slice(0, 8)}`}
+            >
+              Open
+            </a>
             <span className="session-meta">
               <span className={`state-chip state-${item.state}`}>{item.state}</span>
               {item.removed && <span className="tag removed">removed</span>}{" "}

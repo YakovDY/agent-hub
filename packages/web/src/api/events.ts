@@ -1,6 +1,9 @@
 import {
+  type ClientFrame,
   CloseCodes,
   ControlFrame,
+  ConversationStreamFrame,
+  type ConversationStreamFrame as ConversationStreamFrameType,
   EventEnvelope,
   type EventEnvelope as EventEnvelopeType,
   type ReadyFrame,
@@ -54,7 +57,9 @@ function defaultBackoff(attempt: number): number {
 
 /**
  * The event stream client (AD-31): sends the `auth` frame (with `resume` from the store),
- * answers `ping` with `pong`, hands event envelopes and `ready`/`resync` to listeners.
+ * answers `ping` with `pong`, hands event envelopes and `ready`/`resync` to listeners, and
+ * (E02) sends `subscribe`/`unsubscribe` and hands `conversation`/`subscription` frames to their
+ * listeners. Subscriptions do not survive a reconnect: their owners resubscribe on `ready`.
  * 4401 → sign in again and reconnect; 4403 → the device was revoked: forget it; anything
  * else → reconnect with backoff.
  */
@@ -68,6 +73,7 @@ export class EventSocket {
   private deadTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly eventListeners = new Set<(event: EventEnvelopeType) => void>();
   private readonly controlListeners = new Set<(frame: ReadyFrame | ResyncFrame) => void>();
+  private readonly conversationListeners = new Set<(frame: ConversationStreamFrameType) => void>();
   private readonly statusListeners = new Set<() => void>();
   private readonly options: Required<EventSocketOptions>;
 
@@ -108,6 +114,23 @@ export class EventSocket {
     return () => {
       this.controlListeners.delete(listener);
     };
+  }
+
+  /** `conversation` and `subscription` frames (unsequenced; never part of the event order). */
+  onConversation(listener: (frame: ConversationStreamFrameType) => void): () => void {
+    this.conversationListeners.add(listener);
+    return () => {
+      this.conversationListeners.delete(listener);
+    };
+  }
+
+  /** Sends a client frame on the authenticated socket; false when it is not live now. */
+  send(frame: ClientFrame): boolean {
+    const ws = this.ws;
+    if (!ws || (this.status !== "live" && this.status !== "stale")) return false;
+    if (ws.readyState !== 1) return false;
+    ws.send(JSON.stringify(frame));
+    return true;
   }
 
   start(): void {
@@ -220,6 +243,11 @@ export class EventSocket {
       return;
     }
     this.sawFrame(ws);
+    const conversation = ConversationStreamFrame.safeParse(json);
+    if (conversation.success) {
+      for (const listener of this.conversationListeners) listener(conversation.data);
+      return;
+    }
     const event = EventEnvelope.safeParse(json);
     if (event.success) {
       for (const listener of this.eventListeners) listener(event.data);

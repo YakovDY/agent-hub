@@ -1,8 +1,29 @@
 import { describe, expect, it } from "vitest";
-import { filterFixtureRows } from "./fixture-filter.ts";
-import { onlyStep, parseClaudeVersion, withoutFirstPrompt } from "./record-fixtures.ts";
+import { filterFixtureRows, scrubPaths } from "./fixture-filter.ts";
+import { LOCAL_PATH, onlyStep, parseClaudeVersion, withoutFirstPrompt } from "./record-fixtures.ts";
 
 describe("record-fixtures helpers", () => {
+  it("replaces the sandbox, then the home folder, in every string of recorded messages", () => {
+    const messages = [
+      {
+        cwd: "/h/u/repo/sandbox/e2e/c",
+        message: { content: [{ type: "tool_use", input: { file_path: "/h/u/.claude/x" } }] },
+        n: 3,
+      },
+    ];
+    const scrubbed = scrubPaths(messages, "/h/u/repo/sandbox", "/h/u", (path) => path);
+    expect(scrubbed).toEqual([
+      {
+        cwd: "$SANDBOX/e2e/c",
+        message: { content: [{ type: "tool_use", input: { file_path: "$HOME/.claude/x" } }] },
+        n: 3,
+      },
+    ]);
+    expect(LOCAL_PATH.test("/Users/u/x")).toBe(true);
+    expect(LOCAL_PATH.test("$HOME/x")).toBe(false);
+    expect(onlyStep(["--only", "conversation"])).toBe("conversation");
+  });
+
   it("drops firstPrompt from SDK entries and keeps every other field", () => {
     const info = {
       sessionId: "s",

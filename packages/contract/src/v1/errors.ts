@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * Error codes the core sends in E01. The list is closed per endpoint but open on the
+ * Error codes the core sends (E01, plus E02's as they are built). The list is closed per endpoint but open on the
  * wire: clients treat an unknown code as a generic error.
  */
 export const ErrorCodes = {
@@ -31,6 +31,9 @@ export const ErrorCodes = {
   sessionActive: "session_active",
   commandIdReused: "command_id_reused",
   historyUnavailable: "history_unavailable",
+  // E02 additions (steer.ts).
+  transcriptUnavailable: "transcript_unavailable",
+  subagentNotFound: "subagent_not_found",
 } as const;
 export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];
 

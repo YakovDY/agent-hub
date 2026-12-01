@@ -200,4 +200,80 @@ export class HubClient {
       },
     };
   }
+
+  /**
+   * Opens the event socket for conversation frames (E02): every parsed frame with its
+   * arrival time, `send` for client frames (`subscribe`/`unsubscribe`), resolves after `ready`.
+   */
+  async frames(resume?: { epoch: string; seq: number }): Promise<FrameStream> {
+    const url = `${this.baseUrl.replace(/^http/, "ws")}/api/v1/events`;
+    const ws = new WebSocket(url);
+    const frames: Array<Record<string, unknown>> = [];
+    const receivedAt: number[] = [];
+    const waiters = new Set<() => void>();
+    let resolveReady: () => void = () => {};
+    const ready = new Promise<void>((resolve) => {
+      resolveReady = resolve;
+    });
+    const closed = new Promise<void>((resolve) => ws.addEventListener("close", () => resolve()));
+    ws.addEventListener("message", (message) => {
+      const frame = JSON.parse(String(message.data)) as Record<string, unknown>;
+      if (frame.op === "ready") resolveReady();
+      if (frame.op === "ping") ws.send(JSON.stringify({ op: "pong" }));
+      frames.push(frame);
+      receivedAt.push(Date.now());
+      for (const waiter of [...waiters]) waiter();
+    });
+    await new Promise<void>((resolve, reject) => {
+      ws.addEventListener("open", () => resolve());
+      ws.addEventListener("error", () => reject(new Error("event socket error")));
+    });
+    ws.send(JSON.stringify({ op: "auth", token: this.token, ...(resume ? { resume } : {}) }));
+    await ready;
+    return {
+      frames,
+      receivedAt,
+      send(frame) {
+        ws.send(JSON.stringify(frame));
+      },
+      waitFor(predicate, ms, from = 0) {
+        const find = () => frames.slice(from).find(predicate);
+        const found = find();
+        if (found) return Promise.resolve(found);
+        return new Promise((resolve, reject) => {
+          const check = () => {
+            const hit = find();
+            if (!hit) return;
+            clearTimeout(timer);
+            waiters.delete(check);
+            resolve(hit);
+          };
+          const timer = setTimeout(() => {
+            waiters.delete(check);
+            reject(new Error(`no matching frame within ${ms} ms`));
+          }, ms);
+          waiters.add(check);
+        });
+      },
+      async close() {
+        ws.close();
+        await closed;
+      },
+    };
+  }
+}
+
+export interface FrameStream {
+  /** Every frame received (control, event and conversation frames), in order. */
+  frames: Array<Record<string, unknown>>;
+  /** `Date.now()` when each of `frames` arrived (same index). */
+  receivedAt: number[];
+  send(frame: Record<string, unknown>): void;
+  /** The first frame from index `from` on (already received or later) matching `predicate`. */
+  waitFor(
+    predicate: (frame: Record<string, unknown>) => boolean,
+    ms: number,
+    from?: number,
+  ): Promise<Record<string, unknown>>;
+  close(): Promise<void>;
 }
