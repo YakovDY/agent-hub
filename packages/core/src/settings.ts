@@ -25,6 +25,8 @@ export interface HomePaths {
   config: string;
   lock: string;
   hookUrl: string;
+  /** Local admin socket for the CLI (AD-29): HTTP over a Unix socket, mode 0600. */
+  adminSock: string;
   db: string;
   logs: string;
   backup: string;
@@ -58,6 +60,7 @@ export function homePaths(home: string): HomePaths {
     config: join(home, "config.json"),
     lock: join(home, "core.lock"),
     hookUrl: join(home, "hook.url"),
+    adminSock: join(home, "admin.sock"),
     db: join(home, "hub.db"),
     logs: join(home, "logs"),
     backup: join(home, "backup"),

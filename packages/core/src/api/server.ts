@@ -3,9 +3,18 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ErrorCodes, type Meta } from "@agent-hub/contract";
 import fastifyStatic from "@fastify/static";
+import fastifyWebsocket from "@fastify/websocket";
 import Fastify, { type FastifyInstance } from "fastify";
+import type { EventBus } from "../events/bus.ts";
 import type { Logger } from "../log.ts";
+import type { Db } from "../store/db.ts";
+import type { AuthState } from "./auth/state.ts";
+import { registerAuthRoutes } from "./auth-routes.ts";
+import { registerDeviceCommands } from "./commands.ts";
+import { registerDeviceRoutes } from "./devices-routes.ts";
 import { ApiError, installErrorHandling, isApiPath } from "./errors.ts";
+import { registerEventsSocket, WS_MAX_PAYLOAD_BYTES, type WsTimings } from "./events-socket.ts";
+import { installHostGuard } from "./host-guard.ts";
 
 /** Request bodies above this are refused with 400 `bad_request` (arch-epic Limits). */
 export const BODY_LIMIT_BYTES = 64 * 1024;
@@ -18,6 +27,15 @@ export interface ApiContext {
   log: Logger;
   /** Built web client; when it has no `index.html`, non-`/api` paths answer 503. */
   webDist?: string;
+  db: Db;
+  bus: EventBus;
+  /** Codes, nonces, tokens, rate buckets, sockets and revocation (one object, AD-30). */
+  auth: AuthState;
+  /** The bound API port (a getter: tests listen on port 0). */
+  apiPort: () => number;
+  /** `config.allowedHosts`, added to `localhost:<apiPort>` and `127.0.0.1:<apiPort>`. */
+  allowedHosts: readonly string[];
+  wsTimings?: Partial<WsTimings>;
 }
 
 /** Files that must be revalidated on every load so a new build is picked up. */
@@ -63,6 +81,14 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   // requests that still arrive while closing are served normally instead.
   const app = Fastify({ logger: false, bodyLimit: BODY_LIMIT_BYTES, return503OnClosing: false });
   installErrorHandling(app, ctx.log);
+  app.decorateRequest("deviceId", null);
+
+  // The plugin's own `onRequest` only marks upgrade requests (so a refused upgrade's socket is
+  // destroyed after the error answer); it must run before any check that can refuse one.
+  await app.register(fastifyWebsocket, { options: { maxPayload: WS_MAX_PAYLOAD_BYTES } });
+
+  // First check of all: the Host check (and the 127.0.0.1 HTML redirect) for every request.
+  installHostGuard(app, { apiPort: ctx.apiPort, allowedHosts: ctx.allowedHosts });
 
   // A declared length is refused before any routing, for every method and path.
   app.addHook("onRequest", async (request) => {
@@ -73,6 +99,11 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   });
 
   app.get("/api/meta", async () => ctx.meta());
+
+  registerAuthRoutes(app, ctx);
+  registerDeviceRoutes(app, ctx);
+  registerDeviceCommands(app, ctx);
+  registerEventsSocket(app, ctx);
 
   const webDist = ctx.webDist ?? DEFAULT_WEB_DIST;
   const webBuilt = existsSync(join(webDist, "index.html"));
@@ -96,7 +127,8 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   app.setNotFoundHandler(async (request, reply) => {
     // Unrouted requests skip body parsing, so a streamed body (no declared length) is
     // measured here: over the cap it is 400 `bad_request` on every path, like a declared one.
-    if (await bodyExceedsLimit(request.raw)) {
+    // An upgrade request has no body stream to wait for.
+    if (request.raw.headers.upgrade === undefined && (await bodyExceedsLimit(request.raw))) {
       throw new ApiError(400, ErrorCodes.badRequest, "Request body exceeds 64 KiB.");
     }
     if (isApiPath(request.url)) {

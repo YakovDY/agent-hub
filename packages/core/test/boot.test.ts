@@ -323,6 +323,22 @@ describe("agent-hub-core boot (real process)", { timeout: 30_000 }, () => {
     expect(await canBind(BASE_HOOK + offset)).toBe(true);
   });
 
+  it("exits non-zero when admin.sock is a regular file, keeping the file and removing the lock", async () => {
+    mkdirSync(home, { recursive: true });
+    const sockPath = join(home, "admin.sock");
+    writeFileSync(sockPath, "not a socket");
+    const core = launch();
+    const code = await withTimeout(core.exit, 10_000, "core exit");
+    expect(code).toBe(1);
+    expect(readFileSync(sockPath, "utf8")).toBe("not a socket");
+    expect(existsSync(join(home, "core.lock"))).toBe(false);
+    expect(readLogLines(home)).toContainEqual(
+      expect.objectContaining({ event: "admin_bind_failed" }),
+    );
+    expect(await canBind(BASE_API + offset)).toBe(true);
+    expect(await canBind(BASE_HOOK + offset)).toBe(true);
+  });
+
   it("exits 78 on a store newer than the code and leaves it unchanged", async () => {
     mkdirSync(home, { recursive: true });
     const dbPath = join(home, "hub.db");

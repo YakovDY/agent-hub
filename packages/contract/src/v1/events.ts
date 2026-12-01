@@ -1,0 +1,89 @@
+import { z } from "zod";
+import { Time } from "./common.ts";
+import { Device } from "./devices.ts";
+import { Epoch } from "./meta.ts";
+
+/** Event frame on `GET /api/v1/events` (AD-11, AD-31). `seq` is +1 per event within an epoch. */
+export const EventEnvelope = z.object({
+  epoch: Epoch,
+  seq: z.number().int().min(1),
+  type: z.string(),
+  at: Time,
+  data: z.record(z.string(), z.unknown()),
+});
+export type EventEnvelope = z.infer<typeof EventEnvelope>;
+
+export const EventTypes = {
+  devicePaired: "device.paired",
+  deviceRevoked: "device.revoked",
+} as const;
+export type EventType = (typeof EventTypes)[keyof typeof EventTypes];
+
+/** `device.paired`: `device.current` is always false (broadcast). */
+export const DevicePairedData = z.object({
+  device: Device,
+});
+export type DevicePairedData = z.infer<typeof DevicePairedData>;
+
+export const DeviceRevokedData = z.object({
+  deviceId: z.string(),
+});
+export type DeviceRevokedData = z.infer<typeof DeviceRevokedData>;
+
+/** Client to core. The first frame, within 5 s of connect, is `auth`; later only ping/pong. */
+export const AuthFrame = z.object({
+  op: z.literal("auth"),
+  token: z.string(),
+  resume: z
+    .object({
+      epoch: z.string(),
+      seq: z.number().int(),
+    })
+    .optional(),
+});
+export type AuthFrame = z.infer<typeof AuthFrame>;
+
+export const ClientFrame = z.discriminatedUnion("op", [
+  AuthFrame,
+  z.object({ op: z.literal("ping") }),
+  z.object({ op: z.literal("pong") }),
+]);
+export type ClientFrame = z.infer<typeof ClientFrame>;
+
+/** Core to client, besides event envelopes. Control frames carry `op` and no sequence. */
+export const ReadyFrame = z.object({
+  op: z.literal("ready"),
+  epoch: z.string(),
+  seq: z.number().int(),
+  replayed: z.number().int(),
+});
+export type ReadyFrame = z.infer<typeof ReadyFrame>;
+
+export const ResyncFrame = z.object({
+  op: z.literal("resync"),
+  epoch: z.string(),
+  seq: z.number().int(),
+  reason: z.enum(["epoch_changed", "gap", "reconcile"]),
+});
+export type ResyncFrame = z.infer<typeof ResyncFrame>;
+
+export const ControlFrame = z.discriminatedUnion("op", [
+  ReadyFrame,
+  ResyncFrame,
+  z.object({ op: z.literal("ping") }),
+  z.object({ op: z.literal("pong") }),
+]);
+export type ControlFrame = z.infer<typeof ControlFrame>;
+
+/** WebSocket close codes of the event stream (AD-31). */
+export const CloseCodes = {
+  /** No valid token in the first frame, or the token reached its end: sign in again. */
+  unauthenticated: 4401,
+  /** The device was revoked. */
+  revoked: 4403,
+  /** No auth frame within 5 s, or no client frame for 60 s. */
+  timeout: 4408,
+  /** More than 1 MiB buffered for this client. */
+  slowConsumer: 4429,
+} as const;
+export type CloseCode = (typeof CloseCodes)[keyof typeof CloseCodes];

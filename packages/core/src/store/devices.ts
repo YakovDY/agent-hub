@@ -1,0 +1,88 @@
+import { type Device, type PublicKeyJwk, toTime } from "@agent-hub/contract";
+import type { Db } from "./db.ts";
+
+export interface DeviceRow {
+  id: string;
+  name: string;
+  publicKeyJwk: PublicKeyJwk;
+  thumbprint: string;
+  createdAt: number;
+  lastSeenAt: number | null;
+}
+
+interface RawDeviceRow {
+  id: string;
+  name: string;
+  public_key_jwk: string;
+  key_thumbprint: string;
+  created_at: number;
+  last_seen_at: number | null;
+}
+
+function fromRaw(raw: RawDeviceRow): DeviceRow {
+  return {
+    id: raw.id,
+    name: raw.name,
+    publicKeyJwk: JSON.parse(raw.public_key_jwk) as PublicKeyJwk,
+    thumbprint: raw.key_thumbprint,
+    createdAt: raw.created_at,
+    lastSeenAt: raw.last_seen_at,
+  };
+}
+
+/** The wire `Device`; `current` only for the calling device in HTTP responses. */
+export function toWireDevice(row: DeviceRow, current: boolean): Device {
+  return {
+    deviceId: row.id,
+    name: row.name,
+    createdAt: toTime(row.createdAt),
+    lastSeenAt: row.lastSeenAt === null ? null : toTime(row.lastSeenAt),
+    current,
+  };
+}
+
+export function insertDevice(db: Db, row: DeviceRow): void {
+  db.prepare(
+    "INSERT INTO devices (id, name, public_key_jwk, key_thumbprint, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)",
+  ).run(
+    row.id,
+    row.name,
+    JSON.stringify(row.publicKeyJwk),
+    row.thumbprint,
+    row.createdAt,
+    row.lastSeenAt,
+  );
+}
+
+export function getDevice(db: Db, id: string): DeviceRow | null {
+  const raw = db.prepare("SELECT * FROM devices WHERE id = ?").get(id) as RawDeviceRow | undefined;
+  return raw ? fromRaw(raw) : null;
+}
+
+export function getDeviceByThumbprint(db: Db, thumbprint: string): DeviceRow | null {
+  const raw = db.prepare("SELECT * FROM devices WHERE key_thumbprint = ?").get(thumbprint) as
+    | RawDeviceRow
+    | undefined;
+  return raw ? fromRaw(raw) : null;
+}
+
+/** All devices, oldest first. */
+export function listDevices(db: Db): DeviceRow[] {
+  return (
+    db.prepare("SELECT * FROM devices ORDER BY created_at, id").all() as unknown as RawDeviceRow[]
+  ).map(fromRaw);
+}
+
+export function touchDeviceLastSeen(db: Db, id: string, at: number): void {
+  db.prepare("UPDATE devices SET last_seen_at = ? WHERE id = ?").run(at, id);
+}
+
+/** True when a row was deleted. */
+export function deleteDevice(db: Db, id: string): boolean {
+  return Number(db.prepare("DELETE FROM devices WHERE id = ?").run(id).changes) > 0;
+}
+
+export function countRows(db: Db, table: "devices" | "projects" | "sessions"): number {
+  const row = db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number };
+  return row.n;
+}

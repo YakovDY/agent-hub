@@ -1,0 +1,80 @@
+import { type FormEvent, useState } from "react";
+import { ApiError, NetworkError } from "../api/client.ts";
+import { session } from "../auth/session.ts";
+import { navigate } from "../router.ts";
+
+const ERROR_TEXT: Record<string, string> = {
+  pairing_code_invalid: "This code is not valid. Run `agent-hub pair` for a new one.",
+  pairing_code_expired: "This code has expired. Run `agent-hub pair` for a new one.",
+  pairing_locked: "Too many wrong tries. Run `agent-hub pair` for a new code.",
+  rate_limited: "Too many attempts. Wait a minute and try again.",
+  key_invalid: "The core refused this browser's key. Reload the page and try again.",
+  bad_request: "Check the code and the device name (1 to 64 characters).",
+};
+
+function codeFromHash(): string {
+  const params = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+  return params.get("code") ?? "";
+}
+
+function errorText(error: unknown): string {
+  if (error instanceof ApiError) return ERROR_TEXT[error.code] ?? `Pairing failed (${error.code}).`;
+  if (error instanceof NetworkError) return "The core is not reachable.";
+  return "Pairing failed.";
+}
+
+/** `/pair`: code from `#code=` or typed, device name (default "Mac sidebar"), Pair. */
+export function PairPage() {
+  const [code, setCode] = useState(codeFromHash);
+  const [name, setName] = useState("Mac sidebar");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await session.pair(code.trim(), name.trim());
+      navigate("/", { replace: true });
+    } catch (failure) {
+      setError(errorText(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section>
+      <h2>Pair this browser</h2>
+      <p className="muted">
+        Run <code>agent-hub pair</code> in the Mac terminal and open its link, or type its code.
+      </p>
+      <form className="form" onSubmit={onSubmit}>
+        <label>
+          Pairing code
+          <input
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            placeholder="K7QM-2XRT"
+            autoComplete="off"
+            spellCheck={false}
+            required
+          />
+        </label>
+        <label>
+          Device name
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={64} required />
+        </label>
+        <button type="submit" disabled={busy || code.trim() === "" || name.trim() === ""}>
+          {busy ? "Pairing…" : "Pair"}
+        </button>
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+      </form>
+    </section>
+  );
+}

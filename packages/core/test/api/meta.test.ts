@@ -4,18 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { ErrorEnvelope, Meta } from "@agent-hub/contract";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, InjectOptions } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildApi } from "../../src/api/server.ts";
-import { createLogger } from "../../src/log.ts";
-
-const META: Meta = {
-  apiVersion: 1,
-  minClientVersion: "0.1.0",
-  coreVersion: "0.1.0",
-  epoch: "ep_01J9Z3K5V7X8Y9Z0A1B2C3D4E5",
-};
-const log = createLogger({ dir: null, stderr: () => {} });
+import { createTestApi, META, type TestApi } from "../support/api.ts";
 
 function expectNoCors(headers: Record<string, unknown>): void {
   expect(Object.keys(headers).filter((name) => name.startsWith("access-control-"))).toEqual([]);
@@ -31,6 +22,17 @@ describe("interface API basics", () => {
   let dir: string;
   let webDist: string;
   let app: FastifyInstance;
+  let api: TestApi | undefined;
+
+  async function build(dist: string, listen = false): Promise<FastifyInstance> {
+    api = await createTestApi({ webDist: dist, listen });
+    return api.app;
+  }
+
+  /** `inject` with the allowed Host (it defaults to `localhost:80`, which the guard refuses). */
+  function inject(options: InjectOptions) {
+    return app.inject({ ...options, headers: { host: api?.host ?? "", ...options.headers } });
+  }
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "agent-hub-api-"));
@@ -42,13 +44,14 @@ describe("interface API basics", () => {
     writeFileSync(join(webDist, "icons", "icon-192.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
   });
   afterEach(async () => {
-    await app?.close();
+    await api?.close();
+    api = undefined;
     rmSync(dir, { recursive: true, force: true });
   });
 
   it("serves GET /api/meta matching the contract, without CORS headers", async () => {
-    app = await buildApi({ meta: () => META, log, webDist });
-    const response = await app.inject({
+    app = await build(webDist);
+    const response = await inject({
       method: "GET",
       url: "/api/meta",
       headers: { origin: "http://evil.example" },
@@ -59,14 +62,14 @@ describe("interface API basics", () => {
   });
 
   it("answers an unknown /api path with the not_found envelope", async () => {
-    app = await buildApi({ meta: () => META, log, webDist });
+    app = await build(webDist);
     for (const [method, url] of [
       ["GET", "/api/nope"],
       ["GET", "/api"],
       ["POST", "/api/v1/snapshot"],
       ["DELETE", "/api/meta"],
     ] as const) {
-      const response = await app.inject({ method, url });
+      const response = await inject({ method, url });
       expect(response.statusCode, `${method} ${url}`).toBe(404);
       expectEnvelope(response.body, "not_found");
       expectNoCors(response.headers);
@@ -74,10 +77,10 @@ describe("interface API basics", () => {
   });
 
   it("refuses a declared body over 64 KiB with bad_request", async () => {
-    app = await buildApi({ meta: () => META, log, webDist });
+    app = await build(webDist);
     const big = JSON.stringify({ x: "a".repeat(70 * 1024) });
     for (const url of ["/api/meta", "/api/nope", "/anything"]) {
-      const response = await app.inject({
+      const response = await inject({
         method: "POST",
         url,
         payload: big,
@@ -89,7 +92,7 @@ describe("interface API basics", () => {
   });
 
   it("maps framework 4xx to bad_request (streamed body, bad JSON) and 5xx to internal", async () => {
-    app = await buildApi({ meta: () => META, log, webDist });
+    app = await build(webDist);
     app.post("/api/test-echo", async (request) => ({ ok: request.body !== undefined }));
     app.get("/api/test-throw", async () => {
       throw new Error("boom");
@@ -99,7 +102,7 @@ describe("interface API basics", () => {
       declaredLengths.push(request.headers["content-length"]);
     });
 
-    const streamed = await app.inject({
+    const streamed = await inject({
       method: "POST",
       url: "/api/test-echo",
       payload: Readable.from([Buffer.alloc(40 * 1024, 97), Buffer.alloc(40 * 1024, 97)]),
@@ -109,7 +112,7 @@ describe("interface API basics", () => {
     expect(streamed.statusCode).toBe(400);
     expectEnvelope(streamed.body, "bad_request");
 
-    const streamedUnknown = await app.inject({
+    const streamedUnknown = await inject({
       method: "POST",
       url: "/api/nope",
       payload: Readable.from([Buffer.alloc(40 * 1024, 97), Buffer.alloc(40 * 1024, 97)]),
@@ -118,11 +121,11 @@ describe("interface API basics", () => {
     expect(streamedUnknown.statusCode).toBe(400);
     expectEnvelope(streamedUnknown.body, "bad_request");
 
-    const smallUnknown = await app.inject({ method: "POST", url: "/api/nope", payload: { a: 1 } });
+    const smallUnknown = await inject({ method: "POST", url: "/api/nope", payload: { a: 1 } });
     expect(smallUnknown.statusCode).toBe(404);
     expectEnvelope(smallUnknown.body, "not_found");
 
-    const badJson = await app.inject({
+    const badJson = await inject({
       method: "POST",
       url: "/api/test-echo",
       payload: "{nope",
@@ -131,19 +134,17 @@ describe("interface API basics", () => {
     expect(badJson.statusCode).toBe(400);
     expectEnvelope(badJson.body, "bad_request");
 
-    const small = await app.inject({ method: "POST", url: "/api/test-echo", payload: { a: 1 } });
+    const small = await inject({ method: "POST", url: "/api/test-echo", payload: { a: 1 } });
     expect(small.statusCode).toBe(200);
 
-    const thrown = await app.inject({ method: "GET", url: "/api/test-throw" });
+    const thrown = await inject({ method: "GET", url: "/api/test-throw" });
     expect(thrown.statusCode).toBe(500);
     expectEnvelope(thrown.body, "internal");
   });
 
   it("refuses a long streamed body as soon as it passes the cap, over a real socket", async () => {
-    app = await buildApi({ meta: () => META, log, webDist });
-    await app.listen({ port: 0, host: "127.0.0.1" });
-    const address = app.server.address();
-    const port = typeof address === "object" && address ? address.port : 0;
+    app = await build(webDist, true);
+    const port = api?.port() ?? 0;
 
     const total = 1000; // 64 MiB if fully sent; the answer must come long before that
     let written = 0;
@@ -187,32 +188,32 @@ describe("interface API basics", () => {
   });
 
   it("serves the web shell with an SPA fallback and the PWA files as files", async () => {
-    app = await buildApi({ meta: () => META, log, webDist });
+    app = await build(webDist);
     for (const url of ["/", "/projects/prj_1/history", "/settings"]) {
-      const response = await app.inject({ method: "GET", url });
+      const response = await inject({ method: "GET", url });
       expect(response.statusCode, url).toBe(200);
       expect(response.headers["content-type"]).toMatch(/text\/html/);
       expect(response.body).toContain("<title>agent-hub</title>");
       expectNoCors(response.headers);
     }
-    const manifest = await app.inject({ method: "GET", url: "/manifest.webmanifest" });
+    const manifest = await inject({ method: "GET", url: "/manifest.webmanifest" });
     expect(manifest.statusCode).toBe(200);
     expect(manifest.json()).toEqual({ name: "agent-hub" });
-    const sw = await app.inject({ method: "GET", url: "/sw.js" });
+    const sw = await inject({ method: "GET", url: "/sw.js" });
     expect(sw.statusCode).toBe(200);
     expect(sw.headers["content-type"]).toMatch(/javascript/);
     expect(sw.headers["cache-control"]).toBe("no-cache");
-    const icon = await app.inject({ method: "GET", url: "/icons/icon-192.png" });
+    const icon = await inject({ method: "GET", url: "/icons/icon-192.png" });
     expect(icon.statusCode).toBe(200);
     expect(icon.headers["content-type"]).toBe("image/png");
 
     for (const url of ["/assets/index-oldhash.js", "/icons/icon-193.png", "/settings/x.css?v=1"]) {
-      const missing = await app.inject({ method: "GET", url });
+      const missing = await inject({ method: "GET", url });
       expect(missing.statusCode, url).toBe(404);
       expect(missing.body).not.toContain("<title>agent-hub</title>");
     }
 
-    const api = await app.inject({ method: "GET", url: "/api/nope" });
+    const api = await inject({ method: "GET", url: "/api/nope" });
     expect(api.statusCode).toBe(404);
     expectEnvelope(api.body, "not_found");
   });
@@ -220,35 +221,35 @@ describe("interface API basics", () => {
   it("serves a web build made while the core runs: new shell and its new hashed assets", async () => {
     mkdirSync(join(webDist, "assets"));
     writeFileSync(join(webDist, "assets", "index-old.js"), "old");
-    app = await buildApi({ meta: () => META, log, webDist });
+    app = await build(webDist);
     // `vite build` empties dist and writes new hashed names.
     rmSync(join(webDist, "assets"), { recursive: true });
     mkdirSync(join(webDist, "assets"));
     writeFileSync(join(webDist, "assets", "index-new.js"), "new");
     writeFileSync(join(webDist, "index.html"), "<!doctype html><title>agent-hub</title>new");
 
-    const shell = await app.inject({ method: "GET", url: "/" });
+    const shell = await inject({ method: "GET", url: "/" });
     expect(shell.statusCode).toBe(200);
     expect(shell.body).toContain("new");
     expect(shell.headers["cache-control"]).toBe("no-cache");
-    const asset = await app.inject({ method: "GET", url: "/assets/index-new.js" });
+    const asset = await inject({ method: "GET", url: "/assets/index-new.js" });
     expect(asset.statusCode).toBe(200);
     expect(asset.body).toBe("new");
-    const gone = await app.inject({ method: "GET", url: "/assets/index-old.js" });
+    const gone = await inject({ method: "GET", url: "/assets/index-old.js" });
     expect(gone.statusCode).toBe(404);
     for (const url of ["/assets", "/assets/"]) {
-      const dirPath = await app.inject({ method: "GET", url });
+      const dirPath = await inject({ method: "GET", url });
       expect(dirPath.statusCode, url).toBe(200);
       expect(dirPath.body, url).toContain("<title>agent-hub</title>");
     }
   });
 
   it("answers 503 for web paths when the client is not built, and still serves /api/meta", async () => {
-    app = await buildApi({ meta: () => META, log, webDist: join(dir, "missing") });
-    const page = await app.inject({ method: "GET", url: "/" });
+    app = await build(join(dir, "missing"));
+    const page = await inject({ method: "GET", url: "/" });
     expect(page.statusCode).toBe(503);
     expect(page.headers["content-type"]).toMatch(/text\/plain/);
-    const meta = await app.inject({ method: "GET", url: "/api/meta" });
+    const meta = await inject({ method: "GET", url: "/api/meta" });
     expect(meta.statusCode).toBe(200);
   });
 });

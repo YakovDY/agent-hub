@@ -1,7 +1,78 @@
+import { z } from "zod";
+import {
+  CommandAccepted,
+  CommandBase,
+  CommandRejected,
+  DevicesCreatePairingCode,
+  DevicesCreatePairingCodeAccepted,
+  DevicesRevoke,
+  DevicesRevokeAccepted,
+} from "./commands.ts";
+import { CommandId, DeviceId, Time } from "./common.ts";
+import {
+  AuthChallengeRequest,
+  AuthChallengeResponse,
+  AuthTokenRequest,
+  AuthTokenResponse,
+  Device,
+  DevicesList,
+  PairingCode,
+  PairRequest,
+  PairResponse,
+  PublicKeyJwk,
+} from "./devices.ts";
 import { ErrorBody, ErrorEnvelope } from "./errors.ts";
+import {
+  ClientFrame,
+  ControlFrame,
+  DevicePairedData,
+  DeviceRevokedData,
+  EventEnvelope,
+} from "./events.ts";
 import { Meta } from "./meta.ts";
 
+export { AdminPairingCode, AdminStatus } from "./admin.ts";
+export {
+  CommandAccepted,
+  CommandBase,
+  type CommandName,
+  CommandNames,
+  CommandRejected,
+  DevicesCreatePairingCode,
+  DevicesCreatePairingCodeAccepted,
+  DevicesRevoke,
+  DevicesRevokeAccepted,
+} from "./commands.ts";
+export { CommandId, DeviceId, Time, toTime } from "./common.ts";
+export {
+  AuthChallengeRequest,
+  AuthChallengeResponse,
+  AuthTokenRequest,
+  AuthTokenResponse,
+  authChallengeMessage,
+  Device,
+  DeviceName,
+  DevicesList,
+  PairingCode,
+  PairRequest,
+  PairResponse,
+  PublicKeyJwk,
+} from "./devices.ts";
 export { ErrorBody, type ErrorCode, ErrorCodes, ErrorEnvelope } from "./errors.ts";
+export {
+  AuthFrame,
+  ClientFrame,
+  type CloseCode,
+  CloseCodes,
+  ControlFrame,
+  DevicePairedData,
+  DeviceRevokedData,
+  EventEnvelope,
+  type EventType,
+  EventTypes,
+  ReadyFrame,
+  ResyncFrame,
+} from "./events.ts";
 export { Epoch, Meta } from "./meta.ts";
 
 /** API version served under `/api/v1` and reported by `GET /api/meta`. */
@@ -9,10 +80,36 @@ export const API_VERSION = 1;
 
 /**
  * Every named v1 schema. `schema/v1.json` is generated from this map, and
- * `contract:check` rejects any non-additive change to it.
+ * `contract:check` rejects any non-additive change to it. The admin socket shapes
+ * (`AdminStatus`, `AdminPairingCode`) are deliberately not listed: they are not API v1.
  */
 export const v1Schemas = {
   Meta,
   ErrorBody,
   ErrorEnvelope,
+  Time,
+  DeviceId,
+  CommandId,
+  PublicKeyJwk,
+  Device,
+  PairingCode,
+  PairRequest,
+  PairResponse,
+  AuthChallengeRequest,
+  AuthChallengeResponse,
+  AuthTokenRequest,
+  AuthTokenResponse,
+  DevicesList,
+  CommandBase,
+  CommandAccepted: CommandAccepted(z.record(z.string(), z.unknown())),
+  CommandRejected,
+  DevicesCreatePairingCode,
+  DevicesCreatePairingCodeAccepted,
+  DevicesRevoke,
+  DevicesRevokeAccepted,
+  EventEnvelope,
+  DevicePairedData,
+  DeviceRevokedData,
+  ClientFrame,
+  ControlFrame,
 };

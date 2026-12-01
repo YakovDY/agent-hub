@@ -1,33 +1,67 @@
-import type { Meta } from "@agent-hub/contract";
-import { useEffect, useState } from "react";
-import { fetchMeta } from "./api/meta.ts";
+import { type ReactNode, useEffect } from "react";
+import { events, useSession } from "./app-state.ts";
+import { session } from "./auth/session.ts";
+import { HomePage } from "./pages/HomePage.tsx";
+import { PairPage } from "./pages/PairPage.tsx";
+import { SettingsPage } from "./pages/SettingsPage.tsx";
+import { navigate, usePath } from "./router.ts";
 
-type MetaState = { status: "loading" } | { status: "ready"; meta: Meta } | { status: "failed" };
-
-/** App shell: renders what the core reports, holds no hub logic (INV-1). */
+/** App shell: routes and session; renders what the core reports, holds no hub logic (INV-1). */
 export function App() {
-  const [state, setState] = useState<MetaState>({ status: "loading" });
+  const state = useSession();
+  const path = usePath();
+
+  // Unpaired → the pairing screen; paired → off it. The socket runs only while signed in.
+  useEffect(() => {
+    if (state.status === "unpaired" && path !== "/pair") navigate("/pair", { replace: true });
+    if (state.status === "ready" && path === "/pair") navigate("/", { replace: true });
+  }, [state.status, path]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    fetchMeta(controller.signal)
-      .then((meta) => setState({ status: "ready", meta }))
-      .catch(() => {
-        if (!controller.signal.aborted) setState({ status: "failed" });
-      });
-    return () => controller.abort();
-  }, []);
+    if (state.status === "ready") events.start();
+    if (state.status === "unpaired") events.stop();
+  }, [state.status]);
+
+  let content: ReactNode;
+  if (state.status === "loading") {
+    content = <p className="muted">Loading…</p>;
+  } else if (state.status === "unpaired") {
+    content = path === "/pair" ? <PairPage /> : null;
+  } else if (state.status === "signing-in") {
+    content = <p className="muted">Signing in as {state.deviceName}…</p>;
+  } else if (state.status === "failed") {
+    content = (
+      <>
+        <p className="error" role="alert">
+          {state.deviceName
+            ? `Signing in as ${state.deviceName} failed`
+            : "Loading this device failed"}{" "}
+          ({state.code}).
+        </p>
+        <button type="button" onClick={() => session.start()}>
+          Retry
+        </button>
+      </>
+    );
+  } else if (state.status === "offline") {
+    content = (
+      <>
+        <p className="error">The core is not reachable.</p>
+        <button type="button" onClick={() => session.start()}>
+          Retry
+        </button>
+      </>
+    );
+  } else if (path === "/settings") {
+    content = <SettingsPage />;
+  } else {
+    content = <HomePage device={state.device} />;
+  }
 
   return (
     <main className="shell">
       <h1>agent-hub</h1>
-      {state.status === "loading" && <p className="muted">Connecting to the core…</p>}
-      {state.status === "failed" && <p className="error">The core is not reachable.</p>}
-      {state.status === "ready" && (
-        <p className="muted">
-          core {state.meta.coreVersion} · API v{state.meta.apiVersion}
-        </p>
-      )}
+      {content}
     </main>
   );
 }
