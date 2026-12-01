@@ -1,0 +1,8 @@
+{"t_ms":3283,"ev":"host.assistant","text":"ОДИН"}
+{"t_ms":3359,"ev":"host.result","subtype":"success","session_id":"bc530cdb-55ed-400e-8519-4f097251e23e"}
+{"t_ms":3439,"ev":"sessionId.option","requested":"bc530cdb-55ed-400e-8519-4f097251e23e","init":"bc530cdb-55ed-400e-8519-4f097251e23e","same":true}
+{"t_ms":9033,"ev":"second.writer","code":0,"ms":5593,"stdout":"{\"duration_api_ms\":914,\"stop_reason\":\"end_turn\",\"session_id\":\"bc530cdb-55ed-400e-8519-4f097251e23e\",\"total_cost_usd\":0.00072464,\"usage\":{\"input_tokens\":2,\"cache_creation_input_tokens\":2281,\"cache_read_input_tokens\":23224,\"output_tokens\":72,\"output_tokens_details\":{\"thinking_tokens\":66},\"server_tool_…","stderr":"Warning: no stdin data received in 3s, proceeding without it. If piping from a slow command, redirect stdin explicitly: < /dev/null to skip, or wait longer.\n"}
+{"t_ms":10292,"ev":"host.assistant","text":"ОДИН"}
+{"t_ms":10368,"ev":"host.result","subtype":"success","session_id":"bc530cdb-55ed-400e-8519-4f097251e23e"}
+{"t_ms":11016,"ev":"host.stream.end"}
+{"t_ms":11950,"ev":"done","results":["success","success"]}
