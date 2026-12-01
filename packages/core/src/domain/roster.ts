@@ -485,7 +485,13 @@ export class Roster {
         return false;
       }
       case "PermissionRequest": // H10
-        this.setState(entry, "waiting", "permission_prompt", now);
+        // Claude Code also routes AskUserQuestion through PermissionRequest; it stays a question.
+        this.setState(
+          entry,
+          "waiting",
+          meta.tool_name === "AskUserQuestion" ? "question" : "permission_prompt",
+          now,
+        );
         entry.waitOwner = owner;
         return true;
       case "Notification": {
@@ -677,7 +683,9 @@ export class Roster {
     if (!mapped) return; // P8
     if (mapped.state === record.state) {
       // P5: the poll agrees; it may refine `waitingFor`.
-      if (record.state === "waiting" && mapped.waitingFor !== null) {
+      // `input_needed` is the CLI's coarser label for an open question; keep `question`.
+      const coarser = record.waitingFor === "question" && mapped.waitingFor === "input_needed";
+      if (record.state === "waiting" && mapped.waitingFor !== null && !coarser) {
         record.waitingFor = mapped.waitingFor;
       }
       return;

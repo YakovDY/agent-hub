@@ -408,7 +408,7 @@ The **transition table below is normative**. The diagram, the activity table and
 | H7 | `PreToolUse` (main) | live, `tool_use_id` ∉ `closedToolIds`, `prompt_id` ≠ `lastStoppedPromptId` | Add to `openTools`. If `tool_name=AskUserQuestion`: `state=waiting`, `waitingFor=question`, `waitOwner=main`, debounced poll. Otherwise: `idle` → `working`; `working`/`waiting` unchanged. |
 | H8 | `PreToolUse` (subagent) | live | Only `lastActivityAt` (E04 tracks subagent tools). |
 | H9 | `PostToolUse`, `PostToolUseFailure`, `PermissionDenied` (A) | live | Remove `tool_use_id` from `openTools` and add it to `closedToolIds`. If `state=waiting` and `waitOwner=A`: `state=working`, clear `waitingFor` and `waitOwner`. Otherwise state unchanged. |
-| H10 | `PermissionRequest` (A) | live, `state` ∈ {idle, working, waiting} | `state=waiting`, `waitingFor=permission_prompt`, `waitOwner=A`, debounced poll. A subagent's prompt blocks the session too. |
+| H10 | `PermissionRequest` (A) | live, `state` ∈ {idle, working, waiting} | `state=waiting`, `waitingFor=question` when `tool_name=AskUserQuestion` (Claude Code 2.1.333 routes questions through `PermissionRequest` ~4 ms after `PreToolUse`), else `permission_prompt`; `waitOwner=A`, debounced poll. A subagent's prompt blocks the session too. |
 | H11 | `Notification` `permission_prompt` (A) | live, `state ≠ waiting` | As H10. |
 | H12 | `Notification` `idle_prompt` | live, `state` ∈ {idle, working} | `state=idle`. |
 | H13 | `Notification`, any type | live | Debounced poll (after H11/H12 if they applied). |
@@ -418,7 +418,7 @@ The **transition table below is normative**. The diagram, the activity table and
 | P2 | poll row, known session | tombstone active and row `pid` = tombstone PID | Ignored. |
 | P3 | poll row, known session | not live | Revive: `live=true`, `pid`, `state` from `status`, clear `endReason` and `removed`. |
 | P4 | poll row, known live session | — | `missCount=0`. Always set `pid`, `backgroundId`, `backgroundState`. If `origin=unknown`, set it as in P1; `cli` becomes `plugin` when a registry entry appears. `title` ← `name` only while `title` is null. |
-| P5 | poll row, known live session | `status` maps to the current `state` | Update `waitingFor` only. This is how a debounced poll confirms a hook's wait. |
+| P5 | poll row, known live session | `status` maps to the current `state` | Update `waitingFor` only, except that `input_needed` never replaces `question` (the CLI's coarser label for an open question). This is how a debounced poll confirms a hook's wait. |
 | P6 | poll row, known live session | `status` maps to another `state`, and `poll.startedMono ≥ lastStateHookMono + hookGraceMs` | `state` and `waitingFor` from `status`. Leaving `waiting` by poll clears `waitOwner`. |
 | P7 | poll row, known live session | `status` maps to another `state` within the grace | No change. `agents --json` lags hooks by about 1 s (hook probe), so a lagging poll never moves state back. |
 | P8 | poll row, unknown `status` value | — | State unchanged; the census records the value for doctor. |
