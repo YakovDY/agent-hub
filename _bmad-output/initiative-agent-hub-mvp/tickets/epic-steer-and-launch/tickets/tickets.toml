@@ -1,0 +1,89 @@
+# Stories of E02 Steer & launch, sliced 2026-12-01 from the arch-epic's suggested slicing (S1–S7).
+# Table order is build order; `id` is permanent and never reused. Full criteria live in each story file.
+# "1.<n>" names story <n> of E01 (epic-session-roster).
+
+[[entry]]
+id = 1
+type = "story"
+title = "Follow any session's conversation"
+description = "The user opens any roster or history session, or one of its subagents, and reads its whole conversation in the hub, with new messages appearing live while it is open."
+verify = "Open a harness session in the sandbox: the page matches its transcript item for item, a new turn's items arrive within 5 s, a subagent trace opens, and no conversation text reaches hub.db, logs or the event ring buffer."
+covers = ["R1"]
+after = ["1.5", "1.9"]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Launch an agent and talk to it from the hub"
+description = "The user launches an agent with a first prompt in a registered project; it runs in its own session host with the project's settings, shows in the roster as hub-launched, and the user messages, interrupts and stops it from its conversation view."
+verify = "Launch in sandbox proj-a: the reply carries proj-a's CLAUDE.md codeword, the session shows origin hub and holder host within 5 s, a message starts a turn, an interrupt returns it to idle within 5 s, and stop leaves it asleep."
+covers = ["R2", "R3", "R4"]
+after = [1]
+hitl = false
+risk = "high"
+refine = true
+plan_checkpoint = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Hub agents outlive the core and park when idle"
+description = "A hub-launched agent keeps working while the core is stopped, killed or restarted, the core reconnects to it and restores its state and pending requests within 5 s, and an idle host stops on its own after the configured time."
+verify = "Kill -9 the dev core mid-turn: the turn completes, the restarted core shows the right state within 5 s and sent nothing; a host with a 1-minute idle setting stops and its session shows asleep."
+covers = ["R4"]
+after = [2, "1.6", "1.7"]
+hitl = false
+risk = "high"
+refine = true
+plan_checkpoint = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Continue a session from history"
+description = "The user continues an asleep or ended session from the project history, or by writing to it, in a new session host that keeps its conversation, and the hub refuses while anything live holds it and warns when another process writes to it."
+verify = "Stop a hub session and continue it with a question about an earlier turn: same sessionId, correct answer; continuing a live harness session is refused; a terminal resume of a host-held session shows the second-writer warning."
+covers = ["R2", "R5"]
+after = [3, "1.8", "1.9"]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "Steer PhpStorm sessions through the plugin"
+description = "The user messages and interrupts sessions the PhpStorm plugin holds through its control route, and every other session the hub cannot reach shows why."
+verify = "Against a fake control route behind a fixture registry entry, sendMessage and interrupt reach it with the right bodies, a 409 maps to channel_busy and a missing capability disables the buttons; a terminal harness session shows terminal_session."
+covers = ["R2", "R3"]
+after = [4, "1.8"]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 6
+type = "story"
+title = "Agents share artifacts for review"
+description = "An agent shares a file through the hub's share tool, the hub lists it on the session and the user opens it safely, files outside the session's project are refused, and the installer adds and removes the tool and its allow rule."
+verify = "A hub-launched sandbox agent shares out.md and it opens in the hub within 5 s; a share of /etc/hosts is refused; install then uninstall in a temp HOME restore settings byte for byte with a stubbed claude mcp."
+covers = ["R6", "R7"]
+after = [2, 3, "1.6"]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 7
+type = "story"
+title = "Answer origin is measured and the E02 gate passes"
+description = "The core records whether each message, interrupt, launch and continue came from the hub or elsewhere and shows it in the weekly read, doctor checks E02's signals, and the scripted end-to-end run plus the user's one-time manual acceptance prove the epic's Done when."
+verify = "`npm run e2e` passes the E02 steps; the weekly read shows hub and elsewhere answers; doctor passes and reports a renamed SDK field as drift; the user signs off the manual checklist."
+covers = ["R7", "R8", "R9"]
+after = [3, 4, 5, 6, "1.10", "1.11"]
+hitl = true
+risk = "medium"
+refine = true

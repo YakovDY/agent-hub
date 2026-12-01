@@ -1,0 +1,2 @@
+{"sessionId":"23e51d9c-748f-4790-b048-72d60907bdac","codeword_ok":true,"total_cost":0.04834231500000001}
+host exiting naturally at 47553 ms
