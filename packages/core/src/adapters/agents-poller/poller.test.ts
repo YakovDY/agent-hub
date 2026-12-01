@@ -336,4 +336,77 @@ describe("AgentsPoller scheduling", () => {
     expect(logLines.join("")).not.toContain("secret");
     poller.stop();
   });
+
+  it("requestSoon brings the next poll to max(now + 300 ms, last end + 1 s)", async () => {
+    const { time, runs, poller } = setup();
+    poller.start();
+    await time.advance(0);
+    await time.advance(300);
+    runs[0]?.resolve({ ok: true, stdout: "[]" });
+    await time.advance(0);
+    expect(time.scheduled).toEqual([14_700]);
+    // 100 ms after the poll ended: the 1 s gap after its end wins.
+    await time.advance(100);
+    poller.requestSoon();
+    expect(time.scheduled).toEqual([900]);
+    // A second request never pushes it later; the debounce from now would be later here.
+    await time.advance(800);
+    poller.requestSoon();
+    expect(time.scheduled).toEqual([100]);
+    await time.advance(100);
+    expect(runs.map((r) => r.startedAt)).toEqual([0, 1300]);
+    runs[1]?.resolve({ ok: true, stdout: "[]" });
+    await time.advance(5000);
+    // Long after the gap: now + 300 ms.
+    poller.requestSoon();
+    expect(time.scheduled).toEqual([300]);
+    poller.stop();
+  });
+
+  it("requestSoon never delays a poll that is already due earlier", async () => {
+    const { time, runs, poller } = setup({ busy: true });
+    poller.start();
+    await time.advance(0);
+    runs[0]?.resolve({ ok: true, stdout: "[]" });
+    await time.advance(3900);
+    expect(time.scheduled).toEqual([100]);
+    poller.requestSoon();
+    expect(time.scheduled).toEqual([100]);
+    poller.stop();
+  });
+
+  it("requestSoon during a poll applies when it ends, with the same bound", async () => {
+    const { time, runs, poller } = setup();
+    poller.start();
+    await time.advance(0);
+    await time.advance(100);
+    poller.requestSoon();
+    expect(time.scheduled).toEqual([]);
+    await time.advance(400);
+    runs[0]?.resolve({ ok: true, stdout: "[]" });
+    await time.advance(0);
+    expect(time.scheduled).toEqual([1000]);
+    await time.advance(1000);
+    expect(runs.map((r) => r.startedAt)).toEqual([0, 1500]);
+    // Without a request the next one is back on the idle cadence.
+    runs[1]?.resolve({ ok: true, stdout: "[]" });
+    await time.advance(0);
+    expect(time.scheduled).toEqual([15_000]);
+    poller.stop();
+  });
+
+  it("requestSoon is a no-op while stopped or with no project", async () => {
+    const { time, poller, state } = setup({ projects: false });
+    poller.requestSoon();
+    expect(time.scheduled).toEqual([]);
+    poller.start();
+    await time.advance(0);
+    expect(time.scheduled).toEqual([1000]);
+    poller.requestSoon();
+    expect(time.scheduled).toEqual([1000]);
+    state.projects = true;
+    poller.stop();
+    poller.requestSoon();
+    expect(time.scheduled).toEqual([]);
+  });
 });

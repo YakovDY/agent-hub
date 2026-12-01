@@ -11,6 +11,10 @@ import type { Meta } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
 import { ulid } from "ulid";
 import { AgentsPoller, runAgentsJson } from "./adapters/agents-poller/poller.ts";
+import { HookCensus } from "./adapters/hook-ingress/census.ts";
+import { boundPort, startHookIngress } from "./adapters/hook-ingress/ingress.ts";
+import { createHookRecorder, type HookRecorder } from "./adapters/hook-ingress/record.ts";
+import { ensureHookToken } from "./adapters/hook-ingress/token.ts";
 import { isAlive, ProcessProbe } from "./adapters/process-probe.ts";
 import { buildAdmin } from "./api/admin.ts";
 import { type AuthState, createAuthState } from "./api/auth/state.ts";
@@ -21,7 +25,6 @@ import { Roster } from "./domain/roster.ts";
 import { applyAndCommit, type RosterSink } from "./domain/roster-sink.ts";
 import { EventBus } from "./events/bus.ts";
 import { ExitCode } from "./exit-codes.ts";
-import { boundPort, startHookGuard } from "./hook-guard.ts";
 import { CORE_PROCESS_TITLE, checkLock, type LockInfo, removeLock, writeLock } from "./lock.ts";
 import { createLogger, type Logger } from "./log.ts";
 import { type HomePaths, homePaths, readSettings, SettingsError } from "./settings.ts";
@@ -45,7 +48,7 @@ interface Running {
   log: Logger;
   db: Db;
   lock: LockInfo;
-  hookGuard: FastifyInstance;
+  hookIngress: FastifyInstance;
   api: FastifyInstance;
   admin: FastifyInstance;
   auth: AuthState;
@@ -196,10 +199,49 @@ async function boot(): Promise<Running> {
     throw new BootExit(ExitCode.fatal);
   }
 
-  // Step: single instance, part 2 (exclusive hook port), then lock and hook.url.
-  let hookGuard: FastifyInstance;
+  // Step: epoch and event bus, so hooks apply (and publish) from the moment the port binds.
+  const epoch = `ep_${ulid()}`;
+  const bus = new EventBus({ epoch });
+
+  // Step: hook token (created 0600 when missing or malformed; the installer reuses it).
+  let hookToken: string;
   try {
-    hookGuard = await startHookGuard(config.hookPort);
+    hookToken = ensureHookToken(paths.hookToken);
+  } catch (error) {
+    log.error("hook_token_failed", { code: errorCode(error) });
+    db.close();
+    throw new BootExit(ExitCode.fatal);
+  }
+  let recorder: HookRecorder | null = null;
+  if (settings.hookRecordDir !== null) {
+    recorder = createHookRecorder(settings.hookRecordDir, log);
+    log.info("hook_record_mode", { on: true });
+  }
+
+  // The roster sink: hooks, polls and probes apply through it. The poller is created with
+  // the schedulers below; until then a "poll soon" has nothing to bring forward.
+  let poller: AgentsPoller | null = null;
+  const sink: RosterSink = {
+    roster,
+    db,
+    bus,
+    log,
+    census: new HookCensus(db, log),
+    onPollSoon: () => poller?.requestSoon(),
+  };
+
+  // Step: single instance, part 2 (exclusive hook port; the ingress applies hooks from here),
+  // then lock and hook.url.
+  let hookIngress: FastifyInstance;
+  try {
+    hookIngress = await startHookIngress({
+      port: config.hookPort,
+      token: hookToken,
+      onHook: (signal) => applyAndCommit(sink, signal).some((change) => change.kind === "hookSeen"),
+      log,
+      dev: settings.dev,
+      recorder,
+    });
   } catch (error) {
     db.close();
     if (errorCode(error) === "EADDRINUSE") {
@@ -209,16 +251,14 @@ async function boot(): Promise<Running> {
     log.error("hook_bind_failed", { port: config.hookPort, code: errorCode(error) });
     throw new BootExit(ExitCode.fatal);
   }
-  const hookPort = boundPort(hookGuard);
-  const epoch = `ep_${ulid()}`;
+  const hookPort = boundPort(hookIngress);
   const lock: LockInfo = { pid: process.pid, epoch, startedAt: new Date().toISOString() };
   writeLock(paths.lock, lock);
   writeHookUrl(paths, hookPort);
 
   // Step: reconcile(start) arrives with story 1.7.
 
-  // Step: event bus and auth state (memory only: codes, nonces, tokens, sockets).
-  const bus = new EventBus({ epoch });
+  // Step: auth state (memory only: codes, nonces, tokens, sockets).
   const auth = createAuthState({ db, bus, log });
 
   // Step: interface API, then the admin socket.
@@ -254,7 +294,7 @@ async function boot(): Promise<Running> {
   } catch (error) {
     log.error("api_bind_failed", { port: config.apiPort, code: errorCode(error) });
     await api?.close();
-    await hookGuard.close();
+    await hookIngress.close();
     db.close();
     removeLock(paths.lock, lock);
     throw new BootExit(ExitCode.fatal);
@@ -276,7 +316,7 @@ async function boot(): Promise<Running> {
     await admin.close();
     removeSocketFile(paths.adminSock);
     await api.close();
-    await hookGuard.close();
+    await hookIngress.close();
     db.close();
     removeLock(paths.lock, lock);
     throw new BootExit(ExitCode.fatal);
@@ -284,13 +324,14 @@ async function boot(): Promise<Running> {
 
   // Step: schedulers (retention, agents poll, process probe; registry, wake tick and sampler
   // in later stories).
-  const sink: RosterSink = { roster, db, bus, log };
-  const poller = new AgentsPoller({
+  poller = new AgentsPoller({
     run: () => runAgentsJson(config.claudeBin, config.pollTimeoutMs),
     hasProjects: () => roots().length > 0,
     anyBusy: () => roster.anyBusy(),
     busyMs: config.pollBusyMs,
     idleMs: config.pollIdleMs,
+    debounceMs: config.pollDebounceMs,
+    minGapMs: config.pollMinGapMs,
     onSignal: (signal) => applyAndCommit(sink, signal),
     log,
   });
@@ -305,7 +346,7 @@ async function boot(): Promise<Running> {
     log,
     db,
     lock,
-    hookGuard,
+    hookIngress,
     api,
     admin,
     auth,
@@ -353,7 +394,7 @@ async function shutdown(running: Running, signal: string): Promise<never> {
   let exitCode: ExitCode = ExitCode.ok;
   try {
     running.auth.sockets.closeAll(1001, "core stopping");
-    await Promise.all([running.admin.close(), running.api.close(), running.hookGuard.close()]);
+    await Promise.all([running.admin.close(), running.api.close(), running.hookIngress.close()]);
     removeSocketFile(running.paths.adminSock);
     await running.retentionInFlight;
     setMeta(running.db, "last_clean_shutdown_at", String(Date.now()));

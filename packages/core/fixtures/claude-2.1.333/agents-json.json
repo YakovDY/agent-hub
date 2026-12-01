@@ -1,20 +1,20 @@
 [
   {
-    "pid": 84195,
-    "cwd": "$SANDBOX/e2e/record/sub",
+    "pid": 3898,
+    "cwd": "$SANDBOX/e2e/record",
     "kind": "interactive",
-    "startedAt": 1796150883342,
-    "sessionId": "fd2c8bbf-50ca-4020-95a3-5f2dea143e51",
-    "name": "sub-6f",
+    "startedAt": 1796153078939,
+    "sessionId": "ac2e5c4a-9c2b-4308-9d62-9682e08a3c65",
+    "name": "record-0a",
     "status": "idle"
   },
   {
-    "pid": 84194,
-    "cwd": "$SANDBOX/e2e/record",
+    "pid": 3899,
+    "cwd": "$SANDBOX/e2e/record/sub",
     "kind": "interactive",
-    "startedAt": 1796150883346,
-    "sessionId": "875631ef-48ed-4931-9cab-8ecf2255f101",
-    "name": "record-96",
+    "startedAt": 1796153078941,
+    "sessionId": "77a7fbfb-526e-4aad-8d7c-7a1fc9bfc764",
+    "name": "sub-ab",
     "status": "idle"
   }
 ]

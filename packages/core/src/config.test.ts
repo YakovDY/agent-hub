@@ -83,13 +83,24 @@ describe("environment settings", () => {
       home: join(homedir(), ".agent-hub"),
       portOffset: 0,
       dev: false,
+      hookRecordDir: null,
     });
   });
 
   it("reads AGENT_HUB_HOME, AGENT_HUB_PORT_OFFSET and AGENT_HUB_DEV", () => {
     expect(
       readSettings({ AGENT_HUB_HOME: "/tmp/x", AGENT_HUB_PORT_OFFSET: "100", AGENT_HUB_DEV: "1" }),
-    ).toEqual({ home: "/tmp/x", portOffset: 100, dev: true });
+    ).toEqual({ home: "/tmp/x", portOffset: 100, dev: true, hookRecordDir: null });
+  });
+
+  it("honours AGENT_HUB_HOOK_RECORD_DIR only on a dev core", () => {
+    expect(
+      readSettings({ AGENT_HUB_DEV: "1", AGENT_HUB_HOOK_RECORD_DIR: "/tmp/rec" }).hookRecordDir,
+    ).toBe("/tmp/rec");
+    expect(readSettings({ AGENT_HUB_HOOK_RECORD_DIR: "/tmp/rec" }).hookRecordDir).toBeNull();
+    expect(readSettings({ AGENT_HUB_DEV: "1", AGENT_HUB_HOOK_RECORD_DIR: "" }).hookRecordDir).toBe(
+      null,
+    );
   });
 
   it("refuses a bad port offset", () => {

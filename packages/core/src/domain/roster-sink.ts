@@ -2,8 +2,14 @@
  * Applies one signal to the roster and commits its changes: the session rows are written
  * through in one transaction, then the events go out (so a snapshot is consistent with `seq`).
  * Synchronous: no other signal or command can interleave.
+ *
+ * Hook changes: `hookSeen` feeds the field census; `pollSoon` calls the poller's debounced
+ * `requestSoon`; `health.updated` carries a new `lastHookAt` when none was published yet or
+ * the published one is at least `HOOK_HEALTH_EVERY_MS` older (the 10-minute no-hook banner
+ * needs no finer grain, and a heartbeat per hook would flood the replay buffer).
  */
 import { EventTypes } from "@agent-hub/contract";
+import type { HookCensus } from "../adapters/hook-ingress/census.ts";
 import type { EventBus } from "../events/bus.ts";
 import type { Logger } from "../log.ts";
 import { inTransaction } from "../store/commands.ts";
@@ -12,11 +18,20 @@ import { upsertSession } from "../store/sessions.ts";
 import type { Change, Roster } from "./roster.ts";
 import type { Signal } from "./signals.ts";
 
+/** `health.updated` for `lastHookAt` at most this often. */
+export const HOOK_HEALTH_EVERY_MS = 60_000;
+
 export interface RosterSink {
   roster: Roster;
   db: Db;
   bus: EventBus;
   log: Logger;
+  /** Hook field census (`meta.hook_field_census`); absent in tests that need none. */
+  census?: HookCensus;
+  /** Brings the next poll forward (the poller's `requestSoon`). */
+  onPollSoon?: () => void;
+  /** `lastHookAt` (wall ms) last published in a `health.updated`; kept by the sink. */
+  hookHealth?: { publishedAt: number | null };
 }
 
 export function applyAndCommit(sink: RosterSink, signal: Signal): Change[] {
@@ -36,14 +51,46 @@ export function applyAndCommit(sink: RosterSink, signal: Signal): Change[] {
       code: String((error as { code?: unknown }).code ?? "unknown"),
     });
   }
+  if (!sink.hookHealth) sink.hookHealth = { publishedAt: null };
+  const hookHealth = sink.hookHealth;
+  let hookSeen = false;
+  let pollSoon = false;
   for (const change of changes) {
-    if (change.kind === "health") {
-      log.info("health_changed", { agentsPoll: change.health.agentsPoll });
-      bus.publish(EventTypes.healthUpdated, { health: change.health });
-    } else if (change.event === "added") {
-      bus.publish(EventTypes.sessionAdded, { session: change.session });
-    } else if (change.event === "updated") {
-      bus.publish(EventTypes.sessionUpdated, { session: change.session });
+    switch (change.kind) {
+      case "health":
+        log.info("health_changed", { agentsPoll: change.health.agentsPoll });
+        bus.publish(EventTypes.healthUpdated, { health: change.health });
+        hookHealth.publishedAt = roster.lastHookWall;
+        break;
+      case "session":
+        if (change.event === "added") {
+          bus.publish(EventTypes.sessionAdded, { session: change.session });
+        } else if (change.event === "updated") {
+          bus.publish(EventTypes.sessionUpdated, { session: change.session });
+        }
+        break;
+      case "hookSeen":
+        hookSeen = true;
+        sink.census?.add(change.event, change.fields);
+        break;
+      case "pollSoon":
+        pollSoon = true;
+        break;
+    }
+  }
+  if (hookSeen) {
+    const last = roster.lastHookWall;
+    const published = hookHealth.publishedAt;
+    if (last !== null && (published === null || last - published >= HOOK_HEALTH_EVERY_MS)) {
+      bus.publish(EventTypes.healthUpdated, { health: roster.health });
+      hookHealth.publishedAt = last;
+    }
+  }
+  if (pollSoon && sink.onPollSoon) {
+    try {
+      sink.onPollSoon();
+    } catch (error) {
+      log.error("poll_soon_failed", { name: error instanceof Error ? error.name : "unknown" });
     }
   }
   return changes;

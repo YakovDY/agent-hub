@@ -1,9 +1,10 @@
 /**
  * Signals into the roster reducer (AD-25). Adapters never write state themselves: they turn
- * what they observe into one of these and hand it to `Roster.apply`. Story 1.5 adds `hook`,
- * story 1.8 `registry`, story 1.7 `reconcile`.
+ * what they observe into one of these and hand it to `Roster.apply`. Story 1.8 adds
+ * `registry`, story 1.7 `reconcile`.
  */
 import type { AgentRow } from "../adapters/agents-poller/row.ts";
+import type { HookEventName, HookMeta } from "../adapters/hook-ingress/meta.ts";
 
 /** `wall` = `Date.now()` (display, storage); `mono` = `performance.now()` (all ordering). */
 export interface Stamp {
@@ -56,7 +57,21 @@ export interface ProbeSignal {
   at: Stamp;
 }
 
-export type Signal = PollSignal | PollFailedSignal | ProbeSignal;
+/**
+ * One hook the ingress accepted: only the `HookMeta` whitelist, the payload's top-level field
+ * names (for the census) and the shim's `x-agent-hub-pid` header (null when absent or invalid).
+ * `at` is the ingress receive time.
+ */
+export interface HookSignal {
+  kind: "hook";
+  event: HookEventName;
+  meta: HookMeta;
+  fields: string[];
+  pid: number | null;
+  at: Stamp;
+}
+
+export type Signal = PollSignal | PollFailedSignal | ProbeSignal | HookSignal;
 
 /** Timer seam so schedulers run on an injected clock in tests. */
 export interface Timers {

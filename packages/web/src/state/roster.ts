@@ -40,6 +40,8 @@ export interface RosterState {
   sessions: readonly Session[];
   /** The core's source health (the health banner shows while `agentsPoll` is failing). */
   health: Health;
+  /** `core.startedAt` of the loaded snapshot (no-hook banner baseline); null before one. */
+  coreStartedAt: string | null;
   phase: RosterPhase;
   banner: Banner;
 }
@@ -83,6 +85,7 @@ const INITIAL: RosterState = {
   projects: [],
   sessions: [],
   health: DEFAULT_HEALTH,
+  coreStartedAt: null,
   phase: "idle",
   banner: null,
 };
@@ -209,6 +212,7 @@ export class RosterStore {
       projects: snapshot.projects,
       sessions: snapshot.sessions,
       health: snapshot.health,
+      coreStartedAt: snapshot.core.startedAt,
       phase: "live",
     });
     for (const event of held) this.apply(event);

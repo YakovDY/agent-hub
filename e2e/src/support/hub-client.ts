@@ -60,6 +60,8 @@ export interface HttpAnswer {
 export interface EventStream {
   /** Every event envelope received, in order. */
   events: EventEnvelope[];
+  /** `Date.now()` when each of `events` arrived (same index). */
+  receivedAt: number[];
   /** Resolves with the first event (already received or later) matching `predicate`. */
   waitFor(predicate: (event: EventEnvelope) => boolean, ms: number): Promise<EventEnvelope>;
   close(): void;
@@ -146,6 +148,7 @@ export class HubClient {
     const url = `${this.baseUrl.replace(/^http/, "ws")}/api/v1/events`;
     const ws = new WebSocket(url);
     const events: EventEnvelope[] = [];
+    const receivedAt: number[] = [];
     const waiters = new Set<{
       predicate: (e: EventEnvelope) => boolean;
       done: (e: EventEnvelope) => void;
@@ -161,6 +164,7 @@ export class HubClient {
       if (frame.op !== undefined) return;
       const event = EventEnvelope.parse(frame);
       events.push(event);
+      receivedAt.push(Date.now());
       for (const waiter of [...waiters]) if (waiter.predicate(event)) waiter.done(event);
     });
     await new Promise<void>((resolve, reject) => {
@@ -171,6 +175,7 @@ export class HubClient {
     await ready;
     return {
       events,
+      receivedAt,
       waitFor(predicate, ms) {
         const found = events.find(predicate);
         if (found) return Promise.resolve(found);
