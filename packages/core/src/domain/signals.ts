@@ -1,7 +1,7 @@
 /**
  * Signals into the roster reducer (AD-25). Adapters never write state themselves: they turn
  * what they observe into one of these and hand it to `Roster.apply`. Story 1.8 adds
- * `registry`, story 1.7 `reconcile`.
+ * `registry`, story 1.7 `reconcile`; story 1.9 added `sweep` and `historyHealth`.
  */
 import type { Health } from "@agent-hub/contract";
 import type { AgentRow } from "../adapters/agents-poller/row.ts";
@@ -94,7 +94,31 @@ export interface RegistrySignal {
   at: Stamp;
 }
 
-export type Signal = PollSignal | PollFailedSignal | ProbeSignal | HookSignal | RegistrySignal;
+/**
+ * The hourly roster sweep (AD-26): sessions that left the roster window since the previous
+ * sweep get `session.removed {aged_out}`, and memory drops not-live sessions older than
+ * `historyDays` (retention's rule for stored rows).
+ */
+export interface SweepSignal {
+  kind: "sweep";
+  at: Stamp;
+}
+
+/** The outcome of one history read; `health.history` follows it. */
+export interface HistoryHealthSignal {
+  kind: "historyHealth";
+  ok: boolean;
+  at: Stamp;
+}
+
+export type Signal =
+  | PollSignal
+  | PollFailedSignal
+  | ProbeSignal
+  | HookSignal
+  | SweepSignal
+  | HistoryHealthSignal
+  | RegistrySignal;
 
 /** Timer seam so schedulers run on an injected clock in tests. */
 export interface Timers {
