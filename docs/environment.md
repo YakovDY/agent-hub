@@ -13,4 +13,5 @@ Observed on this Mac on 2026-12-01. Re-check versions before relying on them.
 - `claude agents --json` (2.1.333) rows: `cwd`, `kind`, `name`, `pid`, `sessionId`, `startedAt`, `status`, `waitingFor`; background rows add `id` and `state`. One call costs ~0.13 s CPU.
 - `claude --bg` hands the session to a pre-warmed `claude bg-spare` daemon process, which ignores `--settings`.
 - Neither Tailscale nor WireGuard is installed yet.
-- The Claude Code auto-mode classifier refuses agent edits to `~/.claude/settings.json` and calls to the plugin's `/internal/session-control` `send_message`. The user runs or approves those steps.
+- The Claude Code auto-mode classifier refuses agent edits to `~/.claude/settings.json`; the user runs or approves those steps. It refused a plugin-route `send_message` in the launch probe, but allowed one to agent-hub's own PhpStorm session in the e02-probe after the user's approval (UQ-4).
+- Sessions the Agent SDK starts (`query()`) run the installed CLI as `claude --output-format stream-json --input-format stream-json --permission-prompt-tool=stdio …` with `CLAUDE_CODE_ENTRYPOINT=sdk-ts`, appear in `claude agents --json` as `kind: interactive` with a random per-process `name`, and inherit the parent's `CLAUDE_CODE_*` variables unless the host strips them (`spikes/e02-probe/README.md`).

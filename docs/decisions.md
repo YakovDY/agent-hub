@@ -2,6 +2,35 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-01 — E02 technical design (AD-37…AD-49)
+
+The [E02 arch-epic](../_bmad-output/initiative-agent-hub-mvp/tickets/epic-steer-and-launch/arch-epic-steer-and-launch/arch-epic-steer-and-launch.md) and its `contract.yaml` (additive API v1 and the session-host socket protocol) settle what the spine deferred to E02. The [e02-probe spike](../spikes/e02-probe/README.md) supplies the facts.
+- **AD-37:** two new workspaces, `session-host` and `mcp-share`; host protocol schemas live in `contract`.
+- **AD-38:** conversations are read through the SDK on demand and streamed only to subscribed clients, as unsequenced frames. The SDK reads spawn no CLI and take about 2 ms.
+- **AD-39:** each session host runs detached in its own process group with a clean environment and a socket that doubles as its lock. It stops after 60 min idle, but never while a permission request is pending.
+- **AD-40:** holder `host` is added. The router table is concrete, and every session carries `steer` (what the hub can do with it). Terminal and `--bg` sessions stay unsupported.
+- **AD-41:** launch happens only at a registered project root, with a session id picked up front, at most 12 hosts, and a 20 s timeout.
+- **AD-42:** continue only when nothing live holds the session.
+- **AD-43:** for hub-held sessions, host frames drive the state (reducer rows HL1–HL6).
+- **AD-44:** the host is the socket server, keeps pending requests while the core is away, and replays them.
+- **AD-45:** artifacts are recorded from the `PostToolUse` hook and served read-only, confined to the session's project.
+- **AD-46:** answer origin for OKR-1 is matched by prompt hash. No text is stored.
+- **AD-47:** the installer adds the MCP server through `claude mcp`, adds the allow rule, and sets `AbandonProcessGroup` in the plist.
+- **AD-48:** one safe Markdown renderer.
+- **AD-49:** doctor and the end-to-end check gain E02 steps.
+
+## 2026-12-01 — A second writer is detected, not prevented
+
+The Claude CLI does not refuse a second process on a session that is already live. A terminal `claude -p --resume` of a session held by a session host ran its own turn, and the conversation forked without any warning (e02-probe spike e). So the hub never starts a second writer itself: it continues a session only when nothing live holds it. When a second writer appears anyway (for example the user resumes the session in PhpStorm), the hub flags the session with `warning: second_writer` and stops neither process. Settles the spine's deferred second-writer row.
+
+## 2026-12-01 — Hub-launched agents start with a clean environment
+
+The session host strips every `CLAUDE_CODE_*`, `CLAUDECODE`, `CLAUDE_AGENT_SDK_*`, `CLAUDE_PROJECT_DIR` and `AGENT_HUB_*` variable before it starts the CLI. The SDK passes the parent's environment through unchanged: a host started from inside a Claude Code session handed that session's id and messaging socket to the new agent (e02-probe). Without the strip, a dev core started inside Claude Code would break isolation (INV-4).
+
+## 2026-12-01 — Plugin route `send_message` proven on agent-hub's own session (UQ-4)
+
+The plugin's `/internal/session-control` `send_message` delivered a test message to agent-hub's own idle PhpStorm session. The agent answered within 3 s, and the transcript shows the message as a plain user message. The auto-mode classifier did not refuse the call this time. The hub uses the route to message and interrupt plugin-held sessions, gated by `capabilities` (AD-40).
+
 ## 2026-12-01 — The web client redials a silent event socket (extends AD-31)
 
 After 60 s without any frame the client shows `stale` and sends a `ping`. If nothing arrives within 10 more seconds, it drops the socket and reconnects with `resume`. Reason: the core pings every 25 s, so that much silence means the link is dead (for example a sleeping Mac or a dropped tunnel). A dead link can stay "open" in the browser for minutes, and without a redial a phone would show stale data indefinitely.

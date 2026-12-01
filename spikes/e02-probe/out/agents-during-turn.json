@@ -1,0 +1,59 @@
+{
+  "label": "during-turn",
+  "children": [
+    {
+      "pid": 83009,
+      "command": "/Users/yakivzar/.local/bin/claude --output-format stream-json --verbose --input-format stream-json --model=haiku --permission-prompt-tool=stdio --setting-sources=user,project,local --permission-mode=default"
+    },
+    {
+      "pid": 83523,
+      "command": "ps -axo pid=,ppid=,command="
+    }
+  ],
+  "agents": {
+    "agents_ms": 123,
+    "total_rows": 3,
+    "present": true,
+    "row": {
+      "pid": 83009,
+      "kind": "interactive",
+      "startedAt": 1796150835146,
+      "sessionId": "d4c24027-5587-4eea-88a5-adef83c127a9",
+      "name": "e02-spike-c6",
+      "status": "busy",
+      "cwd_is_sandbox": true
+    },
+    "row_keys": [
+      "pid",
+      "cwd",
+      "kind",
+      "startedAt",
+      "sessionId",
+      "name",
+      "status"
+    ],
+    "row_pid_info": {
+      "pid": 83009,
+      "ppid": 83007,
+      "command": "/Users/yakivzar/.local/bin/claude --output-format stream-json --verbose --input-format stream-json --model=haiku --permission-prompt-tool=stdio --setting-sources=user,project,local --permission-mode=default",
+      "parent_command": "node host.mjs main",
+      "parent_is_this_process": true
+    }
+  },
+  "fresh_read": {
+    "ms": 4,
+    "count": 18,
+    "last": [
+      {
+        "type": "user",
+        "blocks": []
+      },
+      {
+        "type": "assistant",
+        "blocks": [
+          "tool_use:Bash"
+        ]
+      }
+    ]
+  }
+}
