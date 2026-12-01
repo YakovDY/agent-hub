@@ -11,14 +11,20 @@ const BASE_HOOK = 47801;
 
 export interface DevCore {
   home: string;
+  /** `AGENT_HUB_PORT_OFFSET` of this core (a restart with `reuse` keeps it). */
+  offset: number;
   apiPort: number;
   baseUrl: string;
   adminSock: string;
   child: ChildProcess;
+  /** `Date.now()` when `/api/meta` first answered. */
+  upAt: number;
   stderr(): string;
   /** The JSON log lines the dev core mirrored to stderr so far, parsed. */
   logs(): Array<Record<string, unknown>>;
   stop(): Promise<number | null>;
+  /** `kill -9` (SIGKILL), awaiting the exit; the home is kept for a restart with `reuse`. */
+  kill(): Promise<void>;
   /** Stops the core if running and removes the temp home. */
   dispose(): Promise<void>;
 }
@@ -62,23 +68,34 @@ async function freeOffset(): Promise<number> {
 export interface DevCoreOptions {
   /** Extra environment (e.g. `AGENT_HUB_HOOK_RECORD_DIR` for record mode). */
   env?: Record<string, string>;
+  /**
+   * Restart on the home and ports of a core that was stopped or killed (its `config.json` is
+   * kept; `config` is ignored then).
+   */
+  reuse?: { home: string; offset: number };
 }
 
 export async function startDevCore(
   config: Record<string, unknown> = {},
   options: DevCoreOptions = {},
 ): Promise<DevCore> {
-  // Short path: a macOS Unix socket path is at most 103 bytes.
-  const home = mkdtempSync(join(tmpdir(), "ah-e2e-"));
-  // Never the real Swttch registry: a missing dir in the temp home unless a test sets one.
-  const swttch = (config.swttch ?? {}) as Record<string, unknown>;
-  const registryDir =
-    typeof swttch.registryDir === "string" && swttch.registryDir !== ""
-      ? swttch.registryDir
-      : join(home, "no-swttch-registry");
-  const effective = { ...config, swttch: { ...swttch, registryDir } };
-  writeFileSync(join(home, "config.json"), JSON.stringify(effective));
-  const offset = await freeOffset();
+  let home: string;
+  let offset: number;
+  if (options.reuse) {
+    ({ home, offset } = options.reuse);
+  } else {
+    // Short path: a macOS Unix socket path is at most 103 bytes.
+    home = mkdtempSync(join(tmpdir(), "ah-e2e-"));
+    // Never the real Swttch registry: a missing dir in the temp home unless a test sets one.
+    const swttch = (config.swttch ?? {}) as Record<string, unknown>;
+    const registryDir =
+      typeof swttch.registryDir === "string" && swttch.registryDir !== ""
+        ? swttch.registryDir
+        : join(home, "no-swttch-registry");
+    const effective = { ...config, swttch: { ...swttch, registryDir } };
+    writeFileSync(join(home, "config.json"), JSON.stringify(effective));
+    offset = await freeOffset();
+  }
   const apiPort = BASE_API + offset;
   // The core's cwd (so its `claude agents --json` runs there); missing on a fresh checkout.
   mkdirSync(E2E_ROOT, { recursive: true });
@@ -100,15 +117,19 @@ export async function startDevCore(
   const exited = new Promise<number | null>((resolve) => child.once("exit", (c) => resolve(c)));
   const baseUrl = `http://127.0.0.1:${apiPort}`;
   const deadline = Date.now() + 10_000;
+  let upAt: number;
   for (;;) {
     if (child.exitCode !== null) throw new Error(`dev core exited ${child.exitCode}`);
     try {
-      if ((await fetch(`${baseUrl}/api/meta`)).ok) break;
+      if ((await fetch(`${baseUrl}/api/meta`)).ok) {
+        upAt = Date.now();
+        break;
+      }
     } catch {
       // not up yet
     }
     if (Date.now() > deadline) throw new Error("dev core did not answer /api/meta in 10 s");
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await new Promise((resolve) => setTimeout(resolve, 50));
   }
   const stop = async () => {
     if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
@@ -116,10 +137,12 @@ export async function startDevCore(
   };
   return {
     home,
+    offset,
     apiPort,
     baseUrl,
     adminSock: join(home, "admin.sock"),
     child,
+    upAt,
     stderr: () => stderr,
     logs: () =>
       stderr.split("\n").flatMap((line) => {
@@ -131,6 +154,10 @@ export async function startDevCore(
         }
       }),
     stop,
+    async kill() {
+      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+      await exited;
+    },
     async dispose() {
       await stop();
       rmSync(home, { recursive: true, force: true });

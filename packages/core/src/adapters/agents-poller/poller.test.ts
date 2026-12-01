@@ -395,6 +395,30 @@ describe("AgentsPoller scheduling", () => {
     poller.stop();
   });
 
+  it("passes the normal timeout to each scheduled poll", async () => {
+    const time = new ManualTime();
+    const timeouts: number[] = [];
+    const poller = new AgentsPoller({
+      run: (timeoutMs) => {
+        timeouts.push(timeoutMs);
+        return { result: Promise.resolve({ ok: true, stdout: "[]" }), kill() {} };
+      },
+      timeoutMs: 4321,
+      hasProjects: () => true,
+      anyBusy: () => false,
+      busyMs: 4000,
+      idleMs: 15000,
+      onSignal: () => {},
+      log: createLogger({ dir: null, stderr: () => {} }),
+      clock: time.clock,
+      timers: time,
+    });
+    poller.start();
+    await time.advance(15_000);
+    expect(timeouts).toEqual([4321, 4321]);
+    poller.stop();
+  });
+
   it("requestSoon is a no-op while stopped or with no project", async () => {
     const { time, poller, state } = setup({ projects: false });
     poller.requestSoon();
@@ -407,6 +431,137 @@ describe("AgentsPoller scheduling", () => {
     state.projects = true;
     poller.stop();
     poller.requestSoon();
+    expect(time.scheduled).toEqual([]);
+  });
+});
+
+describe("AgentsPoller.pollNow (reconcile)", () => {
+  function setup(options: { projects?: boolean } = {}) {
+    const time = new ManualTime();
+    const runs: Array<{
+      startedAt: number;
+      timeoutMs: number;
+      resolve: (r: RunResult) => void;
+      killed: boolean;
+    }> = [];
+    const state = { projects: options.projects ?? true };
+    const signals: Array<PollSignal | PollFailedSignal> = [];
+    const poller = new AgentsPoller({
+      run: (timeoutMs) => {
+        let resolve: (r: RunResult) => void = () => {};
+        const result = new Promise<RunResult>((r) => {
+          resolve = r;
+        });
+        const entry = { startedAt: time.mono, timeoutMs, resolve, killed: false };
+        runs.push(entry);
+        return {
+          result,
+          kill() {
+            entry.killed = true;
+          },
+        };
+      },
+      timeoutMs: 4000,
+      hasProjects: () => state.projects,
+      anyBusy: () => false,
+      busyMs: 4000,
+      idleMs: 15000,
+      onSignal: (signal) => signals.push(signal),
+      log: createLogger({ dir: null, stderr: () => {} }),
+      clock: time.clock,
+      timers: time,
+    });
+    return { time, runs, state, signals, poller };
+  }
+
+  it("before start(): polls with the given timeout, delivers and resolves with the signal; schedules nothing", async () => {
+    const { time, runs, signals, poller } = setup();
+    const pending = poller.pollNow(2000);
+    await time.advance(0);
+    expect(runs.map((r) => [r.startedAt, r.timeoutMs])).toEqual([[0, 2000]]);
+    await time.advance(150);
+    runs[0]?.resolve({ ok: true, stdout: JSON.stringify(ROWS) });
+    const signal = await pending;
+    expect(signal).toMatchObject({ kind: "poll", rows: ROWS, startedAt: { mono: 0 } });
+    expect(signals).toEqual([signal]);
+    expect(time.scheduled).toEqual([]);
+  });
+
+  it("a failure is delivered as pollFailed (it counts towards agentsPoll)", async () => {
+    const { time, runs, signals, poller } = setup();
+    const pending = poller.pollNow(2000);
+    await time.advance(2000);
+    runs[0]?.resolve({ ok: false, reason: "timeout" });
+    expect(await pending).toMatchObject({ kind: "pollFailed", reason: "timeout" });
+    expect(signals.map((s) => s.kind)).toEqual(["pollFailed"]);
+  });
+
+  it("start() after a pollNow waits for the normal cadence from that poll's start", async () => {
+    const { time, runs, poller } = setup();
+    const pending = poller.pollNow(2000);
+    await time.advance(100);
+    runs[0]?.resolve({ ok: true, stdout: "[]" });
+    await pending;
+    await time.advance(400);
+    poller.start();
+    expect(time.scheduled).toEqual([14_500]);
+    await time.advance(14_500);
+    expect(runs.map((r) => [r.startedAt, r.timeoutMs])).toEqual([
+      [0, 2000],
+      [15_000, 4000],
+    ]);
+    poller.stop();
+  });
+
+  it("kills an in-flight child, ignores its result, clears the timer and reschedules", async () => {
+    const { time, runs, signals, poller } = setup();
+    poller.start();
+    await time.advance(0);
+    expect(runs).toHaveLength(1);
+    await time.advance(200);
+    const pending = poller.pollNow(2000);
+    expect(runs[0]?.killed).toBe(true);
+    runs[0]?.resolve({ ok: true, stdout: JSON.stringify(ROWS) });
+    await time.advance(100);
+    expect(signals).toEqual([]);
+    runs[1]?.resolve({ ok: true, stdout: "[]" });
+    expect(await pending).toMatchObject({ kind: "poll", rows: [], startedAt: { mono: 200 } });
+    expect(signals).toHaveLength(1);
+    // The next poll is due 15 s after the pollNow's start, exactly once.
+    expect(time.scheduled).toEqual([14_900]);
+    poller.stop();
+  });
+
+  it("a pending timer is replaced by the pollNow's cadence", async () => {
+    const { time, runs, poller } = setup();
+    poller.start();
+    await time.advance(0);
+    runs[0]?.resolve({ ok: true, stdout: "[]" });
+    await time.advance(5000);
+    expect(time.scheduled).toEqual([10_000]);
+    const pending = poller.pollNow(2000);
+    expect(time.scheduled).toEqual([]);
+    runs[1]?.resolve({ ok: true, stdout: "[]" });
+    await pending;
+    expect(time.scheduled).toEqual([15_000]);
+    poller.stop();
+  });
+
+  it("returns null with no project, and after stop() (child killed, result ignored)", async () => {
+    const { time, runs, signals, poller, state } = setup({ projects: false });
+    expect(await poller.pollNow(2000)).toBeNull();
+    expect(runs).toHaveLength(0);
+    state.projects = true;
+    poller.start();
+    await time.advance(0);
+    const pending = poller.pollNow(2000);
+    poller.stop();
+    expect(runs[1]?.killed).toBe(true);
+    runs[1]?.resolve({ ok: true, stdout: "[]" });
+    expect(await pending).toBeNull();
+    expect(await poller.pollNow(2000)).toBeNull();
+    expect(runs).toHaveLength(2);
+    expect(signals).toEqual([]);
     expect(time.scheduled).toEqual([]);
   });
 });
