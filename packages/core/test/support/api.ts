@@ -7,14 +7,17 @@ import type { FastifyInstance } from "fastify";
 import { AuthState } from "../../src/api/auth/state.ts";
 import type { WsTimings } from "../../src/api/events-socket.ts";
 import { buildApi } from "../../src/api/server.ts";
+import { ProjectHistory } from "../../src/domain/history.ts";
 import { type Change, Roster } from "../../src/domain/roster.ts";
-import { applyAndCommit } from "../../src/domain/roster-sink.ts";
+import { applyAndCommit, type RosterSink } from "../../src/domain/roster-sink.ts";
 import type { Signal } from "../../src/domain/signals.ts";
 import { EventBus } from "../../src/events/bus.ts";
 import { createLogger, type Logger } from "../../src/log.ts";
 import { type Db, openStore } from "../../src/store/db.ts";
-import { listProjects } from "../../src/store/projects.ts";
+import { getProject, listProjects } from "../../src/store/projects.ts";
+import { projectSessionCwds } from "../../src/store/sessions.ts";
 import { type Http, injectHttp } from "./device-client.ts";
+import { FakeTranscriptReader } from "./transcript.ts";
 
 export const TEST_EPOCH = "ep_01J9Z3K5V7X8Y9Z0A1B2C3D4E5";
 /** A fake API port for `inject` tests; nothing binds it. */
@@ -45,6 +48,9 @@ export interface TestApi {
   deadPids: Set<number>;
   /** Applies a signal and commits it like the core's sink. */
   apply(signal: Signal): Change[];
+  /** The fake transcript reader behind the history route. */
+  reader: FakeTranscriptReader;
+  history: ProjectHistory;
   port: () => number;
   close(): Promise<void>;
 }
@@ -61,6 +67,7 @@ export interface TestApiOptions {
   /** `$HOME` for the project rules (default: a dir that is never registered). */
   homeDir?: string;
   rosterWindowMs?: number;
+  historyMs?: number;
 }
 
 /** `Snapshot.core` the test API reports. */
@@ -92,7 +99,24 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     isAlive: (pid) => !deadPids.has(pid),
     hookGraceMs: 1000,
     rosterWindowMs: options.rosterWindowMs ?? 48 * 3_600_000,
+    historyMs: options.historyMs ?? 90 * 24 * 3_600_000,
     log: capture,
+  });
+  const sink: RosterSink = { roster, db, bus, log: capture };
+  const reader = new FakeTranscriptReader();
+  const history = new ProjectHistory({
+    reader,
+    project: (projectId) => {
+      const row = getProject(db, projectId);
+      return row ? { projectId: row.id, rootPath: row.rootPath } : null;
+    },
+    knownCwds: (projectId) => projectSessionCwds(db, projectId),
+    session: (sessionId) => roster.entry(sessionId)?.record,
+    historyMs: options.historyMs ?? 90 * 24 * 3_600_000,
+    onHealth: (ok) =>
+      applyAndCommit(sink, { kind: "historyHealth", ok, at: { wall: now(), mono: now() } }),
+    log: capture,
+    clock: now,
   });
   let port = FAKE_API_PORT;
   const app = await buildApi({
@@ -116,6 +140,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     }),
     health: () => roster.health,
     roster,
+    history,
   });
   if (options.listen) {
     await app.listen({ port: 0, host: "127.0.0.1" });
@@ -136,7 +161,9 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     clock,
     roster,
     deadPids,
-    apply: (signal) => applyAndCommit({ roster, db, bus, log: capture }, signal),
+    apply: (signal) => applyAndCommit(sink, signal),
+    reader,
+    history,
     port: () => port,
     async close() {
       auth.sockets.closeAll(1001, "test end");

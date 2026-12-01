@@ -58,7 +58,10 @@ export function applyAndCommit(sink: RosterSink, signal: Signal): Change[] {
   for (const change of changes) {
     switch (change.kind) {
       case "health":
-        log.info("health_changed", { agentsPoll: change.health.agentsPoll });
+        log.info("health_changed", {
+          agentsPoll: change.health.agentsPoll,
+          history: change.health.history,
+        });
         bus.publish(EventTypes.healthUpdated, { health: change.health });
         hookHealth.publishedAt = roster.lastHookWall;
         break;
@@ -68,6 +71,13 @@ export function applyAndCommit(sink: RosterSink, signal: Signal): Change[] {
         } else if (change.event === "updated") {
           bus.publish(EventTypes.sessionUpdated, { session: change.session });
         }
+        break;
+      case "removed":
+        bus.publish(EventTypes.sessionRemoved, {
+          sessionId: change.sessionId,
+          projectId: change.projectId,
+          reason: change.reason,
+        });
         break;
       case "hookSeen":
         hookSeen = true;

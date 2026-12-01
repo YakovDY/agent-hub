@@ -332,3 +332,34 @@ button:disabled {
   font-size: 0.8rem;
   color: var(--muted);
 }
+
+.row-action {
+  flex: none;
+  font-size: 0.8rem;
+  padding: 2px 8px;
+}
+
+.history {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 12px;
+}
+
+.history-item {
+  display: grid;
+  gap: 2px;
+  padding: 6px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--muted) 30%, transparent);
+}
+
+.tag {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px dashed var(--muted);
+}
+
+.tag.removed {
+  color: var(--error);
+  border-color: var(--error);
+}

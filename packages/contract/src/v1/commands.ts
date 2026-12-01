@@ -34,6 +34,7 @@ export const CommandNames = {
   projectsRegister: "projects.register",
   projectsUpdate: "projects.update",
   projectsRemove: "projects.remove",
+  sessionsRemove: "sessions.remove",
 } as const;
 export type CommandName = (typeof CommandNames)[keyof typeof CommandNames];
 
@@ -88,3 +89,15 @@ export const ProjectsRemove = CommandBase.extend({
 export type ProjectsRemove = z.infer<typeof ProjectsRemove>;
 export const ProjectsRemoveAccepted = CommandAccepted(z.object({}));
 export type ProjectsRemoveAccepted = z.infer<typeof ProjectsRemoveAccepted>;
+
+/**
+ * `sessions.remove`: a hub-only flag (AD-26), allowed when the session is idle, asleep or
+ * ended. Nothing is sent to the agent, its process or its files; the flag clears when the
+ * session is resumed (row R1).
+ */
+export const SessionsRemove = CommandBase.extend({
+  sessionId: z.string(),
+});
+export type SessionsRemove = z.infer<typeof SessionsRemove>;
+export const SessionsRemoveAccepted = CommandAccepted(z.object({}));
+export type SessionsRemoveAccepted = z.infer<typeof SessionsRemoveAccepted>;

@@ -16,13 +16,16 @@ import { boundPort, startHookIngress } from "./adapters/hook-ingress/ingress.ts"
 import { createHookRecorder, type HookRecorder } from "./adapters/hook-ingress/record.ts";
 import { ensureHookToken } from "./adapters/hook-ingress/token.ts";
 import { isAlive, ProcessProbe } from "./adapters/process-probe.ts";
+import { createSdkTranscriptReader } from "./adapters/transcript/index.ts";
 import { buildAdmin } from "./api/admin.ts";
 import { type AuthState, createAuthState } from "./api/auth/state.ts";
 import { buildApi } from "./api/server.ts";
 import { type Config, ConfigError, loadConfig } from "./config.ts";
 import { readCoreInfo } from "./core-info.ts";
+import { ProjectHistory } from "./domain/history.ts";
 import { Roster } from "./domain/roster.ts";
 import { applyAndCommit, type RosterSink } from "./domain/roster-sink.ts";
+import { stampOf, systemClock } from "./domain/signals.ts";
 import { EventBus } from "./events/bus.ts";
 import { ExitCode } from "./exit-codes.ts";
 import { CORE_PROCESS_TITLE, checkLock, type LockInfo, removeLock, writeLock } from "./lock.ts";
@@ -30,9 +33,13 @@ import { createLogger, type Logger } from "./log.ts";
 import { type HomePaths, homePaths, readSettings, SettingsError } from "./settings.ts";
 import { type Db, openStore, StoreTooNewError, setMeta } from "./store/db.ts";
 import { MigrationError } from "./store/migrate.ts";
-import { listProjects } from "./store/projects.ts";
+import { getProject, listProjects } from "./store/projects.ts";
 import { RETENTION_INTERVAL_MS, runRetention } from "./store/retention.ts";
-import { loadSessions } from "./store/sessions.ts";
+import { loadSessions, projectSessionCwds } from "./store/sessions.ts";
+
+const HOUR_MS = 3_600_000;
+/** The roster sweep cadence (AD-26: hourly). */
+const SWEEP_INTERVAL_MS = HOUR_MS;
 
 /** Thrown inside boot to end the process with a specific code after logging. */
 class BootExit extends Error {
@@ -54,6 +61,7 @@ interface Running {
   auth: AuthState;
   retentionTimer: NodeJS.Timeout;
   retentionInFlight: Promise<unknown> | null;
+  sweepTimer: NodeJS.Timeout;
   poller: AgentsPoller;
   probe: ProcessProbe;
 }
@@ -181,7 +189,8 @@ async function boot(): Promise<Running> {
 
   // Step: roster (stored sessions; memory-only fields start fresh). Roots are read from the
   // store on every signal, so a project removed meanwhile admits nothing.
-  const rosterWindowMs = config.rosterWindowHours * 3_600_000;
+  const rosterWindowMs = config.rosterWindowHours * HOUR_MS;
+  const historyMs = config.historyDays * 24 * HOUR_MS;
   const roots = () =>
     listProjects(db).map((row) => ({ projectId: row.id, rootPath: row.rootPath }));
   const roster = new Roster({
@@ -189,10 +198,11 @@ async function boot(): Promise<Running> {
     isAlive,
     hookGraceMs: config.hookGraceMs,
     rosterWindowMs,
+    historyMs,
     log,
   });
   try {
-    roster.load(loadSessions(db));
+    roster.load(loadSessions(db), Date.now());
   } catch (error) {
     log.error("roster_load_failed", { code: errorCode(error) });
     db.close();
@@ -261,6 +271,21 @@ async function boot(): Promise<Running> {
   // Step: auth state (memory only: codes, nonces, tokens, sockets).
   const auth = createAuthState({ db, bus, log });
 
+  // Project history: read on request only (the SDK loads on the first read); its outcome
+  // drives `health.history` through the sink.
+  const history = new ProjectHistory({
+    reader: createSdkTranscriptReader(),
+    project: (projectId) => {
+      const row = getProject(db, projectId);
+      return row ? { projectId: row.id, rootPath: row.rootPath } : null;
+    },
+    knownCwds: (projectId) => projectSessionCwds(db, projectId),
+    session: (sessionId) => roster.entry(sessionId)?.record,
+    historyMs,
+    onHealth: (ok) => applyAndCommit(sink, { kind: "historyHealth", ok, at: stampOf(systemClock) }),
+    log,
+  });
+
   // Step: interface API, then the admin socket.
   const meta: Meta = {
     apiVersion: 1,
@@ -288,6 +313,7 @@ async function boot(): Promise<Running> {
       }),
       health: () => roster.health,
       roster,
+      history,
     });
     await api.listen({ port: config.apiPort, host: "127.0.0.1" });
     apiPort = boundPort(api);
@@ -322,8 +348,8 @@ async function boot(): Promise<Running> {
     throw new BootExit(ExitCode.fatal);
   }
 
-  // Step: schedulers (retention, agents poll, process probe; registry, wake tick and sampler
-  // in later stories).
+  // Step: schedulers (retention, roster sweep, agents poll, process probe; registry, wake
+  // tick and sampler in later stories).
   poller = new AgentsPoller({
     run: () => runAgentsJson(config.claudeBin, config.pollTimeoutMs),
     hasProjects: () => roots().length > 0,
@@ -352,10 +378,20 @@ async function boot(): Promise<Running> {
     auth,
     retentionInFlight: null,
     retentionTimer: setInterval(() => scheduleRetention(running, config), RETENTION_INTERVAL_MS),
+    sweepTimer: setInterval(() => {
+      try {
+        applyAndCommit(sink, { kind: "sweep", at: stampOf(systemClock) });
+      } catch (error) {
+        log.error("roster_sweep_failed", {
+          name: error instanceof Error ? error.name : "unknown",
+        });
+      }
+    }, SWEEP_INTERVAL_MS),
     poller,
     probe,
   };
   running.retentionTimer.unref();
+  running.sweepTimer.unref();
   scheduleRetention(running, config);
   poller.start();
   probe.start();
@@ -388,6 +424,7 @@ async function shutdown(running: Running, signal: string): Promise<never> {
   const { log } = running;
   log.info("core_stopping", { signal });
   clearInterval(running.retentionTimer);
+  clearInterval(running.sweepTimer);
   // Stops scheduling and kills an in-flight `agents --json` child; no signal applies after.
   running.poller.stop();
   running.probe.stop();

@@ -1,5 +1,28 @@
 import type { Origin, Session, SessionState } from "@agent-hub/contract";
 import { type CSSProperties, useEffect, useState } from "react";
+import { ApiError, NetworkError } from "../api/client.ts";
+
+/** States the core accepts `sessions.remove` in (the contract's `session_active` rule). */
+const REMOVABLE: ReadonlySet<SessionState> = new Set(["idle", "asleep", "ended"]);
+
+/** The row offers remove only for idle, asleep and ended sessions. */
+export function canRemove(state: SessionState): boolean {
+  return REMOVABLE.has(state);
+}
+
+const REMOVE_CODE_TEXT: Record<string, string> = {
+  session_active: "It is working or waiting now; remove it when it is idle",
+  session_not_found: "The hub no longer knows this session",
+};
+
+/** What a failed removal means to the user; the core's code is always shown. */
+export function removeFailureText(error: unknown): string {
+  if (error instanceof ApiError) {
+    return `${REMOVE_CODE_TEXT[error.code] ?? "The core refused this"} (${error.code}).`;
+  }
+  if (error instanceof NetworkError) return "The core is not reachable.";
+  return "Something went wrong.";
+}
 
 /** Sidebar order (arch-epic Web client): by state, then most recent activity first. */
 const STATE_ORDER: Record<SessionState, number> = {
@@ -62,19 +85,40 @@ export function useNow(intervalMs = 15_000): number {
 
 /**
  * One session row: project colour bar, title (else short id), state chip, activity kind with
- * tool and a "since", and an origin glyph. Agent-supplied strings render as text only.
+ * tool and a "since", an origin glyph, and a remove action on idle, asleep and ended rows.
+ * Agent-supplied strings render as text only. The row leaves when the core's
+ * `session.removed` arrives; a refusal shows inline with its code.
  */
 export function SessionRow({
   session,
   color,
   now,
+  onRemove,
 }: {
   session: Session;
   color: string;
   now: number;
+  onRemove?: (session: Session) => Promise<void>;
 }) {
   const { activity } = session;
   const kind = activity.kind.replace("_", " ");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const removable = onRemove !== undefined && canRemove(session.state);
+
+  async function remove() {
+    if (!onRemove) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await onRemove(session);
+    } catch (failure) {
+      setError(removeFailureText(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <li
       className="session"
@@ -101,7 +145,24 @@ export function SessionRow({
             <time dateTime={activity.since}>{relativeSince(activity.since, now)}</time>
           </span>
         </span>
+        {error && (
+          <span className="error small" role="alert">
+            {error}
+          </span>
+        )}
       </span>
+      {removable && (
+        <button
+          type="button"
+          className="row-action"
+          disabled={busy}
+          onClick={() => void remove()}
+          aria-label={`Remove ${sessionLabel(session)} from the sidebar`}
+          title="Remove from the sidebar (until it is resumed)"
+        >
+          Remove
+        </button>
+      )}
       <span
         className="origin"
         role="img"

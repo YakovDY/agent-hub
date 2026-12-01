@@ -13,6 +13,8 @@ import {
   ProjectsRemoveAccepted,
   ProjectsUpdate,
   ProjectsUpdateAccepted,
+  SessionsRemove,
+  SessionsRemoveAccepted,
 } from "./commands.ts";
 import { CommandId, DeviceId, Time } from "./common.ts";
 import {
@@ -51,7 +53,9 @@ import {
   Health,
   Holder,
   Origin,
+  ProjectHistory,
   Session,
+  SessionHistoryItem,
   SessionState,
 } from "./sessions.ts";
 import { Snapshot } from "./snapshot.ts";
@@ -73,6 +77,8 @@ export {
   ProjectsRemoveAccepted,
   ProjectsUpdate,
   ProjectsUpdateAccepted,
+  SessionsRemove,
+  SessionsRemoveAccepted,
 } from "./commands.ts";
 export { CommandId, DeviceId, Time, toTime } from "./common.ts";
 export {
@@ -119,9 +125,12 @@ export {
   DEFAULT_HEALTH,
   EndReason,
   Health,
+  HISTORY_LIMIT,
   Holder,
   Origin,
+  ProjectHistory,
   Session,
+  SessionHistoryItem,
   SessionState,
 } from "./sessions.ts";
 export { Snapshot } from "./snapshot.ts";
@@ -188,4 +197,8 @@ export const v1Schemas = {
   SessionAddedData,
   SessionUpdatedData,
   HealthUpdatedData,
+  SessionHistoryItem,
+  ProjectHistory,
+  SessionsRemove,
+  SessionsRemoveAccepted,
 };

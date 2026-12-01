@@ -509,7 +509,7 @@ describe("roster reducer: poll path", () => {
       if (!entry) throw new Error("no entry");
       entry.record.removedAt = h.clock.wall;
       expect(h.roster.rosterSessions(h.clock.wall).map((s) => s.sessionId)).toEqual([S1]);
-      // A removed session is written through but never evented (R1 is story 1.9).
+      // A removed session is written through but never evented (working → idle is not R1).
       const change = only(h.poll([row(), row({ sessionId: S2, cwd: "/w/b", status: "idle" })]));
       expect(change.event).toBe("none");
       expect(change.record.state).toBe("idle");
@@ -552,7 +552,7 @@ describe("roster reducer: poll path", () => {
       const record = h.roster.entry(S1)?.record;
       if (!record) throw new Error("no record");
       const other = setup();
-      other.roster.load([{ ...record, live: true }]);
+      other.roster.load([{ ...record, live: true }], other.clock.wall);
       expect(other.roster.entry(S1)).toMatchObject({
         missCount: 0,
         probeDeadCount: 0,
