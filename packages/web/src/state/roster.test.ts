@@ -1,0 +1,297 @@
+import type { Project, Session, Snapshot } from "@agent-hub/contract";
+import { afterEach, describe, expect, it } from "vitest";
+import { EventSocket } from "../api/events.ts";
+import { FakeSocket, tick } from "../testing/fake-socket.ts";
+import { bannerOf, RosterStore } from "./roster.ts";
+
+const EPOCH = "ep_01J9Z3K5V7X8Y9Z0A1B2C3D4E5";
+const EPOCH_2 = "ep_01J9Z3K5V7X8Y9Z0A1B2C3D4E6";
+const T = "2026-12-01T10:00:00.000Z";
+
+function project(n: number, extra: Partial<Project> = {}): Project {
+  return {
+    projectId: `prj_01J9Z3K5V7X8Y9Z0A1B2C3D4E${n}`,
+    name: `p${n}`,
+    rootPath: `/x/p${n}`,
+    color: "#E5484D",
+    createdAt: T,
+    updatedAt: T,
+    ...extra,
+  };
+}
+
+function session(sessionId: string, projectId: string): Session {
+  return {
+    sessionId,
+    projectId,
+    title: null,
+    cwd: "/x",
+    relativeCwd: "",
+    origin: "cli",
+    holder: "none",
+    state: "idle",
+    stateSince: T,
+    waitingFor: null,
+    activity: { kind: "idle", since: T, tool: null },
+    live: true,
+    pid: null,
+    backgroundId: null,
+    backgroundState: null,
+    startedAt: null,
+    lastActivityAt: T,
+    endReason: null,
+  };
+}
+
+function snapshot(seq: number, projects: Project[], extra: Partial<Snapshot> = {}): Snapshot {
+  return {
+    epoch: EPOCH,
+    seq,
+    generatedAt: T,
+    core: { version: "0.1.0", startedAt: T, reconciledAt: T },
+    health: {
+      agentsPoll: "ok",
+      swttch: "absent",
+      history: "ok",
+      lastPollAt: null,
+      lastHookAt: null,
+    },
+    projects,
+    sessions: [],
+    ...extra,
+  };
+}
+
+function event(seq: number, type: string, data: Record<string, unknown>, epoch = EPOCH) {
+  return { epoch, seq, type, at: T, data };
+}
+
+/** Snapshot loads the test resolves by hand, in order. */
+function snapshotQueue() {
+  const waiting: Array<{ resolve: (s: Snapshot) => void; reject: (e: unknown) => void }> = [];
+  return {
+    calls: () => waiting.length,
+    load: () =>
+      new Promise<Snapshot>((resolve, reject) => {
+        waiting.push({ resolve, reject });
+      }),
+    async resolve(index: number, value: Snapshot) {
+      waiting[index]?.resolve(value);
+      await tick();
+    },
+    async reject(index: number) {
+      waiting[index]?.reject(new Error("network"));
+      await tick();
+    },
+  };
+}
+
+function setup(options: { staleMs?: number } = {}) {
+  FakeSocket.instances = [];
+  const snapshots = snapshotQueue();
+  let store: RosterStore | null = null;
+  const socket = new EventSocket({
+    session: {
+      getToken: async () => "tok",
+      invalidateToken: () => {},
+      forget: async () => {},
+    },
+    url: () => "ws://localhost:1/api/v1/events",
+    WebSocketImpl: FakeSocket as unknown as typeof WebSocket,
+    backoffMs: () => 0,
+    resume: () => store?.position() ?? null,
+    ...(options.staleMs ? { staleMs: options.staleMs } : {}),
+  });
+  store = new RosterStore({ socket, loadSnapshot: snapshots.load, retryMs: () => 1 });
+  const banners: string[] = [];
+  store.subscribe(() => {
+    const banner = store?.getState().banner ?? null;
+    const label = banner === null ? "none" : JSON.stringify(banner);
+    if (banners.at(-1) !== label) banners.push(label);
+  });
+  return { store, socket, snapshots, banners };
+}
+
+/** Starts the store with `snap`, opens the socket and answers `ready`. */
+async function started(snap: Snapshot, options: { staleMs?: number } = {}) {
+  const ctx = setup(options);
+  ctx.store.start();
+  await ctx.snapshots.resolve(0, snap);
+  await tick();
+  const ws = FakeSocket.last();
+  ws.open();
+  ws.receive({ op: "ready", epoch: snap.epoch, seq: snap.seq, replayed: 0 });
+  return { ...ctx, ws };
+}
+
+let active: RosterStore | null = null;
+afterEach(() => {
+  active?.stop();
+  active = null;
+});
+
+describe("roster store", () => {
+  it("loads the snapshot first, then opens the socket with resume {epoch, seq}", async () => {
+    const { store, snapshots, banners } = setup();
+    active = store;
+    store.start();
+    expect(store.getState()).toMatchObject({ phase: "loading", banner: { kind: "connecting" } });
+    await tick();
+    expect(FakeSocket.instances).toHaveLength(0);
+    await snapshots.resolve(0, snapshot(4, [project(1)]));
+    await tick();
+    const ws = FakeSocket.last();
+    ws.open();
+    expect(ws.sent).toEqual([{ op: "auth", token: "tok", resume: { epoch: EPOCH, seq: 4 } }]);
+    expect(store.getState().banner).toEqual({ kind: "connecting" });
+    ws.receive({ op: "ready", epoch: EPOCH, seq: 6, replayed: 2 });
+    ws.receive(event(5, "project.registered", { project: project(2) }));
+    ws.receive(event(6, "project.updated", { project: project(1, { name: "renamed" }) }));
+    expect(store.getState()).toMatchObject({ phase: "live", seq: 6, banner: null });
+    expect(store.getState().projects.map((p) => p.name)).toEqual(["renamed", "p2"]);
+    expect(banners).toEqual(['{"kind":"connecting"}', "none"]);
+  });
+
+  it("applies events in order: ignores old seqs and other epochs", async () => {
+    const { store, ws } = await started(snapshot(2, [project(1)]));
+    active = store;
+    ws.receive(event(2, "project.removed", { projectId: project(1).projectId }));
+    ws.receive(event(3, "project.removed", { projectId: project(1).projectId }, EPOCH_2));
+    expect(store.getState().projects).toHaveLength(1);
+    ws.receive(event(3, "device.paired", { device: {} }));
+    expect(store.getState().seq).toBe(3);
+    ws.receive(event(4, "project.removed", { projectId: project(1).projectId }));
+    expect(store.getState()).toMatchObject({ seq: 4, projects: [] });
+  });
+
+  it("removes the project's sessions with it, and single sessions on session.removed", async () => {
+    const p1 = project(1);
+    const p2 = project(2);
+    const { store, ws } = await started(
+      snapshot(1, [p1, p2], {
+        sessions: [
+          session("a", p1.projectId),
+          session("b", p1.projectId),
+          session("c", p2.projectId),
+        ],
+      }),
+    );
+    active = store;
+    ws.receive(
+      event(2, "session.removed", { sessionId: "c", projectId: p2.projectId, reason: "user" }),
+    );
+    ws.receive(
+      event(3, "session.removed", {
+        sessionId: "a",
+        projectId: p1.projectId,
+        reason: "project_removed",
+      }),
+    );
+    ws.receive(event(4, "project.removed", { projectId: p1.projectId }));
+    expect(store.getState().projects).toEqual([p2]);
+    expect(store.getState().sessions).toEqual([]);
+  });
+
+  it("reloads the snapshot on a gap and applies only newer held events", async () => {
+    const { store, ws, snapshots } = await started(snapshot(1, [project(1)]));
+    active = store;
+    ws.receive(event(3, "project.registered", { project: project(3) }));
+    expect(store.getState()).toMatchObject({ phase: "resyncing", banner: { kind: "resyncing" } });
+    expect(snapshots.calls()).toBe(2);
+    ws.receive(event(4, "project.registered", { project: project(4) }));
+    await snapshots.resolve(1, snapshot(3, [project(1), project(2), project(3)]));
+    expect(store.getState()).toMatchObject({ phase: "live", seq: 4, banner: null });
+    expect(store.getState().projects.map((p) => p.name)).toEqual(["p1", "p2", "p3", "p4"]);
+  });
+
+  it("on resync shows resyncing, reloads, then applies events newer than the snapshot", async () => {
+    const { store, ws, snapshots, banners } = await started(snapshot(1, [project(1)]));
+    active = store;
+    ws.receive({ op: "resync", epoch: EPOCH, seq: 9, reason: "gap" });
+    expect(store.getState().banner).toEqual({ kind: "resyncing" });
+    ws.receive(event(9, "project.registered", { project: project(9) }));
+    ws.receive(event(10, "project.updated", { project: project(2, { name: "two" }) }));
+    await snapshots.resolve(1, snapshot(9, [project(2), project(9)]));
+    expect(store.getState()).toMatchObject({ phase: "live", seq: 10, banner: null });
+    expect(store.getState().projects.map((p) => p.name)).toEqual(["two", "p9"]);
+    expect(banners.slice(-2)).toEqual(['{"kind":"resyncing"}', "none"]);
+  });
+
+  it("reconnects with resume from its position and catches up from the replay", async () => {
+    const { store, ws, snapshots } = await started(snapshot(1, [project(1)]));
+    active = store;
+    ws.receive(event(2, "project.registered", { project: project(2) }));
+    ws.serverClose(1006);
+    expect(store.getState().banner).toEqual({ kind: "reconnecting", attempt: 1 });
+    await tick();
+    const second = FakeSocket.last();
+    second.serverClose(1006);
+    expect(store.getState().banner).toEqual({ kind: "reconnecting", attempt: 2 });
+    await tick();
+    const third = FakeSocket.last();
+    third.open();
+    expect(third.sent).toEqual([{ op: "auth", token: "tok", resume: { epoch: EPOCH, seq: 2 } }]);
+    third.receive({ op: "ready", epoch: EPOCH, seq: 4, replayed: 2 });
+    third.receive(event(3, "project.updated", { project: project(2, { color: "#0090FF" }) }));
+    third.receive(event(4, "project.removed", { projectId: project(1).projectId }));
+    expect(store.getState()).toMatchObject({ seq: 4, banner: null, phase: "live" });
+    expect(store.getState().projects).toEqual([project(2, { color: "#0090FF" })]);
+    expect(snapshots.calls()).toBe(1);
+  });
+
+  it("after a core restart reloads the snapshot of the new epoch", async () => {
+    const { store, ws, snapshots } = await started(snapshot(5, [project(1)]));
+    active = store;
+    ws.serverClose(1001);
+    await tick();
+    const next = FakeSocket.last();
+    next.open();
+    next.receive({ op: "ready", epoch: EPOCH_2, seq: 0, replayed: 0 });
+    next.receive({ op: "resync", epoch: EPOCH_2, seq: 0, reason: "epoch_changed" });
+    next.receive(event(1, "project.registered", { project: project(7) }, EPOCH_2));
+    expect(store.getState().banner).toEqual({ kind: "resyncing" });
+    await snapshots.resolve(1, snapshot(0, [project(1)], { epoch: EPOCH_2 }));
+    expect(store.getState()).toMatchObject({ epoch: EPOCH_2, seq: 1, banner: null });
+    expect(store.getState().projects.map((p) => p.name)).toEqual(["p1", "p7"]);
+    expect(store.position()).toEqual({ epoch: EPOCH_2, seq: 1 });
+  });
+
+  it("shows stale after silence and hides it on the next frame", async () => {
+    const { store, ws } = await started(snapshot(0, []), { staleMs: 20 });
+    active = store;
+    expect(store.getState().banner).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(store.getState().banner).toEqual({ kind: "stale" });
+    ws.receive({ op: "ping" });
+    expect(store.getState().banner).toBeNull();
+  });
+
+  it("retries a failed snapshot load, and stop resets everything", async () => {
+    const { store, snapshots } = setup();
+    store.start();
+    await snapshots.reject(0);
+    expect(snapshots.calls()).toBe(2);
+    await snapshots.resolve(1, snapshot(3, [project(1)]));
+    expect(store.getState()).toMatchObject({ phase: "live", seq: 3 });
+    store.stop();
+    expect(store.getState()).toMatchObject({
+      phase: "idle",
+      epoch: null,
+      projects: [],
+      banner: null,
+    });
+    expect(store.position()).toBeNull();
+  });
+});
+
+describe("banner", () => {
+  it("maps phase and socket status to the four banner states", () => {
+    expect(bannerOf("idle", "idle", 0)).toBeNull();
+    expect(bannerOf("loading", "idle", 0)).toEqual({ kind: "connecting" });
+    expect(bannerOf("live", "connecting", 0)).toEqual({ kind: "connecting" });
+    expect(bannerOf("live", "reconnecting", 3)).toEqual({ kind: "reconnecting", attempt: 3 });
+    expect(bannerOf("resyncing", "live", 0)).toEqual({ kind: "resyncing" });
+    expect(bannerOf("live", "stale", 0)).toEqual({ kind: "stale" });
+    expect(bannerOf("live", "live", 0)).toBeNull();
+  });
+});

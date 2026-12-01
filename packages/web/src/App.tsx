@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect } from "react";
-import { events, useSession } from "./app-state.ts";
+import { roster, useRoster, useSession } from "./app-state.ts";
 import { session } from "./auth/session.ts";
+import { Banner } from "./components/Banner.tsx";
 import { HomePage } from "./pages/HomePage.tsx";
 import { PairPage } from "./pages/PairPage.tsx";
 import { SettingsPage } from "./pages/SettingsPage.tsx";
@@ -9,6 +10,7 @@ import { navigate, usePath } from "./router.ts";
 /** App shell: routes and session; renders what the core reports, holds no hub logic (INV-1). */
 export function App() {
   const state = useSession();
+  const { banner } = useRoster();
   const path = usePath();
 
   // Unpaired → the pairing screen; paired → off it. The socket runs only while signed in.
@@ -17,9 +19,10 @@ export function App() {
     if (state.status === "ready" && path === "/pair") navigate("/", { replace: true });
   }, [state.status, path]);
 
+  // The roster loads the snapshot, then opens the socket; it runs only while signed in.
   useEffect(() => {
-    if (state.status === "ready") events.start();
-    if (state.status === "unpaired") events.stop();
+    if (state.status === "ready") roster.start();
+    if (state.status === "unpaired") roster.stop();
   }, [state.status]);
 
   let content: ReactNode;
@@ -61,6 +64,7 @@ export function App() {
   return (
     <main className="shell">
       <h1>agent-hub</h1>
+      {state.status === "ready" && <Banner banner={banner} />}
       {content}
     </main>
   );

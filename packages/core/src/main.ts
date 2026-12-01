@@ -6,7 +6,8 @@
  * 78 store too new.
  */
 import { chmodSync, lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import type { Meta } from "@agent-hub/contract";
+import { homedir } from "node:os";
+import { DEFAULT_HEALTH, type Meta } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
 import { ulid } from "ulid";
 import { buildAdmin } from "./api/admin.ts";
@@ -210,6 +211,14 @@ async function boot(): Promise<Running> {
       auth,
       apiPort: () => apiPort,
       allowedHosts: config.allowedHosts,
+      projects: { homeDir: homedir(), rosterWindowMs: config.rosterWindowHours * 3_600_000 },
+      // Until reconcile arrives (story 1.7) the start is the last reconcile.
+      snapshotCore: () => ({
+        version: info.coreVersion,
+        startedAt: lock.startedAt,
+        reconciledAt: lock.startedAt,
+      }),
+      health: () => DEFAULT_HEALTH,
     });
     await api.listen({ port: config.apiPort, host: "127.0.0.1" });
     apiPort = boundPort(api);

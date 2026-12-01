@@ -2,6 +2,7 @@ import { z } from "zod";
 import { CommandId } from "./common.ts";
 import { PairingCode } from "./devices.ts";
 import { ErrorBody } from "./errors.ts";
+import { Project, ProjectName } from "./projects.ts";
 
 /** Every command body carries a client-generated `commandId`. */
 export const CommandBase = z.object({
@@ -30,6 +31,9 @@ export type CommandRejected = z.infer<typeof CommandRejected>;
 export const CommandNames = {
   devicesCreatePairingCode: "devices.createPairingCode",
   devicesRevoke: "devices.revoke",
+  projectsRegister: "projects.register",
+  projectsUpdate: "projects.update",
+  projectsRemove: "projects.remove",
 } as const;
 export type CommandName = (typeof CommandNames)[keyof typeof CommandNames];
 
@@ -46,3 +50,41 @@ export const DevicesRevoke = CommandBase.extend({
 export type DevicesRevoke = z.infer<typeof DevicesRevoke>;
 export const DevicesRevokeAccepted = CommandAccepted(z.object({}));
 export type DevicesRevokeAccepted = z.infer<typeof DevicesRevokeAccepted>;
+
+/**
+ * `projects.register`. `path` is absolute or `~`-prefixed (any other shape is 400
+ * `bad_request`); the core stores its realpath. `name` defaults to the realpath's basename.
+ * `color` is a plain string here so a malformed value reaches the core and is rejected with
+ * `color_invalid`; without it the core picks the palette colour (AD-34).
+ */
+export const ProjectsRegister = CommandBase.extend({
+  path: z.string().regex(/^(?:\/|~$|~\/)/),
+  name: ProjectName.optional(),
+  color: z.string().optional(),
+});
+export type ProjectsRegister = z.infer<typeof ProjectsRegister>;
+export const ProjectsRegisterAccepted = CommandAccepted(z.object({ project: Project }));
+export type ProjectsRegisterAccepted = z.infer<typeof ProjectsRegisterAccepted>;
+
+/** `projects.update`: rename and/or recolour (any upper-case `#RRGGBB`); at least one field. */
+export const ProjectsUpdate = CommandBase.extend({
+  projectId: z.string(),
+  name: ProjectName.optional(),
+  color: z.string().optional(),
+}).refine((body) => body.name !== undefined || body.color !== undefined, {
+  message: "name or color is required",
+});
+export type ProjectsUpdate = z.infer<typeof ProjectsUpdate>;
+export const ProjectsUpdateAccepted = CommandAccepted(z.object({ project: Project }));
+export type ProjectsUpdateAccepted = z.infer<typeof ProjectsUpdateAccepted>;
+
+/**
+ * `projects.remove`: deletes the project and its session rows from the hub only; nothing in
+ * the directory or in Claude Code's data changes. Re-registering starts fresh.
+ */
+export const ProjectsRemove = CommandBase.extend({
+  projectId: z.string(),
+});
+export type ProjectsRemove = z.infer<typeof ProjectsRemove>;
+export const ProjectsRemoveAccepted = CommandAccepted(z.object({}));
+export type ProjectsRemoveAccepted = z.infer<typeof ProjectsRemoveAccepted>;

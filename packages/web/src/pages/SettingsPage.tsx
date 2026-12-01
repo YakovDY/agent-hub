@@ -7,6 +7,7 @@ import { fetchMeta } from "../api/meta.ts";
 import { events } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { linkTo } from "../router.ts";
+import { ProjectsSettings } from "./ProjectsSettings.tsx";
 
 function failureText(error: unknown): string {
   if (error instanceof ApiError) return `The core refused this (${error.code}).`;
@@ -63,7 +64,10 @@ function PairDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** `/settings`: paired devices (current marked), "Pair a device", revoke, core versions. */
+/**
+ * `/settings`: projects (register, rename, recolour, remove), paired devices (current
+ * marked), "Pair a device", revoke, core versions.
+ */
 export function SettingsPage() {
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [meta, setMeta] = useState<Meta | null>(null);
@@ -112,6 +116,7 @@ export function SettingsPage() {
           ← Back
         </a>
       </p>
+      <ProjectsSettings />
       <h2>Devices</h2>
       {error && <p className="error">{error}</p>}
       {devices === null && !error && <p className="muted">Loading…</p>}

@@ -122,14 +122,17 @@ function serveSocket(socket: WsLike, ctx: ApiContext, timings: WsTimings): void 
       auth.sockets.add(registered);
       log.info("socket_ready", { deviceId });
 
-      send({ op: "ready", epoch: bus.epoch, seq: bus.seq, replayed: 0 });
-      // No ring buffer yet (story 3): any resume that is not exactly current resyncs.
-      if (frame.resume) {
-        if (frame.resume.epoch !== bus.epoch) {
-          send({ op: "resync", epoch: bus.epoch, seq: bus.seq, reason: "epoch_changed" });
-        } else if (frame.resume.seq !== bus.seq) {
-          send({ op: "resync", epoch: bus.epoch, seq: bus.seq, reason: "gap" });
-        }
+      // Ready, the replayed events, then the live subscription, in one synchronous block, so
+      // no event is missed or sent twice (AD-31).
+      const resumed = frame.resume
+        ? bus.resume(frame.resume.epoch, frame.resume.seq)
+        : { events: [] };
+      if ("events" in resumed) {
+        send({ op: "ready", epoch: bus.epoch, seq: bus.seq, replayed: resumed.events.length });
+        for (const event of resumed.events) send(event);
+      } else {
+        send({ op: "ready", epoch: bus.epoch, seq: bus.seq, replayed: 0 });
+        send({ op: "resync", epoch: bus.epoch, seq: bus.seq, reason: resumed.resync });
       }
       unsubscribe = bus.subscribe((event) => send(event));
       timers.push(setInterval(() => send({ op: "ping" }), timings.pingIntervalMs));

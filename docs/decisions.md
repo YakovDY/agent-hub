@@ -2,6 +2,10 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-01 — The web client redials a silent event socket (extends AD-31)
+
+After 60 s without any frame the client shows `stale` and sends a `ping`. If nothing arrives within 10 more seconds, it drops the socket and reconnects with `resume`. Reason: the core pings every 25 s, so that much silence means the link is dead (for example a sleeping Mac or a dropped tunnel). A dead link can stay "open" in the browser for minutes, and without a redial a phone would show stale data indefinitely.
+
 ## 2026-12-01 — E01 technical design (AD-24…AD-36)
 
 The [E01 arch-epic](../_bmad-output/initiative-agent-hub-mvp/tickets/epic-session-roster/arch-epic-session-roster/arch-epic-session-roster.md) and its `contract.yaml` (API v1 for E01) settle what the spine deferred to E01:
