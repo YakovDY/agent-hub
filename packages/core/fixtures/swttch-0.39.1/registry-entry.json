@@ -1,0 +1,14 @@
+{
+  "pid": 4711,
+  "sessionId": "5f0c2a8e-3b1d-4c6e-9a7f-2d4b8e1c0a93",
+  "workingDir": "$SANDBOX/e2e/swttch-a",
+  "startedAt": "2026-12-01T15:25:44.902Z",
+  "owner": {
+    "pid": 4702,
+    "argv1": "<argv1>"
+  },
+  "control": {
+    "port": 51234,
+    "token": "<token>"
+  }
+}

@@ -1,7 +1,16 @@
 import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import type { ProbeSignal } from "../domain/signals.ts";
-import { isAlive, ProcessProbe } from "./process-probe.ts";
+import { createLogger } from "../log.ts";
+import {
+  isAlive,
+  ProcessProbe,
+  type PsResult,
+  parsePs,
+  parsePsTime,
+  runPs,
+  treeCpu,
+} from "./process-probe.ts";
 
 describe("process probe", () => {
   it("isAlive: this process is alive, an exited child is dead, PIDs ≤ 0 are refused", () => {
@@ -37,5 +46,130 @@ describe("process probe", () => {
         [11, false],
       ]),
     );
+  });
+});
+
+describe("process probe: process-tree CPU (story 1.8)", () => {
+  it("parsePsTime reads [d-][h:]m:s[.ff]", () => {
+    expect(parsePsTime("0:07.90")).toBe(7900);
+    expect(parsePsTime("113:50.02")).toBe(113 * 60_000 + 50_020);
+    expect(parsePsTime("1:02:03.45")).toBe(3_723_450);
+    expect(parsePsTime("2-01:00:00")).toBe(2 * 86_400_000 + 3_600_000);
+    expect(parsePsTime(" 0:00.00 ")).toBe(0);
+    expect(parsePsTime("abc")).toBeNull();
+    expect(parsePsTime("")).toBeNull();
+  });
+
+  it("treeCpu sums a PID and all its descendants, ignores unrelated processes, survives cycles", () => {
+    const rows = parsePs(
+      [
+        "    1     0   9:00.00",
+        "  100     1   0:01.00",
+        "  101   100   0:02.00",
+        "  102   101   0:03.00",
+        "  200     1   0:50.00",
+        "  300   301   0:01.00",
+        "  301   300   0:01.00",
+        "garbage line",
+      ].join("\n"),
+    );
+    expect(rows).toHaveLength(7);
+    const cpu = treeCpu(rows, [100, 101, 300, 999]);
+    expect(cpu.get(100)).toBe(6000);
+    expect(cpu.get(101)).toBe(5000);
+    expect(cpu.get(300)).toBe(2000);
+    expect(cpu.has(999)).toBe(false);
+  });
+
+  it("sampleCpu makes one ps call, fills treeCpuMs, and keeps the last sample when ps fails", async () => {
+    const stdout = ["  10     1   0:01.50", "  11    10   0:00.50", "  20     1   0:09.00"].join(
+      "\n",
+    );
+    const results: PsResult[] = [
+      { ok: true, stdout },
+      { ok: false, code: "timeout" },
+    ];
+    let runs = 0;
+    const logLines: string[] = [];
+    const probe = new ProcessProbe({
+      livePids: () => [10, 20, 10],
+      onSignal: () => {},
+      runPs: async () => {
+        runs += 1;
+        return results.shift() ?? { ok: false, code: "unknown" };
+      },
+      log: createLogger({ dir: null, mirrorToStderr: true, stderr: (l) => logLines.push(l) }),
+    });
+    expect(probe.treeCpuMs(10)).toBeNull();
+    const first = probe.sampleCpu();
+    expect(probe.sampleCpu()).toBe(first); // single-flight
+    await first;
+    expect(runs).toBe(1);
+    expect(probe.treeCpuMs(10)).toBe(2000);
+    expect(probe.treeCpuMs(20)).toBe(9000);
+    expect(probe.treeCpuMs(11)).toBeNull();
+    expect(probe.cpuSampledAt).not.toBeNull();
+
+    await probe.sampleCpu();
+    expect(runs).toBe(2);
+    expect(probe.treeCpuMs(10)).toBe(2000);
+    expect(logLines.join("")).toContain('"event":"ps_failed","code":"timeout"');
+  });
+
+  it("sampleCpu is skipped while no session is live and forgets the last sample", async () => {
+    let runs = 0;
+    let live = [10];
+    const probe = new ProcessProbe({
+      livePids: () => live,
+      onSignal: () => {},
+      runPs: async () => {
+        runs += 1;
+        return { ok: true, stdout: "  10     1   0:01.00\n" };
+      },
+    });
+    await probe.sampleCpu();
+    expect(runs).toBe(1);
+    expect(probe.treeCpuMs(10)).toBe(1000);
+    live = [];
+    await probe.sampleCpu();
+    expect(runs).toBe(1);
+    expect(probe.treeCpuMs(10)).toBeNull();
+  });
+
+  it("the 10 s tick probes, then samples CPU once", async () => {
+    const timers: Array<() => void> = [];
+    let runs = 0;
+    const signals: ProbeSignal[] = [];
+    const probe = new ProcessProbe({
+      livePids: () => [process.pid],
+      onSignal: (signal) => signals.push(signal),
+      runPs: async () => {
+        runs += 1;
+        return { ok: true, stdout: `${process.pid} 1 0:01.00\n` };
+      },
+      timers: {
+        set: (fn) => {
+          timers.push(fn);
+          return timers.length;
+        },
+        clear: () => {},
+      },
+    });
+    probe.start();
+    timers.shift()?.();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(signals).toHaveLength(1);
+    expect(runs).toBe(1);
+    expect(probe.treeCpuMs(process.pid)).toBe(1000);
+    probe.stop();
+  });
+
+  it("runPs runs the real ps once and its output parses", async () => {
+    const result = await runPs();
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const rows = parsePs(result.stdout);
+    expect(rows.some((row) => row.pid === process.pid)).toBe(true);
+    expect(treeCpu(rows, [process.pid]).get(process.pid)).toBeGreaterThanOrEqual(0);
   });
 });

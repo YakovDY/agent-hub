@@ -1,0 +1,570 @@
+/**
+ * The Swttch adapter (story 1.8, criteria 2–6, 8) on a fake file system, a fake `fetch` and
+ * fake timers. Entries are synthetic, built to the 0.39.1 schema, with fake tokens.
+ */
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { Membership } from "../../domain/membership.ts";
+import type { RegistrySignal, Timers } from "../../domain/signals.ts";
+import { createLogger } from "../../log.ts";
+import {
+  CAPABILITIES_TIMEOUT_MS,
+  CapabilitiesReply,
+  callCapabilities,
+  parseCapabilitiesReply,
+} from "./capabilities.ts";
+import { parseEntry } from "./entry.ts";
+import {
+  type BackendCapabilities,
+  CAPABILITIES_RETRY_MS,
+  REGISTRY_RESCAN_MS,
+  type RegistryFs,
+  SwttchRegistry,
+} from "./registry.ts";
+
+const DIR = "/reg";
+const ROOT = "/w/a";
+const S1 = "11111111-1111-4111-8111-111111111111";
+const S2 = "22222222-2222-4222-8222-222222222222";
+const FOREIGN = "99999999-9999-4999-8999-999999999999";
+const FOREIGN_DIR = "/elsewhere/client-project";
+const TOKEN = "tok-SECRET-0123456789";
+const OWNER = 900;
+const ACTIONS = [
+  "interrupt",
+  "send_message",
+  "answer_tool",
+  "activity",
+  "set_model",
+  "set_permission_mode",
+  "rename",
+  "start_session",
+  "await_turn_end",
+  "release",
+];
+
+function enoent(): NodeJS.ErrnoException {
+  return Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+}
+
+class FakeFs implements RegistryFs {
+  dirExists = true;
+  dirError: string | null = null;
+  files = new Map<string, string>();
+  readDirCalls = 0;
+  readFileCalls: string[] = [];
+  watchCalls = 0;
+  watchers: Array<{ onChange: () => void; closed: boolean }> = [];
+
+  async readDir(dir: string): Promise<string[]> {
+    expect(dir).toBe(DIR);
+    this.readDirCalls += 1;
+    if (this.dirError) throw Object.assign(new Error(this.dirError), { code: this.dirError });
+    if (!this.dirExists) throw enoent();
+    return [...this.files.keys()];
+  }
+  async readFile(path: string): Promise<string> {
+    this.readFileCalls.push(path);
+    const name = path.slice(DIR.length + 1);
+    const text = this.files.get(name);
+    if (text === undefined) throw enoent();
+    return text;
+  }
+  watch(dir: string, onChange: () => void) {
+    expect(dir).toBe(DIR);
+    this.watchCalls += 1;
+    if (!this.dirExists) throw enoent();
+    const watcher = { onChange, closed: false };
+    this.watchers.push(watcher);
+    return {
+      close() {
+        watcher.closed = true;
+      },
+    };
+  }
+  fire(): void {
+    for (const watcher of this.watchers) if (!watcher.closed) watcher.onChange();
+  }
+}
+
+class FakeTimers implements Timers {
+  now = 0;
+  private next = 1;
+  private readonly pending = new Map<number, { at: number; fn: () => void }>();
+  set(fn: () => void, ms: number): unknown {
+    const id = this.next++;
+    this.pending.set(id, { at: this.now + ms, fn });
+    return id;
+  }
+  clear(handle: unknown): void {
+    this.pending.delete(handle as number);
+  }
+  /** Fires every timer due within `ms`, in order. */
+  advance(ms: number): void {
+    const until = this.now + ms;
+    for (;;) {
+      const due = [...this.pending.entries()]
+        .filter(([, t]) => t.at <= until)
+        .sort((a, b) => a[1].at - b[1].at)[0];
+      if (!due) break;
+      this.pending.delete(due[0]);
+      this.now = due[1].at;
+      due[1].fn();
+    }
+    this.now = until;
+  }
+  get size(): number {
+    return this.pending.size;
+  }
+}
+
+interface Call {
+  url: string;
+  method: string;
+  token: string | null;
+  body: string;
+}
+
+type Reply = { status: number; body: string } | "refused" | "timeout";
+
+function entryText(overrides: Record<string, unknown> = {}): string {
+  return JSON.stringify({
+    pid: 4242,
+    sessionId: S1,
+    workingDir: `${ROOT}/sub`,
+    startedAt: 1796153078939,
+    owner: { pid: OWNER, argv1: "/path/to/backend.js" },
+    control: { port: 51234, token: TOKEN },
+    extra: "ignored",
+    ...overrides,
+  });
+}
+
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+function setup(options: { enabled?: boolean; roots?: string[] } = {}) {
+  const fs = new FakeFs();
+  const timers = new FakeTimers();
+  const clock = { wall: () => 1_796_000_000_000 + timers.now, mono: () => timers.now };
+  const signals: RegistrySignal[] = [];
+  const stored: BackendCapabilities[][] = [];
+  const calls: Call[] = [];
+  const logLines: string[] = [];
+  const dead = new Set<number>();
+  let reply: Reply = { status: 200, body: JSON.stringify({ ok: true, actions: ACTIONS }) };
+  const roots = (options.roots ?? [ROOT]).map((rootPath, i) => ({
+    projectId: `prj_${i}`,
+    rootPath,
+  }));
+  const registry = new SwttchRegistry({
+    enabled: options.enabled ?? true,
+    dir: DIR,
+    roots: () => roots,
+    onSignal: (signal) => signals.push(signal),
+    onCapabilities: (backends) => stored.push(backends),
+    log: createLogger({ dir: null, mirrorToStderr: true, stderr: (l) => logLines.push(l) }),
+    fs,
+    isAlive: (pid) => !dead.has(pid),
+    fetch: async (url, init) => {
+      const headers = new Headers(init.headers);
+      calls.push({
+        url,
+        method: String(init.method),
+        token: headers.get("x-ccg-token"),
+        body: String(init.body),
+      });
+      const current = reply;
+      if (current === "refused") throw new TypeError("fetch failed");
+      if (current === "timeout") throw new DOMException("timed out", "TimeoutError");
+      return new Response(current.body, { status: current.status });
+    },
+    clock,
+    timers,
+    membership: new Membership({ realpath: (path) => path }),
+  });
+  return {
+    fs,
+    timers,
+    signals,
+    stored,
+    calls,
+    logLines,
+    dead,
+    roots,
+    registry,
+    setReply(next: Reply) {
+      reply = next;
+    },
+    last(): RegistrySignal {
+      const signal = signals.at(-1);
+      if (!signal) throw new Error("no signal");
+      return signal;
+    },
+  };
+}
+
+describe("swttch registry entry and capabilities schemas (0.39.1 fixtures)", () => {
+  it("parses the synthetic 0.39.1 entry and capabilities reply fixtures", () => {
+    const entryFixture = readFileSync(
+      new URL("../../../fixtures/swttch-0.39.1/registry-entry.json", import.meta.url),
+      "utf8",
+    );
+    const entry = parseEntry(entryFixture);
+    expect(entry).toMatchObject({
+      pid: expect.any(Number),
+      sessionId: expect.any(String),
+      workingDir: "$SANDBOX/e2e/swttch-a",
+      owner: { pid: expect.any(Number) },
+      control: { port: expect.any(Number), token: "<token>" },
+    });
+    const capsFixture = readFileSync(
+      new URL("../../../fixtures/swttch-0.39.1/capabilities.json", import.meta.url),
+      "utf8",
+    );
+    expect(CapabilitiesReply.parse(JSON.parse(capsFixture)).actions).toEqual(ACTIONS);
+    expect(parseCapabilitiesReply(capsFixture)).toEqual({
+      ok: true,
+      actions: ACTIONS,
+      version: null,
+    });
+  });
+
+  it("rejects entries that break the schema and replies that are not capability lists", () => {
+    expect(parseEntry("{")).toBeNull();
+    expect(parseEntry(entryText({ pid: 1 }))).toBeNull();
+    expect(parseEntry(entryText({ pid: "4242" }))).toBeNull();
+    expect(parseEntry(entryText({ sessionId: 7 }))).toBeNull();
+    expect(parseEntry(entryText({ owner: null }))).toBeNull();
+    expect(parseEntry(entryText({ control: undefined }))?.control).toBeUndefined();
+    expect(parseCapabilitiesReply("nope")).toEqual({ ok: false, reason: "bad_reply" });
+    expect(parseCapabilitiesReply(JSON.stringify({ ok: false, actions: [] }))).toEqual({
+      ok: false,
+      reason: "bad_reply",
+    });
+    expect(parseCapabilitiesReply(JSON.stringify({ actions: ["x".repeat(65)] }))).toEqual({
+      ok: false,
+      reason: "bad_reply",
+    });
+    expect(
+      parseCapabilitiesReply(JSON.stringify({ actions: Array.from({ length: 65 }, () => "a") })),
+    ).toEqual({ ok: false, reason: "bad_reply" });
+    expect(parseCapabilitiesReply(JSON.stringify({ actions: ["a"], version: "0.40.0" }))).toEqual({
+      ok: true,
+      actions: ["a"],
+      version: "0.40.0",
+    });
+  });
+
+  it("callCapabilities: status, refusal and timeout become reason codes", async () => {
+    const target = { port: 1, token: TOKEN, sessionId: S1 };
+    expect(await callCapabilities(async () => new Response("{}", { status: 403 }), target)).toEqual(
+      { ok: false, reason: "status", status: 403 },
+    );
+    expect(
+      await callCapabilities(async () => {
+        throw new TypeError("fetch failed");
+      }, target),
+    ).toEqual({ ok: false, reason: "refused" });
+    expect(
+      await callCapabilities(
+        (_url, init) =>
+          new Promise((_resolve, reject) =>
+            init.signal?.addEventListener("abort", () => reject(init.signal?.reason)),
+          ),
+        target,
+        20,
+      ),
+    ).toEqual({ ok: false, reason: "timeout" });
+    expect(CAPABILITIES_TIMEOUT_MS).toBe(2000);
+  });
+});
+
+describe("swttch registry adapter", () => {
+  it("admits an entry under a root: one capabilities call, ok, names stored", async () => {
+    const h = setup();
+    h.fs.files.set("4242.json", entryText());
+    const signal = await h.registry.rescan();
+    expect(signal).toMatchObject({
+      kind: "registry",
+      entries: [{ pid: 4242, sessionId: S1, ownerPid: OWNER }],
+      swttch: "ok",
+    });
+    await flush();
+    expect(h.calls).toEqual([
+      {
+        url: "http://127.0.0.1:51234/internal/session-control",
+        method: "POST",
+        token: TOKEN,
+        body: JSON.stringify({ sessionId: S1, action: "capabilities" }),
+      },
+    ]);
+    expect(h.stored.at(-1)).toEqual([
+      { ownerPid: OWNER, actions: ACTIONS, version: null, checkedAt: expect.any(String) },
+    ]);
+    // A second scan does not call again.
+    await h.registry.rescan();
+    await flush();
+    expect(h.calls).toHaveLength(1);
+  });
+
+  it("two entries of one backend share one call", async () => {
+    const h = setup();
+    h.fs.files.set("4242.json", entryText());
+    h.fs.files.set("4343.json", entryText({ pid: 4343, sessionId: S2 }));
+    const signal = await h.registry.rescan();
+    await flush();
+    expect(signal.entries.map((e) => e.sessionId).sort()).toEqual([S1, S2]);
+    expect(h.calls).toHaveLength(1);
+  });
+
+  it("missing dir (ENOENT) and an empty dir are absent", async () => {
+    const h = setup();
+    h.fs.dirExists = false;
+    expect(await h.registry.rescan()).toMatchObject({ entries: [], swttch: "absent" });
+    expect(h.fs.watchCalls).toBe(0);
+    h.fs.dirExists = true;
+    expect(await h.registry.rescan()).toMatchObject({ entries: [], swttch: "absent" });
+    // The watch starts once the dir exists.
+    expect(h.fs.watchCalls).toBe(1);
+    h.fs.files.set("notes.txt", "x");
+    expect((await h.registry.rescan()).swttch).toBe("absent");
+  });
+
+  it("a dir read error other than ENOENT is failing, logged once by code", async () => {
+    const h = setup();
+    h.fs.dirError = "EACCES";
+    expect((await h.registry.rescan()).swttch).toBe("failing");
+    expect((await h.registry.rescan()).swttch).toBe("failing");
+    const lines = h.logLines.filter((l) => l.includes("swttch_scan_failed"));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('"code":"EACCES"');
+    expect(lines[0]).not.toContain(DIR);
+  });
+
+  it("one bad read is ignored; the same file bad on two scans in a row is failing", async () => {
+    const h = setup();
+    h.fs.files.set("4242.json", '{"pid": 42');
+    expect((await h.registry.rescan()).swttch).toBe("ok");
+    expect((await h.registry.rescan()).swttch).toBe("failing");
+    h.fs.files.set("4242.json", entryText());
+    expect((await h.registry.rescan()).swttch).toBe("ok");
+    // Bad, good, bad: never two in a row.
+    h.fs.files.set("4242.json", JSON.stringify({ pid: 4242 }));
+    expect((await h.registry.rescan()).swttch).toBe("ok");
+    h.fs.files.set("4242.json", entryText());
+    expect((await h.registry.rescan()).swttch).toBe("ok");
+    h.fs.files.set("4242.json", "[]");
+    expect((await h.registry.rescan()).swttch).toBe("ok");
+  });
+
+  it("an admitted entry without control is failing", async () => {
+    const h = setup();
+    h.fs.files.set("4242.json", entryText({ control: undefined }));
+    const signal = await h.registry.rescan();
+    expect(signal.swttch).toBe("failing");
+    // The holder still follows the entry.
+    expect(signal.entries).toHaveLength(1);
+    await flush();
+    expect(h.calls).toEqual([]);
+  });
+
+  it("a failing route is failing (entry kept); retried only after 30 s; recovery is ok", async () => {
+    const h = setup();
+    h.setReply("refused");
+    h.fs.files.set("4242.json", entryText());
+    expect((await h.registry.rescan()).swttch).toBe("ok"); // pending counts as not failing
+    await flush();
+    expect(h.last()).toMatchObject({ swttch: "failing", entries: [{ pid: 4242 }] });
+    expect(h.logLines.join("")).toContain('"reason":"refused"');
+    expect(h.stored.at(-1) ?? []).toEqual([]);
+
+    h.setReply({ status: 200, body: JSON.stringify({ ok: true, actions: ACTIONS }) });
+    h.timers.now += CAPABILITIES_RETRY_MS - 1;
+    await h.registry.rescan();
+    await flush();
+    expect(h.calls).toHaveLength(1);
+    h.timers.now += 1;
+    await h.registry.rescan();
+    await flush();
+    expect(h.calls).toHaveLength(2);
+    expect(h.last().swttch).toBe("ok");
+    expect(h.stored.at(-1)).toHaveLength(1);
+  });
+
+  it("non-2xx, bad reply and timeout are failing with their reason", async () => {
+    for (const [reply, reason] of [
+      [{ status: 500, body: "{}" }, '"reason":"status","status":500'],
+      [{ status: 200, body: "not json" }, '"reason":"bad_reply"'],
+      ["timeout", '"reason":"timeout"'],
+    ] as const) {
+      const h = setup();
+      h.setReply(reply);
+      h.fs.files.set("4242.json", entryText());
+      await h.registry.rescan();
+      await flush();
+      expect(h.last().swttch).toBe("failing");
+      expect(h.logLines.join("")).toContain(reason);
+    }
+  });
+
+  it("a port or token change is a new backend: a new call at once", async () => {
+    const h = setup();
+    h.setReply("refused");
+    h.fs.files.set("4242.json", entryText());
+    await h.registry.rescan();
+    await flush();
+    expect(h.calls).toHaveLength(1);
+    h.setReply({ status: 200, body: JSON.stringify({ ok: true, actions: ACTIONS }) });
+    h.fs.files.set("4242.json", entryText({ control: { port: 51235, token: TOKEN } }));
+    await h.registry.rescan();
+    await flush();
+    expect(h.calls.map((c) => c.url)).toEqual([
+      "http://127.0.0.1:51234/internal/session-control",
+      "http://127.0.0.1:51235/internal/session-control",
+    ]);
+    expect(h.last().swttch).toBe("ok");
+    h.fs.files.set("4242.json", entryText({ control: { port: 51235, token: "tok-OTHER" } }));
+    await h.registry.rescan();
+    await flush();
+    expect(h.calls).toHaveLength(3);
+  });
+
+  it("a foreign entry is dropped: no signal entry, no call, no log, no stored trace", async () => {
+    const h = setup();
+    h.fs.files.set("4242.json", entryText());
+    h.fs.files.set(
+      "5555.json",
+      entryText({
+        pid: 5555,
+        sessionId: FOREIGN,
+        workingDir: FOREIGN_DIR,
+        control: { port: 61017, token: "tok-FOREIGN" },
+      }),
+    );
+    const signal = await h.registry.rescan();
+    await flush();
+    expect(signal.entries.map((e) => e.sessionId)).toEqual([S1]);
+    expect(h.calls.map((c) => c.url)).toEqual(["http://127.0.0.1:51234/internal/session-control"]);
+    const everything = JSON.stringify([h.signals, h.stored, h.calls, h.logLines]);
+    for (const secret of [FOREIGN, FOREIGN_DIR, "tok-FOREIGN", "61017"]) {
+      expect(everything).not.toContain(secret);
+    }
+  });
+
+  it("only the capabilities body is ever sent, and the token is never in a signal, log or store", async () => {
+    const h = setup();
+    h.fs.files.set("4242.json", entryText());
+    h.fs.files.set("bad.json", "{");
+    await h.registry.rescan();
+    await flush();
+    h.setReply("refused");
+    h.fs.files.set("4242.json", entryText({ control: { port: 51299, token: TOKEN } }));
+    await h.registry.rescan();
+    await flush();
+    expect(h.calls.length).toBeGreaterThan(0);
+    for (const call of h.calls) {
+      expect(call.method).toBe("POST");
+      expect(call.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/internal\/session-control$/);
+      expect(JSON.parse(call.body)).toEqual({ sessionId: S1, action: "capabilities" });
+    }
+    const outside = JSON.stringify([h.signals, h.stored, h.logLines]);
+    expect(outside).not.toContain(TOKEN);
+    expect(outside).not.toContain(`${ROOT}/sub`);
+  });
+
+  it("an entry whose CLI or owner PID is dead is dropped", async () => {
+    const h = setup();
+    h.fs.files.set("4242.json", entryText());
+    h.fs.files.set("4343.json", entryText({ pid: 4343, sessionId: S2, owner: { pid: 901 } }));
+    h.dead.add(4242);
+    h.dead.add(901);
+    const signal = await h.registry.rescan();
+    await flush();
+    expect(signal.entries).toEqual([]);
+    expect(h.calls).toEqual([]);
+  });
+
+  it("disabled: emits disabled at start, never reads or watches the dir", async () => {
+    const h = setup({ enabled: false });
+    h.registry.start();
+    expect(h.signals).toEqual([
+      expect.objectContaining({ kind: "registry", entries: [], swttch: "disabled" }),
+    ]);
+    await h.registry.rescan();
+    h.timers.advance(REGISTRY_RESCAN_MS * 5);
+    await flush();
+    expect(h.fs.readDirCalls).toBe(0);
+    expect(h.fs.readFileCalls).toEqual([]);
+    expect(h.fs.watchCalls).toBe(0);
+    expect(h.timers.size).toBe(0);
+    h.registry.stop();
+  });
+
+  it("no registered root: the dir is not read and health stays as it was", async () => {
+    const h = setup({ roots: [] });
+    h.fs.files.set("4242.json", entryText());
+    const signal = await h.registry.rescan();
+    expect(signal).toMatchObject({ entries: [], swttch: "absent" });
+    expect(h.fs.readDirCalls).toBe(0);
+    expect(h.calls).toEqual([]);
+  });
+
+  it("start scans at once, rescans every 3 s, and a file event rescans after ~100 ms", async () => {
+    const h = setup();
+    h.registry.start();
+    await flush();
+    expect(h.fs.readDirCalls).toBe(1);
+    expect(h.last().swttch).toBe("absent");
+    expect(h.fs.watchCalls).toBe(1);
+
+    // A missed file event: the periodic rescan catches the new entry.
+    h.fs.files.set("4242.json", entryText());
+    h.timers.advance(REGISTRY_RESCAN_MS);
+    await flush();
+    expect(h.fs.readDirCalls).toBe(2);
+    expect(h.last().entries).toHaveLength(1);
+
+    // A burst of file events: one scan ~100 ms later.
+    h.fs.files.delete("4242.json");
+    h.fs.fire();
+    h.fs.fire();
+    h.fs.fire();
+    h.timers.advance(99);
+    await flush();
+    expect(h.fs.readDirCalls).toBe(2);
+    h.timers.advance(1);
+    await flush();
+    expect(h.fs.readDirCalls).toBe(3);
+    expect(h.last()).toMatchObject({ entries: [], swttch: "absent" });
+
+    h.registry.stop();
+    expect(h.fs.watchers.every((w) => w.closed)).toBe(true);
+    const count = h.signals.length;
+    h.timers.advance(REGISTRY_RESCAN_MS * 3);
+    await flush();
+    expect(h.signals).toHaveLength(count);
+  });
+
+  it("rescan is single-flight: a call during a scan gets one more scan after it", async () => {
+    const h = setup();
+    h.fs.files.set("4242.json", entryText());
+    const first = h.registry.rescan();
+    const second = h.registry.rescan();
+    const third = h.registry.rescan();
+    expect(second).toBe(third);
+    await Promise.all([first, second, third]);
+    expect(h.fs.readDirCalls).toBe(2);
+  });
+
+  it("a backend that goes away leaves the stored capabilities", async () => {
+    const h = setup();
+    h.fs.files.set("4242.json", entryText());
+    await h.registry.rescan();
+    await flush();
+    expect(h.stored.at(-1)).toHaveLength(1);
+    h.fs.files.delete("4242.json");
+    await h.registry.rescan();
+    expect(h.stored.at(-1)).toEqual([]);
+    expect(h.last()).toMatchObject({ entries: [], swttch: "absent" });
+  });
+});

@@ -75,10 +75,35 @@ function canBind(port: number): Promise<boolean> {
   });
 }
 
-/** A random non-zero offset whose API and hook ports are both free. */
+/**
+ * Offsets from `AGENT_HUB_TEST_PORT_OFFSETS="<min>-<max>"` (even values in the range), or null
+ * when unset. Lets parallel test runs keep to disjoint port ranges.
+ */
+export function offsetRange(value = process.env.AGENT_HUB_TEST_PORT_OFFSETS): number[] | null {
+  if (value === undefined || value === "") return null;
+  const match = /^(\d+)-(\d+)$/.exec(value.trim());
+  if (!match) throw new Error("AGENT_HUB_TEST_PORT_OFFSETS must look like 1800-1899");
+  const min = Number(match[1]);
+  const max = Number(match[2]);
+  const offsets: number[] = [];
+  for (let offset = min + (min % 2); offset <= max; offset += 2) offsets.push(offset);
+  if (offsets.length === 0 || max + BASE_HOOK > 65535) {
+    throw new Error("AGENT_HUB_TEST_PORT_OFFSETS holds no usable even offset");
+  }
+  return offsets;
+}
+
+/**
+ * A random non-zero offset whose API and hook ports are both free (within
+ * `AGENT_HUB_TEST_PORT_OFFSETS` when set).
+ */
 export async function freeOffset(): Promise<number> {
+  const range = offsetRange();
   for (let attempt = 0; attempt < 50; attempt += 1) {
-    const offset = 1000 + Math.floor(Math.random() * 5000) * 2;
+    const offset = range
+      ? (range[Math.floor(Math.random() * range.length)] as number)
+      : 1000 + Math.floor(Math.random() * 5000) * 2;
+    if (offset === 0) continue;
     if ((await canBind(BASE_API + offset)) && (await canBind(BASE_HOOK + offset))) return offset;
   }
   throw new Error("no free port pair");
