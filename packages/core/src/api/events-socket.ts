@@ -2,10 +2,14 @@ import {
   ClientFrame,
   CloseCodes,
   type ControlFrame,
+  type ConversationFrame,
   ErrorCodes,
   type EventEnvelope,
+  MAX_SUBSCRIPTIONS_PER_SOCKET,
+  type SubscriptionFrame,
 } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
+import type { ConversationSubscriber } from "../domain/conversation-hub.ts";
 import type { RegisteredSocket } from "./auth/state.ts";
 import { ApiError } from "./errors.ts";
 import { requireAllowedOrigin } from "./host-guard.ts";
@@ -45,15 +49,14 @@ export interface WsLike {
   on(event: "close", listener: () => void): unknown;
 }
 
+/** Everything the core sends on the event socket. */
+export type OutgoingFrame = ControlFrame | EventEnvelope | ConversationFrame | SubscriptionFrame;
+
 /**
  * Sends one frame, then closes with 4429 when the client has fallen more than
  * `maxBufferedBytes` behind. Returns false when the socket is not (or no longer) usable.
  */
-export function sendFrame(
-  socket: WsLike,
-  frame: ControlFrame | EventEnvelope,
-  maxBufferedBytes: number,
-): boolean {
+export function sendFrame(socket: WsLike, frame: OutgoingFrame, maxBufferedBytes: number): boolean {
   if (socket.readyState !== OPEN) return false;
   socket.send(JSON.stringify(frame));
   if (socket.bufferedAmount > maxBufferedBytes) {
@@ -75,9 +78,13 @@ function parseFrame(data: unknown, isBinary: boolean): ClientFrame | null {
   return result.success ? result.data : null;
 }
 
-/** One connection's life: auth frame, ready/resync, events, heartbeat, closes. */
+/**
+ * One connection's life: auth frame, ready/resync, events, heartbeat, closes; after auth also
+ * conversation subscriptions (at most 4), whose frames go straight to this socket and never
+ * through the bus. Closing the socket ends them.
+ */
 function serveSocket(socket: WsLike, ctx: ApiContext, timings: WsTimings): void {
-  const { auth, bus, log } = ctx;
+  const { auth, bus, log, conversationHub } = ctx;
   const timers: NodeJS.Timeout[] = [];
   let registered: RegisteredSocket | null = null;
   let unsubscribe: (() => void) | null = null;
@@ -89,8 +96,16 @@ function serveSocket(socket: WsLike, ctx: ApiContext, timings: WsTimings): void 
     closed = true;
     socket.close(code, reason);
   };
-  const send = (frame: ControlFrame | EventEnvelope) => {
+  const send = (frame: OutgoingFrame) => {
     if (!closed && !sendFrame(socket, frame, timings.maxBufferedBytes)) closed = true;
+  };
+  /** Session ids this socket subscribed to (refused ones are removed again). */
+  const subscribed = new Set<string>();
+  const subscriber: ConversationSubscriber = {
+    send(frame) {
+      send(frame);
+      return !closed;
+    },
   };
   const armSilence = () => {
     if (silenceTimer) clearTimeout(silenceTimer);
@@ -148,6 +163,36 @@ function serveSocket(socket: WsLike, ctx: ApiContext, timings: WsTimings): void 
 
     armSilence();
     if (frame?.op === "ping") send({ op: "pong" });
+    if (frame?.op === "subscribe") {
+      const { sessionId } = frame;
+      if (!subscribed.has(sessionId) && subscribed.size >= MAX_SUBSCRIPTIONS_PER_SOCKET) {
+        send({
+          op: "subscription",
+          sessionId,
+          status: "refused",
+          reason: "too_many_subscriptions",
+        });
+        return;
+      }
+      subscribed.add(sessionId);
+      void conversationHub.subscribe(sessionId, subscriber, frame.after ?? null).then(
+        (outcome) => {
+          // A superseded subscribe leaves the later one's entry in place.
+          if (outcome === "refused") subscribed.delete(sessionId);
+        },
+        (error: unknown) => {
+          subscribed.delete(sessionId);
+          log.error("subscribe_failed", {
+            sessionId,
+            name: error instanceof Error ? error.name : "unknown",
+          });
+        },
+      );
+    }
+    if (frame?.op === "unsubscribe") {
+      subscribed.delete(frame.sessionId);
+      conversationHub.unsubscribe(frame.sessionId, subscriber);
+    }
   });
 
   socket.on("close", () => {
@@ -155,6 +200,8 @@ function serveSocket(socket: WsLike, ctx: ApiContext, timings: WsTimings): void 
     for (const timer of timers.splice(0)) clearTimeout(timer);
     if (silenceTimer) clearTimeout(silenceTimer);
     unsubscribe?.();
+    subscribed.clear();
+    conversationHub.release(subscriber);
     if (registered) auth.sockets.remove(registered);
   });
 }

@@ -1,6 +1,7 @@
 import type { Origin, Session, SessionState } from "@agent-hub/contract";
 import { type CSSProperties, useEffect, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
+import { linkTo, sessionPath } from "../router.ts";
 
 /** States the core accepts `sessions.remove` in (the contract's `session_active` rule). */
 const REMOVABLE: ReadonlySet<SessionState> = new Set(["idle", "asleep", "ended"]);
@@ -84,8 +85,9 @@ export function useNow(intervalMs = 15_000): number {
 }
 
 /**
- * One session row: project colour bar, title (else short id), state chip, activity kind with
- * tool and a "since", an origin glyph, and a remove action on idle, asleep and ended rows.
+ * One session row: project colour bar, title (else short id) linking to its conversation,
+ * state chip, activity kind with tool and a "since", an origin glyph, and a remove action on
+ * idle, asleep and ended rows.
  * Agent-supplied strings render as text only. The row leaves when the core's
  * `session.removed` arrives; a refusal shows inline with its code.
  */
@@ -94,11 +96,14 @@ export function SessionRow({
   color,
   now,
   onRemove,
+  selected = false,
 }: {
   session: Session;
   color: string;
   now: number;
   onRemove?: (session: Session) => Promise<void>;
+  /** The row's conversation is open beside the sidebar. */
+  selected?: boolean;
 }) {
   const { activity } = session;
   const kind = activity.kind.replace("_", " ");
@@ -121,19 +126,22 @@ export function SessionRow({
 
   return (
     <li
-      className="session"
+      className={selected ? "session selected" : "session"}
       data-session-id={session.sessionId}
       data-state={session.state}
       style={{ "--project-color": color } as CSSProperties}
     >
       <span className="color-bar" aria-hidden="true" />
       <span className="session-main">
-        <span
+        <a
           className="session-title"
+          href={sessionPath(session.sessionId)}
+          onClick={linkTo(sessionPath(session.sessionId))}
+          aria-current={selected ? "page" : undefined}
           title={session.relativeCwd === "" ? session.sessionId : session.relativeCwd}
         >
           {sessionLabel(session)}
-        </span>
+        </a>
         <span className="session-meta">
           <span className={`state-chip state-${session.state}`}>
             {session.state}

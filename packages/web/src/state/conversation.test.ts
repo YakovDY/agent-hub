@@ -1,0 +1,268 @@
+/**
+ * The conversation store (E02 story 1, criterion 11's live part): newest page, subscribe
+ * after its head, live items appended once, reset reloads the page, "load earlier" by cursor,
+ * and a resubscribe with the last itemId on every socket `ready`.
+ */
+import type {
+  ClientFrame,
+  ConversationItem,
+  ConversationPage,
+  ConversationStreamFrame,
+  ReadyFrame,
+  ResyncFrame,
+} from "@agent-hub/contract";
+import { describe, expect, it } from "vitest";
+import { appendNew, type ConversationSocket, ConversationStore } from "./conversation.ts";
+
+const SESSION = "s-1";
+
+function item(n: number): ConversationItem {
+  return {
+    itemId: `m${n}:0`,
+    kind: "assistant_text",
+    at: null,
+    agentId: null,
+    parentToolUseId: null,
+    cut: false,
+    text: `item ${n}`,
+  };
+}
+
+function range(from: number, to: number): ConversationItem[] {
+  return Array.from({ length: to - from + 1 }, (_, i) => item(from + i));
+}
+
+function page(items: ConversationItem[], extra: Partial<ConversationPage> = {}): ConversationPage {
+  return {
+    sessionId: SESSION,
+    agentId: null,
+    items,
+    olderCursor: null,
+    headItemId: items.at(-1)?.itemId ?? null,
+    live: true,
+    truncated: false,
+    ...extra,
+  };
+}
+
+class FakeStreamSocket implements ConversationSocket {
+  sent: ClientFrame[] = [];
+  live = true;
+  private conversation = new Set<(frame: ConversationStreamFrame) => void>();
+  private control = new Set<(frame: ReadyFrame | ResyncFrame) => void>();
+  send(frame: ClientFrame): boolean {
+    if (!this.live) return false;
+    this.sent.push(frame);
+    return true;
+  }
+  onConversation(listener: (frame: ConversationStreamFrame) => void) {
+    this.conversation.add(listener);
+    return () => this.conversation.delete(listener);
+  }
+  onControl(listener: (frame: ReadyFrame | ResyncFrame) => void) {
+    this.control.add(listener);
+    return () => this.control.delete(listener);
+  }
+  frame(frame: ConversationStreamFrame) {
+    for (const listener of this.conversation) listener(frame);
+  }
+  ready() {
+    this.live = true;
+    for (const listener of this.control) {
+      listener({ op: "ready", epoch: "ep_01J9Z3K5V7X8Y9Z0A1B2C3D4E5", seq: 0, replayed: 0 });
+    }
+  }
+  listeners(): number {
+    return this.conversation.size + this.control.size;
+  }
+}
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+function setup(pages: Array<ConversationPage | Promise<ConversationPage>>) {
+  const socket = new FakeStreamSocket();
+  const requests: Array<string | null> = [];
+  const store = new ConversationStore({
+    sessionId: SESSION,
+    socket,
+    loadPage: async (before) => {
+      requests.push(before);
+      const next = pages.shift();
+      if (!next) throw new Error("no page");
+      return next;
+    },
+    describeError: () => "failed",
+  });
+  return { socket, store, requests };
+}
+
+const ids = (store: ConversationStore) => store.getState().items.map((i) => i.itemId);
+
+describe("conversation store", () => {
+  it("loads the newest page, then subscribes after its head", async () => {
+    const { socket, store } = setup([page(range(1, 3))]);
+    store.start();
+    await flush();
+    expect(store.getState()).toMatchObject({ phase: "ready", live: true });
+    expect(ids(store)).toEqual(["m1:0", "m2:0", "m3:0"]);
+    expect(socket.sent).toEqual([{ op: "subscribe", sessionId: SESSION, after: "m3:0" }]);
+    socket.frame({ op: "subscription", sessionId: SESSION, status: "active" });
+    expect(store.getState().stream).toEqual({ status: "active", reason: null });
+  });
+
+  it("appends live items once each, ignoring other sessions", async () => {
+    const { socket, store } = setup([page(range(1, 2))]);
+    store.start();
+    await flush();
+    const frame = (items: ConversationItem[], sessionId = SESSION) =>
+      socket.frame({ op: "conversation", sessionId, items, headItemId: null, reset: false });
+    frame([item(3)]);
+    frame([item(3), item(4)]);
+    frame([item(9)], "other");
+    expect(ids(store)).toEqual(["m1:0", "m2:0", "m3:0", "m4:0"]);
+  });
+
+  it("reloads the page on reset and applies frames that arrive meanwhile after it", async () => {
+    let answer: (value: ConversationPage) => void = () => {};
+    const reloaded = new Promise<ConversationPage>((resolve) => {
+      answer = resolve;
+    });
+    const { socket, store, requests } = setup([page(range(1, 3)), reloaded]);
+    store.start();
+    await flush();
+    socket.frame({
+      op: "conversation",
+      sessionId: SESSION,
+      items: [],
+      headItemId: "x",
+      reset: true,
+    });
+    socket.frame({
+      op: "conversation",
+      sessionId: SESSION,
+      items: [item(11), item(12)],
+      headItemId: null,
+      reset: false,
+    });
+    answer(page([item(10), item(11)]));
+    await flush();
+    expect(requests).toEqual([null, null]);
+    expect(ids(store)).toEqual(["m10:0", "m11:0", "m12:0"]);
+    // The subscription stays: no second subscribe for a reset.
+    expect(socket.sent.filter((f) => f.op === "subscribe")).toHaveLength(1);
+  });
+
+  it("loads earlier pages by cursor and prepends them", async () => {
+    const { store, requests } = setup([
+      page(range(4, 5), { olderCursor: "c1" }),
+      page(range(2, 3), { olderCursor: "c2", headItemId: null }),
+      page(range(1, 1), { olderCursor: null, headItemId: null }),
+    ]);
+    store.start();
+    await flush();
+    await store.loadEarlier();
+    await store.loadEarlier();
+    await store.loadEarlier(); // nothing older: no request
+    expect(requests).toEqual([null, "c1", "c2"]);
+    expect(ids(store)).toEqual(range(1, 5).map((i) => i.itemId));
+    expect(store.getState().olderCursor).toBeNull();
+  });
+
+  it("resubscribes with the last itemId it holds on every ready", async () => {
+    const { socket, store } = setup([page(range(1, 2))]);
+    store.start();
+    await flush();
+    socket.frame({
+      op: "conversation",
+      sessionId: SESSION,
+      items: [item(3)],
+      headItemId: "m3:0",
+      reset: false,
+    });
+    socket.live = false; // the socket dropped
+    socket.ready();
+    expect(socket.sent.at(-1)).toEqual({ op: "subscribe", sessionId: SESSION, after: "m3:0" });
+  });
+
+  it("subscribes on the first ready when the socket was not live at load", async () => {
+    const { socket, store } = setup([page([])]);
+    socket.live = false;
+    store.start();
+    await flush();
+    expect(socket.sent).toEqual([]);
+    socket.ready();
+    expect(socket.sent).toEqual([{ op: "subscribe", sessionId: SESSION, after: null }]);
+  });
+
+  it("shows a refusal and a failed first read", async () => {
+    const { socket, store } = setup([page([])]);
+    store.start();
+    await flush();
+    socket.frame({
+      op: "subscription",
+      sessionId: SESSION,
+      status: "refused",
+      reason: "too_many_subscriptions",
+    });
+    expect(store.getState().stream).toEqual({
+      status: "refused",
+      reason: "too_many_subscriptions",
+    });
+    const failing = setup([]);
+    failing.store.start();
+    await flush();
+    expect(failing.store.getState()).toMatchObject({ phase: "failed", error: "failed" });
+  });
+
+  it("unsubscribes and stops listening on stop", async () => {
+    const { socket, store } = setup([page(range(1, 1))]);
+    store.start();
+    await flush();
+    store.stop();
+    expect(socket.sent.at(-1)).toEqual({ op: "unsubscribe", sessionId: SESSION });
+    expect(socket.listeners()).toBe(0);
+  });
+
+  it("restarts after stop (StrictMode remounts) and drops the stopped run's answers", async () => {
+    let answerFirst: (value: ConversationPage) => void = () => {};
+    const first = new Promise<ConversationPage>((resolve) => {
+      answerFirst = resolve;
+    });
+    const { socket, store, requests } = setup([first, page(range(5, 6))]);
+    store.start();
+    store.stop();
+    store.start();
+    await flush();
+    answerFirst(page(range(1, 2)));
+    await flush();
+    expect(requests).toEqual([null, null]);
+    expect(ids(store)).toEqual(["m5:0", "m6:0"]);
+    expect(socket.sent.at(-1)).toEqual({ op: "subscribe", sessionId: SESSION, after: "m6:0" });
+    expect(socket.listeners()).toBe(2);
+  });
+
+  it("reads a subagent trace without a socket", async () => {
+    const requests: Array<string | null> = [];
+    const store = new ConversationStore({
+      sessionId: SESSION,
+      agentId: "a1",
+      loadPage: async (before) => {
+        requests.push(before);
+        return page(range(1, 2), { agentId: "a1", live: false });
+      },
+    });
+    store.start();
+    await flush();
+    expect(store.getState()).toMatchObject({ agentId: "a1", stream: { status: "off" } });
+    expect(ids(store)).toEqual(["m1:0", "m2:0"]);
+    store.stop();
+  });
+
+  it("dedupes by itemId", () => {
+    expect(appendNew(range(1, 2), [item(2), item(3), item(3)]).map((i) => i.itemId)).toEqual([
+      "m1:0",
+      "m2:0",
+      "m3:0",
+    ]);
+  });
+});

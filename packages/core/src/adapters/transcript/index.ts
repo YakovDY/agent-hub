@@ -1,4 +1,15 @@
-/** `adapters/transcript` (AD-7): E01 holds the history part only. */
+/** `adapters/transcript` (AD-7): the history part (E01) and the conversation part (E02). */
+export {
+  type ConversationReader,
+  type ConversationSdk,
+  createSdkConversationReader,
+  cutUtf8,
+  flatItems,
+  type MapOptions,
+  type MappedMessage,
+  mapMessages,
+  toItemTime,
+} from "./conversation.ts";
 export {
   createSdkTranscriptReader,
   HISTORY_TITLE_MAX,

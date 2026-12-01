@@ -20,7 +20,7 @@ describe("HookMeta whitelist", () => {
     expect([...HOOK_EVENTS]).toEqual(file.events.map((entry) => entry.event));
   });
 
-  it("is the arch-epic's 13 fields", () => {
+  it("is the arch-epic's 13 fields plus E02's transcript paths", () => {
     expect([...HOOK_META_FIELDS].sort()).toEqual(
       [
         "hook_event_name",
@@ -36,6 +36,8 @@ describe("HookMeta whitelist", () => {
         "reason",
         "session_title",
         "permission_mode",
+        "transcript_path",
+        "agent_transcript_path",
       ].sort(),
     );
   });
@@ -51,7 +53,8 @@ describe("HookMeta whitelist", () => {
       agent_id: { nested: true },
       tool_input: { command: "secret" },
       prompt: "secret",
-      transcript_path: "/secret",
+      transcript_path: "/t/s1.jsonl",
+      agent_transcript_path: { nested: true },
     });
     expect(meta).toEqual({
       hook_event_name: "PreToolUse",
@@ -59,6 +62,7 @@ describe("HookMeta whitelist", () => {
       cwd: "/w/a",
       tool_name: "Bash",
       tool_use_id: "toolu_1",
+      transcript_path: "/t/s1.jsonl",
     });
   });
 
@@ -87,9 +91,12 @@ describe("HookMeta whitelist", () => {
       prompt_id: 7,
       last_assistant_message: "secret",
       background_tasks: [],
+      transcript_path: "/Users/u/.claude/projects/-w-a/s1.jsonl",
+      agent_transcript_path: "/Users/u/.claude/projects/-w-a/s1/subagents/agent-a1.jsonl",
     };
     const meta = parseHookMeta(body);
     if (!meta) throw new Error("no meta");
+    expect(meta.transcript_path).toBe(body.transcript_path);
     expect(redactPayload(body, meta)).toEqual({
       hook_event_name: "Stop",
       session_id: "s1",
@@ -97,6 +104,8 @@ describe("HookMeta whitelist", () => {
       prompt_id: REDACTED,
       last_assistant_message: REDACTED,
       background_tasks: REDACTED,
+      transcript_path: REDACTED,
+      agent_transcript_path: REDACTED,
     });
   });
 });

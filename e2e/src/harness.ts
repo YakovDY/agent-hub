@@ -60,6 +60,8 @@ export interface HarnessOptions {
   extraArgs?: string[];
   /** Decides each permission prompt; default: deny at once (nothing runs unasked). */
   onPermission?: (prompt: PermissionPrompt) => PermissionAnswer | null;
+  /** Extra environment for the CLI (e.g. `MAX_THINKING_TOKENS`), over `process.env`. */
+  env?: Record<string, string>;
 }
 
 /** A parsed stream-json line with the time it arrived. */
@@ -134,7 +136,7 @@ export class HarnessSession {
         options.settingsPath,
         ...(options.extraArgs ?? []),
       ],
-      { cwd, stdio: ["pipe", "pipe", "pipe"], env: process.env },
+      { cwd, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, ...options.env } },
     );
     return new HarnessSession(sessionId, cwd, child, options.onPermission);
   }

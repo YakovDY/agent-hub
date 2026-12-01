@@ -38,6 +38,42 @@ export function usePath(): string {
   return useSyncExternalStore(subscribe, currentPath, () => "/");
 }
 
+const SESSION_ROUTE = /^\/sessions\/([^/]+)\/?$/;
+const SUBAGENT_ROUTE = /^\/sessions\/([^/]+)\/subagents\/([^/]+)\/?$/;
+
+function decodePart(part: string | undefined): string | null {
+  if (!part) return null;
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return null;
+  }
+}
+
+/** `/sessions/:sessionId` or `/sessions/:sessionId/subagents/:agentId`, else null. */
+export function parseConversationPath(
+  path: string,
+): { sessionId: string; agentId: string | null } | null {
+  const sub = SUBAGENT_ROUTE.exec(path);
+  if (sub) {
+    const sessionId = decodePart(sub[1]);
+    const agentId = decodePart(sub[2]);
+    return sessionId && agentId ? { sessionId, agentId } : null;
+  }
+  const sessionId = decodePart(SESSION_ROUTE.exec(path)?.[1]);
+  return sessionId ? { sessionId, agentId: null } : null;
+}
+
+/** `/sessions/:sessionId`: the conversation panel. */
+export function sessionPath(sessionId: string): string {
+  return `/sessions/${encodeURIComponent(sessionId)}`;
+}
+
+/** `/sessions/:sessionId/subagents/:agentId`: a subagent's trace. */
+export function subagentPath(sessionId: string, agentId: string): string {
+  return `${sessionPath(sessionId)}/subagents/${encodeURIComponent(agentId)}`;
+}
+
 /** Click handler for in-app links: client-side navigation, browser default for modified clicks. */
 export function linkTo(path: string) {
   return (event: {

@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect } from "react";
+import { lazy, type ReactNode, Suspense, useEffect } from "react";
 import { roster, useRoster, useSession } from "./app-state.ts";
 import { session } from "./auth/session.ts";
 import { Banner } from "./components/Banner.tsx";
@@ -6,7 +6,12 @@ import { HistoryPage, parseHistoryPath } from "./pages/HistoryPage.tsx";
 import { HomePage } from "./pages/HomePage.tsx";
 import { PairPage } from "./pages/PairPage.tsx";
 import { SettingsPage } from "./pages/SettingsPage.tsx";
-import { navigate, usePath } from "./router.ts";
+import { navigate, parseConversationPath, usePath } from "./router.ts";
+
+// The conversation panel (and its Markdown renderer) loads on first use: a separate chunk.
+const ConversationPanel = lazy(() =>
+  import("./pages/ConversationPage.tsx").then((module) => ({ default: module.ConversationPanel })),
+);
 
 /** App shell: routes and session; renders what the core reports, holds no hub logic (INV-1). */
 export function App() {
@@ -14,6 +19,7 @@ export function App() {
   const { banner } = useRoster();
   const path = usePath();
   const historyProjectId = parseHistoryPath(path);
+  const conversation = parseConversationPath(path);
 
   // Unpaired → the pairing screen; paired → off it. The socket runs only while signed in.
   useEffect(() => {
@@ -61,12 +67,28 @@ export function App() {
     content = <SettingsPage />;
   } else if (historyProjectId !== null) {
     content = <HistoryPage key={historyProjectId} projectId={historyProjectId} />;
+  } else if (conversation !== null) {
+    // The conversation panel beside the sidebar (arch-epic Web client additions).
+    content = (
+      <div className="split">
+        <div className="split-sidebar">
+          <HomePage device={state.device} selectedSessionId={conversation.sessionId} />
+        </div>
+        <Suspense fallback={<p className="muted">Loading…</p>}>
+          <ConversationPanel
+            key={`${conversation.sessionId}/${conversation.agentId ?? ""}`}
+            sessionId={conversation.sessionId}
+            agentId={conversation.agentId}
+          />
+        </Suspense>
+      </div>
+    );
   } else {
     content = <HomePage device={state.device} />;
   }
 
   return (
-    <main className="shell">
+    <main className={conversation !== null ? "shell shell-wide" : "shell"}>
       <h1>agent-hub</h1>
       {state.status === "ready" && <Banner banner={banner} />}
       {content}

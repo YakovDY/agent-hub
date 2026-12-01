@@ -363,3 +363,109 @@ button:disabled {
   color: var(--error);
   border-color: var(--error);
 }
+
+.history-item .row-action {
+  justify-self: start;
+}
+
+/* Conversation panel beside the sidebar (E02 story 1). */
+.shell-wide {
+  max-width: none;
+}
+
+.split {
+  display: grid;
+  grid-template-columns: minmax(240px, 340px) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+@media (max-width: 720px) {
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.session.selected .session-title {
+  font-weight: 600;
+}
+
+a.session-title {
+  text-decoration: none;
+}
+
+.conversation-panel {
+  min-width: 0;
+}
+
+.conversation {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+  display: grid;
+  gap: 8px;
+}
+
+.item {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.item-head {
+  font-size: 0.85rem;
+}
+
+.item-time {
+  color: var(--muted);
+  margin-left: 4px;
+}
+
+.item-user {
+  padding: 6px 10px;
+  border-left: 3px solid var(--muted);
+}
+
+.item-assistant {
+  padding: 6px 10px;
+}
+
+.item-collapsed summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.item pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.8rem;
+  margin: 4px 0;
+}
+
+.markdown p {
+  margin: 4px 0;
+}
+
+.markdown pre {
+  white-space: pre-wrap;
+}
+
+.md-image,
+.md-link-inert {
+  color: var(--muted);
+}
+
+.file-paths {
+  margin: 4px 0;
+  padding-left: 16px;
+  font-size: 0.8rem;
+}
+
+.link-button {
+  border: 0;
+  padding: 0;
+  background: none;
+  text-decoration: underline;
+  cursor: pointer;
+  font-size: inherit;
+}

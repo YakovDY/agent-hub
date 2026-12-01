@@ -43,6 +43,9 @@ export const HOOK_META_LIMITS = {
   reason: 64,
   session_title: 1024,
   permission_mode: 64,
+  // E02 (AD-38): the conversation hub watches the transcript file. Kept in its memory only.
+  transcript_path: 4096,
+  agent_transcript_path: 4096,
 } as const;
 
 export type HookMetaField = keyof typeof HOOK_META_LIMITS;
@@ -88,9 +91,15 @@ export function fieldNamesOf(body: Record<string, unknown>): string[] {
 
 export const REDACTED = "<redacted>";
 
+/** Whitelisted fields record mode still redacts: local paths of transcripts (fixtures, C15). */
+export const RECORD_REDACTED_FIELDS: ReadonlySet<string> = new Set([
+  "transcript_path",
+  "agent_transcript_path",
+]);
+
 /**
  * Dev record mode: the payload's top-level keys with whitelisted values kept and every other
- * value replaced by `"<redacted>"`.
+ * value (and the `RECORD_REDACTED_FIELDS`) replaced by `"<redacted>"`.
  */
 export function redactPayload(
   body: Record<string, unknown>,
@@ -100,7 +109,9 @@ export function redactPayload(
   const kept = meta as Record<string, string | undefined>;
   for (const name of fieldNamesOf(body)) {
     const value = kept[name];
-    out[name] = value !== undefined && name in HOOK_META_LIMITS ? value : REDACTED;
+    const keep =
+      value !== undefined && name in HOOK_META_LIMITS && !RECORD_REDACTED_FIELDS.has(name);
+    out[name] = keep ? value : REDACTED;
   }
   return out;
 }

@@ -17,12 +17,17 @@ import { createHookRecorder, type HookRecorder } from "./adapters/hook-ingress/r
 import { ensureHookToken } from "./adapters/hook-ingress/token.ts";
 import { isAlive, ProcessProbe } from "./adapters/process-probe.ts";
 import { SwttchRegistry } from "./adapters/swttch/registry.ts";
-import { createSdkTranscriptReader } from "./adapters/transcript/index.ts";
+import {
+  createSdkConversationReader,
+  createSdkTranscriptReader,
+} from "./adapters/transcript/index.ts";
 import { buildAdmin } from "./api/admin.ts";
 import { type AuthState, createAuthState } from "./api/auth/state.ts";
 import { buildApi } from "./api/server.ts";
 import { type Config, ConfigError, loadConfig } from "./config.ts";
 import { readCoreInfo } from "./core-info.ts";
+import { ConversationService } from "./domain/conversation.ts";
+import { ConversationHub } from "./domain/conversation-hub.ts";
 import { ProjectHistory } from "./domain/history.ts";
 import { Roster } from "./domain/roster.ts";
 import { applyAndCommit, type RosterSink } from "./domain/roster-sink.ts";
@@ -66,6 +71,7 @@ interface Running {
   poller: AgentsPoller;
   probe: ProcessProbe;
   registry: SwttchRegistry;
+  conversationHub: ConversationHub;
 }
 
 function errorCode(error: unknown): string {
@@ -233,6 +239,8 @@ async function boot(): Promise<Running> {
   // The roster sink: hooks, polls and probes apply through it. The poller is created with
   // the schedulers below; until then a "poll soon" has nothing to bring forward.
   let poller: AgentsPoller | null = null;
+  // Live conversation reads (AD-38), created with the API below; admitted hooks nudge it.
+  let conversationHub: ConversationHub | null = null;
   const sink: RosterSink = {
     roster,
     db,
@@ -249,7 +257,13 @@ async function boot(): Promise<Running> {
     hookIngress = await startHookIngress({
       port: config.hookPort,
       token: hookToken,
-      onHook: (signal) => applyAndCommit(sink, signal).some((change) => change.kind === "hookSeen"),
+      onHook: (signal) => {
+        const admitted = applyAndCommit(sink, signal).some((change) => change.kind === "hookSeen");
+        if (admitted) {
+          conversationHub?.notify(signal.meta.session_id, signal.meta.transcript_path ?? null);
+        }
+        return admitted;
+      },
       log,
       dev: settings.dev,
       recorder,
@@ -288,6 +302,29 @@ async function boot(): Promise<Running> {
     log,
   });
 
+  // Conversations: read on request and while a socket subscribes; never stored (AD-18).
+  const conversationReader = createSdkConversationReader();
+  const conversation = new ConversationService({
+    reader: conversationReader,
+    session: (sessionId) => roster.entry(sessionId)?.record,
+    project: (projectId) => {
+      const row = getProject(db, projectId);
+      return row ? { projectId: row.id, rootPath: row.rootPath } : null;
+    },
+    projects: roots,
+    history,
+    log,
+  });
+  const hub = new ConversationHub({
+    service: conversation,
+    reader: conversationReader,
+    projectRegistered: (projectId) => getProject(db, projectId) !== null,
+    debounceMs: config.conversationReadDebounceMs,
+    safetyPollMs: config.conversationSafetyPollMs,
+    log,
+  });
+  conversationHub = hub;
+
   // Step: interface API, then the admin socket.
   const meta: Meta = {
     apiVersion: 1,
@@ -316,6 +353,8 @@ async function boot(): Promise<Running> {
       health: () => roster.health,
       roster,
       history,
+      conversation,
+      conversationHub: hub,
     });
     await api.listen({ port: config.apiPort, host: "127.0.0.1" });
     apiPort = boundPort(api);
@@ -407,6 +446,7 @@ async function boot(): Promise<Running> {
     poller,
     probe,
     registry,
+    conversationHub: hub,
   };
   running.retentionTimer.unref();
   running.sweepTimer.unref();
@@ -448,6 +488,7 @@ async function shutdown(running: Running, signal: string): Promise<never> {
   running.poller.stop();
   running.probe.stop();
   running.registry.stop();
+  running.conversationHub.stop();
   let exitCode: ExitCode = ExitCode.ok;
   try {
     running.auth.sockets.closeAll(1001, "core stopping");

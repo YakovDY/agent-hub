@@ -1,0 +1,40 @@
+import { ConversationPage } from "@agent-hub/contract";
+import { requestJson } from "./client.ts";
+
+export interface PageQuery {
+  /** `olderCursor` of a previous page, passed back unchanged; null = the newest page. */
+  before?: string | null;
+  limit?: number;
+}
+
+function search(page: PageQuery): string {
+  const query = new URLSearchParams();
+  if (page.limit !== undefined) query.set("limit", String(page.limit));
+  if (page.before) query.set("before", page.before);
+  return query.size > 0 ? `?${query.toString()}` : "";
+}
+
+/** `GET /api/v1/sessions/{sessionId}/conversation`: one page, newest first. */
+export function fetchConversation(
+  token: string,
+  sessionId: string,
+  page: PageQuery = {},
+): Promise<ConversationPage> {
+  return requestJson(
+    `/api/v1/sessions/${encodeURIComponent(sessionId)}/conversation${search(page)}`,
+    { token, schema: ConversationPage },
+  );
+}
+
+/** `GET /api/v1/sessions/{sessionId}/subagents/{agentId}/conversation`: a subagent's trace. */
+export function fetchSubagentConversation(
+  token: string,
+  sessionId: string,
+  agentId: string,
+  page: PageQuery = {},
+): Promise<ConversationPage> {
+  return requestJson(
+    `/api/v1/sessions/${encodeURIComponent(sessionId)}/subagents/${encodeURIComponent(agentId)}/conversation${search(page)}`,
+    { token, schema: ConversationPage },
+  );
+}

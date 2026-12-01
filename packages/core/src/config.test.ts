@@ -40,6 +40,8 @@ describe("config.json", () => {
       wakeTickMs: 1000,
       rosterWindowHours: 48,
       historyDays: 90,
+      conversationReadDebounceMs: 300,
+      conversationSafetyPollMs: 5000,
       swttch: { enabled: true, registryDir: join(homedir(), ".claude-code-gui/cli-registry") },
       allowedHosts: [],
     });

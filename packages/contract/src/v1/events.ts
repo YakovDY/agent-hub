@@ -4,6 +4,7 @@ import { Device } from "./devices.ts";
 import { Epoch } from "./meta.ts";
 import { Project } from "./projects.ts";
 import { Health, Session } from "./sessions.ts";
+import { SubscribeFrame, UnsubscribeFrame } from "./steer.ts";
 
 /** Event frame on `GET /api/v1/events` (AD-11, AD-31). `seq` is +1 per event within an epoch. */
 export const EventEnvelope = z.object({
@@ -82,7 +83,10 @@ export const SessionRemovedData = z.object({
 });
 export type SessionRemovedData = z.infer<typeof SessionRemovedData>;
 
-/** Client to core. The first frame, within 5 s of connect, is `auth`; later only ping/pong. */
+/**
+ * Client to core. The first frame, within 5 s of connect, is `auth`; later ping/pong and (E02)
+ * `subscribe`/`unsubscribe`. New branches are appended (contract:check compares by index).
+ */
 export const AuthFrame = z.object({
   op: z.literal("auth"),
   token: z.string(),
@@ -99,6 +103,8 @@ export const ClientFrame = z.discriminatedUnion("op", [
   AuthFrame,
   z.object({ op: z.literal("ping") }),
   z.object({ op: z.literal("pong") }),
+  SubscribeFrame,
+  UnsubscribeFrame,
 ]);
 export type ClientFrame = z.infer<typeof ClientFrame>;
 
