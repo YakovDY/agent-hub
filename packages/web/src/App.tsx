@@ -2,6 +2,7 @@ import { type ReactNode, useEffect } from "react";
 import { roster, useRoster, useSession } from "./app-state.ts";
 import { session } from "./auth/session.ts";
 import { Banner } from "./components/Banner.tsx";
+import { HistoryPage, parseHistoryPath } from "./pages/HistoryPage.tsx";
 import { HomePage } from "./pages/HomePage.tsx";
 import { PairPage } from "./pages/PairPage.tsx";
 import { SettingsPage } from "./pages/SettingsPage.tsx";
@@ -12,6 +13,7 @@ export function App() {
   const state = useSession();
   const { banner } = useRoster();
   const path = usePath();
+  const historyProjectId = parseHistoryPath(path);
 
   // Unpaired → the pairing screen; paired → off it. The socket runs only while signed in.
   useEffect(() => {
@@ -57,6 +59,8 @@ export function App() {
     );
   } else if (path === "/settings") {
     content = <SettingsPage />;
+  } else if (historyProjectId !== null) {
+    content = <HistoryPage key={historyProjectId} projectId={historyProjectId} />;
   } else {
     content = <HomePage device={state.device} />;
   }

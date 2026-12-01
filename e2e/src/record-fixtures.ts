@@ -14,6 +14,14 @@
  *    read (OQ-E01-3). The ingress already keeps only whitelisted values (every other value is
  *    `"<redacted>"`); this script keeps sandbox hooks only and replaces the prefix.
  *
+ * 3. `list-sessions.json` (story 1.9): one short harness turn in `sandbox/e2e/record` and one
+ *    in its subfolder, then the Agent SDK's `listSessions({dir, includeWorktrees: true})` for
+ *    each of those two dirs. Only entries whose `cwd` lies under `<repo>/sandbox/` are kept,
+ *    `firstPrompt` is dropped, and the prefix is replaced by `$SANDBOX`.
+ *
+ * `--only hooks` records 1 and 2, `--only list-sessions` records 3, so the other fixtures do
+ * not churn; no flag records all three.
+ *
  * The raw `agents --json` output (every session on the Mac) stays in memory and is never
  * printed. `AGENT_HUB_RECORD_IDLE_MS` sets the idle wait (default 70 s; 0 skips it).
  */
@@ -257,11 +265,102 @@ export async function recordFixtures(): Promise<{
   }
 }
 
+/** `list-sessions.json`: what the history adapter reads, from agent-hub's sandbox only. */
+export interface ListSessionsFixture {
+  claudeVersion: string;
+  sdkVersion: string;
+  recordedWith: string;
+  /** Raw SDK `SDKSessionInfo` objects per listed dir, without `firstPrompt`. */
+  dirs: Array<{ dir: string; sessions: Array<Record<string, unknown>> }>;
+}
+
+/** The fields of one SDK entry kept in the fixture: everything but `firstPrompt`. */
+export function withoutFirstPrompt(info: unknown): unknown {
+  if (info === null || typeof info !== "object" || Array.isArray(info)) return info;
+  const { firstPrompt: _firstPrompt, ...rest } = info as Record<string, unknown>;
+  return rest;
+}
+
+/** Same `$SANDBOX` replacement as the rows, for a plain path. */
+function sandboxPath(path: string): string {
+  const rows = filterFixtureRows([{ cwd: path }], SANDBOX_ROOT);
+  const cwd = rows[0]?.cwd;
+  if (typeof cwd !== "string") throw new Error("dir is not under the sandbox");
+  return cwd;
+}
+
+export async function recordListSessions(): Promise<{ path: string; sessions: number }> {
+  // Creates `sandbox/e2e/` too: a fresh checkout has no sandbox yet.
+  const root = e2eDir("record");
+  const sub = e2eDir("record/sub");
+  const bin = claudeBin();
+  const { stdout } = await run(bin, ["--version"], { cwd: E2E_ROOT });
+  const version = parseClaudeVersion(stdout);
+  const outDir = join(FIXTURES_ROOT, `claude-${version}`);
+  const settingsPath = writeHarnessSettings({}, "record-list");
+  const sessions = [root, sub].map((cwd) => HarnessSession.start({ cwd, settingsPath }));
+  try {
+    await Promise.all(
+      sessions.map(async (session) => {
+        session.send("Reply with the single word: ok. Do not use any tool.");
+        await session.waitForResult(TURN_MS);
+      }),
+    );
+  } finally {
+    await Promise.all(sessions.map((s) => s.close()));
+  }
+  const sdk = await import("@anthropic-ai/claude-agent-sdk");
+  const sdkPackage = JSON.parse(
+    readFileSync(
+      join(REPO_ROOT, "node_modules", "@anthropic-ai", "claude-agent-sdk", "package.json"),
+      "utf8",
+    ),
+  ) as { version: string };
+  const dirs: ListSessionsFixture["dirs"] = [];
+  for (const dir of [root, sub]) {
+    const infos = await sdk.listSessions({ dir, includeWorktrees: true });
+    dirs.push({
+      dir: sandboxPath(dir),
+      sessions: filterFixtureRows(infos.map(withoutFirstPrompt), SANDBOX_ROOT),
+    });
+  }
+  const fixture: ListSessionsFixture = {
+    claudeVersion: version,
+    sdkVersion: sdkPackage.version,
+    recordedWith: "e2e/src/record-fixtures.ts --only list-sessions (SDK listSessions per dir)",
+    dirs,
+  };
+  const path = join(outDir, "list-sessions.json");
+  writeFixture(path, fixture);
+  await run(join(REPO_ROOT, "node_modules", ".bin", "biome"), ["format", "--write", path], {
+    cwd: REPO_ROOT,
+  });
+  return { path, sessions: dirs.reduce((n, d) => n + d.sessions.length, 0) };
+}
+
+/** `--only <step>` from argv: `hooks`, `list-sessions`, or null for every step. */
+export function onlyStep(argv: readonly string[]): "hooks" | "list-sessions" | null {
+  const index = argv.indexOf("--only");
+  if (index < 0) return null;
+  const step = argv[index + 1];
+  if (step === "hooks" || step === "list-sessions") return step;
+  throw new Error("--only takes hooks or list-sessions");
+}
+
 if (import.meta.main) {
-  const { agents, hooks } = await recordFixtures();
-  process.stdout.write(
-    `record-fixtures: wrote ${agents.rows} sandbox rows to ${agents.path}\n` +
-      `record-fixtures: wrote ${hooks.hooks} hooks in ${hooks.sequences} sequences to ${hooks.path}\n` +
-      `record-fixtures: not observed: ${hooks.notObserved.join(", ") || "none"}\n`,
-  );
+  const only = onlyStep(process.argv.slice(2));
+  if (only !== "list-sessions") {
+    const { agents, hooks } = await recordFixtures();
+    process.stdout.write(
+      `record-fixtures: wrote ${agents.rows} sandbox rows to ${agents.path}\n` +
+        `record-fixtures: wrote ${hooks.hooks} hooks in ${hooks.sequences} sequences to ${hooks.path}\n` +
+        `record-fixtures: not observed: ${hooks.notObserved.join(", ") || "none"}\n`,
+    );
+  }
+  if (only !== "hooks") {
+    const listed = await recordListSessions();
+    process.stdout.write(
+      `record-fixtures: wrote ${listed.sessions} sandbox sessions to ${listed.path}\n`,
+    );
+  }
 }

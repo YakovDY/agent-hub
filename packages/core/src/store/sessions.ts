@@ -142,6 +142,17 @@ export function loadSessions(db: Db): SessionRecord[] {
 }
 
 /**
+ * The distinct `cwd`s of the project's stored sessions (every directory a session of it was
+ * seen starting in); history lists sessions per directory (AD-26).
+ */
+export function projectSessionCwds(db: Db, projectId: string): string[] {
+  const rows = db
+    .prepare("SELECT DISTINCT cwd FROM sessions WHERE project_id = ? ORDER BY cwd")
+    .all(projectId) as Array<{ cwd: string }>;
+  return rows.map((row) => row.cwd);
+}
+
+/**
  * Inserts the session or updates every column but `session_id`, `project_id` and
  * `first_seen_at`, which are fixed at first sight.
  */

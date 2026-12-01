@@ -91,7 +91,7 @@ describe("GET /api/v1/snapshot", () => {
     seed("s-removed", { live: true, removedAt: now - 10 });
     seed("s-aged", { live: false, lastActivityAt: now - 49 * 3_600_000 });
     // As the core does at boot: the roster loads what the store holds.
-    api.roster.load(loadSessions(api.db));
+    api.roster.load(loadSessions(api.db), now);
     expect(api.roster.size).toBe(3);
     await client.command("projects.update", {
       commandId: newCommandId(),

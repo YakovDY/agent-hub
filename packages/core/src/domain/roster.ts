@@ -2,8 +2,9 @@
  * The roster reducer (AD-25): one synchronous `apply(signal) -> Change[]` that alone defines
  * session state. It implements the arch-epic transition table's poll rows (P1–P9, X1, X2),
  * hook rows H1–H14 (story 1.5; H15 `SessionEnd` effects and tombstones arrive with story 1.7),
- * membership, the activity table, the Swttch registry's `holder` / `origin` (story 1.8) and the
- * `agentsPoll` / `swttch` / `lastHookAt` health.
+ * membership, the activity table, the Swttch registry's `holder` / `origin` (story 1.8), row R1
+ * and removal, the roster window with its hourly sweep (story 1.9) and the `agentsPoll` /
+ * `swttch` / `history` / `lastHookAt` health.
  *
  * Rows and hooks whose `cwd` is under no registered root (and whose `sessionId` is unknown)
  * are dropped here in the same tick: they are never stored, logged, evented, counted or kept,
@@ -24,7 +25,15 @@ import type { Logger } from "../log.ts";
 import { type SessionRecord, toWireSession } from "../store/sessions.ts";
 import { deriveActivity } from "./activity.ts";
 import { Membership, type Root } from "./membership.ts";
-import type { HookSignal, PollSignal, ProbeSignal, RegistrySignal, Signal } from "./signals.ts";
+import type {
+  HistoryHealthSignal,
+  HookSignal,
+  PollSignal,
+  ProbeSignal,
+  RegistrySignal,
+  Signal,
+  SweepSignal,
+} from "./signals.ts";
 
 /** Two failed polls in a row set `agentsPoll` to `failing`; one success sets `ok`. */
 export const FAILED_POLLS_TO_FAIL = 2;
@@ -42,6 +51,11 @@ export const MAIN_AGENT = "main";
 
 /** `endReason` values that make a gone session `ended` rather than `asleep`. */
 const ENDED_REASONS: ReadonlySet<EndReason> = new Set(["clear", "logout", "prompt_input_exit"]);
+/** States a session may be removed in (AD-26); R1 clears `removed` on leaving them for work. */
+const RESTING_STATES: ReadonlySet<SessionState> = new Set(["idle", "asleep", "ended"]);
+const WORKING_STATES: ReadonlySet<SessionState> = new Set(["working", "waiting"]);
+/** `historyDays` default (arch-epic Config), as ms. */
+export const DEFAULT_HISTORY_MS = 90 * 24 * 3_600_000;
 
 /** An open tool call (H7), keyed by `tool_use_id` in `openTools`. */
 export interface OpenTool {
@@ -105,6 +119,13 @@ export type Change =
       event: "added" | "updated" | "none";
     }
   | { kind: "health"; health: Health }
+  /** A roster session left the roster without a session change (the sweep's `aged_out`). */
+  | {
+      kind: "removed";
+      sessionId: string;
+      projectId: string;
+      reason: "user" | "aged_out";
+    }
   /** H7 `AskUserQuestion`, H10, H11, H13: bring the next poll forward (debounced). */
   | { kind: "pollSoon" }
   /** An admitted hook (not dropped as outside): its top-level field names, for the census. */
@@ -116,9 +137,27 @@ export interface RosterOptions {
   isAlive: (pid: number) => boolean;
   hookGraceMs: number;
   rosterWindowMs: number;
+  /** `historyDays` as ms: the sweep drops not-live sessions older than this from memory. */
+  historyMs?: number;
   membership?: Membership;
   log?: Logger;
 }
+
+/** What `remove` found: the session is unknown, busy, or now flagged removed. */
+export type RemoveResult =
+  | "not_found"
+  | "active"
+  | {
+      /** The record after removal (written through by the caller). */
+      record: SessionRecord;
+      /** It was in the roster at `now`, just before the call. */
+      wasInRoster: boolean;
+      /**
+       * `removedAt` before the call: null means this call set the flag, so
+       * `session.removed {user}` is sent; it also undoes a failed write.
+       */
+      previousRemovedAt: number | null;
+    };
 
 interface Touched {
   entry: RosterEntry;
@@ -178,6 +217,12 @@ export class Roster {
   private lastPollAt: number | null = null;
   /** Receive time (wall) of the last admitted hook. */
   private lastHookAt: number | null = null;
+  private history: Health["history"] = "ok";
+  /**
+   * Wall time of the previous sweep (or of `load`): a session in the roster then and outside
+   * it at the next sweep has aged out.
+   */
+  private lastSweepWall: number | null = null;
   private readonly unknownStatuses = new Set<string>();
   /** `health.swttch` as the last registry signal reported it. */
   private swttch: Health["swttch"] = DEFAULT_HEALTH.swttch;
@@ -191,11 +236,16 @@ export class Roster {
     this.membership = options.membership ?? new Membership();
   }
 
-  /** Loads stored sessions (boot). Memory-only fields start fresh. */
-  load(records: readonly SessionRecord[]): void {
+  /**
+   * Loads stored sessions (boot). Memory-only fields start fresh. `now` starts the sweep's
+   * bookkeeping: a session already outside the window at load is not in the snapshot and
+   * gets no `aged_out` event.
+   */
+  load(records: readonly SessionRecord[], now: number): void {
     for (const record of records) {
       this.entries.set(record.sessionId, newEntry({ ...record }));
     }
+    this.lastSweepWall = now;
   }
 
   /** The entry of a session (tests seed the fields later stories set). */
@@ -212,6 +262,7 @@ export class Roster {
       ...DEFAULT_HEALTH,
       agentsPoll: this.agentsPoll,
       swttch: this.swttch,
+      history: this.history,
       lastPollAt: this.lastPollAt === null ? null : toTime(this.lastPollAt),
       lastHookAt: this.lastHookAt === null ? null : toTime(this.lastHookAt),
     };
@@ -275,6 +326,31 @@ export class Roster {
     }
   }
 
+  /**
+   * `sessions.remove` (AD-26): flags a resting session (idle, asleep or ended) as removed.
+   * A session that is already removed keeps its first `removedAt`. Only the hub's flag
+   * changes; nothing reaches the agent, its process or its files. Row R1 clears it.
+   */
+  remove(sessionId: string, now: number): RemoveResult {
+    const entry = this.entries.get(sessionId);
+    if (!entry) return "not_found";
+    const { record } = entry;
+    if (!RESTING_STATES.has(record.state)) return "active";
+    const wasInRoster = this.inRoster(record, now);
+    const previousRemovedAt = record.removedAt;
+    if (record.removedAt === null) {
+      record.removedAt = now;
+      record.updatedAt = now;
+    }
+    return { record: { ...record }, wasInRoster, previousRemovedAt };
+  }
+
+  /** Undoes `remove` when its write-through failed (memory stays equal to the store). */
+  restoreRemovedAt(sessionId: string, removedAt: number | null): void {
+    const entry = this.entries.get(sessionId);
+    if (entry) entry.record.removedAt = removedAt;
+  }
+
   apply(signal: Signal): Change[] {
     switch (signal.kind) {
       case "poll":
@@ -287,6 +363,10 @@ export class Roster {
         return this.applyHook(signal);
       case "registry":
         return this.applyRegistry(signal);
+      case "sweep":
+        return this.applySweep(signal);
+      case "historyHealth":
+        return this.applyHistoryHealth(signal);
     }
   }
 
@@ -427,6 +507,52 @@ export class Roster {
   private followRegistry(record: SessionRecord): void {
     record.origin = this.registryOrigin(record);
     record.holder = this.registryHolds(record) ? "plugin" : "none";
+  }
+
+  /**
+   * The hourly sweep (AD-26). A session in the roster at the previous sweep (or load) and
+   * outside it now gets `removed {aged_out}`; its row stays (history). Then memory drops
+   * not-live sessions whose `lastActivityAt` is older than `historyMs`, the rule retention
+   * applies to stored rows. Removed and live sessions never age out of the window here:
+   * removed ones already left it, live ones stay in it.
+   */
+  private applySweep(signal: SweepSignal): Change[] {
+    const at = signal.at.wall;
+    const since = this.lastSweepWall;
+    const changes: Change[] = [];
+    if (since !== null) {
+      for (const { record } of this.entries.values()) {
+        if (this.inRoster(record, since) && !this.inRoster(record, at)) {
+          changes.push({
+            kind: "removed",
+            sessionId: record.sessionId,
+            projectId: record.projectId,
+            reason: "aged_out",
+          });
+        }
+      }
+    }
+    const cutoff = at - (this.options.historyMs ?? DEFAULT_HISTORY_MS);
+    let pruned = 0;
+    for (const [sessionId, { record }] of this.entries) {
+      if (!record.live && record.lastActivityAt < cutoff) {
+        this.entries.delete(sessionId);
+        pruned += 1;
+      }
+    }
+    this.lastSweepWall = at;
+    if (changes.length > 0 || pruned > 0) {
+      this.options.log?.info("roster_swept", { agedOut: changes.length, pruned });
+    }
+    return changes;
+  }
+
+  /** `health.history` follows the last history read; a change is published once per flip. */
+  private applyHistoryHealth(signal: HistoryHealthSignal): Change[] {
+    const next: Health["history"] = signal.ok ? "ok" : "failing";
+    if (next === this.history) return [];
+    this.history = next;
+    return [{ kind: "health", health: this.health }];
   }
 
   // --- hooks -----------------------------------------------------------------------------
@@ -627,10 +753,14 @@ export class Roster {
     return entry;
   }
 
-  /** H1 / H5: a new process runs the session: live, idle, the header PID, a clean slate. */
+  /**
+   * H1 / H5: a new process runs the session: live, idle, the header PID, a clean slate. R1:
+   * the session was resumed, so a removal clears (`finish` then sends `session.added`).
+   */
   private startProcess(entry: RosterEntry, pid: number | null, now: number): void {
     const { record } = entry;
     record.live = true;
+    record.removedAt = null;
     if (pid !== record.pid) {
       record.pid = pid;
       record.startedAt = null;
@@ -728,11 +858,12 @@ export class Roster {
     touched.set(sessionId, { entry, before: null, wireBefore: null, wasInRoster: false });
   }
 
-  /** P3: a known session that is not live is listed again. */
+  /** P3: a known session that is not live is listed again (R1 clears a removal). */
   private revive(entry: RosterEntry, row: AgentRow, now: number): void {
     const { record } = entry;
     const mapped = this.mapRow(row) ?? { state: "idle" as const, waitingFor: null };
     record.live = true;
+    record.removedAt = null;
     record.endReason = null;
     entry.tombstone = null;
     entry.missCount = 0;
@@ -818,7 +949,8 @@ export class Roster {
 
   /**
    * Sets state (moving `stateSince` and `lastActivityAt` on a change) and the activity.
-   * Leaving `waiting` clears `waitOwner`.
+   * Leaving `waiting` clears `waitOwner`. R1: going from idle, asleep or ended to working or
+   * waiting (by any row) clears a removal, since the session was taken up again.
    */
   private setState(
     entry: RosterEntry,
@@ -827,6 +959,7 @@ export class Roster {
     now: number,
   ): void {
     const { record } = entry;
+    if (RESTING_STATES.has(record.state) && WORKING_STATES.has(state)) record.removedAt = null;
     if (record.state !== state) {
       record.state = state;
       record.stateSince = now;
@@ -871,8 +1004,9 @@ export class Roster {
 
   /**
    * One change per session whose record changed. Events only for roster sessions: entering
-   * the roster is `added`, staying in it with another wire object is `updated`. Removed
-   * sessions are written but never evented (story 1.9 adds row R1).
+   * the roster is `added` (discovered, un-removed by R1, or back inside the window), staying
+   * in it with another wire object is `updated`. Removed sessions are written but never
+   * evented until R1 clears the flag.
    */
   private finish(touched: Map<string, Touched>, now: number): Change[] {
     const changes: Change[] = [];

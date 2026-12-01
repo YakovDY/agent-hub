@@ -1,8 +1,16 @@
 import type { Session } from "@agent-hub/contract";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { ApiError, NetworkError } from "../api/client.ts";
 import { HealthBanner, type HealthBannerProps, hooksSilent } from "./HealthBanner.tsx";
-import { orderSessions, relativeSince, SessionRow, sessionLabel } from "./SessionRow.tsx";
+import {
+  canRemove,
+  orderSessions,
+  relativeSince,
+  removeFailureText,
+  SessionRow,
+  sessionLabel,
+} from "./SessionRow.tsx";
 
 const T = "2026-12-01T10:00:00.000Z";
 const NOW = Date.parse(T);
@@ -96,6 +104,50 @@ describe("SessionRow", () => {
       "asleep",
       "ended",
     ]);
+  });
+});
+
+describe("SessionRow remove action", () => {
+  const onRemove = async () => {};
+  const render = (state: Session["state"], withHandler = true) =>
+    renderToStaticMarkup(
+      <SessionRow
+        session={session("abcdef0123456789", { state, title: "<b>x</b>" })}
+        color="#E5484D"
+        now={NOW}
+        {...(withHandler ? { onRemove } : {})}
+      />,
+    );
+
+  it("is offered on idle, asleep and ended rows only", () => {
+    for (const state of ["idle", "asleep", "ended"] as const) {
+      expect(render(state), state).toContain(">Remove</button>");
+      expect(canRemove(state)).toBe(true);
+    }
+    for (const state of ["working", "waiting"] as const) {
+      expect(render(state), state).not.toContain("<button");
+      expect(canRemove(state)).toBe(false);
+    }
+  });
+
+  it("is absent without a handler; its label escapes the title", () => {
+    expect(render("idle", false)).not.toContain("<button");
+    const html = render("idle");
+    expect(html).toContain('aria-label="Remove &lt;b&gt;x&lt;/b&gt; from the sidebar"');
+    expect(html).not.toContain("<b>x</b>");
+  });
+
+  it("explains refusals by code", () => {
+    expect(removeFailureText(new ApiError(409, "session_active", "m"))).toContain(
+      "(session_active)",
+    );
+    expect(removeFailureText(new ApiError(404, "session_not_found", "m"))).toContain(
+      "no longer knows",
+    );
+    expect(removeFailureText(new ApiError(400, "weird", "m"))).toBe(
+      "The core refused this (weird).",
+    );
+    expect(removeFailureText(new NetworkError("x"))).toBe("The core is not reachable.");
   });
 });
 

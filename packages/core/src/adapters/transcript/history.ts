@@ -1,0 +1,112 @@
+/**
+ * The history part of `adapters/transcript` (AD-7, AD-26): Claude Code's session list for one
+ * directory, read in-process through the Agent SDK's `listSessions` (no CLI spawn). It is the
+ * only place the hub calls the SDK for history, and it always passes `dir`, so it never reads
+ * other projects' session metadata.
+ *
+ * Only metadata leaves this module: `sessionId`, a title (`customTitle`, else `summary`,
+ * trimmed and cut to 200 characters), times, `gitBranch` and `cwd`. `firstPrompt` is never
+ * read (AD-18). The SDK is imported lazily on the first read, so a core that nobody asks for
+ * history never loads it.
+ */
+import { isAbsolute } from "node:path";
+
+/** Title length cap (arch-epic Field lists). */
+export const HISTORY_TITLE_MAX = 200;
+
+/** One session of a directory, as the hub may keep it. Times are epoch ms. */
+export interface HistoryEntry {
+  sessionId: string;
+  title: string | null;
+  /** The transcript's last change. */
+  lastModified: number;
+  createdAt: number | null;
+  gitBranch: string | null;
+  /** The session's working directory, when the SDK reports it. */
+  cwd: string | null;
+}
+
+/** Reads the session list of exactly one directory (its git worktrees included). */
+export interface TranscriptReader {
+  listSessions(dir: string): Promise<HistoryEntry[]>;
+}
+
+/** The SDK call this adapter needs; its options always carry `dir`. */
+export type ListSessionsFn = (options: {
+  dir: string;
+  includeWorktrees: boolean;
+}) => Promise<readonly unknown[]>;
+
+function text(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function time(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/** `customTitle`, else `summary`; trimmed, empty → null, cut to 200 characters. */
+export function historyTitle(customTitle: unknown, summary: unknown): string | null {
+  const title = text(customTitle) ?? text(summary);
+  return title === null ? null : title.slice(0, HISTORY_TITLE_MAX);
+}
+
+/**
+ * Maps one SDK `SDKSessionInfo` to a `HistoryEntry`, reading the named fields only (never
+ * `firstPrompt`). An entry without a `sessionId` or `lastModified` is dropped (null).
+ */
+export function toHistoryEntry(info: unknown): HistoryEntry | null {
+  if (info === null || typeof info !== "object") return null;
+  const source = info as Record<string, unknown>;
+  const sessionId = text(source.sessionId);
+  const lastModified = time(source.lastModified);
+  if (sessionId === null || lastModified === null) return null;
+  return {
+    sessionId,
+    title: historyTitle(source.customTitle, source.summary),
+    lastModified,
+    createdAt: time(source.createdAt),
+    gitBranch: text(source.gitBranch),
+    cwd: text(source.cwd),
+  };
+}
+
+/** Loads the SDK's `listSessions` on first use (one shared import). */
+function lazySdkListSessions(): ListSessionsFn {
+  let loaded: Promise<ListSessionsFn> | null = null;
+  return async (options) => {
+    loaded ??= import("@anthropic-ai/claude-agent-sdk").then(
+      (sdk) => sdk.listSessions as unknown as ListSessionsFn,
+    );
+    const listSessions = await loaded.catch((error: unknown) => {
+      loaded = null;
+      throw error;
+    });
+    return listSessions(options);
+  };
+}
+
+/**
+ * The SDK-backed reader: `listSessions({dir, includeWorktrees: true})` per call. `dir` must
+ * be an absolute path (a registered root or a stored session `cwd` under it).
+ */
+export function createSdkTranscriptReader(
+  listSessions: ListSessionsFn = lazySdkListSessions(),
+): TranscriptReader {
+  return {
+    async listSessions(dir: string): Promise<HistoryEntry[]> {
+      if (typeof dir !== "string" || dir.length === 0 || !isAbsolute(dir)) {
+        throw new TypeError("listSessions needs an absolute dir");
+      }
+      const infos = await listSessions({ dir, includeWorktrees: true });
+      const entries: HistoryEntry[] = [];
+      for (const info of infos) {
+        const entry = toHistoryEntry(info);
+        if (entry) entries.push(entry);
+      }
+      return entries;
+    },
+  };
+}

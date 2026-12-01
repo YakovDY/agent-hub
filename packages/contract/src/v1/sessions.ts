@@ -63,6 +63,36 @@ export const Session = z.object({
 });
 export type Session = z.infer<typeof Session>;
 
+/**
+ * One not-live session in a project's history (AD-26): read from Claude Code's session list
+ * per known directory and joined with the hub index. `title` is `customTitle`, else
+ * `summary`, cut to 200 characters; `origin` is null for a session the hub never saw.
+ */
+export const SessionHistoryItem = z.object({
+  sessionId: z.string(),
+  projectId: z.string(),
+  title: z.string().max(200).nullable(),
+  relativeCwd: z.string(),
+  state: z.enum(["asleep", "ended"]),
+  removed: z.boolean(),
+  /** The later of the transcript's last change and the hub's `lastActivityAt`. */
+  lastActivityAt: Time,
+  createdAt: Time.nullable(),
+  origin: Origin.nullable(),
+  gitBranch: z.string().nullable(),
+});
+export type SessionHistoryItem = z.infer<typeof SessionHistoryItem>;
+
+/** `GET /api/v1/projects/{projectId}/history`: newest activity first; `nextCursor` is opaque. */
+export const ProjectHistory = z.object({
+  items: z.array(SessionHistoryItem),
+  nextCursor: z.string().nullable(),
+});
+export type ProjectHistory = z.infer<typeof ProjectHistory>;
+
+/** `limit` bounds of the history route. */
+export const HISTORY_LIMIT = Object.freeze({ min: 1, max: 200, default: 50 });
+
 /** Health of the core's sources (later stories fill real values). */
 export const Health = z.object({
   agentsPoll: z.enum(["ok", "failing"]),

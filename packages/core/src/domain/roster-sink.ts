@@ -61,6 +61,7 @@ export function applyAndCommit(sink: RosterSink, signal: Signal): Change[] {
         log.info("health_changed", {
           agentsPoll: change.health.agentsPoll,
           swttch: change.health.swttch,
+          history: change.health.history,
         });
         bus.publish(EventTypes.healthUpdated, { health: change.health });
         hookHealth.publishedAt = roster.lastHookWall;
@@ -71,6 +72,13 @@ export function applyAndCommit(sink: RosterSink, signal: Signal): Change[] {
         } else if (change.event === "updated") {
           bus.publish(EventTypes.sessionUpdated, { session: change.session });
         }
+        break;
+      case "removed":
+        bus.publish(EventTypes.sessionRemoved, {
+          sessionId: change.sessionId,
+          projectId: change.projectId,
+          reason: change.reason,
+        });
         break;
       case "hookSeen":
         hookSeen = true;
