@@ -2,6 +2,11 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-01 — User answers to E03 questions
+
+- **Desktop alerts with every hub window closed (OQ-E03-2): option (a).** E03 shows no alert then; desktop notifications come only while the hub's Mac interface runs (AD-57). Revisit in E06 together with push. Reason: an alert with no hub window needs a push service or a core-side notifier, which E06 owns.
+- **Persistent "always allow" rules: option (a).** The hub offers only Claude Code's own session-scope permission suggestions (destination `session`; they change nothing on disk) and never one that writes a rule file (AD-54). E03 story 1 builds them for hub-launched agents and story 2 for prompts held through the hook. Reason: the hub must not write permission rules into client projects or the user's settings.
+
 ## 2026-12-01 — User approvals during the E01 build
 
 - **Story 1.6 (installer) approved** by the user at its plan checkpoint, as written.
