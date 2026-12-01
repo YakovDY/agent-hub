@@ -1,0 +1,115 @@
+/**
+ * Project registration rules (AD-34): root path resolution, overlap, palette pick, default
+ * name. Resolving a path only `realpath`s and `stat`s it; nothing inside is read.
+ */
+import { realpathSync, statSync } from "node:fs";
+import { basename, isAbsolute, join } from "node:path";
+import { Color, ErrorCodes, PALETTE } from "@agent-hub/contract";
+
+export type PathRejection =
+  | typeof ErrorCodes.pathNotFound
+  | typeof ErrorCodes.pathNotDirectory
+  | typeof ErrorCodes.pathForbidden
+  | typeof ErrorCodes.pathAlreadyRegistered
+  | typeof ErrorCodes.pathOverlaps;
+
+/** The filesystem calls path resolution may make (tests can stub them). */
+export interface PathProbe {
+  realpath(path: string): string;
+  isDirectory(path: string): boolean;
+}
+
+export const fsProbe: PathProbe = {
+  realpath: (path) => realpathSync.native(path),
+  isDirectory: (path) => statSync(path).isDirectory(),
+};
+
+/** `~` and `~/…` against `homeDir`; anything else unchanged. */
+export function expandUserPath(input: string, homeDir: string): string {
+  if (input === "~") return homeDir;
+  if (input.startsWith("~/")) return join(homeDir, input.slice(2));
+  return input;
+}
+
+/**
+ * The realpath of an existing directory that may be a project root, or the rejection code:
+ * missing or unreadable → `path_not_found`, not a directory → `path_not_directory`, `/` or
+ * the home directory itself → `path_forbidden`.
+ */
+export function resolveProjectRoot(
+  input: string,
+  homeDir: string,
+  probe: PathProbe = fsProbe,
+): { ok: true; rootPath: string } | { ok: false; code: PathRejection } {
+  const expanded = expandUserPath(input, homeDir);
+  if (!isAbsolute(expanded)) return { ok: false, code: ErrorCodes.pathNotFound };
+  let rootPath: string;
+  try {
+    rootPath = probe.realpath(expanded);
+  } catch {
+    return { ok: false, code: ErrorCodes.pathNotFound };
+  }
+  try {
+    if (!probe.isDirectory(rootPath)) return { ok: false, code: ErrorCodes.pathNotDirectory };
+  } catch {
+    return { ok: false, code: ErrorCodes.pathNotFound };
+  }
+  let realHome = homeDir;
+  try {
+    realHome = probe.realpath(homeDir);
+  } catch {
+    // An unresolvable home still forbids its literal path.
+  }
+  if (rootPath === "/" || rootPath === realHome || rootPath === homeDir) {
+    return { ok: false, code: ErrorCodes.pathForbidden };
+  }
+  return { ok: true, rootPath };
+}
+
+/**
+ * Against the registered roots: the same root → `path_already_registered`; inside or above
+ * one → `path_overlaps`; otherwise null.
+ */
+export function rootConflict(rootPath: string, roots: readonly string[]): PathRejection | null {
+  if (roots.includes(rootPath)) return ErrorCodes.pathAlreadyRegistered;
+  for (const root of roots) {
+    if (rootPath.startsWith(`${root}/`) || root.startsWith(`${rootPath}/`)) {
+      return ErrorCodes.pathOverlaps;
+    }
+  }
+  return null;
+}
+
+/** The first unused palette index; when all are used, the least-used with the lowest index. */
+export function pickPaletteIndex(usage: readonly number[]): number {
+  let best = 0;
+  for (let index = 0; index < PALETTE.length; index += 1) {
+    const count = usage[index] ?? 0;
+    if (count === 0) return index;
+    if (count < (usage[best] ?? 0)) best = index;
+  }
+  return best;
+}
+
+/** Palette index of `color`, or null for a colour outside the palette. */
+export function paletteIndexOf(color: string): number | null {
+  const index = (PALETTE as readonly string[]).indexOf(color);
+  return index >= 0 ? index : null;
+}
+
+/** Upper-case `#RRGGBB`. */
+export function isColor(value: string): boolean {
+  return Color.safeParse(value).success;
+}
+
+export const PROJECT_NAME_MAX = 64;
+
+/** The root's basename, cut to 64 characters without splitting a code point. */
+export function defaultProjectName(rootPath: string): string {
+  let name = "";
+  for (const char of basename(rootPath)) {
+    if (name.length + char.length > PROJECT_NAME_MAX) break;
+    name += char;
+  }
+  return name;
+}

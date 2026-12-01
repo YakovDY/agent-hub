@@ -3,9 +3,26 @@ import {
   ControlFrame,
   EventEnvelope,
   type EventEnvelope as EventEnvelopeType,
+  type ReadyFrame,
+  type ResyncFrame,
 } from "@agent-hub/contract";
 
-export type SocketStatus = "idle" | "connecting" | "live" | "reconnecting";
+/**
+ * `connecting` until the first `ready`; `reconnecting` from a drop until the next `ready`;
+ * `stale` while open but silent for `staleMs` (the core pings every 25 s).
+ */
+export type SocketStatus = "idle" | "connecting" | "live" | "reconnecting" | "stale";
+
+/** Where the client's state stands, sent as `resume` in the `auth` frame. */
+export interface ResumePosition {
+  epoch: string;
+  seq: number;
+}
+
+/** No frame for this long while open shows `stale` (arch-epic Web client banner). */
+export const STALE_AFTER_MS = 60_000;
+/** A stale socket that stays silent this much longer after our ping is dropped and redialled. */
+export const STALE_GRACE_MS = 10_000;
 
 /** What the socket needs from the session. */
 export interface SocketSession {
@@ -20,6 +37,10 @@ export interface EventSocketOptions {
   WebSocketImpl?: typeof WebSocket;
   /** Delay before reconnect attempt `n` (1-based). */
   backoffMs?: (attempt: number) => number;
+  /** The position to resume from, read on every connect (null: no state yet). */
+  resume?: () => ResumePosition | null;
+  staleMs?: number;
+  staleGraceMs?: number;
 }
 
 function defaultUrl(): string {
@@ -32,10 +53,10 @@ function defaultBackoff(attempt: number): number {
 }
 
 /**
- * The event stream client (AD-31): sends the `auth` frame, answers `ping` with `pong`, hands
- * event envelopes to listeners. 4401 → sign in again and reconnect; 4403 → the device was
- * revoked: forget it; anything else → reconnect with backoff. Snapshot and resume come with
- * story 3.
+ * The event stream client (AD-31): sends the `auth` frame (with `resume` from the store),
+ * answers `ping` with `pong`, hands event envelopes and `ready`/`resync` to listeners.
+ * 4401 → sign in again and reconnect; 4403 → the device was revoked: forget it; anything
+ * else → reconnect with backoff.
  */
 export class EventSocket {
   private ws: WebSocket | null = null;
@@ -43,7 +64,10 @@ export class EventSocket {
   private attempt = 0;
   private stopped = true;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private staleTimer: ReturnType<typeof setTimeout> | null = null;
+  private deadTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly eventListeners = new Set<(event: EventEnvelopeType) => void>();
+  private readonly controlListeners = new Set<(frame: ReadyFrame | ResyncFrame) => void>();
   private readonly statusListeners = new Set<() => void>();
   private readonly options: Required<EventSocketOptions>;
 
@@ -52,11 +76,17 @@ export class EventSocket {
       url: defaultUrl,
       WebSocketImpl: globalThis.WebSocket,
       backoffMs: defaultBackoff,
+      resume: () => null,
+      staleMs: STALE_AFTER_MS,
+      staleGraceMs: STALE_GRACE_MS,
       ...options,
     };
   }
 
   getStatus = (): SocketStatus => this.status;
+
+  /** The current reconnect attempt (1-based while `reconnecting`, else 0). */
+  getAttempt = (): number => this.attempt;
 
   subscribeStatus = (listener: () => void): (() => void) => {
     this.statusListeners.add(listener);
@@ -72,6 +102,14 @@ export class EventSocket {
     };
   }
 
+  /** `ready` after every auth, `resync` when the client must reload the snapshot. */
+  onControl(listener: (frame: ReadyFrame | ResyncFrame) => void): () => void {
+    this.controlListeners.add(listener);
+    return () => {
+      this.controlListeners.delete(listener);
+    };
+  }
+
   start(): void {
     if (!this.stopped) return;
     this.stopped = false;
@@ -83,22 +121,53 @@ export class EventSocket {
     this.stopped = true;
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = null;
+    this.clearStaleTimers();
+    this.attempt = 0;
     const ws = this.ws;
     this.ws = null;
     ws?.close(1000, "client stop");
     this.setStatus("idle");
   }
 
-  private setStatus(status: SocketStatus): void {
-    if (this.status === status) return;
+  private setStatus(status: SocketStatus, force = false): void {
+    if (this.status === status && !force) return;
     this.status = status;
     for (const listener of this.statusListeners) listener();
   }
 
+  private clearStaleTimers(): void {
+    if (this.staleTimer) clearTimeout(this.staleTimer);
+    if (this.deadTimer) clearTimeout(this.deadTimer);
+    this.staleTimer = null;
+    this.deadTimer = null;
+  }
+
+  /** Any frame proves the link: re-arm the silence timers and leave `stale`. */
+  private sawFrame(ws: WebSocket): void {
+    this.clearStaleTimers();
+    if (this.status === "stale") this.setStatus("live");
+    if (this.status !== "live") return;
+    this.staleTimer = setTimeout(() => {
+      this.staleTimer = null;
+      if (ws !== this.ws) return;
+      this.setStatus("stale");
+      // Ask for a frame; a link that stays silent is dropped and redialled.
+      ws.send(JSON.stringify({ op: "ping" }));
+      this.deadTimer = setTimeout(() => {
+        this.deadTimer = null;
+        if (ws !== this.ws) return;
+        this.ws = null;
+        ws.close(1000, "stale");
+        this.scheduleReconnect();
+      }, this.options.staleGraceMs);
+    }, this.options.staleMs);
+  }
+
   private scheduleReconnect(): void {
     if (this.stopped) return;
+    this.clearStaleTimers();
     this.attempt += 1;
-    this.setStatus("reconnecting");
+    this.setStatus("reconnecting", true);
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;
       void this.connect();
@@ -120,7 +189,8 @@ export class EventSocket {
     const ws = new this.options.WebSocketImpl(this.options.url());
     this.ws = ws;
     ws.addEventListener("open", () => {
-      ws.send(JSON.stringify({ op: "auth", token }));
+      const resume = this.options.resume();
+      ws.send(JSON.stringify({ op: "auth", token, ...(resume ? { resume } : {}) }));
     });
     ws.addEventListener("message", (message) => this.onMessage(ws, message.data));
     ws.addEventListener("close", (close) => this.onClose(ws, close.code));
@@ -140,11 +210,16 @@ export class EventSocket {
       if (frame.op === "ready") {
         this.attempt = 0;
         this.setStatus("live");
-      } else if (frame.op === "ping") {
+      }
+      this.sawFrame(ws);
+      if (frame.op === "ping") {
         ws.send(JSON.stringify({ op: "pong" }));
+      } else if (frame.op === "ready" || frame.op === "resync") {
+        for (const listener of this.controlListeners) listener(frame);
       }
       return;
     }
+    this.sawFrame(ws);
     const event = EventEnvelope.safeParse(json);
     if (event.success) {
       for (const listener of this.eventListeners) listener(event.data);
@@ -154,6 +229,7 @@ export class EventSocket {
   private onClose(ws: WebSocket, code: number): void {
     if (ws !== this.ws) return;
     this.ws = null;
+    this.clearStaleTimers();
     if (this.stopped) return;
     if (code === CloseCodes.revoked) {
       this.stop();

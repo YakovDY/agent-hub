@@ -1,0 +1,87 @@
+import { describe, expect, it } from "vitest";
+import { EventBus, RING_MAX_AGE_MS, RING_MAX_EVENTS } from "./bus.ts";
+
+const EPOCH = "ep_01J9Z3K5V7X8Y9Z0A1B2C3D4E5";
+
+function bus(options: { maxEvents?: number } = {}) {
+  const clock = { now: Date.parse("2026-12-01T10:00:00.000Z") };
+  return { bus: new EventBus({ epoch: EPOCH, now: () => clock.now, ...options }), clock };
+}
+
+function publishN(target: EventBus, n: number): void {
+  for (let i = 0; i < n; i += 1) target.publish("test.event", { i });
+}
+
+describe("event bus ring buffer", () => {
+  it("replays the events after a buffered seq, in order", () => {
+    const { bus: b } = bus();
+    publishN(b, 5);
+    const result = b.resume(EPOCH, 3);
+    expect(result).toEqual({ events: [expect.any(Object), expect.any(Object)] });
+    if (!("events" in result)) throw new Error("expected events");
+    expect(result.events.map((e) => e.seq)).toEqual([4, 5]);
+    expect(result.events.map((e) => e.data)).toEqual([{ i: 3 }, { i: 4 }]);
+  });
+
+  it("replays nothing at the current seq, also before any event", () => {
+    const { bus: b } = bus();
+    expect(b.resume(EPOCH, 0)).toEqual({ events: [] });
+    publishN(b, 2);
+    expect(b.resume(EPOCH, 2)).toEqual({ events: [] });
+    expect("events" in b.resume(EPOCH, 0) && b.resume(EPOCH, 0)).toMatchObject({
+      events: [{ seq: 1 }, { seq: 2 }],
+    });
+  });
+
+  it("keeps the last 2,000 events: oldest − 1 replays, older is a gap", () => {
+    const { bus: b } = bus();
+    publishN(b, RING_MAX_EVENTS + 1);
+    // Buffer holds seq 2..2001: resuming from 1 replays all 2,000, from 0 is a gap.
+    const fromOne = b.resume(EPOCH, 1);
+    expect("events" in fromOne && fromOne.events.length).toBe(RING_MAX_EVENTS);
+    expect(b.resume(EPOCH, 0)).toEqual({ resync: "gap" });
+  });
+
+  it("drops events older than 15 minutes, on lookup too", () => {
+    const { bus: b, clock } = bus();
+    publishN(b, 2);
+    clock.now += RING_MAX_AGE_MS;
+    expect("events" in b.resume(EPOCH, 0)).toBe(true);
+    clock.now += 1;
+    expect(b.resume(EPOCH, 0)).toEqual({ resync: "gap" });
+    // Everything aged out: only the current seq is still a valid position.
+    expect(b.resume(EPOCH, 2)).toEqual({ events: [] });
+    expect(b.resume(EPOCH, 1)).toEqual({ resync: "gap" });
+    b.publish("test.event", {});
+    expect(b.resume(EPOCH, 2)).toMatchObject({ events: [{ seq: 3 }] });
+  });
+
+  it("drops by age on publish", () => {
+    const { bus: b, clock } = bus();
+    publishN(b, 3);
+    clock.now += RING_MAX_AGE_MS + 1;
+    publishN(b, 1);
+    expect(b.resume(EPOCH, 3)).toMatchObject({ events: [{ seq: 4 }] });
+    expect(b.resume(EPOCH, 2)).toEqual({ resync: "gap" });
+  });
+
+  it("answers a future seq or a negative one with gap", () => {
+    const { bus: b } = bus();
+    publishN(b, 2);
+    expect(b.resume(EPOCH, 3)).toEqual({ resync: "gap" });
+    expect(b.resume(EPOCH, -1)).toEqual({ resync: "gap" });
+  });
+
+  it("answers another epoch with epoch_changed", () => {
+    const { bus: b } = bus();
+    publishN(b, 1);
+    expect(b.resume("ep_01J00000000000000000000000", 1)).toEqual({ resync: "epoch_changed" });
+  });
+
+  it("honours a smaller count bound", () => {
+    const { bus: b } = bus({ maxEvents: 3 });
+    publishN(b, 5);
+    expect(b.resume(EPOCH, 2)).toMatchObject({ events: [{ seq: 3 }, { seq: 4 }, { seq: 5 }] });
+    expect(b.resume(EPOCH, 1)).toEqual({ resync: "gap" });
+  });
+});

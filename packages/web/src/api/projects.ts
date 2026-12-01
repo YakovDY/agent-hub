@@ -1,0 +1,50 @@
+import {
+  CommandNames,
+  type Project,
+  ProjectsRegisterAccepted,
+  ProjectsRemoveAccepted,
+  ProjectsUpdateAccepted,
+  Snapshot,
+} from "@agent-hub/contract";
+import { requestJson, sendCommand } from "./client.ts";
+
+/** `GET /api/v1/snapshot`: the roster at `(epoch, seq)`. */
+export function fetchSnapshot(token: string): Promise<Snapshot> {
+  return requestJson("/api/v1/snapshot", { token, schema: Snapshot });
+}
+
+/**
+ * `projects.register` with what the user typed. The core resolves and checks the path and
+ * picks the colour when none is given; its rejection codes come back as `ApiError`.
+ */
+export async function registerProject(
+  token: string,
+  input: { path: string; name?: string; color?: string },
+): Promise<Project> {
+  const { result } = await sendCommand(CommandNames.projectsRegister, input, {
+    token,
+    schema: ProjectsRegisterAccepted,
+  });
+  return result.project;
+}
+
+/** `projects.update`: rename and/or recolour. */
+export async function updateProject(
+  token: string,
+  input: { projectId: string; name?: string; color?: string },
+): Promise<Project> {
+  const { result } = await sendCommand(CommandNames.projectsUpdate, input, {
+    token,
+    schema: ProjectsUpdateAccepted,
+  });
+  return result.project;
+}
+
+/** `projects.remove`: the hub forgets the project; its directory is never touched. */
+export async function removeProject(token: string, projectId: string): Promise<void> {
+  await sendCommand(
+    CommandNames.projectsRemove,
+    { projectId },
+    { token, schema: ProjectsRemoveAccepted },
+  );
+}

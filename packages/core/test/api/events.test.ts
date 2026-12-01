@@ -1,82 +1,9 @@
-import {
-  AuthTokenResponse,
-  ControlFrame,
-  EventEnvelope,
-  ReadyFrame,
-  ResyncFrame,
-} from "@agent-hub/contract";
+import { AuthTokenResponse, ControlFrame, EventEnvelope, ResyncFrame } from "@agent-hub/contract";
 import { afterEach, describe, expect, it } from "vitest";
 import { sendFrame, type WsLike } from "../../src/api/events-socket.ts";
 import { createTestApi, pairedDevice, type TestApi } from "../support/api.ts";
-import { DeviceClient, fetchHttp, newCommandId } from "../support/device-client.ts";
-
-interface Received {
-  ws: WebSocket;
-  frames: unknown[];
-  next(predicate?: (frame: unknown) => boolean, ms?: number): Promise<unknown>;
-  closed: Promise<{ code: number; reason: string; at: number }>;
-}
-
-function connect(api: TestApi): Promise<Received> {
-  const ws = new WebSocket(`ws://${api.host}/api/v1/events`);
-  const frames: unknown[] = [];
-  const waiters: Array<{ predicate: (frame: unknown) => boolean; resolve: (f: unknown) => void }> =
-    [];
-  ws.addEventListener("message", (event) => {
-    const frame = JSON.parse(String(event.data));
-    frames.push(frame);
-    for (const waiter of [...waiters]) {
-      if (waiter.predicate(frame)) {
-        waiters.splice(waiters.indexOf(waiter), 1);
-        waiter.resolve(frame);
-      }
-    }
-  });
-  const closed = new Promise<{ code: number; reason: string; at: number }>((resolve) =>
-    ws.addEventListener("close", (event) =>
-      resolve({ code: event.code, reason: event.reason, at: Date.now() }),
-    ),
-  );
-  let seen = 0;
-  const next = (predicate: (frame: unknown) => boolean = () => true, ms = 2000) =>
-    new Promise<unknown>((resolve, reject) => {
-      const index = frames.slice(seen).findIndex(predicate);
-      if (index >= 0) {
-        const frame = frames[seen + index];
-        seen += index + 1;
-        resolve(frame);
-        return;
-      }
-      const timer = setTimeout(() => reject(new Error("no frame in time")), ms);
-      waiters.push({
-        predicate,
-        resolve: (frame) => {
-          clearTimeout(timer);
-          seen = frames.length;
-          resolve(frame);
-        },
-      });
-    });
-  return new Promise((resolve, reject) => {
-    ws.addEventListener("open", () => resolve({ ws, frames, next, closed }));
-    ws.addEventListener("error", () => reject(new Error("socket error")));
-  });
-}
-
-async function signedIn(api: TestApi, name = "Device"): Promise<DeviceClient> {
-  const client = await DeviceClient.create(fetchHttp(`http://${api.host}`));
-  const code = api.auth.createPairingCode(api.port());
-  await client.pair(code.code, name);
-  await client.signIn();
-  return client;
-}
-
-async function authed(api: TestApi, token: string, resume?: { epoch: string; seq: number }) {
-  const socket = await connect(api);
-  socket.ws.send(JSON.stringify({ op: "auth", token, ...(resume ? { resume } : {}) }));
-  const ready = ReadyFrame.parse(await socket.next());
-  return { socket, ready };
-}
+import { newCommandId } from "../support/device-client.ts";
+import { authed, connect, signedIn } from "../support/ws.ts";
 
 describe("event socket", { timeout: 15_000 }, () => {
   let api: TestApi;
@@ -169,12 +96,55 @@ describe("event socket", { timeout: 15_000 }, () => {
     expect(closed.code).toBe(4401);
   });
 
-  it("answers a resume with resync: epoch_changed for another epoch, gap for another seq", async () => {
+  it("replays the events missed since a resume position, in order, without resync", async () => {
+    api = await createTestApi({ listen: true });
+    const mac = await signedIn(api);
+    const token = mac.token ?? "";
+    const first = await authed(api, token);
+    const position = { epoch: first.ready.epoch, seq: first.ready.seq };
+    first.socket.ws.close();
+    await first.socket.closed;
+
+    api.bus.publish("project.updated", { n: 1 });
+    api.bus.publish("project.updated", { n: 2 });
+    const again = await authed(api, token, position);
+    expect(again.ready).toEqual({
+      op: "ready",
+      epoch: api.bus.epoch,
+      seq: position.seq + 2,
+      replayed: 2,
+    });
+    const replayed = [
+      EventEnvelope.parse(await again.socket.next()),
+      EventEnvelope.parse(await again.socket.next()),
+    ];
+    expect(replayed.map((e) => [e.seq, e.data])).toEqual([
+      [position.seq + 1, { n: 1 }],
+      [position.seq + 2, { n: 2 }],
+    ]);
+    // Live events follow the replay with the next seq; no resync was sent.
+    api.bus.publish("project.updated", { n: 3 });
+    expect(EventEnvelope.parse(await again.socket.next()).seq).toBe(position.seq + 3);
+    expect(again.socket.frames.some((f) => (f as { op?: string }).op === "resync")).toBe(false);
+    again.socket.ws.close();
+  });
+
+  it("answers a resume at the current seq with ready only", async () => {
+    api = await createTestApi({ listen: true });
+    const mac = await signedIn(api);
+    const equal = await authed(api, mac.token ?? "", { epoch: api.bus.epoch, seq: api.bus.seq });
+    expect(equal.ready.replayed).toBe(0);
+    await expect(equal.socket.next(() => true, 200)).rejects.toThrow("no frame in time");
+    equal.socket.ws.close();
+  });
+
+  it("answers another epoch with epoch_changed and a future seq with gap", async () => {
     api = await createTestApi({ listen: true });
     const mac = await signedIn(api);
     const token = mac.token ?? "";
 
     const other = await authed(api, token, { epoch: "ep_01J00000000000000000000000", seq: 0 });
+    expect(other.ready.replayed).toBe(0);
     expect(ResyncFrame.parse(await other.socket.next())).toEqual({
       op: "resync",
       epoch: api.bus.epoch,
@@ -182,12 +152,49 @@ describe("event socket", { timeout: 15_000 }, () => {
       reason: "epoch_changed",
     });
 
-    const gap = await authed(api, token, { epoch: api.bus.epoch, seq: api.bus.seq - 1 });
-    expect(ResyncFrame.parse(await gap.socket.next()).reason).toBe("gap");
+    const future = await authed(api, token, { epoch: api.bus.epoch, seq: api.bus.seq + 1 });
+    expect(ResyncFrame.parse(await future.socket.next()).reason).toBe("gap");
+    for (const s of [other, future]) s.socket.ws.close();
+  });
 
-    const equal = await authed(api, token, { epoch: api.bus.epoch, seq: api.bus.seq });
-    await expect(equal.socket.next(() => true, 200)).rejects.toThrow("no frame in time");
-    for (const s of [other, gap, equal]) s.socket.ws.close();
+  it("answers a resume older than 2,000 events with gap", async () => {
+    api = await createTestApi({ listen: true });
+    const mac = await signedIn(api);
+    const token = mac.token ?? "";
+    const from = api.bus.seq;
+    for (let i = 0; i < 2_000; i += 1) api.bus.publish("test.event", { i });
+    const full = await authed(api, token, { epoch: api.bus.epoch, seq: from });
+    expect(full.ready.replayed).toBe(2_000);
+    full.socket.ws.close();
+
+    api.bus.publish("test.event", { i: 2_000 });
+    const gap = await authed(api, token, { epoch: api.bus.epoch, seq: from });
+    expect(gap.ready).toMatchObject({ seq: from + 2_001, replayed: 0 });
+    expect(ResyncFrame.parse(await gap.socket.next())).toEqual({
+      op: "resync",
+      epoch: api.bus.epoch,
+      seq: from + 2_001,
+      reason: "gap",
+    });
+    gap.socket.ws.close();
+  });
+
+  it("answers a resume older than 15 minutes with gap", async () => {
+    api = await createTestApi({ listen: true, fakeClock: true });
+    const mac = await signedIn(api);
+    const token = mac.token ?? "";
+    const from = api.bus.seq;
+    api.bus.publish("test.event", {});
+    api.clock.now += 15 * 60_000;
+    const kept = await authed(api, token, { epoch: api.bus.epoch, seq: from });
+    expect(kept.ready.replayed).toBe(1);
+    kept.socket.ws.close();
+
+    api.clock.now += 1;
+    const gap = await authed(api, token, { epoch: api.bus.epoch, seq: from });
+    expect(gap.ready.replayed).toBe(0);
+    expect(ResyncFrame.parse(await gap.socket.next()).reason).toBe("gap");
+    gap.socket.ws.close();
   });
 
   it("closes every socket of a revoked device with 4403 at once and tells the others", async () => {

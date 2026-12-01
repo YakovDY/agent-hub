@@ -1,34 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { EventSocket, type SocketSession } from "./events.ts";
+import { FakeSocket, tick } from "../testing/fake-socket.ts";
+import { EventSocket, type EventSocketOptions, type SocketSession } from "./events.ts";
 
-class FakeSocket extends EventTarget {
-  static instances: FakeSocket[] = [];
-  readonly url: string;
-  sent: unknown[] = [];
-  closed: number | null = null;
-  constructor(url: string) {
-    super();
-    this.url = url;
-    FakeSocket.instances.push(this);
-  }
-  send(data: string) {
-    this.sent.push(JSON.parse(data));
-  }
-  close(code = 1000) {
-    this.closed = code;
-  }
-  open() {
-    this.dispatchEvent(new Event("open"));
-  }
-  receive(frame: unknown) {
-    this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(frame) }));
-  }
-  serverClose(code: number) {
-    this.dispatchEvent(new CloseEvent("close", { code }));
-  }
-}
-
-function setup() {
+function setup(options: Partial<EventSocketOptions> = {}) {
   FakeSocket.instances = [];
   let tokens = 0;
   const session: SocketSession & { invalidated: number; forgotten: number } = {
@@ -50,11 +24,12 @@ function setup() {
     url: () => "ws://localhost:1/api/v1/events",
     WebSocketImpl: FakeSocket as unknown as typeof WebSocket,
     backoffMs: () => 0,
+    ...options,
   });
   return { socket, session };
 }
 
-const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+const EPOCH = "ep_01J9Z3K5V7X8Y9Z0A1B2C3D4E5";
 
 describe("event socket client", () => {
   it("authenticates with its first frame, answers ping with pong, delivers events", async () => {
@@ -120,6 +95,70 @@ describe("event socket client", () => {
     await tick();
     expect(FakeSocket.instances).toHaveLength(2);
     expect(statuses).toContain("reconnecting");
+    socket.stop();
+  });
+
+  it("sends the resume position read at each connect", async () => {
+    let position: { epoch: string; seq: number } | null = null;
+    const { socket } = setup({ resume: () => position });
+    socket.start();
+    await tick();
+    FakeSocket.instances[0]?.open();
+    expect(FakeSocket.instances[0]?.sent).toEqual([{ op: "auth", token: "t1" }]);
+    position = { epoch: EPOCH, seq: 7 };
+    FakeSocket.instances[0]?.serverClose(1006);
+    await tick();
+    FakeSocket.instances[1]?.open();
+    expect(FakeSocket.instances[1]?.sent).toEqual([
+      { op: "auth", token: "t2", resume: { epoch: EPOCH, seq: 7 } },
+    ]);
+    socket.stop();
+  });
+
+  it("hands ready and resync to control listeners, counts reconnect attempts", async () => {
+    const { socket } = setup({ backoffMs: () => 1 });
+    const frames: unknown[] = [];
+    socket.onControl((frame) => frames.push(frame));
+    socket.start();
+    await tick();
+    expect(socket.getAttempt()).toBe(0);
+    FakeSocket.last().serverClose(1006);
+    expect(socket.getAttempt()).toBe(1);
+    await tick();
+    FakeSocket.last().serverClose(1006);
+    expect(socket.getAttempt()).toBe(2);
+    expect(socket.getStatus()).toBe("reconnecting");
+    await tick();
+    const ws = FakeSocket.last();
+    ws.open();
+    ws.receive({ op: "ready", epoch: EPOCH, seq: 3, replayed: 0 });
+    ws.receive({ op: "resync", epoch: EPOCH, seq: 3, reason: "gap" });
+    ws.receive({ op: "ping" });
+    expect(socket.getAttempt()).toBe(0);
+    expect(socket.getStatus()).toBe("live");
+    expect(frames).toEqual([
+      { op: "ready", epoch: EPOCH, seq: 3, replayed: 0 },
+      { op: "resync", epoch: EPOCH, seq: 3, reason: "gap" },
+    ]);
+    socket.stop();
+  });
+
+  it("goes stale after silence, pings, recovers on a frame, and redials a dead link", async () => {
+    const { socket } = setup({ staleMs: 30, staleGraceMs: 30 });
+    socket.start();
+    await tick();
+    const ws = FakeSocket.last();
+    ws.open();
+    ws.receive({ op: "ready", epoch: EPOCH, seq: 0, replayed: 0 });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(socket.getStatus()).toBe("stale");
+    expect(ws.sent.at(-1)).toEqual({ op: "ping" });
+    ws.receive({ op: "pong" });
+    expect(socket.getStatus()).toBe("live");
+
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(ws.closed).toBe(1000);
+    expect(FakeSocket.instances.length).toBe(2);
     socket.stop();
   });
 });

@@ -7,6 +7,12 @@ import {
   DevicesCreatePairingCodeAccepted,
   DevicesRevoke,
   DevicesRevokeAccepted,
+  ProjectsRegister,
+  ProjectsRegisterAccepted,
+  ProjectsRemove,
+  ProjectsRemoveAccepted,
+  ProjectsUpdate,
+  ProjectsUpdateAccepted,
 } from "./commands.ts";
 import { CommandId, DeviceId, Time } from "./common.ts";
 import {
@@ -28,8 +34,24 @@ import {
   DevicePairedData,
   DeviceRevokedData,
   EventEnvelope,
+  ProjectRegisteredData,
+  ProjectRemovedData,
+  ProjectUpdatedData,
+  SessionRemovedData,
 } from "./events.ts";
 import { Meta } from "./meta.ts";
+import { Color, Project, ProjectId } from "./projects.ts";
+import {
+  Activity,
+  ActivityKind,
+  EndReason,
+  Health,
+  Holder,
+  Origin,
+  Session,
+  SessionState,
+} from "./sessions.ts";
+import { Snapshot } from "./snapshot.ts";
 
 export { AdminPairingCode, AdminStatus } from "./admin.ts";
 export {
@@ -42,6 +64,12 @@ export {
   DevicesCreatePairingCodeAccepted,
   DevicesRevoke,
   DevicesRevokeAccepted,
+  ProjectsRegister,
+  ProjectsRegisterAccepted,
+  ProjectsRemove,
+  ProjectsRemoveAccepted,
+  ProjectsUpdate,
+  ProjectsUpdateAccepted,
 } from "./commands.ts";
 export { CommandId, DeviceId, Time, toTime } from "./common.ts";
 export {
@@ -70,10 +98,27 @@ export {
   EventEnvelope,
   type EventType,
   EventTypes,
+  ProjectRegisteredData,
+  ProjectRemovedData,
+  ProjectUpdatedData,
   ReadyFrame,
   ResyncFrame,
+  SessionRemovedData,
 } from "./events.ts";
 export { Epoch, Meta } from "./meta.ts";
+export { Color, PALETTE, Project, ProjectId, ProjectName } from "./projects.ts";
+export {
+  Activity,
+  ActivityKind,
+  DEFAULT_HEALTH,
+  EndReason,
+  Health,
+  Holder,
+  Origin,
+  Session,
+  SessionState,
+} from "./sessions.ts";
+export { Snapshot } from "./snapshot.ts";
 
 /** API version served under `/api/v1` and reported by `GET /api/meta`. */
 export const API_VERSION = 1;
@@ -112,4 +157,26 @@ export const v1Schemas = {
   DeviceRevokedData,
   ClientFrame,
   ControlFrame,
+  Color,
+  ProjectId,
+  Project,
+  SessionState,
+  ActivityKind,
+  Origin,
+  Holder,
+  EndReason,
+  Activity,
+  Session,
+  Health,
+  Snapshot,
+  ProjectsRegister,
+  ProjectsRegisterAccepted,
+  ProjectsUpdate,
+  ProjectsUpdateAccepted,
+  ProjectsRemove,
+  ProjectsRemoveAccepted,
+  ProjectRegisteredData,
+  ProjectUpdatedData,
+  ProjectRemovedData,
+  SessionRemovedData,
 };

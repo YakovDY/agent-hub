@@ -2,7 +2,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Meta } from "@agent-hub/contract";
+import { DEFAULT_HEALTH, type Meta } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
 import { AuthState } from "../../src/api/auth/state.ts";
 import type { WsTimings } from "../../src/api/events-socket.ts";
@@ -48,7 +48,13 @@ export interface TestApiOptions {
   fakeClock?: boolean;
   /** Listen on 127.0.0.1:0 (for WebSocket tests). */
   listen?: boolean;
+  /** `$HOME` for the project rules (default: a dir that is never registered). */
+  homeDir?: string;
+  rosterWindowMs?: number;
 }
+
+/** `Snapshot.core` the test API reports. */
+export const TEST_CORE_STARTED_AT = "2026-12-01T10:00:00.000Z";
 
 export async function createTestApi(options: TestApiOptions = {}): Promise<TestApi> {
   const dir = mkdtempSync(join(tmpdir(), "ah-api-"));
@@ -81,6 +87,16 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     apiPort: () => port,
     allowedHosts: options.allowedHosts ?? [],
     ...(options.wsTimings ? { wsTimings: options.wsTimings } : {}),
+    projects: {
+      homeDir: options.homeDir ?? join(dir, "home"),
+      rosterWindowMs: options.rosterWindowMs ?? 48 * 3_600_000,
+    },
+    snapshotCore: () => ({
+      version: META.coreVersion,
+      startedAt: TEST_CORE_STARTED_AT,
+      reconciledAt: TEST_CORE_STARTED_AT,
+    }),
+    health: () => DEFAULT_HEALTH,
   });
   if (options.listen) {
     await app.listen({ port: 0, host: "127.0.0.1" });

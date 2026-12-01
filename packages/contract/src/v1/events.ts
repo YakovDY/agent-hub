@@ -2,6 +2,7 @@ import { z } from "zod";
 import { Time } from "./common.ts";
 import { Device } from "./devices.ts";
 import { Epoch } from "./meta.ts";
+import { Project } from "./projects.ts";
 
 /** Event frame on `GET /api/v1/events` (AD-11, AD-31). `seq` is +1 per event within an epoch. */
 export const EventEnvelope = z.object({
@@ -16,6 +17,10 @@ export type EventEnvelope = z.infer<typeof EventEnvelope>;
 export const EventTypes = {
   devicePaired: "device.paired",
   deviceRevoked: "device.revoked",
+  projectRegistered: "project.registered",
+  projectUpdated: "project.updated",
+  projectRemoved: "project.removed",
+  sessionRemoved: "session.removed",
 } as const;
 export type EventType = (typeof EventTypes)[keyof typeof EventTypes];
 
@@ -29,6 +34,31 @@ export const DeviceRevokedData = z.object({
   deviceId: z.string(),
 });
 export type DeviceRevokedData = z.infer<typeof DeviceRevokedData>;
+
+export const ProjectRegisteredData = z.object({
+  project: Project,
+});
+export type ProjectRegisteredData = z.infer<typeof ProjectRegisteredData>;
+
+/** `project.updated`: the full project after a rename or recolour. */
+export const ProjectUpdatedData = z.object({
+  project: Project,
+});
+export type ProjectUpdatedData = z.infer<typeof ProjectUpdatedData>;
+
+/** `project.removed`: sent after one `session.removed {project_removed}` per roster session. */
+export const ProjectRemovedData = z.object({
+  projectId: z.string(),
+});
+export type ProjectRemovedData = z.infer<typeof ProjectRemovedData>;
+
+/** `session.removed`: the session left the roster. */
+export const SessionRemovedData = z.object({
+  sessionId: z.string(),
+  projectId: z.string(),
+  reason: z.enum(["user", "project_removed", "aged_out"]),
+});
+export type SessionRemovedData = z.infer<typeof SessionRemovedData>;
 
 /** Client to core. The first frame, within 5 s of connect, is `auth`; later only ping/pong. */
 export const AuthFrame = z.object({

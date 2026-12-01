@@ -2,19 +2,44 @@ import { type EventEnvelope, toTime } from "@agent-hub/contract";
 
 export type EventListener = (event: EventEnvelope) => void;
 
+/** Ring buffer bounds (AD-31): the last 2,000 events or 15 minutes, whichever is smaller. */
+export const RING_MAX_EVENTS = 2_000;
+export const RING_MAX_AGE_MS = 15 * 60_000;
+
+/** What a `resume {epoch, seq}` gets: the events after `seq`, or the reason to resync. */
+export type ResumeResult = { events: EventEnvelope[] } | { resync: "epoch_changed" | "gap" };
+
+interface Buffered {
+  event: EventEnvelope;
+  publishedAt: number;
+}
+
+export interface EventBusOptions {
+  epoch: string;
+  now?: () => number;
+  maxEvents?: number;
+  maxAgeMs?: number;
+}
+
 /**
- * The event bus: one `epoch` per core start and `seq` +1 per event (AD-11, AD-31). Story 3
- * adds the ring buffer and replay on top.
+ * The event bus: one `epoch` per core start, `seq` +1 per event (AD-11), and a ring buffer of
+ * recent events so a reconnecting client can catch up with `resume` (AD-31).
  */
 export class EventBus {
   readonly epoch: string;
   private currentSeq = 0;
   private readonly listeners = new Set<EventListener>();
   private readonly now: () => number;
+  private readonly maxEvents: number;
+  private readonly maxAgeMs: number;
+  /** Oldest first; `seq` is contiguous from the first entry to `currentSeq`. */
+  private buffer: Buffered[] = [];
 
-  constructor(options: { epoch: string; now?: () => number }) {
+  constructor(options: EventBusOptions) {
     this.epoch = options.epoch;
     this.now = options.now ?? Date.now;
+    this.maxEvents = options.maxEvents ?? RING_MAX_EVENTS;
+    this.maxAgeMs = options.maxAgeMs ?? RING_MAX_AGE_MS;
   }
 
   /** Seq of the last published event (0 before the first). */
@@ -24,13 +49,16 @@ export class EventBus {
 
   publish(type: string, data: Record<string, unknown>): EventEnvelope {
     this.currentSeq += 1;
+    const publishedAt = this.now();
     const event: EventEnvelope = {
       epoch: this.epoch,
       seq: this.currentSeq,
       type,
-      at: toTime(this.now()),
+      at: toTime(publishedAt),
       data,
     };
+    this.buffer.push({ event, publishedAt });
+    this.prune();
     for (const listener of this.listeners) {
       try {
         listener(event);
@@ -46,5 +74,27 @@ export class EventBus {
     return () => {
       this.listeners.delete(listener);
     };
+  }
+
+  /**
+   * The events after `seq` when the client's position is still covered: same epoch and
+   * `oldest − 1 ≤ seq ≤ current`. Anything else (another epoch, a pruned gap, a future seq)
+   * means the client must reload the snapshot.
+   */
+  resume(epoch: string, seq: number): ResumeResult {
+    if (epoch !== this.epoch) return { resync: "epoch_changed" };
+    this.prune();
+    if (!Number.isInteger(seq) || seq > this.currentSeq) return { resync: "gap" };
+    const oldest = this.buffer[0]?.event.seq ?? this.currentSeq + 1;
+    if (seq < oldest - 1) return { resync: "gap" };
+    return { events: this.buffer.slice(seq - oldest + 1).map((entry) => entry.event) };
+  }
+
+  /** Drops events beyond the count bound and those older than the age bound. */
+  private prune(): void {
+    const cutoff = this.now() - this.maxAgeMs;
+    let drop = Math.max(0, this.buffer.length - this.maxEvents);
+    while (drop < this.buffer.length && (this.buffer[drop]?.publishedAt ?? 0) < cutoff) drop += 1;
+    if (drop > 0) this.buffer = this.buffer.slice(drop);
   }
 }

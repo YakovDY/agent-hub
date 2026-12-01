@@ -1,0 +1,168 @@
+import {
+  CommandNames,
+  ErrorCodes,
+  EventTypes,
+  PALETTE,
+  ProjectsRegister,
+  ProjectsRemove,
+  ProjectsUpdate,
+} from "@agent-hub/contract";
+import type { FastifyInstance } from "fastify";
+import { ulid } from "ulid";
+import {
+  defaultProjectName,
+  isColor,
+  type PathRejection,
+  paletteIndexOf,
+  pickPaletteIndex,
+  resolveProjectRoot,
+  rootConflict,
+} from "../domain/projects.ts";
+import {
+  deleteProject,
+  getProject,
+  insertProject,
+  listProjects,
+  type ProjectRow,
+  paletteUsage,
+  rosterSessionIds,
+  toWireProject,
+  updateProject,
+} from "../store/projects.ts";
+import { accepted, registerCommand, rejected } from "./commands.ts";
+import type { ApiContext } from "./server.ts";
+
+const PATH_STATUS: Record<PathRejection, number> = {
+  path_not_found: 400,
+  path_not_directory: 400,
+  path_forbidden: 400,
+  path_already_registered: 409,
+  path_overlaps: 409,
+};
+
+const PATH_MESSAGE: Record<PathRejection, string> = {
+  path_not_found: "No such directory.",
+  path_not_directory: "The path is not a directory.",
+  path_forbidden: "The root directory and the home directory cannot be projects.",
+  path_already_registered: "This directory is already a project.",
+  path_overlaps: "The directory is inside or above a registered project.",
+};
+
+const COLOR_MESSAGE = "Colours are upper-case #RRGGBB.";
+
+/**
+ * `projects.register`, `projects.update` and `projects.remove` (AD-34). Each runs inside the
+ * command transaction; events go out after commit, so a snapshot is consistent with `seq`.
+ */
+export function registerProjectCommands(app: FastifyInstance, ctx: ApiContext): void {
+  const { auth, bus, db } = ctx;
+
+  registerCommand(app, ctx, {
+    name: CommandNames.projectsRegister,
+    schema: ProjectsRegister,
+    persist: true,
+    run(body) {
+      if (body.color !== undefined && !isColor(body.color)) {
+        return rejected(body.commandId, 400, ErrorCodes.colorInvalid, COLOR_MESSAGE);
+      }
+      const resolved = resolveProjectRoot(body.path, ctx.projects.homeDir);
+      if (!resolved.ok) {
+        return rejected(
+          body.commandId,
+          PATH_STATUS[resolved.code],
+          resolved.code,
+          PATH_MESSAGE[resolved.code],
+        );
+      }
+      const conflict = rootConflict(
+        resolved.rootPath,
+        listProjects(db).map((row) => row.rootPath),
+      );
+      if (conflict) {
+        return rejected(body.commandId, PATH_STATUS[conflict], conflict, PATH_MESSAGE[conflict]);
+      }
+      let color: string;
+      let paletteIndex: number | null;
+      if (body.color === undefined) {
+        const picked = pickPaletteIndex(paletteUsage(db));
+        color = PALETTE[picked] ?? PALETTE[0];
+        paletteIndex = picked;
+      } else {
+        color = body.color;
+        paletteIndex = paletteIndexOf(body.color);
+      }
+      const now = auth.now();
+      const row: ProjectRow = {
+        id: `prj_${ulid()}`,
+        rootPath: resolved.rootPath,
+        name: body.name ?? defaultProjectName(resolved.rootPath),
+        color,
+        paletteIndex,
+        createdAt: now,
+        updatedAt: now,
+      };
+      insertProject(db, row);
+      const project = toWireProject(row);
+      return {
+        ...accepted(body.commandId, { project }),
+        afterCommit: () => bus.publish(EventTypes.projectRegistered, { project }),
+      };
+    },
+  });
+
+  registerCommand(app, ctx, {
+    name: CommandNames.projectsUpdate,
+    schema: ProjectsUpdate,
+    persist: true,
+    run(body) {
+      const current = getProject(db, body.projectId);
+      if (!current) {
+        return rejected(body.commandId, 404, ErrorCodes.projectNotFound, "Unknown project.");
+      }
+      if (body.color !== undefined && !isColor(body.color)) {
+        return rejected(body.commandId, 400, ErrorCodes.colorInvalid, COLOR_MESSAGE);
+      }
+      const row: ProjectRow = {
+        ...current,
+        name: body.name ?? current.name,
+        ...(body.color === undefined
+          ? {}
+          : { color: body.color, paletteIndex: paletteIndexOf(body.color) }),
+        updatedAt: auth.now(),
+      };
+      updateProject(db, row);
+      const project = toWireProject(row);
+      return {
+        ...accepted(body.commandId, { project }),
+        afterCommit: () => bus.publish(EventTypes.projectUpdated, { project }),
+      };
+    },
+  });
+
+  registerCommand(app, ctx, {
+    name: CommandNames.projectsRemove,
+    schema: ProjectsRemove,
+    persist: true,
+    run(body) {
+      const projectId = body.projectId;
+      if (!getProject(db, projectId)) {
+        return rejected(body.commandId, 404, ErrorCodes.projectNotFound, "Unknown project.");
+      }
+      const sessionIds = rosterSessionIds(db, projectId, auth.now() - ctx.projects.rosterWindowMs);
+      deleteProject(db, projectId);
+      return {
+        ...accepted(body.commandId, {}),
+        afterCommit: () => {
+          for (const sessionId of sessionIds) {
+            bus.publish(EventTypes.sessionRemoved, {
+              sessionId,
+              projectId,
+              reason: "project_removed",
+            });
+          }
+          bus.publish(EventTypes.projectRemoved, { projectId });
+        },
+      };
+    },
+  });
+}

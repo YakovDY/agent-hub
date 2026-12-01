@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ErrorCodes, type Meta } from "@agent-hub/contract";
+import { ErrorCodes, type Health, type Meta, type Snapshot } from "@agent-hub/contract";
 import fastifyStatic from "@fastify/static";
 import fastifyWebsocket from "@fastify/websocket";
 import Fastify, { type FastifyInstance } from "fastify";
@@ -15,6 +15,8 @@ import { registerDeviceRoutes } from "./devices-routes.ts";
 import { ApiError, installErrorHandling, isApiPath } from "./errors.ts";
 import { registerEventsSocket, WS_MAX_PAYLOAD_BYTES, type WsTimings } from "./events-socket.ts";
 import { installHostGuard } from "./host-guard.ts";
+import { registerProjectCommands } from "./project-commands.ts";
+import { registerSnapshotRoute } from "./snapshot-route.ts";
 
 /** Request bodies above this are refused with 400 `bad_request` (arch-epic Limits). */
 export const BODY_LIMIT_BYTES = 64 * 1024;
@@ -36,6 +38,12 @@ export interface ApiContext {
   /** `config.allowedHosts`, added to `localhost:<apiPort>` and `127.0.0.1:<apiPort>`. */
   allowedHosts: readonly string[];
   wsTimings?: Partial<WsTimings>;
+  /** Project rules: `$HOME` for `~` and the forbidden-root check; roster window for removal. */
+  projects: { homeDir: string; rosterWindowMs: number };
+  /** `Snapshot.core`: version, start time and last reconcile (= start until story 1.7). */
+  snapshotCore: () => Snapshot["core"];
+  /** Current `Health` (its defaults until the sources report, later stories). */
+  health: () => Health;
 }
 
 /** Files that must be revalidated on every load so a new build is picked up. */
@@ -103,6 +111,8 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   registerAuthRoutes(app, ctx);
   registerDeviceRoutes(app, ctx);
   registerDeviceCommands(app, ctx);
+  registerSnapshotRoute(app, ctx);
+  registerProjectCommands(app, ctx);
   registerEventsSocket(app, ctx);
 
   const webDist = ctx.webDist ?? DEFAULT_WEB_DIST;
