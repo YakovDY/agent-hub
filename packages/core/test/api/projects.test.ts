@@ -354,6 +354,90 @@ describe("project commands", () => {
     expect(again.rootPath).toBe(project.rootPath);
   });
 
+  it("removing a project forgets its live sessions: removed events, no rows, no re-add by the next poll", async () => {
+    const shop = await register({ path: sandbox.dir("home/shop") });
+    const blog = await register({ path: sandbox.dir("home/blog") });
+    const rows = [
+      {
+        cwd: shop.rootPath,
+        kind: "interactive",
+        startedAt: 1,
+        pid: 11,
+        sessionId: "s-shop",
+        status: "idle",
+      },
+      {
+        cwd: blog.rootPath,
+        kind: "interactive",
+        startedAt: 1,
+        pid: 12,
+        sessionId: "s-blog",
+        status: "idle",
+      },
+    ];
+    const poll = () => {
+      const at = { wall: api.clock.now, mono: performance.now() };
+      return api.apply({ kind: "poll", rows: rows as never, startedAt: at, endedAt: at });
+    };
+    poll();
+    expect(
+      events
+        .filter((e) => e.type === "session.added")
+        .map((e) => (e.data.session as { sessionId: string }).sessionId),
+    ).toEqual(["s-shop", "s-blog"]);
+    expect(sessionIds(api.db)).toEqual(["s-blog", "s-shop"]);
+    events.length = 0;
+
+    const response = await client.command("projects.remove", {
+      commandId: newCommandId(),
+      projectId: blog.projectId,
+    });
+    expect(response.status).toBe(200);
+    expect(events.map((e) => [e.type, e.data])).toEqual([
+      [
+        "session.removed",
+        { sessionId: "s-blog", projectId: blog.projectId, reason: "project_removed" },
+      ],
+      ["project.removed", { projectId: blog.projectId }],
+    ]);
+    expect(sessionIds(api.db)).toEqual(["s-shop"]);
+    expect(api.roster.entry("s-blog")).toBeUndefined();
+
+    events.length = 0;
+    expect(poll()).toEqual([]);
+    expect(events).toEqual([]);
+    expect(sessionIds(api.db)).toEqual(["s-shop"]);
+    expect(api.roster.rosterSessions(api.clock.now).map((s) => s.sessionId)).toEqual(["s-shop"]);
+  });
+
+  it("recolouring a project changes no session: sessions resolve the colour by projectId", async () => {
+    const shop = await register({ path: sandbox.dir("home/shop") });
+    const at = { wall: api.clock.now, mono: performance.now() };
+    api.apply({
+      kind: "poll",
+      rows: [
+        {
+          cwd: shop.rootPath,
+          kind: "interactive",
+          startedAt: 1,
+          pid: 11,
+          sessionId: "s-shop",
+          status: "idle",
+        },
+      ] as never,
+      startedAt: at,
+      endedAt: at,
+    });
+    events.length = 0;
+    await client.command("projects.update", {
+      commandId: newCommandId(),
+      projectId: shop.projectId,
+      color: "#123456",
+    });
+    expect(events.map((e) => e.type)).toEqual(["project.updated"]);
+    expect(api.roster.rosterSessions(api.clock.now)[0]?.projectId).toBe(shop.projectId);
+  });
+
   it("answers a repeated command from the store without a second event", async () => {
     sandbox.dir("home/shop");
     const commandId = newCommandId();

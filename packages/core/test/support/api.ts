@@ -2,14 +2,18 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEFAULT_HEALTH, type Meta } from "@agent-hub/contract";
+import type { Meta } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
 import { AuthState } from "../../src/api/auth/state.ts";
 import type { WsTimings } from "../../src/api/events-socket.ts";
 import { buildApi } from "../../src/api/server.ts";
+import { type Change, Roster } from "../../src/domain/roster.ts";
+import { applyAndCommit } from "../../src/domain/roster-sink.ts";
+import type { Signal } from "../../src/domain/signals.ts";
 import { EventBus } from "../../src/events/bus.ts";
 import { createLogger, type Logger } from "../../src/log.ts";
 import { type Db, openStore } from "../../src/store/db.ts";
+import { listProjects } from "../../src/store/projects.ts";
 import { type Http, injectHttp } from "./device-client.ts";
 
 export const TEST_EPOCH = "ep_01J9Z3K5V7X8Y9Z0A1B2C3D4E5";
@@ -35,6 +39,12 @@ export interface TestApi {
   host: string;
   http: Http;
   clock: { now: number };
+  /** The roster (no poller runs): feed it with `apply`. */
+  roster: Roster;
+  /** PIDs the roster's `isAlive` reports as alive (default: every PID). */
+  deadPids: Set<number>;
+  /** Applies a signal and commits it like the core's sink. */
+  apply(signal: Signal): Change[];
   port: () => number;
   close(): Promise<void>;
 }
@@ -76,6 +86,14 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     now,
     ...(options.tokenTtlMs === undefined ? {} : { tokenTtlMs: options.tokenTtlMs }),
   });
+  const deadPids = new Set<number>();
+  const roster = new Roster({
+    roots: () => listProjects(db).map((row) => ({ projectId: row.id, rootPath: row.rootPath })),
+    isAlive: (pid) => !deadPids.has(pid),
+    hookGraceMs: 1000,
+    rosterWindowMs: options.rosterWindowMs ?? 48 * 3_600_000,
+    log: capture,
+  });
   let port = FAKE_API_PORT;
   const app = await buildApi({
     meta: () => META,
@@ -96,7 +114,8 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
       startedAt: TEST_CORE_STARTED_AT,
       reconciledAt: TEST_CORE_STARTED_AT,
     }),
-    health: () => DEFAULT_HEALTH,
+    health: () => roster.health,
+    roster,
   });
   if (options.listen) {
     await app.listen({ port: 0, host: "127.0.0.1" });
@@ -115,6 +134,9 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     host,
     http: injectHttp(app, host),
     clock,
+    roster,
+    deadPids,
+    apply: (signal) => applyAndCommit({ roster, db, bus, log: capture }, signal),
     port: () => port,
     async close() {
       auth.sockets.closeAll(1001, "test end");

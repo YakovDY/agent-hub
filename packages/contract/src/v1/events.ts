@@ -3,6 +3,7 @@ import { Time } from "./common.ts";
 import { Device } from "./devices.ts";
 import { Epoch } from "./meta.ts";
 import { Project } from "./projects.ts";
+import { Health, Session } from "./sessions.ts";
 
 /** Event frame on `GET /api/v1/events` (AD-11, AD-31). `seq` is +1 per event within an epoch. */
 export const EventEnvelope = z.object({
@@ -20,7 +21,10 @@ export const EventTypes = {
   projectRegistered: "project.registered",
   projectUpdated: "project.updated",
   projectRemoved: "project.removed",
+  sessionAdded: "session.added",
+  sessionUpdated: "session.updated",
   sessionRemoved: "session.removed",
+  healthUpdated: "health.updated",
 } as const;
 export type EventType = (typeof EventTypes)[keyof typeof EventTypes];
 
@@ -51,6 +55,24 @@ export const ProjectRemovedData = z.object({
   projectId: z.string(),
 });
 export type ProjectRemovedData = z.infer<typeof ProjectRemovedData>;
+
+/** `session.added`: a session entered the roster (discovered, or back in it). */
+export const SessionAddedData = z.object({
+  session: Session,
+});
+export type SessionAddedData = z.infer<typeof SessionAddedData>;
+
+/** `session.updated`: a wire-visible field of a roster session changed; always the full object. */
+export const SessionUpdatedData = z.object({
+  session: Session,
+});
+export type SessionUpdatedData = z.infer<typeof SessionUpdatedData>;
+
+/** `health.updated`: a `Health` field changed (the full health). */
+export const HealthUpdatedData = z.object({
+  health: Health,
+});
+export type HealthUpdatedData = z.infer<typeof HealthUpdatedData>;
 
 /** `session.removed`: the session left the roster. */
 export const SessionRemovedData = z.object({

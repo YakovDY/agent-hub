@@ -2,6 +2,14 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-01 — Poll-driven roster: five build-time calls (E01 story 4)
+
+- **A session's `cwd` and `relativeCwd` are fixed at first sight**, like its `projectId` (AD-34). Later poll rows do not change them. Reason: history (story 1.9) lists sessions by their start directory, and a moving `cwd` would split one session across directories.
+- **`health.updated` fires only when `agentsPoll` changes.** `lastPollAt` (wall start of the last successful poll) refreshes silently; it shows in snapshots and in the next `health.updated`. Reason: a 4 s heartbeat event would fill the 2,000-event replay buffer with noise.
+- **No `claude agents --json` poll runs while no project is registered.** Reason: nothing could be admitted, and the output lists every session on the Mac, so reading it for nothing only adds exposure and CPU.
+- **Recorded fixtures replace the `<repo>/sandbox` prefix with `$SANDBOX`.** Tests substitute a temp root. Reason: fixtures stay portable and carry no user path.
+- **A failed write-through still publishes the events.** The roster's memory, and so the snapshot, already holds the change; `roster_write_failed` is logged. Reason: clients must stay consistent with the snapshot they can load. Known effect: `projects.remove` lists the sessions to remove from `hub.db`, so a session whose insert failed gets no `session.removed` (clients still drop it on `project.removed`).
+
 ## 2026-12-01 — The web client redials a silent event socket (extends AD-31)
 
 After 60 s without any frame the client shows `stale` and sends a `ping`. If nothing arrives within 10 more seconds, it drops the socket and reconnects with `resume`. Reason: the core pings every 25 s, so that much silence means the link is dead (for example a sleeping Mac or a dropped tunnel). A dead link can stay "open" in the browser for minutes, and without a redial a phone would show stale data indefinitely.

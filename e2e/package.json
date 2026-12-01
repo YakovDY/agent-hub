@@ -2,6 +2,9 @@
   "name": "@agent-hub/e2e",
   "version": "0.1.0",
   "private": true,
-  "description": "Scripted end-to-end check. Skeleton until story 1.11; run from source, never built.",
-  "type": "module"
+  "description": "End-to-end harness, fixture recorder and gated harness checks; run from source, never built.",
+  "type": "module",
+  "dependencies": {
+    "@agent-hub/contract": "0.1.0"
+  }
 }

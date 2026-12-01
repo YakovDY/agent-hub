@@ -7,7 +7,7 @@ import type { ApiContext } from "./server.ts";
 /**
  * `GET /api/v1/snapshot`: the roster at `(epoch, seq)`. Built synchronously, so `seq` is
  * exactly the last event whose change it contains (events go out right after their commit).
- * Sessions arrive with story 4; until then the list is always empty.
+ * Sessions come from the roster (live, or active within the roster window, not removed).
  */
 export function registerSnapshotRoute(app: FastifyInstance, ctx: ApiContext): void {
   app.get(
@@ -20,7 +20,7 @@ export function registerSnapshotRoute(app: FastifyInstance, ctx: ApiContext): vo
       core: ctx.snapshotCore(),
       health: ctx.health(),
       projects: listProjects(ctx.db).map(toWireProject),
-      sessions: [],
+      sessions: ctx.roster.rosterSessions(ctx.auth.now()),
     }),
   );
 }
