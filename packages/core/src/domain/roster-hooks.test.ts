@@ -455,6 +455,15 @@ describe("roster reducer: hook path", () => {
       expect(activity(h)).toEqual(["calling_user", null]);
     });
 
+    it("H10: a PermissionRequest for AskUserQuestion stays a question, also after the poll", () => {
+      h.hook("UserPromptSubmit", { prompt_id: "p1" });
+      h.hook("PreToolUse", { tool_name: "AskUserQuestion", tool_use_id: "q", prompt_id: "p1" });
+      h.hook("PermissionRequest", { tool_name: "AskUserQuestion", prompt_id: "p1" });
+      expect(h.record()).toMatchObject({ state: "waiting", waitingFor: "question" });
+      h.poll([row({ status: "waiting", waitingFor: "input needed" })]);
+      expect(h.record()).toMatchObject({ state: "waiting", waitingFor: "question" });
+    });
+
     it("H11: Notification permission_prompt waits unless already waiting", () => {
       h.hook("UserPromptSubmit", { prompt_id: "p1" });
       const changes = h.hook("Notification", { notification_type: "permission_prompt" });
