@@ -15,13 +15,22 @@ export interface CoreProcess {
   stderr: () => string;
 }
 
-export function startCore(home: string, offset: number): CoreProcess {
+export interface StartCoreOptions {
+  /** `AGENT_HUB_DEV=1` (debug routes, logs mirrored to stderr); default off. */
+  dev?: boolean;
+}
+
+export function startCore(
+  home: string,
+  offset: number,
+  options: StartCoreOptions = {},
+): CoreProcess {
   const child = spawn(process.execPath, ["--conditions=development", CORE_MAIN], {
     env: {
       ...process.env,
       AGENT_HUB_HOME: home,
       AGENT_HUB_PORT_OFFSET: String(offset),
-      AGENT_HUB_DEV: "",
+      AGENT_HUB_DEV: options.dev ? "1" : "",
     },
     stdio: ["ignore", "ignore", "pipe"],
   });
@@ -109,14 +118,17 @@ export async function freeOffset(): Promise<number> {
   throw new Error("no free port pair");
 }
 
-/** One HTTP request over the admin socket. */
+/** One HTTP request over the admin socket, with an optional JSON body. */
 export function adminRequest(
   socketPath: string,
   method: "GET" | "POST",
   path: string,
+  body?: unknown,
 ): Promise<{ status: number; body: unknown }> {
   return new Promise((resolve, reject) => {
-    const request = httpRequest({ socketPath, method, path }, (response) => {
+    const headers: Record<string, string> =
+      body === undefined ? {} : { "content-type": "application/json" };
+    const request = httpRequest({ socketPath, method, path, headers }, (response) => {
       let text = "";
       response.on("data", (chunk) => {
         text += String(chunk);
@@ -126,6 +138,6 @@ export function adminRequest(
       );
     });
     request.on("error", reject);
-    request.end();
+    request.end(body === undefined ? undefined : JSON.stringify(body));
   });
 }

@@ -2,6 +2,10 @@ import { type EventEnvelope, toTime } from "@agent-hub/contract";
 
 export type EventListener = (event: EventEnvelope) => void;
 
+/** A `resync` reason the bus itself announces (a reconcile ended). */
+export type ControlNotice = "reconcile";
+export type ControlListener = (reason: ControlNotice) => void;
+
 /** Ring buffer bounds (AD-31): the last 2,000 events or 15 minutes, whichever is smaller. */
 export const RING_MAX_EVENTS = 2_000;
 export const RING_MAX_AGE_MS = 15 * 60_000;
@@ -24,11 +28,17 @@ export interface EventBusOptions {
 /**
  * The event bus: one `epoch` per core start, `seq` +1 per event (AD-11), and a ring buffer of
  * recent events so a reconnecting client can catch up with `resume` (AD-31).
+ *
+ * While held (a reconcile runs, AD-31), events are still numbered and buffered, so they stay
+ * replayable, but no event listener is called; `release` then tells each control listener
+ * once, and the sockets send `resync`.
  */
 export class EventBus {
   readonly epoch: string;
   private currentSeq = 0;
   private readonly listeners = new Set<EventListener>();
+  private readonly controlListeners = new Set<ControlListener>();
+  private holding = false;
   private readonly now: () => number;
   private readonly maxEvents: number;
   private readonly maxAgeMs: number;
@@ -59,6 +69,7 @@ export class EventBus {
     };
     this.buffer.push({ event, publishedAt });
     this.prune();
+    if (this.holding) return event;
     for (const listener of this.listeners) {
       try {
         listener(event);
@@ -73,6 +84,37 @@ export class EventBus {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
+    };
+  }
+
+  /** True between `hold()` and `release()`. */
+  get held(): boolean {
+    return this.holding;
+  }
+
+  /** Stops live delivery; events published meanwhile are numbered and buffered as usual. */
+  hold(): void {
+    this.holding = true;
+  }
+
+  /** Ends a hold and tells each control listener once (a no-op when not held). */
+  release(reason: ControlNotice): void {
+    if (!this.holding) return;
+    this.holding = false;
+    for (const listener of this.controlListeners) {
+      try {
+        listener(reason);
+      } catch {
+        // As for events: one failing subscriber must not keep the notice from the others.
+      }
+    }
+  }
+
+  /** Subscribes to control notices (`release`); returns the unsubscribe function. */
+  onControl(listener: ControlListener): () => void {
+    this.controlListeners.add(listener);
+    return () => {
+      this.controlListeners.delete(listener);
     };
   }
 

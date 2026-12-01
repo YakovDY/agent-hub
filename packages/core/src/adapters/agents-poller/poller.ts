@@ -5,6 +5,9 @@
  * `max(now + pollDebounceMs, last poll end + pollMinGapMs)`, never later than already due.
  * No poll runs while no project is registered. Raw stdout and stderr are never logged: the
  * output lists every session on the Mac.
+ *
+ * `pollNow` (the reconcile, story 1.7) runs one poll at once with its own timeout through the
+ * same delivery path, before `start()` too; the schedule then continues from its start.
  */
 import { execFile } from "node:child_process";
 import {
@@ -96,8 +99,14 @@ export function runAgentsJson(claudeBin: string, timeoutMs: number): RunHandle {
   };
 }
 
+/** The normal poll's timeout when `timeoutMs` is not given (`pollTimeoutMs`). */
+export const DEFAULT_POLL_TIMEOUT_MS = 4000;
+
 export interface AgentsPollerOptions {
-  run: () => RunHandle;
+  /** Starts one `agents --json` child killed at `timeoutMs`. */
+  run: (timeoutMs: number) => RunHandle;
+  /** Timeout of a scheduled poll (`pollTimeoutMs`, default 4000). */
+  timeoutMs?: number;
   /** False while no project is registered: nothing could be admitted, so no poll runs. */
   hasProjects: () => boolean;
   /** Any registered session working or waiting (read when scheduling the next poll). */
@@ -130,6 +139,10 @@ export class AgentsPoller {
   private soonAfterFlight = false;
   private inFlight: RunHandle | null = null;
   private stopped = true;
+  /** `start()` ran at least once: `pollNow` after a `stop()` does nothing. */
+  private startedOnce = false;
+  /** Monotonic start of the last poll attempt (null before the first). */
+  private lastStartMono: number | null = null;
 
   constructor(options: AgentsPollerOptions) {
     this.options = options;
@@ -142,11 +155,56 @@ export class AgentsPoller {
     return this.inFlight !== null;
   }
 
-  /** Starts polling now (the first poll runs on the next timer turn). */
+  /**
+   * Starts polling: the first poll runs on the next timer turn, or, after a `pollNow`, at the
+   * normal cadence from that poll's start (when it is still in flight, from its end).
+   */
   start(): void {
     if (!this.stopped) return;
     this.stopped = false;
-    this.schedule(0);
+    this.startedOnce = true;
+    if (this.inFlight) return;
+    if (this.lastStartMono === null) this.schedule(0);
+    else this.scheduleNext(this.lastStartMono);
+  }
+
+  /**
+   * One poll now with `timeoutMs` (the reconcile). It kills an in-flight child (whose result is
+   * then ignored) and the pending timer, delivers through `onSignal` like any poll (so a failure
+   * counts towards `agentsPoll=failing`) and resolves with the signal it delivered. Null when no
+   * project is registered, when the poller was stopped after a `start()`, or when a `stop()` or
+   * another `pollNow` superseded it. Once started, the next poll follows at the normal cadence.
+   */
+  async pollNow(timeoutMs: number): Promise<PollSignal | PollFailedSignal | null> {
+    if (this.stopped && this.startedOnce) return null;
+    try {
+      if (!this.options.hasProjects()) return null;
+    } catch (error) {
+      this.logFailure("agents_poll_tick_failed", error);
+      return null;
+    }
+    this.inFlight?.kill();
+    this.inFlight = null;
+    if (this.timer !== null) this.timers.clear(this.timer);
+    this.timer = null;
+    this.dueMono = null;
+    const startedAt = stampOf(this.clock);
+    this.lastStartMono = startedAt.mono;
+    let signal: PollSignal | PollFailedSignal | null = null;
+    try {
+      const handle = this.options.run(timeoutMs);
+      this.inFlight = handle;
+      const result = await handle.result;
+      if (this.inFlight !== handle) return null;
+      this.inFlight = null;
+      signal = this.deliver(result, startedAt, stampOf(this.clock));
+    } catch (error) {
+      this.inFlight = null;
+      this.logFailure("agents_poll_tick_failed", error);
+    }
+    this.lastEndMono = this.clock.mono();
+    if (!this.stopped) this.scheduleNext(startedAt.mono);
+    return signal;
   }
 
   /** Stops scheduling and kills an in-flight child; its result is ignored. */
@@ -215,29 +273,33 @@ export class AgentsPoller {
         return;
       }
       startedAt = stampOf(this.clock);
-      const handle = this.options.run();
+      this.lastStartMono = startedAt.mono;
+      const handle = this.options.run(this.options.timeoutMs ?? DEFAULT_POLL_TIMEOUT_MS);
       this.inFlight = handle;
       const result = await handle.result;
       if (this.stopped || this.inFlight !== handle) return;
       this.inFlight = null;
-      const endedAt = stampOf(this.clock);
-      try {
-        this.deliver(result, startedAt, endedAt);
-      } catch (error) {
-        this.logFailure("agents_poll_apply_failed", error);
-      }
+      this.deliver(result, startedAt, stampOf(this.clock));
     } catch (error) {
       this.inFlight = null;
       this.logFailure("agents_poll_tick_failed", error);
     }
     if (startedAt !== null) this.lastEndMono = this.clock.mono();
+    this.scheduleNext(startedAt?.mono ?? null);
+  }
+
+  /**
+   * Schedules the next poll `busyMs` or `idleMs` after `startedMono` (now when null), or
+   * sooner when a `requestSoon` arrived during the poll.
+   */
+  private scheduleNext(startedMono: number | null): void {
     let interval = this.options.idleMs;
     try {
       if (this.options.anyBusy()) interval = this.options.busyMs;
     } catch (error) {
       this.logFailure("agents_poll_tick_failed", error);
     }
-    let due = (startedAt?.mono ?? this.clock.mono()) + interval;
+    let due = (startedMono ?? this.clock.mono()) + interval;
     if (this.soonAfterFlight) {
       this.soonAfterFlight = false;
       due = Math.min(due, this.soonDue());
@@ -249,23 +311,43 @@ export class AgentsPoller {
     this.options.log.error(event, { name: error instanceof Error ? error.name : "unknown" });
   }
 
-  private deliver(result: RunResult, startedAt: Stamp, endedAt: Stamp): void {
-    const { log, onSignal } = this.options;
+  /**
+   * Turns a run result into its signal and hands it to `onSignal`; a throwing handler is logged
+   * by name only. Returns the signal either way.
+   */
+  private deliver(
+    result: RunResult,
+    startedAt: Stamp,
+    endedAt: Stamp,
+  ): PollSignal | PollFailedSignal {
+    const signal = this.signalOf(result, startedAt, endedAt);
+    try {
+      this.options.onSignal(signal);
+    } catch (error) {
+      this.logFailure("agents_poll_apply_failed", error);
+    }
+    return signal;
+  }
+
+  private signalOf(
+    result: RunResult,
+    startedAt: Stamp,
+    endedAt: Stamp,
+  ): PollSignal | PollFailedSignal {
+    const { log } = this.options;
     if (!result.ok) {
       log.warn("agents_poll_failed", {
         reason: result.reason,
         ...(result.code === undefined ? {} : { code: result.code }),
       });
-      onSignal({ kind: "pollFailed", startedAt, endedAt, reason: result.reason });
-      return;
+      return { kind: "pollFailed", startedAt, endedAt, reason: result.reason };
     }
     const parsed = parseAgentsJson(result.stdout);
     if (!parsed.ok) {
       log.warn("agents_poll_failed", { reason: parsed.reason });
-      onSignal({ kind: "pollFailed", startedAt, endedAt, reason: parsed.reason });
-      return;
+      return { kind: "pollFailed", startedAt, endedAt, reason: parsed.reason };
     }
     if (parsed.droppedRows > 0) log.warn("agents_rows_invalid", { count: parsed.droppedRows });
-    onSignal({ kind: "poll", rows: parsed.rows, startedAt, endedAt });
+    return { kind: "poll", rows: parsed.rows, startedAt, endedAt };
   }
 }

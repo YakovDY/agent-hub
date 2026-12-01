@@ -5,6 +5,7 @@ import {
   type Meta,
 } from "@agent-hub/contract";
 import Fastify, { type FastifyInstance } from "fastify";
+import { z } from "zod";
 import type { Logger } from "../log.ts";
 import type { Db } from "../store/db.ts";
 import { countRows } from "../store/devices.ts";
@@ -20,7 +21,14 @@ export interface AdminContext {
   hookPort: () => number;
   pid: number;
   startedAt: string;
+  /** `AGENT_HUB_DEV=1`: debug routes exist only then (AD-29). */
+  dev?: boolean;
+  /** `POST /admin/v1/debug/clock-jump`: fakes a wall-clock jump of `ms` for wake detection. */
+  onClockJump?: (ms: number) => void;
 }
+
+/** `POST /admin/v1/debug/clock-jump` body: a jump of 1 ms up to one day. */
+const ClockJumpBody = z.object({ ms: z.number().int().min(1).max(86_400_000) });
 
 function storeHealth(db: Db): "ok" | "failing" {
   try {
@@ -69,6 +77,18 @@ export function buildAdmin(ctx: AdminContext): FastifyInstance {
       health: { store: storeHealth(ctx.db) },
     };
   });
+
+  if (ctx.dev) {
+    app.post("/admin/v1/debug/clock-jump", async (request, reply) => {
+      const parsed = ClockJumpBody.safeParse(request.body);
+      if (!parsed.success) {
+        throw new ApiError(400, ErrorCodes.badRequest, "Body must be {ms: integer 1…86400000}.");
+      }
+      ctx.log.info("clock_jump_requested", { ms: parsed.data.ms });
+      ctx.onClockJump?.(parsed.data.ms);
+      return reply.code(202).send({});
+    });
+  }
 
   app.setNotFoundHandler(async () => {
     throw new ApiError(404, ErrorCodes.notFound, "Unknown admin path.");

@@ -81,6 +81,7 @@ function serveSocket(socket: WsLike, ctx: ApiContext, timings: WsTimings): void 
   const timers: NodeJS.Timeout[] = [];
   let registered: RegisteredSocket | null = null;
   let unsubscribe: (() => void) | null = null;
+  let unsubscribeControl: (() => void) | null = null;
   let silenceTimer: NodeJS.Timeout | null = null;
   let closed = false;
 
@@ -135,6 +136,10 @@ function serveSocket(socket: WsLike, ctx: ApiContext, timings: WsTimings): void 
         send({ op: "resync", epoch: bus.epoch, seq: bus.seq, reason: resumed.resync });
       }
       unsubscribe = bus.subscribe((event) => send(event));
+      // A reconcile ended (frames were held meanwhile): the client reloads the snapshot.
+      unsubscribeControl = bus.onControl((reason) =>
+        send({ op: "resync", epoch: bus.epoch, seq: bus.seq, reason }),
+      );
       timers.push(setInterval(() => send({ op: "ping" }), timings.pingIntervalMs));
       timers.push(
         setTimeout(
@@ -155,6 +160,7 @@ function serveSocket(socket: WsLike, ctx: ApiContext, timings: WsTimings): void 
     for (const timer of timers.splice(0)) clearTimeout(timer);
     if (silenceTimer) clearTimeout(silenceTimer);
     unsubscribe?.();
+    unsubscribeControl?.();
     if (registered) auth.sockets.remove(registered);
   });
 }
