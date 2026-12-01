@@ -1,0 +1,78 @@
+import {
+  type AdminPairingCode,
+  type AdminStatus,
+  ErrorCodes,
+  type Meta,
+} from "@agent-hub/contract";
+import Fastify, { type FastifyInstance } from "fastify";
+import type { Logger } from "../log.ts";
+import type { Db } from "../store/db.ts";
+import { countRows } from "../store/devices.ts";
+import type { AuthState } from "./auth/state.ts";
+import { ApiError, installErrorHandling } from "./errors.ts";
+
+export interface AdminContext {
+  meta: () => Meta;
+  log: Logger;
+  db: Db;
+  auth: AuthState;
+  apiPort: () => number;
+  hookPort: () => number;
+  pid: number;
+  startedAt: string;
+}
+
+function storeHealth(db: Db): "ok" | "failing" {
+  try {
+    db.prepare("SELECT 1").get();
+    return "ok";
+  } catch {
+    return "failing";
+  }
+}
+
+function counts(db: Db, auth: AuthState): AdminStatus["counts"] {
+  try {
+    return {
+      devices: countRows(db, "devices"),
+      projects: countRows(db, "projects"),
+      sessions: countRows(db, "sessions"),
+      sockets: auth.sockets.count(),
+    };
+  } catch {
+    return { devices: 0, projects: 0, sessions: 0, sockets: auth.sockets.count() };
+  }
+}
+
+/**
+ * The local admin app (AD-29), served only on `$AGENT_HUB_HOME/admin.sock` (mode 0600),
+ * never on TCP. It is how the CLI bootstraps the first device without a device key.
+ */
+export function buildAdmin(ctx: AdminContext): FastifyInstance {
+  const app = Fastify({ logger: false, bodyLimit: 64 * 1024, return503OnClosing: false });
+  installErrorHandling(app, ctx.log);
+
+  app.post("/admin/v1/pairing-codes", async (): Promise<AdminPairingCode> => {
+    return ctx.auth.createPairingCode(ctx.apiPort());
+  });
+
+  app.get("/admin/v1/status", async (): Promise<AdminStatus> => {
+    const meta = ctx.meta();
+    return {
+      coreVersion: meta.coreVersion,
+      apiVersion: meta.apiVersion,
+      epoch: meta.epoch,
+      pid: ctx.pid,
+      startedAt: ctx.startedAt,
+      ports: { api: ctx.apiPort(), hook: ctx.hookPort() },
+      counts: counts(ctx.db, ctx.auth),
+      health: { store: storeHealth(ctx.db) },
+    };
+  });
+
+  app.setNotFoundHandler(async () => {
+    throw new ApiError(404, ErrorCodes.notFound, "Unknown admin path.");
+  });
+
+  return app;
+}

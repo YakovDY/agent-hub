@@ -1,17 +1,20 @@
 /**
  * agent-hub-core entry point. Boot order follows the arch-epic startup sequence; later
- * stories slot reconcile, schedulers and the admin socket into the named steps below.
+ * stories slot reconcile and schedulers into the named steps below.
  *
  * Exit codes: 0 clean shutdown, 1 fatal (config, migration, bind), 75 another core,
  * 78 store too new.
  */
-import { chmodSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import type { Meta } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
 import { ulid } from "ulid";
+import { buildAdmin } from "./api/admin.ts";
+import { type AuthState, createAuthState } from "./api/auth/state.ts";
 import { buildApi } from "./api/server.ts";
 import { type Config, ConfigError, loadConfig } from "./config.ts";
 import { readCoreInfo } from "./core-info.ts";
+import { EventBus } from "./events/bus.ts";
 import { ExitCode } from "./exit-codes.ts";
 import { boundPort, startHookGuard } from "./hook-guard.ts";
 import { CORE_PROCESS_TITLE, checkLock, type LockInfo, removeLock, writeLock } from "./lock.ts";
@@ -37,6 +40,8 @@ interface Running {
   lock: LockInfo;
   hookGuard: FastifyInstance;
   api: FastifyInstance;
+  admin: FastifyInstance;
+  auth: AuthState;
   retentionTimer: NodeJS.Timeout;
   retentionInFlight: Promise<unknown> | null;
 }
@@ -51,6 +56,29 @@ function prepareHome(paths: HomePaths): void {
   chmodSync(paths.home, 0o700);
   mkdirSync(paths.logs, { recursive: true, mode: 0o700 });
   mkdirSync(paths.backup, { recursive: true, mode: 0o700 });
+}
+
+/**
+ * Step: admin socket. The lock check and the exclusive hook port already passed, so a file
+ * left at the path is stale: unlink it, listen, then restrict the socket to the user.
+ */
+/** Removes `path` only when it is a socket; never throws (cleanup paths). */
+function removeSocketFile(path: string): void {
+  try {
+    if (lstatSync(path).isSocket()) rmSync(path);
+  } catch {
+    // Gone already, or not ours to remove.
+  }
+}
+
+async function listenAdmin(admin: FastifyInstance, path: string): Promise<void> {
+  try {
+    if (lstatSync(path).isSocket()) rmSync(path);
+  } catch (error) {
+    if (errorCode(error) !== "ENOENT") throw error;
+  }
+  await admin.listen({ path });
+  chmodSync(path, 0o600);
 }
 
 /** Step: `hook.url`, written atomically on every start (the shim reads it per hook). */
@@ -160,19 +188,56 @@ async function boot(): Promise<Running> {
 
   // Step: reconcile(start) arrives with story 1.7.
 
-  // Step: interface API.
+  // Step: event bus and auth state (memory only: codes, nonces, tokens, sockets).
+  const bus = new EventBus({ epoch });
+  const auth = createAuthState({ db, bus, log });
+
+  // Step: interface API, then the admin socket.
   const meta: Meta = {
     apiVersion: 1,
     minClientVersion: info.minClientVersion,
     coreVersion: info.coreVersion,
     epoch,
   };
-  let api: FastifyInstance;
+  let api: FastifyInstance | null = null;
+  let apiPort = config.apiPort;
   try {
-    api = await buildApi({ meta: () => meta, log });
+    api = await buildApi({
+      meta: () => meta,
+      log,
+      db,
+      bus,
+      auth,
+      apiPort: () => apiPort,
+      allowedHosts: config.allowedHosts,
+    });
     await api.listen({ port: config.apiPort, host: "127.0.0.1" });
+    apiPort = boundPort(api);
   } catch (error) {
     log.error("api_bind_failed", { port: config.apiPort, code: errorCode(error) });
+    await api?.close();
+    await hookGuard.close();
+    db.close();
+    removeLock(paths.lock, lock);
+    throw new BootExit(ExitCode.fatal);
+  }
+  const admin = buildAdmin({
+    meta: () => meta,
+    log,
+    db,
+    auth,
+    apiPort: () => apiPort,
+    hookPort: () => hookPort,
+    pid: process.pid,
+    startedAt: lock.startedAt,
+  });
+  try {
+    await listenAdmin(admin, paths.adminSock);
+  } catch (error) {
+    log.error("admin_bind_failed", { code: errorCode(error) });
+    await admin.close();
+    removeSocketFile(paths.adminSock);
+    await api.close();
     await hookGuard.close();
     db.close();
     removeLock(paths.lock, lock);
@@ -187,13 +252,15 @@ async function boot(): Promise<Running> {
     lock,
     hookGuard,
     api,
+    admin,
+    auth,
     retentionInFlight: null,
     retentionTimer: setInterval(() => scheduleRetention(running, config), RETENTION_INTERVAL_MS),
   };
   running.retentionTimer.unref();
   scheduleRetention(running, config);
 
-  log.info("core_ready", { epoch, apiPort: boundPort(api), hookPort, pid: process.pid });
+  log.info("core_ready", { epoch, apiPort, hookPort, pid: process.pid });
   return running;
 }
 
@@ -213,14 +280,19 @@ function scheduleRetention(running: Running, config: Config): void {
     });
 }
 
-/** SIGTERM/SIGINT: close listeners, record the clean stop, release the lock, exit 0. */
+/**
+ * SIGTERM/SIGINT: close event sockets and listeners (unlinking `admin.sock`), record the
+ * clean stop, release the lock, exit 0.
+ */
 async function shutdown(running: Running, signal: string): Promise<never> {
   const { log } = running;
   log.info("core_stopping", { signal });
   clearInterval(running.retentionTimer);
   let exitCode: ExitCode = ExitCode.ok;
   try {
-    await Promise.all([running.api.close(), running.hookGuard.close()]);
+    running.auth.sockets.closeAll(1001, "core stopping");
+    await Promise.all([running.admin.close(), running.api.close(), running.hookGuard.close()]);
+    removeSocketFile(running.paths.adminSock);
     await running.retentionInFlight;
     setMeta(running.db, "last_clean_shutdown_at", String(Date.now()));
     running.db.close();
@@ -252,6 +324,7 @@ async function main(): Promise<void> {
   process.on("SIGINT", () => onSignal("SIGINT"));
   process.on("uncaughtException", (error) => {
     running.log.error("uncaught_exception", { code: errorCode(error), name: error.name });
+    removeSocketFile(running.paths.adminSock);
     removeLock(running.paths.lock, running.lock);
     process.exit(ExitCode.fatal);
   });
