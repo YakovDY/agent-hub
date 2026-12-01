@@ -10,11 +10,11 @@ import { linkTo } from "../router.ts";
  * session count, and its sessions under it ordered by state, then most recent activity.
  */
 export function HomePage({ device }: { device: Device }) {
-  const { projects, sessions, health, phase } = useRoster();
+  const { projects, sessions, health, coreStartedAt, phase } = useRoster();
   const now = useNow(15_000);
   return (
     <section>
-      <HealthBanner health={health} />
+      <HealthBanner health={health} sessions={sessions} coreStartedAt={coreStartedAt} now={now} />
       <p className="muted small">
         Signed in as <strong>{device.name}</strong> ·{" "}
         <a href="/settings" onClick={linkTo("/settings")}>

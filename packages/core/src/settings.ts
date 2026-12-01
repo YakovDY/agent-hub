@@ -9,6 +9,11 @@ export interface Settings {
   portOffset: number;
   /** `AGENT_HUB_DEV=1`: dev-only behaviour (e.g. debug routes in later stories). */
   dev: boolean;
+  /**
+   * Dev record mode: `AGENT_HUB_HOOK_RECORD_DIR` (absolute), honoured only with
+   * `AGENT_HUB_DEV=1`; null otherwise.
+   */
+  hookRecordDir: string | null;
 }
 
 export class SettingsError extends Error {
@@ -25,6 +30,8 @@ export interface HomePaths {
   config: string;
   lock: string;
   hookUrl: string;
+  /** `Authorization: Bearer <token>` header line for the shim (0600, AD-27). */
+  hookToken: string;
   /** Local admin socket for the CLI (AD-29): HTTP over a Unix socket, mode 0600. */
   adminSock: string;
   db: string;
@@ -51,7 +58,12 @@ export function readSettings(env: NodeJS.ProcessEnv = process.env): Settings {
     portOffset = Number(rawOffset);
   }
 
-  return { home, portOffset, dev: env.AGENT_HUB_DEV === "1" };
+  const dev = env.AGENT_HUB_DEV === "1";
+  const rawRecord = env.AGENT_HUB_HOOK_RECORD_DIR;
+  const hookRecordDir =
+    dev && rawRecord !== undefined && rawRecord !== "" ? resolve(expandHome(rawRecord)) : null;
+
+  return { home, portOffset, dev, hookRecordDir };
 }
 
 export function homePaths(home: string): HomePaths {
@@ -60,6 +72,7 @@ export function homePaths(home: string): HomePaths {
     config: join(home, "config.json"),
     lock: join(home, "core.lock"),
     hookUrl: join(home, "hook.url"),
+    hookToken: join(home, "hook.token"),
     adminSock: join(home, "admin.sock"),
     db: join(home, "hub.db"),
     logs: join(home, "logs"),

@@ -1,8 +1,10 @@
 /**
  * The `claude agents --json` poller (AD-4 amended, AD-25). One poll in flight at a time; the
  * next starts `pollBusyMs` after the last one started while any session is working or
- * waiting, else `pollIdleMs`. No poll runs while no project is registered. Raw stdout and
- * stderr are never logged: the output lists every session on the Mac.
+ * waiting, else `pollIdleMs`. Attention hooks bring it forward through `requestSoon` to
+ * `max(now + pollDebounceMs, last poll end + pollMinGapMs)`, never later than already due.
+ * No poll runs while no project is registered. Raw stdout and stderr are never logged: the
+ * output lists every session on the Mac.
  */
 import { execFile } from "node:child_process";
 import {
@@ -102,6 +104,10 @@ export interface AgentsPollerOptions {
   anyBusy: () => boolean;
   busyMs: number;
   idleMs: number;
+  /** `requestSoon`: the earliest delay from the request (`pollDebounceMs`, default 300). */
+  debounceMs?: number;
+  /** `requestSoon`: the least gap after the last poll's end (`pollMinGapMs`, default 1000). */
+  minGapMs?: number;
   /** How soon to look again while no project is registered. */
   noProjectRecheckMs?: number;
   /** Receives every poll result; the roster sink applies and commits it. */
@@ -116,6 +122,12 @@ export class AgentsPoller {
   private readonly clock: Clock;
   private readonly timers: Timers;
   private timer: unknown = null;
+  /** Monotonic time the pending timer fires; null when none is pending. */
+  private dueMono: number | null = null;
+  /** Monotonic end of the last poll attempt (null before the first). */
+  private lastEndMono: number | null = null;
+  /** A `requestSoon` arrived while a poll was in flight: honour it when the poll ends. */
+  private soonAfterFlight = false;
   private inFlight: RunHandle | null = null;
   private stopped = true;
 
@@ -142,20 +154,52 @@ export class AgentsPoller {
     this.stopped = true;
     if (this.timer !== null) this.timers.clear(this.timer);
     this.timer = null;
+    this.dueMono = null;
+    this.soonAfterFlight = false;
     this.inFlight?.kill();
     this.inFlight = null;
+  }
+
+  /**
+   * Brings the next poll forward (H7 `AskUserQuestion`, H10, H11, H13): due at
+   * `max(now + debounceMs, lastEnd + minGapMs)`, and only when that is earlier than the poll
+   * already due. While a poll runs, the request is applied when it ends. A no-op while stopped
+   * or while no project is registered.
+   */
+  requestSoon(): void {
+    if (this.stopped) return;
+    try {
+      if (!this.options.hasProjects()) return;
+    } catch {
+      return;
+    }
+    if (this.inFlight) {
+      this.soonAfterFlight = true;
+      return;
+    }
+    const due = this.soonDue();
+    if (this.dueMono !== null && this.dueMono <= due) return;
+    this.schedule(due - this.clock.mono());
+  }
+
+  private soonDue(): number {
+    const now = this.clock.mono();
+    const debounced = now + (this.options.debounceMs ?? 300);
+    const gap =
+      this.lastEndMono === null ? debounced : this.lastEndMono + (this.options.minGapMs ?? 1000);
+    return Math.max(debounced, gap);
   }
 
   private schedule(ms: number): void {
     if (this.stopped) return;
     if (this.timer !== null) this.timers.clear(this.timer);
-    this.timer = this.timers.set(
-      () => {
-        this.timer = null;
-        void this.tick();
-      },
-      Math.max(0, ms),
-    );
+    const delay = Math.max(0, ms);
+    this.dueMono = this.clock.mono() + delay;
+    this.timer = this.timers.set(() => {
+      this.timer = null;
+      this.dueMono = null;
+      void this.tick();
+    }, delay);
   }
 
   /**
@@ -186,13 +230,19 @@ export class AgentsPoller {
       this.inFlight = null;
       this.logFailure("agents_poll_tick_failed", error);
     }
+    if (startedAt !== null) this.lastEndMono = this.clock.mono();
     let interval = this.options.idleMs;
     try {
       if (this.options.anyBusy()) interval = this.options.busyMs;
     } catch (error) {
       this.logFailure("agents_poll_tick_failed", error);
     }
-    this.schedule((startedAt?.mono ?? this.clock.mono()) + interval - this.clock.mono());
+    let due = (startedAt?.mono ?? this.clock.mono()) + interval;
+    if (this.soonAfterFlight) {
+      this.soonAfterFlight = false;
+      due = Math.min(due, this.soonDue());
+    }
+    this.schedule(due - this.clock.mono());
   }
 
   private logFailure(event: string, error: unknown): void {

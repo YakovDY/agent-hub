@@ -1,7 +1,7 @@
 import type { Session } from "@agent-hub/contract";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { HealthBanner } from "./HealthBanner.tsx";
+import { HealthBanner, type HealthBannerProps, hooksSilent } from "./HealthBanner.tsx";
 import { orderSessions, relativeSince, SessionRow, sessionLabel } from "./SessionRow.tsx";
 
 const T = "2026-12-01T10:00:00.000Z";
@@ -107,11 +107,40 @@ describe("HealthBanner", () => {
     lastPollAt: null,
     lastHookAt: null,
   };
+  const MIN = 60_000;
+  const at = (ms: number) => new Date(NOW + ms).toISOString();
+  const render = (props: Partial<HealthBannerProps> = {}) =>
+    renderToStaticMarkup(
+      <HealthBanner health={health} sessions={[]} coreStartedAt={T} now={NOW} {...props} />,
+    );
 
-  it("shows only while agentsPoll is failing", () => {
-    expect(renderToStaticMarkup(<HealthBanner health={health} />)).toBe("");
-    expect(
-      renderToStaticMarkup(<HealthBanner health={{ ...health, agentsPoll: "failing" }} />),
-    ).toContain('data-banner="agents-poll-failing"');
+  it("shows the poll banner while agentsPoll is failing", () => {
+    expect(render()).toBe("");
+    expect(render({ health: { ...health, agentsPoll: "failing" } })).toContain(
+      'data-banner="agents-poll-failing"',
+    );
+  });
+
+  it("shows the no-hook banner when sessions are live and no hook came for 10 minutes", () => {
+    const live = [session("a")];
+    // Counted from the core's start while no hook has arrived yet.
+    expect(render({ sessions: live, now: NOW + 10 * MIN })).toBe("");
+    expect(render({ sessions: live, now: NOW + 10 * MIN + 1 })).toContain('data-banner="no-hooks"');
+    // From the last hook when it is later than the start.
+    const hooked = { ...health, lastHookAt: at(5 * MIN) };
+    expect(render({ sessions: live, health: hooked, now: NOW + 14 * MIN })).toBe("");
+    expect(render({ sessions: live, health: hooked, now: NOW + 16 * MIN })).toContain("no-hooks");
+    // No live session: no banner however long the silence.
+    expect(render({ sessions: [session("b", { live: false })], now: NOW + 60 * MIN })).toBe("");
+    expect(render({ sessions: [], now: NOW + 60 * MIN })).toBe("");
+  });
+
+  it("hooksSilent compares only the times the core sent", () => {
+    const live = [session("a")];
+    expect(hooksSilent(health, live, null, NOW + 60 * MIN)).toBe(false);
+    expect(hooksSilent(health, live, T, NOW + 11 * MIN)).toBe(true);
+    expect(hooksSilent({ ...health, lastHookAt: at(-30 * MIN) }, live, T, NOW + 9 * MIN)).toBe(
+      false,
+    );
   });
 });

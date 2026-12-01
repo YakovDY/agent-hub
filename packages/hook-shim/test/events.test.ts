@@ -1,0 +1,88 @@
+import { readFileSync, statSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+const EVENTS = new URL("../events.json", import.meta.url);
+const SHIM = new URL("../agent-hub-hook", import.meta.url);
+
+interface EventEntry {
+  event: string;
+  async: boolean;
+  timeoutSec: number;
+  maxTimeSec: number;
+  epic: string;
+  requiredFields: string[];
+}
+
+const BASE = ["hook_event_name", "session_id", "cwd"];
+
+/** The arch-epic's Hook shim protocol table (AD-27), E01 only. */
+const TABLE: Array<[string, boolean, number, number, string[]]> = [
+  ["SessionStart", true, 10, 3, []],
+  ["SessionEnd", true, 10, 3, ["reason"]],
+  ["UserPromptSubmit", true, 10, 3, ["prompt_id"]],
+  ["PreToolUse", true, 10, 3, ["prompt_id", "tool_name", "tool_use_id"]],
+  ["PostToolUse", true, 10, 3, ["tool_use_id"]],
+  ["PostToolUseFailure", true, 10, 3, ["tool_use_id"]],
+  ["PermissionDenied", true, 10, 3, ["tool_use_id"]],
+  ["PermissionRequest", false, 30, 5, []],
+  ["Notification", true, 10, 3, ["notification_type"]],
+  ["Stop", true, 10, 3, ["prompt_id"]],
+  ["StopFailure", true, 10, 3, ["prompt_id"]],
+];
+
+/** The `HookMeta` whitelist: requiredFields may only name fields the ingress keeps. */
+const WHITELIST = new Set([
+  "hook_event_name",
+  "session_id",
+  "cwd",
+  "agent_id",
+  "agent_type",
+  "prompt_id",
+  "tool_name",
+  "tool_use_id",
+  "notification_type",
+  "source",
+  "reason",
+  "session_title",
+  "permission_mode",
+]);
+
+describe("events.json", () => {
+  const file = JSON.parse(readFileSync(EVENTS, "utf8")) as {
+    version: number;
+    events: EventEntry[];
+  };
+
+  it("holds exactly the 11 E01 events of the arch-epic table", () => {
+    expect(file.version).toBe(1);
+    expect(file.events).toEqual(
+      TABLE.map(([event, async, timeoutSec, maxTimeSec, extra]) => ({
+        event,
+        async,
+        timeoutSec,
+        maxTimeSec,
+        epic: "E01",
+        requiredFields: [...BASE, ...extra],
+      })),
+    );
+  });
+
+  it("has no subagent events (E04) and only whitelisted required fields", () => {
+    const names = file.events.map((entry) => entry.event);
+    expect(names).not.toContain("SubagentStart");
+    expect(names).not.toContain("SubagentStop");
+    expect(new Set(names).size).toBe(names.length);
+    for (const entry of file.events) {
+      for (const field of entry.requiredFields) expect(WHITELIST.has(field), field).toBe(true);
+    }
+  });
+
+  it("only PermissionRequest is synchronous (30 s timeout, 5 s max time)", () => {
+    const sync = file.events.filter((entry) => !entry.async);
+    expect(sync).toEqual([expect.objectContaining({ event: "PermissionRequest" })]);
+  });
+
+  it("ships the shim executable (mode 0755)", () => {
+    expect(statSync(SHIM).mode & 0o777).toBe(0o755);
+  });
+});

@@ -2,7 +2,12 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { filterFixtureRows, writeFixture } from "./fixture-filter.ts";
+import {
+  filterFixtureRows,
+  filterHookRecords,
+  parseRecordLines,
+  writeFixture,
+} from "./fixture-filter.ts";
 import { parseClaudeVersion } from "./record-fixtures.ts";
 
 const FOREIGN_ID = "ffffffff-0000-4000-8000-000000000000";
@@ -74,5 +79,68 @@ describe("fixture filter", () => {
   it("reads the version from `claude --version`", () => {
     expect(parseClaudeVersion("2.1.333 (Claude Code)\n")).toBe("2.1.333");
     expect(() => parseClaudeVersion("unknown")).toThrow();
+  });
+
+  it("keeps sandbox hook records grouped per session, prefix replaced; others are dropped", () => {
+    const proj = join(sandbox, "e2e", "proj");
+    const text = [
+      JSON.stringify({
+        at: 1000,
+        payload: {
+          hook_event_name: "SessionStart",
+          session_id: "s1",
+          cwd: proj,
+          model: "<redacted>",
+        },
+      }),
+      "not json",
+      JSON.stringify({
+        at: 1500,
+        payload: {
+          hook_event_name: "SessionStart",
+          session_id: FOREIGN_ID,
+          cwd: "/Users/x/client",
+        },
+      }),
+      JSON.stringify({
+        at: 1250,
+        payload: {
+          hook_event_name: "UserPromptSubmit",
+          session_id: "s1",
+          cwd: proj,
+          prompt: "<redacted>",
+        },
+      }),
+      JSON.stringify({ at: 1300, payload: { hook_event_name: "Stop", session_id: "s2" } }),
+    ].join("\n");
+    const sequences = filterHookRecords(parseRecordLines(text), sandbox);
+    expect(sequences).toEqual([
+      {
+        sessionId: "s1",
+        cwd: "$SANDBOX/e2e/proj",
+        hooks: [
+          {
+            offsetMs: 0,
+            payload: {
+              hook_event_name: "SessionStart",
+              session_id: "s1",
+              cwd: "$SANDBOX/e2e/proj",
+              model: "<redacted>",
+            },
+          },
+          {
+            offsetMs: 250,
+            payload: {
+              hook_event_name: "UserPromptSubmit",
+              session_id: "s1",
+              cwd: "$SANDBOX/e2e/proj",
+              prompt: "<redacted>",
+            },
+          },
+        ],
+      },
+    ]);
+    expect(JSON.stringify(sequences)).not.toContain(FOREIGN_ID);
+    expect(JSON.stringify(sequences)).not.toContain(sandbox);
   });
 });

@@ -194,10 +194,22 @@ describe("agent-hub-core boot (real process)", { timeout: 30_000 }, () => {
     expect(listeningAddresses(core.child.pid ?? 0).sort()).toEqual(
       [`127.0.0.1:${apiPort}`, `127.0.0.1:${hookPort}`].sort(),
     );
+    // The hook ingress refuses a caller without the token; the token file is one header line.
     const hook = await fetch(`http://127.0.0.1:${hookPort}/hook/v1/SessionStart`, {
       method: "POST",
     });
-    expect(hook.status).toBe(404);
+    expect(hook.status).toBe(401);
+    expect(await hook.text()).toBe("");
+    const tokenLine = readFileSync(join(home, "hook.token"), "utf8");
+    expect(tokenLine).toMatch(/^Authorization: Bearer [A-Za-z0-9_-]{43}\n$/);
+    expect(statSync(join(home, "hook.token")).mode & 0o777).toBe(0o600);
+    const accepted = await fetch(`http://127.0.0.1:${hookPort}/hook/v1/SessionStart`, {
+      method: "POST",
+      headers: { authorization: tokenLine.trim().slice("Authorization: ".length) },
+      body: JSON.stringify({ hook_event_name: "SessionStart", session_id: "s", cwd: "/nowhere" }),
+    });
+    expect(accepted.status).toBe(204);
+    expect(await accepted.text()).toBe("");
 
     const db = new Database(join(home, "hub.db"), { readOnly: true });
     try {
@@ -280,6 +292,7 @@ describe("agent-hub-core boot (real process)", { timeout: 30_000 }, () => {
   it("stops cleanly on SIGTERM and gets a new epoch on restart", async () => {
     const first = launch();
     const before = await waitForMeta(BASE_API + offset, first);
+    const token = readFileSync(join(home, "hook.token"), "utf8");
     const stoppedAfter = Date.now();
     expect(await stop(first)).toBe(0);
 
@@ -301,6 +314,8 @@ describe("agent-hub-core boot (real process)", { timeout: 30_000 }, () => {
     const second = launch();
     const after = await waitForMeta(BASE_API + offset, second);
     expect(after.epoch).not.toBe(before.epoch);
+    // The hook token survives a restart (the installed shims keep working).
+    expect(readFileSync(join(home, "hook.token"), "utf8")).toBe(token);
 
     second.child.kill("SIGINT");
     expect(await withTimeout(second.exit, 5000, "core exit after SIGINT")).toBe(0);

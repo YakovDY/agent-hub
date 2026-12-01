@@ -206,13 +206,18 @@ describe("roster store", () => {
     );
     active = store;
     expect(store.getState().health.agentsPoll).toBe("failing");
+    expect(store.getState().coreStartedAt).toBe(T);
     ws.receive(event(2, "session.added", { session: session("b", p1.projectId) }));
     ws.receive(
       event(3, "session.updated", {
         session: { ...session("a", p1.projectId), state: "working", title: "renamed" },
       }),
     );
-    ws.receive(event(4, "health.updated", { health: { ...failing, agentsPoll: "ok" } }));
+    ws.receive(
+      event(4, "health.updated", {
+        health: { ...failing, agentsPoll: "ok", lastHookAt: "2026-12-01T10:05:00.000Z" },
+      }),
+    );
     // A malformed payload is skipped without breaking the order.
     ws.receive(event(5, "session.updated", { session: { sessionId: "a" } }));
     const state = store.getState();
@@ -222,6 +227,7 @@ describe("roster store", () => {
       ["b", "idle", null],
     ]);
     expect(state.health.agentsPoll).toBe("ok");
+    expect(state.health.lastHookAt).toBe("2026-12-01T10:05:00.000Z");
   });
 
   it("reloads the snapshot on a gap and applies only newer held events", async () => {

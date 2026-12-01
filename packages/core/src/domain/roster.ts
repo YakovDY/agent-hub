@@ -1,14 +1,12 @@
 /**
  * The roster reducer (AD-25): one synchronous `apply(signal) -> Change[]` that alone defines
- * session state. This story implements the poll path of the arch-epic transition table (rows
- * P1–P9, X1, X2), membership, the state rows of the activity table and the `agentsPoll`
- * health. Story 1.5 adds hook rows H1–H15 on the same entries; the fields those rows set
- * (`lastStateHookMono`, `tombstone`, `endReason`) already exist so P2, P6/P7 and X1 `ended`
- * work now.
+ * session state. It implements the arch-epic transition table's poll rows (P1–P9, X1, X2),
+ * hook rows H1–H14 (story 1.5; H15 `SessionEnd` effects and tombstones arrive with story 1.7),
+ * membership, the activity table and the `agentsPoll` / `lastHookAt` health.
  *
- * Rows whose `cwd` is under no registered root (and whose `sessionId` is unknown) are dropped
- * here in the same tick: they are never stored, logged, evented or kept, beyond the realpath
- * cache in `Membership` (AD-4).
+ * Rows and hooks whose `cwd` is under no registered root (and whose `sessionId` is unknown)
+ * are dropped here in the same tick: they are never stored, logged, evented, counted or kept,
+ * beyond the realpath cache in `Membership` (AD-4).
  */
 import {
   DEFAULT_HEALTH,
@@ -19,11 +17,12 @@ import {
   toTime,
 } from "@agent-hub/contract";
 import type { AgentRow } from "../adapters/agents-poller/row.ts";
+import type { HookEventName } from "../adapters/hook-ingress/meta.ts";
 import type { Logger } from "../log.ts";
 import { type SessionRecord, toWireSession } from "../store/sessions.ts";
 import { deriveActivity } from "./activity.ts";
 import { Membership, type Root } from "./membership.ts";
-import type { PollSignal, ProbeSignal, Signal } from "./signals.ts";
+import type { HookSignal, PollSignal, ProbeSignal, Signal } from "./signals.ts";
 
 /** Two failed polls in a row set `agentsPoll` to `failing`; one success sets `ok`. */
 export const FAILED_POLLS_TO_FAIL = 2;
@@ -34,9 +33,44 @@ export const DEAD_PROBES_TO_GONE = 2;
 export const TITLE_MAX = 200;
 const CENSUS_MAX = 32;
 const STATUS_LOG_MAX = 32;
+/** `closedToolIds` keeps the last this many `tool_use_id`s (H7 guard against late hooks). */
+export const CLOSED_TOOL_IDS_MAX = 256;
+/** `waitOwner` of a wait set by the main agent's hook. */
+export const MAIN_AGENT = "main";
 
 /** `endReason` values that make a gone session `ended` rather than `asleep`. */
 const ENDED_REASONS: ReadonlySet<EndReason> = new Set(["clear", "logout", "prompt_input_exit"]);
+
+/** An open tool call (H7), keyed by `tool_use_id` in `openTools`. */
+export interface OpenTool {
+  name: string;
+  /** null for the main agent. */
+  agentId: string | null;
+  startedMono: number;
+}
+
+/** A bounded set that forgets its oldest member beyond `max` (`closedToolIds`). */
+export class RecentIds {
+  private readonly ids = new Set<string>();
+  private readonly max: number;
+  constructor(max = CLOSED_TOOL_IDS_MAX) {
+    this.max = max;
+  }
+  has(id: string): boolean {
+    return this.ids.has(id);
+  }
+  add(id: string): void {
+    this.ids.delete(id);
+    this.ids.add(id);
+    if (this.ids.size > this.max) {
+      const oldest = this.ids.values().next();
+      if (!oldest.done) this.ids.delete(oldest.value);
+    }
+  }
+  get size(): number {
+    return this.ids.size;
+  }
+}
 
 /** Per-session reducer state: the stored record plus memory-only fields. */
 export interface RosterEntry {
@@ -45,10 +79,18 @@ export interface RosterEntry {
   missCount: number;
   /** Probe ticks in a row with a dead PID while polls fail (X2). */
   probeDeadCount: number;
-  /** Monotonic time of the last hook that changed `state` or `waitingFor` (story 1.5). */
+  /** Monotonic time of the last hook that changed `state` or `waitingFor`. */
   lastStateHookMono: number;
   /** Set by `SessionEnd` (story 1.7): late rows of that PID are ignored until `untilMono`. */
   tombstone: { pid: number; untilMono: number } | null;
+  /** Open tool calls by `tool_use_id` (memory only); the activity tool comes from here. */
+  openTools: Map<string, OpenTool>;
+  /** The last `CLOSED_TOOL_IDS_MAX` closed `tool_use_id`s. */
+  closedToolIds: RecentIds;
+  /** Who a `waiting` state waits for: `main`, a subagent's `agent_id`, or null. */
+  waitOwner: string | null;
+  /** `prompt_id` of the last `Stop`/`StopFailure` (H6/H7 guard against late hooks). */
+  lastStoppedPromptId: string | null;
 }
 
 export type Change =
@@ -60,7 +102,11 @@ export type Change =
       /** `added`: it entered the roster; `updated`: a wire field of a roster session changed. */
       event: "added" | "updated" | "none";
     }
-  | { kind: "health"; health: Health };
+  | { kind: "health"; health: Health }
+  /** H7 `AskUserQuestion`, H10, H11, H13: bring the next poll forward (debounced). */
+  | { kind: "pollSoon" }
+  /** An admitted hook (not dropped as outside): its top-level field names, for the census. */
+  | { kind: "hookSeen"; event: HookEventName; fields: string[] };
 
 export interface RosterOptions {
   /** Registered roots, read when a signal is applied (never cached across signals). */
@@ -128,6 +174,8 @@ export class Roster {
   private agentsPoll: Health["agentsPoll"] = "ok";
   private failedPolls = 0;
   private lastPollAt: number | null = null;
+  /** Receive time (wall) of the last admitted hook. */
+  private lastHookAt: number | null = null;
   private readonly unknownStatuses = new Set<string>();
 
   constructor(options: RosterOptions) {
@@ -156,7 +204,13 @@ export class Roster {
       ...DEFAULT_HEALTH,
       agentsPoll: this.agentsPoll,
       lastPollAt: this.lastPollAt === null ? null : toTime(this.lastPollAt),
+      lastHookAt: this.lastHookAt === null ? null : toTime(this.lastHookAt),
     };
+  }
+
+  /** Receive time (wall ms) of the last admitted hook, or null before the first. */
+  get lastHookWall(): number | null {
+    return this.lastHookAt;
   }
 
   /** `status` values seen that the reducer does not map (for doctor, story 1.11). */
@@ -220,6 +274,8 @@ export class Roster {
         return this.applyPollFailed();
       case "probe":
         return this.applyProbe(signal);
+      case "hook":
+        return this.applyHook(signal);
     }
   }
 
@@ -306,6 +362,218 @@ export class Roster {
       }
     }
     return this.finish(touched, now);
+  }
+
+  // --- hooks -----------------------------------------------------------------------------
+
+  /**
+   * One hook (rows H1–H14). Order: known session, else membership (an outside hook is dropped
+   * with no trace) → H1/H2 for `SessionStart` → the H3/H4/H5 guards → the event's row →
+   * `lastActivityAt`/`lastHookAt`/title → activity. Every admitted hook yields `hookSeen`.
+   */
+  private applyHook(signal: HookSignal): Change[] {
+    const { meta, event, at } = signal;
+    const now = at.wall;
+    const touched = new Map<string, Touched>();
+    let entry = this.entries.get(meta.session_id);
+    let created = false;
+    if (entry) {
+      this.touch(entry, touched, now);
+    } else {
+      const place =
+        meta.cwd === undefined ? null : this.membership.admit(meta.cwd, this.options.roots());
+      if (!place) return [];
+      // H1 creates on `SessionStart`; H3 on any other hook but `SessionEnd` with a live PID.
+      if (event === "SessionStart" || (event !== "SessionEnd" && this.pidAlive(signal.pid))) {
+        entry = this.createFromHook(meta.session_id, place, signal);
+        created = true;
+        touched.set(meta.session_id, { entry, before: null, wireBefore: null, wasInRoster: false });
+      }
+    }
+    this.lastHookAt = now;
+    const pollSoon = entry ? this.hookRows(entry, signal, created) : false;
+    const changes = this.finish(touched, now);
+    if (pollSoon) changes.push({ kind: "pollSoon" });
+    changes.push({ kind: "hookSeen", event, fields: [...signal.fields] });
+    return changes;
+  }
+
+  /** H1–H14 for a session the hub knows (or just created); true when a poll is due soon. */
+  private hookRows(entry: RosterEntry, signal: HookSignal, created: boolean): boolean {
+    const { record } = entry;
+    const { event, meta, at } = signal;
+    const now = at.wall;
+    const stateBefore = created ? null : record.state;
+    const waitingForBefore = record.waitingFor;
+    let pollSoon = false;
+    if (event === "SessionStart") {
+      if (!created && !record.live) {
+        // H1 on a known session: a new process resumed it.
+        this.startProcess(entry, signal.pid, now);
+      } else if (!created && signal.pid !== null && signal.pid !== record.pid) {
+        // H2: a live session under a new PID; its state is unchanged (e.g. `source=compact`).
+        record.pid = signal.pid;
+        record.startedAt = null;
+      }
+    } else {
+      if (!created && !record.live) {
+        const tombstoned = entry.tombstone !== null && at.mono < entry.tombstone.untilMono;
+        if (event === "SessionEnd" || tombstoned || !this.pidAlive(signal.pid)) {
+          // H4: a late hook of a process that is gone only marks activity.
+          record.lastActivityAt = now;
+          record.lastHookAt = now;
+          return false;
+        }
+        this.startProcess(entry, signal.pid, now); // H5
+      }
+      pollSoon = this.hookRow(entry, signal);
+    }
+    // `SessionEnd` only marks activity until H15 (story 1.7).
+    const title = event === "SessionEnd" ? null : titleOf(meta.session_title);
+    if (title !== null) record.title = title;
+    record.lastActivityAt = now;
+    record.lastHookAt = now;
+    if (record.state !== stateBefore || record.waitingFor !== waitingForBefore) {
+      entry.lastStateHookMono = at.mono;
+    }
+    this.refreshActivity(entry, now);
+    return pollSoon;
+  }
+
+  /** H6–H14 on a live session; true when the row asks for a debounced poll. */
+  private hookRow(entry: RosterEntry, signal: HookSignal): boolean {
+    const { record } = entry;
+    const { meta, at } = signal;
+    const now = at.wall;
+    const main = meta.agent_id === undefined;
+    const owner = meta.agent_id ?? MAIN_AGENT;
+    const stalePrompt =
+      meta.prompt_id !== undefined && meta.prompt_id === entry.lastStoppedPromptId;
+    switch (signal.event) {
+      case "UserPromptSubmit": // H6
+        if (!main || stalePrompt) return false;
+        entry.openTools.clear();
+        this.setState(entry, "working", null, now);
+        return false;
+      case "PreToolUse": {
+        if (!main) return false; // H8: subagent tools arrive with E04
+        const id = meta.tool_use_id;
+        if ((id !== undefined && entry.closedToolIds.has(id)) || stalePrompt) return false;
+        if (id !== undefined && meta.tool_name !== undefined) {
+          entry.openTools.set(id, { name: meta.tool_name, agentId: null, startedMono: at.mono });
+        }
+        if (meta.tool_name === "AskUserQuestion") {
+          this.setState(entry, "waiting", "question", now);
+          entry.waitOwner = MAIN_AGENT;
+          return true;
+        }
+        if (record.state === "idle") this.setState(entry, "working", null, now);
+        return false;
+      }
+      case "PostToolUse":
+      case "PostToolUseFailure":
+      case "PermissionDenied": {
+        // H9
+        const id = meta.tool_use_id;
+        if (id !== undefined) {
+          entry.openTools.delete(id);
+          entry.closedToolIds.add(id);
+        }
+        if (record.state === "waiting" && entry.waitOwner === owner) {
+          this.setState(entry, "working", null, now);
+        }
+        return false;
+      }
+      case "PermissionRequest": // H10
+        this.setState(entry, "waiting", "permission_prompt", now);
+        entry.waitOwner = owner;
+        return true;
+      case "Notification": {
+        const type = meta.notification_type;
+        if (type === "permission_prompt" && record.state !== "waiting") {
+          // H11
+          this.setState(entry, "waiting", "permission_prompt", now);
+          entry.waitOwner = owner;
+        } else if (
+          type === "idle_prompt" &&
+          (record.state === "idle" || record.state === "working")
+        ) {
+          this.setState(entry, "idle", null, now); // H12
+        }
+        return true; // H13
+      }
+      case "Stop":
+      case "StopFailure": // H14
+        if (!main) return false;
+        if (meta.prompt_id !== undefined) entry.lastStoppedPromptId = meta.prompt_id;
+        entry.openTools.clear();
+        this.setState(entry, "idle", null, now);
+        return false;
+      case "SessionStart":
+      case "SessionEnd": // H15 (state effects) arrives with story 1.7.
+        return false;
+    }
+  }
+
+  /** H1 / H3: a session first seen through a hook, live and idle, origin unknown until a row. */
+  private createFromHook(
+    sessionId: string,
+    place: NonNullable<ReturnType<Membership["admit"]>>,
+    signal: HookSignal,
+  ): RosterEntry {
+    const now = signal.at.wall;
+    const activity = deriveActivity("idle", null, null, now);
+    const record: SessionRecord = {
+      sessionId,
+      projectId: place.projectId,
+      cwd: place.cwd,
+      relativeCwd: place.relativeCwd,
+      title: null,
+      origin: "unknown",
+      kind: null,
+      state: "idle",
+      stateSince: now,
+      waitingFor: null,
+      activityKind: activity.kind,
+      activitySince: activity.since,
+      currentTool: activity.tool,
+      live: true,
+      pid: signal.pid,
+      backgroundId: null,
+      backgroundState: null,
+      holder: "none",
+      endReason: null,
+      removedAt: null,
+      firstSeenAt: now,
+      startedAt: null,
+      lastActivityAt: now,
+      lastHookAt: now,
+      updatedAt: now,
+    };
+    const entry = newEntry(record);
+    this.entries.set(sessionId, entry);
+    return entry;
+  }
+
+  /** H1 / H5: a new process runs the session: live, idle, the header PID, a clean slate. */
+  private startProcess(entry: RosterEntry, pid: number | null, now: number): void {
+    const { record } = entry;
+    record.live = true;
+    if (pid !== record.pid) {
+      record.pid = pid;
+      record.startedAt = null;
+    }
+    record.endReason = null;
+    entry.tombstone = null;
+    entry.missCount = 0;
+    entry.probeDeadCount = 0;
+    entry.openTools.clear();
+    this.setState(entry, "idle", null, now);
+  }
+
+  /** The shim's header PID is alive; an absent header counts as not alive. */
+  private pidAlive(pid: number | null): boolean {
+    return pid !== null && this.options.isAlive(pid);
   }
 
   // --- poll rows -------------------------------------------------------------------------
@@ -397,7 +665,7 @@ export class Roster {
     entry.missCount = 0;
     entry.probeDeadCount = 0;
     this.followRow(record, row);
-    this.setState(record, mapped.state, mapped.waitingFor, now);
+    this.setState(entry, mapped.state, mapped.waitingFor, now);
   }
 
   /** P4–P8: a known live session is listed. */
@@ -416,14 +684,15 @@ export class Roster {
     }
     // P6 / P7: a poll moves state only when it started after the hook grace.
     if (signal.startedAt.mono >= entry.lastStateHookMono + this.options.hookGraceMs) {
-      this.setState(record, mapped.state, mapped.waitingFor, now);
+      this.setState(entry, mapped.state, mapped.waitingFor, now);
     }
   }
 
   /** P4 fields: `pid`, background id and state follow each row; origin and title fill in. */
   private followRow(record: SessionRecord, row: AgentRow): void {
     const pid = row.pid ?? null;
-    if (pid !== record.pid) {
+    // A hook-created session (H1, H3) has no `startedAt` until its first row.
+    if (pid !== record.pid || record.startedAt === null) {
       record.pid = pid;
       record.startedAt = row.startedAt;
     }
@@ -452,32 +721,52 @@ export class Roster {
 
   // --- state -----------------------------------------------------------------------------
 
-  /** X1 / X2: the process is gone; `ended` after a clear/logout/exit end, else `asleep`. */
+  /**
+   * X1 / X2: the process is gone; `ended` after a clear/logout/exit end, else `asleep`. Its
+   * open tools and wait owner went with the process.
+   */
   private gone(entry: RosterEntry, now: number): void {
     const { record } = entry;
     record.live = false;
     entry.missCount = 0;
     entry.probeDeadCount = 0;
+    entry.openTools.clear();
     const ended = record.endReason !== null && ENDED_REASONS.has(record.endReason);
-    this.setState(record, ended ? "ended" : "asleep", null, now);
+    this.setState(entry, ended ? "ended" : "asleep", null, now);
   }
 
-  /** Sets state (moving `stateSince` and `lastActivityAt` on a change) and the activity. */
+  /**
+   * Sets state (moving `stateSince` and `lastActivityAt` on a change) and the activity.
+   * Leaving `waiting` clears `waitOwner`.
+   */
   private setState(
-    record: SessionRecord,
+    entry: RosterEntry,
     state: SessionState,
     waitingFor: string | null,
     now: number,
   ): void {
+    const { record } = entry;
     if (record.state !== state) {
       record.state = state;
       record.stateSince = now;
       record.lastActivityAt = now;
     }
+    if (state !== "waiting") entry.waitOwner = null;
     record.waitingFor = state === "waiting" ? waitingFor : null;
+    this.refreshActivity(entry, now);
+  }
+
+  /** Activity from `state` and the most recently started open main-agent tool (AD-16). */
+  private refreshActivity(entry: RosterEntry, now: number): void {
+    const { record } = entry;
+    let tool: OpenTool | null = null;
+    for (const open of entry.openTools.values()) {
+      if (open.agentId !== null) continue;
+      if (tool === null || open.startedMono >= tool.startedMono) tool = open;
+    }
     const activity = deriveActivity(
       record.state,
-      null,
+      tool?.name ?? null,
       { kind: record.activityKind, tool: record.currentTool, since: record.activitySince },
       now,
     );
@@ -528,5 +817,9 @@ function newEntry(record: SessionRecord): RosterEntry {
     probeDeadCount: 0,
     lastStateHookMono: Number.NEGATIVE_INFINITY,
     tombstone: null,
+    openTools: new Map(),
+    closedToolIds: new RecentIds(),
+    waitOwner: null,
+    lastStoppedPromptId: null,
   };
 }

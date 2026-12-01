@@ -2,6 +2,17 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-01 — Hook fast path: build-time calls (E01 story 5)
+
+- **The census and `health.lastHookAt` count admitted hooks only.** A hook whose `session_id` is unknown and whose `cwd` is under no registered root leaves no trace: no row, log line, census entry, `lastHookAt`, event or record line. Reason: AD-4, outside sessions are never stored or logged.
+- **`health.updated` carries a new `lastHookAt` at most once per 60 s** (and for the first hook after start). The snapshot always has the current value. Reason: a heartbeat per hook would fill the 2,000-event replay buffer, and the 10-minute no-hook banner only needs minute precision.
+- **A core with no valid `hook.token` creates one** (`Authorization: Bearer <43-char base64url>`, mode 0600) and keeps it across restarts; `agent-hub install` (story 1.6) reuses it. Reason: dev and end-to-end homes work without the installer.
+- **Any hook with a non-empty `session_title` sets `title`**, not only `SessionStart` (arch-epic title precedence: hook title first).
+- **Dev record mode:** with `AGENT_HUB_DEV=1` and `AGENT_HUB_HOOK_RECORD_DIR`, the ingress appends each admitted payload as a JSON line, keeping whitelisted values and replacing every other top-level value with `"<redacted>"`. `e2e/src/record-fixtures.ts` keeps `$SANDBOX` paths only. Ignored on a non-dev core.
+- **Shuffle model for reducer replays:** each hook is delivered at its fire time plus a random delay in [0, 500 ms); a synchronous `PermissionRequest` is delivered before any hook fired after it, because Claude Code waits for its answer. Under this model the recorded sequences end in the same state in any order. A fully free permutation is not order-independent (a `PermissionRequest` after its own `PostToolUse` would leave a false wait), and that cannot happen.
+- **Only the 11 E01 event names are accepted on `/hook/v1/<Event>`** (any other name gets 404). The core keeps them as a constant list, and a test keeps it equal to `packages/hook-shim/events.json`.
+- **A hook-created session gets `startedAt` from its first poll row.** H1, H3 and H5 create or revive a session without it, so P4 also fills `startedAt` while it is null. Rows X1 and X2 drop the gone process's open tools and wait owner.
+
 ## 2026-12-01 — Poll-driven roster: five build-time calls (E01 story 4)
 
 - **A session's `cwd` and `relativeCwd` are fixed at first sight**, like its `projectId` (AD-34). Later poll rows do not change them. Reason: history (story 1.9) lists sessions by their start directory, and a moving `cwd` would split one session across directories.

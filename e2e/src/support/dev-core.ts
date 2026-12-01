@@ -16,6 +16,8 @@ export interface DevCore {
   adminSock: string;
   child: ChildProcess;
   stderr(): string;
+  /** The JSON log lines the dev core mirrored to stderr so far, parsed. */
+  logs(): Array<Record<string, unknown>>;
   stop(): Promise<number | null>;
   /** Stops the core if running and removes the temp home. */
   dispose(): Promise<void>;
@@ -37,7 +39,15 @@ async function freeOffset(): Promise<number> {
   throw new Error("no free port pair");
 }
 
-export async function startDevCore(config: Record<string, unknown> = {}): Promise<DevCore> {
+export interface DevCoreOptions {
+  /** Extra environment (e.g. `AGENT_HUB_HOOK_RECORD_DIR` for record mode). */
+  env?: Record<string, string>;
+}
+
+export async function startDevCore(
+  config: Record<string, unknown> = {},
+  options: DevCoreOptions = {},
+): Promise<DevCore> {
   // Short path: a macOS Unix socket path is at most 103 bytes.
   const home = mkdtempSync(join(tmpdir(), "ah-e2e-"));
   writeFileSync(join(home, "config.json"), JSON.stringify(config));
@@ -52,6 +62,7 @@ export async function startDevCore(config: Record<string, unknown> = {}): Promis
       AGENT_HUB_HOME: home,
       AGENT_HUB_PORT_OFFSET: String(offset),
       AGENT_HUB_DEV: "1",
+      ...options.env,
     },
     stdio: ["ignore", "ignore", "pipe"],
   });
@@ -83,6 +94,15 @@ export async function startDevCore(config: Record<string, unknown> = {}): Promis
     adminSock: join(home, "admin.sock"),
     child,
     stderr: () => stderr,
+    logs: () =>
+      stderr.split("\n").flatMap((line) => {
+        if (!line.startsWith("{")) return [];
+        try {
+          return [JSON.parse(line) as Record<string, unknown>];
+        } catch {
+          return [];
+        }
+      }),
     stop,
     async dispose() {
       await stop();

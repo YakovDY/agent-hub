@@ -2,6 +2,12 @@
  * The stream-json harness (AD-36): it hosts `claude -p` sessions the way the IDE plugin does,
  * with the working directory under `<repo>/sandbox/e2e/` only and its own `--settings` file
  * (never `~/.claude/settings.json`). Session output stays in memory; nothing is written to disk.
+ *
+ * Permission prompts arrive over stdio (`--permission-prompt-tool stdio`) as
+ * `{"type":"control_request","request_id","request":{"subtype":"can_use_tool","tool_name",
+ * "input",…}}` and are answered with `{"type":"control_response","response":{"subtype":
+ * "success","request_id","response":{"behavior":"allow","updatedInput"}}}` (verified on Claude
+ * Code 2.1.333).
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -9,14 +15,35 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { assertUnderE2e, claudeBin, E2E_ROOT } from "./support/paths.ts";
 
-/** Writes the harness settings file (empty until story 1.5 points hooks at a dev home). */
-export function writeHarnessSettings(settings: Record<string, unknown> = {}): string {
+/**
+ * Writes a harness settings file (e.g. `hookSettings(devHome)`) and returns its path. `name`
+ * keeps concurrent checks from overwriting each other's file.
+ */
+export function writeHarnessSettings(
+  settings: Record<string, unknown> = {},
+  name = "settings",
+): string {
+  if (!/^[a-z0-9-]+$/.test(name)) throw new Error("settings name: lower-case words only");
   const dir = join(E2E_ROOT, ".harness");
   mkdirSync(dir, { recursive: true });
-  const path = join(dir, "settings.json");
+  const path = join(dir, `${name}.json`);
   writeFileSync(path, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });
   return path;
 }
+
+/** One `can_use_tool` control request as the harness saw it. */
+export interface PermissionPrompt {
+  requestId: string;
+  toolName: string;
+  input: Record<string, unknown>;
+  /** `Date.now()` when the request arrived. */
+  at: number;
+}
+
+/** What the harness answers to a permission prompt; `null` leaves it pending. */
+export type PermissionAnswer =
+  | { behavior: "allow"; updatedInput?: Record<string, unknown>; delayMs?: number }
+  | { behavior: "deny"; message: string; delayMs?: number };
 
 export interface HarnessOptions {
   /** Must be under `<repo>/sandbox/e2e/`. */
@@ -24,6 +51,16 @@ export interface HarnessOptions {
   settingsPath: string;
   sessionId?: string;
   claudeBin?: string;
+  /** Extra CLI arguments (e.g. `--include-hook-events`). */
+  extraArgs?: string[];
+  /** Decides each permission prompt; default: deny at once (nothing runs unasked). */
+  onPermission?: (prompt: PermissionPrompt) => PermissionAnswer | null;
+}
+
+/** A parsed stream-json line with the time it arrived. */
+export interface StreamMessage {
+  at: number;
+  message: Record<string, unknown>;
 }
 
 export class HarnessSession {
@@ -34,20 +71,36 @@ export class HarnessSession {
   readonly exited: Promise<number | null>;
   /** stream-json stdout lines, in memory only. */
   readonly lines: string[] = [];
+  /** Parsed stdout messages in arrival order. */
+  readonly messages: StreamMessage[] = [];
+  /** Permission prompts received. */
+  readonly prompts: PermissionPrompt[] = [];
+  private readonly waiters = new Set<() => void>();
+  private readonly onPermission: NonNullable<HarnessOptions["onPermission"]>;
 
-  private constructor(sessionId: string, cwd: string, child: ChildProcess) {
+  private constructor(
+    sessionId: string,
+    cwd: string,
+    child: ChildProcess,
+    onPermission: HarnessOptions["onPermission"],
+  ) {
     this.sessionId = sessionId;
     this.cwd = cwd;
     this.child = child;
+    this.onPermission =
+      onPermission ?? (() => ({ behavior: "deny", message: "denied by the e2e harness" }));
     this.exited = new Promise((resolve) => child.once("exit", (code) => resolve(code)));
     let partial = "";
     child.stdout?.setEncoding("utf8");
     child.stdout?.on("data", (chunk: string) => {
       const parts = (partial + chunk).split("\n");
       partial = parts.pop() ?? "";
-      for (const line of parts) if (line.length > 0) this.lines.push(line);
+      for (const line of parts) if (line.length > 0) this.onLine(line);
     });
     child.stderr?.resume();
+    child.stdin?.on("error", () => {
+      // The CLI exited first; nothing more to send.
+    });
   }
 
   /**
@@ -74,10 +127,11 @@ export class HarnessSession {
         sessionId,
         "--settings",
         options.settingsPath,
+        ...(options.extraArgs ?? []),
       ],
       { cwd, stdio: ["pipe", "pipe", "pipe"], env: process.env },
     );
-    return new HarnessSession(sessionId, cwd, child);
+    return new HarnessSession(sessionId, cwd, child, options.onPermission);
   }
 
   get pid(): number | undefined {
@@ -90,9 +144,37 @@ export class HarnessSession {
 
   /** Sends one stream-json user message (a model turn). */
   send(text: string): void {
-    this.child.stdin?.write(
-      `${JSON.stringify({ type: "user", message: { role: "user", content: text } })}\n`,
-    );
+    this.write({ type: "user", message: { role: "user", content: text } });
+  }
+
+  /** Resolves with the first message (already received or later) matching `predicate`. */
+  waitFor(
+    predicate: (message: Record<string, unknown>) => boolean,
+    ms: number,
+    from = 0,
+  ): Promise<StreamMessage> {
+    const find = () => this.messages.slice(from).find((m) => predicate(m.message));
+    const found = find();
+    if (found) return Promise.resolve(found);
+    return new Promise((resolve, reject) => {
+      const check = () => {
+        const hit = find();
+        if (!hit) return;
+        clearTimeout(timer);
+        this.waiters.delete(check);
+        resolve(hit);
+      };
+      const timer = setTimeout(() => {
+        this.waiters.delete(check);
+        reject(new Error(`no matching stream message within ${ms} ms`));
+      }, ms);
+      this.waiters.add(check);
+    });
+  }
+
+  /** Waits for the next `result` message after the current position. */
+  waitForResult(ms: number): Promise<StreamMessage> {
+    return this.waitFor((m) => m.type === "result", ms, this.messages.length);
   }
 
   /** Closes stdin and waits for the exit; escalates to SIGTERM, then SIGKILL. */
@@ -108,6 +190,52 @@ export class HarnessSession {
 
   kill(): void {
     if (this.running) this.child.kill("SIGKILL");
+  }
+
+  private write(message: Record<string, unknown>): void {
+    if (this.child.stdin?.writable) this.child.stdin.write(`${JSON.stringify(message)}\n`);
+  }
+
+  private onLine(line: string): void {
+    this.lines.push(line);
+    let message: Record<string, unknown>;
+    try {
+      message = JSON.parse(line) as Record<string, unknown>;
+    } catch {
+      return;
+    }
+    this.messages.push({ at: Date.now(), message });
+    if (message.type === "control_request") this.onControlRequest(message);
+    for (const waiter of [...this.waiters]) waiter();
+  }
+
+  private onControlRequest(message: Record<string, unknown>): void {
+    const requestId = String(message.request_id ?? "");
+    const request = (message.request ?? {}) as Record<string, unknown>;
+    if (request.subtype !== "can_use_tool") return;
+    const prompt: PermissionPrompt = {
+      requestId,
+      toolName: String(request.tool_name ?? ""),
+      input: (request.input ?? {}) as Record<string, unknown>,
+      at: Date.now(),
+    };
+    this.prompts.push(prompt);
+    const answer = this.onPermission(prompt);
+    if (answer !== null) this.answer(prompt, answer);
+  }
+
+  /** Answers a permission prompt (after `answer.delayMs`); for prompts left pending. */
+  answer(prompt: PermissionPrompt, answer: PermissionAnswer): void {
+    const response =
+      answer.behavior === "allow"
+        ? { behavior: "allow", updatedInput: answer.updatedInput ?? prompt.input }
+        : { behavior: "deny", message: answer.message };
+    setTimeout(() => {
+      this.write({
+        type: "control_response",
+        response: { subtype: "success", request_id: prompt.requestId, response },
+      });
+    }, answer.delayMs ?? 0);
   }
 }
 
