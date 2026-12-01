@@ -1,0 +1,260 @@
+/**
+ * agent-hub-core entry point. Boot order follows the arch-epic startup sequence; later
+ * stories slot reconcile, schedulers and the admin socket into the named steps below.
+ *
+ * Exit codes: 0 clean shutdown, 1 fatal (config, migration, bind), 75 another core,
+ * 78 store too new.
+ */
+import { chmodSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import type { Meta } from "@agent-hub/contract";
+import type { FastifyInstance } from "fastify";
+import { ulid } from "ulid";
+import { buildApi } from "./api/server.ts";
+import { type Config, ConfigError, loadConfig } from "./config.ts";
+import { readCoreInfo } from "./core-info.ts";
+import { ExitCode } from "./exit-codes.ts";
+import { boundPort, startHookGuard } from "./hook-guard.ts";
+import { CORE_PROCESS_TITLE, checkLock, type LockInfo, removeLock, writeLock } from "./lock.ts";
+import { createLogger, type Logger } from "./log.ts";
+import { type HomePaths, homePaths, readSettings, SettingsError } from "./settings.ts";
+import { type Db, openStore, StoreTooNewError, setMeta } from "./store/db.ts";
+import { MigrationError } from "./store/migrate.ts";
+import { DAILY_INTERVAL_MS, runRetention } from "./store/retention.ts";
+
+/** Thrown inside boot to end the process with a specific code after logging. */
+class BootExit extends Error {
+  readonly exitCode: ExitCode;
+  constructor(exitCode: ExitCode) {
+    super(`boot exit ${exitCode}`);
+    this.exitCode = exitCode;
+  }
+}
+
+interface Running {
+  paths: HomePaths;
+  log: Logger;
+  db: Db;
+  lock: LockInfo;
+  hookGuard: FastifyInstance;
+  api: FastifyInstance;
+  retentionTimer: NodeJS.Timeout;
+  retentionInFlight: Promise<unknown> | null;
+}
+
+function errorCode(error: unknown): string {
+  return String((error as NodeJS.ErrnoException | null)?.code ?? "unknown");
+}
+
+/** Step: state dir with mode 0700, plus `logs/` and `backup/`. */
+function prepareHome(paths: HomePaths): void {
+  mkdirSync(paths.home, { recursive: true, mode: 0o700 });
+  chmodSync(paths.home, 0o700);
+  mkdirSync(paths.logs, { recursive: true, mode: 0o700 });
+  mkdirSync(paths.backup, { recursive: true, mode: 0o700 });
+}
+
+/** Step: `hook.url`, written atomically on every start (the shim reads it per hook). */
+function writeHookUrl(paths: HomePaths, hookPort: number): void {
+  const tmp = `${paths.hookUrl}.${process.pid}.tmp`;
+  writeFileSync(tmp, `http://127.0.0.1:${hookPort}/hook/v1\n`, { mode: 0o600 });
+  renameSync(tmp, paths.hookUrl);
+}
+
+async function boot(): Promise<Running> {
+  process.title = CORE_PROCESS_TITLE;
+  process.umask(0o077);
+
+  // Step: environment settings and home.
+  let settings: ReturnType<typeof readSettings>;
+  try {
+    settings = readSettings();
+  } catch (error) {
+    if (error instanceof SettingsError) {
+      createLogger({ dir: null }).error("settings_invalid", { key: error.key });
+      throw new BootExit(ExitCode.fatal);
+    }
+    throw error;
+  }
+  const paths = homePaths(settings.home);
+  try {
+    prepareHome(paths);
+  } catch (error) {
+    createLogger({ dir: null }).error("home_unusable", { code: errorCode(error) });
+    throw new BootExit(ExitCode.fatal);
+  }
+
+  // Step: logger.
+  const log = createLogger({ dir: paths.logs, mirrorToStderr: settings.dev });
+  const info = readCoreInfo();
+
+  // Step: config (before any port is bound).
+  let config: Config;
+  let unknownKeys: string[];
+  try {
+    const loaded = loadConfig(paths.config, settings.portOffset);
+    config = loaded.config;
+    unknownKeys = loaded.unknownKeys;
+  } catch (error) {
+    if (error instanceof ConfigError) {
+      log.error("config_invalid", { key: error.keyPath });
+      throw new BootExit(ExitCode.fatal);
+    }
+    throw error;
+  }
+
+  // Step: single instance, part 1 (lock file). The loser writes nothing to the home.
+  const lockState = checkLock(paths.lock);
+  if (lockState.status === "held") {
+    log.stderrOnly("warn", "another_core_running", { pid: lockState.lock.pid });
+    throw new BootExit(ExitCode.anotherCore);
+  }
+  log.info("core_starting", {
+    pid: process.pid,
+    coreVersion: info.coreVersion,
+    staleLock: lockState.status === "stale",
+    dev: settings.dev,
+  });
+  for (const key of unknownKeys) log.warn("config_unknown_key", { key });
+
+  // Step: store (open, refuse newer, back up, migrate).
+  let db: Db;
+  try {
+    db = await openStore({ path: paths.db, backupDir: paths.backup, log });
+  } catch (error) {
+    if (error instanceof StoreTooNewError) {
+      log.error("store_too_new", {
+        userVersion: error.userVersion,
+        highestMigration: error.highestMigration,
+      });
+      throw new BootExit(ExitCode.storeTooNew);
+    }
+    if (error instanceof MigrationError) {
+      log.error("migration_failed", {
+        version: error.version,
+        code: error.sqliteCode ?? "unknown",
+      });
+      throw new BootExit(ExitCode.fatal);
+    }
+    log.error("store_open_failed", { code: errorCode(error) });
+    throw new BootExit(ExitCode.fatal);
+  }
+
+  // Step: single instance, part 2 (exclusive hook port), then lock and hook.url.
+  let hookGuard: FastifyInstance;
+  try {
+    hookGuard = await startHookGuard(config.hookPort);
+  } catch (error) {
+    db.close();
+    if (errorCode(error) === "EADDRINUSE") {
+      log.warn("hook_port_in_use", { port: config.hookPort });
+      throw new BootExit(ExitCode.anotherCore);
+    }
+    log.error("hook_bind_failed", { port: config.hookPort, code: errorCode(error) });
+    throw new BootExit(ExitCode.fatal);
+  }
+  const hookPort = boundPort(hookGuard);
+  const epoch = `ep_${ulid()}`;
+  const lock: LockInfo = { pid: process.pid, epoch, startedAt: new Date().toISOString() };
+  writeLock(paths.lock, lock);
+  writeHookUrl(paths, hookPort);
+
+  // Step: reconcile(start) arrives with story 1.7.
+
+  // Step: interface API.
+  const meta: Meta = {
+    apiVersion: 1,
+    minClientVersion: info.minClientVersion,
+    coreVersion: info.coreVersion,
+    epoch,
+  };
+  let api: FastifyInstance;
+  try {
+    api = await buildApi({ meta: () => meta, log });
+    await api.listen({ port: config.apiPort, host: "127.0.0.1" });
+  } catch (error) {
+    log.error("api_bind_failed", { port: config.apiPort, code: errorCode(error) });
+    await hookGuard.close();
+    db.close();
+    removeLock(paths.lock, lock);
+    throw new BootExit(ExitCode.fatal);
+  }
+
+  // Step: schedulers (retention now; poll, registry, wake tick, sampler in later stories).
+  const running: Running = {
+    paths,
+    log,
+    db,
+    lock,
+    hookGuard,
+    api,
+    retentionInFlight: null,
+    retentionTimer: setInterval(() => scheduleRetention(running, config), DAILY_INTERVAL_MS),
+  };
+  running.retentionTimer.unref();
+  scheduleRetention(running, config);
+
+  log.info("core_ready", { epoch, apiPort: boundPort(api), hookPort, pid: process.pid });
+  return running;
+}
+
+function scheduleRetention(running: Running, config: Config): void {
+  if (running.retentionInFlight) return;
+  running.retentionInFlight = runRetention({
+    db: running.db,
+    backupDir: running.paths.backup,
+    logsDir: running.paths.logs,
+    historyDays: config.historyDays,
+    now: Date.now,
+    log: running.log,
+  })
+    .catch((error: unknown) => running.log.error("retention_failed", { code: errorCode(error) }))
+    .finally(() => {
+      running.retentionInFlight = null;
+    });
+}
+
+/** SIGTERM/SIGINT: close listeners, record the clean stop, release the lock, exit 0. */
+async function shutdown(running: Running, signal: string): Promise<never> {
+  const { log } = running;
+  log.info("core_stopping", { signal });
+  clearInterval(running.retentionTimer);
+  let exitCode: ExitCode = ExitCode.ok;
+  try {
+    await Promise.all([running.api.close(), running.hookGuard.close()]);
+    await running.retentionInFlight;
+    setMeta(running.db, "last_clean_shutdown_at", String(Date.now()));
+    running.db.close();
+  } catch (error) {
+    log.error("shutdown_failed", { code: errorCode(error) });
+    exitCode = ExitCode.fatal;
+  }
+  removeLock(running.paths.lock, running.lock);
+  log.info("core_stopped", { exitCode });
+  process.exit(exitCode);
+}
+
+async function main(): Promise<void> {
+  let running: Running;
+  try {
+    running = await boot();
+  } catch (error) {
+    if (error instanceof BootExit) process.exit(error.exitCode);
+    createLogger({ dir: null }).error("boot_failed", { code: errorCode(error) });
+    process.exit(ExitCode.fatal);
+  }
+  let stopping = false;
+  const onSignal = (signal: string) => {
+    if (stopping) return;
+    stopping = true;
+    void shutdown(running, signal);
+  };
+  process.on("SIGTERM", () => onSignal("SIGTERM"));
+  process.on("SIGINT", () => onSignal("SIGINT"));
+  process.on("uncaughtException", (error) => {
+    running.log.error("uncaught_exception", { code: errorCode(error), name: error.name });
+    removeLock(running.paths.lock, running.lock);
+    process.exit(ExitCode.fatal);
+  });
+}
+
+await main();

@@ -1,0 +1,198 @@
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  truncateSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createLogger } from "../log.ts";
+import { type Db, openStore } from "./db.ts";
+import { RETENTION, runRetention } from "./retention.ts";
+
+const NOW = Date.parse("2026-12-20T10:00:00.000Z");
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+
+function count(db: Db, table: string): number {
+  return (db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n;
+}
+
+describe("retention job", () => {
+  let dir: string;
+  let backupDir: string;
+  let logsDir: string;
+  let db: Db;
+  const log = createLogger({ dir: null, stderr: () => {} });
+
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), "agent-hub-retention-"));
+    backupDir = join(dir, "backup");
+    logsDir = join(dir, "logs");
+    mkdirSync(backupDir);
+    mkdirSync(logsDir);
+    db = await openStore({ path: join(dir, "hub.db"), backupDir });
+  });
+  afterEach(() => {
+    if (db.isOpen) db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  function seedRows(): void {
+    db.prepare(
+      "INSERT INTO projects (id, root_path, name, color, created_at, updated_at) VALUES ('prj_1', '/p', 'p', '#46A758', 0, 0)",
+    ).run();
+    const command = db.prepare(
+      "INSERT INTO commands (command_id, name, body_hash, http_status, response_json, created_at) VALUES (?, 'x', 'h', 200, '{}', ?)",
+    );
+    command.run("cmd_old", NOW - 25 * HOUR);
+    command.run("cmd_new", NOW - 23 * HOUR);
+    const sample = db.prepare("INSERT INTO load_samples (at) VALUES (?)");
+    sample.run(NOW - 91 * DAY);
+    sample.run(NOW - 89 * DAY);
+    const fresh = db.prepare(
+      "INSERT INTO freshness_hourly (hour_start, event_type, source) VALUES (?, 'session.updated', 'poll')",
+    );
+    fresh.run(NOW - 401 * DAY);
+    fresh.run(NOW - 399 * DAY);
+    const metric = db.prepare(
+      "INSERT INTO metric_events (name, started_at) VALUES ('session.wait', ?)",
+    );
+    metric.run(NOW - 401 * DAY);
+    metric.run(NOW - 399 * DAY);
+    const session = db.prepare(
+      "INSERT INTO sessions (session_id, project_id, cwd, origin, state, state_since, activity_kind, activity_since, live, holder, first_seen_at, last_activity_at, updated_at) VALUES (?, 'prj_1', '/p', 'cli', 'asleep', 0, 'sleeping', 0, ?, 'none', 0, ?, 0)",
+    );
+    session.run("s_old_asleep", 0, NOW - 91 * DAY);
+    session.run("s_old_live", 1, NOW - 91 * DAY);
+    session.run("s_recent", 0, NOW - 89 * DAY);
+  }
+
+  it("deletes rows past each limit and keeps the rest", async () => {
+    seedRows();
+    const result = await runRetention({
+      db,
+      backupDir,
+      logsDir,
+      historyDays: 90,
+      now: () => NOW,
+      log,
+    });
+    expect(result.failedSteps).toEqual([]);
+    expect(result.deleted).toEqual({
+      commands: 1,
+      load_samples: 1,
+      freshness_hourly: 1,
+      metric_events: 1,
+      sessions: 1,
+    });
+    expect(count(db, "commands")).toBe(1);
+    expect(count(db, "load_samples")).toBe(1);
+    expect(count(db, "freshness_hourly")).toBe(1);
+    expect(count(db, "metric_events")).toBe(1);
+    const sessions = db.prepare("SELECT session_id FROM sessions ORDER BY session_id").all();
+    expect(sessions).toEqual([{ session_id: "s_old_live" }, { session_id: "s_recent" }]);
+  });
+
+  it("uses historyDays for not-live sessions", async () => {
+    seedRows();
+    await runRetention({ db, backupDir, logsDir, historyDays: 30, now: () => NOW, log });
+    expect(db.prepare("SELECT session_id FROM sessions").all()).toEqual([
+      { session_id: "s_old_live" },
+    ]);
+  });
+
+  it("writes today's backup once and keeps the 7 newest daily backups, never pre-migration ones", async () => {
+    for (let day = 1; day <= 8; day += 1) {
+      writeFileSync(join(backupDir, `hub-2026-12-${String(day).padStart(2, "0")}.db`), "old");
+    }
+    const first = await runRetention({
+      db,
+      backupDir,
+      logsDir,
+      historyDays: 90,
+      now: () => NOW,
+      log,
+    });
+    expect(first.backupWritten).toBe("hub-2026-12-20.db");
+    const files = readdirSync(backupDir).sort();
+    expect(files).toEqual([
+      "hub-2026-12-03.db",
+      "hub-2026-12-04.db",
+      "hub-2026-12-05.db",
+      "hub-2026-12-06.db",
+      "hub-2026-12-07.db",
+      "hub-2026-12-08.db",
+      "hub-2026-12-20.db",
+      "hub-pre-0001.db",
+    ]);
+    expect(statSync(join(backupDir, "hub-2026-12-20.db")).size).toBeGreaterThan(0);
+
+    const again = await runRetention({
+      db,
+      backupDir,
+      logsDir,
+      historyDays: 90,
+      now: () => NOW + HOUR,
+      log,
+    });
+    expect(again.backupWritten).toBeNull();
+  });
+
+  it("deletes logs older than 14 days and truncates launchd logs above 10 MB", async () => {
+    for (const date of ["2026-12-05", "2026-12-06", "2026-12-19"]) {
+      writeFileSync(join(logsDir, `core-${date}.jsonl`), "{}\n");
+    }
+    writeFileSync(join(logsDir, "launchd.out.log"), "");
+    truncateSync(join(logsDir, "launchd.out.log"), RETENTION.launchdLogMaxBytes + 1);
+    writeFileSync(join(logsDir, "launchd.err.log"), "small\n");
+
+    const result = await runRetention({
+      db,
+      backupDir,
+      logsDir,
+      historyDays: 90,
+      now: () => NOW,
+      log,
+    });
+    expect(result.logsRemoved).toBe(1);
+    expect(result.logsTruncated).toBe(1);
+    expect(readdirSync(logsDir).sort()).toEqual([
+      "core-2026-12-06.jsonl",
+      "core-2026-12-19.jsonl",
+      "launchd.err.log",
+      "launchd.out.log",
+    ]);
+    expect(statSync(join(logsDir, "launchd.out.log")).size).toBe(0);
+    expect(statSync(join(logsDir, "launchd.err.log")).size).toBe(6);
+  });
+
+  it("logs a failing step and carries on", async () => {
+    rmSync(logsDir, { recursive: true });
+    const lines: string[] = [];
+    const capture = createLogger({ dir: null, stderr: (line) => lines.push(line) });
+    const result = await runRetention({
+      db,
+      backupDir,
+      logsDir,
+      historyDays: 90,
+      now: () => NOW,
+      log: capture,
+    });
+    expect(result.failedSteps).toEqual(["prune_logs"]);
+    expect(result.backupWritten).toBe("hub-2026-12-20.db");
+    expect(lines.map((line) => JSON.parse(line))).toContainEqual(
+      expect.objectContaining({
+        event: "retention_step_failed",
+        step: "prune_logs",
+        code: "ENOENT",
+      }),
+    );
+    expect(existsSync(join(backupDir, "hub-2026-12-20.db"))).toBe(true);
+  });
+});

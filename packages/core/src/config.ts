@@ -1,0 +1,135 @@
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { z } from "zod";
+import { expandHome } from "./settings.ts";
+
+const port = z.number().int().min(0).max(65535);
+const ms = z.number().int().positive();
+
+const SwttchConfig = z.object({
+  enabled: z.boolean().default(true),
+  registryDir: z.string().min(1).default("~/.claude-code-gui/cli-registry"),
+});
+
+/** `config.json` (arch-epic Config). Every key is optional; defaults live here. */
+export const ConfigFile = z.object({
+  apiPort: port.default(47800),
+  hookPort: port.default(47801),
+  claudeBin: z.string().min(1).optional(),
+  pollBusyMs: ms.default(4000),
+  pollIdleMs: ms.default(15000),
+  pollDebounceMs: ms.default(300),
+  pollMinGapMs: ms.default(1000),
+  pollTimeoutMs: ms.default(4000),
+  reconcilePollTimeoutMs: ms.default(2000),
+  hookGraceMs: ms.default(1000),
+  endTombstoneMs: ms.default(10000),
+  wakeJumpMs: ms.default(30000),
+  wakeTickMs: ms.default(1000),
+  rosterWindowHours: z.number().positive().default(48),
+  historyDays: z.number().positive().default(90),
+  swttch: SwttchConfig.default({
+    enabled: true,
+    registryDir: "~/.claude-code-gui/cli-registry",
+  }),
+  allowedHosts: z.array(z.string().min(1)).default([]),
+});
+
+/** Effective config: ports include `AGENT_HUB_PORT_OFFSET`, paths are absolute. */
+export interface Config extends Omit<z.output<typeof ConfigFile>, "claudeBin"> {
+  /** Absolute path, or the bare name `claude` to be found on `PATH`. */
+  claudeBin: string;
+}
+
+export class ConfigError extends Error {
+  /** Dotted key path of the failing value; `(root)` when the file itself is unusable. */
+  readonly keyPath: string;
+  constructor(keyPath: string, message: string) {
+    super(message);
+    this.name = "ConfigError";
+    this.keyPath = keyPath;
+  }
+}
+
+export interface LoadedConfig {
+  config: Config;
+  /** Keys present in the file that this version does not know (dotted paths). */
+  unknownKeys: string[];
+}
+
+const NESTED: Record<string, z.ZodObject> = { swttch: SwttchConfig };
+
+function findUnknownKeys(raw: Record<string, unknown>): string[] {
+  const unknown: string[] = [];
+  const known = ConfigFile.shape as Record<string, unknown>;
+  for (const [key, value] of Object.entries(raw)) {
+    if (!(key in known)) {
+      unknown.push(key);
+      continue;
+    }
+    const nested = NESTED[key];
+    if (nested && typeof value === "object" && value !== null && !Array.isArray(value)) {
+      for (const sub of Object.keys(value)) {
+        if (!(sub in nested.shape)) unknown.push(`${key}.${sub}`);
+      }
+    }
+  }
+  return unknown;
+}
+
+function defaultClaudeBin(): string {
+  const local = join(homedir(), ".local", "bin", "claude");
+  return existsSync(local) ? local : "claude";
+}
+
+/** Validates a parsed `config.json` value and applies defaults and the port offset. */
+export function parseConfig(raw: unknown, portOffset: number): LoadedConfig {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    throw new ConfigError("(root)", "config.json must hold a JSON object");
+  }
+  const result = ConfigFile.safeParse(raw);
+  if (!result.success) {
+    const issue = result.error.issues[0];
+    const keyPath = issue && issue.path.length > 0 ? issue.path.join(".") : "(root)";
+    throw new ConfigError(keyPath, issue?.message ?? "invalid value");
+  }
+  const file = result.data;
+  const apiPort = file.apiPort === 0 ? 0 : file.apiPort + portOffset;
+  const hookPort = file.hookPort === 0 ? 0 : file.hookPort + portOffset;
+  if (apiPort > 65535) throw new ConfigError("apiPort", "port plus AGENT_HUB_PORT_OFFSET > 65535");
+  if (hookPort > 65535) {
+    throw new ConfigError("hookPort", "port plus AGENT_HUB_PORT_OFFSET > 65535");
+  }
+  return {
+    config: {
+      ...file,
+      apiPort,
+      hookPort,
+      claudeBin: file.claudeBin ? expandHome(file.claudeBin) : defaultClaudeBin(),
+      swttch: { ...file.swttch, registryDir: expandHome(file.swttch.registryDir) },
+    },
+    unknownKeys: findUnknownKeys(raw as Record<string, unknown>),
+  };
+}
+
+/** Reads `config.json`; a missing file means all defaults. Throws `ConfigError`. */
+export function loadConfig(path: string, portOffset: number): LoadedConfig {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return parseConfig({}, portOffset);
+    throw new ConfigError(
+      "(root)",
+      `cannot read config.json (${String((error as NodeJS.ErrnoException).code)})`,
+    );
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new ConfigError("(root)", "config.json is not valid JSON");
+  }
+  return parseConfig(raw, portOffset);
+}

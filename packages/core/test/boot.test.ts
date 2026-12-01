@@ -1,0 +1,342 @@
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer, type Server } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Database } from "node:sqlite";
+import { fileURLToPath } from "node:url";
+import { Meta } from "@agent-hub/contract";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
+const BASE_API = 47800;
+const BASE_HOOK = 47801;
+
+interface Core {
+  child: ChildProcess;
+  exit: Promise<number | null>;
+  stderr: () => string;
+}
+
+function startCore(home: string, offset: number): Core {
+  const child = spawn(process.execPath, ["--conditions=development", MAIN], {
+    env: {
+      ...process.env,
+      AGENT_HUB_HOME: home,
+      AGENT_HUB_PORT_OFFSET: String(offset),
+      AGENT_HUB_DEV: "",
+    },
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+  let stderr = "";
+  child.stderr?.on("data", (chunk) => {
+    stderr += String(chunk);
+  });
+  const exit = new Promise<number | null>((resolve) => child.on("exit", (code) => resolve(code)));
+  return { child, exit, stderr: () => stderr };
+}
+
+async function withTimeout<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`timed out: ${what}`)), ms);
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function getMeta(apiPort: number): Promise<Meta | null> {
+  try {
+    const response = await fetch(`http://127.0.0.1:${apiPort}/api/meta`);
+    return response.ok ? Meta.parse(await response.json()) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function waitForMeta(apiPort: number, core: Core, ms = 5000): Promise<Meta> {
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    if (core.child.exitCode !== null) {
+      throw new Error(`core exited ${core.child.exitCode}: ${core.stderr()}`);
+    }
+    const meta = await getMeta(apiPort);
+    if (meta) return meta;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error(`no /api/meta on ${apiPort} within ${ms} ms`);
+}
+
+function canBind(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const server = createServer();
+    server.once("error", () => resolve(false));
+    server.listen({ port, host: "127.0.0.1" }, () => server.close(() => resolve(true)));
+  });
+}
+
+/** A random non-zero offset whose API and hook ports are both free. */
+async function freeOffset(): Promise<number> {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const offset = 1000 + Math.floor(Math.random() * 5000) * 2;
+    if ((await canBind(BASE_API + offset)) && (await canBind(BASE_HOOK + offset))) return offset;
+  }
+  throw new Error("no free port pair");
+}
+
+function listeningAddresses(pid: number): string[] {
+  const out = execFileSync(
+    "/usr/sbin/lsof",
+    ["-nP", "-a", "-p", String(pid), "-iTCP", "-sTCP:LISTEN"],
+    {
+      encoding: "utf8",
+    },
+  );
+  return out
+    .split("\n")
+    .slice(1)
+    .filter(Boolean)
+    .map((line) => line.split(/\s+/).at(-2) ?? "");
+}
+
+function readLogLines(home: string): Array<Record<string, unknown>> {
+  const dir = join(home, "logs");
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((name) => name.startsWith("core-"))
+    .flatMap((name) => readFileSync(join(dir, name), "utf8").split("\n").filter(Boolean))
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+}
+
+function sha256(path: string): string {
+  return createHash("sha256").update(readFileSync(path)).digest("hex");
+}
+
+describe("agent-hub-core boot (real process)", { timeout: 30_000 }, () => {
+  let root: string;
+  let home: string;
+  let offset: number;
+  const cores: Core[] = [];
+
+  function launch(): Core {
+    const core = startCore(home, offset);
+    cores.push(core);
+    return core;
+  }
+
+  async function stop(core: Core): Promise<number | null> {
+    core.child.kill("SIGTERM");
+    return withTimeout(core.exit, 5000, "core exit after SIGTERM");
+  }
+
+  beforeEach(async () => {
+    root = mkdtempSync(join(tmpdir(), "agent-hub-boot-"));
+    home = join(root, "home");
+    offset = await freeOffset();
+  });
+
+  afterEach(async () => {
+    for (const core of cores.splice(0)) {
+      if (core.child.exitCode === null && core.child.signalCode === null) {
+        core.child.kill("SIGKILL");
+        await core.exit;
+      }
+    }
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("boots alone within 5 s on loopback with a migrated WAL store", async () => {
+    const started = Date.now();
+    const core = launch();
+    const meta = await waitForMeta(BASE_API + offset, core);
+    expect(Date.now() - started).toBeLessThanOrEqual(5000);
+
+    const corePackage = JSON.parse(
+      readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+    );
+    expect(meta).toMatchObject({
+      apiVersion: 1,
+      minClientVersion: "0.1.0",
+      coreVersion: corePackage.version,
+    });
+    expect(meta.epoch).toMatch(/^ep_[0-9A-HJKMNP-TV-Z]{26}$/);
+
+    const apiPort = BASE_API + offset;
+    const hookPort = BASE_HOOK + offset;
+    expect(readFileSync(join(home, "hook.url"), "utf8")).toBe(
+      `http://127.0.0.1:${hookPort}/hook/v1\n`,
+    );
+    expect(statSync(home).mode & 0o777).toBe(0o700);
+    expect(existsSync(join(home, "logs"))).toBe(true);
+    expect(existsSync(join(home, "backup", "hub-pre-0001.db"))).toBe(true);
+
+    const lock = JSON.parse(readFileSync(join(home, "core.lock"), "utf8"));
+    expect(lock).toEqual({ pid: core.child.pid, epoch: meta.epoch, startedAt: expect.any(String) });
+    expect(
+      execFileSync("/bin/ps", ["-o", "comm=", "-p", String(core.child.pid)], {
+        encoding: "utf8",
+      }).trim(),
+    ).toBe("agent-hub-core");
+
+    expect(listeningAddresses(core.child.pid ?? 0).sort()).toEqual(
+      [`127.0.0.1:${apiPort}`, `127.0.0.1:${hookPort}`].sort(),
+    );
+    const hook = await fetch(`http://127.0.0.1:${hookPort}/hook/v1/SessionStart`, {
+      method: "POST",
+    });
+    expect(hook.status).toBe(404);
+
+    const db = new Database(join(home, "hub.db"), { readOnly: true });
+    try {
+      expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 1 });
+      expect(db.prepare("PRAGMA journal_mode").get()).toEqual({ journal_mode: "wal" });
+      const tables = db
+        .prepare(
+          "SELECT name, strict FROM pragma_table_list WHERE schema = 'main' AND type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+        )
+        .all();
+      expect(tables).toEqual(
+        [
+          "commands",
+          "devices",
+          "freshness_hourly",
+          "load_samples",
+          "meta",
+          "metric_events",
+          "projects",
+          "sessions",
+        ].map((name) => ({ name, strict: 1 })),
+      );
+    } finally {
+      db.close();
+    }
+  });
+
+  it("refuses a second core with exit 75 while the first keeps serving", async () => {
+    const first = launch();
+    const meta = await waitForMeta(BASE_API + offset, first);
+    const lockBefore = readFileSync(join(home, "core.lock"), "utf8");
+    const hookUrlMtime = statSync(join(home, "hook.url")).mtimeMs;
+
+    const second = launch();
+    expect(await withTimeout(second.exit, 10_000, "second core exit")).toBe(75);
+    expect(second.stderr()).toContain("another_core_running");
+
+    expect(readFileSync(join(home, "core.lock"), "utf8")).toBe(lockBefore);
+    expect(statSync(join(home, "hook.url")).mtimeMs).toBe(hookUrlMtime);
+    expect(await getMeta(BASE_API + offset)).toEqual(meta);
+  });
+
+  it("exits 75 when the hook port is already bound", async () => {
+    const blocker: Server = createServer();
+    await new Promise<void>((resolve) =>
+      blocker.listen({ port: BASE_HOOK + offset, host: "127.0.0.1" }, resolve),
+    );
+    try {
+      const core = launch();
+      expect(await withTimeout(core.exit, 10_000, "core exit")).toBe(75);
+      expect(existsSync(join(home, "core.lock"))).toBe(false);
+      expect(await canBind(BASE_API + offset)).toBe(true);
+    } finally {
+      await new Promise((resolve) => blocker.close(resolve));
+    }
+  });
+
+  it("replaces a stale lock (dead PID, or alive but not agent-hub-core) and starts", async () => {
+    const dead = spawn(process.execPath, ["-e", ""]);
+    await new Promise((resolve) => dead.on("exit", resolve));
+    for (const pid of [dead.pid, process.pid]) {
+      rmSync(home, { recursive: true, force: true });
+      mkdirSync(home, { recursive: true });
+      writeFileSync(
+        join(home, "core.lock"),
+        JSON.stringify({
+          pid,
+          epoch: "ep_01J00000000000000000000000",
+          startedAt: "2026-01-01T00:00:00.000Z",
+        }),
+      );
+      const core = launch();
+      const meta = await waitForMeta(BASE_API + offset, core);
+      const lock = JSON.parse(readFileSync(join(home, "core.lock"), "utf8"));
+      expect(lock).toMatchObject({ pid: core.child.pid, epoch: meta.epoch });
+      expect(await stop(core)).toBe(0);
+    }
+  });
+
+  it("stops cleanly on SIGTERM and gets a new epoch on restart", async () => {
+    const first = launch();
+    const before = await waitForMeta(BASE_API + offset, first);
+    const stoppedAfter = Date.now();
+    expect(await stop(first)).toBe(0);
+
+    expect(existsSync(join(home, "core.lock"))).toBe(false);
+    expect(await canBind(BASE_API + offset)).toBe(true);
+    expect(await canBind(BASE_HOOK + offset)).toBe(true);
+    const db = new Database(join(home, "hub.db"), { readOnly: true });
+    try {
+      const row = db
+        .prepare("SELECT value FROM meta WHERE key = 'last_clean_shutdown_at'")
+        .get() as {
+        value: string;
+      };
+      expect(Number(row.value)).toBeGreaterThanOrEqual(stoppedAfter);
+    } finally {
+      db.close();
+    }
+
+    const second = launch();
+    const after = await waitForMeta(BASE_API + offset, second);
+    expect(after.epoch).not.toBe(before.epoch);
+
+    second.child.kill("SIGINT");
+    expect(await withTimeout(second.exit, 5000, "core exit after SIGINT")).toBe(0);
+    expect(existsSync(join(home, "core.lock"))).toBe(false);
+  });
+
+  it("exits non-zero on an invalid config.json before binding any port", async () => {
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, "config.json"), JSON.stringify({ apiPort: "x" }));
+    const core = launch();
+    const code = await withTimeout(core.exit, 10_000, "core exit");
+    expect(code).not.toBe(0);
+    expect([75, 78]).not.toContain(code);
+    expect(readLogLines(home)).toContainEqual(
+      expect.objectContaining({ event: "config_invalid", key: "apiPort" }),
+    );
+    expect(existsSync(join(home, "hook.url"))).toBe(false);
+    expect(existsSync(join(home, "hub.db"))).toBe(false);
+    expect(await canBind(BASE_API + offset)).toBe(true);
+    expect(await canBind(BASE_HOOK + offset)).toBe(true);
+  });
+
+  it("exits 78 on a store newer than the code and leaves it unchanged", async () => {
+    mkdirSync(home, { recursive: true });
+    const dbPath = join(home, "hub.db");
+    const seed = new Database(dbPath);
+    seed.exec("CREATE TABLE future (x INTEGER) STRICT; PRAGMA user_version = 99;");
+    seed.close();
+    const before = sha256(dbPath);
+
+    const core = launch();
+    expect(await withTimeout(core.exit, 10_000, "core exit")).toBe(78);
+    expect(sha256(dbPath)).toBe(before);
+    expect(readLogLines(home)).toContainEqual(
+      expect.objectContaining({ event: "store_too_new", userVersion: 99 }),
+    );
+    expect(existsSync(join(home, "core.lock"))).toBe(false);
+  });
+});

@@ -1,0 +1,160 @@
+import { existsSync, readdirSync, rmSync, statSync, truncateSync } from "node:fs";
+import { join } from "node:path";
+import { backup } from "node:sqlite";
+import type { Logger } from "../log.ts";
+import type { Db } from "./db.ts";
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+
+/** Retention limits (arch-epic Data schema and migrations; spine operational envelope). */
+export const RETENTION = {
+  commandsMs: 24 * HOUR,
+  loadSamplesMs: 90 * DAY,
+  freshnessMs: 400 * DAY,
+  metricEventsMs: 400 * DAY,
+  dailyBackupsKept: 7,
+  logsMs: 14 * DAY,
+  launchdLogMaxBytes: 10 * 1024 * 1024,
+} as const;
+
+export const DAILY_INTERVAL_MS = DAY;
+
+export interface RetentionOptions {
+  db: Db;
+  backupDir: string;
+  logsDir: string;
+  historyDays: number;
+  now: () => number;
+  log: Logger;
+}
+
+export interface RetentionResult {
+  deleted: Record<string, number>;
+  backupWritten: string | null;
+  backupsRemoved: number;
+  logsRemoved: number;
+  logsTruncated: number;
+  failedSteps: string[];
+}
+
+function utcDate(at: number): string {
+  return new Date(at).toISOString().slice(0, 10);
+}
+
+const DAILY_BACKUP = /^hub-(\d{4}-\d{2}-\d{2})\.db$/;
+const CORE_LOG = /^core-(\d{4}-\d{2}-\d{2})\.jsonl$/;
+
+/**
+ * The daily job (also run once at start). Each step runs on its own: a failing step is
+ * logged by name and code and never stops the others or the core.
+ */
+export async function runRetention(options: RetentionOptions): Promise<RetentionResult> {
+  const { db, log } = options;
+  const now = options.now();
+  const result: RetentionResult = {
+    deleted: {},
+    backupWritten: null,
+    backupsRemoved: 0,
+    logsRemoved: 0,
+    logsTruncated: 0,
+    failedSteps: [],
+  };
+
+  async function step(name: string, fn: () => void | Promise<void>): Promise<void> {
+    try {
+      await fn();
+    } catch (error) {
+      result.failedSteps.push(name);
+      const code = (error as NodeJS.ErrnoException).code;
+      log.error("retention_step_failed", { step: name, code: code ?? "unknown" });
+    }
+  }
+
+  await step("delete_rows", () => {
+    const deletes: Array<[string, string, number]> = [
+      ["commands", "DELETE FROM commands WHERE created_at < ?", now - RETENTION.commandsMs],
+      ["load_samples", "DELETE FROM load_samples WHERE at < ?", now - RETENTION.loadSamplesMs],
+      [
+        "freshness_hourly",
+        "DELETE FROM freshness_hourly WHERE hour_start < ?",
+        now - RETENTION.freshnessMs,
+      ],
+      [
+        "metric_events",
+        "DELETE FROM metric_events WHERE started_at < ?",
+        now - RETENTION.metricEventsMs,
+      ],
+      [
+        "sessions",
+        "DELETE FROM sessions WHERE live = 0 AND last_activity_at < ?",
+        now - options.historyDays * DAY,
+      ],
+    ];
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      for (const [table, sql, cutoff] of deletes) {
+        result.deleted[table] = Number(db.prepare(sql).run(cutoff).changes);
+      }
+      db.exec("COMMIT");
+    } catch (error) {
+      if (db.isTransaction) db.exec("ROLLBACK");
+      result.deleted = {};
+      throw error;
+    }
+  });
+
+  await step("daily_backup", async () => {
+    const name = `hub-${utcDate(now)}.db`;
+    const path = join(options.backupDir, name);
+    if (existsSync(path)) return;
+    await backup(db, path);
+    result.backupWritten = name;
+  });
+
+  await step("prune_backups", () => {
+    const daily = readdirSync(options.backupDir)
+      .filter((name) => DAILY_BACKUP.test(name))
+      .sort()
+      .reverse();
+    for (const name of daily.slice(RETENTION.dailyBackupsKept)) {
+      rmSync(join(options.backupDir, name), { force: true });
+      result.backupsRemoved += 1;
+    }
+  });
+
+  await step("prune_logs", () => {
+    const cutoff = utcDate(now - RETENTION.logsMs);
+    for (const name of readdirSync(options.logsDir)) {
+      const date = CORE_LOG.exec(name)?.[1];
+      if (date !== undefined && date < cutoff) {
+        rmSync(join(options.logsDir, name), { force: true });
+        result.logsRemoved += 1;
+      }
+    }
+  });
+
+  await step("truncate_launchd_logs", () => {
+    for (const name of ["launchd.out.log", "launchd.err.log"]) {
+      const path = join(options.logsDir, name);
+      if (existsSync(path) && statSync(path).size > RETENTION.launchdLogMaxBytes) {
+        truncateSync(path, 0);
+        result.logsTruncated += 1;
+      }
+    }
+  });
+
+  log.info("retention_done", {
+    commands: result.deleted.commands,
+    loadSamples: result.deleted.load_samples,
+    freshnessHourly: result.deleted.freshness_hourly,
+    metricEvents: result.deleted.metric_events,
+    sessions: result.deleted.sessions,
+    backupWritten: result.backupWritten !== null,
+    backupsRemoved: result.backupsRemoved,
+    logsRemoved: result.logsRemoved,
+    logsTruncated: result.logsTruncated,
+    failedSteps: result.failedSteps.length,
+  });
+  return result;
+}

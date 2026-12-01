@@ -1,0 +1,65 @@
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+
+/** Process-level settings from the environment (never from `config.json`). */
+export interface Settings {
+  /** State dir: `AGENT_HUB_HOME`, default `~/.agent-hub`. */
+  home: string;
+  /** Added to both configured ports: `AGENT_HUB_PORT_OFFSET`, default 0. */
+  portOffset: number;
+  /** `AGENT_HUB_DEV=1`: dev-only behaviour (e.g. debug routes in later stories). */
+  dev: boolean;
+}
+
+export class SettingsError extends Error {
+  readonly key: string;
+  constructor(key: string, message: string) {
+    super(message);
+    this.name = "SettingsError";
+    this.key = key;
+  }
+}
+
+export interface HomePaths {
+  home: string;
+  config: string;
+  lock: string;
+  hookUrl: string;
+  db: string;
+  logs: string;
+  backup: string;
+}
+
+export function expandHome(path: string): string {
+  if (path === "~") return homedir();
+  if (path.startsWith("~/")) return join(homedir(), path.slice(2));
+  return path;
+}
+
+export function readSettings(env: NodeJS.ProcessEnv = process.env): Settings {
+  const rawHome = env.AGENT_HUB_HOME;
+  const home = resolve(expandHome(rawHome && rawHome.length > 0 ? rawHome : "~/.agent-hub"));
+
+  const rawOffset = env.AGENT_HUB_PORT_OFFSET;
+  let portOffset = 0;
+  if (rawOffset !== undefined && rawOffset !== "") {
+    if (!/^\d+$/.test(rawOffset) || Number(rawOffset) > 65535) {
+      throw new SettingsError("AGENT_HUB_PORT_OFFSET", "must be an integer from 0 to 65535");
+    }
+    portOffset = Number(rawOffset);
+  }
+
+  return { home, portOffset, dev: env.AGENT_HUB_DEV === "1" };
+}
+
+export function homePaths(home: string): HomePaths {
+  return {
+    home,
+    config: join(home, "config.json"),
+    lock: join(home, "core.lock"),
+    hookUrl: join(home, "hook.url"),
+    db: join(home, "hub.db"),
+    logs: join(home, "logs"),
+    backup: join(home, "backup"),
+  };
+}

@@ -1,0 +1,14 @@
+{
+  "name": "@agent-hub/cli",
+  "version": "0.1.0",
+  "private": true,
+  "description": "agent-hub command line (install, uninstall, pair, doctor, status). Skeleton until later E01 stories.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "development": "./src/main.ts",
+      "types": "./dist/main.d.ts",
+      "default": "./dist/main.js"
+    }
+  }
+}
