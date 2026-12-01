@@ -19,6 +19,19 @@ Newest first. Each entry: date, decision, reason. Supersede an entry by adding a
 - **Process-tree CPU** (for E04) is one `ps -A -o pid=,ppid=,time=` after each 10 s probe tick, summed over each live session's PID and its descendants, kept only in the probe's memory (`treeCpuMs(pid)`). A `ps` failure keeps the previous sample.
 - **Tests never read the real registry:** spawned and dev cores in tests point `swttch.registryDir` at a temp dir, and `AGENT_HUB_TEST_PORT_OFFSETS="<min>-<max>"` keeps parallel runs to disjoint port ranges.
 
+## 2026-12-01 — Installer: build-time calls (E01 story 6)
+
+- **The installed hook command passes the state dir as the shim's third argument:** `<stateDir>/bin/agent-hub-hook <Event> <maxTimeSec> <stateDir>`, unlike the arch-epic sample (two arguments). Reason: the shim's fallback `$HOME/.agent-hub` follows the hooked `claude` process's `HOME` and ignores `AGENT_HUB_HOME`, while the core under launchd uses the plist's `AGENT_HUB_HOME`; the explicit argument keeps both on one home, and lets the criterion-9 test run a real-`HOME` `claude` against a temp install. Arguments are shell-quoted only when they need it.
+- **A group is ours when every hook's `command` starts with the shim path (plain or single-quoted) followed by a space or the end.** A longer file name sharing the prefix (`agent-hub-hook-x`) is not ours. Reason: C4, never remove a foreign hook.
+- **`AGENT_HUB_PORT_OFFSET` goes into the plist only when non-zero**, so the launched core and the install's `/api/meta` wait use the same ports.
+- **The manifest adds `claudeDirCreated`** (additive): uninstall removes `~/.claude` again when install created it and it is empty, so an absent `~/.claude` stays absent. A re-install whose current settings hash equals the manifest's `postSha256` carries forward `preSha256`, `backupPath`, `settingsWasAbsent` and `claudeDirCreated`; every run with an existing file still writes its own backup. `version` is the CLI package version.
+- **Exact restore needs a backup without an `agent-hub` group**; otherwise uninstall strips semantically. Install-time strip keeps an emptied event array or `hooks` object in place (byte-identical re-runs); uninstall drops only containers its own removal emptied.
+- **The CLI mirrors three config keys** (`apiPort`, `hookPort`, `claudeBin`, with the core's defaults and the port offset) instead of importing the core, which would pull Fastify into the CLI. `claudeBin` is resolved to an absolute path (`~/.local/bin/claude`, else `PATH`) so the plist's `PATH` can name its directory.
+- **Preflight passes a port held by a process whose `/api/meta` parses as `Meta`** (our core); a symlink at `~/.local/bin/agent-hub` is replaced, a regular file there fails preflight. A dangling symlinked `settings.json` fails preflight.
+- **`launchctl bootstrap` is tried up to 3 times, 1 s apart**, since a service still going down after `bootout` can refuse it once. A failed bootstrap or a core that does not answer `/api/meta` within 10 s exits 1, names `logs/launchd.err.log` and leaves the installed files in place.
+- **Uninstall removes the state dir only when it holds an agent-hub file** and is neither the home folder nor above it, guarding a mistaken `AGENT_HUB_HOME`. The `~/.local/bin/agent-hub` link is removed only when it points to this checkout's CLI.
+- **Tests inject every system call through an `InstallContext`** (paths from `HOME`/`AGENT_HUB_HOME`, `launchctl`, node version and path, the built core), never through production environment variables.
+
 ## 2026-12-01 — User approvals during the E01 build
 
 - **Story 1.6 (installer) approved** by the user at its plan checkpoint, as written.
