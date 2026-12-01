@@ -2,6 +2,19 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-01 — Recovery: build-time calls (E01 story 7)
+
+- **Boot order:** store → hook ingress (hooks apply from here) → lock and `hook.url` → `reconcile(start)` → API and `admin.sock` → schedulers (retention, registry, poll, probe, wake tick). The registry, poller and probe are created before the reconcile and started after the API binds, so the first snapshot already reflects the reconcile and `Snapshot.core.reconciledAt` is its end time.
+- **The registry is scanned before the reconcile poll** (the arch lists poll, then rescan). Rows apply after both anyway; scanning first lets P1 give `origin=plugin` on the reconcile poll instead of one signal later. The scan reads files only (its `capabilities` call stays fire-and-forget).
+- **Reconcile steps and budget:** hold the event bus → registry rescan cut at `min(500 ms, remaining budget)` (`reconcile_step_timeout {step: "registry"}`) → `pollNow(reconcilePollTimeoutMs)`, on failure once more 300 ms later, each timeout capped by the remaining 5 s budget → probe tick → close waits (empty until story 1.10) → `reconciledAt` → release with `resync {reason: "reconcile"}`. A throwing step is logged by name and the bus is always released. Runs are single-flight: a wake during a run queues exactly one more run.
+- **Held frames:** while a reconcile runs, events are numbered and kept in the ring buffer (replayable) but sent to no socket; at the end each socket gets one `resync {reason: "reconcile"}`. A socket that authenticates meanwhile gets `ready` and its replay as usual, then the resync.
+- **`pollNow`** kills an in-flight poll child (its result is ignored), runs one poll through the normal delivery path (a failure counts towards `agentsPoll=failing`) and resets the cadence from its start; `start()` after it waits for the normal cadence instead of polling at once.
+- **X1 is unchanged:** a successful reconcile poll already makes a missing stored live session with a dead PID gone at once; with a live PID it keeps the two-miss rule.
+- **H15 reasons:** a `reason` outside the contract's closed `EndReason` enum, or none, is stored as `other` (asleep). The tombstone PID is the session's PID, else the hook's header PID; a tombstone with no PID still guards H4, and P2 matches only an equal numeric row PID.
+- **Wake:** a 1 s tick compares Δwall with Δmonotonic; a gap above 30 s starts `reconcile(wake)`. `POST /admin/v1/debug/clock-jump {ms}` (integer 1…86 400 000; 202 `{}`) exists only with `AGENT_HUB_DEV=1` (404 otherwise) and adds `ms` to a wall offset that only the detector reads, so it drives the real detection path.
+- **OQ-E01-2 (partly answered):** a harness session (the plugin's role) parked by closing stdin sends `SessionEnd` with `reason: "other"` (recorded in `fixtures/claude-2.1.333/hooks.json` and seen live in the recovery check); the Swttch plugin's own parking value is still unrecorded. Any value outside the ended set maps to asleep.
+- **Harness facts on Claude Code 2.1.333:** `--resume <id>` in `-p` stream-json mode keeps the session id and runs under a new PID, but only for a session that had at least one turn (one that never had a turn exits with `error_during_execution`). A standalone `sleep 45` in Bash is blocked ("use run_in_background"), so the recovery check's long-running turn uses a `python3` wait allowed by an exact rule.
+
 ## 2026-12-01 — User answers to E03 questions
 
 - **Desktop alerts with every hub window closed (OQ-E03-2): option (a).** E03 shows no alert then; desktop notifications come only while the hub's Mac interface runs (AD-57). Revisit in E06 together with push. Reason: an alert with no hub window needs a push service or a core-side notifier, which E06 owns.

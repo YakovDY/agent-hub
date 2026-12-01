@@ -50,6 +50,13 @@ export interface HarnessOptions {
   cwd: string;
   settingsPath: string;
   sessionId?: string;
+  /**
+   * Resumes this session id (`--resume <id>`) instead of starting a new one with
+   * `--session-id`; `sessionId` is ignored then.
+   */
+  resume?: string;
+  /** Adds `--replay-user-messages`: the CLI echoes each user message it received on stdout. */
+  replayUserMessages?: boolean;
   claudeBin?: string;
   /** Extra CLI arguments (e.g. `--include-hook-events`). */
   extraArgs?: string[];
@@ -75,6 +82,8 @@ export class HarnessSession {
   readonly messages: StreamMessage[] = [];
   /** Permission prompts received. */
   readonly prompts: PermissionPrompt[] = [];
+  /** The text of every user message this harness wrote to the session, in order. */
+  readonly sent: string[] = [];
   private readonly waiters = new Set<() => void>();
   private readonly onPermission: NonNullable<HarnessOptions["onPermission"]>;
 
@@ -105,11 +114,12 @@ export class HarnessSession {
 
   /**
    * Starts an idle session: `claude -p` in stream-json mode with stdin kept open. No message
-   * is sent, so no model turn runs until `send` is called.
+   * is sent, so no model turn runs until `send` is called. With `resume`, the parked session
+   * of that id is resumed under a new process.
    */
   static start(options: HarnessOptions): HarnessSession {
     const cwd = assertUnderE2e(options.cwd);
-    const sessionId = options.sessionId ?? randomUUID();
+    const sessionId = options.resume ?? options.sessionId ?? randomUUID();
     const child = spawn(
       options.claudeBin ?? claudeBin(),
       [
@@ -123,10 +133,10 @@ export class HarnessSession {
         "stdio",
         "--permission-mode",
         "default",
-        "--session-id",
-        sessionId,
+        ...(options.resume === undefined ? ["--session-id", sessionId] : ["--resume", sessionId]),
         "--settings",
         options.settingsPath,
+        ...(options.replayUserMessages ? ["--replay-user-messages"] : []),
         ...(options.extraArgs ?? []),
       ],
       { cwd, stdio: ["pipe", "pipe", "pipe"], env: process.env },
@@ -142,8 +152,9 @@ export class HarnessSession {
     return this.child.exitCode === null && this.child.signalCode === null;
   }
 
-  /** Sends one stream-json user message (a model turn). */
+  /** Sends one stream-json user message (a model turn) and records its text in `sent`. */
   send(text: string): void {
+    this.sent.push(text);
     this.write({ type: "user", message: { role: "user", content: text } });
   }
 

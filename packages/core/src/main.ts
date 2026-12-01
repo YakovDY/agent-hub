@@ -1,13 +1,14 @@
 /**
- * agent-hub-core entry point. Boot order follows the arch-epic startup sequence; later
- * stories slot reconcile and schedulers into the named steps below.
+ * agent-hub-core entry point. Boot order follows the arch-epic startup sequence: store →
+ * hook ingress (hooks apply from here) → `reconcile(start)` → API and admin socket →
+ * schedulers and the wake tick, so the first snapshot served already reflects the reconcile.
  *
  * Exit codes: 0 clean shutdown, 1 fatal (config, migration, bind), 75 another core,
  * 78 store too new.
  */
 import { chmodSync, lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import type { Meta } from "@agent-hub/contract";
+import { type Meta, toTime } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
 import { ulid } from "ulid";
 import { AgentsPoller, runAgentsJson } from "./adapters/agents-poller/poller.ts";
@@ -24,16 +25,19 @@ import { type Config, ConfigError, loadConfig } from "./config.ts";
 import { readCoreInfo } from "./core-info.ts";
 import { Roster } from "./domain/roster.ts";
 import { applyAndCommit, type RosterSink } from "./domain/roster-sink.ts";
+import { systemClock } from "./domain/signals.ts";
 import { EventBus } from "./events/bus.ts";
 import { ExitCode } from "./exit-codes.ts";
 import { CORE_PROCESS_TITLE, checkLock, type LockInfo, removeLock, writeLock } from "./lock.ts";
 import { createLogger, type Logger } from "./log.ts";
+import { Reconciler } from "./reconcile.ts";
 import { type HomePaths, homePaths, readSettings, SettingsError } from "./settings.ts";
 import { type Db, openStore, StoreTooNewError, setMeta } from "./store/db.ts";
 import { MigrationError } from "./store/migrate.ts";
 import { listProjects } from "./store/projects.ts";
 import { RETENTION_INTERVAL_MS, runRetention } from "./store/retention.ts";
 import { loadSessions } from "./store/sessions.ts";
+import { WakeDetector } from "./wake.ts";
 
 /** Thrown inside boot to end the process with a specific code after logging. */
 class BootExit extends Error {
@@ -58,6 +62,8 @@ interface Running {
   poller: AgentsPoller;
   probe: ProcessProbe;
   registry: SwttchRegistry;
+  reconciler: Reconciler;
+  wake: WakeDetector;
 }
 
 function errorCode(error: unknown): string {
@@ -191,6 +197,7 @@ async function boot(): Promise<Running> {
     isAlive,
     hookGraceMs: config.hookGraceMs,
     rosterWindowMs,
+    endTombstoneMs: config.endTombstoneMs,
     log,
   });
   try {
@@ -220,8 +227,8 @@ async function boot(): Promise<Running> {
     log.info("hook_record_mode", { on: true });
   }
 
-  // The roster sink: hooks, polls and probes apply through it. The poller is created with
-  // the schedulers below; until then a "poll soon" has nothing to bring forward.
+  // The roster sink: hooks, polls and probes apply through it. The poller is created after the
+  // hook ingress; until it starts, a "poll soon" has nothing to bring forward.
   let poller: AgentsPoller | null = null;
   const sink: RosterSink = {
     roster,
@@ -258,7 +265,69 @@ async function boot(): Promise<Running> {
   writeLock(paths.lock, lock);
   writeHookUrl(paths, hookPort);
 
-  // Step: reconcile(start) arrives with story 1.7.
+  // Step: sources. Created now so the reconcile can drive them; their schedulers start after
+  // the API and admin socket are up. A registry rescan and `pollNow` both work before `start`.
+  const registry = new SwttchRegistry({
+    enabled: config.swttch.enabled,
+    dir: config.swttch.registryDir,
+    roots,
+    onSignal: (signal) => applyAndCommit(sink, signal),
+    onCapabilities: (backends) => {
+      try {
+        setMeta(db, "swttch_capabilities", JSON.stringify({ backends }));
+      } catch (error) {
+        log.error("swttch_capabilities_store_failed", { code: errorCode(error) });
+      }
+    },
+    log,
+  });
+  const agentsPoller = new AgentsPoller({
+    run: (timeoutMs) => runAgentsJson(config.claudeBin, timeoutMs),
+    timeoutMs: config.pollTimeoutMs,
+    hasProjects: () => roots().length > 0,
+    anyBusy: () => roster.anyBusy(),
+    busyMs: config.pollBusyMs,
+    idleMs: config.pollIdleMs,
+    debounceMs: config.pollDebounceMs,
+    minGapMs: config.pollMinGapMs,
+    onSignal: (signal) => applyAndCommit(sink, signal),
+    log,
+  });
+  poller = agentsPoller;
+  const probe = new ProcessProbe({
+    livePids: () => roster.livePids(),
+    onSignal: (signal) => applyAndCommit(sink, signal),
+    onError: (error) =>
+      log.error("probe_apply_failed", { name: error instanceof Error ? error.name : "unknown" }),
+    log,
+  });
+  const reconciler = new Reconciler({
+    bus,
+    pollNow: (timeoutMs) => agentsPoller.pollNow(timeoutMs),
+    rescanRegistry: () => registry.rescan(),
+    probeTick: () => probe.tick(),
+    hasProjects: () => roots().length > 0,
+    clock: systemClock,
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    log,
+    pollTimeoutMs: config.reconcilePollTimeoutMs,
+  });
+  const wake = new WakeDetector({
+    jumpMs: config.wakeJumpMs,
+    tickMs: config.wakeTickMs,
+    onWake: () => void reconciler.run("wake"),
+    log,
+  });
+  const stopSources = () => {
+    wake.stop();
+    reconciler.stop();
+    agentsPoller.stop();
+    probe.stop();
+    registry.stop();
+  };
+
+  // Step: reconcile(start), before the API binds: the first snapshot already reflects it.
+  await reconciler.run("start");
 
   // Step: auth state (memory only: codes, nonces, tokens, sockets).
   const auth = createAuthState({ db, bus, log });
@@ -282,11 +351,12 @@ async function boot(): Promise<Running> {
       apiPort: () => apiPort,
       allowedHosts: config.allowedHosts,
       projects: { homeDir: homedir(), rosterWindowMs },
-      // Until reconcile arrives (story 1.7) the start is the last reconcile.
+      // Set by `reconcile(start)` above, before this API binds; later wake reconciles move it.
       snapshotCore: () => ({
         version: info.coreVersion,
         startedAt: lock.startedAt,
-        reconciledAt: lock.startedAt,
+        reconciledAt:
+          reconciler.reconciledAt === null ? lock.startedAt : toTime(reconciler.reconciledAt),
       }),
       health: () => roster.health,
       roster,
@@ -295,6 +365,7 @@ async function boot(): Promise<Running> {
     apiPort = boundPort(api);
   } catch (error) {
     log.error("api_bind_failed", { port: config.apiPort, code: errorCode(error) });
+    stopSources();
     await api?.close();
     await hookIngress.close();
     db.close();
@@ -310,11 +381,14 @@ async function boot(): Promise<Running> {
     hookPort: () => hookPort,
     pid: process.pid,
     startedAt: lock.startedAt,
+    dev: settings.dev,
+    onClockJump: (ms) => wake.injectJump(ms),
   });
   try {
     await listenAdmin(admin, paths.adminSock);
   } catch (error) {
     log.error("admin_bind_failed", { code: errorCode(error) });
+    stopSources();
     await admin.close();
     removeSocketFile(paths.adminSock);
     await api.close();
@@ -324,40 +398,8 @@ async function boot(): Promise<Running> {
     throw new BootExit(ExitCode.fatal);
   }
 
-  // Step: schedulers (retention, Swttch registry, agents poll, process probe; wake tick and
-  // sampler in later stories). The registry starts first so a first poll can already see it.
-  const registry = new SwttchRegistry({
-    enabled: config.swttch.enabled,
-    dir: config.swttch.registryDir,
-    roots,
-    onSignal: (signal) => applyAndCommit(sink, signal),
-    onCapabilities: (backends) => {
-      try {
-        setMeta(db, "swttch_capabilities", JSON.stringify({ backends }));
-      } catch (error) {
-        log.error("swttch_capabilities_store_failed", { code: errorCode(error) });
-      }
-    },
-    log,
-  });
-  poller = new AgentsPoller({
-    run: () => runAgentsJson(config.claudeBin, config.pollTimeoutMs),
-    hasProjects: () => roots().length > 0,
-    anyBusy: () => roster.anyBusy(),
-    busyMs: config.pollBusyMs,
-    idleMs: config.pollIdleMs,
-    debounceMs: config.pollDebounceMs,
-    minGapMs: config.pollMinGapMs,
-    onSignal: (signal) => applyAndCommit(sink, signal),
-    log,
-  });
-  const probe = new ProcessProbe({
-    livePids: () => roster.livePids(),
-    onSignal: (signal) => applyAndCommit(sink, signal),
-    onError: (error) =>
-      log.error("probe_apply_failed", { name: error instanceof Error ? error.name : "unknown" }),
-    log,
-  });
+  // Step: schedulers (retention, Swttch registry, agents poll, process probe, wake tick; the
+  // sampler in a later story). The poll continues at its cadence from the reconcile's poll.
   const running: Running = {
     paths,
     log,
@@ -369,15 +411,18 @@ async function boot(): Promise<Running> {
     auth,
     retentionInFlight: null,
     retentionTimer: setInterval(() => scheduleRetention(running, config), RETENTION_INTERVAL_MS),
-    poller,
+    poller: agentsPoller,
     probe,
     registry,
+    reconciler,
+    wake,
   };
   running.retentionTimer.unref();
   scheduleRetention(running, config);
   registry.start();
-  poller.start();
+  agentsPoller.start();
   probe.start();
+  wake.start();
 
   log.info("core_ready", { epoch, apiPort, hookPort, pid: process.pid });
   return running;
@@ -407,6 +452,8 @@ async function shutdown(running: Running, signal: string): Promise<never> {
   const { log } = running;
   log.info("core_stopping", { signal });
   clearInterval(running.retentionTimer);
+  running.wake.stop();
+  running.reconciler.stop();
   // Stops scheduling and kills an in-flight `agents --json` child; no signal applies after.
   running.poller.stop();
   running.probe.stop();

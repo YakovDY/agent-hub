@@ -512,16 +512,16 @@ describe("roster reducer: hook path", () => {
       expect(h.record().state).toBe("working");
     });
 
-    it("SessionEnd only touches lastActivityAt and lastHookAt until story 1.7", () => {
-      h.hook("UserPromptSubmit", { prompt_id: "p1" });
-      const before = { ...h.record() };
+    it("SessionEnd never sets the title (its H15 effects are in roster-end.test.ts)", () => {
+      h.hook("UserPromptSubmit", { prompt_id: "p1", session_title: "Refactor" });
       h.advance(500);
       h.hook("SessionEnd", { reason: "prompt_input_exit", session_title: "Not a title" });
-      expect(h.record()).toEqual({
-        ...before,
+      expect(h.record()).toMatchObject({
+        title: "Refactor",
+        live: false,
+        state: "ended",
         lastActivityAt: h.clock.wall - 10,
         lastHookAt: h.clock.wall - 10,
-        updatedAt: h.clock.wall - 10,
       });
     });
 
@@ -817,13 +817,13 @@ describe("recorded hook fixtures (claude-2.1.333)", () => {
         replayInOrder(fixtureRoster(), sequence.sessionId, cwd, hooks),
         sequence.sessionId,
       );
-      expect(inOrder).toEqual({
-        state: "idle",
-        waitingFor: null,
-        live: true,
-        kind: "idle",
-        tool: null,
-      });
+      // Each recording ends with the harness closing stdin: `SessionEnd(other)` (H15, OQ-E01-2).
+      const parked = hooks.at(-1)?.event === "SessionEnd";
+      expect(inOrder).toEqual(
+        parked
+          ? { state: "asleep", waitingFor: null, live: false, kind: "sleeping", tool: null }
+          : { state: "idle", waitingFor: null, live: true, kind: "idle", tool: null },
+      );
       for (let seed = 1; seed <= 300; seed += 1) {
         const roster = replayShuffled(
           fixtureRoster(),

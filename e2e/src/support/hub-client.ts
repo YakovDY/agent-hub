@@ -57,11 +57,63 @@ export interface HttpAnswer {
   body: unknown;
 }
 
+/**
+ * One request over the admin socket with an optional JSON body; any status resolves (e.g.
+ * `POST /admin/v1/debug/clock-jump {ms}` → 202 in dev, 404 otherwise).
+ */
+export function adminRequest(
+  socketPath: string,
+  method: "GET" | "POST",
+  path: string,
+  body?: unknown,
+): Promise<HttpAnswer> {
+  return new Promise((resolve, reject) => {
+    const headers: Record<string, string> =
+      body === undefined ? {} : { "content-type": "application/json" };
+    const req = httpRequest({ socketPath, method, path, headers }, (response) => {
+      let text = "";
+      response.setEncoding("utf8");
+      response.on("data", (chunk: string) => {
+        text += chunk;
+      });
+      response.on("end", () => {
+        let parsed: unknown = text;
+        try {
+          parsed = JSON.parse(text);
+        } catch {
+          // not JSON
+        }
+        resolve({ status: response.statusCode ?? 0, body: parsed });
+      });
+    });
+    req.on("error", reject);
+    req.end(body === undefined ? undefined : JSON.stringify(body));
+  });
+}
+
+/** A control frame from the core (`ready`, `resync`; heartbeats are not kept). */
+export interface ControlFrameSeen {
+  op: string;
+  epoch?: string;
+  seq?: number;
+  reason?: string;
+  replayed?: number;
+  /** `Date.now()` when it arrived. */
+  at: number;
+}
+
 export interface EventStream {
   /** Every event envelope received, in order. */
   events: EventEnvelope[];
   /** `Date.now()` when each of `events` arrived (same index). */
   receivedAt: number[];
+  /** Every `ready` and `resync` control frame received, in order. */
+  controls: ControlFrameSeen[];
+  /** Resolves with the first control frame (already received or later) matching `predicate`. */
+  waitForControl(
+    predicate: (frame: ControlFrameSeen) => boolean,
+    ms: number,
+  ): Promise<ControlFrameSeen>;
   /** Resolves with the first event (already received or later) matching `predicate`. */
   waitFor(predicate: (event: EventEnvelope) => boolean, ms: number): Promise<EventEnvelope>;
   close(): void;
@@ -149,6 +201,8 @@ export class HubClient {
     const ws = new WebSocket(url);
     const events: EventEnvelope[] = [];
     const receivedAt: number[] = [];
+    const controls: ControlFrameSeen[] = [];
+    const controlWaiters = new Set<() => void>();
     const waiters = new Set<{
       predicate: (e: EventEnvelope) => boolean;
       done: (e: EventEnvelope) => void;
@@ -159,8 +213,12 @@ export class HubClient {
     });
     ws.addEventListener("message", (message) => {
       const frame = JSON.parse(String(message.data)) as { op?: string };
-      if (frame.op === "ready") resolveReady();
       if (frame.op === "ping") ws.send(JSON.stringify({ op: "pong" }));
+      if (frame.op === "ready" || frame.op === "resync") {
+        controls.push({ ...(frame as Omit<ControlFrameSeen, "at">), at: Date.now() });
+        for (const waiter of [...controlWaiters]) waiter();
+      }
+      if (frame.op === "ready") resolveReady();
       if (frame.op !== undefined) return;
       const event = EventEnvelope.parse(frame);
       events.push(event);
@@ -176,6 +234,24 @@ export class HubClient {
     return {
       events,
       receivedAt,
+      controls,
+      waitForControl(predicate, ms) {
+        return new Promise((resolve, reject) => {
+          const check = () => {
+            const hit = controls.find(predicate);
+            if (!hit) return;
+            clearTimeout(timer);
+            controlWaiters.delete(check);
+            resolve(hit);
+          };
+          const timer = setTimeout(() => {
+            controlWaiters.delete(check);
+            reject(new Error(`no matching control frame within ${ms} ms`));
+          }, ms);
+          controlWaiters.add(check);
+          check();
+        });
+      },
       waitFor(predicate, ms) {
         const found = events.find(predicate);
         if (found) return Promise.resolve(found);
