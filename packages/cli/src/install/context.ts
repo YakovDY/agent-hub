@@ -1,0 +1,208 @@
+/**
+ * The one injectable seam of `agent-hub install` / `uninstall` (story 1.6): every path comes
+ * from `env.HOME` and `env.AGENT_HUB_HOME`, and every system call (launchctl, node, the built
+ * core) from this context, so tests run on a temp `HOME` with a recording `launchctl` stub.
+ */
+import { accessSync, constants, existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { delimiter, isAbsolute, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const LAUNCHD_LABEL = "local.agent-hub.core";
+const DEFAULT_API_PORT = 47800;
+const DEFAULT_HOOK_PORT = 47801;
+
+export interface InstallContext {
+  /** Environment the paths come from (`HOME`, `AGENT_HUB_HOME`, `AGENT_HUB_PORT_OFFSET`, `PATH`). */
+  env: NodeJS.ProcessEnv;
+  /** `process.version` of the node the LaunchAgent will run (e.g. `v26.13.0`). */
+  nodeVersion: string;
+  /** Absolute node path written to the plist's `ProgramArguments`. */
+  nodePath: string;
+  uid: number;
+  /** The agent-hub checkout. */
+  repoRoot: string;
+  /** The built core the LaunchAgent runs: `<repo>/packages/core/dist/main.js`. */
+  coreMain: string;
+  /** Target of the `~/.local/bin/agent-hub` link: `<repo>/packages/cli/bin/agent-hub`. */
+  cliBin: string;
+  /** Shim source copied to `<stateDir>/bin/agent-hub-hook`. */
+  shimSource: string;
+  /** `packages/hook-shim/events.json`. */
+  eventsPath: string;
+  /** The `launchctl` executable. */
+  launchctl: string;
+  now: () => Date;
+  /** How long install waits for `GET /api/meta` after `bootstrap` (10 s). */
+  metaTimeoutMs: number;
+}
+
+/** The checkout this file belongs to (`packages/cli/{src,dist}/install/context.*`). */
+export const REPO_ROOT = fileURLToPath(new URL("../../../../", import.meta.url)).replace(/\/$/, "");
+
+export function defaultInstallContext(): InstallContext {
+  return {
+    env: process.env,
+    nodeVersion: process.version,
+    nodePath: process.execPath,
+    uid: process.getuid?.() ?? 0,
+    repoRoot: REPO_ROOT,
+    coreMain: join(REPO_ROOT, "packages", "core", "dist", "main.js"),
+    cliBin: join(REPO_ROOT, "packages", "cli", "bin", "agent-hub"),
+    shimSource: join(REPO_ROOT, "packages", "hook-shim", "agent-hub-hook"),
+    eventsPath: join(REPO_ROOT, "packages", "hook-shim", "events.json"),
+    launchctl: "/bin/launchctl",
+    now: () => new Date(),
+    metaTimeoutMs: 10_000,
+  };
+}
+
+export interface InstallPaths {
+  /** The user's home (`env.HOME`). */
+  userHome: string;
+  /** `AGENT_HUB_HOME`, default `<HOME>/.agent-hub`. */
+  stateDir: string;
+  binDir: string;
+  logsDir: string;
+  backupDir: string;
+  shim: string;
+  hookToken: string;
+  config: string;
+  manifest: string;
+  launchdErrLog: string;
+  launchdOutLog: string;
+  claudeDir: string;
+  settings: string;
+  launchAgentsDir: string;
+  plist: string;
+  linkDir: string;
+  link: string;
+}
+
+function expandAgainst(path: string, userHome: string): string {
+  if (path === "~") return userHome;
+  return path.startsWith("~/") ? join(userHome, path.slice(2)) : path;
+}
+
+export function installPaths(ctx: InstallContext): InstallPaths {
+  const home = ctx.env.HOME;
+  const userHome = resolve(home && home.length > 0 ? home : homedir());
+  const raw = ctx.env.AGENT_HUB_HOME;
+  const stateDir = resolve(
+    raw && raw.length > 0 ? expandAgainst(raw, userHome) : join(userHome, ".agent-hub"),
+  );
+  const logsDir = join(stateDir, "logs");
+  const launchAgentsDir = join(userHome, "Library", "LaunchAgents");
+  const linkDir = join(userHome, ".local", "bin");
+  return {
+    userHome,
+    stateDir,
+    binDir: join(stateDir, "bin"),
+    logsDir,
+    backupDir: join(stateDir, "backup"),
+    shim: join(stateDir, "bin", "agent-hub-hook"),
+    hookToken: join(stateDir, "hook.token"),
+    config: join(stateDir, "config.json"),
+    manifest: join(stateDir, "install-manifest.json"),
+    launchdOutLog: join(logsDir, "launchd.out.log"),
+    launchdErrLog: join(logsDir, "launchd.err.log"),
+    claudeDir: join(userHome, ".claude"),
+    settings: join(userHome, ".claude", "settings.json"),
+    launchAgentsDir,
+    plist: join(launchAgentsDir, `${LAUNCHD_LABEL}.plist`),
+    linkDir,
+    link: join(linkDir, "agent-hub"),
+  };
+}
+
+/**
+ * The three `config.json` keys the installer needs, with the core's defaults (mirrored here:
+ * the CLI does not import the core). Ports include `AGENT_HUB_PORT_OFFSET`.
+ */
+export interface InstallConfig {
+  apiPort: number;
+  hookPort: number;
+  portOffset: number;
+  /** Absolute path, or null when no `claude` was found. */
+  claudeBin: string | null;
+}
+
+export class InstallConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "InstallConfigError";
+  }
+}
+
+function isExecutable(path: string): boolean {
+  try {
+    accessSync(path, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function findOnPath(name: string, pathVar: string | undefined): string | null {
+  for (const dir of (pathVar ?? "").split(delimiter)) {
+    if (!isAbsolute(dir)) continue;
+    const candidate = join(dir, name);
+    if (isExecutable(candidate)) return candidate;
+  }
+  return null;
+}
+
+function readPort(raw: Record<string, unknown>, key: string, fallback: number): number {
+  const value = raw[key];
+  if (value === undefined) return fallback;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 65535) {
+    throw new InstallConfigError(`config.json ${key} must be an integer from 0 to 65535`);
+  }
+  return value;
+}
+
+/** Reads ports, offset and `claudeBin`; throws `InstallConfigError` on an unusable value. */
+export function readInstallConfig(ctx: InstallContext, paths: InstallPaths): InstallConfig {
+  const rawOffset = ctx.env.AGENT_HUB_PORT_OFFSET;
+  let portOffset = 0;
+  if (rawOffset !== undefined && rawOffset !== "") {
+    if (!/^\d+$/.test(rawOffset) || Number(rawOffset) > 65535) {
+      throw new InstallConfigError("AGENT_HUB_PORT_OFFSET must be an integer from 0 to 65535");
+    }
+    portOffset = Number(rawOffset);
+  }
+  let raw: Record<string, unknown> = {};
+  if (existsSync(paths.config)) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(readFileSync(paths.config, "utf8"));
+    } catch {
+      throw new InstallConfigError(`${paths.config} is not valid JSON`);
+    }
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      throw new InstallConfigError(`${paths.config} must hold a JSON object`);
+    }
+    raw = parsed as Record<string, unknown>;
+  }
+  const apiBase = readPort(raw, "apiPort", DEFAULT_API_PORT);
+  const hookBase = readPort(raw, "hookPort", DEFAULT_HOOK_PORT);
+  const apiPort = apiBase === 0 ? 0 : apiBase + portOffset;
+  const hookPort = hookBase === 0 ? 0 : hookBase + portOffset;
+  if (apiPort > 65535 || hookPort > 65535) {
+    throw new InstallConfigError("a port plus AGENT_HUB_PORT_OFFSET is above 65535");
+  }
+
+  let claudeBin: string | null;
+  const configured = raw.claudeBin;
+  if (configured !== undefined) {
+    if (typeof configured !== "string" || configured.length === 0) {
+      throw new InstallConfigError("config.json claudeBin must be a non-empty string");
+    }
+    const expanded = expandAgainst(configured, paths.userHome);
+    claudeBin = isAbsolute(expanded) ? expanded : findOnPath(expanded, ctx.env.PATH);
+  } else {
+    const local = join(paths.userHome, ".local", "bin", "claude");
+    claudeBin = existsSync(local) ? local : findOnPath("claude", ctx.env.PATH);
+  }
+  return { apiPort, hookPort, portOffset, claudeBin };
+}

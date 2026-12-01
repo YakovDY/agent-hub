@@ -1,0 +1,537 @@
+/**
+ * Story 1.6 criteria 1–8 end to end through `run()`, on a temp `HOME` with the recording
+ * `launchctl` stub. Success paths start a dev core on the temp state dir first (preflight then
+ * sees the ports held by our core); the stub's `bootout` stops nothing, so the core is
+ * stopped before every uninstall.
+ */
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer, type Server, type Socket } from "node:net";
+import { dirname, join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  BASE_API,
+  type CoreProcess,
+  startCore,
+  stopCore,
+  waitForMeta,
+} from "../../core/test/support/core-process.ts";
+import type { InstallContext } from "../src/install/context.ts";
+import { isAgentHubGroup, readEvents } from "../src/install/settings-block.ts";
+import { run } from "../src/main.ts";
+import {
+  createTempHome,
+  FOREIGN_SETTINGS,
+  fakeIo,
+  freeInstallOffset,
+  modeOf,
+  readCalls,
+  type TempHome,
+  testContext,
+  tree,
+  writeConfig,
+} from "./install-support.ts";
+
+const sha = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
+const uid = process.getuid?.() ?? 0;
+
+describe("agent-hub install and uninstall", { timeout: 120_000 }, () => {
+  let t: TempHome;
+  let offset: number;
+  let core: CoreProcess | null = null;
+  let ctx: InstallContext;
+  let events: string[];
+  let shim: string;
+
+  beforeEach(async () => {
+    t = createTempHome();
+    offset = await freeInstallOffset(1600, 1649);
+    writeConfig(t);
+    ctx = testContext(t, offset);
+    events = readEvents(ctx.eventsPath).map((e) => e.event);
+    shim = join(t.stateDir, "bin", "agent-hub-hook");
+  });
+  afterEach(async () => {
+    if (core && core.child.exitCode === null && core.child.signalCode === null) {
+      core.child.kill("SIGKILL");
+      await core.exit;
+    }
+    core = null;
+    t.cleanup();
+  });
+
+  async function startHubCore(): Promise<void> {
+    core = startCore(t.stateDir, offset);
+    await waitForMeta(BASE_API + offset, core);
+  }
+  async function stopHubCore(): Promise<void> {
+    if (core) expect(await stopCore(core)).toBe(0);
+    core = null;
+  }
+  async function cli(args: string[], options: { tty?: boolean; answers?: string[] } = {}) {
+    const io = fakeIo(options);
+    const code = await run(args, io.io, ctx);
+    return { code, io, text: io.text() };
+  }
+  function writeSettings(text: string, mode = 0o644): void {
+    mkdirSync(dirname(t.settings), { recursive: true });
+    writeFileSync(t.settings, text, { mode });
+  }
+  function settingsJson(): Record<string, unknown> & { hooks: Record<string, unknown[]> } {
+    return JSON.parse(readFileSync(t.settings, "utf8"));
+  }
+  function manifest(): Record<string, unknown> {
+    return JSON.parse(readFileSync(join(t.stateDir, "install-manifest.json"), "utf8"));
+  }
+  function ourGroups(settings: { hooks?: Record<string, unknown[]> }): Array<[string, unknown]> {
+    return Object.entries(settings.hooks ?? {}).flatMap(([event, groups]) =>
+      groups.filter((g) => isAgentHubGroup(g, shim)).map((g): [string, unknown] => [event, g]),
+    );
+  }
+  async function installWithCore(args: string[] = ["--yes"]) {
+    await startHubCore();
+    const result = await cli(["install", ...args]);
+    expect(result.code, result.text).toBe(0);
+    return result;
+  }
+
+  it("criterion 1: --dry-run prints every change and changes nothing", async () => {
+    writeSettings(FOREIGN_SETTINGS);
+    const before = tree(t.root);
+    const { code, text } = await cli(["install", "--dry-run"]);
+    expect(code, text).toBe(0);
+    for (const event of events) expect(text).toContain(event);
+    expect(text).toContain(t.settings);
+    expect(text).toContain(join(t.stateDir, "backup", "claude-settings.<UTC>.json"));
+    for (const file of [
+      "hook.token",
+      "config.json",
+      "bin/agent-hub-hook",
+      "install-manifest.json",
+    ]) {
+      expect(text).toContain(join(t.stateDir, file));
+    }
+    expect(text).toContain(t.plist);
+    expect(text).toContain(`launchctl bootout gui/${uid}/local.agent-hub.core`);
+    expect(text).toContain(`launchctl bootstrap gui/${uid} ${t.plist}`);
+    expect(text).toContain(`${t.link} -> ${ctx.cliBin}`);
+    expect(text).toContain("nothing changed");
+    expect(tree(t.root)).toEqual(before);
+    expect(readCalls(t)).toEqual([]);
+  });
+
+  it("criterion 1: on a TTY it asks y/N, and 'n' changes nothing (exit 1)", async () => {
+    const before = tree(t.root);
+    const { code, io, text } = await cli(["install"], { tty: true, answers: ["n"] });
+    expect(code).toBe(1);
+    expect(io.questions).toEqual(["Proceed? [y/N] "]);
+    expect(text).toContain("agent-hub install plan");
+    expect(tree(t.root)).toEqual(before);
+  });
+
+  it("criterion 1: without --yes and without a TTY it prints the plan and exits 1", async () => {
+    const before = tree(t.root);
+    const { code, io, text } = await cli(["install"]);
+    expect(code).toBe(1);
+    expect(io.questions).toEqual([]);
+    expect(text).toContain("agent-hub install plan");
+    expect(text).toContain("--yes");
+    expect(tree(t.root)).toEqual(before);
+  });
+
+  it("criterion 2: each failing preflight check is named and nothing changes", async () => {
+    const failing = join(t.root, "stub", "claude-broken");
+    writeFileSync(failing, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    const cases: Array<{
+      check: string;
+      setup: () => Promise<(() => Promise<void>) | undefined> | undefined;
+      ctx?: Partial<InstallContext>;
+    }> = [
+      { check: "node", setup: () => undefined, ctx: { nodeVersion: "v25.9.0" } },
+      {
+        check: "claudeBin",
+        setup: () => {
+          writeConfig(t, { claudeBin: failing });
+          return undefined;
+        },
+      },
+      { check: "core", setup: () => undefined, ctx: { coreMain: join(t.root, "missing.js") } },
+      {
+        check: "ports",
+        setup: async () => {
+          // Another program: accepts connections and never answers HTTP.
+          const sockets = new Set<Socket>();
+          const server: Server = createServer((socket) => {
+            sockets.add(socket);
+            socket.on("error", () => {});
+          });
+          await new Promise<void>((resolve) =>
+            server.listen({ port: BASE_API + offset, host: "127.0.0.1" }, resolve),
+          );
+          return () =>
+            new Promise<void>((resolve) => {
+              for (const socket of sockets) socket.destroy();
+              server.close(() => resolve());
+            });
+        },
+      },
+      {
+        check: "link",
+        setup: () => {
+          mkdirSync(dirname(t.link), { recursive: true });
+          writeFileSync(t.link, "#!/bin/sh\n");
+          return undefined;
+        },
+      },
+      {
+        check: "settings",
+        setup: () => {
+          writeSettings("{ not json");
+          return undefined;
+        },
+      },
+    ];
+    for (const c of cases) {
+      writeConfig(t);
+      rmSync(t.link, { force: true });
+      rmSync(dirname(t.settings), { recursive: true, force: true });
+      const teardown = await c.setup();
+      const before = tree(t.root);
+      const io = fakeIo();
+      const code = await run(["install", "--yes"], io.io, { ...ctx, ...c.ctx });
+      await teardown?.();
+      expect(code, c.check).toBe(1);
+      expect(io.text(), c.check).toContain(`preflight check "${c.check}" failed`);
+      expect(io.text(), c.check).toContain("nothing changed");
+      expect(tree(t.root), c.check).toEqual(before);
+      expect(readCalls(t), c.check).toEqual([]);
+    }
+  });
+
+  it("criteria 3–5: an approved install sets up the state dir, hook block, plist and launchctl", async () => {
+    writeSettings(FOREIGN_SETTINGS, 0o644);
+    const { text } = await installWithCore();
+    expect(text).toContain("Next step: agent-hub pair");
+
+    // Criterion 3: state dir.
+    expect(modeOf(t.stateDir)).toBe(0o700);
+    for (const dir of ["bin", "logs", "backup"]) {
+      expect(lstatSync(join(t.stateDir, dir)).isDirectory()).toBe(true);
+    }
+    const token = join(t.stateDir, "hook.token");
+    expect(readFileSync(token, "utf8")).toMatch(/^Authorization: Bearer [A-Za-z0-9_-]{43}\n$/);
+    expect(modeOf(token)).toBe(0o600);
+    expect(JSON.parse(readFileSync(join(t.stateDir, "config.json"), "utf8"))).toEqual({
+      claudeBin: t.claude,
+    });
+    expect(readFileSync(shim).equals(readFileSync(ctx.shimSource))).toBe(true);
+    expect(modeOf(shim)).toBe(0o755);
+    expect(lstatSync(t.link).isSymbolicLink()).toBe(true);
+    expect(readlinkSync(t.link)).toBe(ctx.cliBin);
+
+    // Criterion 4: hook block without touching others.
+    const foreign = JSON.parse(FOREIGN_SETTINGS);
+    const settings = settingsJson();
+    expect(modeOf(t.settings)).toBe(0o644);
+    expect(Object.keys(settings)).toEqual(Object.keys(foreign));
+    for (const key of ["model", "permissions", "statusLine"]) {
+      expect(settings[key]).toEqual(foreign[key]);
+    }
+    for (const [event, groups] of Object.entries(foreign.hooks as Record<string, unknown[]>)) {
+      expect(settings.hooks[event]?.slice(0, groups.length)).toEqual(groups);
+    }
+    const ours = ourGroups(settings);
+    expect(ours.map(([event]) => event).sort()).toEqual([...events].sort());
+    expect(settings.hooks.PreToolUse?.at(-1)).toEqual({
+      hooks: [
+        {
+          type: "command",
+          command: `${shim} PreToolUse 3 ${t.stateDir}`,
+          async: true,
+          timeout: 10,
+        },
+      ],
+    });
+    expect(settings.hooks.PermissionRequest?.at(-1)).toEqual({
+      hooks: [
+        { type: "command", command: `${shim} PermissionRequest 5 ${t.stateDir}`, timeout: 30 },
+      ],
+    });
+    expect(readFileSync(t.settings, "utf8")).toBe(`${JSON.stringify(settings, null, 2)}\n`);
+
+    const m = manifest();
+    expect(modeOf(join(t.stateDir, "install-manifest.json"))).toBe(0o600);
+    expect(m).toMatchObject({
+      version: "0.1.0",
+      preSha256: sha(FOREIGN_SETTINGS),
+      postSha256: sha(readFileSync(t.settings)),
+      settingsWasAbsent: false,
+      claudeDirCreated: false,
+      events,
+      plistPath: t.plist,
+      label: "local.agent-hub.core",
+    });
+    expect(Number.isNaN(Date.parse(String(m.installedAt)))).toBe(false);
+    const backup = String(m.backupPath);
+    expect(dirname(backup)).toBe(join(t.stateDir, "backup"));
+    expect(backup).toMatch(/claude-settings\.\d{4}-\d\d-\d\dT[\d-]+\.\d{3}Z\.json$/);
+    expect(readFileSync(backup, "utf8")).toBe(FOREIGN_SETTINGS);
+    expect(modeOf(backup)).toBe(0o600);
+
+    // Criterion 5: LaunchAgent and launchctl.
+    execFileSync("/usr/bin/plutil", ["-lint", t.plist]);
+    const plist = JSON.parse(
+      execFileSync("/usr/bin/plutil", ["-convert", "json", "-o", "-", t.plist], {
+        encoding: "utf8",
+      }),
+    );
+    expect(plist).toEqual({
+      Label: "local.agent-hub.core",
+      ProgramArguments: [process.execPath, t.coreMain],
+      RunAtLoad: true,
+      KeepAlive: true,
+      ThrottleInterval: 10,
+      EnvironmentVariables: {
+        AGENT_HUB_HOME: t.stateDir,
+        AGENT_HUB_PORT_OFFSET: String(offset),
+        PATH: `${dirname(t.claude)}:/usr/bin:/bin:/usr/sbin:/sbin`,
+      },
+      StandardOutPath: join(t.stateDir, "logs", "launchd.out.log"),
+      StandardErrorPath: join(t.stateDir, "logs", "launchd.err.log"),
+    });
+    expect(readCalls(t)).toEqual([
+      `bootout gui/${uid}/local.agent-hub.core`,
+      `bootstrap gui/${uid} ${t.plist}`,
+    ]);
+    // Nothing of the plan's content beyond paths, events and hashes: no token in the output.
+    expect(text).not.toContain(readFileSync(token, "utf8").trim().split(" ").at(-1));
+  });
+
+  it("criteria 6 and 7: a re-install is byte-identical; uninstall restores the bytes exactly", async () => {
+    writeSettings(FOREIGN_SETTINGS, 0o640);
+    await installWithCore();
+    const settingsAfter = readFileSync(t.settings);
+    const plistAfter = readFileSync(t.plist);
+    const first = manifest();
+
+    const again = await cli(["install", "--yes"]);
+    expect(again.code, again.text).toBe(0);
+    expect(readFileSync(t.settings).equals(settingsAfter)).toBe(true);
+    expect(readFileSync(t.plist).equals(plistAfter)).toBe(true);
+    expect(ourGroups(settingsJson())).toHaveLength(events.length);
+    const second = manifest();
+    expect(second.preSha256).toBe(first.preSha256);
+    expect(second.backupPath).toBe(first.backupPath);
+    expect(second.settingsWasAbsent).toBe(false);
+    const backups = readdirSync(join(t.stateDir, "backup")).filter((f) =>
+      f.startsWith("claude-settings."),
+    );
+    expect(backups).toHaveLength(2);
+
+    await stopHubCore();
+    const removed = await cli(["uninstall", "--yes"]);
+    expect(removed.code, removed.text).toBe(0);
+    expect(removed.text).toContain("restored exactly");
+    expect(readFileSync(t.settings, "utf8")).toBe(FOREIGN_SETTINGS);
+    expect(modeOf(t.settings)).toBe(0o640);
+    expect(existsSync(t.plist)).toBe(false);
+    expect(existsSync(t.link)).toBe(false);
+    expect(existsSync(t.stateDir)).toBe(false);
+    expect(readCalls(t).at(-1)).toBe(`bootout gui/${uid}/local.agent-hub.core`);
+  });
+
+  it("criterion 7: --keep-data keeps hub.db and backup/, the rest of the state dir goes", async () => {
+    writeSettings("{}");
+    await installWithCore();
+    await stopHubCore();
+    const { code, text } = await cli(["uninstall", "--yes", "--keep-data"]);
+    expect(code, text).toBe(0);
+    const left = readdirSync(t.stateDir).sort();
+    expect(left).toContain("hub.db");
+    expect(left).toContain("backup");
+    expect(left.filter((name) => name !== "backup" && !name.startsWith("hub.db"))).toEqual([]);
+    expect(readdirSync(join(t.stateDir, "backup")).some((f) => f.startsWith("claude-"))).toBe(true);
+    expect(readFileSync(t.settings, "utf8")).toBe("{}");
+  });
+
+  it("criterion 8: after a foreign edit only the agent-hub groups go ('restored semantically')", async () => {
+    writeSettings(FOREIGN_SETTINGS);
+    await installWithCore();
+    const edited = settingsJson();
+    edited.hooks.Stop?.push({ hooks: [{ type: "command", command: "echo later" }] });
+    edited.hooks.SessionStart?.unshift({ hooks: [{ type: "command", command: "echo hi" }] });
+    (edited as Record<string, unknown>).theme = "dark";
+    writeFileSync(t.settings, `${JSON.stringify(edited, null, 2)}\n`);
+
+    await stopHubCore();
+    const { code, text } = await cli(["uninstall", "--yes"]);
+    expect(code, text).toBe(0);
+    expect(text).toContain("restored semantically");
+    const expected = JSON.parse(FOREIGN_SETTINGS);
+    expected.hooks.Stop.push({ hooks: [{ type: "command", command: "echo later" }] });
+    expected.hooks.SessionStart = [{ hooks: [{ type: "command", command: "echo hi" }] }];
+    expected.theme = "dark";
+    const after = settingsJson();
+    expect(after).toEqual(expected);
+    expect(ourGroups(after)).toEqual([]);
+    expect(existsSync(t.stateDir)).toBe(false);
+  });
+
+  it("uninstall without a manifest strips semantically and removes plist, link and state dir", async () => {
+    writeSettings(FOREIGN_SETTINGS);
+    await installWithCore();
+    await stopHubCore();
+    rmSync(join(t.stateDir, "install-manifest.json"));
+    const { code, text } = await cli(["uninstall", "--yes"]);
+    expect(code, text).toBe(0);
+    expect(text).toContain("restored semantically");
+    expect(settingsJson()).toEqual(JSON.parse(FOREIGN_SETTINGS));
+    expect(existsSync(t.plist)).toBe(false);
+    expect(existsSync(t.link)).toBe(false);
+    expect(existsSync(t.stateDir)).toBe(false);
+  });
+
+  it("a backup altered after install is not restored exactly (semantic strip instead)", async () => {
+    writeSettings(FOREIGN_SETTINGS);
+    await installWithCore();
+    await stopHubCore();
+    writeFileSync(String(manifest().backupPath), '{"tampered": true}\n');
+    const { code, text } = await cli(["uninstall", "--yes"]);
+    expect(code, text).toBe(0);
+    expect(text).toContain("restored semantically");
+    expect(text).not.toContain("restored exactly");
+    expect(settingsJson()).toEqual(JSON.parse(FOREIGN_SETTINGS));
+  });
+
+  it("uninstall leaves a state dir holding only common names (bin/, config.json) in place", async () => {
+    writeSettings("{}");
+    rmSync(t.stateDir, { recursive: true, force: true });
+    mkdirSync(join(t.stateDir, "bin"), { recursive: true });
+    writeFileSync(join(t.stateDir, "config.json"), "{}\n");
+    writeFileSync(join(t.stateDir, "bin", "tool"), "keep\n");
+    const { code, text } = await cli(["uninstall", "--yes"]);
+    expect(code, text).toBe(0);
+    expect(text).toContain("holds no agent-hub file");
+    expect(readFileSync(join(t.stateDir, "bin", "tool"), "utf8")).toBe("keep\n");
+    expect(readFileSync(join(t.stateDir, "config.json"), "utf8")).toBe("{}\n");
+  });
+
+  it("uninstall without --yes and without a TTY prints the plan and changes nothing", async () => {
+    writeSettings("{}");
+    await installWithCore();
+    await stopHubCore();
+    const before = tree(t.root);
+    const { code, text } = await cli(["uninstall"]);
+    expect(code).toBe(1);
+    expect(text).toContain("agent-hub uninstall plan");
+    expect(text).toContain("restore the pre-install bytes");
+    expect(tree(t.root)).toEqual(before);
+  });
+
+  for (const [name, fixture] of [
+    ["absent", null],
+    ["an empty object", "{}"],
+    ["foreign hooks and keys", FOREIGN_SETTINGS],
+  ] as const) {
+    it(`round trip: settings.json ${name} is byte-identical after install then uninstall`, async () => {
+      if (fixture !== null) writeSettings(fixture);
+      await installWithCore();
+      expect(ourGroups(settingsJson())).toHaveLength(events.length);
+      const m = manifest();
+      expect(m.settingsWasAbsent).toBe(fixture === null);
+      expect(m.backupPath === null).toBe(fixture === null);
+      expect(m.claudeDirCreated).toBe(fixture === null);
+      if (fixture === null) expect(modeOf(t.settings)).toBe(0o600);
+
+      await stopHubCore();
+      const { code, text } = await cli(["uninstall", "--yes"]);
+      expect(code, text).toBe(0);
+      if (fixture === null) {
+        expect(existsSync(t.settings)).toBe(false);
+        expect(existsSync(dirname(t.settings))).toBe(false);
+      } else {
+        expect(readFileSync(t.settings, "utf8")).toBe(fixture);
+      }
+    });
+  }
+
+  it("a symlinked settings.json is edited at its target and the link stays", async () => {
+    const target = join(t.home, "dotfiles", "claude-settings.json");
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, FOREIGN_SETTINGS);
+    mkdirSync(dirname(t.settings), { recursive: true });
+    symlinkSync(target, t.settings);
+
+    await installWithCore();
+    expect(lstatSync(t.settings).isSymbolicLink()).toBe(true);
+    expect(readlinkSync(t.settings)).toBe(target);
+    expect(ourGroups(JSON.parse(readFileSync(target, "utf8")))).toHaveLength(events.length);
+    expect(readFileSync(String(manifest().backupPath), "utf8")).toBe(FOREIGN_SETTINGS);
+
+    await stopHubCore();
+    const { code, text } = await cli(["uninstall", "--yes"]);
+    expect(code, text).toBe(0);
+    expect(lstatSync(t.settings).isSymbolicLink()).toBe(true);
+    expect(readFileSync(target, "utf8")).toBe(FOREIGN_SETTINGS);
+  });
+
+  it("--rotate-token replaces hook.token; a plain re-install keeps it", async () => {
+    await installWithCore();
+    const token = join(t.stateDir, "hook.token");
+    const first = readFileSync(token, "utf8");
+    expect((await cli(["install", "--yes"])).code).toBe(0);
+    expect(readFileSync(token, "utf8")).toBe(first);
+    const rotated = await cli(["install", "--yes", "--rotate-token"]);
+    expect(rotated.code, rotated.text).toBe(0);
+    const second = readFileSync(token, "utf8");
+    expect(second).not.toBe(first);
+    expect(second).toMatch(/^Authorization: Bearer [A-Za-z0-9_-]{43}\n$/);
+    expect(modeOf(token)).toBe(0o600);
+  });
+
+  it("criterion 5: when the core never answers, exit 1 names the launchd log and files stay", async () => {
+    // No config.json: install creates it; claude comes from ~/.local/bin/claude.
+    rmSync(t.stateDir, { recursive: true, force: true });
+    mkdirSync(join(t.home, ".local", "bin"), { recursive: true });
+    copyFileSync(t.claude, join(t.home, ".local", "bin", "claude"));
+    ctx = testContext(t, offset, { metaTimeoutMs: 600 });
+    writeSettings("{}");
+
+    const { code, text } = await cli(["install", "--yes"]);
+    expect(code).toBe(1);
+    expect(text).toContain(join(t.stateDir, "logs", "launchd.err.log"));
+    expect(existsSync(t.plist)).toBe(true);
+    expect(ourGroups(settingsJson())).toHaveLength(events.length);
+    expect(existsSync(join(t.stateDir, "install-manifest.json"))).toBe(true);
+    expect(readlinkSync(t.link)).toBe(ctx.cliBin);
+    expect(readFileSync(join(t.stateDir, "config.json"), "utf8")).toBe("{}\n");
+    expect(modeOf(join(t.stateDir, "config.json"))).toBe(0o600);
+    const token = join(t.stateDir, "hook.token");
+    expect(readFileSync(token, "utf8")).toMatch(/^Authorization: Bearer [A-Za-z0-9_-]{43}\n$/);
+    expect(modeOf(token)).toBe(0o600);
+    expect(readFileSync(t.plist, "utf8")).toContain(
+      `<string>${join(t.home, ".local", "bin")}:/usr/bin:/bin:/usr/sbin:/sbin</string>`,
+    );
+    expect(readCalls(t)).toEqual([
+      `bootout gui/${uid}/local.agent-hub.core`,
+      `bootstrap gui/${uid} ${t.plist}`,
+    ]);
+  });
+
+  it("rejects unknown options with usage (exit 2)", async () => {
+    expect((await cli(["install", "--force"])).code).toBe(2);
+    expect((await cli(["uninstall", "--force"])).code).toBe(2);
+  });
+});

@@ -1,0 +1,69 @@
+/**
+ * The LaunchAgent plist (R4; AD-1, AD-28): deterministic XML, so a re-install writes the
+ * same bytes.
+ */
+import { dirname } from "node:path";
+import { LAUNCHD_LABEL } from "./context.ts";
+
+export interface PlistInput {
+  nodePath: string;
+  coreMain: string;
+  stateDir: string;
+  claudeBin: string;
+  portOffset: number;
+  outLog: string;
+  errLog: string;
+}
+
+function escapeXml(text: string): string {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&apos;");
+}
+
+/** `<dir of claudeBin>:/usr/bin:/bin:/usr/sbin:/sbin`, without repeating a system dir. */
+export function launchdPath(claudeBin: string): string {
+  const system = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
+  const dir = dirname(claudeBin);
+  return (system.includes(dir) ? system : [dir, ...system]).join(":");
+}
+
+export function buildPlist(input: PlistInput): string {
+  const s = (value: string) => `<string>${escapeXml(value)}</string>`;
+  const env: Array<[string, string]> = [["AGENT_HUB_HOME", input.stateDir]];
+  if (input.portOffset !== 0) env.push(["AGENT_HUB_PORT_OFFSET", String(input.portOffset)]);
+  env.push(["PATH", launchdPath(input.claudeBin)]);
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+    '<plist version="1.0">',
+    "<dict>",
+    "\t<key>Label</key>",
+    `\t${s(LAUNCHD_LABEL)}`,
+    "\t<key>ProgramArguments</key>",
+    "\t<array>",
+    `\t\t${s(input.nodePath)}`,
+    `\t\t${s(input.coreMain)}`,
+    "\t</array>",
+    "\t<key>RunAtLoad</key>",
+    "\t<true/>",
+    "\t<key>KeepAlive</key>",
+    "\t<true/>",
+    "\t<key>ThrottleInterval</key>",
+    "\t<integer>10</integer>",
+    "\t<key>EnvironmentVariables</key>",
+    "\t<dict>",
+    ...env.flatMap(([key, value]) => [`\t\t<key>${escapeXml(key)}</key>`, `\t\t${s(value)}`]),
+    "\t</dict>",
+    "\t<key>StandardOutPath</key>",
+    `\t${s(input.outLog)}`,
+    "\t<key>StandardErrorPath</key>",
+    `\t${s(input.errLog)}`,
+    "</dict>",
+    "</plist>",
+    "",
+  ].join("\n");
+}

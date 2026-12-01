@@ -2,7 +2,7 @@
   "name": "@agent-hub/cli",
   "version": "0.1.0",
   "private": true,
-  "description": "agent-hub command line: pair and status now; install, uninstall and doctor in later E01 stories.",
+  "description": "agent-hub command line: install, uninstall, pair and status now; doctor in a later E01 story.",
   "type": "module",
   "exports": {
     ".": {
