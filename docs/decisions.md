@@ -27,6 +27,25 @@ Newest first. Each entry: date, decision, reason. Supersede an entry by adding a
 - **No `claude agents --json` poll runs while no project is registered.** Reason: nothing could be admitted, and the output lists every session on the Mac, so reading it for nothing only adds exposure and CPU.
 - **Recorded fixtures replace the `<repo>/sandbox` prefix with `$SANDBOX`.** Tests substitute a temp root. Reason: fixtures stay portable and carry no user path.
 - **A failed write-through still publishes the events.** The roster's memory, and so the snapshot, already holds the change; `roster_write_failed` is logged. Reason: clients must stay consistent with the snapshot they can load. Known effect: `projects.remove` lists the sessions to remove from `hub.db`, so a session whose insert failed gets no `session.removed` (clients still drop it on `project.removed`).
+## 2026-12-01 — E03 technical design (AD-50…AD-60)
+
+The [E03 arch-epic](../_bmad-output/initiative-agent-hub-mvp/tickets/epic-attention-and-approvals/arch-epic-attention-and-approvals/arch-epic-attention-and-approvals.md) and its `contract.yaml` (additive API v1: attention requests, the `attention.answer` command, the ingress hold protocol) settle what the spine deferred to E03. The [e03-probe spike](../spikes/e03-probe/README.md) supplies the facts.
+- **AD-50:** one attention domain; requests move only by compare-and-set (`open → answered_in_hub | answered_elsewhere | gone`); hook requests are matched to their `tool_use_id` through the preceding `PreToolUse`.
+- **AD-51:** events and the snapshot carry request metadata only; the text a card shows is fetched by request and stored only while the request is open.
+- **AD-52:** `PermissionRequest` is held for up to 24 h (`timeout: 86400`) and released by the hub as soon as the prompt is answered elsewhere. At expiry Claude Code cancels the hook and the prompt stays at its own host.
+- **AD-53:** "answered elsewhere" comes from resolution hooks with the matched `tool_use_id`, the agent's next hook, or the poll. A closing hook connection alone is not an answer.
+- **AD-54:** answers are routed by channel (host socket, held hook, plugin route). The hub offers allow once, deny with a message, and only session-scope suggestions; it never edits tool input and never writes permission rules.
+- **AD-55:** `AskUserQuestion` is answered through `updatedInput.answers` on every channel.
+- **AD-56:** after a restart, wake or hook expiry, open requests are re-classified; released plugin prompts may use the plugin's `answer_tool` route; the hub never answers on its own.
+- **AD-57:** desktop notifications come from the hub's own Mac interface (content-free, Dock badge), with no push service.
+- **AD-58:** a turn that ended in error is a session mark, not an attention request.
+- **AD-59:** attention requests are the OKR-1 and OKR-2 source for approvals and questions, with a "desk" flag.
+- **AD-60:** doctor and the end-to-end check gain E03 steps.
+
+## 2026-12-01 — The hub never treats a closed hook connection as an answer
+
+When the user answers a permission prompt in PhpStorm (the session's stdio host), Claude Code keeps the hub's `PermissionRequest` hook running until the hook times out or the CLI exits, and a hook answer sent after that is ignored (e03-probe b1, b1b). A deny in PhpStorm fires no `PostToolUse`, `PostToolUseFailure` or `PermissionDenied` (b3). So the hub detects answers given elsewhere from the matched `PostToolUse`, the agent's next hook and the poll, and releases its held hook itself. This refines the spine AD-10 signal list.
+
 ## 2026-12-01 — E02 technical design (AD-37…AD-49)
 
 The [E02 arch-epic](../_bmad-output/initiative-agent-hub-mvp/tickets/epic-steer-and-launch/arch-epic-steer-and-launch/arch-epic-steer-and-launch.md) and its `contract.yaml` (additive API v1 and the session-host socket protocol) settle what the spine deferred to E02. The [e02-probe spike](../spikes/e02-probe/README.md) supplies the facts.

@@ -1,0 +1,36 @@
+{"t":1796153616218,"t_ms":551,"kind":"spawn","sessionId":"f4eba60e-5ccb-4d50-b1c3-56c6cdd3f5de","pid":11987,"scenario":"c1-ask-hook","permTimeout":600,"shimMax":600,"policy":{"holdMs":5000,"decision":{"answersFromQuestions":true}},"host":{"mode":"never"}}
+{"t":1796153616219,"t_ms":552,"kind":"sent_prompt"}
+{"t":1796153616327,"t_ms":660,"kind":"agents","pollStart":1796153616218,"status":null,"waitingFor":null,"rowKind":null}
+{"t":1796153616406,"t_ms":739,"kind":"out","type":"system","subtype":"hook_started","hook_event":"SessionStart","hook_name":"SessionStart:startup","session_id":"f4eba60e-5ccb-4d50-b1c3-56c6cdd3f5de"}
+{"t":1796153616442,"t_ms":775,"kind":"out","type":"system","subtype":"hook_response","hook_event":"SessionStart","hook_name":"SessionStart:startup","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"f4eba60e-5ccb-4d50-b1c3-56c6cdd3f5de"}
+{"t":1796153616456,"t_ms":789,"kind":"out","type":"system","subtype":"hook_started","hook_event":"UserPromptSubmit","hook_name":"UserPromptSubmit","session_id":"f4eba60e-5ccb-4d50-b1c3-56c6cdd3f5de"}
+{"t":1796153616469,"t_ms":802,"kind":"out","type":"system","subtype":"init","session_id":"f4eba60e-5ccb-4d50-b1c3-56c6cdd3f5de"}
+{"t":1796153616481,"t_ms":814,"kind":"out","type":"system","subtype":"hook_response","hook_event":"UserPromptSubmit","hook_name":"UserPromptSubmit","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"f4eba60e-5ccb-4d50-b1c3-56c6cdd3f5de"}
+{"t":1796153616745,"t_ms":1078,"kind":"agents","pollStart":1796153616627,"status":"busy","waitingFor":null,"rowKind":"interactive"}
+{"t":1796153617557,"t_ms":1890,"kind":"out","type":"system","subtype":"thinking_tokens","session_id":"f4eba60e-5ccb-4d50-b1c3-56c6cdd3f5de"}
+{"t":1796153618586,"t_ms":2919,"kind":"out","type":"system","subtype":"thinking_tokens","session_id":"f4eba60e-5ccb-4d50-b1c3-56c6cdd3f5de"}
+{"t":1796153618591,"t_ms":2924,"kind":"out","type":"assistant","block":"thinking"}
+{"t":1796153618934,"t_ms":3267,"kind":"out","type":"assistant","block":"tool_use","name":"AskUserQuestion","id":"toolu_013qGbgmSnxaPW57U4EhmtJb"}
+{"t":1796153618941,"t_ms":3274,"kind":"out","type":"system","subtype":"hook_started","hook_event":"PreToolUse","hook_name":"PreToolUse:AskUserQuestion","session_id":"f4eba60e-5ccb-4d50-b1c3-56c6cdd3f5de"}
+{"t":1796153618960,"t_ms":3293,"kind":"out","type":"control_request","subtype":"can_use_tool","requestId":"52f8904e-5d42-465b-b896-5bd568212018","tool_name":"AskUserQuestion","tool_use_id":"toolu_013qGbgmSnxaPW57U4EhmtJb","keys":["display_name","input","requires_user_interaction","subtype","tool_name","tool_use_id"],"questions":["Which colour should the spike use?"]}
+{"t":1796153618960,"t_ms":3293,"kind":"out","type":"system","subtype":"hook_started","hook_event":"PermissionRequest","hook_name":"PermissionRequest:AskUserQuestion","session_id":"f4eba60e-5ccb-4d50-b1c3-56c6cdd3f5de"}
+{"t":1796153618967,"t_ms":3300,"kind":"out","type":"rate_limit_event","keys":["rate_limit_info","session_id","type","uuid","written_at"]}
+{"t":1796153618978,"t_ms":3311,"kind":"out","type":"system","subtype":"hook_response","hook_event":"PreToolUse","hook_name":"PreToolUse:AskUserQuestion","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"f4eba60e-5ccb-4d50-b1c3-56c6cdd3f5de"}
+{"t":1796153619389,"t_ms":3722,"kind":"agents","pollStart":1796153619276,"status":"waiting","waitingFor":"input needed","rowKind":"interactive"}
+{"t":1796153623996,"t_ms":8329,"kind":"out","type":"system","subtype":"hook_response","hook_event":"PermissionRequest","hook_name":"PermissionRequest:AskUserQuestion","outcome":"success","exit_code":0,"stdoutLen":391,"stderr":"","session_id":"f4eba60e-5ccb-4d50-b1c3-56c6cdd3f5de"}
+{"t":1796153623999,"t_ms":8332,"kind":"out","type":"control_cancel_request","requestId":"52f8904e-5d42-465b-b896-5bd568212018","wasPending":true}
+{"t":1796153624006,"t_ms":8339,"kind":"out","type":"system","subtype":"hook_started","hook_event":"PostToolUse","hook_name":"PostToolUse:AskUserQuestion","session_id":"f4eba60e-5ccb-4d50-b1c3-56c6cdd3f5de"}
+{"t":1796153624012,"t_ms":8345,"kind":"out","type":"user","block":"tool_result","tool_use_id":"toolu_013qGbgmSnxaPW57U4EhmtJb","text":"Your questions have been answered: \"Which colour should the spike use?\"=\"Blue\". You can now continue with these answers in mind."}
+{"t":1796153624038,"t_ms":8371,"kind":"out","type":"system","subtype":"hook_response","hook_event":"PostToolUse","hook_name":"PostToolUse:AskUserQuestion","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"f4eba60e-5ccb-4d50-b1c3-56c6cdd3f5de"}
+{"t":1796153624126,"t_ms":8459,"kind":"agents","pollStart":1796153624011,"status":"busy","waitingFor":null,"rowKind":"interactive"}
+{"t":1796153624649,"t_ms":8982,"kind":"out","type":"assistant","block":"text","text":"Blue"}
+{"t":1796153624658,"t_ms":8991,"kind":"out","type":"rate_limit_event","keys":["rate_limit_info","session_id","type","uuid","written_at"]}
+{"t":1796153624662,"t_ms":8995,"kind":"out","type":"system","subtype":"hook_started","hook_event":"Stop","hook_name":"Stop","session_id":"f4eba60e-5ccb-4d50-b1c3-56c6cdd3f5de"}
+{"t":1796153624666,"t_ms":8999,"kind":"out","type":"result","subtype":"success","is_error":false,"result":"Blue","num_turns":2,"cost":0.00278195,"denials":0}
+{"t":1796153624682,"t_ms":9015,"kind":"out","type":"system","subtype":"hook_response","hook_event":"Stop","hook_name":"Stop","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"f4eba60e-5ccb-4d50-b1c3-56c6cdd3f5de"}
+{"t":1796153624864,"t_ms":9197,"kind":"turn_done"}
+{"t":1796153624992,"t_ms":9325,"kind":"agents","pollStart":1796153624853,"status":"idle","waitingFor":null,"rowKind":"interactive"}
+{"t":1796153627893,"t_ms":12226,"kind":"ps","tag":"before-stdin-end","rows":["9698 9609 01:41 /bin/sh /Users/yakivzar/Projects/agent-hub/.claude/worktrees/agent-aaf7c2bdba88ebe76/spikes/e03-probe/shim.sh PermissionRequ…"]}
+{"t":1796153627972,"t_ms":12305,"kind":"agents","pollStart":1796153627845,"status":null,"waitingFor":null,"rowKind":null}
+{"t":1796153628420,"t_ms":12753,"kind":"exit","code":0,"sig":null}
+{"t":1796153629220,"t_ms":13553,"kind":"done"}
