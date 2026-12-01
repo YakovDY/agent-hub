@@ -175,6 +175,15 @@ describe("project history", () => {
     expect(result.items[0]).toMatchObject({ title: "new", relativeCwd: "sub" });
   });
 
+  it("leaves out a git worktree session whose cwd is outside the root", async () => {
+    h.reader.set(ROOT, [
+      entry("inside", NOW - 2000),
+      entry("worktree", NOW - 1000, { cwd: "/elsewhere/proj-a-worktree" }),
+    ]);
+    const result = await page(h);
+    expect(result.items.map((i) => i.sessionId)).toEqual(["inside"]);
+  });
+
   it("joins the hub index: live dropped; state, removed, origin and the later activity", async () => {
     h.reader.set(ROOT, [
       entry("live", NOW - 1000),

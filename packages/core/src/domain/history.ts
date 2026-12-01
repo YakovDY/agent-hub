@@ -265,6 +265,9 @@ export class ProjectHistory {
       // Known to the hub under another project: it belongs to that project's history.
       if (record && record.projectId !== project.projectId) continue;
       if (record?.live) continue;
+      // A git worktree outside the root (`includeWorktrees`) is another place on disk: it is
+      // neither listed nor opened here (AD-20), so the list matches what "Open" can read.
+      if (entry.cwd !== null && !isUnder(entry.cwd, project.rootPath)) continue;
       const t = Math.max(entry.lastModified, record?.lastActivityAt ?? Number.NEGATIVE_INFINITY);
       if (t < cutoff) continue;
       items.push({

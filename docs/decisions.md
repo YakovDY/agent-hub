@@ -2,6 +2,10 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-01 — Project history lists only sessions inside the project root
+
+`listSessions({includeWorktrees: true})` also returns sessions of git worktrees outside the registered root. The hub leaves them out of the history list and never opens them, because they are another place on disk and isolation (spine AD-20) scopes a project to its root. The list now matches what "Open" can read. This settles the low finding deferred by E02 story 2.1.
+
 ## 2026-12-01 — User approves E02 stories 2.2 and 2.3; host limit stays 12
 
 The user approved the plan checkpoints of E02 story 2.2 (launch an agent and talk to it from the hub) and story 2.3 (hub agents outlive the core and park when idle) as written. The `maxHosts` limit (12) counts only hub-launched session hosts; subagents run inside their session's CLI process and PhpStorm sessions have no host, so neither counts. The default stays 12 (one `claude` process of ~200–300 MB per host); `maxHosts` in `~/.agent-hub/config.json` raises it without code changes.
