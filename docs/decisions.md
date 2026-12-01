@@ -2,6 +2,17 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-01 — Remove sessions and project history: build-time calls (E01 story 9)
+
+- **History `lastActivityAt` and the `historyDays` cut use the merged time**, the later of the transcript's `lastModified` and the hub's `last_activity_at`. Reason: no listed item shows a time older than `historyDays`.
+- **The 30 s cache holds only the SDK merge; the hub join runs on every request.** Reason: a removal or a session going live shows at once, while the SDK is still read at most every 30 s per project. A newly stored `cwd` under the root invalidates the cache.
+- **`sessions.remove` sends `session.removed {user}` whenever the call newly sets the flag**, even for a session already past the roster window. Reason: a session that crossed the window after the last sweep is still shown on clients, and setting the flag stops the next sweep from sending `aged_out`. Clients ignore removals of rows they do not hold. Removing an already removed session is accepted silently and keeps the first `removed_at`. A removed session keeps its flag through polls and restarts; only row R1 clears it.
+- **`aged_out` is decided against the previous sweep.** The roster remembers when it last swept (starting at load); each hourly sweep emits for sessions that were in the roster then and are not now. A session already outside the window at start gets no event, and a snapshot taken between sweeps already leaves it out.
+- **The sweep prunes roster memory with retention's rule** (not live, `lastActivityAt` older than `historyDays`). Reason: closes story 1.4's open finding without a hook from retention into the roster.
+- **`health.history` lives in the roster beside `agentsPoll`.** The history service reports each SDK read's outcome as a `historyHealth` signal, so one health getter and one `health.updated` path serve snapshots and events.
+- **A history item the hub knows under another project is left out**, and an unknown session's `relativeCwd` comes from its own `cwd` when that is under the root, else from the directory it was listed under (a git worktree outside the root). Reason: `includeWorktrees: true` can list sessions of other worktrees.
+- **The SDK is a dependency of `packages/core` (runtime, imported lazily on the first history read) and of `e2e` (the fixture recorder), pinned to exactly 0.3.333.** npm also installs its declared peer dependencies.
+
 ## 2026-12-01 — User approvals during the E01 build
 
 - **Story 1.6 (installer) approved** by the user at its plan checkpoint, as written.

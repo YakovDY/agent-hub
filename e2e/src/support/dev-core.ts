@@ -11,6 +11,8 @@ const BASE_HOOK = 47801;
 
 export interface DevCore {
   home: string;
+  /** `AGENT_HUB_PORT_OFFSET` of this core. */
+  offset: number;
   apiPort: number;
   baseUrl: string;
   adminSock: string;
@@ -19,6 +21,8 @@ export interface DevCore {
   /** The JSON log lines the dev core mirrored to stderr so far, parsed. */
   logs(): Array<Record<string, unknown>>;
   stop(): Promise<number | null>;
+  /** SIGKILL, as a crash: no clean shutdown, the lock and socket files stay behind. */
+  kill(): Promise<number | null>;
   /** Stops the core if running and removes the temp home. */
   dispose(): Promise<void>;
 }
@@ -42,6 +46,10 @@ async function freeOffset(): Promise<number> {
 export interface DevCoreOptions {
   /** Extra environment (e.g. `AGENT_HUB_HOOK_RECORD_DIR` for record mode). */
   env?: Record<string, string>;
+  /** Reuse this home (a restart after `kill`); default: a new temp home. */
+  home?: string;
+  /** Port offset (e.g. from `AGENT_HUB_PORT_OFFSET` 1900–1999); default: a free random one. */
+  offset?: number;
 }
 
 export async function startDevCore(
@@ -49,9 +57,9 @@ export async function startDevCore(
   options: DevCoreOptions = {},
 ): Promise<DevCore> {
   // Short path: a macOS Unix socket path is at most 103 bytes.
-  const home = mkdtempSync(join(tmpdir(), "ah-e2e-"));
+  const home = options.home ?? mkdtempSync(join(tmpdir(), "ah-e2e-"));
   writeFileSync(join(home, "config.json"), JSON.stringify(config));
-  const offset = await freeOffset();
+  const offset = options.offset ?? (await freeOffset());
   const apiPort = BASE_API + offset;
   // The core's cwd (so its `claude agents --json` runs there); missing on a fresh checkout.
   mkdirSync(E2E_ROOT, { recursive: true });
@@ -89,6 +97,7 @@ export async function startDevCore(
   };
   return {
     home,
+    offset,
     apiPort,
     baseUrl,
     adminSock: join(home, "admin.sock"),
@@ -104,6 +113,11 @@ export async function startDevCore(
         }
       }),
     stop,
+    async kill() {
+      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+      await exited;
+      return child.exitCode;
+    },
     async dispose() {
       await stop();
       rmSync(home, { recursive: true, force: true });

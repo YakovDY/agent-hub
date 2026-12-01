@@ -50,6 +50,11 @@ export interface HarnessOptions {
   cwd: string;
   settingsPath: string;
   sessionId?: string;
+  /**
+   * Resume this existing session (`--resume <id>`, a new process on the same `sessionId`, as
+   * PhpStorm does) instead of starting one with `--session-id`.
+   */
+  resume?: string;
   claudeBin?: string;
   /** Extra CLI arguments (e.g. `--include-hook-events`). */
   extraArgs?: string[];
@@ -109,7 +114,8 @@ export class HarnessSession {
    */
   static start(options: HarnessOptions): HarnessSession {
     const cwd = assertUnderE2e(options.cwd);
-    const sessionId = options.sessionId ?? randomUUID();
+    const sessionId = options.resume ?? options.sessionId ?? randomUUID();
+    const identity = options.resume ? ["--resume", sessionId] : ["--session-id", sessionId];
     const child = spawn(
       options.claudeBin ?? claudeBin(),
       [
@@ -123,8 +129,7 @@ export class HarnessSession {
         "stdio",
         "--permission-mode",
         "default",
-        "--session-id",
-        sessionId,
+        ...identity,
         "--settings",
         options.settingsPath,
         ...(options.extraArgs ?? []),

@@ -1,13 +1,26 @@
-import type { Device } from "@agent-hub/contract";
+import type { Device, Session } from "@agent-hub/contract";
 import type { CSSProperties } from "react";
+import { removeSession } from "../api/sessions.ts";
 import { useRoster } from "../app-state.ts";
+import { session as authSession } from "../auth/session.ts";
 import { HealthBanner } from "../components/HealthBanner.tsx";
 import { orderSessions, SessionRow, useNow } from "../components/SessionRow.tsx";
 import { linkTo } from "../router.ts";
 
+/** `/projects/:projectId/history`. */
+export function historyPath(projectId: string): string {
+  return `/projects/${encodeURIComponent(projectId)}/history`;
+}
+
+/** `sessions.remove` with this device's token; the row leaves on the core's event. */
+function removeFromSidebar(target: Session): Promise<void> {
+  return authSession.authed((token) => removeSession(token, target.sessionId));
+}
+
 /**
- * The sidebar: one group per project in the core's order, with its colour bar, name and
- * session count, and its sessions under it ordered by state, then most recent activity.
+ * The sidebar: one group per project in the core's order, with its colour bar, name, a
+ * history link and session count, and its sessions under it ordered by state, then most
+ * recent activity.
  */
 export function HomePage({ device }: { device: Device }) {
   const { projects, sessions, health, coreStartedAt, phase } = useRoster();
@@ -41,6 +54,13 @@ export function HomePage({ device }: { device: Device }) {
                 <span className="group-name" title={project.rootPath}>
                   {project.name}
                 </span>
+                <a
+                  className="small"
+                  href={historyPath(project.projectId)}
+                  onClick={linkTo(historyPath(project.projectId))}
+                >
+                  History
+                </a>
                 <span className="count" title={`${own.length} sessions`}>
                   {own.length}
                 </span>
@@ -53,6 +73,7 @@ export function HomePage({ device }: { device: Device }) {
                       session={session}
                       color={project.color}
                       now={now}
+                      onRemove={removeFromSidebar}
                     />
                   ))}
                 </ul>

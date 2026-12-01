@@ -5,6 +5,7 @@
   "description": "End-to-end harness, fixture recorder and gated harness checks; run from source, never built.",
   "type": "module",
   "dependencies": {
-    "@agent-hub/contract": "0.1.0"
+    "@agent-hub/contract": "0.1.0",
+    "@anthropic-ai/claude-agent-sdk": "0.3.333"
   }
 }
