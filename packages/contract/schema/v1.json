@@ -211,6 +211,53 @@
           "required": [
             "op"
           ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "type": "string",
+              "const": "subscribe"
+            },
+            "sessionId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "after": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 512
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "op",
+            "sessionId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "type": "string",
+              "const": "unsubscribe"
+            },
+            "sessionId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "op",
+            "sessionId"
+          ]
         }
       ]
     },
@@ -382,6 +429,717 @@
             "op"
           ]
         }
+      ]
+    },
+    "ConversationFrame": {
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "conversation"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "itemId": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "user_text",
+                  "assistant_text",
+                  "thinking",
+                  "tool_call",
+                  "tool_result",
+                  "subagent_link",
+                  "system_notice",
+                  "unrecognized"
+                ]
+              },
+              "at": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "agentId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "parentToolUseId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "cut": {
+                "type": "boolean"
+              },
+              "origin": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "hub",
+                      "elsewhere",
+                      "agent"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "text": {
+                "type": "string"
+              },
+              "thinking": {
+                "type": "object",
+                "properties": {
+                  "redacted": {
+                    "type": "boolean"
+                  },
+                  "chars": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "redacted",
+                  "chars"
+                ]
+              },
+              "tool": {
+                "type": "object",
+                "properties": {
+                  "toolUseId": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "inputPreview": {
+                    "type": "string"
+                  },
+                  "filePaths": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "toolUseId",
+                  "name",
+                  "inputPreview"
+                ]
+              },
+              "result": {
+                "type": "object",
+                "properties": {
+                  "toolUseId": {
+                    "type": "string"
+                  },
+                  "isError": {
+                    "type": "boolean"
+                  },
+                  "summary": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "toolUseId",
+                  "isError",
+                  "summary"
+                ]
+              },
+              "subagent": {
+                "type": "object",
+                "properties": {
+                  "toolUseId": {
+                    "type": "string"
+                  },
+                  "agentId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "agentType": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "description": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "running",
+                      "done",
+                      "failed"
+                    ]
+                  }
+                },
+                "required": [
+                  "toolUseId",
+                  "agentId",
+                  "agentType",
+                  "description",
+                  "status"
+                ]
+              },
+              "notice": {
+                "type": "object",
+                "properties": {
+                  "subtype": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "subtype"
+                ]
+              },
+              "raw": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string"
+                  },
+                  "subtype": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "subtype"
+                ]
+              }
+            },
+            "required": [
+              "itemId",
+              "kind",
+              "at",
+              "agentId",
+              "parentToolUseId",
+              "cut"
+            ]
+          }
+        },
+        "headItemId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reset": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "op",
+        "sessionId",
+        "items",
+        "headItemId",
+        "reset"
+      ]
+    },
+    "ConversationItem": {
+      "type": "object",
+      "properties": {
+        "itemId": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "user_text",
+            "assistant_text",
+            "thinking",
+            "tool_call",
+            "tool_result",
+            "subagent_link",
+            "system_notice",
+            "unrecognized"
+          ]
+        },
+        "at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "agentId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "parentToolUseId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cut": {
+          "type": "boolean"
+        },
+        "origin": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "hub",
+                "elsewhere",
+                "agent"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "thinking": {
+          "type": "object",
+          "properties": {
+            "redacted": {
+              "type": "boolean"
+            },
+            "chars": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "redacted",
+            "chars"
+          ]
+        },
+        "tool": {
+          "type": "object",
+          "properties": {
+            "toolUseId": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "inputPreview": {
+              "type": "string"
+            },
+            "filePaths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "toolUseId",
+            "name",
+            "inputPreview"
+          ]
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "toolUseId": {
+              "type": "string"
+            },
+            "isError": {
+              "type": "boolean"
+            },
+            "summary": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "toolUseId",
+            "isError",
+            "summary"
+          ]
+        },
+        "subagent": {
+          "type": "object",
+          "properties": {
+            "toolUseId": {
+              "type": "string"
+            },
+            "agentId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "agentType": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "running",
+                "done",
+                "failed"
+              ]
+            }
+          },
+          "required": [
+            "toolUseId",
+            "agentId",
+            "agentType",
+            "description",
+            "status"
+          ]
+        },
+        "notice": {
+          "type": "object",
+          "properties": {
+            "subtype": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "subtype"
+          ]
+        },
+        "raw": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string"
+            },
+            "subtype": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "subtype"
+          ]
+        }
+      },
+      "required": [
+        "itemId",
+        "kind",
+        "at",
+        "agentId",
+        "parentToolUseId",
+        "cut"
+      ]
+    },
+    "ConversationItemKind": {
+      "type": "string",
+      "enum": [
+        "user_text",
+        "assistant_text",
+        "thinking",
+        "tool_call",
+        "tool_result",
+        "subagent_link",
+        "system_notice",
+        "unrecognized"
+      ]
+    },
+    "ConversationOrigin": {
+      "type": "string",
+      "enum": [
+        "hub",
+        "elsewhere",
+        "agent"
+      ]
+    },
+    "ConversationPage": {
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        },
+        "agentId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "itemId": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "user_text",
+                  "assistant_text",
+                  "thinking",
+                  "tool_call",
+                  "tool_result",
+                  "subagent_link",
+                  "system_notice",
+                  "unrecognized"
+                ]
+              },
+              "at": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "agentId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "parentToolUseId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "cut": {
+                "type": "boolean"
+              },
+              "origin": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "hub",
+                      "elsewhere",
+                      "agent"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "text": {
+                "type": "string"
+              },
+              "thinking": {
+                "type": "object",
+                "properties": {
+                  "redacted": {
+                    "type": "boolean"
+                  },
+                  "chars": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "redacted",
+                  "chars"
+                ]
+              },
+              "tool": {
+                "type": "object",
+                "properties": {
+                  "toolUseId": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "inputPreview": {
+                    "type": "string"
+                  },
+                  "filePaths": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "toolUseId",
+                  "name",
+                  "inputPreview"
+                ]
+              },
+              "result": {
+                "type": "object",
+                "properties": {
+                  "toolUseId": {
+                    "type": "string"
+                  },
+                  "isError": {
+                    "type": "boolean"
+                  },
+                  "summary": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "toolUseId",
+                  "isError",
+                  "summary"
+                ]
+              },
+              "subagent": {
+                "type": "object",
+                "properties": {
+                  "toolUseId": {
+                    "type": "string"
+                  },
+                  "agentId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "agentType": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "description": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "running",
+                      "done",
+                      "failed"
+                    ]
+                  }
+                },
+                "required": [
+                  "toolUseId",
+                  "agentId",
+                  "agentType",
+                  "description",
+                  "status"
+                ]
+              },
+              "notice": {
+                "type": "object",
+                "properties": {
+                  "subtype": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "subtype"
+                ]
+              },
+              "raw": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string"
+                  },
+                  "subtype": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "subtype"
+                ]
+              }
+            },
+            "required": [
+              "itemId",
+              "kind",
+              "at",
+              "agentId",
+              "parentToolUseId",
+              "cut"
+            ]
+          }
+        },
+        "olderCursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "headItemId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "live": {
+          "type": "boolean"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "sessionId",
+        "agentId",
+        "items",
+        "olderCursor",
+        "headItemId",
+        "live",
+        "truncated"
       ]
     },
     "Device": {
@@ -2528,10 +3286,93 @@
         "sessions"
       ]
     },
+    "SubagentStatus": {
+      "type": "string",
+      "enum": [
+        "running",
+        "done",
+        "failed"
+      ]
+    },
+    "SubscribeFrame": {
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "subscribe"
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "after": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 512
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "op",
+        "sessionId"
+      ]
+    },
+    "SubscriptionFrame": {
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "subscription"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "active",
+            "ended",
+            "refused"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "sessionId",
+        "status"
+      ]
+    },
     "Time": {
       "type": "string",
       "format": "date-time",
       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+    },
+    "UnsubscribeFrame": {
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "const": "unsubscribe"
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "op",
+        "sessionId"
+      ]
     }
   }
 }

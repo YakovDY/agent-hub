@@ -5,6 +5,8 @@ import { ErrorCodes, type Health, type Meta, type Snapshot } from "@agent-hub/co
 import fastifyStatic from "@fastify/static";
 import fastifyWebsocket from "@fastify/websocket";
 import Fastify, { type FastifyInstance } from "fastify";
+import type { ConversationService } from "../domain/conversation.ts";
+import type { ConversationHub } from "../domain/conversation-hub.ts";
 import type { ProjectHistory } from "../domain/history.ts";
 import type { Roster } from "../domain/roster.ts";
 import type { EventBus } from "../events/bus.ts";
@@ -13,6 +15,7 @@ import type { Db } from "../store/db.ts";
 import type { AuthState } from "./auth/state.ts";
 import { registerAuthRoutes } from "./auth-routes.ts";
 import { registerDeviceCommands } from "./commands.ts";
+import { registerConversationRoutes } from "./conversation-routes.ts";
 import { registerDeviceRoutes } from "./devices-routes.ts";
 import { ApiError, installErrorHandling, isApiPath } from "./errors.ts";
 import { registerEventsSocket, WS_MAX_PAYLOAD_BYTES, type WsTimings } from "./events-socket.ts";
@@ -52,6 +55,10 @@ export interface ApiContext {
   roster: Roster;
   /** Project history (read on request, cached 30 s per project). */
   history: ProjectHistory;
+  /** Conversation pages (read on request through the transcript adapter, never stored). */
+  conversation: ConversationService;
+  /** Live conversation subscriptions of event sockets (unsequenced frames, AD-38). */
+  conversationHub: ConversationHub;
 }
 
 /** Files that must be revalidated on every load so a new build is picked up. */
@@ -123,6 +130,7 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   registerProjectCommands(app, ctx);
   registerSessionCommands(app, ctx);
   registerHistoryRoute(app, ctx);
+  registerConversationRoutes(app, ctx);
   registerEventsSocket(app, ctx);
 
   const webDist = ctx.webDist ?? DEFAULT_WEB_DIST;

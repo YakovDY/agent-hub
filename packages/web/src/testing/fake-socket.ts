@@ -4,6 +4,8 @@ export class FakeSocket extends EventTarget {
   readonly url: string;
   sent: unknown[] = [];
   closed: number | null = null;
+  /** WebSocket.CONNECTING (0), OPEN (1), CLOSED (3). */
+  readyState = 0;
   constructor(url: string) {
     super();
     this.url = url;
@@ -14,14 +16,17 @@ export class FakeSocket extends EventTarget {
   }
   close(code = 1000) {
     this.closed = code;
+    this.readyState = 3;
   }
   open() {
+    this.readyState = 1;
     this.dispatchEvent(new Event("open"));
   }
   receive(frame: unknown) {
     this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(frame) }));
   }
   serverClose(code: number) {
+    this.readyState = 3;
     this.dispatchEvent(new CloseEvent("close", { code }));
   }
   static last(): FakeSocket {

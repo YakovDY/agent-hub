@@ -55,6 +55,38 @@ export function filterFixtureRows(
   return kept;
 }
 
+/**
+ * Replaces `sandboxRoot` by `$SANDBOX`, then `home` by `$HOME`, in every string of `value`
+ * (both the realpath and the given spelling of each, longest first). For recorded SDK
+ * messages, whose strings carry paths anywhere (tool input, results, cwd).
+ */
+export function scrubPaths(
+  value: unknown,
+  sandboxRoot: string,
+  home: string,
+  realpath: (path: string) => string = realOrResolved,
+): unknown {
+  const spellingsOf = (path: string) =>
+    [...new Set([realpath(path), resolve(path)])].sort((a, b) => b.length - a.length);
+  const sandboxed = replacePrefix(value, spellingsOf(sandboxRoot));
+  return replaceWith(sandboxed, spellingsOf(home), HOME_TOKEN);
+}
+
+export const HOME_TOKEN = "$HOME";
+
+function replaceWith(value: unknown, roots: readonly string[], token: string): unknown {
+  if (typeof value === "string") {
+    return roots.reduce((text, root) => text.split(root).join(token), value);
+  }
+  if (Array.isArray(value)) return value.map((item) => replaceWith(item, roots, token));
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, replaceWith(item, roots, token)]),
+    );
+  }
+  return value;
+}
+
 /** One record-mode line of the dev ingress: receive time and the redacted payload. */
 export interface RecordedHook {
   at: number;

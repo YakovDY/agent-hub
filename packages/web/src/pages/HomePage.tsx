@@ -22,7 +22,14 @@ function removeFromSidebar(target: Session): Promise<void> {
  * history link and session count, and its sessions under it ordered by state, then most
  * recent activity.
  */
-export function HomePage({ device }: { device: Device }) {
+export function HomePage({
+  device,
+  selectedSessionId = null,
+}: {
+  device: Device;
+  /** The session whose conversation is open beside the sidebar. */
+  selectedSessionId?: string | null;
+}) {
   const { projects, sessions, health, coreStartedAt, phase } = useRoster();
   const now = useNow(15_000);
   return (
@@ -74,6 +81,7 @@ export function HomePage({ device }: { device: Device }) {
                       color={project.color}
                       now={now}
                       onRemove={removeFromSidebar}
+                      selected={session.sessionId === selectedSessionId}
                     />
                   ))}
                 </ul>

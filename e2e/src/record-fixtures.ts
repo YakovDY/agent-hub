@@ -19,15 +19,22 @@
  *    each of those two dirs. Only entries whose `cwd` lies under `<repo>/sandbox/` are kept,
  *    `firstPrompt` is dropped, and the prefix is replaced by `$SANDBOX`.
  *
- * `--only hooks` records 1 and 2, `--only list-sessions` records 3, so the other fixtures do
- * not churn; no flag records all three.
+ * 4. `conversation/session.json` (E02 story 1): one harness session in
+ *    `sandbox/e2e/record-conversation` with thinking enabled (`MAX_THINKING_TOKENS`,
+ *    `alwaysThinkingEnabled`) runs one turn with user and assistant text, one allowed Bash call
+ *    and one Agent subagent; then the SDK's `getSessionMessages` (with system rows),
+ *    `listSubagents` and `getSubagentMessages` are written as raw `SessionMessage[]`, with the
+ *    sandbox prefix replaced by `$SANDBOX` and the home folder by `$HOME`.
+ *
+ * `--only hooks` records 1 and 2, `--only list-sessions` records 3, `--only conversation`
+ * records 4, so the other fixtures do not churn; no flag records all four.
  *
  * The raw `agents --json` output (every session on the Mac) stays in memory and is never
  * printed. `AGENT_HUB_RECORD_IDLE_MS` sets the idle wait (default 70 s; 0 skips it).
  */
 import { execFile } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import {
@@ -36,6 +43,7 @@ import {
   type HookSequence,
   notObservedOf,
   parseRecordLines,
+  scrubPaths,
   writeFixture,
 } from "./fixture-filter.ts";
 import { HarnessSession, type PermissionPrompt, writeHarnessSettings } from "./harness.ts";
@@ -338,18 +346,117 @@ export async function recordListSessions(): Promise<{ path: string; sessions: nu
   return { path, sessions: dirs.reduce((n, d) => n + d.sessions.length, 0) };
 }
 
-/** `--only <step>` from argv: `hooks`, `list-sessions`, or null for every step. */
-export function onlyStep(argv: readonly string[]): "hooks" | "list-sessions" | null {
+export type RecordStep = "hooks" | "list-sessions" | "conversation";
+
+/** `--only <step>` from argv: one of `RecordStep`, or null for every step. */
+export function onlyStep(argv: readonly string[]): RecordStep | null {
   const index = argv.indexOf("--only");
   if (index < 0) return null;
   const step = argv[index + 1];
-  if (step === "hooks" || step === "list-sessions") return step;
-  throw new Error("--only takes hooks or list-sessions");
+  if (step === "hooks" || step === "list-sessions" || step === "conversation") return step;
+  throw new Error("--only takes hooks, list-sessions or conversation");
+}
+
+/** `conversation/session.json`: raw SDK messages of one sandbox session and its subagents. */
+export interface ConversationFixture {
+  claudeVersion: string;
+  sdkVersion: string;
+  recordedWith: string;
+  sessionId: string;
+  /** `$SANDBOX/…`: the session's working directory (the SDK `dir`). */
+  dir: string;
+  /** `getSessionMessages(sessionId, {dir, includeSystemMessages: true})`. */
+  messages: unknown[];
+  /** `listSubagents`, then `getSubagentMessages` per listed agent. */
+  subagents: Array<{ agentId: string; messages: unknown[] }>;
+}
+
+export const CONVERSATION_PROMPT = [
+  "Think briefly about the plan first. Then do these steps in order:",
+  "1) Use the Bash tool to run exactly: echo conversation-fixture",
+  "2) Use the Agent tool once in the foreground (run_in_background: false) with subagent_type",
+  "   general-purpose, description 'Say pong', and prompt 'Reply with the single word: pong.",
+  "   Do not use any tool.' Wait for its answer.",
+  "3) Reply with one short sentence in **Markdown** that names the Bash output.",
+].join("\n");
+
+/** Local paths a fixture must never hold (C15). */
+export const LOCAL_PATH = /\/Users\/|\/private\/|\/var\/folders/;
+
+export async function recordConversation(): Promise<{
+  path: string;
+  messages: number;
+  subagents: number;
+}> {
+  const root = e2eDir("record-conversation");
+  const bin = claudeBin();
+  const { stdout } = await run(bin, ["--version"], { cwd: E2E_ROOT });
+  const version = parseClaudeVersion(stdout);
+  const outDir = join(FIXTURES_ROOT, `claude-${version}`, "conversation");
+  const settingsPath = writeHarnessSettings(
+    { alwaysThinkingEnabled: true, permissions: { allow: ["Bash(echo:*)"] } },
+    "record-conversation",
+  );
+  const session = HarnessSession.start({
+    cwd: root,
+    settingsPath,
+    env: { MAX_THINKING_TOKENS: "4000" },
+    onPermission: (prompt) =>
+      prompt.toolName === "Bash"
+        ? { behavior: "allow" }
+        : { behavior: "deny", message: "denied by the fixture recorder" },
+  });
+  try {
+    session.send(CONVERSATION_PROMPT);
+    await session.waitForResult(TURN_MS);
+  } finally {
+    await session.close();
+  }
+  const sdk = await import("@anthropic-ai/claude-agent-sdk");
+  const sdkPackage = JSON.parse(
+    readFileSync(
+      join(REPO_ROOT, "node_modules", "@anthropic-ai", "claude-agent-sdk", "package.json"),
+      "utf8",
+    ),
+  ) as { version: string };
+  const dir = session.cwd;
+  const messages = await sdk.getSessionMessages(session.sessionId, {
+    dir,
+    includeSystemMessages: true,
+  });
+  if (messages.length === 0) throw new Error("the SDK returned no messages for the session");
+  const subagents: ConversationFixture["subagents"] = [];
+  for (const agentId of await sdk.listSubagents(session.sessionId, { dir })) {
+    subagents.push({
+      agentId,
+      messages: await sdk.getSubagentMessages(session.sessionId, agentId, { dir }),
+    });
+  }
+  const raw: ConversationFixture = {
+    claudeVersion: version,
+    sdkVersion: sdkPackage.version,
+    recordedWith:
+      "e2e/src/record-fixtures.ts --only conversation (SDK getSessionMessages, listSubagents, getSubagentMessages)",
+    sessionId: session.sessionId,
+    dir,
+    messages,
+    subagents,
+  };
+  const fixture = scrubPaths(raw, SANDBOX_ROOT, homedir()) as ConversationFixture;
+  if (LOCAL_PATH.test(JSON.stringify(fixture))) {
+    throw new Error("the conversation fixture still holds a local path; nothing written");
+  }
+  const path = join(outDir, "session.json");
+  writeFixture(path, fixture);
+  await run(join(REPO_ROOT, "node_modules", ".bin", "biome"), ["format", "--write", path], {
+    cwd: REPO_ROOT,
+  });
+  return { path, messages: messages.length, subagents: subagents.length };
 }
 
 if (import.meta.main) {
   const only = onlyStep(process.argv.slice(2));
-  if (only !== "list-sessions") {
+  if (only === null || only === "hooks") {
     const { agents, hooks } = await recordFixtures();
     process.stdout.write(
       `record-fixtures: wrote ${agents.rows} sandbox rows to ${agents.path}\n` +
@@ -357,10 +464,16 @@ if (import.meta.main) {
         `record-fixtures: not observed: ${hooks.notObserved.join(", ") || "none"}\n`,
     );
   }
-  if (only !== "hooks") {
+  if (only === null || only === "list-sessions") {
     const listed = await recordListSessions();
     process.stdout.write(
       `record-fixtures: wrote ${listed.sessions} sandbox sessions to ${listed.path}\n`,
+    );
+  }
+  if (only === null || only === "conversation") {
+    const recorded = await recordConversation();
+    process.stdout.write(
+      `record-fixtures: wrote ${recorded.messages} messages and ${recorded.subagents} subagent traces to ${recorded.path}\n`,
     );
   }
 }

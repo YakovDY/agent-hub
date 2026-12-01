@@ -4,9 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Meta } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
+import { createSdkConversationReader } from "../../src/adapters/transcript/index.ts";
 import { AuthState } from "../../src/api/auth/state.ts";
 import type { WsTimings } from "../../src/api/events-socket.ts";
 import { buildApi } from "../../src/api/server.ts";
+import { ConversationService } from "../../src/domain/conversation.ts";
+import { ConversationHub, type ConversationHubOptions } from "../../src/domain/conversation-hub.ts";
 import { ProjectHistory } from "../../src/domain/history.ts";
 import { type Change, Roster } from "../../src/domain/roster.ts";
 import { applyAndCommit, type RosterSink } from "../../src/domain/roster-sink.ts";
@@ -17,7 +20,7 @@ import { type Db, openStore } from "../../src/store/db.ts";
 import { getProject, listProjects } from "../../src/store/projects.ts";
 import { projectSessionCwds } from "../../src/store/sessions.ts";
 import { type Http, injectHttp } from "./device-client.ts";
-import { FakeTranscriptReader } from "./transcript.ts";
+import { FakeConversationSdk, FakeTranscriptReader } from "./transcript.ts";
 
 export const TEST_EPOCH = "ep_01J9Z3K5V7X8Y9Z0A1B2C3D4E5";
 /** A fake API port for `inject` tests; nothing binds it. */
@@ -51,6 +54,10 @@ export interface TestApi {
   /** The fake transcript reader behind the history route. */
   reader: FakeTranscriptReader;
   history: ProjectHistory;
+  /** The fake SDK session functions behind the real conversation reader. */
+  conversationSdk: FakeConversationSdk;
+  conversation: ConversationService;
+  conversationHub: ConversationHub;
   port: () => number;
   close(): Promise<void>;
 }
@@ -68,6 +75,8 @@ export interface TestApiOptions {
   homeDir?: string;
   rosterWindowMs?: number;
   historyMs?: number;
+  /** Conversation hub timings and hooks (defaults: the core's). */
+  conversation?: Partial<Omit<ConversationHubOptions, "service" | "reader">>;
 }
 
 /** `Snapshot.core` the test API reports. */
@@ -118,6 +127,31 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     log: capture,
     clock: now,
   });
+  const conversationSdk = new FakeConversationSdk();
+  const conversationReader = createSdkConversationReader(conversationSdk);
+  const registered = () =>
+    listProjects(db).map((row) => ({ projectId: row.id, rootPath: row.rootPath }));
+  const conversation = new ConversationService({
+    reader: conversationReader,
+    session: (sessionId) => roster.entry(sessionId)?.record,
+    project: (projectId) => {
+      const row = getProject(db, projectId);
+      return row ? { projectId: row.id, rootPath: row.rootPath } : null;
+    },
+    projects: registered,
+    history,
+    log: capture,
+  });
+  const conversationHub = new ConversationHub({
+    service: conversation,
+    reader: conversationReader,
+    projectRegistered: (projectId) => getProject(db, projectId) !== null,
+    log: capture,
+    // Never the real `~/.claude/projects`; tests that watch pass their own root.
+    transcriptRoot: join(dir, "claude-projects"),
+    watchFile: () => ({ closed: false, close() {} }),
+    ...options.conversation,
+  });
   let port = FAKE_API_PORT;
   const app = await buildApi({
     meta: () => META,
@@ -141,6 +175,8 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     health: () => roster.health,
     roster,
     history,
+    conversation,
+    conversationHub,
   });
   if (options.listen) {
     await app.listen({ port: 0, host: "127.0.0.1" });
@@ -164,8 +200,12 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     apply: (signal) => applyAndCommit(sink, signal),
     reader,
     history,
+    conversationSdk,
+    conversation,
+    conversationHub,
     port: () => port,
     async close() {
+      conversationHub.stop();
       auth.sockets.closeAll(1001, "test end");
       await app.close();
       db.close();

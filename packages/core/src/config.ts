@@ -29,6 +29,8 @@ export const ConfigFile = z.object({
   wakeTickMs: ms.default(1000),
   rosterWindowHours: z.number().positive().default(48),
   historyDays: z.number().positive().default(90),
+  conversationReadDebounceMs: ms.default(300),
+  conversationSafetyPollMs: ms.default(5000),
   swttch: SwttchConfig.default({
     enabled: true,
     registryDir: "~/.claude-code-gui/cli-registry",

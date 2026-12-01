@@ -1,0 +1,183 @@
+import { z } from "zod";
+import { Time } from "./common.ts";
+
+/**
+ * E02 (Steer & launch) additions to API v1: the conversation item model, its pages and the
+ * conversation frames of the event socket (AD-38). Story 2.1 holds the read side only.
+ */
+
+/** Field limits of a `ConversationItem` (AD-38), in UTF-8 bytes. */
+export const CONVERSATION_LIMITS = {
+  /** `text` of user, assistant and notice items. */
+  textBytes: 64 * 1024,
+  /** `tool.inputPreview`. */
+  previewBytes: 2 * 1024,
+  /** `result.summary`. */
+  summaryBytes: 2 * 1024,
+} as const;
+
+/** `?limit` of the conversation routes, in items (not SDK messages). */
+export const CONVERSATION_PAGE_LIMIT = { min: 1, max: 500, default: 200 } as const;
+
+/** Live conversation subscriptions one event socket may hold at once. */
+export const MAX_SUBSCRIPTIONS_PER_SOCKET = 4;
+
+export const ConversationItemKind = z.enum([
+  "user_text",
+  "assistant_text",
+  "thinking",
+  "tool_call",
+  "tool_result",
+  "subagent_link",
+  "system_notice",
+  "unrecognized",
+]);
+export type ConversationItemKind = z.infer<typeof ConversationItemKind>;
+
+/** `user_text` only: who wrote it. `hub` arrives with story 2.7. */
+export const ConversationOrigin = z.enum(["hub", "elsewhere", "agent"]);
+export type ConversationOrigin = z.infer<typeof ConversationOrigin>;
+
+export const SubagentStatus = z.enum(["running", "done", "failed"]);
+export type SubagentStatus = z.infer<typeof SubagentStatus>;
+
+/**
+ * The hub's own model of one transcript unit (spine AD-7, AD-38): one item per content block
+ * of an SDK message, `itemId = <message uuid>:<block index>`, stable across reads. Unknown
+ * shapes become `unrecognized`, never an error. Text is Markdown source and is rendered
+ * without raw HTML (AD-48).
+ */
+export const ConversationItem = z.object({
+  itemId: z.string(),
+  kind: ConversationItemKind,
+  /** The message's timestamp, when the transcript has one. */
+  at: Time.nullable(),
+  /** The subagent that produced it (subagent traces only). */
+  agentId: z.string().nullable(),
+  parentToolUseId: z.string().nullable(),
+  /** Some field was cut to the item limits. */
+  cut: z.boolean(),
+  /** `user_text` only. */
+  origin: ConversationOrigin.nullable().optional(),
+  /** `user_text`, `assistant_text`, `system_notice`. */
+  text: z.string().optional(),
+  /** `thinking`: a marker only; the thinking text is never sent. */
+  thinking: z
+    .object({
+      redacted: z.boolean(),
+      chars: z.number().int().min(0),
+    })
+    .optional(),
+  tool: z
+    .object({
+      toolUseId: z.string(),
+      name: z.string(),
+      /** JSON of the input, cut to 2 KiB. */
+      inputPreview: z.string(),
+      /** Paths named by the input (`file_path`, `path`, `notebook_path`). */
+      filePaths: z.array(z.string()).optional(),
+    })
+    .optional(),
+  result: z
+    .object({
+      toolUseId: z.string(),
+      isError: z.boolean(),
+      /** Text content cut to 2 KiB; images and documents as `[image]` / `[document]`. */
+      summary: z.string(),
+    })
+    .optional(),
+  subagent: z
+    .object({
+      toolUseId: z.string(),
+      /** Known once the trace exists or the result named it. */
+      agentId: z.string().nullable(),
+      agentType: z.string().nullable(),
+      description: z.string().nullable(),
+      status: SubagentStatus,
+    })
+    .optional(),
+  notice: z
+    .object({
+      /** e.g. `compact_boundary`, `interrupted`, `api_error` (open). */
+      subtype: z.string(),
+    })
+    .optional(),
+  /** `unrecognized` only: the SDK message type and the subtype (or block type). */
+  raw: z
+    .object({
+      type: z.string(),
+      subtype: z.string().nullable(),
+    })
+    .optional(),
+});
+export type ConversationItem = z.infer<typeof ConversationItem>;
+
+/**
+ * `GET /api/v1/sessions/{id}/conversation` and the subagent route: one page of items in
+ * chronological order, newest page first.
+ */
+export const ConversationPage = z.object({
+  sessionId: z.string(),
+  /** Set for a subagent trace. */
+  agentId: z.string().nullable(),
+  items: z.array(ConversationItem),
+  /** Pass as `before` to read further back; null at the start. */
+  olderCursor: z.string().nullable(),
+  /** The last item of the conversation at read time (newest page only). */
+  headItemId: z.string().nullable(),
+  live: z.boolean(),
+  /** Some item on this page was cut to the item limits. */
+  truncated: z.boolean(),
+});
+export type ConversationPage = z.infer<typeof ConversationPage>;
+
+/**
+ * Client to core: live conversation items for one session (at most 4 per socket). The core
+ * first sends every item after `after` (nothing when `after` is the head), then live ones.
+ * After a reconnect the client passes the last `itemId` it holds.
+ */
+export const SubscribeFrame = z.object({
+  op: z.literal("subscribe"),
+  sessionId: z.string().min(1).max(128),
+  after: z.string().max(512).nullable().optional(),
+});
+export type SubscribeFrame = z.infer<typeof SubscribeFrame>;
+
+export const UnsubscribeFrame = z.object({
+  op: z.literal("unsubscribe"),
+  sessionId: z.string().min(1).max(128),
+});
+export type UnsubscribeFrame = z.infer<typeof UnsubscribeFrame>;
+
+/**
+ * Core to client, unsequenced (it carries content, which the replay buffer must not hold).
+ * `reset: true`: the client reloads the page (the transcript was rewritten, or `after` is
+ * unknown, or the catch-up is too large for one socket).
+ */
+export const ConversationFrame = z.object({
+  op: z.literal("conversation"),
+  sessionId: z.string(),
+  items: z.array(ConversationItem),
+  headItemId: z.string().nullable(),
+  reset: z.boolean(),
+});
+export type ConversationFrame = z.infer<typeof ConversationFrame>;
+
+/**
+ * Acknowledges `subscribe` (`active`, or `refused` with a reason: `session_not_found`,
+ * `too_many_subscriptions`, open) and `unsubscribe` (`ended`).
+ */
+export const SubscriptionFrame = z.object({
+  op: z.literal("subscription"),
+  sessionId: z.string(),
+  status: z.enum(["active", "ended", "refused"]),
+  reason: z.string().optional(),
+});
+export type SubscriptionFrame = z.infer<typeof SubscriptionFrame>;
+
+/** The conversation frames a client may receive besides control frames and events. */
+export const ConversationStreamFrame = z.discriminatedUnion("op", [
+  ConversationFrame,
+  SubscriptionFrame,
+]);
+export type ConversationStreamFrame = z.infer<typeof ConversationStreamFrame>;
