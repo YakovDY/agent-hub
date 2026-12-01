@@ -2,6 +2,75 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-01 — E01 technical design (AD-24…AD-36)
+
+The [E01 arch-epic](../_bmad-output/initiative-agent-hub-mvp/tickets/epic-session-roster/arch-epic-session-roster/arch-epic-session-roster.md) and its `contract.yaml` (API v1 for E01) settle what the spine deferred to E01:
+- **AD-24:** npm-workspace repo; Biome for lint, Vitest for tests.
+- **AD-25:** one state reducer whose transition table alone defines session state.
+- **AD-26:** the sidebar shows live sessions and those active in the last 48 h.
+- **AD-27, AD-28:** the hook shim and ingress protocol, plus the installer and LaunchAgent `local.agent-hub.core`.
+- **AD-29:** a Unix admin socket for the CLI.
+- **AD-30:** the pairing and token rules.
+- **AD-31:** the event stream replay buffer.
+- **AD-32:** the SQLite store with STRICT tables and forward-only migrations.
+- **AD-33:** the metrics schema.
+- **AD-34:** project registration rules.
+- **AD-35:** the doctor drift baseline.
+- **AD-36:** the end-to-end check runs its own `claude -p` sessions in an ignored `sandbox/`.
+
+## 2026-12-01 — Polling cadence amended (spine AD-4)
+
+`claude agents --json` is polled every 4 s while a registered session is busy and every 15 s otherwise, down from 2 s / 10 s. A poll is also triggered 300 ms after attention hooks. The CPU of the poll calls (~0.12 s each) now counts toward the hub's ≤5% load budget. Hooks keep fast transitions within OKR-4 Good; the poll path stays within Passable (≤5 s).
+
+## 2026-12-01 — User answers to the architecture questions (UQ-1…UQ-8)
+
+- **Tunnel (UQ-1):** Tailscale with `tailscale serve`; the Mac gets a neutral machine name. Never Funnel.
+- **Phone (UQ-2):** Android. The mobile interface is the PWA (AD-21), installed from Chrome. No native app.
+- **Install rights (UQ-3):** the hub installer may change `~/.claude/settings.json` (hook block, allow rule), add the user-scope MCP server and the LaunchAgent.
+- **Plugin route test (UQ-4):** allowed at E02 start, limited to agent-hub's own PhpStorm sessions.
+- **Hub-launched agents (UQ-5):** they run in the session host and are not visible in PhpStorm; accepted.
+- **Isolation (UQ-6):** `crossSessionInbound: "refuse"` set in `~/.claude/settings.json`; session listing stays on.
+- **Phone alerts (UQ-7):** content-free pushes through the platform push service (on Android: Web Push via Google's service) are accepted.
+- **History (UQ-8):** `cleanupPeriodDays: 90` set in `~/.claude/settings.json`.
+
+## 2026-12-01 — Initiative architecture spine adopted
+
+The [architecture spine](../_bmad-output/initiative-agent-hub-mvp/arch-spine-agent-hub-mvp/arch-spine-agent-hub-mvp.md) fixes the stack, the module boundaries and decisions AD-1…AD-23 for all epics. Each epic's arch-epic builds under it and settles only what the spine defers. Questions UQ-1…UQ-8 there were answered by the user (entry above).
+
+## 2026-12-01 — Stack: TypeScript on Node 26 LTS, one web client
+
+Core, session host, CLI, MCP server, API contract and web client are TypeScript on Node 26 LTS in one npm-workspaces repo: Fastify 5 with WebSocket, built-in `node:sqlite`, zod, React 19 with Vite, and the Claude Agent SDK. The hook shim is POSIX `sh` + `curl`. One language keeps the API contract a single shared package; the Agent SDK and MCP SDK are TypeScript-first; Node is already on this Mac. Spine AD-23.
+
+## 2026-12-01 — Hub-launched agents run in a detached session host
+
+The hub launches and continues agents through a separate session-host process per session, driving the official Claude Agent SDK with cwd at the project root and the project's settings loaded. It does not launch through `claude --bg`, a child process of the core, or the plugin's `start_session`. Reason: `--bg` has no documented way to message, interrupt or approve without a TTY; a core child dies with the core (INV-6); `start_session` needs PhpStorm and is undocumented. Spine AD-2, AD-9.
+
+## 2026-12-01 — Hub hooks are command hooks through a silent shim
+
+The hub installs one hook block in `~/.claude/settings.json`, all `command` hooks calling `agent-hub-hook`, which exits 0 silently when the hub is down. Only `PermissionRequest` blocks. `http` hooks are not used: the launch probe showed they put a visible "hook problem" notice into every session when the hub is down. Spine AD-5, AD-6.
+
+## 2026-12-01 — Sources of truth for agent state
+
+`claude agents --json` is authoritative for liveness and waiting state; hooks give fast transitions; the Swttch registry tells who holds a session; conversation content is read through the Agent SDK's session functions inside one transcript adapter. Sessions are keyed by session id, and a missing process means asleep, not ended. `~/.claude/sessions/` is not read, and JSONL is not parsed outside the adapter. Spine AD-3, AD-4, AD-7, AD-8.
+
+## 2026-12-01 — Core interface: HTTP commands, one WebSocket stream, device keys
+
+Interfaces use `/api/v1`: JSON queries and idempotent commands over HTTP, and one WebSocket event stream with boot epoch and sequence numbers for resume. Inside v1 only additive changes are allowed. Every interface, including the Mac's own UI on loopback, authenticates with a device key pair paired through a one-time code; loopback gets no trust, so agents on the Mac cannot call the API. Settles PRD OQ-1. Spine AD-11, AD-12.
+
+## 2026-12-01 — The core listens on loopback only
+
+The interface API and the hook ingress bind `127.0.0.1` on separate ports; only the interface API may sit behind a tunnel, which terminates TLS. Tailscale Serve is the reference setup; the final tunnel choice is the user's (UQ-1). Spine AD-13.
+
+## 2026-12-01 — Artifacts are shared through a user-scope MCP tool
+
+Agents share files with the hub by calling `share_artifact` on a user-scope MCP server `agent-hub`. The core records the share from the tool's `PostToolUse` hook, accepts only paths inside the calling session's project, and stores an index, not file copies. Nothing is written into client projects. Settles PRD OQ-2. Spine AD-14.
+
+## 2026-12-01 — Watchdog, push and metrics rules
+
+- The watchdog tracks only subagents with a `SubagentStart`. A tool call whose process tree still uses CPU is not silence. It asks for status only through a live, non-asleep session's own channel, and keeps ask and flag within the 10-minute OKR-3 band. Spine AD-15.
+- Push notifications carry no session content. Spine AD-19.
+- The core records every OKR measure itself. Spine AD-22.
+
 ## 2026-12-01 — MVP scope, epic order and acceptance floor (PRD)
 
 The agent-hub MVP is defined in the [initiative PRD](../_bmad-output/initiative-agent-hub-mvp/prd-agent-hub-mvp/prd-agent-hub-mvp.md). Acceptance floor: the user leads several agents in different projects through the hub without opening PhpStorm. Epic order:

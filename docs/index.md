@@ -12,8 +12,11 @@ Read the file that matches your task before acting on it. Keep this index curren
 Research and planning artifacts (BMad output) live in `_bmad-output/`:
 
 - MVP initiative PRD (final, 2026-12-01): `_bmad-output/initiative-agent-hub-mvp/prd-agent-hub-mvp/prd-agent-hub-mvp.md` — read before planning or building any epic.
+- MVP architecture spine (2026-12-01): `_bmad-output/initiative-agent-hub-mvp/arch-spine-agent-hub-mvp/arch-spine-agent-hub-mvp.md` — read before designing or building any epic; its AD-n rules bind every epic.
 - Hub tools research (2026-12-01): `_bmad-output/research-claude-code-agent-hub-tools/research-claude-code-agent-hub-tools.md`
+- Architecture facts research (2026-12-01): `_bmad-output/research-agent-hub-architecture-facts/research-agent-hub-architecture-facts.md` — read before fixing the architecture (session control surfaces, hooks, SDK session reading, PWA/Web Push, Tailscale/WireGuard, Node runtime).
 
 Verified behaviour on this Mac (spikes) lives in `spikes/`:
 
 - Hooks, approvals and status for plugin sessions (2026-12-01): `spikes/hook-probe/README.md` — read before designing discovery, approvals or the subagent watchdog.
+- Hook failure behaviour, background launch and messaging (2026-12-01): `spikes/launch-probe/README.md` — read before touching hooks, launching or messaging agents.

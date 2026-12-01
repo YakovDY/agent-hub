@@ -1,0 +1,208 @@
+{
+ "hooks": {
+  "SessionStart": [
+   {
+    "hooks": [
+     {
+      "type": "http",
+      "url": "http://127.0.0.1:47811/hook",
+      "headers": {
+       "Authorization": "Bearer $HUB_PROBE_TOKEN"
+      },
+      "allowedEnvVars": [
+       "HUB_PROBE_TOKEN"
+      ],
+      "async": true
+     }
+    ]
+   }
+  ],
+  "SessionEnd": [
+   {
+    "hooks": [
+     {
+      "type": "http",
+      "url": "http://127.0.0.1:47811/hook",
+      "headers": {
+       "Authorization": "Bearer $HUB_PROBE_TOKEN"
+      },
+      "allowedEnvVars": [
+       "HUB_PROBE_TOKEN"
+      ],
+      "async": true
+     }
+    ]
+   }
+  ],
+  "UserPromptSubmit": [
+   {
+    "hooks": [
+     {
+      "type": "http",
+      "url": "http://127.0.0.1:47811/hook",
+      "headers": {
+       "Authorization": "Bearer $HUB_PROBE_TOKEN"
+      },
+      "allowedEnvVars": [
+       "HUB_PROBE_TOKEN"
+      ],
+      "async": true
+     }
+    ]
+   }
+  ],
+  "PreToolUse": [
+   {
+    "hooks": [
+     {
+      "type": "http",
+      "url": "http://127.0.0.1:47811/hook",
+      "headers": {
+       "Authorization": "Bearer $HUB_PROBE_TOKEN"
+      },
+      "allowedEnvVars": [
+       "HUB_PROBE_TOKEN"
+      ],
+      "async": true
+     }
+    ]
+   }
+  ],
+  "PostToolUse": [
+   {
+    "hooks": [
+     {
+      "type": "http",
+      "url": "http://127.0.0.1:47811/hook",
+      "headers": {
+       "Authorization": "Bearer $HUB_PROBE_TOKEN"
+      },
+      "allowedEnvVars": [
+       "HUB_PROBE_TOKEN"
+      ],
+      "async": true
+     }
+    ]
+   }
+  ],
+  "PermissionDenied": [
+   {
+    "hooks": [
+     {
+      "type": "http",
+      "url": "http://127.0.0.1:47811/hook",
+      "headers": {
+       "Authorization": "Bearer $HUB_PROBE_TOKEN"
+      },
+      "allowedEnvVars": [
+       "HUB_PROBE_TOKEN"
+      ],
+      "async": true
+     }
+    ]
+   }
+  ],
+  "Notification": [
+   {
+    "hooks": [
+     {
+      "type": "http",
+      "url": "http://127.0.0.1:47811/hook",
+      "headers": {
+       "Authorization": "Bearer $HUB_PROBE_TOKEN"
+      },
+      "allowedEnvVars": [
+       "HUB_PROBE_TOKEN"
+      ],
+      "async": true
+     }
+    ]
+   }
+  ],
+  "Stop": [
+   {
+    "hooks": [
+     {
+      "type": "http",
+      "url": "http://127.0.0.1:47811/hook",
+      "headers": {
+       "Authorization": "Bearer $HUB_PROBE_TOKEN"
+      },
+      "allowedEnvVars": [
+       "HUB_PROBE_TOKEN"
+      ],
+      "async": true
+     }
+    ]
+   }
+  ],
+  "StopFailure": [
+   {
+    "hooks": [
+     {
+      "type": "http",
+      "url": "http://127.0.0.1:47811/hook",
+      "headers": {
+       "Authorization": "Bearer $HUB_PROBE_TOKEN"
+      },
+      "allowedEnvVars": [
+       "HUB_PROBE_TOKEN"
+      ],
+      "async": true
+     }
+    ]
+   }
+  ],
+  "SubagentStart": [
+   {
+    "hooks": [
+     {
+      "type": "http",
+      "url": "http://127.0.0.1:47811/hook",
+      "headers": {
+       "Authorization": "Bearer $HUB_PROBE_TOKEN"
+      },
+      "allowedEnvVars": [
+       "HUB_PROBE_TOKEN"
+      ],
+      "async": true
+     }
+    ]
+   }
+  ],
+  "SubagentStop": [
+   {
+    "hooks": [
+     {
+      "type": "http",
+      "url": "http://127.0.0.1:47811/hook",
+      "headers": {
+       "Authorization": "Bearer $HUB_PROBE_TOKEN"
+      },
+      "allowedEnvVars": [
+       "HUB_PROBE_TOKEN"
+      ],
+      "async": true
+     }
+    ]
+   }
+  ],
+  "PermissionRequest": [
+   {
+    "hooks": [
+     {
+      "type": "http",
+      "url": "http://127.0.0.1:47811/hook",
+      "headers": {
+       "Authorization": "Bearer $HUB_PROBE_TOKEN"
+      },
+      "allowedEnvVars": [
+       "HUB_PROBE_TOKEN"
+      ],
+      "timeout": 3600
+     }
+    ]
+   }
+  ]
+ }
+}
