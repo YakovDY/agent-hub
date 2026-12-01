@@ -161,4 +161,48 @@ describe("event socket client", () => {
     expect(FakeSocket.instances.length).toBe(2);
     socket.stop();
   });
+
+  it("sends subscribe frames only while live and hands conversation frames to their listeners", async () => {
+    const { socket } = setup();
+    const frames: unknown[] = [];
+    const events: unknown[] = [];
+    socket.onConversation((frame) => frames.push(frame));
+    socket.onEvent((event) => events.push(event));
+    socket.start();
+    await tick();
+    const ws = FakeSocket.instances[0];
+    if (!ws) throw new Error("no socket");
+    ws.open();
+    const subscribe = { op: "subscribe", sessionId: "s1", after: null } as const;
+    expect(socket.send(subscribe)).toBe(false);
+    ws.receive({ op: "ready", epoch: EPOCH, seq: 0, replayed: 0 });
+    expect(socket.send(subscribe)).toBe(true);
+    expect(ws.sent.at(-1)).toEqual(subscribe);
+    const ack = { op: "subscription", sessionId: "s1", status: "active" };
+    const items = {
+      op: "conversation",
+      sessionId: "s1",
+      items: [
+        {
+          itemId: "u:0",
+          kind: "user_text",
+          at: null,
+          agentId: null,
+          parentToolUseId: null,
+          cut: false,
+          origin: "elsewhere",
+          text: "hi",
+        },
+      ],
+      headItemId: "u:0",
+      reset: false,
+    };
+    ws.receive(ack);
+    ws.receive(items);
+    ws.receive({ op: "conversation", sessionId: "s1" }); // malformed: dropped
+    expect(frames).toEqual([ack, items]);
+    expect(events).toEqual([]);
+    socket.stop();
+    expect(socket.send(subscribe)).toBe(false);
+  });
 });

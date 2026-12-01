@@ -13,7 +13,8 @@ interface EventEntry {
   requiredFields: string[];
 }
 
-const BASE = ["hook_event_name", "session_id", "cwd"];
+/** E02 (AD-38) adds `transcript_path` to every event. */
+const BASE = ["hook_event_name", "session_id", "cwd", "transcript_path"];
 
 /** The arch-epic's Hook shim protocol table (AD-27), E01 only. */
 const TABLE: Array<[string, boolean, number, number, string[]]> = [
@@ -45,6 +46,8 @@ const WHITELIST = new Set([
   "reason",
   "session_title",
   "permission_mode",
+  "transcript_path",
+  "agent_transcript_path",
 ]);
 
 describe("events.json", () => {

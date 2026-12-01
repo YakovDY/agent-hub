@@ -150,6 +150,40 @@ export class ProjectHistory {
     return { items: page, nextCursor };
   }
 
+  /**
+   * Where a session known only from history lives (E02 conversation reads): the first of
+   * `projects` whose merged SDK list (cached as for `read`) holds `sessionId`, with the dir to
+   * read it with: its own `cwd`, which must lie under the root (a git worktree elsewhere is
+   * skipped), else (no `cwd` reported) the dir that listed it. A session the hub knows under
+   * another project is skipped, as in `read`. Null when no project lists it;
+   * `HistoryUnavailable` when it was not found and some SDK read failed.
+   */
+  async locate(
+    sessionId: string,
+    projects: readonly HistoryProject[],
+  ): Promise<{ projectId: string; dir: string } | null> {
+    let failed = false;
+    for (const project of projects) {
+      let merged: Merged[];
+      try {
+        merged = await this.merged(project);
+      } catch {
+        failed = true;
+        continue;
+      }
+      const found = merged.find((item) => item.entry.sessionId === sessionId);
+      if (!found) continue;
+      const record = this.options.session(sessionId);
+      if (record && record.projectId !== project.projectId) continue;
+      // A session of a git worktree outside the root (`includeWorktrees`) is not read.
+      const cwd = found.entry.cwd;
+      if (cwd !== null && !isUnder(cwd, project.rootPath)) continue;
+      return { projectId: project.projectId, dir: cwd ?? found.dir };
+    }
+    if (failed) throw new HistoryUnavailable();
+    return null;
+  }
+
   /** Root first, then each stored `cwd` under it, without duplicates. */
   private dirsOf(project: HistoryProject): string[] {
     const dirs = [project.rootPath];

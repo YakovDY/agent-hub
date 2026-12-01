@@ -1,0 +1,426 @@
+/**
+ * The conversation part of `adapters/transcript` (AD-7, AD-38): a session's (or one
+ * subagent's) messages read in-process through the Agent SDK's `getSessionMessages`,
+ * `listSubagents` and `getSubagentMessages` (no CLI spawn, no JSONL parsing here), mapped to
+ * the hub's own `ConversationItem` model. It is the only place the hub reads conversation
+ * content, every call is scoped to one session id and always passes `dir`.
+ *
+ * Mapping (one item per content block, `itemId = <uuid>:<blockIndex>`):
+ * - user string content or `text` block → `user_text` (`origin: agent` when the message has a
+ *   `parent_tool_use_id` or belongs to a subagent trace, else `elsewhere`); text starting with
+ *   `[Request interrupted by user` → `system_notice {interrupted}`; `tool_result` →
+ *   `tool_result`; `image`/`document` → `user_text` `[image]`/`[document]`.
+ * - assistant `text` → `assistant_text`; `thinking`/`redacted_thinking` → `thinking` (a
+ *   marker: `{redacted, chars}`; the thinking text never leaves this module); `tool_use`
+ *   `Agent`/`Task` → `subagent_link`, other `tool_use` → `tool_call`.
+ * - `system` rows → `system_notice {subtype}` (with `text` when the row has string content).
+ * - anything else → `unrecognized {raw: {type, subtype}}`, never an error.
+ *
+ * Text is cut at 64 KiB, tool input previews and result summaries at 2 KiB (UTF-8 bytes, at a
+ * character boundary); a cut sets `cut: true`. The SDK is imported lazily on the first read.
+ */
+import { isAbsolute } from "node:path";
+import { CONVERSATION_LIMITS, type ConversationItem } from "@agent-hub/contract";
+
+/** One SDK message mapped: its uuid, its content block count and its items (one per block). */
+export interface MappedMessage {
+  uuid: string;
+  blocks: number;
+  items: ConversationItem[];
+}
+
+export interface MapOptions {
+  /** Set when mapping a subagent trace: every item carries it, user text is `agent`. */
+  agentId?: string | null;
+  /**
+   * Absolute index of the first message (for messages without a uuid, whose item ids fall back
+   * to `noid-<index>`).
+   */
+  baseIndex?: number;
+  /** Agent ids of subagent traces by their parent `tool_use` id (from `listSubagents`). */
+  subagentsByToolUse?: ReadonlyMap<string, string>;
+}
+
+type Json = Record<string, unknown>;
+
+const INTERRUPTED_PREFIX = "[Request interrupted by user";
+const SUBAGENT_TOOLS: ReadonlySet<string> = new Set(["Agent", "Task"]);
+const PATH_KEYS = ["file_path", "path", "notebook_path"] as const;
+const AGENT_ID_IN_RESULT = /\bagentId:\s*([A-Za-z0-9_-]{1,128})/;
+
+function isObject(value: unknown): value is Json {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function str(value: unknown): string | null {
+  return typeof value === "string" ? value : null;
+}
+
+/** `text` cut to `maxBytes` of UTF-8 at a character boundary. */
+export function cutUtf8(text: string, maxBytes: number): { text: string; cut: boolean } {
+  if (text.length <= maxBytes / 3 || Buffer.byteLength(text, "utf8") <= maxBytes) {
+    return { text, cut: false };
+  }
+  const bytes = Buffer.from(text, "utf8");
+  let end = maxBytes;
+  // Back off continuation bytes (10xxxxxx) so a multi-byte character is never split.
+  while (end > 0 && ((bytes[end] ?? 0) & 0xc0) === 0x80) end -= 1;
+  return { text: bytes.subarray(0, end).toString("utf8"), cut: true };
+}
+
+/** A message timestamp as the contract's `Time` (ms, UTC), else null. */
+export function toItemTime(value: unknown): string | null {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const ms = typeof value === "number" ? value : Date.parse(value);
+  if (!Number.isFinite(ms)) return null;
+  const date = new Date(ms);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+/** Text of a tool result's `content`: strings and text blocks, media as markers. */
+function resultText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  const parts: string[] = [];
+  for (const block of content) {
+    if (!isObject(block)) continue;
+    if (block.type === "text" && typeof block.text === "string") parts.push(block.text);
+    else if (block.type === "image") parts.push("[image]");
+    else if (block.type === "document") parts.push("[document]");
+  }
+  return parts.join("\n");
+}
+
+function inputPreview(input: unknown): string {
+  try {
+    return JSON.stringify(input ?? {}) ?? "{}";
+  } catch {
+    return "{}";
+  }
+}
+
+function filePathsOf(input: unknown): string[] {
+  if (!isObject(input)) return [];
+  const paths: string[] = [];
+  for (const key of PATH_KEYS) {
+    const value = input[key];
+    if (typeof value === "string" && value.length > 0 && value.length <= 4096) paths.push(value);
+  }
+  return paths;
+}
+
+interface ResultInfo {
+  isError: boolean;
+  agentId: string | null;
+}
+
+/** Every `tool_result` of the read, by `tool_use_id`: error flag and a named `agentId`. */
+function collectResults(messages: readonly unknown[]): Map<string, ResultInfo> {
+  const results = new Map<string, ResultInfo>();
+  for (const message of messages) {
+    if (!isObject(message) || message.type !== "user" || !isObject(message.message)) continue;
+    const content = message.message.content;
+    if (!Array.isArray(content)) continue;
+    for (const block of content) {
+      if (!isObject(block) || block.type !== "tool_result") continue;
+      const id = str(block.tool_use_id);
+      if (id === null) continue;
+      const match = AGENT_ID_IN_RESULT.exec(resultText(block.content));
+      results.set(id, { isError: block.is_error === true, agentId: match?.[1] ?? null });
+    }
+  }
+  return results;
+}
+
+interface Base {
+  itemId: string;
+  at: string | null;
+  agentId: string | null;
+  parentToolUseId: string | null;
+}
+
+function textItem(
+  base: Base,
+  kind: "user_text" | "assistant_text" | "system_notice",
+  text: string,
+  extra: Partial<ConversationItem> = {},
+): ConversationItem {
+  const cut = cutUtf8(text, CONVERSATION_LIMITS.textBytes);
+  return { ...base, kind, cut: cut.cut, ...extra, text: cut.text };
+}
+
+function unrecognized(base: Base, type: string, subtype: string | null): ConversationItem {
+  return { ...base, kind: "unrecognized", cut: false, raw: { type, subtype } };
+}
+
+function mapUserBlock(base: Base, block: unknown, origin: "agent" | "elsewhere"): ConversationItem {
+  if (typeof block === "string") return userText(base, block, origin);
+  if (!isObject(block)) return unrecognized(base, "user", null);
+  switch (block.type) {
+    case "text":
+      return userText(base, str(block.text) ?? "", origin);
+    case "tool_result": {
+      const summary = cutUtf8(resultText(block.content), CONVERSATION_LIMITS.summaryBytes);
+      return {
+        ...base,
+        kind: "tool_result",
+        cut: summary.cut,
+        result: {
+          toolUseId: str(block.tool_use_id) ?? "",
+          isError: block.is_error === true,
+          summary: summary.text,
+        },
+      };
+    }
+    case "image":
+    case "document":
+      return { ...base, kind: "user_text", cut: false, origin, text: `[${block.type}]` };
+    default:
+      return unrecognized(base, "user", str(block.type));
+  }
+}
+
+function userText(base: Base, text: string, origin: "agent" | "elsewhere"): ConversationItem {
+  if (text.startsWith(INTERRUPTED_PREFIX)) {
+    return textItem(base, "system_notice", text, { notice: { subtype: "interrupted" } });
+  }
+  return textItem(base, "user_text", text, { origin });
+}
+
+function mapAssistantBlock(
+  base: Base,
+  block: unknown,
+  results: ReadonlyMap<string, ResultInfo>,
+  subagentsByToolUse: ReadonlyMap<string, string> | undefined,
+): ConversationItem {
+  if (typeof block === "string") return textItem(base, "assistant_text", block);
+  if (!isObject(block)) return unrecognized(base, "assistant", null);
+  switch (block.type) {
+    case "text":
+      return textItem(base, "assistant_text", str(block.text) ?? "");
+    case "thinking":
+      return {
+        ...base,
+        kind: "thinking",
+        cut: false,
+        thinking: { redacted: false, chars: str(block.thinking)?.length ?? 0 },
+      };
+    case "redacted_thinking":
+      return { ...base, kind: "thinking", cut: false, thinking: { redacted: true, chars: 0 } };
+    case "tool_use": {
+      const toolUseId = str(block.id) ?? "";
+      const name = str(block.name) ?? "";
+      const input = block.input;
+      if (SUBAGENT_TOOLS.has(name)) {
+        const result = results.get(toolUseId);
+        const params = isObject(input) ? input : {};
+        return {
+          ...base,
+          kind: "subagent_link",
+          cut: false,
+          subagent: {
+            toolUseId,
+            agentId: result?.agentId ?? subagentsByToolUse?.get(toolUseId) ?? null,
+            agentType: str(params.subagent_type),
+            description: str(params.description),
+            status: result === undefined ? "running" : result.isError ? "failed" : "done",
+          },
+        };
+      }
+      const preview = cutUtf8(inputPreview(input), CONVERSATION_LIMITS.previewBytes);
+      return {
+        ...base,
+        kind: "tool_call",
+        cut: preview.cut,
+        tool: { toolUseId, name, inputPreview: preview.text, filePaths: filePathsOf(input) },
+      };
+    }
+    default:
+      return unrecognized(base, "assistant", str(block.type));
+  }
+}
+
+function mapOne(
+  message: unknown,
+  index: number,
+  results: ReadonlyMap<string, ResultInfo>,
+  options: MapOptions,
+): MappedMessage {
+  const source = isObject(message) ? message : {};
+  const uuid = str(source.uuid) ?? `noid-${(options.baseIndex ?? 0) + index}`;
+  const agentId = options.agentId ?? null;
+  const parentToolUseId = str(source.parent_tool_use_id);
+  const at = toItemTime(source.timestamp);
+  const base = (blockIndex: number): Base => ({
+    itemId: `${uuid}:${blockIndex}`,
+    at,
+    agentId,
+    parentToolUseId,
+  });
+  const type = str(source.type);
+  const body = isObject(source.message) ? source.message : null;
+
+  if (type === "system") {
+    const subtype = str(source.subtype) ?? "system";
+    const text = str(source.content) ?? (body ? str(body.content) : null);
+    const item: ConversationItem =
+      text === null
+        ? { ...base(0), kind: "system_notice", cut: false, notice: { subtype } }
+        : textItem(base(0), "system_notice", text, { notice: { subtype } });
+    return { uuid, blocks: 1, items: [item] };
+  }
+  if ((type === "user" || type === "assistant") && body) {
+    const content = body.content;
+    const blocks: unknown[] =
+      typeof content === "string" ? [content] : Array.isArray(content) ? content : [];
+    if (typeof content !== "string" && !Array.isArray(content)) {
+      return { uuid, blocks: 1, items: [unrecognized(base(0), type, null)] };
+    }
+    const items =
+      type === "user"
+        ? blocks.map((block, i) =>
+            mapUserBlock(
+              base(i),
+              block,
+              parentToolUseId !== null || agentId !== null ? "agent" : "elsewhere",
+            ),
+          )
+        : blocks.map((block, i) =>
+            mapAssistantBlock(base(i), block, results, options.subagentsByToolUse),
+          );
+    return { uuid, blocks: blocks.length, items };
+  }
+  return {
+    uuid,
+    blocks: 1,
+    items: [unrecognized(base(0), type ?? "unknown", str(source.subtype))],
+  };
+}
+
+/**
+ * Maps SDK `SessionMessage`s (as `unknown`: the shape is checked here) to items, per message.
+ * Pure: a subagent link's status and `agentId` come from `tool_result`s in the same list, and
+ * from `subagentsByToolUse` when given.
+ */
+export function mapMessages(
+  messages: readonly unknown[],
+  options: MapOptions = {},
+): MappedMessage[] {
+  const results = collectResults(messages);
+  return messages.map((message, index) => mapOne(message, index, results, options));
+}
+
+/** The items of mapped messages, in order. */
+export function flatItems(mapped: readonly MappedMessage[]): ConversationItem[] {
+  return mapped.flatMap((message) => message.items);
+}
+
+/** `subagent_link` items whose `agentId` is still unknown. */
+function unresolvedLinks(mapped: readonly MappedMessage[]): boolean {
+  return mapped.some((message) =>
+    message.items.some((item) => item.kind === "subagent_link" && item.subagent?.agentId === null),
+  );
+}
+
+/** The SDK calls this adapter needs; every option object carries `dir`. */
+export interface ConversationSdk {
+  getSessionMessages(
+    sessionId: string,
+    options: { dir: string; includeSystemMessages: boolean; offset?: number },
+  ): Promise<readonly unknown[]>;
+  listSubagents(sessionId: string, options: { dir: string }): Promise<readonly string[]>;
+  getSubagentMessages(
+    sessionId: string,
+    agentId: string,
+    options: { dir: string; limit?: number },
+  ): Promise<readonly unknown[]>;
+}
+
+/** Reads one session's conversation (or one subagent's trace), mapped. Never stores content. */
+export interface ConversationReader {
+  /**
+   * The session's messages from `offset` (default 0), mapped. `[]` when the SDK finds no
+   * transcript (or nothing at that offset); throws when the SDK read fails.
+   */
+  read(sessionId: string, dir: string, options?: { offset?: number }): Promise<MappedMessage[]>;
+  /** The session's subagent ids. */
+  listSubagents(sessionId: string, dir: string): Promise<string[]>;
+  /** One subagent's trace, mapped with its `agentId`. */
+  readSubagent(sessionId: string, agentId: string, dir: string): Promise<MappedMessage[]>;
+}
+
+/** Loads the SDK on first use (one shared import). */
+function lazySdk(): ConversationSdk {
+  let loaded: Promise<ConversationSdk> | null = null;
+  const load = (): Promise<ConversationSdk> => {
+    loaded ??= import("@anthropic-ai/claude-agent-sdk").then(
+      (sdk) =>
+        ({
+          getSessionMessages: sdk.getSessionMessages,
+          listSubagents: sdk.listSubagents,
+          getSubagentMessages: sdk.getSubagentMessages,
+        }) as unknown as ConversationSdk,
+    );
+    return loaded.catch((error: unknown) => {
+      loaded = null;
+      throw error;
+    });
+  };
+  return {
+    getSessionMessages: async (sessionId, options) =>
+      (await load()).getSessionMessages(sessionId, options),
+    listSubagents: async (sessionId, options) => (await load()).listSubagents(sessionId, options),
+    getSubagentMessages: async (sessionId, agentId, options) =>
+      (await load()).getSubagentMessages(sessionId, agentId, options),
+  };
+}
+
+function checkDir(dir: string): void {
+  if (typeof dir !== "string" || dir.length === 0 || !isAbsolute(dir)) {
+    throw new TypeError("conversation reads need an absolute dir");
+  }
+}
+
+/**
+ * The SDK-backed reader. `getSessionMessages` always runs with `includeSystemMessages: true`.
+ * A `subagent_link` whose result did not name its agent is matched to a trace by the trace's
+ * first message's `parent_tool_use_id`, only when such a link is in the read.
+ */
+export function createSdkConversationReader(sdk: ConversationSdk = lazySdk()): ConversationReader {
+  async function subagentsByToolUse(sessionId: string, dir: string): Promise<Map<string, string>> {
+    const byToolUse = new Map<string, string>();
+    for (const agentId of await sdk.listSubagents(sessionId, { dir })) {
+      const [first] = await sdk.getSubagentMessages(sessionId, agentId, { dir, limit: 1 });
+      const parent = isObject(first) ? str(first.parent_tool_use_id) : null;
+      if (parent !== null && !byToolUse.has(parent)) byToolUse.set(parent, agentId);
+    }
+    return byToolUse;
+  }
+
+  return {
+    async read(sessionId, dir, options = {}) {
+      checkDir(dir);
+      const offset = options.offset ?? 0;
+      const messages = await sdk.getSessionMessages(sessionId, {
+        dir,
+        includeSystemMessages: true,
+        ...(offset > 0 ? { offset } : {}),
+      });
+      const mapped = mapMessages(messages, { baseIndex: offset });
+      if (!unresolvedLinks(mapped)) return mapped;
+      return mapMessages(messages, {
+        baseIndex: offset,
+        subagentsByToolUse: await subagentsByToolUse(sessionId, dir),
+      });
+    },
+    async listSubagents(sessionId, dir) {
+      checkDir(dir);
+      return [...(await sdk.listSubagents(sessionId, { dir }))];
+    },
+    async readSubagent(sessionId, agentId, dir) {
+      checkDir(dir);
+      const messages = await sdk.getSubagentMessages(sessionId, agentId, { dir });
+      return mapMessages(messages, { agentId });
+    },
+  };
+}
