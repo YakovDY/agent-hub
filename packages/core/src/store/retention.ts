@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, rmSync, statSync, truncateSync } from "node:fs";
+import { existsSync, readdirSync, renameSync, rmSync, statSync, truncateSync } from "node:fs";
 import { join } from "node:path";
 import { backup } from "node:sqlite";
 import type { Logger } from "../log.ts";
@@ -18,7 +18,12 @@ export const RETENTION = {
   launchdLogMaxBytes: 10 * 1024 * 1024,
 } as const;
 
-export const DAILY_INTERVAL_MS = DAY;
+/**
+ * How often the core runs the job. Timers pause while the Mac sleeps, so a 24 h interval
+ * would slip by days; hourly runs keep the cutoffs current and the backup daily (it is
+ * written once per UTC date).
+ */
+export const RETENTION_INTERVAL_MS = HOUR;
 
 export interface RetentionOptions {
   db: Db;
@@ -108,7 +113,11 @@ export async function runRetention(options: RetentionOptions): Promise<Retention
     const name = `hub-${utcDate(now)}.db`;
     const path = join(options.backupDir, name);
     if (existsSync(path)) return;
-    await backup(db, path);
+    // Written aside and renamed, so a run killed mid-backup leaves no partial daily file.
+    const tmp = `${path}.tmp`;
+    rmSync(tmp, { force: true });
+    await backup(db, tmp);
+    renameSync(tmp, path);
     result.backupWritten = name;
   });
 

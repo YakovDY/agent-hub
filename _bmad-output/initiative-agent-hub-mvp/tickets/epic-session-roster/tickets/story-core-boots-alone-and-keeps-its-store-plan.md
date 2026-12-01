@@ -12,7 +12,7 @@ review: quick
 review_source: pinned
 lenses_ran: [quick]
 review_loop_iteration: 0
-followup_review_recommended: true
+followup_review_recommended: false
 context:
   - '{project-root}/_bmad-output/initiative-agent-hub-mvp/tickets/epic-session-roster/tickets/story-core-boots-alone-and-keeps-its-store.md'
   - '{project-root}/_bmad-output/initiative-agent-hub-mvp/tickets/epic-session-roster/arch-epic-session-roster/arch-epic-session-roster.md'
@@ -102,8 +102,9 @@ Greenfield (baseline has only docs, `_bmad*`, `.claude/`, `.idea/`, `spikes/`). 
 - `core.lock` is `{pid, epoch, startedAt}` with `startedAt` as UTC ISO; written atomically (temp + rename, 0600) and removed only while it still holds our pid and epoch. A lock naming the current PID counts as stale.
 - The losing second core logs `another_core_running` to stderr only, so it writes nothing to the home (lock, `hook.url`, store and log files untouched); other boot failures log to `logs/`.
 - Migrations: the runner (not the file) wraps each file in `BEGIN IMMEDIATE ... COMMIT` with `PRAGMA user_version`; one `backup/hub-pre-NNNN.db` per applied file; numbering gaps refuse to start.
-- Retention writes today's `hub-YYYY-MM-DD.db` only if it does not exist yet (dev `--watch` restarts do not rewrite it).
-- Static web: `@fastify/static` with `wildcard: false` (one route per built file, read at boot) so directories and client routes fall through to the SPA handler; `index.html`, `sw.js` and the manifest are sent with `cache-control: no-cache`. A declared `content-length` > 64 KiB is refused in `onRequest` for every path; streamed bodies hit Fastify's `bodyLimit` on routes that parse bodies.
+- Retention writes today's `hub-YYYY-MM-DD.db` only if it does not exist yet (dev `--watch` restarts do not rewrite it), through `<name>.tmp` + rename so a killed run leaves no partial daily file. The core runs the job hourly (`RETENTION_INTERVAL_MS`): Node timers pause while the Mac sleeps, so a 24 h interval would slip by days.
+- Boot reads `config.json` after the lock check, so a second core always exits 75 and writes nothing to the home, even when the config was edited into an invalid state.
+- Static web: `@fastify/static` with `wildcard: true` and `index: ["index.html"]`, so files are looked up per request and a `npm run build` while the core runs serves the new shell with its new hashed assets; missing files, directories and client routes fall through to the SPA handler (extension-less paths get the shell, paths ending in a file extension get 404). `index.html`, `sw.js` and the manifest are sent with `cache-control: no-cache`. A declared `content-length` > 64 KiB is refused in `onRequest` for every path; streamed bodies hit Fastify's `bodyLimit` on routes that parse bodies. `return503OnClosing` is off, so no request gets Fastify's non-envelope 503 body during shutdown.
 - `tsBuildInfoFile` sits in each package's `dist/`, so deleting `dist/` never leaves `tsc -b` believing it is up to date.
 - `hook-shim` is a `package.json`-only skeleton (no TS, no placeholder script): the shim and `events.json` belong to story 1.5. `cli` and `e2e` placeholders print "not available yet" and exit 1 so an unfinished gate never reads as a pass.
 - Verify (orchestrator): the matrix's big-body row covers streamed bodies on every path, but an unrouted path returned 404 for a streamed body under `inject`. The not-found handler now drains and measures any unconsumed body and answers 400 `bad_request` above 64 KiB; `meta.test.ts` covers a streamed and a small body to an unknown `/api` path. A real-socket chunked 80 KB POST to `/api/nope` answers 400.
@@ -123,6 +124,18 @@ Greenfield (baseline has only docs, `_bmad*`, `.claude/`, `.idea/`, `spikes/`). 
   - `[low]` `[patch]` Body cap: streamed bodies on bodyless methods (GET/HEAD) of routed paths are not refused, and the unrouted-path drain reads an endless stream forever — GET-with-body part rejected (no client sends one; Fastify ignores bodies there); drain part fixed: it now decides as soon as the total passes 64 KiB without destroying the socket.
   - `[medium]` `[patch]` `contract:check` lets narrowing changes through (new `const`/`enum`/`pattern`, `additionalProperties: false`) — confirmed in `compareSchema`; fixed: each is reported as non-additive (tests added).
   - `[low]` `[reject]` `npm run typecheck` skips tests and the gate scripts — real, but Vitest and Node still execute them so breakage surfaces at run time, and closing it means changing the arch-epic's fixed `typecheck` script; recorded as a residual risk.
+
+### 2026-12-01 — Review pass
+- verdicts: 8 findings — high 0, medium 1, low 7, false 0, maybe-false 0
+- findings:
+  - `[medium]` `[patch]` A web build made while the core runs leaves the shell blank until restart: `wildcard: false` registers asset routes at boot, `index.html` is read per request, so the new shell points at hashed assets with no route (404) — confirmed against `@fastify/static` route registration and Vite `emptyOutDir`; fixed: `wildcard: true` with `index: ["index.html"]`, missing files/directories still fall through to the SPA handler; test added for a rebuild after boot (new shell, new asset 200, old asset 404, `/assets` and `/assets/` get the shell); smoke run on the built core served `/`, the hashed asset and a client route.
+  - `[low]` `[patch]` The "daily" retention `setInterval(24 h)` slips by days on a Mac that sleeps (monotonic timers pause in sleep, as the arch-epic's wake detection states) — confirmed in `main.ts`; fixed: the job runs every hour (`RETENTION_INTERVAL_MS`), cutoffs are absolute and the backup is written once per UTC date.
+  - `[low]` `[patch]` `return503OnClosing: true` answers requests during shutdown with Fastify's own `{"error":"Service Unavailable",...}` body, outside the contract envelope — confirmed in `fastify/lib/route.js`; fixed: set to `false`, such requests are served normally while the listener closes.
+  - `[low]` `[reject]` The service worker caches any OK navigation (e.g. opening `/icons/icon-512.png` in a tab) under `/`, replacing the offline shell — real but needs a manual navigation to a non-HTML file on the hub origin; the next online navigation restores it; fix adds a content-type guard.
+  - `[low]` `[reject]` Cache-first service worker keeps old manifest/icons until `CACHE` is renamed and never prunes old hashed assets — real but negligible (manifest and icons rarely change; a few hundred KB per build); fixing needs network-first branches and pruning logic in the worker.
+  - `[low]` `[reject]` `@agent-hub/core` and `@agent-hub/cli` `exports` point at `main.ts` instead of the AD-24 `index.ts` convention, so importing the core package boots a daemon — real deviation, but both are applications run by path (`dist/main.js` from LaunchAgent and the `doctor` script) and nothing imports their package root; conforming needs new public `index` modules.
+  - `[low]` `[patch]` Config is validated before the lock check, so a second core with a since-broken `config.json` exits 1 instead of 75 and writes `config_invalid` into the running core's logs — confirmed in `main.ts`; fixed: config step moved after the lock check (still before any port is bound).
+  - `[low]` `[patch]` The daily backup is written in place, so a run killed mid-backup leaves a partial `hub-YYYY-MM-DD.db` that blocks that day's backup and counts toward the 7 kept — confirmed in `retention.ts`; fixed: backup goes to `<name>.tmp` (any leftover removed first) and is renamed; test seeds a partial `.tmp` and checks it is gone.
 
 ## Design Notes
 
@@ -147,22 +160,21 @@ Greenfield (baseline has only docs, `_bmad*`, `.claude/`, `.idea/`, `spikes/`). 
 
 Status: built
 
-**Summary.** The AD-24 npm-workspaces repo (contract, core, cli, hook-shim, web, e2e) and a single `agent-hub-core` that boots alone on `127.0.0.1` (API port + hook-port guard), refuses a second copy (exit 75), migrates a STRICT/WAL `hub.db` to `user_version` 1 with pre-migration backups, refuses a newer store (exit 78), validates `config.json` before binding, serves `GET /api/meta`, the error envelope and the React PWA shell, writes JSON-line logs, runs the daily retention and backup job, and stops cleanly on SIGTERM.
+**Summary.** The AD-24 npm-workspaces repo (contract, core, cli, hook-shim, web, e2e) and a single `agent-hub-core` that boots alone on `127.0.0.1` (API port + hook-port guard), refuses a second copy (exit 75), migrates a STRICT/WAL `hub.db` to `user_version` 1 with pre-migration backups, refuses a newer store (exit 78), validates `config.json` before binding, serves `GET /api/meta`, the error envelope and the React PWA shell, writes JSON-line logs, runs the retention and daily backup job, and stops cleanly on SIGTERM. A follow-up review pass hardened static serving across rebuilds, shutdown responses, boot order, the retention schedule and backup atomicity.
 
 **Files changed.**
 - Root `package.json`, `package-lock.json`, `tsconfig.base.json`, `biome.json`, `vitest.config.ts`, `.gitignore`, `scripts/dev.ts` -- workspaces, pinned stack, arch-epic root scripts, dev runner.
 - `packages/contract/` -- zod `Meta`/`ErrorBody`/`ErrorEnvelope`, generated `schema/v1.json`, `scripts/contract-check.ts` (non-additive diff gate) and tests.
 - `packages/core/migrations/0001-init.sql` -- the 8 E01 tables, STRICT, with checks and indexes.
-- `packages/core/src/` -- `main.ts` (boot order, exit codes, shutdown), `settings.ts`, `config.ts`, `log.ts`, `lock.ts`, `store/{db,migrate,retention}.ts`, `api/{server,errors}.ts`, `hook-guard.ts`, `core-info.ts`, `exit-codes.ts`, `types/node-sqlite.d.ts`, unit tests.
-- `packages/core/test/api/meta.test.ts`, `packages/core/test/boot.test.ts` -- contract test via `inject` and real-process boot tests.
+- `packages/core/src/` -- `main.ts` (boot order, exit codes, shutdown; config read after the lock check), `settings.ts`, `config.ts`, `log.ts`, `lock.ts`, `store/{db,migrate,retention}.ts` (hourly job, atomic daily backup), `api/{server,errors}.ts` (per-request static lookup, no framework 503 body), `hook-guard.ts`, `core-info.ts`, `exit-codes.ts`, `types/node-sqlite.d.ts`, unit tests.
+- `packages/core/test/api/meta.test.ts`, `packages/core/test/boot.test.ts` -- contract test via `inject` (now incl. a rebuild after boot) and real-process boot tests.
 - `packages/web/` -- React shell, manifest, hand-written `sw.js`, 192/512/maskable icons, Vite config with `/api` proxy.
 - `packages/cli`, `packages/hook-shim`, `e2e` -- empty skeletons.
 
-**Review findings.** One quick pass, 8 findings: 4 patched (2 medium: missing-asset paths served the shell and the SW cached it; `contract:check` let narrowing through. 2 low: unknown-key warnings before the lock check; unbounded body drain on unrouted paths). 0 deferred. 4 rejected as low (blank offline start after only the first visit; migration race on simultaneous starts; WAL checkpoint on the too-new path; typecheck skips tests and scripts), reasons in the Review Triage Log.
+**Review findings.** First pass: 8 findings, 4 patched, 4 rejected (see first triage entry). Follow-up pass: 8 findings (high 0, medium 1, low 7): 5 patched (medium: web rebuild while running blanked the shell; low: retention interval slipping in sleep, non-envelope 503 while closing, config read before the lock check, non-atomic daily backup). 0 deferred. 3 rejected as low: service worker caching a non-HTML navigation as the shell (rare manual navigation, needs a guard); cache-first manifest/icons and unpruned asset cache (negligible, needs new worker logic); core/cli `exports` pointing at `main.ts` instead of `index.ts` (applications run by path, nothing imports them; conforming adds public modules).
 
-**Follow-up review recommendation:** true. Two medium entries were patched this first pass (counts: high 0, medium 2, low 2). Unverified risk: the new not-found handler's extension heuristic and `bodyExceedsLimit` stream handling (listener removal without destroying the socket under keep-alive) were checked by tests but not by a second independent review.
+**Follow-up review recommendation:** false. Follow-up pass patched high 0, medium 1, low 4; no high was patched, so the work has converged.
 
-**Verification.** `npm ci`; `npm run build`, `typecheck`, `lint`, `test` (8 files, 52 tests), `contract:check` (schema unchanged) all exit 0; core tests re-run twice green. Manual: built core on offset 311 answered `/api/meta`, refused an 80 KB chunked POST to `/api/nope` with 400, exited 0 on SIGTERM.
+**Verification.** `npm ci`; `npm run build`, `typecheck`, `lint`, `test` (8 files, 53 tests), `contract:check` (schema unchanged) all exit 0. Manual: built core on offset 313 answered `/api/meta`, served `/`, its hashed asset and `/settings` with 200, listened only on `127.0.0.1:48113/48114`, wrote `backup/hub-2026-12-01.db`, and exited 0 on SIGTERM.
 
-**Residual risks.** `npm run typecheck` does not cover test files or `scripts/`/`contract-check.ts` (Vitest and Node strip types without checking). A web build made after the core started is served as 503 until restart. `@types/node` lacks `node:sqlite` `Database`; a local declaration fills it. Service worker caching and PWA install were not exercised in a real browser.
-
+**Residual risks.** `npm run typecheck` does not cover test files or `scripts/`/`contract-check.ts` (Vitest and Node strip types without checking). A web client first built after the core started is served as 503 until restart. `@types/node` lacks `node:sqlite` `Database`; a local declaration fills it. Service worker caching and PWA install were not exercised in a real browser; its cache-first branch keeps old manifest/icons until `CACHE` is renamed. Core/cli package `exports` deviate from the AD-24 `index.ts` convention.

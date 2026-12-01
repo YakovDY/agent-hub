@@ -217,6 +217,32 @@ describe("interface API basics", () => {
     expectEnvelope(api.body, "not_found");
   });
 
+  it("serves a web build made while the core runs: new shell and its new hashed assets", async () => {
+    mkdirSync(join(webDist, "assets"));
+    writeFileSync(join(webDist, "assets", "index-old.js"), "old");
+    app = await buildApi({ meta: () => META, log, webDist });
+    // `vite build` empties dist and writes new hashed names.
+    rmSync(join(webDist, "assets"), { recursive: true });
+    mkdirSync(join(webDist, "assets"));
+    writeFileSync(join(webDist, "assets", "index-new.js"), "new");
+    writeFileSync(join(webDist, "index.html"), "<!doctype html><title>agent-hub</title>new");
+
+    const shell = await app.inject({ method: "GET", url: "/" });
+    expect(shell.statusCode).toBe(200);
+    expect(shell.body).toContain("new");
+    expect(shell.headers["cache-control"]).toBe("no-cache");
+    const asset = await app.inject({ method: "GET", url: "/assets/index-new.js" });
+    expect(asset.statusCode).toBe(200);
+    expect(asset.body).toBe("new");
+    const gone = await app.inject({ method: "GET", url: "/assets/index-old.js" });
+    expect(gone.statusCode).toBe(404);
+    for (const url of ["/assets", "/assets/"]) {
+      const dirPath = await app.inject({ method: "GET", url });
+      expect(dirPath.statusCode, url).toBe(200);
+      expect(dirPath.body, url).toContain("<title>agent-hub</title>");
+    }
+  });
+
   it("answers 503 for web paths when the client is not built, and still serves /api/meta", async () => {
     app = await buildApi({ meta: () => META, log, webDist: join(dir, "missing") });
     const page = await app.inject({ method: "GET", url: "/" });

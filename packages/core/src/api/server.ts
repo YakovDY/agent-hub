@@ -59,7 +59,9 @@ function looksLikeFile(url: string): boolean {
 
 /** The interface API on the API port: `/api/meta`, the error envelope and the web client. */
 export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
-  const app = Fastify({ logger: false, bodyLimit: BODY_LIMIT_BYTES, return503OnClosing: true });
+  // `return503OnClosing` would answer with Fastify's own body, outside the error envelope;
+  // requests that still arrive while closing are served normally instead.
+  const app = Fastify({ logger: false, bodyLimit: BODY_LIMIT_BYTES, return503OnClosing: false });
   installErrorHandling(app, ctx.log);
 
   // A declared length is refused before any routing, for every method and path.
@@ -78,9 +80,10 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
     await app.register(fastifyStatic, {
       root: webDist,
       prefix: "/",
-      // One route per built file; directories and client routes fall through to the shell.
-      wildcard: false,
-      index: false,
+      // Files are looked up per request, so a rebuild while the core runs serves the new
+      // index.html with its new hashed assets; missing files fall through to the handler below.
+      wildcard: true,
+      index: ["index.html"],
       setHeaders(reply, path) {
         const name = path.split("/").at(-1) ?? "";
         if (NO_CACHE_FILES.has(name)) reply.header("cache-control", "no-cache");

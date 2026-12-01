@@ -111,6 +111,8 @@ describe("retention job", () => {
     for (let day = 1; day <= 8; day += 1) {
       writeFileSync(join(backupDir, `hub-2026-12-${String(day).padStart(2, "0")}.db`), "old");
     }
+    // A partial file left by a run killed mid-backup is replaced, never kept.
+    writeFileSync(join(backupDir, "hub-2026-12-20.db.tmp"), "partial");
     const first = await runRetention({
       db,
       backupDir,

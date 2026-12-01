@@ -19,7 +19,7 @@ import { createLogger, type Logger } from "./log.ts";
 import { type HomePaths, homePaths, readSettings, SettingsError } from "./settings.ts";
 import { type Db, openStore, StoreTooNewError, setMeta } from "./store/db.ts";
 import { MigrationError } from "./store/migrate.ts";
-import { DAILY_INTERVAL_MS, runRetention } from "./store/retention.ts";
+import { RETENTION_INTERVAL_MS, runRetention } from "./store/retention.ts";
 
 /** Thrown inside boot to end the process with a specific code after logging. */
 class BootExit extends Error {
@@ -87,7 +87,20 @@ async function boot(): Promise<Running> {
   const log = createLogger({ dir: paths.logs, mirrorToStderr: settings.dev });
   const info = readCoreInfo();
 
-  // Step: config (before any port is bound).
+  // Step: single instance, part 1 (lock file). The loser writes nothing to the home.
+  const lockState = checkLock(paths.lock);
+  if (lockState.status === "held") {
+    log.stderrOnly("warn", "another_core_running", { pid: lockState.lock.pid });
+    throw new BootExit(ExitCode.anotherCore);
+  }
+  log.info("core_starting", {
+    pid: process.pid,
+    coreVersion: info.coreVersion,
+    staleLock: lockState.status === "stale",
+    dev: settings.dev,
+  });
+
+  // Step: config (after the lock check, before any port is bound).
   let config: Config;
   let unknownKeys: string[];
   try {
@@ -101,19 +114,6 @@ async function boot(): Promise<Running> {
     }
     throw error;
   }
-
-  // Step: single instance, part 1 (lock file). The loser writes nothing to the home.
-  const lockState = checkLock(paths.lock);
-  if (lockState.status === "held") {
-    log.stderrOnly("warn", "another_core_running", { pid: lockState.lock.pid });
-    throw new BootExit(ExitCode.anotherCore);
-  }
-  log.info("core_starting", {
-    pid: process.pid,
-    coreVersion: info.coreVersion,
-    staleLock: lockState.status === "stale",
-    dev: settings.dev,
-  });
   for (const key of unknownKeys) log.warn("config_unknown_key", { key });
 
   // Step: store (open, refuse newer, back up, migrate).
@@ -188,7 +188,7 @@ async function boot(): Promise<Running> {
     hookGuard,
     api,
     retentionInFlight: null,
-    retentionTimer: setInterval(() => scheduleRetention(running, config), DAILY_INTERVAL_MS),
+    retentionTimer: setInterval(() => scheduleRetention(running, config), RETENTION_INTERVAL_MS),
   };
   running.retentionTimer.unref();
   scheduleRetention(running, config);
