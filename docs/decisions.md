@@ -2,6 +2,10 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-01 — User approves E02 stories 2.2 and 2.3; host limit stays 12
+
+The user approved the plan checkpoints of E02 story 2.2 (launch an agent and talk to it from the hub) and story 2.3 (hub agents outlive the core and park when idle) as written. The `maxHosts` limit (12) counts only hub-launched session hosts; subagents run inside their session's CLI process and PhpStorm sessions have no host, so neither counts. The default stays 12 (one `claude` process of ~200–300 MB per host); `maxHosts` in `~/.agent-hub/config.json` raises it without code changes.
+
 ## 2026-12-01 — History titles may echo prompt text and stay out of the store
 
 The SDK's `summary` can fall back to a prompt, so a history title may contain session text. The core never persists or logs history titles. It reads them on request, caches them in memory for 30 s and serves them only to paired interfaces, like conversation content. AD-18 holds. This settles the low finding deferred by E01 story 1.9.
