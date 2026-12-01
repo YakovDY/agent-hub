@@ -1,0 +1,15 @@
+{
+  "ok": true,
+  "actions": [
+    "interrupt",
+    "send_message",
+    "answer_tool",
+    "activity",
+    "set_model",
+    "set_permission_mode",
+    "rename",
+    "start_session",
+    "await_turn_end",
+    "release"
+  ]
+}

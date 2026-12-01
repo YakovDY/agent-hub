@@ -58,7 +58,10 @@ export function applyAndCommit(sink: RosterSink, signal: Signal): Change[] {
   for (const change of changes) {
     switch (change.kind) {
       case "health":
-        log.info("health_changed", { agentsPoll: change.health.agentsPoll });
+        log.info("health_changed", {
+          agentsPoll: change.health.agentsPoll,
+          swttch: change.health.swttch,
+        });
         bus.publish(EventTypes.healthUpdated, { health: change.health });
         hookHealth.publishedAt = roster.lastHookWall;
         break;

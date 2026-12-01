@@ -2,7 +2,8 @@
  * The roster reducer (AD-25): one synchronous `apply(signal) -> Change[]` that alone defines
  * session state. It implements the arch-epic transition table's poll rows (P1–P9, X1, X2),
  * hook rows H1–H14 (story 1.5; H15 `SessionEnd` effects and tombstones arrive with story 1.7),
- * membership, the activity table and the `agentsPoll` / `lastHookAt` health.
+ * membership, the activity table, the Swttch registry's `holder` / `origin` (story 1.8) and the
+ * `agentsPoll` / `swttch` / `lastHookAt` health.
  *
  * Rows and hooks whose `cwd` is under no registered root (and whose `sessionId` is unknown)
  * are dropped here in the same tick: they are never stored, logged, evented, counted or kept,
@@ -12,6 +13,7 @@ import {
   DEFAULT_HEALTH,
   type EndReason,
   type Health,
+  type Origin,
   type Session,
   type SessionState,
   toTime,
@@ -22,7 +24,7 @@ import type { Logger } from "../log.ts";
 import { type SessionRecord, toWireSession } from "../store/sessions.ts";
 import { deriveActivity } from "./activity.ts";
 import { Membership, type Root } from "./membership.ts";
-import type { HookSignal, PollSignal, ProbeSignal, Signal } from "./signals.ts";
+import type { HookSignal, PollSignal, ProbeSignal, RegistrySignal, Signal } from "./signals.ts";
 
 /** Two failed polls in a row set `agentsPoll` to `failing`; one success sets `ok`. */
 export const FAILED_POLLS_TO_FAIL = 2;
@@ -177,6 +179,12 @@ export class Roster {
   /** Receive time (wall) of the last admitted hook. */
   private lastHookAt: number | null = null;
   private readonly unknownStatuses = new Set<string>();
+  /** `health.swttch` as the last registry signal reported it. */
+  private swttch: Health["swttch"] = DEFAULT_HEALTH.swttch;
+  /** CLI PIDs of the last registry signal's admitted entries. */
+  private registryPids = new Set<number>();
+  /** `sessionId`s of the last registry signal's admitted entries. */
+  private registrySessionIds = new Set<string>();
 
   constructor(options: RosterOptions) {
     this.options = options;
@@ -203,6 +211,7 @@ export class Roster {
     return {
       ...DEFAULT_HEALTH,
       agentsPoll: this.agentsPoll,
+      swttch: this.swttch,
       lastPollAt: this.lastPollAt === null ? null : toTime(this.lastPollAt),
       lastHookAt: this.lastHookAt === null ? null : toTime(this.lastHookAt),
     };
@@ -276,6 +285,8 @@ export class Roster {
         return this.applyProbe(signal);
       case "hook":
         return this.applyHook(signal);
+      case "registry":
+        return this.applyRegistry(signal);
     }
   }
 
@@ -364,6 +375,60 @@ export class Roster {
     return this.finish(touched, now);
   }
 
+  /**
+   * The registry's full state: `holder` (and the `origin` upgrade) of every known session
+   * follows it, and `health.swttch` takes its value. Idempotent: when nothing differs, nothing
+   * changes and nothing is emitted.
+   */
+  private applyRegistry(signal: RegistrySignal): Change[] {
+    const changes: Change[] = [];
+    const now = signal.at.wall;
+    this.registryPids = new Set(signal.entries.map((entry) => entry.pid));
+    this.registrySessionIds = new Set(signal.entries.map((entry) => entry.sessionId));
+    if (this.swttch !== signal.swttch) {
+      this.swttch = signal.swttch;
+      changes.push({ kind: "health", health: this.health });
+    }
+    const touched = new Map<string, Touched>();
+    for (const entry of this.entries.values()) {
+      const { record } = entry;
+      const holder = this.registryHolds(record) ? "plugin" : "none";
+      if (record.holder === holder && record.origin === this.registryOrigin(record)) continue;
+      this.touch(entry, touched, now);
+      this.followRegistry(record);
+    }
+    changes.push(...this.finish(touched, now));
+    return changes;
+  }
+
+  /**
+   * A live session is held by the plugin when a registry entry names its PID (or, while its
+   * PID is unknown, its `sessionId`). `background` and `hub` sessions never are.
+   */
+  private registryHolds(record: SessionRecord): boolean {
+    if (!record.live || record.origin === "background" || record.origin === "hub") return false;
+    return record.pid !== null
+      ? this.registryPids.has(record.pid)
+      : this.registrySessionIds.has(record.sessionId);
+  }
+
+  /** The origin the registry implies: `unknown` and `cli` become `plugin` while it holds. */
+  private registryOrigin(record: SessionRecord): Origin {
+    if ((record.origin === "unknown" || record.origin === "cli") && this.registryHolds(record)) {
+      return "plugin";
+    }
+    return record.origin;
+  }
+
+  /**
+   * One rule for the registry signal, P1, P3/P4 and the hook rows: `holder` follows the
+   * registry and `origin` is upgraded to `plugin` while it holds (never downgraded).
+   */
+  private followRegistry(record: SessionRecord): void {
+    record.origin = this.registryOrigin(record);
+    record.holder = this.registryHolds(record) ? "plugin" : "none";
+  }
+
   // --- hooks -----------------------------------------------------------------------------
 
   /**
@@ -437,6 +502,7 @@ export class Roster {
       entry.lastStateHookMono = at.mono;
     }
     this.refreshActivity(entry, now);
+    this.followRegistry(record);
     return pollSoon;
   }
 
@@ -635,7 +701,7 @@ export class Roster {
       cwd: place.cwd,
       relativeCwd: place.relativeCwd,
       title: titleOf(row.name),
-      origin: row.kind === "background" ? "background" : "cli",
+      origin: this.rowOrigin(row),
       kind: row.kind,
       state: mapped.state,
       stateSince: now,
@@ -656,6 +722,7 @@ export class Roster {
       lastHookAt: null,
       updatedAt: now,
     };
+    this.followRegistry(record);
     const entry = newEntry(record);
     this.entries.set(sessionId, entry);
     touched.set(sessionId, { entry, before: null, wireBefore: null, wasInRoster: false });
@@ -707,10 +774,15 @@ export class Roster {
     record.kind = row.kind;
     record.backgroundId = row.id ?? null;
     record.backgroundState = row.state ?? null;
-    if (record.origin === "unknown") {
-      record.origin = row.kind === "background" ? "background" : "cli";
-    }
+    if (record.origin === "unknown") record.origin = this.rowOrigin(row);
     if (record.title === null) record.title = titleOf(row.name);
+    this.followRegistry(record);
+  }
+
+  /** P1 origin: `plugin` when a registry entry has the row's PID, else `background` or `cli`. */
+  private rowOrigin(row: AgentRow): Origin {
+    if (typeof row.pid === "number" && this.registryPids.has(row.pid)) return "plugin";
+    return row.kind === "background" ? "background" : "cli";
   }
 
   /** The row's mapped state, or null for an unknown `status` (recorded for doctor). */
@@ -736,6 +808,7 @@ export class Roster {
   private gone(entry: RosterEntry, now: number): void {
     const { record } = entry;
     record.live = false;
+    record.holder = "none";
     entry.missCount = 0;
     entry.probeDeadCount = 0;
     entry.openTools.clear();

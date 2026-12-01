@@ -105,7 +105,13 @@ describe("agents poll in a spawned core (fake claudeBin)", { timeout: 60_000 }, 
     mkdirSync(home, { recursive: true });
     writeFileSync(
       join(home, "config.json"),
-      JSON.stringify({ claudeBin: fakeClaude, pollBusyMs: 200, pollIdleMs: 300 }),
+      JSON.stringify({
+        claudeBin: fakeClaude,
+        pollBusyMs: 200,
+        pollIdleMs: 300,
+        // Never the real Swttch registry.
+        swttch: { registryDir: join(root, "no-registry") },
+      }),
     );
 
     core = startCore(home, offset);
