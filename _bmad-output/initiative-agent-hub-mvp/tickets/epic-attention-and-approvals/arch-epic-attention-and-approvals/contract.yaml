@@ -1,0 +1,325 @@
+# agent-hub interface API v1 — E03 (Attention & approvals) additions.
+#
+# Design-time contract for E03 (arch-epic-attention-and-approvals.md, AD-50…AD-60). Purely
+# additive to the E01 baseline (../../epic-session-roster/arch-epic-session-roster/contract.yaml)
+# and the E02 additions (../../epic-steer-and-launch/arch-epic-steer-and-launch/contract.yaml):
+# new paths, a new command, new schemas, new fields on Snapshot, Session and WeeklyMetrics, new
+# event types and enum values. Nothing existing changes shape. At build time the zod schemas in
+# packages/contract/src/v1/attention.ts (plus additions to sessions.ts, events.ts, commands.ts and
+# metrics) become the source of truth and `contract:check` proves the change additive.
+#
+# Two internal protocols E03 relies on are described at the end and are never exposed to
+# interfaces: x-hook-ingress-hold (the held PermissionRequest between shim and core) and
+# x-session-host-use (how E03 uses E02's permission frames).
+#
+# Conventions as in E01: camelCase fields, UTC ISO 8601 times with ms, hub ids are ULIDs with a
+# type prefix (new prefix: att_ attention request), Claude ids kept as given, errors
+# {error: {code, message, details?}}, every command carries commandId (results kept 24 h).
+# Content rule (AD-51, spine AD-18): events and the snapshot carry AttentionSummary only; the
+# text a card shows comes from GET /api/v1/attention/{attentionId} while the request is open.
+
+openapi: 3.1.0
+info:
+  title: agent-hub interface API — E03 additions
+  version: "1"
+  x-status: final  # E03 arch-epic, 2026-12-01
+  x-extends:
+    - ../../epic-session-roster/arch-epic-session-roster/contract.yaml
+    - ../../epic-steer-and-launch/arch-epic-steer-and-launch/contract.yaml
+  description: >-
+    Every path requires `Authorization: Bearer <token>` from a paired device (AD-12, AD-30) and
+    inherits E01's common responses (400 bad_request, 401 unauthenticated or token_expired,
+    421 host_not_allowed, 429 rate_limited, 500 internal, 409 command_id_reused on commands).
+servers:
+  - url: http://localhost:47800
+security:
+  - deviceToken: []
+
+paths:
+  /api/v1/attention:
+    get:
+      operationId: listAttention
+      description: >-
+        Open attention requests (state=open, oldest first), or those resolved in the last
+        attentionRecentHours (24 h, state=recent, newest first). Summaries only (AD-51).
+      parameters:
+        - { name: state, in: query, schema: { type: string, enum: [open, recent], default: open } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 200 } }
+      responses:
+        "200":
+          description: Attention summaries.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/AttentionSummary" } }
+
+  /api/v1/attention/{attentionId}:
+    get:
+      operationId: getAttention
+      description: >-
+        One request with its display content. `detail` is null once the request is no longer
+        open (its text is dropped on resolve, spine AD-18). Scoped to one session (AD-20).
+      parameters:
+        - { name: attentionId, in: path, required: true, schema: { type: string, pattern: "^att_[0-9A-HJKMNP-TV-Z]{26}$" } }
+      responses:
+        "200":
+          description: The request.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Attention" }
+        "404": { $ref: "#/components/responses/Error" }   # attention_not_found
+
+  /api/v1/commands/attention.answer:
+    post:
+      operationId: attentionAnswer
+      description: >-
+        Answers one open request (AD-50, AD-54). First answer wins: the core moves the request
+        from open by compare-and-set; a later command for it is rejected with already_resolved
+        and never reaches the agent. Accepted means the channel confirmed the answer (hook
+        response written, host ack, or route 200) within hostCommandTimeoutMs (5 s).
+        `answers` is required for kind=question with behavior=allow and refused otherwise.
+        `suggestionId` is allowed only with behavior=allow and only for a suggestion the detail
+        offered (destination session). `message` is sent to the agent on deny and never stored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../epic-session-roster/arch-epic-session-roster/contract.yaml#/components/schemas/CommandBase"
+                - type: object
+                  required: [attentionId, behavior]
+                  properties:
+                    attentionId: { type: string }
+                    behavior: { type: string, enum: [allow, deny] }
+                    message: { type: string, maxLength: 4000 }
+                    answers:
+                      type: object
+                      description: "Keyed by the exact question text; value is the chosen label, labels joined with ', ' for multiSelect, or the user's own text (AD-55)."
+                      additionalProperties: { type: string, minLength: 1, maxLength: 4000 }
+                    suggestionId: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/CommandAccepted" }   # result: AnswerResult
+        "400": { $ref: "#/components/responses/CommandRejected" }   # invalid_answers (missing, unknown question, label not an option when no free text allowed), bad_request
+        "404": { $ref: "#/components/responses/CommandRejected" }   # attention_not_found
+        "409": { $ref: "#/components/responses/CommandRejected" }   # already_resolved (details.state, details.resolvedBy), command_id_reused
+        "422": { $ref: "#/components/responses/CommandRejected" }   # not_answerable (details.answerAt)
+        "502": { $ref: "#/components/responses/CommandRejected" }   # channel_failed (request returns to open)
+
+components:
+  securitySchemes:
+    deviceToken: { type: http, scheme: bearer }
+
+  responses:
+    Error:
+      description: Error envelope (E01 ErrorEnvelope).
+      content:
+        application/json:
+          schema: { $ref: "../../epic-session-roster/arch-epic-session-roster/contract.yaml#/components/schemas/ErrorEnvelope" }
+    CommandAccepted:
+      $ref: "../../epic-session-roster/arch-epic-session-roster/contract.yaml#/components/responses/CommandAccepted"
+    CommandRejected:
+      $ref: "../../epic-session-roster/arch-epic-session-roster/contract.yaml#/components/responses/CommandRejected"
+
+  schemas:
+    AttentionKind:
+      type: string
+      enum: [permission, question]
+      description: "question = AskUserQuestion. Open enum."
+
+    AttentionState:
+      type: string
+      enum: [open, answered_in_hub, answered_elsewhere, gone]
+      description: "PRD noun states (open, answered in the hub, answered elsewhere, gone). Open enum."
+
+    AttentionChannel:
+      type: string
+      enum: [host, hook, route, none]
+      description: "How a hub answer would travel now (AD-54): host socket, held hook, plugin route answer_tool, or none."
+
+    AnswerAt:
+      type: [string, "null"]
+      enum: [phpstorm, terminal, background, host, null]
+      description: "Where the user can still answer when channel=none (AD-56). Open enum."
+
+    ResolvedBy:
+      type: [string, "null"]
+      enum: [hub, elsewhere, session_end, interrupt, reconcile, null]
+
+    AttentionSummary:
+      description: Metadata only; safe for the snapshot, events and the ring buffer (AD-51).
+      type: object
+      required: [id, sessionId, projectId, agentId, kind, toolName, toolUseId, state, channel, answerable, answerAt, openedAt, resolvedAt, resolvedBy, decision]
+      properties:
+        id: { type: string, pattern: "^att_[0-9A-HJKMNP-TV-Z]{26}$" }
+        sessionId: { type: string }
+        projectId: { type: string }
+        agentId: { type: [string, "null"], description: "Subagent id; null for the main agent." }
+        kind: { $ref: "#/components/schemas/AttentionKind" }
+        toolName: { type: string, description: "Claude tool name (e.g. Bash, Edit, AskUserQuestion, mcp__x__y); 'unknown' for a poll-only request." }
+        toolUseId: { type: [string, "null"], description: "Null until matched (AD-50)." }
+        state: { $ref: "#/components/schemas/AttentionState" }
+        channel: { $ref: "#/components/schemas/AttentionChannel" }
+        answerable: { type: boolean, description: "state=open and channel != none." }
+        answerAt: { $ref: "#/components/schemas/AnswerAt" }
+        openedAt: { type: string, format: date-time }
+        resolvedAt: { type: [string, "null"], format: date-time }
+        resolvedBy: { $ref: "#/components/schemas/ResolvedBy" }
+        decision: { type: [string, "null"], enum: [allow, deny, null], description: "Only for hub answers." }
+        deviceName: { type: [string, "null"], description: "Paired device that answered, for answered_in_hub." }
+
+    Attention:
+      type: object
+      required: [summary, detail]
+      properties:
+        summary: { $ref: "#/components/schemas/AttentionSummary" }
+        detail:
+          oneOf:
+            - $ref: "#/components/schemas/AttentionDetail"
+            - type: "null"
+
+    AttentionDetail:
+      description: >-
+        Display content of an open request, from the host's permission.request or the held
+        PermissionRequest hook. Agent-supplied: render as text only (AD-48).
+      type: object
+      required: [inputText, cut, questions, suggestions]
+      properties:
+        title: { type: [string, "null"], description: "Claude Code's own title when the host gave one." }
+        description: { type: [string, "null"] }
+        inputText: { type: string, description: "Tool input as text (Bash command; Edit/Write path and text; else pretty JSON), at most 64 KiB." }
+        cut: { type: boolean }
+        questions:
+          type: array
+          description: "kind=question only; empty otherwise."
+          items:
+            type: object
+            required: [question, header, multiSelect, options]
+            properties:
+              question: { type: string }
+              header: { type: [string, "null"] }
+              multiSelect: { type: boolean }
+              options:
+                type: array
+                items:
+                  type: object
+                  required: [label]
+                  properties:
+                    label: { type: string }
+                    description: { type: [string, "null"] }
+        suggestions:
+          type: array
+          description: "Claude Code permission suggestions whose destination is session only (AD-54)."
+          items:
+            type: object
+            required: [suggestionId, label]
+            properties:
+              suggestionId: { type: string }
+              label: { type: string, description: "Short text built by the core from the suggestion (e.g. 'Allow Bash(touch:*) for this session')." }
+
+    AnswerResult:
+      type: object
+      required: [attention]
+      properties:
+        attention: { $ref: "#/components/schemas/AttentionSummary" }
+
+    SnapshotAdditions:
+      description: "Field E03 adds to the E01 Snapshot."
+      type: object
+      required: [attention]
+      properties:
+        attention: { type: array, items: { $ref: "#/components/schemas/AttentionSummary" }, description: "Open requests, oldest first." }
+
+    SessionAdditionsE03:
+      description: "Fields E03 adds to the Session object; session.updated fires when they change."
+      type: object
+      required: [alert, alertAt, attentionCount]
+      properties:
+        alert: { type: [string, "null"], enum: [turn_error, null], description: "AD-58; open enum." }
+        alertAt: { type: [string, "null"], format: date-time }
+        attentionCount: { type: integer, minimum: 0 }
+
+    AttentionMetrics:
+      description: "Added to WeeklyMetrics as `attention` (OKR-2, AD-59). Waits from open to resolve, answered requests only; gone requests counted in byResolution."
+      type: object
+      required: [count, medianMs, p90Ms, deskCount, deskMedianMs, byKind, byResolution]
+      properties:
+        count: { type: integer }
+        medianMs: { type: [integer, "null"] }
+        p90Ms: { type: [integer, "null"] }
+        deskCount: { type: integer }
+        deskMedianMs: { type: [integer, "null"], description: "Requests opened while at least one paired interface was connected." }
+        byKind:
+          type: array
+          items:
+            type: object
+            required: [kind, count, medianMs]
+            properties:
+              kind: { $ref: "#/components/schemas/AttentionKind" }
+              count: { type: integer }
+              medianMs: { type: [integer, "null"] }
+        byResolution:
+          type: object
+          required: [answered_in_hub, answered_elsewhere, gone]
+          properties:
+            answered_in_hub: { type: integer }
+            answered_elsewhere: { type: integer }
+            gone: { type: integer }
+
+    AnswersByKindE03:
+      description: "E02 AnswersMetrics.byKind gains kinds approval and question (AD-46, AD-59)."
+      type: string
+      enum: [approval, question]
+
+    EventTypesE03:
+      description: >-
+        Sequenced event types added by E03, data {attention: AttentionSummary}:
+        attention.opened (a request opened), attention.updated (channel, answerable, answerAt or
+        toolUseId changed), attention.resolved (left open; carries the final summary).
+        session.updated also fires when alert, alertAt or attentionCount change.
+      type: string
+      enum: [attention.opened, attention.updated, attention.resolved]
+
+    ErrorCodesE03:
+      description: "Error codes added by E03: attention_not_found, already_resolved, not_answerable, invalid_answers (channel_failed reused from E02)."
+      type: string
+
+x-hook-ingress-hold:
+  description: >-
+    Held PermissionRequest between the E01 shim and the hook ingress (AD-52). Loopback only,
+    hook token as in E01 AD-27; never reachable through a tunnel.
+  install: >-
+    events.json entry {event: PermissionRequest, async: false, timeoutSec: 86400, maxTimeSec: 86400,
+    epic: E03, requiredFields: [session_id, cwd, tool_name, tool_input, permission_suggestions,
+    prompt_id, permission_mode]}. Settings group: {"hooks": [{"type": "command", "command":
+    "<home>/.agent-hub/bin/agent-hub-hook PermissionRequest 86400", "timeout": 86400}]}.
+  request: "POST /hook/v1/PermissionRequest, body = Claude Code's hook payload (no tool_use_id; agent_id for subagents)."
+  responses:
+    - "204 at once: session not admitted, holder=host (the host answers), parse failure, attentionMaxHeld reached."
+    - "held: no server-side timeout; the core answers when the request resolves."
+    - "200 {\"hookSpecificOutput\":{\"hookEventName\":\"PermissionRequest\",\"decision\":{\"behavior\":\"allow\",\"updatedInput\":{…},\"updatedPermissions\":[…]?}}} — hub allow (updatedInput = original input, plus answers for AskUserQuestion)."
+    - "200 {\"hookSpecificOutput\":{\"hookEventName\":\"PermissionRequest\",\"decision\":{\"behavior\":\"deny\",\"message\":\"…\"}}} — hub deny."
+    - "204 later: release (answered elsewhere, gone); Claude Code ignores a late answer anyway (e03-probe b1b)."
+  client_close: >-
+    The connection closes at the hook timeout (Claude Code cancels the hook: outcome cancelled)
+    or when the CLI exits. It does NOT close when the user answers at the host (e03-probe b1).
+    The core treats a close as a release (AD-56) unless the next poll shows no wait (AD-53).
+  memory_only: "tool_input and permission_suggestions are kept in core memory and in attention_requests.detail_json only while the request is open (spine AD-18)."
+
+x-session-host-use:
+  description: "E03 uses E02's host frames unchanged (E02 AD-44)."
+  request: "permission.request {requestId, toolUseId, toolName, agentId, inputPreview, input, suggestions, decisionReason} opens a request with channel host; kind question when toolName = AskUserQuestion."
+  answer: "permission.answer {id, requestId, behavior: allow, updatedInput: input (+ answers)} or {behavior: deny, message}; interrupt always false."
+  closed: "permission.closed {reason: answered, by: core} confirms a hub answer; {reason: cancelled | interrupted} makes the request gone."
+  replay: "ready.pending after a reconnect replaces the persisted host requests of that session (same requestId keeps the att_ id)."
+
+x-plugin-route-use:
+  description: >-
+    Fallback for released plugin prompts only (AD-56), when capabilities lists answer_tool and
+    pluginAnswerFallback is true. Body from the plugin source (digest d4 F10); not yet proven
+    live (OQ-E03-1).
+  request: "POST /internal/session-control {sessionId, action: answer_tool, toolUseId, approved, updatedInput?, updatedPermissions?, reason?} with header x-ccg-token."
+  errors: "404 holds no process → gone after a registry rescan; 409 not accepting input → channel_failed; anything else → channel_failed and channel none (answerAt phpstorm)."
