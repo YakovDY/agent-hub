@@ -1,0 +1,131 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Session } from "@agent-hub/contract";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { type Db, openStore } from "./db.ts";
+import { insertProject } from "./projects.ts";
+import { loadSessions, type SessionRecord, toWireSession, upsertSession } from "./sessions.ts";
+
+const T = Date.parse("2026-12-01T10:00:00.000Z");
+
+function record(extra: Partial<SessionRecord> = {}): SessionRecord {
+  return {
+    sessionId: "11111111-1111-4111-8111-111111111111",
+    projectId: "prj_A",
+    cwd: "/w/a/src",
+    relativeCwd: "src",
+    title: "<b>title</b>",
+    origin: "cli",
+    kind: "interactive",
+    state: "waiting",
+    stateSince: T,
+    waitingFor: "permission_prompt",
+    activityKind: "calling_user",
+    activitySince: T + 1,
+    currentTool: null,
+    live: true,
+    pid: 4242,
+    backgroundId: null,
+    backgroundState: null,
+    holder: "none",
+    endReason: null,
+    removedAt: null,
+    firstSeenAt: T - 10,
+    startedAt: T - 1000,
+    lastActivityAt: T + 2,
+    lastHookAt: null,
+    updatedAt: T + 3,
+    ...extra,
+  };
+}
+
+describe("sessions store", () => {
+  let dir: string;
+  let db: Db;
+
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), "ah-sessions-"));
+    db = await openStore({ path: join(dir, "hub.db"), backupDir: dir });
+    insertProject(db, {
+      id: "prj_A",
+      rootPath: "/w/a",
+      name: "a",
+      color: "#E5484D",
+      paletteIndex: 0,
+      createdAt: T,
+      updatedAt: T,
+    });
+  });
+  afterEach(() => {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("writes exactly the arch-epic's metadata columns", () => {
+    const columns = (
+      db.prepare("PRAGMA table_info(sessions)").all() as Array<{ name: string }>
+    ).map((c) => c.name);
+    expect(columns).toEqual([
+      "session_id",
+      "project_id",
+      "cwd",
+      "title",
+      "origin",
+      "kind",
+      "state",
+      "state_since",
+      "waiting_for",
+      "activity_kind",
+      "activity_since",
+      "current_tool",
+      "live",
+      "pid",
+      "bg_id",
+      "bg_state",
+      "holder",
+      "end_reason",
+      "removed_at",
+      "first_seen_at",
+      "started_at",
+      "last_activity_at",
+      "last_hook_at",
+      "updated_at",
+    ]);
+    upsertSession(db, record());
+    const raw = db.prepare("SELECT * FROM sessions").get() as Record<string, unknown>;
+    expect(Object.keys(raw)).toEqual(columns);
+    expect(raw).toMatchObject({ cwd: "/w/a/src", live: 1, waiting_for: "permission_prompt" });
+  });
+
+  it("round-trips a record, deriving relativeCwd from the project root", () => {
+    upsertSession(db, record());
+    expect(loadSessions(db)).toEqual([record()]);
+  });
+
+  it("updates in place, keeping project and first sight", () => {
+    upsertSession(db, record());
+    upsertSession(
+      db,
+      record({ state: "asleep", live: false, firstSeenAt: 0, waitingFor: null, pid: null }),
+    );
+    const [loaded] = loadSessions(db);
+    expect(loaded).toMatchObject({ state: "asleep", live: false, firstSeenAt: T - 10, pid: null });
+    expect(db.prepare("SELECT count(*) AS n FROM sessions").get()).toEqual({ n: 1 });
+  });
+
+  it("maps to a contract-valid wire session", () => {
+    const wire = Session.parse(toWireSession(record({ relativeCwd: "" })));
+    expect(wire).toMatchObject({
+      relativeCwd: "",
+      stateSince: new Date(T).toISOString(),
+      activity: { kind: "calling_user", since: new Date(T + 1).toISOString(), tool: null },
+      startedAt: new Date(T - 1000).toISOString(),
+      title: "<b>title</b>",
+    });
+  });
+
+  it("refuses a session of an unknown project (foreign key)", () => {
+    expect(() => upsertSession(db, record({ projectId: "prj_gone" }))).toThrow();
+  });
+});

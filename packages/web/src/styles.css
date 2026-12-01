@@ -266,3 +266,69 @@ button:disabled {
   outline: 2px solid var(--fg);
   outline-offset: 1px;
 }
+
+.banner.health {
+  border-color: var(--error);
+}
+
+.group-block {
+  padding: 0;
+}
+
+.sessions {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 8px 12px;
+}
+
+.session {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+}
+
+.session-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+
+.session-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-meta {
+  font-size: 0.8rem;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.state-chip {
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid var(--muted);
+}
+
+.state-chip.state-waiting {
+  border-color: #f76b15;
+  color: #f76b15;
+}
+
+.state-chip.state-working {
+  border-color: #30a46c;
+  color: #30a46c;
+}
+
+.origin {
+  flex: none;
+  min-width: 1.5em;
+  text-align: center;
+  font-family: ui-monospace, monospace;
+  font-size: 0.8rem;
+  color: var(--muted);
+}

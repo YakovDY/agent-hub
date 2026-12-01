@@ -153,6 +153,8 @@ export function registerProjectCommands(app: FastifyInstance, ctx: ApiContext): 
       return {
         ...accepted(body.commandId, {}),
         afterCommit: () => {
+          // Its rows went with the project; later polls see their cwd outside every root.
+          ctx.roster.forgetProject(projectId);
           for (const sessionId of sessionIds) {
             bus.publish(EventTypes.sessionRemoved, {
               sessionId,

@@ -1,0 +1,96 @@
+/**
+ * Membership (AD-34, arch-epic "Membership"): a session belongs to the one registered root its
+ * first observed `cwd` equals or lies under. Roots cannot nest, so at most one matches; a `cwd`
+ * under no root (or, defensively, under two) is not admitted. Resolving a `cwd` only
+ * `realpath`s it; nothing inside is read.
+ */
+import { realpathSync } from "node:fs";
+import { relative, resolve, sep } from "node:path";
+
+export interface Root {
+  projectId: string;
+  /** realpath of the project root. */
+  rootPath: string;
+}
+
+export interface Admitted {
+  projectId: string;
+  /** realpath of the session's `cwd`. */
+  cwd: string;
+  /** `cwd` relative to the root; `""` at the root. */
+  relativeCwd: string;
+}
+
+/** True when `path` equals `root` or lies under it. */
+export function isUnder(path: string, root: string): boolean {
+  if (path === root) return true;
+  const prefix = root.endsWith(sep) ? root : `${root}${sep}`;
+  return path.startsWith(prefix);
+}
+
+/** `cwd` relative to `rootPath` (`""` at the root). */
+export function relativeCwdOf(rootPath: string, cwd: string): string {
+  return relative(rootPath, cwd);
+}
+
+export interface MembershipOptions {
+  realpath?: (path: string) => string;
+  /** Cached `cwd` strings; the oldest is dropped beyond this. */
+  maxCache?: number;
+}
+
+export const MEMBERSHIP_CACHE_MAX = 512;
+
+export class Membership {
+  private readonly realpath: (path: string) => string;
+  private readonly maxCache: number;
+  /** realpath per raw `cwd` string (the only place a foreign `cwd` may live, AD-4). */
+  private readonly cache = new Map<string, string>();
+
+  constructor(options: MembershipOptions = {}) {
+    this.realpath = options.realpath ?? ((path) => realpathSync.native(path));
+    this.maxCache = options.maxCache ?? MEMBERSHIP_CACHE_MAX;
+  }
+
+  /** The realpath of `cwd`, cached per string; a path that cannot be resolved is normalised. */
+  resolveCwd(cwd: string): string {
+    const cached = this.cache.get(cwd);
+    if (cached !== undefined) return cached;
+    let real: string;
+    try {
+      real = this.realpath(cwd);
+    } catch {
+      // Gone or unreadable: compare the normalised string, and look again next time.
+      return resolve(cwd);
+    }
+    if (this.cache.size >= this.maxCache) {
+      const oldest = this.cache.keys().next();
+      if (!oldest.done) this.cache.delete(oldest.value);
+    }
+    this.cache.set(cwd, real);
+    return real;
+  }
+
+  /** The project `cwd` belongs to, or null when it is under no root (or under two). */
+  admit(cwd: string, roots: readonly Root[]): Admitted | null {
+    if (roots.length === 0) return null;
+    const real = this.resolveCwd(cwd);
+    let match: Root | null = null;
+    for (const root of roots) {
+      if (!isUnder(real, root.rootPath)) continue;
+      if (match) return null;
+      match = root;
+    }
+    if (!match) return null;
+    return {
+      projectId: match.projectId,
+      cwd: real,
+      relativeCwd: relativeCwdOf(match.rootPath, real),
+    };
+  }
+
+  /** Cached entries (tests). */
+  get cacheSize(): number {
+    return this.cache.size;
+  }
+}

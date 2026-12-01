@@ -7,14 +7,18 @@
  */
 import { chmodSync, lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { DEFAULT_HEALTH, type Meta } from "@agent-hub/contract";
+import type { Meta } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
 import { ulid } from "ulid";
+import { AgentsPoller, runAgentsJson } from "./adapters/agents-poller/poller.ts";
+import { isAlive, ProcessProbe } from "./adapters/process-probe.ts";
 import { buildAdmin } from "./api/admin.ts";
 import { type AuthState, createAuthState } from "./api/auth/state.ts";
 import { buildApi } from "./api/server.ts";
 import { type Config, ConfigError, loadConfig } from "./config.ts";
 import { readCoreInfo } from "./core-info.ts";
+import { Roster } from "./domain/roster.ts";
+import { applyAndCommit, type RosterSink } from "./domain/roster-sink.ts";
 import { EventBus } from "./events/bus.ts";
 import { ExitCode } from "./exit-codes.ts";
 import { boundPort, startHookGuard } from "./hook-guard.ts";
@@ -23,7 +27,9 @@ import { createLogger, type Logger } from "./log.ts";
 import { type HomePaths, homePaths, readSettings, SettingsError } from "./settings.ts";
 import { type Db, openStore, StoreTooNewError, setMeta } from "./store/db.ts";
 import { MigrationError } from "./store/migrate.ts";
+import { listProjects } from "./store/projects.ts";
 import { RETENTION_INTERVAL_MS, runRetention } from "./store/retention.ts";
+import { loadSessions } from "./store/sessions.ts";
 
 /** Thrown inside boot to end the process with a specific code after logging. */
 class BootExit extends Error {
@@ -45,6 +51,8 @@ interface Running {
   auth: AuthState;
   retentionTimer: NodeJS.Timeout;
   retentionInFlight: Promise<unknown> | null;
+  poller: AgentsPoller;
+  probe: ProcessProbe;
 }
 
 function errorCode(error: unknown): string {
@@ -168,6 +176,26 @@ async function boot(): Promise<Running> {
     throw new BootExit(ExitCode.fatal);
   }
 
+  // Step: roster (stored sessions; memory-only fields start fresh). Roots are read from the
+  // store on every signal, so a project removed meanwhile admits nothing.
+  const rosterWindowMs = config.rosterWindowHours * 3_600_000;
+  const roots = () =>
+    listProjects(db).map((row) => ({ projectId: row.id, rootPath: row.rootPath }));
+  const roster = new Roster({
+    roots,
+    isAlive,
+    hookGraceMs: config.hookGraceMs,
+    rosterWindowMs,
+    log,
+  });
+  try {
+    roster.load(loadSessions(db));
+  } catch (error) {
+    log.error("roster_load_failed", { code: errorCode(error) });
+    db.close();
+    throw new BootExit(ExitCode.fatal);
+  }
+
   // Step: single instance, part 2 (exclusive hook port), then lock and hook.url.
   let hookGuard: FastifyInstance;
   try {
@@ -211,14 +239,15 @@ async function boot(): Promise<Running> {
       auth,
       apiPort: () => apiPort,
       allowedHosts: config.allowedHosts,
-      projects: { homeDir: homedir(), rosterWindowMs: config.rosterWindowHours * 3_600_000 },
+      projects: { homeDir: homedir(), rosterWindowMs },
       // Until reconcile arrives (story 1.7) the start is the last reconcile.
       snapshotCore: () => ({
         version: info.coreVersion,
         startedAt: lock.startedAt,
         reconciledAt: lock.startedAt,
       }),
-      health: () => DEFAULT_HEALTH,
+      health: () => roster.health,
+      roster,
     });
     await api.listen({ port: config.apiPort, host: "127.0.0.1" });
     apiPort = boundPort(api);
@@ -253,7 +282,24 @@ async function boot(): Promise<Running> {
     throw new BootExit(ExitCode.fatal);
   }
 
-  // Step: schedulers (retention now; poll, registry, wake tick, sampler in later stories).
+  // Step: schedulers (retention, agents poll, process probe; registry, wake tick and sampler
+  // in later stories).
+  const sink: RosterSink = { roster, db, bus, log };
+  const poller = new AgentsPoller({
+    run: () => runAgentsJson(config.claudeBin, config.pollTimeoutMs),
+    hasProjects: () => roots().length > 0,
+    anyBusy: () => roster.anyBusy(),
+    busyMs: config.pollBusyMs,
+    idleMs: config.pollIdleMs,
+    onSignal: (signal) => applyAndCommit(sink, signal),
+    log,
+  });
+  const probe = new ProcessProbe({
+    livePids: () => roster.livePids(),
+    onSignal: (signal) => applyAndCommit(sink, signal),
+    onError: (error) =>
+      log.error("probe_apply_failed", { name: error instanceof Error ? error.name : "unknown" }),
+  });
   const running: Running = {
     paths,
     log,
@@ -265,9 +311,13 @@ async function boot(): Promise<Running> {
     auth,
     retentionInFlight: null,
     retentionTimer: setInterval(() => scheduleRetention(running, config), RETENTION_INTERVAL_MS),
+    poller,
+    probe,
   };
   running.retentionTimer.unref();
   scheduleRetention(running, config);
+  poller.start();
+  probe.start();
 
   log.info("core_ready", { epoch, apiPort, hookPort, pid: process.pid });
   return running;
@@ -297,6 +347,9 @@ async function shutdown(running: Running, signal: string): Promise<never> {
   const { log } = running;
   log.info("core_stopping", { signal });
   clearInterval(running.retentionTimer);
+  // Stops scheduling and kills an in-flight `agents --json` child; no signal applies after.
+  running.poller.stop();
+  running.probe.stop();
   let exitCode: ExitCode = ExitCode.ok;
   try {
     running.auth.sockets.closeAll(1001, "core stopping");

@@ -34,10 +34,13 @@ import {
   DevicePairedData,
   DeviceRevokedData,
   EventEnvelope,
+  HealthUpdatedData,
   ProjectRegisteredData,
   ProjectRemovedData,
   ProjectUpdatedData,
+  SessionAddedData,
   SessionRemovedData,
+  SessionUpdatedData,
 } from "./events.ts";
 import { Meta } from "./meta.ts";
 import { Color, Project, ProjectId } from "./projects.ts";
@@ -98,12 +101,15 @@ export {
   EventEnvelope,
   type EventType,
   EventTypes,
+  HealthUpdatedData,
   ProjectRegisteredData,
   ProjectRemovedData,
   ProjectUpdatedData,
   ReadyFrame,
   ResyncFrame,
+  SessionAddedData,
   SessionRemovedData,
+  SessionUpdatedData,
 } from "./events.ts";
 export { Epoch, Meta } from "./meta.ts";
 export { Color, PALETTE, Project, ProjectId, ProjectName } from "./projects.ts";
@@ -179,4 +185,7 @@ export const v1Schemas = {
   ProjectUpdatedData,
   ProjectRemovedData,
   SessionRemovedData,
+  SessionAddedData,
+  SessionUpdatedData,
+  HealthUpdatedData,
 };

@@ -192,6 +192,38 @@ describe("roster store", () => {
     expect(store.getState().sessions).toEqual([]);
   });
 
+  it("folds session.added and session.updated by sessionId and health.updated", async () => {
+    const p1 = project(1);
+    const failing = {
+      agentsPoll: "failing" as const,
+      swttch: "absent" as const,
+      history: "ok" as const,
+      lastPollAt: T,
+      lastHookAt: null,
+    };
+    const { store, ws } = await started(
+      snapshot(1, [p1], { sessions: [session("a", p1.projectId)], health: failing }),
+    );
+    active = store;
+    expect(store.getState().health.agentsPoll).toBe("failing");
+    ws.receive(event(2, "session.added", { session: session("b", p1.projectId) }));
+    ws.receive(
+      event(3, "session.updated", {
+        session: { ...session("a", p1.projectId), state: "working", title: "renamed" },
+      }),
+    );
+    ws.receive(event(4, "health.updated", { health: { ...failing, agentsPoll: "ok" } }));
+    // A malformed payload is skipped without breaking the order.
+    ws.receive(event(5, "session.updated", { session: { sessionId: "a" } }));
+    const state = store.getState();
+    expect(state.seq).toBe(5);
+    expect(state.sessions.map((s) => [s.sessionId, s.state, s.title])).toEqual([
+      ["a", "working", "renamed"],
+      ["b", "idle", null],
+    ]);
+    expect(state.health.agentsPoll).toBe("ok");
+  });
+
   it("reloads the snapshot on a gap and applies only newer held events", async () => {
     const { store, ws, snapshots } = await started(snapshot(1, [project(1)]));
     active = store;

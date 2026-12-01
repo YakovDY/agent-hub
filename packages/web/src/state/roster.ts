@@ -1,6 +1,9 @@
 import {
+  DEFAULT_HEALTH,
   type EventEnvelope,
   EventTypes,
+  type Health,
+  HealthUpdatedData,
   type Project,
   ProjectRegisteredData,
   ProjectRemovedData,
@@ -8,7 +11,9 @@ import {
   type ReadyFrame,
   type ResyncFrame,
   type Session,
+  SessionAddedData,
   SessionRemovedData,
+  SessionUpdatedData,
   type Snapshot,
 } from "@agent-hub/contract";
 import type { ResumePosition, SocketStatus } from "../api/events.ts";
@@ -33,6 +38,8 @@ export interface RosterState {
   seq: number;
   projects: readonly Project[];
   sessions: readonly Session[];
+  /** The core's source health (the health banner shows while `agentsPoll` is failing). */
+  health: Health;
   phase: RosterPhase;
   banner: Banner;
 }
@@ -75,6 +82,7 @@ const INITIAL: RosterState = {
   seq: 0,
   projects: [],
   sessions: [],
+  health: DEFAULT_HEALTH,
   phase: "idle",
   banner: null,
 };
@@ -84,6 +92,14 @@ function upsert(projects: readonly Project[], project: Project): Project[] {
   if (index < 0) return [...projects, project];
   const next = [...projects];
   next[index] = project;
+  return next;
+}
+
+function upsertSession(sessions: readonly Session[], session: Session): Session[] {
+  const index = sessions.findIndex((s) => s.sessionId === session.sessionId);
+  if (index < 0) return [...sessions, session];
+  const next = [...sessions];
+  next[index] = session;
   return next;
 }
 
@@ -192,6 +208,7 @@ export class RosterStore {
       seq: snapshot.seq,
       projects: snapshot.projects,
       sessions: snapshot.sessions,
+      health: snapshot.health,
       phase: "live",
     });
     for (const event of held) this.apply(event);
@@ -259,6 +276,18 @@ export class RosterStore {
           projects: projects.filter((p) => p.projectId !== projectId),
           sessions: sessions.filter((s) => s.projectId !== projectId),
         };
+      }
+      case EventTypes.sessionAdded: {
+        const parsed = SessionAddedData.safeParse(event.data);
+        return parsed.success ? { sessions: upsertSession(sessions, parsed.data.session) } : {};
+      }
+      case EventTypes.sessionUpdated: {
+        const parsed = SessionUpdatedData.safeParse(event.data);
+        return parsed.success ? { sessions: upsertSession(sessions, parsed.data.session) } : {};
+      }
+      case EventTypes.healthUpdated: {
+        const parsed = HealthUpdatedData.safeParse(event.data);
+        return parsed.success ? { health: parsed.data.health } : {};
       }
       case EventTypes.sessionRemoved: {
         const parsed = SessionRemovedData.safeParse(event.data);

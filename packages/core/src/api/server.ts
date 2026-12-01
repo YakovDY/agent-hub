@@ -5,6 +5,7 @@ import { ErrorCodes, type Health, type Meta, type Snapshot } from "@agent-hub/co
 import fastifyStatic from "@fastify/static";
 import fastifyWebsocket from "@fastify/websocket";
 import Fastify, { type FastifyInstance } from "fastify";
+import type { Roster } from "../domain/roster.ts";
 import type { EventBus } from "../events/bus.ts";
 import type { Logger } from "../log.ts";
 import type { Db } from "../store/db.ts";
@@ -42,8 +43,10 @@ export interface ApiContext {
   projects: { homeDir: string; rosterWindowMs: number };
   /** `Snapshot.core`: version, start time and last reconcile (= start until story 1.7). */
   snapshotCore: () => Snapshot["core"];
-  /** Current `Health` (its defaults until the sources report, later stories). */
+  /** Current `Health` (the roster's `agentsPoll`; other sources arrive in later stories). */
   health: () => Health;
+  /** The roster reducer: snapshot sessions, and forgetting a removed project's sessions. */
+  roster: Roster;
 }
 
 /** Files that must be revalidated on every load so a new build is picked up. */

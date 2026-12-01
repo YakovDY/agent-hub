@@ -1,0 +1,92 @@
+/** A dev core for e2e runs: sources, a temp `AGENT_HUB_HOME`, offset ports (never 47800/1). */
+import { type ChildProcess, spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { CORE_MAIN, E2E_ROOT } from "./paths.ts";
+
+const BASE_API = 47800;
+const BASE_HOOK = 47801;
+
+export interface DevCore {
+  home: string;
+  apiPort: number;
+  baseUrl: string;
+  adminSock: string;
+  child: ChildProcess;
+  stderr(): string;
+  stop(): Promise<number | null>;
+  /** Stops the core if running and removes the temp home. */
+  dispose(): Promise<void>;
+}
+
+function canBind(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const server = createServer();
+    server.once("error", () => resolve(false));
+    server.listen({ port, host: "127.0.0.1" }, () => server.close(() => resolve(true)));
+  });
+}
+
+async function freeOffset(): Promise<number> {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const offset = 200 + Math.floor(Math.random() * 5000) * 2;
+    if ((await canBind(BASE_API + offset)) && (await canBind(BASE_HOOK + offset))) return offset;
+  }
+  throw new Error("no free port pair");
+}
+
+export async function startDevCore(config: Record<string, unknown> = {}): Promise<DevCore> {
+  // Short path: a macOS Unix socket path is at most 103 bytes.
+  const home = mkdtempSync(join(tmpdir(), "ah-e2e-"));
+  writeFileSync(join(home, "config.json"), JSON.stringify(config));
+  const offset = await freeOffset();
+  const apiPort = BASE_API + offset;
+  // The core's cwd (so its `claude agents --json` runs there); missing on a fresh checkout.
+  mkdirSync(E2E_ROOT, { recursive: true });
+  const child = spawn(process.execPath, ["--conditions=development", CORE_MAIN], {
+    cwd: E2E_ROOT,
+    env: {
+      ...process.env,
+      AGENT_HUB_HOME: home,
+      AGENT_HUB_PORT_OFFSET: String(offset),
+      AGENT_HUB_DEV: "1",
+    },
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+  let stderr = "";
+  child.stderr?.on("data", (chunk) => {
+    stderr += String(chunk);
+  });
+  const exited = new Promise<number | null>((resolve) => child.once("exit", (c) => resolve(c)));
+  const baseUrl = `http://127.0.0.1:${apiPort}`;
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    if (child.exitCode !== null) throw new Error(`dev core exited ${child.exitCode}`);
+    try {
+      if ((await fetch(`${baseUrl}/api/meta`)).ok) break;
+    } catch {
+      // not up yet
+    }
+    if (Date.now() > deadline) throw new Error("dev core did not answer /api/meta in 10 s");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  const stop = async () => {
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
+    return exited;
+  };
+  return {
+    home,
+    apiPort,
+    baseUrl,
+    adminSock: join(home, "admin.sock"),
+    child,
+    stderr: () => stderr,
+    stop,
+    async dispose() {
+      await stop();
+      rmSync(home, { recursive: true, force: true });
+    },
+  };
+}
