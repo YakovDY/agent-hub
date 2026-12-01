@@ -1,0 +1,37 @@
+{"t":1796153629810,"t_ms":540,"kind":"spawn","sessionId":"a9f5ea20-2533-483f-a938-57d597e3876b","pid":12413,"scenario":"c2-ask-host","permTimeout":600,"shimMax":600,"policy":{"holdMs":-1},"host":{"mode":"answers","afterMs":5000}}
+{"t":1796153629811,"t_ms":541,"kind":"sent_prompt"}
+{"t":1796153629915,"t_ms":645,"kind":"agents","pollStart":1796153629810,"status":null,"waitingFor":null,"rowKind":null}
+{"t":1796153629995,"t_ms":725,"kind":"out","type":"system","subtype":"hook_started","hook_event":"SessionStart","hook_name":"SessionStart:startup","session_id":"a9f5ea20-2533-483f-a938-57d597e3876b"}
+{"t":1796153630031,"t_ms":761,"kind":"out","type":"system","subtype":"hook_response","hook_event":"SessionStart","hook_name":"SessionStart:startup","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"a9f5ea20-2533-483f-a938-57d597e3876b"}
+{"t":1796153630046,"t_ms":776,"kind":"out","type":"system","subtype":"hook_started","hook_event":"UserPromptSubmit","hook_name":"UserPromptSubmit","session_id":"a9f5ea20-2533-483f-a938-57d597e3876b"}
+{"t":1796153630057,"t_ms":787,"kind":"out","type":"system","subtype":"init","session_id":"a9f5ea20-2533-483f-a938-57d597e3876b"}
+{"t":1796153630069,"t_ms":799,"kind":"out","type":"system","subtype":"hook_response","hook_event":"UserPromptSubmit","hook_name":"UserPromptSubmit","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"a9f5ea20-2533-483f-a938-57d597e3876b"}
+{"t":1796153630329,"t_ms":1059,"kind":"agents","pollStart":1796153630214,"status":"busy","waitingFor":null,"rowKind":"interactive"}
+{"t":1796153631044,"t_ms":1774,"kind":"out","type":"system","subtype":"thinking_tokens","session_id":"a9f5ea20-2533-483f-a938-57d597e3876b"}
+{"t":1796153631992,"t_ms":2722,"kind":"out","type":"system","subtype":"thinking_tokens","session_id":"a9f5ea20-2533-483f-a938-57d597e3876b"}
+{"t":1796153631996,"t_ms":2726,"kind":"out","type":"assistant","block":"thinking"}
+{"t":1796153632320,"t_ms":3050,"kind":"out","type":"assistant","block":"tool_use","name":"AskUserQuestion","id":"toolu_01BjKvxKedzVJREh5SfvQkt6"}
+{"t":1796153632328,"t_ms":3058,"kind":"out","type":"system","subtype":"hook_started","hook_event":"PreToolUse","hook_name":"PreToolUse:AskUserQuestion","session_id":"a9f5ea20-2533-483f-a938-57d597e3876b"}
+{"t":1796153632332,"t_ms":3062,"kind":"out","type":"rate_limit_event","keys":["rate_limit_info","session_id","type","uuid","written_at"]}
+{"t":1796153632345,"t_ms":3075,"kind":"out","type":"control_request","subtype":"can_use_tool","requestId":"c1dea3a5-3750-42ca-854b-9d0b6e341de6","tool_name":"AskUserQuestion","tool_use_id":"toolu_01BjKvxKedzVJREh5SfvQkt6","keys":["display_name","input","requires_user_interaction","subtype","tool_name","tool_use_id"],"questions":["Which colour should the spike use?"]}
+{"t":1796153632346,"t_ms":3076,"kind":"out","type":"system","subtype":"hook_started","hook_event":"PermissionRequest","hook_name":"PermissionRequest:AskUserQuestion","session_id":"a9f5ea20-2533-483f-a938-57d597e3876b"}
+{"t":1796153632356,"t_ms":3086,"kind":"out","type":"system","subtype":"hook_response","hook_event":"PreToolUse","hook_name":"PreToolUse:AskUserQuestion","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"a9f5ea20-2533-483f-a938-57d597e3876b"}
+{"t":1796153632454,"t_ms":3184,"kind":"agents","pollStart":1796153632331,"status":"waiting","waitingFor":"input needed","rowKind":"interactive"}
+{"t":1796153637346,"t_ms":8076,"kind":"host_answered","requestId":"c1dea3a5-3750-42ca-854b-9d0b6e341de6","behavior":"allow"}
+{"t":1796153637353,"t_ms":8083,"kind":"out","type":"system","subtype":"hook_started","hook_event":"PostToolUse","hook_name":"PostToolUse:AskUserQuestion","session_id":"a9f5ea20-2533-483f-a938-57d597e3876b"}
+{"t":1796153637360,"t_ms":8090,"kind":"out","type":"user","block":"tool_result","tool_use_id":"toolu_01BjKvxKedzVJREh5SfvQkt6","text":"Your questions have been answered: \"Which colour should the spike use?\"=\"Red\". You can now continue with these answers in mind."}
+{"t":1796153637378,"t_ms":8108,"kind":"ps","tag":"host+0ms","rows":["9698 9609 01:51 /bin/sh /Users/yakivzar/Projects/agent-hub/.claude/worktrees/agent-aaf7c2bdba88ebe76/spikes/e03-probe/shim.sh PermissionRequ…","12489 12413 00:05 /bin/sh /Users/yakivzar/Projects/agent-hub/.claude/worktrees/agent-aaf7c2bdba88ebe76/spikes/e03-probe/shim.sh PermissionRe…","12490 12489 00:05 curl -s --fail --connect-timeout 1 --max-time 600 -X POST -H @/Users/yakivzar/Projects/agent-hub/.claude/worktrees/agent-a…"]}
+{"t":1796153637383,"t_ms":8113,"kind":"out","type":"system","subtype":"hook_response","hook_event":"PostToolUse","hook_name":"PostToolUse:AskUserQuestion","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"a9f5ea20-2533-483f-a938-57d597e3876b"}
+{"t":1796153637576,"t_ms":8306,"kind":"agents","pollStart":1796153637460,"status":"busy","waitingFor":null,"rowKind":"interactive"}
+{"t":1796153637993,"t_ms":8723,"kind":"out","type":"assistant","block":"text","text":"Червоний"}
+{"t":1796153638005,"t_ms":8735,"kind":"out","type":"system","subtype":"hook_started","hook_event":"Stop","hook_name":"Stop","session_id":"a9f5ea20-2533-483f-a938-57d597e3876b"}
+{"t":1796153638008,"t_ms":8738,"kind":"out","type":"result","subtype":"success","is_error":false,"result":"Червоний","num_turns":2,"cost":0.0011557800000000001,"denials":0}
+{"t":1796153638022,"t_ms":8752,"kind":"out","type":"system","subtype":"hook_response","hook_event":"Stop","hook_name":"Stop","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"a9f5ea20-2533-483f-a938-57d597e3876b"}
+{"t":1796153638051,"t_ms":8781,"kind":"turn_done"}
+{"t":1796153638399,"t_ms":9129,"kind":"ps","tag":"host+1000ms","rows":["9698 9609 01:52 /bin/sh /Users/yakivzar/Projects/agent-hub/.claude/worktrees/agent-aaf7c2bdba88ebe76/spikes/e03-probe/shim.sh PermissionRequ…","12489 12413 00:06 /bin/sh /Users/yakivzar/Projects/agent-hub/.claude/worktrees/agent-aaf7c2bdba88ebe76/spikes/e03-probe/shim.sh PermissionRe…","12490 12489 00:06 curl -s --fail --connect-timeout 1 --max-time 600 -X POST -H @/Users/yakivzar/Projects/agent-hub/.claude/worktrees/agent-a…"]}
+{"t":1796153638446,"t_ms":9176,"kind":"agents","pollStart":1796153638290,"status":"idle","waitingFor":null,"rowKind":"interactive"}
+{"t":1796153638881,"t_ms":9611,"kind":"held_state","held":[{"id":1,"closed":false,"answered":false}]}
+{"t":1796153641071,"t_ms":11801,"kind":"ps","tag":"before-stdin-end","rows":["9698 9609 01:55 /bin/sh /Users/yakivzar/Projects/agent-hub/.claude/worktrees/agent-aaf7c2bdba88ebe76/spikes/e03-probe/shim.sh PermissionRequ…","12489 12413 00:09 /bin/sh /Users/yakivzar/Projects/agent-hub/.claude/worktrees/agent-aaf7c2bdba88ebe76/spikes/e03-probe/shim.sh PermissionRe…","12490 12489 00:09 curl -s --fail --connect-timeout 1 --max-time 600 -X POST -H @/Users/yakivzar/Projects/agent-hub/.claude/worktrees/agent-a…"]}
+{"t":1796153641278,"t_ms":12008,"kind":"agents","pollStart":1796153641182,"status":null,"waitingFor":null,"rowKind":null}
+{"t":1796153641600,"t_ms":12330,"kind":"exit","code":0,"sig":null}
+{"t":1796153642400,"t_ms":13130,"kind":"done"}

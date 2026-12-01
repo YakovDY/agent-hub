@@ -1,0 +1,49 @@
+{"t":1796153906983,"t_ms":530,"kind":"spawn","sessionId":"34e6a8e7-32d6-44b7-939c-dc4e46ca87d0","pid":18047,"scenario":"b5-subagent","permTimeout":600,"shimMax":600,"policy":{"holdMs":4000,"decision":{"behavior":"allow"}},"host":{"mode":"never"}}
+{"t":1796153906984,"t_ms":531,"kind":"sent_prompt"}
+{"t":1796153907122,"t_ms":669,"kind":"agents","pollStart":1796153906983,"status":null,"waitingFor":null,"rowKind":null}
+{"t":1796153907210,"t_ms":757,"kind":"out","type":"system","subtype":"hook_started","hook_event":"SessionStart","hook_name":"SessionStart:startup","session_id":"34e6a8e7-32d6-44b7-939c-dc4e46ca87d0"}
+{"t":1796153907251,"t_ms":798,"kind":"out","type":"system","subtype":"hook_response","hook_event":"SessionStart","hook_name":"SessionStart:startup","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"34e6a8e7-32d6-44b7-939c-dc4e46ca87d0"}
+{"t":1796153907269,"t_ms":816,"kind":"out","type":"system","subtype":"hook_started","hook_event":"UserPromptSubmit","hook_name":"UserPromptSubmit","session_id":"34e6a8e7-32d6-44b7-939c-dc4e46ca87d0"}
+{"t":1796153907283,"t_ms":830,"kind":"out","type":"system","subtype":"init","session_id":"34e6a8e7-32d6-44b7-939c-dc4e46ca87d0"}
+{"t":1796153907296,"t_ms":843,"kind":"out","type":"system","subtype":"hook_response","hook_event":"UserPromptSubmit","hook_name":"UserPromptSubmit","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"34e6a8e7-32d6-44b7-939c-dc4e46ca87d0"}
+{"t":1796153907752,"t_ms":1299,"kind":"agents","pollStart":1796153907623,"status":"busy","waitingFor":null,"rowKind":"interactive"}
+{"t":1796153908531,"t_ms":2078,"kind":"out","type":"system","subtype":"thinking_tokens","session_id":"34e6a8e7-32d6-44b7-939c-dc4e46ca87d0"}
+{"t":1796153909669,"t_ms":3216,"kind":"out","type":"system","subtype":"thinking_tokens","session_id":"34e6a8e7-32d6-44b7-939c-dc4e46ca87d0"}
+{"t":1796153909674,"t_ms":3221,"kind":"out","type":"assistant","block":"thinking"}
+{"t":1796153910575,"t_ms":4122,"kind":"out","type":"assistant","block":"tool_use","name":"Agent","id":"toolu_01F4S19rkykUsyXpxcQyjbKb"}
+{"t":1796153910580,"t_ms":4127,"kind":"out","type":"system","subtype":"hook_started","hook_event":"PreToolUse","hook_name":"PreToolUse:Agent","session_id":"34e6a8e7-32d6-44b7-939c-dc4e46ca87d0"}
+{"t":1796153910593,"t_ms":4140,"kind":"out","type":"system","subtype":"task_started","session_id":"34e6a8e7-32d6-44b7-939c-dc4e46ca87d0"}
+{"t":1796153910600,"t_ms":4147,"kind":"out","type":"user","block":"text"}
+{"t":1796153910614,"t_ms":4161,"kind":"out","type":"rate_limit_event","keys":["rate_limit_info","session_id","type","uuid","written_at"]}
+{"t":1796153910617,"t_ms":4164,"kind":"out","type":"system","subtype":"hook_response","hook_event":"PreToolUse","hook_name":"PreToolUse:Agent","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"34e6a8e7-32d6-44b7-939c-dc4e46ca87d0"}
+{"t":1796153911734,"t_ms":5281,"kind":"out","type":"system","subtype":"task_progress","session_id":"34e6a8e7-32d6-44b7-939c-dc4e46ca87d0"}
+{"t":1796153911735,"t_ms":5282,"kind":"out","type":"system","subtype":"hook_started","hook_event":"PreToolUse","hook_name":"PreToolUse:Bash","session_id":"34e6a8e7-32d6-44b7-939c-dc4e46ca87d0"}
+{"t":1796153911736,"t_ms":5283,"kind":"out","type":"assistant","block":"tool_use","name":"Bash","id":"toolu_01U2AedBQqUb4b9WUbDS9FBJ"}
+{"t":1796153911752,"t_ms":5299,"kind":"out","type":"control_request","subtype":"can_use_tool","requestId":"28ffcb7e-f020-40e7-a6b5-ebbc35bac02d","tool_name":"Bash","tool_use_id":"toolu_01U2AedBQqUb4b9WUbDS9FBJ","agent_id":"ab62ad4bbabbfc28e","keys":["agent_id","blocked_path","description","display_name","input","permission_suggestions","subtype","tool_name","tool_use_id"]}
+{"t":1796153911753,"t_ms":5300,"kind":"out","type":"system","subtype":"hook_started","hook_event":"PermissionRequest","hook_name":"PermissionRequest:Bash","session_id":"34e6a8e7-32d6-44b7-939c-dc4e46ca87d0"}
+{"t":1796153911757,"t_ms":5304,"kind":"out","type":"system","subtype":"hook_response","hook_event":"PreToolUse","hook_name":"PreToolUse:Bash","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"34e6a8e7-32d6-44b7-939c-dc4e46ca87d0"}
+{"t":1796153912297,"t_ms":5844,"kind":"agents","pollStart":1796153912042,"status":"waiting","waitingFor":"permission prompt","rowKind":"interactive"}
+{"t":1796153915777,"t_ms":9324,"kind":"out","type":"system","subtype":"hook_response","hook_event":"PermissionRequest","hook_name":"PermissionRequest:Bash","outcome":"success","exit_code":0,"stdoutLen":212,"stderr":"","session_id":"34e6a8e7-32d6-44b7-939c-dc4e46ca87d0"}
+{"t":1796153915786,"t_ms":9333,"kind":"out","type":"control_cancel_request","requestId":"28ffcb7e-f020-40e7-a6b5-ebbc35bac02d","wasPending":true}
+{"t":1796153916291,"t_ms":9838,"kind":"agents","pollStart":1796153916104,"status":"busy","waitingFor":null,"rowKind":"interactive"}
+{"t":1796153916488,"t_ms":10035,"kind":"out","type":"system","subtype":"hook_started","hook_event":"PostToolUse","hook_name":"PostToolUse:Bash","session_id":"34e6a8e7-32d6-44b7-939c-dc4e46ca87d0"}
+{"t":1796153916492,"t_ms":10039,"kind":"out","type":"user","block":"tool_result","tool_use_id":"toolu_01U2AedBQqUb4b9WUbDS9FBJ","is_error":false,"text":"(Bash completed with no output)"}
+{"t":1796153916507,"t_ms":10054,"kind":"out","type":"system","subtype":"hook_response","hook_event":"PostToolUse","hook_name":"PostToolUse:Bash","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"34e6a8e7-32d6-44b7-939c-dc4e46ca87d0"}
+{"t":1796153917348,"t_ms":10895,"kind":"out","type":"system","subtype":"task_updated","session_id":"34e6a8e7-32d6-44b7-939c-dc4e46ca87d0"}
+{"t":1796153917349,"t_ms":10896,"kind":"out","type":"system","subtype":"task_notification","session_id":"34e6a8e7-32d6-44b7-939c-dc4e46ca87d0"}
+{"t":1796153917351,"t_ms":10898,"kind":"out","type":"system","subtype":"hook_started","hook_event":"PostToolUse","hook_name":"PostToolUse:Agent","session_id":"34e6a8e7-32d6-44b7-939c-dc4e46ca87d0"}
+{"t":1796153917353,"t_ms":10900,"kind":"out","type":"user","block":"tool_result","tool_use_id":"toolu_01F4S19rkykUsyXpxcQyjbKb","text":"[{\"type\":\"text\",\"text\":\"  <tools-used-before-summary>Bash</tools-used-before-summary>\\n  \\n[Subagent hand-back] The text below is the final report of a subagent this session delegated to. It is model …"}
+{"t":1796153917370,"t_ms":10917,"kind":"out","type":"system","subtype":"hook_response","hook_event":"PostToolUse","hook_name":"PostToolUse:Agent","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"34e6a8e7-32d6-44b7-939c-dc4e46ca87d0"}
+{"t":1796153918275,"t_ms":11822,"kind":"out","type":"system","subtype":"thinking_tokens","session_id":"34e6a8e7-32d6-44b7-939c-dc4e46ca87d0"}
+{"t":1796153918405,"t_ms":11952,"kind":"out","type":"system","subtype":"thinking_tokens","session_id":"34e6a8e7-32d6-44b7-939c-dc4e46ca87d0"}
+{"t":1796153918406,"t_ms":11953,"kind":"out","type":"assistant","block":"thinking"}
+{"t":1796153918406,"t_ms":11953,"kind":"out","type":"assistant","block":"text","text":"DONE"}
+{"t":1796153918421,"t_ms":11968,"kind":"out","type":"system","subtype":"hook_started","hook_event":"Stop","hook_name":"Stop","session_id":"34e6a8e7-32d6-44b7-939c-dc4e46ca87d0"}
+{"t":1796153918425,"t_ms":11972,"kind":"out","type":"result","subtype":"success","is_error":false,"result":"DONE","num_turns":2,"cost":0.00563878,"denials":0}
+{"t":1796153918443,"t_ms":11990,"kind":"out","type":"system","subtype":"hook_response","hook_event":"Stop","hook_name":"Stop","outcome":"success","exit_code":0,"stdoutLen":0,"stderr":"","session_id":"34e6a8e7-32d6-44b7-939c-dc4e46ca87d0"}
+{"t":1796153918476,"t_ms":12023,"kind":"turn_done"}
+{"t":1796153918952,"t_ms":12499,"kind":"agents","pollStart":1796153918813,"status":"idle","waitingFor":null,"rowKind":"interactive"}
+{"t":1796153921502,"t_ms":15049,"kind":"ps","tag":"before-stdin-end","rows":["9698 9609 06:35 /bin/sh /Users/yakivzar/Projects/agent-hub/.claude/worktrees/agent-aaf7c2bdba88ebe76/spikes/e03-probe/shim.sh PermissionRequ…"]}
+{"t":1796153922027,"t_ms":15574,"kind":"exit","code":0,"sig":null}
+{"t":1796153922069,"t_ms":15616,"kind":"agents","pollStart":1796153921928,"status":null,"waitingFor":null,"rowKind":null}
+{"t":1796153923029,"t_ms":16576,"kind":"done"}
