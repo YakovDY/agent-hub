@@ -19,4 +19,8 @@ Research and planning artifacts (BMad output) live in `_bmad-output/`:
 Verified behaviour on this Mac (spikes) lives in `spikes/`:
 
 - Hooks, approvals and status for plugin sessions (2026-12-01): `spikes/hook-probe/README.md` — read before designing discovery, approvals or the subagent watchdog.
+- Hook behaviour when the hub is down, `--bg` launch and messaging (2026-12-01): `spikes/launch-probe/README.md`.
+- Agent SDK session host, SDK session reading, MCP share attribution, plugin route `send_message` and the second writer (2026-12-01): `spikes/e02-probe/README.md` — read before building or changing the session host, conversation reading, artifacts or message routing.
+
+E02 Steer & launch technical design (AD-37…AD-49): `_bmad-output/initiative-agent-hub-mvp/tickets/epic-steer-and-launch/arch-epic-steer-and-launch/arch-epic-steer-and-launch.md` — read before building any E02 story.
 - Hook failure behaviour, background launch and messaging (2026-12-01): `spikes/launch-probe/README.md` — read before touching hooks, launching or messaging agents.

@@ -1,0 +1,134 @@
+[
+  {
+    "i": 0,
+    "agents_ms": 128,
+    "total_rows": 3,
+    "present": true,
+    "row": {
+      "pid": 83009,
+      "kind": "interactive",
+      "startedAt": 1796150835146,
+      "sessionId": "d4c24027-5587-4eea-88a5-adef83c127a9",
+      "name": "e02-spike-c6",
+      "status": "waiting",
+      "waitingFor": "permission prompt",
+      "cwd_is_sandbox": true
+    },
+    "row_keys": [
+      "pid",
+      "cwd",
+      "kind",
+      "startedAt",
+      "sessionId",
+      "name",
+      "status",
+      "waitingFor"
+    ],
+    "row_pid_info": {
+      "pid": 83009,
+      "ppid": 83007,
+      "command": "/Users/yakivzar/.local/bin/claude --output-format stream-json --verbose --input-format stream-json --model=haiku --permission-prompt-tool=stdio --setting-sources=user,project,local --permission-mode=default",
+      "parent_command": "node host.mjs main",
+      "parent_is_this_process": true
+    }
+  },
+  {
+    "i": 1,
+    "agents_ms": 140,
+    "total_rows": 3,
+    "present": true,
+    "row": {
+      "pid": 83009,
+      "kind": "interactive",
+      "startedAt": 1796150835146,
+      "sessionId": "d4c24027-5587-4eea-88a5-adef83c127a9",
+      "name": "e02-spike-c6",
+      "status": "waiting",
+      "waitingFor": "permission prompt",
+      "cwd_is_sandbox": true
+    },
+    "row_keys": [
+      "pid",
+      "cwd",
+      "kind",
+      "startedAt",
+      "sessionId",
+      "name",
+      "status",
+      "waitingFor"
+    ],
+    "row_pid_info": {
+      "pid": 83009,
+      "ppid": 83007,
+      "command": "/Users/yakivzar/.local/bin/claude --output-format stream-json --verbose --input-format stream-json --model=haiku --permission-prompt-tool=stdio --setting-sources=user,project,local --permission-mode=default",
+      "parent_command": "node host.mjs main",
+      "parent_is_this_process": true
+    }
+  },
+  {
+    "i": 2,
+    "agents_ms": 136,
+    "total_rows": 3,
+    "present": true,
+    "row": {
+      "pid": 83009,
+      "kind": "interactive",
+      "startedAt": 1796150835146,
+      "sessionId": "d4c24027-5587-4eea-88a5-adef83c127a9",
+      "name": "e02-spike-c6",
+      "status": "waiting",
+      "waitingFor": "permission prompt",
+      "cwd_is_sandbox": true
+    },
+    "row_keys": [
+      "pid",
+      "cwd",
+      "kind",
+      "startedAt",
+      "sessionId",
+      "name",
+      "status",
+      "waitingFor"
+    ],
+    "row_pid_info": {
+      "pid": 83009,
+      "ppid": 83007,
+      "command": "/Users/yakivzar/.local/bin/claude --output-format stream-json --verbose --input-format stream-json --model=haiku --permission-prompt-tool=stdio --setting-sources=user,project,local --permission-mode=default",
+      "parent_command": "node host.mjs main",
+      "parent_is_this_process": true
+    }
+  },
+  {
+    "i": 3,
+    "agents_ms": 134,
+    "total_rows": 3,
+    "present": true,
+    "row": {
+      "pid": 83009,
+      "kind": "interactive",
+      "startedAt": 1796150835146,
+      "sessionId": "d4c24027-5587-4eea-88a5-adef83c127a9",
+      "name": "e02-spike-c6",
+      "status": "waiting",
+      "waitingFor": "permission prompt",
+      "cwd_is_sandbox": true
+    },
+    "row_keys": [
+      "pid",
+      "cwd",
+      "kind",
+      "startedAt",
+      "sessionId",
+      "name",
+      "status",
+      "waitingFor"
+    ],
+    "row_pid_info": {
+      "pid": 83009,
+      "ppid": 83007,
+      "command": "/Users/yakivzar/.local/bin/claude --output-format stream-json --verbose --input-format stream-json --model=haiku --permission-prompt-tool=stdio --setting-sources=user,project,local --permission-mode=default",
+      "parent_command": "node host.mjs main",
+      "parent_is_this_process": true
+    }
+  }
+]

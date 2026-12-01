@@ -1,0 +1,76 @@
+{
+  "sessionId": "c9d06167-8d6c-4f74-b08e-d4b41782d5ff",
+  "hooks": [
+    {
+      "event": "PreToolUse",
+      "keys": [
+        "session_id",
+        "transcript_path",
+        "cwd",
+        "prompt_id",
+        "permission_mode",
+        "effort",
+        "hook_event_name",
+        "tool_name",
+        "tool_input",
+        "tool_use_id",
+        "mcp_server"
+      ],
+      "session_id": "c9d06167-8d6c-4f74-b08e-d4b41782d5ff",
+      "cwd": "/Users/yakivzar/Projects/agent-hub/.claude/worktrees/agent-a1abd2957da46510f/sandbox/e02-spike",
+      "tool_name": "mcp__agent-hub__share_artifact",
+      "tool_use_id": "toolu_01JmdqWiqxZ6zhAoZ8RqZpos",
+      "callback_toolUseID": "toolu_01JmdqWiqxZ6zhAoZ8RqZpos",
+      "tool_input": {
+        "path": "CLAUDE.md",
+        "title": "spike"
+      },
+      "transcript_path": "/Users/yakivzar/.claude/projects/-Users-yakivzar-Projects-agent-hub--claude-worktrees-agent-a1abd2957da46510f-sandbox-e02-spike/c9d06167-8d6c-4f74-b08e-d4b41782d5ff.jsonl"
+    },
+    {
+      "event": "PostToolUse",
+      "keys": [
+        "session_id",
+        "transcript_path",
+        "cwd",
+        "prompt_id",
+        "permission_mode",
+        "effort",
+        "hook_event_name",
+        "tool_name",
+        "tool_input",
+        "tool_response",
+        "tool_use_id",
+        "duration_ms",
+        "mcp_server"
+      ],
+      "session_id": "c9d06167-8d6c-4f74-b08e-d4b41782d5ff",
+      "cwd": "/Users/yakivzar/Projects/agent-hub/.claude/worktrees/agent-a1abd2957da46510f/sandbox/e02-spike",
+      "tool_name": "mcp__agent-hub__share_artifact",
+      "tool_use_id": "toolu_01JmdqWiqxZ6zhAoZ8RqZpos",
+      "callback_toolUseID": "toolu_01JmdqWiqxZ6zhAoZ8RqZpos",
+      "tool_input": {
+        "path": "CLAUDE.md",
+        "title": "spike"
+      },
+      "transcript_path": "/Users/yakivzar/.claude/projects/-Users-yakivzar-Projects-agent-hub--claude-worktrees-agent-a1abd2957da46510f-sandbox-e02-spike/c9d06167-8d6c-4f74-b08e-d4b41782d5ff.jsonl",
+      "tool_response_type": "array"
+    }
+  ],
+  "canUseTool": [
+    {
+      "toolName": "mcp__agent-hub__share_artifact",
+      "input_keys": [
+        "path",
+        "title"
+      ],
+      "toolUseID": "toolu_01JmdqWiqxZ6zhAoZ8RqZpos",
+      "mcpServer": {
+        "name": "agent-hub",
+        "source": "dynamic"
+      }
+    }
+  ],
+  "stderr": [],
+  "host_pid": 84531
+}
