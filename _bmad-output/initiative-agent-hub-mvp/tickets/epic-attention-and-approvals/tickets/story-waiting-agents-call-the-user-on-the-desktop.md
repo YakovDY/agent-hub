@@ -60,7 +60,7 @@ It delivers AD-57 in the web client (service worker notification, close on resol
 
 ## Boundaries
 
-- Must not add: Web Push, a push subscription, or core-side macOS notifications (E06, epic OQ-E03-2).
+- Must not add: Web Push, a push subscription, or core-side macOS notifications: with every hub window closed E03 alerts nothing (E06; epic Decision 2026-12-01 on OQ-E03-2).
 - Must not change: the E01 sidebar's ordering rules.
 
 ## References

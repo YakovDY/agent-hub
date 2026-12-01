@@ -16,7 +16,7 @@ risk: high
 
 The hub holds every other session's permission prompt through the hook so the user can answer it in the hub, and an answer given in PhpStorm or at the session's own prompt clears the hub within 5 s.
 
-It delivers the held `PermissionRequest` in the ingress (AD-52), the 86400 s hold in `events.json` and so in the installer's hook block, the whitelist and input hash for matching (AD-50), every answered-elsewhere signal and the release of held hooks (AD-53), poll-only requests, the hook channel of the router (AD-54), and doctor's hold checks. The harness plays the plugin's stdio host exactly as the e03-probe driver did. The live PhpStorm check is in story 6's manual acceptance.
+It delivers the held `PermissionRequest` in the ingress (AD-52), the 86400 s hold in `events.json` and so in the installer's hook block, the whitelist and input hash for matching (AD-50), every answered-elsewhere signal and the release of held hooks (AD-53), poll-only requests, the hook channel of the router (AD-54) with the session-scope suggestions story 1 built (from the hook's `permission_suggestions`, applied as `updatedPermissions` in the decision; user decision 2026-12-01), and doctor's hold checks. The harness plays the plugin's stdio host exactly as the e03-probe driver did. The live PhpStorm check is in story 6's manual acceptance.
 
 ## Requirements
 
@@ -65,8 +65,13 @@ It delivers the held `PermissionRequest` in the ingress (AD-52), the 86400 s hol
    **When** both raise prompts
    **Then** only the harness prompt is held; the host session's `PermissionRequest` hook gets `204` at once and opens no second request.
 
-10. **Verification**
-    Ingress tests against a fake shim cover holding, the decision bodies, release, client close, `attentionMaxHeld` and an opt-in 6-minute hold; unit tests cover matching (both orders, duplicates, subagents), every AD-53 signal and both poll-only kinds (criterion 6); the harness runs criteria 1–5 with real `claude -p` sessions in `sandbox/e2e/`.
+10. **Session-scope suggestions on held prompts** (R2; AD-54; C3)
+    **Given** a harness session in default permission mode held on a prompt to write a file, whose `PermissionRequest` carries `permission_suggestions` with a `session` entry, and a byte copy of every settings file of the sandbox project and the test `HOME`
+    **When** a client reads the request's detail and answers `attention.answer {behavior: allow, suggestionId}`
+    **Then** the detail offers only the `session` suggestions; the shim prints the decision of `x-hook-ingress-hold` with `updatedPermissions` equal to exactly that suggestion; the file is written; the same kind of write again in that session raises no new `PermissionRequest` and no `can_use_tool`; and every settings file is byte-for-byte unchanged. Fed a fake `PermissionRequest` whose suggestions name `localSettings`, `projectSettings`, `userSettings` and `cliArg` only, the detail offers none.
+
+11. **Verification**
+    Ingress tests against a fake shim cover holding, the decision bodies (with and without `updatedPermissions`), release, client close, `attentionMaxHeld` and an opt-in 6-minute hold; unit tests cover matching (both orders, duplicates, subagents), every AD-53 signal and both poll-only kinds (criterion 6); the harness runs criteria 1–5 and 10 with real `claude -p` sessions in `sandbox/e2e/`.
 
 ## Constraints
 
@@ -89,3 +94,5 @@ It delivers the held `PermissionRequest` in the ingress (AD-52), the 86400 s hol
 ## Notes
 
 - High risk: once installed, this hold applies to every Claude Code session on the Mac; also check by hand that a PhpStorm chat in agent-hub with the hub stopped shows no hook notice (story 6 manual acceptance).
+- Decision: 2026-12-01 — held prompts offer the same session-scope suggestions as story 1 and never one that writes a rule file (user, option a; epic Notes, docs/decisions.md "User answers to E03 questions").
+- Assumption: Claude Code applies `updatedPermissions` from a `PermissionRequest` hook decision for the session, as its hook docs state; the e03-probe did not test it, so criterion 10 is its first proof. If it does not, the builder stops and reports instead of offering suggestions on held prompts.
