@@ -188,6 +188,8 @@ The hub runs no model. The probabilistic parts are the Claude Code agents it obs
   - The host has no dependency on the core. While the core is away it keeps running, keeps pending requests open and replays them when the core reconnects. It exits when its agent ends; the session then shows as asleep.
   - Continuing a session from history starts a new host with the SDK `resume` option, only on a user command and only when no live holder exists (AD-9).
   - Neither the core nor the host uses `claude --bg` or the plugin's `start_session` to launch.
+  - The host strips inherited `CLAUDE_CODE_*` variables from the agent's environment, and its socket doubles as the session's lock: one host per session (E02 AD-39).
+  - The CLI does not refuse a second writer (E02 spike). The hub never creates one and flags one created elsewhere (`warning: second_writer`).
 - **Why:**
   - Research found no documented way to message, interrupt or approve a `--bg` session without a TTY, idle `--bg` processes stop after about 1 h, and its supervisor does not start at login.
   - A `-p` child owned by the core would die with the core.
@@ -213,7 +215,7 @@ The hub runs no model. The probabilistic parts are the Claude Code agents it obs
   | Conversation content | transcript (via AD-7) | transcript file watch | re-read on open |
   | Project membership | session `cwd` equals or is under a registered root (realpath) | hook `cwd` | poll `cwd` |
   | Session history (not live) | SDK `listSessions({dir})` per known start directory under a registered root (it matches the exact directory) | — | on open |
-  | Held by a hub session host | the host socket | host events | socket scan of `~/.agent-hub/hosts/` |
+  | Held by a hub session host | the host socket; host frames drive state for these sessions (E02 AD-43) | host events | socket scan of `~/.agent-hub/hosts/` |
 
   Polling runs every 4 s while any registered session is live and not idle, every 15 s otherwise, plus a debounced poll 300 ms after any attention-related hook (amended 2026-12-01 from 2 s / 10 s: the CPU of the `claude agents --json` children counts toward the hub's load budget). Hooks may move state ahead of the poll; a poll result older than the last hook for that session never moves it back. Sessions outside registered roots are dropped on arrival and never stored. `~/.claude/sessions/*.json` is not read.
 - **Why:** hooks give sub-second transitions (OKR-4 Good ≤2 s); the poll repairs missed hooks within the 5 s Passable band. One call costs ~0.12 s CPU, so the busy cadence costs ~3% of one core, inside the ≤5% counter-metric with the core's own CPU.
@@ -251,8 +253,8 @@ The hub runs no model. The probabilistic parts are the Claude Code agents it obs
   | Holder | Message | Interrupt | Approve / answer | Continue from history |
   |---|---|---|---|---|
   | Plugin backend (live registry entry) | route `send_message` | route `interrupt` | held hook, else route `answer_tool` | not needed (the plugin resumes it) |
-  | Hub session host | host socket | host socket | host socket (`canUseTool`) | — |
-  | Terminal or `--bg` session started by the user | not supported in the MVP (inbox socket is experimental, E02 decides) | not supported | held hook | — |
+  | Hub session host | host socket | host socket (also `stop`) | host socket (`canUseTool`) | — |
+  | Terminal or `--bg` session started by the user | not supported (settled in E02) | not supported | held hook | — |
   | No live process (asleep) | refused | refused | refused | user command only: new session host with `resume` (AD-2) |
 
   - Automatic messages (AD-15) are allowed only to live sessions whose state is not asleep.
@@ -425,8 +427,8 @@ agent-hub/
       migrations/
     web/             # the one web client (AD-21)
     session-host/    # one detached process per hub-launched agent (AD-2)
-    hook-shim/       # agent-hub-hook and events.json (AD-5)
     mcp-share/       # user-scope MCP server with share_artifact (AD-14)
+    hook-shim/       # agent-hub-hook and events.json (AD-5)
     cli/             # agent-hub install | uninstall | pair | doctor
   spikes/
   docs/
@@ -455,7 +457,8 @@ E01's contracts are designed in its arch-epic; the rest are planned.
 |---|---|---|---|
 | API v1: snapshot, events envelope, auth and pairing, error envelope | designed | E01 | [contract.yaml](../tickets/epic-session-roster/arch-epic-session-roster/contract.yaml) until `packages/contract/schema/v1.json` exists; code in `packages/contract/src/v1/` |
 | Session, subagent, project, activity types | designed (E01 part) | E01 (subagents extended in E04) | `packages/contract/src/v1/roster.ts` |
-| Conversation items, commands for message, interrupt, launch, resume, artifacts | planned | E02 | `packages/contract/src/v1/steer.ts` |
+| Conversation items, commands for message, interrupt, launch, resume, artifacts | designed | E02 | [contract.yaml](../tickets/epic-steer-and-launch/arch-epic-steer-and-launch/contract.yaml) until `packages/contract/src/v1/steer.ts` exists |
+| Session-host socket protocol | designed | E02 | [contract.yaml](../tickets/epic-steer-and-launch/arch-epic-steer-and-launch/contract.yaml) `x-session-host-protocol`; code in `packages/contract/src/host/v1.ts` |
 | Attention request and answer commands | planned | E03 | `packages/contract/src/v1/attention.ts` |
 | Watchdog states and log | planned | E04 | `packages/contract/src/v1/watchdog.ts` |
 | Hook event list and shim protocol | planned | E01 (events added by E02–E04) | `packages/hook-shim/events.json` |

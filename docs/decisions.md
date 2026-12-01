@@ -2,6 +2,13 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-01 — User approvals during the E01 build
+
+- **Story 1.6 (installer) approved** by the user at its plan checkpoint, as written.
+- **Permission prompts of hub-launched agents until E03:** option (a). They show as waiting and can only be interrupted until E03 adds answering; E02 adds no allow/deny of its own.
+- **E02 defaults accepted by the architect:** an idle hub agent stops after 60 min (its host stays), at most 12 hosts, launches inherit the user's permission mode, `bypassPermissions` stays off, no separate UX design (the conversation is a panel beside the sidebar), and `agent-hub uninstall` leaves running hub agents alone unless `--stop-hosts` is given.
+- **Standing permission:** the user allows all operations on this project that do not break unrelated functionality. BMad checkpoints for people (high-risk plan approvals, manual acceptance) still apply, and nothing is pushed without asking.
+
 ## 2026-12-01 — Hook fast path: build-time calls (E01 story 5)
 
 - **The census and `health.lastHookAt` count admitted hooks only.** A hook whose `session_id` is unknown and whose `cwd` is under no registered root leaves no trace: no row, log line, census entry, `lastHookAt`, event or record line. Reason: AD-4, outside sessions are never stored or logged.
