@@ -203,6 +203,7 @@ export function registerSteerCommands(
       }
       const session = roster.wireSession(outcome.sessionId);
       if (session === null) {
+        if (outcome.answer) answers.abort(outcome.answer.pending);
         return rejected(
           body.commandId,
           502,
@@ -212,6 +213,15 @@ export function registerSteerCommands(
             stage: "init",
           },
         );
+      }
+      if (outcome.answer) {
+        answers.commit(outcome.answer.pending, {
+          kind: outcome.answer.kind,
+          channel: "host",
+          sdkUuid: outcome.answer.sdkUuid,
+          projectId: outcome.answer.projectId,
+          at: answers.now(),
+        });
       }
       return accepted(body.commandId, { sessionId: outcome.sessionId, session });
     },
@@ -238,6 +248,7 @@ export function registerSteerCommands(
       }
       const session = roster.wireSession(outcome.sessionId);
       if (session === null) {
+        if (outcome.answer) answers.abort(outcome.answer.pending);
         return rejected(
           body.commandId,
           502,
@@ -245,6 +256,15 @@ export function registerSteerCommands(
           "The agent could not be started.",
           { stage: "init" },
         );
+      }
+      if (outcome.answer) {
+        answers.commit(outcome.answer.pending, {
+          kind: outcome.answer.kind,
+          channel: "host",
+          sdkUuid: outcome.answer.sdkUuid,
+          projectId: outcome.answer.projectId,
+          at: answers.now(),
+        });
       }
       return accepted(body.commandId, { sessionId: outcome.sessionId, session });
     },

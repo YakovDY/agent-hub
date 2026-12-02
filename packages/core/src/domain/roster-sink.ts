@@ -63,7 +63,8 @@ export function applyAndCommit(sink: RosterSink, signal: Signal): Change[] {
   if (
     signal.kind === "hook" &&
     signal.promptSha256 !== undefined &&
-    changes.some((change) => change.kind === "hookSeen")
+    changes.some((change) => change.kind === "hookSeen") &&
+    roster.entry(signal.meta.session_id) !== undefined
   ) {
     // AD-46: an admitted prompt is a hub message (matched) or an answer given elsewhere.
     const record = roster.entry(signal.meta.session_id)?.record;

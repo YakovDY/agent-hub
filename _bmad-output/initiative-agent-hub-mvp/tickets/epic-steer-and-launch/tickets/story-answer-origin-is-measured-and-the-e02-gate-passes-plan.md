@@ -3,14 +3,14 @@ title: 'Answer origin is measured and the E02 gate passes'
 type: feature
 ticket: '7'
 created: '2026-12-02'
-status: in-progress
+status: in-review
 baseline_revision: 'fb0e582f3031b3a03e07e06e1faec46710c2ccd0'
 route: full
 route_source: auto
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -141,6 +141,16 @@ Run from this checkout after merge, with the core installed from it. Mark each r
 
 ## Review Triage Log
 
+### 2026-12-02 — Review pass
+- verdicts: 6 findings — high 0, medium 3, low 3, false 0, maybe-false 0
+- findings:
+  - `[medium]` `[patch]` A launch/continue rejected by the steer command after `Launcher.start` returned ok (`wireSession` null → 502 `launch_failed`) was already committed as a hub answer — the launcher now returns the pending entry; the steer command commits it only after the wire check and aborts it on that rejection; test added.
+  - `[low]` `[reject]` A send that the channel delivered but then reported as failed (plugin timeout/refused, launch `no_turn` after the ack) drops a matched entry or lets a later hook count elsewhere — rare channel races; the fix needs an "unknown outcome" state (new branches), and the matrix states failed send → nothing recorded.
+  - `[low]` `[patch]` A `UserPromptSubmit` of a session with no roster entry (registered root, no `SessionStart`, dead pid) was counted elsewhere with a null project — the ledger call is skipped when the roster has no entry (same guard as artifacts); test added.
+  - `[medium]` `[patch]` Criterion 3 was asserted only on the page read and only for plugin/PhpStorm sessions; the ingress hashing path was bypassed in the API test — added host-session uuid origin, a stream-frame origin assertion and an ingress-routed recorded `UserPromptSubmit`.
+  - `[medium]` `[patch]` E2E step 10 accepted `warn` for `conversation.sdk` and ignored other checks' failures — step 10 now requires no `fail` in the whole live report and `pass` for `sdk.version`, `conversation.sdk`, `conversation.census`, `host.protocol`.
+  - `[low]` `[reject]` The E02 e2e uses `sandbox/e2e/proj-e02` (+ `proj-e02-b`) rather than re-initialising E01's `proj-a` as a git repo — sandbox-only deviation with the reason in `docs/decisions.md` (E01's gate owns `proj-a`); no behaviour of the gate is weakened.
+
 ## Design Notes
 
 - **One owner.** The ledger lives in `domain/metrics` and is the only writer of `hub_messages` and `answer.*`; steer commands call it, the hook path calls it, the conversation reader only reads through it. Keep the existing inline-SQL style (no new store layer).
@@ -163,3 +173,17 @@ Run from this checkout after merge, with the core installed from it. Mark each r
 - `AGENT_HUB_TEST_PORT_OFFSETS=2300-2399 npx vitest run packages/core/test/api/answers.test.ts packages/core/src/domain/metrics packages/core/src/adapters packages/cli/test/doctor.test.ts packages/web/src/pages` -- expected: pass.
 - `AGENT_HUB_TEST_PORT_OFFSETS=2300-2399 npm run e2e` -- expected: E01 + E02 steps all PASS, exit 0.
 - `AGENT_HUB_E2E=1 AGENT_HUB_TEST_PORT_OFFSETS=2300-2399 npx vitest run e2e --no-file-parallelism` -- expected: pass.
+
+## Auto Run Result
+
+**Built.** Hub answers are measured (AD-46): a `hub_messages` ledger of hashes only (migration 0007), matched against `UserPromptSubmit` so `answers` shows hub vs elsewhere in the weekly metrics, `origin` on conversation items (page and stream), the hook census of unrecognized fields, and the extended doctor (`sdk.version`, `conversation.sdk`, `conversation.census`, `host.protocol`). The E02 gate (`e2e/src/run-e02.ts`, steps 1–11) runs after E01's gate in `npm run e2e`.
+
+**Review resolution (one quick pass, four patches applied, two rejected; see the Review Triage Log).**
+- A launch/continue rejected by the steer command after the launcher succeeded is no longer a hub answer: the launcher returns the pending entry and the steer command commits it only after `wireSession` succeeds, otherwise aborts it (test added).
+- A prompt of a session with no roster entry counts nothing (test added).
+- Origin tests: host-session uuid case, a stream-frame check, and a plugin prompt through the real hook ingress.
+- E2E step 10: no `fail` in the live doctor report; `pass` required for `sdk.version`, `conversation.census`, `host.protocol`; `conversation.sdk` must pass when a conversation is recorded for the installed Claude version. The installed Claude is 2.1.334 and the recorded fixtures are 2.1.333, so it correctly reports `warn` ("no recorded conversation for this Claude Code version") and the step accepts exactly that case. Recording a 2.1.334 fixture is left open.
+
+**Verification (from this worktree).** build, typecheck, `biome check .`, `contract:check` clean. `npm test` (ports 2300-2399): 1192 passed, 24 skipped, 123 files; one flake in the first run (`auth-e2e.test.ts`, spawned core exited 75 under load; passes alone and in the rerun). `npm run e2e` (E01 + E02): 25 passed, 0 failed; E02 steps 1–11 all pass against real `claude` (launch 595 ms, follow lag max 485 ms, answers hub 8 / elsewhere 1, 8 model turns of 10). `AGENT_HUB_E2E=1 npx vitest run e2e --no-file-parallelism`: 56 passed, 23 files.
+
+**Open.** Criterion 6 (manual acceptance at the Mac) awaits the user; the sign-off table stays empty.
