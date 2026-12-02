@@ -1,6 +1,8 @@
 /**
  * The `hosts` table (E02 Data schema): one row per session host the hub started. A row is
- * written at HL1 of a launch (after its session row, for the foreign key) and closed at HL4.
+ * written at HL1 of a launch (after its session row, for the foreign key) and closed at HL4
+ * (`exit_reason` = the host's exit reason, `launch_failed`, or the watcher's `link_lost`,
+ * `stale_socket`, `vanished`; E02 story 3). Ended rows go after 90 days (retention).
  */
 import type { Db } from "./db.ts";
 
@@ -45,7 +47,18 @@ export function getHost(db: Db, sessionId: string): HostRow | null {
   const raw = db.prepare("SELECT * FROM hosts WHERE session_id = ?").get(sessionId) as
     | RawHostRow
     | undefined;
-  if (!raw) return null;
+  return raw ? fromRaw(raw) : null;
+}
+
+/** Rows of hosts that have not ended (no `ended_at`), oldest first. */
+export function openHosts(db: Db): HostRow[] {
+  const rows = db
+    .prepare("SELECT * FROM hosts WHERE ended_at IS NULL ORDER BY started_at")
+    .all() as unknown as RawHostRow[];
+  return rows.map(fromRaw);
+}
+
+function fromRaw(raw: RawHostRow): HostRow {
   return {
     sessionId: raw.session_id,
     hostPid: raw.host_pid,

@@ -1,8 +1,10 @@
 /**
  * agent-hub-core entry point. Boot order follows the arch-epic startup sequence: store →
- * hook ingress (hooks apply from here) → `reconcile(start)` → build the API → admin socket →
- * API port → schedulers and the wake tick, so the first snapshot served already reflects the
- * reconcile, and `admin.sock` already listens when `/api/meta` first answers (story 1.11).
+ * hook ingress (hooks apply from here) → host links and watcher (E02 story 3) →
+ * `reconcile(start)` (which links every session host) → build the API → admin socket → API
+ * port → schedulers, the host watcher and the wake tick, so the first snapshot served already
+ * reflects the reconcile, and `admin.sock` already listens when `/api/meta` first answers
+ * (story 1.11).
  *
  * Exit codes: 0 clean shutdown, 1 fatal (config, migration, bind), 75 another core,
  * 78 store too new.
@@ -21,6 +23,7 @@ import { createHookRecorder, type HookRecorder } from "./adapters/hook-ingress/r
 import { ensureHookToken } from "./adapters/hook-ingress/token.ts";
 import { HostLinks } from "./adapters/host-link/link.ts";
 import { ensureHostToken } from "./adapters/host-link/token.ts";
+import { HostWatcher } from "./adapters/host-link/watch.ts";
 import { isAlive, ProcessProbe } from "./adapters/process-probe.ts";
 import { SwttchRegistry } from "./adapters/swttch/registry.ts";
 import {
@@ -50,7 +53,7 @@ import { Reconciler } from "./reconcile.ts";
 import { type HomePaths, homePaths, readSettings, SettingsError } from "./settings.ts";
 import { type Db, getMeta, openStore, StoreTooNewError, setMeta } from "./store/db.ts";
 import { getDevice } from "./store/devices.ts";
-import { endHost } from "./store/hosts.ts";
+import { endHost, openHosts } from "./store/hosts.ts";
 import { MigrationError } from "./store/migrate.ts";
 import { getProject, listProjects } from "./store/projects.ts";
 import { RETENTION_INTERVAL_MS, runRetention } from "./store/retention.ts";
@@ -92,6 +95,7 @@ interface Running {
   wake: WakeDetector;
   conversationHub: ConversationHub;
   links: HostLinks;
+  hostWatcher: HostWatcher;
 }
 
 function errorCode(error: unknown): string {
@@ -233,7 +237,8 @@ async function boot(): Promise<Running> {
     log,
   });
   try {
-    roster.load(loadSessions(db), Date.now());
+    // Open `hosts` rows keep their sessions held by a (not yet linked) host (E02 story 3).
+    roster.load(loadSessions(db), Date.now(), openHosts(db));
   } catch (error) {
     log.error("roster_load_failed", { code: errorCode(error) });
     db.close();
@@ -312,6 +317,87 @@ async function boot(): Promise<Running> {
   writeLock(paths.lock, lock);
   writeHookUrl(paths, hookPort);
 
+  // Attention requests (E03 AD-50): rows a previous run left open are swept before any host
+  // link exists; host frames feed it after the roster applied them; answers go back through
+  // the host links (AD-54). It exists before the hosts so a request a host replays during
+  // `reconcile(start)` is seen. The paired-socket count is read once the auth state exists.
+  let pairedSockets: () => number = () => 0;
+  let hostLinks: HostLinks | null = null;
+  const attention = new AttentionDomain({
+    db,
+    bus,
+    log,
+    roster,
+    responder: new ApprovalResponder({
+      link: (sessionId) => hostLinks?.get(sessionId),
+      timeoutMs: config.hostCommandTimeoutMs,
+    }),
+    desk: () => pairedSockets() > 0,
+    deviceName: (deviceId) => getDevice(db, deviceId)?.name ?? null,
+  });
+  roster.setAttentionCounter((sessionId) => attention.count(sessionId));
+  try {
+    attention.boot();
+  } catch (error) {
+    log.error("attention_boot_failed", { code: errorCode(error) });
+  }
+  const hostSignal = (signal: HostSignal) => {
+    applyAndCommit(sink, signal);
+    attention.hostSignal(signal);
+  };
+
+  // Step: session hosts (E02 AD-39, AD-44; story 3): the host token, the links and the
+  // watcher exist before `reconcile(start)`, whose `hosts` step links every running host.
+  // Hosts never depend on the core: shutdown closes the links and leaves every host running.
+  let hostToken: string;
+  try {
+    hostToken = ensureHostToken(paths.hostToken);
+  } catch (error) {
+    log.error("host_token_failed", { code: errorCode(error) });
+    await hookIngress.close();
+    db.close();
+    removeLock(paths.lock, lock);
+    throw new BootExit(ExitCode.fatal);
+  }
+  const endHostRow = (sessionId: string, reason: string, at: number) => {
+    try {
+      endHost(db, sessionId, at, reason);
+    } catch (error) {
+      log.error("host_row_failed", { sessionId, code: errorCode(error) });
+    }
+  };
+  const links = new HostLinks({
+    token: hostToken,
+    coreEpoch: epoch,
+    commandTimeoutMs: config.hostCommandTimeoutMs,
+    log,
+    onSignal: hostSignal,
+    onPermission: (sessionId, frame) => attention.hostPermission(sessionId, frame),
+    onActivity: (sessionId) => conversationHub?.notify(sessionId),
+    onEnded: endHostRow,
+  });
+  hostLinks = links;
+  const launcher = new Launcher({
+    db,
+    roster,
+    links,
+    log,
+    config,
+    paths: { hosts: paths.hosts, hostToken: paths.hostToken, logs: paths.logs },
+    coreDev: settings.dev,
+    onSignal: hostSignal,
+  });
+  const hostWatcher = new HostWatcher({
+    hostsDir: paths.hosts,
+    links,
+    onSignal: hostSignal,
+    endHost: endHostRow,
+    openHosts: () => openHosts(db),
+    isLaunching: (sessionId) => launcher.isLaunching(sessionId),
+    known: (sessionId) => roster.entry(sessionId) !== undefined,
+    log,
+  });
+
   // Step: sources. Created now so the reconcile can drive them; their schedulers start after
   // the API and admin socket are up. A registry rescan and `pollNow` both work before `start`.
   const registry = new SwttchRegistry({
@@ -354,6 +440,7 @@ async function boot(): Promise<Running> {
     pollNow: (timeoutMs) => agentsPoller.pollNow(timeoutMs),
     rescanRegistry: () => registry.rescan(),
     probeTick: () => probe.tick(),
+    reconcileHosts: (trigger, remainingMs) => hostWatcher.reconcileHosts(trigger, remainingMs),
     closeWaits: (trigger, at) =>
       metrics.closeWaits(trigger, at.wall, (sessionId) => {
         return roster.entry(sessionId)?.record.state === "waiting";
@@ -375,6 +462,8 @@ async function boot(): Promise<Running> {
   const stopSources = () => {
     wake.stop();
     reconciler.stop();
+    hostWatcher.stop();
+    links.closeAll();
     agentsPoller.stop();
     probe.stop();
     registry.stop();
@@ -385,6 +474,7 @@ async function boot(): Promise<Running> {
 
   // Step: auth state (memory only: codes, nonces, tokens, sockets).
   const auth = createAuthState({ db, bus, log });
+  pairedSockets = () => auth.sockets.count();
 
   // Project history: read on request only (the SDK loads on the first read); its outcome
   // drives `health.history` through the sink.
@@ -423,73 +513,6 @@ async function boot(): Promise<Running> {
     log,
   });
   conversationHub = hub;
-
-  // Attention requests (E03 AD-50): rows a previous run left open are swept before any host
-  // link exists; host frames feed it after the roster applied them; answers go back through
-  // the host links (AD-54).
-  const attention = new AttentionDomain({
-    db,
-    bus,
-    log,
-    roster,
-    responder: new ApprovalResponder({
-      link: (sessionId) => links.get(sessionId),
-      timeoutMs: config.hostCommandTimeoutMs,
-    }),
-    desk: () => auth.sockets.count() > 0,
-    deviceName: (deviceId) => getDevice(db, deviceId)?.name ?? null,
-  });
-  roster.setAttentionCounter((sessionId) => attention.count(sessionId));
-  try {
-    attention.boot();
-  } catch (error) {
-    log.error("attention_boot_failed", { code: errorCode(error) });
-  }
-  const hostSignal = (signal: HostSignal) => {
-    applyAndCommit(sink, signal);
-    attention.hostSignal(signal);
-  };
-
-  // Session hosts (E02 AD-39, AD-44): the core links to the hosts it launches. Hosts never
-  // depend on the core: shutdown closes the links and leaves every host running.
-  let hostToken: string;
-  try {
-    hostToken = ensureHostToken(paths.hostToken);
-  } catch (error) {
-    log.error("host_token_failed", { code: errorCode(error) });
-    stopSources();
-    hub.stop();
-    await hookIngress.close();
-    db.close();
-    removeLock(paths.lock, lock);
-    throw new BootExit(ExitCode.fatal);
-  }
-  const links = new HostLinks({
-    token: hostToken,
-    coreEpoch: epoch,
-    commandTimeoutMs: config.hostCommandTimeoutMs,
-    log,
-    onSignal: hostSignal,
-    onPermission: (sessionId, frame) => attention.hostPermission(sessionId, frame),
-    onActivity: (sessionId) => hub.notify(sessionId),
-    onEnded: (sessionId, reason, at) => {
-      try {
-        endHost(db, sessionId, at, reason);
-      } catch (error) {
-        log.error("host_row_failed", { sessionId, code: errorCode(error) });
-      }
-    },
-  });
-  const launcher = new Launcher({
-    db,
-    roster,
-    links,
-    log,
-    config,
-    paths: { hosts: paths.hosts, hostToken: paths.hostToken, logs: paths.logs },
-    coreDev: settings.dev,
-    onSignal: hostSignal,
-  });
 
   // Step: interface API (built, not yet bound), then the admin socket, then the API port: a
   // caller that sees `/api/meta` answer can always reach `admin.sock`. Until the API binds, the
@@ -621,6 +644,7 @@ async function boot(): Promise<Running> {
     wake,
     conversationHub: hub,
     links,
+    hostWatcher,
   };
   running.retentionTimer.unref();
   running.sweepTimer.unref();
@@ -633,6 +657,7 @@ async function boot(): Promise<Running> {
   registry.start();
   agentsPoller.start();
   probe.start();
+  hostWatcher.start();
   wake.start();
 
   log.info("core_ready", { epoch, apiPort, hookPort, pid: process.pid });
@@ -673,7 +698,9 @@ async function shutdown(running: Running, signal: string): Promise<never> {
   running.probe.stop();
   running.registry.stop();
   running.conversationHub.stop();
-  // Links close without signals; the hosts and their agents keep running (AD-39).
+  // The watcher stops first, then links close without signals; the hosts and their agents
+  // keep running (AD-39).
+  running.hostWatcher.stop();
   running.links.closeAll();
   let exitCode: ExitCode = ExitCode.ok;
   try {

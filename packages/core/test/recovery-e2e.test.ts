@@ -33,6 +33,7 @@ import {
   BASE_API,
   type CoreProcess,
   freeOffset,
+  holdPorts,
   startCore,
   waitForMeta,
 } from "./support/core-process.ts";
@@ -177,6 +178,8 @@ describe("recovery in a spawned core (fake claudeBin)", { timeout: 60_000 }, () 
   });
 
   afterEach(async () => {
+    await heldPorts?.();
+    heldPorts = null;
     for (const core of cores) {
       if (core.child.exitCode === null && core.child.signalCode === null) {
         core.child.kill("SIGKILL");
@@ -192,23 +195,51 @@ describe("recovery in a spawned core (fake claudeBin)", { timeout: 60_000 }, () 
     sandbox.remove();
   });
 
+  /** Ports of a killed core, held until its restart (released by `again` or `afterEach`). */
+  let heldPorts: (() => Promise<void>) | null = null;
+
   function start(offset: number, dev = false): CoreProcess {
     const core = startCore(home, offset, { dev });
     cores.push(core);
     return core;
   }
 
-  async function killCore(core: CoreProcess): Promise<void> {
+  /** Releases the held ports, then starts the core on them again. */
+  async function again(offset: number): Promise<CoreProcess> {
+    await heldPorts?.();
+    heldPorts = null;
+    return start(offset);
+  }
+
+  /**
+   * A first start on a fresh offset. Parallel test files (and other worktrees) pick offsets
+   * from one range, so a lost race (exit 75) picks again.
+   */
+  async function boot(dev = false): Promise<{ core: CoreProcess; offset: number }> {
+    for (let attempt = 1; ; attempt += 1) {
+      const offset = await freeOffset();
+      const core = start(offset, dev);
+      try {
+        await waitForMeta(BASE_API + offset, core);
+        return { core, offset };
+      } catch (error) {
+        if (attempt >= 3 || !String(error).includes("core exited 75")) throw error;
+      }
+    }
+  }
+
+  /** kill -9, then hold the core's ports until `again`. */
+  async function killCore(core: CoreProcess, offset: number): Promise<void> {
     core.child.kill("SIGKILL");
     await core.exit;
+    heldPorts = await holdPorts(offset);
   }
 
   /**
    * Run 1: a core lists a live `sleep` child as a busy session under a registered sandbox
    * root. Returns the paired client and the last snapshot (epoch and seq of run 1).
    */
-  async function liveSession(offset: number) {
-    const apiPort = BASE_API + offset;
+  async function liveSession() {
     const project = sandbox.dir("proj");
     sleeper = spawn("sleep", ["300"], { stdio: "ignore" });
     const pid = sleeper.pid;
@@ -226,8 +257,8 @@ describe("recovery in a spawned core (fake claudeBin)", { timeout: 60_000 }, () 
         },
       ]),
     );
-    const core = start(offset);
-    await waitForMeta(apiPort, core);
+    const { core, offset } = await boot();
+    const apiPort = BASE_API + offset;
     const code = AdminPairingCode.parse(
       (await adminRequest(join(home, "admin.sock"), "POST", "/admin/v1/pairing-codes")).body,
     );
@@ -244,7 +275,7 @@ describe("recovery in a spawned core (fake claudeBin)", { timeout: 60_000 }, () 
       const session = snap.sessions.find((s) => s.sessionId === S1);
       return session?.live && session.state === "working" ? snap : null;
     });
-    return { core, client, snapshot, pid, apiPort };
+    return { core, client, snapshot, pid, apiPort, offset };
   }
 
   async function readSnapshot(client: DeviceClient): Promise<SnapshotType> {
@@ -258,15 +289,15 @@ describe("recovery in a spawned core (fake claudeBin)", { timeout: 60_000 }, () 
   }
 
   it("criteria 1–3: after kill -9 and a dead process, the first snapshot shows asleep from one reconcile poll", async () => {
-    const offset = await freeOffset();
-    const run1 = await liveSession(offset);
-    await killCore(run1.core);
+    const run1 = await liveSession();
+    const { offset } = run1;
+    await killCore(run1.core, offset);
     sleeper?.kill("SIGKILL");
     await new Promise((resolve) => sleeper?.once("exit", resolve));
     writeFileSync(modeFile, "empty");
     writeFileSync(callsFile, "");
 
-    const core = start(offset);
+    const core = await again(offset);
     const meta = await waitForMeta(run1.apiPort, core);
     expect(meta.epoch).not.toBe(run1.snapshot.epoch);
     await run1.client.signIn();
@@ -320,13 +351,13 @@ describe("recovery in a spawned core (fake claudeBin)", { timeout: 60_000 }, () 
   });
 
   it("criterion 4: a hanging claudeBin fails the reconcile poll twice within 5 s and keeps stored states", async () => {
-    const offset = await freeOffset();
-    const run1 = await liveSession(offset);
-    await killCore(run1.core);
+    const run1 = await liveSession();
+    const { offset } = run1;
+    await killCore(run1.core, offset);
     writeFileSync(modeFile, "hang");
     writeFileSync(callsFile, "");
 
-    const core = start(offset);
+    const core = await again(offset);
     await waitForMeta(run1.apiPort, core, 10_000);
     await run1.client.signIn();
     const snapshot = await readSnapshot(run1.client);
@@ -343,10 +374,8 @@ describe("recovery in a spawned core (fake claudeBin)", { timeout: 60_000 }, () 
   });
 
   it("criterion 5: a dev clock jump starts reconcile(wake) within 1.5 s and ends in resync {reconcile}", async () => {
-    const offset = await freeOffset();
+    const { offset } = await boot(true);
     const apiPort = BASE_API + offset;
-    const core = start(offset, true);
-    await waitForMeta(apiPort, core);
     const sock = join(home, "admin.sock");
     const code = AdminPairingCode.parse(
       (await adminRequest(sock, "POST", "/admin/v1/pairing-codes")).body,

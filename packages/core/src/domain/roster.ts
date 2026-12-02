@@ -278,12 +278,34 @@ export class Roster {
    * Loads stored sessions (boot). Memory-only fields start fresh. `now` starts the sweep's
    * bookkeeping: a session already outside the window at load is not in the snapshot and
    * gets no `aged_out` event.
+   *
+   * A live session stored with holder `host` whose `hosts` row is still open (`openHosts`)
+   * keeps holder `host` with a held, unlinked host view (E02 story 3): `steer` says
+   * `host_unreachable` until the host watcher links it (HL1), HL4 can end it, and it counts
+   * against `maxHosts`. Any other stored `host` holder becomes `none`.
    */
-  load(records: readonly SessionRecord[], now: number): void {
+  load(
+    records: readonly SessionRecord[],
+    now: number,
+    openHosts: ReadonlyArray<{ sessionId: string; hostPid: number; claudePid: number | null }> = [],
+  ): void {
+    const open = new Map(openHosts.map((row) => [row.sessionId, row]));
     for (const record of records) {
-      // A stored `host` holder has no link yet (story 2.3 reconnects): nothing holds it now.
-      const holder: Holder = record.holder === "host" ? "none" : record.holder;
+      const row = open.get(record.sessionId);
+      const held = record.holder === "host" && record.live && row !== undefined;
+      const holder: Holder = record.holder === "host" && !held ? "none" : record.holder;
       this.entries.set(record.sessionId, newEntry({ ...record, holder }));
+      if (held && row !== undefined) {
+        this.hostViews.set(record.sessionId, {
+          expected: false,
+          held: true,
+          linked: false,
+          title: null,
+          projectId: record.projectId,
+          hostPid: row.hostPid,
+          claudePid: row.claudePid,
+        });
+      }
     }
     this.lastSweepWall = now;
   }
@@ -800,6 +822,7 @@ export class Roster {
     const { at } = signal;
     const now = at.wall;
     let entry = this.entries.get(sessionId);
+    const isNew = entry === undefined;
     if (entry) {
       this.touch(entry, touched, now);
     } else {
@@ -825,6 +848,7 @@ export class Roster {
     this.hostViews.set(sessionId, view);
 
     const { record } = entry;
+    const wasLive = record.live;
     record.live = true;
     record.removedAt = null;
     record.endReason = null;
@@ -850,7 +874,9 @@ export class Roster {
       if (frame.state === "waiting") entry.waitOwner = MAIN_AGENT;
     }
     entry.lastStateHookMono = at.mono;
-    record.lastActivityAt = now;
+    // HL1 repeats on every relink (restart, HL5, wake re-read): only a new or revived session
+    // is activity; a state change moves `lastActivityAt` in `setState`.
+    if (isNew || !wasLive) record.lastActivityAt = now;
     this.followRegistry(record);
   }
 

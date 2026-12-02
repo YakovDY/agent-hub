@@ -301,7 +301,19 @@ describe("roster: session host rows", () => {
     expect(h.wire()).toMatchObject({ holder: "host", origin: "hub" });
   });
 
-  it("load turns a stored host holder into none (story 2.3 reconnects)", () => {
+  it("a repeated ready with the same state (a relink) is no activity and emits no change", () => {
+    h.host(ready({ state: "idle" }));
+    const before = { ...h.record() };
+    h.clock.wall += 60_000;
+    const changes = h.host(ready({ state: "idle" }));
+    expect(changes).toEqual([]);
+    expect(h.record().lastActivityAt).toBe(before.lastActivityAt);
+    // A relink that changes the state does move it.
+    h.host(ready({ state: "working" }));
+    expect(h.record().lastActivityAt).toBeGreaterThan(before.lastActivityAt);
+  });
+
+  it("load turns a stored host holder without an open hosts row into none", () => {
     h.host(ready());
     const stored = { ...h.record() };
     const fresh = setup();
@@ -312,6 +324,78 @@ describe("roster: session host rows", () => {
       live: true,
       steer: { message: false, reason: "host_unreachable" },
     });
+  });
+
+  it("load keeps a stored host holder with an open hosts row as a held, unlinked host (story 2.3)", () => {
+    h.host(ready({ state: "idle" }));
+    h.host(state("working"));
+    const stored = { ...h.record() };
+    const fresh = setup();
+    fresh.roster.load([stored], T0, [{ sessionId: S1, hostPid: HOST_PID, claudePid: CLAUDE_PID }]);
+    expect(fresh.wire()).toMatchObject({
+      holder: "host",
+      origin: "hub",
+      live: true,
+      state: "working",
+      steer: { message: false, stop: false, reason: "host_unreachable" },
+    });
+    expect(fresh.roster.hostView(S1)).toMatchObject({
+      held: true,
+      linked: false,
+      hostPid: HOST_PID,
+    });
+    expect(fresh.roster.heldHostCount()).toBe(1);
+    // HL1 of the watcher's link: real state, pending → waiting, steerable again.
+    fresh.host(
+      ready({
+        state: "waiting",
+        waitingFor: "permission_prompt",
+        pending: [
+          {
+            t: "permission.request",
+            requestId: "r1",
+            toolUseId: "toolu_1",
+            toolName: "Bash",
+            agentId: null,
+            inputPreview: "{}",
+            input: {},
+            suggestions: null,
+            decisionReason: null,
+            at: ISO,
+          },
+        ],
+      }),
+    );
+    expect(fresh.wire()).toMatchObject({
+      holder: "host",
+      state: "waiting",
+      waitingFor: "permission_prompt",
+      steer: { message: true, interrupt: true, stop: true, reason: null },
+    });
+  });
+
+  it("a loaded unlinked host that is gone ends its session as asleep (HL4)", () => {
+    h.host(ready());
+    const stored = { ...h.record() };
+    const fresh = setup();
+    fresh.roster.load([stored], T0, [{ sessionId: S1, hostPid: HOST_PID, claudePid: CLAUDE_PID }]);
+    fresh.host({ t: "link_lost", hostAlive: false });
+    expect(fresh.wire()).toMatchObject({
+      holder: "none",
+      live: false,
+      state: "asleep",
+      steer: { continue: true, reason: "not_live" },
+    });
+    expect(fresh.roster.heldHostCount()).toBe(0);
+  });
+
+  it("load ignores an open hosts row of a session stored not live or held by none", () => {
+    h.host(ready());
+    const stored = { ...h.record(), live: false };
+    const fresh = setup();
+    fresh.roster.load([stored], T0, [{ sessionId: S1, hostPid: HOST_PID, claudePid: CLAUDE_PID }]);
+    expect(fresh.wire()).toMatchObject({ holder: "none", live: false });
+    expect(fresh.roster.hostView(S1)).toBeUndefined();
   });
 
   it("after load, a hub session without a title takes none from poll rows (P1′ without a view)", () => {
