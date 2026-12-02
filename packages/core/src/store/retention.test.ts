@@ -85,6 +85,11 @@ describe("retention job", () => {
     host.run("s_old_asleep", NOW - 91 * DAY, "idle_stop");
     host.run("s_recent", NOW - 89 * DAY, "stop_command");
     host.run("s_old_live", null, null);
+    const hubMessage = db.prepare(
+      "INSERT INTO hub_messages (id, session_id, kind, channel, prompt_sha256, sent_at) VALUES (?, 's_recent', 'message', 'host', ?, ?)",
+    );
+    hubMessage.run("msg_old", "a".repeat(64), NOW - 401 * DAY);
+    hubMessage.run("msg_new", "b".repeat(64), NOW - 399 * DAY);
   }
 
   it("deletes rows past each limit and keeps the rest", async () => {
@@ -105,6 +110,7 @@ describe("retention job", () => {
       metric_events: 1,
       attention_requests: 1,
       hosts: 1,
+      hub_messages: 1,
       sessions: 1,
     });
     expect(result.attentionDetailsCleared).toBe(1);
@@ -116,6 +122,7 @@ describe("retention job", () => {
       { session_id: "s_old_live" },
       { session_id: "s_recent" },
     ]);
+    expect(db.prepare("SELECT id FROM hub_messages").all()).toEqual([{ id: "msg_new" }]);
     expect(count(db, "commands")).toBe(1);
     expect(count(db, "load_samples")).toBe(1);
     expect(count(db, "freshness_hourly")).toBe(1);
@@ -162,6 +169,7 @@ describe("retention job", () => {
       "hub-pre-0004.db",
       "hub-pre-0005.db",
       "hub-pre-0006.db",
+      "hub-pre-0007.db",
     ]);
     expect(statSync(join(backupDir, "hub-2026-12-20.db")).size).toBeGreaterThan(0);
 

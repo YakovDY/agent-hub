@@ -6,7 +6,7 @@
  * asynchronous and idempotent by `commandId` (`registerAsyncCommand`). Messages carry only the
  * user's text (C5); nothing here logs it.
  */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   CommandNames,
   ErrorCodes,
@@ -50,6 +50,11 @@ export function registerSteerCommands(
 ): void {
   const { roster } = ctx;
   const { launcher, links, plugin } = steer;
+  const { answers } = ctx.metrics;
+  const isAccepted = (outcome: CommandOutcome): boolean =>
+    outcome.httpStatus === 200 && outcome.body.status === "accepted";
+  const projectOf = (sessionId: string): string | null =>
+    roster.entry(sessionId)?.record.projectId ?? null;
 
   /** The channel for a routed command (the host link or the plugin route), or the rejection. */
   function channelFor(
@@ -253,27 +258,60 @@ export function registerSteerCommands(
       const target = channelFor("sendMessage", body.commandId, body.sessionId);
       if (!target.ok) return target.outcome;
       const messageId = `msg_${ulid()}`;
-      if (target.channel === "plugin") {
-        return viaPlugin(
-          body.commandId,
-          body.sessionId,
-          target.pid,
-          { action: "send_message", text: body.text, messageUuid: randomUUID() },
-          messageId,
-        );
+      // AD-46: the hash is registered before the channel call (the hook can beat the return)
+      // and dropped when the send fails; only accepted sends are recorded.
+      const pending = answers.begin(
+        body.sessionId,
+        createHash("sha256").update(body.text, "utf8").digest("hex"),
+      );
+      const record = (channel: "host" | "plugin", sdkUuid: string | null) =>
+        answers.commit(pending, {
+          kind: "message",
+          channel,
+          sdkUuid,
+          projectId: projectOf(body.sessionId),
+          at: answers.now(),
+        });
+      try {
+        if (target.channel === "plugin") {
+          const messageUuid = randomUUID();
+          const outcome = await viaPlugin(
+            body.commandId,
+            body.sessionId,
+            target.pid,
+            { action: "send_message", text: body.text, messageUuid },
+            messageId,
+          );
+          if (isAccepted(outcome)) record("plugin", messageUuid);
+          else answers.abort(pending);
+          return outcome;
+        }
+        const result = await target.link.command({
+          t: "message",
+          text: body.text,
+          msgId: messageId,
+        });
+        if (result.kind === "failed") {
+          answers.abort(pending);
+          return channelFailed(body.commandId);
+        }
+        if (!result.ack.ok) {
+          answers.abort(pending);
+          if (result.ack.code !== "not_accepting") return channelError(body.commandId);
+          return rejected(
+            body.commandId,
+            409,
+            ErrorCodes.channelBusy,
+            "The session host is not accepting input.",
+          );
+        }
+        const uuid = result.ack.detail?.uuid;
+        record("host", typeof uuid === "string" ? uuid : null);
+        return accepted(body.commandId, { delivery: "host", messageId });
+      } catch (error) {
+        answers.abort(pending);
+        throw error;
       }
-      const result = await target.link.command({ t: "message", text: body.text, msgId: messageId });
-      if (result.kind === "failed") return channelFailed(body.commandId);
-      if (!result.ack.ok) {
-        if (result.ack.code !== "not_accepting") return channelError(body.commandId);
-        return rejected(
-          body.commandId,
-          409,
-          ErrorCodes.channelBusy,
-          "The session host is not accepting input.",
-        );
-      }
-      return accepted(body.commandId, { delivery: "host", messageId });
     },
   });
 
@@ -283,8 +321,23 @@ export function registerSteerCommands(
     async run(body) {
       const target = channelFor("interrupt", body.commandId, body.sessionId);
       if (!target.ok) return target.outcome;
+      const recordInterrupt = (channel: "host" | "plugin") =>
+        answers.interrupt({
+          sessionId: body.sessionId,
+          projectId: projectOf(body.sessionId),
+          channel,
+          at: answers.now(),
+        });
       if (target.channel === "plugin") {
-        return viaPlugin(body.commandId, body.sessionId, target.pid, { action: "interrupt" }, null);
+        const outcome = await viaPlugin(
+          body.commandId,
+          body.sessionId,
+          target.pid,
+          { action: "interrupt" },
+          null,
+        );
+        if (isAccepted(outcome)) recordInterrupt("plugin");
+        return outcome;
       }
       // Before the command: the turn's end can follow the interrupt within milliseconds (A2).
       roster.expectInterrupt(body.sessionId);
@@ -301,6 +354,7 @@ export function registerSteerCommands(
         }
         return channelError(body.commandId);
       }
+      recordInterrupt("host");
       return accepted(body.commandId, { delivery: "host", messageId: null });
     },
   });

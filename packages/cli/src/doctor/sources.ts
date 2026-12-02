@@ -7,16 +7,19 @@
  */
 import { execFile } from "node:child_process";
 import { accessSync, constants, existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { AdminCensus } from "@agent-hub/contract";
 import { AdminResponseError, adminRequest, CoreUnreachableError } from "../admin-client.ts";
 import type { InstallConfig, InstallContext, InstallPaths } from "../install/context.ts";
 import { launchctl, serviceTarget } from "../install/launchd.ts";
 import { readManifest } from "../install/manifest.ts";
+import { mcpGet, SHARE_ALLOW_RULE } from "../install/mcp.ts";
 import { fetchMeta } from "../install/preflight.ts";
-import type { EventEntry } from "../install/settings-block.ts";
+import { type EventEntry, hasAllowRule } from "../install/settings-block.ts";
 import {
   type AgentsRead,
   blockProblems,
+  type ConversationRead,
   type EventFields,
   type InstallFacts,
   parseVersion,
@@ -39,7 +42,7 @@ function isStringList(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
 
-/** `supported-versions.json`: `{"claude": [...], "swttch": [...]}`. */
+/** `supported-versions.json`: `{"claude": [...], "swttch": [...], "sdk": [...]}` (sdk optional). */
 export function readSupportedVersions(path: string): SupportedVersions {
   let raw: unknown;
   try {
@@ -51,7 +54,58 @@ export function readSupportedVersions(path: string): SupportedVersions {
   if (!value || !isStringList(value.claude) || !isStringList(value.swttch)) {
     throw new BaselineError("supported-versions.json must hold claude and swttch version lists");
   }
-  return { claude: value.claude, swttch: value.swttch };
+  if (value.sdk !== undefined && !isStringList(value.sdk)) {
+    throw new BaselineError("supported-versions.json sdk must be a version list");
+  }
+  return { claude: value.claude, swttch: value.swttch, sdk: value.sdk ?? [] };
+}
+
+/** The installed Agent SDK's version from its `package.json`, or null when unreadable. */
+export function readSdkVersion(packagePath: string): string | null {
+  try {
+    const version = (JSON.parse(readFileSync(packagePath, "utf8")) as { version?: unknown })
+      .version;
+    return typeof version === "string" && /^[\x20-\x7e]{1,32}$/.test(version) ? version : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The messages of a recorded conversation (`session.json`: `messages` and the subagent traces'
+ * `messages`), or the problem. Only the message list is kept.
+ */
+export function conversationReadOf(raw: unknown): ConversationRead {
+  const value = raw as { messages?: unknown; subagents?: unknown } | null;
+  if (value === null || typeof value !== "object" || !Array.isArray(value.messages)) {
+    return { ok: false, problem: "session.json holds no messages list" };
+  }
+  const messages: unknown[] = [...value.messages];
+  if (Array.isArray(value.subagents)) {
+    for (const trace of value.subagents) {
+      const list = (trace as { messages?: unknown } | null)?.messages;
+      if (Array.isArray(list)) messages.push(...list);
+    }
+  }
+  return { ok: true, messages };
+}
+
+/**
+ * The recorded conversation of the installed Claude version (`<fixturesDir>/claude-<v>/
+ * conversation/session.json`), or null when none was recorded for it.
+ */
+export function readRecordedConversation(
+  fixturesDir: string,
+  claude: string | null,
+): ConversationRead | null {
+  if (claude === null || !/^[0-9A-Za-z.+-]{1,40}$/.test(claude)) return null;
+  const path = join(fixturesDir, `claude-${claude}`, "conversation", "session.json");
+  if (!existsSync(path)) return null;
+  try {
+    return conversationReadOf(JSON.parse(readFileSync(path, "utf8")));
+  } catch {
+    return { ok: false, problem: "the recorded session.json is not valid JSON" };
+  }
 }
 
 /** `events.json` entries with their `requiredFields`. */
@@ -183,14 +237,20 @@ export async function readInstallFacts(
   config: InstallConfig,
   events: readonly EventEntry[],
 ): Promise<InstallFacts | null> {
-  if (readManifest(paths.manifest) === null) return null;
+  const manifest = readManifest(paths.manifest);
+  if (manifest === null) return null;
   let problems: string[];
+  let allowRulePresent: boolean | null = null;
   try {
     const settings: unknown = JSON.parse(readFileSync(paths.settings, "utf8"));
     problems = blockProblems(settings, events, paths.shim, paths.stateDir);
+    allowRulePresent = hasAllowRule(settings, SHARE_ALLOW_RULE);
   } catch {
     problems = ["settings.json cannot be read"];
   }
+  const claudeBin = manifest.claudeBin ?? config.claudeBin;
+  const serverState =
+    manifest.mcpServerAdded && claudeBin !== null ? await mcpGet(ctx, claudeBin) : null;
   let nodePathExists: boolean | null = null;
   try {
     const node = plistNodePath(readFileSync(paths.plist, "utf8"));
@@ -208,5 +268,11 @@ export async function readInstallFacts(
     nodePathExists,
     metaOk: meta !== null,
     shimExecutable: isExecutable(paths.shim),
+    mcp: {
+      serverExpected: manifest.mcpServerAdded,
+      allowRuleExpected: manifest.allowRuleAdded,
+      serverState,
+      allowRulePresent,
+    },
   };
 }

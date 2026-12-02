@@ -49,6 +49,26 @@ export const ReconcileTiming = z.object({
 });
 export type ReconcileTiming = z.infer<typeof ReconcileTiming>;
 
+/** One answer kind of the week (AD-46): `message | interrupt | launch | continue` (open enum). */
+export const AnswersByKind = z.object({
+  kind: z.string(),
+  hub: z.number().int(),
+  elsewhere: z.number().int(),
+});
+export type AnswersByKind = z.infer<typeof AnswersByKind>;
+
+/**
+ * OKR-1 (AD-46): answers given in the hub against answers given elsewhere. `hubSharePct` is
+ * `round1(100 * hub / (hub + elsewhere))`, null when both are 0.
+ */
+export const AnswersMetrics = z.object({
+  hub: z.number().int(),
+  elsewhere: z.number().int(),
+  hubSharePct: z.number().nullable(),
+  byKind: z.array(AnswersByKind),
+});
+export type AnswersMetrics = z.infer<typeof AnswersMetrics>;
+
 /**
  * `GET /api/v1/metrics/weekly?week=YYYY-Www`: OKR-4 freshness, OKR-2 waits, hub load and
  * reconcile timings for one ISO week in UTC (`from` inclusive, `to` exclusive).
@@ -75,6 +95,8 @@ export const WeeklyMetrics = z.object({
     }),
   }),
   reconciles: z.array(ReconcileTiming),
+  /** OKR-1 answers by origin (E02, AD-46). */
+  answers: AnswersMetrics,
 });
 export type WeeklyMetrics = z.infer<typeof WeeklyMetrics>;
 

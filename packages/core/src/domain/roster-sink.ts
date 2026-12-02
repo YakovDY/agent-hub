@@ -60,6 +60,21 @@ export function applyAndCommit(sink: RosterSink, signal: Signal): Change[] {
   const { metrics } = sink;
   if (!metrics) return publishChanges(sink, changes);
   metrics.observe(signal, changes);
+  if (
+    signal.kind === "hook" &&
+    signal.promptSha256 !== undefined &&
+    changes.some((change) => change.kind === "hookSeen")
+  ) {
+    // AD-46: an admitted prompt is a hub message (matched) or an answer given elsewhere.
+    const record = roster.entry(signal.meta.session_id)?.record;
+    metrics.answers.prompt(
+      signal.meta.session_id,
+      record?.projectId ?? null,
+      signal.promptSha256,
+      signal.at.wall,
+      record?.holder,
+    );
+  }
   return bus.withOrigin(metrics.originOf(signal), () => publishChanges(sink, changes));
 }
 
@@ -97,7 +112,7 @@ function publishChanges(sink: RosterSink, changes: Change[]): Change[] {
         break;
       case "hookSeen":
         hookSeen = true;
-        sink.census?.add(change.event, change.fields);
+        sink.census?.add(change.event, change.fields, roster.lastHookWall ?? Date.now());
         break;
       case "pollSoon":
         pollSoon = true;

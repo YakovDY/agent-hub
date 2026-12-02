@@ -79,6 +79,11 @@ export interface HookSignal {
    * every other hook.
    */
   share?: ShareFields;
+  /**
+   * Hex SHA-256 of the UTF-8 `prompt` of a `UserPromptSubmit` (AD-46); the text itself never
+   * leaves the ingress. Absent for every other hook or a non-string prompt.
+   */
+  promptSha256?: string;
 }
 
 /**
