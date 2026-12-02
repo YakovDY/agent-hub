@@ -86,6 +86,11 @@ export interface HookSignal {
   share?: ShareFields;
   /** The E04 extractors' results (AD-70): `run_in_background`, `background_tasks`, `is_interrupt`. */
   subagent?: SubagentFields;
+  /**
+   * Hex SHA-256 of the UTF-8 `prompt` of a `UserPromptSubmit` (AD-46); the text itself never
+   * leaves the ingress. Absent for every other hook or a non-string prompt.
+   */
+  promptSha256?: string;
 }
 
 /**

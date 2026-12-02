@@ -12,6 +12,7 @@
 import { chmodSync, lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { type Meta, toTime } from "@agent-hub/contract";
+import { HOST_PROTOCOL_VERSION } from "@agent-hub/contract/host";
 import type { FastifyInstance } from "fastify";
 import { ulid } from "ulid";
 import { ApprovalResponder } from "./actuators/approval-responder.ts";
@@ -31,6 +32,7 @@ import {
   createSdkTranscriptReader,
   createSubagentFiles,
   sessionKeys,
+  UnrecognizedCensus,
 } from "./adapters/transcript/index.ts";
 import { buildAdmin } from "./api/admin.ts";
 import { type AuthState, createAuthState } from "./api/auth/state.ts";
@@ -428,6 +430,7 @@ async function boot(): Promise<Running> {
     paths: { hosts: paths.hosts, hostToken: paths.hostToken, logs: paths.logs },
     coreDev: settings.dev,
     onSignal: hostSignal,
+    answers: metrics.answers,
   });
   const hostWatcher = new HostWatcher({
     hostsDir: paths.hosts,
@@ -537,7 +540,15 @@ async function boot(): Promise<Running> {
   });
 
   // Conversations: read on request and while a socket subscribes; never stored (AD-18).
-  const conversationReader = createSdkConversationReader();
+  const unrecognizedCensus = new UnrecognizedCensus();
+  const conversationReader = createSdkConversationReader(undefined, {
+    hubOrigin: (sessionId) => ({
+      uuids: metrics.answers.hubUuids(sessionId),
+      hashes: metrics.answers.hubHashes(sessionId),
+    }),
+    onHubOriginError: (error) => log.error("hub_origin_failed", { code: errorCode(error) }),
+    onUnrecognized: (type, subtype) => unrecognizedCensus.add(type, subtype),
+  });
   const conversation = new ConversationService({
     reader: conversationReader,
     session: (sessionId) => roster.entry(sessionId)?.record,
@@ -628,6 +639,9 @@ async function boot(): Promise<Running> {
     census: () =>
       buildCensus({
         hookFields: () => hookCensus.toJSON(),
+        hookFieldSeen: () => hookCensus.seenJSON(),
+        unrecognized: () => unrecognizedCensus.toJSON(),
+        hostProtocol: HOST_PROTOCOL_VERSION,
         lastRowKeys: () => agentsPoller.lastRowKeys,
         unknownStatuses: () => roster.unknownStatusCensus,
         swttchHealth: () => roster.health.swttch,

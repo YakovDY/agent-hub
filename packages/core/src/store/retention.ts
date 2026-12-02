@@ -19,6 +19,8 @@ export const RETENTION = {
   subagentsMs: 30 * DAY,
   /** Ended `hosts` rows (E02 Data schema); open rows are never deleted. */
   hostsMs: 90 * DAY,
+  /** `hub_messages` rows (SHA-256 only), kept with the metrics (E02 AD-46). */
+  hubMessagesMs: 400 * DAY,
   dailyBackupsKept: 7,
   logsMs: 14 * DAY,
   launchdLogMaxBytes: 10 * 1024 * 1024,
@@ -114,6 +116,7 @@ export async function runRetention(options: RetentionOptions): Promise<Retention
         "DELETE FROM hosts WHERE ended_at IS NOT NULL AND ended_at < ?",
         now - RETENTION.hostsMs,
       ],
+      ["hub_messages", "DELETE FROM hub_messages WHERE sent_at < ?", now - RETENTION.hubMessagesMs],
       [
         "sessions",
         "DELETE FROM sessions WHERE live = 0 AND last_activity_at < ?",
@@ -195,6 +198,7 @@ export async function runRetention(options: RetentionOptions): Promise<Retention
     freshnessHourly: result.deleted.freshness_hourly,
     metricEvents: result.deleted.metric_events,
     hosts: result.deleted.hosts,
+    hubMessages: result.deleted.hub_messages,
     sessions: result.deleted.sessions,
     attentionRequests: result.deleted.attention_requests,
     attentionDetailsCleared: result.attentionDetailsCleared,

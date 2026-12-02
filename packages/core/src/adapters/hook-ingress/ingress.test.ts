@@ -4,6 +4,7 @@
  * strings never reach `hub.db`, logs, events or the snapshot), outside hooks leaving no trace,
  * the field census and dev record mode.
  */
+import { createHash } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -114,6 +115,23 @@ describe("hook ingress: statuses (inject)", () => {
     expect(Object.keys(applied[0]?.meta ?? {}).sort()).toEqual(
       ["cwd", "hook_event_name", "session_id", "tool_name"].sort(),
     );
+  });
+
+  it("keeps only the SHA-256 of a UserPromptSubmit prompt (AD-46)", async () => {
+    const prompt = "hello \u00e9 world";
+    const body = (event: string, extra: Record<string, unknown>) =>
+      JSON.stringify({ hook_event_name: event, session_id: S1, cwd: "/w/a", ...extra });
+    await post("/hook/v1/UserPromptSubmit", body("UserPromptSubmit", { prompt }));
+    await post("/hook/v1/UserPromptSubmit", body("UserPromptSubmit", { prompt: 7 }));
+    await post("/hook/v1/PreToolUse", body("PreToolUse", { prompt }));
+    await settle();
+    expect(applied).toHaveLength(3);
+    expect(applied[0]?.promptSha256).toBe(
+      createHash("sha256").update(prompt, "utf8").digest("hex"),
+    );
+    expect(applied[1]?.promptSha256).toBeUndefined();
+    expect(applied[2]?.promptSha256).toBeUndefined();
+    expect(JSON.stringify(applied)).not.toContain("hello");
   });
 
   it("parses any content type (or none) as JSON", async () => {
@@ -537,11 +555,26 @@ describe("hook ingress through the roster (whitelist end to end)", () => {
       last_assistant_message: "secret text",
     });
     const stored = JSON.parse(getMeta(api.db, CENSUS_META_KEY) ?? "{}");
-    expect(stored).toEqual({
-      SessionStart: ["cwd", "hook_event_name", "model", "session_id", "source"],
-      Stop: ["cwd", "hook_event_name", "last_assistant_message", "session_id"],
+    const names = (event: string) => Object.keys(stored.events[event]);
+    expect(stored.v).toBe(2);
+    expect(names("SessionStart")).toEqual([
+      "cwd",
+      "hook_event_name",
+      "model",
+      "session_id",
+      "source",
+    ]);
+    expect(names("Stop")).toEqual([
+      "cwd",
+      "hook_event_name",
+      "last_assistant_message",
+      "session_id",
+    ]);
+    expect(Object.values(stored.events.Stop).every((at) => typeof at === "number")).toBe(true);
+    expect(new HookCensus(api.db).toJSON()).toEqual({
+      SessionStart: names("SessionStart"),
+      Stop: names("Stop"),
     });
-    expect(new HookCensus(api.db).toJSON()).toEqual(stored);
     expect(JSON.stringify(stored)).not.toContain("secret text");
   });
 

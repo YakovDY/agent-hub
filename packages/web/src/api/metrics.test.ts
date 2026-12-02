@@ -20,6 +20,7 @@ const WEEKLY = {
   waits: { count: 0, medianMs: null, p90Ms: null, censored: 0, byWaitingFor: [] },
   load: { hourly: [], summary: { cpuSelfPctMaxHour: 0, cpuTotalPctMaxHour: 0, rssMaxBytes: 0 } },
   reconciles: [],
+  answers: { hub: 0, elsewhere: 0, hubSharePct: null, byKind: [] },
 };
 
 function stubFetch(status: number, body: unknown) {

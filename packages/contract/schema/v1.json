@@ -7839,6 +7839,59 @@
               "durationMs"
             ]
           }
+        },
+        "answers": {
+          "type": "object",
+          "properties": {
+            "hub": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "elsewhere": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "hubSharePct": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "byKind": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "hub": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "elsewhere": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "kind",
+                  "hub",
+                  "elsewhere"
+                ]
+              }
+            }
+          },
+          "required": [
+            "hub",
+            "elsewhere",
+            "hubSharePct",
+            "byKind"
+          ]
         }
       },
       "required": [
@@ -7848,7 +7901,8 @@
         "freshness",
         "waits",
         "load",
-        "reconciles"
+        "reconciles",
+        "answers"
       ]
     }
   }

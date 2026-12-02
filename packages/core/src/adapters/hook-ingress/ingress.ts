@@ -130,6 +130,11 @@ export function buildHookIngress(options: HookIngressOptions): FastifyInstance {
     if (share) signal.share = share;
     const subagent = subagentFieldsOf(body);
     if (subagent) signal.subagent = subagent;
+    // AD-46: only the SHA-256 of the prompt leaves this handler, to tell hub answers from
+    // PhpStorm ones; the text itself is never kept (C9).
+    if (event === "UserPromptSubmit" && typeof body.prompt === "string") {
+      signal.promptSha256 = createHash("sha256").update(body.prompt, "utf8").digest("hex");
+    }
     pending.set(request, {
       signal,
       payload: options.recorder ? redactPayload(body, meta, share) : null,

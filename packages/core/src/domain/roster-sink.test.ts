@@ -102,10 +102,19 @@ describe("roster sink: hook changes", () => {
       waiting_for: "permission_prompt",
       last_hook_at: T0 + 10,
     });
-    expect(JSON.parse(getMeta(db, CENSUS_META_KEY) ?? "{}")).toEqual({
-      PermissionRequest: ["cwd", "hook_event_name", "session_id"],
-      SessionStart: ["cwd", "hook_event_name", "session_id", "source"],
-    });
+    const stored = JSON.parse(getMeta(db, CENSUS_META_KEY) ?? "{}");
+    expect(stored.v).toBe(2);
+    expect(Object.keys(stored.events.PermissionRequest)).toEqual([
+      "cwd",
+      "hook_event_name",
+      "session_id",
+    ]);
+    expect(Object.keys(stored.events.SessionStart)).toEqual([
+      "cwd",
+      "hook_event_name",
+      "session_id",
+      "source",
+    ]);
     expect(events.map((e) => e.type)).toEqual([
       "session.added",
       "health.updated",
@@ -220,6 +229,31 @@ describe("roster sink: metrics (origins and waits)", () => {
         "SELECT started_at, ended_at, origin, detail, censored FROM metric_events WHERE name = 'session.wait'",
       )
       .all();
+
+  it("a prompt hook of a session the roster does not know counts no answer", () => {
+    sink.roster = new Roster({
+      roots: () => [{ projectId: "prj_A", rootPath: "/w/a" }],
+      isAlive: () => false,
+      hookGraceMs: 1000,
+      rosterWindowMs: 48 * 3_600_000,
+      membership: new Membership({ realpath: (path) => path }),
+    });
+    const meta = { hook_event_name: "UserPromptSubmit", session_id: S1, cwd: "/w/a" };
+    const changes = applyAndCommit(sink, {
+      kind: "hook",
+      event: "UserPromptSubmit",
+      meta,
+      fields: Object.keys(meta),
+      pid: 4242,
+      at: { wall: T0, mono: 1000 },
+      promptSha256: "a".repeat(64),
+    });
+    expect(changes.some((c) => c.kind === "hookSeen")).toBe(true);
+    expect(sink.roster.entry(S1)).toBeUndefined();
+    expect(
+      db.prepare("SELECT count(*) AS n FROM metric_events WHERE name LIKE 'answer.%'").get(),
+    ).toEqual({ n: 0 });
+  });
 
   it("hook changes count from the ingress receive time", () => {
     hook("SessionStart", 0);
