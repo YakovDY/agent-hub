@@ -112,6 +112,51 @@ export function reopensOnHook(state: SubagentState, endReason: SubagentEndReason
   return state === "finished" && endReason !== "stopped";
 }
 
+/** The thresholds the pure rules read; the config's `watchdog*` keys (AD-65). */
+export interface WatchdogConfig {
+  /** Off: subagents are still tracked, but never marked silent or flagged. */
+  enabled: boolean;
+  /** Silence from the last sign of life that turns a subagent `silent`. */
+  silentMs: number;
+  /** Silence from the last sign of life that flags it `flagged_stuck`. */
+  flagMs: number;
+  /** One tool call open this long (wall) sets `longRunning` (informational). */
+  longRunningMs: number;
+  /** CPU ms of a tool's processes per sample that count as a sign of life. */
+  cpuLifeMs: number;
+}
+
+export const DEFAULT_WATCHDOG_CONFIG: WatchdogConfig = {
+  enabled: true,
+  silentMs: 360_000,
+  flagMs: 540_000,
+  longRunningMs: 3_600_000,
+  cpuLifeMs: 50,
+};
+
+/**
+ * The state a subagent that is not paused should be in after `sinceSignMs` of silence (measured
+ * on the monotonic clock from the last sign of life). Disabled is never silent. A flag needs
+ * `flagMs` of silence from the last sign: elapsed time inside a tool alone never counts (AD-65).
+ * `status_asked` (story 4.3) counts as silent for this rule.
+ */
+export function silenceTarget(
+  state: SubagentState,
+  sinceSignMs: number,
+  config: Pick<WatchdogConfig, "enabled" | "silentMs" | "flagMs">,
+): SubagentState {
+  if (state === "finished") return "finished";
+  if (!config.enabled) return "running";
+  if (sinceSignMs >= config.flagMs) return "flagged_stuck";
+  if (sinceSignMs >= config.silentMs) return state === "status_asked" ? state : "silent";
+  return "running";
+}
+
+/** The flag's reason: a tool call is open (the flag names the tool) or nothing is. */
+export function flagReasonOf(toolOpen: boolean): "tool_no_cpu" | "no_output" {
+  return toolOpen ? "tool_no_cpu" : "no_output";
+}
+
 /** `Session.subagentCounts` from the states of one session's subagents. */
 export function countsOf(states: Iterable<SubagentState>): SubagentCounts {
   const counts: SubagentCounts = { running: 0, silent: 0, flagged: 0 };
