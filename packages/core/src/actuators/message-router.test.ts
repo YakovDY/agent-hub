@@ -3,9 +3,10 @@
  * (linked idle, linked working/waiting, unlinked), plugin, none (terminal, background, hub)
  * and not live, and the routing of sendMessage, interrupt and stop.
  */
+import type { SteerCapabilities } from "@agent-hub/contract";
 import { describe, expect, it } from "vitest";
 import type { SessionRecord } from "../store/sessions.ts";
-import { type HostView, route, steerOf } from "./message-router.ts";
+import { type HostView, type PluginRoute, route, steerOf } from "./message-router.ts";
 
 type Input = Pick<SessionRecord, "live" | "holder" | "origin" | "state">;
 
@@ -176,5 +177,128 @@ describe("message router: route", () => {
       status: 502,
       code: "channel_failed",
     });
+  });
+});
+
+describe("message router: plugin rows (E02 story 5)", () => {
+  const ALL = ["interrupt", "send_message", "answer_tool", "activity", "release"];
+  const ok = (actions: string[] = ALL): PluginRoute => ({ state: "ok", actions });
+  const plugin = (state: Input["state"] = "idle") =>
+    s({ holder: "plugin", origin: "plugin", state });
+
+  it.each([
+    [
+      "listed, idle",
+      plugin(),
+      ok(),
+      { message: true, interrupt: false, continue: false, stop: false, reason: null },
+    ],
+    [
+      "listed, working",
+      plugin("working"),
+      ok(),
+      { message: true, interrupt: true, continue: false, stop: false, reason: null },
+    ],
+    [
+      "listed, waiting",
+      plugin("waiting"),
+      ok(),
+      { message: true, interrupt: true, continue: false, stop: false, reason: null },
+    ],
+    [
+      "interrupt only, working",
+      plugin("working"),
+      ok(["interrupt"]),
+      { ...NONE, interrupt: true, reason: "plugin_route_missing" },
+    ],
+    [
+      "send_message only, working",
+      plugin("working"),
+      ok(["send_message"]),
+      { ...NONE, message: true, reason: null },
+    ],
+    [
+      "capabilities pending",
+      plugin("working"),
+      { state: "pending", actions: [] },
+      { ...NONE, reason: "plugin_route_missing" },
+    ],
+    [
+      "entry without control",
+      plugin("working"),
+      { state: "missing", actions: [] },
+      { ...NONE, reason: "plugin_route_missing" },
+    ],
+    ["no route known", plugin("working"), undefined, { ...NONE, reason: "plugin_route_missing" }],
+    [
+      "capabilities failed",
+      plugin("working"),
+      { state: "failing", actions: [] },
+      { ...NONE, reason: "plugin_route_failing" },
+    ],
+  ] as Array<[string, Input, PluginRoute | undefined, SteerCapabilities]>)(
+    "%s",
+    (_name, record, plug, steer) => {
+      expect(steerOf(record, undefined, true, plug)).toEqual(steer);
+    },
+  );
+
+  it("a route given for a session the plugin does not hold changes nothing", () => {
+    expect(steerOf(s({}), undefined, false, ok())).toEqual({ ...NONE, reason: "terminal_session" });
+    expect(steerOf(s({ origin: "background" }), undefined, false, ok()).reason).toBe(
+      "background_session",
+    );
+  });
+
+  it("routes listed actions to the plugin channel", () => {
+    expect(route("sendMessage", plugin(), undefined, ok())).toEqual({
+      ok: true,
+      channel: "plugin",
+    });
+    expect(route("interrupt", plugin("working"), undefined, ok())).toEqual({
+      ok: true,
+      channel: "plugin",
+    });
+    expect(route("interrupt", plugin("waiting"), undefined, ok())).toEqual({
+      ok: true,
+      channel: "plugin",
+    });
+  });
+
+  it("refuses an idle plugin interrupt with session_not_working before any call", () => {
+    expect(route("interrupt", plugin(), undefined, ok())).toMatchObject({
+      ok: false,
+      status: 409,
+      code: "session_not_working",
+    });
+  });
+
+  it("answers unsupported with the plugin reason when the route offers no such action", () => {
+    const cases: Array<[Input, PluginRoute | undefined, "sendMessage" | "interrupt", string]> = [
+      [plugin(), ok(["interrupt"]), "sendMessage", "plugin_route_missing"],
+      [plugin("working"), ok(["send_message"]), "interrupt", "plugin_route_missing"],
+      [plugin(), { state: "pending", actions: [] }, "sendMessage", "plugin_route_missing"],
+      [plugin(), undefined, "sendMessage", "plugin_route_missing"],
+      [plugin("working"), { state: "failing", actions: [] }, "sendMessage", "plugin_route_failing"],
+      [plugin("working"), { state: "failing", actions: [] }, "interrupt", "plugin_route_failing"],
+    ];
+    for (const [record, plug, command, reason] of cases) {
+      expect(route(command, record, undefined, plug)).toEqual({
+        ok: false,
+        status: 422,
+        code: "unsupported",
+        message: expect.any(String),
+        details: { reason },
+      });
+    }
+  });
+
+  it("never stops a plugin session and never routes a not-live one", () => {
+    expect(route("stop", plugin("working"), undefined, ok())).toMatchObject({
+      code: "not_hub_held",
+    });
+    expect(
+      route("sendMessage", s({ live: false, state: "asleep", origin: "plugin" }), undefined, ok()),
+    ).toMatchObject({ status: 409, code: "session_not_live" });
   });
 });

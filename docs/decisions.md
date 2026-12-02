@@ -2,6 +2,16 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-02 — Steer PhpStorm sessions through the plugin: build-time calls (E02 story 5)
+
+- **Route state travels in the registry signal.** `RegistrySignal.routes` lists, per admitted entry, `{pid, sessionId, state: ok|pending|failing|missing, actions}` (actions only when `ok`; absent = every entry `missing`); `entries` is unchanged. A signal is emitted when health or any route's state or actions change after a `capabilities` result. The roster finds a session's route by the `registryHolds` rule (pid when known, else `sessionId`), so holder and route never disagree. `pending` counts as `missing` (`plugin_route_missing`); `failing` is `plugin_route_failing`.
+- **Every send re-checks the backend's last `capabilities`** in the adapter (`SwttchRegistry.send`); an unlisted action makes no call. A refused or timed-out call re-runs `capabilities` for that backend, awaited, before the command answers 502 `channel_failed` with `details.reason: plugin_route_failing` (the matrix rule for refused and timeout alike); when that re-run fails, health and `steer` already show the failure, and when it answers (a slow route) they stay `ok`; any other non-2xx is a plain 502 with no recheck.
+- **404 "holds no process"** awaits `registry.rescan()`: the session no longer plugin-held gives 409 `session_not_live`, still held gives 502 `channel_failed`. 409 from the route is `channel_busy`.
+- **Body.** `{sessionId: <the entry's own sessionId>, action: "send_message", text, messageUuid}` or `{sessionId, action: "interrupt"}`; `text` is exactly the user's text, `messageUuid` is a fresh `randomUUID()` per message, `messageId` of the response is `msg_<ULID>` (`null` for an interrupt). Timeout 5 s, `redirect: "error"`.
+- **Accepted = HTTP 2xx.** State keeps following hooks and the poll; the hub never calls `activity` or `await_turn_end` (the route's `activity` lags, spike d). `interrupt` is published only while the session is `working`/`waiting`.
+- **No composer when nothing can be sent.** The panel renders no textarea or Send in mode `none`, Interrupt/Stop only when enabled (or, disabled, when the composer is writable, to keep the row stable), and always the reason.
+- Amends the E01 story 8 line below: "No other action, route or method is called in E01" still holds for E01; E02 story 5 adds `send_message` and `interrupt` as above.
+
 ## 2026-12-02 — Agents share artifacts for review: build-time calls (E02 story 6)
 
 - **Confinement on every read.** A share path (absolute, or relative to the session record's realpathed `cwd`) is `realpath`ed and accepted only as a regular file under the session's own project root and ≤ `artifactMaxBytes` (20 MiB). The file is then opened by its realpath with `O_NOFOLLOW | O_NONBLOCK` and must still resolve to the same inode afterwards, so a swap between check and open is refused. A path that does not exist is classified by the realpath of its nearest existing ancestor: outside the root → `path_outside_project`, inside → `not_found`. Refusals log `artifact_refused {code, sessionId, toolUseId}` only.
@@ -156,7 +166,7 @@ The SDK's `summary` can fall back to a prompt, so a history title may contain se
 
 ## 2026-12-01 — Plugin enhancer: build-time calls (E01 story 8)
 
-- **The `capabilities` request body is `{"sessionId": <an admitted entry's sessionId>, "action": "capabilities"}`**, sent as `POST http://127.0.0.1:<control.port>/internal/session-control` with header `x-ccg-token`, timeout 2 s. Swttch 0.39.1 answers `capabilities` before it looks at `sessionId`; the plugin's own forwarder always sends one, so the hub does too. No other action, route or method is called in E01. Settles the arch-epic's deferred item.
+- **The `capabilities` request body is `{"sessionId": <an admitted entry's sessionId>, "action": "capabilities"}`**, sent as `POST http://127.0.0.1:<control.port>/internal/session-control` with header `x-ccg-token`, timeout 2 s. Swttch 0.39.1 answers `capabilities` before it looks at `sessionId`; the plugin's own forwarder always sends one, so the hub does too. No other action, route or method is called in E01 (E02 story 5 adds `send_message` and `interrupt`: see the 2026-12-02 entry "Steer PhpStorm sessions through the plugin"). Settles the arch-epic's deferred item.
 - **OQ-E01-5: Swttch 0.39.1 reports no version.** Its reply is `{"ok":true,"actions":[...]}`. `meta.swttch_capabilities` stores `{"backends":[{"ownerPid","actions","version","checkedAt"}]}` with `version: null`, and doctor (story 1.11) shows "unknown". A later version that sends `version` is kept.
 - **One call per backend, keyed by owner PID, port and token hash** (in adapter memory). A failed backend is asked again after 30 s or at once when its port or token changes. A pending first call does not count as failing.
 - **The registry signal carries the full state on every scan** (admitted entries without `workingDir` or token, plus `health.swttch`); the reducer is idempotent. An entry counts only while its CLI and owner PIDs are alive.

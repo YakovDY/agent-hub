@@ -154,6 +154,8 @@ function setup(options: { enabled?: boolean; roots?: string[] } = {}) {
   const logLines: string[] = [];
   const dead = new Set<number>();
   let reply: Reply = { status: 200, body: JSON.stringify({ ok: true, actions: ACTIONS }) };
+  /** The answer to `send_message` / `interrupt` (E02 story 5). */
+  let controlReply: Reply = { status: 200, body: JSON.stringify({ ok: true }) };
   const roots = (options.roots ?? [ROOT]).map((rootPath, i) => ({
     projectId: `prj_${i}`,
     rootPath,
@@ -175,7 +177,8 @@ function setup(options: { enabled?: boolean; roots?: string[] } = {}) {
         token: headers.get("x-ccg-token"),
         body: String(init.body),
       });
-      const current = reply;
+      const action = (JSON.parse(String(init.body)) as { action?: string }).action;
+      const current = action === "capabilities" ? reply : controlReply;
       if (current === "refused") throw new TypeError("fetch failed");
       if (current === "timeout") throw new DOMException("timed out", "TimeoutError");
       return new Response(current.body, { status: current.status });
@@ -196,6 +199,9 @@ function setup(options: { enabled?: boolean; roots?: string[] } = {}) {
     registry,
     setReply(next: Reply) {
       reply = next;
+    },
+    setControlReply(next: Reply) {
+      controlReply = next;
     },
     last(): RegistrySignal {
       const signal = signals.at(-1);
@@ -615,5 +621,215 @@ describe("swttch registry adapter", () => {
     await h.registry.rescan();
     expect(h.stored.at(-1)).toEqual([]);
     expect(h.last()).toMatchObject({ entries: [], swttch: "absent" });
+  });
+});
+
+describe("swttch registry: control route (E02 story 5)", () => {
+  const send = (text = "hi") => ({ action: "send_message", text, messageUuid: "uuid-1" }) as const;
+  const controlCalls = (h: ReturnType<typeof setup>) =>
+    h.calls.filter((c) => JSON.parse(c.body).action !== "capabilities");
+
+  it("signals carry each entry's route: pending, then ok with the listed actions", async () => {
+    const h = setup();
+    h.fs.files.set("4242.json", entryText());
+    h.fs.files.set("4343.json", entryText({ pid: 4343, sessionId: S2, control: undefined }));
+    const first = await h.registry.rescan();
+    expect(first.routes).toEqual([
+      { pid: 4242, sessionId: S1, state: "pending", actions: [] },
+      { pid: 4343, sessionId: S2, state: "missing", actions: [] },
+    ]);
+    const count = h.signals.length;
+    await flush();
+    // Health stays `failing` (an entry without control), but the route changed: a new signal.
+    expect(h.signals).toHaveLength(count + 1);
+    expect(h.last().routes).toEqual([
+      { pid: 4242, sessionId: S1, state: "ok", actions: ACTIONS },
+      { pid: 4343, sessionId: S2, state: "missing", actions: [] },
+    ]);
+    expect(h.last().entries).toEqual([
+      { pid: 4242, sessionId: S1, ownerPid: OWNER },
+      { pid: 4343, sessionId: S2, ownerPid: OWNER },
+    ]);
+  });
+
+  it("a failed capabilities call makes the route failing", async () => {
+    const h = setup();
+    h.setReply({ status: 500, body: "{}" });
+    h.fs.files.set("4242.json", entryText());
+    await h.registry.rescan();
+    await flush();
+    expect(h.last()).toMatchObject({
+      swttch: "failing",
+      routes: [{ pid: 4242, sessionId: S1, state: "failing", actions: [] }],
+    });
+  });
+
+  it("send: a listed action posts the exact body with the entry's sessionId and the token", async () => {
+    const h = setup();
+    h.fs.files.set("4242.json", entryText());
+    await h.registry.rescan();
+    await flush();
+    const text = 'Привіт 👋\nрядок "два"';
+    // Found by PID (the roster's rule when the PID is known), whatever sessionId is asked.
+    expect(await h.registry.send({ sessionId: "other", pid: 4242 }, send(text))).toEqual({
+      ok: true,
+    });
+    // Found by sessionId while the PID is unknown.
+    expect(await h.registry.send({ sessionId: S1, pid: null }, { action: "interrupt" })).toEqual({
+      ok: true,
+    });
+    expect(controlCalls(h)).toEqual([
+      {
+        url: "http://127.0.0.1:51234/internal/session-control",
+        method: "POST",
+        token: TOKEN,
+        body: JSON.stringify({
+          sessionId: S1,
+          action: "send_message",
+          text,
+          messageUuid: "uuid-1",
+        }),
+      },
+      {
+        url: "http://127.0.0.1:51234/internal/session-control",
+        method: "POST",
+        token: TOKEN,
+        body: JSON.stringify({ sessionId: S1, action: "interrupt" }),
+      },
+    ]);
+    expect(JSON.parse(controlCalls(h)[0]?.body ?? "{}").text).toBe(text);
+    const logged = h.logLines.filter((l) => l.includes('"swttch_control"'));
+    expect(logged).toHaveLength(2);
+    expect(JSON.parse(logged[0] ?? "{}")).toMatchObject({
+      event: "swttch_control",
+      action: "send_message",
+      outcome: "accepted",
+    });
+    const outside = JSON.stringify([h.signals, h.stored, h.logLines]);
+    expect(outside).not.toContain(TOKEN);
+    expect(outside).not.toContain("Привіт");
+  });
+
+  it("send makes no call when the action is not listed, capabilities is pending or failed, or nothing holds", async () => {
+    const h = setup();
+    h.setReply({ status: 200, body: JSON.stringify({ ok: true, actions: ["interrupt"] }) });
+    h.fs.files.set("4242.json", entryText());
+    // Pending: the capabilities answer has not arrived yet.
+    await h.registry.rescan();
+    expect(await h.registry.send({ sessionId: S1, pid: 4242 }, { action: "interrupt" })).toEqual({
+      ok: false,
+      kind: "missing",
+    });
+    await flush();
+    expect(await h.registry.send({ sessionId: S1, pid: 4242 }, send())).toEqual({
+      ok: false,
+      kind: "missing",
+    });
+    // An unknown PID or session id.
+    expect(await h.registry.send({ sessionId: S1, pid: 9999 }, { action: "interrupt" })).toEqual({
+      ok: false,
+      kind: "missing",
+    });
+    expect(await h.registry.send({ sessionId: S2, pid: null }, { action: "interrupt" })).toEqual({
+      ok: false,
+      kind: "missing",
+    });
+    expect(controlCalls(h)).toEqual([]);
+
+    // No control in the entry.
+    const bare = setup();
+    bare.fs.files.set("4242.json", entryText({ control: undefined }));
+    await bare.registry.rescan();
+    await flush();
+    expect(await bare.registry.send({ sessionId: S1, pid: 4242 }, send())).toEqual({
+      ok: false,
+      kind: "missing",
+    });
+
+    // Failed capabilities.
+    const failed = setup();
+    failed.setReply("refused");
+    failed.fs.files.set("4242.json", entryText());
+    await failed.registry.rescan();
+    await flush();
+    expect(await failed.registry.send({ sessionId: S1, pid: 4242 }, send())).toEqual({
+      ok: false,
+      kind: "failing",
+    });
+    expect(controlCalls(bare)).toEqual([]);
+    expect(controlCalls(failed)).toEqual([]);
+  });
+
+  it("a refused or timed-out send re-runs capabilities before it answers; failing follows", async () => {
+    for (const failure of ["refused", "timeout"] as const) {
+      const h = setup();
+      h.fs.files.set("4242.json", entryText());
+      await h.registry.rescan();
+      await flush();
+      expect(h.calls).toHaveLength(1);
+      h.setControlReply(failure);
+      h.setReply(failure);
+      expect(await h.registry.send({ sessionId: S1, pid: 4242 }, send())).toEqual({
+        ok: false,
+        kind: failure,
+      });
+      // The capabilities call ran and its result was applied before `send` resolved.
+      expect(h.calls.map((c) => JSON.parse(c.body).action)).toEqual([
+        "capabilities",
+        "send_message",
+        "capabilities",
+      ]);
+      expect(h.last()).toMatchObject({
+        swttch: "failing",
+        routes: [{ pid: 4242, state: "failing" }],
+      });
+      // Now failing: the next send makes no call.
+      expect(await h.registry.send({ sessionId: S1, pid: 4242 }, send())).toEqual({
+        ok: false,
+        kind: "failing",
+      });
+      expect(h.calls).toHaveLength(3);
+    }
+  });
+
+  it("busy, not holding and other statuses answer without a recheck", async () => {
+    const h = setup();
+    h.fs.files.set("4242.json", entryText());
+    await h.registry.rescan();
+    await flush();
+    for (const [status, kind] of [
+      [409, "busy"],
+      [404, "not_holding"],
+      [500, "status"],
+    ] as const) {
+      h.setControlReply({ status, body: "{}" });
+      expect(await h.registry.send({ sessionId: S1, pid: 4242 }, send())).toEqual({
+        ok: false,
+        kind,
+        status,
+      });
+    }
+    expect(h.calls.filter((c) => JSON.parse(c.body).action === "capabilities")).toHaveLength(1);
+    expect(h.last().swttch).toBe("ok");
+    const lines = h.logLines.filter((l) => l.includes('"swttch_control"'));
+    expect(lines.map((l) => JSON.parse(l))).toEqual([
+      expect.objectContaining({ action: "send_message", outcome: "busy", status: 409 }),
+      expect.objectContaining({ action: "send_message", outcome: "not_holding", status: 404 }),
+      expect.objectContaining({ action: "send_message", outcome: "status", status: 500 }),
+    ]);
+  });
+
+  it("only capabilities, send_message and interrupt are ever called", async () => {
+    const h = setup();
+    h.fs.files.set("4242.json", entryText());
+    await h.registry.rescan();
+    await flush();
+    await h.registry.send({ sessionId: S1, pid: 4242 }, send());
+    await h.registry.send({ sessionId: S1, pid: 4242 }, { action: "interrupt" });
+    expect([...new Set(h.calls.map((c) => JSON.parse(c.body).action))].sort()).toEqual([
+      "capabilities",
+      "interrupt",
+      "send_message",
+    ]);
   });
 });

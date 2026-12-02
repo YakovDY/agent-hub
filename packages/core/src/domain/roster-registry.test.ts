@@ -9,7 +9,7 @@ import type { AgentRow } from "../adapters/agents-poller/row.ts";
 import type { HookEventName } from "../adapters/hook-ingress/meta.ts";
 import { Membership } from "./membership.ts";
 import { type Change, Roster } from "./roster.ts";
-import type { RegistryEntry, RegistrySignal } from "./signals.ts";
+import type { RegistryEntry, RegistryRoute, RegistrySignal } from "./signals.ts";
 
 const HOUR = 3_600_000;
 const T0 = Date.parse("2026-12-01T10:00:00.000Z");
@@ -57,10 +57,15 @@ function setup() {
       advance(200);
       return roster.apply(signal);
     },
-    registry(entries: RegistryEntry[], swttch: RegistrySignal["swttch"] = "ok"): Change[] {
+    registry(
+      entries: RegistryEntry[],
+      swttch: RegistrySignal["swttch"] = "ok",
+      routes?: RegistryRoute[],
+    ): Change[] {
       const changes = roster.apply({
         kind: "registry",
         entries,
+        ...(routes ? { routes } : {}),
         swttch,
         at: { wall: clock.wall, mono: clock.mono },
       });
@@ -227,5 +232,81 @@ describe("roster: registry holder and origin", () => {
     h.registry([], "failing");
     h.poll([h.row()]);
     expect(h.roster.health).toMatchObject({ agentsPoll: "ok", swttch: "failing" });
+  });
+});
+
+describe("roster: plugin route steer (E02 story 5)", () => {
+  const ACTIONS = ["interrupt", "send_message", "activity"];
+  const route = (
+    state: RegistryRoute["state"],
+    pid = PID,
+    sessionId = S1,
+    actions: string[] = state === "ok" ? ACTIONS : [],
+  ): RegistryRoute => ({ pid, sessionId, state, actions });
+
+  it("steer follows the route state with one session.updated per change", () => {
+    const h = setup();
+    h.registry([entryOf(PID, S1)], "ok", [route("pending")]);
+    h.poll([h.row()]);
+    expect(h.roster.wireSession(S1)?.steer).toEqual({
+      message: false,
+      interrupt: false,
+      continue: false,
+      stop: false,
+      reason: "plugin_route_missing",
+    });
+
+    const ok = sessionChanges(h.registry([entryOf(PID, S1)], "ok", [route("ok")]));
+    expect(ok.map((c) => [c.event, c.session.steer])).toEqual([
+      ["updated", { message: true, interrupt: false, continue: false, stop: false, reason: null }],
+    ]);
+    // The same routes again change nothing.
+    expect(h.registry([entryOf(PID, S1)], "ok", [route("ok")])).toEqual([]);
+
+    const failing = sessionChanges(h.registry([entryOf(PID, S1)], "failing", [route("failing")]));
+    expect(failing.map((c) => [c.event, c.session.steer.reason, c.session.steer.message])).toEqual([
+      ["updated", "plugin_route_failing", false],
+    ]);
+
+    // Routes absent: every entry's route is missing.
+    const missing = sessionChanges(h.registry([entryOf(PID, S1)], "ok"));
+    expect(missing.map((c) => c.session.steer.reason)).toEqual(["plugin_route_missing"]);
+    expect(h.roster.pluginRoute(S1)).toBeUndefined();
+  });
+
+  it("interrupt is offered only while the session works and the route lists it", () => {
+    const h = setup();
+    h.registry([entryOf(PID, S1)], "ok", [route("ok")]);
+    h.poll([h.row()]);
+    expect(h.roster.wireSession(S1)?.steer.interrupt).toBe(false);
+    h.hook("UserPromptSubmit", PID);
+    expect(h.record().state).toBe("working");
+    expect(h.roster.wireSession(S1)?.steer).toMatchObject({ message: true, interrupt: true });
+    h.registry([entryOf(PID, S1)], "ok", [route("ok", PID, S1, ["send_message"])]);
+    expect(h.roster.wireSession(S1)?.steer).toMatchObject({ message: true, interrupt: false });
+  });
+
+  it("the route is found by the session's PID, else by its sessionId (the holder rule)", () => {
+    const h = setup();
+    // A route for the same sessionId but another PID does not apply to a session with a PID.
+    h.registry([entryOf(PID, S1)], "ok", [route("ok", PID2, S1), route("failing", PID, "x")]);
+    h.poll([h.row()]);
+    expect(h.record().holder).toBe("plugin");
+    expect(h.roster.pluginRoute(S1)).toEqual({ state: "failing", actions: [] });
+
+    const noPid = setup();
+    noPid.hook("SessionStart", null, S2);
+    noPid.registry([entryOf(PID2, S2)], "ok", [route("ok", PID2, S2)]);
+    expect(noPid.record(S2)).toMatchObject({ pid: null, holder: "plugin" });
+    expect(noPid.roster.pluginRoute(S2)).toEqual({ state: "ok", actions: ACTIONS });
+    expect(noPid.roster.wireSession(S2)?.steer.message).toBe(true);
+  });
+
+  it("sessions the plugin does not hold ignore routes", () => {
+    const h = setup();
+    h.poll([h.row({ kind: "background", id: "bg1" })]);
+    h.registry([entryOf(PID, S1)], "ok", [route("ok")]);
+    expect(h.roster.pluginRoute(S1)).toBeUndefined();
+    expect(h.roster.wireSession(S1)?.steer.reason).toBe("background_session");
   });
 });
