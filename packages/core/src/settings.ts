@@ -37,6 +37,10 @@ export interface HomePaths {
   db: string;
   logs: string;
   backup: string;
+  /** Session-host sockets `<sessionId>.sock` (dir 0700, AD-39). */
+  hosts: string;
+  /** Token a core presents in its `hello` to a session host (0600, AD-44). */
+  hostToken: string;
 }
 
 export function expandHome(path: string): string {
@@ -77,5 +81,7 @@ export function homePaths(home: string): HomePaths {
     db: join(home, "hub.db"),
     logs: join(home, "logs"),
     backup: join(home, "backup"),
+    hosts: join(home, "hosts"),
+    hostToken: join(home, "host.token"),
   };
 }

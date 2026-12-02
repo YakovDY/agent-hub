@@ -63,8 +63,147 @@ export function rejected(
   httpStatus: number,
   code: string,
   message: string,
+  details?: Record<string, unknown>,
 ): CommandOutcome & { body: CommandRejected } {
-  return { httpStatus, body: { commandId, status: "rejected", error: { code, message } } };
+  return {
+    httpStatus,
+    body: {
+      commandId,
+      status: "rejected",
+      error: details ? { code, message, details } : { code, message },
+    },
+  };
+}
+
+interface InFlight {
+  name: string;
+  bodyHash: string;
+  result: Promise<CommandOutcome>;
+}
+
+/** Async commands still running, by `commandId`, shared by every async command of one app. */
+const IN_FLIGHT = new WeakMap<FastifyInstance, Map<string, InFlight>>();
+
+function inFlightOf(app: FastifyInstance): Map<string, InFlight> {
+  let map = IN_FLIGHT.get(app);
+  if (!map) {
+    map = new Map();
+    IN_FLIGHT.set(app, map);
+  }
+  return map;
+}
+
+export interface AsyncCommandSpec<S extends z.ZodType<{ commandId: string }>> {
+  name: CommandName;
+  schema: S;
+  /** A per-route body limit (default: the API's 64 KiB). */
+  bodyLimit?: number;
+  /** Runs outside any transaction; its outcome (accepted or rejected) is persisted. */
+  run(
+    body: z.output<S>,
+    call: { deviceId: string | null; bodyHash: string },
+  ): Promise<CommandOutcome>;
+}
+
+/**
+ * Registers an asynchronous, persisted command (E02: launch, message, interrupt, stop).
+ * Idempotency by `commandId` (AD-11): a stored answer (same name and body within 24 h) is
+ * returned again, else 409 `command_id_reused`; a repeat while the first still runs awaits the
+ * same result (another body: 409). The outcome is stored in its own transaction after the
+ * run; no transaction is held across an await.
+ */
+export function registerAsyncCommand<S extends z.ZodType<{ commandId: string }>>(
+  app: FastifyInstance,
+  ctx: ApiContext,
+  spec: AsyncCommandSpec<S>,
+): void {
+  const { auth, db, log } = ctx;
+  const inFlight = inFlightOf(app);
+  app.post(
+    `/api/v1/commands/${spec.name}`,
+    {
+      onRequest: requireToken(auth.tokens),
+      ...(spec.bodyLimit === undefined ? {} : { bodyLimit: spec.bodyLimit }),
+    },
+    async (request, reply) => {
+      const body = parseBody(spec.schema, request.body);
+      const { commandId } = body;
+      const bodyHash = commandBodyHash(spec.name, body);
+      const reused = (): CommandOutcome =>
+        rejected(
+          commandId,
+          409,
+          ErrorCodes.commandIdReused,
+          "This commandId was already used with another command or body.",
+        );
+
+      let outcome: CommandOutcome;
+      const stored = inTransaction(db, () => findCommand(db, commandId, auth.now()));
+      const running = inFlight.get(commandId);
+      if (stored) {
+        outcome =
+          stored.name !== spec.name || stored.bodyHash !== bodyHash
+            ? reused()
+            : { httpStatus: stored.httpStatus, body: stored.response as Record<string, unknown> };
+      } else if (running) {
+        outcome =
+          running.name !== spec.name || running.bodyHash !== bodyHash
+            ? reused()
+            : await running.result;
+      } else {
+        const entry = {
+          name: spec.name,
+          bodyHash,
+          result: spec
+            .run(body, { deviceId: request.deviceId, bodyHash })
+            .catch((error: unknown) => {
+              log.error("command_failed", {
+                name: spec.name,
+                commandId,
+                error: error instanceof Error ? error.name : "unknown",
+              });
+              return rejected(commandId, 500, ErrorCodes.internal, "Internal error.");
+            }),
+        };
+        inFlight.set(commandId, entry);
+        try {
+          outcome = await entry.result;
+          if (outcome.httpStatus !== 500) {
+            try {
+              inTransaction(db, () =>
+                insertCommand(db, {
+                  commandId,
+                  name: spec.name,
+                  bodyHash,
+                  httpStatus: outcome.httpStatus,
+                  response: outcome.body,
+                  deviceId: request.deviceId,
+                  createdAt: auth.now(),
+                }),
+              );
+            } catch (error) {
+              log.error("command_store_failed", {
+                name: spec.name,
+                commandId,
+                code: String((error as { code?: unknown }).code ?? "unknown"),
+              });
+            }
+          }
+        } finally {
+          inFlight.delete(commandId);
+        }
+        outcome.afterCommit?.();
+      }
+
+      log.info("command", {
+        name: spec.name,
+        commandId,
+        deviceId: request.deviceId,
+        status: outcome.httpStatus,
+      });
+      return reply.code(outcome.httpStatus).send(outcome.body);
+    },
+  );
 }
 
 /**

@@ -495,3 +495,39 @@ a.session-title {
 .metrics tr.total td {
   font-weight: 600;
 }
+
+/* Launch form and composer (E02 story 2). */
+.launch {
+  max-width: 560px;
+}
+
+textarea,
+select {
+  font: inherit;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--muted);
+  background: var(--bg);
+  color: var(--fg);
+}
+
+.composer {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+  position: sticky;
+  bottom: 0;
+  padding: 8px 0;
+  background: var(--bg);
+}
+
+.composer textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+}
+
+.composer-actions {
+  display: flex;
+  gap: 8px;
+}

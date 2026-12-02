@@ -1,7 +1,8 @@
-import type { ConversationItem } from "@agent-hub/contract";
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import type { ConversationItem, Session } from "@agent-hub/contract";
+import { type FormEvent, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { fetchConversation, fetchSubagentConversation } from "../api/conversation.ts";
+import { interruptSession, sendMessage, stopSession } from "../api/sessions.ts";
 import { events, useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { Markdown } from "../components/Markdown.tsx";
@@ -222,6 +223,124 @@ export function ConversationItems({
   );
 }
 
+const STEER_REASON_TEXT: Record<string, string> = {
+  not_live: "The session is not running",
+  terminal_session: "This session runs in a terminal; the hub cannot type into it",
+  background_session: "This is a background session; the hub cannot type into it",
+  plugin_route_missing: "The hub cannot message IDE plugin sessions yet",
+  plugin_route_failing: "The IDE plugin does not answer",
+  host_unreachable: "The hub cannot reach this session's host",
+};
+
+/** Why the controls are disabled, with the core's reason code. */
+export function steerReasonText(reason: string | null): string | null {
+  if (reason === null) return null;
+  return `${STEER_REASON_TEXT[reason] ?? "The hub cannot steer this session"} (${reason}).`;
+}
+
+const STEER_CODE_TEXT: Record<string, string> = {
+  session_not_live: "The session is not running",
+  session_not_working: "The session is not working",
+  channel_busy: "The session is not accepting input right now",
+  channel_failed: "The session's host did not answer",
+  unsupported: "The hub cannot steer this session",
+  not_hub_held: "No hub host holds this session",
+};
+
+/** What a failed steer command means to the user; the core's code is always shown. */
+export function steerFailureText(error: unknown): string {
+  if (error instanceof ApiError) {
+    return `${STEER_CODE_TEXT[error.code] ?? "The core refused this"} (${error.code}).`;
+  }
+  if (error instanceof NetworkError) return "The core is not reachable.";
+  return "Something went wrong.";
+}
+
+/**
+ * Composer, Interrupt and Stop for a roster session, enabled only as its `steer` says; when
+ * a control is disabled the panel shows `steer.reason` (arch-epic Web client additions).
+ */
+export function SteerControls({
+  session: target,
+  onSend,
+  onInterrupt,
+  onStop,
+}: {
+  session: Session;
+  onSend: (text: string) => Promise<unknown>;
+  onInterrupt: () => Promise<unknown>;
+  onStop: () => Promise<unknown>;
+}) {
+  const { steer } = target;
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const reason = steerReasonText(steer.reason);
+
+  async function run(action: () => Promise<unknown>, after?: () => void) {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+      after?.();
+    } catch (failure) {
+      setError(steerFailureText(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!steer.message || busy || text.trim().length === 0) return;
+    const sent = text;
+    void run(
+      () => onSend(sent),
+      () => setText(""),
+    );
+  }
+
+  return (
+    <form className="composer" onSubmit={submit} aria-label="Message the agent">
+      <textarea
+        rows={3}
+        value={text}
+        disabled={!steer.message}
+        placeholder={steer.message ? "Message the agent…" : undefined}
+        title={steer.message ? undefined : (reason ?? undefined)}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <div className="composer-actions">
+        <button type="submit" disabled={!steer.message || busy || text.trim().length === 0}>
+          Send
+        </button>
+        <button
+          type="button"
+          disabled={!steer.interrupt || busy}
+          title={steer.interrupt ? undefined : (reason ?? "The session is not working.")}
+          onClick={() => void run(onInterrupt)}
+        >
+          Interrupt
+        </button>
+        <button
+          type="button"
+          disabled={!steer.stop || busy}
+          title={steer.stop ? undefined : (reason ?? undefined)}
+          onClick={() => void run(onStop)}
+        >
+          Stop
+        </button>
+      </div>
+      {reason && !steer.message && <p className="muted small steer-reason">{reason}</p>}
+      {error && (
+        <p className="error small" role="alert">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}
+
 /**
  * `/sessions/:sessionId` (live, beside the sidebar) and `/sessions/:id/subagents/:agentId`
  * (read-only trace): the core's pages, then live items appended as they arrive.
@@ -292,6 +411,14 @@ export function ConversationPanel({
         loadingEarlier={state.loadingEarlier}
         onLoadEarlier={() => void store.loadEarlier()}
       />
+      {agentId === null && rosterSession && (
+        <SteerControls
+          session={rosterSession}
+          onSend={(text) => session.authed((token) => sendMessage(token, sessionId, text))}
+          onInterrupt={() => session.authed((token) => interruptSession(token, sessionId))}
+          onStop={() => session.authed((token) => stopSession(token, sessionId))}
+        />
+      )}
     </section>
   );
 }

@@ -40,6 +40,14 @@ function session(sessionId: string, projectId: string): Session {
     startedAt: null,
     lastActivityAt: T,
     endReason: null,
+    steer: {
+      message: false,
+      interrupt: false,
+      continue: false,
+      stop: false,
+      reason: "terminal_session",
+    },
+    warning: null,
   };
 }
 

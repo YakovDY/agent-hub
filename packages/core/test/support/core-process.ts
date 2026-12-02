@@ -18,6 +18,8 @@ export interface CoreProcess {
 export interface StartCoreOptions {
   /** `AGENT_HUB_DEV=1` (debug routes, logs mirrored to stderr); default off. */
   dev?: boolean;
+  /** Extra environment for the core (e.g. variables of a parent Claude Code session). */
+  env?: Record<string, string>;
 }
 
 export function startCore(
@@ -31,6 +33,7 @@ export function startCore(
       AGENT_HUB_HOME: home,
       AGENT_HUB_PORT_OFFSET: String(offset),
       AGENT_HUB_DEV: options.dev ? "1" : "",
+      ...options.env,
     },
     stdio: ["ignore", "ignore", "pipe"],
   });

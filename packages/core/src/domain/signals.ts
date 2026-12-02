@@ -4,6 +4,7 @@
  * `registry`, story 1.7 `reconcile`; story 1.9 added `sweep` and `historyHealth`.
  */
 import type { Health } from "@agent-hub/contract";
+import type { ExitingFrame, ReadyFrame, StateFrame, TurnFrame } from "@agent-hub/contract/host";
 import type { AgentRow } from "../adapters/agents-poller/row.ts";
 import type { HookEventName, HookMeta } from "../adapters/hook-ingress/meta.ts";
 
@@ -116,7 +117,28 @@ export interface HistoryHealthSignal {
   at: Stamp;
 }
 
+/**
+ * A session host's link went down (E02 AD-43): `hostAlive` from `kill(hostPid, 0)` at close.
+ * A dead host is HL4; a live one only makes the session `host_unreachable` until 2.3 reconnects.
+ */
+export interface LinkLostFrame {
+  t: "link_lost";
+  hostAlive: boolean;
+}
+
+/** The host frames that change roster state, plus the link's own loss. */
+export type HostSignalFrame = ReadyFrame | StateFrame | TurnFrame | ExitingFrame | LinkLostFrame;
+
+/** One frame from a session host's link (rows HL1–HL4, story 2.2). */
+export interface HostSignal {
+  kind: "host";
+  sessionId: string;
+  frame: HostSignalFrame;
+  at: Stamp;
+}
+
 export type Signal =
+  | HostSignal
   | PollSignal
   | PollFailedSignal
   | ProbeSignal

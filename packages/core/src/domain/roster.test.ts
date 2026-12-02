@@ -140,6 +140,14 @@ describe("roster reducer: poll path", () => {
         startedAt: new Date(T0 - 60_000).toISOString(),
         lastActivityAt: new Date(T0 + 100).toISOString(),
         endReason: null,
+        steer: {
+          message: false,
+          interrupt: false,
+          continue: false,
+          stop: false,
+          reason: "terminal_session",
+        },
+        warning: null,
       });
       expect(change.record).toMatchObject({ kind: "interactive", firstSeenAt: T0 + 100 });
     });

@@ -74,6 +74,18 @@ export function subagentPath(sessionId: string, agentId: string): string {
   return `${sessionPath(sessionId)}/subagents/${encodeURIComponent(agentId)}`;
 }
 
+const LAUNCH_ROUTE = /^\/projects\/([^/]+)\/launch\/?$/;
+
+/** `/projects/:projectId/launch`: the launch form. */
+export function launchPath(projectId: string): string {
+  return `/projects/${encodeURIComponent(projectId)}/launch`;
+}
+
+/** The project id of a launch route, else null. */
+export function parseLaunchPath(path: string): string | null {
+  return decodePart(LAUNCH_ROUTE.exec(path)?.[1]);
+}
+
 /** Click handler for in-app links: client-side navigation, browser default for modified clicks. */
 export function linkTo(path: string) {
   return (event: {

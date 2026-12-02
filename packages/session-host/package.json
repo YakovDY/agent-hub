@@ -1,0 +1,15 @@
+{
+  "name": "@agent-hub/session-host",
+  "version": "0.1.0",
+  "private": true,
+  "description": "One detached process per hub-held session: an Agent SDK query behind a 0600 Unix socket (AD-39, AD-44).",
+  "type": "module",
+  "bin": {
+    "agent-hub-session-host": "dist/main.js"
+  },
+  "dependencies": {
+    "@agent-hub/contract": "0.1.0",
+    "@anthropic-ai/claude-agent-sdk": "0.3.333",
+    "zod": "4.6.7"
+  }
+}

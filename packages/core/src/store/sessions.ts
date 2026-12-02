@@ -104,7 +104,10 @@ function fromRaw(raw: RawSessionRow): SessionRecord {
   };
 }
 
-export function toWireSession(record: SessionRecord): Session {
+/** The stored part of a wire `Session`; the roster adds the router's `steer` and `warning`. */
+export type StoredWireSession = Omit<Session, "steer" | "warning">;
+
+export function toWireSession(record: SessionRecord): StoredWireSession {
   return {
     sessionId: record.sessionId,
     projectId: record.projectId,
