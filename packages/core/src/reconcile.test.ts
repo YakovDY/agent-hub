@@ -354,6 +354,55 @@ describe("Reconciler", () => {
     expect(notices).toEqual(["reconcile"]);
   });
 
+  it("runs the hosts step after probe and before waits with the remaining budget (E02 story 3)", async () => {
+    const time = new FakeTime();
+    const { reconciler: r, steps } = reconciler(time, {
+      reconcileHosts: async (trigger, remainingMs) => {
+        steps.push(`hosts:${trigger}:${remainingMs}@${time.mono}`);
+        await time.sleep(50);
+      },
+    });
+    const result = await time.drive(r.run("wake"));
+    expect(steps).toEqual([
+      "rescan@1000",
+      "poll:2000@1000",
+      "probe@1100",
+      "hosts:wake:4900@1100",
+      "waits:wake",
+    ]);
+    expect(result).toMatchObject({ ms: 150 });
+  });
+
+  it("runs the hosts step with no project registered", async () => {
+    const time = new FakeTime();
+    const { reconciler: r, steps } = reconciler(time, {
+      hasProjects: () => false,
+      reconcileHosts: async (trigger, remainingMs) => {
+        steps.push(`hosts:${trigger}:${remainingMs}`);
+      },
+    });
+    await time.drive(r.run("start"));
+    expect(steps).toEqual(["probe@1000", "hosts:start:5000", "waits:start"]);
+  });
+
+  it("a failing hosts step is logged by name and the run goes on", async () => {
+    const time = new FakeTime();
+    const {
+      reconciler: r,
+      steps,
+      events,
+    } = reconciler(time, {
+      reconcileHosts: async () => {
+        throw new TypeError("boom /secret");
+      },
+    });
+    await time.drive(r.run("start"));
+    expect(steps.at(-1)).toBe("waits:start");
+    expect(events()).toContainEqual(
+      expect.objectContaining({ event: "reconcile_step_failed", step: "hosts", name: "TypeError" }),
+    );
+  });
+
   it("a throwing step is logged by name only; the run goes on and releases the bus", async () => {
     const time = new FakeTime();
     const {

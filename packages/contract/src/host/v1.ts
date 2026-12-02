@@ -66,7 +66,7 @@ export const HostSpec = z.object({
   claudeBin: z.string().min(1),
   hostsDir: z.string().min(1),
   tokenPath: z.string().min(1),
-  /** Idle stop after this many minutes (0 = never); honoured from E02 story 3. */
+  /** Idle stop after this many minutes (0 = never; AD-39). */
   idleStopMin: z.number().int().min(0),
   /** Directory of `host-<sessionId>-YYYY-MM-DD.jsonl`. */
   logDir: z.string().min(1),

@@ -1,0 +1,410 @@
+/**
+ * Hub agents outlive the core (E02 story 3, criteria 1, 2, 3 and 8, fake-CLI layer): a spawned
+ * dev core launches session hosts built from source with the fake CLI, then is killed with
+ * `kill -9`. The hosts and their CLIs keep running and a running turn ends; a host that exits
+ * while the core is down is found vanished. The core restarted on the same home links every
+ * live host within 5 s of `/api/meta` (live, holder host, real state, a pending request as
+ * waiting, the vanished one asleep with its `hosts` row closed) and sent the hosts nothing but
+ * `hello`; a dev clock jump re-reads the hosts and ends in `resync` with correct states.
+ * Every host is stopped by the test.
+ */
+import { execFileSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { connect, createServer, type Server } from "node:net";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
+import {
+  AdminPairingCode,
+  ProjectsRegisterAccepted,
+  type Session,
+  SessionsLaunchAccepted,
+  Snapshot,
+} from "@agent-hub/contract";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  adminRequest,
+  BASE_API,
+  BASE_HOOK,
+  type CoreProcess,
+  freeOffset,
+  startCore,
+  waitForMeta,
+} from "./support/core-process.ts";
+import { DeviceClient, fetchHttp, newCommandId } from "./support/device-client.ts";
+import { createSandbox, type Sandbox } from "./support/sandbox.ts";
+
+const FAKE_CLAUDE = fileURLToPath(
+  new URL("../../session-host/test/fake-claude.mjs", import.meta.url),
+);
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function pgid(pid: number): number {
+  return Number(
+    execFileSync("ps", ["-o", "pgid=", "-p", String(pid)], { encoding: "utf8" }).trim(),
+  );
+}
+
+async function until(
+  what: string,
+  ms: number,
+  check: () => boolean | Promise<boolean>,
+): Promise<void> {
+  const deadline = Date.now() + ms;
+  while (!(await check())) {
+    if (Date.now() > deadline) throw new Error(`timed out: ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+interface WsSocket {
+  frames: Array<{ op?: string }>;
+  close(): void;
+}
+
+async function openSocket(apiPort: number, token: string): Promise<WsSocket> {
+  const ws = new WebSocket(`ws://127.0.0.1:${apiPort}/api/v1/events`);
+  const frames: Array<{ op?: string }> = [];
+  ws.addEventListener("message", (event) => {
+    const frame = JSON.parse(String(event.data)) as { op?: string };
+    if (frame.op === "ping") ws.send(JSON.stringify({ op: "pong" }));
+    frames.push(frame);
+  });
+  await new Promise((resolve, reject) => {
+    ws.addEventListener("open", resolve);
+    ws.addEventListener("error", () => reject(new Error("socket error")));
+  });
+  ws.send(JSON.stringify({ op: "auth", token }));
+  await until("ws ready", 5000, () => frames.some((f) => f.op === "ready"));
+  return { frames, close: () => ws.close() };
+}
+
+/** Lines of a host's log (all dates). */
+function hostLog(home: string, sessionId: string): Array<Record<string, unknown>> {
+  const logs = join(home, "logs");
+  return readdirSync(logs)
+    .filter((name) => name.startsWith(`host-${sessionId}-`))
+    .flatMap((name) => readFileSync(join(logs, name), "utf8").split("\n"))
+    .filter((line) => line.length > 0)
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+}
+
+/**
+ * Holds the killed core's two ports until the restart, so a parallel test file (or another
+ * worktree) picking offsets from the same range cannot take them meanwhile.
+ */
+async function holdPorts(offset: number): Promise<() => Promise<void>> {
+  const servers: Server[] = [];
+  for (const port of [BASE_API + offset, BASE_HOOK + offset]) {
+    const server = createServer();
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(port, "127.0.0.1", () => resolve());
+    });
+    servers.push(server);
+  }
+  return async () => {
+    await Promise.all(
+      servers.map((server) => new Promise<void>((resolve) => server.close(() => resolve()))),
+    );
+  };
+}
+
+/** Says hello with the token and sends `stop` (the test stops a host itself). */
+function stopHostDirectly(socketPath: string, token: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const socket = connect({ path: socketPath });
+    socket.once("error", reject);
+    socket.once("connect", () => {
+      socket.write(`${JSON.stringify({ t: "hello", v: 1, token, coreEpoch: "test" })}\n`);
+      socket.write(`${JSON.stringify({ t: "stop", id: "s1", interrupt: true })}\n`);
+    });
+    socket.on("data", () => {});
+    socket.on("close", () => resolve());
+  });
+}
+
+describe("hub agents outlive the core (spawned core, real host, fake CLI)", {
+  timeout: 90_000,
+}, () => {
+  let root: string;
+  let home: string;
+  let sandbox: Sandbox;
+  let agentsFile: string;
+  let cores: CoreProcess[] = [];
+  const hostPids = new Set<number>();
+  /** Releases ports held between a kill and the restart (also on a failed assertion). */
+  let heldPorts: (() => Promise<void>) | null = null;
+
+  beforeEach(() => {
+    root = realpathSync(mkdtempSync("/tmp/ah-oe-"));
+    home = join(root, "h");
+    mkdirSync(home);
+    sandbox = createSandbox("outlive-e2e");
+    agentsFile = join(root, "agents.json");
+  });
+  afterEach(async () => {
+    await heldPorts?.();
+    heldPorts = null;
+    for (const pid of hostPids) {
+      try {
+        process.kill(-pid, "SIGKILL");
+      } catch {
+        // gone
+      }
+    }
+    hostPids.clear();
+    for (const core of cores) {
+      if (core.child.exitCode === null && core.child.signalCode === null) {
+        core.child.kill("SIGKILL");
+        await core.exit;
+      }
+    }
+    cores = [];
+    rmSync(root, { recursive: true, force: true });
+    sandbox.remove();
+  });
+
+  function start(offset: number): CoreProcess {
+    const core = startCore(home, offset, {
+      dev: true,
+      env: { FAKE_CLAUDE_AGENTS: agentsFile },
+    });
+    cores.push(core);
+    return core;
+  }
+
+  async function bootFirst() {
+    for (let attempt = 1; ; attempt += 1) {
+      const offset = await freeOffset();
+      writeFileSync(
+        join(home, "config.json"),
+        JSON.stringify({
+          claudeBin: FAKE_CLAUDE,
+          launchTimeoutMs: 15_000,
+          // Only reconcile polls: the fake `agents` lists what the test writes.
+          pollBusyMs: 60_000,
+          pollIdleMs: 60_000,
+          swttch: { registryDir: join(root, "no-registry") },
+        }),
+      );
+      const core = start(offset);
+      try {
+        await waitForMeta(BASE_API + offset, core, 15_000);
+        return { core, offset };
+      } catch (error) {
+        // Parallel test files pick offsets from one range; a lost race exits 75: pick again.
+        if (attempt >= 3 || !String(error).includes("core exited 75")) throw error;
+      }
+    }
+  }
+
+  it("keeps hosts through kill -9, relinks them within 5 s of /api/meta, re-reads them on wake", async () => {
+    const { core, offset } = await bootFirst();
+    const apiPort = BASE_API + offset;
+    const sock = join(home, "admin.sock");
+    const code = AdminPairingCode.parse(
+      (await adminRequest(sock, "POST", "/admin/v1/pairing-codes")).body,
+    );
+    const client = await DeviceClient.create(fetchHttp(`http://127.0.0.1:${apiPort}`));
+    await client.pair(code.code, "Test");
+    await client.signIn();
+    const project = sandbox.dir("proj");
+    const registered = await client.command("projects.register", {
+      commandId: newCommandId(),
+      path: project,
+    });
+    const { projectId } = ProjectsRegisterAccepted.parse(registered.body).result.project;
+    const snapshot = async () =>
+      Snapshot.parse(
+        (await client.http({ method: "GET", url: "/api/v1/snapshot", token: client.token ?? "" }))
+          .body,
+      );
+    const session = async (id: string): Promise<Session | undefined> =>
+      (await snapshot()).sessions.find((s) => s.sessionId === id);
+    const launch = async (prompt: string) => {
+      const answer = await client.command("sessions.launch", {
+        commandId: newCommandId(),
+        projectId,
+        prompt,
+      });
+      expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+      return SessionsLaunchAccepted.parse(answer.body).result.sessionId;
+    };
+
+    // Three hub agents: a 4 s turn, a pending permission request, one that exits while the
+    // core is down.
+    const turning = await launch("[[wait:4000]]");
+    const asking = await launch("[[perm]]");
+    const leaving = await launch("Hi");
+    await until("asking waits", 5000, async () => (await session(asking))?.state === "waiting");
+    await until("leaving idle", 5000, async () => (await session(leaving))?.state === "idle");
+    const hostPidOf = (id: string) => {
+      const started = hostLog(home, id).find((line) => line.event === "host_started");
+      return Number(started?.pid);
+    };
+    const claudePidOf = (id: string) => {
+      const spawned = hostLog(home, id).find((line) => line.event === "cli_spawned");
+      return Number(spawned?.claudePid);
+    };
+    for (const id of [turning, asking, leaving]) hostPids.add(hostPidOf(id));
+    // The poll lists the CLIs as `claude agents --json` does for SDK sessions.
+    writeFileSync(
+      agentsFile,
+      JSON.stringify(
+        [turning, asking].map((id) => ({
+          pid: claudePidOf(id),
+          cwd: project,
+          kind: "interactive",
+          startedAt: Date.now() - 5000,
+          sessionId: id,
+        })),
+      ),
+    );
+
+    // Criterion 3: the hosts run in their own process groups, not the core's.
+    for (const id of [turning, asking, leaving]) {
+      expect(pgid(hostPidOf(id))).toBe(hostPidOf(id));
+      expect(pgid(hostPidOf(id))).not.toBe(pgid(core.child.pid as number));
+    }
+
+    // Criterion 1: kill -9 the core mid-turn; hosts and CLIs keep running, the turn ends.
+    core.child.kill("SIGKILL");
+    await core.exit;
+    const killedAt = Date.now();
+    heldPorts = await holdPorts(offset);
+    for (const id of [turning, asking, leaving]) {
+      expect(alive(hostPidOf(id))).toBe(true);
+      expect(alive(claudePidOf(id))).toBe(true);
+    }
+    expect(hostLog(home, turning).some((line) => line.event === "turn_ended")).toBe(false);
+    await until("the turn ends without the core", 10_000, () =>
+      hostLog(home, turning).some((line) => line.event === "turn_ended"),
+    );
+    // A host that exits while the core is down.
+    const token = readFileSync(join(home, "host.token"), "utf8").trim();
+    await stopHostDirectly(join(home, "hosts", `${leaving}.sock`), token);
+    await until("leaving host gone", 10_000, () => !alive(hostPidOf(leaving)));
+    expect(alive(hostPidOf(asking))).toBe(true);
+    const commandsBefore = (id: string) =>
+      hostLog(home, id).filter((line) => line.event === "command").length;
+    const before = { turning: commandsBefore(turning), asking: commandsBefore(asking) };
+
+    // Criterion 2: restart on the same home (and ports, held since the kill).
+    await heldPorts?.();
+    heldPorts = null;
+    const restarted = start(offset);
+    const restartedAt = Date.now();
+    await waitForMeta(apiPort, restarted, 15_000);
+    const metaAt = Date.now();
+    await client.signIn();
+    await until("hosts relinked with real states", 5000, async () => {
+      const snap = await snapshot();
+      const find = (id: string) => snap.sessions.find((s) => s.sessionId === id);
+      return (
+        find(turning)?.holder === "host" &&
+        find(turning)?.state === "idle" &&
+        find(turning)?.steer.message === true &&
+        find(asking)?.holder === "host" &&
+        find(asking)?.state === "waiting" &&
+        find(leaving)?.state === "asleep"
+      );
+    });
+    const restoreMs = Date.now() - metaAt;
+    expect(restoreMs).toBeLessThan(5000);
+    const snap = await snapshot();
+    expect(snap.sessions.find((s) => s.sessionId === turning)).toMatchObject({
+      live: true,
+      holder: "host",
+      origin: "hub",
+      state: "idle",
+    });
+    expect(snap.sessions.find((s) => s.sessionId === asking)).toMatchObject({
+      live: true,
+      holder: "host",
+      state: "waiting",
+      waitingFor: "permission_prompt",
+    });
+    expect(snap.sessions.find((s) => s.sessionId === leaving)).toMatchObject({
+      live: false,
+      holder: "none",
+      state: "asleep",
+      steer: { continue: true },
+    });
+    // The core sent the hosts nothing but hello: no command reached them after the kill.
+    expect(commandsBefore(turning)).toBe(before.turning);
+    expect(commandsBefore(asking)).toBe(before.asking);
+    for (const id of [turning, asking]) {
+      const after = hostLog(home, id).filter((line) => Date.parse(String(line.at)) >= killedAt);
+      expect(after.filter((line) => line.event === "command")).toEqual([]);
+      expect(after.some((line) => line.event === "core_connected")).toBe(true);
+    }
+    // The vanished host's row is closed; the live ones stay open.
+    const db = new DatabaseSync(join(home, "hub.db"), { readOnly: true });
+    try {
+      const rows = db
+        .prepare("SELECT session_id, ended_at, exit_reason FROM hosts")
+        .all() as Array<{
+        session_id: string;
+        ended_at: number | null;
+        exit_reason: string | null;
+      }>;
+      const byId = new Map(rows.map((row) => [row.session_id, row]));
+      expect(byId.get(leaving)).toMatchObject({ exit_reason: "vanished" });
+      expect(byId.get(turning)).toMatchObject({ ended_at: null });
+      expect(byId.get(asking)).toMatchObject({ ended_at: null });
+    } finally {
+      db.close();
+    }
+
+    // Criterion 8: a dev clock jump re-reads the hosts and ends in resync with correct states.
+    const socket = await openSocket(apiPort, client.token ?? "");
+    const from = socket.frames.length;
+    const jumpedAt = Date.now();
+    expect(await adminRequest(sock, "POST", "/admin/v1/debug/clock-jump", { ms: 60_000 })).toEqual({
+      status: 202,
+      body: {},
+    });
+    await until("resync after the wake", 5000, () =>
+      socket.frames.slice(from).some((f) => f.op === "resync"),
+    );
+    expect(Date.now() - jumpedAt).toBeLessThan(5000);
+    socket.close();
+    const woke = await snapshot();
+    expect(woke.sessions.find((s) => s.sessionId === turning)).toMatchObject({
+      holder: "host",
+      state: "idle",
+      steer: { message: true, reason: null },
+    });
+    expect(woke.sessions.find((s) => s.sessionId === asking)).toMatchObject({
+      holder: "host",
+      state: "waiting",
+    });
+    // The wake re-read reconnected (a second hello after the restart's), still no command.
+    for (const id of [turning, asking]) {
+      const connects = hostLog(home, id).filter(
+        (line) => line.event === "core_connected" && Date.parse(String(line.at)) >= restartedAt,
+      );
+      expect(connects.length).toBeGreaterThanOrEqual(2);
+      expect(commandsBefore(id)).toBe(id === turning ? before.turning : before.asking);
+    }
+    expect(existsSync(join(home, "hosts", `${leaving}.sock`))).toBe(false);
+  });
+});

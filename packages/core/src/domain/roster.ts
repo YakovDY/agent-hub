@@ -267,12 +267,34 @@ export class Roster {
    * Loads stored sessions (boot). Memory-only fields start fresh. `now` starts the sweep's
    * bookkeeping: a session already outside the window at load is not in the snapshot and
    * gets no `aged_out` event.
+   *
+   * A live session stored with holder `host` whose `hosts` row is still open (`openHosts`)
+   * keeps holder `host` with a held, unlinked host view (E02 story 3): `steer` says
+   * `host_unreachable` until the host watcher links it (HL1), HL4 can end it, and it counts
+   * against `maxHosts`. Any other stored `host` holder becomes `none`.
    */
-  load(records: readonly SessionRecord[], now: number): void {
+  load(
+    records: readonly SessionRecord[],
+    now: number,
+    openHosts: ReadonlyArray<{ sessionId: string; hostPid: number; claudePid: number | null }> = [],
+  ): void {
+    const open = new Map(openHosts.map((row) => [row.sessionId, row]));
     for (const record of records) {
-      // A stored `host` holder has no link yet (story 2.3 reconnects): nothing holds it now.
-      const holder: Holder = record.holder === "host" ? "none" : record.holder;
+      const row = open.get(record.sessionId);
+      const held = record.holder === "host" && record.live && row !== undefined;
+      const holder: Holder = record.holder === "host" && !held ? "none" : record.holder;
       this.entries.set(record.sessionId, newEntry({ ...record, holder }));
+      if (held && row !== undefined) {
+        this.hostViews.set(record.sessionId, {
+          expected: false,
+          held: true,
+          linked: false,
+          title: null,
+          projectId: record.projectId,
+          hostPid: row.hostPid,
+          claudePid: row.claudePid,
+        });
+      }
     }
     this.lastSweepWall = now;
   }

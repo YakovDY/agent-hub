@@ -73,6 +73,13 @@ export interface HostLinksOptions {
 
 type Listener = (frame: LinkFrame) => void;
 
+/** A link closed on its own (not by `close`): `hostAlive` by `kill(hostPid, 0)`. */
+export type LinkLostListener = (
+  sessionId: string,
+  hostPid: number | null,
+  hostAlive: boolean,
+) => void;
+
 export class HostLink {
   readonly sessionId: string;
   readonly socketPath: string;
@@ -275,6 +282,7 @@ export class HostLink {
       at,
     });
     if (!hostAlive && !this.exitingSeen) owner.ended(this.sessionId, "link_lost", at.wall);
+    owner.linkLost(this.sessionId, this.hostPid, hostAlive);
   }
 }
 
@@ -283,6 +291,7 @@ export class HostLinks {
   readonly log: Logger;
   readonly clock: Clock;
   private readonly links = new Map<string, HostLink>();
+  private readonly lostListeners = new Set<LinkLostListener>();
   /** `closeAll` ran (core shutdown): links apply no more signals. */
   closed = false;
 
@@ -299,6 +308,32 @@ export class HostLinks {
   /** Live links (each one a running host). */
   get size(): number {
     return this.links.size;
+  }
+
+  /** Every live link. */
+  all(): HostLink[] {
+    return [...this.links.values()];
+  }
+
+  /** Called when a link closes on its own (the host watcher's HL5 retry); returns unsubscribe. */
+  onLinkLost(listener: LinkLostListener): () => void {
+    this.lostListeners.add(listener);
+    return () => this.lostListeners.delete(listener);
+  }
+
+  /** @internal */
+  linkLost(sessionId: string, hostPid: number | null, hostAlive: boolean): void {
+    if (this.closed) return;
+    for (const listener of [...this.lostListeners]) {
+      try {
+        listener(sessionId, hostPid, hostAlive);
+      } catch (error) {
+        this.log.error("host_link_lost_listener_failed", {
+          sessionId,
+          name: error instanceof Error ? error.name : "unknown",
+        });
+      }
+    }
   }
 
   isAlive(pid: number): boolean {
@@ -389,6 +424,11 @@ export class HostLinks {
             return;
           }
           if (frame.t !== "ready") return;
+          // The core shut down while this connect ran: no new link after `closeAll`.
+          if (this.closed) {
+            fail(new LinkError("closed"));
+            return;
+          }
           if (frame.sessionId !== sessionId || frame.v !== HOST_PROTOCOL_VERSION) {
             this.log.warn("host_ready_mismatch", { sessionId, v: frame.v });
             fail(new LinkError("error", "ready_mismatch"));
