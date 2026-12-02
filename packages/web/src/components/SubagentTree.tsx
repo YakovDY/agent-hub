@@ -68,7 +68,7 @@ export function subagentMark(
 export function subagentActivityText(subagent: SubagentSummary, now: number): string {
   const { activity } = subagent;
   const kind = activity.kind.replace("_", " ");
-  return `${kind}${activity.tool ? ` ${activity.tool}` : ""} ${sinceMinutes(activity.since, now)}`;
+  return `${kind}${activity.tool ? ` ${activity.tool}` : ""} ${since(activity.since, now)}`;
 }
 
 /**

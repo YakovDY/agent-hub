@@ -18,7 +18,7 @@ export interface SilenceEpisodesApi {
   /** Closes an open row (never reopens a closed one); a null id is a no-op. */
   close(id: number | null, endedAt: number, origin: SilenceOrigin, detail: string): void;
   /** The id of the open row of a session started at `startedAt` (after a restart), else null. */
-  findOpen(sessionId: string, startedAt: number): number | null;
+  findOpen(sessionId: string, startedAt: number, exclude?: ReadonlySet<number>): number | null;
 }
 
 export class SilenceEpisodes implements SilenceEpisodesApi {
@@ -46,12 +46,12 @@ export class SilenceEpisodes implements SilenceEpisodesApi {
       .run(endedAt, origin, detail, id);
   }
 
-  findOpen(sessionId: string, startedAt: number): number | null {
-    const row = this.db
+  findOpen(sessionId: string, startedAt: number, exclude?: ReadonlySet<number>): number | null {
+    const rows = this.db
       .prepare(
-        "SELECT id FROM metric_events WHERE name = ? AND session_id = ? AND started_at = ? AND ended_at IS NULL ORDER BY id DESC LIMIT 1",
+        "SELECT id FROM metric_events WHERE name = ? AND session_id = ? AND started_at = ? AND ended_at IS NULL ORDER BY id DESC",
       )
-      .get(SILENCE_EVENT, sessionId, startedAt) as { id: number } | undefined;
-    return row?.id ?? null;
+      .all(SILENCE_EVENT, sessionId, startedAt) as Array<{ id: number }>;
+    return rows.find((row) => !exclude?.has(row.id))?.id ?? null;
   }
 }

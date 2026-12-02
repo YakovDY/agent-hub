@@ -507,6 +507,34 @@ describe("watchdog silence", () => {
     expect(one("a1").silentSince).toBe(toTime(resumed));
   });
 
+  it("req 5: with an own PermissionRequest hook and an E03 request, the request's resolution ends the pause: silent and flagged after it", async () => {
+    await boot();
+    start("a1");
+    toolOf("a1", "t1");
+    asAgent("PermissionRequest", "a1", { tool_name: "Bash", tool_use_id: "t1" });
+    api.attention.hostPermission(S1, request("a1"));
+    for (let i = 0; i < 5; i += 1) tick(10_000);
+    expect(one("a1").state).toBe("running");
+    expect(one("a1").activity.kind).toBe("calling_user");
+    // Approved in the hub; the tool then hangs and no further hook arrives.
+    api.attention.hostPermission(S1, {
+      t: "permission.closed",
+      requestId: "req_1",
+      reason: "interrupted",
+    });
+    tick(1_000);
+    const resolved = wall;
+    expect(one("a1").lastSignAt).toBe(toTime(resolved));
+    expect(one("a1").activity.kind).not.toBe("calling_user");
+    tick(14_000);
+    expect(one("a1").state).toBe("running");
+    tick(1_000);
+    expect(one("a1").state).toBe("silent");
+    tick(15_000);
+    expect(one("a1").state).toBe("flagged_stuck");
+    expect(one("a1").episode?.silentSince).toBe(toTime(resolved));
+  });
+
   it("req 5: a request of the main agent does not pause a subagent", async () => {
     await boot();
     start("a1");
@@ -641,6 +669,34 @@ describe("watchdog silence", () => {
     tick(1_000);
     expect(one("a1").state).toBe("flagged_stuck");
     expect(stateLog("a1")).not.toContain("flagged_stuck-before");
+  });
+
+  it("req 7: after a restart two siblings with the same silentSince each close their own metric row", async () => {
+    await boot();
+    start("a1");
+    start("b1");
+    toolOf("a1", "t1");
+    toolOf("b1", "t2");
+    tick(20_000);
+    expect(silenceMetrics()).toHaveLength(2);
+    api.db
+      .prepare("UPDATE metric_events SET started_at = 5000 WHERE name = 'subagent.silence'")
+      .run();
+    api.db.prepare("UPDATE subagents SET silent_since = 5000").run();
+    const rebooted = new WatchdogDomain({
+      db: api.db,
+      bus: api.bus,
+      log: api.log,
+      roster: api.roster,
+      files,
+      config: { ...DEFAULT_WATCHDOG_CONFIG, ...SCALED },
+      silence: api.metrics.silence,
+      clock: { wall: () => wall, mono: () => mono },
+    });
+    rebooted.boot();
+    rebooted.reconcile();
+    expect(silenceMetrics().map((m) => m.origin)).toEqual(["reset", "reset"]);
+    rebooted.stop();
   });
 
   it("req 7: a core restart keeps the open tool, rebuilds the episode and restarts clocks; a CPU-busy tool is never flagged", async () => {
