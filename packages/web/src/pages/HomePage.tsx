@@ -5,7 +5,7 @@ import { useRoster } from "../app-state.ts";
 import { session as authSession } from "../auth/session.ts";
 import { HealthBanner } from "../components/HealthBanner.tsx";
 import { orderSessions, SessionRow, useNow } from "../components/SessionRow.tsx";
-import { linkTo } from "../router.ts";
+import { launchPath, linkTo } from "../router.ts";
 
 /** `/projects/:projectId/history`. */
 export function historyPath(projectId: string): string {
@@ -67,6 +67,13 @@ export function HomePage({
                   onClick={linkTo(historyPath(project.projectId))}
                 >
                   History
+                </a>
+                <a
+                  className="small"
+                  href={launchPath(project.projectId)}
+                  onClick={linkTo(launchPath(project.projectId))}
+                >
+                  Launch
                 </a>
                 <span className="count" title={`${own.length} sessions`}>
                   {own.length}

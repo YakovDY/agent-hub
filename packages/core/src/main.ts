@@ -11,11 +11,14 @@ import { homedir } from "node:os";
 import { type Meta, toTime } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
 import { ulid } from "ulid";
+import { Launcher } from "./actuators/launcher.ts";
 import { AgentsPoller, runAgentsJson } from "./adapters/agents-poller/poller.ts";
 import { HookCensus } from "./adapters/hook-ingress/census.ts";
 import { boundPort, startHookIngress } from "./adapters/hook-ingress/ingress.ts";
 import { createHookRecorder, type HookRecorder } from "./adapters/hook-ingress/record.ts";
 import { ensureHookToken } from "./adapters/hook-ingress/token.ts";
+import { HostLinks } from "./adapters/host-link/link.ts";
+import { ensureHostToken } from "./adapters/host-link/token.ts";
 import { isAlive, ProcessProbe } from "./adapters/process-probe.ts";
 import { SwttchRegistry } from "./adapters/swttch/registry.ts";
 import {
@@ -40,6 +43,7 @@ import { createLogger, type Logger } from "./log.ts";
 import { Reconciler } from "./reconcile.ts";
 import { type HomePaths, homePaths, readSettings, SettingsError } from "./settings.ts";
 import { type Db, openStore, StoreTooNewError, setMeta } from "./store/db.ts";
+import { endHost } from "./store/hosts.ts";
 import { MigrationError } from "./store/migrate.ts";
 import { getProject, listProjects } from "./store/projects.ts";
 import { RETENTION_INTERVAL_MS, runRetention } from "./store/retention.ts";
@@ -77,18 +81,21 @@ interface Running {
   reconciler: Reconciler;
   wake: WakeDetector;
   conversationHub: ConversationHub;
+  links: HostLinks;
 }
 
 function errorCode(error: unknown): string {
   return String((error as NodeJS.ErrnoException | null)?.code ?? "unknown");
 }
 
-/** Step: state dir with mode 0700, plus `logs/` and `backup/`. */
+/** Step: state dir with mode 0700, plus `logs/`, `backup/` and `hosts/`. */
 function prepareHome(paths: HomePaths): void {
   mkdirSync(paths.home, { recursive: true, mode: 0o700 });
   chmodSync(paths.home, 0o700);
   mkdirSync(paths.logs, { recursive: true, mode: 0o700 });
   mkdirSync(paths.backup, { recursive: true, mode: 0o700 });
+  mkdirSync(paths.hosts, { recursive: true, mode: 0o700 });
+  chmodSync(paths.hosts, 0o700);
 }
 
 /**
@@ -393,6 +400,46 @@ async function boot(): Promise<Running> {
   });
   conversationHub = hub;
 
+  // Session hosts (E02 AD-39, AD-44): the core links to the hosts it launches. Hosts never
+  // depend on the core: shutdown closes the links and leaves every host running.
+  let hostToken: string;
+  try {
+    hostToken = ensureHostToken(paths.hostToken);
+  } catch (error) {
+    log.error("host_token_failed", { code: errorCode(error) });
+    stopSources();
+    hub.stop();
+    await hookIngress.close();
+    db.close();
+    removeLock(paths.lock, lock);
+    throw new BootExit(ExitCode.fatal);
+  }
+  const links = new HostLinks({
+    token: hostToken,
+    coreEpoch: epoch,
+    commandTimeoutMs: config.hostCommandTimeoutMs,
+    log,
+    onSignal: (signal) => applyAndCommit(sink, signal),
+    onActivity: (sessionId) => hub.notify(sessionId),
+    onEnded: (sessionId, reason, at) => {
+      try {
+        endHost(db, sessionId, at, reason);
+      } catch (error) {
+        log.error("host_row_failed", { sessionId, code: errorCode(error) });
+      }
+    },
+  });
+  const launcher = new Launcher({
+    db,
+    roster,
+    links,
+    log,
+    config,
+    paths: { hosts: paths.hosts, hostToken: paths.hostToken, logs: paths.logs },
+    coreDev: settings.dev,
+    onSignal: (signal) => applyAndCommit(sink, signal),
+  });
+
   // Step: interface API, then the admin socket.
   const meta: Meta = {
     apiVersion: 1,
@@ -424,6 +471,7 @@ async function boot(): Promise<Running> {
       history,
       conversation,
       conversationHub: hub,
+      steer: { launcher, links },
     });
     await api.listen({ port: config.apiPort, host: "127.0.0.1" });
     apiPort = boundPort(api);
@@ -490,6 +538,7 @@ async function boot(): Promise<Running> {
     reconciler,
     wake,
     conversationHub: hub,
+    links,
   };
   running.retentionTimer.unref();
   running.sweepTimer.unref();
@@ -535,6 +584,8 @@ async function shutdown(running: Running, signal: string): Promise<never> {
   running.probe.stop();
   running.registry.stop();
   running.conversationHub.stop();
+  // Links close without signals; the hosts and their agents keep running (AD-39).
+  running.links.closeAll();
   let exitCode: ExitCode = ExitCode.ok;
   try {
     running.auth.sockets.closeAll(1001, "core stopping");

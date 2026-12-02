@@ -36,6 +36,15 @@ export const ConfigFile = z.object({
     registryDir: "~/.claude-code-gui/cli-registry",
   }),
   allowedHosts: z.array(z.string().min(1)).default([]),
+  // E02 story 2: session hosts (AD-39, AD-41).
+  maxHosts: z.number().int().min(0).default(12),
+  launchTimeoutMs: ms.default(20000),
+  hostCommandTimeoutMs: ms.default(5000),
+  allowBypassLaunch: z.boolean().default(false),
+  /** Idle stop of a host after this many minutes (0 = never); applied from E02 story 3. */
+  hostIdleStopMin: z.number().int().min(0).default(60),
+  /** Host entry script; default: this checkout's session host (source in dev, else built). */
+  sessionHostEntry: z.string().min(1).optional(),
 });
 
 /** Effective config: ports include `AGENT_HUB_PORT_OFFSET`, paths are absolute. */
@@ -109,6 +118,7 @@ export function parseConfig(raw: unknown, portOffset: number): LoadedConfig {
       apiPort,
       hookPort,
       claudeBin: file.claudeBin ? expandHome(file.claudeBin) : defaultClaudeBin(),
+      ...(file.sessionHostEntry ? { sessionHostEntry: expandHome(file.sessionHostEntry) } : {}),
       swttch: { ...file.swttch, registryDir: expandHome(file.swttch.registryDir) },
     },
     unknownKeys: findUnknownKeys(raw as Record<string, unknown>),

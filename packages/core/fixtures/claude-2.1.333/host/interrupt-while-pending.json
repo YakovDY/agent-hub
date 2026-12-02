@@ -1,0 +1,19 @@
+{
+  "question": "OQ-E02-1: what Query.interrupt() does while a canUseTool request is pending",
+  "claudeCode": "2.1.333",
+  "agentSdk": "0.3.333",
+  "recordedBy": "e2e/src/launch.e2e.test.ts",
+  "toolName": "Bash",
+  "interruptAccepted": true,
+  "interruptAckMs": 6,
+  "idleAfterMs": 12,
+  "closedFrames": [
+    {
+      "reason": "interrupted",
+      "by": "core"
+    }
+  ],
+  "turnResultSubtype": "error_during_execution",
+  "toolRan": false,
+  "cliBehaviour": "interrupt resolves with still_queued []; the CLI sends control_cancel_request for the pending can_use_tool request (the SDK aborts the callback's signal), writes an is_error tool_result and '[Request interrupted by user for tool use]', and ends the turn with result error_during_execution; a canUseTool answer sent after the cancel is ignored"
+}
