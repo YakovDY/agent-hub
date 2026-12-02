@@ -37,6 +37,7 @@ function record(extra: Partial<SessionRecord> = {}): SessionRecord {
     lastHookAt: null,
     alert: null,
     alertAt: null,
+    warning: null,
     updatedAt: T + 3,
     ...extra,
   };
@@ -95,6 +96,7 @@ describe("sessions store", () => {
       "updated_at",
       "alert",
       "alert_at",
+      "warning",
     ]);
     upsertSession(db, record());
     const raw = db.prepare("SELECT * FROM sessions").get() as Record<string, unknown>;
@@ -118,6 +120,19 @@ describe("sessions store", () => {
     expect(loadSessions(db)[0]).toMatchObject({ alert: null, alertAt: null });
   });
 
+  it("round-trips the warning code (E02 story 4) and clears it", () => {
+    upsertSession(db, record({ holder: "host", warning: "continued_in_hub" }));
+    expect(db.prepare("SELECT warning FROM sessions").get()).toEqual({
+      warning: "continued_in_hub",
+    });
+    expect(loadSessions(db)).toEqual([record({ holder: "host", warning: "continued_in_hub" })]);
+    expect(toWireSession(record({ warning: "second_writer" }))).toMatchObject({
+      warning: "second_writer",
+    });
+    upsertSession(db, record());
+    expect(loadSessions(db)[0]).toMatchObject({ warning: null });
+  });
+
   it("updates in place, keeping project and first sight", () => {
     upsertSession(db, record());
     upsertSession(
@@ -130,12 +145,9 @@ describe("sessions store", () => {
   });
 
   it("maps to a contract-valid wire session", () => {
-    const wire = Session.omit({
-      steer: true,
-      warning: true,
-      attentionCount: true,
-      artifactCount: true,
-    }).parse(toWireSession(record({ relativeCwd: "" })));
+    const wire = Session.omit({ steer: true, attentionCount: true, artifactCount: true }).parse(
+      toWireSession(record({ relativeCwd: "" })),
+    );
     expect(wire).toMatchObject({
       relativeCwd: "",
       stateSince: new Date(T).toISOString(),

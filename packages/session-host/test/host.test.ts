@@ -4,7 +4,15 @@
  * `permission.answer` allow and deny by `requestId`, stop timing, exit codes 0/1/75, socket
  * mode 0600, token and busy refusals, the clean CLI env and no secret in argv or env.
  */
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { join } from "node:path";
 import type { ReadyFrame } from "@agent-hub/contract/host";
 import { afterEach, describe, expect, it } from "vitest";
@@ -343,6 +351,27 @@ describe("session host", { timeout: 30_000 }, () => {
     expect(bypass).toContain("--permission-mode=bypassPermissions");
     for (const spec of [{ permissionMode: "default" as const }, {}]) {
       expect(await argvOf({ spec })).not.toContain("--allow-dangerously-skip-permissions");
+    }
+  });
+
+  it("continues a session with SDK resume in the spec's cwd (E02 story 4)", async () => {
+    const cwd = realpathSync(mkdtempSync("/tmp/ah-hc-"));
+    try {
+      const h = await host({ spec: { mode: "continue", cwd } });
+      const client = await idle(h);
+      expect(client.frames.find((f) => f.t === "ready")).toMatchObject({
+        origin: "continue",
+        sessionId: h.sessionId,
+        cwd,
+      });
+      await client.command({ t: "message", text: "go on", msgId: "msg_c1" });
+      await client.waitFor((f) => f.t === "turn" && f.phase === "ended");
+      const record = h.record();
+      expect(record.argv).toContain(`--resume=${h.sessionId}`);
+      expect(record.argv.some((arg) => arg.startsWith("--session-id"))).toBe(false);
+      expect(record.cwd).toBe(cwd);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
     }
   });
 

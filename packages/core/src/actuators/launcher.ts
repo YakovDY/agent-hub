@@ -7,6 +7,11 @@
  * Stages: `spawn` (no usable `claude`, a socket path over 103 bytes, the host could not be
  * spawned), `init` (the host or its CLI ended, or refused, before the first turn started),
  * `timeout` (no `ready` or no turn in time).
+ *
+ * Continue (AD-42, E02 story 4) runs the same path in `mode: continue` (SDK `resume`) in the
+ * session's recorded working directory, after a holder guard whose final check and the
+ * in-flight reservation are one synchronous step: nothing live, no registry entry, no live
+ * host socket, no launch or continue in flight.
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -22,6 +27,9 @@ import {
   LinkError,
   type LinkFrame,
 } from "../adapters/host-link/link.ts";
+import { probeHostSocket } from "../adapters/host-link/probe.ts";
+import { SessionNotFound } from "../domain/conversation.ts";
+import { isUnder } from "../domain/membership.ts";
 import type { Roster } from "../domain/roster.ts";
 import { type HostSignal, stampOf, systemClock } from "../domain/signals.ts";
 import type { Logger } from "../log.ts";
@@ -33,6 +41,12 @@ import { getProject } from "../store/projects.ts";
 export const SOCKET_PATH_MAX_BYTES = 103;
 const CONNECT_RETRY_MS = 100;
 const KILL_GRACE_MS = 2_000;
+/** The continue guard waits this long at most for a registry rescan, then uses the last signal. */
+export const CONTINUE_RESCAN_MS = 1_000;
+/** `run` failed because another host answered on the session's socket (it holds it). */
+const SOCKET_HELD = "socket_held";
+/** A session id the continue guard accepts (anything else is `session_not_found`). */
+const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 
 /** The session host this checkout runs: its source in dev (`.ts` core), else the build. */
 export function defaultHostEntry(): string {
@@ -52,9 +66,10 @@ export function hostExecArgv(entry: string): string[] {
 
 /**
  * The host's environment (AD-39; Architect decision, E02 story 2): the core's env minus every
- * `CLAUDE_*` variable, `CLAUDECODE` and every `AGENT_HUB_*` variable, `PWD` = the root.
+ * `CLAUDE_*` variable, `CLAUDECODE` and every `AGENT_HUB_*` variable, `PWD` = the host's
+ * working directory (the project root for a launch, the session's recorded cwd for a continue).
  */
-export function cleanHostEnv(env: NodeJS.ProcessEnv, projectRoot: string): NodeJS.ProcessEnv {
+export function cleanHostEnv(env: NodeJS.ProcessEnv, cwd: string): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(env)) {
     if (key.startsWith("CLAUDE_") || key === "CLAUDECODE" || key.startsWith("AGENT_HUB_")) {
@@ -62,7 +77,7 @@ export function cleanHostEnv(env: NodeJS.ProcessEnv, projectRoot: string): NodeJ
     }
     out[key] = value;
   }
-  out.PWD = projectRoot;
+  out.PWD = cwd;
   return out;
 }
 
@@ -129,6 +144,41 @@ export type LaunchOutcome =
   | { ok: true; sessionId: string }
   | { ok: false; status: number; code: string; message: string; details?: Record<string, unknown> };
 
+export interface ContinueInput {
+  sessionId: string;
+  /** The continued session's first message (the user's text only, AD-20). */
+  text: string;
+  permissionMode?: PermissionMode | undefined;
+}
+
+/**
+ * What the continue guard reads besides the roster (set once at boot, after these exist):
+ * where a session lives, the uncached transcript list of one directory, and a registry rescan.
+ */
+export interface ContinueSources {
+  /**
+   * The session's project and SDK `dir` (its recorded cwd): a roster session of a registered
+   * project, else the project history. Throws `SessionNotFound` when no registered project
+   * knows it, anything else when the history cannot be read.
+   */
+  locate(sessionId: string): Promise<{ projectId: string; dir: string }>;
+  /** Claude Code's session list of exactly `dir`, uncached (the transcript check). */
+  listSessions(dir: string): Promise<ReadonlyArray<{ sessionId: string }>>;
+  /** A best-effort Swttch registry rescan (its signal updates the roster). */
+  rescanRegistry?: () => Promise<unknown>;
+}
+
+/** How `run` starts a host: a new session at the root, or a resumed one in its cwd. */
+interface RunPlan {
+  mode: "launch" | "continue";
+  projectRoot: string;
+  cwd: string;
+  firstMessage: string;
+  permissionMode?: PermissionMode | undefined;
+  model?: string | undefined;
+  title: string | null;
+}
+
 export interface LauncherOptions {
   db: Db;
   roster: Roster;
@@ -164,14 +214,20 @@ class LaunchFailure extends Error {
 
 export class Launcher {
   private readonly options: LauncherOptions;
-  /** Launches running now, by session id. */
+  /** Launches and continues running now, by session id. */
   private readonly inFlight = new Set<string>();
+  private sources: ContinueSources | null = null;
 
   constructor(options: LauncherOptions) {
     this.options = options;
   }
 
-  /** A launch for `sessionId` runs now (the host watcher leaves its socket alone). */
+  /** Gives the continue guard its sources (boot: after history and the registry exist). */
+  setContinueSources(sources: ContinueSources): void {
+    this.sources = sources;
+  }
+
+  /** A launch or continue for `sessionId` runs now (the host watcher leaves its socket alone). */
   isLaunching(sessionId: string): boolean {
     return this.inFlight.has(sessionId);
   }
@@ -188,7 +244,7 @@ export class Launcher {
   }
 
   async launch(input: LaunchInput): Promise<LaunchOutcome> {
-    const { db, config, log } = this.options;
+    const { db } = this.options;
     const project = getProject(db, input.projectId);
     if (!project) {
       return {
@@ -198,7 +254,129 @@ export class Launcher {
         message: "Unknown project.",
       };
     }
-    if (input.permissionMode === "bypassPermissions" && !config.allowBypassLaunch) {
+    const refused = this.admissionRefusal(input.permissionMode);
+    if (refused) return refused;
+    const sessionId = randomUUID();
+    const title = input.title?.trim() ? input.title.trim() : null;
+    this.inFlight.add(sessionId);
+    return this.start(sessionId, project.id, {
+      mode: "launch",
+      projectRoot: project.rootPath,
+      cwd: project.rootPath,
+      firstMessage: input.prompt,
+      permissionMode: input.permissionMode,
+      model: input.model,
+      title,
+    });
+  }
+
+  /**
+   * `sessions.continue` (AD-42): resumes a not-live session in a new host in its recorded cwd
+   * with `text` as the first message. Async pre-checks first (where it lives, still under its
+   * root, its transcript, a registry rescan, the host socket); then one synchronous step from
+   * the final holder check to the in-flight reservation, so two continues (or a continue and a
+   * launch or the host watcher) never start two hosts for one session.
+   */
+  async continue(input: ContinueInput): Promise<LaunchOutcome> {
+    const { db, paths } = this.options;
+    const { sessionId } = input;
+    const notFound: LaunchOutcome = {
+      ok: false,
+      status: 404,
+      code: ErrorCodes.sessionNotFound,
+      message: "Unknown session.",
+    };
+    if (!SESSION_ID_PATTERN.test(sessionId)) return notFound;
+    // Fast path: a session the roster already shows held needs no SDK read.
+    const early = this.holderRefusal(sessionId, "absent");
+    if (early) return this.refuse(sessionId, early);
+    const sources = this.sources;
+    const unavailable: LaunchOutcome = {
+      ok: false,
+      status: 404,
+      code: ErrorCodes.transcriptUnavailable,
+      message: "The session's transcript cannot be read.",
+    };
+    if (!sources) return unavailable;
+
+    let located: { projectId: string; dir: string };
+    try {
+      located = await sources.locate(sessionId);
+    } catch (error) {
+      return error instanceof SessionNotFound ? notFound : unavailable;
+    }
+    const project = getProject(db, located.projectId);
+    // The recorded cwd must still lie under its registered root (AD-42).
+    if (!project || !isUnder(located.dir, project.rootPath)) return notFound;
+    try {
+      const listed = await sources.listSessions(located.dir);
+      if (!listed.some((entry) => entry.sessionId === sessionId)) return unavailable;
+    } catch {
+      return unavailable;
+    }
+    if (sources.rescanRegistry) await this.rescanBounded(sources.rescanRegistry);
+    const socketPath = join(paths.hosts, hostSocketName(sessionId));
+    const probe = await probeHostSocket(socketPath);
+
+    // One step from here: no `await` until the session is reserved as in flight.
+    const held = this.holderRefusal(sessionId, probe);
+    if (held) return this.refuse(sessionId, held);
+    const refused = this.admissionRefusal(input.permissionMode);
+    if (refused) return refused;
+    this.inFlight.add(sessionId);
+    return this.start(sessionId, project.id, {
+      mode: "continue",
+      projectRoot: project.rootPath,
+      cwd: located.dir,
+      firstMessage: input.text,
+      permissionMode: input.permissionMode,
+      title: null,
+    });
+  }
+
+  /**
+   * The holder guard's synchronous part: `session_live` with the holder when the roster shows
+   * the session live, the registry lists it (`plugin`), or a host holds or is starting for it
+   * (`host`: in flight, linked, a held view, or its socket accepts connections).
+   */
+  private holderRefusal(
+    sessionId: string,
+    probe: "live" | "absent" | "stale",
+  ): { holder: string } | null {
+    const { roster, links } = this.options;
+    const record = roster.entry(sessionId)?.record;
+    if (record?.live) return { holder: record.holder };
+    if (roster.registryListed(sessionId)) return { holder: "plugin" };
+    if (
+      this.inFlight.has(sessionId) ||
+      links.get(sessionId) !== undefined ||
+      roster.hostView(sessionId)?.held === true ||
+      probe === "live"
+    ) {
+      return { holder: "host" };
+    }
+    return null;
+  }
+
+  private refuse(sessionId: string, held: { holder: string }): LaunchOutcome {
+    this.options.log.info("continue_refused", {
+      sessionId,
+      code: ErrorCodes.sessionLive,
+      holder: held.holder,
+    });
+    return {
+      ok: false,
+      status: 409,
+      code: ErrorCodes.sessionLive,
+      message: "Something live holds this session.",
+      details: { holder: held.holder },
+    };
+  }
+
+  /** `bypassPermissions` without `allowBypassLaunch` (400) or `maxHosts` reached (409). */
+  private admissionRefusal(permissionMode: PermissionMode | undefined): LaunchOutcome | null {
+    const { config } = this.options;
+    if (permissionMode === "bypassPermissions" && !config.allowBypassLaunch) {
       return {
         ok: false,
         status: 400,
@@ -215,20 +393,46 @@ export class Launcher {
         details: { maxHosts: config.maxHosts },
       };
     }
-    const sessionId = randomUUID();
-    const title = input.title?.trim() ? input.title.trim() : null;
-    this.inFlight.add(sessionId);
-    const started = Date.now();
-    this.options.roster.expectHost(sessionId, { title, projectId: project.id });
+    return null;
+  }
+
+  /** A registry rescan, waited for at most `CONTINUE_RESCAN_MS`; a failure keeps the last signal. */
+  private async rescanBounded(rescan: () => Promise<unknown>): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
     try {
-      await this.run(sessionId, project.rootPath, input, title);
-      log.info("launch_accepted", { sessionId, projectId: project.id, ms: Date.now() - started });
+      await Promise.race([
+        rescan().catch(() => undefined),
+        new Promise((resolve) => {
+          timer = setTimeout(resolve, CONTINUE_RESCAN_MS);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Starts the host for a session already reserved in `inFlight` and maps the result; the
+   * reservation and the roster's expectation end with it.
+   */
+  private async start(sessionId: string, projectId: string, plan: RunPlan): Promise<LaunchOutcome> {
+    const { log } = this.options;
+    const kind = plan.mode === "launch" ? "launch" : "continue";
+    const started = Date.now();
+    this.options.roster.expectHost(sessionId, { title: plan.title, projectId });
+    try {
+      await this.run(sessionId, plan);
+      log.info(`${kind}_accepted`, { sessionId, projectId, ms: Date.now() - started });
       return { ok: true, sessionId };
     } catch (error) {
+      // Another host answered on the socket and holds the session: it is live, not a failure.
+      if (error instanceof LaunchFailure && error.message === SOCKET_HELD) {
+        return this.refuse(sessionId, { holder: "host" });
+      }
       const stage = error instanceof LaunchFailure ? error.stage : "init";
-      log.warn("launch_failed", {
+      log.warn(`${kind}_failed`, {
         sessionId,
-        projectId: project.id,
+        projectId,
         stage,
         why: error instanceof LaunchFailure ? error.message : "internal",
         ms: Date.now() - started,
@@ -246,12 +450,7 @@ export class Launcher {
     }
   }
 
-  private async run(
-    sessionId: string,
-    projectRoot: string,
-    input: LaunchInput,
-    title: string | null,
-  ): Promise<void> {
+  private async run(sessionId: string, plan: RunPlan): Promise<void> {
     const { config, paths, log } = this.options;
     const deadline = Date.now() + config.launchTimeoutMs;
     const socketPath = join(paths.hosts, hostSocketName(sessionId));
@@ -260,23 +459,35 @@ export class Launcher {
     }
     if (!claudeBinUsable(config.claudeBin)) throw new LaunchFailure("spawn", "claude_bin_missing");
 
-    const spec = launchSpecOf({
+    // A continue passes neither `title` nor `model` (the session keeps its own); the host
+    // gives the SDK `resume` instead of `sessionId` for `mode: continue`.
+    const spec: HostSpec = {
+      v: 1,
       sessionId,
-      projectRoot,
-      input,
-      title,
-      config,
-      paths,
+      mode: plan.mode,
+      projectRoot: plan.projectRoot,
+      cwd: plan.cwd,
+      claudeBin: config.claudeBin,
+      hostsDir: paths.hosts,
+      tokenPath: paths.hostToken,
+      idleStopMin: config.hostIdleStopMin,
+      logDir: paths.logs,
       coreDev: this.options.coreDev,
-    });
+      ...(this.options.coreDev && config.devMcpServers
+        ? { devMcpServers: config.devMcpServers }
+        : {}),
+      ...(plan.permissionMode ? { permissionMode: plan.permissionMode } : {}),
+      ...(plan.model ? { model: plan.model } : {}),
+      ...(plan.title ? { title: plan.title } : {}),
+    };
     const entry = config.sessionHostEntry ?? defaultHostEntry();
     let child: ChildProcess;
     try {
       child = spawn(process.execPath, [...hostExecArgv(entry), entry], {
-        cwd: projectRoot,
+        cwd: plan.cwd,
         detached: true,
         stdio: ["pipe", "ignore", "ignore"],
-        env: cleanHostEnv(this.options.env ?? process.env, projectRoot),
+        env: cleanHostEnv(this.options.env ?? process.env, plan.cwd),
       });
     } catch {
       throw new LaunchFailure("spawn", "spawn_threw");
@@ -309,6 +520,9 @@ export class Launcher {
         if (exited) return "init";
         return null;
       });
+      // Another host answered on this socket (it held the lock first; ours exits 75): never
+      // take it for ours. `cleanup` leaves that host, its socket and its session alone.
+      if (link.hostPid !== child.pid) throw new LaunchFailure("init", SOCKET_HELD);
       // HL1 was applied; without a roster session (the cwd left every registered root, e.g.
       // the project was removed meanwhile) nothing could show or steer it: give up now.
       if (!this.options.roster.entry(sessionId))
@@ -320,7 +534,7 @@ export class Launcher {
           hostPid: child.pid,
           claudePid: link.claudePid,
           socketPath,
-          origin: "launch",
+          origin: plan.mode,
           startedAt: readyAt,
         });
       } catch (error) {
@@ -348,7 +562,7 @@ export class Launcher {
       });
       // The first message's ack is bounded by the launch deadline too.
       const result = await link.command(
-        { t: "message", text: input.prompt, msgId: `msg_${ulid()}` },
+        { t: "message", text: plan.firstMessage, msgId: `msg_${ulid()}` },
         Math.max(1, Math.min(this.options.links.options.commandTimeoutMs, deadline - Date.now())),
       );
       if (result.kind === "failed") {
@@ -405,7 +619,12 @@ export class Launcher {
     }
   }
 
-  /** Kills the host's process group (SIGTERM, SIGKILL after 2 s) and removes its socket. */
+  /**
+   * Kills the host's process group (SIGTERM, SIGKILL after 2 s) and removes its socket, but
+   * never another host's: the socket goes only when the linked host was our child or, with no
+   * link, when nothing accepts connections on it any more. A link to another host (it held the
+   * socket first) is closed without a signal: that host still holds its session.
+   */
   private async cleanup(
     sessionId: string,
     socketPath: string,
@@ -413,7 +632,11 @@ export class Launcher {
     exit: Promise<void>,
     link: HostLink | null,
   ): Promise<void> {
-    link?.close();
+    const ours = link !== null && link.hostPid === child.pid;
+    const foreign = link !== null && !ours;
+    // A link to another host stays open: HL1 made that host the session's holder, and the
+    // roster and `links` must agree on it.
+    if (!foreign) link?.close();
     const pid = child.pid;
     if (pid !== undefined) {
       const kill = (signal: NodeJS.Signals) => {
@@ -434,12 +657,13 @@ export class Launcher {
       // The CLI shares the group; make sure nothing of it outlives the host.
       kill("SIGKILL");
     }
+    const removable = ours || (!foreign && (await probeHostSocket(socketPath)) !== "live");
     try {
-      if (lstatSync(socketPath).isSocket()) rmSync(socketPath);
+      if (removable && lstatSync(socketPath).isSocket()) rmSync(socketPath);
     } catch {
       // never created, or already removed
     }
-    if (link !== null) {
+    if (ours) {
       const at = stampOf(systemClock);
       this.options.onSignal({
         kind: "host",

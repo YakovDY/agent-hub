@@ -39,6 +39,8 @@ import {
   ProjectsRemoveAccepted,
   ProjectsUpdate,
   ProjectsUpdateAccepted,
+  SessionsContinue,
+  SessionsContinueAccepted,
   SessionsInterrupt,
   SessionsInterruptAccepted,
   SessionsLaunch,
@@ -156,6 +158,8 @@ export {
   ProjectsRemoveAccepted,
   ProjectsUpdate,
   ProjectsUpdateAccepted,
+  SessionsContinue,
+  SessionsContinueAccepted,
   SessionsInterrupt,
   SessionsInterruptAccepted,
   SessionsLaunch,
@@ -228,6 +232,7 @@ export {
   SessionAlert,
   SessionHistoryItem,
   SessionState,
+  SessionWarning,
 } from "./sessions.ts";
 export { Snapshot } from "./snapshot.ts";
 export {
@@ -339,6 +344,8 @@ export const v1Schemas = {
   SessionsInterruptAccepted,
   SessionsStop,
   SessionsStopAccepted,
+  SessionsContinue,
+  SessionsContinueAccepted,
   AttentionId,
   AttentionKind,
   AttentionState,

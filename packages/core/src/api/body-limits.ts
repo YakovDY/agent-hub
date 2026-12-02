@@ -11,6 +11,7 @@ export const LARGE_BODY_LIMIT_BYTES = 512 * 1024;
 export const LARGE_BODY_PATHS: ReadonlySet<string> = new Set([
   "/api/v1/commands/sessions.launch",
   "/api/v1/commands/sessions.sendMessage",
+  "/api/v1/commands/sessions.continue",
 ]);
 
 /** The body limit of a request path: 512 KiB for the text commands, else 64 KiB. */

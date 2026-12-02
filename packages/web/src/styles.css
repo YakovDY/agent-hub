@@ -369,6 +369,37 @@ button:disabled {
   justify-self: start;
 }
 
+/* E02 story 4: "Continue" on a history item and the session warning banner. */
+.history-continue summary {
+  cursor: pointer;
+  width: max-content;
+}
+
+.history-continue-form {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.history-continue-form input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--muted);
+  background: var(--bg);
+  color: var(--fg);
+}
+
+.session-warning {
+  margin: 12px 0 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--attention);
+  background: color-mix(in srgb, var(--attention) 12%, transparent);
+}
+
 /* Conversation panel beside the sidebar (E02 story 1). */
 .shell-wide {
   max-width: none;
