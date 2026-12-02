@@ -311,6 +311,44 @@ describe("roster: session host rows", () => {
     });
   });
 
+  it("after load, a hub session without a title takes none from poll rows (P1′ without a view)", () => {
+    h.host(ready());
+    const stored = { ...h.record(), title: null };
+    const fresh = setup();
+    fresh.roster.load([stored], T0);
+    fresh.poll([{ name: "random-name-e4" }]);
+    expect(fresh.wire()).toMatchObject({ origin: "hub", title: null });
+  });
+
+  it("an unlinked host whose session goes not-live by a row is forgotten (count, revival)", () => {
+    h.host(ready());
+    h.host({ t: "link_lost", hostAlive: true });
+    expect(h.roster.heldHostCount()).toBe(1);
+    // The CLI dies under the unreachable host: two polls without it make it gone (X1).
+    h.dead.add(CLAUDE_PID);
+    h.poll([]);
+    expect(h.wire()).toMatchObject({ live: false, holder: "none" });
+    expect(h.roster.heldHostCount()).toBe(0);
+    expect(h.roster.hostView(S1)).toBeUndefined();
+    // A later revival (e.g. resumed elsewhere) is an ordinary session: holder none.
+    h.dead.delete(CLAUDE_PID);
+    h.poll([{ status: "busy" }]);
+    expect(h.wire()).toMatchObject({
+      live: true,
+      holder: "none",
+      origin: "hub",
+      steer: { reason: "host_unreachable" },
+    });
+
+    // The same through SessionEnd (H15).
+    const other = setup();
+    other.host(ready());
+    other.host({ t: "link_lost", hostAlive: true });
+    other.hook("SessionEnd", { reason: "other" });
+    expect(other.roster.heldHostCount()).toBe(0);
+    expect(other.roster.hostView(S1)).toBeUndefined();
+  });
+
   it("shuffled hook and host interleavings end in the same state (seeded)", () => {
     const hooks: Array<(x: ReturnType<typeof setup>) => void> = [
       (x) => x.hook("SessionStart"),

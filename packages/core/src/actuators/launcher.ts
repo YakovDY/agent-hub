@@ -14,7 +14,7 @@ import { accessSync, constants, lstatSync, rmSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ErrorCodes, type PermissionMode } from "@agent-hub/contract";
-import { type HostSpec, hostSocketName } from "@agent-hub/contract/host";
+import { HOST_HELLO_TIMEOUT_MS, type HostSpec, hostSocketName } from "@agent-hub/contract/host";
 import { ulid } from "ulid";
 import {
   type HostLink,
@@ -313,19 +313,21 @@ export class Launcher {
           resolve();
         });
       });
-      const result = await link.command({
-        t: "message",
-        text: input.prompt,
-        msgId: `msg_${ulid()}`,
-      });
+      // The first message's ack is bounded by the launch deadline too.
+      const result = await link.command(
+        { t: "message", text: input.prompt, msgId: `msg_${ulid()}` },
+        Math.max(1, Math.min(this.options.links.options.commandTimeoutMs, deadline - Date.now())),
+      );
       if (result.kind === "failed") {
         throw new LaunchFailure(
           result.why === "timeout" ? "timeout" : "init",
           `first_message_${result.why}`,
         );
       }
-      if (!result.ack.ok)
+      if (!result.ack.ok) {
         throw new LaunchFailure("init", `first_message_${result.ack.code ?? "refused"}`);
+      }
+      if (Date.now() >= deadline && !turnStarted) throw new LaunchFailure("timeout", "no_turn");
       const remaining = deadline - Date.now();
       if (!turnStarted && !ended) {
         await Promise.race([
@@ -357,7 +359,9 @@ export class Launcher {
       if (stage !== null) throw new LaunchFailure(stage, "host_gone_before_ready");
       if (Date.now() >= deadline) throw new LaunchFailure("timeout", "no_ready");
       try {
-        return await this.options.links.connect(sessionId, socketPath, hostPid);
+        // The hello wait never runs past the launch deadline.
+        const helloMs = Math.max(1, Math.min(HOST_HELLO_TIMEOUT_MS, deadline - Date.now()));
+        return await this.options.links.connect(sessionId, socketPath, hostPid, helloMs);
       } catch (error) {
         if (!(error instanceof LinkError)) throw error;
         if (error.code === "unauthenticated" || error.code === "error") {

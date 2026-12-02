@@ -73,6 +73,7 @@ export class HostServer {
   private readonly server: Server;
   private core: Connection | null = null;
   private pingTimer: NodeJS.Timeout | null = null;
+  private lastTick = Date.now();
   /** The socket file is ours: remove it on exit. */
   owned = false;
 
@@ -108,6 +109,7 @@ export class HostServer {
     this.owned = true;
     chmodSync(socketPath, 0o600);
     const pingMs = this.options.timings?.pingMs ?? HOST_PING_MS;
+    this.lastTick = Date.now();
     this.pingTimer = setInterval(() => this.tick(), pingMs);
     this.pingTimer.unref();
     return "ok";
@@ -150,11 +152,22 @@ export class HostServer {
     }
   }
 
-  private tick(): void {
+  /**
+   * One heartbeat tick (`now` injectable for tests). A tick far later than its interval
+   * (more than 2× `pingMs`: timers were suspended, e.g. the Mac slept) only resets the
+   * silence baseline and pings; the core is dropped only after a full peer timeout of silence
+   * measured while timers ran.
+   */
+  tick(now = Date.now()): void {
+    const pingMs = this.options.timings?.pingMs ?? HOST_PING_MS;
+    const late = now - this.lastTick > 2 * pingMs;
+    this.lastTick = now;
     const core = this.core;
     if (!core?.authenticated) return;
     const timeout = this.options.timings?.peerTimeoutMs ?? HOST_PEER_TIMEOUT_MS;
-    if (Date.now() - core.lastSeen > timeout) {
+    if (late) {
+      core.lastSeen = now;
+    } else if (now - core.lastSeen > timeout) {
       this.options.log.warn("core_silent_dropped", {});
       core.socket.destroy();
       return;

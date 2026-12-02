@@ -159,7 +159,8 @@ export type SessionsInterruptAccepted = z.infer<typeof SessionsInterruptAccepted
 /**
  * `sessions.stop`: ends a hub-held session's host (it closes the agent's input and exits); the
  * session becomes asleep. Only for holder host (`not_hub_held` 409 otherwise); never kills
- * other processes. `interrupt` (default true) interrupts a running turn first.
+ * other processes. `interrupt` (default true) interrupts a running turn first. 502
+ * `channel_failed`: the host is unreachable (its link is down) or failed the stop.
  */
 export const SessionsStop = CommandBase.extend({
   sessionId: z.string(),

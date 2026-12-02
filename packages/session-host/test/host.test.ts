@@ -433,4 +433,34 @@ describe("host server heartbeat", { timeout: 15_000 }, () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("a tick that comes late after sleep resets the silence baseline instead of dropping the core", async () => {
+    const dir = mkdtempSync("/tmp/ah-hb-");
+    const socketPath = join(dir, "s.sock");
+    // The interval never fires on its own here: the test drives `tick` with simulated times.
+    const server = new HostServer({
+      socketPath,
+      token: "tok",
+      log: { info() {}, warn() {}, error() {} },
+      ready: () => ({ t: "ready" }) as unknown as ReadyFrame,
+      onCommand: (frame) => ({ t: "ack", id: frame.id, ok: true, code: null, detail: null }),
+      timings: { pingMs: 60_000, peerTimeoutMs: 300 },
+    });
+    try {
+      expect(await server.listen()).toBe("ok");
+      const core = await openClient(socketPath);
+      core.send({ t: "hello", v: 1, token: "tok", coreEpoch: "x" });
+      await core.waitFor((f) => f.t === "ready");
+      const woke = Date.now() + 10 * 60_000; // ten minutes of sleep, far past the peer timeout
+      server.tick(woke);
+      await core.waitFor((f) => f.t === "ping");
+      expect(core.socket.destroyed).toBe(false);
+      // A tick on time with no answer for longer than the peer timeout does drop it.
+      server.tick(woke + 1000);
+      await core.closed;
+    } finally {
+      await server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
