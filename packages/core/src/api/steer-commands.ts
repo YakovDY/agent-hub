@@ -1,11 +1,13 @@
 /**
  * E02 story 2 commands (AD-40, AD-41): `sessions.launch`, `sessions.sendMessage`,
- * `sessions.interrupt`, `sessions.stop`. All are asynchronous and idempotent by `commandId`
+ * `sessions.interrupt`, `sessions.stop`; story 4 (AD-42): `sessions.continue`, whose holder
+ * guard lives in the launcher. All are asynchronous and idempotent by `commandId`
  * (`registerAsyncCommand`). Messages carry only the user's text (C5); nothing here logs it.
  */
 import {
   CommandNames,
   ErrorCodes,
+  SessionsContinue,
   SessionsInterrupt,
   SessionsLaunch,
   SessionsSendMessage,
@@ -115,6 +117,39 @@ export function registerSteerCommands(
           {
             stage: "init",
           },
+        );
+      }
+      return accepted(body.commandId, { sessionId: outcome.sessionId, session });
+    },
+  });
+
+  registerAsyncCommand(app, ctx, {
+    name: CommandNames.sessionsContinue,
+    schema: SessionsContinue,
+    bodyLimit: LARGE_BODY_LIMIT_BYTES,
+    async run(body) {
+      const outcome = await launcher.continue({
+        sessionId: body.sessionId,
+        text: body.text,
+        permissionMode: body.permissionMode,
+      });
+      if (!outcome.ok) {
+        return rejected(
+          body.commandId,
+          outcome.status,
+          outcome.code,
+          outcome.message,
+          outcome.details,
+        );
+      }
+      const session = roster.wireSession(outcome.sessionId);
+      if (session === null) {
+        return rejected(
+          body.commandId,
+          502,
+          ErrorCodes.launchFailed,
+          "The agent could not be started.",
+          { stage: "init" },
         );
       }
       return accepted(body.commandId, { sessionId: outcome.sessionId, session });

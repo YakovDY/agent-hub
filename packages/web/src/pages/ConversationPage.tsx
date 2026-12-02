@@ -2,13 +2,15 @@ import type { ConversationItem, Session } from "@agent-hub/contract";
 import { type FormEvent, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { fetchConversation, fetchSubagentConversation } from "../api/conversation.ts";
-import { interruptSession, sendMessage, stopSession } from "../api/sessions.ts";
+import { continueSession, interruptSession, sendMessage, stopSession } from "../api/sessions.ts";
 import { events, useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { Markdown } from "../components/Markdown.tsx";
 import { sessionLabel } from "../components/SessionRow.tsx";
+import { SessionWarning } from "../components/SessionWarning.tsx";
 import { linkTo, sessionPath, subagentPath } from "../router.ts";
 import { type ConversationState, ConversationStore } from "../state/conversation.ts";
+import { continueFailureText } from "./continueFailure.ts";
 
 /** What a failed conversation read means to the user; the core's code is always shown. */
 export function conversationFailureText(error: unknown): string {
@@ -256,35 +258,104 @@ export function steerFailureText(error: unknown): string {
   return "Something went wrong.";
 }
 
+/** `steer` of a session the conversation page shows but the roster does not (from history). */
+export const CONTINUE_ONLY: Session["steer"] = Object.freeze({
+  message: false,
+  interrupt: false,
+  continue: true,
+  stop: false,
+  reason: "not_live",
+});
+
+/**
+ * What the conversation panel shows under the items: the warning banner of a roster session
+ * (null without one), and the composer's input — the roster session itself, a continue-only
+ * composer for a session opened from history that the roster lacks once its page loaded as
+ * not live, or none (a subagent trace, a page still loading or failed, or a live session the
+ * roster does not show yet).
+ */
+export function panelControls(
+  agentId: string | null,
+  rosterSession: Session | undefined,
+  page: Pick<ConversationState, "phase" | "live">,
+): { warning: string | null; composer: Pick<Session, "steer"> | null } {
+  if (agentId !== null) return { warning: null, composer: null };
+  if (rosterSession) return { warning: rosterSession.warning, composer: rosterSession };
+  if (page.phase === "ready" && !page.live) {
+    return { warning: null, composer: { steer: CONTINUE_ONLY } };
+  }
+  return { warning: null, composer: null };
+}
+
+/** What the composer does: message a live session, continue a resting one, or nothing. */
+export type ComposerMode = "message" | "continue" | "none";
+
+export function composerMode(steer: Session["steer"], canContinue: boolean): ComposerMode {
+  if (steer.message) return "message";
+  if (steer.continue && canContinue) return "continue";
+  return "none";
+}
+
+/**
+ * The command the composer's button sends for `text` in `mode`, or null when there is nothing
+ * to send: `continue` posts `sessions.continue` and never a message.
+ */
+export function composerAction(
+  mode: ComposerMode,
+  text: string,
+  handlers: {
+    onSend: (text: string) => Promise<unknown>;
+    onContinue?: ((text: string) => Promise<unknown>) | undefined;
+  },
+): (() => Promise<unknown>) | null {
+  if (text.trim().length === 0) return null;
+  const { onSend, onContinue } = handlers;
+  if (mode === "message") return () => onSend(text);
+  if (mode === "continue" && onContinue) return () => onContinue(text);
+  return null;
+}
+
 /**
  * Composer, Interrupt and Stop for a roster session, enabled only as its `steer` says; when
- * a control is disabled the panel shows `steer.reason` (arch-epic Web client additions).
+ * a control is disabled the panel shows `steer.reason` (arch-epic Web client additions). A
+ * session that cannot take a message but can be continued (`steer.continue`) keeps the
+ * composer: its button reads "Continue" and posts `sessions.continue` with the text, never a
+ * message (a message to an asleep session is a continue request, R2).
  */
 export function SteerControls({
   session: target,
   onSend,
   onInterrupt,
   onStop,
+  onContinue,
 }: {
-  session: Session;
+  session: Pick<Session, "steer">;
   onSend: (text: string) => Promise<unknown>;
   onInterrupt: () => Promise<unknown>;
   onStop: () => Promise<unknown>;
+  onContinue?: (text: string) => Promise<unknown>;
 }) {
   const { steer } = target;
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const reason = steerReasonText(steer.reason);
+  const mode = composerMode(steer, onContinue !== undefined);
+  const continuing = mode === "continue";
+  const writable = mode !== "none";
 
-  async function run(action: () => Promise<unknown>, after?: () => void) {
+  async function run(
+    action: () => Promise<unknown>,
+    after?: () => void,
+    describe: (failure: unknown) => string = steerFailureText,
+  ) {
     setBusy(true);
     setError(null);
     try {
       await action();
       after?.();
     } catch (failure) {
-      setError(steerFailureText(failure));
+      setError(describe(failure));
     } finally {
       setBusy(false);
     }
@@ -292,27 +363,34 @@ export function SteerControls({
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (!steer.message || busy || text.trim().length === 0) return;
-    const sent = text;
-    void run(
-      () => onSend(sent),
-      () => setText(""),
-    );
+    const action = busy ? null : composerAction(mode, text, { onSend, onContinue });
+    if (action === null) return;
+    void run(action, () => setText(""), continuing ? continueFailureText : steerFailureText);
   }
 
   return (
-    <form className="composer" onSubmit={submit} aria-label="Message the agent">
+    <form
+      className="composer"
+      onSubmit={submit}
+      aria-label={continuing ? "Continue the session" : "Message the agent"}
+    >
       <textarea
         rows={3}
         value={text}
-        disabled={!steer.message}
-        placeholder={steer.message ? "Message the agent…" : undefined}
-        title={steer.message ? undefined : (reason ?? undefined)}
+        disabled={!writable}
+        placeholder={
+          continuing
+            ? "Continue this session in the hub with a message…"
+            : steer.message
+              ? "Message the agent…"
+              : undefined
+        }
+        title={writable ? undefined : (reason ?? undefined)}
         onChange={(e) => setText(e.target.value)}
       />
       <div className="composer-actions">
-        <button type="submit" disabled={!steer.message || busy || text.trim().length === 0}>
-          Send
+        <button type="submit" disabled={!writable || busy || text.trim().length === 0}>
+          {continuing ? "Continue" : "Send"}
         </button>
         <button
           type="button"
@@ -376,6 +454,7 @@ export function ConversationPanel({
   const state = useSyncExternalStore(store.subscribe, store.getState);
   const rosterSession = sessions.find((s) => s.sessionId === sessionId);
   const title = rosterSession ? sessionLabel(rosterSession) : sessionId.slice(0, 8);
+  const controls = panelControls(agentId, rosterSession, state);
 
   return (
     <section className="conversation-panel" aria-label="Conversation">
@@ -411,12 +490,16 @@ export function ConversationPanel({
         loadingEarlier={state.loadingEarlier}
         onLoadEarlier={() => void store.loadEarlier()}
       />
-      {agentId === null && rosterSession && (
+      {controls.warning !== null && <SessionWarning warning={controls.warning} />}
+      {controls.composer !== null && (
         <SteerControls
-          session={rosterSession}
+          session={controls.composer}
           onSend={(text) => session.authed((token) => sendMessage(token, sessionId, text))}
           onInterrupt={() => session.authed((token) => interruptSession(token, sessionId))}
           onStop={() => session.authed((token) => stopSession(token, sessionId))}
+          onContinue={(text) =>
+            session.authed((token) => continueSession(token, { sessionId, text }))
+          }
         />
       )}
     </section>

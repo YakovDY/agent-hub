@@ -331,6 +331,12 @@ export class HostWatcher {
     this.refusals.set(sessionId, { count: previous.count + 1, at: now });
     const processes = await this.hostProcesses();
     if (this.stopped) return "refused";
+    // A launch or continue (same session id) may have started during the `ps` await: its host
+    // replaces the stale file and listens at this path, so neither unlink it nor end the session.
+    if (this.options.isLaunching(sessionId) || this.options.links.get(sessionId) !== undefined) {
+      this.refusals.delete(sessionId);
+      return "refused";
+    }
     if (processes === null || processes.has(titlePrefix(sessionId))) {
       this.options.log.info("host_socket_kept", {
         sessionId,

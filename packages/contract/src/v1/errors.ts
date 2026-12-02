@@ -42,6 +42,7 @@ export const ErrorCodes = {
   launchFailed: "launch_failed",
   hostLimitReached: "host_limit_reached",
   notHubHeld: "not_hub_held",
+  sessionLive: "session_live",
   // E03 additions (attention.ts).
   attentionNotFound: "attention_not_found",
   alreadyResolved: "already_resolved",

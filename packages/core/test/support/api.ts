@@ -233,6 +233,12 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     onSignal: hostSignal,
     ...(options.hostEnv ? { env: options.hostEnv } : {}),
   });
+  // As the core: the continue guard reads the conversation locator and the (fake) transcript
+  // list; tests feed registry signals with `apply` (no rescan unless a test sets one).
+  launcher.setContinueSources({
+    locate: (sessionId) => conversation.locate(sessionId),
+    listSessions: (dir) => reader.listSessions(dir),
+  });
   let port = FAKE_API_PORT;
   const app = await buildApi({
     meta: () => META,

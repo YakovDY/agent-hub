@@ -2,7 +2,8 @@
  * The message router (AD-40, concretises spine AD-9), story 2.2 scope: the host rows, the
  * `unsupported` rows for sessions without a channel, and not live. `steerOf` is published on
  * every session (the roster's wire form); `route` decides a command's channel or rejection.
- * Pure: no I/O. Story 2.4 adds continue, story 2.5 the plugin route.
+ * Pure: no I/O. Story 2.4 adds `steer.continue` (not live and no registry entry; the
+ * launcher's guard checks the rest in one step), story 2.5 the plugin route.
  */
 import { ErrorCodes, type SteerCapabilities } from "@agent-hub/contract";
 import type { SessionRecord } from "../store/sessions.ts";
@@ -20,6 +21,15 @@ export interface HostView {
   projectId: string | null;
   hostPid: number | null;
   claudePid: number | null;
+  /** `ready.origin` was `continue`: the host resumed the session (AD-42). */
+  continued: boolean;
+  /**
+   * HL6: the PID of another live process running this host-held session (a second writer),
+   * or null. Cleared when that process is gone.
+   */
+  secondWriterPid: number | null;
+  /** Monotonic time `secondWriterPid` was set (a poll that started earlier cannot clear it). */
+  secondWriterAtMono: number;
 }
 
 type SteerInput = Pick<SessionRecord, "live" | "holder" | "origin" | "state">;
@@ -36,10 +46,18 @@ function noneReason(record: SteerInput): string {
 
 const NOTHING = { message: false, interrupt: false, continue: false, stop: false } as const;
 
-/** The router table for one session (Design Notes, story 2.2). */
-export function steerOf(record: SteerInput, view: HostView | undefined): SteerCapabilities {
+/**
+ * The router table for one session (Design Notes, story 2.2). `registryListed`: the last
+ * Swttch registry signal lists the session's id (a plugin process may hold it), so continue is
+ * refused (AD-42).
+ */
+export function steerOf(
+  record: SteerInput,
+  view: HostView | undefined,
+  registryListed = false,
+): SteerCapabilities {
   if (!record.live) {
-    return { ...NOTHING, continue: true, reason: "not_live" };
+    return { ...NOTHING, continue: !registryListed, reason: "not_live" };
   }
   if (record.holder === "host") {
     if (view?.linked) {
