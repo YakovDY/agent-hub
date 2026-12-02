@@ -94,6 +94,72 @@ describe("config.json", () => {
   });
 });
 
+describe("watchdog config (E04 req 8)", () => {
+  it("req 8: defaults", () => {
+    const { config } = parseConfig({}, 0);
+    expect({
+      enabled: config.watchdogEnabled,
+      silent: config.watchdogSilentMs,
+      ask: config.watchdogAskMs,
+      flag: config.watchdogFlagMs,
+      slow: config.watchdogAllowSlowFlag,
+      long: config.watchdogLongRunningMs,
+      cpu: config.watchdogCpuLifeMs,
+      auto: config.watchdogAutoAsk,
+      cap: config.watchdogAskDailyCap,
+    }).toEqual({
+      enabled: true,
+      silent: 360000,
+      ask: 360000,
+      flag: 540000,
+      slow: false,
+      long: 3600000,
+      cpu: 50,
+      auto: false,
+      cap: 20,
+    });
+  });
+
+  it("req 8: changed values take effect", () => {
+    const { config } = parseConfig(
+      {
+        watchdogSilentMs: 15000,
+        watchdogAskMs: 20000,
+        watchdogFlagMs: 30000,
+        watchdogEnabled: false,
+      },
+      0,
+    );
+    expect([config.watchdogSilentMs, config.watchdogAskMs, config.watchdogFlagMs]).toEqual([
+      15000, 20000, 30000,
+    ]);
+    expect(config.watchdogEnabled).toBe(false);
+  });
+
+  it.each([
+    ["ask at the flag", { watchdogAskMs: 540000 }, "watchdogFlagMs"],
+    ["ask above the flag", { watchdogAskMs: 600000, watchdogFlagMs: 540000 }, "watchdogFlagMs"],
+    ["silent above ask", { watchdogSilentMs: 400000 }, "watchdogAskMs"],
+    ["slow flag without the opt-in", { watchdogFlagMs: 600000 }, "watchdogFlagMs"],
+    ["cpu life 0", { watchdogCpuLifeMs: 0 }, "watchdogCpuLifeMs"],
+    ["negative cap", { watchdogAskDailyCap: -1 }, "watchdogAskDailyCap"],
+  ])("req 8: refuses %s", (_name, raw, key) => {
+    try {
+      parseConfig(raw, 0);
+      expect.unreachable();
+    } catch (error) {
+      expect(error).toBeInstanceOf(ConfigError);
+      expect((error as ConfigError).keyPath).toBe(key);
+    }
+  });
+
+  it("req 8: a slow flag is allowed with watchdogAllowSlowFlag", () => {
+    expect(
+      parseConfig({ watchdogFlagMs: 600000, watchdogAllowSlowFlag: true }, 0).config.watchdogFlagMs,
+    ).toBe(600000);
+  });
+});
+
 describe("environment settings", () => {
   it("defaults to ~/.agent-hub, offset 0, not dev", () => {
     expect(readSettings({})).toEqual({

@@ -196,6 +196,24 @@ export function SessionRow({
               aria-label={TURN_ERROR_TEXT}
             />
           )}{" "}
+          {session.subagentCounts.flagged > 0 && (
+            <span
+              className="subagent-flag"
+              role="img"
+              title={`${session.subagentCounts.flagged} subagent(s) flagged stuck`}
+              aria-label="subagent flagged stuck"
+            >
+              ⚑
+            </span>
+          )}{" "}
+          {session.subagentCounts.silent > 0 && (
+            <span
+              className="subagent-quiet-dot"
+              role="img"
+              title={`${session.subagentCounts.silent} subagent(s) quiet`}
+              aria-label="subagent quiet"
+            />
+          )}{" "}
           <span className={`state-chip state-${session.state}`}>
             {session.state}
             {session.waitingFor ? ` · ${session.waitingFor.replaceAll("_", " ")}` : ""}

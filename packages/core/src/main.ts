@@ -49,7 +49,7 @@ import { FLUSH_INTERVAL_MS, Metrics } from "./domain/metrics/index.ts";
 import { Roster } from "./domain/roster.ts";
 import { applyAndCommit, type RosterSink } from "./domain/roster-sink.ts";
 import { type HostSignal, stampOf, systemClock } from "./domain/signals.ts";
-import { WatchdogDomain } from "./domain/watchdog/domain.ts";
+import { subagentKey, WatchdogDomain } from "./domain/watchdog/domain.ts";
 import { EventBus } from "./events/bus.ts";
 import { ExitCode } from "./exit-codes.ts";
 import { CORE_PROCESS_TITLE, checkLock, type LockInfo, removeLock, writeLock } from "./lock.ts";
@@ -295,12 +295,31 @@ async function boot(): Promise<Running> {
   roster.setArtifactCounter((sessionId) => artifacts.count(sessionId));
   // Subagents (E04 AD-61): tracked from `SubagentStart`; the sink hands it every signal after the
   // roster applied it. Stored rows load before the first hook; `reconcile(start)` settles them.
+  // The attention domain is created later: a late-bound read of its open requests that carry an
+  // `agentId` pauses that subagent's silence clock (AD-64).
+  let attentionRef: AttentionDomain | null = null;
   const watchdog = new WatchdogDomain({
     db,
     bus,
     log,
     roster,
     files: createSubagentFiles(),
+    config: {
+      enabled: config.watchdogEnabled,
+      silentMs: config.watchdogSilentMs,
+      flagMs: config.watchdogFlagMs,
+      longRunningMs: config.watchdogLongRunningMs,
+      cpuLifeMs: config.watchdogCpuLifeMs,
+    },
+    silence: metrics.silence,
+    cliPid: (sessionId) => roster.cliPid(sessionId),
+    openAgentWaits: () => {
+      const waits = new Set<string>();
+      for (const request of attentionRef?.openSummaries() ?? []) {
+        if (request.agentId) waits.add(subagentKey(request.sessionId, request.agentId));
+      }
+      return waits;
+    },
   });
   roster.setSubagentCounter((sessionId) => watchdog.counts(sessionId));
   try {
@@ -379,6 +398,7 @@ async function boot(): Promise<Running> {
     desk: () => pairedSockets() > 0,
     deviceName: (deviceId) => getDevice(db, deviceId)?.name ?? null,
   });
+  attentionRef = attention;
   roster.setAttentionCounter((sessionId) => attention.count(sessionId));
   try {
     attention.boot();
@@ -478,6 +498,7 @@ async function boot(): Promise<Running> {
     onSignal: (signal) => applyAndCommit(sink, signal),
     onError: (error) =>
       log.error("probe_apply_failed", { name: error instanceof Error ? error.name : "unknown" }),
+    onSample: (rows, at) => watchdog.cpuSample(rows, at),
     log,
   });
   const reconciler = new Reconciler({

@@ -338,6 +338,7 @@ The hub runs no model. E04 adds the only message the hub may send without a user
 - **Binds:** E04
 - **Prevents:** flags caused by Mac sleep, a hub restart or a subagent waiting on a permission prompt.
 - **Rule:** Silence is measured on the core's monotonic clock from the last sign of life, a sign's time being when the core recorded it. The watchdog keeps its own pause per subagent, from a `PermissionRequest` with its `agent_id` (or an E03 request with its `agentId`) to the first `PostToolUse`, `PostToolUseFailure` or `PermissionDenied` with that `agent_id`, its `SubagentStop`, or the E03 request's resolution; at the pause end `lastSign` = the pause end. The roster's `waitOwner` is not used. Core start and every wake reconcile set every running subagent's last sign to now and close any open episode with outcome `reset`.
+- **Amendment 2026-12-03 (story 4.2 follow-up review):** the pause also ends when the session's roster record leaves `waiting` with `waitingFor` `permission_prompt` through a poll or probe (a terminal or IDE approval sends no hook; the poll flips to busy about 1 s after the decision), and when `attention.resolved` for the subagent arrives (also when the request opens and resolves between two ticks). At either end the subagent's open tool calls are marked ready at that time so CPU attribution of the approved tool's process starts there. A restart while the roster record is `waiting`/`permission_prompt` seeds the pause.
 
 ### AD-65 — States and thresholds keep the flag inside 10 minutes
 - **Binds:** E04, E05

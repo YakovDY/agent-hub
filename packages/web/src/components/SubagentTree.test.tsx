@@ -3,7 +3,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { subagentPath } from "../router.ts";
 import { SessionRow } from "./SessionRow.tsx";
-import { SubagentTree, subagentActivityText, subagentCountText } from "./SubagentTree.tsx";
+import {
+  SubagentTree,
+  subagentActivityText,
+  subagentCountText,
+  subagentMark,
+} from "./SubagentTree.tsx";
 
 const T = "2026-12-02T10:00:00.000Z";
 const NOW = Date.parse(T) + 125_000;
@@ -100,6 +105,96 @@ describe("SubagentTree", () => {
         NOW,
       ),
     ).toBe("calling user 2m");
+  });
+
+  it("marks silent, flagged (both reasons) and long-running subagents (E04 story 2)", () => {
+    const silentSince = "2026-12-02T09:55:00.000Z"; // 7m before NOW
+    const quiet = sub("a1", { state: "silent", silentSince });
+    expect(subagentMark(quiet, NOW)).toEqual({ kind: "silent", text: "quiet 7m" });
+    const noOutput = sub("a2", {
+      state: "flagged_stuck",
+      silentSince: "2026-12-02T09:53:00.000Z",
+      inTool: null,
+      episode: {
+        episodeId: "epi_01J9Z3K5V7X8Y9Z0A1B2C3D4E1",
+        silentSince: "2026-12-02T09:53:00.000Z",
+        askedAt: null,
+        askSkipped: null,
+        flaggedAt: T,
+        flagReason: "no_output",
+        falseAlarm: false,
+        endedAt: null,
+        outcome: null,
+      },
+    });
+    expect(subagentMark(noOutput, NOW)).toEqual({ kind: "flagged", text: "stuck? no output 9m" });
+    const toolNoCpu = sub("a3", {
+      state: "flagged_stuck",
+      silentSince,
+      inTool: { name: "Bash", since: "2026-12-02T09:17:00.000Z", cpuActive: false },
+      episode:
+        noOutput.episode === null ? null : { ...noOutput.episode, flagReason: "tool_no_cpu" },
+    });
+    expect(subagentMark(toolNoCpu, NOW)).toEqual({
+      kind: "flagged",
+      text: "stuck? Bash open 45m, no CPU",
+    });
+    const long = sub("a4", {
+      longRunning: true,
+      inTool: { name: "Bash", since: "2026-12-02T08:53:00.000Z", cpuActive: true },
+    });
+    expect(subagentMark(long, NOW)).toEqual({ kind: "long", text: "long-running 69m" });
+    expect(subagentMark(sub("a5"), NOW)).toBeNull();
+    expect(subagentMark(sub("a6", { state: "finished" }), NOW)).toBeNull();
+    const html = renderToStaticMarkup(
+      <SubagentTree sessionId="s1" now={NOW} subagents={[quiet, toolNoCpu]} />,
+    );
+    expect(html).toContain("<summary>2 subagents · 1 flagged</summary>");
+    expect(html).toContain('data-mark="silent"');
+    expect(html).toContain("stuck? Bash open 45m, no CPU");
+  });
+
+  it("shows a red flag glyph and an amber dot on the session row (E04 story 2)", () => {
+    const base = {
+      sessionId: "s1",
+      projectId: "prj_1",
+      title: "Fix",
+      cwd: "/x",
+      relativeCwd: "",
+      origin: "cli",
+      holder: "none",
+      state: "working",
+      stateSince: T,
+      waitingFor: null,
+      activity: { kind: "thinking", since: T, tool: null },
+      live: true,
+      pid: 1,
+      backgroundId: null,
+      backgroundState: null,
+      startedAt: T,
+      lastActivityAt: T,
+      endReason: null,
+      steer: {
+        message: false,
+        interrupt: false,
+        continue: false,
+        stop: false,
+        reason: "terminal_session",
+      },
+      warning: null,
+      attentionCount: 0,
+      artifactCount: 0,
+      alert: null,
+      alertAt: null,
+    } as const;
+    const render = (subagentCounts: Session["subagentCounts"]) =>
+      renderToStaticMarkup(
+        <SessionRow session={{ ...base, subagentCounts }} color="#E5484D" now={NOW} />,
+      );
+    expect(render({ running: 1, silent: 0, flagged: 0 })).not.toContain("subagent-flag");
+    expect(render({ running: 1, silent: 0, flagged: 0 })).not.toContain("subagent-quiet-dot");
+    expect(render({ running: 2, silent: 0, flagged: 1 })).toContain('class="subagent-flag"');
+    expect(render({ running: 2, silent: 1, flagged: 0 })).toContain('class="subagent-quiet-dot"');
   });
 
   it("sits under its session row (E04 req 1)", () => {

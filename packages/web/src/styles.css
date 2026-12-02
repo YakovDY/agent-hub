@@ -315,6 +315,42 @@ button:disabled {
   opacity: 0.55;
 }
 
+.subagent-mark {
+  font-size: 0.75rem;
+  border-radius: 4px;
+  padding: 0 4px;
+}
+
+.subagent-mark.silent {
+  color: var(--warn, #b7791f);
+  border: 1px solid currentColor;
+}
+
+.subagent-mark.flagged {
+  color: var(--error);
+  border: 1px solid currentColor;
+  font-weight: 600;
+}
+
+.subagent-mark.long {
+  color: var(--muted);
+  border: 1px dashed currentColor;
+}
+
+/* E04: a flagged subagent shows a red flag on its session row, a quiet one an amber dot. */
+.subagent-flag {
+  color: var(--error);
+}
+
+.subagent-quiet-dot {
+  display: inline-block;
+  width: 0.5em;
+  height: 0.5em;
+  border-radius: 50%;
+  background: var(--warn, #b7791f);
+  vertical-align: middle;
+}
+
 .subagent-shape {
   display: inline-block;
   min-width: 1.6em;

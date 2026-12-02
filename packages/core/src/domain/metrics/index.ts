@@ -15,6 +15,7 @@ import type { Signal, Stamp } from "../signals.ts";
 import { AnswerLedger } from "./answers.ts";
 import { FreshnessHistograms, type FreshnessSample } from "./freshness.ts";
 import { type CpuUsage, LoadSampler } from "./load.ts";
+import { SilenceEpisodes, type SilenceEpisodesApi, type SilenceOrigin } from "./silence.ts";
 import { WaitTracker } from "./waits.ts";
 import { currentIsoWeek, parseIsoWeek, RECONCILE_EVENT, readWeekly } from "./weekly.ts";
 
@@ -43,6 +44,8 @@ export class Metrics {
   readonly waits: WaitTracker;
   /** OKR-1 answer origin (AD-46): the only writer of `hub_messages` and `answer.*`. */
   readonly answers: AnswerLedger;
+  /** Subagent silence episodes (E04 AD-68): the only writer of `subagent.silence`. */
+  readonly silence: SilenceEpisodesApi;
   private sampler: LoadSampler | null = null;
   /** Set between `beginReconcile` and `finishReconcile`. */
   private reconciling: { trigger: ReconcileTrigger; startedAt: Stamp } | null = null;
@@ -57,6 +60,41 @@ export class Metrics {
       log: options.log,
       ...(options.now ? { now: options.now } : {}),
     });
+    const episodes = new SilenceEpisodes(options.db);
+    const log = options.log;
+    // Store errors are logged by code and never thrown into the watchdog (as every metric).
+    this.silence = {
+      open: (sessionId, projectId, startedAt) => {
+        try {
+          return episodes.open(sessionId, projectId, startedAt);
+        } catch (error) {
+          log.error("metrics_silence_failed", { code: codeOf(error) });
+          return null;
+        }
+      },
+      close: (id, endedAt, origin: SilenceOrigin, detail) => {
+        try {
+          episodes.close(id, endedAt, origin, detail);
+        } catch (error) {
+          log.error("metrics_silence_failed", { code: codeOf(error) });
+        }
+      },
+      closeOrphans: (keep, endedAt) => {
+        try {
+          episodes.closeOrphans(keep, endedAt);
+        } catch (error) {
+          log.error("metrics_silence_failed", { code: codeOf(error) });
+        }
+      },
+      findOpen: (sessionId, startedAt, exclude) => {
+        try {
+          return episodes.findOpen(sessionId, startedAt, exclude);
+        } catch (error) {
+          log.error("metrics_silence_failed", { code: codeOf(error) });
+          return null;
+        }
+      },
+    };
     this.guard("metrics_waits_load_failed", () => this.waits.load());
   }
 
