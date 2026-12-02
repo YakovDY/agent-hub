@@ -36,6 +36,7 @@ covers = ["R4"]
 after = [
   { epic = 1, needs = "E01's roster, hook ingress and process probe" },
   { epic = 2, needs = "E02's messaging (message router) for the status ask and its transcript adapter for trace growth" },
+  { epic = 3, needs = "E03's attention requests carrying the subagent's agentId (a subagent waiting for the user is not silent)" },
 ]
 
 [[epic]]

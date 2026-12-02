@@ -2,6 +2,17 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-02 — E04 Subagent watchdog: what silence is and where the status ask can go
+
+Planned headless from the [e04-probe spike](../spikes/e04-probe/README.md); full rules in the [E04 arch-epic](../_bmad-output/initiative-agent-hub-mvp/tickets/epic-subagent-watchdog/arch-epic-subagent-watchdog/arch-epic-subagent-watchdog.md) (AD-61…AD-70).
+
+- **Signs of life** are a hook carrying the subagent's `agent_id`, growth of its trace file, and CPU growth of the processes of its own open tool call (each process is attributed by start time to the latest open tool of any agent of the session; the CLI itself, older processes such as MCP servers, and processes left running after their tool are excluded). Trace files do not grow during a tool call and a `sleep`-like wait uses no CPU, so a tool waiting on something outside the Mac (Docker, a remote database) looks silent; its flag names the tool and how long it has been open, and the user can mark it false.
+- **The silence clock** runs on monotonic time, pauses while the subagent waits for the user (E03 request with its `agentId`), and restarts at core start and on every wake, so Mac sleep and hub downtime never count.
+- **Thresholds** are config in milliseconds (`watchdog*Ms`): silent mark 6 min, flag 9 min after silence starts, long-running mark 60 min, CPU life 50 ms per 10 s tick; the core refuses a flag threshold above 580 s unless `watchdogAllowSlowFlag` is set (with up to 20 s of detection lag that keeps OKR-3 Passable, ≤10 min). The user tunes them after the first week (OQ-4).
+- **The status ask** (revisits "Stuck detection asks before it flags", 2026-12-01): the spike showed a message to a parent inside a foreground subagent call waits until the subagent returns, and a subagent receives messages only at its next tool round, so no ask reaches a stuck subagent. The hub asks only the parent of a background subagent, and only when that parent is not waiting for the user or inside a foreground subagent call (the automatic ask only when it is idle): by a manual "Ask for status" action, or automatically within 20 a day when the user turns `watchdogAutoAsk` on; one ask per silence episode either way. Default off until the user answers OQ-E04-1 (recommendation: keep it off). The ask is fixed text, its reply is never read, and it is never a sign of life.
+- **The flag** never stops or interrupts anything; the user acts on it and can mark it as a false alarm, which the weekly read counts per working day.
+- **Hooks** `SubagentStart` and `SubagentStop` join the one async hook block; the user re-runs `agent-hub install` after E04 story 1 merges.
+
 ## 2026-12-02 — Steer PhpStorm sessions through the plugin: build-time calls (E02 story 5)
 
 - **Route state travels in the registry signal.** `RegistrySignal.routes` lists, per admitted entry, `{pid, sessionId, state: ok|pending|failing|missing, actions}` (actions only when `ok`; absent = every entry `missing`); `entries` is unchanged. A signal is emitted when health or any route's state or actions change after a `capabilities` result. The roster finds a session's route by the `registryHolds` rule (pid when known, else `sessionId`), so holder and route never disagree. `pending` counts as `missing` (`plugin_route_missing`); `failing` is `plugin_route_failing`.
