@@ -272,6 +272,25 @@ describe("sessions.launch", { timeout: 30_000 }, () => {
     expect(readdirSync(hosts)).toEqual([]);
   });
 
+  it.each([
+    ["a ready that comes after the deadline", { model: "late-ready" }],
+    ["a first-message ack that comes after the deadline", { prompt: "[[lateack]]" }],
+  ])("bounds %s by launchTimeoutMs (stage timeout)", async (_name, body) => {
+    const ctx = await setup({ launcher: { launchTimeoutMs: 700 } });
+    const started = Date.now();
+    const answer = await launch(ctx, body);
+    const elapsed = Date.now() - started;
+    expect(rejection(answer)).toMatchObject({
+      status: 502,
+      code: "launch_failed",
+      details: { stage: "timeout" },
+    });
+    // The deadline plus cleanup (SIGTERM, at most a 2 s grace), never the 1.5 s late answer + more.
+    expect(elapsed).toBeLessThan(700 + 2500);
+    await until("hosts gone", () => hostPids(ctx.api).every((pid) => !alive(pid)));
+    expect(readdirSync(ctx.api.hostHome.hosts)).toEqual([]);
+  });
+
   it("counts each host once: from ready to the first turn, and while its link is down", async () => {
     const ctx = await setup({ launcher: { launchTimeoutMs: 1500 } });
     const pending = launch(ctx, { prompt: "[[silent]]" });
@@ -472,6 +491,59 @@ describe("sessions.sendMessage / interrupt / stop", { timeout: 30_000 }, () => {
     process.kill(-(pid as number), "SIGKILL");
     await until("asleep", () => ctx.api.roster.wireSession(sessionId)?.state === "asleep");
     expect(ctx.api.roster.wireSession(sessionId)).toMatchObject({ holder: "none", live: false });
+  });
+
+  it("maps a failed host ack (sdk_error) to 502 channel_failed for message, interrupt and stop", async () => {
+    const ctx = await setup();
+    const { sessionId } = await launched(ctx);
+    await until("idle", () => ctx.api.roster.wireSession(sessionId)?.state === "idle");
+    const send = (text: string) =>
+      ctx.client.command("sessions.sendMessage", { commandId: newCommandId(), sessionId, text });
+    expect(rejection(await send("[[sdkerror]]"))).toMatchObject({
+      status: 502,
+      code: "channel_failed",
+    });
+    expect((await send("[[fail-interrupt]] [[fail-stop]]")).status).toBe(200);
+    await until("working", () => ctx.api.roster.wireSession(sessionId)?.state === "working");
+    const interrupt = await ctx.client.command("sessions.interrupt", {
+      commandId: newCommandId(),
+      sessionId,
+    });
+    expect(rejection(interrupt)).toMatchObject({ status: 502, code: "channel_failed" });
+    const stop = await ctx.client.command("sessions.stop", {
+      commandId: newCommandId(),
+      sessionId,
+    });
+    expect(rejection(stop)).toMatchObject({ status: 502, code: "channel_failed" });
+  });
+
+  it("accepts 100 000-character multi-byte texts but no body over 512 KiB; other routes keep 64 KiB", async () => {
+    const ctx = await setup();
+    const long = "é".repeat(100_000); // 200 000 bytes of UTF-8
+    const { sessionId } = await launched(ctx, { prompt: long });
+    await until("idle", () => ctx.api.roster.wireSession(sessionId)?.state === "idle");
+    const sent = await ctx.client.command("sessions.sendMessage", {
+      commandId: newCommandId(),
+      sessionId,
+      text: long,
+    });
+    expect(sent.status).toBe(200);
+    const pad = "x".repeat(600 * 1024);
+    for (const [name, body] of [
+      ["sessions.sendMessage", { sessionId, text: "hi", pad }],
+      ["sessions.launch", { projectId: ctx.projectId, prompt: "hi", pad }],
+    ] as const) {
+      const answer = await ctx.client.command(name, { commandId: newCommandId(), ...body });
+      expect(answer.status).toBe(400);
+      expect((answer.body as { error: { code: string } }).error.code).toBe("bad_request");
+    }
+    const other = await ctx.client.command("projects.register", {
+      commandId: newCommandId(),
+      path: ctx.root,
+      pad: "x".repeat(70 * 1024),
+    });
+    expect(other.status).toBe(400);
+    expect((other.body as { error: { code: string } }).error.code).toBe("bad_request");
   });
 
   it("requires a paired-device token", async () => {

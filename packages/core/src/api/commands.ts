@@ -96,6 +96,8 @@ function inFlightOf(app: FastifyInstance): Map<string, InFlight> {
 export interface AsyncCommandSpec<S extends z.ZodType<{ commandId: string }>> {
   name: CommandName;
   schema: S;
+  /** A per-route body limit (default: the API's 64 KiB). */
+  bodyLimit?: number;
   /** Runs outside any transaction; its outcome (accepted or rejected) is persisted. */
   run(
     body: z.output<S>,
@@ -119,7 +121,10 @@ export function registerAsyncCommand<S extends z.ZodType<{ commandId: string }>>
   const inFlight = inFlightOf(app);
   app.post(
     `/api/v1/commands/${spec.name}`,
-    { onRequest: requireToken(auth.tokens) },
+    {
+      onRequest: requireToken(auth.tokens),
+      ...(spec.bodyLimit === undefined ? {} : { bodyLimit: spec.bodyLimit }),
+    },
     async (request, reply) => {
       const body = parseBody(spec.schema, request.body);
       const { commandId } = body;

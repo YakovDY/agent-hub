@@ -300,7 +300,9 @@ export class Roster {
   /** Session hosts holding a session now (HL1 seen, no HL4 yet), linked or not. */
   heldHostCount(): number {
     let count = 0;
-    for (const view of this.hostViews.values()) if (view.held) count += 1;
+    for (const [sessionId, view] of this.hostViews) {
+      if (view.held && this.entries.get(sessionId)?.record.live) count += 1;
+    }
     return count;
   }
 
@@ -588,6 +590,16 @@ export class Roster {
       return "plugin";
     }
     return record.origin;
+  }
+
+  /**
+   * A session whose host link is down went not-live by a poll, probe or hook row: its host is
+   * gone with it, so forget the view (else it would keep counting against `maxHosts` and a
+   * later revival would show holder host). A linked host still reports HL4 itself.
+   */
+  private dropUnlinkedHostView(sessionId: string): void {
+    const view = this.hostViews.get(sessionId);
+    if (view?.held && !view.linked) this.hostViews.delete(sessionId);
   }
 
   /** A live session whose host said `ready` (HL1) and has not ended (HL4). */
@@ -1015,6 +1027,7 @@ export class Roster {
     const pid = record.pid ?? signal.pid;
     const now = signal.at.wall;
     record.live = false;
+    this.dropUnlinkedHostView(record.sessionId);
     record.endReason = reason;
     entry.missCount = 0;
     entry.probeDeadCount = 0;
@@ -1221,7 +1234,8 @@ export class Roster {
     record.backgroundId = row.id ?? null;
     record.backgroundState = row.state ?? null;
     // P1′: an SDK session's row `name` is random per process; a hosted session keeps its own.
-    if (!this.hostViews.has(record.sessionId)) {
+    // A hub session keeps them too after a core restart, when no host view exists yet.
+    if (!this.hostViews.has(record.sessionId) && record.origin !== "hub") {
       if (record.origin === "unknown") record.origin = this.rowOrigin(row);
       if (record.title === null) record.title = titleOf(row.name);
     }
@@ -1257,6 +1271,7 @@ export class Roster {
   private gone(entry: RosterEntry, now: number): void {
     const { record } = entry;
     record.live = false;
+    this.dropUnlinkedHostView(record.sessionId);
     record.holder = "none";
     entry.missCount = 0;
     entry.probeDeadCount = 0;

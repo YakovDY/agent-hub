@@ -6,7 +6,7 @@
   "toolName": "Bash",
   "interruptAccepted": true,
   "interruptAckMs": 6,
-  "idleAfterMs": 12,
+  "idleAfterMs": 9,
   "closedFrames": [
     {
       "reason": "interrupted",

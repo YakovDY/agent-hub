@@ -16,6 +16,7 @@ import { ulid } from "ulid";
 import type { Launcher } from "../actuators/launcher.ts";
 import { type RouteCommand, route } from "../actuators/message-router.ts";
 import type { HostLinks } from "../adapters/host-link/link.ts";
+import { LARGE_BODY_LIMIT_BYTES } from "./body-limits.ts";
 import { accepted, type CommandOutcome, registerAsyncCommand, rejected } from "./commands.ts";
 import type { ApiContext } from "./server.ts";
 
@@ -79,9 +80,14 @@ export function registerSteerCommands(
   const channelFailed = (commandId: string) =>
     rejected(commandId, 502, ErrorCodes.channelFailed, "The session host did not answer.");
 
+  /** A host ack with a failure code other than `not_accepting` (e.g. `sdk_error`). */
+  const channelError = (commandId: string) =>
+    rejected(commandId, 502, ErrorCodes.channelFailed, "The session host failed the command.");
+
   registerAsyncCommand(app, ctx, {
     name: CommandNames.sessionsLaunch,
     schema: SessionsLaunch,
+    bodyLimit: LARGE_BODY_LIMIT_BYTES,
     async run(body) {
       const outcome = await launcher.launch({
         projectId: body.projectId,
@@ -118,6 +124,7 @@ export function registerSteerCommands(
   registerAsyncCommand(app, ctx, {
     name: CommandNames.sessionsSendMessage,
     schema: SessionsSendMessage,
+    bodyLimit: LARGE_BODY_LIMIT_BYTES,
     async run(body) {
       const target = hostFor("sendMessage", body.commandId, body.sessionId);
       if (!target.ok) return target.outcome;
@@ -125,6 +132,7 @@ export function registerSteerCommands(
       const result = await target.link.command({ t: "message", text: body.text, msgId: messageId });
       if (result.kind === "failed") return channelFailed(body.commandId);
       if (!result.ack.ok) {
+        if (result.ack.code !== "not_accepting") return channelError(body.commandId);
         return rejected(
           body.commandId,
           409,
@@ -153,12 +161,7 @@ export function registerSteerCommands(
             "The session is not working.",
           );
         }
-        return rejected(
-          body.commandId,
-          409,
-          ErrorCodes.channelBusy,
-          "The session host refused the interrupt.",
-        );
+        return channelError(body.commandId);
       }
       return accepted(body.commandId, { delivery: "host", messageId: null });
     },
@@ -172,14 +175,7 @@ export function registerSteerCommands(
       if (!target.ok) return target.outcome;
       const result = await target.link.command({ t: "stop", interrupt: body.interrupt ?? true });
       if (result.kind === "failed") return channelFailed(body.commandId);
-      if (!result.ack.ok) {
-        return rejected(
-          body.commandId,
-          409,
-          ErrorCodes.channelBusy,
-          "The session host refused to stop.",
-        );
-      }
+      if (!result.ack.ok) return channelError(body.commandId);
       return accepted(body.commandId, {});
     },
   });

@@ -91,6 +91,7 @@ export class HostLink {
   >();
   private seq = 0;
   private lastSeen = Date.now();
+  private lastTick = Date.now();
   private pingTimer: NodeJS.Timeout | null = null;
   private intentional = false;
   private exitingSeen = false;
@@ -116,7 +117,7 @@ export class HostLink {
   }
 
   /** Sends a command and resolves with its ack, or `failed` after the timeout or a close. */
-  command(frame: HostCommand): Promise<CommandResult> {
+  command(frame: HostCommand, timeoutMs?: number): Promise<CommandResult> {
     if (this.closed) return Promise.resolve({ kind: "failed", why: "closed" });
     this.seq += 1;
     const id = `hc_${this.seq}`;
@@ -126,7 +127,7 @@ export class HostLink {
         this.waiters.delete(id);
         this.owner.log.warn("host_command_timeout", { sessionId: this.sessionId, t: frame.t, id });
         resolve({ kind: "failed", why: "timeout" });
-      }, this.owner.options.commandTimeoutMs);
+      }, timeoutMs ?? this.owner.options.commandTimeoutMs);
       this.waiters.set(id, {
         timer,
         done: (result) => {
@@ -159,18 +160,32 @@ export class HostLink {
 
   /** @internal After `ready`: start the heartbeat. */
   startHeartbeat(): void {
+    const pingMs = this.owner.options.timings?.pingMs ?? HOST_PING_MS;
+    this.lastTick = Date.now();
+    this.pingTimer = setInterval(() => this.heartbeat(), pingMs);
+    this.pingTimer.unref();
+  }
+
+  /**
+   * One heartbeat tick (`now` injectable for tests). A tick far later than its interval
+   * (more than 2× `pingMs`: timers were suspended, e.g. the Mac slept) only resets the
+   * silence baseline and pings; the host is dropped only after a full peer timeout of silence
+   * measured while timers ran.
+   */
+  heartbeat(now = Date.now()): void {
     const timings = this.owner.options.timings;
     const pingMs = timings?.pingMs ?? HOST_PING_MS;
     const peerTimeoutMs = timings?.peerTimeoutMs ?? HOST_PEER_TIMEOUT_MS;
-    this.pingTimer = setInterval(() => {
-      if (Date.now() - this.lastSeen > peerTimeoutMs) {
-        this.owner.log.warn("host_silent_dropped", { sessionId: this.sessionId });
-        this.socket.destroy();
-        return;
-      }
-      this.socket.write(encodeFrame({ t: "ping" }));
-    }, pingMs);
-    this.pingTimer.unref();
+    const late = now - this.lastTick > 2 * pingMs;
+    this.lastTick = now;
+    if (late) {
+      this.lastSeen = now;
+    } else if (now - this.lastSeen > peerTimeoutMs) {
+      this.owner.log.warn("host_silent_dropped", { sessionId: this.sessionId });
+      this.socket.destroy();
+      return;
+    }
+    if (!this.socket.destroyed) this.socket.write(encodeFrame({ t: "ping" }));
   }
 
   /** @internal One parsed frame after `ready`. */
@@ -325,7 +340,12 @@ export class HostLinks {
    * Connects to a host's socket, says `hello` and resolves once `ready` arrived and HL1 was
    * applied. Rejects with `LinkError` (`absent`/`refused` while the host is not listening).
    */
-  connect(sessionId: string, socketPath: string, hostPid: number | null = null): Promise<HostLink> {
+  connect(
+    sessionId: string,
+    socketPath: string,
+    hostPid: number | null = null,
+    helloMs?: number,
+  ): Promise<HostLink> {
     return new Promise((resolve, reject) => {
       const socket = connect({ path: socketPath });
       let link: HostLink | null = null;
@@ -339,7 +359,7 @@ export class HostLinks {
       };
       const helloTimer = setTimeout(
         () => fail(new LinkError("timeout")),
-        this.options.timings?.helloMs ?? HOST_HELLO_TIMEOUT_MS,
+        helloMs ?? this.options.timings?.helloMs ?? HOST_HELLO_TIMEOUT_MS,
       );
       const splitter = new LineSplitter(
         (line) => {

@@ -37,6 +37,8 @@ const ENABLED = process.env.AGENT_HUB_E2E === "1";
 const CODEWORD = "OSPREY-31";
 /** A long foreground wait; a bare `sleep` is blocked by the CLI, so an exact allow rule runs it. */
 const WAIT_COMMAND = `python3 -c 'import time; time.sleep(30)'`;
+/** A short wait the agent starts in the background (CLI-initiated turn check). */
+const BACKGROUND_COMMAND = `python3 -c 'import time; time.sleep(5)'`;
 const TURN_MS = 120_000;
 
 async function until<T>(
@@ -73,6 +75,8 @@ describe.skipIf(!ENABLED)(
     let project: string;
     const sessionIds: string[] = [];
     const timings: Record<string, number> = {};
+    /** Real-CLI behaviour seen by the turn-start checks (written next to the timings). */
+    const observations: Record<string, unknown> = {};
 
     function sessionEvent(sessionId: string, predicate: (session: Session) => boolean, from = 0) {
       return (event: EventEnvelope) => {
@@ -126,7 +130,13 @@ describe.skipIf(!ENABLED)(
       mkdirSync(join(project, ".claude"), { recursive: true });
       writeFileSync(
         join(project, ".claude", "settings.local.json"),
-        `${JSON.stringify(hookSettings(home, { allow: [`Bash(${WAIT_COMMAND})`] }), null, 2)}\n`,
+        `${JSON.stringify(
+          hookSettings(home, {
+            allow: [`Bash(${WAIT_COMMAND})`, `Bash(${BACKGROUND_COMMAND})`],
+          }),
+          null,
+          2,
+        )}\n`,
       );
       core = await startDevCore(
         { claudeBin: claudeBin(), pollIdleMs: 2000, pollBusyMs: 2000 },
@@ -157,7 +167,7 @@ describe.skipIf(!ENABLED)(
       rmSync(join(project, "e2e-perm.txt"), { force: true });
       writeFileSync(
         join(SANDBOX_ROOT, "e2e", "launch-timings.json"),
-        `${JSON.stringify(timings, null, 2)}\n`,
+        `${JSON.stringify({ ...timings, observations }, null, 2)}\n`,
       );
     });
 
@@ -334,6 +344,108 @@ describe.skipIf(!ENABLED)(
           ? true
           : null;
       });
+    });
+
+    it("a message sent during a running turn leaves no phantom working after the last result", async () => {
+      const sessionId = sessionIds[0] as string;
+      const from = lastSeq();
+      await client.command("sessions.sendMessage", {
+        sessionId,
+        text: `Use the Bash tool to run exactly: ${WAIT_COMMAND} — then reply with one word: finished.`,
+      });
+      await events.waitFor(
+        sessionEvent(sessionId, (s) => s.state === "working", from),
+        10_000,
+      );
+      await until("the wait command running", 60_000, async () => {
+        const items = await conversation(sessionId);
+        return items?.some(
+          (item) =>
+            item.kind === "tool_call" && (item.tool?.inputPreview ?? "").includes("time.sleep(30)"),
+        )
+          ? true
+          : null;
+      });
+      const second = await client.command("sessions.sendMessage", {
+        sessionId,
+        text: "Also reply with only the word EXTRA.",
+      });
+      expect(second.status).toBe(200);
+      await until("both answers", 3 * TURN_MS, async () => {
+        const items = await conversation(sessionId);
+        const texts = (items ?? [])
+          .filter((i) => i.kind === "assistant_text")
+          .map((i) => i.text ?? "");
+        const done = texts.some((t) => /EXTRA/i.test(t));
+        return done && (await snapshotSession(sessionId))?.state === "idle" ? true : null;
+      });
+      // Settle: after the last idle, nothing turns the session working again on its own.
+      const settled = lastSeq();
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+      const phantom = events.events.filter(
+        sessionEvent(sessionId, (s) => s.state === "working", settled),
+      );
+      expect(phantom).toEqual([]);
+      expect((await snapshotSession(sessionId))?.state).toBe("idle");
+      const refused = await client.command("sessions.interrupt", { sessionId });
+      expect(refused.status).toBe(409);
+      expect((refused.body as { error: { code: string } }).error.code).toBe("session_not_working");
+      const turns = (await conversation(sessionId))?.filter(
+        (i) => i.kind === "assistant_text",
+      ).length;
+      observations.midTurnMessage = {
+        assistantTexts: turns,
+        endedIdle: true,
+        phantomWorking: phantom.length,
+      };
+    });
+
+    it("records what the CLI does when a background task it started finishes (CLI-initiated turn)", async () => {
+      const sessionId = sessionIds[0] as string;
+      const from = lastSeq();
+      await client.command("sessions.sendMessage", {
+        sessionId,
+        text: `Use the Bash tool with run_in_background set to true to run exactly: ${BACKGROUND_COMMAND} — then end your turn at once by replying with the single word STARTED. Do not wait for it.`,
+      });
+      const working = await events.waitFor(
+        sessionEvent(sessionId, (s) => s.state === "working", from),
+        10_000,
+      );
+      const idle = await events.waitFor(
+        sessionEvent(sessionId, (s) => s.state === "idle", working.seq),
+        TURN_MS,
+      );
+      // No message is sent from here on: does the CLI start a turn by itself?
+      const own = await events
+        .waitFor(
+          sessionEvent(sessionId, (s) => s.state === "working", idle.seq),
+          30_000,
+        )
+        .catch(() => null);
+      let ownIdle = null;
+      if (own) {
+        ownIdle = await events
+          .waitFor(
+            sessionEvent(sessionId, (s) => s.state === "idle", own.seq),
+            TURN_MS,
+          )
+          .catch(() => null);
+      }
+      observations.backgroundTask = {
+        selfStartedTurnShownWorking: own !== null,
+        thenIdle: ownIdle !== null,
+        secondsAfterIdle: own
+          ? Math.round(
+              ((events.receivedAt[events.events.indexOf(own)] ?? 0) -
+                (events.receivedAt[events.events.indexOf(idle)] ?? 0)) /
+                100,
+            ) / 10
+          : null,
+      };
+      // Whatever the CLI did, the session ends idle.
+      await until("idle", TURN_MS, async () =>
+        (await snapshotSession(sessionId))?.state === "idle" ? true : null,
+      );
     });
 
     it("shows a pending canUseTool request as waiting and an interrupt closes it (criterion 7, OQ-E02-1)", async () => {
