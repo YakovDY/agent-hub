@@ -26,6 +26,7 @@ import {
   type Clock,
   type RegistryEntry,
   type RegistrySignal,
+  type Stamp,
   stampOf,
   systemClock,
   systemTimers,
@@ -131,6 +132,8 @@ export class SwttchRegistry {
   private stopped = false;
   private rescanTimer: unknown = null;
   private debounceTimer: unknown = null;
+  /** The first file event since the last signal (freshness counts from it); null if none. */
+  private fsEventAt: Stamp | null = null;
   private watcher: { close(): void } | null = null;
   private inFlight: Promise<RegistrySignal> | null = null;
   private queued: Promise<RegistrySignal> | null = null;
@@ -383,11 +386,14 @@ export class SwttchRegistry {
   }
 
   private signalOf(swttch: Swttch): RegistrySignal {
+    const eventAt = this.fsEventAt;
+    this.fsEventAt = null;
     return {
       kind: "registry",
       entries: this.lastEntries.map((entry) => ({ ...entry })),
       swttch,
       at: stampOf(this.clock),
+      ...(eventAt ? { eventAt } : {}),
     };
   }
 
@@ -463,7 +469,9 @@ export class SwttchRegistry {
 
   /** A file event: one scan ~100 ms later for all events meanwhile. */
   private onFsEvent(): void {
-    if (this.stopped || this.debounceTimer !== null) return;
+    if (this.stopped) return;
+    if (this.fsEventAt === null) this.fsEventAt = stampOf(this.clock);
+    if (this.debounceTimer !== null) return;
     this.debounceTimer = this.timers.set(() => {
       this.debounceTimer = null;
       void this.rescan().catch((error: unknown) => this.logScanFailure(errorCode(error)));

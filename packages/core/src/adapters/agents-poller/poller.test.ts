@@ -1,10 +1,16 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PollFailedSignal, PollSignal, Timers } from "../../domain/signals.ts";
 import { createLogger } from "../../log.ts";
-import { AgentsPoller, type RunHandle, type RunResult, runAgentsJson } from "./poller.ts";
+import {
+  AgentsPoller,
+  parseTimeOutput,
+  type RunHandle,
+  type RunResult,
+  runAgentsJson,
+} from "./poller.ts";
 
 const ROWS = [
   {
@@ -46,21 +52,67 @@ describe("runAgentsJson with a fake claudeBin", () => {
 
   it("reports a non-zero exit with its code", async () => {
     const bin = script("fail", "echo oops >&2; exit 3");
-    expect(await runAgentsJson(bin, 2000).result).toEqual({ ok: false, reason: "exit", code: "3" });
+    expect(await runAgentsJson(bin, 2000).result).toEqual({
+      ok: false,
+      reason: "exit",
+      code: "3",
+      cpuMs: expect.any(Number),
+    });
   });
 
   it("kills the child at the timeout", async () => {
     const bin = script("slow", "exec sleep 30");
     const started = Date.now();
-    expect(await runAgentsJson(bin, 200).result).toEqual({ ok: false, reason: "timeout" });
+    expect(await runAgentsJson(bin, 200).result).toEqual({
+      ok: false,
+      reason: "timeout",
+      cpuMs: null,
+    });
     expect(Date.now() - started).toBeLessThan(2000);
   });
 
+  it("kills the whole process group at the timeout: a grandchild is gone too", async () => {
+    const pidFile = join(dir, "grandchild.pid");
+    const bin = script("tree", `sleep 30 &\necho $! > '${pidFile}'\nwait`);
+    expect(await runAgentsJson(bin, 300).result).toMatchObject({ ok: false, reason: "timeout" });
+    const pid = Number(readFileSync(pidFile, "utf8").trim());
+    expect(pid).toBeGreaterThan(0);
+    const alive = () => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const deadline = Date.now() + 2000;
+    while (alive() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
+    expect(alive()).toBe(false);
+  });
+
+  it("reports the child's user+sys CPU from /usr/bin/time -p", async () => {
+    const bin = script("burn", `i=0\nwhile [ $i -lt 300000 ]; do i=$((i+1)); done\necho '[]'`);
+    const result = await runAgentsJson(bin, 10_000).result;
+    expect(result).toMatchObject({ ok: true, stdout: "[]\n" });
+    expect(result.cpuMs).toBeGreaterThan(0);
+  });
+
   it("reports a missing binary as a spawn failure", async () => {
-    expect(await runAgentsJson(join(dir, "missing"), 2000).result).toEqual({
+    expect(await runAgentsJson(join(dir, "missing"), 2000).result).toMatchObject({
       ok: false,
       reason: "spawn",
       code: "ENOENT",
+    });
+  });
+
+  it("reports a binary that is not executable as a spawn failure", async () => {
+    const path = join(dir, "not-exec");
+    writeFileSync(path, "#!/bin/sh\necho '[]'\n");
+    chmodSync(path, 0o644);
+    expect(await runAgentsJson(path, 2000).result).toMatchObject({
+      ok: false,
+      reason: "spawn",
+      code: "EACCES",
     });
   });
 
@@ -563,5 +615,61 @@ describe("AgentsPoller.pollNow (reconcile)", () => {
     expect(runs).toHaveLength(2);
     expect(signals).toEqual([]);
     expect(time.scheduled).toEqual([]);
+  });
+});
+
+describe("parseTimeOutput", () => {
+  it("sums the last user and sys lines in ms, ignoring the child's own stderr", () => {
+    expect(parseTimeOutput("real 0.11\nuser 0.08\nsys 0.04\n")).toBe(120);
+    expect(parseTimeOutput("user 9.99 from the child\nreal 1.00\nuser 0.50\nsys 0.25\n")).toBe(750);
+    expect(parseTimeOutput("user 1.00\nsys 1.00\nreal 0.10\nuser 0.10\nsys 0.00\n")).toBe(100);
+  });
+
+  it("is null when a part is missing or unparsable", () => {
+    expect(parseTimeOutput("")).toBeNull();
+    expect(parseTimeOutput("real 0.11\nuser 0.08\n")).toBeNull();
+    expect(parseTimeOutput("user abc\nsys 0.01\n")).toBeNull();
+  });
+});
+
+describe("AgentsPoller metrics seams", () => {
+  it("carries the previous attempt's start and reports every finished child to onRun", async () => {
+    const time = new ManualTime();
+    const { runs, run } = controllableRun(time);
+    const signals: Array<PollSignal | PollFailedSignal> = [];
+    const cpu: Array<number | null> = [];
+    const poller = new AgentsPoller({
+      run,
+      hasProjects: () => true,
+      anyBusy: () => false,
+      busyMs: 4000,
+      idleMs: 15000,
+      onSignal: (signal) => signals.push(signal),
+      onRun: (cpuMs) => cpu.push(cpuMs),
+      log: createLogger({ dir: null, stderr: () => {} }),
+      clock: time.clock,
+      timers: time,
+    });
+    poller.start();
+    await time.advance(0);
+    runs[0]?.resolve({ ok: true, stdout: "[]", cpuMs: 120 });
+    await time.advance(15_000);
+    runs[1]?.resolve({ ok: false, reason: "exit", code: "1", cpuMs: null });
+    await time.advance(1000);
+    // A pollNow kills the in-flight child: its late result still counts as a run.
+    await time.advance(14_500);
+    const pending = poller.pollNow(2000);
+    runs[2]?.resolve({ ok: true, stdout: "[]", cpuMs: 80 });
+    runs[3]?.resolve({ ok: true, stdout: "[]", cpuMs: 90 });
+    await pending;
+    poller.stop();
+    expect(
+      signals.map((s) => [s.kind, s.startedAt.mono, s.previousStartedAt?.mono ?? null]),
+    ).toEqual([
+      ["poll", 0, null],
+      ["pollFailed", 15_000, 0],
+      ["poll", 30_500, 30_000],
+    ]);
+    expect(cpu).toEqual([120, null, 80, 90]);
   });
 });

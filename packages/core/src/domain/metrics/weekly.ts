@@ -1,0 +1,260 @@
+/**
+ * The weekly read (R10–R12, AD-33): every OKR number is computed here, from the store, for one
+ * ISO week in UTC. Clients render the numbers as received (INV-1).
+ *
+ * - Freshness: per `(eventType, source)`, the week's hourly histograms summed; percentiles are
+ *   the upper bound of the bucket holding the rank (`maxMs` for `b_over`).
+ * - Waits: closed `session.wait` episodes started in the week; count, median and p90
+ *   (nearest rank) over uncensored ones, `censored` counts the others, open ones are left out.
+ * - Load: hourly CPU as % of one core (`Σ cpu ms / (samples · 60 s)`), RSS and live sessions.
+ * - Reconciles: closed `core.reconcile` events started in the week.
+ */
+import { toTime, type WeeklyMetrics } from "@agent-hub/contract";
+import type { Db } from "../../store/db.ts";
+import {
+  BUCKET_COLUMNS,
+  emptyHistogram,
+  HOUR_MS,
+  hourStartOf,
+  percentileFromBuckets,
+  withinPct,
+} from "./freshness.ts";
+import { SAMPLE_INTERVAL_MS } from "./load.ts";
+import { WAIT_EVENT } from "./waits.ts";
+
+export const RECONCILE_EVENT = "core.reconcile";
+const DAY_MS = 24 * HOUR_MS;
+const WEEK_MS = 7 * DAY_MS;
+
+export interface IsoWeek {
+  /** `YYYY-Www`. */
+  week: string;
+  /** Monday 00:00 UTC (inclusive). */
+  from: number;
+  /** The next Monday 00:00 UTC (exclusive). */
+  to: number;
+}
+
+/** Monday 00:00 UTC of ISO week 1 of `year` (the week holding 4 January). */
+function week1Monday(year: number): number {
+  const jan4 = Date.UTC(year, 0, 4);
+  const dayIndex = (new Date(jan4).getUTCDay() + 6) % 7; // Monday = 0
+  return jan4 - dayIndex * DAY_MS;
+}
+
+/** 52 or 53: the ISO week number of 28 December. */
+export function weeksInIsoYear(year: number): number {
+  return Math.floor((week1Monday(year + 1) - week1Monday(year)) / WEEK_MS);
+}
+
+function format(year: number, week: number): string {
+  return `${String(year).padStart(4, "0")}-W${String(week).padStart(2, "0")}`;
+}
+
+/** `YYYY-Www` with week 1…52/53 of that ISO year, else null. */
+export function parseIsoWeek(value: string): IsoWeek | null {
+  const match = /^([0-9]{4})-W([0-9]{2})$/.exec(value);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const week = Number(match[2]);
+  if (year < 1970 || week < 1 || week > weeksInIsoYear(year)) return null;
+  const from = week1Monday(year) + (week - 1) * WEEK_MS;
+  return { week: format(year, week), from, to: from + WEEK_MS };
+}
+
+/** The ISO week (UTC) holding `now`. */
+export function currentIsoWeek(now: number): IsoWeek {
+  const dayStart = Math.floor(now / DAY_MS) * DAY_MS;
+  const dayIndex = (new Date(dayStart).getUTCDay() + 6) % 7;
+  const monday = dayStart - dayIndex * DAY_MS;
+  // The ISO year is the year of the week's Thursday.
+  const year = new Date(monday + 3 * DAY_MS).getUTCFullYear();
+  const week = Math.floor((monday - week1Monday(year)) / WEEK_MS) + 1;
+  return { week: format(year, week), from: monday, to: monday + WEEK_MS };
+}
+
+/** Nearest rank: `sorted[ceil(p · n) − 1]`; null for no values. */
+export function nearestRank(sorted: readonly number[], p: number): number | null {
+  if (sorted.length === 0) return null;
+  const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1));
+  return sorted[index] ?? null;
+}
+
+const round = (value: number, digits: number) => {
+  const f = 10 ** digits;
+  return Math.round(value * f) / f;
+};
+
+type FreshnessSum = {
+  event_type: string;
+  source: string;
+  count: number | null;
+  max_ms: number | null;
+} & Record<(typeof BUCKET_COLUMNS)[number], number | null>;
+
+function readFreshness(db: Db, week: IsoWeek): WeeklyMetrics["freshness"] {
+  const sums = BUCKET_COLUMNS.map((c) => `SUM(${c}) AS ${c}`).join(", ");
+  const rows = db
+    .prepare(
+      `SELECT event_type, source, SUM(count) AS count, MAX(max_ms) AS max_ms, ${sums}
+       FROM freshness_hourly WHERE hour_start >= ? AND hour_start < ?
+       GROUP BY event_type, source ORDER BY event_type, source`,
+    )
+    .all(week.from, week.to) as FreshnessSum[];
+  const out: WeeklyMetrics["freshness"] = [];
+  for (const row of rows) {
+    const histogram = emptyHistogram();
+    histogram.count = row.count ?? 0;
+    histogram.maxMs = row.max_ms ?? 0;
+    histogram.buckets = BUCKET_COLUMNS.map((c) => row[c] ?? 0);
+    if (histogram.count <= 0) continue;
+    out.push({
+      eventType: row.event_type,
+      source: row.source,
+      count: histogram.count,
+      p50Ms: percentileFromBuckets(histogram, 0.5) ?? 0,
+      p95Ms: percentileFromBuckets(histogram, 0.95) ?? 0,
+      maxMs: histogram.maxMs,
+      within2sPct: withinPct(histogram, 2000),
+      within5sPct: withinPct(histogram, 5000),
+    });
+  }
+  return out;
+}
+
+function readWaits(db: Db, week: IsoWeek): WeeklyMetrics["waits"] {
+  const rows = db
+    .prepare(
+      `SELECT detail, started_at, ended_at, censored FROM metric_events
+       WHERE name = ? AND started_at >= ? AND started_at < ? AND ended_at IS NOT NULL`,
+    )
+    .all(WAIT_EVENT, week.from, week.to) as Array<{
+    detail: string | null;
+    started_at: number;
+    ended_at: number;
+    censored: number;
+  }>;
+  const all: number[] = [];
+  let censored = 0;
+  const byDetail = new Map<string, number[]>();
+  for (const row of rows) {
+    const key = row.detail ?? "unknown";
+    let list = byDetail.get(key);
+    if (!list) {
+      list = [];
+      byDetail.set(key, list);
+    }
+    if (row.censored) {
+      censored += 1;
+      continue;
+    }
+    const duration = Math.max(0, row.ended_at - row.started_at);
+    all.push(duration);
+    list.push(duration);
+  }
+  const ascending = (a: number, b: number) => a - b;
+  all.sort(ascending);
+  return {
+    count: all.length,
+    medianMs: nearestRank(all, 0.5),
+    p90Ms: nearestRank(all, 0.9),
+    censored,
+    byWaitingFor: [...byDetail.entries()]
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([waitingFor, durations]) => {
+        durations.sort(ascending);
+        return { waitingFor, count: durations.length, medianMs: nearestRank(durations, 0.5) };
+      }),
+  };
+}
+
+function readLoad(db: Db, week: IsoWeek): WeeklyMetrics["load"] {
+  const rows = db
+    .prepare(
+      `SELECT at, cpu_self_ms, cpu_poll_ms, rss_bytes, live_sessions FROM load_samples
+       WHERE at >= ? AND at < ? ORDER BY at`,
+    )
+    .all(week.from, week.to) as Array<{
+    at: number;
+    cpu_self_ms: number | null;
+    cpu_poll_ms: number | null;
+    rss_bytes: number | null;
+    live_sessions: number | null;
+  }>;
+  const hours = new Map<
+    number,
+    { n: number; self: number; poll: number; rssSum: number; rssMax: number; live: number }
+  >();
+  for (const row of rows) {
+    const hourStart = hourStartOf(row.at);
+    let hour = hours.get(hourStart);
+    if (!hour) {
+      hour = { n: 0, self: 0, poll: 0, rssSum: 0, rssMax: 0, live: 0 };
+      hours.set(hourStart, hour);
+    }
+    hour.n += 1;
+    hour.self += row.cpu_self_ms ?? 0;
+    hour.poll += row.cpu_poll_ms ?? 0;
+    hour.rssSum += row.rss_bytes ?? 0;
+    hour.rssMax = Math.max(hour.rssMax, row.rss_bytes ?? 0);
+    hour.live += row.live_sessions ?? 0;
+  }
+  const hourly: WeeklyMetrics["load"]["hourly"] = [];
+  const summary = { cpuSelfPctMaxHour: 0, cpuTotalPctMaxHour: 0, rssMaxBytes: 0 };
+  for (const [hourStart, hour] of [...hours.entries()].sort(([a], [b]) => a - b)) {
+    const capacity = hour.n * SAMPLE_INTERVAL_MS;
+    const cpuSelfPct = round((100 * hour.self) / capacity, 2);
+    const cpuPollPct = round((100 * hour.poll) / capacity, 2);
+    const cpuTotalPct = round((100 * (hour.self + hour.poll)) / capacity, 2);
+    hourly.push({
+      hourStart: toTime(hourStart),
+      cpuSelfPct,
+      cpuPollPct,
+      rssAvgBytes: Math.round(hour.rssSum / hour.n),
+      rssMaxBytes: hour.rssMax,
+      liveSessionsAvg: round(hour.live / hour.n, 1),
+    });
+    summary.cpuSelfPctMaxHour = Math.max(summary.cpuSelfPctMaxHour, cpuSelfPct);
+    summary.cpuTotalPctMaxHour = Math.max(summary.cpuTotalPctMaxHour, cpuTotalPct);
+    summary.rssMaxBytes = Math.max(summary.rssMaxBytes, hour.rssMax);
+  }
+  return { hourly, summary };
+}
+
+function readReconciles(db: Db, week: IsoWeek): WeeklyMetrics["reconciles"] {
+  const rows = db
+    .prepare(
+      `SELECT started_at, ended_at, detail FROM metric_events
+       WHERE name = ? AND started_at >= ? AND started_at < ? AND ended_at IS NOT NULL
+       ORDER BY started_at, id`,
+    )
+    .all(RECONCILE_EVENT, week.from, week.to) as Array<{
+    started_at: number;
+    ended_at: number;
+    detail: string | null;
+  }>;
+  return rows.flatMap((row) =>
+    row.detail === "start" || row.detail === "wake"
+      ? [
+          {
+            at: toTime(row.started_at),
+            trigger: row.detail,
+            durationMs: Math.max(0, row.ended_at - row.started_at),
+          },
+        ]
+      : [],
+  );
+}
+
+/** The weekly read for `week` (already flushed histograms are all it sees). */
+export function readWeekly(db: Db, week: IsoWeek): WeeklyMetrics {
+  return {
+    week: week.week,
+    from: toTime(week.from),
+    to: toTime(week.to),
+    freshness: readFreshness(db, week),
+    waits: readWaits(db, week),
+    load: readLoad(db, week),
+    reconciles: readReconciles(db, week),
+  };
+}

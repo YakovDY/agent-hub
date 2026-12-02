@@ -1,0 +1,203 @@
+/**
+ * `domain/metrics` (AD-22, AD-33): the only place OKR numbers come from. It owns freshness
+ * histograms (fed by the event bus at the first socket write), wait episodes (fed by the roster
+ * sink), the per-minute load sampler, `core.reconcile` records and the weekly read.
+ *
+ * Metric rows hold ids, event types, sources, `waitingFor`, triggers, times and counts only.
+ * Store errors are logged by code and never thrown into the sink, the bus or the reconcile.
+ */
+import type { WeeklyMetrics } from "@agent-hub/contract";
+import type { EventOrigin, FreshnessSampleListener } from "../../events/bus.ts";
+import type { Logger } from "../../log.ts";
+import type { Db } from "../../store/db.ts";
+import type { Change } from "../roster.ts";
+import type { Signal, Stamp } from "../signals.ts";
+import { FreshnessHistograms, type FreshnessSample } from "./freshness.ts";
+import { type CpuUsage, LoadSampler } from "./load.ts";
+import { WaitTracker } from "./waits.ts";
+import { currentIsoWeek, parseIsoWeek, RECONCILE_EVENT, readWeekly } from "./weekly.ts";
+
+export type ReconcileTrigger = "start" | "wake";
+
+/** Histograms are upserted this often (and at shutdown and before a weekly read). */
+export const FLUSH_INTERVAL_MS = 5 * 60_000;
+
+export interface MetricsOptions {
+  db: Db;
+  log: Logger;
+  /** Sampler seams (tests). */
+  cpuUsage?: () => CpuUsage;
+  memoryUsage?: () => { rss: number; heapUsed: number };
+  now?: () => number;
+  sampleIntervalMs?: number;
+}
+
+function codeOf(error: unknown): string {
+  return String((error as { code?: unknown } | null)?.code ?? "unknown");
+}
+
+export class Metrics {
+  private readonly options: MetricsOptions;
+  readonly freshness = new FreshnessHistograms();
+  readonly waits: WaitTracker;
+  private sampler: LoadSampler | null = null;
+  /** Set between `beginReconcile` and `finishReconcile`. */
+  private reconciling: { trigger: ReconcileTrigger; startedAt: Stamp } | null = null;
+  /** Bound for `EventBus({onSample})`. */
+  readonly onSample: FreshnessSampleListener = (sample) => this.sampleFreshness(sample);
+
+  constructor(options: MetricsOptions) {
+    this.options = options;
+    this.waits = new WaitTracker(options.db);
+    this.guard("metrics_waits_load_failed", () => this.waits.load());
+  }
+
+  /**
+   * The source and time a change of `signal` is measured from, or null for an unsampled one
+   * (sweep, history health, a probe outside a reconcile). While a reconcile runs, its poll,
+   * registry and probe signals count from the reconcile start.
+   */
+  originOf(signal: Signal): EventOrigin | null {
+    const reconcile = this.reconciling;
+    switch (signal.kind) {
+      case "hook":
+        return { source: `hook:${signal.event}`, sourceAt: signal.at.wall };
+      case "poll":
+      case "pollFailed":
+        if (reconcile) return { source: "reconcile", sourceAt: reconcile.startedAt.wall };
+        return { source: "poll", sourceAt: (signal.previousStartedAt ?? signal.startedAt).wall };
+      case "registry":
+        if (reconcile) return { source: "reconcile", sourceAt: reconcile.startedAt.wall };
+        return { source: "registry", sourceAt: (signal.eventAt ?? signal.at).wall };
+      case "probe":
+        if (reconcile) return { source: "reconcile", sourceAt: reconcile.startedAt.wall };
+        return null;
+      default:
+        return null;
+    }
+  }
+
+  /** Waits use the event origin; a probe outside a reconcile (it only ever closes) its own. */
+  private waitOriginOf(signal: Signal): EventOrigin {
+    const origin = this.originOf(signal);
+    if (origin) return origin;
+    return {
+      source: signal.kind,
+      sourceAt: "at" in signal ? signal.at.wall : signal.startedAt.wall,
+    };
+  }
+
+  /** The roster sink, after its write-through: opens and closes wait episodes. */
+  observe(signal: Signal, changes: readonly Change[]): void {
+    let origin: EventOrigin | null = null;
+    for (const change of changes) {
+      if (change.kind !== "session") continue;
+      origin ??= this.waitOriginOf(signal);
+      const { source, sourceAt } = origin;
+      this.guard("metrics_wait_failed", () =>
+        this.waits.observe(change.record, source, sourceAt, {
+          deferClose: source === "reconcile",
+        }),
+      );
+    }
+  }
+
+  /** The bus's `onSample`: one event that left for a client. */
+  sampleFreshness(sample: FreshnessSample): void {
+    this.freshness.record(sample);
+  }
+
+  /** Upserts the histograms; on a store error memory is kept for the next flush. */
+  flush(): void {
+    this.guard("metrics_flush_failed", () => this.freshness.flush(this.options.db));
+  }
+
+  /** The reconcile started (after the bus hold): its signals count from `startedAt`. */
+  beginReconcile(trigger: ReconcileTrigger, startedAt: Stamp): void {
+    this.reconciling = { trigger, startedAt };
+  }
+
+  /**
+   * The reconcile ended (before the bus release): records `core.reconcile` with `detail` the
+   * trigger and a duration from the monotonic clock.
+   */
+  finishReconcile(trigger: ReconcileTrigger, startedAt: Stamp, endedAt: Stamp): void {
+    this.reconciling = null;
+    const durationMs = Math.max(0, Math.round(endedAt.mono - startedAt.mono));
+    this.guard("metrics_reconcile_failed", () => {
+      this.options.db
+        .prepare(
+          "INSERT INTO metric_events (name, session_id, project_id, started_at, ended_at, origin, detail, censored) VALUES (?, NULL, NULL, ?, ?, NULL, ?, 0)",
+        )
+        .run(RECONCILE_EVENT, startedAt.wall, startedAt.wall + durationMs, trigger);
+    });
+  }
+
+  /** The reconcile's waits step (`isWaiting` reads the roster). */
+  closeWaits(
+    _trigger: ReconcileTrigger,
+    at: number,
+    isWaiting: (sessionId: string) => boolean,
+  ): void {
+    this.guard("metrics_wait_failed", () => this.waits.closeAtReconcile(isWaiting, at));
+  }
+
+  /** `projects.remove`: the project's open waits close censored. */
+  censorProjectWaits(projectId: string, at: number): void {
+    this.guard("metrics_wait_failed", () => this.waits.censorProject(projectId, at));
+  }
+
+  /** One finished `agents --json` child (`cpuMs` from `/usr/bin/time -p`, null if unknown). */
+  pollRun(cpuMs: number | null): void {
+    this.sampler?.pollRun(cpuMs);
+  }
+
+  /** One admitted hook. */
+  hookEvent(): void {
+    this.sampler?.hookEvent();
+  }
+
+  startSampler(sources: { liveSessions: () => number; wsClients: () => number }): void {
+    if (this.sampler) return;
+    const { cpuUsage, memoryUsage, now, sampleIntervalMs } = this.options;
+    this.sampler = new LoadSampler({
+      db: this.options.db,
+      liveSessions: sources.liveSessions,
+      wsClients: sources.wsClients,
+      ...(cpuUsage ? { cpuUsage } : {}),
+      ...(memoryUsage ? { memoryUsage } : {}),
+      ...(now ? { now } : {}),
+      ...(sampleIntervalMs === undefined ? {} : { intervalMs: sampleIntervalMs }),
+      onError: (error) => this.options.log.error("metrics_sample_failed", { code: codeOf(error) }),
+    });
+    this.sampler.start();
+  }
+
+  stopSampler(): void {
+    this.sampler?.stop();
+  }
+
+  /** The running sampler (tests take a sample at once). */
+  get loadSampler(): LoadSampler | null {
+    return this.sampler;
+  }
+
+  /**
+   * The weekly read for `week` (`YYYY-Www`; the current UTC week when absent), after flushing
+   * the histograms so the current hour is included. `"bad_week"` for a malformed week.
+   */
+  weekly(week: string | undefined, now: number): WeeklyMetrics | "bad_week" {
+    const parsed = week === undefined ? currentIsoWeek(now) : parseIsoWeek(week);
+    if (parsed === null) return "bad_week";
+    this.flush();
+    return readWeekly(this.options.db, parsed);
+  }
+
+  private guard(event: string, fn: () => void): void {
+    try {
+      fn();
+    } catch (error) {
+      this.options.log.error(event, { code: codeOf(error) });
+    }
+  }
+}

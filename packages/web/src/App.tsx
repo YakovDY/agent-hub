@@ -4,6 +4,7 @@ import { session } from "./auth/session.ts";
 import { Banner } from "./components/Banner.tsx";
 import { HistoryPage, parseHistoryPath } from "./pages/HistoryPage.tsx";
 import { HomePage } from "./pages/HomePage.tsx";
+import { MetricsPage } from "./pages/MetricsPage.tsx";
 import { PairPage } from "./pages/PairPage.tsx";
 import { SettingsPage } from "./pages/SettingsPage.tsx";
 import { navigate, usePath } from "./router.ts";
@@ -59,6 +60,8 @@ export function App() {
     );
   } else if (path === "/settings") {
     content = <SettingsPage />;
+  } else if (path === "/metrics") {
+    content = <MetricsPage />;
   } else if (historyProjectId !== null) {
     content = <HistoryPage key={historyProjectId} projectId={historyProjectId} />;
   } else {

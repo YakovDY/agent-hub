@@ -6,6 +6,7 @@ import fastifyStatic from "@fastify/static";
 import fastifyWebsocket from "@fastify/websocket";
 import Fastify, { type FastifyInstance } from "fastify";
 import type { ProjectHistory } from "../domain/history.ts";
+import type { Metrics } from "../domain/metrics/index.ts";
 import type { Roster } from "../domain/roster.ts";
 import type { EventBus } from "../events/bus.ts";
 import type { Logger } from "../log.ts";
@@ -18,6 +19,7 @@ import { ApiError, installErrorHandling, isApiPath } from "./errors.ts";
 import { registerEventsSocket, WS_MAX_PAYLOAD_BYTES, type WsTimings } from "./events-socket.ts";
 import { registerHistoryRoute } from "./history-route.ts";
 import { installHostGuard } from "./host-guard.ts";
+import { registerMetricsRoute } from "./metrics-route.ts";
 import { registerProjectCommands } from "./project-commands.ts";
 import { registerSessionCommands } from "./session-commands.ts";
 import { registerSnapshotRoute } from "./snapshot-route.ts";
@@ -52,6 +54,8 @@ export interface ApiContext {
   roster: Roster;
   /** Project history (read on request, cached 30 s per project). */
   history: ProjectHistory;
+  /** OKR metrics: the weekly read, and censoring a removed project's waits. */
+  metrics: Metrics;
 }
 
 /** Files that must be revalidated on every load so a new build is picked up. */
@@ -123,6 +127,7 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   registerProjectCommands(app, ctx);
   registerSessionCommands(app, ctx);
   registerHistoryRoute(app, ctx);
+  registerMetricsRoute(app, ctx);
   registerEventsSocket(app, ctx);
 
   const webDist = ctx.webDist ?? DEFAULT_WEB_DIST;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EventBus, RING_MAX_AGE_MS, RING_MAX_EVENTS } from "./bus.ts";
+import { EventBus, type FreshnessSampleEvent, RING_MAX_AGE_MS, RING_MAX_EVENTS } from "./bus.ts";
 
 const EPOCH = "ep_01J9Z3K5V7X8Y9Z0A1B2C3D4E5";
 
@@ -134,5 +134,120 @@ describe("event bus hold (reconcile)", () => {
     b.hold();
     b.release("reconcile");
     expect(notices).toEqual(["reconcile"]);
+  });
+});
+
+describe("event bus freshness samples", () => {
+  function sampling() {
+    const clock = { now: Date.parse("2026-12-01T10:00:00.000Z") };
+    const samples: FreshnessSampleEvent[] = [];
+    const b = new EventBus({
+      epoch: EPOCH,
+      now: () => clock.now,
+      onSample: (sample) => samples.push(sample),
+    });
+    return { b, clock, samples };
+  }
+  const origin = (source: string, sourceAt: number) => ({ source, sourceAt });
+
+  it("samples a sourced event once, after its first write to a listener", () => {
+    const { b, clock, samples } = sampling();
+    const order: string[] = [];
+    b.subscribe(() => order.push("socket"));
+    b.withOrigin(origin("hook:Stop", clock.now - 40), () => {
+      b.publish("session.updated", {});
+      order.push(`samples:${samples.length}`);
+      b.publish("health.updated", {});
+    });
+    expect(order).toEqual(["socket", "samples:1", "socket"]);
+    expect(samples).toEqual([
+      {
+        eventType: "session.updated",
+        source: "hook:Stop",
+        leftAt: clock.now,
+        sourceAt: clock.now - 40,
+      },
+      {
+        eventType: "health.updated",
+        source: "hook:Stop",
+        leftAt: clock.now,
+        sourceAt: clock.now - 40,
+      },
+    ]);
+    // Replays are never sampled.
+    expect("events" in b.resume(EPOCH, 0)).toBe(true);
+    expect(samples).toHaveLength(2);
+  });
+
+  it("does not sample without a listener, outside withOrigin, or with a null origin", () => {
+    const { b, clock, samples } = sampling();
+    b.withOrigin(origin("poll", clock.now), () => b.publish("session.updated", {}));
+    const off = b.subscribe(() => {});
+    b.publish("device.paired", {});
+    b.withOrigin(null, () => b.publish("session.updated", {}));
+    off();
+    b.withOrigin(origin("poll", clock.now), () => b.publish("session.updated", {}));
+    expect(samples).toEqual([]);
+  });
+
+  it("restores the previous origin after a nested or throwing withOrigin", () => {
+    const { b, clock, samples } = sampling();
+    b.subscribe(() => {});
+    b.withOrigin(origin("command", clock.now), () => {
+      b.withOrigin(origin("hook:Stop", clock.now), () => b.publish("a", {}));
+      b.publish("b", {});
+    });
+    expect(() =>
+      b.withOrigin(origin("poll", clock.now), () => {
+        throw new Error("boom");
+      }),
+    ).toThrow("boom");
+    b.publish("c", {});
+    expect(samples.map((s) => `${s.eventType}:${s.source}`)).toEqual(["a:hook:Stop", "b:command"]);
+  });
+
+  it("samples held events at release, with leftAt = release time, only for a control listener", () => {
+    const { b, clock, samples } = sampling();
+    b.subscribe(() => {});
+    b.hold();
+    b.withOrigin(origin("reconcile", clock.now), () => b.publish("session.updated", {}));
+    b.publish("health.updated", {});
+    clock.now += 900;
+    expect(samples).toEqual([]);
+    // No control listener: the held changes left for nobody.
+    b.release("reconcile");
+    expect(samples).toEqual([]);
+
+    b.onControl(() => {});
+    b.hold();
+    b.withOrigin(origin("reconcile", clock.now), () => b.publish("session.updated", {}));
+    clock.now += 1200;
+    b.release("reconcile");
+    expect(samples).toEqual([
+      {
+        eventType: "session.updated",
+        source: "reconcile",
+        leftAt: clock.now,
+        sourceAt: clock.now - 1200,
+      },
+    ]);
+    b.release("reconcile");
+    expect(samples).toHaveLength(1);
+  });
+
+  it("a throwing onSample never keeps an event from its listeners", () => {
+    const seen: number[] = [];
+    const b = new EventBus({
+      epoch: EPOCH,
+      onSample: () => {
+        throw new Error("store gone");
+      },
+    });
+    b.subscribe((event) => seen.push(event.seq));
+    b.withOrigin(origin("poll", 0), () => {
+      b.publish("a", {});
+      b.publish("b", {});
+    });
+    expect(seen).toEqual([1, 2]);
   });
 });

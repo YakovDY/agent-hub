@@ -1,0 +1,60 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fetchWeeklyMetrics } from "./metrics.ts";
+
+const WEEKLY = {
+  week: "2026-W49",
+  from: "2026-11-30T00:00:00.000Z",
+  to: "2026-12-07T00:00:00.000Z",
+  freshness: [
+    {
+      eventType: "session.updated",
+      source: "poll",
+      count: 10,
+      p50Ms: 1000,
+      p95Ms: 12000,
+      maxMs: 12000,
+      within2sPct: 80,
+      within5sPct: 90,
+    },
+  ],
+  waits: { count: 0, medianMs: null, p90Ms: null, censored: 0, byWaitingFor: [] },
+  load: { hourly: [], summary: { cpuSelfPctMaxHour: 0, cpuTotalPctMaxHour: 0, rssMaxBytes: 0 } },
+  reconciles: [],
+};
+
+function stubFetch(status: number, body: unknown) {
+  const calls: Array<{ url: string; init: RequestInit }> = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      return new Response(JSON.stringify(body), { status });
+    }),
+  );
+  return calls;
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("weekly metrics API", () => {
+  it("reads the current week, or the given one, and parses it with the contract", async () => {
+    const calls = stubFetch(200, WEEKLY);
+    expect(await fetchWeeklyMetrics("tok")).toEqual(WEEKLY);
+    expect(calls[0]?.url).toBe("/api/v1/metrics/weekly");
+    const headers = (calls[0]?.init.headers ?? {}) as Record<string, string>;
+    expect(headers.authorization).toBe("Bearer tok");
+    await fetchWeeklyMetrics("tok", "2026-W53");
+    expect(calls[1]?.url).toBe("/api/v1/metrics/weekly?week=2026-W53");
+
+    stubFetch(200, { ...WEEKLY, waits: { ...WEEKLY.waits, medianMs: "fast" } });
+    await expect(fetchWeeklyMetrics("tok")).rejects.toThrow();
+  });
+
+  it("surfaces 400 bad_request as an ApiError code", async () => {
+    stubFetch(400, { error: { code: "bad_request", message: "Invalid week" } });
+    await expect(fetchWeeklyMetrics("tok", "abc")).rejects.toMatchObject({
+      status: 400,
+      code: "bad_request",
+    });
+  });
+});

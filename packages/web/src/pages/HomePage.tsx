@@ -32,6 +32,10 @@ export function HomePage({ device }: { device: Device }) {
         Signed in as <strong>{device.name}</strong> ·{" "}
         <a href="/settings" onClick={linkTo("/settings")}>
           Settings
+        </a>{" "}
+        ·{" "}
+        <a href="/metrics" onClick={linkTo("/metrics")}>
+          Metrics
         </a>
       </p>
       {phase === "loading" && projects.length === 0 && <p className="muted">Loading…</p>}

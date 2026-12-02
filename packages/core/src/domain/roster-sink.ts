@@ -7,6 +7,9 @@
  * `requestSoon`; `health.updated` carries a new `lastHookAt` when none was published yet or
  * the published one is at least `HOOK_HEALTH_EVERY_MS` older (the 10-minute no-hook banner
  * needs no finer grain, and a heartbeat per hook would flood the replay buffer).
+ *
+ * Metrics (story 1.10): the session changes feed the wait episodes after the write-through,
+ * and the events go out under the signal's origin (freshness).
  */
 import { EventTypes } from "@agent-hub/contract";
 import type { HookCensus } from "../adapters/hook-ingress/census.ts";
@@ -15,6 +18,7 @@ import type { Logger } from "../log.ts";
 import { inTransaction } from "../store/commands.ts";
 import type { Db } from "../store/db.ts";
 import { upsertSession } from "../store/sessions.ts";
+import type { Metrics } from "./metrics/index.ts";
 import type { Change, Roster } from "./roster.ts";
 import type { Signal } from "./signals.ts";
 
@@ -32,6 +36,8 @@ export interface RosterSink {
   onPollSoon?: () => void;
   /** `lastHookAt` (wall ms) last published in a `health.updated`; kept by the sink. */
   hookHealth?: { publishedAt: number | null };
+  /** Freshness origins and wait episodes; absent in tests that need none. */
+  metrics?: Metrics;
 }
 
 export function applyAndCommit(sink: RosterSink, signal: Signal): Change[] {
@@ -51,6 +57,15 @@ export function applyAndCommit(sink: RosterSink, signal: Signal): Change[] {
       code: String((error as { code?: unknown }).code ?? "unknown"),
     });
   }
+  const { metrics } = sink;
+  if (!metrics) return publishChanges(sink, changes);
+  metrics.observe(signal, changes);
+  return bus.withOrigin(metrics.originOf(signal), () => publishChanges(sink, changes));
+}
+
+/** Publishes the committed changes, then the `lastHookAt` heartbeat and the poll request. */
+function publishChanges(sink: RosterSink, changes: Change[]): Change[] {
+  const { roster, bus, log } = sink;
   if (!sink.hookHealth) sink.hookHealth = { publishedAt: null };
   const hookHealth = sink.hookHealth;
   let hookSeen = false;
