@@ -37,6 +37,8 @@ export interface InstallContext {
   now: () => Date;
   /** How long install waits for `GET /api/meta` after `bootstrap` (10 s). */
   metaTimeoutMs: number;
+  /** `uninstall --stop-hosts`: SIGTERM a host this long after `stop` (default 10 s; tests). */
+  hostStopGraceMs?: number;
 }
 
 /** The checkout this file belongs to (`packages/cli/{src,dist}/install/context.*`). */
@@ -77,6 +79,9 @@ export interface InstallPaths {
   backupDir: string;
   shim: string;
   hookToken: string;
+  /** Session host sockets (E02). */
+  hostsDir: string;
+  hostToken: string;
   config: string;
   manifest: string;
   launchdErrLog: string;
@@ -112,6 +117,8 @@ export function installPaths(ctx: InstallContext): InstallPaths {
     backupDir: join(stateDir, "backup"),
     shim: join(stateDir, "bin", "agent-hub-hook"),
     hookToken: join(stateDir, "hook.token"),
+    hostsDir: join(stateDir, "hosts"),
+    hostToken: join(stateDir, "host.token"),
     config: join(stateDir, "config.json"),
     manifest: join(stateDir, "install-manifest.json"),
     launchdOutLog: join(logsDir, "launchd.out.log"),

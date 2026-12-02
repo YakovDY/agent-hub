@@ -2,9 +2,15 @@
  * agent-hub session host entry point (AD-39): one detached process per hub-held session,
  * started by the core's launcher with the spec on stdin.
  *
- * Exit codes: 0 stopped or the agent ended, 1 CLI/SDK failure or unusable spec, 70 uncaught
- * error, 75 another host holds this session. The socket file is removed on every exit but 75
- * (where it belongs to the other host).
+ * Exit codes: 0 stopped (command, idle stop, SIGTERM/SIGINT) or the agent ended, 1 CLI/SDK
+ * failure or unusable spec, 70 uncaught error, 75 another host holds this session. The socket
+ * file is removed on every exit but 75 (where it belongs to the other host).
+ *
+ * Signals (AD-39): SIGTERM and SIGINT end the input, take the CLI down within 10 s and exit
+ * `signal` (0); a second signal is ignored. SIGHUP is logged and ignored.
+ *
+ * `AGENT_HUB_HOST_IDLE_STOP_MS` overrides the spec's `idleStopMin` in ms (test knob only: the
+ * launcher strips every `AGENT_HUB_*` variable, so a production host never sees it).
  */
 import { chmodSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -18,6 +24,12 @@ function errorCode(error: unknown): string {
   return String((error as NodeJS.ErrnoException | null)?.code ?? "unknown");
 }
 
+/** The test-only idle-stop override in ms, or undefined when unset or not a whole number. */
+function idleStopOverride(value: string | undefined): number | undefined {
+  if (value === undefined || !/^\d+$/.test(value)) return undefined;
+  return Number(value);
+}
+
 async function main(): Promise<void> {
   process.title = "agent-hub-host";
   const spec = parseSpec(await readStdin());
@@ -27,6 +39,25 @@ async function main(): Promise<void> {
   }
   process.title = `agent-hub-host ${spec.sessionId.slice(0, 8)}`;
   const log: HostLog = createHostLog(spec.logDir, spec.sessionId);
+
+  // Signals: the host owns its CLI, so it never dies by a signal's default action (which
+  // would skip the `exit` handler and leave the socket file behind).
+  let host: SessionHost | null = null;
+  let signalled = false;
+  const onStopSignal = (signal: NodeJS.Signals) => {
+    if (signalled) {
+      log.info("signal_ignored", { signal, why: "stopping" });
+      return;
+    }
+    signalled = true;
+    log.info("signal", { signal });
+    // Before the host runs there is no CLI yet: exit at once (the socket, if any, goes too).
+    if (host === null) process.exit(HostExitCodes.ok);
+    host.terminate("signal");
+  };
+  process.on("SIGTERM", onStopSignal);
+  process.on("SIGINT", onStopSignal);
+  process.on("SIGHUP", () => log.info("signal_ignored", { signal: "SIGHUP" }));
 
   let token: string;
   try {
@@ -39,7 +70,6 @@ async function main(): Promise<void> {
     process.exit(HostExitCodes.failure);
   }
 
-  let host: SessionHost | null = null;
   const server = new HostServer({
     socketPath: join(spec.hostsDir, hostSocketName(spec.sessionId)),
     token,
@@ -61,9 +91,11 @@ async function main(): Promise<void> {
     process.exit(HostExitCodes.locked);
   }
 
+  const idleStopMs = idleStopOverride(process.env.AGENT_HUB_HOST_IDLE_STOP_MS);
   const running = new SessionHost({
     spec,
     log,
+    ...(idleStopMs !== undefined ? { idleStopMs } : {}),
     send: (frame) => server.send(frame),
     onFinish: (_reason, code) => {
       void server.close().finally(() => process.exit(code));

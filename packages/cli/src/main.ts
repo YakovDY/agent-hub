@@ -21,6 +21,7 @@ Commands:
   install    Set up the hook block, the LaunchAgent and the state dir
              [--dry-run] [--yes] [--rotate-token]
   uninstall  Remove them and restore ~/.claude/settings.json [--yes] [--keep-data]
+             [--stop-hosts] (hub agents keep running unless --stop-hosts)
   pair       Print a one-time code, URL and QR to pair a device (needs a terminal)
   status     Show the running core's version, epoch, ports, counts and health
   doctor     Check Claude Code, Swttch and the install against the drift baseline

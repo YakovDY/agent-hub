@@ -179,8 +179,12 @@ export class HostServer {
     const { log } = this.options;
     if (this.core !== null) {
       log.info("core_refused", { code: "busy" });
-      socket.end(encodeFrame({ t: "error", code: "busy" }));
       socket.on("error", () => {});
+      // Drain and drop it: a paused socket never sees the peer's EOF, so it would stay open
+      // and keep `close()` (and the host's exit) waiting.
+      socket.resume();
+      socket.end(encodeFrame({ t: "error", code: "busy" }));
+      setTimeout(() => socket.destroy(), 200).unref();
       return;
     }
     const connection: Connection = {

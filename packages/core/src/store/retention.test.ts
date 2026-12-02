@@ -71,6 +71,13 @@ describe("retention job", () => {
     session.run("s_old_asleep", 0, NOW - 91 * DAY);
     session.run("s_old_live", 1, NOW - 91 * DAY);
     session.run("s_recent", 0, NOW - 89 * DAY);
+    // Ended host rows past 90 days go; newer ended rows and open rows stay (criterion 10).
+    const host = db.prepare(
+      "INSERT INTO hosts (session_id, host_pid, socket_path, origin, started_at, ended_at, exit_reason) VALUES (?, 1, '/h.sock', 'launch', 0, ?, ?)",
+    );
+    host.run("s_old_asleep", NOW - 91 * DAY, "idle_stop");
+    host.run("s_recent", NOW - 89 * DAY, "stop_command");
+    host.run("s_old_live", null, null);
   }
 
   it("deletes rows past each limit and keeps the rest", async () => {
@@ -89,8 +96,13 @@ describe("retention job", () => {
       load_samples: 1,
       freshness_hourly: 1,
       metric_events: 1,
+      hosts: 1,
       sessions: 1,
     });
+    expect(db.prepare("SELECT session_id FROM hosts ORDER BY session_id").all()).toEqual([
+      { session_id: "s_old_live" },
+      { session_id: "s_recent" },
+    ]);
     expect(count(db, "commands")).toBe(1);
     expect(count(db, "load_samples")).toBe(1);
     expect(count(db, "freshness_hourly")).toBe(1);

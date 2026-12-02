@@ -8,21 +8,25 @@
  * `error_during_execution`.
  *
  * Behaviour by markers in the prompt: `[[long]]` a Bash call that runs until interrupted (30 s
- * cap); `[[perm]]` a Bash call that asks `can_use_tool` and waits; `[[ask]]` the same for
- * AskUserQuestion; `[[slow]]` a reply after 1.5 s; `[[silent]]` no output at all;
- * `[[exit-mid-turn]]` exit 1 after `system/init`; `[[self-turn]]` a reply, then a turn the CLI
- * starts on its own; `[[fold]]` (sent mid-turn) is folded into the running turn. By model (argv): `fake-exit-before-init`
- * exits 3 before answering `initialize`. Anything else: a one-line reply.
+ * cap); `[[wait:N]]` the same call ending after N ms; `[[perm]]` a Bash call that asks
+ * `can_use_tool` and waits; `[[ask]]` the same for AskUserQuestion; `[[slow]]` a reply after
+ * 1.5 s; `[[silent]]` no output at all; `[[exit-mid-turn]]` exit 1 after `system/init`;
+ * `[[self-turn]]` a reply, then a turn the CLI starts on its own; `[[fold]]` (sent mid-turn) is
+ * folded into the running turn. By model (argv): `fake-exit-before-init` exits 3 before
+ * answering `initialize`. Anything else: a one-line reply.
  *
  * When `FAKE_CLAUDE_RECORD` names a file, the fake writes its argv, env, pid and cwd there.
+ * As a core's `claudeBin`, `agents --json` prints the file `FAKE_CLAUDE_AGENTS` names (the
+ * test writes the rows), else `[]`.
  */
 import { randomUUID } from "node:crypto";
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const argv = process.argv.slice(2);
 // The core's poll (`claude agents --json`) when the fake is a core's `claudeBin`.
 if (argv[0] === "agents") {
-  process.stdout.write("[]\n");
+  const rows = process.env.FAKE_CLAUDE_AGENTS;
+  process.stdout.write(rows && existsSync(rows) ? readFileSync(rows, "utf8") : "[]\n");
   process.exit(0);
 }
 function flag(name) {
@@ -170,14 +174,16 @@ async function runTurn(text) {
       await sleep(20);
       process.exit(1);
     }
-    if (text.includes("[[long]]")) {
+    const wait = /\[\[wait:(\d+)\]\]/.exec(text);
+    if (text.includes("[[long]]") || wait) {
+      const ms = wait ? Number(wait[1]) : 30_000;
       const toolUseId = `toolu_fake_${randomUUID().slice(0, 8)}`;
       assistant([
         { type: "tool_use", id: toolUseId, name: "Bash", input: { command: "sleep 30" } },
       ]);
       const how = await untilInterrupt(
         turn,
-        sleep(30_000).then(() => "done"),
+        sleep(ms).then(() => "done"),
       );
       if (how === "interrupt") return interrupted(toolUseId);
       userBlocks([
