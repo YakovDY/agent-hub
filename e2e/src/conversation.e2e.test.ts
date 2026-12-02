@@ -230,7 +230,9 @@ describe.skipIf(!ENABLED)(
       // A poll runs as `/usr/bin/time -p <claude> agents --json` (E01 story 10 counts its CPU), so a
       // direct child is either the logged claude itself or that `time` wrapper around it.
       for (const [pid, comm] of children) {
-        if (comm.endsWith("/time") || comm === "time") continue;
+        // `ps` shows an exiting process in parentheses, e.g. "(time)".
+        const name = comm.replace(/^\((.*)\)$/, "$1");
+        if (name.endsWith("/time") || name === "time") continue;
         expect(calls.get(pid), `child ${pid} (${comm})`).toBe("agents --json");
       }
 
