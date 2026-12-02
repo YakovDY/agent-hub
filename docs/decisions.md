@@ -2,6 +2,17 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-02 — E04 Subagent watchdog: what silence is and where the status ask can go
+
+Planned headless from the [e04-probe spike](../spikes/e04-probe/README.md); full rules in the [E04 arch-epic](../_bmad-output/initiative-agent-hub-mvp/tickets/epic-subagent-watchdog/arch-epic-subagent-watchdog/arch-epic-subagent-watchdog.md) (AD-61…AD-70).
+
+- **Signs of life** are a hook carrying the subagent's `agent_id`, growth of its trace file, and CPU growth of tool processes started after its open tool call began (the CLI itself and older processes such as MCP servers excluded). Trace files do not grow during a tool call and a `sleep`-like wait uses no CPU, so a tool waiting on something outside the Mac (Docker, a remote database) looks silent; its flag names the tool and how long it has been open, and the user can mark it false.
+- **The silence clock** runs on monotonic time, pauses while the subagent waits for the user (E03 request with its `agentId`), and restarts at core start and on every wake, so Mac sleep and hub downtime never count.
+- **Thresholds** are config in seconds: silent mark 360, flag 540 after silence starts, long-running mark 3600, CPU life 50 ms per 10 s tick; the core refuses a flag threshold above 590 s unless `watchdogAllowSlowFlag` is set (OKR-3 Passable ≤10 min). The user tunes them after the first week (OQ-4).
+- **The status ask** (revisits "Stuck detection asks before it flags", 2026-12-01): the spike showed a message to a parent inside a foreground subagent call waits until the subagent returns, and a subagent receives messages only at its next tool round, so no ask reaches a stuck subagent. The hub asks only the parent of a background subagent, by a manual "Ask for status" action, or automatically once per silence episode within 20 a day when the user turns `watchdogAutoAsk` on. Default off until the user answers OQ-E04-1 (recommendation: keep it off). The ask is fixed text, its reply is never read, and it is never a sign of life.
+- **The flag** never stops or interrupts anything; the user acts on it and can mark it as a false alarm, which the weekly read counts per working day.
+- **Hooks** `SubagentStart` and `SubagentStop` join the one async hook block; the user re-runs `agent-hub install` after E04 story 1 merges.
+
 ## 2026-12-02 — Model routing to save the user's usage limits
 
 The user's weekly limits are shared with paid work. Planning, analysis, review and documentation run on Opus at medium effort; code writing and bounded code or doc reading on Sonnet at medium; mechanical searches and reruns on Haiku at low; the orchestrator is Opus at medium; Fable only on request. Builds stay multi-agent (Opus orchestrates, plans and reviews; Sonnet implements), wired into `bmad-build-auto` through `_bmad/custom/bmad-build-auto.toml`. Fewer passes as well: one review pass per story, a follow-up only after a high finding, never a third. Real-`claude` e2e runs at epic gates or when hooks, the host or the reducer change, and orchestrator sessions are kept short. Rules in AGENTS.md, "Model routing".
