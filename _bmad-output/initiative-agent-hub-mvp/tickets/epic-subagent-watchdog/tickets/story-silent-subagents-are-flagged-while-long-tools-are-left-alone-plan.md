@@ -3,14 +3,14 @@ title: "Silent subagents are flagged while long tools are left alone"
 type: feature
 ticket: '2'
 created: '2026-12-03'
-status: in-progress
+status: in-review
 baseline_revision: '06c444da1ee1e07566f95931440da82629c2bcbd'
 route: full
 route_source: auto
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -19,7 +19,14 @@ context:
   - '{project-root}/_bmad-output/initiative-agent-hub-mvp/tickets/epic-subagent-watchdog/arch-epic-subagent-watchdog/contract.yaml'
   - '{project-root}/spikes/e04-probe/README.md'
 warnings: [oversized]
-deferred: []
+deferred:
+  - summary: >-
+      CPU of a tool approved after a permission wait can be attributed to another agent's tool started during the wait.
+    evidence: |-
+      attribute() takes the latest PreToolUse at or before the process start; an approved tool's process starts only after the approval, so a parent or sibling tool started during the wait wins and the subagent's busy tool can be flagged tool_no_cpu. A fix needs a tool-ready time, which the terminal approval path does not signal.
+    location: >-
+      packages/core/src/domain/watchdog/cpu.ts attribute
+    severity: medium
 ---
 
 <intent-contract>
@@ -91,9 +98,26 @@ deferred: []
 
 ## Implementation Notes
 
+- Sonnet implementer (one pass). New pure `domain/watchdog/cpu.ts` (`CpuAttributor`, `attribute`), `silenceTarget`/`flagReasonOf` in `model.ts`, `store/watchdog-events.ts`, `domain/metrics/silence.ts`, migration `0009-e04-watchdog.sql`, roster `cliPid`, probe `etime` + `onSample`.
+- E2E scenario A uses `python3 -c "import time; time.sleep(60)"` instead of `sleep 60`: Claude Code 2.1.334 turns a bare `sleep 60` into a background task, so the subagent finished in 7 s.
+- Only direct children of the session CLI are attributed by start time; deeper processes inherit. Every CPU or trace sign moves `lastSignAt`, so a busy subagent publishes one `subagent.updated` per sample.
+- `watchdogEnabled false` still logs `tracked`, `finished` and `long_running`, never `silence_start` or metric rows.
+- Worktree environment: the worktree had no `node_modules/@agent-hub` links or SDK, so `vite build` resolved a stale contract `dist` and doctor's `sdk.version` failed; local untracked symlinks fixed both (no code change).
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-03 — Review pass
+- verdicts: 7 findings — high 1, medium 3, low 2, false 0, maybe-false 1
+- findings:
+  - `[high]` `[patch]` Pause never ends on the E03 request's resolution while the own `PermissionRequest` flag is set, so a hub-approved tool that then hangs is never flagged (AD-64) — fix: a resolved E03 request that was seen open clears the permission pause; unit test added.
+  - `[maybe-false]` `[reject]` Pause is one boolean per subagent; a parallel tool's `PostToolUse` ends another tool's open permission pause — needs a subagent running parallel tools with one in a prompt; the `PermissionRequest` payload's `tool_use_id` is not verified on 2.1.334, and if true it only lets the clock run during the wait (low); per-tool pause tracking adds state not worth it now.
+  - `[medium]` `[patch]` `findOpen(sessionId, startedAt)` can hand one open `subagent.silence` row to two siblings with the same `silentSince` after a restart, leaving the other row open forever (AD-68) — fix: boot excludes ids already claimed; unit test added.
+  - `[medium]` `[defer]` CPU attribution after a permission wait: the approved tool's process starts after the wait, so a tool another agent started during the wait gets its CPU — real, but the fix needs a "tool ready" time that the terminal approval path does not signal; deferred.
+  - `[medium]` `[patch]` E2E scenario A does not prove the session row shows the flag — fix: session captured when the subagent is first `flagged_stuck`, `subagentCounts.flagged >= 1` asserted.
+  - `[low]` `[patch]` E2E scenario B's long-running assertion was vacuous — fix: first `longRunning: true` observation asserted ≥40 s after `inTool.since` and false before.
+  - `[low]` `[patch]` `subagentActivityText` switched to minutes, changing story 4.1's activity line — fix: `since` restored for the activity text.
 
 ## Design Notes
 
