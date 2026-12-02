@@ -36,7 +36,7 @@ It delivers the `metric_events.device_kind` column and migration, `byDeviceKind`
 
 4. **Manual acceptance** (Done when; hitl)
    **Given** the user has installed Tailscale on the Mac (Standalone app, OQ-E06-2), the Android phone and the other device, set the machine name (OQ-E06-1), turned on HTTPS for the tailnet, run the printed `tailscale serve` command and `agent-hub remote set-origin`
-   **When** the user walks the checklist: doctor passes; the Mac pairs the phone by QR; the phone installs the `/m/` app from Chrome; with Wi-Fi off (mobile data) the phone sees all sessions and approves a sandbox permission; with the app closed an alert arrives and opens the request; the other device pairs and approves; revoking the phone from the Mac stops its access and alerts
+   **When** the user walks the checklist: doctor passes; the Mac pairs the phone by QR; the phone installs the `/m/` app from Chrome; with Wi-Fi off (mobile data) the phone sees all sessions and approves a sandbox permission; with the app closed an alert arrives and opens the request; the other device pairs and approves; Chrome's DevTools console on the other device shows no CSP violation on `/` and `/m/`; revoking the phone from the Mac stops its access and alerts
    **Then** each step behaves as written, U1–U6 of the spike are recorded in `spikes/e06-probe/README.md`, `trustForwardedHost` is set from U2, and the result goes into the epic's Notes.
 
 ## Boundaries
