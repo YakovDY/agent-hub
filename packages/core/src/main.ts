@@ -360,6 +360,7 @@ async function boot(): Promise<Running> {
     endHost: endHostRow,
     openHosts: () => openHosts(db),
     isLaunching: (sessionId) => launcher.isLaunching(sessionId),
+    known: (sessionId) => roster.entry(sessionId) !== undefined,
     log,
   });
 

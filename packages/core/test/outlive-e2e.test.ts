@@ -19,7 +19,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { connect, createServer, type Server } from "node:net";
+import { connect } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
@@ -34,9 +34,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   adminRequest,
   BASE_API,
-  BASE_HOOK,
   type CoreProcess,
   freeOffset,
+  holdPorts,
   startCore,
   waitForMeta,
 } from "./support/core-process.ts";
@@ -104,27 +104,6 @@ function hostLog(home: string, sessionId: string): Array<Record<string, unknown>
     .flatMap((name) => readFileSync(join(logs, name), "utf8").split("\n"))
     .filter((line) => line.length > 0)
     .map((line) => JSON.parse(line) as Record<string, unknown>);
-}
-
-/**
- * Holds the killed core's two ports until the restart, so a parallel test file (or another
- * worktree) picking offsets from the same range cannot take them meanwhile.
- */
-async function holdPorts(offset: number): Promise<() => Promise<void>> {
-  const servers: Server[] = [];
-  for (const port of [BASE_API + offset, BASE_HOOK + offset]) {
-    const server = createServer();
-    await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(port, "127.0.0.1", () => resolve());
-    });
-    servers.push(server);
-  }
-  return async () => {
-    await Promise.all(
-      servers.map((server) => new Promise<void>((resolve) => server.close(() => resolve()))),
-    );
-  };
 }
 
 /** Says hello with the token and sends `stop` (the test stops a host itself). */
@@ -406,5 +385,80 @@ describe("hub agents outlive the core (spawned core, real host, fake CLI)", {
       expect(commandsBefore(id)).toBe(id === turning ? before.turning : before.asking);
     }
     expect(existsSync(join(home, "hosts", `${leaving}.sock`))).toBe(false);
+  });
+
+  it("a wake during a launch in flight leaves the launch's link alone", async () => {
+    const { offset } = await bootFirst();
+    const apiPort = BASE_API + offset;
+    const sock = join(home, "admin.sock");
+    const code = AdminPairingCode.parse(
+      (await adminRequest(sock, "POST", "/admin/v1/pairing-codes")).body,
+    );
+    const client = await DeviceClient.create(fetchHttp(`http://127.0.0.1:${apiPort}`));
+    await client.pair(code.code, "Test");
+    await client.signIn();
+    const project = sandbox.dir("proj");
+    const registered = await client.command("projects.register", {
+      commandId: newCommandId(),
+      path: project,
+    });
+    const { projectId } = ProjectsRegisterAccepted.parse(registered.body).result.project;
+
+    // The first turn starts 3 s after the message: the launch is in flight that long.
+    const launching = client.command("sessions.launch", {
+      commandId: newCommandId(),
+      projectId,
+      prompt: "[[late-start:3000]] hi",
+    });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(await adminRequest(sock, "POST", "/admin/v1/debug/clock-jump", { ms: 60_000 })).toEqual({
+      status: 202,
+      body: {},
+    });
+    const answer = await launching;
+    const acceptedAt = Date.now();
+    expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+    const { sessionId } = SessionsLaunchAccepted.parse(answer.body).result;
+    const lines = hostLog(home, sessionId);
+    const hostPid = Number(lines.find((line) => line.event === "host_started")?.pid);
+    const claudePid = Number(lines.find((line) => line.event === "cli_spawned")?.claudePid);
+    hostPids.add(hostPid);
+
+    // The wake reconcile ran while the launch was in flight.
+    const coreLines = readdirSync(join(home, "logs"))
+      .filter((name) => name.startsWith("core-"))
+      .flatMap((name) => readFileSync(join(home, "logs", name), "utf8").split("\n"))
+      .filter((line) => line.startsWith("{"))
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(
+      coreLines.some(
+        (line) =>
+          line.event === "reconcile_finished" &&
+          line.trigger === "wake" &&
+          Date.parse(String(line.at)) < acceptedAt,
+      ),
+    ).toBe(true);
+    // The launch's link was not re-read: one connection up to the accept.
+    expect(
+      lines.filter(
+        (line) => line.event === "core_connected" && Date.parse(String(line.at)) <= acceptedAt,
+      ),
+    ).toHaveLength(1);
+    expect(alive(hostPid)).toBe(true);
+    expect(alive(claudePid)).toBe(true);
+    const snap = Snapshot.parse(
+      (await client.http({ method: "GET", url: "/api/v1/snapshot", token: client.token ?? "" }))
+        .body,
+    );
+    expect(snap.sessions.find((s) => s.sessionId === sessionId)).toMatchObject({
+      live: true,
+      holder: "host",
+      steer: { message: true, stop: true, reason: null },
+    });
+
+    // The test stops the host itself.
+    const stop = await client.command("sessions.stop", { commandId: newCommandId(), sessionId });
+    expect(stop.status).toBe(200);
+    await until("host and CLI gone", 10_000, () => !alive(hostPid) && !alive(claudePid));
   });
 });

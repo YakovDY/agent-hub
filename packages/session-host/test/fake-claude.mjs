@@ -12,7 +12,8 @@
  * `can_use_tool` and waits; `[[ask]]` the same for AskUserQuestion; `[[slow]]` a reply after
  * 1.5 s; `[[silent]]` no output at all; `[[exit-mid-turn]]` exit 1 after `system/init`;
  * `[[self-turn]]` a reply, then a turn the CLI starts on its own; `[[fold]]` (sent mid-turn) is
- * folded into the running turn. By model (argv): `fake-exit-before-init` exits 3 before
+ * folded into the running turn; `[[late-start:N]]` waits N ms before any output of the turn.
+ * By model (argv): `fake-exit-before-init` exits 3 before
  * answering `initialize`. Anything else: a one-line reply.
  *
  * When `FAKE_CLAUDE_RECORD` names a file, the fake writes its argv, env, pid and cwd there.
@@ -165,6 +166,14 @@ async function runTurn(text) {
   };
   current = turn;
   try {
+    const late = /\[\[late-start:(\d+)\]\]/.exec(text);
+    if (late) {
+      const how = await untilInterrupt(
+        turn,
+        sleep(Number(late[1])).then(() => "done"),
+      );
+      if (how !== "done") return;
+    }
     if (text.includes("[[silent]]")) {
       await turn.interrupted;
       return;

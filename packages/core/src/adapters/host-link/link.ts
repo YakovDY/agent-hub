@@ -117,6 +117,11 @@ export class HostLink {
     this.hostPid = hostPid;
   }
 
+  /** A command sent on this link still waits for its ack. */
+  get hasPendingCommands(): boolean {
+    return this.waiters.size > 0;
+  }
+
   /** Every frame after `ready`; returns the unsubscribe function. */
   onFrame(listener: Listener): () => void {
     this.listeners.add(listener);

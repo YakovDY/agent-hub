@@ -768,6 +768,7 @@ export class Roster {
     const { at } = signal;
     const now = at.wall;
     let entry = this.entries.get(sessionId);
+    const isNew = entry === undefined;
     if (entry) {
       this.touch(entry, touched, now);
     } else {
@@ -793,6 +794,7 @@ export class Roster {
     this.hostViews.set(sessionId, view);
 
     const { record } = entry;
+    const wasLive = record.live;
     record.live = true;
     record.removedAt = null;
     record.endReason = null;
@@ -818,7 +820,9 @@ export class Roster {
       if (frame.state === "waiting") entry.waitOwner = MAIN_AGENT;
     }
     entry.lastStateHookMono = at.mono;
-    record.lastActivityAt = now;
+    // HL1 repeats on every relink (restart, HL5, wake re-read): only a new or revived session
+    // is activity; a state change moves `lastActivityAt` in `setState`.
+    if (isNew || !wasLive) record.lastActivityAt = now;
     this.followRegistry(record);
   }
 

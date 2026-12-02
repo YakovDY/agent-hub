@@ -298,6 +298,18 @@ describe("roster: session host rows", () => {
     expect(h.wire()).toMatchObject({ holder: "host", origin: "hub" });
   });
 
+  it("a repeated ready with the same state (a relink) is no activity and emits no change", () => {
+    h.host(ready({ state: "idle" }));
+    const before = { ...h.record() };
+    h.clock.wall += 60_000;
+    const changes = h.host(ready({ state: "idle" }));
+    expect(changes).toEqual([]);
+    expect(h.record().lastActivityAt).toBe(before.lastActivityAt);
+    // A relink that changes the state does move it.
+    h.host(ready({ state: "working" }));
+    expect(h.record().lastActivityAt).toBeGreaterThan(before.lastActivityAt);
+  });
+
   it("load turns a stored host holder without an open hosts row into none", () => {
     h.host(ready());
     const stored = { ...h.record() };

@@ -44,6 +44,8 @@ class FakeHost {
   releaseDelayMs = 0;
   /** Ms the first connection's `ready` is held back (a host slow to answer after a restart). */
   firstHelloDelayMs = 0;
+  /** The cwd `ready` names (outside every root: a session the roster refuses). */
+  cwd = ROOT;
   private server: Server | null = null;
   private core: Socket | null = null;
 
@@ -69,6 +71,17 @@ class FakeHost {
   /** Drops the core's connection; the host keeps listening. */
   drop(): void {
     this.core?.destroy();
+  }
+
+  /** Acks every command the current core sent (the host answers late). */
+  ackAll(): void {
+    for (const frame of this.connections.at(-1) ?? []) {
+      if (typeof frame.id === "string") {
+        this.core?.write(
+          `${JSON.stringify({ t: "ack", id: frame.id, ok: true, code: null, detail: null })}\n`,
+        );
+      }
+    }
   }
 
   /** Every frame the core sent, all connections. */
@@ -121,7 +134,7 @@ class FakeHost {
       pid: this.pid,
       claudePid: null,
       projectRoot: ROOT,
-      cwd: ROOT,
+      cwd: this.cwd,
       origin: "launch",
       startedAt: T,
       state: this.state,
@@ -238,6 +251,7 @@ function harness(
     },
     openHosts: () => [...open],
     isLaunching: (sessionId) => options.launching?.has(sessionId) ?? false,
+    known: (sessionId) => roster.entry(sessionId) !== undefined,
     hostProcesses: async () =>
       options.processes === undefined ? new Set() : (options.processes ?? null),
     watchDir: false,
@@ -256,6 +270,44 @@ function harness(
     ended,
     wire: (sessionId: string) => roster.wireSession(sessionId),
   };
+}
+
+/** Loads a live session held by a host that is not linked (as after a core restart). */
+function loadHeld(roster: Roster, sessionId: string, hostPid: number): void {
+  const now = Date.now();
+  roster.load(
+    [
+      {
+        sessionId,
+        projectId: "prj_A",
+        cwd: ROOT,
+        relativeCwd: "",
+        title: null,
+        origin: "hub",
+        kind: null,
+        state: "working",
+        stateSince: 0,
+        waitingFor: null,
+        activityKind: "working",
+        activitySince: 0,
+        currentTool: null,
+        live: true,
+        pid: null,
+        backgroundId: null,
+        backgroundState: null,
+        holder: "host",
+        endReason: null,
+        removedAt: null,
+        firstSeenAt: now,
+        startedAt: null,
+        lastActivityAt: now,
+        lastHookAt: null,
+        updatedAt: now,
+      },
+    ],
+    now,
+    [{ sessionId, hostPid, claudePid: null }],
+  );
 }
 
 async function fake(sessionId: string, setup?: (host: FakeHost) => void): Promise<FakeHost> {
@@ -365,11 +417,14 @@ describe("host watcher", { timeout: 20_000 }, () => {
     expect(existsSync(path)).toBe(true);
     const h = harness({ openHosts: [{ sessionId: S1, hostPid: 2 ** 22 }] });
     // A session the roster holds through a host that is gone (loaded after a restart).
+    loadHeld(h.roster, S1, 2 ** 22);
+    expect(h.wire(S1)).toMatchObject({ holder: "host", live: true });
     await h.watcher.scan();
     expect(existsSync(path)).toBe(true);
     await until("unlinked", () => !existsSync(path), 3000);
     expect(h.ended).toContainEqual({ sessionId: S1, reason: "stale_socket" });
     expect(h.signals.at(-1)?.frame).toEqual({ t: "link_lost", hostAlive: false });
+    expect(h.wire(S1)).toMatchObject({ live: false, holder: "none", state: "asleep" });
   });
 
   it("keeps a refusing socket while its host process is alive", async () => {
@@ -532,6 +587,40 @@ describe("host watcher", { timeout: 20_000 }, () => {
     await until("linked by the follow-up scan", () => h.links.get(S1) !== undefined, 3000);
     expect(Date.now() - after).toBeLessThan(2500);
     expect(h.wire(S1)).toMatchObject({ holder: "host", steer: { reason: null } });
+    expect(host.frames().every((f) => f.t === "hello")).toBe(true);
+  });
+
+  it("the wake re-read leaves a link whose command waits for its ack alone", async () => {
+    const host = await fake(S1);
+    const h = harness();
+    await h.watcher.reconcileHosts("start", 5000);
+    const link = h.links.get(S1);
+    if (!link) throw new Error("not linked");
+    const answer = link.command({ t: "message", text: "hi", msgId: "msg_1" }, 5000);
+    await until("command sent", () => host.frames().some((f) => f.t === "message"));
+    await h.watcher.reconcileHosts("wake", 5000);
+    expect(h.links.get(S1)).toBe(link);
+    expect(link.closed).toBe(false);
+    expect(host.connections).toHaveLength(1);
+    host.ackAll();
+    expect(await answer).toMatchObject({ kind: "ack", ack: { ok: true } });
+  });
+
+  it("unlinks a host whose session the roster refuses (cwd under no root); a rescan tries again", async () => {
+    const host = await fake(S1, (h) => {
+      h.cwd = "/elsewhere";
+    });
+    const h = harness();
+    await h.watcher.reconcileHosts("start", 5000);
+    expect(h.links.get(S1)).toBeUndefined();
+    expect(h.roster.entry(S1)).toBeUndefined();
+    expect(host.connections).toHaveLength(1);
+    // The host's one slot is free again (once it saw the close): a later scan gets `ready`,
+    // and lets go again.
+    await sleep(100);
+    await h.watcher.scan();
+    expect(host.connections).toHaveLength(2);
+    expect(h.links.get(S1)).toBeUndefined();
     expect(host.frames().every((f) => f.t === "hello")).toBe(true);
   });
 
