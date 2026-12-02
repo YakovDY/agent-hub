@@ -183,7 +183,10 @@ if (spec.model === "never-ready") {
               v: 1,
               hostVersion: "fake",
               sessionId: spec.sessionId,
-              pid: process.pid,
+              // `FAKE_HOST_READY_PID`: pose as another host holding the socket (E02 story 4).
+              pid: process.env.FAKE_HOST_READY_PID
+                ? Number(process.env.FAKE_HOST_READY_PID)
+                : process.pid,
               claudePid: null,
               projectRoot: spec.projectRoot,
               cwd: spec.model === "wrong-cwd" ? "/nonexistent/outside-every-root" : spec.cwd,

@@ -280,6 +280,10 @@ describe.skipIf(!ENABLED)(
       await harness.waitForResult(TURN_MS).catch(() => null);
       expect(alive(hostPid)).toBe(true);
 
+      // Still flagged while the terminal process runs: the clear below must come from its exit.
+      expect(harness.running).toBe(true);
+      expect(await snapshotSession()).toMatchObject({ warning: "second_writer", holder: "host" });
+
       const closedFrom = lastSeq();
       const closingAt = Date.now();
       await harness.close(10_000);

@@ -43,6 +43,8 @@ const CONNECT_RETRY_MS = 100;
 const KILL_GRACE_MS = 2_000;
 /** The continue guard waits this long at most for a registry rescan, then uses the last signal. */
 export const CONTINUE_RESCAN_MS = 1_000;
+/** `run` failed because another host answered on the session's socket (it holds it). */
+const SOCKET_HELD = "socket_held";
 /** A session id the continue guard accepts (anything else is `session_not_found`). */
 const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 
@@ -388,6 +390,10 @@ export class Launcher {
       log.info(`${kind}_accepted`, { sessionId, projectId, ms: Date.now() - started });
       return { ok: true, sessionId };
     } catch (error) {
+      // Another host answered on the socket and holds the session: it is live, not a failure.
+      if (error instanceof LaunchFailure && error.message === SOCKET_HELD) {
+        return this.refuse(sessionId, { holder: "host" });
+      }
       const stage = error instanceof LaunchFailure ? error.stage : "init";
       log.warn(`${kind}_failed`, {
         sessionId,
@@ -478,7 +484,7 @@ export class Launcher {
       });
       // Another host answered on this socket (it held the lock first; ours exits 75): never
       // take it for ours. `cleanup` leaves that host, its socket and its session alone.
-      if (link.hostPid !== child.pid) throw new LaunchFailure("init", "socket_held");
+      if (link.hostPid !== child.pid) throw new LaunchFailure("init", SOCKET_HELD);
       // HL1 was applied; without a roster session (the cwd left every registered root, e.g.
       // the project was removed meanwhile) nothing could show or steer it: give up now.
       if (!this.options.roster.entry(sessionId))
@@ -588,9 +594,11 @@ export class Launcher {
     exit: Promise<void>,
     link: HostLink | null,
   ): Promise<void> {
-    link?.close();
     const ours = link !== null && link.hostPid === child.pid;
     const foreign = link !== null && !ours;
+    // A link to another host stays open: HL1 made that host the session's holder, and the
+    // roster and `links` must agree on it.
+    if (!foreign) link?.close();
     const pid = child.pid;
     if (pid !== undefined) {
       const kill = (signal: NodeJS.Signals) => {
