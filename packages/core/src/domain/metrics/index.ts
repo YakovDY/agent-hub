@@ -79,9 +79,9 @@ export class Metrics {
           log.error("metrics_silence_failed", { code: codeOf(error) });
         }
       },
-      findOpen: (sessionId, startedAt) => {
+      findOpen: (sessionId, startedAt, exclude) => {
         try {
-          return episodes.findOpen(sessionId, startedAt);
+          return episodes.findOpen(sessionId, startedAt, exclude);
         } catch (error) {
           log.error("metrics_silence_failed", { code: codeOf(error) });
           return null;

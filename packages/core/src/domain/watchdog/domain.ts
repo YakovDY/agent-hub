@@ -138,6 +138,8 @@ interface Tracked {
   metricId: number | null;
   /** An own `PermissionRequest` is unresolved (the pause of AD-64). */
   permissionOpen: boolean;
+  /** Its E03 request was seen open; its resolution ends the pause too (AD-64). */
+  seenWait: boolean;
   /** Paused now: own permission prompt or an open E03 request of its own. */
   paused: boolean;
   /** The last CPU sample credited growth to its own open tool. */
@@ -211,6 +213,7 @@ export class WatchdogDomain {
   boot(): void {
     const episodes = loadEpisodes(this.options.db);
     const mono = this.clock.mono();
+    const claimed = new Set<number>();
     for (const row of loadSubagents(this.options.db)) {
       const tool = row.openToolName;
       const since = row.openToolStartedAt;
@@ -242,11 +245,9 @@ export class WatchdogDomain {
         metaWarned: false,
         lastSignMono: mono,
         episode,
-        metricId:
-          row.state === "silent" && row.silentSince !== null
-            ? (this.options.silence?.findOpen(row.sessionId, row.silentSince) ?? null)
-            : null,
+        metricId: this.claimMetric(row, claimed),
         permissionOpen: false,
+        seenWait: false,
         paused: false,
         cpuActive: false,
         traceSize: null,
@@ -507,6 +508,7 @@ export class WatchdogDomain {
       episode: null,
       metricId: null,
       permissionOpen: false,
+      seenWait: false,
       paused: false,
       cpuActive: false,
       traceSize: null,
@@ -640,6 +642,14 @@ export class WatchdogDomain {
 
   // ---- silence (AD-63 to AD-65) ----------------------------------------------------------------
 
+  /** The open `subagent.silence` row of a stored silent row, never one already given out. */
+  private claimMetric(row: SubagentRow, claimed: Set<number>): number | null {
+    if (row.state !== "silent" || row.silentSince === null) return null;
+    const id = this.options.silence?.findOpen(row.sessionId, row.silentSince, claimed) ?? null;
+    if (id !== null) claimed.add(id);
+    return id;
+  }
+
   /** `subagentKey`s of subagents with an open E03 request of their own. */
   private waits(): ReadonlySet<string> {
     if (this.tracked.size === 0 || !this.options.openAgentWaits) return NO_WAITS;
@@ -656,7 +666,14 @@ export class WatchdogDomain {
     if (t.row.state === "finished") return;
     // Waiting for the user is not silence (AD-64): its own prompt, or an open E03 request of its
     // own. Both ends of the pause are signs of life, so a long wait never becomes an instant flag.
-    const paused = t.permissionOpen || waits.has(keyOf(t.row.sessionId, t.row.agentId));
+    // The E03 request's resolution ends the pause even when the own PermissionRequest hook set
+    // `permissionOpen` too (an approved tool that then hangs must still be flagged).
+    if (waits.has(keyOf(t.row.sessionId, t.row.agentId))) t.seenWait = true;
+    else if (t.seenWait) {
+      t.seenWait = false;
+      t.permissionOpen = false;
+    }
+    const paused = t.permissionOpen || t.seenWait;
     if (paused !== t.paused) {
       t.paused = paused;
       this.sign(t, wall, mono);
@@ -915,6 +932,7 @@ export class WatchdogDomain {
     t.row.silentSince = null;
     t.row.longRunningAt = null;
     t.permissionOpen = false;
+    t.seenWait = false;
     t.paused = false;
     t.cpuActive = false;
     t.openTools.clear();
