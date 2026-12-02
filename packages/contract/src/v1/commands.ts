@@ -41,6 +41,7 @@ export const CommandNames = {
   sessionsSendMessage: "sessions.sendMessage",
   sessionsInterrupt: "sessions.interrupt",
   sessionsStop: "sessions.stop",
+  sessionsContinue: "sessions.continue",
   attentionAnswer: "attention.answer",
 } as const;
 export type CommandName = (typeof CommandNames)[keyof typeof CommandNames];
@@ -170,3 +171,26 @@ export const SessionsStop = CommandBase.extend({
 export type SessionsStop = z.infer<typeof SessionsStop>;
 export const SessionsStopAccepted = CommandAccepted(z.object({}));
 export type SessionsStopAccepted = z.infer<typeof SessionsStopAccepted>;
+
+/**
+ * `sessions.continue` (AD-42): continues an asleep or ended session in a new session host with
+ * the SDK `resume`, in the session's recorded working directory, with `text` as the first
+ * message. Only when nothing live holds it (checked in one step): no live process in the
+ * roster, no Swttch registry entry, no live host socket and no launch or continue in flight.
+ * The session keeps its id and origin; holder becomes `host`. Accepted as a launch is (ready,
+ * first message taken, turn started, within `launchTimeoutMs`). Rejections:
+ * `session_not_found` 404 (unknown id, or its cwd no longer under a registered root),
+ * `transcript_unavailable` 404, `session_live` 409 (`details.holder`: `none`, `plugin` or
+ * `host`), `host_limit_reached` 409, `bad_request` 400 (`bypassPermissions` without config
+ * `allowBypassLaunch`), `launch_failed` 502 with `details.stage`.
+ */
+export const SessionsContinue = CommandBase.extend({
+  sessionId: z.string(),
+  text: z.string().min(1).max(MESSAGE_TEXT_MAX),
+  permissionMode: PermissionMode.optional(),
+});
+export type SessionsContinue = z.infer<typeof SessionsContinue>;
+export const SessionsContinueAccepted = CommandAccepted(
+  z.object({ sessionId: z.string(), session: Session }),
+);
+export type SessionsContinueAccepted = z.infer<typeof SessionsContinueAccepted>;

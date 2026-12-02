@@ -4,10 +4,12 @@ import {
   CommandNames,
   ErrorCodes,
   Holder,
+  SessionsContinue,
   SessionsInterrupt,
   SessionsLaunch,
   SessionsSendMessage,
   SessionsStop,
+  SessionWarning,
   SteerCapabilities,
   v1Schemas,
 } from "../src/index.ts";
@@ -84,5 +86,39 @@ describe("steer command schemas", () => {
     ]) {
       expect(name in v1Schemas).toBe(true);
     }
+  });
+});
+
+/** E02 story 4: `sessions.continue`, `session_live`, `SessionWarning`. */
+describe("continue command schema", () => {
+  it("names the command, its error code and the warning values", () => {
+    expect(CommandNames.sessionsContinue).toBe("sessions.continue");
+    expect(ErrorCodes.sessionLive).toBe("session_live");
+    expect(Object.values(SessionWarning)).toEqual(["continued_in_hub", "second_writer"]);
+    expect(Object.isFrozen(SessionWarning)).toBe(true);
+  });
+
+  it("validates continue bodies and registers them for schema/v1.json", () => {
+    expect(
+      SessionsContinue.safeParse({ commandId: ID, sessionId: "s", text: "go on" }).success,
+    ).toBe(true);
+    expect(
+      SessionsContinue.safeParse({
+        commandId: ID,
+        sessionId: "s",
+        text: "go on",
+        permissionMode: "plan",
+      }).success,
+    ).toBe(true);
+    expect(SessionsContinue.safeParse({ commandId: ID, sessionId: "s", text: "" }).success).toBe(
+      false,
+    );
+    expect(SessionsContinue.safeParse({ commandId: ID, sessionId: "s" }).success).toBe(false);
+    expect(
+      SessionsContinue.safeParse({ commandId: ID, sessionId: "s", text: "x".repeat(100_001) })
+        .success,
+    ).toBe(false);
+    expect("SessionsContinue" in v1Schemas).toBe(true);
+    expect("SessionsContinueAccepted" in v1Schemas).toBe(true);
   });
 });

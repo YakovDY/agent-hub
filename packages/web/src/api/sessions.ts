@@ -3,6 +3,7 @@ import {
   type PermissionMode,
   type SendResult,
   type Session,
+  SessionsContinueAccepted,
   SessionsInterruptAccepted,
   SessionsLaunchAccepted,
   SessionsRemoveAccepted,
@@ -45,6 +46,33 @@ export async function launchSession(
     {
       token,
       schema: SessionsLaunchAccepted,
+      timeoutMs: LAUNCH_TIMEOUT_MS,
+    },
+  );
+  return result;
+}
+
+export interface ContinueRequest {
+  sessionId: string;
+  /** The continued session's first message: exactly what the user typed. */
+  text: string;
+  permissionMode?: PermissionMode;
+}
+
+/**
+ * `sessions.continue`: an asleep or ended session continues in a new hub host with `text` as
+ * its first message (only when the user pressed Continue; never automatic). Waits like a launch.
+ */
+export async function continueSession(
+  token: string,
+  request: ContinueRequest,
+): Promise<{ sessionId: string; session: Session }> {
+  const { result } = await sendCommand(
+    CommandNames.sessionsContinue,
+    { ...request },
+    {
+      token,
+      schema: SessionsContinueAccepted,
       timeoutMs: LAUNCH_TIMEOUT_MS,
     },
   );

@@ -150,6 +150,7 @@ function stored(overrides: Partial<SessionRecord>): SessionRecord {
     lastHookAt: null,
     alert: null,
     alertAt: null,
+    warning: null,
     updatedAt: T0,
     ...overrides,
   };

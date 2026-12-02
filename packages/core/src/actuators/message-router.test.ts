@@ -17,6 +17,9 @@ const linked: HostView = {
   projectId: "prj_A",
   hostPid: 1,
   claudePid: 2,
+  continued: false,
+  secondWriterPid: null,
+  secondWriterAtMono: 0,
 };
 const unlinked: HostView = { ...linked, linked: false };
 
@@ -91,6 +94,20 @@ describe("message router: steer", () => {
     ],
   ])("%s", (_name, record, view, steer) => {
     expect(steerOf(record, view)).toEqual(steer);
+  });
+
+  it("offers continue only while no registry entry lists a not-live session (E02 story 4)", () => {
+    const asleep = s({ live: false, state: "asleep", origin: "plugin" });
+    expect(steerOf(asleep, undefined, false)).toEqual({
+      ...NONE,
+      continue: true,
+      reason: "not_live",
+    });
+    expect(steerOf(asleep, undefined, true)).toEqual({ ...NONE, reason: "not_live" });
+    // A live session never offers continue, listed or not.
+    expect(steerOf(s({ origin: "plugin", holder: "plugin" }), undefined, true).continue).toBe(
+      false,
+    );
   });
 });
 

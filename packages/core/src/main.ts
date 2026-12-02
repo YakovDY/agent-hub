@@ -478,8 +478,9 @@ async function boot(): Promise<Running> {
 
   // Project history: read on request only (the SDK loads on the first read); its outcome
   // drives `health.history` through the sink.
+  const transcriptReader = createSdkTranscriptReader();
   const history = new ProjectHistory({
-    reader: createSdkTranscriptReader(),
+    reader: transcriptReader,
     project: (projectId) => {
       const row = getProject(db, projectId);
       return row ? { projectId: row.id, rootPath: row.rootPath } : null;
@@ -503,6 +504,13 @@ async function boot(): Promise<Running> {
     projects: roots,
     history,
     log,
+  });
+  // The continue guard (E02 story 4, AD-42): where a session lives, its uncached transcript
+  // list and a best-effort registry rescan, all available from here on.
+  launcher.setContinueSources({
+    locate: (sessionId) => conversation.locate(sessionId),
+    listSessions: (dir) => transcriptReader.listSessions(dir),
+    rescanRegistry: () => registry.rescan(),
   });
   const hub = new ConversationHub({
     service: conversation,

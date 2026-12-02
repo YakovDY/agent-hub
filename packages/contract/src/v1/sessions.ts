@@ -41,6 +41,18 @@ export type Activity = z.infer<typeof Activity>;
  */
 export const SessionAlert = Object.freeze({ turnError: "turn_error" } as const);
 
+/**
+ * `Session.warning` values (AD-42, AD-43; open enum, clients show a generic warning for values
+ * they do not know): `continued_in_hub` — a plugin-origin session is held by a hub session host
+ * (do not continue it in PhpStorm at the same time); `second_writer` — another live process
+ * also runs this host-held session (row HL6: the CLI does not refuse it and the conversation
+ * may fork; the hub stops neither process).
+ */
+export const SessionWarning = Object.freeze({
+  continuedInHub: "continued_in_hub",
+  secondWriter: "second_writer",
+} as const);
+
 /** A roster session (AD-3: the Claude Code `sessionId` is the identity). */
 export const Session = z.object({
   sessionId: z.string(),
@@ -69,7 +81,10 @@ export const Session = z.object({
   endReason: EndReason.nullable(),
   /** What the router can do for this session right now (AD-40); clients enable controls only from it. */
   steer: SteerCapabilities,
-  /** `continued_in_hub`, `second_writer` (open enum), or null; always null until E02 story 4. */
+  /**
+   * `continued_in_hub` or `second_writer` (open enum, see `SessionWarning`), or null;
+   * `session.updated` fires when it changes.
+   */
   warning: z.string().nullable(),
   /** Open attention requests of the session (E03); `session.updated` fires when it changes. */
   attentionCount: z.number().int().min(0),

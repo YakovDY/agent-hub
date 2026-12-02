@@ -214,6 +214,8 @@ function harness(
     processes?: Set<string> | null;
     launching?: Set<string>;
     rescanMs?: number;
+    /** Runs while the stale rule awaits `ps` (a launch or continue may start then). */
+    duringPs?: () => void;
   } = {},
 ) {
   const log = createLogger({ dir: null, stderr: () => {} });
@@ -252,8 +254,10 @@ function harness(
     openHosts: () => [...open],
     isLaunching: (sessionId) => options.launching?.has(sessionId) ?? false,
     known: (sessionId) => roster.entry(sessionId) !== undefined,
-    hostProcesses: async () =>
-      options.processes === undefined ? new Set() : (options.processes ?? null),
+    hostProcesses: async () => {
+      options.duringPs?.();
+      return options.processes === undefined ? new Set() : (options.processes ?? null);
+    },
     watchDir: false,
     ...(options.rescanMs !== undefined ? { timings: { rescanMs: options.rescanMs } } : {}),
     log,
@@ -299,6 +303,7 @@ function loadHeld(roster: Roster, sessionId: string, hostPid: number): void {
         endReason: null,
         alert: null,
         alertAt: null,
+        warning: null,
         removedAt: null,
         firstSeenAt: now,
         startedAt: null,
@@ -429,6 +434,26 @@ describe("host watcher", { timeout: 20_000 }, () => {
     expect(h.wire(S1)).toMatchObject({ live: false, holder: "none", state: "asleep" });
   });
 
+  it("leaves the socket and the session alone when a continue starts during the stale check's ps", async () => {
+    const path = join(dir, `${S1}.sock`);
+    await staleSocket(path);
+    const launching = new Set<string>();
+    const h = harness({
+      openHosts: [{ sessionId: S1, hostPid: 2 ** 22 }],
+      launching,
+      // The continue reserves the same session id while `ps` runs.
+      duringPs: () => launching.add(S1),
+    });
+    loadHeld(h.roster, S1, 2 ** 22);
+    await h.watcher.scan();
+    await sleep(1300);
+    await h.watcher.scan();
+    expect(launching.has(S1)).toBe(true);
+    expect(existsSync(path)).toBe(true);
+    expect(h.ended).toEqual([]);
+    expect(h.wire(S1)).toMatchObject({ holder: "host", live: true });
+  });
+
   it("keeps a refusing socket while its host process is alive", async () => {
     const path = join(dir, `${S1}.sock`);
     await staleSocket(path);
@@ -478,6 +503,7 @@ describe("host watcher", { timeout: 20_000 }, () => {
           endReason: null,
           alert: null,
           alertAt: null,
+          warning: null,
           removedAt: null,
           firstSeenAt: Date.now(),
           startedAt: null,

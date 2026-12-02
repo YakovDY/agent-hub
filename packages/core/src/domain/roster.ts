@@ -4,7 +4,8 @@
  * hook rows H1–H15 (story 1.5; H15 `SessionEnd` and its tombstone, story 1.7), membership,
  * the activity table, the Swttch registry's `holder` / `origin` (story 1.8), row R1 and
  * removal, the roster window with its hourly sweep (story 1.9) and the `agentsPoll` /
- * `swttch` / `history` / `lastHookAt` health.
+ * `swttch` / `history` / `lastHookAt` health. E02 adds the session host rows HL1–HL5, P1′ and
+ * (story 4) HL6 with the derived `warning` (`continued_in_hub`, `second_writer`).
  *
  * Rows and hooks whose `cwd` is under no registered root (and whose `sessionId` is unknown)
  * are dropped here in the same tick: they are never stored, logged, evented, counted or kept,
@@ -19,6 +20,7 @@ import {
   type Session,
   SessionAlert,
   type SessionState,
+  SessionWarning,
   toTime,
 } from "@agent-hub/contract";
 import { type HostView, steerOf } from "../actuators/message-router.ts";
@@ -283,29 +285,39 @@ export class Roster {
    * keeps holder `host` with a held, unlinked host view (E02 story 3): `steer` says
    * `host_unreachable` until the host watcher links it (HL1), HL4 can end it, and it counts
    * against `maxHosts`. Any other stored `host` holder becomes `none`.
+   *
+   * `warning` (E02 story 4): `continued_in_hub` stays only for such a kept held view (its
+   * `hosts` row has origin `continue`, or the stored warning says so); `second_writer` is
+   * dropped and re-detected by HL6; every other session's warning is null.
    */
   load(
     records: readonly SessionRecord[],
     now: number,
-    openHosts: ReadonlyArray<{ sessionId: string; hostPid: number; claudePid: number | null }> = [],
+    openHosts: ReadonlyArray<{
+      sessionId: string;
+      hostPid: number;
+      claudePid: number | null;
+      origin?: "launch" | "continue";
+    }> = [],
   ): void {
     const open = new Map(openHosts.map((row) => [row.sessionId, row]));
     for (const record of records) {
       const row = open.get(record.sessionId);
       const held = record.holder === "host" && record.live && row !== undefined;
       const holder: Holder = record.holder === "host" && !held ? "none" : record.holder;
-      this.entries.set(record.sessionId, newEntry({ ...record, holder }));
+      const entry = newEntry({ ...record, holder });
+      this.entries.set(record.sessionId, entry);
       if (held && row !== undefined) {
         this.hostViews.set(record.sessionId, {
-          expected: false,
+          ...newHostView(),
           held: true,
-          linked: false,
-          title: null,
           projectId: record.projectId,
           hostPid: row.hostPid,
           claudePid: row.claudePid,
+          continued: row.origin === "continue" || record.warning === SessionWarning.continuedInHub,
         });
       }
+      entry.record.warning = this.warningOf(entry.record);
     }
     this.lastSweepWall = now;
   }
@@ -334,16 +346,24 @@ export class Roster {
   }
 
   /**
-   * The wire session: the stored fields plus the router's `steer` and `warning` (AD-40) and the
-   * attention domain's `attentionCount` (E03).
+   * The wire session: the stored fields (with the derived `warning`) plus the router's `steer`
+   * (AD-40) and the attention domain's `attentionCount` (E03).
    */
   wire(record: SessionRecord): Session {
     return {
       ...toWireSession(record),
-      steer: steerOf(record, this.hostViews.get(record.sessionId)),
-      warning: null,
+      steer: steerOf(
+        record,
+        this.hostViews.get(record.sessionId),
+        this.registrySessionIds.has(record.sessionId),
+      ),
       attentionCount: this.attentionCount(record.sessionId),
     };
+  }
+
+  /** The last Swttch registry signal lists the session's id (continue guard, AD-42). */
+  registryListed(sessionId: string): boolean {
+    return this.registrySessionIds.has(sessionId);
   }
 
   /**
@@ -378,8 +398,9 @@ export class Roster {
   }
 
   /**
-   * The launcher is starting a host for `sessionId` (AD-41): poll rows no longer give it an
-   * origin or a title (P1′), and HL1 takes `title`. No change is emitted.
+   * The launcher is starting a host for `sessionId` (AD-41, AD-42): poll rows no longer give it
+   * an origin or a title (P1′), and HL1 takes `title` (null for a continue: the session keeps
+   * its own). No change is emitted.
    */
   expectHost(sessionId: string, launch: { title: string | null; projectId: string }): void {
     const view = this.hostViews.get(sessionId);
@@ -390,13 +411,10 @@ export class Roster {
       return;
     }
     this.hostViews.set(sessionId, {
+      ...newHostView(),
       expected: true,
-      held: false,
-      linked: false,
       title: launch.title,
       projectId: launch.projectId,
-      hostPid: null,
-      claudePid: null,
     });
   }
 
@@ -447,11 +465,14 @@ export class Roster {
     return count;
   }
 
-  /** PIDs of live sessions, for the process probe. */
+  /** PIDs of live sessions and of HL6 second writers, for the process probe. */
   livePids(): number[] {
     const pids: number[] = [];
     for (const { record } of this.entries.values()) {
       if (record.live && record.pid !== null) pids.push(record.pid);
+    }
+    for (const view of this.hostViews.values()) {
+      if (view.secondWriterPid !== null) pids.push(view.secondWriterPid);
     }
     return pids;
   }
@@ -546,8 +567,11 @@ export class Roster {
     }
 
     const touched = new Map<string, Touched>();
-    const admitted = this.admitRows(signal.rows);
-    const listed = new Set<string>();
+    // HL6 first, on the raw rows: another process's rows of a host-held session never reach
+    // P9's dedupe or `followRow`; they only count as listing the session (X1).
+    const writers = this.pollSecondWriters(signal, touched);
+    const admitted = this.admitRows(writers.rows);
+    const listed = new Set<string>(writers.listed);
 
     for (const { row, sessionId, place } of admitted) {
       listed.add(sessionId);
@@ -616,6 +640,14 @@ export class Roster {
         this.gone(entry, now);
       }
     }
+    // HL6: a second writer whose process is dead at this tick is gone.
+    for (const [sessionId, view] of this.hostViews) {
+      if (view.secondWriterPid === null) continue;
+      if (signal.alive.get(view.secondWriterPid) !== false) continue;
+      const entry = this.entries.get(sessionId);
+      if (entry) this.touch(entry, touched, now);
+      this.clearSecondWriter(sessionId, view, "probe");
+    }
     return this.finish(touched, now);
   }
 
@@ -627,13 +659,22 @@ export class Roster {
   private applyRegistry(signal: RegistrySignal): Change[] {
     const changes: Change[] = [];
     const now = signal.at.wall;
+    const touched = new Map<string, Touched>();
+    const sessionIds = new Set(signal.entries.map((entry) => entry.sessionId));
+    // `steer.continue` of a not-live session follows whether the registry lists it (AD-42):
+    // touch those whose listing flips before the sets change, so the wire diff sees it.
+    for (const entry of this.entries.values()) {
+      const { sessionId } = entry.record;
+      if (this.registrySessionIds.has(sessionId) !== sessionIds.has(sessionId)) {
+        this.touch(entry, touched, now);
+      }
+    }
     this.registryPids = new Set(signal.entries.map((entry) => entry.pid));
-    this.registrySessionIds = new Set(signal.entries.map((entry) => entry.sessionId));
+    this.registrySessionIds = sessionIds;
     if (this.swttch !== signal.swttch) {
       this.swttch = signal.swttch;
       changes.push({ kind: "health", health: this.health });
     }
-    const touched = new Map<string, Touched>();
     for (const entry of this.entries.values()) {
       const { record } = entry;
       const holder = this.holderOf(record);
@@ -668,11 +709,124 @@ export class Roster {
   /**
    * A session whose host link is down went not-live by a poll, probe or hook row: its host is
    * gone with it, so forget the view (else it would keep counting against `maxHosts` and a
-   * later revival would show holder host). A linked host still reports HL4 itself.
+   * later revival would show holder host). A linked host still reports HL4 itself. Either
+   * way the HL6 second writer is forgotten: the session's liveness ended.
    */
   private dropUnlinkedHostView(sessionId: string): void {
     const view = this.hostViews.get(sessionId);
     if (view?.held && !view.linked) this.hostViews.delete(sessionId);
+    else if (view) view.secondWriterPid = null;
+  }
+
+  /**
+   * `Session.warning` (AD-42, HL6), derived from the host view: `second_writer` while another
+   * live process runs a host-held session, else `continued_in_hub` for a plugin-origin session
+   * a continue host holds, else null. Recomputed in `finish` for every touched session.
+   */
+  private warningOf(record: SessionRecord): string | null {
+    if (!this.hostHolds(record)) return null;
+    const view = this.hostViews.get(record.sessionId);
+    if (!view) return null;
+    if (view.secondWriterPid !== null) return SessionWarning.secondWriter;
+    if (view.continued && record.origin === "plugin") return SessionWarning.continuedInHub;
+    return null;
+  }
+
+  /**
+   * HL6's reference PID of a host-held session: the host's CLI (`claudePid`), else the
+   * session's PID; null when the host does not hold it or neither is known (the first hook's
+   * PID is then adopted as before).
+   */
+  private referencePid(record: SessionRecord): number | null {
+    if (!this.hostHolds(record)) return null;
+    return this.hostViews.get(record.sessionId)?.claudePid ?? record.pid;
+  }
+
+  private setSecondWriter(sessionId: string, view: HostView, pid: number, mono: number): void {
+    if (view.secondWriterPid === pid) return;
+    view.secondWriterPid = pid;
+    view.secondWriterAtMono = mono;
+    this.options.log?.warn("second_writer_seen", { sessionId });
+  }
+
+  private clearSecondWriter(sessionId: string, view: HostView, by: string): void {
+    if (view.secondWriterPid === null) return;
+    view.secondWriterPid = null;
+    this.options.log?.info("second_writer_gone", { sessionId, by });
+  }
+
+  /**
+   * HL6 on a poll (raw rows, before P9). For a host-held session with a reference PID, a row
+   * of another PID is that process's: when alive it is (or stays) the second writer, and it
+   * never reaches `admitRows`/`followRow`, so the session's `pid` and state follow the host.
+   * A second writer seen before this poll started and not listed by it is gone. Returns the
+   * rows to admit and the sessions such foreign rows listed (no X1 miss for them).
+   */
+  private pollSecondWriters(
+    signal: PollSignal,
+    touched: Map<string, Touched>,
+  ): { rows: AgentRow[]; listed: Set<string> } {
+    const now = signal.endedAt.wall;
+    const rows: AgentRow[] = [];
+    const listed = new Set<string>();
+    const foreign = new Map<string, number[]>();
+    for (const row of signal.rows) {
+      const sessionId = row.sessionId;
+      const entry = typeof sessionId === "string" ? this.entries.get(sessionId) : undefined;
+      const reference = entry ? this.referencePid(entry.record) : null;
+      if (
+        entry === undefined ||
+        reference === null ||
+        typeof row.pid !== "number" ||
+        row.pid === reference
+      ) {
+        rows.push(row);
+        continue;
+      }
+      const { sessionId: id } = entry.record;
+      listed.add(id);
+      const pids = foreign.get(id) ?? [];
+      if (this.options.isAlive(row.pid)) pids.push(row.pid);
+      foreign.set(id, pids);
+    }
+    for (const [sessionId, view] of this.hostViews) {
+      const entry = this.entries.get(sessionId);
+      if (!entry || !this.hostHolds(entry.record)) continue;
+      const pids = foreign.get(sessionId) ?? [];
+      const current = view.secondWriterPid;
+      if (current !== null && pids.includes(current)) continue;
+      const next = pids[0];
+      if (next !== undefined) {
+        this.touch(entry, touched, now);
+        this.setSecondWriter(sessionId, view, next, signal.startedAt.mono);
+      } else if (current !== null && signal.startedAt.mono > view.secondWriterAtMono) {
+        this.touch(entry, touched, now);
+        this.clearSecondWriter(sessionId, view, "poll");
+      }
+    }
+    return { rows, listed };
+  }
+
+  /**
+   * HL6 on a hook: a hook of a host-held session whose header PID is known and differs from
+   * the reference PID comes from another process. Its `SessionStart` (PID alive) makes that
+   * process the second writer, its `SessionEnd` ends it; any of its hooks only marks activity
+   * and never changes `pid`, `live` or `state` (state follows the host). True when handled.
+   */
+  private foreignHook(entry: RosterEntry, signal: HookSignal): boolean {
+    const { record } = entry;
+    const reference = this.referencePid(record);
+    if (reference === null || signal.pid === null || signal.pid === reference) return false;
+    const view = this.hostViews.get(record.sessionId);
+    if (!view) return false;
+    if (signal.event === "SessionStart" && this.pidAlive(signal.pid)) {
+      this.setSecondWriter(record.sessionId, view, signal.pid, signal.at.mono);
+    } else if (signal.event === "SessionEnd" && view.secondWriterPid === signal.pid) {
+      this.clearSecondWriter(record.sessionId, view, "session_end");
+    }
+    record.lastActivityAt = signal.at.wall;
+    record.lastHookAt = signal.at.wall;
+    return true;
   }
 
   /** A live session whose host said `ready` (HL1) and has not ended (HL4). */
@@ -831,24 +985,20 @@ export class Roster {
       entry = this.createFromHost(sessionId, place, now);
       touched.set(sessionId, { entry, before: null, wireBefore: null, wasInRoster: false });
     }
-    const view: HostView = this.hostViews.get(sessionId) ?? {
-      expected: false,
-      held: false,
-      linked: false,
-      title: null,
-      projectId: null,
-      hostPid: null,
-      claudePid: null,
-    };
+    const view: HostView = this.hostViews.get(sessionId) ?? newHostView();
     view.held = true;
     view.linked = true;
     view.expected = false;
     view.hostPid = frame.pid;
     view.claudePid = frame.claudePid;
+    view.continued = frame.origin === "continue";
     this.hostViews.set(sessionId, view);
 
     const { record } = entry;
     const wasLive = record.live;
+    // A revived session's stored PID is its last, gone process: without the host's CLI PID
+    // the first hook's PID is adopted (HL6 must not take the host's own CLI for a second one).
+    if (!wasLive && frame.claudePid === null) record.pid = null;
     record.live = true;
     record.removedAt = null;
     record.endReason = null;
@@ -938,6 +1088,7 @@ export class Roster {
       lastHookAt: null,
       alert: null,
       alertAt: null,
+      warning: null,
       updatedAt: now,
     };
     const entry = newEntry(record);
@@ -986,6 +1137,8 @@ export class Roster {
     const now = at.wall;
     const stateBefore = created ? null : record.state;
     const waitingForBefore = record.waitingFor;
+    // HL6 before H1/H2: another process's hooks on a host-held session.
+    if (!created && this.foreignHook(entry, signal)) return false;
     let pollSoon = false;
     if (event === "SessionStart") {
       if (!created && !record.live) {
@@ -1166,6 +1319,7 @@ export class Roster {
       lastHookAt: now,
       alert: null,
       alertAt: null,
+      warning: null,
       updatedAt: now,
     };
     const entry = newEntry(record);
@@ -1274,6 +1428,7 @@ export class Roster {
       lastHookAt: null,
       alert: null,
       alertAt: null,
+      warning: null,
       updatedAt: now,
     };
     this.followRegistry(record);
@@ -1449,6 +1604,7 @@ export class Roster {
     const changes: Change[] = [];
     for (const { entry, before, wireBefore, wasInRoster } of touched.values()) {
       const { record } = entry;
+      record.warning = this.warningOf(record);
       const session = this.wire(record);
       // A change of `steer` alone (e.g. the host link dropped) is still a wire change.
       if (
@@ -1467,6 +1623,22 @@ export class Roster {
     }
     return changes;
   }
+}
+
+/** A host view before HL1: nothing expected, held or linked. */
+function newHostView(): HostView {
+  return {
+    expected: false,
+    held: false,
+    linked: false,
+    title: null,
+    projectId: null,
+    hostPid: null,
+    claudePid: null,
+    continued: false,
+    secondWriterPid: null,
+    secondWriterAtMono: Number.NEGATIVE_INFINITY,
+  };
 }
 
 function newEntry(record: SessionRecord): RosterEntry {
