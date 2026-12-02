@@ -39,7 +39,7 @@ It delivers the E04 hook additions (`SubagentStart`, `SubagentStop` in `events.j
 4. **End signals** (R1; AD-62)
    **Given** subagents ended by `SubagentStop`, by the parent's `PostToolUse Agent` (foreground, no `SubagentStop`), by the session going asleep, and by a parent `Stop` whose `background_tasks` no longer lists a running background subagent
    **When** each signal arrives
-   **Then** the subagent shows `finished` ≤5 s later with `endReason` `stopped`, `parent_returned`, `session_gone` and `reconciled`; a background subagent stays `running` after its parent's `PostToolUse Agent`.
+   **Then** the subagent shows `finished` ≤5 s later with `endReason` `stopped`, `parent_returned`, `session_gone` and `reconciled`, and stays in the snapshot while its session is in the roster window; a background subagent stays `running` after its parent's `PostToolUse Agent`; `parent_returned` is used only once `meta.json` confirmed a foreground link, and a later hook with the `agent_id` of a subagent ended any other way reopens it.
 
 5. **Helper agents ignored** (R1; AD-15, hook-probe)
    **Given** a `SubagentStop` or a tool hook carrying an `agent_id` the core never saw start
@@ -78,4 +78,5 @@ It delivers the E04 hook additions (`SubagentStart`, `SubagentStop` in `events.j
 
 ## Notes
 
-- The installed hook block changes (two async events); the user re-runs `agent-hub install` after merge. Async hooks cannot block a session and the shim exits 0 silently (INV-6), so no plan checkpoint (epic Notes).
+- The installed hook block changes (two async events); the user re-runs `agent-hub install` after merge. Async hooks cannot block a session and the shim exits 0 silently (INV-6), so no plan checkpoint (epic Notes, Decision 2026-12-02 on checkpoints).
+- Hook fields beyond top-level strings (`run_in_background`, `background_tasks`, `is_interrupt`) come through the dedicated extractors of the arch-epic's Hook additions, not `HOOK_META_LIMITS`.
