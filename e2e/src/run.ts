@@ -2,8 +2,8 @@
  * The pre-ship gate (`npm run e2e`; AD-36): E01's 14-step scripted check over the stream-json
  * harness (story 1.11), then E02's steps 1–10 plus a clean-up step on a core of their own
  * (`run-e02.ts`, story 7; not run when an E01 step failed). A dev core runs on a temp home and offset ports
- * (`AGENT_HUB_PORT_OFFSET` when set and non-zero, else a free one, within
- * `AGENT_HUB_TEST_PORT_OFFSETS` when set; never 47800/47801). Harness sessions run only under
+ * (`AGENT_HUB_PORT_OFFSET` when set and non-zero, else an OS-assigned free one;
+ * never 47800/47801). Harness sessions run only under
  * `<repo>/sandbox/e2e/` with hooks from a `--settings` file; `~/.claude/settings.json`,
  * `~/.agent-hub`, LaunchAgents and the real Swttch registry are never touched.
  *

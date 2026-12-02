@@ -1,7 +1,7 @@
 /**
  * Installer test support (story 1.6): a temp `HOME`, a `launchctl` stub that appends its
  * argv to `calls.log`, a fake `claude`, a fake built core and share server, a scripted `Io`,
- * and a port-offset picker inside 1600–1699 (or `AGENT_HUB_TEST_PORT_OFFSETS`). Nothing here
+ * and an OS-assigned port-offset picker. Nothing here
  * touches the real `~/.claude`, `~/.claude.json`, `~/.agent-hub` or `~/Library/LaunchAgents`.
  *
  * The fake `claude` (E02 story 6) also plays `mcp get|add|remove`: each `mcp` call is appended
@@ -234,45 +234,36 @@ function canBind(port: number): Promise<boolean> {
   });
 }
 
-/** `[min, max]` of `AGENT_HUB_TEST_PORT_OFFSETS="<min>-<max>"`, or null when unset. */
-function envOffsetRange(value = process.env.AGENT_HUB_TEST_PORT_OFFSETS): [number, number] | null {
-  if (value === undefined || value === "") return null;
-  const match = /^(\d+)-(\d+)$/.exec(value.trim());
-  if (!match) throw new Error("AGENT_HUB_TEST_PORT_OFFSETS must look like 1800-1899");
-  return [Number(match[1]), Number(match[2])];
+/**
+ * A port offset whose API and hook ports are both free, taken from the OS: the API port is what
+ * the OS hands out for `127.0.0.1:0` (ephemeral range, so parallel test files and other
+ * worktrees do not share a fixed range), the hook port is the next one, checked free. Never 0.
+ */
+async function osFreeOffset(): Promise<number> {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const port = await osPort();
+    const offset = port - BASE_API;
+    if (offset <= 0 || BASE_HOOK + offset > 65535) continue;
+    if (await canBind(BASE_HOOK + offset)) return offset;
+  }
+  throw new Error("no free port pair");
 }
 
-/**
- * A random even offset in `[low, high]` whose API and hook ports are both free. The range is
- * inside 1600–1699 by default; with `AGENT_HUB_TEST_PORT_OFFSETS` set, the same share of that
- * range's top fifth instead (the halves a caller asks for map onto its halves).
- */
-export async function freeInstallOffset(
-  requestedLow = 1600,
-  requestedHigh = 1699,
-): Promise<number> {
-  if (requestedLow < 1600 || requestedHigh > 1699) {
-    throw new Error("offsets must stay inside 1600–1699");
-  }
-  let low = requestedLow;
-  let high = requestedHigh;
-  const range = envOffsetRange();
-  if (range) {
-    // Installer tests take the top fifth of the range; spawned-core tests
-    // (`packages/core/test/support/core-process.ts` `freeOffset`) keep to the rest, so the two
-    // pools never pick the same offset in one run (as with 1600–1699 when the range is unset).
-    const [rangeMin, max] = range;
-    const min = max - Math.floor((max - rangeMin) / 5);
-    const scale = (n: number) => min + Math.floor(((n - 1600) / 99) * (max - min));
-    low = scale(requestedLow);
-    high = Math.max(low, scale(requestedHigh));
-  }
-  const even = Array.from({ length: high - low + 1 }, (_, i) => low + i).filter((n) => n % 2 === 0);
-  for (let attempt = 0; attempt < 60; attempt += 1) {
-    const offset = even[Math.floor(Math.random() * even.length)] ?? low;
-    if ((await canBind(BASE_API + offset)) && (await canBind(BASE_HOOK + offset))) return offset;
-  }
-  throw new Error("no free port pair in the offset range");
+function osPort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once("error", reject);
+    server.listen({ port: 0, host: "127.0.0.1" }, () => {
+      const address = server.address();
+      const port = typeof address === "object" && address ? address.port : 0;
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+/** A free offset (OS-assigned API port, hook port checked free); never 0. */
+export function freeInstallOffset(): Promise<number> {
+  return osFreeOffset();
 }
 
 /** Settings fixtures for the byte-equality round trip (story note: absent, `{}`, foreign). */

@@ -107,40 +107,35 @@ function canBind(port: number): Promise<boolean> {
 }
 
 /**
- * Offsets from `AGENT_HUB_TEST_PORT_OFFSETS="<min>-<max>"` (even values in the range), or null
- * when unset. Lets parallel test runs keep to disjoint port ranges.
+ * A port offset whose API and hook ports are both free, taken from the OS: the API port is what
+ * the OS hands out for `127.0.0.1:0` (ephemeral range, so parallel test files and other
+ * worktrees do not share a fixed range), the hook port is the next one, checked free. Never 0.
  */
-export function offsetRange(value = process.env.AGENT_HUB_TEST_PORT_OFFSETS): number[] | null {
-  if (value === undefined || value === "") return null;
-  const match = /^(\d+)-(\d+)$/.exec(value.trim());
-  if (!match) throw new Error("AGENT_HUB_TEST_PORT_OFFSETS must look like 1800-1899");
-  const min = Number(match[1]);
-  const max = Number(match[2]);
-  const offsets: number[] = [];
-  for (let offset = min + (min % 2); offset <= max; offset += 2) offsets.push(offset);
-  if (offsets.length === 0 || max + BASE_HOOK > 65535) {
-    throw new Error("AGENT_HUB_TEST_PORT_OFFSETS holds no usable even offset");
-  }
-  return offsets;
-}
-
-/**
- * A random non-zero offset whose API and hook ports are both free (within
- * `AGENT_HUB_TEST_PORT_OFFSETS` when set).
- */
-export async function freeOffset(): Promise<number> {
-  const all = offsetRange();
-  // The top fifth of the range belongs to the installer tests (`freeInstallOffset`).
-  const range =
-    all && all.length >= 10 ? all.slice(0, all.length - Math.ceil(all.length / 5)) : all;
+async function osFreeOffset(): Promise<number> {
   for (let attempt = 0; attempt < 50; attempt += 1) {
-    const offset = range
-      ? (range[Math.floor(Math.random() * range.length)] as number)
-      : 1000 + Math.floor(Math.random() * 5000) * 2;
-    if (offset === 0) continue;
-    if ((await canBind(BASE_API + offset)) && (await canBind(BASE_HOOK + offset))) return offset;
+    const port = await osPort();
+    const offset = port - BASE_API;
+    if (offset <= 0 || BASE_HOOK + offset > 65535) continue;
+    if (await canBind(BASE_HOOK + offset)) return offset;
   }
   throw new Error("no free port pair");
+}
+
+function osPort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once("error", reject);
+    server.listen({ port: 0, host: "127.0.0.1" }, () => {
+      const address = server.address();
+      const port = typeof address === "object" && address ? address.port : 0;
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+/** A random non-zero offset whose API and hook ports are both free (OS-assigned). */
+export function freeOffset(): Promise<number> {
+  return osFreeOffset();
 }
 
 /** One HTTP request over the admin socket, with an optional JSON body. */
