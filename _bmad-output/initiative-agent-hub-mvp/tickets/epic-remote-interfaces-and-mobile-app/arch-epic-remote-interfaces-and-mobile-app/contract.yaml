@@ -15,7 +15,7 @@ openapi: 3.1.0
 info:
   title: agent-hub interface API — E06 additions
   version: "1"
-  x-status: final  # E06 arch-epic, 2026-12-02
+  x-status: final  # E06 arch-epic, 2026-12-02; review fixes 2026-12-03
   x-extends:
     - ../../epic-session-roster/arch-epic-session-roster/contract.yaml
     - ../../epic-steer-and-launch/arch-epic-steer-and-launch/contract.yaml
@@ -25,7 +25,9 @@ info:
     Every path requires `Authorization: Bearer <token>` from a paired device (AD-12) except the
     E01 pairing and sign-in paths, and inherits E01's common responses (400, 401, 421
     host_not_allowed, 429, 500, 409 command_id_reused). Reached locally at the loopback origin or
-    remotely at `remoteOrigin` through the tunnel (AD-71).
+    remotely at `remoteOrigin` through the tunnel (AD-71). Any request carrying `Origin` must name
+    the effective origin exactly (else 421 host_not_allowed); no CORS headers are sent. Every
+    /api/ response is `Cache-Control: no-store` (AD-80).
 servers:
   - url: http://localhost:47800
   - url: https://desk.example-tailnet.ts.net
@@ -125,7 +127,7 @@ components:
       type: object
       required: [endpoint, keys]
       properties:
-        endpoint: { type: string, format: uri, pattern: "^https://", maxLength: 2048 }
+        endpoint: { type: string, format: uri, pattern: "^https://", maxLength: 2048, description: "host must match config pushEndpointHosts (AD-74)" }
         keys:
           type: object
           required: [p256dh, auth]
@@ -135,7 +137,8 @@ components:
 
     PushPayload:
       description: >-
-        Plaintext before aes128gcm encryption, padded to 128 bytes. Never carries a project name,
+        Plaintext before aes128gcm encryption, padded with trailing spaces to exactly 128 bytes.
+        Never carries a project name,
         session id, tool name or any text. t = attention | test.
       type: object
       required: [v, t, id]
@@ -161,7 +164,7 @@ components:
         push: { type: string, enum: ["on", "off"] }
 
     PairRequestAdditions:
-      description: Added to PairRequest (optional; default desktop).
+      description: Added to PairRequest (optional; default desktop). Accepted from E06 story 1. A code made for target remote is accepted only on the remote effective host, a local code only on a loopback host; a mismatch answers pairing_code_invalid like an unknown code.
       type: object
       properties:
         formFactor: { type: string, enum: [desktop, phone] }
@@ -201,16 +204,20 @@ components:
 
   x-error-codes:
     - remote_origin_unset   # createPairingCode target remote without remoteOrigin
-    - push_endpoint_invalid # not https, too long, or keys malformed
+    - push_endpoint_invalid # not https, host not in pushEndpointHosts, too long, or keys malformed
     - push_not_subscribed
     - push_disabled         # pushEnabled false
 
 x-config-additions:
-  remoteOrigin: { type: [string, "null"], default: null }
+  remoteOrigin: { type: [string, "null"], default: null, description: "https: origin only (no path, query, fragment, user info); host not a loopback name or IP literal" }
   trustForwardedHost: { type: boolean, default: true }
   pushEnabled: { type: boolean, default: true }
   pushTtlSec: { type: integer, default: 3600, minimum: 60, maximum: 86400 }
   pushDelayMs: { type: integer, default: 3000, minimum: 0, maximum: 60000 }
+  pushEndpointHosts:
+    type: array
+    items: { type: string, description: "exact host or *.suffix" }
+    default: [fcm.googleapis.com, updates.push.services.mozilla.com, "*.notify.windows.com", web.push.apple.com]
 
 x-cli-additions:
   - "agent-hub remote setup        # prints steps and commands; runs nothing"

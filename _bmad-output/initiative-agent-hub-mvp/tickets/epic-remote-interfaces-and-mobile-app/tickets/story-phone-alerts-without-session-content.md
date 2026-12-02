@@ -23,15 +23,15 @@ It delivers the hub's VAPID key pair (`~/.agent-hub/vapid.json`, 0600), `web-pus
 1. **Subscribe and unsubscribe** (R3; AD-75)
    **Given** a paired device
    **When** it turns alerts on (`PushManager.subscribe` with the key from `/push/key`, then `push.subscribe`), subscribes again, then turns alerts off
-   **Then** one row exists per device (the second replaces the first), `Device.push` follows, `device.updated` is emitted, and a non-https endpoint is refused `push_endpoint_invalid`.
+   **Then** one row exists per device (the second replaces the first), `Device.push` follows, `device.updated` is emitted, and a non-https endpoint or one whose host is not in `pushEndpointHosts` (e.g. `https://192.168.1.10/`) is refused `push_endpoint_invalid`.
 
 2. **Content-free push** (R3; AD-74, AD-19)
-   **Given** a subscribed test device whose endpoint is a fake push service on 127.0.0.1 (the test posts the request details itself)
+   **Given** a subscribed test device whose endpoint is an HTTPS fake push service on 127.0.0.1 (per-run self-signed certificate passed to the dev core with `NODE_EXTRA_CA_CERTS`, `127.0.0.1` added to `pushEndpointHosts`), so the core's own sender posts to it
    **When** a sandbox agent's permission request stays open past `pushDelayMs`
-   **Then** exactly one push reaches the fake service within 5 s; no header or body byte contains the project name, project path, session id, tool name or prompt text; there is no `topic` header; the body decrypts with the test keys to `{"v":1,"t":"attention","id":"att_…"}` padded to 128 bytes; and a request answered before `pushDelayMs` sends nothing.
+   **Then** exactly one push reaches the fake service within 5 s; no header or body byte contains the project name, project path, session id, tool name or prompt text; there is no `topic` header; the body decrypts with the test keys to `{"v":1,"t":"attention","id":"att_…"}` padded with spaces to exactly 128 bytes (an `attention` and a `test` push have the same ciphertext length); and a request answered before `pushDelayMs` sends nothing.
 
 3. **Opening the alert** (R3)
-   **Given** the service worker
+   **Given** the service worker's push module, driven in vitest with a fake `self`, `registration` and `clients` (no browser in the e2e)
    **When** a push arrives and its notification is tapped
    **Then** it shows "An agent needs attention" with no body and tag = id, focuses or opens `/m/a/<id>`, and the page signs in with the device key and fetches the request; a request already resolved shows "Already answered".
 
@@ -43,7 +43,7 @@ It delivers the hub's VAPID key pair (`~/.agent-hub/vapid.json`, 0600), `web-pus
 5. **Failures and revoke** (R4; AD-75, AD-76)
    **Given** subscriptions on two devices
    **When** the fake service answers 410 for one, 500 twice for the other, and then the other device is revoked
-   **Then** the 410 subscription is deleted, the 500 one is retried once after 30 s and its `failures` count rises, and after revoke its row is gone and the next request sends no push to it.
+   **Then** the 410 subscription is deleted, the 500 one is retried once after 30 s (a unit test with a fake clock) and its `failures` count rises, and after revoke its row is gone and the next request sends no push to it.
 
 6. **Test push** (R3)
    **When** the user presses "Send a test alert"
