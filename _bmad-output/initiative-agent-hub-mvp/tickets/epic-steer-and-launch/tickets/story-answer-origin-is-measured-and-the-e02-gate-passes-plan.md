@@ -3,7 +3,7 @@ title: 'Answer origin is measured and the E02 gate passes'
 type: feature
 ticket: '7'
 created: '2026-12-02'
-status: in-review
+status: built
 baseline_revision: 'fb0e582f3031b3a03e07e06e1faec46710c2ccd0'
 route: full
 route_source: auto
