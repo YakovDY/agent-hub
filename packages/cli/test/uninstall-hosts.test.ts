@@ -204,6 +204,18 @@ describe("agent-hub uninstall and live hub agents", { timeout: 30_000 }, () => {
     return { code, text: io.text() };
   }
 
+  it("a second uninstall with --stop-hosts stops the hosts a first one left and removes the dir", async () => {
+    const a = await fake(A, "obey");
+    const first = await cli(["uninstall", "--yes"]);
+    expect(first.code, first.text).toBe(0);
+    expect(readdirSync(stateDir).sort()).toEqual(["host.token", "hosts", "logs"]);
+    const second = await cli(["uninstall", "--yes", "--stop-hosts"]);
+    expect(second.code, second.text).toBe(0);
+    expect(second.text).toContain(`${A} pid ${a.pid} ${ROOT}: stopped`);
+    await until("host gone", () => !alive(a.pid));
+    expect(existsSync(stateDir)).toBe(false);
+  });
+
   it("without --stop-hosts: hosts keep running, are printed, and hosts/, host.token, logs/ stay", async () => {
     const a = await fake(A, "obey");
     const b = await fake(B, "obey");
