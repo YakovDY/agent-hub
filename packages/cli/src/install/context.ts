@@ -1,5 +1,5 @@
 /**
- * The one injectable seam of `agent-hub install` / `uninstall` (story 1.6): every path comes
+ * The one injectable seam of `agent-hub install` / `uninstall` / `doctor` (stories 1.6, 1.11): every path comes
  * from `env.HOME` and `env.AGENT_HUB_HOME`, and every system call (launchctl, node, the built
  * core) from this context, so tests run on a temp `HOME` with a recording `launchctl` stub.
  */
@@ -30,6 +30,8 @@ export interface InstallContext {
   shimSource: string;
   /** `packages/hook-shim/events.json`. */
   eventsPath: string;
+  /** Doctor's version baseline: `packages/core/src/adapters/supported-versions.json`. */
+  supportedVersionsPath: string;
   /** The `launchctl` executable. */
   launchctl: string;
   now: () => Date;
@@ -51,6 +53,14 @@ export function defaultInstallContext(): InstallContext {
     cliBin: join(REPO_ROOT, "packages", "cli", "bin", "agent-hub"),
     shimSource: join(REPO_ROOT, "packages", "hook-shim", "agent-hub-hook"),
     eventsPath: join(REPO_ROOT, "packages", "hook-shim", "events.json"),
+    supportedVersionsPath: join(
+      REPO_ROOT,
+      "packages",
+      "core",
+      "src",
+      "adapters",
+      "supported-versions.json",
+    ),
     launchctl: "/bin/launchctl",
     now: () => new Date(),
     metaTimeoutMs: 10_000,

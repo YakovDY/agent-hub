@@ -1,0 +1,405 @@
+/**
+ * Doctor's checks (story 1.11, AD-35) as pure functions over values already gathered from live
+ * sources (`sources.ts`) or a fixture dir (`fixture.ts`). The baseline is
+ * `supported-versions.json`, the contract's `AgentRow`, `events.json` `requiredFields` and the
+ * Swttch actions E02–E04 need.
+ */
+import { isDeepStrictEqual } from "node:util";
+import {
+  AGENT_ROW_KNOWN_KEYS,
+  AGENT_ROW_KNOWN_VALUES,
+  AGENT_ROW_REQUIRED_KEYS,
+  AgentRow,
+} from "@agent-hub/contract";
+import {
+  buildBlock,
+  type EventEntry,
+  isAgentHubGroup,
+  isJsonObject,
+} from "../install/settings-block.ts";
+import { type Check, checkFrom } from "./report.ts";
+
+export interface SupportedVersions {
+  claude: string[];
+  swttch: string[];
+}
+
+/** One `events.json` entry as doctor reads it. */
+export interface EventFields {
+  event: string;
+  requiredFields: string[];
+}
+
+/** Key sets and `kind`/`status` values of `agents --json` rows (names and enum values only). */
+export interface RowCensus {
+  keySets: string[][];
+  values: { kind: string[]; status: string[] };
+  /** Names of present fields whose value fails `AgentRow` (e.g. a type change); names only. */
+  invalidFields?: string[];
+}
+
+/** The rows of one `agents --json` read, or why there are none to check. */
+export type AgentsRead = { ok: true; census: RowCensus } | { ok: false; problem: string };
+
+/** One backend's `capabilities`: action names and version (null when it reports none). */
+export interface Backend {
+  actions: string[];
+  version: string | null;
+}
+
+export interface SwttchInput {
+  /** `health.swttch` from the census; null in fixture mode. */
+  health: string | null;
+  backends: Backend[];
+}
+
+export interface HistoryInput {
+  status: "ok" | "no_project" | "empty" | "failing";
+  keys: string[];
+}
+
+/** The actions E02–E04 call on a Swttch backend, with the epic that needs each (AD-35). */
+export const SWTTCH_ACTIONS: ReadonlyArray<readonly [string, string]> = [
+  ["send_message", "E02"],
+  ["interrupt", "E02"],
+  ["answer_tool", "E03"],
+  ["activity", "E04"],
+];
+
+/** Check titles by id (the install ones are in `INSTALL_CHECKS`). */
+export const TITLES = {
+  versions: "Claude Code and Swttch versions",
+  core: "Core census over admin.sock",
+  "agents.live": "claude agents --json rows against AgentRow",
+  "agents.fixture": "Recorded agents --json rows against AgentRow",
+  "agents.census": "Last polled row keys against AgentRow",
+  "hooks.fields": "Hook fields against events.json requiredFields",
+  "swttch.capabilities": "Swttch capabilities",
+  "history.sdk": "SDK listSessions keys",
+} as const;
+
+/** Keys doctor needs on a `listSessions` item. */
+export const HISTORY_KEYS = ["sessionId", "summary", "lastModified"] as const;
+
+const NAME_MAX = 64;
+const VALUE_MAX = 32;
+const SETS_MAX = 32;
+const KEYS_MAX = 64;
+
+export function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
+/** A value safe to print: at most 32 printable characters, else `(unprintable)`. */
+export function censusValue(value: string): string {
+  const cut = value.slice(0, VALUE_MAX);
+  return /^[\x20-\x7e]+$/.test(cut) ? cut : "(unprintable)";
+}
+
+/**
+ * Key sets (distinct, sorted, ≤32 sets of ≤64 names of 1–64 characters), the string `kind`
+ * and `status` values, and the names of fields whose values fail `AgentRow`, of the object
+ * items of `items`. No other value leaves this function.
+ */
+export function rowCensusOf(items: readonly unknown[]): RowCensus {
+  const seen = new Set<string>();
+  const keySets: string[][] = [];
+  const kind = new Set<string>();
+  const status = new Set<string>();
+  const invalid = new Set<string>();
+  for (const item of items) {
+    if (!isJsonObject(item)) continue;
+    const parsed = AgentRow.safeParse(item);
+    if (!parsed.success) {
+      for (const issue of parsed.error.issues) {
+        const field = issue.path[0];
+        if (typeof field === "string" && field in item && field.length <= NAME_MAX) {
+          invalid.add(field);
+        }
+      }
+    }
+    if (typeof item.kind === "string" && kind.size < SETS_MAX) kind.add(censusValue(item.kind));
+    if (typeof item.status === "string" && status.size < SETS_MAX) {
+      status.add(censusValue(item.status));
+    }
+    if (keySets.length >= SETS_MAX) continue;
+    const keys = Object.keys(item)
+      .filter((key) => key.length > 0 && key.length <= NAME_MAX)
+      .sort()
+      .slice(0, KEYS_MAX);
+    const id = JSON.stringify(keys);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    keySets.push(keys);
+  }
+  return {
+    keySets,
+    values: { kind: [...kind], status: [...status] },
+    invalidFields: [...invalid].sort(),
+  };
+}
+
+/** `2.1.333 (Claude Code)` → `2.1.333`; null when it does not start with a version. */
+export function parseVersion(output: string): string | null {
+  const match = /^\s*v?(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]{1,20})?)/.exec(output);
+  return match?.[1] ?? null;
+}
+
+export function versionsCheck(
+  found: { claude: string | null; swttch: string | null },
+  supported: SupportedVersions,
+): Check {
+  const warns: string[] = [];
+  const passes: string[] = [];
+  const one = (name: string, version: string | null, list: string[]) => {
+    if (version === null) warns.push(`${name} version unknown`);
+    else if (!list.includes(version)) {
+      warns.push(`${name} ${version} is not in supported-versions.json (${list.join(", ")})`);
+    } else passes.push(`${name} ${version} is supported`);
+  };
+  one("claude", found.claude, supported.claude);
+  one("swttch", found.swttch, supported.swttch);
+  return checkFrom("versions", TITLES.versions, { warns, passes });
+}
+
+/**
+ * Missing required keys and values that fail `AgentRow` fail; unknown keys and unknown
+ * `kind`/`status` values warn.
+ */
+function rowFindings(census: RowCensus): { fails: string[]; warns: string[] } {
+  const fails: string[] = [];
+  const warns: string[] = [];
+  for (const field of census.invalidFields ?? []) {
+    fails.push(`row field ${field} does not match AgentRow`);
+  }
+  for (const keys of census.keySets) {
+    for (const key of AGENT_ROW_REQUIRED_KEYS) {
+      if (!keys.includes(key)) fails.push(`row missing required key ${key}`);
+    }
+    for (const key of keys) {
+      if (!AGENT_ROW_KNOWN_KEYS.includes(key)) warns.push(`unknown row key ${key}`);
+    }
+  }
+  for (const field of ["kind", "status"] as const) {
+    for (const value of census.values[field]) {
+      if (!AGENT_ROW_KNOWN_VALUES[field].includes(value)) {
+        warns.push(`unknown ${field} value ${censusValue(value)}`);
+      }
+    }
+  }
+  return { fails, warns };
+}
+
+/** `agents.live` / `agents.fixture`: one `claude agents --json` read against `AgentRow`. */
+export function agentsCheck(id: "agents.live" | "agents.fixture", read: AgentsRead | null): Check {
+  const title = TITLES[id];
+  if (read === null) return checkFrom(id, title, { warns: ["not in fixture"] });
+  if (!read.ok) return checkFrom(id, title, { fails: [read.problem] });
+  if (read.census.keySets.length === 0) {
+    return checkFrom(id, title, { warns: ["no rows to check (no session listed)"] });
+  }
+  return checkFrom(id, title, {
+    ...rowFindings(read.census),
+    passes: [`${read.census.keySets.length} key set(s) match AgentRow`],
+  });
+}
+
+/** `agents.census`: the core's last polled row keys and its unknown `status` values. */
+export function agentsCensusCheck(poll: { rowKeySets: string[][]; unknownStatuses: string[] }) {
+  const title = TITLES["agents.census"];
+  const unknown = poll.unknownStatuses.map((value) => `unknown status value ${censusValue(value)}`);
+  if (poll.rowKeySets.length === 0) {
+    return checkFrom("agents.census", title, { warns: ["not observed", ...unknown] });
+  }
+  const findings = rowFindings({ keySets: poll.rowKeySets, values: { kind: [], status: [] } });
+  return checkFrom("agents.census", title, {
+    fails: findings.fails,
+    warns: [...findings.warns, ...unknown],
+    passes: [`${poll.rowKeySets.length} key set(s) match AgentRow`],
+  });
+}
+
+/**
+ * `hooks.fields`: each `events.json` event against its field sets (live: one union set from the
+ * census; fixture: one set per payload, so a rename in one payload is drift). A missing
+ * required field fails as `<Event>: missing <field>`; an event with no set warns as not observed.
+ */
+export function hookFieldsCheck(
+  fieldSets: Record<string, string[][]> | null,
+  events: readonly EventFields[],
+): Check {
+  const title = TITLES["hooks.fields"];
+  if (fieldSets === null) return checkFrom("hooks.fields", title, { warns: ["not in fixture"] });
+  const fails: string[] = [];
+  const warns: string[] = [];
+  let observed = 0;
+  for (const { event, requiredFields } of events) {
+    const sets = Object.hasOwn(fieldSets, event) ? (fieldSets[event] ?? []) : [];
+    if (sets.length === 0) {
+      warns.push(`${event}: not observed`);
+      continue;
+    }
+    observed += 1;
+    for (const fields of sets) {
+      for (const field of requiredFields) {
+        if (!fields.includes(field)) fails.push(`${event}: missing ${field}`);
+      }
+    }
+  }
+  return checkFrom("hooks.fields", title, {
+    fails,
+    warns,
+    passes: [`${observed} event(s) hold their required fields`],
+  });
+}
+
+/** `swttch.capabilities`: every backend lists the actions E02–E04 need (a gap warns). */
+export function swttchCheck(input: SwttchInput | null): Check {
+  const title = TITLES["swttch.capabilities"];
+  if (input === null) return checkFrom("swttch.capabilities", title, { warns: ["not in fixture"] });
+  const warns: string[] = [];
+  if (input.backends.length === 0) {
+    const health = input.health === null ? "" : ` (health.swttch=${censusValue(input.health)})`;
+    warns.push(`no backend answered capabilities${health}`);
+  } else if (input.health !== null && input.health !== "ok") {
+    warns.push(`health.swttch=${censusValue(input.health)}`);
+  }
+  for (const backend of input.backends) {
+    for (const [action, epic] of SWTTCH_ACTIONS) {
+      if (!backend.actions.includes(action)) warns.push(`${action} missing (needed by ${epic})`);
+    }
+  }
+  return checkFrom("swttch.capabilities", title, {
+    warns,
+    passes: [
+      `${input.backends.length} backend(s) list ${SWTTCH_ACTIONS.map(([a]) => a).join(", ")}`,
+    ],
+  });
+}
+
+/** `history.sdk`: one `listSessions({dir: <first root>, limit: 1})` item's keys. */
+export function historyCheck(input: HistoryInput | null): Check {
+  const title = TITLES["history.sdk"];
+  if (input === null) return checkFrom("history.sdk", title, { warns: ["not in fixture"] });
+  if (input.status === "no_project") {
+    return checkFrom("history.sdk", title, { warns: ["no registered project"] });
+  }
+  if (input.status === "empty") {
+    return checkFrom("history.sdk", title, { warns: ["the first project has no session"] });
+  }
+  if (input.status === "failing") {
+    return checkFrom("history.sdk", title, { fails: ["listSessions failed"] });
+  }
+  return checkFrom("history.sdk", title, {
+    fails: HISTORY_KEYS.filter((key) => !input.keys.includes(key)).map(
+      (key) => `listSessions item missing ${key}`,
+    ),
+    passes: [`listSessions item holds ${HISTORY_KEYS.join(", ")}`],
+  });
+}
+
+/**
+ * Why the hook block in `settings` does not equal `events.json`, or none: each event holds
+ * exactly one agent-hub group deep-equal to `buildBlock`'s, and no other event holds one.
+ */
+export function blockProblems(
+  settings: unknown,
+  events: readonly EventEntry[],
+  shim: string,
+  stateDir: string,
+): string[] {
+  if (!isJsonObject(settings)) return ["settings.json does not hold a JSON object"];
+  const hooks = isJsonObject(settings.hooks) ? settings.hooks : {};
+  const problems: string[] = [];
+  const expected = buildBlock(events, shim, stateDir);
+  for (const { event, group } of expected) {
+    const groups = Array.isArray(hooks[event]) ? (hooks[event] as unknown[]) : [];
+    const ours = groups.filter((g) => isAgentHubGroup(g, shim));
+    if (ours.length !== 1) problems.push(`${event}: ${ours.length} agent-hub groups, expected 1`);
+    else if (!isDeepStrictEqual(ours[0], group)) {
+      problems.push(`${event}: agent-hub group differs from events.json`);
+    }
+  }
+  const named = new Set(expected.map((e) => e.event));
+  for (const [event, groups] of Object.entries(hooks)) {
+    if (named.has(event) || !Array.isArray(groups)) continue;
+    if (groups.some((g) => isAgentHubGroup(g, shim))) {
+      problems.push(`${event}: agent-hub group for an event not in events.json`);
+    }
+  }
+  return problems;
+}
+
+/** What doctor found about an install (gathered only when the manifest is valid). */
+export interface InstallFacts {
+  /** `blockProblems`, or the reason settings.json could not be read. */
+  blockProblems: string[];
+  launchctlPrintOk: boolean;
+  /** Null when the plist or its `ProgramArguments` could not be read. */
+  nodePathExists: boolean | null;
+  metaOk: boolean;
+  shimExecutable: boolean;
+}
+
+export const INSTALL_CHECKS = [
+  ["install.block", "Hook block equals events.json"],
+  ["install.launchagent", "LaunchAgent is loaded"],
+  ["install.node", "Plist node path exists"],
+  ["install.meta", "/api/meta answers"],
+  ["install.shim", "Hook shim is executable"],
+] as const;
+
+/**
+ * The five install checks. `facts` null (no valid manifest: a dev or e2e home) warns each as
+ * "not installed in this home"; `"skip"` (fixture mode) skips each.
+ */
+export function installChecks(facts: InstallFacts | null | "skip"): Check[] {
+  if (facts === "skip") {
+    return INSTALL_CHECKS.map(([id, title]) => ({
+      id,
+      title,
+      status: "skip" as const,
+      details: ["fixture mode"],
+    }));
+  }
+  if (facts === null) {
+    return INSTALL_CHECKS.map(([id, title]) =>
+      checkFrom(id, title, { warns: ["not installed in this home"] }),
+    );
+  }
+  const [block, agent, node, meta, shim] = INSTALL_CHECKS;
+  return [
+    checkFrom(block[0], block[1], {
+      fails: facts.blockProblems,
+      passes: ["one agent-hub group per events.json event"],
+    }),
+    checkFrom(agent[0], agent[1], {
+      fails: facts.launchctlPrintOk
+        ? []
+        : ["launchctl print failed: the LaunchAgent is not loaded"],
+      passes: ["launchctl print succeeded"],
+    }),
+    checkFrom(node[0], node[1], {
+      fails:
+        facts.nodePathExists === null
+          ? ["the plist's ProgramArguments cannot be read"]
+          : facts.nodePathExists
+            ? []
+            : ["the node in the plist's ProgramArguments does not exist"],
+      passes: ["the node in the plist exists"],
+    }),
+    checkFrom(meta[0], meta[1], {
+      fails: facts.metaOk ? [] : ["/api/meta did not answer"],
+      passes: ["/api/meta answered"],
+    }),
+    checkFrom(shim[0], shim[1], {
+      fails: facts.shimExecutable ? [] : ["the hook shim is missing or not executable"],
+      passes: ["the hook shim is executable"],
+    }),
+  ];
+}
+
+/** A check that could not run (e.g. the core did not answer). */
+export function skipped(id: keyof typeof TITLES, why: string): Check {
+  return { id, title: TITLES[id], status: "skip", details: [why] };
+}

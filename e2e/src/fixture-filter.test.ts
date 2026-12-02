@@ -1,4 +1,13 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -6,9 +15,12 @@ import {
   filterFixtureRows,
   filterHookRecords,
   parseRecordLines,
+  scrubRegistryEntry,
+  selectRegistryEntry,
   writeFixture,
 } from "./fixture-filter.ts";
 import { parseClaudeVersion } from "./record-fixtures.ts";
+import { keyPaths, RECORDED_ENTRY_PATH } from "./record-registry-entry.ts";
 
 const FOREIGN_ID = "ffffffff-0000-4000-8000-000000000000";
 
@@ -142,5 +154,87 @@ describe("fixture filter", () => {
     ]);
     expect(JSON.stringify(sequences)).not.toContain(FOREIGN_ID);
     expect(JSON.stringify(sequences)).not.toContain(sandbox);
+  });
+
+  it("registry entry: only the newest entry inside the checkout; tokens and unknown values scrubbed", () => {
+    const repo = join(dir, "repo");
+    mkdirSync(join(repo, "sub"), { recursive: true });
+    const entry = (
+      workingDir: string,
+      startedAt: unknown,
+      extra: Record<string, unknown> = {},
+    ) => ({
+      pid: 4711,
+      sessionId: "5f0c2a8e-3b1d-4c6e-9a7f-2d4b8e1c0a93",
+      workingDir,
+      startedAt,
+      owner: { pid: 4702, argv1: "/Users/someone/plugin/backend.js" },
+      control: { port: 51234, token: "AHSECRETTOKEN" },
+      ...extra,
+    });
+    const foreign = entry("/Users/someone/Projects/client-x", "2026-12-02T10:00:00.000Z");
+    const older = entry(repo, "2026-12-01T10:00:00.000Z");
+    const newer = entry(join(repo, "sub"), "2026-12-01T11:00:00.000Z", {
+      extraKey: "client secret",
+      owner: { pid: 4702, argv1: "x", env: { A: "1" } },
+    });
+    expect(selectRegistryEntry([foreign, "junk", null], repo)).toBeNull();
+    const picked = selectRegistryEntry([foreign, older, newer], repo);
+    expect(picked).toBe(newer);
+    const scrubbed = scrubRegistryEntry(picked as Record<string, unknown>, repo);
+    expect(scrubbed).toEqual({
+      pid: 4711,
+      sessionId: "5f0c2a8e-3b1d-4c6e-9a7f-2d4b8e1c0a93",
+      workingDir: "$REPO/sub",
+      startedAt: "2026-12-01T11:00:00.000Z",
+      owner: { pid: 4702, argv1: "<argv1>", env: "<redacted>" },
+      control: { port: 51234, token: "<token>" },
+      extraKey: "<redacted>",
+    });
+    const text = JSON.stringify(scrubbed);
+    for (const secret of ["AHSECRETTOKEN", "client secret", "someone", repo]) {
+      expect(text).not.toContain(secret);
+    }
+    expect(scrubRegistryEntry(older, repo).workingDir).toBe("$REPO");
+    expect(keyPaths(scrubbed)).toEqual([
+      "control.port",
+      "control.token",
+      "extraKey",
+      "owner.argv1",
+      "owner.env",
+      "owner.pid",
+      "pid",
+      "sessionId",
+      "startedAt",
+      "workingDir",
+    ]);
+  });
+  it("registry recorder: no entry inside the checkout → exit 1, prints no foreign value, writes nothing", () => {
+    const registry = join(dir, "registry");
+    mkdirSync(registry);
+    writeFileSync(
+      join(registry, "4711.json"),
+      JSON.stringify({
+        pid: 4711,
+        sessionId: FOREIGN_ID,
+        workingDir: "/Users/someone/Projects/client-x",
+        owner: { pid: 4702, argv1: "x" },
+        control: { port: 51234, token: "AHSECRETTOKEN" },
+      }),
+    );
+    const before = existsSync(RECORDED_ENTRY_PATH) ? readFileSync(RECORDED_ENTRY_PATH) : null;
+    const script = new URL("./record-registry-entry.ts", import.meta.url).pathname;
+    const result = spawnSync(
+      process.execPath,
+      ["--conditions=development", script, "--registry-dir", registry],
+      { encoding: "utf8", timeout: 30_000 },
+    );
+    expect(result.status).toBe(1);
+    const output = `${result.stdout}${result.stderr}`;
+    for (const value of [FOREIGN_ID, "client-x", "AHSECRETTOKEN"]) {
+      expect(output).not.toContain(value);
+    }
+    const after = existsSync(RECORDED_ENTRY_PATH) ? readFileSync(RECORDED_ENTRY_PATH) : null;
+    expect(after).toEqual(before);
   });
 });

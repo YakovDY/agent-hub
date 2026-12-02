@@ -1,4 +1,5 @@
 import {
+  type AdminCensus,
   type AdminPairingCode,
   type AdminStatus,
   ErrorCodes,
@@ -25,6 +26,8 @@ export interface AdminContext {
   dev?: boolean;
   /** `POST /admin/v1/debug/clock-jump`: fakes a wall-clock jump of `ms` for wake detection. */
   onClockJump?: (ms: number) => void;
+  /** `GET /admin/v1/census` for doctor (AD-35); the route is 404 without it. Names only. */
+  census?: () => Promise<AdminCensus>;
 }
 
 /** `POST /admin/v1/debug/clock-jump` body: a jump of 1 ms up to one day. */
@@ -77,6 +80,11 @@ export function buildAdmin(ctx: AdminContext): FastifyInstance {
       health: { store: storeHealth(ctx.db) },
     };
   });
+
+  const census = ctx.census;
+  if (census) {
+    app.get("/admin/v1/census", async (): Promise<AdminCensus> => census());
+  }
 
   if (ctx.dev) {
     app.post("/admin/v1/debug/clock-jump", async (request, reply) => {

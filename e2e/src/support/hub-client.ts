@@ -116,6 +116,8 @@ export interface EventStream {
   ): Promise<ControlFrameSeen>;
   /** Resolves with the first event (already received or later) matching `predicate`. */
   waitFor(predicate: (event: EventEnvelope) => boolean, ms: number): Promise<EventEnvelope>;
+  /** Resolves when the socket closes, with the close code and reason (e.g. 4403 revoked). */
+  closed: Promise<{ code: number; reason: string }>;
   close(): void;
 }
 
@@ -211,6 +213,9 @@ export class HubClient {
     const ready = new Promise<void>((resolve) => {
       resolveReady = resolve;
     });
+    const closed = new Promise<{ code: number; reason: string }>((resolve) =>
+      ws.addEventListener("close", (event) => resolve({ code: event.code, reason: event.reason })),
+    );
     ws.addEventListener("message", (message) => {
       const frame = JSON.parse(String(message.data)) as { op?: string };
       if (frame.op === "ping") ws.send(JSON.stringify({ op: "pong" }));
@@ -271,6 +276,7 @@ export class HubClient {
           waiters.add(waiter);
         });
       },
+      closed,
       close() {
         ws.close();
       },

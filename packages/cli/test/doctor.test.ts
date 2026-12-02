@@ -1,0 +1,683 @@
+/**
+ * `agent-hub doctor` (story 1.11, criteria 1–3): the pure checks with inline inputs (every row
+ * of the plan's I/O matrix), live mode against a fake admin server on a temp Unix socket plus a
+ * fake `claude`, an installed temp home made by `installCommand` with the stub `launchctl` and
+ * a fake `/api/meta` on a port-0 listener, a dev home that never opens `settings.json`, and
+ * `--fixture` over a copy of the repo fixtures. No real core, `~/.claude`, `~/.agent-hub`,
+ * LaunchAgents or ports 47800/47801.
+ */
+import {
+  chmodSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer as createHttpServer, type Server } from "node:http";
+import { createServer as createNetServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AdminCensus } from "@agent-hub/contract";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  agentsCensusCheck,
+  agentsCheck,
+  blockProblems,
+  historyCheck,
+  hookFieldsCheck,
+  installChecks,
+  rowCensusOf,
+  swttchCheck,
+  versionsCheck,
+} from "../src/doctor/checks.ts";
+import { type DoctorReport, formatReport } from "../src/doctor/report.ts";
+import { plistNodePath, readEventFields } from "../src/doctor/sources.ts";
+import type { InstallContext } from "../src/install/context.ts";
+import { buildBlock, readEvents } from "../src/install/settings-block.ts";
+import { run } from "../src/main.ts";
+import {
+  createTempHome,
+  fakeIo,
+  readCalls,
+  type TempHome,
+  testContext,
+  writeConfig,
+} from "./install-support.ts";
+
+const SUPPORTED = { claude: ["2.1.333"], swttch: ["0.39.1"] };
+const ALL_ACTIONS = ["interrupt", "send_message", "answer_tool", "activity", "set_model"];
+const ROW = {
+  pid: 4242,
+  cwd: "/Users/someone/Projects/private-client",
+  kind: "interactive",
+  startedAt: 1,
+  sessionId: "11111111-1111-4111-8111-111111111111",
+  name: "Private chat title",
+  status: "idle",
+};
+const FIXTURES = new URL("../../core/fixtures/", import.meta.url);
+const META = {
+  apiVersion: 1,
+  minClientVersion: "0.1.0",
+  coreVersion: "0.1.0",
+  epoch: "ep_01J9Z3K5V7X8Y9Z0A1B2C3D4E5",
+};
+
+function census(ctx: InstallContext, overrides: Partial<AdminCensus> = {}): AdminCensus {
+  const events = readEventFields(ctx.eventsPath);
+  return {
+    hookFields: Object.fromEntries(events.map((e) => [e.event, [...e.requiredFields, "extra"]])),
+    poll: {
+      at: "2026-12-01T10:00:00.000Z",
+      rowKeySets: [Object.keys(ROW).sort()],
+      unknownStatuses: [],
+    },
+    swttch: { health: "ok", backends: [{ actions: ALL_ACTIONS, version: "0.39.1" }] },
+    history: { status: "ok", keys: ["customTitle", "lastModified", "sessionId", "summary"] },
+    ...overrides,
+  };
+}
+
+describe("doctor checks (pure)", () => {
+  const events = [
+    { event: "SessionStart", requiredFields: ["hook_event_name", "session_id", "cwd"] },
+    { event: "Stop", requiredFields: ["session_id", "prompt_id"] },
+  ];
+
+  it("versions: supported pass; another version or an unknown one warns", () => {
+    expect(versionsCheck({ claude: "2.1.333", swttch: "0.39.1" }, SUPPORTED).status).toBe("pass");
+    const other = versionsCheck({ claude: "2.1.400", swttch: null }, SUPPORTED);
+    expect(other.status).toBe("warn");
+    expect(other.details).toEqual([
+      "claude 2.1.400 is not in supported-versions.json (2.1.333)",
+      "swttch version unknown",
+    ]);
+  });
+
+  it("agents rows: a missing required key fails naming it; unknown keys and values warn", () => {
+    for (const key of ["cwd", "kind", "startedAt"]) {
+      const { [key as keyof typeof ROW]: _gone, ...rest } = ROW;
+      const check = agentsCheck("agents.live", { ok: true, census: rowCensusOf([rest]) });
+      expect(check.status).toBe("fail");
+      expect(check.details).toContain(`row missing required key ${key}`);
+    }
+    const odd = agentsCheck("agents.live", {
+      ok: true,
+      census: rowCensusOf([
+        { ...ROW, foo: 1 },
+        { ...ROW, status: "blocked" },
+        { ...ROW, kind: "sdk" },
+      ]),
+    });
+    expect(odd.status).toBe("warn");
+    expect(odd.details).toEqual([
+      "unknown row key foo",
+      "unknown kind value sdk",
+      "unknown status value blocked",
+    ]);
+    const good = agentsCheck("agents.fixture", { ok: true, census: rowCensusOf([ROW]) });
+    expect(good.status).toBe("pass");
+    expect(JSON.stringify([odd, good])).not.toMatch(/private-client|Private chat title/);
+    expect(agentsCheck("agents.live", { ok: false, problem: "x failed" })).toMatchObject({
+      status: "fail",
+      details: ["x failed"],
+    });
+    expect(agentsCheck("agents.fixture", null)).toMatchObject({ status: "warn" });
+  });
+
+  it("agents rows: a required field with a changed type fails naming the field, not its value", () => {
+    const typed = agentsCheck("agents.live", {
+      ok: true,
+      census: rowCensusOf([{ ...ROW, startedAt: "2026-12-01T10:00:00Z" }, ROW]),
+    });
+    expect(typed.status).toBe("fail");
+    expect(typed.details).toEqual(["row field startedAt does not match AgentRow"]);
+    expect(JSON.stringify(typed)).not.toContain("2026-12-01T10:00:00Z");
+  });
+
+  it("agents census: no rows warns not observed; unknown statuses warn; a missing key fails", () => {
+    expect(agentsCensusCheck({ rowKeySets: [], unknownStatuses: [] })).toMatchObject({
+      status: "warn",
+      details: ["not observed"],
+    });
+    expect(
+      agentsCensusCheck({ rowKeySets: [Object.keys(ROW)], unknownStatuses: ["blocked"] }),
+    ).toMatchObject({ status: "warn", details: ["unknown status value blocked"] });
+    expect(
+      agentsCensusCheck({ rowKeySets: [["kind", "startedAt"]], unknownStatuses: [] }),
+    ).toMatchObject({ status: "fail", details: ["row missing required key cwd"] });
+  });
+
+  it("hook fields: a missing required field fails `<Event>: missing <field>`; unseen warns", () => {
+    const drift = hookFieldsCheck(
+      {
+        SessionStart: [
+          ["hook_event_name", "session_id", "cwd"],
+          ["hook_event_name", "sessionId", "cwd"],
+        ],
+      },
+      events,
+    );
+    expect(drift.status).toBe("fail");
+    expect(drift.details).toEqual(["SessionStart: missing session_id", "Stop: not observed"]);
+    const ok = hookFieldsCheck(
+      {
+        SessionStart: [["hook_event_name", "session_id", "cwd", "x"]],
+        Stop: [["session_id", "prompt_id"]],
+      },
+      events,
+    );
+    expect(ok.status).toBe("pass");
+    expect(hookFieldsCheck(null, events).status).toBe("warn");
+  });
+
+  it("swttch: a missing action warns naming its epic; no backend warns with health.swttch", () => {
+    const gap = swttchCheck({
+      health: "ok",
+      backends: [{ actions: ["interrupt", "send_message", "activity"], version: null }],
+    });
+    expect(gap).toMatchObject({ status: "warn", details: ["answer_tool missing (needed by E03)"] });
+    expect(swttchCheck({ health: "absent", backends: [] })).toMatchObject({
+      status: "warn",
+      details: ["no backend answered capabilities (health.swttch=absent)"],
+    });
+    expect(
+      swttchCheck({ health: "ok", backends: [{ actions: ALL_ACTIONS, version: null }] }).status,
+    ).toBe("pass");
+  });
+
+  it("history: keys pass or fail; no project or no session warns; an SDK failure fails", () => {
+    expect(
+      historyCheck({ status: "ok", keys: ["lastModified", "sessionId", "summary"] }).status,
+    ).toBe("pass");
+    expect(historyCheck({ status: "ok", keys: ["sessionId", "lastModified"] })).toMatchObject({
+      status: "fail",
+      details: ["listSessions item missing summary"],
+    });
+    expect(historyCheck({ status: "no_project", keys: [] }).status).toBe("warn");
+    expect(historyCheck({ status: "empty", keys: [] }).status).toBe("warn");
+    expect(historyCheck({ status: "failing", keys: [] }).status).toBe("fail");
+  });
+
+  it("install: facts pass or fail each; no manifest warns each; fixture mode skips each", () => {
+    const good = installChecks({
+      blockProblems: [],
+      launchctlPrintOk: true,
+      nodePathExists: true,
+      metaOk: true,
+      shimExecutable: true,
+    });
+    expect(good.map((c) => c.status)).toEqual(["pass", "pass", "pass", "pass", "pass"]);
+    const bad = installChecks({
+      blockProblems: ["Stop: 0 agent-hub groups, expected 1"],
+      launchctlPrintOk: false,
+      nodePathExists: false,
+      metaOk: false,
+      shimExecutable: false,
+    });
+    expect(bad.map((c) => c.status)).toEqual(["fail", "fail", "fail", "fail", "fail"]);
+    expect(installChecks(null).map((c) => [c.status, c.details])).toEqual(
+      Array(5).fill(["warn", ["not installed in this home"]]),
+    );
+    expect(installChecks("skip").map((c) => c.status)).toEqual(Array(5).fill("skip"));
+  });
+
+  it("block equality: exactly one equal agent-hub group per event, none elsewhere", () => {
+    const entries = [
+      { event: "SessionStart", async: true, timeoutSec: 10, maxTimeSec: 3 },
+      { event: "Stop", async: true, timeoutSec: 10, maxTimeSec: 3 },
+    ];
+    const shim = "/h/.agent-hub/bin/agent-hub-hook";
+    const hooks = Object.fromEntries(
+      buildBlock(entries, shim, "/h/.agent-hub").map(({ event, group }) => [event, [group]]),
+    );
+    const foreign = { hooks: [{ type: "command", command: "/usr/local/bin/guard.sh" }] };
+    expect(
+      blockProblems({ hooks: { ...hooks, PreToolUse: [foreign] } }, entries, shim, "/h/.agent-hub"),
+    ).toEqual([]);
+    const edited = structuredClone(hooks) as Record<
+      string,
+      Array<{ hooks: Array<{ timeout: number }> }>
+    >;
+    const stopHook = edited.Stop?.[0]?.hooks[0];
+    if (!stopHook) throw new Error("no Stop group");
+    stopHook.timeout = 99;
+    expect(blockProblems({ hooks: edited }, entries, shim, "/h/.agent-hub")).toEqual([
+      "Stop: agent-hub group differs from events.json",
+    ]);
+    const extra = { ...hooks, Notification: hooks.Stop, SessionStart: [] };
+    expect(blockProblems({ hooks: extra }, entries, shim, "/h/.agent-hub")).toEqual([
+      "SessionStart: 0 agent-hub groups, expected 1",
+      "Notification: agent-hub group for an event not in events.json",
+    ]);
+    expect(blockProblems([], entries, shim, "/h")).toEqual([
+      "settings.json does not hold a JSON object",
+    ]);
+  });
+
+  it("plist node path: the first ProgramArguments string, unescaped", () => {
+    expect(
+      plistNodePath(
+        "<key>ProgramArguments</key>\n\t<array>\n\t\t<string>/a&amp;b/node</string>\n\t\t<string>x</string>",
+      ),
+    ).toBe("/a&b/node");
+    expect(plistNodePath("<plist/>")).toBeNull();
+  });
+
+  it("text output: one line per check, indented details, totals", () => {
+    const report: DoctorReport = {
+      mode: "live",
+      exitCode: 1,
+      checks: [
+        { id: "core", title: "Core", status: "fail", details: ["not reachable over admin.sock"] },
+        { id: "versions", title: "Versions", status: "warn", details: ["swttch version unknown"] },
+      ],
+    };
+    expect(formatReport(report)).toBe(
+      "FAIL  core  Core\n      not reachable over admin.sock\n" +
+        "WARN  versions  Versions\n      swttch version unknown\n" +
+        "doctor: 1 failed, 1 warnings\n",
+    );
+  });
+});
+
+/** A fake admin server on `<stateDir>/admin.sock` answering `GET /admin/v1/census`. */
+async function fakeAdmin(socketPath: string, body: () => unknown): Promise<Server> {
+  const server = createHttpServer((request, response) => {
+    if (request.url === "/admin/v1/census") {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify(body()));
+      return;
+    }
+    response.writeHead(404, { "content-type": "application/json" });
+    response.end("{}");
+  });
+  await new Promise<void>((resolve) => server.listen(socketPath, resolve));
+  return server;
+}
+
+/** A fake `/api/meta` on 127.0.0.1, port 0. */
+async function fakeMeta(): Promise<{ server: Server; port: number }> {
+  const server = createHttpServer((_request, response) => {
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify(META));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  return { server, port: typeof address === "object" && address ? address.port : 0 };
+}
+
+/** A port nothing listens on (bound once at port 0, then closed). */
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createNetServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      const port = typeof address === "object" && address ? address.port : 0;
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+const close = (server: Server | null) =>
+  new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()));
+
+function writeClaude(t: TempHome, version: string, rows: unknown): string {
+  const path = join(t.root, "stub", "claude-doctor");
+  writeFileSync(
+    path,
+    `#!/bin/sh\ncase "$1" in\n--version) echo "${version} (Claude Code)" ;;\n` +
+      `agents) cat <<'JSON'\n${JSON.stringify(rows)}\nJSON\n;;\nesac\nexit 0\n`,
+  );
+  chmodSync(path, 0o755);
+  return path;
+}
+
+async function doctor(args: string[], ctx: InstallContext) {
+  const io = fakeIo();
+  const code = await run(["doctor", ...args], io.io, ctx);
+  return { code, out: io.out.join(""), err: io.err.join("") };
+}
+
+async function doctorJson(ctx: InstallContext): Promise<{ code: number; report: DoctorReport }> {
+  const { code, out, err } = await doctor(["--json"], ctx);
+  if (code === 2) throw new Error(`doctor could not run: ${err}`);
+  return { code, report: JSON.parse(out) as DoctorReport };
+}
+
+const statusOf = (report: DoctorReport, id: string) =>
+  report.checks.find((c) => c.id === id)?.status;
+const detailsOf = (report: DoctorReport, id: string) =>
+  report.checks.find((c) => c.id === id)?.details ?? [];
+
+describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
+  let t: TempHome;
+  let ctx: InstallContext;
+  let admin: Server | null = null;
+  let meta: Server | null = null;
+  let body: AdminCensus;
+
+  beforeEach(() => {
+    t = createTempHome();
+    ctx = testContext(t, 0);
+    body = census(ctx);
+  });
+  afterEach(async () => {
+    await close(admin);
+    await close(meta);
+    admin = null;
+    meta = null;
+    t.cleanup();
+  });
+
+  async function startAdmin(): Promise<void> {
+    mkdirSync(t.stateDir, { recursive: true, mode: 0o700 });
+    admin = await fakeAdmin(join(t.stateDir, "admin.sock"), () => body);
+  }
+
+  it("an invalid config.json exits 2 without printing its path, even with a space in it", async () => {
+    const stateDir = join(t.home, "My Hub");
+    mkdirSync(stateDir, { recursive: true });
+    writeFileSync(join(stateDir, "config.json"), "{not json");
+    const spaced = { ...ctx, env: { ...ctx.env, AGENT_HUB_HOME: stateDir } };
+    const { code, err } = await doctor([], spaced);
+    expect(code).toBe(2);
+    expect(err).toContain("config.json is not valid JSON");
+    expect(err).not.toContain(t.home);
+    expect(err).not.toContain("My");
+  });
+
+  it("dev home: signal checks pass, install checks warn, exit 0; settings.json never opened", async () => {
+    writeConfig(t, { claudeBin: writeClaude(t, "2.1.333", [ROW]) });
+    await startAdmin();
+    // An unreadable settings file: opening it would turn install.block into a fail.
+    mkdirSync(join(t.home, ".claude"));
+    writeFileSync(t.settings, "{}\n");
+    chmodSync(t.settings, 0o000);
+    const { code, report } = await doctorJson(ctx);
+    expect(code, JSON.stringify(report, null, 2)).toBe(0);
+    expect(report.mode).toBe("live");
+    expect(report.checks.map((c) => c.id)).toEqual([
+      "versions",
+      "core",
+      "agents.live",
+      "agents.census",
+      "hooks.fields",
+      "swttch.capabilities",
+      "history.sdk",
+      "install.block",
+      "install.launchagent",
+      "install.node",
+      "install.meta",
+      "install.shim",
+    ]);
+    for (const check of report.checks.filter((c) => !c.id.startsWith("install."))) {
+      expect(check.status, check.id).toBe("pass");
+    }
+    for (const check of report.checks.filter((c) => c.id.startsWith("install."))) {
+      expect([check.status, check.details], check.id).toEqual([
+        "warn",
+        ["not installed in this home"],
+      ]);
+    }
+    expect(readCalls(t)).toEqual([]);
+    expect(statSync(t.settings).mode & 0o777).toBe(0);
+    chmodSync(t.settings, 0o600);
+    const text = JSON.stringify(report);
+    expect(text).not.toMatch(/private-client|Private chat title|someone/);
+    expect(text).not.toContain(t.root);
+  });
+
+  it("text and --json give the same checks", async () => {
+    writeConfig(t, { claudeBin: writeClaude(t, "2.1.400", [{ ...ROW, foo: 1 }]) });
+    await startAdmin();
+    const { report } = await doctorJson(ctx);
+    const { code, out } = await doctor([], ctx);
+    expect(code).toBe(0);
+    expect(out).toBe(formatReport(report));
+    expect(statusOf(report, "versions")).toBe("warn");
+    expect(detailsOf(report, "agents.live")).toEqual(["unknown row key foo"]);
+  });
+
+  it("drift in live sources exits 1 naming it; other versions and unknowns only warn", async () => {
+    const { cwd: _cwd, ...noCwd } = ROW;
+    writeConfig(t, {
+      claudeBin: writeClaude(t, "2.1.400", [
+        { ...ROW, status: "blocked" },
+        { ...ROW, kind: "sdk" },
+      ]),
+    });
+    body = census(ctx, {
+      poll: { at: null, rowKeySets: [], unknownStatuses: ["blocked"] },
+      swttch: {
+        health: "ok",
+        backends: [{ actions: ["interrupt", "send_message", "activity"], version: null }],
+      },
+    });
+    body.hookFields.Stop = ["hook_event_name", "session_id"];
+    delete body.hookFields.StopFailure;
+    await startAdmin();
+    const first = await doctorJson(ctx);
+    expect(first.code).toBe(1);
+    expect(detailsOf(first.report, "versions")).toEqual([
+      "claude 2.1.400 is not in supported-versions.json (2.1.333)",
+      "swttch version unknown",
+    ]);
+    expect(detailsOf(first.report, "agents.live")).toEqual([
+      "unknown kind value sdk",
+      "unknown status value blocked",
+    ]);
+    expect(detailsOf(first.report, "agents.census")).toEqual([
+      "not observed",
+      "unknown status value blocked",
+    ]);
+    expect(statusOf(first.report, "hooks.fields")).toBe("fail");
+    expect(detailsOf(first.report, "hooks.fields")).toEqual(
+      expect.arrayContaining([
+        "Stop: missing cwd",
+        "Stop: missing transcript_path",
+        "Stop: missing prompt_id",
+        "StopFailure: not observed",
+      ]),
+    );
+    expect(detailsOf(first.report, "swttch.capabilities")).toEqual([
+      "answer_tool missing (needed by E03)",
+    ]);
+
+    writeConfig(t, { claudeBin: writeClaude(t, "2.1.333", [ROW, noCwd]) });
+    body = census(ctx);
+    const second = await doctorJson(ctx);
+    expect(second.code).toBe(1);
+    expect(statusOf(second.report, "agents.live")).toBe("fail");
+    expect(detailsOf(second.report, "agents.live")).toEqual(["row missing required key cwd"]);
+  });
+
+  it("core down: no admin.sock fails the core check (exit 1); census checks are skipped", async () => {
+    writeConfig(t, { claudeBin: writeClaude(t, "2.1.333", [ROW]) });
+    const { code, report } = await doctorJson(ctx);
+    expect(code).toBe(1);
+    expect(statusOf(report, "core")).toBe("fail");
+    expect(detailsOf(report, "core")[0]).toMatch(/^not reachable over admin\.sock/);
+    for (const id of ["agents.census", "hooks.fields", "swttch.capabilities", "history.sdk"]) {
+      expect(statusOf(report, id), id).toBe("skip");
+    }
+  });
+
+  it("installed home: every install check passes; each broken part fails its own check", async () => {
+    const api = await fakeMeta();
+    meta = api.server;
+    const hookPort = await freePort();
+    writeConfig(t, {
+      claudeBin: writeClaude(t, "2.1.333", [ROW]),
+      apiPort: api.port,
+      hookPort,
+    });
+    const install = fakeIo();
+    expect(await run(["install", "--yes"], install.io, ctx), install.text()).toBe(0);
+    await startAdmin();
+
+    const good = await doctorJson(ctx);
+    expect(good.code, JSON.stringify(good.report, null, 2)).toBe(0);
+    for (const check of good.report.checks) expect(check.status, check.id).toBe("pass");
+    expect(readCalls(t)).toContain(`print gui/${ctx.uid}/local.agent-hub.core`);
+
+    // The hook block edited by hand.
+    const settings = readFileSync(t.settings, "utf8");
+    const edited = JSON.parse(settings);
+    edited.hooks.Stop[0].hooks[0].timeout = 99;
+    writeFileSync(t.settings, JSON.stringify(edited));
+    let broken = await doctorJson(ctx);
+    expect(broken.code).toBe(1);
+    expect(detailsOf(broken.report, "install.block")).toEqual([
+      "Stop: agent-hub group differs from events.json",
+    ]);
+    writeFileSync(t.settings, settings);
+
+    // The plist's node path missing.
+    const plist = readFileSync(t.plist, "utf8");
+    writeFileSync(
+      t.plist,
+      plist.replace(`<string>${process.execPath}</string>`, "<string>/nowhere/node</string>"),
+    );
+    broken = await doctorJson(ctx);
+    expect(statusOf(broken.report, "install.node")).toBe("fail");
+    writeFileSync(t.plist, plist);
+
+    // The shim not executable.
+    const shim = join(t.stateDir, "bin", "agent-hub-hook");
+    chmodSync(shim, 0o644);
+    broken = await doctorJson(ctx);
+    expect(statusOf(broken.report, "install.shim")).toBe("fail");
+    chmodSync(shim, 0o755);
+
+    // `launchctl print` failing (the LaunchAgent is not loaded).
+    writeFileSync(
+      t.launchctl,
+      `#!/bin/sh\nprintf '%s\\n' "$*" >> '${t.callsLog}'\ncase "$1" in bootout|print) exit 3 ;; esac\nexit 0\n`,
+    );
+    broken = await doctorJson(ctx);
+    expect(statusOf(broken.report, "install.launchagent")).toBe("fail");
+
+    // No core: `/api/meta` does not answer.
+    await close(meta);
+    meta = null;
+    broken = await doctorJson(ctx);
+    expect(statusOf(broken.report, "install.meta")).toBe("fail");
+    expect(broken.code).toBe(1);
+    expect(JSON.stringify(broken.report)).not.toContain(t.root);
+  });
+});
+
+describe("agent-hub doctor --fixture", { timeout: 30_000 }, () => {
+  let dir: string;
+  let ctx: InstallContext;
+  let t: TempHome;
+
+  beforeEach(() => {
+    t = createTempHome();
+    ctx = testContext(t, 0);
+    dir = mkdtempSync(join(tmpdir(), "ah-doctor-fx-"));
+    for (const name of readdirSync(new URL("claude-2.1.333/", FIXTURES))) {
+      if (name.endsWith(".json")) {
+        copyFileSync(new URL(`claude-2.1.333/${name}`, FIXTURES), join(dir, name));
+      }
+    }
+    copyFileSync(
+      new URL("swttch-0.39.1/capabilities.json", FIXTURES),
+      join(dir, "capabilities.json"),
+    );
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+    t.cleanup();
+  });
+
+  it("passes (exit 0) on a copy of the repo fixtures; install checks skip", async () => {
+    const { code, out } = await doctor(["--fixture", dir, "--json"], ctx);
+    expect(code, out).toBe(0);
+    const report = JSON.parse(out) as DoctorReport;
+    expect(report.mode).toBe("fixture");
+    expect(report.checks.map((c) => c.id)).toEqual([
+      "versions",
+      "agents.fixture",
+      "hooks.fields",
+      "swttch.capabilities",
+      "history.sdk",
+      "install.block",
+      "install.launchagent",
+      "install.node",
+      "install.meta",
+      "install.shim",
+    ]);
+    expect(report.checks.filter((c) => c.status === "fail")).toEqual([]);
+    expect(statusOf(report, "agents.fixture")).toBe("pass");
+    expect(statusOf(report, "history.sdk")).toBe("pass");
+    expect(statusOf(report, "swttch.capabilities")).toBe("pass");
+    // Swttch 0.39.1 reports no version (OQ-E01-5).
+    expect(detailsOf(report, "versions")).toEqual(["swttch version unknown"]);
+    expect(report.checks.slice(-5).map((c) => c.status)).toEqual(Array(5).fill("skip"));
+  });
+
+  it("session_id renamed in one SessionStart payload: exit 1 naming the event and the field", async () => {
+    const path = join(dir, "hooks.json");
+    const hooks = JSON.parse(readFileSync(path, "utf8"));
+    const payload = hooks.sequences[0].hooks.find(
+      (h: { payload: { hook_event_name: string } }) => h.payload.hook_event_name === "SessionStart",
+    ).payload;
+    payload.sessionId = payload.session_id;
+    delete payload.session_id;
+    writeFileSync(path, JSON.stringify(hooks));
+    const { code, out } = await doctor(["--fixture", dir], ctx);
+    expect(code).toBe(1);
+    expect(out).toContain("FAIL  hooks.fields");
+    expect(out).toContain("SessionStart: missing session_id");
+  });
+
+  it("versions.json overrides; a missing file warns not in fixture", async () => {
+    rmSync(join(dir, "list-sessions.json"));
+    writeFileSync(
+      join(dir, "versions.json"),
+      JSON.stringify({ claude: "2.1.400", swttch: "0.39.1" }),
+    );
+    const { code, out } = await doctor(["--fixture", dir, "--json"], ctx);
+    expect(code).toBe(0);
+    const report = JSON.parse(out) as DoctorReport;
+    expect(detailsOf(report, "versions")).toEqual([
+      "claude 2.1.400 is not in supported-versions.json (2.1.333)",
+    ]);
+    expect(detailsOf(report, "history.sdk")).toEqual(["not in fixture"]);
+  });
+
+  it("exit 2: a missing dir, none of the known files, invalid JSON, bad arguments", async () => {
+    const missing = await doctor(["--fixture", join(dir, "nope")], ctx);
+    expect(missing.code).toBe(2);
+    expect(missing.err).toContain("cannot run");
+    const empty = mkdtempSync(join(tmpdir(), "ah-doctor-empty-"));
+    try {
+      expect((await doctor(["--fixture", empty], ctx)).code).toBe(2);
+    } finally {
+      rmSync(empty, { recursive: true, force: true });
+    }
+    writeFileSync(join(dir, "agents-json.json"), "[");
+    const invalid = await doctor(["--fixture", dir], ctx);
+    expect(invalid.code).toBe(2);
+    expect(invalid.err).toContain("agents-json.json is not valid JSON");
+    for (const args of [["--nope"], ["--fixture"], ["--fixture", "--json"]]) {
+      const bad = await doctor(args, ctx);
+      expect(bad.code, args.join(" ")).toBe(2);
+      expect(bad.err).toContain("Usage: agent-hub doctor");
+    }
+    const baseline = await doctor(["--fixture", dir], {
+      ...ctx,
+      supportedVersionsPath: join(dir, "missing.json"),
+    });
+    expect(baseline.code).toBe(2);
+    expect(baseline.err).toContain("supported-versions.json cannot be read");
+    expect(readEvents(ctx.eventsPath).length).toBeGreaterThan(0);
+  });
+});

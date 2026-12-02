@@ -177,3 +177,79 @@ export function writeFixture(path: string, rows: unknown): void {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, `${JSON.stringify(rows, null, 2)}\n`);
 }
+
+export const REPO_TOKEN = "$REPO";
+
+/** The keys a Swttch 0.39.1 registry entry is known to hold, per object. */
+const REGISTRY_KNOWN: Record<string, readonly string[]> = {
+  "": ["pid", "sessionId", "workingDir", "startedAt", "owner", "control"],
+  owner: ["pid", "argv1"],
+  control: ["port", "token"],
+};
+
+function startedMs(value: unknown): number {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string") {
+    const ms = Date.parse(value);
+    return Number.isNaN(ms) ? Number.NEGATIVE_INFINITY : ms;
+  }
+  return Number.NEGATIVE_INFINITY;
+}
+
+/**
+ * The newest entry (by `startedAt`) whose `workingDir` realpath is `repoRoot` or under it, or
+ * null. Entries of other folders are skipped here and never returned or printed.
+ */
+export function selectRegistryEntry(
+  entries: readonly unknown[],
+  repoRoot: string,
+  realpath: (path: string) => string = realOrResolved,
+): Record<string, unknown> | null {
+  const root = realpath(repoRoot);
+  let best: Record<string, unknown> | null = null;
+  for (const entry of entries) {
+    if (entry === null || typeof entry !== "object" || Array.isArray(entry)) continue;
+    const record = entry as Record<string, unknown>;
+    if (typeof record.workingDir !== "string") continue;
+    if (!isUnder(realpath(record.workingDir), root)) continue;
+    if (best === null || startedMs(record.startedAt) > startedMs(best.startedAt)) best = record;
+  }
+  return best;
+}
+
+/**
+ * A registry entry made safe to commit: `control.token` → `<token>`, `owner.argv1` →
+ * `<argv1>`, `workingDir` → `$REPO` plus its path under `repoRoot`, and the value of every key
+ * a 0.39.1 entry does not know → `<redacted>`. Other values (PIDs, port, session id, start
+ * time) are kept.
+ */
+export function scrubRegistryEntry(
+  entry: Record<string, unknown>,
+  repoRoot: string,
+  realpath: (path: string) => string = realOrResolved,
+): Record<string, unknown> {
+  const root = realpath(repoRoot);
+  const scrub = (value: Record<string, unknown>, at: string): Record<string, unknown> => {
+    const known = REGISTRY_KNOWN[at] ?? [];
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value)) {
+      const path = at === "" ? key : `${at}.${key}`;
+      if (!known.includes(key)) out[key] = "<redacted>";
+      else if (path === "control.token") out[key] = "<token>";
+      else if (path === "owner.argv1") out[key] = "<argv1>";
+      else if (path === "workingDir") {
+        const real = typeof item === "string" ? realpath(item) : "";
+        out[key] = isUnder(real, root) ? `${REPO_TOKEN}${real.slice(root.length)}` : "<redacted>";
+      } else if (REGISTRY_KNOWN[path]) {
+        out[key] =
+          item === null || item === undefined
+            ? item
+            : typeof item === "object" && !Array.isArray(item)
+              ? scrub(item as Record<string, unknown>, path)
+              : "<redacted>";
+      } else out[key] = item;
+    }
+    return out;
+  };
+  return scrub(entry, "");
+}

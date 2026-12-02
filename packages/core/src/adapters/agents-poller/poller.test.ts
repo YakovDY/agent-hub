@@ -616,6 +616,34 @@ describe("AgentsPoller.pollNow (reconcile)", () => {
     expect(signals).toEqual([]);
     expect(time.scheduled).toEqual([]);
   });
+
+  it("lastRowKeys: set on every parsed poll (pollNow and scheduled), kept on a failure", async () => {
+    const { time, runs, poller } = setup();
+    expect(poller.lastRowKeys).toBeNull();
+    const pending = poller.pollNow(2000);
+    await time.advance(100);
+    runs[0]?.resolve({ ok: true, stdout: JSON.stringify(ROWS), cpuMs: null });
+    await pending;
+    expect(poller.lastRowKeys).toEqual({
+      at: time.wall,
+      keySets: [["cwd", "kind", "name", "pid", "sessionId", "startedAt", "status"]],
+    });
+    expect(JSON.stringify(poller.lastRowKeys)).not.toContain("secret title");
+    poller.start();
+    await time.advance(14_900);
+    runs[1]?.resolve({ ok: true, stdout: JSON.stringify([{ cwd: "/w", extra: 1 }]), cpuMs: null });
+    await time.advance(0);
+    expect(poller.lastRowKeys?.keySets).toEqual([["cwd", "extra"]]);
+    await time.advance(15_000);
+    runs[2]?.resolve({ ok: true, stdout: "not json", cpuMs: null });
+    await time.advance(0);
+    expect(poller.lastRowKeys?.keySets).toEqual([["cwd", "extra"]]);
+    await time.advance(15_000);
+    runs[3]?.resolve({ ok: true, stdout: "[]", cpuMs: null });
+    await time.advance(0);
+    expect(poller.lastRowKeys?.keySets).toEqual([]);
+    poller.stop();
+  });
 });
 
 describe("parseTimeOutput", () => {

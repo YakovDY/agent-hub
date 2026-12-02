@@ -72,7 +72,7 @@ import {
   UnsubscribeFrame,
 } from "./steer.ts";
 
-export { AdminPairingCode, AdminStatus } from "./admin.ts";
+export { AdminCensus, AdminPairingCode, AdminStatus } from "./admin.ts";
 export {
   CommandAccepted,
   CommandBase,
@@ -176,7 +176,8 @@ export const API_VERSION = 1;
 /**
  * Every named v1 schema. `schema/v1.json` is generated from this map, and
  * `contract:check` rejects any non-additive change to it. The admin socket shapes
- * (`AdminStatus`, `AdminPairingCode`) are deliberately not listed: they are not API v1.
+ * (`AdminStatus`, `AdminPairingCode`, `AdminCensus`) are deliberately not listed: they are not
+ * API v1.
  */
 export const v1Schemas = {
   Meta,
