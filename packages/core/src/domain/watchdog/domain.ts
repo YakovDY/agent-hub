@@ -27,6 +27,8 @@
  * id and name. No `background_tasks` description, tool input, prompt text or trace content.
  */
 import {
+  AttentionEventData,
+  type EventEnvelope,
   EventTypes,
   type SubagentCounts,
   type SubagentEndReason,
@@ -94,6 +96,9 @@ const AGENT_TYPE_MAX = 128;
 /** Tool records kept per session for CPU attribution (open ones are never dropped). */
 const TOOL_RECORDS_MAX = 256;
 
+/** Closed own tool ids kept per subagent. */
+const CLOSED_TOOLS_MAX = 256;
+
 /** Most distinct `meta.json` key sets kept for doctor's census. */
 const META_KEY_SETS_MAX = 20;
 
@@ -148,6 +153,8 @@ interface Tracked {
   traceSize: number | null;
   /** Tool calls already logged `long_running`. */
   longLogged: Set<string>;
+  /** Own tool calls whose end hook arrived (a late `PreToolUse` of one is ignored). */
+  closedTools: Set<string>;
 }
 
 export interface WatchdogOptions {
@@ -199,6 +206,8 @@ export class WatchdogDomain {
   private readonly cpu = new CpuAttributor();
   /** Log rows written with the next commit (kept when a write fails). */
   private readonly logQueue: WatchdogEventRow[] = [];
+  /** Per session: its roster record was `waiting` with `permission_prompt` at the last signal. */
+  private readonly waitingPermission = new Map<string, boolean>();
   private timer: unknown = null;
   private stopped = true;
 
@@ -207,6 +216,45 @@ export class WatchdogDomain {
     this.clock = options.clock ?? systemClock;
     this.timers = options.timers ?? systemTimers;
     this.config = options.config ?? DEFAULT_WATCHDOG_CONFIG;
+    // The E03 request's own events end the pause at once, also when it opens and resolves
+    // between two ticks (AD-64).
+    options.bus.subscribe((event) => this.onBusEvent(event));
+  }
+
+  /** `attention.opened` of a subagent's request pauses it; `attention.resolved` ends the pause. */
+  private onBusEvent(event: EventEnvelope): void {
+    if (event.type !== EventTypes.attentionOpened && event.type !== EventTypes.attentionResolved) {
+      return;
+    }
+    const parsed = AttentionEventData.safeParse(event.data);
+    if (!parsed.success || parsed.data.attention.agentId === null) return;
+    const { sessionId, agentId } = parsed.data.attention;
+    const t = this.get(sessionId, agentId);
+    if (!t || t.row.state === "finished") return;
+    try {
+      const wall = this.clock.wall();
+      const mono = this.clock.mono();
+      if (event.type === EventTypes.attentionOpened) t.seenWait = true;
+      else this.endWait(t, wall);
+      const dirty = new Set([t]);
+      this.evaluate(dirty, mono, wall);
+      this.commit(dirty, new Set([sessionId]), wall);
+    } catch (error) {
+      this.options.log.error("subagent_wait_failed", { name: errorName(error) });
+    }
+  }
+
+  /**
+   * Ends the permission pause of one subagent (the user's answer, or the session's roster record
+   * leaving `waiting`): the approved tool's process can start only now, so its open tool calls
+   * are ready at `at` for the CPU attribution.
+   */
+  private endWait(t: Tracked, at: number): void {
+    t.permissionOpen = false;
+    t.seenWait = false;
+    for (const record of this.tools.get(t.row.sessionId) ?? []) {
+      if (record.agentId === t.row.agentId && record.endWall === null) record.readyWall = at;
+    }
   }
 
   /** Loads the stored subagents (core start, before any hook). Throws on a store error. */
@@ -246,7 +294,8 @@ export class WatchdogDomain {
         lastSignMono: mono,
         episode,
         metricId: this.claimMetric(row, claimed),
-        permissionOpen: false,
+        // A restart while the session waits on a permission prompt keeps the subagent paused.
+        permissionOpen: row.state !== "finished" && this.waitingOnPermission(row.sessionId),
         seenWait: false,
         paused: false,
         cpuActive: false,
@@ -254,13 +303,23 @@ export class WatchdogDomain {
         longLogged: new Set(
           row.longRunningAt !== null && row.openToolUseId !== null ? [row.openToolUseId] : [],
         ),
+        closedTools: new Set(),
       });
       const t = this.get(row.sessionId, row.agentId);
       if (t) this.published.set(keyOf(row.sessionId, row.agentId), JSON.stringify(this.summary(t)));
     }
     for (const sessionId of this.bySession.keys()) {
       this.publishedCounts.set(sessionId, JSON.stringify(this.counts(sessionId)));
+      this.waitingPermission.set(sessionId, this.waitingOnPermission(sessionId));
     }
+    // A metric row no stored silent subagent claims would stay open forever (AD-68).
+    this.options.silence?.closeOrphans(claimed, this.clock.wall());
+  }
+
+  /** The session's roster record is `waiting` on a permission prompt now. */
+  private waitingOnPermission(sessionId: string): boolean {
+    const record = this.options.roster.entry(sessionId)?.record;
+    return record?.state === "waiting" && record.waitingFor === "permission_prompt";
   }
 
   /** Starts the meta tick. */
@@ -327,8 +386,28 @@ export class WatchdogDomain {
       this.onHook(signal, dirty, sessions);
     }
     for (const change of changes) {
-      if (change.kind === "session" && !change.record.live) {
-        this.endSession(change.record.sessionId, now, dirty, sessions);
+      if (change.kind !== "session") continue;
+      const { record } = change;
+      if (!record.live) {
+        this.endSession(record.sessionId, now, dirty, sessions);
+        this.waitingPermission.delete(record.sessionId);
+        continue;
+      }
+      // Approving in a terminal or an IDE sends no hook: the roster record leaving
+      // `waiting`/`permission_prompt` ends every subagent pause of that session (AD-64).
+      const waiting = record.state === "waiting" && record.waitingFor === "permission_prompt";
+      const was = this.waitingPermission.get(record.sessionId) ?? false;
+      this.waitingPermission.set(record.sessionId, waiting);
+      // A hook of the subagent itself decides in `agentHook` (its own PostToolUse may leave
+      // another own tool's prompt open); the roster leaving the wait through a poll or a probe
+      // is the only sign a terminal or an IDE gives.
+      if (was && !waiting && signal.kind !== "hook") {
+        for (const t of this.of(record.sessionId)) {
+          if (t.row.state === "finished" || !t.permissionOpen) continue;
+          this.endWait(t, now);
+          dirty.add(t);
+          sessions.add(record.sessionId);
+        }
       }
     }
     this.evaluate(dirty, mono, now);
@@ -513,6 +592,7 @@ export class WatchdogDomain {
       cpuActive: false,
       traceSize: null,
       longLogged: new Set(),
+      closedTools: new Set(),
     };
     this.add(t);
     this.options.log.info("subagent_tracked", { sessionId: row.sessionId, agentId });
@@ -546,16 +626,31 @@ export class WatchdogDomain {
     const toolUseId = meta.tool_use_id;
     switch (signal.event) {
       case "PreToolUse":
-        if (toolUseId !== undefined && meta.tool_name !== undefined) {
+        // Async hooks can arrive out of order: a tool already closed stays closed.
+        if (
+          toolUseId !== undefined &&
+          meta.tool_name !== undefined &&
+          !t.closedTools.has(toolUseId)
+        ) {
           t.openTools.set(toolUseId, { name: meta.tool_name, since: now });
         }
         break;
       case "PostToolUse":
       case "PostToolUseFailure":
       case "PermissionDenied":
-        if (toolUseId !== undefined) t.openTools.delete(toolUseId);
+        if (toolUseId !== undefined) {
+          t.openTools.delete(toolUseId);
+          t.closedTools.add(toolUseId);
+          if (t.closedTools.size > CLOSED_TOOLS_MAX) {
+            const oldest = t.closedTools.values().next().value;
+            if (oldest !== undefined) t.closedTools.delete(oldest);
+          }
+        }
         // The user's answer ends the pause (AD-64); `evaluate` then sets `lastSign` to its end.
-        t.permissionOpen = false;
+        // Another own tool may still wait in its own prompt, so only the last end clears it.
+        if (signal.event === "PermissionDenied" || t.openTools.size === 0) {
+          t.permissionOpen = false;
+        }
         break;
       case "PermissionRequest":
         t.permissionOpen = true;
@@ -566,7 +661,7 @@ export class WatchdogDomain {
         break;
     }
     this.syncOpenTool(t);
-    this.setActivity(t, "working", t.row.openToolName, now);
+    this.setActivity(t, t.permissionOpen ? "waiting" : "working", t.row.openToolName, now);
     dirty.add(t);
   }
 

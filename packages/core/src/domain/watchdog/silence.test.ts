@@ -23,6 +23,7 @@ import type {
 } from "../../adapters/transcript/subagent-files.ts";
 import { loadSessionEvents } from "../../store/watchdog-events.ts";
 import type { HookSignal } from "../signals.ts";
+import { attribute } from "./cpu.ts";
 import { DEFAULT_WATCHDOG_CONFIG, type WatchdogConfig, WatchdogDomain } from "./domain.ts";
 
 const S1 = "11111111-1111-4111-8111-111111111111";
@@ -74,6 +75,7 @@ describe("watchdog silence", () => {
 
   afterEach(async () => {
     await api?.close();
+    api = undefined as never;
     sandbox?.remove();
   });
 
@@ -491,16 +493,16 @@ describe("watchdog silence", () => {
       expect(one("a1").activity.kind).toBe("calling_user");
     }
     expect(kinds("a1")).not.toContain("silence_start");
+    const resumed = wall;
     api.attention.hostPermission(S1, {
       t: "permission.closed",
       requestId: "req_1",
       reason: "interrupted",
     });
-    tick(1_000); // the pause ends: lastSign = now
-    const resumed = wall;
+    tick(1_000); // the pause ended at the resolution itself: lastSign = then
     expect(one("a1").lastSignAt).toBe(toTime(resumed));
     expect(one("a1").activity.kind).not.toBe("calling_user");
-    tick(14_000);
+    tick(13_000);
     expect(one("a1").state).toBe("running");
     tick(1_000);
     expect(one("a1").state).toBe("silent");
@@ -517,16 +519,16 @@ describe("watchdog silence", () => {
     expect(one("a1").state).toBe("running");
     expect(one("a1").activity.kind).toBe("calling_user");
     // Approved in the hub; the tool then hangs and no further hook arrives.
+    const resolved = wall;
     api.attention.hostPermission(S1, {
       t: "permission.closed",
       requestId: "req_1",
       reason: "interrupted",
     });
     tick(1_000);
-    const resolved = wall;
     expect(one("a1").lastSignAt).toBe(toTime(resolved));
     expect(one("a1").activity.kind).not.toBe("calling_user");
-    tick(14_000);
+    tick(13_000);
     expect(one("a1").state).toBe("running");
     tick(1_000);
     expect(one("a1").state).toBe("silent");
@@ -755,6 +757,191 @@ describe("watchdog silence", () => {
       expect(b1?.state).toBe("running");
       expect(b1?.inTool).toMatchObject({ name: "Bash", cpuActive: true });
     }
+    rebooted.stop();
+  });
+
+  // ---- review pass 2 (follow-up) ---------------------------------------------------------------
+
+  const pollRow = (status: "busy" | "waiting" | "idle") =>
+    ({
+      cwd: root,
+      kind: "interactive",
+      startedAt: wall - 600_000,
+      pid: CLI_PID,
+      sessionId: S1,
+      status,
+      ...(status === "waiting" ? { waitingFor: "permission prompt" } : {}),
+    }) as never;
+  const poll = (status: "busy" | "waiting" | "idle", advanceMs = 1_000) => {
+    advance(advanceMs);
+    return api.apply({
+      kind: "poll",
+      rows: [pollRow(status)],
+      startedAt: { wall, mono },
+      endedAt: { wall: wall + 50, mono: mono + 50 },
+      previousStartedAt: null,
+    });
+  };
+
+  it("H1: a terminal approval (no hook) ends the pause when the roster record leaves waiting/permission_prompt", async () => {
+    await boot();
+    start("a1");
+    toolOf("a1", "t1");
+    asAgent("PermissionRequest", "a1", { tool_name: "Bash", tool_use_id: "t1" });
+    expect(api.roster.wireSession(S1)?.waitingFor).toBe("permission_prompt");
+    for (let i = 0; i < 8; i += 1) tick(10_000);
+    expect(one("a1").state).toBe("running");
+    expect(one("a1").activity.kind).toBe("calling_user");
+    poll("busy");
+    expect(api.roster.wireSession(S1)?.state).toBe("working");
+    const resolved = wall;
+    expect(one("a1").lastSignAt).toBe(toTime(resolved));
+    expect(one("a1").activity.kind).not.toBe("calling_user");
+    tick(16_000);
+    expect(one("a1").state).toBe("silent");
+    expect(one("a1").silentSince).toBe(toTime(resolved));
+    tick(15_000);
+    expect(one("a1").state).toBe("flagged_stuck");
+  });
+
+  it("H1: a roster record that stays waiting keeps the pause", async () => {
+    await boot();
+    start("a1");
+    toolOf("a1", "t1");
+    asAgent("PermissionRequest", "a1", { tool_name: "Bash", tool_use_id: "t1" });
+    poll("waiting");
+    for (let i = 0; i < 8; i += 1) tick(10_000);
+    expect(one("a1").state).toBe("running");
+  });
+
+  it("M1: a request that opens and resolves between two ticks still ends the pause set by the own hook", async () => {
+    await boot();
+    start("a1");
+    toolOf("a1", "t1");
+    tick(5_000);
+    asAgent("PermissionRequest", "a1", { tool_name: "Bash", tool_use_id: "t1" });
+    api.attention.hostPermission(S1, request("a1"));
+    api.attention.hostPermission(S1, {
+      t: "permission.closed",
+      requestId: "req_1",
+      reason: "interrupted",
+    });
+    const resolved = wall;
+    // The tool then hangs and no hook follows: silence runs from the resolution.
+    tick(16_000);
+    expect(one("a1").state).toBe("silent");
+    expect(one("a1").silentSince).toBe(toTime(resolved));
+    tick(15_000);
+    expect(one("a1").state).toBe("flagged_stuck");
+  });
+
+  it("M2: after a permission wait the approved tool's own process is credited, not a parent's tool started during the wait", async () => {
+    await boot();
+    mainTool("tm_agent", "Agent");
+    start("a1");
+    toolOf("a1", "t1");
+    asAgent("PermissionRequest", "a1", { tool_name: "Bash", tool_use_id: "t1" });
+    advance(5_000);
+    mainTool("tm_bash"); // the parent works during the wait
+    addProc(7002, wall + 100, 0);
+    advance(20_000);
+    poll("busy"); // approved in the terminal
+    addProc(7001, wall + 100, 1_000); // the approved tool's busy process starts after the approval
+    for (let i = 0; i < 8; i += 1) {
+      step(5_000);
+      expect(one("a1").state).toBe("running");
+    }
+    expect(one("a1").inTool?.cpuActive).toBe(true);
+  });
+
+  it("M2: attribute() skips tools that ended before the process started and uses the ready time", () => {
+    const rec = (id: string, startWall: number, endWall: number | null, readyWall?: number) => ({
+      toolUseId: id,
+      agentId: id,
+      name: "Bash",
+      startWall,
+      endWall,
+      ...(readyWall === undefined ? {} : { readyWall }),
+    });
+    expect(attribute([rec("a", 1_000, 2_000)], 5_000).ids).toEqual([]);
+    expect(attribute([rec("a", 1_000, 5_000)], 5_000).ids).toEqual(["a"]);
+    // `b` started at 6 000 but was ready only at 20 000; the process at 10 000 is `c`'s.
+    expect(attribute([rec("c", 8_000, null), rec("b", 6_000, null, 20_000)], 10_000).ids).toEqual([
+      "c",
+    ]);
+    expect(attribute([rec("c", 8_000, null), rec("b", 6_000, null, 20_000)], 20_500).ids).toEqual([
+      "b",
+    ]);
+  });
+
+  it("L1: the first own tool's PostToolUse does not end the pause of another own tool still open", async () => {
+    await boot();
+    start("a1");
+    toolOf("a1", "t1");
+    toolOf("a1", "t2");
+    asAgent("PermissionRequest", "a1", { tool_name: "Bash", tool_use_id: "t2" });
+    toolDone("a1", "t1");
+    for (let i = 0; i < 8; i += 1) tick(10_000);
+    expect(one("a1").state).toBe("running");
+    expect(one("a1").activity.kind).toBe("calling_user");
+    toolDone("a1", "t2");
+    expect(one("a1").activity.kind).not.toBe("calling_user");
+  });
+
+  it("L2: a core restart while the session waits on a permission prompt keeps the subagent paused", async () => {
+    await boot();
+    start("a1");
+    toolOf("a1", "t1");
+    asAgent("PermissionRequest", "a1", { tool_name: "Bash", tool_use_id: "t1" });
+    const rebooted = new WatchdogDomain({
+      db: api.db,
+      bus: api.bus,
+      log: api.log,
+      roster: api.roster,
+      files,
+      config: { ...DEFAULT_WATCHDOG_CONFIG, ...SCALED },
+      silence: api.metrics.silence,
+      clock: { wall: () => wall, mono: () => mono },
+    });
+    rebooted.boot();
+    rebooted.reconcile();
+    for (let i = 0; i < 8; i += 1) {
+      advance(10_000);
+      rebooted.tick();
+    }
+    expect(rebooted.summaries(wall).find((s) => s.agentId === "a1")?.state).toBe("running");
+    rebooted.stop();
+  });
+
+  it("L3: a PreToolUse that arrives after its own PostToolUse does not reopen the tool", async () => {
+    await boot();
+    start("a1");
+    toolDone("a1", "t1");
+    toolOf("a1", "t1"); // out of order
+    expect(one("a1").inTool).toBeNull();
+    tick(20_000);
+    expect(one("a1").episode?.flagReason ?? null).toBeNull();
+    tick(15_000);
+    expect(one("a1").episode?.flagReason).toBe("no_output");
+  });
+
+  it("L5: an open metric row no stored silent subagent claims is closed at boot", async () => {
+    await boot();
+    start("a1");
+    api.metrics.silence.open(S1, one("a1").projectId, wall - 1_000); // crashed between the row and the commit
+    expect(silenceMetrics().map((m) => m.origin)).toEqual([null]);
+    const rebooted = new WatchdogDomain({
+      db: api.db,
+      bus: api.bus,
+      log: api.log,
+      roster: api.roster,
+      files,
+      config: { ...DEFAULT_WATCHDOG_CONFIG, ...SCALED },
+      silence: api.metrics.silence,
+      clock: { wall: () => wall, mono: () => mono },
+    });
+    rebooted.boot();
+    expect(silenceMetrics().map((m) => m.origin)).toEqual(["reset"]);
     rebooted.stop();
   });
 
