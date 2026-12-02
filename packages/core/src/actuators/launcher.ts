@@ -136,6 +136,11 @@ export class Launcher {
     this.options = options;
   }
 
+  /** A launch for `sessionId` runs now (the host watcher leaves its socket alone). */
+  isLaunching(sessionId: string): boolean {
+    return this.inFlight.has(sessionId);
+  }
+
   /**
    * Hosts counted against `maxHosts`, each session once: hosts that hold a session (HL1 seen,
    * no HL4 yet; linked or not) plus launches in flight that are not holding one yet.

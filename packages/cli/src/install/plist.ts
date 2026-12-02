@@ -1,6 +1,8 @@
 /**
  * The LaunchAgent plist (R4; AD-1, AD-28): deterministic XML, so a re-install writes the
- * same bytes.
+ * same bytes. `AbandonProcessGroup` (E02 AD-47) keeps launchd from killing the core's
+ * process group when it stops the job: session hosts run in their own groups and must outlive
+ * the core (AD-39); the key is belt and braces.
  */
 import { dirname } from "node:path";
 import { LAUNCHD_LABEL } from "./context.ts";
@@ -51,6 +53,8 @@ export function buildPlist(input: PlistInput): string {
     "\t<key>RunAtLoad</key>",
     "\t<true/>",
     "\t<key>KeepAlive</key>",
+    "\t<true/>",
+    "\t<key>AbandonProcessGroup</key>",
     "\t<true/>",
     "\t<key>ThrottleInterval</key>",
     "\t<integer>10</integer>",

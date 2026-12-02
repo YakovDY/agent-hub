@@ -5,7 +5,8 @@
  *
  * Order: `reconcile_started` → hold the event bus → registry rescan (cut at
  * `min(500 ms, remaining budget)`) → `pollNow` (one retry `retryDelayMs` after a failure) →
- * probe tick → close waits → `reconciledAt` → `onFinish` (metrics: `core.reconcile`) → release
+ * probe tick → session hosts (E02 story 3: link every host socket, re-read linked hosts on
+ * wake, end vanished hosts; with the remaining budget, run even with no project) → close waits → `reconciledAt` → `onFinish` (metrics: `core.reconcile`) → release
  * the bus with `resync {reason: "reconcile"}` → `reconcile_finished`. `onBegin` runs right after
  * the hold (metrics: changes of this run count from its start). The registry is scanned before the
  * poll so P1 already sees `origin=plugin` on the reconcile poll; the scan reads files only.
@@ -33,6 +34,11 @@ export interface ReconcilerOptions {
   rescanRegistry: () => Promise<unknown>;
   /** The process probe's `tick` (applies through its own `onSignal`). */
   probeTick: () => unknown;
+  /**
+   * Links session hosts (step "hosts", E02 story 3) with the remaining budget in ms; sends
+   * hosts nothing but `hello`.
+   */
+  reconcileHosts?: (trigger: ReconcileTrigger, remainingMs: number) => Promise<unknown>;
   /** Closes or censors open waits (step "waits", story 1.10). */
   closeWaits?: (trigger: ReconcileTrigger, at: Stamp) => void;
   /** Called after the bus hold with the run's start (metrics: the reconcile origin). */
@@ -143,6 +149,10 @@ export class Reconciler {
       await this.step("probe", () => {
         this.options.probeTick();
       });
+      const reconcileHosts = this.options.reconcileHosts;
+      if (reconcileHosts) {
+        await this.step("hosts", () => reconcileHosts(trigger, Math.max(0, remaining())));
+      }
       await this.step("waits", () => {
         this.options.closeWaits?.(trigger, stampOf(clock));
       });

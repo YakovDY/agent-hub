@@ -302,6 +302,8 @@ describe("agent-hub install and uninstall", { timeout: 120_000 }, () => {
       ProgramArguments: [process.execPath, t.coreMain],
       RunAtLoad: true,
       KeepAlive: true,
+      // E02 story 3 criterion 3: launchd leaves the session hosts' groups alone.
+      AbandonProcessGroup: true,
       ThrottleInterval: 10,
       EnvironmentVariables: {
         AGENT_HUB_HOME: t.stateDir,
@@ -311,6 +313,10 @@ describe("agent-hub install and uninstall", { timeout: 120_000 }, () => {
       StandardOutPath: join(t.stateDir, "logs", "launchd.out.log"),
       StandardErrorPath: join(t.stateDir, "logs", "launchd.err.log"),
     });
+    // Deterministic position: right after KeepAlive.
+    expect(readFileSync(t.plist, "utf8")).toContain(
+      "\t<key>KeepAlive</key>\n\t<true/>\n\t<key>AbandonProcessGroup</key>\n\t<true/>\n",
+    );
     expect(readCalls(t)).toEqual([
       `bootout gui/${uid}/local.agent-hub.core`,
       `bootstrap gui/${uid} ${t.plist}`,

@@ -1,7 +1,9 @@
 /** Spawns a real agent-hub-core from sources on a temp home and offset ports (tests only). */
 import { type ChildProcess, spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
-import { createServer } from "node:net";
+import { createServer, type Server } from "node:net";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Meta } from "@agent-hub/contract";
 
@@ -11,6 +13,8 @@ export const BASE_HOOK = 47801;
 
 export interface CoreProcess {
   child: ChildProcess;
+  /** The core's `AGENT_HUB_HOME`. */
+  home: string;
   exit: Promise<number | null>;
   stderr: () => string;
 }
@@ -42,7 +46,7 @@ export function startCore(
     stderr += String(chunk);
   });
   const exit = new Promise<number | null>((resolve) => child.on("exit", (code) => resolve(code)));
-  return { child, exit, stderr: () => stderr };
+  return { child, home, exit, stderr: () => stderr };
 }
 
 export async function withTimeout<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
@@ -57,6 +61,16 @@ export async function withTimeout<T>(promise: Promise<T>, ms: number, what: stri
   }
 }
 
+/** The epoch in `<home>/core.lock`, or null when it cannot be read. */
+function lockEpoch(home: string): string | null {
+  try {
+    const lock = JSON.parse(readFileSync(join(home, "core.lock"), "utf8")) as { epoch?: unknown };
+    return typeof lock.epoch === "string" ? lock.epoch : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function waitForMeta(apiPort: number, core: CoreProcess, ms = 5000): Promise<Meta> {
   const deadline = Date.now() + ms;
   while (Date.now() < deadline) {
@@ -65,7 +79,12 @@ export async function waitForMeta(apiPort: number, core: CoreProcess, ms = 5000)
     }
     try {
       const response = await fetch(`http://127.0.0.1:${apiPort}/api/meta`);
-      if (response.ok) return Meta.parse(await response.json());
+      if (response.ok) {
+        const meta = Meta.parse(await response.json());
+        // Only this core's answer counts: under parallel test files another core may hold the
+        // port (this one then exits 75 or 1), so the epoch must match this home's lock file.
+        if (lockEpoch(core.home) === meta.epoch) return meta;
+      }
     } catch {
       // not up yet
     }
@@ -143,4 +162,25 @@ export function adminRequest(
     request.on("error", reject);
     request.end(body === undefined ? undefined : JSON.stringify(body));
   });
+}
+
+/**
+ * Holds a killed core's two ports until its restart, so a parallel test file (or another
+ * worktree) picking offsets from the same range cannot take them meanwhile. Returns the release.
+ */
+export async function holdPorts(offset: number): Promise<() => Promise<void>> {
+  const servers: Server[] = [];
+  for (const port of [BASE_API + offset, BASE_HOOK + offset]) {
+    const server = createServer();
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(port, "127.0.0.1", () => resolve());
+    });
+    servers.push(server);
+  }
+  return async () => {
+    await Promise.all(
+      servers.map((server) => new Promise<void>((resolve) => server.close(() => resolve()))),
+    );
+  };
 }

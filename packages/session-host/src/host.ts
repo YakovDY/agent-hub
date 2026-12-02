@@ -8,6 +8,11 @@
  *
  * The host never depends on the core (AD-2): with no core connected it keeps the agent
  * running and its requests pending; `readyFrame()` replays them on the next connection.
+ *
+ * Idle stop (AD-39, E02 story 3): while idle with no pending request, a timer of
+ * `idleStopMin` minutes (0 = never) runs; it restarts on every message and is cleared while a
+ * turn runs or a request is pending. When it fires the host ends its input and exits
+ * `idle_stop` (code 0). `terminate("signal")` (SIGTERM/SIGINT) takes the same stop path.
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -48,6 +53,8 @@ const KILL_GRACE_MS = 2_000;
 const STOP_TERM_RESERVE_MS = 2_500;
 /** … and SIGKILL this long before it, leaving time to send `exiting` and close. */
 const STOP_KILL_RESERVE_MS = 500;
+/** The longest `setTimeout` delay Node honours. */
+const MAX_TIMER_MS = 2_147_483_647;
 
 /** The SDK input: user messages pushed by the core, closed by `stop`. */
 export class InputQueue implements AsyncIterable<SDKUserMessage> {
@@ -102,7 +109,12 @@ export interface SessionHostOptions {
   /** The SDK's `query` (tests may wrap it). */
   queryFn?: typeof query;
   env?: Record<string, string | undefined>;
+  /** Idle stop after this many ms (0 = never); overrides `spec.idleStopMin` (tests). */
+  idleStopMs?: number;
 }
+
+/** Why the host stops through `runStop`. */
+type StopReason = Extract<ExitReason, "stop_command" | "idle_stop" | "signal">;
 
 function iso(ms: number): string {
   return new Date(ms).toISOString();
@@ -133,6 +145,8 @@ export class SessionHost {
   private stopping = false;
   private finished = false;
   private consumer: Promise<void> | null = null;
+  private idleTimer: NodeJS.Timeout | null = null;
+  private readonly idleStopMs: number;
 
   constructor(options: SessionHostOptions) {
     this.options = options;
@@ -140,6 +154,7 @@ export class SessionHost {
     this.log = options.log;
     this.now = options.now ?? Date.now;
     this.startedAt = this.now();
+    this.idleStopMs = options.idleStopMs ?? options.spec.idleStopMin * 60_000;
   }
 
   /** Starts the query; the CLI is spawned at once. */
@@ -238,6 +253,8 @@ export class SessionHost {
       uuid,
     } as SDKUserMessage);
     this.log.info("message_pushed", { id });
+    // A message restarts the idle period (the turn it starts clears it).
+    this.armIdle();
     return ack(id, true, null, { uuid });
   }
 
@@ -251,6 +268,7 @@ export class SessionHost {
       this.closeAll("interrupted", "core");
       await pending;
       this.log.info("interrupted", { id });
+      this.armIdle();
       return ack(id, true, null);
     } catch (error) {
       this.log.warn("interrupt_failed", { id, name: errorName(error) });
@@ -300,21 +318,32 @@ export class SessionHost {
   }
 
   private stop(id: string, interrupt: boolean): AckFrame {
-    if (!this.stopping && !this.finished) void this.runStop(interrupt);
+    if (!this.stopping && !this.finished) void this.runStop(interrupt, "stop_command");
     return ack(id, true, null);
   }
 
   /**
+   * SIGTERM/SIGINT (AD-39): the stop path without an interrupt, exit `signal` (code 0). Only
+   * the first call starts it; false when the host was already stopping or finished.
+   */
+  terminate(reason: "signal"): boolean {
+    if (this.stopping || this.finished) return false;
+    void this.runStop(false, reason);
+    return true;
+  }
+
+  /**
    * Ends the input stream (after an interrupt when asked and a turn runs) and exits with
-   * `stop_command`, all within one 10 s deadline from the command (AD-39): the interrupt and
-   * the SDK's close come out of it, the CLI gets SIGTERM 2.5 s before the deadline and SIGKILL
+   * `reason`, all within one 10 s deadline from the start (AD-39): the interrupt and the
+   * SDK's close come out of it, the CLI gets SIGTERM 2.5 s before the deadline and SIGKILL
    * 0.5 s before it if still alive.
    */
-  private async runStop(interrupt: boolean): Promise<void> {
+  private async runStop(interrupt: boolean, reason: StopReason): Promise<void> {
     this.stopping = true;
+    this.clearIdle();
     const deadline = this.now() + HOST_STOP_GRACE_MS;
     const left = (reserve: number) => Math.max(0, deadline - reserve - this.now());
-    this.log.info("stopping", { interrupt });
+    this.log.info("stopping", { interrupt, reason });
     const q = this.q;
     if (interrupt && q !== null && (this.state === "working" || this.state === "waiting")) {
       const pending = q.interrupt().catch(() => undefined);
@@ -328,7 +357,7 @@ export class SessionHost {
       left(STOP_TERM_RESERVE_MS),
     );
     if (!closed) await this.killCli(left(STOP_KILL_RESERVE_MS));
-    this.finish("stop_command", 0);
+    this.finish(reason, 0);
   }
 
   /** SIGTERM to the CLI, SIGKILL if it is still alive after `graceMs`. */
@@ -477,6 +506,47 @@ export class SessionHost {
     this.waitingFor = state === "waiting" ? waitingFor : null;
     this.log.info("state", { state, waitingFor: this.waitingFor });
     this.options.send({ t: "state", state, waitingFor: this.waitingFor, at: iso(this.now()) });
+    this.armIdle();
+  }
+
+  /** Whether the idle timer may run now: idle, nothing pending, not stopping, enabled. */
+  private idleEligible(): boolean {
+    return (
+      this.idleStopMs > 0 &&
+      this.state === "idle" &&
+      this.pending.size === 0 &&
+      !this.stopping &&
+      !this.finished
+    );
+  }
+
+  /** (Re)starts the idle timer when eligible, else clears it. */
+  private armIdle(): void {
+    this.clearIdle();
+    if (!this.idleEligible()) return;
+    this.scheduleIdle(this.idleStopMs);
+  }
+
+  /** One timer of at most 2^31-1 ms (Node turns longer delays into 1 ms); re-armed for the rest. */
+  private scheduleIdle(leftMs: number): void {
+    this.idleTimer = setTimeout(
+      () => {
+        this.idleTimer = null;
+        if (!this.idleEligible()) return;
+        if (leftMs > MAX_TIMER_MS) {
+          this.scheduleIdle(leftMs - MAX_TIMER_MS);
+          return;
+        }
+        this.log.info("idle_stop", { idleMs: this.idleStopMs });
+        void this.runStop(false, "idle_stop");
+      },
+      Math.min(leftMs, MAX_TIMER_MS),
+    );
+  }
+
+  private clearIdle(): void {
+    if (this.idleTimer !== null) clearTimeout(this.idleTimer);
+    this.idleTimer = null;
   }
 
   private close(
@@ -511,6 +581,7 @@ export class SessionHost {
   private finish(reason: ExitReason, code: number): void {
     if (this.finished) return;
     this.finished = true;
+    this.clearIdle();
     this.closeAll("cancelled", "signal");
     this.log.info("exiting", { reason, code });
     this.options.send({ t: "exiting", reason, code, at: iso(this.now()) });
