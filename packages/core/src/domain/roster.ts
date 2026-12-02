@@ -21,6 +21,7 @@ import {
   SessionAlert,
   type SessionState,
   SessionWarning,
+  type SubagentCounts,
   toTime,
 } from "@agent-hub/contract";
 import { type HostView, type PluginRoute, steerOf } from "../actuators/message-router.ts";
@@ -274,6 +275,11 @@ export class Roster {
   private readonly hostViews = new Map<string, HostView>();
   private attentionCount: (sessionId: string) => number = () => 0;
   private artifactCount: (sessionId: string) => number = () => 0;
+  private subagentCounts: (sessionId: string) => SubagentCounts = () => ({
+    running: 0,
+    silent: 0,
+    flagged: 0,
+  });
 
   constructor(options: RosterOptions) {
     this.options = options;
@@ -358,6 +364,20 @@ export class Roster {
   }
 
   /**
+   * The watchdog domain's subagent counts per session (E04 AD-69); set once at boot, after the
+   * domain exists. Zeros until then.
+   */
+  setSubagentCounter(counts: (sessionId: string) => SubagentCounts): void {
+    this.subagentCounts = counts;
+  }
+
+  /** Whether a known session is in the roster window at `now` (removed ones never are). */
+  isInRoster(sessionId: string, now: number): boolean {
+    const entry = this.entries.get(sessionId);
+    return entry !== undefined && this.inRoster(entry.record, now);
+  }
+
+  /**
    * The wire session: the stored fields (with the derived `warning`) plus the router's `steer`
    * (AD-40), the attention domain's `attentionCount` (E03) and the artifact index's
    * `artifactCount`.
@@ -373,6 +393,7 @@ export class Roster {
       ),
       attentionCount: this.attentionCount(record.sessionId),
       artifactCount: this.artifactCount(record.sessionId),
+      subagentCounts: this.subagentCounts(record.sessionId),
     };
   }
 
@@ -1293,6 +1314,18 @@ export class Roster {
         return false;
       case "SessionEnd": // H15
         this.endProcess(entry, signal);
+        return false;
+      case "SubagentStart": // H16: the watchdog domain tracks it; the main session is unchanged
+        return false;
+      case "SubagentStop": // H17
+        // Only a wait owned by that very subagent ends with it.
+        if (
+          meta.agent_id !== undefined &&
+          record.state === "waiting" &&
+          entry.waitOwner === owner
+        ) {
+          this.setState(entry, "working", null, now);
+        }
         return false;
       case "SessionStart":
         return false;

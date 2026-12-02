@@ -285,6 +285,19 @@ describe("agent-hub install and uninstall", { timeout: 120_000 }, () => {
         },
       ],
     });
+    // E04 (AD-70): the async subagent events, after the foreign `SubagentStop` group.
+    for (const event of ["SubagentStart", "SubagentStop"]) {
+      expect(settings.hooks[event]?.at(-1), event).toEqual({
+        hooks: [
+          {
+            type: "command",
+            command: `${shim} ${event} 3 ${t.stateDir}`,
+            async: true,
+            timeout: 10,
+          },
+        ],
+      });
+    }
     expect(settings.hooks.PermissionRequest?.at(-1)).toEqual({
       hooks: [
         { type: "command", command: `${shim} PermissionRequest 5 ${t.stateDir}`, timeout: 30 },

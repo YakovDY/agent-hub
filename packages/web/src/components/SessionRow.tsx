@@ -1,7 +1,14 @@
-import { type Origin, type Session, SessionAlert, type SessionState } from "@agent-hub/contract";
+import {
+  type Origin,
+  type Session,
+  SessionAlert,
+  type SessionState,
+  type SubagentSummary,
+} from "@agent-hub/contract";
 import { type CSSProperties, useEffect, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { attentionPath, linkTo, sessionPath } from "../router.ts";
+import { SubagentTree } from "./SubagentTree.tsx";
 
 const TURN_ERROR = SessionAlert.turnError;
 /** The weaker error mark (AD-58): a mark on the row, not a request. */
@@ -101,8 +108,8 @@ export function useNow(intervalMs = 15_000): number {
  * One session row: project colour bar, title (else short id) linking to its conversation, the
  * attention mark while requests wait (E03), a red dot when the last turn ended in an error
  * (E03 AD-58), state chip, activity kind with tool and a "since",
- * an origin glyph, and a remove action on
- * idle, asleep and ended rows.
+ * an origin glyph, a remove action on idle, asleep and ended rows, and the session's subagent
+ * tree (E04) when the core tracks any.
  * Agent-supplied strings render as text only. The row leaves when the core's
  * `session.removed` arrives; a refusal shows inline with its code.
  */
@@ -112,6 +119,7 @@ export function SessionRow({
   now,
   onRemove,
   selected = false,
+  subagents = [],
 }: {
   session: Session;
   color: string;
@@ -119,6 +127,8 @@ export function SessionRow({
   onRemove?: (session: Session) => Promise<void>;
   /** The row's conversation is open beside the sidebar. */
   selected?: boolean;
+  /** The session's tracked subagents (the roster's `subagents`, already filtered). */
+  subagents?: readonly SubagentSummary[];
 }) {
   const { activity } = session;
   const kind = activity.kind.replace("_", " ");
@@ -217,6 +227,7 @@ export function SessionRow({
       <span className="origin" role="img" title={glyph.label} aria-label={glyph.label}>
         {glyph.glyph}
       </span>
+      <SubagentTree sessionId={session.sessionId} subagents={subagents} now={now} />
     </li>
   );
 }

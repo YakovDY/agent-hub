@@ -415,6 +415,32 @@ describe("roster reducer: hook path", () => {
       expect(h.roster.entry(S1)?.openTools.size).toBe(0);
     });
 
+    it("H16: SubagentStart changes nothing of the main session but its activity stamps", () => {
+      h.hook("UserPromptSubmit", { prompt_id: "p1" });
+      const before = { ...h.record() };
+      h.advance(500);
+      h.hook("SubagentStart", { agent_id: "a1", agent_type: "general-purpose" });
+      const at = h.clock.wall - 10;
+      expect(h.record()).toEqual({ ...before, lastActivityAt: at, lastHookAt: at, updatedAt: at });
+      expect(h.roster.entry(S1)?.openTools.size).toBe(0);
+    });
+
+    it("H17: SubagentStop ends only a wait owned by that agent_id", () => {
+      h.hook("UserPromptSubmit", { prompt_id: "p1" });
+      h.hook("PermissionRequest", { tool_name: "Bash", agent_id: "a1" });
+      expect(h.record().state).toBe("waiting");
+      h.hook("SubagentStop", { agent_id: "a2", agent_type: "x" });
+      expect(h.record().state).toBe("waiting");
+      h.hook("SubagentStop"); // no agent_id: never the main agent's
+      expect(h.record().state).toBe("waiting");
+      h.hook("SubagentStop", { agent_id: "a1", agent_type: "x" });
+      expect(h.record()).toMatchObject({ state: "working", waitingFor: null });
+
+      h.hook("PermissionRequest", { tool_name: "Bash" }); // the main agent's own wait
+      h.hook("SubagentStop", { agent_id: "a1", agent_type: "x" });
+      expect(h.record().state).toBe("waiting");
+    });
+
     it("H9/H10: a subagent's PermissionRequest waits until that subagent's next PostToolUse", () => {
       h.hook("UserPromptSubmit", { prompt_id: "p1" });
       h.hook("PreToolUse", { tool_name: "Agent", tool_use_id: "m1", prompt_id: "p1" });

@@ -19,6 +19,7 @@ import {
   installChecks,
   sdkVersionCheck,
   skipped,
+  subagentTraceCheck,
   swttchCheck,
   TITLES,
   versionsCheck,
@@ -83,6 +84,7 @@ async function fixtureReport(ctx: InstallContext, dir: string): Promise<DoctorRe
     hookFieldsCheck(fixture.hookFieldSets, events),
     swttchCheck(fixture.swttch),
     historyCheck(fixture.history),
+    subagentTraceCheck(fixture.subagentMeta, "fixture"),
     sdkVersionCheck(fixture.sdkVersion, supported.sdk, "fixture"),
     conversationSdkCheck(fixture.conversation),
     skipped("conversation.census", "fixture mode"),
@@ -138,6 +140,7 @@ async function liveReport(ctx: InstallContext): Promise<DoctorReport> {
     );
     checks.push(swttchCheck(census.census.swttch));
     checks.push(historyCheck(census.census.history));
+    checks.push(subagentTraceCheck(census.census.subagentMetaKeys, "live"));
     checks.push(sdkVersionCheck(readSdkVersion(ctx.sdkPackagePath), supported.sdk, "live"));
     checks.push(
       conversationSdkCheck(recorded, "no recorded conversation for this Claude Code version"),
@@ -153,6 +156,7 @@ async function liveReport(ctx: InstallContext): Promise<DoctorReport> {
     checks.push(skipped("hooks.fields", why));
     checks.push(skipped("swttch.capabilities", why));
     checks.push(skipped("history.sdk", why));
+    checks.push(skipped("subagents.trace", why));
     checks.push(sdkVersionCheck(readSdkVersion(ctx.sdkPackagePath), supported.sdk, "live"));
     checks.push(
       conversationSdkCheck(recorded, "no recorded conversation for this Claude Code version"),

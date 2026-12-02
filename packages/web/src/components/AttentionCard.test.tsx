@@ -56,6 +56,7 @@ function session(sessionId: string, projectId: string, title: string | null): Se
     warning: null,
     attentionCount: 1,
     artifactCount: 0,
+    subagentCounts: { running: 0, silent: 0, flagged: 0 },
     alert: null,
     alertAt: null,
   };
