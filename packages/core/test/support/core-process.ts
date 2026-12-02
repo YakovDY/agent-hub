@@ -2,7 +2,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
-import { createServer } from "node:net";
+import { createServer, type Server } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Meta } from "@agent-hub/contract";
@@ -162,4 +162,25 @@ export function adminRequest(
     request.on("error", reject);
     request.end(body === undefined ? undefined : JSON.stringify(body));
   });
+}
+
+/**
+ * Holds a killed core's two ports until its restart, so a parallel test file (or another
+ * worktree) picking offsets from the same range cannot take them meanwhile. Returns the release.
+ */
+export async function holdPorts(offset: number): Promise<() => Promise<void>> {
+  const servers: Server[] = [];
+  for (const port of [BASE_API + offset, BASE_HOOK + offset]) {
+    const server = createServer();
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(port, "127.0.0.1", () => resolve());
+    });
+    servers.push(server);
+  }
+  return async () => {
+    await Promise.all(
+      servers.map((server) => new Promise<void>((resolve) => server.close(() => resolve()))),
+    );
+  };
 }

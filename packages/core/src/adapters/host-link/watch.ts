@@ -62,6 +62,12 @@ export interface HostWatcherOptions {
   openHosts: () => OpenHost[];
   /** A launch for this session is in flight (the launcher links its own host). */
   isLaunching: (sessionId: string) => boolean;
+  /**
+   * The roster holds the session (after HL1). A host whose `ready` named a session the roster
+   * refused (its cwd under no registered root) is unlinked again, so it does not hold the
+   * host's one slot unseen; the next rescan tries again. Default: always known.
+   */
+  known?: (sessionId: string) => boolean;
   log: Logger;
   isAlive?: (pid: number) => boolean;
   /**
@@ -81,7 +87,15 @@ export interface HostWatcherOptions {
   }>;
 }
 
-type ConnectResult = "linked" | "skipped" | "absent" | "refused" | "stale" | "busy" | "failed";
+type ConnectResult =
+  | "linked"
+  | "skipped"
+  | "absent"
+  | "refused"
+  | "stale"
+  | "busy"
+  | "unknown"
+  | "failed";
 
 /** The id prefix the host puts in its process title. */
 export function titlePrefix(sessionId: string): string {
@@ -260,7 +274,16 @@ export class HostWatcher {
     this.inFlight.add(sessionId);
     const started = this.clock.mono();
     try {
-      await links.connect(sessionId, this.socketPath(sessionId), hostPid, helloMs);
+      const link = await links.connect(sessionId, this.socketPath(sessionId), hostPid, helloMs);
+      if (this.options.known && !this.options.known(sessionId)) {
+        link.close();
+        this.refusals.delete(sessionId);
+        if (this.warned.get(sessionId) !== "session_unknown") {
+          this.warned.set(sessionId, "session_unknown");
+          log.warn("host_session_unknown", { sessionId });
+        }
+        return "unknown";
+      }
       this.refusals.delete(sessionId);
       this.warned.delete(sessionId);
       this.stopRetry(sessionId);
@@ -307,6 +330,7 @@ export class HostWatcher {
     }
     this.refusals.set(sessionId, { count: previous.count + 1, at: now });
     const processes = await this.hostProcesses();
+    if (this.stopped) return "refused";
     if (processes === null || processes.has(titlePrefix(sessionId))) {
       this.options.log.info("host_socket_kept", {
         sessionId,
@@ -379,7 +403,7 @@ export class HostWatcher {
         return;
       }
       const result = await this.connectOne(sessionId, hostPid);
-      if (result === "linked" || result === "stale") {
+      if (result === "linked" || result === "stale" || result === "unknown") {
         this.stopRetry(sessionId);
         return;
       }
@@ -425,8 +449,9 @@ export class HostWatcher {
       const results = await Promise.all(
         this.options.links
           .all()
-          // A launch in flight owns its link until its first turn: never close it here.
-          .filter((link) => !this.options.isLaunching(link.sessionId))
+          // A launch in flight owns its link until its first turn, and a command waiting for
+          // its ack would be answered `channel_failed`: never close those links here.
+          .filter((link) => !this.options.isLaunching(link.sessionId) && !link.hasPendingCommands)
           .map((link) => this.reread(link.sessionId, link.hostPid, left, floorMs)),
       );
       relinked = results.filter(Boolean).length;
@@ -514,6 +539,7 @@ export class HostWatcher {
     });
     if (candidates.length === 0) return 0;
     const processes = await this.hostProcesses();
+    if (this.stopped) return 0;
     if (processes === null) {
       this.options.log.warn("hosts_vanished_skipped", { candidates: candidates.length });
       return 0;
