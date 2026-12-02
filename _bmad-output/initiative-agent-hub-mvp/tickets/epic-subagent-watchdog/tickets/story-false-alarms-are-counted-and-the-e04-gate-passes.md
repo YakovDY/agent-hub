@@ -37,13 +37,13 @@ It delivers `subagents.markFalseAlarm` with the `false_alarm` and `false_alarm_u
 
 4. **Doctor** (R8; AD-70)
    **Given** the installed versions
-   **When** `agent-hub doctor` runs, and with `--fixture` holding a `SubagentStop` without `agent_transcript_path`
+   **When** `agent-hub doctor` runs, and with `--fixture` holding a `SubagentStart` with `agent_id` renamed (the fixture set of e2e step 7)
    **Then** it passes, then reports drift naming E04.
 
 5. **End-to-end** (Done when; AD-70)
    **Given** `npm run e2e` on this Mac with the scaled watchdog config
    **When** the E04 steps 1–7 of the arch-epic run in `sandbox/e2e/`
-   **Then** all pass, the run uses ≤ about 8 short haiku-class turns, and `git status` of agent-hub is unchanged
+   **Then** all pass, the harness counts at most 12 haiku turns for the E04 steps, and `git status` of agent-hub is unchanged
    **And** the same `npm run e2e` runs the installer round-trip against a temp `HOME` (install writes the `SubagentStart` and `SubagentStop` groups, uninstall restores the settings file byte for byte).
 
 6. **Manual acceptance** (Done when; hitl)

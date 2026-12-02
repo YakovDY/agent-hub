@@ -64,9 +64,11 @@ paths:
       operationId: subagentsAskStatus
       description: >-
         Manual status ask (AD-66): sends the fixed watchdog text to the subagent's parent session
-        through the message router with origin watchdog. Allowed only for a background subagent
-        whose parent is live, not asleep and has steer.message; not limited by the daily cap.
-        The reply is never read by the core and is not a sign of life.
+        through the message router with origin watchdog. Allowed only for a silent or flagged_stuck
+        background subagent with no ask yet in its silence episode, whose parent is live, not asleep,
+        has steer.message, is not waiting for the user and is not inside a foreground Agent call;
+        not limited by the daily cap. A sent ask moves a silent subagent to status_asked. The reply
+        is never read by the core and is not a sign of life.
       requestBody:
         required: true
         content:
@@ -148,8 +150,8 @@ components:
 
     AskReason:
       type: string
-      enum: [parent_in_subagent_call, session_not_live, no_message_channel, daily_cap, auto_ask_off, not_silent]
-      description: "Why an ask cannot go (manual: ask.reason; automatic: the logged ask_skipped reason). Open enum."
+      enum: [parent_in_subagent_call, parent_busy, already_asked, session_not_live, no_message_channel, daily_cap, auto_ask_off, not_silent]
+      description: "Why an ask cannot go (manual: ask.reason and ask_not_possible details.reason, with details.steerReason for no_message_channel; automatic: the logged ask_skipped reason). AD-66. Open enum."
 
     SubagentSummary:
       type: object
@@ -215,7 +217,7 @@ components:
         at: { type: string, format: date-time }
         kind:
           type: string
-          enum: [tracked, silence_start, ask_sent, ask_skipped, flagged, cleared, reset, long_running, finished, false_alarm, false_alarm_undone]
+          enum: [tracked, silence_start, ask_sent, ask_skipped, flagged, cleared, reset, long_running, finished, reopened, false_alarm, false_alarm_undone, ambiguous_cpu]
         fromState: { oneOf: [{ $ref: "#/components/schemas/SubagentState" }, { type: "null" }] }
         toState: { oneOf: [{ $ref: "#/components/schemas/SubagentState" }, { type: "null" }] }
         reason: { type: [string, "null"], description: "FlagReason, AskReason, SubagentEndReason or null." }
@@ -294,10 +296,12 @@ x-hook-additions:
     {event: SubagentStop, async: true, timeoutSec: 10, maxTimeSec: 3, epic: E04, requiredFields:
     [hook_event_name, session_id, agent_id, agent_type, transcript_path, agent_transcript_path]}.
     The installer re-writes the agent-hub block as a unit (E01 AD-28).
-  whitelist: >-
-    PreToolUse with tool_name Agent or Task: run_in_background (boolean) kept, the rest of
-    tool_input dropped as before. Stop and SubagentStop: background_tasks kept as
-    [{id, type, status}] (description dropped, AD-18).
+  extractors: >-
+    parseHookMeta keeps only top-level strings, so dedicated extractors sit beside it (as
+    E02's shareFieldsOf): agentCallOf (PreToolUse with tool_name Agent or Task ->
+    {runInBackground: boolean | null} from tool_input.run_in_background; nothing else of the input),
+    backgroundTasksOf (Stop, SubagentStop -> [{id, status}] of background_tasks entries with
+    type subagent; description dropped, AD-18), isInterruptOf (PostToolUseFailure -> boolean).
   trace_layout: >-
     Read only by adapters/transcript: <dirname(transcript_path)>/<session_id>/subagents/agent-<agent_id>.jsonl
     (stat only) and agent-<agent_id>.meta.json (keys used: toolUseId, requestShape, finished).

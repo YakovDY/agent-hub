@@ -45,7 +45,7 @@ Designs [E04 Subagent watchdog](../epic-subagent-watchdog.md) (R1–R8, C1–C10
 
 | Target | Passable | Good | Where E04 meets it |
 |---|---|---|---|
-| Stuck subagents caught (OKR-3) | ≤10 min from silence start to flag | ≤5 min (Great ≤2 min) | Flag at `watchdogFlagSec` (540 s) after silence starts, evaluated on every signal and every 10 s probe tick: worst case 550 s (AD-65). Good needs the user to lower the threshold (OQ-4) |
+| Stuck subagents caught (OKR-3) | ≤10 min from silence start to flag | ≤5 min (Great ≤2 min) | Flag at `watchdogFlagMs` (540 s) after silence starts, evaluated on every signal and every 10 s probe tick, with trace and CPU signs recorded up to one tick late: worst case ≈560 s (AD-65). Good needs the user to lower the threshold (OQ-4) |
 | Counter-metric: false stuck alarms per working day | cap set from practice (OQ-4) | — | Long tools with CPU never go silent (AD-63); waits on the user pause the clock (AD-64); each flag can be marked false and is counted (AD-68) |
 | Hub state is fresh (OKR-4) | ≤5 s | ≤2 s | Subagent rows appear and finish from hooks (≤1 s), silence and flag transitions are pushed as events at once (AD-69) |
 | Counter-metric: hub load | ≤5% of one core hourly, RSS ≤300 MB | — | No new process: the existing 10 s `ps` call gains one column, plus one `stat` per running subagent per tick (AD-63) |
@@ -112,11 +112,11 @@ erDiagram
 | `parentToolUseId` | the parent's `Agent` call, null until linked |
 | `state` | `running` \| `silent` \| `status_asked` \| `flagged_stuck` \| `finished` (AD-65) |
 | `activity` | `{kind, since, tool}` with the AD-16 kinds (`thinking`, `writing`, `searching`, `running`, `calling_user`) |
-| `inTool` | `{name, since, cpuActive}` while a tool call is open, else null |
-| `longRunning` | true after `watchdogLongRunningSec` in one tool call (informational) |
+| `inTool` | `{name, since, cpuActive}` while a tool call of its own is open, else null; the open tool is persisted on the `subagents` row so it survives a restart |
+| `longRunning` | true after `watchdogLongRunningMs` in one tool call (informational) |
 | `startedAt`, `endedAt`, `endReason` | `endReason`: `stopped` \| `parent_returned` \| `interrupted` \| `session_gone` \| `reconciled` |
 | `lastSignAt`, `silentSince` | last sign of life; silence start of the open episode, else null |
-| `episodeId`, `flaggedAt`, `flagReason`, `askedAt`, `askSkipped` | the open or last episode: `flagReason` `no_output` \| `tool_no_cpu`; `askSkipped` reason when no automatic ask went |
+| `episode` | the open or last silence episode, as the contract's `episode` object (`episodeId, silentSince, askedAt, askSkipped, flaggedAt, flagReason, falseAlarm, endedAt, outcome`); `flagReason` `no_output` \| `tool_no_cpu`. Rebuilt from `watchdog_events` at start; only `episode_id`, `flagged_at`, `flag_reason` and `asked_at` are columns |
 | `ask` | `{possible, reason}`: whether a manual ask can go now (AD-66) |
 
 ### Interface API v1 additions (AD-11, additive)
@@ -125,7 +125,7 @@ erDiagram
 |---|---|---|
 | `GET /api/v1/snapshot` | gains `subagents: SubagentSummary[]` (every subagent of sessions in the roster window) | — |
 | `GET /api/v1/sessions/{sessionId}/watchdog?limit&before` | the session's watchdog log, newest first | `session_not_found` 404 |
-| `POST /api/v1/commands/subagents.askStatus` | `{sessionId, agentId}` → `{delivery, messageId}` (manual ask, AD-66) | `subagent_not_found` 404, `ask_not_possible` 422 (`details.reason`), `session_not_live` 409, `channel_busy` 409, `channel_failed` 502 |
+| `POST /api/v1/commands/subagents.askStatus` | `{sessionId, agentId}` → `{delivery, messageId}` (manual ask, AD-66) | `subagent_not_found` 404, `ask_not_possible` 422 (`details.reason` an `AskReason`; with `no_message_channel` also `details.steerReason` from the router), `session_not_live` 409, `channel_busy` 409, `channel_failed` 502 |
 | `POST /api/v1/commands/subagents.markFalseAlarm` | `{sessionId, agentId, episodeId, falseAlarm: true\|false}` → `{episodeId, falseAlarm}` | `subagent_not_found` 404, `episode_not_flagged` 409 |
 
 **Session additions.** `Session.subagentCounts {running, silent, flagged}`; `session.updated` fires when they change.
@@ -137,7 +137,8 @@ erDiagram
 | Change | Rule |
 |---|---|
 | `events.json` | adds `SubagentStart` (`async: true`, `timeoutSec 10`, `maxTimeSec 3`, `epic: E04`, `requiredFields: hook_event_name, session_id, agent_id, agent_type, transcript_path`) and `SubagentStop` (same, `requiredFields` + `agent_transcript_path`); `HOOK_EVENTS` in `meta.ts` changes in step |
-| `HookMeta` whitelist | `PreToolUse` with `tool_name` `Agent`/`Task`: keeps `run_in_background` (boolean) only; `Stop` and `SubagentStop`: keep `background_tasks` as `[{id, type, status}]` (the `description` is agent text and is dropped, AD-18) |
+| Extractors | `parseHookMeta` keeps only top-level strings, so E04 adds dedicated extractors beside it (as E02's `shareFieldsOf`): `agentCallOf` (`PreToolUse` with `tool_name` `Agent`/`Task` → `{runInBackground: boolean \| null}` from `tool_input.run_in_background`, nothing else of the input), `backgroundTasksOf` (`Stop`, `SubagentStop` → `[{id, status}]` of entries with `type: subagent`; `description` dropped, AD-18), and `isInterruptOf` (`PostToolUseFailure` → boolean; reuse E03's if it exists) |
+| Roster rows | `hookRow` gains H16 `SubagentStart` (no change to the main session) and H17 `SubagentStop` (no change, except that it clears the session's waiting state when `waitOwner` is that `agent_id`) |
 | Shim | unchanged |
 
 ### Session-host and router use (E02 AD-40, AD-44, no protocol change)
@@ -149,16 +150,16 @@ The ask is a `message` frame (host) or route `send_message` (plugin, after E02 s
 | Key | Default | Note |
 |---|---|---|
 | `watchdogEnabled` | `true` | off: subagents still shown, no silence states |
-| `watchdogSilentSec` | `360` | silent mark (spine start value: 6 min) |
-| `watchdogFlagSec` | `540` | flag, measured from silence start (spine: 9 min) |
-| `watchdogAllowSlowFlag` | `false` | must be `true` for `watchdogFlagSec` > 590 (keeps the 10 min band, AD-65) |
-| `watchdogLongRunningSec` | `3600` | informational mark (spine: 60 min) |
+| `watchdogSilentMs` | `360000` | silent mark (spine start value: 6 min) |
+| `watchdogAskMs` | `360000` | automatic ask delay, measured from silence start |
+| `watchdogFlagMs` | `540000` | flag, measured from silence start (spine: 9 min) |
+| `watchdogAllowSlowFlag` | `false` | must be `true` for `watchdogFlagMs` > 580000 (keeps the 10 min band with the 10 s tick lag, AD-65) |
+| `watchdogLongRunningMs` | `3600000` | informational mark (spine: 60 min) |
 | `watchdogCpuLifeMs` | `50` | tool CPU growth per probe tick that counts as life |
 | `watchdogAutoAsk` | `false` | OQ-E04-1; automatic ask for background subagents only |
-| `watchdogAskSec` | `360` | automatic ask delay from silence start, < `watchdogFlagSec` |
 | `watchdogAskDailyCap` | `20` | automatic asks per local day, all sessions (spine AI boundaries) |
 
-All values in seconds so the e2e runs on scaled-down values; the core reads them at start (R6) and refuses to start with `config_invalid` when `watchdogAskSec ≥ watchdogFlagSec` or the slow-flag rule fails.
+Keys follow `config.ts` (`*Ms` with the `ms` zod helper), so the e2e runs on scaled-down values. The core reads them at start (R6) and refuses to start with `config_invalid` unless `watchdogSilentMs ≤ watchdogAskMs < watchdogFlagMs` and `watchdogSilentMs < watchdogFlagMs`, and unless `watchdogFlagMs ≤ 580000` or `watchdogAllowSlowFlag` is true.
 
 ## Data schema and migrations
 
@@ -166,10 +167,10 @@ One forward-only migration per story that adds storage (`packages/core/migration
 
 | Table | Columns | Indexes |
 |---|---|---|
-| `subagents` | `session_id TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE`, `agent_id TEXT NOT NULL`, `project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE`, `agent_type TEXT NOT NULL`, `shape TEXT NOT NULL`, `parent_tool_use_id TEXT`, `state TEXT NOT NULL`, `started_at INTEGER NOT NULL`, `ended_at INTEGER`, `end_reason TEXT`, `last_sign_at INTEGER NOT NULL`, `silent_since INTEGER`, `episode_id TEXT`, `flagged_at INTEGER`, `flag_reason TEXT`, `asked_at INTEGER`, `long_running_at INTEGER`; PK `(session_id, agent_id)` | `(state)` where `state <> 'finished'` |
+| `subagents` | `session_id TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE`, `agent_id TEXT NOT NULL`, `project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE`, `agent_type TEXT NOT NULL`, `shape TEXT NOT NULL`, `parent_tool_use_id TEXT`, `state TEXT NOT NULL`, `started_at INTEGER NOT NULL`, `ended_at INTEGER`, `end_reason TEXT`, `last_sign_at INTEGER NOT NULL`, `silent_since INTEGER`, `episode_id TEXT`, `flagged_at INTEGER`, `flag_reason TEXT`, `asked_at INTEGER`, `long_running_at INTEGER`, `open_tool_use_id TEXT`, `open_tool_name TEXT`, `open_tool_started_at INTEGER` (the subagent's open tool, so CPU credit survives a restart, AD-63); PK `(session_id, agent_id)` | `(state)` where `state <> 'finished'` |
 | `watchdog_events` | `id TEXT PK` (`wdg_<ULID>`), `session_id TEXT NOT NULL`, `agent_id TEXT NOT NULL`, `episode_id TEXT`, `at INTEGER NOT NULL`, `kind TEXT NOT NULL`, `from_state TEXT`, `to_state TEXT`, `reason TEXT`, `detail_json TEXT` (codes only: tool name, `cpuActive`, channel, false-alarm flag) | `(session_id, at)`; `(episode_id)` |
 
-- **What is not stored (AD-18).** No trace text, no tool input, no `background_tasks` description, no reply to an ask. Activity and `inTool` are memory-only and rebuilt after a restart.
+- **What is not stored (AD-18).** No trace text, no tool input, no `background_tasks` description, no reply to an ask. Activity and `inTool.cpuActive` are memory-only; the open tool's id, name and start time are columns so a restart keeps crediting its CPU.
 - **Metric names added** to `metric_events` (AD-33, AD-68): `subagent.silence` (one row per silence episode), `subagent.ask` (one per ask, `origin` `auto|manual`), `subagent.false_alarm` (one per mark).
 - **Retention.** `subagents` rows of sessions that left the roster window are deleted after 30 days; `watchdog_events` and metrics 400 days.
 - **Rollback.** Restore the pre-migration backup (E01 AD-32); E01–E03 code does not read the new tables.
@@ -180,7 +181,7 @@ One forward-only migration per story that adds storage (`packages/core/migration
 
 | Module | Owns |
 |---|---|
-| `domain/watchdog` | subagent model, linking and end rules, signs of life, silence clock, state machine, ask decision, log writes; fed by the same `Signal`s after the roster reducer applied them, plus probe and file ticks |
+| `domain/watchdog` | subagent model, linking and end rules, the open tools of every agent of a watched session (for CPU attribution), signs of life, silence clock and pauses, state machine, ask decision, log writes. Wiring: the core's signal pipeline calls `watchdog.observe(signal)` after the roster reducer applied it (as it calls `Metrics.observe`); the roster forwards nothing. No `prompt_id` stale guard of the roster applies to hooks carrying an `agent_id` (a subagent's hooks carry the parent's current `prompt_id`, e04-probe bg log) |
 | `adapters/process-probe` | per-session tree CPU (E01) plus per-tool CPU since a given start time (AD-63) |
 | `adapters/transcript` | `SubagentFiles`: `meta.json` read (`toolUseId`, `requestShape`, `finished`) and trace `stat`, with fixtures per Claude Code version (AD-7) |
 | `actuators/message-router` | `origin` on `sendMessage`; ask reachability helper (AD-66) |
@@ -208,8 +209,9 @@ sequenceDiagram
 ```
 
 - **Track** only on `SubagentStart`; a `SubagentStop` or tool hook with an unknown `agent_id` is ignored (AD-15; hook-probe: plugin helper agents).
-- **Link and shape.** The pending `PreToolUse Agent` of the same session and `prompt_id` (oldest unlinked, within 2 s) gives `parentToolUseId` and `shape` from `run_in_background`; the `meta.json` read on the next tick confirms or corrects both (`toolUseId`, `requestShape`). Neither found: `shape: unknown` (treated as foreground for the ask, AD-66).
-- **End** on the first of: `SubagentStop` (`stopped`); the parent's `PostToolUse`/`PostToolUseFailure` `Agent` with the linked `tool_use_id` for a foreground subagent (`parent_returned`, or `interrupted` when `is_interrupt`); the session leaving live (`asleep`, `ended`: `session_gone`); `meta.json` `finished: true` at a reconcile (`reconciled`). A background subagent outlives its parent's `PostToolUse Agent` and stays running while the parent's `Stop` lists it.
+- **Link and shape.** The pending `PreToolUse Agent` of the same session (oldest unlinked, within 2 s) gives a provisional `parentToolUseId`, and `shape` from `agentCallOf` (`true` → background, `false` → foreground, absent → `unknown`). The `meta.json` read (at once when the file exists, else on the next tick) confirms or corrects both (`toolUseId`, `requestShape`); only a confirmed link is final.
+- **End** on the first of: `SubagentStop` (`stopped`); the parent's `PostToolUse`/`PostToolUseFailure` `Agent` with the `tool_use_id` that `meta.json` confirmed, for a subagent whose `requestShape` is `foreground` (`parent_returned`, or `interrupted` when `isInterruptOf`); the session leaving live (`asleep`, `ended`: `session_gone`); a parent `Stop` whose `backgroundTasksOf` (entries `type: subagent`) no longer lists a tracked running background subagent, or `meta.json` `finished: true` at a reconcile (`reconciled`). A provisional link never ends a subagent. A background subagent outlives its parent's `PostToolUse Agent` and stays running while the parent's `Stop` lists it.
+- **Reopen.** A hook carrying the `agent_id` of a subagent ended by anything but `SubagentStop` returns it to `running` (`endReason` cleared, log row `reopened`), so a wrong end costs one short flicker, not a lost subagent.
 
 ### Signs of life and the silence clock (AD-63, AD-64)
 
@@ -217,22 +219,24 @@ sequenceDiagram
 |---|---|---|
 | Any hook carrying its `agent_id` (`PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PermissionRequest`, `PermissionDenied`, `SubagentStart`, `SubagentStop`) | that subagent | hook ingress |
 | Trace `.jsonl` size grew since the last tick | that subagent | `SubagentFiles.stat`, every probe tick |
-| CPU of tool processes grew by ≥ `watchdogCpuLifeMs` since the last tick | every subagent of the session with an open tool | process probe: descendants of the session's CLI PID that started at or after the earliest open subagent tool's `PreToolUse` − 1 s, excluding the CLI process itself |
-| Not life | — | stream heartbeats, the parent's own hooks or replies, an ask's delivery, poll status, MCP server CPU (started before the tool) |
+| CPU of its own tool's processes grew by ≥ `watchdogCpuLifeMs` since the last tick | that subagent only | process probe and attribution below |
+| Not life | — | stream heartbeats, the parent's own hooks, tools or replies, a sibling subagent's tools, an ask's delivery, poll status, processes started before the tool (MCP servers), processes that outlive their tool |
 
-- The clock runs on the core's monotonic time. `silentSince` = last sign of life; the episode opens when `now − lastSign ≥ watchdogSilentSec`.
-- **Paused** while the subagent waits for the user (an open E03 attention request with its `agentId`, or the roster's `waitOwner` = its `agent_id`): its activity is `calling_user` and the pause ends with the answer, which is a sign of life.
-- **Restarted** at core start and on every wake reconcile (E01 wall-clock jump, AD-17): every running subagent gets `lastSign = now` and an open episode closes with outcome `reset`, so time asleep and time the hub was down never count.
+**CPU attribution.** The watchdog keeps the open tools of every agent of a watched session (main agent and subagents: `tool_use_id`, agent, wall-clock start from `PreToolUse`, end from `PostToolUse`/`PostToolUseFailure`). Each descendant process of the session's CLI (the CLI itself excluded) is given, by its start time (`ps` `etime`), to the open tool whose `PreToolUse` is the latest one at or before that start (−1 s tolerance); a child process inherits its parent process's tool. A subagent is credited only with the CPU of processes given to its own open tool; once that tool's `PostToolUse` arrives its processes credit nobody (a dev server left running is not life). Two tools of different agents starting within the same second share their processes (accepted, logged as `ambiguous_cpu`).
+
+- The clock runs on the core's monotonic time. A sign's time is when the core recorded it (hook arrival, or the tick that saw trace or CPU growth). `silentSince` = last sign; the episode opens when `now − lastSign ≥ watchdogSilentMs`.
+- **Paused** while the subagent waits for the user: the watchdog keeps its own pause per subagent, from a `PermissionRequest` with its `agent_id` (or an E03 request with its `agentId`) until a `PostToolUse`, `PostToolUseFailure` or `PermissionDenied` with that `agent_id`, its `SubagentStop`, or the E03 request's resolution, whichever is first. Its activity is `calling_user`; when the pause ends, `lastSign` = the pause end, so a long wait never turns into an instant flag. The roster's `waitOwner` is not used (one value per session, cleared by parent transitions).
+- **Restarted** at core start and on every wake reconcile (E01 wall-clock jump, AD-17): every running subagent gets `lastSign = now` and an open episode closes with outcome `reset`, so time asleep and time the hub was down never count. The open tool comes back from the `subagents` row, so its CPU keeps counting after a restart.
 
 ### State machine (AD-65)
 
 ```mermaid
 stateDiagram-v2
   [*] --> running: SubagentStart
-  running --> silent: no sign for watchdogSilentSec
+  running --> silent: no sign for watchdogSilentMs
   silent --> status_asked: automatic ask sent (watchdogAutoAsk, background only)
-  silent --> flagged_stuck: watchdogFlagSec after silence start
-  status_asked --> flagged_stuck: watchdogFlagSec after silence start
+  silent --> flagged_stuck: watchdogFlagMs after silence start
+  status_asked --> flagged_stuck: watchdogFlagMs after silence start
   silent --> running: sign of life
   status_asked --> running: sign of life
   flagged_stuck --> running: sign of life (flag cleared)
@@ -242,26 +246,32 @@ stateDiagram-v2
   flagged_stuck --> finished: end signal
 ```
 
-- Evaluated on every watchdog signal and on every probe tick (10 s), so a flag comes ≤ `watchdogFlagSec` + 10 s after silence starts (550 s with defaults, inside OKR-3 Passable).
+- Evaluated on every watchdog signal and on every probe tick (10 s). Trace and CPU signs are recorded at the tick that sees them (up to 10 s after the real activity), so a flag comes ≤ `watchdogFlagMs` + 20 s after the real last activity (≈560 s with defaults; ≤600 s for any `watchdogFlagMs` ≤ 580 000, inside OKR-3 Passable).
 - `flagReason` = `tool_no_cpu` when a tool call is open (the flag names the tool and how long it has been open), else `no_output`.
-- `longRunning` is set at `watchdogLongRunningSec` in one tool call, whatever the CPU; it never moves the state (AD-15).
+- `longRunning` is set at `watchdogLongRunningMs` in one tool call, whatever the CPU; it never moves the state (AD-15).
 - A subagent of a session that is `asleep` or `ended` is `finished` (`session_gone`), so it is never asked or flagged (INV-6).
 
 ### Status ask (AD-66)
 
-| Case | Automatic ask (`watchdogAutoAsk: true`) | Manual ask (user command) |
+| Case | Automatic ask (`watchdogAutoAsk: true`) | Manual ask (`subagents.askStatus`) |
 |---|---|---|
-| Background subagent, parent live, `steer.message` true | once per episode at `watchdogAskSec`, within `watchdogAskDailyCap` | allowed |
-| Foreground or `unknown` subagent | never, logged `ask_skipped: parent_in_subagent_call` | refused `ask_not_possible` (the message would wait until the subagent returns) |
+| Subagent not `silent` or `flagged_stuck` | never | refused `ask_not_possible` (`not_silent`) |
+| An ask (automatic or manual) already went in this episode | never | refused `ask_not_possible` (`already_asked`) |
+| Background subagent, parent live and `idle` with no open main-agent `Agent` call, `steer.message` true | once at `watchdogAskMs`, within `watchdogAskDailyCap` | allowed |
+| Background subagent, parent working (mid-turn, no open `Agent` call) | waits: sent when the parent turns `idle` before the flag, else `ask_skipped: parent_busy` | allowed (it arrives at the parent's next tool round) |
+| Parent waiting for the user, or itself inside a foreground `Agent` call | never (`parent_busy`) | refused `ask_not_possible` (`parent_busy`) |
+| Foreground or `unknown` subagent | never, logged `ask_skipped: parent_in_subagent_call` | refused `ask_not_possible` (`parent_in_subagent_call`) |
 | Parent asleep or ended | never (`session_not_live`) | refused `session_not_live` |
-| Parent with no message channel (terminal, `--bg`, plugin before story 2.5) | never (`steer.reason`) | refused with `steer.reason` |
+| Parent with no message channel (terminal, `--bg`, plugin before E02 story 5) | never (`no_message_channel`) | refused `ask_not_possible` (`no_message_channel`, `details.steerReason` = the router's reason) |
 | Daily cap reached | never (`daily_cap`) | allowed (a user command is not capped) |
+
+At most one ask per silence episode of a subagent, automatic or manual. A sent ask (either origin) moves a `silent` subagent to `status_asked`; a `flagged_stuck` one stays flagged. The automatic ask is never sent by a reconcile.
 
 The text is fixed: `agent-hub status check: your background agent <agentType> (started <HH:MM>) has shown no activity for <N> min. Check on it with your own tools and reply in one line; change nothing else.` It names nothing outside the session (AD-20). The reply is never read by the core; the ask never counts as a sign of life. The ask is written to the log (`ask_sent`, channel) and as a `subagent.ask` metric.
 
 ### Restart and wake (AD-64, AD-17)
 
-On core start the watchdog loads non-finished `subagents` rows of live sessions, re-reads their `meta.json` (`finished` → `reconciled`), drops rows of sessions that are no longer live (`session_gone`), and restarts every clock. On a wake reconcile it restarts the clocks the same way. A reconcile never asks and never flags; the first flag after a restart needs a full `watchdogFlagSec` of fresh silence. Hooks missed while the core was down (e.g. a `SubagentStart`) are not recovered: a subagent that started while the core was down is not tracked (AD-15: tracked only after `SubagentStart`).
+On core start the watchdog loads non-finished `subagents` rows of live sessions with their open tool (`open_tool_*` columns, so a CPU-busy long tool keeps its credit), rebuilds each `episode` from `watchdog_events`, re-reads their `meta.json` (`finished` → `reconciled`), drops rows of sessions that are no longer live (`session_gone`), and restarts every clock. Open main-agent tools are not persisted: after a restart, processes started before it are attributed to the subagent's open tool when it is the latest known tool at their start, so a subagent may get credit it would not get otherwise (accepted: it can delay a flag, never cause one). On a wake reconcile it restarts the clocks the same way. A reconcile never asks and never flags; the first flag after a restart needs a full `watchdogFlagMs` of fresh silence. Hooks missed while the core was down (e.g. a `SubagentStart`) are not recovered: a subagent that started while the core was down is not tracked (AD-15: tracked only after `SubagentStart`).
 
 ### Web client additions
 
@@ -276,23 +286,23 @@ On core start the watchdog loads non-finished `subagents` rows of live sessions,
 
 | Gate | What | Where |
 |---|---|---|
-| Unit | linking (both arrival orders, parallel Agent calls, no `PreToolUse`), end rules, signs of life (each source, CPU start-time filter, CLI excluded), clock pause and restart, every state transition with injected time, ask table rows, config validation | `packages/core/src/domain/watchdog/*.test.ts` |
+| Unit | linking (both arrival orders, parallel Agent calls, no `PreToolUse`, provisional link never ends, reopen), end rules, signs of life (each source, CPU attribution to the latest open tool by process start, sibling and parent tools not credited, processes outliving their tool, CLI excluded), clock pause per subagent and restart, every state transition with injected time, ask table rows, config validation | `packages/core/src/domain/watchdog/*.test.ts` |
 | Adapters | `ps` parsing with `etime`; `meta.json` and layout fixtures for 2.1.334 (foreground, background, finished) | `packages/core/test/adapters` |
 | Contract | snapshot `subagents`, log route, commands, events validate; `contract:check` additive | `packages/contract/test`, `packages/core/test/api` |
 | Web | tree, marks and actions from fixtures; agent type rendered as text | `packages/web/src/**` |
 | End-to-end | script below | `e2e/src/run-e04.ts` (called from `npm run e2e`) |
 
-**Scripted end-to-end** (`npm run e2e`, this Mac, `sandbox/e2e/` only, haiku, scaled config `watchdogSilentSec 15`, `watchdogAskSec 20`, `watchdogFlagSec 30`, `watchdogLongRunningSec 40`, `watchdogAutoAsk true`, ≤ about 8 short turns):
+**Scripted end-to-end** (`npm run e2e`, this Mac, `sandbox/e2e/` only, haiku, scaled config `watchdogSilentMs 15000`, `watchdogAskMs 20000`, `watchdogFlagMs 30000`, `watchdogLongRunningMs 40000`, `watchdogAutoAsk true`, ≤ about 8 short turns):
 
 1. **Tree.** A harness session starts a foreground subagent that runs `sleep 60`: the subagent appears ≤5 s after `SubagentStart` with `shape foreground` and the linked `parentToolUseId`.
 2. **Silence and flag.** The same subagent turns `silent` at 15 s and `flagged_stuck` (`tool_no_cpu`, Bash) ≤40 s after its last sign; no ask was sent (`ask_skipped: parent_in_subagent_call`); the subagent finishes and shows `finished`.
 3. **Long legitimate work.** A subagent runs a 60 s CPU-busy command: never `silent`, `longRunning` at 40 s, no flag.
-4. **Automatic ask.** A hub-launched agent (E02) starts a background subagent running `sleep 60`: exactly one ask reaches the parent at 20 s (host channel), the state is `status_asked`, the flag follows at 30 s; a cap of 1 stops a second ask in a second episode.
-5. **Restart.** The dev core is killed and restarted while a subagent is silent: the tree is restored, no ask and no flag within the first `watchdogFlagSec`.
+4. **Automatic ask.** With `watchdogAskDailyCap 1`, a hub-launched agent (E02) starts a background subagent running `sleep 25; echo x; sleep 60` and ends its turn: in the first silence exactly one ask reaches the idle parent at 20 s (host channel) and the state is `status_asked`; the `echo` ends the episode; in the second silence `ask_skipped: daily_cap` is logged and the flag follows at 30 s.
+5. **Restart.** The dev core is killed and restarted twice: once while a subagent is silent (the tree is restored, no ask and no flag within the first `watchdogFlagMs`), once while a subagent runs a 60 s CPU-busy tool (it keeps `inTool` and is never flagged).
 6. **False alarm and metrics.** A flag is marked "not stuck"; the weekly read shows the episode, the flag latency, one false alarm and the working-day count.
 7. **Doctor.** E04 checks pass; `--fixture` with a renamed `agent_id` in `SubagentStart` reports drift.
 
-**Manual acceptance** (the user, once): with `agent-hub install` re-run, a PhpStorm session in agent-hub's own repo starts a subagent; the hub shows it under the session ≤5 s, shows it finished; with `watchdogSilentSec`/`watchdogFlagSec` lowered for the check, a subagent asked to run `sleep 300` is flagged and the "Not stuck" mark is recorded.
+**Manual acceptance** (the user, once): with `agent-hub install` re-run, a PhpStorm session in agent-hub's own repo starts a subagent; the hub shows it under the session ≤5 s, shows it finished; with `watchdogSilentMs`/`watchdogFlagMs` lowered for the check, a subagent asked to run `sleep 300` is flagged and the "Not stuck" mark is recorded.
 
 ## AI and probabilistic boundaries
 
@@ -310,40 +320,40 @@ The hub runs no model. E04 adds the only message the hub may send without a user
 ### AD-61 — Subagents live in `domain/watchdog`, tracked from `SubagentStart`, linked through the parent's Agent call
 - **Binds:** E04, E05
 - **Prevents:** helper agents in the tree; subagent tools moving the main session's activity; two modules owning subagent state.
-- **Rule:** `domain/watchdog` owns the subagent model; the roster reducer keeps ignoring subagent tool hooks for the main session (row H8 stays) and forwards them. A subagent exists only after `SubagentStart` and is keyed `(sessionId, agentId)`. `parentToolUseId` and `shape` come from the pending `PreToolUse Agent` (same session and `prompt_id`, oldest unlinked within 2 s) and are confirmed from `meta.json` (`toolUseId`, `requestShape`) read only by `adapters/transcript`.
+- **Rule:** `domain/watchdog` owns the subagent model. The roster reducer keeps ignoring subagent tool hooks for the main session (row H8 stays; H16 and H17 are no-ops except that `SubagentStop` clears a wait owned by that `agent_id`); the core's signal pipeline then hands every signal to `watchdog.observe` (the roster forwards nothing). No roster `prompt_id` stale guard applies to hooks carrying an `agent_id`. A subagent exists only after `SubagentStart` and is keyed `(sessionId, agentId)`. A provisional `parentToolUseId` and `shape` come from the pending `PreToolUse Agent` (oldest unlinked within 2 s; `run_in_background` absent → `unknown`) and are final only once confirmed from `meta.json` (`toolUseId`, `requestShape`), read only by `adapters/transcript`.
 - **Why:** `SubagentStart` carries no `tool_use_id` (e04-probe 1); `meta.json` does.
 
 ### AD-62 — A subagent ends on the first end signal
 - **Binds:** E04, E05
 - **Prevents:** subagents shown running forever after a missed `SubagentStop`; background subagents closed when their parent's `Agent` call returns.
-- **Rule:** End signals in order of arrival: `SubagentStop`; parent `PostToolUse`/`PostToolUseFailure` `Agent` with the linked `tool_use_id`, for foreground only; the session no longer live; `meta.json` `finished: true` at a reconcile. A background subagent stays running while every parent `Stop` lists it in `background_tasks`; a parent `Stop` that omits a tracked running background subagent ends it (`reconciled`).
+- **Rule:** End signals in order of arrival: `SubagentStop`; parent `PostToolUse`/`PostToolUseFailure` `Agent` with the `tool_use_id` `meta.json` confirmed, for a confirmed foreground subagent only; the session no longer live; `meta.json` `finished: true` at a reconcile. A background subagent stays running while every parent `Stop` lists it in `background_tasks` (entries `type: subagent`); a parent `Stop` that omits a tracked running background subagent ends it (`reconciled`). A later hook with the `agent_id` of a subagent ended other than by `SubagentStop` reopens it.
 
 ### AD-63 — Three signs of life, CPU filtered by start time
 - **Binds:** E04
 - **Prevents:** a long tool with CPU flagged as stuck (PRD: a 40-minute import); MCP servers and the CLI's own housekeeping hiding a stuck tool; a new process for sampling.
-- **Rule:** Life = a hook with the subagent's `agent_id`, growth of its trace file, or growth ≥ `watchdogCpuLifeMs` per tick of the CPU of the session CLI's descendants that started at or after the earliest open subagent tool's `PreToolUse` − 1 s (the CLI excluded). CPU counts for every subagent of that session with an open tool (no per-process attribution). Sampling uses the existing 10 s `ps` call plus `etime`; trace growth is one `stat` per running subagent per tick.
+- **Rule:** Life = a hook with the subagent's `agent_id`, growth of its trace file, or growth ≥ `watchdogCpuLifeMs` per tick of the CPU of processes attributed to its own open tool. Each descendant of the session's CLI (the CLI excluded) is attributed by its start time to the open tool, of any agent of the session, whose `PreToolUse` is the latest at or before that start (−1 s), children inheriting their parent's tool; processes of a closed tool credit nobody. Sampling uses the existing 10 s `ps` call plus `etime`; trace growth is one `stat` per running subagent per tick.
 - **Why:** trace files do not grow during a tool call and `sleep`-like waits use no CPU (e04-probe 5, 6).
 
 ### AD-64 — The silence clock is monotonic, pauses for the user and restarts on start and wake
 - **Binds:** E04
 - **Prevents:** flags caused by Mac sleep, a hub restart or a subagent waiting on a permission prompt.
-- **Rule:** Silence is measured on the core's monotonic clock from the last sign of life. An open attention request (E03) with the subagent's `agentId`, or `waitOwner` = its `agent_id`, pauses it. Core start and every wake reconcile set every running subagent's last sign to now and close any open episode with outcome `reset`.
+- **Rule:** Silence is measured on the core's monotonic clock from the last sign of life, a sign's time being when the core recorded it. The watchdog keeps its own pause per subagent, from a `PermissionRequest` with its `agent_id` (or an E03 request with its `agentId`) to the first `PostToolUse`, `PostToolUseFailure` or `PermissionDenied` with that `agent_id`, its `SubagentStop`, or the E03 request's resolution; at the pause end `lastSign` = the pause end. The roster's `waitOwner` is not used. Core start and every wake reconcile set every running subagent's last sign to now and close any open episode with outcome `reset`.
 
 ### AD-65 — States and thresholds keep the flag inside 10 minutes
 - **Binds:** E04, E05
 - **Prevents:** a configuration that cannot meet OKR-3 Passable; a stuck flag by elapsed time alone.
-- **Rule:** States `running → silent → status_asked → flagged_stuck | running`, and `finished` (spine AD-15); `inTool` and `longRunning` are fields, not states. Defaults `watchdogSilentSec 360`, `watchdogAskSec 360`, `watchdogFlagSec 540`, `watchdogLongRunningSec 3600`, all measured from silence start except the long-running mark. Evaluation on every signal and every 10 s tick. The core refuses `watchdogAskSec ≥ watchdogFlagSec`, and `watchdogFlagSec > 590` unless `watchdogAllowSlowFlag` is true. Thresholds are tuned by the user (OQ-4).
+- **Rule:** States `running → silent → status_asked → flagged_stuck | running`, and `finished` (spine AD-15); `inTool` and `longRunning` are fields, not states. Defaults `watchdogSilentMs 360000`, `watchdogAskMs 360000`, `watchdogFlagMs 540000`, `watchdogLongRunningMs 3600000`, all measured from silence start except the long-running mark. Evaluation on every signal and every 10 s tick. The core refuses a config unless `watchdogSilentMs ≤ watchdogAskMs < watchdogFlagMs` and `watchdogSilentMs < watchdogFlagMs`, and refuses `watchdogFlagMs > 580000` unless `watchdogAllowSlowFlag` is true (580 s plus up to 20 s of detection lag stays within 10 min). Thresholds are tuned by the user (OQ-4).
 
 ### AD-66 — The status ask goes only where it can arrive, and is off by default
 - **Binds:** E04, E02 (router), E06 (manual ask from the phone)
 - **Prevents:** messages to asleep agents (INV-6); an ask that waits inside a foreground parent and lands after the subagent returned; spending the user's tokens on answers from memory.
-- **Rule:** The automatic ask runs only when `watchdogAutoAsk` is true (default false, OQ-E04-1), only for a background subagent whose parent is live, not asleep and has `steer.message`, once per episode at `watchdogAskSec`, within `watchdogAskDailyCap`, and never during a reconcile. The manual ask (`subagents.askStatus`) follows the same reach rules without the cap. Foreground and `unknown` subagents are never asked; the reason is logged. Both go through `actuators/message-router` with fixed text and `origin: watchdog`; the reply is never read; an ask is not a sign of life.
+- **Rule:** The automatic ask runs only when `watchdogAutoAsk` is true (default false, OQ-E04-1), only for a background subagent whose parent is live, not asleep, has `steer.message`, and is `idle` with no open main-agent `Agent` call, at most once per silence episode at or after `watchdogAskMs` and before the flag, within `watchdogAskDailyCap`, and never during a reconcile. The manual ask (`subagents.askStatus`) needs a `silent` or `flagged_stuck` background subagent and a parent that is not waiting for the user and not inside a foreground `Agent` call; it is not capped per day but shares the one-ask-per-episode limit. Refusals are `ask_not_possible` with an `AskReason`. Foreground and `unknown` subagents are never asked; the reason is logged. Both go through `actuators/message-router` with fixed text and `origin: watchdog`; the reply is never read; an ask is not a sign of life.
 - **Why:** e04-probe 9–11: no channel reaches a subagent inside a tool or model call, and a parent in a foreground `Agent` call receives messages only after it returns.
 
 ### AD-67 — The watchdog log holds transitions and codes only; the user's false-alarm mark is part of it
 - **Binds:** E04
 - **Prevents:** trace content in the store (AD-18); flags nobody can audit.
-- **Rule:** Every transition and decision is one `watchdog_events` row: `tracked`, `silence_start`, `ask_sent`, `ask_skipped`, `flagged`, `cleared`, `reset`, `long_running`, `finished`, `false_alarm`, `false_alarm_undone`, with times, states, reason codes and the tool name. The user marks a flagged episode false (or undoes it) by command; nothing else changes the mark.
+- **Rule:** Every transition and decision is one `watchdog_events` row: `tracked`, `silence_start`, `ask_sent`, `ask_skipped`, `flagged`, `cleared`, `reset`, `long_running`, `finished`, `reopened`, `false_alarm`, `false_alarm_undone`, with times, states, reason codes and the tool name. The user marks a flagged episode false (or undoes it) by command; nothing else changes the mark.
 
 ### AD-68 — Episodes are the OKR-3 source
 - **Binds:** E04
@@ -370,7 +380,7 @@ No new dependencies.
 
 | Deferred row | Settled |
 |---|---|
-| Watchdog thresholds (start values ask 6 min, flag 9 min, long-running 60 min) | Kept as defaults in seconds (`watchdogSilentSec 360`, `watchdogAskSec 360`, `watchdogFlagSec 540`, `watchdogLongRunningSec 3600`), guarded to the 10 min band (AD-65); the user tunes them (OQ-4) |
+| Watchdog thresholds (start values ask 6 min, flag 9 min, long-running 60 min) | Kept as defaults (`watchdogSilentMs 360000`, `watchdogAskMs 360000`, `watchdogFlagMs 540000`, `watchdogLongRunningMs 3600000`), guarded to the 10 min band (AD-65); the user tunes them (OQ-4) |
 | Status ask wording, and whether a parent blocked inside a subagent call can be asked | A parent inside a foreground `Agent` call cannot be asked (the message waits until the subagent returns); only a background subagent's parent can, with the fixed text of AD-66; automatic ask off by default pending OQ-E04-1 |
 
 **Spine updates to register** (a headless run does not edit the parent; the architect or PO applies them):
@@ -383,8 +393,8 @@ No new dependencies.
 
 **E01–E03 impacts** (additive, owned by E04 stories):
 
-- E01 AD-27: `events.json` gains `SubagentStart`, `SubagentStop`; whitelist gains `run_in_background` (Agent `PreToolUse` only) and `background_tasks` ids/status.
-- E01 AD-25: row H8 stays (subagent tools never touch the main session); a forward of subagent signals to `domain/watchdog` after the reducer.
+- E01 AD-27: `events.json` gains `SubagentStart`, `SubagentStop`; the ingress gains the extractors `agentCallOf`, `backgroundTasksOf` and `isInterruptOf` beside `parseHookMeta`.
+- E01 AD-25: row H8 stays (subagent tools never touch the main session); rows H16 (`SubagentStart`, no-op) and H17 (`SubagentStop`, clears a wait owned by that `agent_id`); the signal pipeline calls `watchdog.observe` after the reducer.
 - E01 process probe: `etime` column and per-tool CPU read.
 - E01 contract: `Snapshot.subagents`, `Session.subagentCounts`, `WeeklyMetrics.watchdog`.
 - E02 AD-40: `origin` on `sendMessage` (`user` default); the router table is unchanged.
@@ -412,12 +422,12 @@ S1 → S2 → S3 → S4 share `domain/watchdog`, so they form one serial lane.
 
 - **OQ-E04-1 — Keep an automatic status ask?** (user; revisits the 2026-12-01 decision "ask before it flags"). The spike showed an ask cannot reach a stuck subagent or a parent blocked in a foreground subagent call; a background subagent's parent answers at once but from memory, at the cost of a turn of the user's tokens. Options: (a) automatic ask off by default, manual "Ask for status" on a silent or flagged background subagent, automatic ask switchable in config (recommended, built either way); (b) automatic ask on by default for background subagents; (c) no ask at all, flag only. Until answered the build uses (a).
 - **OQ-4 — Thresholds and the false-alarm cap** (user, from practice). Start values: silent 6 min, flag 9 min, long-running 60 min, automatic ask at 6 min and 20 a day when on. Recommendation: keep them for the first week, read flag latency and false alarms per working day at epic closure, then set the cap and lower the flag towards OKR-3 Good (5 min) if false alarms stay rare.
-- **OQ-E04-2 — Tools whose work runs outside the session's process tree** (S2 manual check). A database import through Docker or a remote server shows no CPU in the tree and looks like `sleep`; it will be flagged `tool_no_cpu` after `watchdogFlagSec`. The flag names the tool and its open time and the user can mark it false; if this is common in the user's projects, a per-project "quiet tool" list (tool name or command prefix) is the follow-up.
+- **OQ-E04-2 — Tools whose work runs outside the session's process tree** (S2 manual check). A database import through Docker or a remote server shows no CPU in the tree and looks like `sleep`; it will be flagged `tool_no_cpu` after `watchdogFlagMs`. The flag names the tool and its open time and the user can mark it false; if this is common in the user's projects, a per-project "quiet tool" list (tool name or command prefix) is the follow-up.
 
 ## Assumptions
 
 - [ASSUMPTION: plugin and terminal sessions fire `SubagentStart`/`SubagentStop` and write the same trace layout as the spike's stream-json sessions (the hook probe saw both events in plugin sessions)]
-- [ASSUMPTION: crediting tool CPU to every subagent of a session with an open tool is acceptable: parallel subagents are rare and the error only delays a flag]
+- [ASSUMPTION: two tools of different agents of one session rarely start within the same second; when they do, their processes credit both (logged `ambiguous_cpu`)]
 - [ASSUMPTION: nested subagents (`spawnDepth` > 1) emit `SubagentStart` with the parent session's `session_id` and are shown flat under the session]
-- [ASSUMPTION: a model call without output longer than `watchdogSilentSec` is rare enough that `no_output` flags are mostly real (API retry loops, hangs)]
+- [ASSUMPTION: a model call without output longer than `watchdogSilentMs` is rare enough that `no_output` flags are mostly real (API retry loops, hangs)]
 - [ASSUMPTION: subagents that started while the core was down are not tracked until their session's next `SubagentStart`; no backfill from `listSubagents`]
