@@ -104,7 +104,7 @@ describe("criterion 9: nothing in client projects", { timeout: 240_000 }, () => 
   it("install, hooked sessions and uninstall leave git status of each project unchanged", async () => {
     const statusBefore = repos.map((repo) => git(repo, ["status", "--porcelain"]));
     const filesBefore = repos.map(worktreeFiles);
-    const offset = await freeInstallOffset(1650, 1699);
+    const offset = await freeInstallOffset();
     const ctx = testContext(t, offset);
     const apiPort = BASE_API + offset;
 
