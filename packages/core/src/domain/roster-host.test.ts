@@ -3,6 +3,8 @@
  * drive state for hub-held sessions, `steer` follows the link, poll rows never give a hosted
  * session an origin or title, and shuffled hook/host interleavings end in the same state.
  */
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { Session } from "@agent-hub/contract";
 import type { ReadyFrame } from "@agent-hub/contract/host";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -125,12 +127,13 @@ const state = (
 const turn = (
   phase: "started" | "ended",
   resultSubtype: string | null = null,
+  isError: boolean | null = null,
 ): HostSignalFrame => ({
   t: "turn",
   phase,
   at: ISO,
   resultSubtype,
-  isError: null,
+  isError,
   numTurns: null,
 });
 
@@ -408,5 +411,101 @@ describe("roster: session host rows", () => {
         openTools: 0,
       }),
     ]);
+  });
+});
+
+/** The recorded interrupt (OQ-E02-1): the turn the hub interrupted ends with this subtype. */
+const INTERRUPT_FIXTURE = JSON.parse(
+  readFileSync(
+    fileURLToPath(
+      new URL("../../fixtures/claude-2.1.333/host/interrupt-while-pending.json", import.meta.url),
+    ),
+    "utf8",
+  ),
+) as { turnResultSubtype: string; idleAfterMs: number };
+
+describe("roster: rows A2/A3 for host sessions (AD-58)", () => {
+  let h: ReturnType<typeof setup>;
+  beforeEach(() => {
+    h = setup();
+    h.host(ready());
+    h.host(turn("started"));
+  });
+
+  it("A2: a turn ended with an error sets alert turn_error with alertAt; session.updated, no attention", () => {
+    const changes = h.host(turn("ended", "error_max_turns", true));
+    expect(h.record()).toMatchObject({ state: "idle", alert: "turn_error", alertAt: h.clock.wall });
+    expect(changes.map((c) => c.kind)).toEqual(["session"]);
+    const [change] = sessionEvents(changes);
+    expect(change?.event).toBe("updated");
+    expect(Session.parse(change?.session)).toMatchObject({
+      alert: "turn_error",
+      alertAt: new Date(h.clock.wall).toISOString(),
+      attentionCount: 0,
+    });
+  });
+
+  it("A2: an error_during_execution end without a hub interrupt is an error", () => {
+    h.host(turn("ended", INTERRUPT_FIXTURE.turnResultSubtype, true));
+    expect(h.wire().alert).toBe("turn_error");
+  });
+
+  it("A2: success, a null isError and an interrupted subtype set no alert", () => {
+    h.host(turn("ended", "success", false));
+    h.host(turn("started"));
+    h.host(turn("ended", "error_max_turns", null));
+    h.host(turn("started"));
+    h.host(turn("ended", "interrupted", true));
+    expect(h.wire()).toMatchObject({ alert: null, alertAt: null });
+  });
+
+  it("A2: the recorded interrupt after expectInterrupt sets no alert, and the guard lasts one turn", () => {
+    expect(INTERRUPT_FIXTURE.turnResultSubtype).toBe("error_during_execution");
+    h.roster.expectInterrupt(S1);
+    const changes = h.host(turn("ended", INTERRUPT_FIXTURE.turnResultSubtype, true));
+    expect(h.wire()).toMatchObject({ state: "idle", alert: null, alertAt: null });
+    expect(sessionEvents(changes).every((c) => c.session.alert === null)).toBe(true);
+    expect(h.roster.entry(S1)?.hubInterrupt).toBe(false);
+    // The next turn's error is an error again.
+    h.host(turn("started"));
+    h.host(turn("ended", INTERRUPT_FIXTURE.turnResultSubtype, true));
+    expect(h.wire().alert).toBe("turn_error");
+  });
+
+  it("A2: the hub interrupt guard covers only error_during_execution", () => {
+    h.roster.expectInterrupt(S1);
+    h.host(turn("ended", "error_max_turns", true));
+    expect(h.wire().alert).toBe("turn_error");
+  });
+
+  it("A2: expectInterrupt emits no change and a turn start clears the guard", () => {
+    h.roster.expectInterrupt(S1);
+    expect(h.roster.entry(S1)?.hubInterrupt).toBe(true);
+    h.host(turn("started"));
+    expect(h.roster.entry(S1)?.hubInterrupt).toBe(false);
+    h.host(turn("ended", INTERRUPT_FIXTURE.turnResultSubtype, true));
+    expect(h.wire().alert).toBe("turn_error");
+    h.roster.expectInterrupt("unknown-session"); // no entry: nothing happens
+  });
+
+  it("A2: not for a session no host holds", () => {
+    const other = setup();
+    other.hook("SessionStart");
+    other.host(turn("ended", "error_max_turns", true));
+    expect(other.record()).toMatchObject({ alert: null, alertAt: null });
+  });
+
+  it("A3: a host turn start clears the alert (session.updated)", () => {
+    h.host(turn("ended", "error_max_turns", true));
+    const changes = sessionEvents(h.host(turn("started")));
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.session).toMatchObject({ alert: null, alertAt: null, state: "working" });
+    expect(h.record()).toMatchObject({ alert: null, alertAt: null });
+  });
+
+  it("A3: a UserPromptSubmit on a host session clears the alert too", () => {
+    h.host(turn("ended", "error_max_turns", true));
+    h.hook("UserPromptSubmit", { prompt_id: "p2" });
+    expect(h.wire()).toMatchObject({ alert: null, alertAt: null });
   });
 });

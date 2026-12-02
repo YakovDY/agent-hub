@@ -1,8 +1,9 @@
 import type { AuthTokenResponse, Device } from "@agent-hub/contract";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, NetworkError } from "../api/client.ts";
+import { DesktopNotifier } from "../notify/desktop.ts";
 import type { DeviceRecord, DeviceStore } from "./device-store.ts";
-import { Session, type SessionDeps } from "./session.ts";
+import { NotPairedError, Session, type SessionDeps } from "./session.ts";
 
 const DEVICE: Device = {
   deviceId: "dev_01J9Z3K5V7X8Y9Z0A1B2C3D4E5",
@@ -164,5 +165,101 @@ describe("session", () => {
     await second.start();
     expect(second.getState()).toEqual({ status: "offline", deviceName: DEVICE.name });
     expect(store.record).not.toBeNull();
+  });
+
+  it("keeps the desktop notifications choice in the record across a reload (E03 AD-57)", async () => {
+    const { session, store, api } = setup();
+    await session.pair("c", "n");
+    expect(store.record?.notify).toBeUndefined();
+    expect(session.notifyEnabled()).toBe(false); // absent = off
+    const keyPair = store.record?.keyPair;
+    await session.setNotify(true);
+    expect(store.record).toMatchObject({ deviceId: DEVICE.deviceId, notify: true });
+    expect(store.record?.keyPair).toBe(keyPair);
+    expect(session.notifyEnabled()).toBe(true);
+    const reload = async () => {
+      const next = new Session({
+        store,
+        api: api as unknown as SessionDeps["api"],
+        subtle: globalThis.crypto.subtle,
+        now: Date.now,
+      });
+      await next.start();
+      return next;
+    };
+    const reloaded = await reload();
+    expect(reloaded.notifyEnabled()).toBe(true);
+    await reloaded.setNotify(false);
+    expect((await reload()).notifyEnabled()).toBe(false);
+    expect(store.record?.notify).toBe(false);
+  });
+
+  it("turned off in another window: this window's notifier shows nothing more (criterion 4)", async () => {
+    const { session, store, api } = setup();
+    await session.pair("c", "n");
+    await session.setNotify(true);
+    const other = new Session({
+      store,
+      api: api as unknown as SessionDeps["api"],
+      subtle: globalThis.crypto.subtle,
+      now: Date.now,
+    });
+    await other.start();
+    const shown: string[] = [];
+    const notifier = new DesktopNotifier({
+      enabled: () => session.notifyStored(),
+      permission: () => "granted",
+      focused: () => false,
+      registration: async () => ({
+        showNotification: async (_title: string, options: NotificationOptions = {}) => {
+          shown.push(options.tag ?? "");
+        },
+        getNotifications: async () => [],
+      }),
+      projectName: () => null,
+    });
+    const opened = (id: string, seq: number) =>
+      notifier.handle({
+        epoch: "ep_01J9Z3K5V7X8Y9Z0A1B2C3D4E5",
+        seq,
+        type: "attention.opened",
+        at: "2026-12-01T10:00:00.000Z",
+        data: {
+          attention: {
+            id,
+            sessionId: "s1",
+            projectId: "prj_1",
+            agentId: null,
+            kind: "permission",
+            toolName: "Bash",
+            toolUseId: null,
+            state: "open",
+            channel: "host",
+            answerable: true,
+            answerAt: null,
+            openedAt: "2026-12-01T10:00:00.000Z",
+            resolvedAt: null,
+            resolvedBy: null,
+            decision: null,
+            deviceName: null,
+          },
+        },
+      });
+    await opened("att_01J9Z3K5V7X8Y9Z0A1B2C3D4E5", 1);
+    await other.setNotify(false);
+    expect(session.notifyEnabled()).toBe(true); // this window's record is stale…
+    await opened("att_01J9Z3K5V7X8Y9Z0A1B2C3D4E6", 2);
+    expect(shown).toEqual(["att_01J9Z3K5V7X8Y9Z0A1B2C3D4E5"]); // …but the store decides
+  });
+
+  it("leaves the choice unchanged when saving it fails, and refuses without a record", async () => {
+    const { session, store } = setup();
+    await expect(session.setNotify(true)).rejects.toBeInstanceOf(NotPairedError);
+    await session.pair("c", "n");
+    store.save = async () => {
+      throw new Error("IndexedDB unavailable");
+    };
+    await expect(session.setNotify(true)).rejects.toThrow("IndexedDB unavailable");
+    expect(session.notifyEnabled()).toBe(false);
   });
 });

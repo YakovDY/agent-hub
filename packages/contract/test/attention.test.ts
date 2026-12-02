@@ -11,6 +11,7 @@ import {
   ErrorCodes,
   EventTypes,
   Session,
+  SessionAlert,
   Snapshot,
   v1Schemas,
 } from "../src/index.ts";
@@ -111,6 +112,18 @@ describe("attention schemas", () => {
     expect(Object.keys(Snapshot.shape)).toContain("attention");
     expect(Object.keys(Session.shape)).toContain("attentionCount");
     expect(Session.shape.attentionCount.safeParse(-1).success).toBe(false);
+  });
+
+  it("adds alert and alertAt to the session, alert an open enum (AD-58)", () => {
+    expect(SessionAlert.turnError).toBe("turn_error");
+    const alertOf = Session.pick({ alert: true, alertAt: true });
+    expect(alertOf.parse({ alert: "turn_error", alertAt: T })).toEqual({
+      alert: "turn_error",
+      alertAt: T,
+    });
+    expect(alertOf.safeParse({ alert: "some_future_alert", alertAt: T }).success).toBe(true);
+    expect(alertOf.safeParse({ alert: null, alertAt: null }).success).toBe(true);
+    expect(alertOf.safeParse({ alert: "turn_error" }).success).toBe(false);
   });
 
   it("registers every new schema for schema/v1.json", () => {

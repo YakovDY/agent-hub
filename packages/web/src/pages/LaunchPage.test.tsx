@@ -37,6 +37,8 @@ function session(extra: Partial<Session> = {}): Session {
     steer: { message: true, interrupt: false, continue: false, stop: true, reason: null },
     warning: null,
     attentionCount: 0,
+    alert: null,
+    alertAt: null,
     ...extra,
   };
 }

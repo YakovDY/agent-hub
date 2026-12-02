@@ -35,6 +35,12 @@ export const Activity = z.object({
 });
 export type Activity = z.infer<typeof Activity>;
 
+/**
+ * `Session.alert` values (AD-58; open enum, clients ignore values they do not know):
+ * `turn_error` — the last turn of the main agent ended in an error other than an interrupt.
+ */
+export const SessionAlert = Object.freeze({ turnError: "turn_error" } as const);
+
 /** A roster session (AD-3: the Claude Code `sessionId` is the identity). */
 export const Session = z.object({
   sessionId: z.string(),
@@ -67,6 +73,13 @@ export const Session = z.object({
   warning: z.string().nullable(),
   /** Open attention requests of the session (E03); `session.updated` fires when it changes. */
   attentionCount: z.number().int().min(0),
+  /**
+   * A mark on the session, not a request (AD-58): `turn_error` (open enum, see `SessionAlert`)
+   * or null; cleared at the next turn start. `session.updated` fires when it changes.
+   */
+  alert: z.string().nullable(),
+  /** When `alert` was set; null with it. */
+  alertAt: Time.nullable(),
 });
 export type Session = z.infer<typeof Session>;
 

@@ -548,6 +548,22 @@ select {
   text-decoration: none;
 }
 
+/* E03 AD-58: the last turn ended in an error (weaker than the attention mark). */
+.alert-dot {
+  display: inline-block;
+  width: 0.5em;
+  height: 0.5em;
+  border-radius: 50%;
+  background: var(--error);
+  vertical-align: middle;
+}
+
+.notify-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .attention-list {
   list-style: none;
   padding: 0;

@@ -150,6 +150,8 @@ export function registerSteerCommands(
     async run(body) {
       const target = hostFor("interrupt", body.commandId, body.sessionId);
       if (!target.ok) return target.outcome;
+      // Before the command: the turn's end can follow the interrupt within milliseconds (A2).
+      roster.expectInterrupt(body.sessionId);
       const result = await target.link.command({ t: "interrupt" });
       if (result.kind === "failed") return channelFailed(body.commandId);
       if (!result.ack.ok) {
@@ -173,7 +175,9 @@ export function registerSteerCommands(
     async run(body) {
       const target = hostFor("stop", body.commandId, body.sessionId);
       if (!target.ok) return target.outcome;
-      const result = await target.link.command({ t: "stop", interrupt: body.interrupt ?? true });
+      const interrupt = body.interrupt ?? true;
+      if (interrupt) roster.expectInterrupt(body.sessionId); // A2, as for `sessions.interrupt`
+      const result = await target.link.command({ t: "stop", interrupt });
       if (result.kind === "failed") return channelFailed(body.commandId);
       if (!result.ack.ok) return channelError(body.commandId);
       return accepted(body.commandId, {});

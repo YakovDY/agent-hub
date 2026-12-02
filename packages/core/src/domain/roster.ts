@@ -17,6 +17,7 @@ import {
   type Holder,
   type Origin,
   type Session,
+  SessionAlert,
   type SessionState,
   toTime,
 } from "@agent-hub/contract";
@@ -51,6 +52,9 @@ const STATUS_LOG_MAX = 32;
 export const CLOSED_TOOL_IDS_MAX = 256;
 /** `waitOwner` of a wait set by the main agent's hook. */
 export const MAIN_AGENT = "main";
+
+/** `Session.alert` set by rows A1 and A2 (AD-58). */
+const TURN_ERROR = SessionAlert.turnError;
 
 /** `endReason` values that make a gone session `ended` rather than `asleep`. */
 const ENDED_REASONS: ReadonlySet<EndReason> = new Set(["clear", "logout", "prompt_input_exit"]);
@@ -130,6 +134,12 @@ export interface RosterEntry {
   waitOwner: string | null;
   /** `prompt_id` of the last `Stop`/`StopFailure` (H6/H7 guard against late hooks). */
   lastStoppedPromptId: string | null;
+  /**
+   * The hub sent `interrupt` (or `stop {interrupt}`) to the session's host since its last turn
+   * started (memory only): an `error_during_execution` end is then the interrupt, not an
+   * error (row A2 guard).
+   */
+  hubInterrupt: boolean;
 }
 
 export type Change =
@@ -276,6 +286,16 @@ export class Roster {
       this.entries.set(record.sessionId, newEntry({ ...record, holder }));
     }
     this.lastSweepWall = now;
+  }
+
+  /**
+   * The hub is about to send `interrupt` (or `stop {interrupt}`) to the session's host: the
+   * turn end that follows is not an error (row A2 guard). Call before the command is sent, the
+   * result frame can follow within milliseconds. No change is emitted.
+   */
+  expectInterrupt(sessionId: string): void {
+    const entry = this.entries.get(sessionId);
+    if (entry) entry.hubInterrupt = true;
   }
 
   /** The entry of a session (tests seed the fields later stories set). */
@@ -735,8 +755,18 @@ export class Roster {
           // HL3: an interrupted turn sends no Stop or PostToolUse; the host's result ends it.
           entry.openTools.clear();
           this.setState(entry, "idle", null, now);
-        } else if (entry.record.state !== "waiting") {
-          this.setState(entry, "working", null, now);
+          // A2: an error end other than an interrupt marks the session; the hub's own
+          // interrupt ends the turn with `error_during_execution`.
+          const interrupted =
+            frame.resultSubtype === "interrupted" ||
+            (entry.hubInterrupt && frame.resultSubtype === "error_during_execution");
+          if (frame.isError === true && !interrupted) this.setAlert(entry, TURN_ERROR, now);
+          entry.hubInterrupt = false;
+        } else {
+          // A3: a new turn clears the mark and the interrupt guard.
+          this.setAlert(entry, null, now);
+          entry.hubInterrupt = false;
+          if (entry.record.state !== "waiting") this.setState(entry, "working", null, now);
         }
         entry.lastStateHookMono = at.mono;
         entry.record.lastActivityAt = now;
@@ -880,6 +910,8 @@ export class Roster {
       startedAt: null,
       lastActivityAt: now,
       lastHookAt: null,
+      alert: null,
+      alertAt: null,
       updatedAt: now,
     };
     const entry = newEntry(record);
@@ -978,6 +1010,7 @@ export class Roster {
         if (!main || stalePrompt) return false;
         entry.openTools.clear();
         this.setState(entry, "working", null, now);
+        this.setAlert(entry, null, now); // A3
         return false;
       case "PreToolUse": {
         if (!main) return false; // H8: subagent tools arrive with E04
@@ -1038,6 +1071,8 @@ export class Roster {
         if (meta.prompt_id !== undefined) entry.lastStoppedPromptId = meta.prompt_id;
         entry.openTools.clear();
         this.setState(entry, "idle", null, now);
+        // A1: hooks do not fire on interrupted turns, so a StopFailure is an error end.
+        if (signal.event === "StopFailure") this.setAlert(entry, TURN_ERROR, now);
         return false;
       case "SessionEnd": // H15
         this.endProcess(entry, signal);
@@ -1103,6 +1138,8 @@ export class Roster {
       startedAt: null,
       lastActivityAt: now,
       lastHookAt: now,
+      alert: null,
+      alertAt: null,
       updatedAt: now,
     };
     const entry = newEntry(record);
@@ -1209,6 +1246,8 @@ export class Roster {
       startedAt: row.startedAt,
       lastActivityAt: now,
       lastHookAt: null,
+      alert: null,
+      alertAt: null,
       updatedAt: now,
     };
     this.followRegistry(record);
@@ -1353,6 +1392,14 @@ export class Roster {
     record.activitySince = activity.since;
   }
 
+  /** Rows A1–A3 (AD-58): the session's mark, set with its time or cleared. */
+  private setAlert(entry: RosterEntry, alert: string | null, now: number): void {
+    const { record } = entry;
+    if (record.alert === alert) return;
+    record.alert = alert;
+    record.alertAt = alert === null ? null : now;
+  }
+
   // --- changes ---------------------------------------------------------------------------
 
   private touch(entry: RosterEntry, touched: Map<string, Touched>, now: number): void {
@@ -1407,5 +1454,6 @@ function newEntry(record: SessionRecord): RosterEntry {
     closedToolIds: new RecentIds(),
     waitOwner: null,
     lastStoppedPromptId: null,
+    hubInterrupt: false,
   };
 }

@@ -6,6 +6,13 @@ import { createPairingCode, listDevices, revokeDevice } from "../api/devices.ts"
 import { fetchMeta } from "../api/meta.ts";
 import { events } from "../app-state.ts";
 import { session } from "../auth/session.ts";
+import {
+  browserNotificationApi,
+  type DesktopNotificationsView,
+  desktopNotificationsView,
+  type NotifySettingsDeps,
+  setDesktopNotifications,
+} from "../notify/settings.ts";
 import { linkTo } from "../router.ts";
 import { ProjectsSettings } from "./ProjectsSettings.tsx";
 
@@ -64,9 +71,39 @@ function PairDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** The "Desktop notifications" toggle of this device (E03 AD-57). */
+export function DesktopNotificationsToggle({ deps }: { deps: NotifySettingsDeps }) {
+  const [view, setView] = useState<DesktopNotificationsView>(() => desktopNotificationsView(deps));
+  const [busy, setBusy] = useState(false);
+
+  function toggle(on: boolean) {
+    setBusy(true);
+    // Called in the click handler: the permission request needs the user's click.
+    void setDesktopNotifications(on, deps)
+      .then(setView)
+      .finally(() => setBusy(false));
+  }
+
+  return (
+    <>
+      <h2>Desktop notifications</h2>
+      <label className="notify-toggle">
+        <input
+          type="checkbox"
+          checked={view.on}
+          disabled={!view.supported || busy}
+          onChange={(event) => toggle(event.currentTarget.checked)}
+        />
+        Desktop notifications on this device when an agent needs you
+      </label>
+      {view.note && <p className="muted small">{view.note}</p>}
+    </>
+  );
+}
+
 /**
  * `/settings`: projects (register, rename, recolour, remove), paired devices (current
- * marked), "Pair a device", revoke, core versions.
+ * marked), "Pair a device", revoke, this device's desktop notifications, core versions.
  */
 export function SettingsPage() {
   const [devices, setDevices] = useState<Device[] | null>(null);
@@ -142,6 +179,7 @@ export function SettingsPage() {
         Pair a device
       </button>
       {pairing && <PairDialog onClose={() => setPairing(false)} />}
+      <DesktopNotificationsToggle deps={{ session, notification: browserNotificationApi() }} />
       <h2>Core</h2>
       <p className="muted">
         {meta ? `core ${meta.coreVersion} · API v${meta.apiVersion}` : "Core version unavailable."}
