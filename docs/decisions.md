@@ -2,6 +2,10 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-03 — E06 architecture review: host guard, pairing and push endpoints tightened
+
+Refines the 2026-12-02 E06 entry (details in the arch-epic's Review notes): `X-Forwarded-Host` is checked before the loopback match (must equal a remote `Host`, or name the remote host on a loopback `Host`), every request carrying `Origin` must name the effective origin, pairing codes are redeemable only on their target origin, push endpoints are limited to the browser push services (`pushEndpointHosts`), and `/api/` responses are `no-store` while the artifact route keeps its sandbox CSP. Reason: the first host-guard order served a rewritten `Host` as local, and the remote path widened who can reach the unauthenticated routes.
+
 ## 2026-12-02 — E06 Remote interfaces & mobile app: remote origin, phone entry and the push path
 
 Planned headless from the [e06-probe spike](../spikes/e06-probe/README.md); full rules in the [E06 arch-epic](../_bmad-output/initiative-agent-hub-mvp/tickets/epic-remote-interfaces-and-mobile-app/arch-epic-remote-interfaces-and-mobile-app/arch-epic-remote-interfaces-and-mobile-app.md) (AD-71…AD-81). Nothing was installed and no network setting changed; Tailscale facts the spike could not check are designed for both answers.

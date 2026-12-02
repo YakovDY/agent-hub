@@ -43,7 +43,7 @@ It delivers the `/m/` entry point with its manifest (AD-73), the phone layout (A
 5. **Phone pairing** (R2; AD-72)
    **Given** a remote pairing link with `/m/pair`
    **When** the phone pairs
-   **Then** the device is stored `formFactor: phone`, `kind: phone`.
+   **Then** the page sends `formFactor: phone` (accepted by the core since story 1) and the device is stored `formFactor: phone`, `kind: phone`.
 
 ## Boundaries
 

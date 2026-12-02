@@ -16,14 +16,14 @@ risk: high
 
 A browser on another device reaches the hub through the tunnel's HTTPS name, pairs from a link the Mac shows and then does everything the Mac interface does, while unknown hosts and unpaired requests are refused and doctor checks that the tunnel is private.
 
-It delivers the `remoteOrigin`, `trustForwardedHost` config keys and `agent-hub remote set-origin`, the host guard of AD-71 (remote host from config, `X-Forwarded-Host` only from a loopback peer), `GET /api/meta` `remoteOrigin`, remote pairing links (`devices.createPairingCode target`, `agent-hub pair --remote`), the `devices.origin`/`form_factor` columns and migration, `devices.revoke` closing every path at once (AD-76), the security headers of AD-80, `agent-hub remote setup` (prints only) and doctor's read-only `remote` section (AD-78), and the e2e TLS proxy stand-in with steps 1–4, 6 and 7 of the arch-epic. No Tailscale is installed or needed.
+It delivers the `remoteOrigin`, `trustForwardedHost` config keys and `agent-hub remote set-origin`, the host guard of AD-71 (remote host from config, `X-Forwarded-Host` only from a loopback peer), `GET /api/meta` `remoteOrigin`, remote pairing links (`devices.createPairingCode target` and `formFactor`, `agent-hub pair --remote`), pairing codes bound to their target origin, `PairRequest.formFactor`, the `devices.origin`/`form_factor` columns and migration, `devices.revoke` closing every path at once (AD-76), the security headers of AD-80, `agent-hub remote setup` (prints only) and doctor's read-only `remote` section (AD-78), and the e2e TLS proxy stand-in with steps 1–4, 6 and 7 of the arch-epic. No Tailscale is installed or needed.
 
 ## Requirements
 
 1. **Remote host accepted only from config** (R4; AD-71)
    **Given** `remoteOrigin: https://desk.e2e-tailnet.ts.net` and a TLS proxy on 127.0.0.1 in front of the dev core
-   **When** requests arrive with `Host: desk.e2e-tailnet.ts.net` (variant A), with `Host: 127.0.0.1:<port>` plus `X-Forwarded-Host: desk.e2e-tailnet.ts.net` (variant B), with `Host: evil.example`, and with `X-Forwarded-Host: desk.e2e-tailnet.ts.net` from a non-loopback-named `Host`
-   **Then** A and B are served (B gets no redirect to `localhost`), the other two get 421 `host_not_allowed`, a WebSocket with `Origin: https://desk.e2e-tailnet.ts.net` is accepted and one with any other origin refused; with `trustForwardedHost: false` variant B gets 421.
+   **When** requests arrive with `Host: desk.e2e-tailnet.ts.net` (variant A, with and without an equal `X-Forwarded-Host`), with `Host: 127.0.0.1:<port>` plus `X-Forwarded-Host: desk.e2e-tailnet.ts.net` (variant B), with `Host: evil.example`, with `Host: evil.example` plus `X-Forwarded-Host: desk.e2e-tailnet.ts.net`, with `Host: desk.e2e-tailnet.ts.net` plus a different `X-Forwarded-Host`, with `Host: 127.0.0.1:<port>` plus `X-Forwarded-Host: localhost:<port>` or `evil.example`, and with two `X-Forwarded-Host` headers
+   **Then** A and B are served with the remote host as effective host (B gets no redirect to `localhost`) and every other case gets 421 `host_not_allowed`; a WebSocket and a `POST` with `Origin: https://desk.e2e-tailnet.ts.net` are accepted and ones with any other origin (`http://desk…`, `https://evil.example`) refused 421; no response carries an `Access-Control-Allow-Origin` header; with `trustForwardedHost: false` variant B gets 421 and variant A is still served; `set-origin` and config load refuse `http://…`, a path, an IP literal and `localhost`.
 
 2. **No access without pairing** (R4; AD-12)
    **Given** the proxy
@@ -33,7 +33,7 @@ It delivers the `remoteOrigin`, `trustForwardedHost` config keys and `agent-hub 
 3. **Pair another device from the Mac** (R1; AD-72)
    **Given** a paired Mac interface on `localhost` and `remoteOrigin` set
    **When** the user chooses "Pair a phone or another computer" in Settings (and `agent-hub pair --remote` on the CLI)
-   **Then** the QR and text link is `https://desk.e2e-tailnet.ts.net/pair#code=…` (`/m/pair` when `formFactor: phone`), a client pairing through the proxy is stored `origin: remote`, the device list shows its kind, and without `remoteOrigin` the command is refused `remote_origin_unset`.
+   **Then** the QR and text link is `https://desk.e2e-tailnet.ts.net/pair#code=…` (`/m/pair` when `formFactor: phone`), a client pairing through the proxy with `formFactor: phone` is stored `origin: remote, formFactor: phone`, the device list shows its kind, a `remote` code redeemed on `localhost` and a `local` code redeemed through the proxy both get `pairing_code_invalid`, and without `remoteOrigin` the command is refused `remote_origin_unset`.
 
 4. **Full use through the tunnel** (R1)
    **Given** the remote-paired client through the proxy
@@ -47,11 +47,11 @@ It delivers the `remoteOrigin`, `trustForwardedHost` config keys and `agent-hub 
 
 6. **Security headers** (R4; AD-80)
    **Given** any response (shell, static file, API, error)
-   **Then** it carries the AD-80 `Content-Security-Policy`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`, and the built client runs under that policy with no console CSP violation.
+   **Then** it carries the AD-80 `Content-Security-Policy`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`; every `/api/` response is `Cache-Control: no-store`; an artifact response keeps its own `sandbox; default-src 'none'` policy unchanged; and a build-time scan of the built client finds no inline `<script>`, no inline event-handler attribute and no `eval`/`new Function` (the browser check for CSP violations is part of story 4's manual acceptance).
 
 7. **Setup and doctor** (R6; AD-78)
-   **Given** `agent-hub remote setup`, and doctor run with fixtures of `tailscale serve status --json` and `tailscale funnel status` (mapping present; mapping missing; Funnel on; unknown shape) and with no `tailscale` CLI
-   **Then** setup prints the steps and commands without running any; doctor passes the good fixture, fails missing mapping and Funnel on, reports drift on the unknown shape, reports "not set up" without the CLI, and fails when the core has a non-loopback listening socket; doctor runs no mutating `tailscale` command (asserted by a recording stub).
+   **Given** `agent-hub remote setup`, and doctor run with fixtures of `tailscale serve status --json` and `tailscale funnel status` (mapping present; mapping missing; a mapping to `hookPort`; Funnel on; unknown shape), with `lsof` output fixtures (loopback only; one `*:` or LAN listener) and with no `tailscale` CLI
+   **Then** setup prints the steps and commands without running any; doctor passes the good fixture, fails missing mapping, a mapping to `hookPort` and Funnel on, reports drift on the unknown shape, reports "not set up" without the CLI, and fails on the non-loopback `lsof` fixture; doctor runs no mutating `tailscale` command (asserted by a recording stub).
 
 ## Boundaries
 
