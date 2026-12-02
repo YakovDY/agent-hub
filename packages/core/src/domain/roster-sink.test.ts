@@ -5,11 +5,12 @@ import type { EventEnvelope } from "@agent-hub/contract";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CENSUS_META_KEY, HookCensus } from "../adapters/hook-ingress/census.ts";
 import type { HookEventName } from "../adapters/hook-ingress/meta.ts";
-import { EventBus } from "../events/bus.ts";
+import { EventBus, type FreshnessSampleEvent } from "../events/bus.ts";
 import { createLogger } from "../log.ts";
 import { type Db, getMeta, openStore } from "../store/db.ts";
 import { insertProject } from "../store/projects.ts";
 import { Membership } from "./membership.ts";
+import { Metrics } from "./metrics/index.ts";
 import { Roster } from "./roster.ts";
 import { applyAndCommit, HOOK_HEALTH_EVERY_MS, type RosterSink } from "./roster-sink.ts";
 
@@ -124,5 +125,171 @@ describe("roster sink: hook changes", () => {
     );
     expect(lines.join("")).toContain("poll_soon_failed");
     expect(lines.join("")).not.toContain("secret");
+  });
+});
+
+describe("roster sink: metrics (origins and waits)", () => {
+  let dir: string;
+  let db: Db;
+  let sink: RosterSink;
+  let samples: FreshnessSampleEvent[];
+  let metrics: Metrics;
+  const clock = { now: T0 };
+
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), "ah-sink-metrics-"));
+    db = await openStore({ path: join(dir, "hub.db"), backupDir: dir });
+    insertProject(db, {
+      id: "prj_A",
+      rootPath: "/w/a",
+      name: "a",
+      color: "#E5484D",
+      paletteIndex: 0,
+      createdAt: T0,
+      updatedAt: T0,
+    });
+    const log = createLogger({ dir: null });
+    metrics = new Metrics({ db, log });
+    samples = [];
+    clock.now = T0;
+    const bus = new EventBus({
+      epoch: "ep_01J9Z3K5V7X8Y9Z0A1B2C3D4E5",
+      now: () => clock.now,
+      onSample: (sample) => samples.push(sample),
+    });
+    // One connected client.
+    bus.subscribe(() => {});
+    bus.onControl(() => {});
+    sink = {
+      roster: new Roster({
+        roots: () => [{ projectId: "prj_A", rootPath: "/w/a" }],
+        isAlive: () => true,
+        hookGraceMs: 1000,
+        rosterWindowMs: 48 * 3_600_000,
+        membership: new Membership({ realpath: (path) => path }),
+      }),
+      db,
+      bus,
+      log,
+      metrics,
+    };
+  });
+  afterEach(() => {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  function hook(event: HookEventName, atMs: number, extra: Record<string, string> = {}) {
+    const meta = { hook_event_name: event, session_id: S1, cwd: "/w/a", ...extra };
+    clock.now = T0 + atMs + 3;
+    return applyAndCommit(sink, {
+      kind: "hook",
+      event,
+      meta,
+      fields: Object.keys(meta),
+      pid: 4242,
+      at: { wall: T0 + atMs, mono: 1000 + atMs },
+    });
+  }
+
+  function poll(startMs: number, previousMs: number | null, status: string, waitingFor?: string) {
+    clock.now = T0 + startMs + 120;
+    return applyAndCommit(sink, {
+      kind: "poll",
+      rows: [
+        {
+          pid: 4242,
+          cwd: "/w/a",
+          kind: "interactive",
+          startedAt: T0 - 60_000,
+          sessionId: S1,
+          status,
+          ...(waitingFor ? { waitingFor } : {}),
+        },
+      ],
+      startedAt: { wall: T0 + startMs, mono: 1000 + startMs },
+      endedAt: { wall: T0 + startMs + 110, mono: 1110 + startMs },
+      previousStartedAt:
+        previousMs === null ? null : { wall: T0 + previousMs, mono: 1000 + previousMs },
+    });
+  }
+
+  const waits = () =>
+    db
+      .prepare(
+        "SELECT started_at, ended_at, origin, detail, censored FROM metric_events WHERE name = 'session.wait'",
+      )
+      .all();
+
+  it("hook changes count from the ingress receive time", () => {
+    hook("SessionStart", 0);
+    expect(samples.map((s) => [s.eventType, s.source, s.leftAt - s.sourceAt])).toEqual([
+      ["session.added", "hook:SessionStart", 3],
+      ["health.updated", "hook:SessionStart", 3],
+    ]);
+  });
+
+  it("poll changes count from the previous poll's start, and a poll-detected wait starts there", () => {
+    poll(0, null, "busy");
+    poll(4000, 0, "waiting", "inputNeeded");
+    const waitSample = samples.at(-1);
+    expect(waitSample).toMatchObject({ source: "poll", sourceAt: T0, leftAt: T0 + 4120 });
+    poll(8000, 4000, "busy");
+    expect(waits()).toEqual([
+      {
+        started_at: T0,
+        ended_at: T0 + 4000,
+        origin: "poll",
+        detail: "input_needed",
+        censored: 0,
+      },
+    ]);
+  });
+
+  it("a hook wait opens and closes with hook receive times; idle after Stop is none", () => {
+    hook("SessionStart", 0);
+    hook("UserPromptSubmit", 10, { prompt_id: "p1" });
+    hook("PermissionRequest", 20, { tool_name: "Bash" });
+    hook("PostToolUse", 3020, { tool_name: "Bash", tool_use_id: "t1" });
+    hook("Stop", 4000, { prompt_id: "p1" });
+    expect(waits()).toEqual([
+      {
+        started_at: T0 + 20,
+        ended_at: T0 + 3020,
+        origin: "hook:PermissionRequest",
+        detail: "permission_prompt",
+        censored: 0,
+      },
+    ]);
+  });
+
+  it("during a reconcile, poll changes count from its start and a leaving wait is censored at its end", () => {
+    hook("SessionStart", 0);
+    hook("PermissionRequest", 20, { tool_name: "Bash" });
+    const started = { wall: T0 + 60_000, mono: 61_000 };
+    sink.bus.hold();
+    metrics.beginReconcile("wake", started);
+    poll(60_050, 20, "idle");
+    expect(waits()).toEqual([expect.objectContaining({ ended_at: null })]);
+    metrics.closeWaits(
+      "wake",
+      T0 + 60_300,
+      (sid) => sink.roster.entry(sid)?.record.state === "waiting",
+    );
+    metrics.finishReconcile("wake", started, { wall: T0 + 60_400, mono: 61_400 });
+    clock.now = T0 + 60_400;
+    const before = samples.length;
+    sink.bus.release("reconcile");
+    expect(samples.slice(before)).toEqual([
+      {
+        eventType: "session.updated",
+        source: "reconcile",
+        leftAt: T0 + 60_400,
+        sourceAt: T0 + 60_000,
+      },
+    ]);
+    expect(waits()).toEqual([
+      expect.objectContaining({ started_at: T0 + 20, ended_at: T0 + 60_300, censored: 1 }),
+    ]);
   });
 });

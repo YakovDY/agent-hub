@@ -18,11 +18,36 @@ interface Buffered {
   publishedAt: number;
 }
 
+/**
+ * What caused the events published inside `withOrigin` (AD-33): a source label (`hook:<Event>`,
+ * `poll`, `registry`, `command`, `reconcile`) and its time (wall ms).
+ */
+export interface EventOrigin {
+  source: string;
+  sourceAt: number;
+}
+
+/** One sourced event that left for at least one client, at `leftAt` (wall ms). */
+export interface FreshnessSampleEvent {
+  eventType: string;
+  source: string;
+  leftAt: number;
+  sourceAt: number;
+}
+
+export type FreshnessSampleListener = (sample: FreshnessSampleEvent) => void;
+
 export interface EventBusOptions {
   epoch: string;
   now?: () => number;
   maxEvents?: number;
   maxAgeMs?: number;
+  /**
+   * Freshness (R10): called once per sourced event when it is first written to the
+   * subscribers (the authenticated sockets), or at `release` for events held by a reconcile.
+   * Events with no origin, no subscriber, or replayed later are never sampled.
+   */
+  onSample?: FreshnessSampleListener;
 }
 
 /**
@@ -32,6 +57,11 @@ export interface EventBusOptions {
  * While held (a reconcile runs, AD-31), events are still numbered and buffered, so they stay
  * replayable, but no event listener is called; `release` then tells each control listener
  * once, and the sockets send `resync`.
+ *
+ * Freshness: an event published inside `withOrigin` carries that origin. When it reaches at
+ * least one listener (the sockets write synchronously, so this is the first socket write), or
+ * when a held event is released to at least one control listener, `onSample` gets
+ * `leftAt − sourceAt` material once.
  */
 export class EventBus {
   readonly epoch: string;
@@ -44,12 +74,32 @@ export class EventBus {
   private readonly maxAgeMs: number;
   /** Oldest first; `seq` is contiguous from the first entry to `currentSeq`. */
   private buffer: Buffered[] = [];
+  private readonly onSample: FreshnessSampleListener | undefined;
+  /** The origin of events published now (set by `withOrigin`). */
+  private origin: EventOrigin | null = null;
+  /** Sourced events published while held, sampled at `release`. */
+  private heldSamples: Array<{ type: string; origin: EventOrigin }> = [];
 
   constructor(options: EventBusOptions) {
     this.epoch = options.epoch;
     this.now = options.now ?? Date.now;
     this.maxEvents = options.maxEvents ?? RING_MAX_EVENTS;
     this.maxAgeMs = options.maxAgeMs ?? RING_MAX_AGE_MS;
+    this.onSample = options.onSample;
+  }
+
+  /**
+   * Runs `fn` (synchronous) with `origin` as the origin of the events it publishes; the
+   * previous origin is restored afterwards, also when `fn` throws.
+   */
+  withOrigin<T>(origin: EventOrigin | null, fn: () => T): T {
+    const previous = this.origin;
+    this.origin = origin;
+    try {
+      return fn();
+    } finally {
+      this.origin = previous;
+    }
   }
 
   /** Seq of the last published event (0 before the first). */
@@ -69,7 +119,11 @@ export class EventBus {
     };
     this.buffer.push({ event, publishedAt });
     this.prune();
-    if (this.holding) return event;
+    const origin = this.origin;
+    if (this.holding) {
+      if (origin && this.onSample) this.heldSamples.push({ type, origin });
+      return event;
+    }
     for (const listener of this.listeners) {
       try {
         listener(event);
@@ -77,7 +131,17 @@ export class EventBus {
         // One failing subscriber (a socket mid-close) must not keep the event from the others.
       }
     }
+    if (origin && this.listeners.size > 0) this.sample(type, origin, this.now());
     return event;
+  }
+
+  private sample(eventType: string, origin: EventOrigin, leftAt: number): void {
+    if (!this.onSample) return;
+    try {
+      this.onSample({ eventType, source: origin.source, leftAt, sourceAt: origin.sourceAt });
+    } catch {
+      // Measuring must never keep an event from its clients.
+    }
   }
 
   subscribe(listener: EventListener): () => void {
@@ -101,12 +165,19 @@ export class EventBus {
   release(reason: ControlNotice): void {
     if (!this.holding) return;
     this.holding = false;
+    const held = this.heldSamples;
+    this.heldSamples = [];
     for (const listener of this.controlListeners) {
       try {
         listener(reason);
       } catch {
         // As for events: one failing subscriber must not keep the notice from the others.
       }
+    }
+    // Held changes leave through the `resync` just sent: sampled now, once, if anyone got it.
+    if (this.controlListeners.size > 0) {
+      const leftAt = this.now();
+      for (const { type, origin } of held) this.sample(type, origin, leftAt);
     }
   }
 

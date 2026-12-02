@@ -139,6 +139,59 @@ describe("Reconciler", () => {
     ]);
   });
 
+  it("calls onBegin after the hold and onFinish before the release, with the run's stamps", async () => {
+    const time = new FakeTime();
+    const order: string[] = [];
+    const stamps: Record<string, unknown> = {};
+    const { reconciler: r, bus } = reconciler(time, {
+      closeWaits: (trigger, at) => {
+        order.push(`waits:${trigger}`);
+        stamps.waits = at;
+      },
+      onBegin: (trigger, at) => {
+        order.push(`begin:${trigger}:held=${bus.held}`);
+        stamps.begin = at;
+      },
+      onFinish: (trigger, startedAt, endedAt) => {
+        order.push(`finish:${trigger}:held=${bus.held}`);
+        stamps.finish = [startedAt, endedAt];
+      },
+    });
+    bus.onControl(() => order.push("release"));
+    await time.drive(r.run("wake"));
+    expect(order).toEqual([
+      "begin:wake:held=true",
+      "waits:wake",
+      "finish:wake:held=true",
+      "release",
+    ]);
+    expect(stamps).toEqual({
+      begin: { wall: T0, mono: 1000 },
+      waits: { wall: T0 + 100, mono: 1100 },
+      finish: [
+        { wall: T0, mono: 1000 },
+        { wall: T0 + 100, mono: 1100 },
+      ],
+    });
+  });
+
+  it("a throwing onBegin or onFinish is logged by name and the bus is still released", async () => {
+    const time = new FakeTime();
+    const boom = () => {
+      throw new TypeError("boom /secret");
+    };
+    const { reconciler: r, bus, events } = reconciler(time, { onBegin: boom, onFinish: boom });
+    const notices: string[] = [];
+    bus.onControl((reason) => notices.push(reason));
+    expect(await time.drive(r.run("start"))).toMatchObject({ poll: "ok" });
+    expect(notices).toEqual(["reconcile"]);
+    expect(events().filter((e) => e.event === "reconcile_step_failed")).toEqual([
+      expect.objectContaining({ step: "begin", name: "TypeError" }),
+      expect.objectContaining({ step: "finish", name: "TypeError" }),
+    ]);
+    expect(JSON.stringify(events())).not.toContain("secret");
+  });
+
   it("retries a failed poll exactly once, 300 ms later", async () => {
     const time = new FakeTime();
     const results = [pollFailed, pollOk];

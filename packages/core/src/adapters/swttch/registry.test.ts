@@ -523,19 +523,31 @@ describe("swttch registry adapter", () => {
     await flush();
     expect(h.fs.readDirCalls).toBe(2);
     expect(h.last().entries).toHaveLength(1);
+    expect(h.last().eventAt).toBeUndefined();
 
-    // A burst of file events: one scan ~100 ms later.
+    // A burst of file events: one scan ~100 ms later, stamped with the first event's time.
     h.fs.files.delete("4242.json");
+    const firstEventMono = h.timers.now;
+    h.fs.fire();
+    h.timers.advance(50);
     h.fs.fire();
     h.fs.fire();
-    h.fs.fire();
-    h.timers.advance(99);
+    h.timers.advance(49);
     await flush();
     expect(h.fs.readDirCalls).toBe(2);
     h.timers.advance(1);
     await flush();
     expect(h.fs.readDirCalls).toBe(3);
-    expect(h.last()).toMatchObject({ entries: [], swttch: "absent" });
+    expect(h.last()).toMatchObject({
+      entries: [],
+      swttch: "absent",
+      eventAt: { mono: firstEventMono },
+      at: { mono: firstEventMono + 100 },
+    });
+    // Used once: the next periodic scan has no file event behind it.
+    h.timers.advance(REGISTRY_RESCAN_MS);
+    await flush();
+    expect(h.last().eventAt).toBeUndefined();
 
     h.registry.stop();
     expect(h.fs.watchers.every((w) => w.closed)).toBe(true);

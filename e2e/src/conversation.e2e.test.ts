@@ -58,11 +58,15 @@ async function until<T>(what: string, ms: number, check: () => Promise<T | null>
 }
 
 /** The PIDs of `pid`'s direct children. */
-async function childPids(pid: number): Promise<number[]> {
-  const { stdout } = await run("ps", ["-A", "-o", "pid=,ppid="], { maxBuffer: 8 << 20 });
+/** Direct children of `pid` with their command name (`comm`). */
+async function childPids(pid: number): Promise<Array<[number, string]>> {
+  const { stdout } = await run("ps", ["-A", "-o", "pid=,ppid=,comm="], { maxBuffer: 8 << 20 });
   return stdout.split("\n").flatMap((line) => {
-    const [child, parent] = line.trim().split(/\s+/).map(Number);
-    return parent === pid && child !== undefined ? [child] : [];
+    const [childText, parentText, ...comm] = line.trim().split(/\s+/);
+    const child = Number(childText);
+    return Number(parentText) === pid && childText
+      ? [[child, comm.join(" ")] as [number, string]]
+      : [];
   });
 }
 
@@ -189,11 +193,11 @@ describe.skipIf(!ENABLED)(
       expect(SubscriptionFrame.parse(await socket.waitFor(isSubscription(id), 5000)).status).toBe(
         "active",
       );
-      const children = new Set<number>();
+      const children = new Map<number, string>();
       const corePid = core.child.pid ?? 0;
       const sampler = setInterval(() => {
         void childPids(corePid).then((pids) => {
-          for (const pid of pids) children.add(pid);
+          for (const [pid, comm] of pids) children.set(pid, comm);
         });
       }, 100);
       session.send(
@@ -223,7 +227,12 @@ describe.skipIf(!ENABLED)(
       const calls = new Map(claude.calls());
       expect(calls.size).toBeGreaterThan(0);
       for (const args of calls.values()) expect(args).toBe("agents --json");
-      for (const pid of children) expect(calls.get(pid), `child ${pid}`).toBe("agents --json");
+      // A poll runs as `/usr/bin/time -p <claude> agents --json` (E01 story 10 counts its CPU), so a
+      // direct child is either the logged claude itself or that `time` wrapper around it.
+      for (const [pid, comm] of children) {
+        if (comm.endsWith("/time") || comm === "time") continue;
+        expect(calls.get(pid), `child ${pid} (${comm})`).toBe("agents --json");
+      }
 
       // Criterion 5: drop the socket, write two more messages, resubscribe with the last item.
       const held = live.at(-1)?.item.itemId ?? head;

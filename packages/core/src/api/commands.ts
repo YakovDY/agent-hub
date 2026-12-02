@@ -77,7 +77,7 @@ export function registerCommand<S extends z.ZodType<{ commandId: string }>>(
   ctx: ApiContext,
   spec: CommandSpec<S>,
 ): void {
-  const { auth, db, log } = ctx;
+  const { auth, bus, db, log } = ctx;
   app.post(
     `/api/v1/commands/${spec.name}`,
     { onRequest: requireToken(auth.tokens) },
@@ -123,7 +123,10 @@ export function registerCommand<S extends z.ZodType<{ commandId: string }>>(
         }
         return result;
       });
-      outcome.afterCommit?.();
+      // Events of an accepted command count from the request's receipt (freshness, AD-33).
+      if (outcome.afterCommit) {
+        bus.withOrigin({ source: "command", sourceAt: now }, outcome.afterCommit);
+      }
 
       log.info("command", {
         name: spec.name,

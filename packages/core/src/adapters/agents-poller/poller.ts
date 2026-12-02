@@ -8,8 +8,11 @@
  *
  * `pollNow` (the reconcile, story 1.7) runs one poll at once with its own timeout through the
  * same delivery path, before `start()` too; the schedule then continues from its start.
+ *
+ * Metrics (story 1.10): each child runs under `/usr/bin/time -p`, and its user+sys CPU goes
+ * to `onRun`; each signal carries the previous attempt's start (`previousStartedAt`).
  */
-import { execFile } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import {
   type Clock,
   type PollFailedSignal,
@@ -28,73 +31,133 @@ import { parseAgentsJson } from "./row.ts";
 export const AGENTS_MAX_BUFFER = 16 * 1024 * 1024;
 
 export type RunResult =
-  | { ok: true; stdout: string }
+  | { ok: true; stdout: string; cpuMs: number | null }
   | {
       ok: false;
       reason: Extract<PollFailure, "timeout" | "exit" | "spawn" | "output_too_large">;
       code?: string;
+      cpuMs: number | null;
     };
 
 export interface RunHandle {
   result: Promise<RunResult>;
-  /** Kills the child (shutdown); the result is then ignored. */
+  /** Kills the child's whole process group (shutdown); the result is then ignored. */
   kill(): void;
 }
 
+/** `/usr/bin/time` (macOS, BSD): `-p` prints `real`, `user` and `sys` seconds to stderr. */
+export const TIME_BIN = "/usr/bin/time";
+
 /**
- * Runs `<claudeBin> agents --json` once. The child is killed with SIGKILL at `timeoutMs`.
+ * The child CPU `/usr/bin/time -p` reported: the last `user` and `sys` lines of `stderr`,
+ * summed, in ms; null when either is missing. Nothing else of `stderr` is read or kept.
  */
-export function runAgentsJson(claudeBin: string, timeoutMs: number): RunHandle {
-  let timedOut = false;
-  let child: ReturnType<typeof execFile> | null = null;
+export function parseTimeOutput(stderr: string): number | null {
+  let user: number | null = null;
+  let sys: number | null = null;
+  for (const line of stderr.split("\n")) {
+    const match = /^(user|sys)\s+([0-9]+(?:\.[0-9]+)?)\s*$/.exec(line.trim());
+    if (!match) continue;
+    const seconds = Number(match[2]);
+    if (match[1] === "user") user = seconds;
+    else sys = seconds;
+  }
+  if (user === null || sys === null) return null;
+  return Math.round((user + sys) * 1000);
+}
+
+/** Kills a detached child's process group (`time` and `claude` together); never throws. */
+function killGroup(pid: number | undefined): void {
+  if (pid === undefined) return;
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch {
+    // Already gone.
+  }
+}
+
+/**
+ * Runs `/usr/bin/time -p <claudeBin> agents --json` once (AD-33: poll-child CPU counts). The
+ * child leads its own process group, so the timeout (SIGKILL at `timeoutMs`) and `kill()`
+ * end `time` and `claude` together. `time` exits 127/126 when `claudeBin` is missing or
+ * not executable: reported as `spawn` with `ENOENT`/`EACCES`, like a direct spawn.
+ */
+export function runAgentsJson(
+  claudeBin: string,
+  timeoutMs: number,
+  timeBin: string = TIME_BIN,
+): RunHandle {
+  let child: ChildProcess | null = null;
   const result = new Promise<RunResult>((resolve) => {
+    let settled = false;
+    let timedOut = false;
+    let tooLarge = false;
+    const stdout: Buffer[] = [];
+    let stdoutBytes = 0;
+    const stderr: Buffer[] = [];
+    let stderrBytes = 0;
+    const finish = (value: RunResult) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
     const timer = setTimeout(() => {
       timedOut = true;
-      child?.kill("SIGKILL");
+      killGroup(child?.pid);
     }, timeoutMs);
     try {
-      child = execFile(
-        claudeBin,
-        ["agents", "--json"],
-        {
-          encoding: "utf8",
-          maxBuffer: AGENTS_MAX_BUFFER,
-          killSignal: "SIGKILL",
-          windowsHide: true,
-        },
-        (error, stdout) => {
-          clearTimeout(timer);
-          if (!error) {
-            resolve({ ok: true, stdout });
-            return;
-          }
-          const err = error as NodeJS.ErrnoException & { code?: string | number; signal?: string };
-          if (timedOut) resolve({ ok: false, reason: "timeout" });
-          else if (err.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") {
-            resolve({ ok: false, reason: "output_too_large" });
-          } else if (typeof err.code === "number") {
-            resolve({ ok: false, reason: "exit", code: String(err.code) });
-          } else if (typeof err.code === "string") {
-            resolve({ ok: false, reason: "spawn", code: err.code });
-          } else {
-            resolve({ ok: false, reason: "exit", code: err.signal ?? "unknown" });
-          }
-        },
-      );
-      child.stdin?.end();
+      child = spawn(timeBin, ["-p", claudeBin, "agents", "--json"], {
+        stdio: ["ignore", "pipe", "pipe"],
+        detached: true,
+        windowsHide: true,
+      });
     } catch (error) {
-      clearTimeout(timer);
-      resolve({
+      finish({
         ok: false,
         reason: "spawn",
         code: String((error as NodeJS.ErrnoException).code ?? "unknown"),
+        cpuMs: null,
       });
+      return;
     }
+    child.stdout?.on("data", (chunk: Buffer) => {
+      stdoutBytes += chunk.length;
+      if (stdoutBytes > AGENTS_MAX_BUFFER) {
+        tooLarge = true;
+        killGroup(child?.pid);
+        return;
+      }
+      stdout.push(chunk);
+    });
+    child.stderr?.on("data", (chunk: Buffer) => {
+      // Only the trailing `user`/`sys` lines matter; cap what is kept.
+      stderrBytes += chunk.length;
+      stderr.push(chunk);
+      while (stderrBytes > 64 * 1024 && stderr.length > 1) {
+        stderrBytes -= stderr.shift()?.length ?? 0;
+      }
+    });
+    child.once("error", (error: NodeJS.ErrnoException) => {
+      killGroup(child?.pid);
+      finish({ ok: false, reason: "spawn", code: String(error.code ?? "unknown"), cpuMs: null });
+    });
+    child.once("close", (code: number | null, signal: NodeJS.Signals | null) => {
+      const cpuMs = parseTimeOutput(Buffer.concat(stderr).toString("utf8"));
+      if (timedOut) finish({ ok: false, reason: "timeout", cpuMs });
+      else if (tooLarge) finish({ ok: false, reason: "output_too_large", cpuMs });
+      else if (code === 0) {
+        finish({ ok: true, stdout: Buffer.concat(stdout).toString("utf8"), cpuMs });
+      } else if (code === 127) finish({ ok: false, reason: "spawn", code: "ENOENT", cpuMs });
+      else if (code === 126) finish({ ok: false, reason: "spawn", code: "EACCES", cpuMs });
+      else if (code !== null) finish({ ok: false, reason: "exit", code: String(code), cpuMs });
+      else finish({ ok: false, reason: "exit", code: signal ?? "unknown", cpuMs });
+    });
   });
   return {
     result,
     kill() {
-      child?.kill("SIGKILL");
+      killGroup(child?.pid);
     },
   };
 }
@@ -121,6 +184,8 @@ export interface AgentsPollerOptions {
   noProjectRecheckMs?: number;
   /** Receives every poll result; the roster sink applies and commits it. */
   onSignal: (signal: PollSignal | PollFailedSignal) => void;
+  /** After every finished child (scheduled or `pollNow`), with its CPU from `/usr/bin/time -p`. */
+  onRun?: (cpuMs: number | null) => void;
   log: Logger;
   clock?: Clock;
   timers?: Timers;
@@ -143,6 +208,8 @@ export class AgentsPoller {
   private startedOnce = false;
   /** Monotonic start of the last poll attempt (null before the first). */
   private lastStartMono: number | null = null;
+  /** Start of the last poll attempt: the next signal's `previousStartedAt`. */
+  private lastStart: Stamp | null = null;
 
   constructor(options: AgentsPollerOptions) {
     this.options = options;
@@ -190,14 +257,17 @@ export class AgentsPoller {
     this.dueMono = null;
     const startedAt = stampOf(this.clock);
     this.lastStartMono = startedAt.mono;
+    const previous = this.lastStart;
+    this.lastStart = startedAt;
     let signal: PollSignal | PollFailedSignal | null = null;
     try {
       const handle = this.options.run(timeoutMs);
       this.inFlight = handle;
       const result = await handle.result;
+      this.ran(result);
       if (this.inFlight !== handle) return null;
       this.inFlight = null;
-      signal = this.deliver(result, startedAt, stampOf(this.clock));
+      signal = this.deliver(result, startedAt, stampOf(this.clock), previous);
     } catch (error) {
       this.inFlight = null;
       this.logFailure("agents_poll_tick_failed", error);
@@ -274,12 +344,15 @@ export class AgentsPoller {
       }
       startedAt = stampOf(this.clock);
       this.lastStartMono = startedAt.mono;
+      const previous = this.lastStart;
+      this.lastStart = startedAt;
       const handle = this.options.run(this.options.timeoutMs ?? DEFAULT_POLL_TIMEOUT_MS);
       this.inFlight = handle;
       const result = await handle.result;
+      this.ran(result);
       if (this.stopped || this.inFlight !== handle) return;
       this.inFlight = null;
-      this.deliver(result, startedAt, stampOf(this.clock));
+      this.deliver(result, startedAt, stampOf(this.clock), previous);
     } catch (error) {
       this.inFlight = null;
       this.logFailure("agents_poll_tick_failed", error);
@@ -311,6 +384,16 @@ export class AgentsPoller {
     this.options.log.error(event, { name: error instanceof Error ? error.name : "unknown" });
   }
 
+  /** Reports one finished child to `onRun` (the load sampler); a throw is logged by name. */
+  private ran(result: RunResult): void {
+    if (!this.options.onRun) return;
+    try {
+      this.options.onRun(result.cpuMs);
+    } catch (error) {
+      this.logFailure("agents_poll_run_hook_failed", error);
+    }
+  }
+
   /**
    * Turns a run result into its signal and hands it to `onSignal`; a throwing handler is logged
    * by name only. Returns the signal either way.
@@ -319,8 +402,9 @@ export class AgentsPoller {
     result: RunResult,
     startedAt: Stamp,
     endedAt: Stamp,
+    previousStartedAt: Stamp | null,
   ): PollSignal | PollFailedSignal {
-    const signal = this.signalOf(result, startedAt, endedAt);
+    const signal = this.signalOf(result, startedAt, endedAt, previousStartedAt);
     try {
       this.options.onSignal(signal);
     } catch (error) {
@@ -333,21 +417,23 @@ export class AgentsPoller {
     result: RunResult,
     startedAt: Stamp,
     endedAt: Stamp,
+    previousStartedAt: Stamp | null,
   ): PollSignal | PollFailedSignal {
     const { log } = this.options;
+    const times = { startedAt, endedAt, previousStartedAt };
     if (!result.ok) {
       log.warn("agents_poll_failed", {
         reason: result.reason,
         ...(result.code === undefined ? {} : { code: result.code }),
       });
-      return { kind: "pollFailed", startedAt, endedAt, reason: result.reason };
+      return { kind: "pollFailed", ...times, reason: result.reason };
     }
     const parsed = parseAgentsJson(result.stdout);
     if (!parsed.ok) {
       log.warn("agents_poll_failed", { reason: parsed.reason });
-      return { kind: "pollFailed", startedAt, endedAt, reason: parsed.reason };
+      return { kind: "pollFailed", ...times, reason: parsed.reason };
     }
     if (parsed.droppedRows > 0) log.warn("agents_rows_invalid", { count: parsed.droppedRows });
-    return { kind: "poll", rows: parsed.rows, startedAt, endedAt };
+    return { kind: "poll", rows: parsed.rows, ...times };
   }
 }
