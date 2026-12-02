@@ -3,6 +3,7 @@
  * `claude-2.1.333/conversation` fixture, plus mutated and enlarged copies of its messages for
  * `system_notice`, `unrecognized` and the limits. The SDK is a fake: no `~/.claude`.
  */
+import { createHash } from "node:crypto";
 import {
   CONVERSATION_LIMITS,
   ConversationItem,
@@ -14,8 +15,10 @@ import {
   createSdkConversationReader,
   cutUtf8,
   flatItems,
+  type HubOrigin,
   mapMessages,
   toItemTime,
+  UnrecognizedCensus,
 } from "./conversation.ts";
 
 type Raw = Record<string, unknown>;
@@ -293,6 +296,64 @@ describe("limits (criterion 3)", () => {
     expect(toItemTime(0)).toBe("1970-01-01T00:00:00.000Z");
     expect(toItemTime("nope")).toBeNull();
     expect(toItemTime(undefined)).toBeNull();
+  });
+});
+
+describe("hub origin and the unrecognized census (AD-46)", () => {
+  const sha = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
+  const typed = (uuid: string, text: string, extra: Raw = {}): Raw => ({
+    type: "user",
+    uuid,
+    session_id: SESSION,
+    message: { role: "user", content: text },
+    parent_tool_use_id: null,
+    ...extra,
+  });
+  const origins = (list: Raw[], hubOrigin?: HubOrigin) =>
+    flatItems(mapMessages(list, hubOrigin ? { hubOrigin } : {}))
+      .filter((item) => item.kind === "user_text")
+      .map((item) => item.origin);
+
+  it("marks a top-level user text hub by uuid or by the hash of its full text", () => {
+    const long = "x".repeat(CONVERSATION_LIMITS.textBytes + 10);
+    const list = [
+      typed("u1", "by uuid"),
+      typed("u2", "by hash"),
+      typed("u3", long),
+      typed("u4", "typed elsewhere"),
+      typed("u5", "by hash", { parent_tool_use_id: "toolu_1" }),
+    ];
+    const hubOrigin = { uuids: new Set(["u1"]), hashes: new Set([sha("by hash"), sha(long)]) };
+    expect(origins(list, hubOrigin)).toEqual(["hub", "hub", "hub", "elsewhere", "agent"]);
+    expect(origins(list)).toEqual(["elsewhere", "elsewhere", "elsewhere", "elsewhere", "agent"]);
+    const items = flatItems(mapMessages(list, { hubOrigin }));
+    expect(items[2]).toMatchObject({ origin: "hub", cut: true });
+  });
+
+  it("falls back to the old origins when the lookup throws, and counts unrecognized shapes", async () => {
+    const sdk = new FakeConversationSdk();
+    sdk.set(SESSION, [typed("u1", "hi"), { type: "mystery", subtype: "new_kind", uuid: "m1" }], []);
+    const errors: unknown[] = [];
+    const seen: Array<[string, string | null]> = [];
+    const reader = createSdkConversationReader(sdk, {
+      hubOrigin: () => {
+        throw new Error("store down");
+      },
+      onHubOriginError: (error) => errors.push(error),
+      onUnrecognized: (type, subtype) => seen.push([type, subtype]),
+    });
+    const items = flatItems(await reader.read(SESSION, DIR));
+    expect(items[0]).toMatchObject({ kind: "user_text", origin: "elsewhere" });
+    expect(errors).toHaveLength(1);
+    expect(seen).toEqual([["mystery", "new_kind"]]);
+    const census = new UnrecognizedCensus();
+    census.add("mystery", "new_kind");
+    census.add("mystery", "new_kind");
+    census.add("other", null);
+    expect(census.toJSON()).toEqual([
+      { type: "mystery", subtype: "new_kind", count: 2 },
+      { type: "other", subtype: null, count: 1 },
+    ]);
   });
 });
 

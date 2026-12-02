@@ -8,9 +8,11 @@
  *   (nearest rank) over uncensored ones, `censored` counts the others, open ones are left out.
  * - Load: hourly CPU as % of one core (`Σ cpu ms / (samples · 60 s)`), RSS and live sessions.
  * - Reconciles: closed `core.reconcile` events started in the week.
+ * - Answers (AD-46): `answer.*` rows started in the week, by kind and origin.
  */
 import { toTime, type WeeklyMetrics } from "@agent-hub/contract";
 import type { Db } from "../../store/db.ts";
+import { readAnswers } from "./answers.ts";
 import {
   BUCKET_COLUMNS,
   emptyHistogram,
@@ -256,5 +258,6 @@ export function readWeekly(db: Db, week: IsoWeek): WeeklyMetrics {
     waits: readWaits(db, week),
     load: readLoad(db, week),
     reconciles: readReconciles(db, week),
+    answers: readAnswers(db, week.from, week.to),
   };
 }

@@ -1,5 +1,5 @@
 /**
- * The end-to-end gate's step report (story 1.11): 14 numbered steps run in order; the first
+ * The end-to-end gate's step report (story 1.11): numbered steps run in order; the first
  * failure stops the rest ("not run"), except steps marked `always` (step 14), which are
  * evaluated anyway. The exit code is 0 only when every step passed.
  */
@@ -69,6 +69,17 @@ export async function runSteps(
     onResult(result);
   }
   return results;
+}
+
+/** Results of `steps` that did not run (an earlier gate failed). */
+export function notRunResults(steps: readonly Pick<StepDef, "n" | "name">[]): StepResult[] {
+  return steps.map((def) => ({
+    n: def.n,
+    name: def.name,
+    status: "NOT RUN" as const,
+    details: [],
+    ms: 0,
+  }));
 }
 
 /** 0 when every one of `expected` steps reported PASS, else 1. */

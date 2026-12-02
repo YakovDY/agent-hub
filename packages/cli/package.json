@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@agent-hub/contract": "0.1.0",
+    "@agent-hub/core": "0.1.0",
     "qrcode": "1.5.4"
   },
   "devDependencies": {

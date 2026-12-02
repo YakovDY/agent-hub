@@ -15,10 +15,13 @@
  *   `Agent`/`Task` → `subagent_link`, other `tool_use` → `tool_call`.
  * - `system` rows → `system_notice {subtype}` (with `text` when the row has string content).
  * - anything else → `unrecognized {raw: {type, subtype}}`, never an error.
+ * - A top-level user text is `origin: hub` when `MapOptions.hubOrigin` knows its message uuid or
+ *   the SHA-256 of its full (uncut) text as hub-sent (AD-46), else `elsewhere`.
  *
  * Text is cut at 64 KiB, tool input previews and result summaries at 2 KiB (UTF-8 bytes, at a
  * character boundary); a cut sets `cut: true`. The SDK is imported lazily on the first read.
  */
+import { createHash } from "node:crypto";
 import { isAbsolute } from "node:path";
 import { CONVERSATION_LIMITS, type ConversationItem } from "@agent-hub/contract";
 
@@ -39,6 +42,16 @@ export interface MapOptions {
   baseIndex?: number;
   /** Agent ids of subagent traces by their parent `tool_use` id (from `listSubagents`). */
   subagentsByToolUse?: ReadonlyMap<string, string>;
+  /**
+   * What the hub itself sent to this session (AD-46): message uuids and hex SHA-256 of the
+   * full texts. A matching top-level user text gets `origin: hub`.
+   */
+  hubOrigin?: HubOrigin;
+}
+
+export interface HubOrigin {
+  uuids: ReadonlySet<string>;
+  hashes: ReadonlySet<string>;
 }
 
 type Json = Record<string, unknown>;
@@ -153,12 +166,17 @@ function unrecognized(base: Base, type: string, subtype: string | null): Convers
   return { ...base, kind: "unrecognized", cut: false, raw: { type, subtype } };
 }
 
-function mapUserBlock(base: Base, block: unknown, origin: "agent" | "elsewhere"): ConversationItem {
-  if (typeof block === "string") return userText(base, block, origin);
+/** The origin of a user text, given the text (null for a block without one). */
+type OriginOf = (text: string | null) => "agent" | "elsewhere" | "hub";
+
+const sha256Hex = (text: string): string => createHash("sha256").update(text, "utf8").digest("hex");
+
+function mapUserBlock(base: Base, block: unknown, originOf: OriginOf): ConversationItem {
+  if (typeof block === "string") return userText(base, block, originOf(block));
   if (!isObject(block)) return unrecognized(base, "user", null);
   switch (block.type) {
     case "text":
-      return userText(base, str(block.text) ?? "", origin);
+      return userText(base, str(block.text) ?? "", originOf(str(block.text) ?? ""));
     case "tool_result": {
       const summary = cutUtf8(resultText(block.content), CONVERSATION_LIMITS.summaryBytes);
       return {
@@ -174,13 +192,23 @@ function mapUserBlock(base: Base, block: unknown, origin: "agent" | "elsewhere")
     }
     case "image":
     case "document":
-      return { ...base, kind: "user_text", cut: false, origin, text: `[${block.type}]` };
+      return {
+        ...base,
+        kind: "user_text",
+        cut: false,
+        origin: originOf(null),
+        text: `[${block.type}]`,
+      };
     default:
       return unrecognized(base, "user", str(block.type));
   }
 }
 
-function userText(base: Base, text: string, origin: "agent" | "elsewhere"): ConversationItem {
+function userText(
+  base: Base,
+  text: string,
+  origin: "agent" | "elsewhere" | "hub",
+): ConversationItem {
   if (text.startsWith(INTERRUPTED_PREFIX)) {
     return textItem(base, "system_notice", text, { notice: { subtype: "interrupted" } });
   }
@@ -276,15 +304,18 @@ function mapOne(
     if (typeof content !== "string" && !Array.isArray(content)) {
       return { uuid, blocks: 1, items: [unrecognized(base(0), type, null)] };
     }
+    const topLevel = parentToolUseId === null && agentId === null;
+    const hub = options.hubOrigin;
+    const originOf: OriginOf = (text) => {
+      if (!topLevel) return "agent";
+      if (hub && (hub.uuids.has(uuid) || (text !== null && hub.hashes.has(sha256Hex(text))))) {
+        return "hub";
+      }
+      return "elsewhere";
+    };
     const items =
       type === "user"
-        ? blocks.map((block, i) =>
-            mapUserBlock(
-              base(i),
-              block,
-              parentToolUseId !== null || agentId !== null ? "agent" : "elsewhere",
-            ),
-          )
+        ? blocks.map((block, i) => mapUserBlock(base(i), block, originOf))
         : blocks.map((block, i) =>
             mapAssistantBlock(base(i), block, results, options.subagentsByToolUse),
           );
@@ -334,6 +365,35 @@ export interface ConversationSdk {
     agentId: string,
     options: { dir: string; limit?: number },
   ): Promise<readonly unknown[]>;
+}
+
+/** Counts the `{type, subtype}` of unrecognized items for doctor's census (names only). */
+export class UnrecognizedCensus {
+  private readonly counts = new Map<
+    string,
+    { type: string; subtype: string | null; count: number }
+  >();
+
+  add(type: string, subtype: string | null): void {
+    const t = type.slice(0, 64);
+    const st = subtype === null ? null : subtype.slice(0, 64);
+    const key = `${t}\u0000${st ?? ""}`;
+    const known = this.counts.get(key);
+    if (known) known.count += 1;
+    else if (this.counts.size < 32) this.counts.set(key, { type: t, subtype: st, count: 1 });
+  }
+
+  toJSON(): Array<{ type: string; subtype: string | null; count: number }> {
+    return [...this.counts.values()].map((entry) => ({ ...entry }));
+  }
+}
+
+export interface ConversationReaderOptions {
+  /** What the hub sent to a session (AD-46); a throwing lookup falls back to old origins. */
+  hubOrigin?: (sessionId: string) => HubOrigin;
+  onHubOriginError?: (error: unknown) => void;
+  /** Called once per unrecognized item of a read (doctor's `conversation.census`). */
+  onUnrecognized?: (type: string, subtype: string | null) => void;
 }
 
 /** Reads one session's conversation (or one subagent's trace), mapped. Never stores content. */
@@ -386,7 +446,33 @@ function checkDir(dir: string): void {
  * A `subagent_link` whose result did not name its agent is matched to a trace by the trace's
  * first message's `parent_tool_use_id`, only when such a link is in the read.
  */
-export function createSdkConversationReader(sdk: ConversationSdk = lazySdk()): ConversationReader {
+export function createSdkConversationReader(
+  sdk: ConversationSdk = lazySdk(),
+  readerOptions: ConversationReaderOptions = {},
+): ConversationReader {
+  function hubOf(sessionId: string): HubOrigin | undefined {
+    if (!readerOptions.hubOrigin) return undefined;
+    try {
+      return readerOptions.hubOrigin(sessionId);
+    } catch (error) {
+      readerOptions.onHubOriginError?.(error);
+      return undefined;
+    }
+  }
+
+  function census(mapped: MappedMessage[]): MappedMessage[] {
+    if (readerOptions.onUnrecognized) {
+      for (const message of mapped) {
+        for (const item of message.items) {
+          if (item.kind === "unrecognized") {
+            readerOptions.onUnrecognized(item.raw?.type ?? "unknown", item.raw?.subtype ?? null);
+          }
+        }
+      }
+    }
+    return mapped;
+  }
+
   async function subagentsByToolUse(sessionId: string, dir: string): Promise<Map<string, string>> {
     const byToolUse = new Map<string, string>();
     for (const agentId of await sdk.listSubagents(sessionId, { dir })) {
@@ -406,12 +492,16 @@ export function createSdkConversationReader(sdk: ConversationSdk = lazySdk()): C
         includeSystemMessages: true,
         ...(offset > 0 ? { offset } : {}),
       });
-      const mapped = mapMessages(messages, { baseIndex: offset });
-      if (!unresolvedLinks(mapped)) return mapped;
-      return mapMessages(messages, {
-        baseIndex: offset,
-        subagentsByToolUse: await subagentsByToolUse(sessionId, dir),
-      });
+      const hubOrigin = hubOf(sessionId);
+      const base: MapOptions = { baseIndex: offset, ...(hubOrigin ? { hubOrigin } : {}) };
+      const mapped = mapMessages(messages, base);
+      if (!unresolvedLinks(mapped)) return census(mapped);
+      return census(
+        mapMessages(messages, {
+          ...base,
+          subagentsByToolUse: await subagentsByToolUse(sessionId, dir),
+        }),
+      );
     },
     async listSubagents(sessionId, dir) {
       checkDir(dir);
@@ -420,7 +510,7 @@ export function createSdkConversationReader(sdk: ConversationSdk = lazySdk()): C
     async readSubagent(sessionId, agentId, dir) {
       checkDir(dir);
       const messages = await sdk.getSubagentMessages(sessionId, agentId, { dir });
-      return mapMessages(messages, { agentId });
+      return census(mapMessages(messages, { agentId }));
     },
   };
 }

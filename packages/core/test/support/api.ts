@@ -183,7 +183,12 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     clock: now,
   });
   const conversationSdk = new FakeConversationSdk();
-  const conversationReader = createSdkConversationReader(conversationSdk);
+  const conversationReader = createSdkConversationReader(conversationSdk, {
+    hubOrigin: (sessionId) => ({
+      uuids: metrics.answers.hubUuids(sessionId),
+      hashes: metrics.answers.hubHashes(sessionId),
+    }),
+  });
   const registered = () =>
     listProjects(db).map((row) => ({ projectId: row.id, rootPath: row.rootPath }));
   const conversation = new ConversationService({
@@ -274,6 +279,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     paths: { hosts: hostHome.hosts, hostToken: hostHome.hostToken, logs: hostHome.logs },
     coreDev: false,
     onSignal: hostSignal,
+    answers: metrics.answers,
     ...(options.hostEnv ? { env: options.hostEnv } : {}),
   });
   // As the core: the continue guard reads the conversation locator and the (fake) transcript

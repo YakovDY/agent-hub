@@ -9,6 +9,11 @@
       "development": "./src/main.ts",
       "types": "./dist/main.d.ts",
       "default": "./dist/main.js"
+    },
+    "./conversation-mapper": {
+      "development": "./src/adapters/transcript/conversation.ts",
+      "types": "./dist/adapters/transcript/conversation.d.ts",
+      "default": "./dist/adapters/transcript/conversation.js"
     }
   },
   "agentHub": {
