@@ -499,30 +499,34 @@ describe.skipIf(!ENABLED)(
       const ended = log.filter((line) => line.event === "turn_ended").at(-1);
       expect(existsSync(join(project, "e2e-perm.txt"))).toBe(false);
 
+      // The fixture is rewritten only on purpose (AGENT_HUB_RECORD=1): its timings change every run.
       const fixtureDir = join(FIXTURES_ROOT, "claude-2.1.333", "host");
-      mkdirSync(fixtureDir, { recursive: true });
-      writeFileSync(
-        join(fixtureDir, "interrupt-while-pending.json"),
-        `${JSON.stringify(
-          {
-            question: "OQ-E02-1: what Query.interrupt() does while a canUseTool request is pending",
-            claudeCode: "2.1.333",
-            agentSdk: "0.3.333",
-            recordedBy: "e2e/src/launch.e2e.test.ts",
-            toolName: request.toolName,
-            interruptAccepted: interrupt.status === 200,
-            interruptAckMs,
-            idleAfterMs: idleMs,
-            closedFrames: closed.map((line) => ({ reason: line.reason, by: line.by })),
-            turnResultSubtype: ended?.resultSubtype ?? null,
-            toolRan: existsSync(join(project, "e2e-perm.txt")),
-            cliBehaviour:
-              "interrupt resolves with still_queued []; the CLI sends control_cancel_request for the pending can_use_tool request (the SDK aborts the callback's signal), writes an is_error tool_result and '[Request interrupted by user for tool use]', and ends the turn with result error_during_execution; a canUseTool answer sent after the cancel is ignored",
-          },
-          null,
-          2,
-        )}\n`,
-      );
+      const record = process.env.AGENT_HUB_RECORD === "1";
+      if (record) mkdirSync(fixtureDir, { recursive: true });
+      if (record)
+        writeFileSync(
+          join(fixtureDir, "interrupt-while-pending.json"),
+          `${JSON.stringify(
+            {
+              question:
+                "OQ-E02-1: what Query.interrupt() does while a canUseTool request is pending",
+              claudeCode: "2.1.333",
+              agentSdk: "0.3.333",
+              recordedBy: "e2e/src/launch.e2e.test.ts",
+              toolName: request.toolName,
+              interruptAccepted: interrupt.status === 200,
+              interruptAckMs,
+              idleAfterMs: idleMs,
+              closedFrames: closed.map((line) => ({ reason: line.reason, by: line.by })),
+              turnResultSubtype: ended?.resultSubtype ?? null,
+              toolRan: existsSync(join(project, "e2e-perm.txt")),
+              cliBehaviour:
+                "interrupt resolves with still_queued []; the CLI sends control_cancel_request for the pending can_use_tool request (the SDK aborts the callback's signal), writes an is_error tool_result and '[Request interrupted by user for tool use]', and ends the turn with result error_during_execution; a canUseTool answer sent after the cancel is ignored",
+            },
+            null,
+            2,
+          )}\n`,
+        );
       timings.permissionWaitingMs = waitingMs;
     });
 
