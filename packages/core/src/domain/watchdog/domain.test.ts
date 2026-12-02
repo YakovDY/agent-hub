@@ -201,6 +201,49 @@ describe("watchdog domain", () => {
     expect(one("a1")).toMatchObject({ shape: "unknown", parentToolUseId: null });
   });
 
+  it("a SubagentStart that arrives before its PreToolUse Agent still links to that call", () => {
+    start("a1");
+    agentCall(T_AGENT, false);
+    expect(one("a1")).toMatchObject({ shape: "foreground", parentToolUseId: T_AGENT });
+    // The call was consumed: a later subagent does not claim it again.
+    start("a2");
+    expect(one("a2")).toMatchObject({ shape: "unknown", parentToolUseId: null });
+  });
+
+  it("a failed store write is retried on the next observation", () => {
+    api.db.exec("ALTER TABLE subagents RENAME TO subagents_away");
+    start("a1");
+    expect(one("a1").state).toBe("running");
+    api.db.exec("ALTER TABLE subagents_away RENAME TO subagents");
+    expect(loadSubagents(api.db)).toEqual([]);
+    start("a2");
+    expect(
+      loadSubagents(api.db)
+        .map((r) => r.agentId)
+        .sort(),
+    ).toEqual(["a1", "a2"]);
+  });
+
+  it("a repeated SubagentStart of a finished agent reopens its row and claims no call", () => {
+    agentCall(T_AGENT, false);
+    start("a1");
+    const startedAt = one("a1").startedAt;
+    hook("SubagentStop", { agent_id: "a1", agent_type: "general-purpose" });
+    agentCall("toolu_other", true);
+    start("a1");
+    expect(summaries()).toHaveLength(1);
+    expect(one("a1")).toMatchObject({
+      state: "running",
+      endedAt: null,
+      endReason: null,
+      startedAt,
+      shape: "foreground",
+      parentToolUseId: T_AGENT,
+    });
+    start("a2");
+    expect(one("a2")).toMatchObject({ parentToolUseId: "toolu_other", shape: "background" });
+  });
+
   it("req 2: no PreToolUse Agent gives shape unknown until meta.json, read at the next tick", () => {
     start("a1");
     expect(one("a1")).toMatchObject({ shape: "unknown", parentToolUseId: null });
@@ -446,6 +489,26 @@ describe("watchdog domain", () => {
         activity: { kind: "running", tool: "Bash" },
       });
       expect(restored[1]).toMatchObject({ endReason: "stopped" });
+    });
+
+    it("a restored running subagent that ends sends session.updated with running 0", () => {
+      start("a1");
+      const second = restarted();
+      hook("SessionEnd", { reason: "other" });
+      const before = events.length;
+      second.reconcile();
+      const sent = events.slice(before).filter((e) => e.type === "session.updated");
+      expect(sent).toHaveLength(1);
+      const data = sent[0]?.data as { session: { subagentCounts: { running: number } } };
+      expect(data.session.subagentCounts.running).toBe(0);
+    });
+
+    it("a finished subagent has the same summary before and after a restart", () => {
+      start("a1");
+      asAgent("PreToolUse", "a1", { tool_name: "Bash", tool_use_id: "toolu_b1", prompt_id: "p1" });
+      hook("SubagentStop", { agent_id: "a1", agent_type: "general-purpose" });
+      const second = restarted();
+      expect(second.summaries(wall)).toEqual(summaries());
     });
 
     it("meta.json finished:true ends it reconciled; an unreadable meta.json keeps it running", () => {

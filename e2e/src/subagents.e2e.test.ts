@@ -101,7 +101,19 @@ describe.skipIf(!ENABLED)("subagent tree (harness, real claude)", { timeout: 420
       else await sleep(100);
     }
     expect(seen, "a subagent in the snapshot").toBeDefined();
-    if (startedAt > 0) expect(seenAt - startedAt).toBeLessThanOrEqual(VISIBLE_MS);
+    // The ingress logged SubagentStart (poll briefly: the log line may trail the snapshot).
+    for (let i = 0; i < 20 && startedAt === 0; i += 1) {
+      const hook = core
+        .logs()
+        .find(
+          (l) =>
+            l.event === "hook_received" && l.hook === "SubagentStart" && l.sessionId === sessionId,
+        );
+      if (hook) startedAt = Number(hook.receivedAt);
+      else await sleep(100);
+    }
+    expect(startedAt, "hook_received SubagentStart in the core log").toBeGreaterThan(0);
+    expect(seenAt - startedAt).toBeLessThanOrEqual(VISIBLE_MS);
     await session.waitForResult(TURN_MS);
 
     const toolUseIds = agentToolUseIds(session);
@@ -118,6 +130,7 @@ describe.skipIf(!ENABLED)("subagent tree (harness, real claude)", { timeout: 420
 
     // kill -9 and restart on the same home and ports: the subagent is still there, finished.
     const { home, offset } = core;
+    const firstStderr = core.stderr();
     await core.kill();
     core = await startDevCore({}, { reuse: { home, offset } });
     await client.signIn();
@@ -132,6 +145,15 @@ describe.skipIf(!ENABLED)("subagent tree (harness, real claude)", { timeout: 420
     for (const file of files) {
       expect(readFileSync(join(home, file)).includes(MARKER), file).toBe(false);
     }
+    // Both cores' stderr (the first core saw the turn's hooks) and every file in the log folder.
+    expect(firstStderr.includes(MARKER)).toBe(false);
     expect(core.stderr().includes(MARKER)).toBe(false);
+    const logFiles = readdirSync(join(home, "logs"), { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => join(entry.parentPath, entry.name));
+    expect(logFiles.length).toBeGreaterThan(0);
+    for (const file of logFiles) {
+      expect(readFileSync(file).includes(MARKER), file).toBe(false);
+    }
   });
 });
