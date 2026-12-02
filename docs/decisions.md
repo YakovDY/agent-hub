@@ -2,6 +2,10 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-02 — Doctor's hook field census gets last-seen times (deferred from E01 story 1.11)
+
+The persisted hook field census only adds names, so live `doctor hooks.fields` cannot see a field that Claude Code renamed after the old name was recorded (`--fixture` mode does see it). Architect decision: the census keeps a last-seen time per event and field, and live doctor flags a field of an event that has been seen in the last 7 days but whose field has not. Owner: E02 story 2.7 (the E02 gate extends doctor); until then `doctor --fixture` with freshly recorded fixtures is the drift check.
+
 ## 2026-12-02 — Doctor and the end-to-end gate: build-time calls (E01 story 11)
 
 - **Admin socket before the API (architect decision).** Boot order is now hook ingress → `reconcile(start)` → build the API → `listenAdmin` (logs `admin_listening`) → `api.listen` → schedulers, so a caller that sees `/api/meta` answer can always reach `admin.sock` (the race deferred from story 1.10). Until the API binds, the admin `apiPort` getter returns the configured port, which equals the bound one unless it is 0 (in-process tests only). An API bind failure closes the admin app and unlinks the socket.
