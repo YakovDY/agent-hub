@@ -475,6 +475,22 @@ describe("sessions.continue", { timeout: 30_000 }, () => {
     expect((await continueSession(ctx, id)).status).toBe(200);
   });
 
+  it("answers session_live (holder host), not launch_failed, when another host answers on the socket", async () => {
+    // The spawned fake host's `ready` names another host PID (this test process).
+    const ctx = await setup({
+      hostEnv: { ...process.env, FAKE_HOST_READY_PID: String(process.pid) },
+    });
+    const id = "cccccccc-0000-4000-8000-000000000001";
+    asleepSession(ctx, id);
+    expect(rejection(await continueSession(ctx, id))).toMatchObject({
+      status: 409,
+      code: "session_live",
+      details: { holder: "host" },
+    });
+    // Not our host: no `hosts` row of ours.
+    expect(getHost(ctx.api.db, id)).toBeNull();
+  });
+
   it("refuses at maxHosts and bypassPermissions without allowBypassLaunch", async () => {
     const ctx = await setup({ launcher: { maxHosts: 1 } });
     const first = "aaaaaaaa-0000-4000-8000-000000000001";

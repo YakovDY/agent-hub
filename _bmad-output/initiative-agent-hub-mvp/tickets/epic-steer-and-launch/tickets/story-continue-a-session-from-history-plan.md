@@ -12,7 +12,7 @@ review: quick
 review_source: pinned
 lenses_ran: [quick]
 review_loop_iteration: 0
-followup_review_recommended: true
+followup_review_recommended: false
 context:
   - '{project-root}/_bmad-output/initiative-agent-hub-mvp/tickets/epic-steer-and-launch/tickets/story-continue-a-session-from-history.md'
   - '{project-root}/_bmad-output/initiative-agent-hub-mvp/tickets/epic-steer-and-launch/arch-epic-steer-and-launch/arch-epic-steer-and-launch.md'
@@ -142,6 +142,13 @@ deferred:
   - `[medium]` `[patch]` Web tests never exercise criterion 2's continue-then-navigate path nor the panel's choice of the continue-only composer and warning banner — fixed: both extracted into small exported pure helpers used by the components and tested in `continue.test.tsx`.
   - `[low]` `[defer]` AGENTS.md says agents start at the project root, but a continue starts in the session's recorded cwd (AD-39/AD-42 sanction it; resume needs the start directory) and the convention text is not updated — the fix edits an agent-context file.
 
+### 2026-12-02 — Review pass (follow-up)
+- verdicts: 3 findings — high 0, medium 1, low 2, false 0, maybe-false 0
+- findings:
+  - `[low]` `[defer]` AGENTS.md "start at the project root" rule vs continue's recorded cwd (`launcher.ts` `continue()` → `run()` spawn cwd/PWD/spec) — carried: same location and claim as the first pass's deferred row; already in `deferred`, not deferred again.
+  - `[medium]` `[patch]` e2e criterion 6: the wait for `warning: null` after closing the harness matches the foreign `SessionEnd`'s `session.updated` even when the warning had already cleared early, so a premature clear passes — fixed: the test asserts the session still shows `second_writer` with the harness running right before the close.
+  - `[low]` `[patch]` `socket_held` path: HL1 was already applied for the other host, then `cleanup()` closed that link intentionally (no `link_lost`), leaving the roster linked to a host with no link (sendMessage 502 until the 10 s rescan) and answering 502 `launch_failed` — fixed: a foreign link stays open and the failure answers 409 `session_live {holder: host}`.
+
 ## Design Notes
 
 - **Guard order (one step).** async: locate → root check → transcript check → registry rescan → socket probe; then sync, no await until `inFlight.add`: roster `live` → `session_live {holder}`; `roster.registryListed(id)` → `plugin`; `isLaunching(id) || links.get(id) || roster.hostView(id)?.held || probe === "live"` → `host`. The host's own socket lock (exit 75) is the last line; `cleanup` must not unlink a socket our child does not own.
@@ -182,8 +189,12 @@ Status: built
 
 **Review (quick lens, first pass).** 6 findings: patched 3 (medium: watcher stale-socket race with continue; e2e 5 s bound not always asserted; web criterion-2 navigation and panel choice untested); deferred 1 (low: AGENTS.md "start at the project root" wording vs continue's recorded cwd — agent-context file); rejected 2 (false: registry entries outside registered roots never reach `registryListed`; low: a `second_writer` flap needs a poll landing between a foreign `SessionEnd` and that process's exit, and the fix adds a tombstone).
 
-**Follow-up review recommendation: true** (patched: high 0, medium 3, low 0). Unverified risk: the patched stale-socket guard in `watch.ts` and the `panelControls`/`continueAndOpen` refactor have not been reviewed by a lens, and HL6's foreign-pid rule (the hook header PID must equal the host CLI's PID, else the host's own hooks would be ignored) is proven only for a terminal resume, not a PhpStorm resume.
+First pass recommended a follow-up (patched medium 3), which ran.
 
-**Verification.** `npm run build && npm run typecheck && AGENT_HUB_TEST_PORT_OFFSETS=2200-2299 npm test && npm run contract:check` exit 0 (1051 passed, 24 skipped; schema unchanged); `npx biome check .` clean; real-`claude` haiku e2e (`continue.e2e.test.ts` + `launch.e2e.test.ts`, `--no-file-parallelism`) 9/9 — continue accepted in 536 ms, the reply named KIWI, `second_writer` 327 ms after the terminal resume spawned, cleared 139 ms after it exited; no test host or harness `claude` left.
+**Review (quick lens, follow-up pass).** 3 findings: patched 2 (medium: the e2e now asserts `second_writer` still shows right before the terminal process closes, so a premature clear fails; low: when another host answers on the socket, its link stays open so roster and links agree, and the answer is 409 `session_live {holder: host}` instead of 502 — covered by a fake-host `ready.pid` test); deferred 1 carried (AGENTS.md wording, not deferred again).
 
-**Residual risks.** Launcher cleanup for a socket held by another host is untested (no seam); `second_writer` may flap once if a poll lands between a foreign `SessionEnd` and the process exit; AGENTS.md wording deferred.
+**Follow-up review recommendation: false** (follow-up pass patched: high 0, medium 1, low 1 — no high, so the work has converged).
+
+**Verification.** After the follow-up patches: `npm run build && npm run typecheck && AGENT_HUB_TEST_PORT_OFFSETS=2200-2299 npm test && npm run contract:check` exit 0 (1052 passed, 24 skipped; schema unchanged); `npx biome check .` clean; real-`claude` haiku e2e (`continue.e2e.test.ts` + `launch.e2e.test.ts`, `--no-file-parallelism`) 9/9 — continue accepted in 536 ms, the reply named KIWI, `second_writer` 269 ms after the terminal resume spawned and still shown right before it closed, cleared 38 ms after it exited; no test host or harness `claude` left.
+
+**Residual risks.** HL6's foreign-pid rule is proven for a terminal resume only, not a PhpStorm resume (story 2.7 manual acceptance); that the foreign link stays open on `socket_held` is not directly testable with the fake host; `second_writer` may flap once if a poll lands between a foreign `SessionEnd` and the process exit (rejected low); AGENTS.md wording deferred.
