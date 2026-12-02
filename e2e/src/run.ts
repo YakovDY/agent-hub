@@ -1,6 +1,7 @@
 /**
- * The E01 pre-ship gate (`npm run e2e`, story 1.11; AD-36): the arch-epic's 14-step scripted
- * check over the stream-json harness. A dev core runs on a temp home and offset ports
+ * The pre-ship gate (`npm run e2e`; AD-36): E01's 14-step scripted check over the stream-json
+ * harness (story 1.11), then E02's steps 1–10 plus a clean-up step on a core of their own
+ * (`run-e02.ts`, story 7; not run when an E01 step failed). A dev core runs on a temp home and offset ports
  * (`AGENT_HUB_PORT_OFFSET` when set and non-zero, else a free one, within
  * `AGENT_HUB_TEST_PORT_OFFSETS` when set; never 47800/47801). Harness sessions run only under
  * `<repo>/sandbox/e2e/` with hooks from a `--settings` file; `~/.claude/settings.json`,
@@ -8,8 +9,8 @@
  *
  * Steps run in order; the first failure stops the rest ("not run"), step 14 is evaluated
  * anyway, and cleanup always runs (sessions closed, core stopped, temp dirs and the files the
- * turns made removed). Exit 0 only when all 14 steps pass; 2 unless `AGENT_HUB_E2E=1`.
- * About 6 short model turns (≤ 8).
+ * turns made removed). Exit 0 only when every step passes; 2 unless `AGENT_HUB_E2E=1`.
+ * About 6 short model turns in E01 (≤ 8) and about 8 in E02 (≤ 10).
  */
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -46,8 +47,17 @@ import {
   renameSessionIdOnce,
   summarizeGaps,
 } from "./gate/checks.ts";
-import { formatStep, formatTotals, gateExitCode, runSteps, type StepDef } from "./gate/report.ts";
+import {
+  formatStep,
+  formatTotals,
+  gateExitCode,
+  notRunResults,
+  runSteps,
+  type StepDef,
+} from "./gate/report.ts";
 import { HarnessSession, type PermissionAnswer, writeHarnessSettings } from "./harness.ts";
+import { E02_MAX_TURNS, E02_STEP_COUNT, E02Run, e02Steps } from "./run-e02.ts";
+import { cli, envOffset } from "./support/cli.ts";
 import { type DevCore, startDevCore } from "./support/dev-core.ts";
 import { hookSettings } from "./support/hook-settings.ts";
 import { adminRequest, type EventStream, HubClient } from "./support/hub-client.ts";
@@ -61,20 +71,9 @@ const WITHIN_MS = 5000;
 /** The load sampler writes its first row 60 s after the core is up. */
 const FIRST_SAMPLE_MS = 65_000;
 const MAX_TURNS = 8;
-const CLI_MAIN = join(REPO_ROOT, "packages", "cli", "src", "main.ts");
 const TURN_PROMPT = "Reply with the single word: ok. Do not use any tool.";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-function envOffset(): number | undefined {
-  const raw = process.env.AGENT_HUB_PORT_OFFSET;
-  if (raw === undefined || raw === "" || raw === "0") return undefined;
-  const offset = Number(raw);
-  if (!Number.isInteger(offset) || offset < 1 || offset + 47801 > 65535) {
-    throw new Error("AGENT_HUB_PORT_OFFSET must be a positive integer port offset");
-  }
-  return offset;
-}
 
 function sessionOf(event: EventEnvelope): Session | null {
   return (event.data as { session?: Session }).session ?? null;
@@ -125,28 +124,6 @@ async function withTimeout<T>(promise: Promise<T>, ms: number, what: string): Pr
 
 function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
-}
-
-/** Runs the CLI from sources; resolves its exit code and output (never rejects on exit ≠ 0). */
-async function cli(
-  args: string[],
-  env: NodeJS.ProcessEnv = process.env,
-): Promise<{ code: number; stdout: string; stderr: string }> {
-  try {
-    const { stdout, stderr } = await run(
-      process.execPath,
-      ["--conditions=development", CLI_MAIN, ...args],
-      { env, timeout: 60_000, maxBuffer: 4 * 1024 * 1024 },
-    );
-    return { code: 0, stdout, stderr };
-  } catch (error) {
-    const failure = error as { code?: unknown; stdout?: string; stderr?: string };
-    return {
-      code: typeof failure.code === "number" ? failure.code : -1,
-      stdout: failure.stdout ?? "",
-      stderr: failure.stderr ?? "",
-    };
-  }
 }
 
 /** Everything the gate holds between steps (memory only). */
@@ -737,7 +714,7 @@ function steps(g: GateRun): StepDef[] {
         check(failed.length === 0, `live doctor failed: ${failed.map((c) => c.id).join(", ")}`);
         const install = report.checks.filter((c) => c.id.startsWith("install."));
         check(
-          install.length === 5 && install.every((c) => c.status === "warn"),
+          install.length === 6 && install.every((c) => c.status === "warn"),
           "install checks are not all warnings in the dev home",
         );
         const warned = report.checks.filter(
@@ -803,22 +780,41 @@ async function main(): Promise<number> {
   const g = new GateRun();
   const started = Date.now();
   let results: Awaited<ReturnType<typeof runSteps>> = [];
+  const show = (result: Parameters<typeof formatStep>[0]) =>
+    process.stdout.write(`${formatStep(result)}\n`);
   try {
-    results = await runSteps(steps(g), (result) => process.stdout.write(`${formatStep(result)}\n`));
+    results = await runSteps(steps(g), show);
   } finally {
     await g.cleanup();
+  }
+  // E02 (story 7) runs on its own core after E01's is gone; when E01 failed it is not run.
+  const e02 = new E02Run();
+  let e02Turns = 0;
+  const e02Steps_ = e02Steps(e02);
+  if (results.every((result) => result.status === "PASS")) {
+    try {
+      results.push(...(await runSteps(e02Steps_, show)));
+    } finally {
+      await e02.cleanup();
+    }
+    e02Turns = e02.turns;
+  } else {
+    for (const result of notRunResults(e02Steps_)) {
+      results.push(result);
+      show(result);
+    }
   }
   process.stdout.write(
     [
       "",
       g.endedLine,
-      `model turns: ${g.totalSent} message(s) sent (≤ ${MAX_TURNS})`,
+      `model turns: ${g.totalSent} message(s) sent in E01 (≤ ${MAX_TURNS}), ${e02Turns} in E02 (≤ ${E02_MAX_TURNS})`,
       g.gapLine,
       `${formatTotals(results)} in ${Math.round((Date.now() - started) / 1000)} s`,
       "",
     ].join("\n"),
   );
-  return gateExitCode(results);
+  return gateExitCode(results, 14 + E02_STEP_COUNT);
 }
 
 process.exitCode = await main();

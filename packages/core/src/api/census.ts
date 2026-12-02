@@ -20,6 +20,12 @@ export interface CensusDeps {
   hookFields: () => Record<string, string[]>;
   /** `AgentsPoller.lastRowKeys`. */
   lastRowKeys: () => { at: number; keySets: string[][] } | null;
+  /** `HookCensus.seenJSON()`: last-seen epoch ms per event and field (null: unknown). */
+  hookFieldSeen?: () => Record<string, Record<string, number | null>>;
+  /** The conversation mapper's unrecognized `{type, subtype}` counts since the core started. */
+  unrecognized?: () => Array<{ type: string; subtype: string | null; count: number }>;
+  /** The host protocol version the core speaks (`HOST_PROTOCOL_VERSION`). */
+  hostProtocol?: number;
   /** `Roster.unknownStatusCensus`. */
   unknownStatuses: () => string[];
   swttchHealth: () => Health["swttch"];
@@ -111,8 +117,26 @@ export async function buildCensus(deps: CensusDeps): Promise<AdminCensus> {
   }
   const last = deps.lastRowKeys();
   const history = await historyCensus(deps);
+  const hookFieldSeen: Record<string, Record<string, ReturnType<typeof toTime> | null>> = {};
+  for (const [event, fields] of Object.entries(deps.hookFieldSeen?.() ?? {})) {
+    if (event.length === 0 || event.length > NAME_MAX) continue;
+    const times: Record<string, ReturnType<typeof toTime> | null> = {};
+    for (const [name, at] of Object.entries(fields).slice(0, 100)) {
+      if (name.length === 0 || name.length > NAME_MAX) continue;
+      times[name] = at === null ? null : toTime(at);
+    }
+    hookFieldSeen[event] = times;
+  }
+  const unrecognized = (deps.unrecognized?.() ?? []).slice(0, 32).map((entry) => ({
+    type: entry.type.slice(0, NAME_MAX),
+    subtype: entry.subtype === null ? null : entry.subtype.slice(0, NAME_MAX),
+    count: entry.count,
+  }));
   return {
     hookFields,
+    ...(deps.hookFieldSeen ? { hookFieldSeen } : {}),
+    ...(deps.unrecognized ? { conversation: { unrecognized } } : {}),
+    ...(deps.hostProtocol === undefined ? {} : { hostProtocol: deps.hostProtocol }),
     poll: {
       at: last === null ? null : toTime(last.at),
       rowKeySets: last === null ? [] : last.keySets.map((keys) => names(keys)),

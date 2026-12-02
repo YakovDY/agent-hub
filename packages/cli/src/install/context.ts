@@ -37,6 +37,10 @@ export interface InstallContext {
   eventsPath: string;
   /** Doctor's version baseline: `packages/core/src/adapters/supported-versions.json`. */
   supportedVersionsPath: string;
+  /** The installed Agent SDK's `package.json` (doctor's `sdk.version`). */
+  sdkPackagePath: string;
+  /** Recorded fixtures by Claude version: `<repo>/packages/core/fixtures/claude-<version>/…`. */
+  fixturesDir: string;
   /** The `launchctl` executable. */
   launchctl: string;
   now: () => Date;
@@ -69,6 +73,14 @@ export function defaultInstallContext(): InstallContext {
       "adapters",
       "supported-versions.json",
     ),
+    sdkPackagePath: join(
+      REPO_ROOT,
+      "node_modules",
+      "@anthropic-ai",
+      "claude-agent-sdk",
+      "package.json",
+    ),
+    fixturesDir: join(REPO_ROOT, "packages", "core", "fixtures"),
     launchctl: "/bin/launchctl",
     now: () => new Date(),
     metaTimeoutMs: 10_000,
