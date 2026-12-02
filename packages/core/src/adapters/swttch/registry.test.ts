@@ -2,7 +2,9 @@
  * The Swttch adapter (story 1.8, criteria 2–6, 8) on a fake file system, a fake `fetch` and
  * fake timers. Entries are synthetic, built to the 0.39.1 schema, with fake tokens.
  */
-import { readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Membership } from "../../domain/membership.ts";
 import type { RegistrySignal, Timers } from "../../domain/signals.ts";
@@ -228,6 +230,41 @@ describe("swttch registry entry and capabilities schemas (0.39.1 fixtures)", () 
       version: null,
     });
   });
+
+  const recorded = new URL(
+    "../../../fixtures/swttch-0.39.1/registry-entry.recorded.json",
+    import.meta.url,
+  );
+  it.skipIf(!existsSync(recorded))(
+    "the recorded real entry (user's step, story 1.11) parses and has the synthetic fixture's keys",
+    () => {
+      const keyPaths = (value: unknown, prefix = ""): string[] =>
+        value === null || typeof value !== "object" || Array.isArray(value)
+          ? []
+          : Object.entries(value)
+              .flatMap(([key, item]) => {
+                const path = prefix === "" ? key : `${prefix}.${key}`;
+                const nested = keyPaths(item, path);
+                return nested.length > 0 ? nested : [path];
+              })
+              .sort();
+      const root = mkdtempSync(join(tmpdir(), "ah-recorded-"));
+      try {
+        const text = readFileSync(recorded, "utf8").replaceAll("$REPO", root);
+        const entry = parseEntry(text);
+        expect(entry).not.toBeNull();
+        expect(entry?.control?.token).toBe("<token>");
+        expect(entry?.workingDir.startsWith(root)).toBe(true);
+        const synthetic = readFileSync(
+          new URL("../../../fixtures/swttch-0.39.1/registry-entry.json", import.meta.url),
+          "utf8",
+        );
+        expect(keyPaths(JSON.parse(text))).toEqual(keyPaths(JSON.parse(synthetic)));
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("rejects entries that break the schema and replies that are not capability lists", () => {
     expect(parseEntry("{")).toBeNull();

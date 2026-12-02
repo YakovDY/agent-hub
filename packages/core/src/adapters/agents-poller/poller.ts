@@ -210,6 +210,11 @@ export class AgentsPoller {
   private lastStartMono: number | null = null;
   /** Start of the last poll attempt: the next signal's `previousStartedAt`. */
   private lastStart: Stamp | null = null;
+  /**
+   * Key sets of the last parsed poll (scheduled or `pollNow`) and its end (wall ms), for
+   * doctor's census (`GET /admin/v1/census`); null before the first. Names only.
+   */
+  lastRowKeys: { at: number; keySets: string[][] } | null = null;
 
   constructor(options: AgentsPollerOptions) {
     this.options = options;
@@ -433,6 +438,7 @@ export class AgentsPoller {
       log.warn("agents_poll_failed", { reason: parsed.reason });
       return { kind: "pollFailed", ...times, reason: parsed.reason };
     }
+    this.lastRowKeys = { at: endedAt.wall, keySets: parsed.keySets };
     if (parsed.droppedRows > 0) log.warn("agents_rows_invalid", { count: parsed.droppedRows });
     return { kind: "poll", rows: parsed.rows, ...times };
   }

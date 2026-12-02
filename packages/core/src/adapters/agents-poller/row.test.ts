@@ -1,8 +1,14 @@
 import { readFileSync } from "node:fs";
+import {
+  AGENT_ROW_KNOWN_KEYS,
+  AGENT_ROW_KNOWN_VALUES,
+  AGENT_ROW_REQUIRED_KEYS,
+  AgentRow as ContractAgentRow,
+} from "@agent-hub/contract";
 import { describe, expect, it } from "vitest";
 import { Membership } from "../../domain/membership.ts";
 import { Roster } from "../../domain/roster.ts";
-import { parseAgentsJson } from "./row.ts";
+import { AgentRow, parseAgentsJson, rowKeySets } from "./row.ts";
 
 const FIXTURE = new URL("../../../fixtures/claude-2.1.333/agents-json.json", import.meta.url);
 const SANDBOX = "/tmp/fixture-sandbox";
@@ -62,5 +68,59 @@ describe("AgentRow", () => {
     expect(parsed.ok && parsed.rows[0]).toMatchObject({ extra: { a: 1 } });
     expect(parseAgentsJson("{}")).toEqual({ ok: false, reason: "not_array" });
     expect(parseAgentsJson("[")).toEqual({ ok: false, reason: "bad_json" });
+  });
+
+  it("collects distinct sorted key sets of every object item, valid or not; names only", () => {
+    const parsed = parseAgentsJson(
+      JSON.stringify([
+        { status: "idle", cwd: "/w/private-path", kind: "interactive", startedAt: 1, name: "t" },
+        { kind: "interactive", cwd: "/w/b", startedAt: 2, status: "busy", name: "u" },
+        { kind: "interactive", startedAt: 1, foo: "bar" },
+        "not an object",
+        null,
+        [1, 2],
+      ]),
+    );
+    expect(parsed).toMatchObject({ ok: true, droppedRows: 4 });
+    if (!parsed.ok) return;
+    expect(parsed.keySets).toEqual([
+      ["cwd", "kind", "name", "startedAt", "status"],
+      ["foo", "kind", "startedAt"],
+    ]);
+    expect(JSON.stringify(parsed.keySets)).not.toContain("private-path");
+  });
+
+  it("bounds the key sets: 32 sets, 64 keys each, names of at most 64 characters", () => {
+    const items = Array.from({ length: 40 }, (_, i) => ({ cwd: "/w", [`k${i}`]: 1 }));
+    const parsed = parseAgentsJson(JSON.stringify(items));
+    if (!parsed.ok) throw new Error("parse failed");
+    expect(parsed.keySets).toHaveLength(32);
+    const wide = Object.fromEntries(Array.from({ length: 70 }, (_, i) => [`k${i}`, i]));
+    const long = "x".repeat(65);
+    expect(rowKeySets([{ ...wide, [long]: 1 }])[0]).toHaveLength(64);
+    expect(rowKeySets([{ [long]: 1, cwd: "/w" }])).toEqual([["cwd"]]);
+  });
+
+  it("the contract owns the schema: the re-export is the contract's AgentRow", () => {
+    expect(AgentRow).toBe(ContractAgentRow);
+    expect(AGENT_ROW_REQUIRED_KEYS).toEqual(["cwd", "kind", "startedAt"]);
+    expect([...AGENT_ROW_KNOWN_KEYS].sort()).toEqual(
+      [
+        "cwd",
+        "id",
+        "kind",
+        "name",
+        "pid",
+        "sessionId",
+        "startedAt",
+        "state",
+        "status",
+        "waitingFor",
+      ].sort(),
+    );
+    expect(AGENT_ROW_KNOWN_VALUES).toEqual({
+      kind: ["interactive", "background"],
+      status: ["busy", "waiting", "idle"],
+    });
   });
 });

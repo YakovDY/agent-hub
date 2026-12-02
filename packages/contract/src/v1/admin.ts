@@ -34,3 +34,32 @@ export const AdminStatus = z.object({
   }),
 });
 export type AdminStatus = z.infer<typeof AdminStatus>;
+
+/**
+ * `GET /admin/v1/census` (AD-29, AD-35): what doctor compares with its baseline. Names only:
+ * field and key names, unmapped `status` values (≤32 printable characters), Swttch action
+ * names and versions. Never paths, titles, prompts or tokens.
+ */
+export const AdminCensus = z.object({
+  /** Union of top-level hook field names per event (`meta.hook_field_census`). */
+  hookFields: z.record(z.string(), z.array(z.string())),
+  poll: z.object({
+    /** When the last parsed `claude agents --json` poll ended; null before the first. */
+    at: Time.nullable(),
+    /** Distinct sorted key sets of that poll's rows (every object item, valid or not). */
+    rowKeySets: z.array(z.array(z.string())),
+    /** `status` values the reducer does not map, seen since the core started. */
+    unknownStatuses: z.array(z.string()),
+  }),
+  swttch: z.object({
+    health: z.enum(["ok", "absent", "failing", "disabled"]),
+    /** The current backends' `capabilities` (`meta.swttch_capabilities`). */
+    backends: z.array(z.object({ actions: z.array(z.string()), version: z.string().nullable() })),
+  }),
+  /** `listSessions({dir: <first root>, limit: 1})`: the first item's top-level keys. */
+  history: z.object({
+    status: z.enum(["ok", "no_project", "empty", "failing"]),
+    keys: z.array(z.string()),
+  }),
+});
+export type AdminCensus = z.infer<typeof AdminCensus>;

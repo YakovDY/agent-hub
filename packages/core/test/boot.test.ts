@@ -15,8 +15,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { Meta } from "@agent-hub/contract";
+import { AdminStatus, Meta } from "@agent-hub/contract";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { adminRequest, freeOffset } from "./support/core-process.ts";
 
 const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 const BASE_API = 47800;
@@ -86,15 +87,6 @@ function canBind(port: number): Promise<boolean> {
     server.once("error", () => resolve(false));
     server.listen({ port, host: "127.0.0.1" }, () => server.close(() => resolve(true)));
   });
-}
-
-/** A random non-zero offset whose API and hook ports are both free. */
-async function freeOffset(): Promise<number> {
-  for (let attempt = 0; attempt < 50; attempt += 1) {
-    const offset = 1000 + Math.floor(Math.random() * 5000) * 2;
-    if ((await canBind(BASE_API + offset)) && (await canBind(BASE_HOOK + offset))) return offset;
-  }
-  throw new Error("no free port pair");
 }
 
 function listeningAddresses(pid: number): string[] {
@@ -237,6 +229,34 @@ describe("agent-hub-core boot (real process)", { timeout: 30_000 }, () => {
     }
   });
 
+  it("admin.sock answers as soon as /api/meta first does (admin binds first; 3 boots)", async () => {
+    const apiPort = BASE_API + offset;
+    const sock = join(home, "admin.sock");
+    for (let boot = 1; boot <= 3; boot += 1) {
+      const core = launch();
+      const deadline = Date.now() + 10_000;
+      let up = false;
+      while (!up) {
+        if (core.child.exitCode !== null) {
+          throw new Error(`core exited ${core.child.exitCode}: ${core.stderr()}`);
+        }
+        if (Date.now() > deadline) throw new Error(`boot ${boot}: no /api/meta within 10 s`);
+        try {
+          up = (await fetch(`http://127.0.0.1:${apiPort}/api/meta`)).ok;
+        } catch {
+          // not up yet
+        }
+        if (!up) await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      // The first 200: the admin socket must already answer (no ENOENT or refusal).
+      const status = await adminRequest(sock, "GET", "/admin/v1/status");
+      expect(status.status, `boot ${boot}`).toBe(200);
+      expect(AdminStatus.parse(status.body).ports.api).toBe(apiPort);
+      expect(await stop(core), `boot ${boot} exit`).toBe(0);
+      expect(existsSync(sock), `boot ${boot}: socket removed on stop`).toBe(false);
+    }
+  });
+
   it("refuses a second core with exit 75 while the first keeps serving", async () => {
     const first = launch();
     const meta = await waitForMeta(BASE_API + offset, first);
@@ -250,6 +270,27 @@ describe("agent-hub-core boot (real process)", { timeout: 30_000 }, () => {
     expect(readFileSync(join(home, "core.lock"), "utf8")).toBe(lockBefore);
     expect(statSync(join(home, "hook.url")).mtimeMs).toBe(hookUrlMtime);
     expect(await getMeta(BASE_API + offset)).toEqual(meta);
+  });
+
+  it("exits 1 when the API port is taken, closing admin.sock and removing the lock", async () => {
+    const blocker: Server = createServer();
+    await new Promise<void>((resolve) =>
+      blocker.listen({ port: BASE_API + offset, host: "127.0.0.1" }, resolve),
+    );
+    try {
+      const core = launch();
+      expect(await withTimeout(core.exit, 10_000, "core exit")).toBe(1);
+      expect(existsSync(join(home, "admin.sock"))).toBe(false);
+      expect(existsSync(join(home, "core.lock"))).toBe(false);
+      // Admin first: the socket listened before the API port bind failed.
+      const events = readLogLines(home).map((line) => line.event);
+      expect(events).toContain("api_bind_failed");
+      expect(events.indexOf("admin_listening")).toBeGreaterThanOrEqual(0);
+      expect(events.indexOf("admin_listening")).toBeLessThan(events.indexOf("api_bind_failed"));
+      expect(await canBind(BASE_HOOK + offset)).toBe(true);
+    } finally {
+      await new Promise((resolve) => blocker.close(resolve));
+    }
   });
 
   it("exits 75 when the hook port is already bound", async () => {

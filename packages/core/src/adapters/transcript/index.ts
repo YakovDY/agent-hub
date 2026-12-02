@@ -16,6 +16,7 @@ export {
   type HistoryEntry,
   historyTitle,
   type ListSessionsFn,
+  sessionKeys,
   type TranscriptReader,
   toHistoryEntry,
 } from "./history.ts";

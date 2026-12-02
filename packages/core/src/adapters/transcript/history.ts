@@ -34,7 +34,9 @@ export interface TranscriptReader {
 /** The SDK call this adapter needs; its options always carry `dir`. */
 export type ListSessionsFn = (options: {
   dir: string;
-  includeWorktrees: boolean;
+  /** SDK default: true (one `git worktree list` per call). */
+  includeWorktrees?: boolean;
+  limit?: number;
 }) => Promise<readonly unknown[]>;
 
 function text(value: unknown): string | null {
@@ -86,6 +88,34 @@ function lazySdkListSessions(): ListSessionsFn {
     });
     return listSessions(options);
   };
+}
+
+/** Bounds of `sessionKeys`: names per item and name length. */
+export const SESSION_KEYS_MAX = 64;
+export const SESSION_KEY_NAME_MAX = 64;
+
+/**
+ * Doctor's SDK check (AD-35): `listSessions({dir, limit: 1})` and the first item's top-level
+ * key names (sorted, at most 64 names of 1–64 characters), or null when the list is empty.
+ * Values (titles, prompts, paths) are never read. `dir` must be an absolute path.
+ */
+export async function sessionKeys(
+  dir: string,
+  listSessions: ListSessionsFn = lazySdkListSessions(),
+): Promise<string[] | null> {
+  if (typeof dir !== "string" || dir.length === 0 || !isAbsolute(dir)) {
+    throw new TypeError("listSessions needs an absolute dir");
+  }
+  // No worktrees: a session of a worktree outside the root is another place on disk (the
+  // project history rule of 2026-12-01), and listing them costs a `git worktree list`.
+  const infos = await listSessions({ dir, includeWorktrees: false, limit: 1 });
+  const first = infos[0];
+  if (first === undefined) return null;
+  if (first === null || typeof first !== "object") return [];
+  return Object.keys(first)
+    .filter((key) => key.length > 0 && key.length <= SESSION_KEY_NAME_MAX)
+    .sort()
+    .slice(0, SESSION_KEYS_MAX);
 }
 
 /**

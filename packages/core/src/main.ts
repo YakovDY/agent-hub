@@ -1,7 +1,8 @@
 /**
  * agent-hub-core entry point. Boot order follows the arch-epic startup sequence: store →
- * hook ingress (hooks apply from here) → `reconcile(start)` → API and admin socket →
- * schedulers and the wake tick, so the first snapshot served already reflects the reconcile.
+ * hook ingress (hooks apply from here) → `reconcile(start)` → build the API → admin socket →
+ * API port → schedulers and the wake tick, so the first snapshot served already reflects the
+ * reconcile, and `admin.sock` already listens when `/api/meta` first answers (story 1.11).
  *
  * Exit codes: 0 clean shutdown, 1 fatal (config, migration, bind), 75 another core,
  * 78 store too new.
@@ -21,9 +22,11 @@ import { SwttchRegistry } from "./adapters/swttch/registry.ts";
 import {
   createSdkConversationReader,
   createSdkTranscriptReader,
+  sessionKeys,
 } from "./adapters/transcript/index.ts";
 import { buildAdmin } from "./api/admin.ts";
 import { type AuthState, createAuthState } from "./api/auth/state.ts";
+import { buildCensus } from "./api/census.ts";
 import { buildApi } from "./api/server.ts";
 import { type Config, ConfigError, loadConfig } from "./config.ts";
 import { readCoreInfo } from "./core-info.ts";
@@ -40,7 +43,7 @@ import { CORE_PROCESS_TITLE, checkLock, type LockInfo, removeLock, writeLock } f
 import { createLogger, type Logger } from "./log.ts";
 import { Reconciler } from "./reconcile.ts";
 import { type HomePaths, homePaths, readSettings, SettingsError } from "./settings.ts";
-import { type Db, openStore, StoreTooNewError, setMeta } from "./store/db.ts";
+import { type Db, getMeta, openStore, StoreTooNewError, setMeta } from "./store/db.ts";
 import { MigrationError } from "./store/migrate.ts";
 import { getProject, listProjects } from "./store/projects.ts";
 import { RETENTION_INTERVAL_MS, runRetention } from "./store/retention.ts";
@@ -254,12 +257,14 @@ async function boot(): Promise<Running> {
   let poller: AgentsPoller | null = null;
   // Live conversation reads (AD-38), created with the API below; admitted hooks nudge it.
   let conversationHub: ConversationHub | null = null;
+  // Hook field census: fed by the sink, read by doctor's census route.
+  const hookCensus = new HookCensus(db, log);
   const sink: RosterSink = {
     roster,
     db,
     bus,
     log,
-    census: new HookCensus(db, log),
+    census: hookCensus,
     onPollSoon: () => poller?.requestSoon(),
     metrics,
   };
@@ -409,15 +414,17 @@ async function boot(): Promise<Running> {
   });
   conversationHub = hub;
 
-  // Step: interface API, then the admin socket.
+  // Step: interface API (built, not yet bound), then the admin socket, then the API port: a
+  // caller that sees `/api/meta` answer can always reach `admin.sock`. Until the API binds, the
+  // admin `apiPort` getter returns the configured port (equal to the bound one unless it is 0).
   const meta: Meta = {
     apiVersion: 1,
     minClientVersion: info.minClientVersion,
     coreVersion: info.coreVersion,
     epoch,
   };
-  let api: FastifyInstance | null = null;
   let apiPort = config.apiPort;
+  let api: FastifyInstance;
   try {
     api = await buildApi({
       meta: () => meta,
@@ -442,12 +449,9 @@ async function boot(): Promise<Running> {
       conversationHub: hub,
       metrics,
     });
-    await api.listen({ port: config.apiPort, host: "127.0.0.1" });
-    apiPort = boundPort(api);
   } catch (error) {
     log.error("api_bind_failed", { port: config.apiPort, code: errorCode(error) });
     stopSources();
-    await api?.close();
     await hookIngress.close();
     db.close();
     removeLock(paths.lock, lock);
@@ -464,15 +468,42 @@ async function boot(): Promise<Running> {
     startedAt: lock.startedAt,
     dev: settings.dev,
     onClockJump: (ms) => wake.injectJump(ms),
+    census: () =>
+      buildCensus({
+        hookFields: () => hookCensus.toJSON(),
+        lastRowKeys: () => agentsPoller.lastRowKeys,
+        unknownStatuses: () => roster.unknownStatusCensus,
+        swttchHealth: () => roster.health.swttch,
+        swttchCapabilities: () => getMeta(db, "swttch_capabilities"),
+        firstRoot: () => listProjects(db)[0]?.rootPath ?? null,
+        sessionKeys: (dir) => sessionKeys(dir),
+        log,
+      }),
   });
   try {
     await listenAdmin(admin, paths.adminSock);
+    // Logged before the API binds: the boot order the boot test pins (admin first).
+    log.info("admin_listening");
   } catch (error) {
     log.error("admin_bind_failed", { code: errorCode(error) });
     stopSources();
     await admin.close();
     removeSocketFile(paths.adminSock);
     await api.close();
+    await hookIngress.close();
+    db.close();
+    removeLock(paths.lock, lock);
+    throw new BootExit(ExitCode.fatal);
+  }
+  try {
+    await api.listen({ port: config.apiPort, host: "127.0.0.1" });
+    apiPort = boundPort(api);
+  } catch (error) {
+    log.error("api_bind_failed", { port: config.apiPort, code: errorCode(error) });
+    stopSources();
+    await api.close();
+    await admin.close();
+    removeSocketFile(paths.adminSock);
     await hookIngress.close();
     db.close();
     removeLock(paths.lock, lock);

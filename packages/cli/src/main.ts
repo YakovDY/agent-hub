@@ -1,10 +1,13 @@
 /**
  * `agent-hub` CLI. `pair` and `status` talk to the core over the local admin socket
  * (`$AGENT_HUB_HOME/admin.sock`, AD-29). `install` and `uninstall` set up and remove the hook
- * block, the LaunchAgent and the state dir (AD-28). `doctor` arrives with a later E01 story.
+ * block, the LaunchAgent and the state dir (AD-28). `doctor` compares the signals and the
+ * install with the drift baseline (AD-35).
  *
- * Exit codes: 0 ok, 1 core not reachable or error, 2 usage or no TTY.
+ * Exit codes: 0 ok, 1 core not reachable or error (doctor: drift), 2 usage or no TTY (doctor:
+ * it cannot run).
  */
+import { doctorCommand } from "./commands/doctor.ts";
 import { installCommand } from "./commands/install.ts";
 import { pairCommand } from "./commands/pair.ts";
 import { statusCommand } from "./commands/status.ts";
@@ -20,9 +23,9 @@ Commands:
   uninstall  Remove them and restore ~/.claude/settings.json [--yes] [--keep-data]
   pair       Print a one-time code, URL and QR to pair a device (needs a terminal)
   status     Show the running core's version, epoch, ports, counts and health
+  doctor     Check Claude Code, Swttch and the install against the drift baseline
+             [--json] [--fixture <dir>]
 `;
-
-const LATER = new Set(["doctor"]);
 
 export async function run(
   argv: readonly string[],
@@ -42,10 +45,7 @@ export async function run(
   if (command === "status") return statusCommand(io);
   if (command === "install") return installCommand(rest, io, ctx ?? defaultInstallContext());
   if (command === "uninstall") return uninstallCommand(rest, io, ctx ?? defaultInstallContext());
-  if (command !== undefined && LATER.has(command)) {
-    io.err(`agent-hub: command "${command}" is not available yet.\n`);
-    return Exit.error;
-  }
+  if (command === "doctor") return doctorCommand(rest, io, ctx ?? defaultInstallContext());
   io.err(command === undefined ? USAGE : `agent-hub: unknown command "${command}".\n${USAGE}`);
   return Exit.usage;
 }

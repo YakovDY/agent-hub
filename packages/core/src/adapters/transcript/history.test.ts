@@ -5,6 +5,7 @@ import {
   HISTORY_TITLE_MAX,
   historyTitle,
   type ListSessionsFn,
+  sessionKeys,
   toHistoryEntry,
 } from "./index.ts";
 
@@ -81,5 +82,40 @@ describe("transcript adapter: history", () => {
       expect(entry?.title).toBe(historyTitle(info.customTitle, info.summary));
       expect(entry?.cwd?.startsWith("/sandbox/")).toBe(true);
     }
+  });
+
+  it("sessionKeys: listSessions({dir, includeWorktrees: false, limit: 1}); the first item's sorted keys, never values", async () => {
+    const calls: Array<Parameters<ListSessionsFn>[0]> = [];
+    const fixture = loadListSessionsFixture("/sandbox");
+    const first = fixture.dirs[0]?.sessions[0];
+    const keys = await sessionKeys("/w/a", async (options) => {
+      calls.push(options);
+      return [
+        { ...first, firstPrompt: SECRET },
+        { sessionId: "ignored", extra: 1 },
+      ];
+    });
+    expect(calls).toEqual([{ dir: "/w/a", includeWorktrees: false, limit: 1 }]);
+    expect(keys).toEqual([...Object.keys(first ?? {}), "firstPrompt"].sort());
+    expect(keys).toEqual(expect.arrayContaining(["sessionId", "summary", "lastModified"]));
+    expect(JSON.stringify(keys)).not.toContain(SECRET);
+    expect(JSON.stringify(keys)).not.toContain("/sandbox");
+  });
+
+  it("sessionKeys: null for an empty list, bounded names, refuses a relative dir", async () => {
+    expect(await sessionKeys("/w/a", async () => [])).toBeNull();
+    const long = "k".repeat(65);
+    const many = Object.fromEntries(
+      Array.from({ length: 80 }, (_, i) => [`k${String(i).padStart(2, "0")}`, i]),
+    );
+    const keys = await sessionKeys("/w/a", async () => [{ ...many, [long]: 1 }]);
+    expect(keys).toHaveLength(64);
+    expect(keys).not.toContain(long);
+    await expect(sessionKeys("relative", async () => [])).rejects.toThrow(TypeError);
+    await expect(
+      sessionKeys("/w/a", async () => {
+        throw new Error("sdk down");
+      }),
+    ).rejects.toThrow("sdk down");
   });
 });
