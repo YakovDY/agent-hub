@@ -210,6 +210,7 @@ export {
   Origin,
   ProjectHistory,
   Session,
+  SessionAlert,
   SessionHistoryItem,
   SessionState,
 } from "./sessions.ts";

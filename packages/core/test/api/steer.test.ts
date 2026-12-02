@@ -458,6 +458,8 @@ describe("sessions.sendMessage / interrupt / stop", { timeout: 30_000 }, () => {
       "idle after interrupt",
       () => ctx.api.roster.wireSession(sessionId)?.state === "idle",
     );
+    // The hub's own interrupt ends the turn `error_during_execution`: no error mark (A2).
+    expect(ctx.api.roster.wireSession(sessionId)).toMatchObject({ alert: null, alertAt: null });
   });
 
   it("stops a hub-held session: asleep, continue offered, host row ended, socket gone", async () => {

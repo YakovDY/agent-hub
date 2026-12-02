@@ -70,3 +70,22 @@ self.addEventListener("fetch", (event) => {
     ),
   );
 });
+
+// Desktop notifications (E03 AD-57): the page shows them through this registration; a click
+// closes the notification, focuses an app window and opens the request there, else opens a
+// new window on it. Only `/attention/:id` paths are followed.
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const path = event.notification.data?.path;
+  if (typeof path !== "string" || !/^\/attention\/[^/]+$/.test(path)) return;
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
+      const client = windows.find((w) => new URL(w.url).origin === self.location.origin);
+      if (!client) return self.clients.openWindow(path);
+      return client
+        .focus()
+        .then((focused) => (focused ?? client).postMessage({ type: "open", path }))
+        .catch(() => client.postMessage({ type: "open", path }));
+    }),
+  );
+});

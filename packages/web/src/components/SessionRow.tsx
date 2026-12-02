@@ -1,7 +1,11 @@
-import type { Origin, Session, SessionState } from "@agent-hub/contract";
+import { type Origin, type Session, SessionAlert, type SessionState } from "@agent-hub/contract";
 import { type CSSProperties, useEffect, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { attentionPath, linkTo, sessionPath } from "../router.ts";
+
+const TURN_ERROR = SessionAlert.turnError;
+/** The weaker error mark (AD-58): a mark on the row, not a request. */
+export const TURN_ERROR_TEXT = "The last turn ended in an error";
 
 /** States the core accepts `sessions.remove` in (the contract's `session_active` rule). */
 const REMOVABLE: ReadonlySet<SessionState> = new Set(["idle", "asleep", "ended"]);
@@ -95,7 +99,8 @@ export function useNow(intervalMs = 15_000): number {
 
 /**
  * One session row: project colour bar, title (else short id) linking to its conversation, the
- * attention mark while requests wait (E03), state chip, activity kind with tool and a "since",
+ * attention mark while requests wait (E03), a red dot when the last turn ended in an error
+ * (E03 AD-58), state chip, activity kind with tool and a "since",
  * an origin glyph, and a remove action on
  * idle, asleep and ended rows.
  * Agent-supplied strings render as text only. The row leaves when the core's
@@ -164,6 +169,14 @@ export function SessionRow({
             >
               ! {session.attentionCount}
             </a>
+          )}{" "}
+          {session.alert === TURN_ERROR && (
+            <span
+              className="alert-dot"
+              role="img"
+              title={TURN_ERROR_TEXT}
+              aria-label={TURN_ERROR_TEXT}
+            />
           )}{" "}
           <span className={`state-chip state-${session.state}`}>
             {session.state}

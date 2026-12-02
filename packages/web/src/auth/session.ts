@@ -183,6 +183,31 @@ export class Session {
     return this.signIn();
   }
 
+  /** This device opted in to desktop notifications (E03 AD-57); absent in the record = off. */
+  notifyEnabled(): boolean {
+    return this.record?.notify === true;
+  }
+
+  /**
+   * The opt-in as stored now: read from the device store, so a choice made in another window
+   * of this browser applies without a reload. Rejects when the store fails.
+   */
+  async notifyStored(): Promise<boolean> {
+    return (await this.deps.store.load())?.notify === true;
+  }
+
+  /**
+   * Keeps the desktop notifications choice in the device record (the whole record is saved).
+   * The choice changes only when the save succeeds.
+   */
+  async setNotify(on: boolean): Promise<void> {
+    const record = this.record;
+    if (!record) throw new NotPairedError();
+    const next: DeviceRecord = { ...record, notify: on };
+    await this.deps.store.save(next);
+    if (this.record === record) this.record = next;
+  }
+
   /** Forget the token (the core refused it); the next `getToken` signs in again. */
   invalidateToken(): void {
     this.token = null;

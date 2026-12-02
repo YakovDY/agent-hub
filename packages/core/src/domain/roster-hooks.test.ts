@@ -512,6 +512,52 @@ describe("roster reducer: hook path", () => {
       expect(h.record().state).toBe("working");
     });
 
+    it("A1: StopFailure (main) also sets alert turn_error with alertAt; session.updated, no attention", () => {
+      h.hook("UserPromptSubmit", { prompt_id: "p1" });
+      const at = h.clock.wall;
+      const changes = h.hook("StopFailure", { prompt_id: "p1" });
+      expect(h.record()).toMatchObject({ state: "idle", alert: "turn_error", alertAt: at });
+      expect(kinds(changes)).toEqual(["session:updated", "hookSeen"]);
+      const [change] = sessionChanges(changes);
+      expect(change?.session).toMatchObject({
+        alert: "turn_error",
+        alertAt: new Date(at).toISOString(),
+        attentionCount: 0,
+      });
+      expect(Session.parse(change?.session).alert).toBe("turn_error");
+    });
+
+    it("A1: a plain Stop or a subagent's StopFailure sets no alert", () => {
+      h.hook("UserPromptSubmit", { prompt_id: "p1" });
+      h.hook("StopFailure", { prompt_id: "p1", agent_id: "a1" });
+      expect(h.record()).toMatchObject({ alert: null, alertAt: null });
+      h.hook("Stop", { prompt_id: "p1" });
+      expect(h.record()).toMatchObject({ alert: null, alertAt: null });
+    });
+
+    it("A1: not for a session that is not live (H4) nor for an unknown one without a live PID", () => {
+      h.hook("UserPromptSubmit", { prompt_id: "p1" });
+      h.hook("SessionEnd", { reason: "other" });
+      expect(h.record()).toMatchObject({ live: false });
+      h.hook("StopFailure", { prompt_id: "p1" });
+      expect(h.record()).toMatchObject({ alert: null, alertAt: null });
+
+      const other = "33333333-3333-4333-8333-333333333333";
+      const changes = h.hook("StopFailure", { session_id: other }, { pid: DEAD_PID });
+      expect(h.roster.entry(other)).toBeUndefined();
+      expect(sessionChanges(changes)).toEqual([]);
+    });
+
+    it("A3: the next UserPromptSubmit (main) clears the alert; a subagent's does not", () => {
+      h.hook("UserPromptSubmit", { prompt_id: "p1" });
+      h.hook("StopFailure", { prompt_id: "p1" });
+      h.hook("UserPromptSubmit", { prompt_id: "p2", agent_id: "a1" });
+      expect(h.record().alert).toBe("turn_error");
+      const changes = h.hook("UserPromptSubmit", { prompt_id: "p2" });
+      expect(h.record()).toMatchObject({ state: "working", alert: null, alertAt: null });
+      expect(sessionChanges(changes)[0]?.session).toMatchObject({ alert: null, alertAt: null });
+    });
+
     it("SessionEnd never sets the title (its H15 effects are in roster-end.test.ts)", () => {
       h.hook("UserPromptSubmit", { prompt_id: "p1", session_title: "Refactor" });
       h.advance(500);

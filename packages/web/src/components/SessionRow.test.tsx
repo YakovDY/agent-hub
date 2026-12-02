@@ -10,6 +10,7 @@ import {
   removeFailureText,
   SessionRow,
   sessionLabel,
+  TURN_ERROR_TEXT,
 } from "./SessionRow.tsx";
 
 const T = "2026-12-01T10:00:00.000Z";
@@ -44,11 +45,46 @@ function session(sessionId: string, extra: Partial<Session> = {}): Session {
     },
     warning: null,
     attentionCount: 0,
+    alert: null,
+    alertAt: null,
     ...extra,
   };
 }
 
 describe("SessionRow", () => {
+  it("shows the weaker error mark for alert turn_error only, before the state chip (AD-58)", () => {
+    const marked = renderToStaticMarkup(
+      <SessionRow
+        session={session("s1", { alert: "turn_error", alertAt: T })}
+        color="#E5484D"
+        now={NOW}
+      />,
+    );
+    expect(marked).toContain('class="alert-dot"');
+    expect(marked).toContain(`title="${TURN_ERROR_TEXT}"`);
+    expect(marked.indexOf("alert-dot")).toBeLessThan(marked.indexOf("state-chip"));
+    expect(marked).not.toContain("attention-mark");
+    for (const alert of [null, "some_future_alert"]) {
+      const html = renderToStaticMarkup(
+        <SessionRow session={session("s1", { alert })} color="#E5484D" now={NOW} />,
+      );
+      expect(html).not.toContain("alert-dot");
+    }
+  });
+
+  it("orders sessions the same with or without an alert (E01 order unchanged)", () => {
+    const rows = [
+      session("a", { state: "idle", lastActivityAt: "2026-12-01T09:00:00.000Z" }),
+      session("b", { state: "idle", alert: "turn_error", alertAt: T }),
+      session("c", { state: "working" }),
+    ];
+    const plain = rows.map((s) => ({ ...s, alert: null, alertAt: null }));
+    expect(orderSessions(rows).map((s) => s.sessionId)).toEqual(
+      orderSessions(plain).map((s) => s.sessionId),
+    );
+    expect(orderSessions(rows).map((s) => s.sessionId)).toEqual(["c", "b", "a"]);
+  });
+
   it("renders an HTML-looking title as literal text", () => {
     const html = renderToStaticMarkup(
       <SessionRow

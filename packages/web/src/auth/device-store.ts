@@ -1,6 +1,6 @@
 /**
  * This browser's device record in IndexedDB: database `agent-hub`, store `device`, one
- * record `{deviceId, keyPair, name, pairedAt}`. The private key is non-extractable; the
+ * record `{deviceId, keyPair, name, pairedAt, notify?}`. The private key is non-extractable; the
  * browser keeps it as a `CryptoKey` and never exposes its bytes.
  */
 export interface DeviceRecord {
@@ -8,6 +8,11 @@ export interface DeviceRecord {
   keyPair: CryptoKeyPair;
   name: string;
   pairedAt: string;
+  /**
+   * Desktop notifications opted in on this device (E03 AD-57). Absent (records paired before
+   * E03) means off.
+   */
+  notify?: boolean;
 }
 
 export interface DeviceStore {

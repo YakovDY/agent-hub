@@ -35,6 +35,8 @@ function record(extra: Partial<SessionRecord> = {}): SessionRecord {
     startedAt: T - 1000,
     lastActivityAt: T + 2,
     lastHookAt: null,
+    alert: null,
+    alertAt: null,
     updatedAt: T + 3,
     ...extra,
   };
@@ -91,6 +93,8 @@ describe("sessions store", () => {
       "last_activity_at",
       "last_hook_at",
       "updated_at",
+      "alert",
+      "alert_at",
     ]);
     upsertSession(db, record());
     const raw = db.prepare("SELECT * FROM sessions").get() as Record<string, unknown>;
@@ -101,6 +105,17 @@ describe("sessions store", () => {
   it("round-trips a record, deriving relativeCwd from the project root", () => {
     upsertSession(db, record());
     expect(loadSessions(db)).toEqual([record()]);
+  });
+
+  it("round-trips the alert mark (AD-58) and clears it", () => {
+    upsertSession(db, record({ alert: "turn_error", alertAt: T + 5 }));
+    expect(db.prepare("SELECT alert, alert_at FROM sessions").get()).toEqual({
+      alert: "turn_error",
+      alert_at: T + 5,
+    });
+    expect(loadSessions(db)).toEqual([record({ alert: "turn_error", alertAt: T + 5 })]);
+    upsertSession(db, record());
+    expect(loadSessions(db)[0]).toMatchObject({ alert: null, alertAt: null });
   });
 
   it("updates in place, keeping project and first sight", () => {
@@ -124,6 +139,12 @@ describe("sessions store", () => {
       activity: { kind: "calling_user", since: new Date(T + 1).toISOString(), tool: null },
       startedAt: new Date(T - 1000).toISOString(),
       title: "<b>title</b>",
+      alert: null,
+      alertAt: null,
+    });
+    expect(toWireSession(record({ alert: "turn_error", alertAt: T + 5 }))).toMatchObject({
+      alert: "turn_error",
+      alertAt: new Date(T + 5).toISOString(),
     });
   });
 

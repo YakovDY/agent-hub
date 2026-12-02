@@ -238,6 +238,8 @@ describe("conversation panel", () => {
       },
       warning: null,
       attentionCount: 0,
+      alert: null,
+      alertAt: null,
     };
     const row = renderToStaticMarkup(
       <SessionRow session={session} color="#E5484D" now={Date.parse(T)} selected />,

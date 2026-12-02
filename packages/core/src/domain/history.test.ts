@@ -70,6 +70,8 @@ function record(sessionId: string, extra: Partial<SessionRecord> = {}): SessionR
     startedAt: null,
     lastActivityAt: NOW - DAY,
     lastHookAt: null,
+    alert: null,
+    alertAt: null,
     updatedAt: NOW - DAY,
     ...extra,
   };

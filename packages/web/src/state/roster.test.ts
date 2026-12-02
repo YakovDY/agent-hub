@@ -49,6 +49,8 @@ function session(sessionId: string, projectId: string): Session {
     },
     warning: null,
     attentionCount: 0,
+    alert: null,
+    alertAt: null,
   };
 }
 
