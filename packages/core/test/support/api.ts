@@ -11,6 +11,10 @@ import { ensureHostToken } from "../../src/adapters/host-link/token.ts";
 import type { FetchFn } from "../../src/adapters/swttch/capabilities.ts";
 import { type RegistryFs, SwttchRegistry } from "../../src/adapters/swttch/registry.ts";
 import { createSdkConversationReader } from "../../src/adapters/transcript/index.ts";
+import {
+  createSubagentFiles,
+  type SubagentFiles,
+} from "../../src/adapters/transcript/subagent-files.ts";
 import { AuthState } from "../../src/api/auth/state.ts";
 import type { WsTimings } from "../../src/api/events-socket.ts";
 import { buildApi } from "../../src/api/server.ts";
@@ -24,6 +28,7 @@ import { Metrics } from "../../src/domain/metrics/index.ts";
 import { type Change, Roster } from "../../src/domain/roster.ts";
 import { applyAndCommit, type RosterSink } from "../../src/domain/roster-sink.ts";
 import type { HookSignal, HostSignal, Signal } from "../../src/domain/signals.ts";
+import { WatchdogDomain } from "../../src/domain/watchdog/domain.ts";
 import { EventBus } from "../../src/events/bus.ts";
 import { createLogger, type Logger } from "../../src/log.ts";
 import { type Db, openStore } from "../../src/store/db.ts";
@@ -79,6 +84,8 @@ export interface TestApi {
   hostHome: { dir: string; hosts: string; hostToken: string; logs: string; token: string };
   /** Attention requests, fed by the links like the core's. */
   attention: AttentionDomain;
+  /** Tracked subagents (E04); the sink hands it every signal like the core's. */
+  watchdog: WatchdogDomain;
   /** Shared artifacts; `apply` hands it admitted share hooks like the core's ingress. */
   artifacts: ArtifactService;
   /**
@@ -95,6 +102,8 @@ export interface TestApi {
 }
 
 export interface TestApiOptions {
+  /** The subagent trace files (E04); default: the real adapter over the filesystem. */
+  subagentFiles?: SubagentFiles;
   webDist?: string;
   allowedHosts?: string[];
   tokenTtlMs?: number;
@@ -166,7 +175,16 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     historyMs: options.historyMs ?? 90 * 24 * 3_600_000,
     log: capture,
   });
-  const sink: RosterSink = { roster, db, bus, log: capture, metrics };
+  const watchdog = new WatchdogDomain({
+    db,
+    bus,
+    log: capture,
+    roster,
+    files: options.subagentFiles ?? createSubagentFiles(),
+  });
+  roster.setSubagentCounter((sessionId) => watchdog.counts(sessionId));
+  watchdog.boot();
+  const sink: RosterSink = { roster, db, bus, log: capture, metrics, watchdog };
   const reader = new FakeTranscriptReader();
   const history = new ProjectHistory({
     reader,
@@ -336,6 +354,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     metrics,
     steer: { launcher, links, plugin },
     attention,
+    watchdog,
     artifacts,
   });
   if (options.listen) {
@@ -378,6 +397,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     launcher,
     hostHome,
     attention,
+    watchdog,
     artifacts,
     registry,
     async close() {

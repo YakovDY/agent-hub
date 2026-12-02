@@ -1,4 +1,10 @@
-import type { AttentionSummary, Project, Session, Snapshot } from "@agent-hub/contract";
+import type {
+  AttentionSummary,
+  Project,
+  Session,
+  Snapshot,
+  SubagentSummary,
+} from "@agent-hub/contract";
 import { afterEach, describe, expect, it } from "vitest";
 import { EventSocket } from "../api/events.ts";
 import { FakeSocket, tick } from "../testing/fake-socket.ts";
@@ -50,6 +56,7 @@ function session(sessionId: string, projectId: string): Session {
     warning: null,
     attentionCount: 0,
     artifactCount: 0,
+    subagentCounts: { running: 0, silent: 0, flagged: 0 },
     alert: null,
     alertAt: null,
   };
@@ -71,6 +78,7 @@ function snapshot(seq: number, projects: Project[], extra: Partial<Snapshot> = {
     projects,
     sessions: [],
     attention: [],
+    subagents: [],
     ...extra,
   };
 }
@@ -253,6 +261,63 @@ describe("roster store", () => {
     ws.receive(event(4, "project.removed", { projectId: p1.projectId }));
     expect(store.getState().projects).toEqual([p2]);
     expect(store.getState().sessions).toEqual([]);
+  });
+
+  it("folds snapshot subagents and subagent.updated by (sessionId, agentId); prunes on removal (E04)", async () => {
+    const p1 = project(1);
+    const p2 = project(2);
+    const sub = (
+      sessionId: string,
+      agentId: string,
+      projectId: string,
+      extra = {},
+    ): SubagentSummary => ({
+      sessionId,
+      agentId,
+      projectId,
+      agentType: "general-purpose",
+      shape: "foreground",
+      parentToolUseId: "toolu_1",
+      state: "running",
+      activity: { kind: "thinking", since: T, tool: null },
+      inTool: null,
+      longRunning: false,
+      startedAt: T,
+      endedAt: null,
+      endReason: null,
+      lastSignAt: T,
+      silentSince: null,
+      episode: null,
+      ask: { possible: false, reason: "not_silent" },
+      ...extra,
+    });
+    const { store, ws } = await started(
+      snapshot(1, [p1, p2], {
+        sessions: [session("a", p1.projectId), session("c", p2.projectId)],
+        subagents: [sub("a", "x1", p1.projectId), sub("c", "y1", p2.projectId)],
+      }),
+    );
+    active = store;
+    expect(store.getState().subagents.map((s) => s.agentId)).toEqual(["x1", "y1"]);
+    ws.receive(event(2, "subagent.updated", { subagent: sub("a", "x2", p1.projectId) }));
+    ws.receive(
+      event(3, "subagent.updated", {
+        subagent: sub("a", "x1", p1.projectId, { state: "finished", endedAt: T }),
+      }),
+    );
+    expect(store.getState().subagents.map((s) => [s.agentId, s.state])).toEqual([
+      ["x1", "finished"],
+      ["y1", "running"],
+      ["x2", "running"],
+    ]);
+    ws.receive(event(4, "subagent.updated", { subagent: { agentId: "broken" } }));
+    expect(store.getState().subagents).toHaveLength(3);
+    ws.receive(
+      event(5, "session.removed", { sessionId: "a", projectId: p1.projectId, reason: "user" }),
+    );
+    expect(store.getState().subagents.map((s) => s.agentId)).toEqual(["y1"]);
+    ws.receive(event(6, "project.removed", { projectId: p2.projectId }));
+    expect(store.getState().subagents).toEqual([]);
   });
 
   it("folds session.added and session.updated by sessionId and health.updated", async () => {

@@ -205,7 +205,7 @@ describe("agent-hub-core boot (real process)", { timeout: 30_000 }, () => {
 
     const db = new Database(join(home, "hub.db"), { readOnly: true });
     try {
-      expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 7 });
+      expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 8 });
       expect(db.prepare("PRAGMA journal_mode").get()).toEqual({ journal_mode: "wal" });
       const tables = db
         .prepare(
@@ -226,6 +226,7 @@ describe("agent-hub-core boot (real process)", { timeout: 30_000 }, () => {
           "metric_events",
           "projects",
           "sessions",
+          "subagents",
         ].map((name) => ({ name, strict: 1 })),
       );
     } finally {

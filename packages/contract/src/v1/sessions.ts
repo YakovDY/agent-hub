@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Time } from "./common.ts";
 import { SteerCapabilities } from "./steer.ts";
+import { SubagentCounts } from "./watchdog.ts";
 
 export const SessionState = z.enum(["working", "waiting", "idle", "asleep", "ended"]);
 export type SessionState = z.infer<typeof SessionState>;
@@ -90,6 +91,8 @@ export const Session = z.object({
   attentionCount: z.number().int().min(0),
   /** Artifacts the session shared (E02 story 6); `session.updated` fires when it changes. */
   artifactCount: z.number().int().min(0),
+  /** Subagents of the session (E04); `session.updated` fires when they change. */
+  subagentCounts: SubagentCounts,
   /**
    * A mark on the session, not a request (AD-58): `turn_error` (open enum, see `SessionAlert`)
    * or null; cleared at the next turn start. `session.updated` fires when it changes.
