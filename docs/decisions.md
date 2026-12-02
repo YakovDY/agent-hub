@@ -2,6 +2,12 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-02 — E01 manual acceptance passed; interface language is Ukrainian
+
+- The user ran the E01 manual acceptance checklist (story 1.11) and reported that everything works as needed. The recorded Swttch registry entry (`packages/core/fixtures/swttch-0.39.1/registry-entry.recorded.json`, token and paths redacted) is committed.
+- The hub's interface is in Ukrainian, because the user is its only user. Code, identifiers, logs, API error codes, docs and commits stay in English. Scheduled as FB-1 in [backlog.md](backlog.md).
+- The user's other feedback (Attention list for PhpStorm prompts, grouped tool events, full Markdown) is recorded as FB-2…FB-4 in [backlog.md](backlog.md), to be built only when the user says to continue.
+
 ## 2026-12-02 — Agents share artifacts for review: build-time calls (E02 story 6)
 
 - **Confinement on every read.** A share path (absolute, or relative to the session record's realpathed `cwd`) is `realpath`ed and accepted only as a regular file under the session's own project root and ≤ `artifactMaxBytes` (20 MiB). The file is then opened by its realpath with `O_NOFOLLOW | O_NONBLOCK` and must still resolve to the same inode afterwards, so a swap between check and open is refused. A path that does not exist is classified by the realpath of its nearest existing ancestor: outside the root → `path_outside_project`, inside → `not_found`. Refusals log `artifact_refused {code, sessionId, toolUseId}` only.

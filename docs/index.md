@@ -8,6 +8,7 @@ Read the file that matches your task before acting on it. Keep this index curren
 | [requirements.md](requirements.md) | You design, evaluate or build any hub capability (discovery, monitoring, control, launch, remote access) |
 | [decisions.md](decisions.md) | You are about to choose a tool, transport, integration mechanism or touch a client project |
 | [environment.md](environment.md) | You run, install or integrate anything on this Mac (Claude Code version, IDE plugin, toolchain) |
+| [backlog.md](backlog.md) | You plan the next stories or touch the web client: user feedback waiting to be scheduled (FB-n) |
 
 Research and planning artifacts (BMad output) live in `_bmad-output/`:
 
