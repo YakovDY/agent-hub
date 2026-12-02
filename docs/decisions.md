@@ -2,6 +2,10 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-02 — Model routing to save the user's usage limits
+
+The user's weekly limits are shared with paid work. Planning, analysis, review and documentation run on Opus at medium effort; code writing and bounded code or doc reading on Sonnet at medium; mechanical searches and reruns on Haiku at low; the orchestrator is Opus at medium; Fable only on request. Builds stay multi-agent (Opus orchestrates, plans and reviews; Sonnet implements), wired into `bmad-build-auto` through `_bmad/custom/bmad-build-auto.toml`. Fewer passes as well: one review pass per story, a follow-up only after a high finding, never a third. Real-`claude` e2e runs at epic gates or when hooks, the host or the reducer change, and orchestrator sessions are kept short. Rules in AGENTS.md, "Model routing".
+
 ## 2026-12-02 — E01 manual acceptance passed; interface language is Ukrainian
 
 - The user ran the E01 manual acceptance checklist (story 1.11) and reported that everything works as needed. The recorded Swttch registry entry (`packages/core/fixtures/swttch-0.39.1/registry-entry.recorded.json`, token and paths redacted) is committed.
