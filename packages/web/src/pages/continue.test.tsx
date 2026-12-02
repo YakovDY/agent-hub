@@ -187,7 +187,7 @@ describe("composer of an asleep session", () => {
         onContinue={noop}
       />,
     );
-    expect(html).toMatch(/<textarea[^>]*disabled/);
+    expect(html).not.toContain("<textarea");
     expect(html).toContain("(not_live)");
   });
 
