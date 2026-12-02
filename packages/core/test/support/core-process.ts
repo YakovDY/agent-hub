@@ -1,8 +1,9 @@
 /** Spawns a real agent-hub-core from sources on a temp home and offset ports (tests only). */
 import { type ChildProcess, spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { createServer, type Server } from "node:net";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Meta } from "@agent-hub/contract";
@@ -107,30 +108,72 @@ function canBind(port: number): Promise<boolean> {
 }
 
 /**
- * A port offset whose API and hook ports are both free, taken from the OS: the API port is what
- * the OS hands out for `127.0.0.1:0` (ephemeral range, so parallel test files and other
- * worktrees do not share a fixed range), the hook port is the next one, checked free. Never 0.
+ * A port offset whose API and hook ports are both free and claimed by this process. Test
+ * processes (parallel files, other worktrees) share one claim directory in the OS temp dir: a
+ * port is taken by creating `<port>.claim` exclusively (holding the owner's pid; a dead owner's
+ * claim is stale), so two runs never pick the same port, whatever the timing. Offsets 2-1349
+ * keep both ports in 47802-49150, below the OS's ephemeral range (client sockets and `:0`
+ * listeners never land there) and never 0 (47800/47801). Claims are released at process exit.
  */
-async function osFreeOffset(): Promise<number> {
-  for (let attempt = 0; attempt < 50; attempt += 1) {
-    const port = await osPort();
-    const offset = port - BASE_API;
-    if (offset <= 0 || BASE_HOOK + offset > 65535) continue;
-    if (await canBind(BASE_HOOK + offset)) return offset;
-  }
-  throw new Error("no free port pair");
+const CLAIM_DIR = join(tmpdir(), "agent-hub-test-ports");
+const claimed = new Set<string>();
+
+function claimFile(port: number): string {
+  return join(CLAIM_DIR, `${port}.claim`);
 }
 
-function osPort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once("error", reject);
-    server.listen({ port: 0, host: "127.0.0.1" }, () => {
-      const address = server.address();
-      const port = typeof address === "object" && address ? address.port : 0;
-      server.close(() => resolve(port));
-    });
-  });
+function claimPort(port: number): boolean {
+  const file = claimFile(port);
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      writeFileSync(file, String(process.pid), { flag: "wx" });
+      claimed.add(file);
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") return false;
+      let owner = 0;
+      try {
+        owner = Number(readFileSync(file, "utf8"));
+      } catch {
+        continue; // gone meanwhile: retry the claim
+      }
+      let alive = owner > 0;
+      if (alive) {
+        try {
+          process.kill(owner, 0);
+        } catch (killError) {
+          alive = (killError as NodeJS.ErrnoException).code === "EPERM";
+        }
+      }
+      if (alive) return false;
+      rmSync(file, { force: true });
+    }
+  }
+  return false;
+}
+
+function releaseClaims(): void {
+  for (const file of claimed) rmSync(file, { force: true });
+  claimed.clear();
+}
+
+async function osFreeOffset(): Promise<number> {
+  mkdirSync(CLAIM_DIR, { recursive: true });
+  if (claimed.size === 0) process.once("exit", releaseClaims);
+  for (let attempt = 0; attempt < 500; attempt += 1) {
+    const offset = 2 + Math.floor(Math.random() * 1348);
+    const api = BASE_API + offset;
+    const hook = BASE_HOOK + offset;
+    if (!claimPort(api)) continue;
+    if (!claimPort(hook)) {
+      rmSync(claimFile(api), { force: true });
+      claimed.delete(claimFile(api));
+      continue;
+    }
+    if ((await canBind(api)) && (await canBind(hook))) return offset;
+    // Held by an unrelated program: the claims stay (never retried by this run).
+  }
+  throw new Error("no free port pair");
 }
 
 /** A random non-zero offset whose API and hook ports are both free (OS-assigned). */
