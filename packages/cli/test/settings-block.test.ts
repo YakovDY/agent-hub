@@ -12,14 +12,19 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ConcurrentEditError, editAtomically } from "../src/install/atomic.ts";
 import { defaultInstallContext } from "../src/install/context.ts";
+import { readManifest } from "../src/install/manifest.ts";
 import { buildPlist } from "../src/install/plist.ts";
 import {
+  applyAllowRule,
   applyBlock,
   buildBlock,
   formatSettings,
+  hasAllowRule,
   isAgentHubGroup,
   readEvents,
+  settingsShapeProblem,
   shellQuote,
+  stripAllowRule,
   stripBlock,
 } from "../src/install/settings-block.ts";
 
@@ -199,5 +204,87 @@ describe("LaunchAgent plist", () => {
       "<key>AGENT_HUB_PORT_OFFSET</key>\n\t\t<string>1600</string>",
     );
     expect(buildPlist(input)).toBe(plain);
+  });
+});
+
+describe("the share tool allow rule (E02 story 6)", () => {
+  const RULE = "mcp__agent-hub__share_artifact";
+
+  it("appends the rule once, creating permissions and allow when missing", () => {
+    expect(applyAllowRule({}, RULE)).toEqual({
+      settings: { permissions: { allow: [RULE] } },
+      added: true,
+    });
+    const foreign = { model: "x", permissions: { deny: ["Read"], allow: ["Bash(ls)"] } };
+    const once = applyAllowRule(foreign, RULE);
+    expect(once).toEqual({
+      settings: { model: "x", permissions: { deny: ["Read"], allow: ["Bash(ls)", RULE] } },
+      added: true,
+    });
+    expect(foreign.permissions.allow).toEqual(["Bash(ls)"]);
+    expect(applyAllowRule(once.settings, RULE)).toEqual({ settings: once.settings, added: false });
+    expect(hasAllowRule(once.settings, RULE)).toBe(true);
+    expect(hasAllowRule(foreign, RULE)).toBe(false);
+  });
+
+  it("strips the rule and only the containers that removal emptied", () => {
+    expect(stripAllowRule({ permissions: { allow: [RULE] } }, RULE)).toEqual({
+      settings: {},
+      removed: true,
+    });
+    expect(stripAllowRule({ permissions: { allow: [RULE], deny: [] } }, RULE)).toEqual({
+      settings: { permissions: { deny: [] } },
+      removed: true,
+    });
+    expect(stripAllowRule({ permissions: { allow: ["Bash(ls)", RULE] } }, RULE)).toEqual({
+      settings: { permissions: { allow: ["Bash(ls)"] } },
+      removed: true,
+    });
+    expect(stripAllowRule({ permissions: { allow: ["Bash(ls)"] } }, RULE).removed).toBe(false);
+    expect(stripAllowRule({ model: "x" }, RULE)).toEqual({
+      settings: { model: "x" },
+      removed: false,
+    });
+  });
+
+  it("refuses settings whose permissions or allow have the wrong shape", () => {
+    expect(settingsShapeProblem({ permissions: [] })).toMatch(/permissions/);
+    expect(settingsShapeProblem({ permissions: { allow: "x" } })).toMatch(/permissions.allow/);
+    expect(() => applyAllowRule({ permissions: { allow: {} } }, RULE)).toThrow();
+  });
+
+  it("reads manifests from before story 6 with nothing added", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ah-manifest-"));
+    try {
+      const path = join(dir, "install-manifest.json");
+      const base = {
+        version: "0.1.0",
+        installedAt: "2026-12-01T10:00:00.000Z",
+        preSha256: null,
+        postSha256: "a",
+        backupPath: null,
+        settingsWasAbsent: true,
+        events: ["Stop"],
+        plistPath: "/p",
+        label: "l",
+      };
+      writeFileSync(path, JSON.stringify(base));
+      expect(readManifest(path)).toMatchObject({
+        mcpServerAdded: false,
+        allowRuleAdded: false,
+        claudeBin: null,
+      });
+      writeFileSync(
+        path,
+        JSON.stringify({ ...base, mcpServerAdded: true, allowRuleAdded: true, claudeBin: "/c" }),
+      );
+      expect(readManifest(path)).toMatchObject({
+        mcpServerAdded: true,
+        allowRuleAdded: true,
+        claudeBin: "/c",
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

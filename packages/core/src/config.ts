@@ -45,6 +45,15 @@ export const ConfigFile = z.object({
   hostIdleStopMin: z.number().int().min(0).default(60),
   /** Host entry script; default: this checkout's session host (source in dev, else built). */
   sessionHostEntry: z.string().min(1).optional(),
+  // E02 story 6: artifacts (AD-45).
+  /** Largest file a share records and the content routes serve (20 MiB). */
+  artifactMaxBytes: z.number().int().positive().default(20971520),
+  /**
+   * Dev and test only: MCP servers a dev core (`AGENT_HUB_DEV=1`) hands its session hosts
+   * (the SDK `mcpServers` option); ignored otherwise. The real install registers the share
+   * server at user scope instead (AD-47).
+   */
+  devMcpServers: z.record(z.string(), z.unknown()).optional(),
 });
 
 /** Effective config: ports include `AGENT_HUB_PORT_OFFSET`, paths are absolute. */

@@ -332,7 +332,9 @@ function writeClaude(t: TempHome, version: string, rows: unknown): string {
   writeFileSync(
     path,
     `#!/bin/sh\ncase "$1" in\n--version) echo "${version} (Claude Code)" ;;\n` +
-      `agents) cat <<'JSON'\n${JSON.stringify(rows)}\nJSON\n;;\nesac\nexit 0\n`,
+      `agents) cat <<'JSON'\n${JSON.stringify(rows)}\nJSON\n;;\n` +
+      // `mcp get` finds no server (E02 story 6); `mcp add|remove` succeed.
+      `mcp) case "$2" in get) exit 1 ;; esac ;;\nesac\nexit 0\n`,
   );
   chmodSync(path, 0o755);
   return path;

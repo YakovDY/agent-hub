@@ -75,3 +75,4 @@ It delivers `hub_messages` and its prompt-hash matching, the `answer.*` metrics,
 ## Notes
 
 - Assumption: a plugin-route message is matched to its `UserPromptSubmit` by prompt hash within 60 s (AD-46).
+- Story 6 left e2e/src/share.e2e.test.ts (gated AGENT_HUB_E2E=1, dev core devMcpServers) for the E02 e2e step 5 wiring, and the installer manifest fields mcpServerAdded/allowRuleAdded/claudeBin for doctor's share-tool check.

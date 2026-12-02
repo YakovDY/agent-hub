@@ -268,6 +268,7 @@ export class Roster {
   /** Session hosts the launcher expects or that hold a session (E02 AD-43; memory only). */
   private readonly hostViews = new Map<string, HostView>();
   private attentionCount: (sessionId: string) => number = () => 0;
+  private artifactCount: (sessionId: string) => number = () => 0;
 
   constructor(options: RosterOptions) {
     this.options = options;
@@ -334,8 +335,16 @@ export class Roster {
   }
 
   /**
-   * The wire session: the stored fields plus the router's `steer` and `warning` (AD-40) and the
-   * attention domain's `attentionCount` (E03).
+   * The artifact index's count per session (E02 story 6); set once at boot, after the artifact
+   * service exists. Zero until then.
+   */
+  setArtifactCounter(count: (sessionId: string) => number): void {
+    this.artifactCount = count;
+  }
+
+  /**
+   * The wire session: the stored fields plus the router's `steer` and `warning` (AD-40), the
+   * attention domain's `attentionCount` (E03) and the artifact index's `artifactCount`.
    */
   wire(record: SessionRecord): Session {
     return {
@@ -343,6 +352,7 @@ export class Roster {
       steer: steerOf(record, this.hostViews.get(record.sessionId)),
       warning: null,
       attentionCount: this.attentionCount(record.sessionId),
+      artifactCount: this.artifactCount(record.sessionId),
     };
   }
 

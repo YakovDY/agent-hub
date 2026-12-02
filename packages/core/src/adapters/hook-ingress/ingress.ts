@@ -14,7 +14,14 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import { type Clock, type HookSignal, stampOf, systemClock } from "../../domain/signals.ts";
 import type { Logger } from "../../log.ts";
-import { fieldNamesOf, isHookEvent, parseHookMeta, redactPayload } from "./meta.ts";
+import {
+  fieldNamesOf,
+  isHookEvent,
+  parseHookMeta,
+  type RecordedValue,
+  redactPayload,
+  shareFieldsOf,
+} from "./meta.ts";
 import type { HookRecorder } from "./record.ts";
 
 export const HOOK_BODY_LIMIT = 8 * 1024 * 1024;
@@ -38,7 +45,7 @@ export interface HookIngressOptions {
 interface Pending {
   signal: HookSignal;
   /** Redacted payload for record mode; null when not recording. */
-  payload: Record<string, string> | null;
+  payload: Record<string, RecordedValue> | null;
 }
 
 function digest(value: string): Buffer {
@@ -108,16 +115,21 @@ export function buildHookIngress(options: HookIngressOptions): FastifyInstance {
     if (body === null || body.hook_event_name !== event) return refuse(reply, 400);
     const meta = parseHookMeta(body);
     if (meta === null) return refuse(reply, 400);
+    // The share tool's fields (AD-45) are taken while `body` is in scope; nothing else of
+    // `tool_input` or `tool_response` leaves this handler (C9).
+    const share = shareFieldsOf(body);
+    const signal: HookSignal = {
+      kind: "hook",
+      event,
+      meta,
+      fields: fieldNamesOf(body),
+      pid: parsePidHeader(request.headers["x-agent-hub-pid"]),
+      at: stampOf(clock),
+    };
+    if (share) signal.share = share;
     pending.set(request, {
-      signal: {
-        kind: "hook",
-        event,
-        meta,
-        fields: fieldNamesOf(body),
-        pid: parsePidHeader(request.headers["x-agent-hub-pid"]),
-        at: stampOf(clock),
-      },
-      payload: options.recorder ? redactPayload(body, meta) : null,
+      signal,
+      payload: options.recorder ? redactPayload(body, meta, share) : null,
     });
     return reply.code(204).send();
   });

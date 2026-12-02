@@ -8,6 +8,11 @@
  * (session id, pid, project root). Without `--stop-hosts` they keep running and the state
  * dir keeps `hosts/`, `host.token` and `logs/` for them; with it each gets
  * `stop {interrupt: true}` and SIGTERM after 10 s if still alive, then the normal removal.
+ *
+ * E02 story 6 (AD-47): `claude mcp remove --scope user agent-hub` runs only when the manifest
+ * says install added the server (a failure is printed and uninstall goes on); the share tool's
+ * allow rule goes with the byte-exact restore, or is stripped semantically only when install
+ * added it.
  */
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
@@ -16,8 +21,15 @@ import { type InstallContext, type InstallPaths, installPaths } from "../install
 import { type HostEntry, listHosts, type StopOutcome, stopHost } from "../install/hosts.ts";
 import { bootout, serviceTarget } from "../install/launchd.ts";
 import { type InstallManifest, readManifest, sha256 } from "../install/manifest.ts";
+import { mcpRemove, SHARE_ALLOW_RULE } from "../install/mcp.ts";
 import { linkPointsTo } from "../install/preflight.ts";
-import { formatSettings, hasBlock, isJsonObject, stripBlock } from "../install/settings-block.ts";
+import {
+  formatSettings,
+  hasBlock,
+  isJsonObject,
+  stripAllowRule,
+  stripBlock,
+} from "../install/settings-block.ts";
 import { Exit, type Io } from "../io.ts";
 import { confirm, removeEmptyDir } from "./install.ts";
 
@@ -134,6 +146,7 @@ function planText(
   const { keepData } = flags;
   const keepHosts = hosts.length > 0 && !flags.stopHosts;
   const state = readState(paths.settings);
+  const ruleAdded = manifest?.allowRuleAdded === true;
   const exact = canRestoreExactly(manifest, state.bytes, state.viaLink, paths.shim);
   const settingsLine =
     state.bytes === null
@@ -142,7 +155,9 @@ function planText(
         ? manifest?.settingsWasAbsent
           ? "delete it (it was absent before install)"
           : `restore the pre-install bytes from ${manifest?.backupPath}`
-        : "remove only the agent-hub hook groups";
+        : ruleAdded
+          ? `remove only the agent-hub hook groups and the ${SHARE_ALLOW_RULE} allow rule`
+          : "remove only the agent-hub hook groups";
   const stateProblem = existsSync(paths.stateDir) ? stateDirProblem(paths) : "absent";
   return [
     "agent-hub uninstall plan",
@@ -150,6 +165,11 @@ function planText(
     `launchctl bootout ${serviceTarget(ctx)} (errors ignored)`,
     `LaunchAgent: ${paths.plist} (${existsSync(paths.plist) ? "delete" : "absent"})`,
     `Settings: ${paths.settings} (${settingsLine})`,
+    `MCP server: ${
+      manifest?.mcpServerAdded
+        ? `claude mcp remove --scope user agent-hub (with ${manifest.claudeBin ?? "claude"})`
+        : "not added by install: leave"
+    }`,
     `Link: ${paths.link} (${linkPointsTo(paths.link, ctx.cliBin) ? "remove" : "not ours or absent: leave"})`,
     ...hostsPlan(hosts, flags),
     `State dir: ${paths.stateDir} (${
@@ -170,6 +190,7 @@ type SettingsOutcome = "absent" | "exact" | "deleted" | "semantic" | "no-block";
 
 function restoreSettings(paths: InstallPaths, manifest: InstallManifest | null): SettingsOutcome {
   let outcome = "absent" as SettingsOutcome;
+  const ruleAdded = manifest?.allowRuleAdded === true;
   editAtomically(paths.settings, (before) => {
     if (before.bytes === null) {
       outcome = "absent";
@@ -186,12 +207,16 @@ function restoreSettings(paths: InstallPaths, manifest: InstallManifest | null):
     const parsed: unknown = JSON.parse(before.bytes.toString("utf8"));
     if (!isJsonObject(parsed)) throw new Error(`${paths.settings} must hold a JSON object`);
     const stripped = stripBlock(parsed, paths.shim, { dropEmptied: true });
-    if (stripped.removed === 0) {
+    // The allow rule goes only when install added it (a rule the user had stays).
+    const rule = ruleAdded
+      ? stripAllowRule(stripped.settings, SHARE_ALLOW_RULE)
+      : { settings: stripped.settings, removed: false };
+    if (stripped.removed === 0 && !rule.removed) {
       outcome = "no-block";
       return null;
     }
     outcome = "semantic";
-    return { write: formatSettings(stripped.settings) };
+    return { write: formatSettings(rule.settings) };
   });
   if (outcome === "deleted" && manifest?.claudeDirCreated) removeEmptyDir(dirname(paths.settings));
   return outcome;
@@ -286,10 +311,23 @@ export async function uninstallCommand(
       absent: "absent; nothing to restore",
       exact: "restored exactly (byte-identical to before install)",
       deleted: "deleted (it did not exist before install)",
-      semantic: "agent-hub hook groups removed, other changes kept (restored semantically)",
+      semantic: "agent-hub entries removed, other changes kept (restored semantically)",
       "no-block": "holds no agent-hub hook group; left unchanged",
     };
     io.out(`Settings: ${paths.settings} ${messages[outcome]}.\n`);
+
+    // 2b. The user-scope MCP server, only when install added it; a failure does not stop us.
+    step = "MCP server";
+    if (manifest?.mcpServerAdded) {
+      const removed = await mcpRemove(ctx, manifest.claudeBin ?? "claude");
+      if (removed.ok) io.out("MCP server: agent-hub removed (user scope).\n");
+      else {
+        io.err(
+          `agent-hub uninstall: claude mcp remove --scope user agent-hub exited ${removed.code}` +
+            `${removed.stderr ? `: ${removed.stderr}` : ""}; remove it by hand.\n`,
+        );
+      }
+    }
 
     // 3. Link.
     step = "link";

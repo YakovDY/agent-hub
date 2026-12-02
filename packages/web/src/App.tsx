@@ -15,8 +15,15 @@ import {
   parseAttentionPath,
   parseConversationPath,
   parseLaunchPath,
+  parseViewerPath,
   usePath,
+  useSearch,
 } from "./router.ts";
+
+// The artifact viewer (Markdown renderer included) loads on first use, like the conversation.
+const ArtifactPage = lazy(() =>
+  import("./pages/ArtifactPage.tsx").then((module) => ({ default: module.ArtifactPage })),
+);
 
 // The conversation panel (and its Markdown renderer) loads on first use: a separate chunk.
 const ConversationPanel = lazy(() =>
@@ -28,6 +35,8 @@ export function App() {
   const state = useSession();
   const { banner, attention: openRequests } = useRoster();
   const path = usePath();
+  const search = useSearch();
+  const viewer = parseViewerPath(path, search);
   const historyProjectId = parseHistoryPath(path);
   const conversation = parseConversationPath(path);
   const launchProjectId = parseLaunchPath(path);
@@ -85,6 +94,13 @@ export function App() {
     content = <SettingsPage />;
   } else if (path === "/metrics") {
     content = <MetricsPage />;
+  } else if (viewer !== null) {
+    // `/artifacts/:artifactId` and `/sessions/:sessionId/file?path=` (E02 story 6).
+    content = (
+      <Suspense fallback={<p className="muted">Loading…</p>}>
+        <ArtifactPage key={`${path}${search}`} route={viewer} />
+      </Suspense>
+    );
   } else if (attention !== null) {
     content = (
       <AttentionPage key={attention.attentionId ?? ""} attentionId={attention.attentionId} />

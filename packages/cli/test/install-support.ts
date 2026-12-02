@@ -1,8 +1,14 @@
 /**
  * Installer test support (story 1.6): a temp `HOME`, a `launchctl` stub that appends its
- * argv to `calls.log`, a fake `claude`, a fake built core, a scripted `Io`, and a port-offset
- * picker inside 1600–1699. Nothing here touches the real `~/.claude`, `~/.agent-hub` or
- * `~/Library/LaunchAgents`.
+ * argv to `calls.log`, a fake `claude`, a fake built core and share server, a scripted `Io`,
+ * and a port-offset picker inside 1600–1699 (or `AGENT_HUB_TEST_PORT_OFFSETS`). Nothing here
+ * touches the real `~/.claude`, `~/.claude.json`, `~/.agent-hub` or `~/Library/LaunchAgents`.
+ *
+ * The fake `claude` (E02 story 6) also plays `mcp get|add|remove`: each `mcp` call is appended
+ * to `claude-calls.log` (in a temp dir beside `root`); the registration lives in
+ * `mcp-agent-hub.txt` there (absent → `get` exits 1;
+ * `add` writes its argv there; `get` prints it; `remove` deletes it). `mcp-add-fails` makes
+ * `add` exit 1. It never writes `~/.claude.json`.
  */
 import {
   chmodSync,
@@ -36,10 +42,18 @@ export interface TempHome {
   /** Where the stub `launchctl` appends one line per call. */
   callsLog: string;
   launchctl: string;
-  /** Fake `claude`: `--version` prints a version, `agents` prints `[]`. */
+  /** Fake `claude`: `--version` prints a version, `agents` prints `[]`, `mcp …` as above. */
   claude: string;
+  /** Where the fake `claude` appends one line per `mcp` call. */
+  claudeCallsLog: string;
+  /** The fake `claude`'s `agent-hub` MCP registration (its `mcp add` argv). */
+  mcpState: string;
+  /** Present: the fake `claude mcp add` fails. */
+  mcpAddFails: string;
   /** Fake built core (`packages/core/dist/main.js` role). */
   coreMain: string;
+  /** Fake built share server (`packages/mcp-share/dist/main.js` role). */
+  mcpShareMain: string;
   cleanup(): void;
 }
 
@@ -63,12 +77,32 @@ export function createTempHome(): TempHome {
     `printf '%s\\n' "$*" >> '${callsLog}'\ncase "$1" in bootout) exit 3 ;; esac\nexit 0`,
   );
   const claude = join(stub, "claude");
+  // Outside `root`: a refused run must leave `tree(root)` unchanged although `mcp get` ran.
+  const claudeState = realpathSync(mkdtempSync(join(tmpdir(), "ahc-")));
+  const claudeCallsLog = join(claudeState, "claude-calls.log");
+  const mcpState = join(claudeState, "mcp-agent-hub.txt");
+  const mcpAddFails = join(claudeState, "mcp-add-fails");
   writeScript(
     claude,
-    'case "$1" in --version) echo "2.1.333 (Claude Code)" ;; agents) echo "[]" ;; esac\nexit 0',
+    [
+      'case "$1" in',
+      '  --version) echo "2.1.333 (Claude Code)" ;;',
+      '  agents) echo "[]" ;;',
+      "  mcp)",
+      `    printf '%s\\n' "$*" >> '${claudeCallsLog}'`,
+      '    case "$2" in',
+      `      get) if [ -f '${mcpState}' ]; then cat '${mcpState}'; else echo "No MCP server found with name: $3" >&2; exit 1; fi ;;`,
+      `      add) if [ -f '${mcpAddFails}' ]; then echo "add failed" >&2; exit 1; fi; printf '%s\\n' "$*" > '${mcpState}' ;;`,
+      `      remove) if [ -f '${mcpState}' ]; then rm -f '${mcpState}'; else echo "No MCP server found" >&2; exit 1; fi ;;`,
+      "    esac ;;",
+      "esac",
+      "exit 0",
+    ].join("\n"),
   );
   const coreMain = join(root, "core-dist-main.js");
   writeFileSync(coreMain, "// fake built core\n");
+  const mcpShareMain = join(root, "mcp-share-dist-main.js");
+  writeFileSync(mcpShareMain, "// fake built share server\n");
   const stateDir = join(home, ".agent-hub");
   return {
     root,
@@ -80,8 +114,15 @@ export function createTempHome(): TempHome {
     callsLog,
     launchctl,
     claude,
+    claudeCallsLog,
+    mcpState,
+    mcpAddFails,
     coreMain,
-    cleanup: () => rmSync(root, { recursive: true, force: true }),
+    mcpShareMain,
+    cleanup: () => {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(claudeState, { recursive: true, force: true });
+    },
   };
 }
 
@@ -108,6 +149,7 @@ export function testContext(
     nodeVersion: "v26.13.0",
     nodePath: process.execPath,
     coreMain: t.coreMain,
+    mcpShareMain: t.mcpShareMain,
     launchctl: t.launchctl,
     metaTimeoutMs: 10_000,
     ...overrides,
@@ -117,6 +159,12 @@ export function testContext(
 export function readCalls(t: TempHome): string[] {
   if (!existsSync(t.callsLog)) return [];
   return readFileSync(t.callsLog, "utf8").split("\n").filter(Boolean);
+}
+
+/** The fake `claude`'s `mcp` calls, one argv line each. */
+export function readClaudeCalls(t: TempHome): string[] {
+  if (!existsSync(t.claudeCallsLog)) return [];
+  return readFileSync(t.claudeCallsLog, "utf8").split("\n").filter(Boolean);
 }
 
 export interface FakeIo {
@@ -186,12 +234,39 @@ function canBind(port: number): Promise<boolean> {
   });
 }
 
+/** `[min, max]` of `AGENT_HUB_TEST_PORT_OFFSETS="<min>-<max>"`, or null when unset. */
+function envOffsetRange(value = process.env.AGENT_HUB_TEST_PORT_OFFSETS): [number, number] | null {
+  if (value === undefined || value === "") return null;
+  const match = /^(\d+)-(\d+)$/.exec(value.trim());
+  if (!match) throw new Error("AGENT_HUB_TEST_PORT_OFFSETS must look like 1800-1899");
+  return [Number(match[1]), Number(match[2])];
+}
+
 /**
- * A random even offset in `[low, high]` (inside 1600–1699, the range this worktree may use)
- * whose API and hook ports are both free.
+ * A random even offset in `[low, high]` whose API and hook ports are both free. The range is
+ * inside 1600–1699 by default; with `AGENT_HUB_TEST_PORT_OFFSETS` set, the same share of that
+ * range's top fifth instead (the halves a caller asks for map onto its halves).
  */
-export async function freeInstallOffset(low = 1600, high = 1699): Promise<number> {
-  if (low < 1600 || high > 1699) throw new Error("offsets must stay inside 1600–1699");
+export async function freeInstallOffset(
+  requestedLow = 1600,
+  requestedHigh = 1699,
+): Promise<number> {
+  if (requestedLow < 1600 || requestedHigh > 1699) {
+    throw new Error("offsets must stay inside 1600–1699");
+  }
+  let low = requestedLow;
+  let high = requestedHigh;
+  const range = envOffsetRange();
+  if (range) {
+    // Installer tests take the top fifth of the range; spawned-core tests
+    // (`packages/core/test/support/core-process.ts` `freeOffset`) keep to the rest, so the two
+    // pools never pick the same offset in one run (as with 1600–1699 when the range is unset).
+    const [rangeMin, max] = range;
+    const min = max - Math.floor((max - rangeMin) / 5);
+    const scale = (n: number) => min + Math.floor(((n - 1600) / 99) * (max - min));
+    low = scale(requestedLow);
+    high = Math.max(low, scale(requestedHigh));
+  }
   const even = Array.from({ length: high - low + 1 }, (_, i) => low + i).filter((n) => n % 2 === 0);
   for (let attempt = 0; attempt < 60; attempt += 1) {
     const offset = even[Math.floor(Math.random() * even.length)] ?? low;

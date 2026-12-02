@@ -15,6 +15,7 @@ import {
   type InstallPaths,
   readInstallConfig,
 } from "./context.ts";
+import { type McpState, mcpGet } from "./mcp.ts";
 import { settingsShapeProblem } from "./settings-block.ts";
 
 export interface Check {
@@ -28,6 +29,8 @@ export interface PreflightResult {
   ok: boolean;
   /** Set when the config check passed. */
   config: InstallConfig | null;
+  /** `claude mcp get agent-hub` (E02 story 6); null when `claude` was not usable. */
+  mcp: McpState | null;
 }
 
 function canBind(port: number): Promise<boolean> {
@@ -117,17 +120,37 @@ export async function preflight(
     add("config", error.message, "");
   }
 
+  let claudeUsable = false;
   if (config) {
     if (config.claudeBin === null) {
       add("claudeBin", "claude not found (~/.local/bin/claude or PATH); set claudeBin", "");
     } else {
       const failure = await runVersion(config.claudeBin);
+      claudeUsable = failure === null;
       add(
         "claudeBin",
         failure === null ? null : `${config.claudeBin} --version ${failure}`,
         config.claudeBin,
       );
     }
+  }
+
+  // E02 story 6: the share server is built, and the name `agent-hub` is free or ours.
+  add(
+    "mcpShare",
+    existsSync(ctx.mcpShareMain) ? null : `${ctx.mcpShareMain} is missing; run npm run build`,
+    ctx.mcpShareMain,
+  );
+  let mcp: McpState | null = null;
+  if (config?.claudeBin && claudeUsable) {
+    mcp = await mcpGet(ctx, config.claudeBin);
+    add(
+      "mcpServer",
+      mcp === "foreign"
+        ? "another MCP server named agent-hub is registered (claude mcp get agent-hub); remove it first"
+        : null,
+      mcp === "ours" ? "agent-hub (this checkout)" : "agent-hub: not registered",
+    );
   }
 
   add(
@@ -175,5 +198,5 @@ export async function preflight(
   }
   add("settings", settingsProblem, paths.settings);
 
-  return { checks, ok: checks.every((check) => check.ok), config };
+  return { checks, ok: checks.every((check) => check.ok), config, mcp };
 }

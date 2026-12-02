@@ -255,8 +255,10 @@ describe("hook ingress through the roster (whitelist end to end)", () => {
   let events: EventEnvelope[];
   let recordDir: string;
   let projectRoot: string;
+  let admittedSignals: HookSignal[];
 
   beforeEach(async () => {
+    admittedSignals = [];
     sandbox = createSandbox("hook-ingress");
     api = await createTestApi({ homeDir: sandbox.dir("home") });
     client = await pairedDevice(api);
@@ -279,7 +281,10 @@ describe("hook ingress through the roster (whitelist end to end)", () => {
     recordDir = mkdtempSync(join(tmpdir(), "ah-record-"));
     app = buildHookIngress({
       token: TOKEN,
-      onHook: (signal) => applyAndCommit(sink, signal).some((change) => change.kind === "hookSeen"),
+      onHook: (signal) => {
+        admittedSignals.push(signal);
+        return applyAndCommit(sink, signal).some((change) => change.kind === "hookSeen");
+      },
       log: api.log,
       dev: true,
       recorder: createHookRecorder(recordDir, api.log),
@@ -342,6 +347,16 @@ describe("hook ingress through the roster (whitelist end to end)", () => {
         tool_input: { file_path: marker("tool_input2") },
         tool_response: { content: marker("tool_response") },
       },
+      // The share tool (AD-45): only path, title and note of its input pass; never its response.
+      {
+        ...base,
+        hook_event_name: "PostToolUse",
+        tool_name: "mcp__agent-hub__share_artifact",
+        tool_use_id: "toolu_share",
+        tool_input: { path: "out.md", title: "Report", extra: marker("share_extra") },
+        tool_response: [{ type: "text", text: marker("share_response") }],
+        mcp_server: marker("mcp_server"),
+      },
       {
         ...base,
         hook_event_name: "Notification",
@@ -391,8 +406,31 @@ describe("hook ingress through the roster (whitelist end to end)", () => {
     const recorded = readFileSync(join(recordDir, RECORD_FILE), "utf8")
       .trim()
       .split("\n")
-      .map((line) => JSON.parse(line) as { at: number; payload: Record<string, string> });
-    expect(recorded).toHaveLength(6);
+      .map((line) => JSON.parse(line) as { at: number; payload: Record<string, unknown> });
+    expect(recorded).toHaveLength(7);
+    // The share tool's input keeps its share fields only; its response stays redacted.
+    expect(recorded[4]?.payload).toEqual({
+      session_id: S1,
+      cwd,
+      transcript_path: REDACTED,
+      prompt_id: "p1",
+      hook_event_name: "PostToolUse",
+      tool_name: "mcp__agent-hub__share_artifact",
+      tool_use_id: "toolu_share",
+      tool_input: { path: "out.md", title: "Report" },
+      tool_response: REDACTED,
+      mcp_server: REDACTED,
+    });
+    // Only the share hook's signal carries share fields; the Edit input never leaves the handler.
+    expect(admittedSignals.map((signal) => signal.share ?? null)).toEqual([
+      null,
+      null,
+      null,
+      null,
+      { toolUseId: "toolu_share", path: "out.md", title: "Report", note: null },
+      null,
+      null,
+    ]);
     expect(recorded[1]?.payload).toEqual({
       session_id: S1,
       cwd,

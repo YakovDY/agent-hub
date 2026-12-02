@@ -149,6 +149,7 @@ describe("roster reducer: poll path", () => {
         },
         warning: null,
         attentionCount: 0,
+        artifactCount: 0,
         alert: null,
         alertAt: null,
       });

@@ -84,6 +84,39 @@ export function claudeBinUsable(claudeBin: string, path = process.env.PATH ?? ""
     .some((dir) => executable(join(dir, claudeBin)));
 }
 
+/**
+ * The spec a launch hands its host on stdin. `devMcpServers` (config) is copied only for a dev
+ * core (`coreDev`), so a production core never hands MCP servers to its hosts (E02 story 6).
+ */
+export function launchSpecOf(args: {
+  sessionId: string;
+  projectRoot: string;
+  input: Pick<LaunchInput, "permissionMode" | "model">;
+  title: string | null;
+  config: Pick<LauncherOptions["config"], "claudeBin" | "hostIdleStopMin" | "devMcpServers">;
+  paths: LauncherOptions["paths"];
+  coreDev: boolean;
+}): HostSpec {
+  const { sessionId, projectRoot, input, title, config, paths, coreDev } = args;
+  return {
+    v: 1,
+    sessionId,
+    mode: "launch",
+    projectRoot,
+    cwd: projectRoot,
+    claudeBin: config.claudeBin,
+    hostsDir: paths.hosts,
+    tokenPath: paths.hostToken,
+    idleStopMin: config.hostIdleStopMin,
+    logDir: paths.logs,
+    coreDev,
+    ...(coreDev && config.devMcpServers ? { devMcpServers: config.devMcpServers } : {}),
+    ...(input.permissionMode ? { permissionMode: input.permissionMode } : {}),
+    ...(input.model ? { model: input.model } : {}),
+    ...(title ? { title } : {}),
+  };
+}
+
 export interface LaunchInput {
   projectId: string;
   prompt: string;
@@ -108,6 +141,8 @@ export interface LauncherOptions {
     allowBypassLaunch: boolean;
     hostIdleStopMin: number;
     sessionHostEntry?: string | undefined;
+    /** Dev only: copied into the host spec when `coreDev` (config `devMcpServers`). */
+    devMcpServers?: Record<string, unknown> | undefined;
   };
   paths: { hosts: string; hostToken: string; logs: string };
   /** The core runs with `AGENT_HUB_DEV=1`. */
@@ -225,22 +260,15 @@ export class Launcher {
     }
     if (!claudeBinUsable(config.claudeBin)) throw new LaunchFailure("spawn", "claude_bin_missing");
 
-    const spec: HostSpec = {
-      v: 1,
+    const spec = launchSpecOf({
       sessionId,
-      mode: "launch",
       projectRoot,
-      cwd: projectRoot,
-      claudeBin: config.claudeBin,
-      hostsDir: paths.hosts,
-      tokenPath: paths.hostToken,
-      idleStopMin: config.hostIdleStopMin,
-      logDir: paths.logs,
+      input,
+      title,
+      config,
+      paths,
       coreDev: this.options.coreDev,
-      ...(input.permissionMode ? { permissionMode: input.permissionMode } : {}),
-      ...(input.model ? { model: input.model } : {}),
-      ...(title ? { title } : {}),
-    };
+    });
     const entry = config.sessionHostEntry ?? defaultHostEntry();
     let child: ChildProcess;
     try {

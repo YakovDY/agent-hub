@@ -238,6 +238,7 @@ describe("conversation panel", () => {
       },
       warning: null,
       attentionCount: 0,
+      artifactCount: 0,
       alert: null,
       alertAt: null,
     };

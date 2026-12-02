@@ -8,6 +8,8 @@ import {
   parseHookMeta,
   REDACTED,
   redactPayload,
+  SHARE_TOOL_NAME,
+  shareFieldsOf,
 } from "./meta.ts";
 
 const EVENTS_JSON = new URL("../../../../hook-shim/events.json", import.meta.url);
@@ -106,6 +108,69 @@ describe("HookMeta whitelist", () => {
       background_tasks: REDACTED,
       transcript_path: REDACTED,
       agent_transcript_path: REDACTED,
+    });
+  });
+});
+
+describe("share fields (AD-45)", () => {
+  const base = {
+    hook_event_name: "PostToolUse",
+    session_id: "s1",
+    cwd: "/w/a",
+    tool_name: SHARE_TOOL_NAME,
+    tool_use_id: "toolu_1",
+    tool_input: { path: "out.md", title: "Report", note: "Look at part 2" },
+    tool_response: [{ type: "text", text: "Shared" }],
+  };
+
+  it("keeps path, title, note and tool_use_id of the share tool's PostToolUse only", () => {
+    expect(shareFieldsOf(base)).toEqual({
+      toolUseId: "toolu_1",
+      path: "out.md",
+      title: "Report",
+      note: "Look at part 2",
+    });
+    expect(shareFieldsOf({ ...base, tool_input: { path: "a", title: "b" } })?.note).toBeNull();
+    expect(shareFieldsOf({ ...base, hook_event_name: "PreToolUse" })).toBeNull();
+    expect(shareFieldsOf({ ...base, tool_name: "Write" })).toBeNull();
+    expect(shareFieldsOf({ ...base, tool_name: "mcp__other__share_artifact" })).toBeNull();
+  });
+
+  it("drops a share whose fields are missing, not strings or over their limits", () => {
+    for (const tool_input of [
+      undefined,
+      "out.md",
+      [],
+      { title: "x" },
+      { path: "", title: "x" },
+      { path: "a", title: "" },
+      { path: 7, title: "x" },
+      { path: "a".repeat(4097), title: "x" },
+      { path: "a", title: "x".repeat(201) },
+      { path: "a", title: "x", note: "n".repeat(2001) },
+      { path: "a", title: "x", note: 3 },
+    ]) {
+      expect(shareFieldsOf({ ...base, tool_input }), JSON.stringify(tool_input)).toBeNull();
+    }
+    expect(shareFieldsOf({ ...base, tool_use_id: undefined })).toBeNull();
+    expect(shareFieldsOf({ ...base, tool_use_id: "t".repeat(129) })).toBeNull();
+    const atLimits = { path: "a".repeat(4096), title: "x".repeat(200), note: "n".repeat(2000) };
+    expect(shareFieldsOf({ ...base, tool_input: atLimits })).not.toBeNull();
+  });
+
+  it("record mode keeps the share fields for that tool only", () => {
+    const meta = parseHookMeta(base);
+    if (!meta) throw new Error("no meta");
+    expect(redactPayload(base, meta)).toMatchObject({
+      tool_input: { path: "out.md", title: "Report", note: "Look at part 2" },
+      tool_response: REDACTED,
+    });
+    const write = { ...base, tool_name: "Write" };
+    const writeMeta = parseHookMeta(write);
+    if (!writeMeta) throw new Error("no meta");
+    expect(redactPayload(write, writeMeta)).toMatchObject({
+      tool_input: REDACTED,
+      tool_response: REDACTED,
     });
   });
 });

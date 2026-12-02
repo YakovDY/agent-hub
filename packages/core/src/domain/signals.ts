@@ -6,7 +6,7 @@
 import type { Health } from "@agent-hub/contract";
 import type { ExitingFrame, ReadyFrame, StateFrame, TurnFrame } from "@agent-hub/contract/host";
 import type { AgentRow } from "../adapters/agents-poller/row.ts";
-import type { HookEventName, HookMeta } from "../adapters/hook-ingress/meta.ts";
+import type { HookEventName, HookMeta, ShareFields } from "../adapters/hook-ingress/meta.ts";
 
 /** `wall` = `Date.now()` (display, storage); `mono` = `performance.now()` (all ordering). */
 export interface Stamp {
@@ -74,6 +74,11 @@ export interface HookSignal {
   fields: string[];
   pid: number | null;
   at: Stamp;
+  /**
+   * The share fields of a `PostToolUse` of `mcp__agent-hub__share_artifact` (AD-45); absent for
+   * every other hook.
+   */
+  share?: ShareFields;
 }
 
 /**

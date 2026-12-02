@@ -103,6 +103,50 @@ export function parseAttentionPath(path: string): { attentionId: string | null }
   return attentionId ? { attentionId } : null;
 }
 
+function currentSearch(): string {
+  return typeof window === "undefined" ? "" : window.location.search;
+}
+
+/** The current `?query`, re-rendering on navigation (routes that differ by query only). */
+export function useSearch(): string {
+  return useSyncExternalStore(subscribe, currentSearch, () => "");
+}
+
+const ARTIFACT_ROUTE = /^\/artifacts\/([^/]+)\/?$/;
+const FILE_ROUTE = /^\/sessions\/([^/]+)\/file\/?$/;
+
+/**
+ * `/artifacts/:artifactId`: the artifact viewer. `?session=` names the session whose list
+ * holds the artifact's title and note (the viewer reads them from there).
+ */
+export function artifactPath(artifactId: string, sessionId?: string): string {
+  const base = `/artifacts/${encodeURIComponent(artifactId)}`;
+  return sessionId === undefined ? base : `${base}?session=${encodeURIComponent(sessionId)}`;
+}
+
+/** `/sessions/:sessionId/file?path=`: a file the conversation mentions, in the same viewer. */
+export function sessionFilePath(sessionId: string, path: string): string {
+  return `${sessionPath(sessionId)}/file?path=${encodeURIComponent(path)}`;
+}
+
+export type ViewerRoute =
+  | { kind: "artifact"; artifactId: string; sessionId: string | null }
+  | { kind: "file"; sessionId: string; path: string };
+
+/** The viewer route of `path` and its `search`, else null. */
+export function parseViewerPath(path: string, search: string): ViewerRoute | null {
+  const query = new URLSearchParams(search);
+  const artifactId = decodePart(ARTIFACT_ROUTE.exec(path)?.[1]);
+  if (artifactId) {
+    const sessionId = query.get("session");
+    return { kind: "artifact", artifactId, sessionId: sessionId || null };
+  }
+  const sessionId = decodePart(FILE_ROUTE.exec(path)?.[1]);
+  const file = query.get("path");
+  if (sessionId && file) return { kind: "file", sessionId, path: file };
+  return null;
+}
+
 /** Click handler for in-app links: client-side navigation, browser default for modified clicks. */
 export function linkTo(path: string) {
   return (event: {

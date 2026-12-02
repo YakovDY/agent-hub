@@ -170,6 +170,14 @@ export function SessionRow({
               ! {session.attentionCount}
             </a>
           )}{" "}
+          {session.artifactCount > 0 && (
+            <span
+              className="artifact-count"
+              title={`${session.artifactCount} shared ${session.artifactCount === 1 ? "file" : "files"}`}
+            >
+              {session.artifactCount} {session.artifactCount === 1 ? "file" : "files"}
+            </span>
+          )}{" "}
           {session.alert === TURN_ERROR && (
             <span
               className="alert-dot"

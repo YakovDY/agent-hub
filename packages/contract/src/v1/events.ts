@@ -30,6 +30,9 @@ export const EventTypes = {
   attentionOpened: "attention.opened",
   attentionUpdated: "attention.updated",
   attentionResolved: "attention.resolved",
+  // E02 story 6: data `{artifact: Artifact}` (ArtifactEventData), metadata only (AD-45).
+  artifactShared: "artifact.shared",
+  artifactUpdated: "artifact.updated",
 } as const;
 export type EventType = (typeof EventTypes)[keyof typeof EventTypes];
 

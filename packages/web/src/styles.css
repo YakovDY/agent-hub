@@ -630,3 +630,59 @@ select {
 .attention-resolved {
   font-weight: 600;
 }
+
+/* E02 story 6: shared files (sidebar count, panel list, viewer). */
+.artifact-count {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.artifacts-panel h3 {
+  font-size: 0.95rem;
+  margin: 12px 0 4px;
+}
+
+.artifact-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.artifact-note {
+  margin: 2px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tag.artifact-changed {
+  color: var(--attention);
+  border-color: var(--attention);
+}
+
+.tag.artifact-missing {
+  color: var(--error);
+  border-color: var(--error);
+}
+
+.artifact-viewer {
+  min-width: 0;
+}
+
+.artifact-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.85rem;
+}
+
+.artifact-image {
+  max-width: 100%;
+  height: auto;
+}
+
+.artifact-pdf {
+  width: 100%;
+  height: 80vh;
+  border: 1px solid color-mix(in srgb, var(--muted) 30%, transparent);
+}

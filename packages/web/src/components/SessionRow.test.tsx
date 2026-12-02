@@ -45,6 +45,7 @@ function session(sessionId: string, extra: Partial<Session> = {}): Session {
     },
     warning: null,
     attentionCount: 0,
+    artifactCount: 0,
     alert: null,
     alertAt: null,
     ...extra,

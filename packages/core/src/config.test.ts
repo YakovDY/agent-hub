@@ -44,7 +44,9 @@ describe("config.json", () => {
       conversationSafetyPollMs: 5000,
       swttch: { enabled: true, registryDir: join(homedir(), ".claude-code-gui/cli-registry") },
       allowedHosts: [],
+      artifactMaxBytes: 20971520,
     });
+    expect(config.devMcpServers).toBeUndefined();
     expect(config.claudeBin.length).toBeGreaterThan(0);
   });
 
@@ -61,6 +63,19 @@ describe("config.json", () => {
     expect(failingKey(() => parseConfig({ allowedHosts: [1] }, 0))).toBe("allowedHosts.0");
     expect(failingKey(() => parseConfig({ apiPort: 65535 }, 1))).toBe("apiPort");
     expect(failingKey(() => parseConfig([], 0))).toBe("(root)");
+    expect(failingKey(() => parseConfig({ artifactMaxBytes: 0 }, 0))).toBe("artifactMaxBytes");
+    expect(failingKey(() => parseConfig({ devMcpServers: [] }, 0))).toBe("devMcpServers");
+  });
+
+  it("reads artifactMaxBytes and the dev-only devMcpServers (E02 story 6)", () => {
+    const servers = { "agent-hub": { type: "stdio", command: "/bin/node", args: ["main.ts"] } };
+    const { config, unknownKeys } = parseConfig(
+      { artifactMaxBytes: 1024, devMcpServers: servers },
+      0,
+    );
+    expect(unknownKeys).toEqual([]);
+    expect(config.artifactMaxBytes).toBe(1024);
+    expect(config.devMcpServers).toEqual(servers);
   });
 
   it("refuses a file that is not JSON", () => {

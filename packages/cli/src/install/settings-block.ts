@@ -97,6 +97,13 @@ export function buildBlock(
  */
 export function settingsShapeProblem(settings: unknown): string | null {
   if (!isJsonObject(settings)) return "settings.json must hold a JSON object";
+  const permissions = settings.permissions;
+  if (permissions !== undefined) {
+    if (!isJsonObject(permissions)) return "settings.json `permissions` must be an object";
+    if (permissions.allow !== undefined && !Array.isArray(permissions.allow)) {
+      return "settings.json permissions.allow must be an array";
+    }
+  }
   if (settings.hooks === undefined) return null;
   if (!isJsonObject(settings.hooks)) return "settings.json `hooks` must be an object";
   for (const [event, groups] of Object.entries(settings.hooks)) {
@@ -175,4 +182,56 @@ export function hasBlock(settings: unknown, shim: string): boolean {
   return Object.values(settings.hooks).some(
     (groups) => Array.isArray(groups) && groups.some((group) => isAgentHubGroup(group, shim)),
   );
+}
+
+/** True when `permissions.allow` already holds `rule`. */
+export function hasAllowRule(settings: unknown, rule: string): boolean {
+  if (!isJsonObject(settings) || !isJsonObject(settings.permissions)) return false;
+  const allow = settings.permissions.allow;
+  return Array.isArray(allow) && allow.includes(rule);
+}
+
+/**
+ * Appends `rule` to `permissions.allow` (creating `permissions` and `allow` when missing)
+ * unless it is there already. Returns a new object; key order is kept; `added` says whether
+ * this call added it.
+ */
+export function applyAllowRule(
+  settings: JsonObject,
+  rule: string,
+): { settings: JsonObject; added: boolean } {
+  const problem = settingsShapeProblem(settings);
+  if (problem) throw new Error(problem);
+  if (hasAllowRule(settings, rule)) return { settings: structuredClone(settings), added: false };
+  const out: JsonObject = structuredClone(settings);
+  if (!isJsonObject(out.permissions)) out.permissions = {};
+  const permissions = out.permissions as JsonObject;
+  if (!Array.isArray(permissions.allow)) permissions.allow = [];
+  (permissions.allow as unknown[]).push(rule);
+  return { settings: out, added: true };
+}
+
+/**
+ * Removes every `rule` entry from `permissions.allow`; an `allow` array or `permissions`
+ * object this removal emptied is deleted. Returns a new object; `removed` says whether any
+ * entry went.
+ */
+export function stripAllowRule(
+  settings: JsonObject,
+  rule: string,
+): { settings: JsonObject; removed: boolean } {
+  const out: JsonObject = structuredClone(settings);
+  const permissions = out.permissions;
+  if (!isJsonObject(permissions) || !Array.isArray(permissions.allow)) {
+    return { settings: out, removed: false };
+  }
+  const kept = permissions.allow.filter((entry) => entry !== rule);
+  if (kept.length === permissions.allow.length) return { settings: out, removed: false };
+  if (kept.length === 0) {
+    delete permissions.allow;
+    if (Object.keys(permissions).length === 0) delete out.permissions;
+  } else {
+    permissions.allow = kept;
+  }
+  return { settings: out, removed: true };
 }
