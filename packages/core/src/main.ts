@@ -581,7 +581,7 @@ async function boot(): Promise<Running> {
       conversation,
       conversationHub: hub,
       metrics,
-      steer: { launcher, links },
+      steer: { launcher, links, plugin: registry },
       attention,
       artifacts,
     });
