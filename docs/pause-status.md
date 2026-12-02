@@ -15,7 +15,7 @@ Temporary note: where the build stopped and how to resume it. Delete this file o
 | E01 Session roster | 1.1–1.11 (all); manual acceptance passed 2026-12-02 | — (close the epic through the PO when convenient) |
 | E02 Steer & launch | 2.1, 2.2, 2.3, 2.4, 2.6 | **2.5** interrupted (see below); **2.7** gate + manual acceptance (hitl) |
 | E03 Attention & approvals | 3.1, 3.5 | **3.2** waits for the user's plan approval; 3.3; **3.4** (plan checkpoint: first use of `answer_tool`); 3.6 gate + manual acceptance (hitl) |
-| E04 Subagent watchdog | — | not planned yet (refine, spikes, arch-epic, slicing) |
+| E04 Subagent watchdog | — | planned 2026-12-02 on branch `plan-e04` (refined, e04-probe spike, arch-epic AD-61…AD-70, stories 4.1–4.4); not merged; OQ-E04-1 (automatic status ask) and OQ-4 (thresholds) wait for the user; 4.3 has a plan checkpoint, 4.4 is hitl |
 | E05 Meadow view | — | later (outside the MVP estimate) |
 | E06 Remote & mobile | — | not planned yet; needs Tailscale installed by the user |
 

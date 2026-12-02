@@ -1,0 +1,53 @@
+# Stories of E04 Subagent watchdog, sliced 2026-12-02 from the arch-epic's suggested slicing (S1–S4).
+# Table order is build order; `id` is permanent and never reused. Full criteria live in each story file.
+# "1.<n>" names story <n> of E01 (epic-session-roster); "2.<n>" of E02 (epic-steer-and-launch);
+# "3.<n>" of E03 (epic-attention-and-approvals).
+
+[[entry]]
+id = 1
+type = "story"
+title = "See each session's subagent tree"
+description = "Each session in the sidebar shows the subagents it started, foreground or background, with their activity, and shows them finished when they end, also after a core restart; helper agents that never started are not shown."
+verify = "A harness session starts a foreground and a background subagent: both appear under the session within 5 s with the right shape and linked Agent call, show their tool activity, and show finished within 5 s of SubagentStop; a SubagentStop with no start is ignored; after a dev-core restart the tree is back; doctor reports a renamed agent_id in a SubagentStart fixture as drift."
+covers = ["R1", "R7", "R8"]
+after = ["1.5", "1.6", "1.7", "1.11", "2.1"]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Silent subagents are flagged while long tools are left alone"
+description = "A subagent that shows no sign of life is marked silent and then flagged stuck within 10 minutes of its silence starting, with the reason, while a subagent in a tool that keeps using CPU, or waiting for the user, is never flagged; thresholds come from config."
+verify = "With scaled thresholds a subagent in `sleep 60` turns silent at 15 s and is flagged tool_no_cpu by 40 s; a 60 s CPU-busy tool is never silent and gets the long-running mark; a subagent waiting on a permission prompt is never silent; a wake reconcile restarts the clocks; a flag threshold above 580 s without watchdogAllowSlowFlag stops the core with config_invalid; every transition is a watchdog_events row."
+covers = ["R2", "R4", "R6", "R7"]
+after = [1, "1.8", "3.1"]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Ask a silent subagent's session for status"
+description = "The user can ask the session of a silent or flagged background subagent for status with one action, and, when the user switches it on, the hub asks once per silence episode on its own within a daily cap; foreground subagents and asleep sessions are never asked."
+verify = "A hub-launched agent's background subagent in `sleep 60`: the manual ask reaches the parent through the host channel; with watchdogAutoAsk on exactly one automatic ask goes at the ask threshold and a cap of 1 stops the next; a foreground subagent's ask is refused with parent_in_subagent_call and none goes automatically; a parent waiting for the user gets none (parent_busy); a second ask in one episode is refused; an asleep session gets none; a reconcile sends none; with watchdogAutoAsk off (default) no automatic ask goes."
+covers = ["R3"]
+after = [2, "2.2", "2.5"]
+hitl = false
+risk = "high"
+refine = true
+plan_checkpoint = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "False alarms are counted and the E04 gate passes"
+description = "The user marks a flag as a false alarm and reads the session's watchdog log, the weekly read shows flag latency and false alarms per working day, and the scripted end-to-end run plus the user's one-time manual acceptance prove the epic's Done when."
+verify = "`npm run e2e` passes the E04 steps 1–7 and the temp-HOME installer round-trip; a flag marked Not stuck shows in the log and in the weekly read's falseAlarms and falseAlarmsPerWorkingDay; the weekly read shows flag latency median and p90; the user signs off the manual checklist."
+covers = ["R4", "R5", "R8"]
+after = [3, "1.10", "2.7"]
+hitl = true
+risk = "medium"
+refine = true
