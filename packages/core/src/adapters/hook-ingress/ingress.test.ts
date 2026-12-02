@@ -152,6 +152,52 @@ describe("hook ingress: statuses (inject)", () => {
     expect(applied).toEqual([]);
   });
 
+  it("attaches the E04 extractor results and never the descriptions or tool input", async () => {
+    const agentCall = await post(
+      "/hook/v1/PreToolUse",
+      payload({
+        tool_name: "Agent",
+        tool_use_id: "toolu_a",
+        tool_input: { run_in_background: true, prompt: "SECRET_PROMPT" },
+      }),
+    );
+    const stop = await post(
+      "/hook/v1/Stop",
+      JSON.stringify({
+        hook_event_name: "Stop",
+        session_id: S1,
+        background_tasks: [
+          { id: "a1", type: "subagent", status: "running", description: "SECRET" },
+        ],
+      }),
+    );
+    const failure = await post(
+      "/hook/v1/PostToolUseFailure",
+      JSON.stringify({ hook_event_name: "PostToolUseFailure", session_id: S1, is_interrupt: true }),
+    );
+    const start = await post(
+      "/hook/v1/SubagentStart",
+      JSON.stringify({
+        hook_event_name: "SubagentStart",
+        session_id: S1,
+        agent_id: "a1",
+        agent_type: "general-purpose",
+      }),
+    );
+    expect([agentCall, stop, failure, start].map((r) => r.statusCode)).toEqual([
+      204, 204, 204, 204,
+    ]);
+    await settle();
+    expect(applied.map((signal) => signal.subagent ?? null)).toEqual([
+      { runInBackground: true },
+      { backgroundTasks: [{ id: "a1", status: "running" }] },
+      { isInterrupt: true },
+      null,
+    ]);
+    expect(applied[3]?.meta).toMatchObject({ agent_id: "a1", agent_type: "general-purpose" });
+    expect(JSON.stringify(applied)).not.toContain("SECRET");
+  });
+
   it("refuses bad payloads with 400, other paths with 404 and big bodies with 413, all empty", async () => {
     const cases: Array<[string, string | Buffer | undefined, number]> = [
       ["/hook/v1/PreToolUse", payload({ hook_event_name: "PostToolUse" }), 400],
@@ -166,7 +212,7 @@ describe("hook ingress: statuses (inject)", () => {
         JSON.stringify({ hook_event_name: "PreToolUse", session_id: 5 }),
         400,
       ],
-      ["/hook/v1/SubagentStart", payload({ hook_event_name: "SubagentStart" }), 404],
+      ["/hook/v1/SubagentStarted", payload({ hook_event_name: "SubagentStarted" }), 404],
       ["/hook/v1/preToolUse", payload({ hook_event_name: "preToolUse" }), 404],
       ["/hook/v1", payload(), 404],
       ["/hook/v1/PreToolUse/x", payload(), 404],

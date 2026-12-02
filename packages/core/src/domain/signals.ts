@@ -6,7 +6,12 @@
 import type { Health } from "@agent-hub/contract";
 import type { ExitingFrame, ReadyFrame, StateFrame, TurnFrame } from "@agent-hub/contract/host";
 import type { AgentRow } from "../adapters/agents-poller/row.ts";
-import type { HookEventName, HookMeta, ShareFields } from "../adapters/hook-ingress/meta.ts";
+import type {
+  HookEventName,
+  HookMeta,
+  ShareFields,
+  SubagentFields,
+} from "../adapters/hook-ingress/meta.ts";
 
 /** `wall` = `Date.now()` (display, storage); `mono` = `performance.now()` (all ordering). */
 export interface Stamp {
@@ -79,6 +84,8 @@ export interface HookSignal {
    * every other hook.
    */
   share?: ShareFields;
+  /** The E04 extractors' results (AD-70): `run_in_background`, `background_tasks`, `is_interrupt`. */
+  subagent?: SubagentFields;
 }
 
 /**

@@ -21,6 +21,7 @@ import {
   type RecordedValue,
   redactPayload,
   shareFieldsOf,
+  subagentFieldsOf,
 } from "./meta.ts";
 import type { HookRecorder } from "./record.ts";
 
@@ -127,6 +128,8 @@ export function buildHookIngress(options: HookIngressOptions): FastifyInstance {
       at: stampOf(clock),
     };
     if (share) signal.share = share;
+    const subagent = subagentFieldsOf(body);
+    if (subagent) signal.subagent = subagent;
     pending.set(request, {
       signal,
       payload: options.recorder ? redactPayload(body, meta, share) : null,
