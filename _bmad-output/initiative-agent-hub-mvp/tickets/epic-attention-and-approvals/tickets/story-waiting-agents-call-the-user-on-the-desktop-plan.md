@@ -12,7 +12,7 @@ review: quick
 review_source: pinned
 lenses_ran: [quick]
 review_loop_iteration: 0
-followup_review_recommended: true
+followup_review_recommended: false
 context:
   - '{project-root}/_bmad-output/initiative-agent-hub-mvp/tickets/epic-attention-and-approvals/tickets/story-waiting-agents-call-the-user-on-the-desktop.md'
   - '{project-root}/_bmad-output/initiative-agent-hub-mvp/tickets/epic-attention-and-approvals/arch-epic-attention-and-approvals/arch-epic-attention-and-approvals.md'
@@ -121,6 +121,14 @@ deferred: []
   - `[low]` `[reject]` A late async `UserPromptSubmit` (async hook) landing after the host's `turn ended` for the same prompt clears the A2 mark (the stale-prompt guard is set only by `Stop`/`StopFailure`) — needs the hook POST to arrive after a whole failed API turn on a hub-launched session, unlikely in use; an API-error end is re-marked by A1's `StopFailure`; the fix adds a host-holder guard to A3, more than a direct correction.
   - `[low]` `[patch]` The deviation from AD-57's "Only one connected client per device shows it" was recorded only in the plan, not in docs/decisions.md as AGENTS.md requires — fixed: one bullet in the E03 story 5 section (shared `att_` tag replaces rather than stacks; opt-in re-read per notification; events handled in order).
 
+### 2026-12-02 — Review pass (follow-up)
+- verdicts: 4 findings — high 0, medium 0, low 4, false 0, maybe-false 0
+- findings:
+  - `[low]` `[reject]` `expectInterrupt` stays set when the interrupt command fails (`sdk_error` ack), so if that same turn later ends `error_during_execution` from a real error, A2 sets no mark — needs a failed SDK interrupt followed by a real execution error in the same turn; the flag clears at that turn's end; on a timed-out command the host may well have interrupted, so clearing is not obviously right either; the fix adds a roster method and failure branches.
+  - `[low]` `[reject]` `setNotify` saves this window's in-memory record with the new `notify`, which could overwrite a newer record if the device was revoked and re-paired in another window before the toggle is flipped here — needs a re-pair in a second window while this one stays open and then a toggle here (a revoked device's window is forgotten on its next API call); the fix is a load-modify-save path.
+  - `[low]` `[reject]` The Settings toggle reads the in-memory opt-in at mount, so after another window turned notifications off it can show "on" while the notifier (which re-reads IndexedDB) treats it as off — cosmetic, needs two windows and a change in the other; flipping the toggle corrects it; the fix adds an async load to the view.
+  - `[low]` `[reject]` After a socket gap the core replays `attention.opened` and `attention.resolved` of a request answered during the gap, so the notifier shows and at once closes a notification — a brief banner only after a gap that spanned a whole request, never a lasting one (criterion 5 holds); the fix adds an "is it still open" guard against roster state the notifier does not own.
+
 ## Design Notes
 
 - **Notifier.** `new DesktopNotifier({ enabled, permission, focused, registration, projectName, NotificationCtor? })`; `handle(event: EventEnvelope)`: on `attention.opened` → parse with `AttentionEventData`; skip if focused, not enabled, permission ≠ granted, or id already in a `seen` set (bounded, ~500); else `registration()` → `showNotification(title, opts)` or fallback ctor; on `attention.resolved` → close by tag. Body kind: `permission` → "permission", `question` → "question", other open-enum values → "request". Unknown project → "A project".
@@ -159,7 +167,7 @@ Status: built
 
 **Review findings.** Quick lens, 4 findings: 3 patched (medium: a resolve could overtake its own open and leave the notification shown; medium: turning notifications off did not reach other open windows; low: the AD-57 "one client per device" deviation was not in decisions.md), 1 rejected (low: a late async `UserPromptSubmit` after a failed host turn clears the A2 mark — unlikely in use, an API error is re-marked by `StopFailure`, the fix adds a guard). Deferred: none.
 
-**Follow-up review recommendation.** true — this first pass patched 2 medium entries (0 high, 2 medium, 1 low). Unverified risk: the serialized notifier queue and the per-notification IndexedDB read were checked only by their own tests, not by a second reviewer.
+**Follow-up review recommendation.** false — the first pass patched 0 high, 2 medium, 1 low and recommended a follow-up; the follow-up pass (quick lens, fresh reviewer) found 4 low findings, all rejected (an interrupt flag left set after a failed SDK interrupt; `setNotify` saving a possibly stale record after a re-pair elsewhere; the Settings toggle showing a stale opt-in across windows; a brief notification for a request opened and answered during a socket gap), patched 0 and found the first pass's patches sound. Converged.
 
 **Verification.** After the patches: `npm run build`, `npm run typecheck`, `npm run contract:check` (schema unchanged), `npx biome check .` — clean; `AGENT_HUB_TEST_PORT_OFFSETS=2400-2499 npm test` — 955 passed, 20 skipped on the fourth run; three earlier runs each failed one spawned-process test this diff does not touch (`boot.test.ts` exit 75 / missing `core.lock`, `session-host` frame timeout), each passing alone. Matrix audit: every I/O row has a passing test (settings, session, desktop, SessionRow, roster-hooks, roster-host, steer, notify-timing). No real `claude` run was needed; no host left running.
 
