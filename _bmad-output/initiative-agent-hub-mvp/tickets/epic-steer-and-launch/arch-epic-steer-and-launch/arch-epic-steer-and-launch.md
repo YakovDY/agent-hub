@@ -253,9 +253,9 @@ sequenceDiagram
 ```
 
 - **Spec on stdin** (one JSON line, then stdin closes): `{v:1, sessionId, mode: launch|continue, projectRoot, cwd, permissionMode?, model?, title?, claudeBin, hostsDir, tokenPath, idleStopMin, logDir, coreDev, devMcpServers?}`; `logDir` is the directory of `host-<sessionId>-YYYY-MM-DD.jsonl`; `coreDev` is true when the core runs with `AGENT_HUB_DEV=1` (stripped from the host env), and `devMcpServers` (passed to the SDK `mcpServers` option) is honoured only then, for tests and e2e (amended at build time, E02 story 2; Architect decision). Nothing secret is passed in argv or env.
-- **Clean env** for the host and so for the CLI: the core's env minus every `CLAUDE_CODE_*`, `CLAUDECODE`, `CLAUDE_AGENT_SDK_*`, `CLAUDE_PROJECT_DIR`, `AGENT_HUB_*` variable and `PWD` reset to the project root (spike: inherited messaging socket and session id otherwise leak into the agent).
+- **Clean env** for the host and so for the CLI: the core's env minus every inherited `CLAUDE_*` variable, `CLAUDECODE` and every `AGENT_HUB_*` variable, with `PWD` reset to the project root; the host drops the same set again from the env it hands the SDK, which then adds what the CLI needs itself (`CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_AGENT_SDK_VERSION`) (spike: inherited messaging socket and session id otherwise leak into the agent; a parent session also exports `CLAUDE_PID` and `CLAUDE_EFFORT`). Build-time decision of story 2.2 (Architect), see docs/decisions.md.
 - **Session id up front.** The launcher passes the SDK `sessionId` option (spike e: honoured), so the hub knows the id before the CLI's first hook and registers it as pending; a hook that still arrives before `ready` creates the session with `origin unknown`, and row HL1 fixes it.
-- **Title.** When given, the hub stores it as the session `title` at once, and the host calls the SDK `renameSession(sessionId, title)` after the first turn ends so other clients (PhpStorm history, `claude --resume`) see it too [ASSUMPTION: a running CLI may later write its own name back; the hub keeps the launch title].
+- **Title.** When given, the host passes it as the SDK `title` option at launch (documented for new sessions; it reaches the CLI in the `initialize` request, so other clients see it too), and the hub stores it as the session `title` at HL1 and keeps it; poll rows never replace it (P1′). Build-time decision of story 2.2 (replaces `renameSession` after the first turn), see docs/decisions.md.
 - **Failure.** Spawn error, no `ready` within `launchTimeoutMs`, or `exiting` before the first `turn started` → `launch_failed {stage}`; the launcher kills the host's process group and removes the socket.
 
 ### Continue from history (AD-42)
@@ -567,7 +567,7 @@ S3–S6 can run in parallel after S2 (S6 after S1). The PO serialised S3 → S4 
 - [ASSUMPTION: hosts idle for 60 min stop and their sessions show asleep; continuing costs one user command (AD-39)]
 - [ASSUMPTION: `maxHosts` 12 is enough for one user (AD-41)]
 - [ASSUMPTION: thinking text is not shown, only a marker (conversation model)]
-- [ASSUMPTION: the launch `title` is written with SDK `renameSession` after the first turn and the hub keeps it even if the CLI later renames the session]
+- [Settled by story 2.2: the launch `title` is passed with the SDK `title` option at launch, not `renameSession` after the first turn; the hub keeps it even if the CLI later renames the session]
 - [ASSUMPTION: uninstall leaves running hosts alone unless `--stop-hosts` (AD-47)]
 - [ASSUMPTION: launchd does not kill a detached child in another process group; `AbandonProcessGroup` is belt and braces, proven by the manual `kickstart -k` step]
 - [ASSUMPTION: a same-user agent reading `host.token` stays out of the threat model, as in E01 AD-30]

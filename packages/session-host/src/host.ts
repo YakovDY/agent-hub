@@ -160,6 +160,10 @@ export class SessionHost {
     };
     if (spec.mode === "continue") sdkOptions.resume = spec.sessionId;
     if (spec.permissionMode !== undefined) sdkOptions.permissionMode = spec.permissionMode;
+    // The SDK passes bypass to the CLI only with this explicit opt-in (the core allowed it:
+    // config `allowBypassLaunch`).
+    if (spec.permissionMode === "bypassPermissions")
+      sdkOptions.allowDangerouslySkipPermissions = true;
     if (spec.model !== undefined) sdkOptions.model = spec.model;
     if (spec.title !== undefined && spec.mode === "launch") sdkOptions.title = spec.title;
     if (spec.coreDev && spec.devMcpServers !== undefined) {
