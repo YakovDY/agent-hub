@@ -54,7 +54,23 @@ export const ConfigFile = z.object({
    * server at user scope instead (AD-47).
    */
   devMcpServers: z.record(z.string(), z.unknown()).optional(),
+  // E04 story 2: the subagent watchdog (AD-65). Silence and flag are measured from the last sign
+  // of life; the ask keys are validated here and used from story 3.
+  watchdogEnabled: z.boolean().default(true),
+  watchdogSilentMs: ms.default(360000),
+  watchdogAskMs: ms.default(360000),
+  watchdogFlagMs: ms.default(540000),
+  /** Must be true for `watchdogFlagMs` above `WATCHDOG_FLAG_MAX_MS` (keeps the 10 min band). */
+  watchdogAllowSlowFlag: z.boolean().default(false),
+  watchdogLongRunningMs: ms.default(3600000),
+  /** CPU ms of a tool's processes per probe tick that count as a sign of life. */
+  watchdogCpuLifeMs: z.number().int().min(1).default(50),
+  watchdogAutoAsk: z.boolean().default(false),
+  watchdogAskDailyCap: z.number().int().min(0).default(20),
 });
+
+/** 580 s plus up to 20 s of detection lag stays inside the 10 min band (AD-65). */
+export const WATCHDOG_FLAG_MAX_MS = 580000;
 
 /** Effective config: ports include `AGENT_HUB_PORT_OFFSET`, paths are absolute. */
 export interface Config extends Omit<z.output<typeof ConfigFile>, "claudeBin"> {
@@ -115,6 +131,18 @@ export function parseConfig(raw: unknown, portOffset: number): LoadedConfig {
     throw new ConfigError(keyPath, issue?.message ?? "invalid value");
   }
   const file = result.data;
+  if (file.watchdogSilentMs > file.watchdogAskMs) {
+    throw new ConfigError("watchdogAskMs", "watchdogAskMs must be at least watchdogSilentMs");
+  }
+  if (file.watchdogAskMs >= file.watchdogFlagMs) {
+    throw new ConfigError("watchdogFlagMs", "watchdogFlagMs must be greater than watchdogAskMs");
+  }
+  if (file.watchdogFlagMs > WATCHDOG_FLAG_MAX_MS && !file.watchdogAllowSlowFlag) {
+    throw new ConfigError(
+      "watchdogFlagMs",
+      `watchdogFlagMs above ${WATCHDOG_FLAG_MAX_MS} needs watchdogAllowSlowFlag true`,
+    );
+  }
   const apiPort = file.apiPort === 0 ? 0 : file.apiPort + portOffset;
   const hookPort = file.hookPort === 0 ? 0 : file.hookPort + portOffset;
   if (apiPort > 65535) throw new ConfigError("apiPort", "port plus AGENT_HUB_PORT_OFFSET > 65535");

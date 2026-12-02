@@ -16,9 +16,52 @@ function since(time: string, now: number): string {
   return `${Math.floor(seconds / 86_400)}d`;
 }
 
-/** `2 subagents` (or `1 subagent`): every tracked subagent of the session, finished included. */
-export function subagentCountText(count: number): string {
-  return `${count} ${count === 1 ? "subagent" : "subagents"}`;
+/** Like `since`, but in minutes up to a day (`64m`): the marks show how long a call has been open. */
+function sinceMinutes(time: string, now: number): string {
+  const seconds = Math.max(0, Math.floor((now - Date.parse(time)) / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  if (seconds < 86_400) return `${Math.floor(seconds / 60)}m`;
+  return `${Math.floor(seconds / 86_400)}d`;
+}
+
+/**
+ * `2 subagents` (or `1 subagent`): every tracked subagent of the session, finished included;
+ * `· 1 flagged` follows while any is flagged stuck.
+ */
+export function subagentCountText(count: number, flagged = 0): string {
+  const text = `${count} ${count === 1 ? "subagent" : "subagents"}`;
+  return flagged > 0 ? `${text} · ${flagged} flagged` : text;
+}
+
+export type SubagentMarkKind = "silent" | "flagged" | "long";
+
+/**
+ * The state mark of a running subagent (E04 AD-65), null when it has none: `quiet 7m` while
+ * silent, `stuck? no output 9m` or `stuck? Bash open 41m, no CPU` when flagged, and
+ * `long-running 64m` for a tool open for a long time (informational). Shown as the core decided.
+ */
+export function subagentMark(
+  subagent: SubagentSummary,
+  now: number,
+): { kind: SubagentMarkKind; text: string } | null {
+  if (subagent.state === "finished") return null;
+  const silentFor = subagent.silentSince ? sinceMinutes(subagent.silentSince, now) : null;
+  if (subagent.state === "flagged_stuck") {
+    if (subagent.episode?.flagReason === "tool_no_cpu" && subagent.inTool) {
+      return {
+        kind: "flagged",
+        text: `stuck? ${subagent.inTool.name} open ${sinceMinutes(subagent.inTool.since, now)}, no CPU`,
+      };
+    }
+    return { kind: "flagged", text: `stuck? no output ${silentFor ?? ""}`.trim() };
+  }
+  if (subagent.state === "silent" || subagent.state === "status_asked") {
+    return { kind: "silent", text: `quiet ${silentFor ?? ""}`.trim() };
+  }
+  if (subagent.longRunning && subagent.inTool) {
+    return { kind: "long", text: `long-running ${sinceMinutes(subagent.inTool.since, now)}` };
+  }
+  return null;
 }
 
 /** The activity of a running subagent: `running Bash 2m` (the AD-16 kind, the tool, since). */
@@ -44,14 +87,16 @@ export function SubagentTree({
   now: number;
 }) {
   if (subagents.length === 0) return null;
+  const flagged = subagents.filter((subagent) => subagent.state === "flagged_stuck").length;
   return (
     <details className="subagents" data-session-id={sessionId}>
-      <summary>{subagentCountText(subagents.length)}</summary>
+      <summary>{subagentCountText(subagents.length, flagged)}</summary>
       <ul className="subagent-list">
         {subagents.map((subagent) => {
           const finished = subagent.state === "finished";
           const shape = SHAPE_MARK[subagent.shape];
           const path = subagentPath(subagent.sessionId, subagent.agentId);
+          const mark = subagentMark(subagent, now);
           return (
             <li
               key={subagent.agentId}
@@ -75,6 +120,14 @@ export function SubagentTree({
                   subagentActivityText(subagent, now)
                 )}
               </span>
+              {mark && (
+                <>
+                  {" "}
+                  <span className={`subagent-mark ${mark.kind}`} data-mark={mark.kind}>
+                    {mark.text}
+                  </span>
+                </>
+              )}
             </li>
           );
         })}
