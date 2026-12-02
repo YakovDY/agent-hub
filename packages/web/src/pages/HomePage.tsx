@@ -45,7 +45,7 @@ export function HomePage({
   /** The session whose conversation is open beside the sidebar. */
   selectedSessionId?: string | null;
 }) {
-  const { projects, sessions, health, coreStartedAt, phase, attention } = useRoster();
+  const { projects, sessions, health, coreStartedAt, phase, attention, subagents } = useRoster();
   const now = useNow(15_000);
   return (
     <section>
@@ -109,6 +109,7 @@ export function HomePage({
                       now={now}
                       onRemove={removeFromSidebar}
                       selected={session.sessionId === selectedSessionId}
+                      subagents={subagents.filter((a) => a.sessionId === session.sessionId)}
                     />
                   ))}
                 </ul>

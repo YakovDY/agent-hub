@@ -23,6 +23,8 @@ export interface CensusDeps {
   /** `Roster.unknownStatusCensus`. */
   unknownStatuses: () => string[];
   swttchHealth: () => Health["swttch"];
+  /** `WatchdogDomain.metaKeys`: key sets of the subagent `meta.json` files read (E04). */
+  subagentMetaKeys?: () => string[][];
   /** `meta.swttch_capabilities` as stored (`{"backends": [...]}`), or null. */
   swttchCapabilities: () => string | null;
   /** The first registered root (`listProjects` order), or null. */
@@ -122,6 +124,7 @@ export async function buildCensus(deps: CensusDeps): Promise<AdminCensus> {
       health: deps.swttchHealth(),
       backends: censusBackends(deps.swttchCapabilities()),
     },
+    subagentMetaKeys: (deps.subagentMetaKeys?.() ?? []).map((keys) => names(keys, 100)),
     history,
   };
 }

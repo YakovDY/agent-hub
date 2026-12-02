@@ -33,6 +33,8 @@ export const EventTypes = {
   // E02 story 6: data `{artifact: Artifact}` (ArtifactEventData), metadata only (AD-45).
   artifactShared: "artifact.shared",
   artifactUpdated: "artifact.updated",
+  // E04: data `{subagent: SubagentSummary}` (SubagentEventData), metadata only (AD-69).
+  subagentUpdated: "subagent.updated",
 } as const;
 export type EventType = (typeof EventTypes)[keyof typeof EventTypes];
 

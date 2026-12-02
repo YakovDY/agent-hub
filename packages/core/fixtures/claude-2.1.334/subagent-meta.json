@@ -1,0 +1,44 @@
+{
+  "claudeVersion": "2.1.334",
+  "recordedWith": "spikes/e04-probe README row 4 (meta.json keys of foreground, background and finished subagents; values redacted)",
+  "files": [
+    {
+      "agentType": "general-purpose",
+      "isBuiltIn": true,
+      "description": "<redacted>",
+      "toolUseId": "toolu_redacted",
+      "spawnDepth": 1,
+      "requestShape": "foreground",
+      "requestNonInteractive": true,
+      "model": "<redacted>",
+      "modelNotNamed": true,
+      "pickedEffortModel": "<redacted>"
+    },
+    {
+      "agentType": "general-purpose",
+      "isBuiltIn": true,
+      "description": "<redacted>",
+      "toolUseId": "toolu_redacted",
+      "spawnDepth": 1,
+      "requestShape": "background",
+      "requestNonInteractive": true,
+      "model": "<redacted>",
+      "modelNotNamed": true,
+      "pickedEffortModel": "<redacted>"
+    },
+    {
+      "agentType": "general-purpose",
+      "isBuiltIn": true,
+      "description": "<redacted>",
+      "toolUseId": "toolu_redacted",
+      "spawnDepth": 1,
+      "requestShape": "foreground",
+      "requestNonInteractive": true,
+      "model": "<redacted>",
+      "modelNotNamed": true,
+      "pickedEffortModel": "<redacted>",
+      "finished": true
+    }
+  ],
+  "names": ["foreground", "background", "finished"]
+}

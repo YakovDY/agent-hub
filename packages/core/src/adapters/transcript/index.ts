@@ -20,3 +20,11 @@ export {
   type TranscriptReader,
   toHistoryEntry,
 } from "./history.ts";
+export {
+  createSubagentFiles,
+  META_MAX_BYTES,
+  parseSubagentMeta,
+  type SubagentFiles,
+  type SubagentMeta,
+  type SubagentRef,
+} from "./subagent-files.ts";

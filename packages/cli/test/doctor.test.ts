@@ -31,6 +31,7 @@ import {
   hookFieldsCheck,
   installChecks,
   rowCensusOf,
+  subagentTraceCheck,
   swttchCheck,
   versionsCheck,
 } from "../src/doctor/checks.ts";
@@ -77,6 +78,7 @@ function census(ctx: InstallContext, overrides: Partial<AdminCensus> = {}): Admi
       unknownStatuses: [],
     },
     swttch: { health: "ok", backends: [{ actions: ALL_ACTIONS, version: "0.39.1" }] },
+    subagentMetaKeys: [["agentType", "finished", "requestShape", "toolUseId"]],
     history: { status: "ok", keys: ["customTitle", "lastModified", "sessionId", "summary"] },
     ...overrides,
   };
@@ -173,6 +175,22 @@ describe("doctor checks (pure)", () => {
     );
     expect(ok.status).toBe("pass");
     expect(hookFieldsCheck(null, events).status).toBe("warn");
+  });
+
+  it("subagents.trace: key sets against toolUseId and requestShape; none observed warns", () => {
+    const full = ["agentType", "finished", "requestShape", "toolUseId"];
+    expect(subagentTraceCheck([full], "live").status).toBe("pass");
+    expect(subagentTraceCheck(null, "fixture")).toMatchObject({
+      status: "warn",
+      details: ["not in fixture"],
+    });
+    expect(subagentTraceCheck([], "live")).toMatchObject({ status: "warn" });
+    expect(subagentTraceCheck([["agentType", "finished", "requestShape"]], "live")).toMatchObject({
+      status: "fail",
+      details: ["meta.json: missing toolUseId"],
+    });
+    const noFinished = subagentTraceCheck([["requestShape", "toolUseId"]], "fixture");
+    expect(noFinished).toMatchObject({ status: "warn" });
   });
 
   it("swttch: a missing action warns naming its epic; no backend warns with health.swttch", () => {
@@ -412,6 +430,7 @@ describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
       "hooks.fields",
       "swttch.capabilities",
       "history.sdk",
+      "subagents.trace",
       "install.block",
       "install.launchagent",
       "install.node",
@@ -467,7 +486,7 @@ describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
     const first = await doctorJson(ctx);
     expect(first.code).toBe(1);
     expect(detailsOf(first.report, "versions")).toEqual([
-      "claude 2.1.400 is not in supported-versions.json (2.1.333)",
+      "claude 2.1.400 is not in supported-versions.json (2.1.333, 2.1.334)",
       "swttch version unknown",
     ]);
     expect(detailsOf(first.report, "agents.live")).toEqual([
@@ -505,7 +524,13 @@ describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
     expect(code).toBe(1);
     expect(statusOf(report, "core")).toBe("fail");
     expect(detailsOf(report, "core")[0]).toMatch(/^not reachable over admin\.sock/);
-    for (const id of ["agents.census", "hooks.fields", "swttch.capabilities", "history.sdk"]) {
+    for (const id of [
+      "agents.census",
+      "hooks.fields",
+      "swttch.capabilities",
+      "history.sdk",
+      "subagents.trace",
+    ]) {
       expect(statusOf(report, id), id).toBe("skip");
     }
   });
@@ -610,6 +635,7 @@ describe("agent-hub doctor --fixture", { timeout: 30_000 }, () => {
       "hooks.fields",
       "swttch.capabilities",
       "history.sdk",
+      "subagents.trace",
       "install.block",
       "install.launchagent",
       "install.node",
@@ -617,12 +643,65 @@ describe("agent-hub doctor --fixture", { timeout: 30_000 }, () => {
       "install.shim",
     ]);
     expect(report.checks.filter((c) => c.status === "fail")).toEqual([]);
+    expect(detailsOf(report, "subagents.trace")).toEqual(["not in fixture"]);
     expect(statusOf(report, "agents.fixture")).toBe("pass");
     expect(statusOf(report, "history.sdk")).toBe("pass");
     expect(statusOf(report, "swttch.capabilities")).toBe("pass");
     // Swttch 0.39.1 reports no version (OQ-E01-5).
     expect(detailsOf(report, "versions")).toEqual(["swttch version unknown"]);
     expect(report.checks.slice(-5).map((c) => c.status)).toEqual(Array(5).fill("skip"));
+  });
+
+  describe("subagent fixtures recorded on Claude Code 2.1.334 (E04, AD-70)", () => {
+    beforeEach(() => {
+      for (const name of ["hooks.json", "subagent-meta.json"]) {
+        copyFileSync(new URL(`claude-2.1.334/${name}`, FIXTURES), join(dir, name));
+      }
+    });
+
+    it("passes: SubagentStart and SubagentStop hold their fields, meta.json its keys", async () => {
+      const { code, out } = await doctor(["--fixture", dir, "--json"], ctx);
+      expect(code, out).toBe(0);
+      const report = JSON.parse(out) as DoctorReport;
+      expect(report.checks.filter((c) => c.status === "fail")).toEqual([]);
+      expect(detailsOf(report, "versions")).not.toContain(
+        "claude 2.1.334 is not in supported-versions.json (2.1.333, 2.1.334)",
+      );
+      expect(statusOf(report, "hooks.fields")).not.toBe("fail");
+      expect(detailsOf(report, "hooks.fields")).not.toContain("SubagentStart: not observed");
+      expect(detailsOf(report, "hooks.fields")).not.toContain("SubagentStop: not observed");
+      expect(statusOf(report, "subagents.trace")).toBe("pass");
+    });
+
+    it("a SubagentStart fixture without agent_id fails hooks.fields naming the field", async () => {
+      const path = join(dir, "hooks.json");
+      const hooks = JSON.parse(readFileSync(path, "utf8"));
+      const started = hooks.sequences
+        .flatMap((sequence: { hooks: unknown[] }) => sequence.hooks)
+        .find(
+          (h: { payload: { hook_event_name: string } }) =>
+            h.payload.hook_event_name === "SubagentStart",
+        ).payload;
+      started.agentId = started.agent_id;
+      delete started.agent_id;
+      writeFileSync(path, JSON.stringify(hooks));
+      const { code, out } = await doctor(["--fixture", dir], ctx);
+      expect(code).toBe(1);
+      expect(out).toContain("FAIL  hooks.fields");
+      expect(out).toContain("SubagentStart: missing agent_id");
+    });
+
+    it("a meta.json fixture without toolUseId fails subagents.trace naming the key", async () => {
+      const path = join(dir, "subagent-meta.json");
+      const meta = JSON.parse(readFileSync(path, "utf8"));
+      delete meta.files[0].toolUseId;
+      writeFileSync(path, JSON.stringify(meta));
+      const { code, out } = await doctor(["--fixture", dir], ctx);
+      expect(code).toBe(1);
+      expect(out).toContain("FAIL  subagents.trace");
+      expect(out).toContain("meta.json: missing toolUseId");
+      expect(out).not.toContain("redacted");
+    });
   });
 
   it("session_id renamed in one SessionStart payload: exit 1 naming the event and the field", async () => {
@@ -650,7 +729,7 @@ describe("agent-hub doctor --fixture", { timeout: 30_000 }, () => {
     expect(code).toBe(0);
     const report = JSON.parse(out) as DoctorReport;
     expect(detailsOf(report, "versions")).toEqual([
-      "claude 2.1.400 is not in supported-versions.json (2.1.333)",
+      "claude 2.1.400 is not in supported-versions.json (2.1.333, 2.1.334)",
     ]);
     expect(detailsOf(report, "history.sdk")).toEqual(["not in fixture"]);
   });
