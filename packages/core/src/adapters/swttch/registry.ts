@@ -1,12 +1,18 @@
 /**
  * The Swttch plugin enhancer (AD-8, C6): the only reader of `swttch.registryDir` and the only
- * caller of the plugin's control route, and only of its `capabilities` action.
+ * caller of the plugin's control route. E01 calls only its `capabilities` action; E02 story 5
+ * adds `send_message` and `interrupt` through `send` (AD-40), each only while the backend's
+ * last `capabilities` lists it. `answer_tool`, `release`, `start_session`, `activity` and
+ * `await_turn_end` are never called.
  *
  * Each scan reads every `*.json` entry, keeps the valid ones whose `workingDir` is equal to or
  * under a registered root (the roster's membership rule) and whose CLI and owner PIDs are
  * alive, and emits the full state as one `registry` signal. Entries outside every root are
  * dropped in the same scan: they reach no signal, log line, store, event or call (AD-4).
- * Control tokens stay in this adapter's memory (AD-18).
+ * Control tokens stay in this adapter's memory (AD-18). Each admitted entry's backend
+ * is remembered (memory only), so the signal carries one route state per entry (`ok` with the
+ * listed action names, `pending`, `failing`, `missing`) and a `capabilities` result that
+ * changes a route emits a signal even when health stays the same.
  *
  * Scans run on start, every `REGISTRY_RESCAN_MS`, and ~100 ms after a file event in the dir
  * (watched once it exists). One scan runs at a time. Discovery and state never wait on any of
@@ -25,6 +31,7 @@ import { Membership, type Root } from "../../domain/membership.ts";
 import {
   type Clock,
   type RegistryEntry,
+  type RegistryRoute,
   type RegistrySignal,
   type Stamp,
   stampOf,
@@ -35,6 +42,12 @@ import {
 import type { Logger } from "../../log.ts";
 import { isAlive as processIsAlive } from "../process-probe.ts";
 import { CAPABILITIES_TIMEOUT_MS, callCapabilities, type FetchFn } from "./capabilities.ts";
+import {
+  CONTROL_TIMEOUT_MS,
+  type ControlRequest,
+  type ControlResult,
+  callControl,
+} from "./control.ts";
 import { parseEntry, type RegistryEntryFile } from "./entry.ts";
 
 export const REGISTRY_RESCAN_MS = 3000;
@@ -92,6 +105,26 @@ export interface SwttchRegistryOptions {
   debounceMs?: number;
   retryMs?: number;
   timeoutMs?: number;
+  /** Timeout of a `send_message` / `interrupt` call (default 5 s). */
+  controlTimeoutMs?: number;
+}
+
+/**
+ * The outcome of `send`: the route's answer, or why no call was made (`missing`: no admitted
+ * entry, no `control`, `capabilities` pending or the action not listed; `failing`: the
+ * backend's last `capabilities` failed).
+ */
+export type PluginSendResult = ControlResult | { ok: false; kind: "missing" | "failing" };
+
+/** The session a `send` is for: its entry is found by `pid` when known, else by `sessionId`. */
+export interface PluginSendTarget {
+  sessionId: string;
+  pid: number | null;
+}
+
+/** An admitted entry and its backend's key (null without `control`). Memory only. */
+interface AdmittedEntry extends RegistryEntry {
+  key: string | null;
 }
 
 /** A plugin backend, keyed by owner PID, port and token hash. Memory only. */
@@ -102,7 +135,8 @@ interface Backend {
   /** `sessionId` of one of its admitted entries (the request body's). */
   sessionId: string;
   status: "pending" | "ok" | "failed";
-  inFlight: boolean;
+  /** The `capabilities` call in flight, or null. */
+  check: Promise<void> | null;
   failedMono: number;
   actions: string[];
   version: string | null;
@@ -141,12 +175,14 @@ export class SwttchRegistry {
   private base: Exclude<Swttch, "disabled"> = "absent";
   /** The `swttch` value of the last signal emitted. */
   private lastSwttch: Swttch = "absent";
-  private lastEntries: RegistryEntry[] = [];
+  private lastEntries: AdmittedEntry[] = [];
   /** Consecutive bad reads per file name. */
   private readonly badReads = new Map<string, number>();
   private readonly backends = new Map<string, Backend>();
   private lastScanFailure: string | null = null;
   private lastPublished: string | null = null;
+  /** The routes of the last signal emitted (JSON), to emit again when one changes. */
+  private lastRoutes = "[]";
 
   constructor(options: SwttchRegistryOptions) {
     this.options = options;
@@ -286,6 +322,7 @@ export class SwttchRegistry {
         failing = true;
         continue;
       }
+      // AD-18: the key holds a hash prefix of the token, never the token.
       const key = backendKey(entry.owner.pid, entry.control.port, entry.control.token);
       if (!current.has(key)) {
         current.set(key, {
@@ -306,22 +343,22 @@ export class SwttchRegistry {
         backend = {
           ...target,
           status: "pending",
-          inFlight: false,
+          check: null,
           failedMono: 0,
           actions: [],
           version: null,
           checkedAt: 0,
         };
         this.backends.set(key, backend);
-        this.callBackend(key, backend);
+        void this.callBackend(key, backend);
       } else {
         backend.sessionId = target.sessionId;
         if (
           backend.status === "failed" &&
-          !backend.inFlight &&
+          backend.check === null &&
           this.clock.mono() - backend.failedMono >= retryMs
         ) {
-          this.callBackend(key, backend);
+          void this.callBackend(key, backend);
         }
       }
     }
@@ -330,6 +367,9 @@ export class SwttchRegistry {
       pid: entry.pid,
       sessionId: entry.sessionId,
       ownerPid: entry.owner.pid,
+      key: entry.control
+        ? backendKey(entry.owner.pid, entry.control.port, entry.control.token)
+        : null,
     }));
     this.publishCapabilities();
     return this.emit();
@@ -345,12 +385,16 @@ export class SwttchRegistry {
     return this.emit();
   }
 
-  private callBackend(key: string, backend: Backend): void {
-    backend.inFlight = true;
+  /** Starts a `capabilities` call; resolves once its result is applied. Never rejects. */
+  private callBackend(key: string, backend: Backend): Promise<void> {
     const target = { port: backend.port, token: backend.token, sessionId: backend.sessionId };
-    void callCapabilities(this.fetch, target, this.options.timeoutMs ?? CAPABILITIES_TIMEOUT_MS)
+    const check = callCapabilities(
+      this.fetch,
+      target,
+      this.options.timeoutMs ?? CAPABILITIES_TIMEOUT_MS,
+    )
       .then((result) => {
-        backend.inFlight = false;
+        backend.check = null;
         if (this.stopped || this.backends.get(key) !== backend) return;
         if (result.ok) {
           backend.status = "ok";
@@ -366,14 +410,90 @@ export class SwttchRegistry {
           });
         }
         this.publishCapabilities();
-        if (this.health() !== this.lastSwttch) this.emit();
+        if (
+          this.health() !== this.lastSwttch ||
+          JSON.stringify(this.routes()) !== this.lastRoutes
+        ) {
+          this.emit();
+        }
       })
       .catch((error: unknown) => {
-        backend.inFlight = false;
+        backend.check = null;
         this.options.log.error("swttch_capabilities_apply_failed", {
           name: error instanceof Error ? error.name : "unknown",
         });
       });
+    backend.check = check;
+    return check;
+  }
+
+  /**
+   * Sends `request` to the plugin route of the session's admitted entry (AD-40, C6): only
+   * when its backend's last `capabilities` answered and listed the action; otherwise no call
+   * is made. The body carries the entry's own `sessionId`. A refused or timed-out call re-runs
+   * `capabilities` for that backend and waits for it before answering, so health and the
+   * route state already show the failure. Logs `swttch_control` with the action, the outcome
+   * and the HTTP status only: never the text or the token (AD-18).
+   */
+  async send(target: PluginSendTarget, request: ControlRequest): Promise<PluginSendResult> {
+    const entry = this.stopped
+      ? undefined
+      : this.lastEntries.find((e) =>
+          target.pid !== null ? e.pid === target.pid : e.sessionId === target.sessionId,
+        );
+    const backend = entry?.key ? this.backends.get(entry.key) : undefined;
+    let result: PluginSendResult;
+    if (!entry?.key || !backend) {
+      result = { ok: false, kind: "missing" };
+    } else if (backend.status === "failed") {
+      result = { ok: false, kind: "failing" };
+    } else if (backend.status !== "ok" || !backend.actions.includes(request.action)) {
+      result = { ok: false, kind: "missing" };
+    } else {
+      result = await callControl(
+        this.fetch,
+        { port: backend.port, token: backend.token, sessionId: entry.sessionId },
+        request,
+        this.options.controlTimeoutMs ?? CONTROL_TIMEOUT_MS,
+      );
+      if (!result.ok && (result.kind === "refused" || result.kind === "timeout")) {
+        await this.recheck(entry.key, backend);
+      }
+    }
+    this.options.log.info("swttch_control", {
+      action: request.action,
+      outcome: result.ok ? "accepted" : result.kind,
+      ...(!result.ok && "status" in result && result.status !== undefined
+        ? { status: result.status }
+        : {}),
+    });
+    return result;
+  }
+
+  /** Re-runs `capabilities` for a backend now (or waits for the call in flight). */
+  private recheck(key: string, backend: Backend): Promise<void> {
+    if (this.stopped || this.backends.get(key) !== backend) return Promise.resolve();
+    return backend.check ?? this.callBackend(key, backend);
+  }
+
+  /** The route state of every admitted entry (names only). */
+  private routes(): RegistryRoute[] {
+    return this.lastEntries.map((entry) => {
+      const backend = entry.key ? this.backends.get(entry.key) : undefined;
+      const state: RegistryRoute["state"] = !backend
+        ? "missing"
+        : backend.status === "ok"
+          ? "ok"
+          : backend.status === "failed"
+            ? "failing"
+            : "pending";
+      return {
+        pid: entry.pid,
+        sessionId: entry.sessionId,
+        state,
+        actions: state === "ok" && backend ? [...backend.actions] : [],
+      };
+    });
   }
 
   private health(): Swttch {
@@ -390,7 +510,12 @@ export class SwttchRegistry {
     this.fsEventAt = null;
     return {
       kind: "registry",
-      entries: this.lastEntries.map((entry) => ({ ...entry })),
+      entries: this.lastEntries.map((entry) => ({
+        pid: entry.pid,
+        sessionId: entry.sessionId,
+        ownerPid: entry.ownerPid,
+      })),
+      routes: this.routes(),
       swttch,
       at: stampOf(this.clock),
       ...(eventAt ? { eventAt } : {}),
@@ -402,6 +527,7 @@ export class SwttchRegistry {
     const signal = this.signalOf(swttch);
     if (this.stopped) return signal;
     this.lastSwttch = swttch;
+    this.lastRoutes = JSON.stringify(signal.routes ?? []);
     try {
       this.options.onSignal(signal);
     } catch (error) {

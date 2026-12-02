@@ -144,9 +144,10 @@ describe("steer controls", () => {
 
   it.each([
     ["terminal_session", "This session runs in a terminal"],
+    ["background_session", "This is a background session"],
     ["not_live", "The session is not running"],
     ["host_unreachable", "The hub cannot reach this session&#x27;s host"],
-    ["plugin_route_missing", "The hub cannot message IDE plugin sessions yet"],
+    ["plugin_route_missing", "The IDE plugin does not offer messaging for this session"],
   ])("everything disabled shows steer.reason %s", (reason, text) => {
     const html = controls(
       session({
@@ -160,11 +161,46 @@ describe("steer controls", () => {
         },
       }),
     );
-    expect(html).toMatch(/<textarea[^>]*disabled/);
-    expect(disabled(html, "Interrupt")).toBe(true);
-    expect(disabled(html, "Stop")).toBe(true);
+    // Nothing can be sent: no composer, no Send, no controls that cannot act (story 2.5).
+    expect(html).not.toContain("<textarea");
+    expect(html).not.toContain(">Send<");
+    expect(html).not.toContain(">Interrupt<");
+    expect(html).not.toContain(">Stop<");
     expect(html).toContain(text);
     expect(html).toContain(`(${reason})`);
+  });
+
+  it("a plugin session whose route lists send_message gets the composer", () => {
+    const html = controls(
+      session({
+        holder: "plugin",
+        origin: "plugin",
+        steer: { message: true, interrupt: false, continue: false, stop: false, reason: null },
+      }),
+    );
+    expect(html).toMatch(/<textarea(?![^>]*disabled)/);
+    expect(html).toContain(">Send<");
+    expect(disabled(html, "Interrupt")).toBe(true);
+  });
+
+  it("an interruptible plugin session without send_message keeps Interrupt and its reason", () => {
+    const html = controls(
+      session({
+        holder: "plugin",
+        origin: "plugin",
+        steer: {
+          message: false,
+          interrupt: true,
+          continue: false,
+          stop: false,
+          reason: "plugin_route_missing",
+        },
+      }),
+    );
+    expect(html).not.toContain("<textarea");
+    expect(disabled(html, "Interrupt")).toBe(false);
+    expect(html).not.toContain(">Stop<");
+    expect(html).toContain("(plugin_route_missing)");
   });
 
   it("explains command failures with the core's code", () => {

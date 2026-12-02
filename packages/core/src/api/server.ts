@@ -69,7 +69,10 @@ export interface ApiContext {
   conversationHub: ConversationHub;
   /** OKR metrics: the weekly read, and censoring a removed project's waits. */
   metrics: Metrics;
-  /** Launcher and host links behind the E02 steer commands (launch, message, interrupt, stop). */
+  /**
+   * Launcher, host links and the Swttch send path behind the E02 steer commands (launch,
+   * message, interrupt, stop).
+   */
   steer: SteerContext;
   /** Attention requests (E03): snapshot field, routes and `attention.answer`. */
   attention: AttentionDomain;

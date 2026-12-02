@@ -8,10 +8,13 @@ import { ApprovalResponder } from "../../src/actuators/approval-responder.ts";
 import { Launcher, type LauncherOptions } from "../../src/actuators/launcher.ts";
 import { HostLinks } from "../../src/adapters/host-link/link.ts";
 import { ensureHostToken } from "../../src/adapters/host-link/token.ts";
+import type { FetchFn } from "../../src/adapters/swttch/capabilities.ts";
+import { type RegistryFs, SwttchRegistry } from "../../src/adapters/swttch/registry.ts";
 import { createSdkConversationReader } from "../../src/adapters/transcript/index.ts";
 import { AuthState } from "../../src/api/auth/state.ts";
 import type { WsTimings } from "../../src/api/events-socket.ts";
 import { buildApi } from "../../src/api/server.ts";
+import type { PluginChannel } from "../../src/api/steer-commands.ts";
 import { ArtifactService } from "../../src/domain/artifacts.ts";
 import { AttentionDomain } from "../../src/domain/attention/domain.ts";
 import { ConversationService } from "../../src/domain/conversation.ts";
@@ -79,6 +82,11 @@ export interface TestApi {
   /** Shared artifacts; `apply` hands it admitted share hooks like the core's ingress. */
   artifacts: ArtifactService;
   /**
+   * The real Swttch registry adapter when `swttch` was given (not started: tests call
+   * `rescan`), else null.
+   */
+  registry: SwttchRegistry | null;
+  /**
    * Applies a hook like the core's ingress (roster first, then the artifact service when it was
    * admitted) and resolves once a share was recorded or refused.
    */
@@ -109,6 +117,20 @@ export interface TestApiOptions {
   hostEnv?: NodeJS.ProcessEnv;
   /** `artifactMaxBytes` (default 20 MiB). */
   artifactMaxBytes?: number;
+  /**
+   * A real Swttch registry adapter on a fake registry dir (E02 story 5): its signals are applied
+   * like the core's and it is the plugin send path. Without it the send path is a stub no test
+   * reaches (the router answers first).
+   */
+  swttch?: {
+    fs: RegistryFs;
+    /** The registry dir the fake fs serves (default `/reg`). */
+    dir?: string;
+    isAlive?: (pid: number) => boolean;
+    fetch?: FetchFn;
+    controlTimeoutMs?: number;
+    timeoutMs?: number;
+  };
 }
 
 /** `Snapshot.core` the test API reports. */
@@ -260,6 +282,26 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     locate: (sessionId) => conversation.locate(sessionId),
     listSessions: (dir) => reader.listSessions(dir),
   });
+  const registry = options.swttch
+    ? new SwttchRegistry({
+        enabled: true,
+        dir: options.swttch.dir ?? "/reg",
+        roots: registered,
+        onSignal: (signal) => applyAndCommit(sink, signal),
+        log: capture,
+        fs: options.swttch.fs,
+        ...(options.swttch.isAlive ? { isAlive: options.swttch.isAlive } : {}),
+        ...(options.swttch.fetch ? { fetch: options.swttch.fetch } : {}),
+        ...(options.swttch.controlTimeoutMs === undefined
+          ? {}
+          : { controlTimeoutMs: options.swttch.controlTimeoutMs }),
+        ...(options.swttch.timeoutMs === undefined ? {} : { timeoutMs: options.swttch.timeoutMs }),
+      })
+    : null;
+  const plugin: PluginChannel = registry ?? {
+    send: () => Promise.reject(new Error("no Swttch registry in this test API")),
+    rescan: () => Promise.reject(new Error("no Swttch registry in this test API")),
+  };
   let port = FAKE_API_PORT;
   const app = await buildApi({
     meta: () => META,
@@ -286,7 +328,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     conversation,
     conversationHub,
     metrics,
-    steer: { launcher, links },
+    steer: { launcher, links, plugin },
     attention,
     artifacts,
   });
@@ -331,7 +373,9 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     hostHome,
     attention,
     artifacts,
+    registry,
     async close() {
+      registry?.stop();
       links.closeAll();
       rmSync(hostDir, { recursive: true, force: true });
       conversationHub.stop();
