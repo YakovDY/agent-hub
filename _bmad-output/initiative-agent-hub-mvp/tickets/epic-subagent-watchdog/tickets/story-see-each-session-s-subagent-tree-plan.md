@@ -3,7 +3,7 @@ title: "See each session's subagent tree"
 type: feature
 ticket: '1'
 created: '2026-12-02'
-status: in-review
+status: built
 baseline_revision: '5e23d0e7a5aff02cafdf6a93abfd63dbec2ac424'
 route: full
 route_source: auto
@@ -112,14 +112,14 @@ deferred:
 ### 2026-12-02 — Review pass
 - verdicts: 8 findings — high 0, medium 5, low 3, false 0, maybe-false 0
 - findings:
-  - `[medium]` `[patch]` `publishedCounts` not filled at boot, so a restored subagent ending sends no `session.updated` — boot now seeds `publishedCounts`; test added.
-  - `[medium]` `[patch]` `SubagentStart` before its `PreToolUse Agent` not handled; the late call is claimed by a sibling — a late Agent call now links the latest unlinked recent subagent; test added.
-  - `[medium]` `[patch]` e2e req 8 grep misses the first core's stderr and the log files — e2e now searches both cores' stderr and every core log file.
-  - `[low]` `[patch]` e2e ≤5 s latency assertion skipped when the hook log line was not seen — now required.
+  - `[medium]` `[patch]` `publishedCounts` not filled at boot, so a restored subagent ending sends no `session.updated` — boot now seeds `publishedCounts`; test added. APPLIED.
+  - `[medium]` `[patch]` `SubagentStart` before its `PreToolUse Agent` not handled; the late call is claimed by a sibling — a late Agent call now links the latest unlinked recent subagent; test added. APPLIED.
+  - `[medium]` `[patch]` e2e req 8 grep misses the first core's stderr and the log files — e2e now searches both cores' stderr and every core log file. APPLIED.
+  - `[low]` `[patch]` e2e ≤5 s latency assertion skipped when the hook log line was not seen — now required. APPLIED.
   - `[medium]` `[defer]` in-memory maps never pruned (sessions leaving the window, retention-deleted rows) — growth is a few rows per subagent; fix needs a prune policy tied to roster removal and retention.
-  - `[low]` `[patch]` finished subagent's activity differs before and after a restart — `finish()` now sets the same activity `boot()` gives.
-  - `[low]` `[patch]` failed DB write never retried because `published` is updated — on write failure the summaries are not recorded as published.
-  - `[medium]` `[patch]` repeated `SubagentStart` for a finished agent rebuilds the row and can steal a pending call — now a reopen keeping `startedAt` and link; test added.
+  - `[low]` `[patch]` finished subagent's activity differs before and after a restart — `finish()` now sets the same activity `boot()` gives. APPLIED.
+  - `[low]` `[patch]` failed DB write never retried because `published` is updated — on write failure the summaries are not recorded as published, and the rows are re-queued for the next commit. APPLIED, test added.
+  - `[medium]` `[patch]` repeated `SubagentStart` for a finished agent rebuilds the row and can steal a pending call — now a reopen keeping `startedAt` and link; test added. APPLIED.
 
 ## Design Notes
 
@@ -138,3 +138,10 @@ deferred:
 - `npm run contract:check` -- expected: exit 0, no diff after commit
 - `AGENT_HUB_TEST_PORT_OFFSETS=2500-2599 npm test` -- expected: all green
 - `AGENT_HUB_E2E=1 npx vitest run e2e --no-file-parallelism` -- expected: all green including `subagents.e2e.test.ts` (run once, at the end)
+
+## Auto Run Result
+
+- Status: built. All seven accepted review fixes applied; fix 4 also re-queues failed rows so they are written on the next commit.
+- Unit tests added for fixes 1-5 in `packages/core/src/domain/watchdog/domain.test.ts`.
+- Verified: build, typecheck, biome, contract:check (schema unchanged), `npm test` 124 files passed / 13 skipped, 1234 tests passed / 25 skipped; gated e2e 23 files, 55 tests passed.
+- Deferred: unpruned in-memory maps in WatchdogDomain (see front matter).

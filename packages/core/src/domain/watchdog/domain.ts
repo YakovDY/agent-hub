@@ -50,6 +50,7 @@ import {
   confirmLink,
   countsOf,
   endsOnParentReturn,
+  LINK_WINDOW_MS,
   omittedByStop,
   type PendingCall,
   reopensOnHook,
@@ -143,11 +144,19 @@ export class WatchdogDomain {
         row,
         confirmed: false,
         openTools,
-        activity: { kind: kind.kind, since: since ?? row.lastSignAt, tool: kind.tool },
+        activity: {
+          kind: kind.kind,
+          since:
+            since ?? (row.state === "finished" ? (row.endedAt ?? row.lastSignAt) : row.lastSignAt),
+          tool: kind.tool,
+        },
         metaWarned: false,
       });
       const t = this.get(row.sessionId, row.agentId);
       if (t) this.published.set(keyOf(row.sessionId, row.agentId), JSON.stringify(this.summary(t)));
+    }
+    for (const sessionId of this.bySession.keys()) {
+      this.publishedCounts.set(sessionId, JSON.stringify(this.counts(sessionId)));
     }
   }
 
@@ -287,7 +296,15 @@ export class WatchdogDomain {
     if (agentId === undefined) return;
     const now = at.wall;
     const existing = this.get(meta.session_id, agentId);
-    if (existing && existing.row.state !== "finished") {
+    if (existing) {
+      // A repeated start of a known agent: a reopen of its row, never a new subagent.
+      if (existing.row.state === "finished") {
+        existing.row.state = "running";
+        existing.row.endedAt = null;
+        existing.row.endReason = null;
+        this.setActivity(existing, "working", null, now);
+        this.options.log.info("subagent_reopened", { sessionId: meta.session_id, agentId });
+      }
       existing.row.lastSignAt = now;
       dirty.add(existing);
       return;
@@ -383,6 +400,22 @@ export class WatchdogDomain {
     switch (signal.event) {
       case "PreToolUse": {
         if (extra?.runInBackground === undefined || meta.tool_use_id === undefined) return;
+        // `SubagentStart` may have arrived first: link the call to the latest unlinked subagent.
+        const early = this.of(sessionId)
+          .filter(
+            (t) =>
+              t.row.state !== "finished" &&
+              t.row.parentToolUseId === null &&
+              !t.confirmed &&
+              at.wall - t.row.startedAt <= LINK_WINDOW_MS,
+          )
+          .sort((a, b) => b.row.startedAt - a.row.startedAt)[0];
+        if (early) {
+          early.row.parentToolUseId = meta.tool_use_id;
+          early.row.shape = shapeOfCall(extra.runInBackground);
+          dirty.add(early);
+          return;
+        }
         const list = this.pending.get(sessionId) ?? [];
         list.push({
           toolUseId: meta.tool_use_id,
@@ -455,6 +488,8 @@ export class WatchdogDomain {
     t.row.lastSignAt = Math.max(t.row.lastSignAt, now);
     t.openTools.clear();
     this.syncOpenTool(t);
+    // The same activity a restart rebuilds for a finished row.
+    t.activity = { ...activityKindOf("working", null), since: now };
     this.options.log.info("subagent_finished", {
       sessionId: t.row.sessionId,
       agentId: t.row.agentId,
@@ -534,15 +569,21 @@ export class WatchdogDomain {
 
   // ---- storage and events ------------------------------------------------------------------
 
+  /** Rows whose last store write failed: written again with the next commit. */
+  private readonly unwritten = new Set<Tracked>();
+
   /** One transaction over the changed rows, then the events (after the commit). */
   private commit(dirty: Set<Tracked>, sessions: Set<string>, now: number): void {
     const { db, bus, log, roster } = this.options;
+    for (const t of this.unwritten) dirty.add(t);
+    this.unwritten.clear();
     if (dirty.size === 0 && sessions.size === 0) return;
     const changed = [...dirty].filter(
       (t) =>
         this.published.get(keyOf(t.row.sessionId, t.row.agentId)) !==
         JSON.stringify(this.summary(t)),
     );
+    let written = true;
     if (changed.length > 0) {
       try {
         inTransaction(db, () => {
@@ -550,12 +591,16 @@ export class WatchdogDomain {
         });
       } catch (error) {
         // Memory (and so the snapshot) already holds the change: clients still get the events.
+        written = false;
+        for (const t of changed) this.unwritten.add(t);
         log.error("subagent_write_failed", { code: errorCode(error) });
       }
     }
     for (const t of changed) {
       const summary = this.summary(t);
-      this.published.set(keyOf(t.row.sessionId, t.row.agentId), JSON.stringify(summary));
+      // After a failed write the summary stays unrecorded, so the next observation writes it.
+      if (written)
+        this.published.set(keyOf(t.row.sessionId, t.row.agentId), JSON.stringify(summary));
       if (roster.isInRoster(t.row.sessionId, now)) {
         bus.publish(EventTypes.subagentUpdated, { subagent: summary });
       }
