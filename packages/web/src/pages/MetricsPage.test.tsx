@@ -1,0 +1,111 @@
+import type { WeeklyMetrics } from "@agent-hub/contract";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { ApiError, NetworkError } from "../api/client.ts";
+import { MetricsView, metricsFailureText } from "./MetricsPage.tsx";
+
+const METRICS: WeeklyMetrics = {
+  week: "2026-W49",
+  from: "2026-11-30T00:00:00.000Z",
+  to: "2026-12-07T00:00:00.000Z",
+  freshness: [
+    {
+      eventType: "session.updated",
+      source: "hook:PermissionRequest",
+      count: 7,
+      p50Ms: 100,
+      p95Ms: 250,
+      maxMs: 233,
+      within2sPct: 100,
+      within5sPct: 100,
+    },
+    {
+      eventType: "session.updated",
+      source: "poll",
+      count: 3,
+      p50Ms: 3000,
+      p95Ms: 4321,
+      maxMs: 4321,
+      within2sPct: 33.3,
+      within5sPct: 100,
+    },
+  ],
+  waits: {
+    count: 4,
+    medianMs: 61234,
+    p90Ms: 180001,
+    censored: 2,
+    byWaitingFor: [
+      { waitingFor: "permission_prompt", count: 3, medianMs: 45000 },
+      { waitingFor: "question", count: 0, medianMs: null },
+    ],
+  },
+  load: {
+    hourly: [
+      {
+        hourStart: "2026-12-01T10:00:00.000Z",
+        cpuSelfPct: 0.42,
+        cpuPollPct: 2.97,
+        rssAvgBytes: 81234567,
+        rssMaxBytes: 90123456,
+        liveSessionsAvg: 9.5,
+      },
+    ],
+    summary: { cpuSelfPctMaxHour: 0.42, cpuTotalPctMaxHour: 3.39, rssMaxBytes: 90123456 },
+  },
+  reconciles: [{ at: "2026-12-01T09:00:00.000Z", trigger: "wake", durationMs: 412 }],
+};
+
+const cells = (html: string) => [...html.matchAll(/<td>([^<]*)<\/td>/g)].map((m) => m[1]);
+
+describe("metrics view", () => {
+  it("renders every table with the core's numbers verbatim", () => {
+    const html = renderToStaticMarkup(<MetricsView metrics={METRICS} />);
+    for (const heading of ["Freshness", "Waits", "Load", "Reconciles"]) {
+      expect(html).toContain(`<h3>${heading}</h3>`);
+    }
+    const values = cells(html);
+    // Freshness rows.
+    expect(values).toEqual(
+      expect.arrayContaining(["hook:PermissionRequest", "7", "100", "250", "233"]),
+    );
+    expect(values).toEqual(expect.arrayContaining(["poll", "3000", "4321", "33.3"]));
+    // Waits: overall, then per waitingFor; a null median is a dash.
+    expect(values).toEqual(expect.arrayContaining(["all", "4", "61234", "180001", "2"]));
+    expect(values).toEqual(expect.arrayContaining(["permission_prompt", "45000", "question", "—"]));
+    // Load: CPU percentages as sent; bytes as MB with the exact value on hover.
+    expect(values).toEqual(expect.arrayContaining(["0.42", "2.97", "9.5"]));
+    expect(html).toContain('<span title="81234567 bytes">81.2 MB</span>');
+    expect(html).toContain("core CPU 0.42 %, core and polls 3.39 % of one core");
+    expect(html).toContain('<span title="90123456 bytes">90.1 MB</span>');
+    // Reconciles.
+    expect(values).toEqual(expect.arrayContaining(["wake", "412"]));
+    expect(html).toContain("Week 2026-W49: 2026-11-30 to 2026-12-07");
+  });
+
+  it("says so when a week has no data", () => {
+    const empty: WeeklyMetrics = {
+      ...METRICS,
+      freshness: [],
+      waits: { count: 0, medianMs: null, p90Ms: null, censored: 0, byWaitingFor: [] },
+      load: {
+        hourly: [],
+        summary: { cpuSelfPctMaxHour: 0, cpuTotalPctMaxHour: 0, rssMaxBytes: 0 },
+      },
+      reconciles: [],
+    };
+    const html = renderToStaticMarkup(<MetricsView metrics={empty} />);
+    expect(html).toContain("No samples this week.");
+    expect(html).toContain("No load samples this week.");
+    expect(html).toContain("No reconciles this week.");
+    expect(cells(html)).toEqual(["all", "0", "—", "—", "0"]);
+  });
+
+  it("explains failures by code", () => {
+    expect(metricsFailureText(new ApiError(400, "bad_request", "m"))).toContain("(bad_request)");
+    expect(metricsFailureText(new ApiError(401, "token_expired", "m"))).toBe(
+      "The core refused this (token_expired).",
+    );
+    expect(metricsFailureText(new NetworkError("x"))).toBe("The core is not reachable.");
+  });
+});

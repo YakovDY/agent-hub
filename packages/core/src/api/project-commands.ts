@@ -155,6 +155,8 @@ export function registerProjectCommands(app: FastifyInstance, ctx: ApiContext): 
         afterCommit: () => {
           // Its rows went with the project; later polls see their cwd outside every root.
           ctx.roster.forgetProject(projectId);
+          // Its sessions' open waits end here, cut short (censored).
+          ctx.metrics.censorProjectWaits(projectId, auth.now());
           for (const sessionId of sessionIds) {
             bus.publish(EventTypes.sessionRemoved, {
               sessionId,

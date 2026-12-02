@@ -23,6 +23,7 @@
     "contract:check": "node --conditions=development packages/contract/scripts/contract-check.ts",
     "dev": "node scripts/dev.ts",
     "e2e": "AGENT_HUB_E2E=1 node --conditions=development e2e/src/run.ts",
+    "load": "node --conditions=development e2e/src/load.ts",
     "doctor": "node packages/cli/dist/main.js doctor"
   },
   "devDependencies": {

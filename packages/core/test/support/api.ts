@@ -11,6 +11,7 @@ import { buildApi } from "../../src/api/server.ts";
 import { ConversationService } from "../../src/domain/conversation.ts";
 import { ConversationHub, type ConversationHubOptions } from "../../src/domain/conversation-hub.ts";
 import { ProjectHistory } from "../../src/domain/history.ts";
+import { Metrics } from "../../src/domain/metrics/index.ts";
 import { type Change, Roster } from "../../src/domain/roster.ts";
 import { applyAndCommit, type RosterSink } from "../../src/domain/roster-sink.ts";
 import type { Signal } from "../../src/domain/signals.ts";
@@ -58,6 +59,8 @@ export interface TestApi {
   conversationSdk: FakeConversationSdk;
   conversation: ConversationService;
   conversationHub: ConversationHub;
+  /** Metrics on the test store (freshness from the bus, waits from the sink). */
+  metrics: Metrics;
   port: () => number;
   close(): Promise<void>;
 }
@@ -94,7 +97,8 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
   const db = await openStore({ path: join(dir, "hub.db"), backupDir: dir });
   const clock = { now: Date.now() };
   const now = options.fakeClock ? () => clock.now : Date.now;
-  const bus = new EventBus({ epoch: TEST_EPOCH, now });
+  const metrics = new Metrics({ db, log: capture, now });
+  const bus = new EventBus({ epoch: TEST_EPOCH, now, onSample: metrics.onSample });
   const auth = new AuthState({
     db,
     bus,
@@ -111,7 +115,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     historyMs: options.historyMs ?? 90 * 24 * 3_600_000,
     log: capture,
   });
-  const sink: RosterSink = { roster, db, bus, log: capture };
+  const sink: RosterSink = { roster, db, bus, log: capture, metrics };
   const reader = new FakeTranscriptReader();
   const history = new ProjectHistory({
     reader,
@@ -177,6 +181,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     history,
     conversation,
     conversationHub,
+    metrics,
   });
   if (options.listen) {
     await app.listen({ port: 0, host: "127.0.0.1" });
@@ -203,6 +208,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     conversationSdk,
     conversation,
     conversationHub,
+    metrics,
     port: () => port,
     async close() {
       conversationHub.stop();

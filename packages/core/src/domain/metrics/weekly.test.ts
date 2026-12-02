@@ -1,0 +1,213 @@
+/** The weekly read (criterion 5) on a seeded store, and the ISO week edges. */
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { WeeklyMetrics } from "@agent-hub/contract";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { type Db, openStore } from "../../store/db.ts";
+import { HOUR_MS } from "./freshness.ts";
+import { currentIsoWeek, nearestRank, parseIsoWeek, readWeekly } from "./weekly.ts";
+
+const at = (iso: string) => Date.parse(iso);
+const iso = (ms: number) => new Date(ms).toISOString();
+
+describe("ISO weeks (UTC)", () => {
+  it("parses YYYY-Www within the ISO year's 52 or 53 weeks", () => {
+    expect(parseIsoWeek("2026-W01")).toEqual({
+      week: "2026-W01",
+      from: at("2025-12-29T00:00:00.000Z"),
+      to: at("2026-01-05T00:00:00.000Z"),
+    });
+    expect(parseIsoWeek("2026-W53")?.from).toBe(at("2026-12-28T00:00:00.000Z"));
+    expect(parseIsoWeek("2020-W53")?.from).toBe(at("2020-12-28T00:00:00.000Z"));
+    for (const bad of ["2025-W53", "2026-W54", "2026-W00", "2026-W1", "abc", "", "2026W49"]) {
+      expect(parseIsoWeek(bad), bad).toBeNull();
+    }
+  });
+
+  it("finds the current week, with the ISO year of its Thursday", () => {
+    expect(currentIsoWeek(at("2026-12-01T10:00:00.000Z")).week).toBe("2026-W49");
+    expect(currentIsoWeek(at("2027-01-03T23:59:59.999Z")).week).toBe("2026-W53");
+    expect(currentIsoWeek(at("2027-01-04T00:00:00.000Z")).week).toBe("2027-W01");
+    expect(currentIsoWeek(at("2025-12-29T00:00:00.000Z")).week).toBe("2026-W01");
+    expect(currentIsoWeek(at("2025-12-28T23:59:59.999Z")).week).toBe("2025-W52");
+  });
+
+  it("takes the nearest rank", () => {
+    expect(nearestRank([], 0.5)).toBeNull();
+    expect(nearestRank([7], 0.9)).toBe(7);
+    expect(nearestRank([1, 2, 3, 4], 0.5)).toBe(2);
+    expect(nearestRank([1, 2, 3, 4, 5], 0.5)).toBe(3);
+    expect(nearestRank([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 0.9)).toBe(9);
+  });
+});
+
+describe("readWeekly", () => {
+  let dir: string;
+  let db: Db;
+  const week = parseIsoWeek("2026-W49");
+  if (!week) throw new Error("bad test week");
+  const MON = week.from;
+
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), "ah-weekly-"));
+    db = await openStore({ path: join(dir, "hub.db"), backupDir: dir });
+  });
+  afterEach(() => {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  function freshness(
+    hourStart: number,
+    source: string,
+    values: { count: number; max: number; b: Partial<Record<string, number>> },
+  ) {
+    const cols = ["b100", "b250", "b500", "b1000", "b2000", "b3000", "b5000", "b10000", "b_over"];
+    db.prepare(
+      `INSERT INTO freshness_hourly (hour_start, event_type, source, count, sum_ms, max_ms, ${cols.join(", ")}) VALUES (?, ?, ?, ?, ?, ?, ${cols.map(() => "?").join(", ")})`,
+    ).run(
+      hourStart,
+      "session.updated",
+      source,
+      values.count,
+      0,
+      values.max,
+      ...cols.map((c) => values.b[c] ?? 0),
+    );
+  }
+
+  function wait(start: number, durationMs: number | null, detail: string | null, censored = 0) {
+    db.prepare(
+      "INSERT INTO metric_events (name, session_id, started_at, ended_at, origin, detail, censored) VALUES ('session.wait', 's', ?, ?, 'poll', ?, ?)",
+    ).run(start, durationMs === null ? null : start + durationMs, detail, censored);
+  }
+
+  function load(atMs: number, selfMs: number, pollMs: number, rss: number, live: number) {
+    db.prepare(
+      "INSERT INTO load_samples (at, cpu_self_ms, cpu_poll_ms, rss_bytes, heap_used_bytes, live_sessions, polls, hook_events, ws_clients) VALUES (?, ?, ?, ?, 1, ?, 0, 0, 0)",
+    ).run(atMs, selfMs, pollMs, rss, live);
+  }
+
+  it("is empty but valid for a week without data", () => {
+    const read = readWeekly(db, week);
+    expect(WeeklyMetrics.parse(read)).toEqual(read);
+    expect(read).toEqual({
+      week: "2026-W49",
+      from: "2026-11-30T00:00:00.000Z",
+      to: "2026-12-07T00:00:00.000Z",
+      freshness: [],
+      waits: { count: 0, medianMs: null, p90Ms: null, censored: 0, byWaitingFor: [] },
+      load: {
+        hourly: [],
+        summary: { cpuSelfPctMaxHour: 0, cpuTotalPctMaxHour: 0, rssMaxBytes: 0 },
+      },
+      reconciles: [],
+    });
+  });
+
+  it("computes every number from the seeded store", () => {
+    // Freshness: two hours of one (type, source) add up; the previous week is left out.
+    freshness(MON, "poll", { count: 6, max: 2400, b: { b250: 3, b1000: 2, b3000: 1 } });
+    freshness(MON + HOUR_MS, "poll", { count: 4, max: 12_000, b: { b2000: 3, b_over: 1 } });
+    freshness(MON, "hook:PermissionRequest", { count: 2, max: 30, b: { b100: 2 } });
+    freshness(MON - HOUR_MS, "poll", { count: 100, max: 99_000, b: { b_over: 100 } });
+    // Waits: five uncensored (two kinds), one censored, one open, one from the week before.
+    wait(MON + 1000, 1000, "permission_prompt");
+    wait(MON + 2000, 2000, "permission_prompt");
+    wait(MON + 3000, 3000, "question");
+    wait(MON + 4000, 4000, "permission_prompt");
+    wait(MON + 5000, 10_000, null);
+    wait(MON + 6000, 50_000, "question", 1);
+    wait(MON + 7000, null, "permission_prompt");
+    wait(MON - 60_000, 500, "permission_prompt");
+    // Load: hour 1 has 2 samples, hour 2 has 1; one sample from the week before.
+    load(MON + 60_000, 600, 1200, 100_000_000, 10);
+    load(MON + 120_000, 1800, 1800, 140_000_001, 9);
+    load(MON + HOUR_MS + 60_000, 300, 3000, 90_000_000, 2);
+    load(MON - 60_000, 60_000, 60_000, 999_000_000, 50);
+    // Reconciles: start and wake in the week, one still open, one the week before.
+    db.exec(`INSERT INTO metric_events (name, started_at, ended_at, detail) VALUES
+      ('core.reconcile', ${MON + 10}, ${MON + 430}, 'start'),
+      ('core.reconcile', ${MON + HOUR_MS}, ${MON + HOUR_MS + 1250}, 'wake'),
+      ('core.reconcile', ${MON + 2 * HOUR_MS}, NULL, 'wake'),
+      ('core.reconcile', ${MON - 10}, ${MON - 5}, 'start')`);
+
+    const read = readWeekly(db, week);
+    expect(WeeklyMetrics.parse(read)).toEqual(read);
+    expect(read.freshness).toEqual([
+      {
+        eventType: "session.updated",
+        source: "hook:PermissionRequest",
+        count: 2,
+        p50Ms: 100,
+        p95Ms: 100,
+        maxMs: 30,
+        within2sPct: 100,
+        within5sPct: 100,
+      },
+      {
+        eventType: "session.updated",
+        source: "poll",
+        count: 10,
+        // Ranks 5 (b1000) and 10 (b_over → maxMs).
+        p50Ms: 1000,
+        p95Ms: 12_000,
+        maxMs: 12_000,
+        within2sPct: 80,
+        within5sPct: 90,
+      },
+    ]);
+    expect(read.waits).toEqual({
+      count: 5,
+      medianMs: 3000,
+      p90Ms: 10_000,
+      censored: 1,
+      byWaitingFor: [
+        { waitingFor: "permission_prompt", count: 3, medianMs: 2000 },
+        { waitingFor: "question", count: 1, medianMs: 3000 },
+        { waitingFor: "unknown", count: 1, medianMs: 10_000 },
+      ],
+    });
+    expect(read.load).toEqual({
+      hourly: [
+        {
+          hourStart: iso(MON),
+          cpuSelfPct: 2, // 2400 ms over 2 minutes
+          cpuPollPct: 2.5, // 3000 ms over 2 minutes
+          rssAvgBytes: 120_000_001,
+          rssMaxBytes: 140_000_001,
+          liveSessionsAvg: 9.5,
+        },
+        {
+          hourStart: iso(MON + HOUR_MS),
+          cpuSelfPct: 0.5,
+          cpuPollPct: 5,
+          rssAvgBytes: 90_000_000,
+          rssMaxBytes: 90_000_000,
+          liveSessionsAvg: 2,
+        },
+      ],
+      summary: { cpuSelfPctMaxHour: 2, cpuTotalPctMaxHour: 5.5, rssMaxBytes: 140_000_001 },
+    });
+    expect(read.reconciles).toEqual([
+      { at: iso(MON + 10), trigger: "start", durationMs: 420 },
+      { at: iso(MON + HOUR_MS), trigger: "wake", durationMs: 1250 },
+    ]);
+  });
+
+  it("rounds CPU to 0.01 and live sessions to 0.1", () => {
+    load(MON + 60_000, 1000, 1, 3, 1);
+    load(MON + 120_000, 0, 0, 4, 1);
+    load(MON + 180_000, 0, 0, 4, 2);
+    const hour = readWeekly(db, week).load.hourly[0];
+    expect(hour).toEqual({
+      hourStart: iso(MON),
+      cpuSelfPct: 0.56, // 1000 / 180 000
+      cpuPollPct: 0,
+      rssAvgBytes: 4,
+      rssMaxBytes: 4,
+      liveSessionsAvg: 1.3,
+    });
+  });
+});
