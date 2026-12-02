@@ -2,7 +2,7 @@
  * Harness check for E02 story 1, criteria 4, 5, 8 and the no-spawn part of 9 (gated:
  * `AGENT_HUB_E2E=1`). A real `claude` stream-json session in `<repo>/sandbox/e2e/conversation`
  * (hooks only through the harness `--settings` file pointing at the repo's dev shim) and a dev
- * core on a temp home, on ports from `AGENT_HUB_TEST_PORT_OFFSETS` when set.
+ * core on a temp home,.
  *
  * 4. Subscribed after the page head, a turn with a reply and a Bash call streams every new
  *    item within 5 s of its transcript timestamp, in order, none twice, equal to a page read.

@@ -33,15 +33,14 @@ Temporary note: where the build stopped and how to resume it. Delete this file o
 ## Also pending (architect / PO)
 
 - Backlog items FB-1…FB-5 in `docs/backlog.md` (Ukrainian UI, Attention for PhpStorm prompts, grouped tool events, full Markdown, readable session titles): build only after the user says to continue, at each item's trigger.
-- Test infrastructure: move spawned-core tests to OS-assigned ports to end the port-collision flakes.
 - Doctor's hook field census gets last-seen times (decided 2026-12-02, owner E02 story 2.7).
 - Housekeeping: the merged story worktrees under `.claude/worktrees/` and their `epic-*-s<n>`, `plan-e02`, `plan-e03` branches can be removed (all merged except `epic-steer-and-launch-s5`).
 
 ## How to resume
 
 1. `git switch epic-session-roster && git status` (clean), `uv run _bmad/method/scripts/tickets.py --project-root . next`.
-2. Finish 2.5 in its worktree, merge it into `epic-session-roster` (union-resolve `docs/decisions.md`, renumber any migration that clashes, then `npm ci`, build, typecheck, `npx biome check .`, `AGENT_HUB_TEST_PORT_OFFSETS=2000-2099 npm test`, gated e2e with `--no-file-parallelism`).
-3. Start ready stories each in its own worktree with a distinct port-offset range; stop at plan checkpoints and `hitl` stories for the user.
+2. Finish 2.5 in its worktree, merge it into `epic-session-roster` (union-resolve `docs/decisions.md`, renumber any migration that clashes, then `npm ci`, build, typecheck, `npx biome check .`, `npm test`, gated e2e with `--no-file-parallelism`).
+3. Start ready stories each in its own worktree (test ports come from the OS, no range needed); stop at plan checkpoints and `hitl` stories for the user.
 
 ## Estimate of remaining work (2026-12-02)
 

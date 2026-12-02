@@ -59,7 +59,7 @@ describe("agent-hub install and uninstall", { timeout: 120_000 }, () => {
 
   beforeEach(async () => {
     t = createTempHome();
-    offset = await freeInstallOffset(1600, 1649);
+    offset = await freeInstallOffset();
     writeConfig(t);
     ctx = testContext(t, offset);
     events = readEvents(ctx.eventsPath).map((e) => e.event);
@@ -185,7 +185,7 @@ describe("agent-hub install and uninstall", { timeout: 120_000 }, () => {
             socket.on("error", () => {});
           });
           // Another test of the same run may have taken the port since `beforeEach` picked it
-          // (shared `AGENT_HUB_TEST_PORT_OFFSETS` range): pick again then.
+          // : pick again then.
           for (let attempt = 0; ; attempt += 1) {
             const bound = await new Promise<boolean>((resolve) => {
               server.once("error", () => resolve(false));
@@ -193,7 +193,7 @@ describe("agent-hub install and uninstall", { timeout: 120_000 }, () => {
             });
             if (bound) break;
             if (attempt >= 5) throw new Error("no free port for the ports case");
-            offset = await freeInstallOffset(1600, 1649);
+            offset = await freeInstallOffset();
             ctx = testContext(t, offset);
           }
           return () =>
