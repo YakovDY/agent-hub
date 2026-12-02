@@ -363,3 +363,29 @@ button:disabled {
   color: var(--error);
   border-color: var(--error);
 }
+
+.metrics table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  margin: 0 0 12px;
+  display: block;
+  overflow-x: auto;
+}
+
+.metrics th,
+.metrics td {
+  text-align: left;
+  padding: 3px 8px 3px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--muted) 30%, transparent);
+  white-space: nowrap;
+}
+
+.metrics th {
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.metrics tr.total td {
+  font-weight: 600;
+}

@@ -308,6 +308,13 @@ export class Roster {
     return false;
   }
 
+  /** Live sessions (the load sampler's `live_sessions`). */
+  liveCount(): number {
+    let count = 0;
+    for (const { record } of this.entries.values()) if (record.live) count += 1;
+    return count;
+  }
+
   /** PIDs of live sessions, for the process probe. */
   livePids(): number[] {
     const pids: number[] = [];

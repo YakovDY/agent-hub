@@ -33,6 +33,8 @@ export interface PollSignal {
   rows: AgentRow[];
   startedAt: Stamp;
   endedAt: Stamp;
+  /** Start of the poll before this one (freshness and poll-detected waits count from it). */
+  previousStartedAt: Stamp | null;
 }
 
 export type PollFailure =
@@ -48,6 +50,7 @@ export interface PollFailedSignal {
   kind: "pollFailed";
   startedAt: Stamp;
   endedAt: Stamp;
+  previousStartedAt: Stamp | null;
   reason: PollFailure;
 }
 
@@ -92,6 +95,8 @@ export interface RegistrySignal {
   entries: RegistryEntry[];
   swttch: Health["swttch"];
   at: Stamp;
+  /** The first file event this scan answers (freshness counts from it); absent otherwise. */
+  eventAt?: Stamp;
 }
 
 /**

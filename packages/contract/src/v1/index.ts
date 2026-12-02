@@ -45,6 +45,7 @@ import {
   SessionUpdatedData,
 } from "./events.ts";
 import { Meta } from "./meta.ts";
+import { FreshnessRow, WeeklyMetrics } from "./metrics.ts";
 import { Color, Project, ProjectId } from "./projects.ts";
 import {
   Activity,
@@ -118,6 +119,14 @@ export {
   SessionUpdatedData,
 } from "./events.ts";
 export { Epoch, Meta } from "./meta.ts";
+export {
+  FreshnessRow,
+  ISO_WEEK_PATTERN,
+  LoadHour,
+  ReconcileTiming,
+  WaitsByWaitingFor,
+  WeeklyMetrics,
+} from "./metrics.ts";
 export { Color, PALETTE, Project, ProjectId, ProjectName } from "./projects.ts";
 export {
   Activity,
@@ -201,4 +210,6 @@ export const v1Schemas = {
   ProjectHistory,
   SessionsRemove,
   SessionsRemoveAccepted,
+  FreshnessRow,
+  WeeklyMetrics,
 };

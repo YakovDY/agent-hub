@@ -25,6 +25,7 @@ import { buildApi } from "./api/server.ts";
 import { type Config, ConfigError, loadConfig } from "./config.ts";
 import { readCoreInfo } from "./core-info.ts";
 import { ProjectHistory } from "./domain/history.ts";
+import { FLUSH_INTERVAL_MS, Metrics } from "./domain/metrics/index.ts";
 import { Roster } from "./domain/roster.ts";
 import { applyAndCommit, type RosterSink } from "./domain/roster-sink.ts";
 import { stampOf, systemClock } from "./domain/signals.ts";
@@ -66,6 +67,9 @@ interface Running {
   retentionTimer: NodeJS.Timeout;
   retentionInFlight: Promise<unknown> | null;
   sweepTimer: NodeJS.Timeout;
+  metrics: Metrics;
+  /** Upserts the freshness histograms every `FLUSH_INTERVAL_MS`. */
+  flushTimer: NodeJS.Timeout;
   poller: AgentsPoller;
   probe: ProcessProbe;
   registry: SwttchRegistry;
@@ -217,9 +221,12 @@ async function boot(): Promise<Running> {
     throw new BootExit(ExitCode.fatal);
   }
 
-  // Step: epoch and event bus, so hooks apply (and publish) from the moment the port binds.
+  // Step: metrics (open waits of the previous run load from the store; the reconcile settles
+  // them), then epoch and event bus, so hooks apply (and publish) from the moment the port
+  // binds. The bus samples freshness at the first socket write.
+  const metrics = new Metrics({ db, log });
   const epoch = `ep_${ulid()}`;
-  const bus = new EventBus({ epoch });
+  const bus = new EventBus({ epoch, onSample: metrics.onSample });
 
   // Step: hook token (created 0600 when missing or malformed; the installer reuses it).
   let hookToken: string;
@@ -246,6 +253,7 @@ async function boot(): Promise<Running> {
     log,
     census: new HookCensus(db, log),
     onPollSoon: () => poller?.requestSoon(),
+    metrics,
   };
 
   // Step: single instance, part 2 (exclusive hook port; the ingress applies hooks from here),
@@ -255,7 +263,11 @@ async function boot(): Promise<Running> {
     hookIngress = await startHookIngress({
       port: config.hookPort,
       token: hookToken,
-      onHook: (signal) => applyAndCommit(sink, signal).some((change) => change.kind === "hookSeen"),
+      onHook: (signal) => {
+        const seen = applyAndCommit(sink, signal).some((change) => change.kind === "hookSeen");
+        if (seen) metrics.hookEvent();
+        return seen;
+      },
       log,
       dev: settings.dev,
       recorder,
@@ -300,6 +312,7 @@ async function boot(): Promise<Running> {
     debounceMs: config.pollDebounceMs,
     minGapMs: config.pollMinGapMs,
     onSignal: (signal) => applyAndCommit(sink, signal),
+    onRun: (cpuMs) => metrics.pollRun(cpuMs),
     log,
   });
   poller = agentsPoller;
@@ -315,6 +328,12 @@ async function boot(): Promise<Running> {
     pollNow: (timeoutMs) => agentsPoller.pollNow(timeoutMs),
     rescanRegistry: () => registry.rescan(),
     probeTick: () => probe.tick(),
+    closeWaits: (trigger, at) =>
+      metrics.closeWaits(trigger, at.wall, (sessionId) => {
+        return roster.entry(sessionId)?.record.state === "waiting";
+      }),
+    onBegin: (trigger, at) => metrics.beginReconcile(trigger, at),
+    onFinish: (trigger, startedAt, endedAt) => metrics.finishReconcile(trigger, startedAt, endedAt),
     hasProjects: () => roots().length > 0,
     clock: systemClock,
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -385,6 +404,7 @@ async function boot(): Promise<Running> {
       health: () => roster.health,
       roster,
       history,
+      metrics,
     });
     await api.listen({ port: config.apiPort, host: "127.0.0.1" });
     apiPort = boundPort(api);
@@ -423,8 +443,9 @@ async function boot(): Promise<Running> {
     throw new BootExit(ExitCode.fatal);
   }
 
-  // Step: schedulers (retention, roster sweep, Swttch registry, agents poll, process probe, wake tick; the
-  // sampler in a later story). The poll continues at its cadence from the reconcile's poll.
+  // Step: schedulers (retention, roster sweep, metrics flush and load sampler, Swttch registry,
+  // agents poll, process probe, wake tick). The poll continues at its cadence from the
+  // reconcile's poll.
   const running: Running = {
     paths,
     log,
@@ -445,6 +466,8 @@ async function boot(): Promise<Running> {
         });
       }
     }, SWEEP_INTERVAL_MS),
+    metrics,
+    flushTimer: setInterval(() => metrics.flush(), FLUSH_INTERVAL_MS),
     poller: agentsPoller,
     probe,
     registry,
@@ -453,6 +476,11 @@ async function boot(): Promise<Running> {
   };
   running.retentionTimer.unref();
   running.sweepTimer.unref();
+  running.flushTimer.unref();
+  metrics.startSampler({
+    liveSessions: () => roster.liveCount(),
+    wsClients: () => auth.sockets.count(),
+  });
   scheduleRetention(running, config);
   registry.start();
   agentsPoller.start();
@@ -488,6 +516,8 @@ async function shutdown(running: Running, signal: string): Promise<never> {
   log.info("core_stopping", { signal });
   clearInterval(running.retentionTimer);
   clearInterval(running.sweepTimer);
+  clearInterval(running.flushTimer);
+  running.metrics.stopSampler();
   running.wake.stop();
   running.reconciler.stop();
   // Stops scheduling and kills an in-flight `agents --json` child; no signal applies after.
@@ -500,6 +530,8 @@ async function shutdown(running: Running, signal: string): Promise<never> {
     await Promise.all([running.admin.close(), running.api.close(), running.hookIngress.close()]);
     removeSocketFile(running.paths.adminSock);
     await running.retentionInFlight;
+    // Freshness of the last minutes (store errors are logged inside, never thrown).
+    running.metrics.flush();
     setMeta(running.db, "last_clean_shutdown_at", String(Date.now()));
     running.db.close();
   } catch (error) {
