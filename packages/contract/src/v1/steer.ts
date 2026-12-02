@@ -181,3 +181,46 @@ export const ConversationStreamFrame = z.discriminatedUnion("op", [
   SubscriptionFrame,
 ]);
 export type ConversationStreamFrame = z.infer<typeof ConversationStreamFrame>;
+
+/**
+ * What the router can do for a session right now (AD-40), published on every `Session`.
+ * Interfaces enable their controls from it and never from holder logic of their own.
+ */
+export const SteerCapabilities = z.object({
+  message: z.boolean(),
+  interrupt: z.boolean(),
+  /** True only when the session is not live and nothing holds it. */
+  continue: z.boolean(),
+  /** True only for a session that a reachable hub session host holds. */
+  stop: z.boolean(),
+  /**
+   * Why `message`/`interrupt` are false (open enum): `not_live`, `terminal_session`,
+   * `background_session`, `plugin_route_missing`, `plugin_route_failing`, `host_unreachable`.
+   */
+  reason: z.string().nullable(),
+});
+export type SteerCapabilities = z.infer<typeof SteerCapabilities>;
+
+/**
+ * Permission mode of a launched agent. Omitted = the user's settings decide.
+ * `bypassPermissions` is refused with `bad_request` unless config `allowBypassLaunch` is true.
+ */
+export const PermissionMode = z.enum([
+  "default",
+  "acceptEdits",
+  "plan",
+  "auto",
+  "bypassPermissions",
+]);
+export type PermissionMode = z.infer<typeof PermissionMode>;
+
+/** Result of `sessions.sendMessage` and `sessions.interrupt`: the channel that took it. */
+export const SendResult = z.object({
+  delivery: z.enum(["host", "plugin"]),
+  /** `msg_<ULID>` for a message; null for an interrupt. */
+  messageId: z.string().nullable(),
+});
+export type SendResult = z.infer<typeof SendResult>;
+
+/** Most characters of a message or a launch prompt (the 64 KiB body limit applies as well). */
+export const MESSAGE_TEXT_MAX = 100_000;

@@ -24,6 +24,7 @@ import { installHostGuard } from "./host-guard.ts";
 import { registerProjectCommands } from "./project-commands.ts";
 import { registerSessionCommands } from "./session-commands.ts";
 import { registerSnapshotRoute } from "./snapshot-route.ts";
+import { registerSteerCommands, type SteerContext } from "./steer-commands.ts";
 
 /** Request bodies above this are refused with 400 `bad_request` (arch-epic Limits). */
 export const BODY_LIMIT_BYTES = 64 * 1024;
@@ -59,6 +60,8 @@ export interface ApiContext {
   conversation: ConversationService;
   /** Live conversation subscriptions of event sockets (unsequenced frames, AD-38). */
   conversationHub: ConversationHub;
+  /** Launcher and host links behind the E02 steer commands (launch, message, interrupt, stop). */
+  steer: SteerContext;
 }
 
 /** Files that must be revalidated on every load so a new build is picked up. */
@@ -129,6 +132,7 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   registerSnapshotRoute(app, ctx);
   registerProjectCommands(app, ctx);
   registerSessionCommands(app, ctx);
+  registerSteerCommands(app, ctx, ctx.steer);
   registerHistoryRoute(app, ctx);
   registerConversationRoutes(app, ctx);
   registerEventsSocket(app, ctx);

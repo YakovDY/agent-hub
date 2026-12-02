@@ -35,6 +35,14 @@ function session(sessionId: string, extra: Partial<Session> = {}): Session {
     startedAt: T,
     lastActivityAt: T,
     endReason: null,
+    steer: {
+      message: false,
+      interrupt: false,
+      continue: false,
+      stop: false,
+      reason: "terminal_session",
+    },
+    warning: null,
     ...extra,
   };
 }

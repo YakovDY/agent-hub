@@ -14,11 +14,13 @@ import {
   DEFAULT_HEALTH,
   type EndReason,
   type Health,
+  type Holder,
   type Origin,
   type Session,
   type SessionState,
   toTime,
 } from "@agent-hub/contract";
+import { type HostView, steerOf } from "../actuators/message-router.ts";
 import type { AgentRow } from "../adapters/agents-poller/row.ts";
 import type { HookEventName } from "../adapters/hook-ingress/meta.ts";
 import type { Logger } from "../log.ts";
@@ -28,6 +30,7 @@ import { Membership, type Root } from "./membership.ts";
 import type {
   HistoryHealthSignal,
   HookSignal,
+  HostSignal,
   PollSignal,
   ProbeSignal,
   RegistrySignal,
@@ -252,6 +255,8 @@ export class Roster {
   private registryPids = new Set<number>();
   /** `sessionId`s of the last registry signal's admitted entries. */
   private registrySessionIds = new Set<string>();
+  /** Session hosts the launcher expects or that hold a session (E02 AD-43; memory only). */
+  private readonly hostViews = new Map<string, HostView>();
 
   constructor(options: RosterOptions) {
     this.options = options;
@@ -265,7 +270,9 @@ export class Roster {
    */
   load(records: readonly SessionRecord[], now: number): void {
     for (const record of records) {
-      this.entries.set(record.sessionId, newEntry({ ...record }));
+      // A stored `host` holder has no link yet (story 2.3 reconnects): nothing holds it now.
+      const holder: Holder = record.holder === "host" ? "none" : record.holder;
+      this.entries.set(record.sessionId, newEntry({ ...record, holder }));
     }
     this.lastSweepWall = now;
   }
@@ -273,6 +280,63 @@ export class Roster {
   /** The entry of a session (tests seed the fields later stories set). */
   entry(sessionId: string): RosterEntry | undefined {
     return this.entries.get(sessionId);
+  }
+
+  /** The wire session: the stored fields plus the router's `steer` and `warning` (AD-40). */
+  wire(record: SessionRecord): Session {
+    return {
+      ...toWireSession(record),
+      steer: steerOf(record, this.hostViews.get(record.sessionId)),
+      warning: null,
+    };
+  }
+
+  /** The wire form of a known session, or null. */
+  wireSession(sessionId: string): Session | null {
+    const entry = this.entries.get(sessionId);
+    return entry ? this.wire(entry.record) : null;
+  }
+
+  /** Session hosts holding a session now (HL1 seen, no HL4 yet), linked or not. */
+  heldHostCount(): number {
+    let count = 0;
+    for (const view of this.hostViews.values()) if (view.held) count += 1;
+    return count;
+  }
+
+  /** What the roster knows about the session's host, if anything. */
+  hostView(sessionId: string): Readonly<HostView> | undefined {
+    return this.hostViews.get(sessionId);
+  }
+
+  /**
+   * The launcher is starting a host for `sessionId` (AD-41): poll rows no longer give it an
+   * origin or a title (P1′), and HL1 takes `title`. No change is emitted.
+   */
+  expectHost(sessionId: string, launch: { title: string | null; projectId: string }): void {
+    const view = this.hostViews.get(sessionId);
+    if (view) {
+      view.expected = true;
+      view.title = launch.title;
+      view.projectId = launch.projectId;
+      return;
+    }
+    this.hostViews.set(sessionId, {
+      expected: true,
+      held: false,
+      linked: false,
+      title: launch.title,
+      projectId: launch.projectId,
+      hostPid: null,
+      claudePid: null,
+    });
+  }
+
+  /** A launch that never reached HL1 gave up: forget the expectation. */
+  forgetExpected(sessionId: string): void {
+    const view = this.hostViews.get(sessionId);
+    if (view && !view.held) this.hostViews.delete(sessionId);
+    else if (view) view.expected = false;
   }
 
   get size(): number {
@@ -335,7 +399,7 @@ export class Roster {
           b.lastActivityAt - a.lastActivityAt ||
           (a.sessionId < b.sessionId ? -1 : a.sessionId > b.sessionId ? 1 : 0),
       )
-      .map(toWireSession);
+      .map((record) => this.wire(record));
   }
 
   /**
@@ -375,6 +439,8 @@ export class Roster {
 
   apply(signal: Signal): Change[] {
     switch (signal.kind) {
+      case "host":
+        return this.applyHost(signal);
       case "poll":
         return this.applyPoll(signal);
       case "pollFailed":
@@ -495,7 +561,7 @@ export class Roster {
     const touched = new Map<string, Touched>();
     for (const entry of this.entries.values()) {
       const { record } = entry;
-      const holder = this.registryHolds(record) ? "plugin" : "none";
+      const holder = this.holderOf(record);
       if (record.holder === holder && record.origin === this.registryOrigin(record)) continue;
       this.touch(entry, touched, now);
       this.followRegistry(record);
@@ -510,6 +576,7 @@ export class Roster {
    */
   private registryHolds(record: SessionRecord): boolean {
     if (!record.live || record.origin === "background" || record.origin === "hub") return false;
+    if (this.hostHolds(record)) return false;
     return record.pid !== null
       ? this.registryPids.has(record.pid)
       : this.registrySessionIds.has(record.sessionId);
@@ -523,13 +590,25 @@ export class Roster {
     return record.origin;
   }
 
+  /** A live session whose host said `ready` (HL1) and has not ended (HL4). */
+  private hostHolds(record: SessionRecord): boolean {
+    return record.live && this.hostViews.get(record.sessionId)?.held === true;
+  }
+
+  /** `host` while a session host holds it, else the registry's `plugin`, else `none`. */
+  private holderOf(record: SessionRecord): Holder {
+    if (this.hostHolds(record)) return "host";
+    return this.registryHolds(record) ? "plugin" : "none";
+  }
+
   /**
-   * One rule for the registry signal, P1, P3/P4 and the hook rows: `holder` follows the
-   * registry and `origin` is upgraded to `plugin` while it holds (never downgraded).
+   * One rule for the registry signal, P1, P3/P4, the hook and the host rows: `holder` follows
+   * the host view and the registry, and `origin` is upgraded to `plugin` while the registry
+   * holds (never downgraded).
    */
   private followRegistry(record: SessionRecord): void {
     record.origin = this.registryOrigin(record);
-    record.holder = this.registryHolds(record) ? "plugin" : "none";
+    record.holder = this.holderOf(record);
   }
 
   /**
@@ -576,6 +655,193 @@ export class Roster {
     if (next === this.history) return [];
     this.history = next;
     return [{ kind: "health", health: this.health }];
+  }
+
+  // --- session hosts (E02 rows HL1–HL4) ----------------------------------------------------
+
+  /**
+   * One frame from a session host's link. HL1 `ready`: the host holds the session (created
+   * when unknown). HL2 `state` and HL3 `turn` follow the host for a host-held session (they
+   * count as state hooks for the poll grace). HL4 `exiting` or the link lost with the host
+   * gone: nothing holds it, not live, asleep, the CLI PID tombstoned. A link lost with the host
+   * alive only makes `steer` say `host_unreachable`.
+   */
+  private applyHost(signal: HostSignal): Change[] {
+    const { sessionId, frame, at } = signal;
+    const now = at.wall;
+    const touched = new Map<string, Touched>();
+    const entry = this.entries.get(sessionId);
+    switch (frame.t) {
+      case "ready":
+        this.hostReady(sessionId, frame, signal, touched);
+        break;
+      case "state": {
+        if (!entry || !this.hostHolds(entry.record)) break;
+        this.touch(entry, touched, now);
+        const state = frame.state === "starting" ? "idle" : frame.state;
+        this.setState(entry, state, frame.waitingFor, now);
+        if (state === "waiting") entry.waitOwner = MAIN_AGENT;
+        entry.lastStateHookMono = at.mono;
+        entry.record.lastActivityAt = now;
+        break;
+      }
+      case "turn": {
+        if (!entry || !this.hostHolds(entry.record)) break;
+        this.touch(entry, touched, now);
+        if (frame.phase === "ended") {
+          // HL3: an interrupted turn sends no Stop or PostToolUse; the host's result ends it.
+          entry.openTools.clear();
+          this.setState(entry, "idle", null, now);
+        } else if (entry.record.state !== "waiting") {
+          this.setState(entry, "working", null, now);
+        }
+        entry.lastStateHookMono = at.mono;
+        entry.record.lastActivityAt = now;
+        break;
+      }
+      case "exiting":
+        this.hostEnded(sessionId, signal, touched);
+        break;
+      case "link_lost": {
+        if (!frame.hostAlive) {
+          this.hostEnded(sessionId, signal, touched);
+          break;
+        }
+        const view = this.hostViews.get(sessionId);
+        if (!view) break;
+        if (entry) this.touch(entry, touched, now);
+        view.linked = false;
+        break;
+      }
+    }
+    return this.finish(touched, now);
+  }
+
+  /** HL1: the host said `ready` (on every new link). */
+  private hostReady(
+    sessionId: string,
+    frame: Extract<HostSignal["frame"], { t: "ready" }>,
+    signal: HostSignal,
+    touched: Map<string, Touched>,
+  ): void {
+    const { at } = signal;
+    const now = at.wall;
+    let entry = this.entries.get(sessionId);
+    if (entry) {
+      this.touch(entry, touched, now);
+    } else {
+      const place = this.membership.admit(frame.cwd, this.options.roots());
+      if (!place) return;
+      entry = this.createFromHost(sessionId, place, now);
+      touched.set(sessionId, { entry, before: null, wireBefore: null, wasInRoster: false });
+    }
+    const view: HostView = this.hostViews.get(sessionId) ?? {
+      expected: false,
+      held: false,
+      linked: false,
+      title: null,
+      projectId: null,
+      hostPid: null,
+      claudePid: null,
+    };
+    view.held = true;
+    view.linked = true;
+    view.expected = false;
+    view.hostPid = frame.pid;
+    view.claudePid = frame.claudePid;
+    this.hostViews.set(sessionId, view);
+
+    const { record } = entry;
+    record.live = true;
+    record.removedAt = null;
+    record.endReason = null;
+    entry.tombstone = null;
+    entry.missCount = 0;
+    entry.probeDeadCount = 0;
+    if (frame.claudePid !== null && frame.claudePid !== record.pid) {
+      record.pid = frame.claudePid;
+      record.startedAt = Date.parse(frame.startedAt);
+    }
+    if (frame.origin === "launch" && (record.origin === "unknown" || record.origin === "cli")) {
+      record.origin = "hub";
+    }
+    if (view.title !== null) record.title = view.title;
+    if (frame.pending.length > 0) {
+      const question = frame.pending.some((request) => request.toolName === "AskUserQuestion");
+      this.setState(entry, "waiting", question ? "question" : "permission_prompt", now);
+      entry.waitOwner = MAIN_AGENT;
+    } else if (frame.state === "starting") {
+      this.setState(entry, "idle", null, now);
+    } else {
+      this.setState(entry, frame.state, frame.waitingFor, now);
+      if (frame.state === "waiting") entry.waitOwner = MAIN_AGENT;
+    }
+    entry.lastStateHookMono = at.mono;
+    record.lastActivityAt = now;
+    this.followRegistry(record);
+  }
+
+  /** HL4: the host is gone; the CLI with it (a later poll or hook may revive the session). */
+  private hostEnded(sessionId: string, signal: HostSignal, touched: Map<string, Touched>): void {
+    const entry = this.entries.get(sessionId);
+    const view = this.hostViews.get(sessionId);
+    if (entry && (entry.record.holder === "host" || view?.held)) {
+      this.touch(entry, touched, signal.at.wall);
+    }
+    this.hostViews.delete(sessionId);
+    if (!entry || !touched.has(sessionId)) return;
+    const { record } = entry;
+    const now = signal.at.wall;
+    const pid = record.pid ?? view?.claudePid ?? null;
+    record.holder = "none";
+    record.live = false;
+    entry.missCount = 0;
+    entry.probeDeadCount = 0;
+    entry.openTools.clear();
+    this.setState(entry, "asleep", null, now);
+    entry.tombstone = {
+      pid,
+      untilMono: signal.at.mono + (this.options.endTombstoneMs ?? END_TOMBSTONE_MS),
+    };
+  }
+
+  /** HL1 on an unknown session: live and idle under its project, origin set by the caller. */
+  private createFromHost(
+    sessionId: string,
+    place: NonNullable<ReturnType<Membership["admit"]>>,
+    now: number,
+  ): RosterEntry {
+    const activity = deriveActivity("idle", null, null, now);
+    const record: SessionRecord = {
+      sessionId,
+      projectId: place.projectId,
+      cwd: place.cwd,
+      relativeCwd: place.relativeCwd,
+      title: null,
+      origin: "unknown",
+      kind: null,
+      state: "idle",
+      stateSince: now,
+      waitingFor: null,
+      activityKind: activity.kind,
+      activitySince: activity.since,
+      currentTool: activity.tool,
+      live: true,
+      pid: null,
+      backgroundId: null,
+      backgroundState: null,
+      holder: "none",
+      endReason: null,
+      removedAt: null,
+      firstSeenAt: now,
+      startedAt: null,
+      lastActivityAt: now,
+      lastHookAt: null,
+      updatedAt: now,
+    };
+    const entry = newEntry(record);
+    this.entries.set(sessionId, entry);
+    return entry;
   }
 
   // --- hooks -----------------------------------------------------------------------------
@@ -872,13 +1138,15 @@ export class Roster {
     if (typeof row.pid === "number" && !this.options.isAlive(row.pid)) return;
     const mapped = this.mapRow(row) ?? { state: "idle" as const, waitingFor: null };
     const activity = deriveActivity(mapped.state, null, null, now);
+    // P1′: a session the launcher expects takes neither origin nor title from a row.
+    const view = this.hostViews.get(sessionId);
     const record: SessionRecord = {
       sessionId,
       projectId: place.projectId,
       cwd: place.cwd,
       relativeCwd: place.relativeCwd,
-      title: titleOf(row.name),
-      origin: this.rowOrigin(row),
+      title: view ? view.title : titleOf(row.name),
+      origin: view ? "unknown" : this.rowOrigin(row),
       kind: row.kind,
       state: mapped.state,
       stateSince: now,
@@ -952,8 +1220,11 @@ export class Roster {
     record.kind = row.kind;
     record.backgroundId = row.id ?? null;
     record.backgroundState = row.state ?? null;
-    if (record.origin === "unknown") record.origin = this.rowOrigin(row);
-    if (record.title === null) record.title = titleOf(row.name);
+    // P1′: an SDK session's row `name` is random per process; a hosted session keeps its own.
+    if (!this.hostViews.has(record.sessionId)) {
+      if (record.origin === "unknown") record.origin = this.rowOrigin(row);
+      if (record.title === null) record.title = titleOf(row.name);
+    }
     this.followRegistry(record);
   }
 
@@ -1044,7 +1315,7 @@ export class Roster {
     touched.set(sessionId, {
       entry,
       before: JSON.stringify(entry.record),
-      wireBefore: JSON.stringify(toWireSession(entry.record)),
+      wireBefore: JSON.stringify(this.wire(entry.record)),
       wasInRoster: this.inRoster(entry.record, now),
     });
   }
@@ -1059,9 +1330,16 @@ export class Roster {
     const changes: Change[] = [];
     for (const { entry, before, wireBefore, wasInRoster } of touched.values()) {
       const { record } = entry;
-      if (before !== null && JSON.stringify(record) === before) continue;
+      const session = this.wire(record);
+      // A change of `steer` alone (e.g. the host link dropped) is still a wire change.
+      if (
+        before !== null &&
+        JSON.stringify(record) === before &&
+        JSON.stringify(session) === wireBefore
+      ) {
+        continue;
+      }
       record.updatedAt = now;
-      const session = toWireSession(record);
       const isIn = this.inRoster(record, now);
       let event: "added" | "updated" | "none" = "none";
       if (isIn && !wasInRoster) event = "added";

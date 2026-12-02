@@ -3,6 +3,8 @@ import { CommandId } from "./common.ts";
 import { PairingCode } from "./devices.ts";
 import { ErrorBody } from "./errors.ts";
 import { Project, ProjectName } from "./projects.ts";
+import { Session } from "./sessions.ts";
+import { MESSAGE_TEXT_MAX, PermissionMode, SendResult } from "./steer.ts";
 
 /** Every command body carries a client-generated `commandId`. */
 export const CommandBase = z.object({
@@ -35,6 +37,10 @@ export const CommandNames = {
   projectsUpdate: "projects.update",
   projectsRemove: "projects.remove",
   sessionsRemove: "sessions.remove",
+  sessionsLaunch: "sessions.launch",
+  sessionsSendMessage: "sessions.sendMessage",
+  sessionsInterrupt: "sessions.interrupt",
+  sessionsStop: "sessions.stop",
 } as const;
 export type CommandName = (typeof CommandNames)[keyof typeof CommandNames];
 
@@ -101,3 +107,64 @@ export const SessionsRemove = CommandBase.extend({
 export type SessionsRemove = z.infer<typeof SessionsRemove>;
 export const SessionsRemoveAccepted = CommandAccepted(z.object({}));
 export type SessionsRemoveAccepted = z.infer<typeof SessionsRemoveAccepted>;
+
+/**
+ * `sessions.launch` (AD-41): starts a session host at the registered project's root with
+ * `prompt` as the first message. Accepted once the host is ready, took the first message and
+ * the first turn started (at most `launchTimeoutMs`); `session.added` (origin hub, holder host)
+ * follows on the event stream. Rejections: `project_not_found` 404, `bad_request` 400
+ * (`bypassPermissions` without config `allowBypassLaunch`), `host_limit_reached` 409,
+ * `launch_failed` 502 with `details.stage` (`spawn`, `init` or `timeout`).
+ */
+export const SessionsLaunch = CommandBase.extend({
+  projectId: z.string(),
+  prompt: z.string().min(1).max(MESSAGE_TEXT_MAX),
+  /** Custom session title, given to the CLI at start; the hub keeps it. */
+  title: z.string().max(200).optional(),
+  permissionMode: PermissionMode.optional(),
+  /** Model alias or id; default = the user's settings. */
+  model: z.string().max(100).optional(),
+});
+export type SessionsLaunch = z.infer<typeof SessionsLaunch>;
+export const SessionsLaunchAccepted = CommandAccepted(
+  z.object({ sessionId: z.string(), session: Session }),
+);
+export type SessionsLaunchAccepted = z.infer<typeof SessionsLaunchAccepted>;
+
+/**
+ * `sessions.sendMessage` (AD-40): routed by holder. Accepted means the channel took the text
+ * (exactly what the user typed), not that a turn finished. Rejections: `session_not_found`
+ * 404, `session_not_live` and `channel_busy` 409, `unsupported` 422 (`details.reason`),
+ * `channel_failed` 502.
+ */
+export const SessionsSendMessage = CommandBase.extend({
+  sessionId: z.string(),
+  text: z.string().min(1).max(MESSAGE_TEXT_MAX),
+});
+export type SessionsSendMessage = z.infer<typeof SessionsSendMessage>;
+export const SessionsSendMessageAccepted = CommandAccepted(SendResult);
+export type SessionsSendMessageAccepted = z.infer<typeof SessionsSendMessageAccepted>;
+
+/**
+ * `sessions.interrupt`: stops the running turn. Rejections as `sendMessage`, plus
+ * `session_not_working` 409 when the session is neither working nor waiting.
+ */
+export const SessionsInterrupt = CommandBase.extend({
+  sessionId: z.string(),
+});
+export type SessionsInterrupt = z.infer<typeof SessionsInterrupt>;
+export const SessionsInterruptAccepted = CommandAccepted(SendResult);
+export type SessionsInterruptAccepted = z.infer<typeof SessionsInterruptAccepted>;
+
+/**
+ * `sessions.stop`: ends a hub-held session's host (it closes the agent's input and exits); the
+ * session becomes asleep. Only for holder host (`not_hub_held` 409 otherwise); never kills
+ * other processes. `interrupt` (default true) interrupts a running turn first.
+ */
+export const SessionsStop = CommandBase.extend({
+  sessionId: z.string(),
+  interrupt: z.boolean().optional(),
+});
+export type SessionsStop = z.infer<typeof SessionsStop>;
+export const SessionsStopAccepted = CommandAccepted(z.object({}));
+export type SessionsStopAccepted = z.infer<typeof SessionsStopAccepted>;

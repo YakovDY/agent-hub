@@ -9,6 +9,11 @@
       "development": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./host": {
+      "development": "./src/host/v1.ts",
+      "types": "./dist/host/v1.d.ts",
+      "default": "./dist/host/v1.js"
     }
   },
   "files": [

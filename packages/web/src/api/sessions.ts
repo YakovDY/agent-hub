@@ -1,4 +1,14 @@
-import { CommandNames, SessionsRemoveAccepted } from "@agent-hub/contract";
+import {
+  CommandNames,
+  type PermissionMode,
+  type SendResult,
+  type Session,
+  SessionsInterruptAccepted,
+  SessionsLaunchAccepted,
+  SessionsRemoveAccepted,
+  SessionsSendMessageAccepted,
+  SessionsStopAccepted,
+} from "@agent-hub/contract";
 import { sendCommand } from "./client.ts";
 
 /**
@@ -10,5 +20,66 @@ export async function removeSession(token: string, sessionId: string): Promise<v
     CommandNames.sessionsRemove,
     { sessionId },
     { token, schema: SessionsRemoveAccepted },
+  );
+}
+
+/** A launch waits for the host and the first turn (up to 20 s at the core); allow more. */
+export const LAUNCH_TIMEOUT_MS = 30_000;
+
+export interface LaunchRequest {
+  projectId: string;
+  prompt: string;
+  title?: string;
+  permissionMode?: PermissionMode;
+  model?: string;
+}
+
+/** `sessions.launch`: an agent at the project's root with `prompt` as its first message. */
+export async function launchSession(
+  token: string,
+  request: LaunchRequest,
+): Promise<{ sessionId: string; session: Session }> {
+  const { result } = await sendCommand(
+    CommandNames.sessionsLaunch,
+    { ...request },
+    {
+      token,
+      schema: SessionsLaunchAccepted,
+      timeoutMs: LAUNCH_TIMEOUT_MS,
+    },
+  );
+  return result;
+}
+
+/** `sessions.sendMessage`: exactly the text the user typed. */
+export async function sendMessage(
+  token: string,
+  sessionId: string,
+  text: string,
+): Promise<SendResult> {
+  const { result } = await sendCommand(
+    CommandNames.sessionsSendMessage,
+    { sessionId, text },
+    { token, schema: SessionsSendMessageAccepted },
+  );
+  return result;
+}
+
+/** `sessions.interrupt`: stops the running turn. */
+export async function interruptSession(token: string, sessionId: string): Promise<SendResult> {
+  const { result } = await sendCommand(
+    CommandNames.sessionsInterrupt,
+    { sessionId },
+    { token, schema: SessionsInterruptAccepted },
+  );
+  return result;
+}
+
+/** `sessions.stop`: ends the hub-held session's host; the session becomes asleep. */
+export async function stopSession(token: string, sessionId: string): Promise<void> {
+  await sendCommand(
+    CommandNames.sessionsStop,
+    { sessionId },
+    { token, schema: SessionsStopAccepted },
   );
 }

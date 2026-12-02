@@ -1,0 +1,358 @@
+#!/usr/bin/env node
+/**
+ * A fake `claude` speaking the stream-json control protocol the Agent SDK drives, shaped after
+ * one real exchange recorded with a logging wrapper (Claude Code 2.1.333, SDK 0.3.333):
+ * `control_request initialize` → `control_response`; each pushed `user` message is one turn
+ * (`system/init`, `assistant`, `result`); `can_use_tool` goes out as a `control_request` and an
+ * interrupt cancels it with `control_cancel_request`, then the turn ends
+ * `error_during_execution`.
+ *
+ * Behaviour by markers in the prompt: `[[long]]` a Bash call that runs until interrupted (30 s
+ * cap); `[[perm]]` a Bash call that asks `can_use_tool` and waits; `[[ask]]` the same for
+ * AskUserQuestion; `[[slow]]` a reply after 1.5 s; `[[silent]]` no output at all;
+ * `[[exit-mid-turn]]` exit 1 after `system/init`; `[[self-turn]]` a reply, then a turn the CLI
+ * starts on its own; `[[fold]]` (sent mid-turn) is folded into the running turn. By model (argv): `fake-exit-before-init`
+ * exits 3 before answering `initialize`. Anything else: a one-line reply.
+ *
+ * When `FAKE_CLAUDE_RECORD` names a file, the fake writes its argv, env, pid and cwd there.
+ */
+import { randomUUID } from "node:crypto";
+import { appendFileSync, writeFileSync } from "node:fs";
+
+const argv = process.argv.slice(2);
+// The core's poll (`claude agents --json`) when the fake is a core's `claudeBin`.
+if (argv[0] === "agents") {
+  process.stdout.write("[]\n");
+  process.exit(0);
+}
+function flag(name) {
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === `--${name}`) return argv[i + 1] ?? null;
+    if (arg.startsWith(`--${name}=`)) return arg.slice(name.length + 3);
+  }
+  return null;
+}
+
+const sessionId = flag("session-id") ?? flag("resume") ?? randomUUID();
+const model = flag("model") ?? "fake-model";
+const permissionMode = flag("permission-mode") ?? "default";
+
+if (process.env.FAKE_CLAUDE_RECORD) {
+  writeFileSync(
+    process.env.FAKE_CLAUDE_RECORD,
+    JSON.stringify({
+      argv,
+      env: process.env,
+      pid: process.pid,
+      ppid: process.ppid,
+      cwd: process.cwd(),
+    }),
+  );
+}
+
+if (model === "fake-exit-before-init") process.exit(3);
+
+const write = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const base = () => ({ session_id: sessionId, uuid: randomUUID() });
+
+/** The running turn: `interrupt()` ends it early. */
+let current = null;
+const turns = [];
+let draining = false;
+/** Open can_use_tool requests by request id. */
+const asked = new Map();
+
+function assistant(content) {
+  write({
+    type: "assistant",
+    message: {
+      model,
+      id: `msg_fake_${randomUUID().slice(0, 8)}`,
+      type: "message",
+      role: "assistant",
+      content,
+      stop_reason: null,
+      usage: { input_tokens: 1, output_tokens: 1 },
+    },
+    parent_tool_use_id: null,
+    ...base(),
+  });
+}
+
+function userBlocks(content) {
+  write({
+    type: "user",
+    message: { role: "user", content },
+    parent_tool_use_id: null,
+    timestamp: new Date().toISOString(),
+    ...base(),
+  });
+}
+
+function result(subtype, text) {
+  const error = subtype !== "success";
+  write({
+    type: "result",
+    subtype,
+    is_error: error,
+    duration_ms: 1,
+    duration_api_ms: 1,
+    num_turns: 1,
+    ...(error ? { errors: [] } : { result: text }),
+    stop_reason: error ? "tool_use" : "end_turn",
+    total_cost_usd: 0,
+    usage: { input_tokens: 1, output_tokens: 1 },
+    modelUsage: {},
+    permission_denials: [],
+    ...base(),
+  });
+  // Like the real CLI, a few non-turn messages follow a result.
+  write({ type: "command_lifecycle", command_uuid: randomUUID(), state: "completed", ...base() });
+  write({ type: "system", subtype: "session_state_changed", state: "idle", ...base() });
+}
+
+function init() {
+  write({
+    type: "system",
+    subtype: "init",
+    cwd: process.cwd(),
+    tools: ["Bash", "AskUserQuestion"],
+    mcp_servers: [],
+    model,
+    permissionMode,
+    slash_commands: [],
+    apiKeySource: "none",
+    claude_code_version: "fake",
+    output_style: "default",
+    agents: [],
+    skills: [],
+    plugins: [],
+    ...base(),
+  });
+}
+
+function interrupted(toolUseId) {
+  userBlocks([
+    {
+      type: "tool_result",
+      content: "The user doesn't want to proceed with this tool use.",
+      is_error: true,
+      tool_use_id: toolUseId,
+    },
+  ]);
+  userBlocks([{ type: "text", text: "[Request interrupted by user for tool use]" }]);
+  result("error_during_execution");
+}
+
+/** Resolves "interrupt" when the turn is interrupted, else the other promise's value. */
+function untilInterrupt(turn, promise) {
+  return Promise.race([turn.interrupted, promise]);
+}
+
+async function runTurn(text) {
+  let interrupt = () => {};
+  const turn = {
+    interrupted: new Promise((resolve) => {
+      interrupt = () => resolve("interrupt");
+    }),
+    interrupt: () => interrupt(),
+  };
+  current = turn;
+  try {
+    if (text.includes("[[silent]]")) {
+      await turn.interrupted;
+      return;
+    }
+    init();
+    if (text.includes("[[exit-mid-turn]]")) {
+      await sleep(20);
+      process.exit(1);
+    }
+    if (text.includes("[[long]]")) {
+      const toolUseId = `toolu_fake_${randomUUID().slice(0, 8)}`;
+      assistant([
+        { type: "tool_use", id: toolUseId, name: "Bash", input: { command: "sleep 30" } },
+      ]);
+      const how = await untilInterrupt(
+        turn,
+        sleep(30_000).then(() => "done"),
+      );
+      if (how === "interrupt") return interrupted(toolUseId);
+      userBlocks([
+        { type: "tool_result", content: "slept", is_error: false, tool_use_id: toolUseId },
+      ]);
+      assistant([{ type: "text", text: "finished" }]);
+      return result("success", "finished");
+    }
+    if (text.includes("[[perm]]") || text.includes("[[ask]]")) {
+      const ask = text.includes("[[ask]]");
+      const toolUseId = `toolu_fake_${randomUUID().slice(0, 8)}`;
+      const toolName = ask ? "AskUserQuestion" : "Bash";
+      const input = ask
+        ? { questions: [{ question: "Pick one?", options: [{ label: "A" }, { label: "B" }] }] }
+        : { command: "touch fake-perm.txt" };
+      assistant([{ type: "tool_use", id: toolUseId, name: toolName, input }]);
+      const requestId = randomUUID();
+      const answered = new Promise((resolve) => asked.set(requestId, resolve));
+      write({
+        type: "control_request",
+        request_id: requestId,
+        request: {
+          subtype: "can_use_tool",
+          tool_name: toolName,
+          display_name: toolName,
+          input,
+          permission_suggestions: [
+            { type: "setMode", mode: "acceptEdits", destination: "session" },
+          ],
+          tool_use_id: toolUseId,
+        },
+      });
+      const answer = await untilInterrupt(turn, answered);
+      asked.delete(requestId);
+      if (process.env.FAKE_CLAUDE_RECORD) {
+        appendFileSync(
+          `${process.env.FAKE_CLAUDE_RECORD}.answers`,
+          `${JSON.stringify(answer === "interrupt" ? { interrupted: true, toolUseId } : { ...answer, toolUseId })}\n`,
+        );
+      }
+      if (answer === "interrupt") {
+        write({ type: "control_cancel_request", request_id: requestId });
+        return interrupted(toolUseId);
+      }
+      if (answer.behavior === "allow") {
+        userBlocks([
+          {
+            type: "tool_result",
+            content: `allowed ${JSON.stringify(answer.updatedInput ?? {})}`,
+            is_error: false,
+            tool_use_id: toolUseId,
+          },
+        ]);
+        assistant([{ type: "text", text: "allowed" }]);
+        return result("success", "allowed");
+      }
+      userBlocks([
+        {
+          type: "tool_result",
+          content: answer.message ?? "denied",
+          is_error: true,
+          tool_use_id: toolUseId,
+        },
+      ]);
+      assistant([{ type: "text", text: "denied" }]);
+      return result("success", "denied");
+    }
+    if (text.includes("[[slow]]")) {
+      const how = await untilInterrupt(
+        turn,
+        sleep(1500).then(() => "done"),
+      );
+      if (how === "interrupt") {
+        userBlocks([{ type: "text", text: "[Request interrupted by user]" }]);
+        return result("error_during_execution");
+      }
+    }
+    const reply = `fake reply (${text.length} chars)`;
+    assistant([{ type: "text", text: reply }]);
+    result("success", reply);
+  } finally {
+    current = null;
+  }
+}
+
+async function drain() {
+  if (draining) return;
+  draining = true;
+  while (turns.length > 0) {
+    const text = turns.shift();
+    await runTurn(text);
+    // `[[self-turn]]`: the CLI starts one more turn on its own (e.g. a task notification).
+    if (text.includes("[[self-turn]]")) {
+      await sleep(300);
+      await runTurn("(background task finished)");
+    }
+  }
+  draining = false;
+}
+
+function respond(requestId, response) {
+  write({
+    type: "control_response",
+    response: { subtype: "success", request_id: requestId, response },
+  });
+}
+
+function onLine(line) {
+  let message;
+  try {
+    message = JSON.parse(line);
+  } catch {
+    return;
+  }
+  if (message.type === "control_request") {
+    const request = message.request ?? {};
+    if (request.subtype === "initialize") {
+      if (typeof request.title === "string") {
+        write({
+          type: "system",
+          subtype: "session_title_changed",
+          title: request.title,
+          ...base(),
+        });
+      }
+      respond(message.request_id, {
+        commands: [],
+        agents: [],
+        output_style: "default",
+        available_output_styles: ["default"],
+        models: [],
+        account: {},
+        pid: process.pid,
+      });
+      return;
+    }
+    if (request.subtype === "interrupt") {
+      current?.interrupt();
+      respond(message.request_id, { still_queued: [] });
+      return;
+    }
+    respond(message.request_id, {});
+    return;
+  }
+  if (message.type === "control_response") {
+    const response = message.response ?? {};
+    const resolve = asked.get(response.request_id);
+    if (resolve) resolve(response.response ?? {});
+    return;
+  }
+  if (message.type === "user") {
+    const content = message.message?.content;
+    const text =
+      typeof content === "string"
+        ? content
+        : Array.isArray(content)
+          ? content.map((block) => block.text ?? "").join("")
+          : "";
+    // `[[fold]]`: a message sent mid-turn that the CLI folds into the running turn.
+    if (text.includes("[[fold]]") && current !== null) return;
+    turns.push(text);
+    void drain();
+  }
+}
+
+let buffer = "";
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (chunk) => {
+  buffer += chunk;
+  for (let index = buffer.indexOf("\n"); index >= 0; index = buffer.indexOf("\n")) {
+    const line = buffer.slice(0, index);
+    buffer = buffer.slice(index + 1);
+    if (line.trim()) onLine(line);
+  }
+});
+process.stdin.on("end", () => {
+  setTimeout(() => process.exit(0), 20);
+});
