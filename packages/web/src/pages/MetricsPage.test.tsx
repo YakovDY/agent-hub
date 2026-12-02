@@ -54,6 +54,17 @@ const METRICS: WeeklyMetrics = {
     summary: { cpuSelfPctMaxHour: 0.42, cpuTotalPctMaxHour: 3.39, rssMaxBytes: 90123456 },
   },
   reconciles: [{ at: "2026-12-01T09:00:00.000Z", trigger: "wake", durationMs: 412 }],
+  answers: {
+    hub: 5,
+    elsewhere: 1,
+    hubSharePct: 83.3,
+    byKind: [
+      { kind: "message", hub: 2, elsewhere: 1 },
+      { kind: "interrupt", hub: 1, elsewhere: 0 },
+      { kind: "launch", hub: 1, elsewhere: 0 },
+      { kind: "continue", hub: 1, elsewhere: 0 },
+    ],
+  },
 };
 
 const cells = (html: string) => [...html.matchAll(/<td>([^<]*)<\/td>/g)].map((m) => m[1]);
@@ -61,10 +72,15 @@ const cells = (html: string) => [...html.matchAll(/<td>([^<]*)<\/td>/g)].map((m)
 describe("metrics view", () => {
   it("renders every table with the core's numbers verbatim", () => {
     const html = renderToStaticMarkup(<MetricsView metrics={METRICS} />);
-    for (const heading of ["Freshness", "Waits", "Load", "Reconciles"]) {
+    for (const heading of ["Answers", "Freshness", "Waits", "Load", "Reconciles"]) {
       expect(html).toContain(`<h3>${heading}</h3>`);
     }
     const values = cells(html);
+    // Answers: the totals line and one row per kind.
+    expect(html).toContain("In the hub: 5; elsewhere: 1; hub share 83.3 %.");
+    expect(values).toEqual(
+      expect.arrayContaining(["message", "2", "1", "interrupt", "launch", "continue"]),
+    );
     // Freshness rows.
     expect(values).toEqual(
       expect.arrayContaining(["hook:PermissionRequest", "7", "100", "250", "233"]),
@@ -93,12 +109,19 @@ describe("metrics view", () => {
         summary: { cpuSelfPctMaxHour: 0, cpuTotalPctMaxHour: 0, rssMaxBytes: 0 },
       },
       reconciles: [],
+      answers: {
+        hub: 0,
+        elsewhere: 0,
+        hubSharePct: null,
+        byKind: [{ kind: "message", hub: 0, elsewhere: 0 }],
+      },
     };
     const html = renderToStaticMarkup(<MetricsView metrics={empty} />);
+    expect(html).toContain("In the hub: 0; elsewhere: 0; hub share —.");
     expect(html).toContain("No samples this week.");
     expect(html).toContain("No load samples this week.");
     expect(html).toContain("No reconciles this week.");
-    expect(cells(html)).toEqual(["all", "0", "—", "—", "0"]);
+    expect(cells(html)).toEqual(["message", "0", "0", "all", "0", "—", "—", "0"]);
   });
 
   it("explains failures by code", () => {

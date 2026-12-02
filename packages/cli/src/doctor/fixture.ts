@@ -7,12 +7,19 @@
  * - `agents-json.json` — the rows of one `claude agents --json`;
  * - `list-sessions.json` — `{dirs[].sessions[]}`: the first session of the first dir with one;
  * - `capabilities.json` — a Swttch `capabilities` reply (`actions`, `version`);
- * - `versions.json` — `{claude?, swttch?}` overrides of the versions found above.
+ * - `versions.json` — `{claude?, swttch?}` overrides of the versions found above;
+ * - `conversation/session.json` — `{sdkVersion, messages, subagents}`: SDK message shapes.
  */
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { type AgentsRead, type HistoryInput, isStringArray, type SwttchInput } from "./checks.ts";
-import { agentsReadOf } from "./sources.ts";
+import {
+  type AgentsRead,
+  type ConversationRead,
+  type HistoryInput,
+  isStringArray,
+  type SwttchInput,
+} from "./checks.ts";
+import { agentsReadOf, conversationReadOf } from "./sources.ts";
 
 export const FIXTURE_FILES = [
   "hooks.json",
@@ -20,6 +27,7 @@ export const FIXTURE_FILES = [
   "list-sessions.json",
   "capabilities.json",
   "versions.json",
+  "conversation/session.json",
 ] as const;
 
 /** The fixture dir is unusable: doctor itself cannot run (exit 2). */
@@ -41,6 +49,10 @@ export interface FixtureSources {
   history: HistoryInput | null;
   /** Null when `capabilities.json` is absent. */
   swttch: SwttchInput | null;
+  /** Null when `conversation/session.json` is absent. */
+  conversation: ConversationRead | null;
+  /** The SDK version `conversation/session.json` was recorded with, if it says. */
+  sdkVersion: string | null;
 }
 
 type Json = Record<string, unknown>;
@@ -123,6 +135,7 @@ export function readFixture(dir: string): FixtureSources {
   const hooks = read("hooks.json");
   const agents = read("agents-json.json");
   const sessions = read("list-sessions.json");
+  const conversationRaw = read("conversation/session.json");
   const capabilities = objectOrAbsent("capabilities.json");
   const versions = objectOrAbsent("versions.json");
 
@@ -144,5 +157,7 @@ export function readFixture(dir: string): FixtureSources {
     agents: agents === undefined ? null : agentsReadOf(JSON.stringify(agents)),
     history: sessions === undefined ? null : historyOf(sessions),
     swttch: backend === null ? null : { health: null, backends: [backend] },
+    conversation: conversationRaw === undefined ? null : conversationReadOf(conversationRaw),
+    sdkVersion: isObject(conversationRaw) ? stringOrNull(conversationRaw.sdkVersion) : null,
   };
 }

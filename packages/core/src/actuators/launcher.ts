@@ -14,7 +14,7 @@
  * host socket, no launch or continue in flight.
  */
 import { type ChildProcess, spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { accessSync, constants, lstatSync, rmSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,6 +30,7 @@ import {
 import { probeHostSocket } from "../adapters/host-link/probe.ts";
 import { SessionNotFound } from "../domain/conversation.ts";
 import { isUnder } from "../domain/membership.ts";
+import type { AnswerLedger, PendingAnswer } from "../domain/metrics/answers.ts";
 import type { Roster } from "../domain/roster.ts";
 import { type HostSignal, stampOf, systemClock } from "../domain/signals.ts";
 import type { Logger } from "../log.ts";
@@ -141,7 +142,7 @@ export interface LaunchInput {
 }
 
 export type LaunchOutcome =
-  | { ok: true; sessionId: string }
+  | { ok: true; sessionId: string; firstUuid: string | null }
   | { ok: false; status: number; code: string; message: string; details?: Record<string, unknown> };
 
 export interface ContinueInput {
@@ -177,6 +178,10 @@ interface RunPlan {
   permissionMode?: PermissionMode | undefined;
   model?: string | undefined;
   title: string | null;
+  /** The answer ledger entry of the first message (AD-46), set by `run` before it is sent. */
+  pending?: PendingAnswer;
+  /** The first message's ack uuid, set by `run`. */
+  firstUuid?: string | null;
 }
 
 export interface LauncherOptions {
@@ -199,6 +204,8 @@ export interface LauncherOptions {
   coreDev: boolean;
   /** Applies a host signal (HL4 for a launch that failed after `ready`). */
   onSignal: (signal: HostSignal) => void;
+  /** Records the first message as a hub launch or continue (AD-46). */
+  answers?: AnswerLedger;
   env?: NodeJS.ProcessEnv;
 }
 
@@ -423,8 +430,20 @@ export class Launcher {
     try {
       await this.run(sessionId, plan);
       log.info(`${kind}_accepted`, { sessionId, projectId, ms: Date.now() - started });
-      return { ok: true, sessionId };
+      const { answers } = this.options;
+      if (plan.pending && answers) {
+        answers.commit(plan.pending, {
+          kind,
+          channel: "host",
+          sdkUuid: plan.firstUuid ?? null,
+          projectId,
+          at: answers.now(),
+        });
+      }
+      return { ok: true, sessionId, firstUuid: plan.firstUuid ?? null };
     } catch (error) {
+      // A launch that failed records nothing: the pending hash goes (AD-46).
+      if (plan.pending) this.options.answers?.abort(plan.pending);
       // Another host answered on the socket and holds the session: it is live, not a failure.
       if (error instanceof LaunchFailure && error.message === SOCKET_HELD) {
         return this.refuse(sessionId, { holder: "host" });
@@ -560,6 +579,13 @@ export class Launcher {
           resolve();
         });
       });
+      // Registered before the send: the hook can beat the ack (AD-46).
+      if (this.options.answers) {
+        plan.pending = this.options.answers.begin(
+          sessionId,
+          createHash("sha256").update(plan.firstMessage, "utf8").digest("hex"),
+        );
+      }
       // The first message's ack is bounded by the launch deadline too.
       const result = await link.command(
         { t: "message", text: plan.firstMessage, msgId: `msg_${ulid()}` },
@@ -574,6 +600,8 @@ export class Launcher {
       if (!result.ack.ok) {
         throw new LaunchFailure("init", `first_message_${result.ack.code ?? "refused"}`);
       }
+      const ackedUuid = result.ack.detail?.uuid;
+      plan.firstUuid = typeof ackedUuid === "string" ? ackedUuid : null;
       if (Date.now() >= deadline && !turnStarted) throw new LaunchFailure("timeout", "no_turn");
       const remaining = deadline - Date.now();
       if (!turnStarted && !ended) {

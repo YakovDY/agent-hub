@@ -102,10 +102,19 @@ describe("roster sink: hook changes", () => {
       waiting_for: "permission_prompt",
       last_hook_at: T0 + 10,
     });
-    expect(JSON.parse(getMeta(db, CENSUS_META_KEY) ?? "{}")).toEqual({
-      PermissionRequest: ["cwd", "hook_event_name", "session_id"],
-      SessionStart: ["cwd", "hook_event_name", "session_id", "source"],
-    });
+    const stored = JSON.parse(getMeta(db, CENSUS_META_KEY) ?? "{}");
+    expect(stored.v).toBe(2);
+    expect(Object.keys(stored.events.PermissionRequest)).toEqual([
+      "cwd",
+      "hook_event_name",
+      "session_id",
+    ]);
+    expect(Object.keys(stored.events.SessionStart)).toEqual([
+      "cwd",
+      "hook_event_name",
+      "session_id",
+      "source",
+    ]);
     expect(events.map((e) => e.type)).toEqual([
       "session.added",
       "health.updated",

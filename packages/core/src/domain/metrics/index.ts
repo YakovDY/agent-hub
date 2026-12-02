@@ -12,6 +12,7 @@ import type { Logger } from "../../log.ts";
 import type { Db } from "../../store/db.ts";
 import type { Change } from "../roster.ts";
 import type { Signal, Stamp } from "../signals.ts";
+import { AnswerLedger } from "./answers.ts";
 import { FreshnessHistograms, type FreshnessSample } from "./freshness.ts";
 import { type CpuUsage, LoadSampler } from "./load.ts";
 import { WaitTracker } from "./waits.ts";
@@ -40,6 +41,8 @@ export class Metrics {
   private readonly options: MetricsOptions;
   readonly freshness = new FreshnessHistograms();
   readonly waits: WaitTracker;
+  /** OKR-1 answer origin (AD-46): the only writer of `hub_messages` and `answer.*`. */
+  readonly answers: AnswerLedger;
   private sampler: LoadSampler | null = null;
   /** Set between `beginReconcile` and `finishReconcile`. */
   private reconciling: { trigger: ReconcileTrigger; startedAt: Stamp } | null = null;
@@ -49,6 +52,11 @@ export class Metrics {
   constructor(options: MetricsOptions) {
     this.options = options;
     this.waits = new WaitTracker(options.db);
+    this.answers = new AnswerLedger({
+      db: options.db,
+      log: options.log,
+      ...(options.now ? { now: options.now } : {}),
+    });
     this.guard("metrics_waits_load_failed", () => this.waits.load());
   }
 
