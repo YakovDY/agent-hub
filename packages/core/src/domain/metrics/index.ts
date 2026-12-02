@@ -79,6 +79,13 @@ export class Metrics {
           log.error("metrics_silence_failed", { code: codeOf(error) });
         }
       },
+      closeOrphans: (keep, endedAt) => {
+        try {
+          episodes.closeOrphans(keep, endedAt);
+        } catch (error) {
+          log.error("metrics_silence_failed", { code: codeOf(error) });
+        }
+      },
       findOpen: (sessionId, startedAt, exclude) => {
         try {
           return episodes.findOpen(sessionId, startedAt, exclude);

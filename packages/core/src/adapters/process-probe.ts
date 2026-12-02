@@ -237,6 +237,8 @@ export class ProcessProbe {
   }
 
   private async sample(pids: number[]): Promise<void> {
+    // The sample's wall time is taken before `ps` runs: processes start relative to that moment.
+    const sampledAt = (this.options.clock ?? systemClock).wall();
     const result = await (this.options.runPs ?? runPs)();
     if (!result.ok) {
       this.options.log?.warn("ps_failed", { code: result.code });
@@ -244,7 +246,7 @@ export class ProcessProbe {
     }
     const rows = parsePs(result.stdout);
     this.cpu = treeCpu(rows, pids);
-    this.cpuSampledAt = (this.options.clock ?? systemClock).wall();
+    this.cpuSampledAt = sampledAt;
     try {
       this.options.onSample?.(rows, this.cpuSampledAt);
     } catch (error) {

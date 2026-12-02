@@ -19,14 +19,6 @@ context:
   - '{project-root}/_bmad-output/initiative-agent-hub-mvp/tickets/epic-subagent-watchdog/arch-epic-subagent-watchdog/contract.yaml'
   - '{project-root}/spikes/e04-probe/README.md'
 warnings: [oversized]
-deferred:
-  - summary: >-
-      CPU of a tool approved after a permission wait can be attributed to another agent's tool started during the wait.
-    evidence: |-
-      attribute() takes the latest PreToolUse at or before the process start; an approved tool's process starts only after the approval, so a parent or sibling tool started during the wait wins and the subagent's busy tool can be flagged tool_no_cpu. A fix needs a tool-ready time, which the terminal approval path does not signal.
-    location: >-
-      packages/core/src/domain/watchdog/cpu.ts attribute
-    severity: medium
 ---
 
 <intent-contract>
@@ -119,6 +111,18 @@ deferred:
   - `[low]` `[patch]` E2E scenario B's long-running assertion was vacuous — fix: first `longRunning: true` observation asserted ≥40 s after `inTool.since` and false before.
   - `[low]` `[patch]` `subagentActivityText` switched to minutes, changing story 4.1's activity line — fix: `since` restored for the activity text.
 
+### 2026-12-03 — Review pass 2 (follow-up)
+- verdicts: 9 findings, all fixed (high 1, medium 2, low 5; one medium also covered by H1)
+- findings:
+  - `[high]` `[patch]` Pause never ended for sessions the hub does not host (terminal, PhpStorm): approving there sends no hook — fix: the pause ends when the session's roster record leaves `waiting`/`permission_prompt` through a poll or probe (AD-64 amended); unit tests added.
+  - `[medium]` `[patch]` Race on the hub-host path: `seenWait` was set only if an evaluation ran while the request was open — fix: the watchdog subscribes to `attention.opened`/`attention.resolved` and ends the pause at the resolution itself; test for open and resolve between ticks.
+  - `[medium]` `[patch]` CPU attribution after a permission wait — fix: `attribute()` skips tools ended before the process started; a pause ending marks the subagent's open tool records `readyWall` and attribution uses `max(startWall, readyWall)`; tests added (the earlier deferral is removed).
+  - `[low]` `[patch]` An own PostToolUse cleared the pause while another own tool was still open — fix: clear only when no own tool remains open.
+  - `[low]` `[patch]` A restart while the session waits on a permission prompt lost the pause — fix: boot seeds it from the roster record.
+  - `[low]` `[patch]` An out-of-order `PreToolUse` after its end hook reopened the tool — fix: per-subagent closed tool ids.
+  - `[low]` `[patch]` The CPU sample's wall time was taken after `ps` ran — fix: taken before.
+  - `[low]` `[patch]` A metric row opened before its commit could stay open forever after a crash — fix: boot closes every open `subagent.silence` row no stored silent subagent claims (`reset`).
+
 ## Design Notes
 
 - **Signs.** `lastSignMono`/`lastSignAt` per subagent. Own hook = `signal.at`; trace growth: `tick()` stats each running subagent's trace (size > last seen → sign at `clock`); CPU: `cpuSample(rows, sampledAt)`.
@@ -144,6 +148,7 @@ deferred:
 - Summary: E04 story 2 (silent subagents flagged, long tools left alone). `domain/watchdog` now has the three signs of life: own hooks, trace growth by one `stat` per tick, and CPU of processes attributed by start time to the subagent's own open tool (`cpu.ts`). It adds a monotonic silence clock that pauses for the subagent's own permission prompt or E03 request and restarts at core start and on wake (episode `reset`). States run `running → silent → flagged_stuck → running`; `longRunning` is a field, not a state. Also: nine `watchdog*` config keys with `config_invalid` validation, a `watchdog_events` log (migration 0009), one `subagent.silence` metric row per episode via `domain/metrics/silence.ts`, and the sidebar marks (quiet, stuck? with reason, long-running, red flag and amber dot on the session row). The ask stays neutral (story 4.3). No contract change.
 - Files: `packages/core/src/config.ts` (keys, validation); `adapters/process-probe.ts` (`etime`, `onSample`); `migrations/0009-e04-watchdog.sql`, `store/watchdog-events.ts`, `store/retention.ts` (log storage, 400 d); `domain/metrics/{silence.ts,index.ts}` (AD-68 rows); `domain/roster.ts` (`cliPid`); `domain/watchdog/{domain.ts,model.ts,cpu.ts}` (signs, clock, states, log); `main.ts`, `test/support/api.ts` (wiring); `packages/web/src/components/{SubagentTree.tsx,SessionRow.tsx}`, `styles.css` (marks); `e2e/src/watchdog.e2e.test.ts` (scenarios A and B); tests beside each.
 - Review (one quick pass, 7 findings): 5 patched (1 high: the pause now ends when the E03 request is resolved; 1 medium: the boot metric-row claim is unique per subagent; 1 medium plus 2 low: e2e assertions for the session flag and the 40 s long-running time, and 4.1's activity text restored). 1 deferred (medium: CPU attribution after a permission wait). 1 rejected (maybe-false: one permission pause flag per subagent with parallel tools; unverified and low if true).
-- Follow-up review recommended: true (patched: high 1, medium 2, low 2). Unverified risk: the pause ending on E03 resolution is covered only by a unit test, not by a real hub-approved subagent tool that then hangs.
+- Follow-up review recommended: true (patched: high 1, medium 2, low 2). Unverified risk: the pause ending on E03 resolution or on the roster leaving the prompt is covered by unit tests, not by a real approved subagent tool that then hangs.
 - Verification: `npm run build` ok; `npm run typecheck` ok; `npx biome check .` clean; `npm run contract:check` schema unchanged; `AGENT_HUB_TEST_PORT_OFFSETS=2600-2699 npm test` 131 files passed (14 skipped), 1307 tests passed (27 skipped); `AGENT_HUB_E2E=1 npx vitest run e2e --no-file-parallelism` 25 files, 59 tests passed, including both watchdog scenarios.
-- Residual risks: the deferred CPU attribution after permission waits; OQ-E04-2 (tools working outside the process tree are flagged `tool_no_cpu`); a busy subagent publishes one `subagent.updated` per probe sample; the story's manual sidebar check by eye was not done (unattended run).
+- Follow-up pass 2 (2026-12-03): 9 findings, all fixed (see the triage log); no deferred items remain.
+- Residual risks: OQ-E04-2 (tools working outside the process tree are flagged `tool_no_cpu`); a busy subagent publishes one `subagent.updated` per probe sample; the story's manual sidebar check by eye was not done (unattended run).

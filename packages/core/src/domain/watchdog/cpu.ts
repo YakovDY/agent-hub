@@ -18,7 +18,15 @@ export interface ToolRecord {
   startWall: number;
   /** Wall ms of its end hook; null while open. */
   endWall: number | null;
+  /**
+   * Wall ms the tool could start running, when later than its `PreToolUse`: the end of a
+   * permission wait (the approved tool's process starts only after the answer, AD-64).
+   */
+  readyWall?: number | null;
 }
+
+/** When a tool's process can start: its hook, or the end of its permission wait. */
+const startOf = (record: ToolRecord): number => Math.max(record.startWall, record.readyWall ?? 0);
 
 /** `ps` shows whole seconds and a hook arrives a little after the process starts. */
 export const ATTRIBUTION_TOLERANCE_MS = 1_000;
@@ -36,15 +44,17 @@ export interface Attribution {
  * (their processes cannot be told apart).
  */
 export function attribute(records: readonly ToolRecord[], startMs: number): Attribution {
+  // A tool that ended before the process started cannot own it.
+  const live = records.filter((record) => record.endWall === null || record.endWall >= startMs);
   let latest: ToolRecord | null = null;
-  for (const record of records) {
-    if (record.startWall > startMs + ATTRIBUTION_TOLERANCE_MS) continue;
-    if (latest === null || record.startWall >= latest.startWall) latest = record;
+  for (const record of live) {
+    if (startOf(record) > startMs + ATTRIBUTION_TOLERANCE_MS) continue;
+    if (latest === null || startOf(record) >= startOf(latest)) latest = record;
   }
   if (latest === null) return { ids: [], ambiguous: false };
-  const anchor = latest.startWall;
-  const near = records.filter(
-    (record) => record.startWall <= anchor && anchor - record.startWall < ATTRIBUTION_TOLERANCE_MS,
+  const anchor = startOf(latest);
+  const near = live.filter(
+    (record) => startOf(record) <= anchor && anchor - startOf(record) < ATTRIBUTION_TOLERANCE_MS,
   );
   const agents = new Set(near.map((record) => record.agentId));
   return { ids: near.map((record) => record.toolUseId), ambiguous: agents.size > 1 };

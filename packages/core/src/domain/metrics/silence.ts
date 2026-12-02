@@ -19,6 +19,8 @@ export interface SilenceEpisodesApi {
   close(id: number | null, endedAt: number, origin: SilenceOrigin, detail: string): void;
   /** The id of the open row of a session started at `startedAt` (after a restart), else null. */
   findOpen(sessionId: string, startedAt: number, exclude?: ReadonlySet<number>): number | null;
+  /** Closes every open row not in `keep` as `reset` (rows no stored episode claims, AD-68). */
+  closeOrphans(keep: ReadonlySet<number>, endedAt: number): void;
 }
 
 export class SilenceEpisodes implements SilenceEpisodesApi {
@@ -53,5 +55,13 @@ export class SilenceEpisodes implements SilenceEpisodesApi {
       )
       .all(SILENCE_EVENT, sessionId, startedAt) as Array<{ id: number }>;
     return rows.find((row) => !exclude?.has(row.id))?.id ?? null;
+  }
+
+  closeOrphans(keep: ReadonlySet<number>, endedAt: number): void {
+    const rows = this.db
+      .prepare("SELECT id FROM metric_events WHERE name = ? AND ended_at IS NULL")
+      .all(SILENCE_EVENT) as Array<{ id: number }>;
+    for (const row of rows)
+      if (!keep.has(row.id)) this.close(row.id, endedAt, "reset", "not_asked");
   }
 }

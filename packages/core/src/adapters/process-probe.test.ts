@@ -203,6 +203,23 @@ describe("process probe: process-tree CPU (story 1.8)", () => {
     expect(seen).toEqual([{ pids: [10, 11], at: 1234 }]);
   });
 
+  it("L4: the sample's wall time is taken before ps runs", async () => {
+    let now = 1000;
+    const seen: number[] = [];
+    const probe = new ProcessProbe({
+      livePids: () => [10],
+      onSignal: () => {},
+      runPs: async () => {
+        now += 700; // ps takes time
+        return { ok: true, stdout: "  10     1   0:01.50       00:07" };
+      },
+      onSample: (_rows, at) => seen.push(at),
+      clock: { wall: () => now, mono: () => 0 },
+    });
+    await probe.sampleCpu();
+    expect(seen).toEqual([1000]);
+  });
+
   it("req 9: a throwing onSample listener is logged and the sample still lands", async () => {
     const logLines: string[] = [];
     const probe = new ProcessProbe({

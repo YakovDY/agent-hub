@@ -73,6 +73,17 @@ describe("silence episodes", () => {
     expect(silence.close(null, T0, "reset", "not_asked")).toBeUndefined();
   });
 
+  it("closeOrphans closes every open row not kept, as reset", () => {
+    const silence = new SilenceEpisodes(db);
+    const keep = silence.open(S1, "prj_A", T0) as number;
+    const orphan = silence.open(S1, "prj_A", T0 + 1) as number;
+    silence.closeOrphans(new Set([keep]), T0 + 5000);
+    expect(silence.findOpen(S1, T0)).toBe(keep);
+    expect(silence.findOpen(S1, T0 + 1)).toBeNull();
+    const row = db.prepare("SELECT origin, ended_at FROM metric_events WHERE id = ?").get(orphan);
+    expect(row).toEqual({ origin: "reset", ended_at: T0 + 5000 });
+  });
+
   it("is exposed as metrics.silence and a store error is logged, never thrown", () => {
     const lines: string[] = [];
     const metrics = new Metrics({

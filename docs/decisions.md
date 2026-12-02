@@ -479,3 +479,7 @@ Code, comments, commits and documents in English; conversation with the user in 
 ## 2026-12-01 — Global machine changes are allowed
 
 Agents may install global tools and change `~/.claude/` settings, hooks and MCP config without asking first.
+
+## 2026-12-03 — Subagent permission pause also ends when the roster leaves the prompt
+
+Amends E04 AD-64: besides the subagent's own end hooks and the E03 resolution, a roster record leaving `waiting`/`permission_prompt` ends every subagent pause of that session, because approvals in a terminal or PhpStorm send no hook.
