@@ -48,6 +48,1302 @@
         "sleeping"
       ]
     },
+    "AnswerAt": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "phpstorm",
+            "terminal",
+            "background",
+            "host"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "AnswerResult": {
+      "type": "object",
+      "properties": {
+        "attention": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^att_[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "sessionId": {
+              "type": "string"
+            },
+            "projectId": {
+              "type": "string"
+            },
+            "agentId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "permission",
+                "question"
+              ]
+            },
+            "toolName": {
+              "type": "string"
+            },
+            "toolUseId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "open",
+                "answered_in_hub",
+                "answered_elsewhere",
+                "gone"
+              ]
+            },
+            "channel": {
+              "type": "string",
+              "enum": [
+                "host",
+                "hook",
+                "route",
+                "none"
+              ]
+            },
+            "answerable": {
+              "type": "boolean"
+            },
+            "answerAt": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "phpstorm",
+                    "terminal",
+                    "background",
+                    "host"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "openedAt": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+            },
+            "resolvedAt": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "resolvedBy": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "hub",
+                    "elsewhere",
+                    "session_end",
+                    "interrupt",
+                    "reconcile"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "decision": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "allow",
+                    "deny"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "deviceName": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "sessionId",
+            "projectId",
+            "agentId",
+            "kind",
+            "toolName",
+            "toolUseId",
+            "state",
+            "channel",
+            "answerable",
+            "answerAt",
+            "openedAt",
+            "resolvedAt",
+            "resolvedBy",
+            "decision",
+            "deviceName"
+          ]
+        }
+      },
+      "required": [
+        "attention"
+      ]
+    },
+    "Attention": {
+      "type": "object",
+      "properties": {
+        "summary": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^att_[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "sessionId": {
+              "type": "string"
+            },
+            "projectId": {
+              "type": "string"
+            },
+            "agentId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "permission",
+                "question"
+              ]
+            },
+            "toolName": {
+              "type": "string"
+            },
+            "toolUseId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "open",
+                "answered_in_hub",
+                "answered_elsewhere",
+                "gone"
+              ]
+            },
+            "channel": {
+              "type": "string",
+              "enum": [
+                "host",
+                "hook",
+                "route",
+                "none"
+              ]
+            },
+            "answerable": {
+              "type": "boolean"
+            },
+            "answerAt": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "phpstorm",
+                    "terminal",
+                    "background",
+                    "host"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "openedAt": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+            },
+            "resolvedAt": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "resolvedBy": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "hub",
+                    "elsewhere",
+                    "session_end",
+                    "interrupt",
+                    "reconcile"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "decision": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "allow",
+                    "deny"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "deviceName": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "sessionId",
+            "projectId",
+            "agentId",
+            "kind",
+            "toolName",
+            "toolUseId",
+            "state",
+            "channel",
+            "answerable",
+            "answerAt",
+            "openedAt",
+            "resolvedAt",
+            "resolvedBy",
+            "decision",
+            "deviceName"
+          ]
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "description": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "inputText": {
+                  "type": "string"
+                },
+                "cut": {
+                  "type": "boolean"
+                },
+                "questions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "question": {
+                        "type": "string"
+                      },
+                      "header": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "multiSelect": {
+                        "type": "boolean"
+                      },
+                      "options": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "label": {
+                              "type": "string"
+                            },
+                            "description": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "label",
+                            "description"
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "question",
+                      "header",
+                      "multiSelect",
+                      "options"
+                    ]
+                  }
+                },
+                "suggestions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "suggestionId": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "suggestionId",
+                      "label"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "title",
+                "description",
+                "inputText",
+                "cut",
+                "questions",
+                "suggestions"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "summary",
+        "detail"
+      ]
+    },
+    "AttentionAnswer": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string",
+          "pattern": "^cmd_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "attentionId": {
+          "type": "string"
+        },
+        "behavior": {
+          "type": "string",
+          "enum": [
+            "allow",
+            "deny"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "answers": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          }
+        },
+        "suggestionId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "attentionId",
+        "behavior"
+      ]
+    },
+    "AttentionAnswerAccepted": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "const": "accepted"
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "attention": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^att_[0-9A-HJKMNP-TV-Z]{26}$"
+                },
+                "sessionId": {
+                  "type": "string"
+                },
+                "projectId": {
+                  "type": "string"
+                },
+                "agentId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "permission",
+                    "question"
+                  ]
+                },
+                "toolName": {
+                  "type": "string"
+                },
+                "toolUseId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "open",
+                    "answered_in_hub",
+                    "answered_elsewhere",
+                    "gone"
+                  ]
+                },
+                "channel": {
+                  "type": "string",
+                  "enum": [
+                    "host",
+                    "hook",
+                    "route",
+                    "none"
+                  ]
+                },
+                "answerable": {
+                  "type": "boolean"
+                },
+                "answerAt": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "phpstorm",
+                        "terminal",
+                        "background",
+                        "host"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "openedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                },
+                "resolvedAt": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "resolvedBy": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "hub",
+                        "elsewhere",
+                        "session_end",
+                        "interrupt",
+                        "reconcile"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "decision": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "allow",
+                        "deny"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "deviceName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "sessionId",
+                "projectId",
+                "agentId",
+                "kind",
+                "toolName",
+                "toolUseId",
+                "state",
+                "channel",
+                "answerable",
+                "answerAt",
+                "openedAt",
+                "resolvedAt",
+                "resolvedBy",
+                "decision",
+                "deviceName"
+              ]
+            }
+          },
+          "required": [
+            "attention"
+          ]
+        }
+      },
+      "required": [
+        "commandId",
+        "status",
+        "result"
+      ]
+    },
+    "AttentionChannel": {
+      "type": "string",
+      "enum": [
+        "host",
+        "hook",
+        "route",
+        "none"
+      ]
+    },
+    "AttentionDecision": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "allow",
+            "deny"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "AttentionDetail": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "inputText": {
+          "type": "string"
+        },
+        "cut": {
+          "type": "boolean"
+        },
+        "questions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "question": {
+                "type": "string"
+              },
+              "header": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "multiSelect": {
+                "type": "boolean"
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "description"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "question",
+              "header",
+              "multiSelect",
+              "options"
+            ]
+          }
+        },
+        "suggestions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "suggestionId": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "suggestionId",
+              "label"
+            ]
+          }
+        }
+      },
+      "required": [
+        "title",
+        "description",
+        "inputText",
+        "cut",
+        "questions",
+        "suggestions"
+      ]
+    },
+    "AttentionEventData": {
+      "type": "object",
+      "properties": {
+        "attention": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^att_[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "sessionId": {
+              "type": "string"
+            },
+            "projectId": {
+              "type": "string"
+            },
+            "agentId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "permission",
+                "question"
+              ]
+            },
+            "toolName": {
+              "type": "string"
+            },
+            "toolUseId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "open",
+                "answered_in_hub",
+                "answered_elsewhere",
+                "gone"
+              ]
+            },
+            "channel": {
+              "type": "string",
+              "enum": [
+                "host",
+                "hook",
+                "route",
+                "none"
+              ]
+            },
+            "answerable": {
+              "type": "boolean"
+            },
+            "answerAt": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "phpstorm",
+                    "terminal",
+                    "background",
+                    "host"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "openedAt": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+            },
+            "resolvedAt": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "resolvedBy": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "hub",
+                    "elsewhere",
+                    "session_end",
+                    "interrupt",
+                    "reconcile"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "decision": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "allow",
+                    "deny"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "deviceName": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "sessionId",
+            "projectId",
+            "agentId",
+            "kind",
+            "toolName",
+            "toolUseId",
+            "state",
+            "channel",
+            "answerable",
+            "answerAt",
+            "openedAt",
+            "resolvedAt",
+            "resolvedBy",
+            "decision",
+            "deviceName"
+          ]
+        }
+      },
+      "required": [
+        "attention"
+      ]
+    },
+    "AttentionId": {
+      "type": "string",
+      "pattern": "^att_[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "AttentionKind": {
+      "type": "string",
+      "enum": [
+        "permission",
+        "question"
+      ]
+    },
+    "AttentionList": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^att_[0-9A-HJKMNP-TV-Z]{26}$"
+              },
+              "sessionId": {
+                "type": "string"
+              },
+              "projectId": {
+                "type": "string"
+              },
+              "agentId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "permission",
+                  "question"
+                ]
+              },
+              "toolName": {
+                "type": "string"
+              },
+              "toolUseId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "open",
+                  "answered_in_hub",
+                  "answered_elsewhere",
+                  "gone"
+                ]
+              },
+              "channel": {
+                "type": "string",
+                "enum": [
+                  "host",
+                  "hook",
+                  "route",
+                  "none"
+                ]
+              },
+              "answerable": {
+                "type": "boolean"
+              },
+              "answerAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "phpstorm",
+                      "terminal",
+                      "background",
+                      "host"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "openedAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+              },
+              "resolvedAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "resolvedBy": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "hub",
+                      "elsewhere",
+                      "session_end",
+                      "interrupt",
+                      "reconcile"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "decision": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "allow",
+                      "deny"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "deviceName": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "sessionId",
+              "projectId",
+              "agentId",
+              "kind",
+              "toolName",
+              "toolUseId",
+              "state",
+              "channel",
+              "answerable",
+              "answerAt",
+              "openedAt",
+              "resolvedAt",
+              "resolvedBy",
+              "decision",
+              "deviceName"
+            ]
+          }
+        }
+      },
+      "required": [
+        "items"
+      ]
+    },
+    "AttentionQuestion": {
+      "type": "object",
+      "properties": {
+        "question": {
+          "type": "string"
+        },
+        "header": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "multiSelect": {
+          "type": "boolean"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "label",
+              "description"
+            ]
+          }
+        }
+      },
+      "required": [
+        "question",
+        "header",
+        "multiSelect",
+        "options"
+      ]
+    },
+    "AttentionState": {
+      "type": "string",
+      "enum": [
+        "open",
+        "answered_in_hub",
+        "answered_elsewhere",
+        "gone"
+      ]
+    },
+    "AttentionSuggestion": {
+      "type": "object",
+      "properties": {
+        "suggestionId": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "suggestionId",
+        "label"
+      ]
+    },
+    "AttentionSummary": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^att_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "projectId": {
+          "type": "string"
+        },
+        "agentId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "permission",
+            "question"
+          ]
+        },
+        "toolName": {
+          "type": "string"
+        },
+        "toolUseId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "open",
+            "answered_in_hub",
+            "answered_elsewhere",
+            "gone"
+          ]
+        },
+        "channel": {
+          "type": "string",
+          "enum": [
+            "host",
+            "hook",
+            "route",
+            "none"
+          ]
+        },
+        "answerable": {
+          "type": "boolean"
+        },
+        "answerAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "phpstorm",
+                "terminal",
+                "background",
+                "host"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "openedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+        },
+        "resolvedAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resolvedBy": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "hub",
+                "elsewhere",
+                "session_end",
+                "interrupt",
+                "reconcile"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "decision": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "allow",
+                "deny"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "deviceName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "sessionId",
+        "projectId",
+        "agentId",
+        "kind",
+        "toolName",
+        "toolUseId",
+        "state",
+        "channel",
+        "answerable",
+        "answerAt",
+        "openedAt",
+        "resolvedAt",
+        "resolvedBy",
+        "decision",
+        "deviceName"
+      ]
+    },
     "AuthChallengeRequest": {
       "type": "object",
       "properties": {
@@ -2297,6 +3593,23 @@
         "y"
       ]
     },
+    "ResolvedBy": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "hub",
+            "elsewhere",
+            "session_end",
+            "interrupt",
+            "reconcile"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "SendResult": {
       "type": "object",
       "properties": {
@@ -2513,6 +3826,11 @@
             "string",
             "null"
           ]
+        },
+        "attentionCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -2535,7 +3853,8 @@
         "lastActivityAt",
         "endReason",
         "steer",
-        "warning"
+        "warning",
+        "attentionCount"
       ]
     },
     "SessionAddedData": {
@@ -2735,6 +4054,11 @@
                 "string",
                 "null"
               ]
+            },
+            "attentionCount": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
             }
           },
           "required": [
@@ -2757,7 +4081,8 @@
             "lastActivityAt",
             "endReason",
             "steer",
-            "warning"
+            "warning",
+            "attentionCount"
           ]
         }
       },
@@ -3083,6 +4408,11 @@
                 "string",
                 "null"
               ]
+            },
+            "attentionCount": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
             }
           },
           "required": [
@@ -3105,7 +4435,8 @@
             "lastActivityAt",
             "endReason",
             "steer",
-            "warning"
+            "warning",
+            "attentionCount"
           ]
         }
       },
@@ -3418,6 +4749,11 @@
                     "string",
                     "null"
                   ]
+                },
+                "attentionCount": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
                 }
               },
               "required": [
@@ -3440,7 +4776,8 @@
                 "lastActivityAt",
                 "endReason",
                 "steer",
-                "warning"
+                "warning",
+                "attentionCount"
               ]
             }
           },
@@ -3929,6 +5266,11 @@
                   "string",
                   "null"
                 ]
+              },
+              "attentionCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
               }
             },
             "required": [
@@ -3951,7 +5293,157 @@
               "lastActivityAt",
               "endReason",
               "steer",
-              "warning"
+              "warning",
+              "attentionCount"
+            ]
+          }
+        },
+        "attention": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^att_[0-9A-HJKMNP-TV-Z]{26}$"
+              },
+              "sessionId": {
+                "type": "string"
+              },
+              "projectId": {
+                "type": "string"
+              },
+              "agentId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "permission",
+                  "question"
+                ]
+              },
+              "toolName": {
+                "type": "string"
+              },
+              "toolUseId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "open",
+                  "answered_in_hub",
+                  "answered_elsewhere",
+                  "gone"
+                ]
+              },
+              "channel": {
+                "type": "string",
+                "enum": [
+                  "host",
+                  "hook",
+                  "route",
+                  "none"
+                ]
+              },
+              "answerable": {
+                "type": "boolean"
+              },
+              "answerAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "phpstorm",
+                      "terminal",
+                      "background",
+                      "host"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "openedAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+              },
+              "resolvedAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "resolvedBy": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "hub",
+                      "elsewhere",
+                      "session_end",
+                      "interrupt",
+                      "reconcile"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "decision": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "allow",
+                      "deny"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "deviceName": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "sessionId",
+              "projectId",
+              "agentId",
+              "kind",
+              "toolName",
+              "toolUseId",
+              "state",
+              "channel",
+              "answerable",
+              "answerAt",
+              "openedAt",
+              "resolvedAt",
+              "resolvedBy",
+              "decision",
+              "deviceName"
             ]
           }
         }
@@ -3963,7 +5455,8 @@
         "core",
         "health",
         "projects",
-        "sessions"
+        "sessions",
+        "attention"
       ]
     },
     "SteerCapabilities": {

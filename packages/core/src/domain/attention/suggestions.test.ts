@@ -1,0 +1,73 @@
+import { describe, expect, it } from "vitest";
+import { sessionSuggestions, suggestionLabel } from "./suggestions.ts";
+
+describe("session-scope suggestions (AD-54)", () => {
+  it("drops every destination but session and keeps the original index as the id", () => {
+    const session = { type: "setMode", mode: "acceptEdits", destination: "session" };
+    const all = [
+      {
+        type: "addRules",
+        rules: [{ toolName: "Bash", ruleContent: "touch:*" }],
+        behavior: "allow",
+        destination: "localSettings",
+      },
+      { type: "addRules", rules: [], behavior: "allow", destination: "projectSettings" },
+      { type: "addRules", rules: [], behavior: "allow", destination: "userSettings" },
+      { type: "addDirectories", directories: ["/tmp"], destination: "cliArg" },
+      session,
+      { type: "setMode", mode: "plan", destination: "somewhereNew" },
+      "not an object",
+      null,
+    ];
+    const offered = sessionSuggestions(all);
+    expect(offered).toEqual([
+      { suggestionId: "sug_4", label: "Allow all edits for this session", suggestion: session },
+    ]);
+    // The chosen object goes back exactly as received.
+    expect(offered[0]?.suggestion).toBe(session);
+  });
+
+  it("offers nothing when no entry has destination session, or there are none", () => {
+    expect(
+      sessionSuggestions([{ type: "setMode", mode: "acceptEdits", destination: "localSettings" }]),
+    ).toEqual([]);
+    expect(sessionSuggestions(null)).toEqual([]);
+    expect(sessionSuggestions([])).toEqual([]);
+  });
+
+  it("builds a label per suggestion type", () => {
+    expect(suggestionLabel({ type: "setMode", mode: "acceptEdits" })).toBe(
+      "Allow all edits for this session",
+    );
+    expect(suggestionLabel({ type: "setMode", mode: "plan" })).toBe(
+      "Switch to plan for this session",
+    );
+    expect(
+      suggestionLabel({
+        type: "addRules",
+        behavior: "allow",
+        rules: [{ toolName: "Bash", ruleContent: "touch:*" }, { toolName: "Read" }],
+      }),
+    ).toBe("Allow Bash(touch:*), Read for this session");
+    expect(suggestionLabel({ type: "addDirectories", directories: ["/a", "/b"] })).toBe(
+      "Allow access to /a, /b for this session",
+    );
+    expect(suggestionLabel({ type: "addRules", behavior: "deny", rules: [] })).toBe(
+      "Apply for this session: addRules",
+    );
+    expect(suggestionLabel({ type: "removeDirectories" })).toBe(
+      "Apply for this session: removeDirectories",
+    );
+    expect(suggestionLabel({})).toBe("Apply for this session: unknown");
+  });
+
+  it("cuts a long label", () => {
+    const label = suggestionLabel({
+      type: "addRules",
+      behavior: "allow",
+      rules: [{ toolName: "Bash", ruleContent: "x".repeat(1000) }],
+    });
+    expect(label.length).toBe(300);
+    expect(label.endsWith("…")).toBe(true);
+  });
+});

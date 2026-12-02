@@ -5,6 +5,7 @@ import { ErrorCodes, type Health, type Meta, type Snapshot } from "@agent-hub/co
 import fastifyStatic from "@fastify/static";
 import fastifyWebsocket from "@fastify/websocket";
 import Fastify, { type FastifyInstance } from "fastify";
+import type { AttentionDomain } from "../domain/attention/domain.ts";
 import type { ConversationService } from "../domain/conversation.ts";
 import type { ConversationHub } from "../domain/conversation-hub.ts";
 import type { ProjectHistory } from "../domain/history.ts";
@@ -13,6 +14,8 @@ import type { Roster } from "../domain/roster.ts";
 import type { EventBus } from "../events/bus.ts";
 import type { Logger } from "../log.ts";
 import type { Db } from "../store/db.ts";
+import { registerAttentionCommands } from "./attention-commands.ts";
+import { registerAttentionRoutes } from "./attention-routes.ts";
 import type { AuthState } from "./auth/state.ts";
 import { registerAuthRoutes } from "./auth-routes.ts";
 import { BODY_LIMIT_BYTES, bodyLimitOf } from "./body-limits.ts";
@@ -66,6 +69,8 @@ export interface ApiContext {
   metrics: Metrics;
   /** Launcher and host links behind the E02 steer commands (launch, message, interrupt, stop). */
   steer: SteerContext;
+  /** Attention requests (E03): snapshot field, routes and `attention.answer`. */
+  attention: AttentionDomain;
 }
 
 /** Files that must be revalidated on every load so a new build is picked up. */
@@ -141,6 +146,8 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   registerHistoryRoute(app, ctx);
   registerConversationRoutes(app, ctx);
   registerMetricsRoute(app, ctx);
+  registerAttentionRoutes(app, ctx);
+  registerAttentionCommands(app, ctx);
   registerEventsSocket(app, ctx);
 
   const webDist = ctx.webDist ?? DEFAULT_WEB_DIST;

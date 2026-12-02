@@ -18,6 +18,7 @@ const SNAPSHOT = {
   health: { agentsPoll: "ok", swttch: "absent", history: "ok", lastPollAt: null, lastHookAt: null },
   projects: [PROJECT],
   sessions: [],
+  attention: [],
 };
 
 function stubFetch(status: number, body: unknown) {

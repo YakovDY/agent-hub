@@ -4,6 +4,7 @@
   --fg: #0f172a;
   --muted: #64748b;
   --error: #e5484d;
+  --attention: #d97706;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
@@ -530,4 +531,86 @@ select {
 .composer-actions {
   display: flex;
   gap: 8px;
+}
+
+/* E03 attention: sidebar link and row mark, the list, the request card. */
+.attention-link {
+  margin: 8px 0;
+}
+
+.attention-link .attention-open,
+.attention-mark {
+  color: var(--attention);
+  font-weight: 600;
+}
+
+.attention-mark {
+  text-decoration: none;
+}
+
+.attention-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.attention-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--muted) 30%, transparent);
+}
+
+.attention-card {
+  border: 1px solid var(--muted);
+  border-radius: 6px;
+  padding: 12px;
+  margin: 8px 0;
+  transition: opacity 0.6s ease;
+}
+
+.attention-card.resolved {
+  opacity: 0.55;
+}
+
+.attention-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.attention-title {
+  flex: 1;
+}
+
+.attention-meta {
+  color: var(--muted);
+}
+
+.attention-input {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 24rem;
+  overflow: auto;
+  padding: 8px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--muted) 12%, transparent);
+}
+
+.attention-actions,
+.attention-deny {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.attention-deny input {
+  flex: 1;
+  min-width: 12rem;
+}
+
+.attention-resolved {
+  font-weight: 600;
 }

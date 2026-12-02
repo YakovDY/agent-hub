@@ -1,4 +1,4 @@
-import type { Project, Session, Snapshot } from "@agent-hub/contract";
+import type { AttentionSummary, Project, Session, Snapshot } from "@agent-hub/contract";
 import { afterEach, describe, expect, it } from "vitest";
 import { EventSocket } from "../api/events.ts";
 import { FakeSocket, tick } from "../testing/fake-socket.ts";
@@ -48,6 +48,7 @@ function session(sessionId: string, projectId: string): Session {
       reason: "terminal_session",
     },
     warning: null,
+    attentionCount: 0,
   };
 }
 
@@ -66,6 +67,7 @@ function snapshot(seq: number, projects: Project[], extra: Partial<Snapshot> = {
     },
     projects,
     sessions: [],
+    attention: [],
     ...extra,
   };
 }
@@ -170,6 +172,56 @@ describe("roster store", () => {
     expect(store.getState().seq).toBe(3);
     ws.receive(event(4, "project.removed", { projectId: project(1).projectId }));
     expect(store.getState()).toMatchObject({ seq: 4, projects: [] });
+  });
+
+  it("folds snapshot attention and attention.* events: open oldest first, resolved kept (E03)", async () => {
+    const p1 = project(1);
+    const att = (n: number, extra: Partial<AttentionSummary> = {}): AttentionSummary => ({
+      id: `att_01J9Z3K5V7X8Y9Z0A1B2C3D4E${n}`,
+      sessionId: "a",
+      projectId: p1.projectId,
+      agentId: null,
+      kind: "permission",
+      toolName: "Bash",
+      toolUseId: `toolu_${n}`,
+      state: "open",
+      channel: "host",
+      answerable: true,
+      answerAt: null,
+      openedAt: `2026-12-01T10:00:0${n}.000Z`,
+      resolvedAt: null,
+      resolvedBy: null,
+      decision: null,
+      deviceName: null,
+      ...extra,
+    });
+    const { store, ws } = await started(snapshot(1, [p1], { attention: [att(3), att(1)] }));
+    active = store;
+    expect(store.getState().attention.map((a) => a.id)).toEqual([att(1).id, att(3).id]);
+    ws.receive(event(2, "attention.opened", { attention: att(2) }));
+    expect(store.getState().attention.map((a) => a.toolUseId)).toEqual([
+      "toolu_1",
+      "toolu_2",
+      "toolu_3",
+    ]);
+    ws.receive(event(3, "attention.updated", { attention: att(2, { channel: "none" }) }));
+    expect(store.getState().attention[1]?.channel).toBe("none");
+    const resolved = att(1, {
+      state: "answered_in_hub",
+      answerable: false,
+      decision: "allow",
+      resolvedBy: "hub",
+      resolvedAt: T,
+      deviceName: "Phone",
+    });
+    ws.receive(event(4, "attention.resolved", { attention: resolved }));
+    expect(store.getState().attention.map((a) => a.toolUseId)).toEqual(["toolu_2", "toolu_3"]);
+    expect(store.getState().resolvedAttention[resolved.id]).toEqual(resolved);
+    // An update of a request no longer open does not bring it back.
+    ws.receive(event(5, "attention.updated", { attention: att(1) }));
+    expect(store.getState().attention).toHaveLength(2);
+    ws.receive(event(6, "project.removed", { projectId: p1.projectId }));
+    expect(store.getState().attention).toEqual([]);
   });
 
   it("removes the project's sessions with it, and single sessions on session.removed", async () => {

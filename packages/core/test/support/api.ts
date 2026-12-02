@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Meta } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
+import { ApprovalResponder } from "../../src/actuators/approval-responder.ts";
 import { Launcher, type LauncherOptions } from "../../src/actuators/launcher.ts";
 import { HostLinks } from "../../src/adapters/host-link/link.ts";
 import { ensureHostToken } from "../../src/adapters/host-link/token.ts";
@@ -11,16 +12,18 @@ import { createSdkConversationReader } from "../../src/adapters/transcript/index
 import { AuthState } from "../../src/api/auth/state.ts";
 import type { WsTimings } from "../../src/api/events-socket.ts";
 import { buildApi } from "../../src/api/server.ts";
+import { AttentionDomain } from "../../src/domain/attention/domain.ts";
 import { ConversationService } from "../../src/domain/conversation.ts";
 import { ConversationHub, type ConversationHubOptions } from "../../src/domain/conversation-hub.ts";
 import { ProjectHistory } from "../../src/domain/history.ts";
 import { Metrics } from "../../src/domain/metrics/index.ts";
 import { type Change, Roster } from "../../src/domain/roster.ts";
 import { applyAndCommit, type RosterSink } from "../../src/domain/roster-sink.ts";
-import type { Signal } from "../../src/domain/signals.ts";
+import type { HostSignal, Signal } from "../../src/domain/signals.ts";
 import { EventBus } from "../../src/events/bus.ts";
 import { createLogger, type Logger } from "../../src/log.ts";
 import { type Db, openStore } from "../../src/store/db.ts";
+import { getDevice } from "../../src/store/devices.ts";
 import { endHost } from "../../src/store/hosts.ts";
 import { getProject, listProjects } from "../../src/store/projects.ts";
 import { projectSessionCwds } from "../../src/store/sessions.ts";
@@ -70,6 +73,8 @@ export interface TestApi {
   links: HostLinks;
   launcher: Launcher;
   hostHome: { dir: string; hosts: string; hostToken: string; logs: string; token: string };
+  /** Attention requests, fed by the links like the core's. */
+  attention: AttentionDomain;
   close(): Promise<void>;
 }
 
@@ -181,12 +186,32 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
   mkdirSync(hostHome.hosts, { recursive: true, mode: 0o700 });
   mkdirSync(hostHome.logs, { recursive: true });
   hostHome.token = ensureHostToken(hostHome.hostToken);
+  const attention = new AttentionDomain({
+    db,
+    bus,
+    log: capture,
+    roster,
+    responder: new ApprovalResponder({
+      link: (sessionId) => links.get(sessionId),
+      timeoutMs: options.hostCommandTimeoutMs ?? 5000,
+    }),
+    desk: () => auth.sockets.count() > 0,
+    deviceName: (deviceId) => getDevice(db, deviceId)?.name ?? null,
+    now,
+  });
+  roster.setAttentionCounter((sessionId) => attention.count(sessionId));
+  attention.boot();
+  const hostSignal = (signal: HostSignal) => {
+    applyAndCommit(sink, signal);
+    attention.hostSignal(signal);
+  };
   const links = new HostLinks({
     token: hostHome.token,
     coreEpoch: TEST_EPOCH,
     commandTimeoutMs: options.hostCommandTimeoutMs ?? 5000,
     log: capture,
-    onSignal: (signal) => applyAndCommit(sink, signal),
+    onSignal: hostSignal,
+    onPermission: (sessionId, frame) => attention.hostPermission(sessionId, frame),
     onActivity: (sessionId) => conversationHub.notify(sessionId),
     onEnded: (sessionId, reason, at) => endHost(db, sessionId, at, reason),
   });
@@ -205,7 +230,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     },
     paths: { hosts: hostHome.hosts, hostToken: hostHome.hostToken, logs: hostHome.logs },
     coreDev: false,
-    onSignal: (signal) => applyAndCommit(sink, signal),
+    onSignal: hostSignal,
     ...(options.hostEnv ? { env: options.hostEnv } : {}),
   });
   let port = FAKE_API_PORT;
@@ -235,6 +260,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     conversationHub,
     metrics,
     steer: { launcher, links },
+    attention,
   });
   if (options.listen) {
     await app.listen({ port: 0, host: "127.0.0.1" });
@@ -255,7 +281,11 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     clock,
     roster,
     deadPids,
-    apply: (signal) => applyAndCommit(sink, signal),
+    apply: (signal) => {
+      const changes = applyAndCommit(sink, signal);
+      if (signal.kind === "host") attention.hostSignal(signal);
+      return changes;
+    },
     reader,
     history,
     conversationSdk,
@@ -266,6 +296,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     links,
     launcher,
     hostHome,
+    attention,
     async close() {
       links.closeAll();
       rmSync(hostDir, { recursive: true, force: true });

@@ -17,6 +17,7 @@ import { getMeta, openStore, readUserVersion, StoreTooNewError, setMeta } from "
 import { DEFAULT_MIGRATIONS_DIR, listMigrations, MigrationError } from "./migrate.ts";
 
 const E01_TABLES = [
+  "attention_requests",
   "commands",
   "devices",
   "freshness_hourly",
@@ -64,7 +65,7 @@ describe("store and migration runner", () => {
   it("creates a fresh store at the latest user_version with every table STRICT, in WAL", async () => {
     const db = await openStore({ path: dbPath, backupDir });
     try {
-      expect(readUserVersion(db)).toBe(2);
+      expect(readUserVersion(db)).toBe(3);
       expect(tablesOf(db)).toEqual(E01_TABLES.map((name) => ({ name, strict: 1 })));
       expect(db.prepare("PRAGMA journal_mode").get()).toEqual({ journal_mode: "wal" });
       expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
@@ -158,14 +159,14 @@ describe("store and migration runner", () => {
 
     const error = await openStore({ path: dbPath, backupDir }).catch((e) => e);
     expect(error).toBeInstanceOf(StoreTooNewError);
-    expect(error).toMatchObject({ code: "store_too_new", userVersion: 99, highestMigration: 2 });
+    expect(error).toMatchObject({ code: "store_too_new", userVersion: 99, highestMigration: 3 });
     expect(sha256(dbPath)).toBe(before);
     expect(existsSync(`${dbPath}-wal`)).toBe(false);
     expect(existsSync(join(backupDir, "hub-pre-0001.db"))).toBe(false);
   });
 
   it("lists migrations in order and refuses gaps", () => {
-    expect(listMigrations().map((m) => m.version)).toEqual([1, 2]);
+    expect(listMigrations().map((m) => m.version)).toEqual([1, 2, 3]);
     const gap = migrationsDir({ "0003-gap.sql": "SELECT 1;" });
     expect(() => listMigrations(gap)).toThrow(/numbering/);
   });

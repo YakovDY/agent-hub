@@ -56,6 +56,7 @@ describe("GET /api/v1/snapshot", () => {
       health: DEFAULT_HEALTH,
       projects: [],
       sessions: [],
+      attention: [],
     });
     expect(DEFAULT_HEALTH).toEqual({
       agentsPoll: "ok",

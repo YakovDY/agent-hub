@@ -257,6 +257,7 @@ export class Roster {
   private registrySessionIds = new Set<string>();
   /** Session hosts the launcher expects or that hold a session (E02 AD-43; memory only). */
   private readonly hostViews = new Map<string, HostView>();
+  private attentionCount: (sessionId: string) => number = () => 0;
 
   constructor(options: RosterOptions) {
     this.options = options;
@@ -282,13 +283,36 @@ export class Roster {
     return this.entries.get(sessionId);
   }
 
-  /** The wire session: the stored fields plus the router's `steer` and `warning` (AD-40). */
+  /**
+   * The attention domain's open-request count per session (E03); set once at boot, after the
+   * domain exists. Zero until then.
+   */
+  setAttentionCounter(count: (sessionId: string) => number): void {
+    this.attentionCount = count;
+  }
+
+  /**
+   * The wire session: the stored fields plus the router's `steer` and `warning` (AD-40) and the
+   * attention domain's `attentionCount` (E03).
+   */
   wire(record: SessionRecord): Session {
     return {
       ...toWireSession(record),
       steer: steerOf(record, this.hostViews.get(record.sessionId)),
       warning: null,
+      attentionCount: this.attentionCount(record.sessionId),
     };
+  }
+
+  /**
+   * The wire form of a roster session after a change outside its record (its attention count),
+   * for a `session.updated`; null when the session is unknown or not in the roster at `now`
+   * (removed and aged-out sessions are never evented).
+   */
+  wireIfInRoster(sessionId: string, now: number): Session | null {
+    const entry = this.entries.get(sessionId);
+    if (!entry || !this.inRoster(entry.record, now)) return null;
+    return this.wire(entry.record);
   }
 
   /** The wire form of a known session, or null. */

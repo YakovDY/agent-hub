@@ -237,6 +237,7 @@ describe("conversation panel", () => {
         reason: "terminal_session",
       },
       warning: null,
+      attentionCount: 0,
     };
     const row = renderToStaticMarkup(
       <SessionRow session={session} color="#E5484D" now={Date.parse(T)} selected />,

@@ -41,6 +41,7 @@ export const CommandNames = {
   sessionsSendMessage: "sessions.sendMessage",
   sessionsInterrupt: "sessions.interrupt",
   sessionsStop: "sessions.stop",
+  attentionAnswer: "attention.answer",
 } as const;
 export type CommandName = (typeof CommandNames)[keyof typeof CommandNames];
 

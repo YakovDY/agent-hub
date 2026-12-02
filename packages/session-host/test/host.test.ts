@@ -151,12 +151,18 @@ describe("session host", { timeout: 30_000 }, () => {
       ((ready?.pending ?? []) as Array<{ requestId: string }>).map((p) => p.requestId),
     ).toEqual([request.requestId]);
 
+    // The CLI's own session-scope suggestion reaches the core unchanged (E03 story 1) ...
+    expect(request.suggestions).toEqual([
+      { type: "setMode", mode: "acceptEdits", destination: "session" },
+    ]);
+    // ... and the core's allow (the request's own input plus exactly that suggestion) reaches
+    // the CLI unchanged.
     const answer = await client.command({
       t: "permission.answer",
       requestId: request.requestId,
       behavior: "allow",
-      updatedInput: { command: "touch other.txt" },
-      updatedPermissions: [{ type: "setMode", mode: "acceptEdits", destination: "session" }],
+      updatedInput: request.input as Record<string, unknown>,
+      updatedPermissions: [(request.suggestions as unknown[])[0]],
     });
     expect(answer).toMatchObject({ ok: true });
     await client.waitFor(
@@ -168,7 +174,7 @@ describe("session host", { timeout: 30_000 }, () => {
     expect(h.answers()).toEqual([
       expect.objectContaining({
         behavior: "allow",
-        updatedInput: { command: "touch other.txt" },
+        updatedInput: { command: "touch fake-perm.txt" },
         updatedPermissions: [{ type: "setMode", mode: "acceptEdits", destination: "session" }],
         toolUseId: request.toolUseId,
       }),

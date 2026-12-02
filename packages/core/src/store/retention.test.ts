@@ -71,6 +71,13 @@ describe("retention job", () => {
     session.run("s_old_asleep", 0, NOW - 91 * DAY);
     session.run("s_old_live", 1, NOW - 91 * DAY);
     session.run("s_recent", 0, NOW - 89 * DAY);
+    const attention = db.prepare(
+      "INSERT INTO attention_requests (id, session_id, project_id, kind, tool_name, channel, state, opened_at, desk, detail_json) VALUES (?, 's_old_live', 'prj_1', 'permission', 'Bash', 'host', ?, ?, 0, ?)",
+    );
+    attention.run("att_old", "gone", NOW - 401 * DAY, null);
+    // A resolved row that still holds its text (a write that failed to null it) and an open one.
+    attention.run("att_left", "answered_in_hub", NOW - DAY, '{"inputText":"touch x"}');
+    attention.run("att_open", "open", NOW - HOUR, '{"inputText":"touch y"}');
   }
 
   it("deletes rows past each limit and keeps the rest", async () => {
@@ -89,8 +96,14 @@ describe("retention job", () => {
       load_samples: 1,
       freshness_hourly: 1,
       metric_events: 1,
+      attention_requests: 1,
       sessions: 1,
     });
+    expect(result.attentionDetailsCleared).toBe(1);
+    expect(db.prepare("SELECT id, detail_json FROM attention_requests ORDER BY id").all()).toEqual([
+      { id: "att_left", detail_json: null },
+      { id: "att_open", detail_json: '{"inputText":"touch y"}' },
+    ]);
     expect(count(db, "commands")).toBe(1);
     expect(count(db, "load_samples")).toBe(1);
     expect(count(db, "freshness_hourly")).toBe(1);
@@ -133,6 +146,7 @@ describe("retention job", () => {
       "hub-2026-12-20.db",
       "hub-pre-0001.db",
       "hub-pre-0002.db",
+      "hub-pre-0003.db",
     ]);
     expect(statSync(join(backupDir, "hub-2026-12-20.db")).size).toBeGreaterThan(0);
 

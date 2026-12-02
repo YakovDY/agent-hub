@@ -1,4 +1,6 @@
 import {
+  AttentionEventData,
+  type AttentionSummary,
   DEFAULT_HEALTH,
   type EventEnvelope,
   EventTypes,
@@ -42,6 +44,13 @@ export interface RosterState {
   health: Health;
   /** `core.startedAt` of the loaded snapshot (no-hook banner baseline); null before one. */
   coreStartedAt: string | null;
+  /** Open attention requests, oldest first (snapshot `attention`, then `attention.*`). */
+  attention: readonly AttentionSummary[];
+  /**
+   * Requests seen leaving `open` since the app loaded (`attention.resolved`), by id, so a card
+   * shown at that moment can say who answered. At most `RESOLVED_KEEP`, newest kept.
+   */
+  resolvedAttention: Readonly<Record<string, AttentionSummary>>;
   phase: RosterPhase;
   banner: Banner;
 }
@@ -86,9 +95,38 @@ const INITIAL: RosterState = {
   sessions: [],
   health: DEFAULT_HEALTH,
   coreStartedAt: null,
+  attention: [],
+  resolvedAttention: {},
   phase: "idle",
   banner: null,
 };
+
+/** Resolved summaries kept for cards that are open when their request resolves. */
+export const RESOLVED_KEEP = 100;
+
+/** Open requests oldest first (the core's order; kept on every fold). */
+function byOpenedAt(items: AttentionSummary[]): AttentionSummary[] {
+  return items.sort(
+    (a, b) =>
+      Date.parse(a.openedAt) - Date.parse(b.openedAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
+}
+
+function upsertAttention(
+  items: readonly AttentionSummary[],
+  summary: AttentionSummary,
+): AttentionSummary[] {
+  return byOpenedAt([...items.filter((a) => a.id !== summary.id), summary]);
+}
+
+function keepResolved(
+  resolved: Readonly<Record<string, AttentionSummary>>,
+  summary: AttentionSummary,
+): Record<string, AttentionSummary> {
+  const entries = Object.entries(resolved).filter(([id]) => id !== summary.id);
+  entries.push([summary.id, summary]);
+  return Object.fromEntries(entries.slice(-RESOLVED_KEEP));
+}
 
 function upsert(projects: readonly Project[], project: Project): Project[] {
   const index = projects.findIndex((p) => p.projectId === project.projectId);
@@ -213,6 +251,7 @@ export class RosterStore {
       sessions: snapshot.sessions,
       health: snapshot.health,
       coreStartedAt: snapshot.core.startedAt,
+      attention: byOpenedAt([...snapshot.attention]),
       phase: "live",
     });
     for (const event of held) this.apply(event);
@@ -262,7 +301,7 @@ export class RosterStore {
   }
 
   private fold(event: EventEnvelope): Partial<RosterState> {
-    const { projects, sessions } = this.state;
+    const { projects, sessions, attention, resolvedAttention } = this.state;
     switch (event.type) {
       case EventTypes.projectRegistered: {
         const parsed = ProjectRegisteredData.safeParse(event.data);
@@ -279,6 +318,7 @@ export class RosterStore {
         return {
           projects: projects.filter((p) => p.projectId !== projectId),
           sessions: sessions.filter((s) => s.projectId !== projectId),
+          attention: attention.filter((a) => a.projectId !== projectId),
         };
       }
       case EventTypes.sessionAdded: {
@@ -292,6 +332,28 @@ export class RosterStore {
       case EventTypes.healthUpdated: {
         const parsed = HealthUpdatedData.safeParse(event.data);
         return parsed.success ? { health: parsed.data.health } : {};
+      }
+      case EventTypes.attentionOpened: {
+        const parsed = AttentionEventData.safeParse(event.data);
+        return parsed.success
+          ? { attention: upsertAttention(attention, parsed.data.attention) }
+          : {};
+      }
+      case EventTypes.attentionUpdated: {
+        const parsed = AttentionEventData.safeParse(event.data);
+        if (!parsed.success || !attention.some((a) => a.id === parsed.data.attention.id)) {
+          return {};
+        }
+        return { attention: upsertAttention(attention, parsed.data.attention) };
+      }
+      case EventTypes.attentionResolved: {
+        const parsed = AttentionEventData.safeParse(event.data);
+        if (!parsed.success) return {};
+        const summary = parsed.data.attention;
+        return {
+          attention: attention.filter((a) => a.id !== summary.id),
+          resolvedAttention: keepResolved(resolvedAttention, summary),
+        };
       }
       case EventTypes.sessionRemoved: {
         const parsed = SessionRemovedData.safeParse(event.data);

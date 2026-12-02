@@ -86,6 +86,23 @@ export function parseLaunchPath(path: string): string | null {
   return decodePart(LAUNCH_ROUTE.exec(path)?.[1]);
 }
 
+const ATTENTION_LIST_ROUTE = /^\/attention\/?$/;
+const ATTENTION_ROUTE = /^\/attention\/([^/]+)\/?$/;
+
+/** `/attention`: open requests; `/attention/:attentionId`: one request card. */
+export function attentionPath(attentionId?: string): string {
+  return attentionId === undefined ? "/attention" : `/attention/${encodeURIComponent(attentionId)}`;
+}
+
+/** `{attentionId: null}` for the list, the id for a card, else null (not an attention route). */
+export function parseAttentionPath(path: string): { attentionId: string | null } | null {
+  if (ATTENTION_LIST_ROUTE.test(path)) return { attentionId: null };
+  const match = ATTENTION_ROUTE.exec(path);
+  if (!match) return null;
+  const attentionId = decodePart(match[1]);
+  return attentionId ? { attentionId } : null;
+}
+
 /** Click handler for in-app links: client-side navigation, browser default for modified clicks. */
 export function linkTo(path: string) {
   return (event: {

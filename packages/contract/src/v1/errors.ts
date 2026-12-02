@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * Error codes the core sends (E01, plus E02's as they are built). The list is closed per endpoint but open on the
+ * Error codes the core sends (E01, plus E02's and E03's as they are built). The list is closed per endpoint but open on the
  * wire: clients treat an unknown code as a generic error.
  */
 export const ErrorCodes = {
@@ -42,6 +42,11 @@ export const ErrorCodes = {
   launchFailed: "launch_failed",
   hostLimitReached: "host_limit_reached",
   notHubHeld: "not_hub_held",
+  // E03 additions (attention.ts).
+  attentionNotFound: "attention_not_found",
+  alreadyResolved: "already_resolved",
+  notAnswerable: "not_answerable",
+  invalidAnswers: "invalid_answers",
 } as const;
 export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];
 

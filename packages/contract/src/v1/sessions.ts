@@ -65,6 +65,8 @@ export const Session = z.object({
   steer: SteerCapabilities,
   /** `continued_in_hub`, `second_writer` (open enum), or null; always null until E02 story 4. */
   warning: z.string().nullable(),
+  /** Open attention requests of the session (E03); `session.updated` fires when it changes. */
+  attentionCount: z.number().int().min(0),
 });
 export type Session = z.infer<typeof Session>;
 

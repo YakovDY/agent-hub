@@ -80,3 +80,4 @@ It delivers the reload of persisted open requests before the reconcile's first p
 ## Notes
 
 - High risk: also check by hand that a real PhpStorm prompt answered through `answer_tool` closes the plugin's card (story 6 manual acceptance, approved under OQ-E03-1).
+- From 3.1: at boot every open attention row is swept to gone/reconcile (AttentionDomain.boot, store sweepOpenAttention); replace it with the AD-56 re-classification.

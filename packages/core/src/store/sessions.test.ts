@@ -115,7 +115,7 @@ describe("sessions store", () => {
   });
 
   it("maps to a contract-valid wire session", () => {
-    const wire = Session.omit({ steer: true, warning: true }).parse(
+    const wire = Session.omit({ steer: true, warning: true, attentionCount: true }).parse(
       toWireSession(record({ relativeCwd: "" })),
     );
     expect(wire).toMatchObject({
