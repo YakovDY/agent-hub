@@ -3,7 +3,7 @@ title: "Silent subagents are flagged while long tools are left alone"
 type: feature
 ticket: '2'
 created: '2026-12-03'
-status: in-review
+status: built
 baseline_revision: '06c444da1ee1e07566f95931440da82629c2bcbd'
 route: full
 route_source: auto
@@ -12,7 +12,7 @@ review: quick
 review_source: pinned
 lenses_ran: [quick]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - '{project-root}/_bmad-output/initiative-agent-hub-mvp/tickets/epic-subagent-watchdog/tickets/story-silent-subagents-are-flagged-while-long-tools-are-left-alone.md'
   - '{project-root}/_bmad-output/initiative-agent-hub-mvp/tickets/epic-subagent-watchdog/arch-epic-subagent-watchdog/arch-epic-subagent-watchdog.md'
@@ -81,16 +81,16 @@ deferred:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `packages/core/src/config.ts` + `config.test.ts` (or existing config test) -- keys `watchdogEnabled true`, `watchdogSilentMs 360000`, `watchdogAskMs 360000`, `watchdogFlagMs 540000`, `watchdogAllowSlowFlag false`, `watchdogLongRunningMs 3600000`, `watchdogCpuLifeMs 50` (int ≥1), `watchdogAutoAsk false`, `watchdogAskDailyCap 20` (int ≥0); after parse throw `ConfigError` unless `silent ≤ ask < flag`, `silent < flag`, and (`flag ≤ 580000` or `watchdogAllowSlowFlag`) -- Req 8.
-- [ ] `packages/core/src/adapters/process-probe.ts` + test -- `etime` parse, `onSample` with rows and sample wall time; `treeCpu` unchanged -- Req 9.
-- [ ] `packages/core/migrations/0009-e04-watchdog.sql`, `src/store/watchdog-events.ts`, `src/store/retention.ts` + tests -- storage.
-- [ ] `packages/core/src/domain/metrics/silence.ts`, `index.ts` + test -- AD-68 rows.
-- [ ] `packages/core/src/domain/watchdog/*` + tests -- signs of life, CPU attribution, pause, clock restart, state machine, log rows (`tracked`, `silence_start`, `flagged`, `cleared`, `reset`, `long_running`, `finished`, `reopened`, `ambiguous_cpu`), summary fields (`silentSince`, `episode`, `inTool.cpuActive`, `longRunning`), `counts` silent/flagged; unit tests for every matrix row, Req 2's default-config check (flag ≤550 s after silence start with a 10 s tick), Req 4's five non-life fixtures + background-subagent-hangs-while-parent-works, Req 9 call counts with 10 subagents.
-- [ ] `packages/core/src/domain/roster.ts` -- `cliPid`.
-- [ ] `packages/core/src/main.ts`, `test/support/api.ts` + an integration test in `packages/core/test/api/` -- wiring; hooks in → `subagent.updated` with `silent`/`flagged_stuck` and `session.updated` counts, with an injected clock and fake `ps`/files; restart test: a core rebooted on the same db keeps the open tool and resets clocks (Req 7).
-- [ ] `packages/core/test/boot.test.ts` (or nearest boot/config test) -- invalid watchdog config → `config_invalid` exit (Req 8).
-- [ ] `packages/web/src/components/SubagentTree.tsx`, `SessionRow.tsx`, `styles.css` + tests -- row marks: silent "quiet 7m", flagged "stuck? no output 9m" / "stuck? Bash open 41m, no CPU", long-running "long-running 64m"; session row: red flag glyph when `subagentCounts.flagged > 0`, amber dot when `silent > 0`; summary text adds `· 1 flagged`.
-- [ ] `e2e/src/watchdog.e2e.test.ts` (new, gated) -- dev core config `watchdogSilentMs 15000`, `watchdogAskMs 20000`, `watchdogFlagMs 30000`, `watchdogLongRunningMs 40000`; scenario A: foreground subagent runs `sleep 60` → `silent` ≈15 s, `flagged_stuck` `tool_no_cpu` Bash ≤40 s after its last sign, then finishes; scenario B: subagent runs a 60 s CPU-busy command (`python3 -c` busy loop or `yes > /dev/null` with timeout) → never silent, `longRunning` at ≥40 s, no flag -- Reqs 1–3.
+- [x] `packages/core/src/config.ts` + `config.test.ts` (or existing config test) -- keys `watchdogEnabled true`, `watchdogSilentMs 360000`, `watchdogAskMs 360000`, `watchdogFlagMs 540000`, `watchdogAllowSlowFlag false`, `watchdogLongRunningMs 3600000`, `watchdogCpuLifeMs 50` (int ≥1), `watchdogAutoAsk false`, `watchdogAskDailyCap 20` (int ≥0); after parse throw `ConfigError` unless `silent ≤ ask < flag`, `silent < flag`, and (`flag ≤ 580000` or `watchdogAllowSlowFlag`) -- Req 8.
+- [x] `packages/core/src/adapters/process-probe.ts` + test -- `etime` parse, `onSample` with rows and sample wall time; `treeCpu` unchanged -- Req 9.
+- [x] `packages/core/migrations/0009-e04-watchdog.sql`, `src/store/watchdog-events.ts`, `src/store/retention.ts` + tests -- storage.
+- [x] `packages/core/src/domain/metrics/silence.ts`, `index.ts` + test -- AD-68 rows.
+- [x] `packages/core/src/domain/watchdog/*` + tests -- signs of life, CPU attribution, pause, clock restart, state machine, log rows (`tracked`, `silence_start`, `flagged`, `cleared`, `reset`, `long_running`, `finished`, `reopened`, `ambiguous_cpu`), summary fields (`silentSince`, `episode`, `inTool.cpuActive`, `longRunning`), `counts` silent/flagged; unit tests for every matrix row, Req 2's default-config check (flag ≤550 s after silence start with a 10 s tick), Req 4's five non-life fixtures + background-subagent-hangs-while-parent-works, Req 9 call counts with 10 subagents.
+- [x] `packages/core/src/domain/roster.ts` -- `cliPid`.
+- [x] `packages/core/src/main.ts`, `test/support/api.ts` + an integration test in `packages/core/test/api/` -- wiring; hooks in → `subagent.updated` with `silent`/`flagged_stuck` and `session.updated` counts, with an injected clock and fake `ps`/files; restart test: a core rebooted on the same db keeps the open tool and resets clocks (Req 7).
+- [x] `packages/core/test/boot.test.ts` (or nearest boot/config test) -- invalid watchdog config → `config_invalid` exit (Req 8).
+- [x] `packages/web/src/components/SubagentTree.tsx`, `SessionRow.tsx`, `styles.css` + tests -- row marks: silent "quiet 7m", flagged "stuck? no output 9m" / "stuck? Bash open 41m, no CPU", long-running "long-running 64m"; session row: red flag glyph when `subagentCounts.flagged > 0`, amber dot when `silent > 0`; summary text adds `· 1 flagged`.
+- [x] `e2e/src/watchdog.e2e.test.ts` (new, gated) -- dev core config `watchdogSilentMs 15000`, `watchdogAskMs 20000`, `watchdogFlagMs 30000`, `watchdogLongRunningMs 40000`; scenario A: foreground subagent runs `sleep 60` → `silent` ≈15 s, `flagged_stuck` `tool_no_cpu` Bash ≤40 s after its last sign, then finishes; scenario B: subagent runs a 60 s CPU-busy command (`python3 -c` busy loop or `yes > /dev/null` with timeout) → never silent, `longRunning` at ≥40 s, no flag -- Reqs 1–3.
 
 **Acceptance Criteria:**
 - Given Requirements 1–9 of the story, when unit, integration and the gated e2e run, then each has a passing test naming it.
@@ -137,3 +137,13 @@ deferred:
 - `npm run contract:check` -- expected: exit 0
 - `AGENT_HUB_TEST_PORT_OFFSETS=2600-2699 npm test` -- expected: all green
 - `AGENT_HUB_E2E=1 npx vitest run e2e --no-file-parallelism` -- expected: all green incl. `watchdog.e2e.test.ts` (run once, at the end)
+
+## Auto Run Result
+
+- Status: built
+- Summary: E04 story 2 (silent subagents flagged, long tools left alone). `domain/watchdog` now has the three signs of life: own hooks, trace growth by one `stat` per tick, and CPU of processes attributed by start time to the subagent's own open tool (`cpu.ts`). It adds a monotonic silence clock that pauses for the subagent's own permission prompt or E03 request and restarts at core start and on wake (episode `reset`). States run `running → silent → flagged_stuck → running`; `longRunning` is a field, not a state. Also: nine `watchdog*` config keys with `config_invalid` validation, a `watchdog_events` log (migration 0009), one `subagent.silence` metric row per episode via `domain/metrics/silence.ts`, and the sidebar marks (quiet, stuck? with reason, long-running, red flag and amber dot on the session row). The ask stays neutral (story 4.3). No contract change.
+- Files: `packages/core/src/config.ts` (keys, validation); `adapters/process-probe.ts` (`etime`, `onSample`); `migrations/0009-e04-watchdog.sql`, `store/watchdog-events.ts`, `store/retention.ts` (log storage, 400 d); `domain/metrics/{silence.ts,index.ts}` (AD-68 rows); `domain/roster.ts` (`cliPid`); `domain/watchdog/{domain.ts,model.ts,cpu.ts}` (signs, clock, states, log); `main.ts`, `test/support/api.ts` (wiring); `packages/web/src/components/{SubagentTree.tsx,SessionRow.tsx}`, `styles.css` (marks); `e2e/src/watchdog.e2e.test.ts` (scenarios A and B); tests beside each.
+- Review (one quick pass, 7 findings): 5 patched (1 high: the pause now ends when the E03 request is resolved; 1 medium: the boot metric-row claim is unique per subagent; 1 medium plus 2 low: e2e assertions for the session flag and the 40 s long-running time, and 4.1's activity text restored). 1 deferred (medium: CPU attribution after a permission wait). 1 rejected (maybe-false: one permission pause flag per subagent with parallel tools; unverified and low if true).
+- Follow-up review recommended: true (patched: high 1, medium 2, low 2). Unverified risk: the pause ending on E03 resolution is covered only by a unit test, not by a real hub-approved subagent tool that then hangs.
+- Verification: `npm run build` ok; `npm run typecheck` ok; `npx biome check .` clean; `npm run contract:check` schema unchanged; `AGENT_HUB_TEST_PORT_OFFSETS=2600-2699 npm test` 131 files passed (14 skipped), 1307 tests passed (27 skipped); `AGENT_HUB_E2E=1 npx vitest run e2e --no-file-parallelism` 25 files, 59 tests passed, including both watchdog scenarios.
+- Residual risks: the deferred CPU attribution after permission waits; OQ-E04-2 (tools working outside the process tree are flagged `tool_no_cpu`); a busy subagent publishes one `subagent.updated` per probe sample; the story's manual sidebar check by eye was not done (unattended run).
