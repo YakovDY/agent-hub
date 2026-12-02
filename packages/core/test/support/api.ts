@@ -12,6 +12,7 @@ import { createSdkConversationReader } from "../../src/adapters/transcript/index
 import { AuthState } from "../../src/api/auth/state.ts";
 import type { WsTimings } from "../../src/api/events-socket.ts";
 import { buildApi } from "../../src/api/server.ts";
+import { ArtifactService } from "../../src/domain/artifacts.ts";
 import { AttentionDomain } from "../../src/domain/attention/domain.ts";
 import { ConversationService } from "../../src/domain/conversation.ts";
 import { ConversationHub, type ConversationHubOptions } from "../../src/domain/conversation-hub.ts";
@@ -19,7 +20,7 @@ import { ProjectHistory } from "../../src/domain/history.ts";
 import { Metrics } from "../../src/domain/metrics/index.ts";
 import { type Change, Roster } from "../../src/domain/roster.ts";
 import { applyAndCommit, type RosterSink } from "../../src/domain/roster-sink.ts";
-import type { HostSignal, Signal } from "../../src/domain/signals.ts";
+import type { HookSignal, HostSignal, Signal } from "../../src/domain/signals.ts";
 import { EventBus } from "../../src/events/bus.ts";
 import { createLogger, type Logger } from "../../src/log.ts";
 import { type Db, openStore } from "../../src/store/db.ts";
@@ -75,6 +76,13 @@ export interface TestApi {
   hostHome: { dir: string; hosts: string; hostToken: string; logs: string; token: string };
   /** Attention requests, fed by the links like the core's. */
   attention: AttentionDomain;
+  /** Shared artifacts; `apply` hands it admitted share hooks like the core's ingress. */
+  artifacts: ArtifactService;
+  /**
+   * Applies a hook like the core's ingress (roster first, then the artifact service when it was
+   * admitted) and resolves once a share was recorded or refused.
+   */
+  hook(signal: HookSignal): Promise<Change[]>;
   close(): Promise<void>;
 }
 
@@ -99,6 +107,8 @@ export interface TestApiOptions {
   hostCommandTimeoutMs?: number;
   /** Env the launcher cleans for hosts (default: process.env). */
   hostEnv?: NodeJS.ProcessEnv;
+  /** `artifactMaxBytes` (default 20 MiB). */
+  artifactMaxBytes?: number;
 }
 
 /** `Snapshot.core` the test API reports. */
@@ -201,6 +211,17 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
   });
   roster.setAttentionCounter((sessionId) => attention.count(sessionId));
   attention.boot();
+  const artifacts = new ArtifactService({
+    db,
+    bus,
+    log: capture,
+    roster,
+    projectRoot: (projectId) => getProject(db, projectId)?.rootPath ?? null,
+    locate: (sessionId) => conversation.locate(sessionId),
+    maxBytes: options.artifactMaxBytes ?? 20 * 1024 * 1024,
+    now,
+  });
+  roster.setArtifactCounter((sessionId) => artifacts.count(sessionId));
   const hostSignal = (signal: HostSignal) => {
     applyAndCommit(sink, signal);
     attention.hostSignal(signal);
@@ -261,6 +282,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     metrics,
     steer: { launcher, links },
     attention,
+    artifacts,
   });
   if (options.listen) {
     await app.listen({ port: 0, host: "127.0.0.1" });
@@ -286,6 +308,11 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
       if (signal.kind === "host") attention.hostSignal(signal);
       return changes;
     },
+    hook: async (signal) => {
+      const changes = applyAndCommit(sink, signal);
+      if (changes.some((change) => change.kind === "hookSeen")) await artifacts.onHook(signal);
+      return changes;
+    },
     reader,
     history,
     conversationSdk,
@@ -297,6 +324,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     launcher,
     hostHome,
     attention,
+    artifacts,
     async close() {
       links.closeAll();
       rmSync(hostDir, { recursive: true, force: true });

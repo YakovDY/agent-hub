@@ -7,9 +7,10 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Logger } from "../../log.ts";
+import type { RecordedValue } from "./meta.ts";
 
 export interface HookRecorder {
-  write(at: number, payload: Record<string, string>): void;
+  write(at: number, payload: Record<string, RecordedValue>): void;
 }
 
 export const RECORD_FILE = "hooks.jsonl";

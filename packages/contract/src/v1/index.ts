@@ -1,5 +1,12 @@
 import { z } from "zod";
 import {
+  Artifact,
+  ArtifactEventData,
+  ArtifactId,
+  ArtifactList,
+  ArtifactState,
+} from "./artifacts.ts";
+import {
   AnswerAt,
   AnswerResult,
   Attention,
@@ -103,6 +110,14 @@ import {
 } from "./steer.ts";
 
 export { AdminCensus, AdminPairingCode, AdminStatus } from "./admin.ts";
+export {
+  ARTIFACT_LIMITS,
+  Artifact,
+  ArtifactEventData,
+  ArtifactId,
+  ArtifactList,
+  ArtifactState,
+} from "./artifacts.ts";
 export {
   AnswerAt,
   AnswerResult,
@@ -341,4 +356,9 @@ export const v1Schemas = {
   AnswerResult,
   AttentionAnswerAccepted,
   AttentionEventData,
+  ArtifactId,
+  ArtifactState,
+  Artifact,
+  ArtifactList,
+  ArtifactEventData,
 };

@@ -5,6 +5,7 @@ import { ErrorCodes, type Health, type Meta, type Snapshot } from "@agent-hub/co
 import fastifyStatic from "@fastify/static";
 import fastifyWebsocket from "@fastify/websocket";
 import Fastify, { type FastifyInstance } from "fastify";
+import type { ArtifactService } from "../domain/artifacts.ts";
 import type { AttentionDomain } from "../domain/attention/domain.ts";
 import type { ConversationService } from "../domain/conversation.ts";
 import type { ConversationHub } from "../domain/conversation-hub.ts";
@@ -14,6 +15,7 @@ import type { Roster } from "../domain/roster.ts";
 import type { EventBus } from "../events/bus.ts";
 import type { Logger } from "../log.ts";
 import type { Db } from "../store/db.ts";
+import { registerArtifactRoutes } from "./artifact-routes.ts";
 import { registerAttentionCommands } from "./attention-commands.ts";
 import { registerAttentionRoutes } from "./attention-routes.ts";
 import type { AuthState } from "./auth/state.ts";
@@ -71,6 +73,8 @@ export interface ApiContext {
   steer: SteerContext;
   /** Attention requests (E03): snapshot field, routes and `attention.answer`. */
   attention: AttentionDomain;
+  /** Shared artifacts (E02 story 6): the index, content and mentioned-file routes. */
+  artifacts: ArtifactService;
 }
 
 /** Files that must be revalidated on every load so a new build is picked up. */
@@ -148,6 +152,7 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   registerMetricsRoute(app, ctx);
   registerAttentionRoutes(app, ctx);
   registerAttentionCommands(app, ctx);
+  registerArtifactRoutes(app, ctx);
   registerEventsSocket(app, ctx);
 
   const webDist = ctx.webDist ?? DEFAULT_WEB_DIST;

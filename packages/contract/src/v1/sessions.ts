@@ -73,6 +73,8 @@ export const Session = z.object({
   warning: z.string().nullable(),
   /** Open attention requests of the session (E03); `session.updated` fires when it changes. */
   attentionCount: z.number().int().min(0),
+  /** Artifacts the session shared (E02 story 6); `session.updated` fires when it changes. */
+  artifactCount: z.number().int().min(0),
   /**
    * A mark on the session, not a request (AD-58): `turn_error` (open enum, see `SessionAlert`)
    * or null; cleared at the next turn start. `session.updated` fires when it changes.

@@ -28,7 +28,7 @@ import {
   stopCore,
   waitForMeta,
 } from "../../core/test/support/core-process.ts";
-import type { InstallContext } from "../src/install/context.ts";
+import { defaultInstallContext, type InstallContext, REPO_ROOT } from "../src/install/context.ts";
 import { isAgentHubGroup, readEvents } from "../src/install/settings-block.ts";
 import { run } from "../src/main.ts";
 import {
@@ -38,6 +38,7 @@ import {
   freeInstallOffset,
   modeOf,
   readCalls,
+  readClaudeCalls,
   type TempHome,
   testContext,
   tree,
@@ -46,6 +47,7 @@ import {
 
 const sha = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
 const uid = process.getuid?.() ?? 0;
+const RULE = "mcp__agent-hub__share_artifact";
 
 describe("agent-hub install and uninstall", { timeout: 120_000 }, () => {
   let t: TempHome;
@@ -127,9 +129,14 @@ describe("agent-hub install and uninstall", { timeout: 120_000 }, () => {
     expect(text).toContain(`launchctl bootout gui/${uid}/local.agent-hub.core`);
     expect(text).toContain(`launchctl bootstrap gui/${uid} ${t.plist}`);
     expect(text).toContain(`${t.link} -> ${ctx.cliBin}`);
+    expect(text).toContain(`allow rule ${RULE} in permissions.allow (add)`);
+    expect(text).toContain(
+      `mcp add --scope user agent-hub -- ${process.execPath} ${t.mcpShareMain} (add)`,
+    );
     expect(text).toContain("nothing changed");
     expect(tree(t.root)).toEqual(before);
     expect(readCalls(t)).toEqual([]);
+    expect(readClaudeCalls(t)).toEqual(["mcp get agent-hub"]);
   });
 
   it("criterion 1: on a TTY it asks y/N, and 'n' changes nothing (exit 1)", async () => {
@@ -177,9 +184,18 @@ describe("agent-hub install and uninstall", { timeout: 120_000 }, () => {
             sockets.add(socket);
             socket.on("error", () => {});
           });
-          await new Promise<void>((resolve) =>
-            server.listen({ port: BASE_API + offset, host: "127.0.0.1" }, resolve),
-          );
+          // Another test of the same run may have taken the port since `beforeEach` picked it
+          // (shared `AGENT_HUB_TEST_PORT_OFFSETS` range): pick again then.
+          for (let attempt = 0; ; attempt += 1) {
+            const bound = await new Promise<boolean>((resolve) => {
+              server.once("error", () => resolve(false));
+              server.listen({ port: BASE_API + offset, host: "127.0.0.1" }, () => resolve(true));
+            });
+            if (bound) break;
+            if (attempt >= 5) throw new Error("no free port for the ports case");
+            offset = await freeInstallOffset(1600, 1649);
+            ctx = testContext(t, offset);
+          }
           return () =>
             new Promise<void>((resolve) => {
               for (const socket of sockets) socket.destroy();
@@ -246,9 +262,14 @@ describe("agent-hub install and uninstall", { timeout: 120_000 }, () => {
     const settings = settingsJson();
     expect(modeOf(t.settings)).toBe(0o644);
     expect(Object.keys(settings)).toEqual(Object.keys(foreign));
-    for (const key of ["model", "permissions", "statusLine"]) {
+    for (const key of ["model", "statusLine"]) {
       expect(settings[key]).toEqual(foreign[key]);
     }
+    // E02 story 6: the share tool's allow rule appended once, the rest of permissions kept.
+    expect(settings.permissions).toEqual({
+      ...foreign.permissions,
+      allow: [...foreign.permissions.allow, RULE],
+    });
     for (const [event, groups] of Object.entries(foreign.hooks as Record<string, unknown[]>)) {
       expect(settings.hooks[event]?.slice(0, groups.length)).toEqual(groups);
     }
@@ -282,6 +303,9 @@ describe("agent-hub install and uninstall", { timeout: 120_000 }, () => {
       events,
       plistPath: t.plist,
       label: "local.agent-hub.core",
+      mcpServerAdded: true,
+      allowRuleAdded: true,
+      claudeBin: t.claude,
     });
     expect(Number.isNaN(Date.parse(String(m.installedAt)))).toBe(false);
     const backup = String(m.backupPath);
@@ -358,6 +382,158 @@ describe("agent-hub install and uninstall", { timeout: 120_000 }, () => {
     expect(readCalls(t).at(-1)).toBe(`bootout gui/${uid}/local.agent-hub.core`);
   });
 
+  it("criterion 8: install adds the MCP server and allow rule once; a repeat changes nothing; uninstall removes both", async () => {
+    writeSettings(FOREIGN_SETTINGS);
+    const first = await installWithCore();
+    expect(first.text).toContain("MCP server: agent-hub added at user scope");
+    const add = `mcp add --scope user agent-hub -- ${process.execPath} ${t.mcpShareMain}`;
+    expect(readClaudeCalls(t)).toEqual(["mcp get agent-hub", add]);
+    expect(
+      (settingsJson().permissions as { allow: string[] }).allow.filter((r) => r === RULE),
+    ).toHaveLength(1);
+    expect(manifest()).toMatchObject({ mcpServerAdded: true, allowRuleAdded: true });
+    const settingsAfter = readFileSync(t.settings);
+
+    const again = await cli(["install", "--yes"]);
+    expect(again.code, again.text).toBe(0);
+    expect(again.text).toContain("already registered");
+    expect(readClaudeCalls(t)).toEqual(["mcp get agent-hub", add, "mcp get agent-hub"]);
+    expect(readFileSync(t.settings).equals(settingsAfter)).toBe(true);
+    expect(manifest()).toMatchObject({ mcpServerAdded: true, allowRuleAdded: true });
+
+    await stopHubCore();
+    const removed = await cli(["uninstall", "--yes"]);
+    expect(removed.code, removed.text).toBe(0);
+    expect(removed.text).toContain("MCP server: agent-hub removed");
+    expect(readClaudeCalls(t).at(-1)).toBe("mcp remove --scope user agent-hub");
+    expect(existsSync(t.mcpState)).toBe(false);
+    expect(readFileSync(t.settings, "utf8")).toBe(FOREIGN_SETTINGS);
+    // Claude Code's own config is never written by the installer.
+    expect(existsSync(join(t.home, ".claude.json"))).toBe(false);
+  });
+
+  it("criterion 8: an allow rule the user already had is not added twice and stays after uninstall", async () => {
+    const own = JSON.parse(FOREIGN_SETTINGS);
+    own.permissions.allow.push(RULE);
+    const text = `${JSON.stringify(own, null, 4)}\n`;
+    writeSettings(text);
+    const { text: plan } = await cli(["install", "--dry-run"]);
+    expect(plan).toContain(`allow rule ${RULE} in permissions.allow (keep: already there)`);
+    await installWithCore();
+    expect((settingsJson().permissions as { allow: string[] }).allow).toEqual([
+      "Bash(git status)",
+      RULE,
+    ]);
+    expect(manifest()).toMatchObject({ allowRuleAdded: false, mcpServerAdded: true });
+
+    // A foreign edit forces the semantic path: the user's rule still stays.
+    const edited = settingsJson() as Record<string, unknown>;
+    edited.theme = "dark";
+    writeFileSync(t.settings, `${JSON.stringify(edited, null, 2)}\n`);
+    await stopHubCore();
+    const removed = await cli(["uninstall", "--yes"]);
+    expect(removed.code, removed.text).toBe(0);
+    expect(removed.text).toContain("restored semantically");
+    expect(settingsJson()).toEqual({ ...own, theme: "dark" });
+  });
+
+  it("criterion 8: the semantic restore strips the rule install added, and empty containers", async () => {
+    writeSettings('{"model": "opus"}');
+    await installWithCore();
+    expect(settingsJson().permissions).toEqual({ allow: [RULE] });
+    const edited = settingsJson() as Record<string, unknown>;
+    edited.theme = "dark";
+    writeFileSync(t.settings, `${JSON.stringify(edited, null, 2)}\n`);
+    await stopHubCore();
+    const removed = await cli(["uninstall", "--yes"]);
+    expect(removed.code, removed.text).toBe(0);
+    expect(removed.text).toContain("restored semantically");
+    expect(settingsJson()).toEqual({ model: "opus", theme: "dark" });
+  });
+
+  it("criterion 8: a re-install after a foreign edit keeps the rule ours; uninstall strips it", async () => {
+    writeSettings('{"model": "opus"}');
+    await installWithCore();
+    const edited = settingsJson() as Record<string, unknown>;
+    edited.theme = "dark";
+    writeFileSync(t.settings, `${JSON.stringify(edited, null, 2)}\n`);
+    const again = await cli(["install", "--yes"]);
+    expect(again.code, again.text).toBe(0);
+    expect(manifest()).toMatchObject({ allowRuleAdded: true });
+    await stopHubCore();
+    const removed = await cli(["uninstall", "--yes"]);
+    expect(removed.code, removed.text).toBe(0);
+    expect(settingsJson()).toEqual({ model: "opus", theme: "dark" });
+  });
+
+  it("criterion 8: a foreign agent-hub MCP server fails preflight and nothing changes", async () => {
+    writeSettings(FOREIGN_SETTINGS);
+    writeFileSync(t.mcpState, "agent-hub:\n  Command: /usr/local/bin/other-server\n");
+    const before = tree(t.root);
+    const { code, text } = await cli(["install", "--yes"]);
+    expect(code).toBe(1);
+    expect(text).toContain('preflight check "mcpServer" failed');
+    expect(text).toContain("nothing changed");
+    expect(tree(t.root)).toEqual(before);
+    expect(readClaudeCalls(t)).toEqual(["mcp get agent-hub"]);
+    expect(readCalls(t)).toEqual([]);
+  });
+
+  it("criterion 8: a missing built share server fails preflight", async () => {
+    const before = tree(t.root);
+    const missing = join(t.root, "missing-mcp-share.js");
+    const io = fakeIo();
+    const code = await run(["install", "--yes"], io.io, { ...ctx, mcpShareMain: missing });
+    expect(code).toBe(1);
+    expect(io.text()).toContain('preflight check "mcpShare" failed');
+    expect(tree(t.root)).toEqual(before);
+  });
+
+  it("criterion 8: a failing mcp add exits 1 naming the step", async () => {
+    writeSettings("{}");
+    writeFileSync(t.mcpAddFails, "");
+    const { code, text } = await cli(["install", "--yes"]);
+    expect(code).toBe(1);
+    expect(text).toContain("failed at MCP server: claude mcp add exited 1: add failed");
+    expect(manifest()).toMatchObject({ mcpServerAdded: false, allowRuleAdded: true });
+    expect(readCalls(t)).toEqual([]);
+  });
+
+  it("criterion 8: uninstall goes on when mcp remove fails, and skips it when install added nothing", async () => {
+    writeSettings("{}");
+    await installWithCore();
+    await stopHubCore();
+    rmSync(t.mcpState);
+    const removed = await cli(["uninstall", "--yes"]);
+    expect(removed.code, removed.text).toBe(0);
+    expect(removed.text).toContain("claude mcp remove --scope user agent-hub exited 1");
+    expect(removed.text).toContain("agent-hub is uninstalled.");
+    expect(readFileSync(t.settings, "utf8")).toBe("{}");
+
+    // An old manifest (no flags) removes nothing it did not add.
+    writeConfig(t);
+    writeSettings("{}");
+    await installWithCore();
+    await stopHubCore();
+    const path = join(t.stateDir, "install-manifest.json");
+    const old = manifest();
+    delete old.mcpServerAdded;
+    delete old.allowRuleAdded;
+    delete old.claudeBin;
+    writeFileSync(path, `${JSON.stringify(old, null, 2)}\n`);
+    const calls = readClaudeCalls(t).length;
+    const again = await cli(["uninstall", "--yes"]);
+    expect(again.code, again.text).toBe(0);
+    expect(again.text).toContain("MCP server: not added by install: leave");
+    expect(readClaudeCalls(t)).toHaveLength(calls);
+  });
+
+  it("registers this checkout's built share server", () => {
+    expect(defaultInstallContext().mcpShareMain).toBe(
+      join(REPO_ROOT, "packages", "mcp-share", "dist", "main.js"),
+    );
+  });
+
   it("criterion 7: --keep-data keeps hub.db and backup/, the rest of the state dir goes", async () => {
     writeSettings("{}");
     await installWithCore();
@@ -403,7 +579,10 @@ describe("agent-hub install and uninstall", { timeout: 120_000 }, () => {
     const { code, text } = await cli(["uninstall", "--yes"]);
     expect(code, text).toBe(0);
     expect(text).toContain("restored semantically");
-    expect(settingsJson()).toEqual(JSON.parse(FOREIGN_SETTINGS));
+    // Without the manifest nothing says install added the allow rule: it stays (E02 story 6).
+    const expected = JSON.parse(FOREIGN_SETTINGS);
+    expected.permissions.allow.push(RULE);
+    expect(settingsJson()).toEqual(expected);
     expect(existsSync(t.plist)).toBe(false);
     expect(existsSync(t.link)).toBe(false);
     expect(existsSync(t.stateDir)).toBe(false);

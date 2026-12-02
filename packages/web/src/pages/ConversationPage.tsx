@@ -7,8 +7,9 @@ import { events, useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { Markdown } from "../components/Markdown.tsx";
 import { sessionLabel } from "../components/SessionRow.tsx";
-import { linkTo, sessionPath, subagentPath } from "../router.ts";
+import { linkTo, sessionFilePath, sessionPath, subagentPath } from "../router.ts";
 import { type ConversationState, ConversationStore } from "../state/conversation.ts";
+import { ArtifactsPanel } from "./ArtifactPage.tsx";
 
 /** What a failed conversation read means to the user; the core's code is always shown. */
 export function conversationFailureText(error: unknown): string {
@@ -95,7 +96,13 @@ export function ConversationItemView({
             <ul className="file-paths">
               {item.tool.filePaths.map((path) => (
                 <li key={path} className="path">
-                  {path}
+                  {/* Opened through the confined /file route, in the artifact viewer. */}
+                  <a
+                    href={sessionFilePath(sessionId, path)}
+                    onClick={linkTo(sessionFilePath(sessionId, path))}
+                  >
+                    {path}
+                  </a>
                 </li>
               ))}
             </ul>
@@ -411,6 +418,7 @@ export function ConversationPanel({
         loadingEarlier={state.loadingEarlier}
         onLoadEarlier={() => void store.loadEarlier()}
       />
+      {agentId === null && <ArtifactsPanel sessionId={sessionId} />}
       {agentId === null && rosterSession && (
         <SteerControls
           session={rosterSession}

@@ -526,6 +526,7 @@ describe("roster: rows A2/A3 for host sessions (AD-58)", () => {
       alert: "turn_error",
       alertAt: new Date(h.clock.wall).toISOString(),
       attentionCount: 0,
+      artifactCount: 0,
     });
   });
 

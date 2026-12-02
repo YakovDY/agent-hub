@@ -1,7 +1,12 @@
 /**
  * `agent-hub install [--dry-run] [--yes] [--rotate-token]` (story 1.6; R4, R8; AD-28), run by
- * the user: preflight → plan → confirm → state dir → settings → plist → launchctl → meta wait.
- * Output and files hold paths, event names and hashes only.
+ * the user: preflight → plan → confirm → state dir → settings → MCP server → plist →
+ * launchctl → meta wait. Output and files hold paths, event names and hashes only.
+ *
+ * E02 story 6 (R7, AD-47): the settings edit also adds the share tool's allow rule (same
+ * backed-up atomic write as the hook block), and the user-scope MCP server `agent-hub` is
+ * added through `claude mcp add --scope user` when `claude mcp get` shows it absent; the
+ * manifest records what was added so uninstall removes only that.
  */
 import { randomBytes } from "node:crypto";
 import {
@@ -33,12 +38,16 @@ import {
   waitForMeta,
 } from "../install/launchd.ts";
 import { type InstallManifest, readManifest, sha256 } from "../install/manifest.ts";
+import { type McpState, mcpAdd, mcpAddArgs, SHARE_ALLOW_RULE } from "../install/mcp.ts";
 import { buildPlist } from "../install/plist.ts";
 import { linkPointsTo, preflight } from "../install/preflight.ts";
 import {
+  applyAllowRule,
   applyBlock,
   type EventEntry,
   formatSettings,
+  hasAllowRule,
+  hasBlock,
   isJsonObject,
   readEvents,
   stripBlock,
@@ -104,6 +113,7 @@ function planText(
   config: InstallConfig,
   events: readonly EventEntry[],
   flags: InstallFlags,
+  mcp: McpState | null,
 ): string {
   const settings = currentSettings(paths);
   const existingGroups = settings ? stripBlock(settings, paths.shim, { dropEmptied: false }) : null;
@@ -129,7 +139,15 @@ function planText(
       : []),
     `  add one agent-hub hook group per event: ${events.map((e) => e.event).join(", ")}`,
     `  hook command: ${paths.shim} <Event> <maxTimeSec> ${paths.stateDir}`,
+    `  allow rule ${SHARE_ALLOW_RULE} in permissions.allow (${
+      settings && hasAllowRule(settings, SHARE_ALLOW_RULE) ? "keep: already there" : "add"
+    })`,
     "  every other key and hook stays unchanged",
+    "",
+    `MCP server (user scope): ${config.claudeBin ?? "claude"} ${mcpAddArgs(ctx).join(" ")} (${
+      mcp === "ours" ? "keep: already registered" : "add"
+    })`,
+    "  claude writes its own config; the installer never edits ~/.claude.json",
     "",
     "Files:",
     `  ${paths.stateDir}/ (0700) with bin/, logs/, backup/`,
@@ -223,11 +241,12 @@ function backupName(ctx: InstallContext, paths: InstallPaths): string {
   return path;
 }
 
-/** Step: settings edit with backup, then the manifest. */
+/** Step: settings edit (hook block and allow rule) with backup, then the manifest. */
 function installSettings(
   ctx: InstallContext,
   paths: InstallPaths,
   events: readonly EventEntry[],
+  mcp: { claudeBin: string | null; state: McpState | null },
 ): InstallManifest {
   let claudeDirCreated = false;
   if (!existsSync(paths.claudeDir) && !isLink(paths.claudeDir)) {
@@ -237,6 +256,9 @@ function installSettings(
   const backupPath = backupName(ctx, paths);
   let wroteBackup = false;
   let post: Buffer = Buffer.alloc(0);
+  let ruleAdded = false;
+  // Our install still in place before this edit: the hook block and the rule both there.
+  let ourRuleInPlace = false;
   let outcome: ReturnType<typeof editAtomically>;
   try {
     outcome = editAtomically(paths.settings, (before) => {
@@ -251,7 +273,12 @@ function installSettings(
         wroteBackup = false;
       }
       if (!isJsonObject(parsed)) throw new Error(`${paths.settings} must hold a JSON object`);
-      post = formatSettings(applyBlock(parsed, events, paths.shim, paths.stateDir).settings);
+      ourRuleInPlace = hasBlock(parsed, paths.shim) && hasAllowRule(parsed, SHARE_ALLOW_RULE);
+      const withBlock = applyBlock(parsed, events, paths.shim, paths.stateDir).settings;
+      // The share tool's allow rule rides in the same backed-up atomic write (AD-47).
+      const withRule = applyAllowRule(withBlock, SHARE_ALLOW_RULE);
+      ruleAdded = withRule.added;
+      post = formatSettings(withRule.settings);
       return { write: post };
     });
   } catch (error) {
@@ -272,14 +299,26 @@ function installSettings(
     events: events.map((e) => e.event),
     plistPath: paths.plist,
     label: LAUNCHD_LABEL,
+    mcpServerAdded: false,
+    allowRuleAdded: ruleAdded,
+    claudeBin: mcp.claudeBin,
   };
-  // A re-install over our own last write keeps pointing at the first pre-install bytes.
+  // A re-install over our own last write keeps pointing at the first pre-install bytes, and
+  // keeps what the first install added.
   const previous = readManifest(paths.manifest);
-  if (previous && preSha256 !== null && previous.postSha256 === preSha256) {
+  const carried = previous !== null && preSha256 !== null && previous.postSha256 === preSha256;
+  if (previous && carried) {
     manifest.preSha256 = previous.preSha256;
     manifest.backupPath = previous.backupPath;
     manifest.settingsWasAbsent = previous.settingsWasAbsent;
     manifest.claudeDirCreated = previous.claudeDirCreated;
+  }
+  // The rule our earlier install added stays ours while that install is still in place, even
+  // when settings.json changed since our last write (else uninstall would leave it behind).
+  if (previous?.allowRuleAdded && (carried || ourRuleInPlace)) manifest.allowRuleAdded = true;
+  // The MCP server lives outside settings.json: also kept while `mcp get` still shows ours.
+  if (previous?.mcpServerAdded && (carried || mcp.state === "ours")) {
+    manifest.mcpServerAdded = true;
   }
   writeFileAtomic(paths.manifest, `${JSON.stringify(manifest, null, 2)}\n`, 0o600);
   return manifest;
@@ -311,7 +350,7 @@ export async function installCommand(
   const events = readEvents(ctx.eventsPath);
 
   // 2. Plan, 3. confirm.
-  io.out(planText(ctx, paths, config, events, flags));
+  io.out(planText(ctx, paths, config, events, flags, result.mcp));
   if (flags.dryRun) {
     io.out("Dry run: nothing changed.\n");
     return Exit.ok;
@@ -325,11 +364,31 @@ export async function installCommand(
 
     // 5. Settings + backup + manifest.
     step = "settings";
-    const manifest = installSettings(ctx, paths, events);
+    const manifest = installSettings(ctx, paths, events, {
+      claudeBin: config.claudeBin,
+      state: result.mcp,
+    });
     io.out(
       `Settings: ${paths.settings} now holds ${manifest.events.length} agent-hub hook group(s)` +
+        ` and the ${SHARE_ALLOW_RULE} allow rule` +
         `${manifest.backupPath ? `; backup ${manifest.backupPath}` : ""}.\n`,
     );
+
+    // 5b. The user-scope MCP server, through the CLI (never by editing ~/.claude.json).
+    step = "MCP server";
+    if (result.mcp === "ours") {
+      io.out("MCP server: agent-hub is already registered for this checkout.\n");
+    } else {
+      const added = await mcpAdd(ctx, claudeBin);
+      if (!added.ok) {
+        throw new Error(
+          `claude mcp add exited ${added.code}${added.stderr ? `: ${added.stderr}` : ""}`,
+        );
+      }
+      manifest.mcpServerAdded = true;
+      writeFileAtomic(paths.manifest, `${JSON.stringify(manifest, null, 2)}\n`, 0o600);
+      io.out(`MCP server: agent-hub added at user scope (${ctx.mcpShareMain}).\n`);
+    }
 
     // 6. LaunchAgent.
     step = "LaunchAgent";

@@ -37,8 +37,9 @@ import { buildCensus } from "./api/census.ts";
 import { buildApi } from "./api/server.ts";
 import { type Config, ConfigError, loadConfig } from "./config.ts";
 import { readCoreInfo } from "./core-info.ts";
+import { ArtifactService } from "./domain/artifacts.ts";
 import { AttentionDomain } from "./domain/attention/domain.ts";
-import { ConversationService } from "./domain/conversation.ts";
+import { ConversationService, SessionNotFound } from "./domain/conversation.ts";
 import { ConversationHub } from "./domain/conversation-hub.ts";
 import { ProjectHistory } from "./domain/history.ts";
 import { FLUSH_INTERVAL_MS, Metrics } from "./domain/metrics/index.ts";
@@ -272,6 +273,22 @@ async function boot(): Promise<Running> {
   let poller: AgentsPoller | null = null;
   // Live conversation reads (AD-38), created with the API below; admitted hooks nudge it.
   let conversationHub: ConversationHub | null = null;
+  // Shared artifacts (AD-45): admitted `PostToolUse` hooks of the share tool record a share.
+  // `/file` locates sessions through the conversation service, created with the API below.
+  let locateSession: ConversationService["locate"] | null = null;
+  const artifacts = new ArtifactService({
+    db,
+    bus,
+    log,
+    roster,
+    projectRoot: (projectId) => getProject(db, projectId)?.rootPath ?? null,
+    locate: (sessionId) => {
+      if (locateSession === null) return Promise.reject(new SessionNotFound());
+      return locateSession(sessionId);
+    },
+    maxBytes: config.artifactMaxBytes,
+  });
+  roster.setArtifactCounter((sessionId) => artifacts.count(sessionId));
   // Hook field census: fed by the sink, read by doctor's census route.
   const hookCensus = new HookCensus(db, log);
   const sink: RosterSink = {
@@ -296,6 +313,13 @@ async function boot(): Promise<Running> {
         if (admitted) {
           metrics.hookEvent();
           conversationHub?.notify(signal.meta.session_id, signal.meta.transcript_path ?? null);
+          if (signal.share) {
+            artifacts
+              .onHook(signal)
+              .catch((error: unknown) =>
+                log.error("artifact_share_failed", { code: errorCode(error) }),
+              );
+          }
         }
         return admitted;
       },
@@ -513,6 +537,7 @@ async function boot(): Promise<Running> {
     log,
   });
   conversationHub = hub;
+  locateSession = (sessionId) => conversation.locate(sessionId);
 
   // Step: interface API (built, not yet bound), then the admin socket, then the API port: a
   // caller that sees `/api/meta` answer can always reach `admin.sock`. Until the API binds, the
@@ -550,6 +575,7 @@ async function boot(): Promise<Running> {
       metrics,
       steer: { launcher, links },
       attention,
+      artifacts,
     });
   } catch (error) {
     log.error("api_bind_failed", { port: config.apiPort, code: errorCode(error) });

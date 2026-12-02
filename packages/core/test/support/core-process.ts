@@ -129,7 +129,10 @@ export function offsetRange(value = process.env.AGENT_HUB_TEST_PORT_OFFSETS): nu
  * `AGENT_HUB_TEST_PORT_OFFSETS` when set).
  */
 export async function freeOffset(): Promise<number> {
-  const range = offsetRange();
+  const all = offsetRange();
+  // The top fifth of the range belongs to the installer tests (`freeInstallOffset`).
+  const range =
+    all && all.length >= 10 ? all.slice(0, all.length - Math.ceil(all.length / 5)) : all;
   for (let attempt = 0; attempt < 50; attempt += 1) {
     const offset = range
       ? (range[Math.floor(Math.random() * range.length)] as number)

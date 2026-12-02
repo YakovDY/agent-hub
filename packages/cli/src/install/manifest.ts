@@ -18,6 +18,12 @@ export interface InstallManifest {
   events: string[];
   plistPath: string;
   label: string;
+  /** E02 story 6: install ran `claude mcp add --scope user agent-hub` (uninstall removes it). */
+  mcpServerAdded: boolean;
+  /** E02 story 6: install added the share tool's allow rule (uninstall strips it). */
+  allowRuleAdded: boolean;
+  /** The `claude` binary install used (uninstall runs `mcp remove` with it); null if none. */
+  claudeBin: string | null;
 }
 
 export function sha256(bytes: Buffer): string {
@@ -61,5 +67,9 @@ export function readManifest(path: string): InstallManifest | null {
     events: m.events.filter((e): e is string => typeof e === "string"),
     plistPath: m.plistPath,
     label: m.label,
+    // Manifests written before E02 story 6 lack these: nothing was added then.
+    mcpServerAdded: m.mcpServerAdded === true,
+    allowRuleAdded: m.allowRuleAdded === true,
+    claudeBin: typeof m.claudeBin === "string" && m.claudeBin.length > 0 ? m.claudeBin : null,
   };
 }

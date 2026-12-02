@@ -24,6 +24,11 @@ export interface InstallContext {
   repoRoot: string;
   /** The built core the LaunchAgent runs: `<repo>/packages/core/dist/main.js`. */
   coreMain: string;
+  /**
+   * The built share server registered as the user-scope MCP server `agent-hub` (E02 story 6):
+   * `<repo>/packages/mcp-share/dist/main.js`.
+   */
+  mcpShareMain: string;
   /** Target of the `~/.local/bin/agent-hub` link: `<repo>/packages/cli/bin/agent-hub`. */
   cliBin: string;
   /** Shim source copied to `<stateDir>/bin/agent-hub-hook`. */
@@ -52,6 +57,7 @@ export function defaultInstallContext(): InstallContext {
     uid: process.getuid?.() ?? 0,
     repoRoot: REPO_ROOT,
     coreMain: join(REPO_ROOT, "packages", "core", "dist", "main.js"),
+    mcpShareMain: join(REPO_ROOT, "packages", "mcp-share", "dist", "main.js"),
     cliBin: join(REPO_ROOT, "packages", "cli", "bin", "agent-hub"),
     shimSource: join(REPO_ROOT, "packages", "hook-shim", "agent-hub-hook"),
     eventsPath: join(REPO_ROOT, "packages", "hook-shim", "events.json"),

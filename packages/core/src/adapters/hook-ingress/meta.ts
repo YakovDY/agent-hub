@@ -74,6 +74,51 @@ export function parseHookMeta(body: Record<string, unknown>): HookMeta | null {
   return { ...kept, hook_event_name, session_id };
 }
 
+/** The hub's share tool (AD-45): the one tool whose input the ingress keeps parts of. */
+export const SHARE_TOOL_NAME = "mcp__agent-hub__share_artifact";
+
+/** Longest `tool_input` value kept for the share tool (longer values drop the share). */
+export const SHARE_FIELD_LIMITS = { path: 4096, title: 200, note: 2000 } as const;
+
+/** The share fields of one `share_artifact` call (AD-45): metadata, never file content. */
+export interface ShareFields {
+  toolUseId: string;
+  path: string;
+  title: string;
+  note: string | null;
+}
+
+/**
+ * The share fields of a payload: only for `PostToolUse` of `SHARE_TOOL_NAME`, with a
+ * `tool_use_id`, a non-empty string `tool_input.path` and `tool_input.title` within limits, and
+ * `tool_input.note` absent or a string within its limit; else null. Every other tool's input and
+ * every `tool_response` stay out (C9).
+ */
+export function shareFieldsOf(body: Record<string, unknown>): ShareFields | null {
+  if (body.hook_event_name !== "PostToolUse" || body.tool_name !== SHARE_TOOL_NAME) return null;
+  const toolUseId = body.tool_use_id;
+  if (
+    typeof toolUseId !== "string" ||
+    toolUseId.length === 0 ||
+    toolUseId.length > HOOK_META_LIMITS.tool_use_id
+  ) {
+    return null;
+  }
+  const input = body.tool_input;
+  if (input === null || typeof input !== "object" || Array.isArray(input)) return null;
+  const { path, title, note } = input as Record<string, unknown>;
+  if (typeof path !== "string" || path.length === 0 || path.length > SHARE_FIELD_LIMITS.path) {
+    return null;
+  }
+  if (typeof title !== "string" || title.length === 0 || title.length > SHARE_FIELD_LIMITS.title) {
+    return null;
+  }
+  if (note !== undefined && note !== null) {
+    if (typeof note !== "string" || note.length > SHARE_FIELD_LIMITS.note) return null;
+  }
+  return { toolUseId, path, title, note: typeof note === "string" ? note : null };
+}
+
 /** Census bounds: longer names and names beyond the count are ignored. */
 export const CENSUS_NAME_MAX = 64;
 export const CENSUS_FIELDS_MAX = 100;
@@ -97,17 +142,30 @@ export const RECORD_REDACTED_FIELDS: ReadonlySet<string> = new Set([
   "agent_transcript_path",
 ]);
 
+/** A record-mode payload value: a kept string, or the share tool's kept `tool_input`. */
+export type RecordedValue = string | Record<string, string>;
+
 /**
  * Dev record mode: the payload's top-level keys with whitelisted values kept and every other
- * value (and the `RECORD_REDACTED_FIELDS`) replaced by `"<redacted>"`.
+ * value (and the `RECORD_REDACTED_FIELDS`) replaced by `"<redacted>"`. For the share tool's
+ * `PostToolUse` only, `tool_input` keeps the share fields (`path`, `title`, `note`) the ingress
+ * keeps; its `tool_response` stays redacted.
  */
 export function redactPayload(
   body: Record<string, unknown>,
   meta: HookMeta,
-): Record<string, string> {
-  const out: Record<string, string> = {};
+  share: ShareFields | null = shareFieldsOf(body),
+): Record<string, RecordedValue> {
+  const out: Record<string, RecordedValue> = {};
   const kept = meta as Record<string, string | undefined>;
   for (const name of fieldNamesOf(body)) {
+    if (name === "tool_input" && share) {
+      out[name] =
+        share.note === null
+          ? { path: share.path, title: share.title }
+          : { path: share.path, title: share.title, note: share.note };
+      continue;
+    }
     const value = kept[name];
     const keep =
       value !== undefined && name in HOOK_META_LIMITS && !RECORD_REDACTED_FIELDS.has(name);

@@ -47,7 +47,8 @@ export interface RequestOptions<T> {
   timeoutMs?: number;
 }
 
-function toApiError(status: number, json: unknown): ApiError {
+/** An error answer (envelope or rejected command) as an `ApiError`. */
+export function toApiError(status: number, json: unknown): ApiError {
   const rejected = CommandRejected.safeParse(json);
   if (rejected.success) {
     const { error, commandId } = rejected.data;

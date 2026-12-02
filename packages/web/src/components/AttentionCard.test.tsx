@@ -55,6 +55,7 @@ function session(sessionId: string, projectId: string, title: string | null): Se
     steer: { message: true, interrupt: true, continue: false, stop: true, reason: null },
     warning: null,
     attentionCount: 1,
+    artifactCount: 0,
     alert: null,
     alertAt: null,
   };

@@ -523,6 +523,7 @@ describe("roster reducer: hook path", () => {
         alert: "turn_error",
         alertAt: new Date(at).toISOString(),
         attentionCount: 0,
+        artifactCount: 0,
       });
       expect(Session.parse(change?.session).alert).toBe("turn_error");
     });

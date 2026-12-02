@@ -47,6 +47,12 @@ export const ErrorCodes = {
   alreadyResolved: "already_resolved",
   notAnswerable: "not_answerable",
   invalidAnswers: "invalid_answers",
+  // E02 story 6 additions (artifacts.ts).
+  artifactNotFound: "artifact_not_found",
+  artifactMissing: "artifact_missing",
+  artifactTooLarge: "artifact_too_large",
+  fileNotFound: "file_not_found",
+  pathOutsideProject: "path_outside_project",
 } as const;
 export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];
 
