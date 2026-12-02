@@ -75,7 +75,20 @@ describe("requestJson", () => {
       status: 409,
       code: "command_id_reused",
       commandId: "cmd_01J9Z3K5V7X8Y9Z0A1B2C3D4E5",
+      details: undefined,
     });
+  });
+
+  it("keeps a rejection's details (launch_failed stage)", async () => {
+    stubFetch(
+      jsonResponse(502, {
+        commandId: "cmd_01J9Z3K5V7X8Y9Z0A1B2C3D4E5",
+        status: "rejected",
+        error: { code: "launch_failed", message: "No.", details: { stage: "init" } },
+      }),
+    );
+    const error = await requestJson("/x", { body: {}, schema: DevicesList }).catch((e) => e);
+    expect(error).toMatchObject({ code: "launch_failed", details: { stage: "init" } });
   });
 
   it("answers a non-JSON error with code unknown, and a failed fetch with NetworkError", async () => {

@@ -1,0 +1,559 @@
+/**
+ * One streaming Agent SDK `query()` and its state machine (AD-39, AD-44):
+ * starting → idle (`initializationResult`) → working (`turn started`: while idle, an SDK
+ * `system/init`, `assistant`, `user` or `stream_event` message) → waiting (a `canUseTool`
+ * request is pending) → idle on `result`
+ * (`turn ended` with its subtype). Permission requests stay pending without a timeout of their
+ * own until `permission.answer`, an interrupt or a stop closes them.
+ *
+ * The host never depends on the core (AD-2): with no core connected it keeps the agent
+ * running and its requests pending; `readyFrame()` replays them on the next connection.
+ */
+import { type ChildProcess, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import type {
+  AckFrame,
+  ExitReason,
+  HostCommandFrame,
+  HostSpec,
+  HostState,
+  HostToCoreFrame,
+  LastTurn,
+  PermissionAnswerFrame,
+  PermissionRequestFrame,
+  ReadyFrame,
+} from "@agent-hub/contract/host";
+import { HOST_PROTOCOL_VERSION, HOST_STOP_GRACE_MS, previewJson } from "@agent-hub/contract/host";
+import {
+  type CanUseTool,
+  type Options,
+  type PermissionResult,
+  type PermissionUpdate,
+  type Query,
+  query,
+  type SDKMessage,
+  type SDKUserMessage,
+  type SpawnedProcess,
+  type SpawnOptions,
+} from "@anthropic-ai/claude-agent-sdk";
+import type { HostLog } from "./log.ts";
+import { sdkEnv } from "./spec.ts";
+
+export const HOST_VERSION = "0.1.0";
+/** Closed request ids remembered for `already_closed` acks. */
+const CLOSED_IDS_MAX = 256;
+/** After SIGTERM, the CLI gets this long before the host gives up waiting. */
+const KILL_GRACE_MS = 2_000;
+/** `stop`: the CLI gets SIGTERM this long before the 10 s deadline … */
+const STOP_TERM_RESERVE_MS = 2_500;
+/** … and SIGKILL this long before it, leaving time to send `exiting` and close. */
+const STOP_KILL_RESERVE_MS = 500;
+
+/** The SDK input: user messages pushed by the core, closed by `stop`. */
+export class InputQueue implements AsyncIterable<SDKUserMessage> {
+  private readonly queue: SDKUserMessage[] = [];
+  private wake: (() => void) | null = null;
+  private closed = false;
+
+  push(message: SDKUserMessage): void {
+    this.queue.push(message);
+    this.wake?.();
+  }
+
+  close(): void {
+    this.closed = true;
+    this.wake?.();
+  }
+
+  get isClosed(): boolean {
+    return this.closed;
+  }
+
+  async *[Symbol.asyncIterator](): AsyncIterator<SDKUserMessage> {
+    for (;;) {
+      const next = this.queue.shift();
+      if (next !== undefined) {
+        yield next;
+      } else if (this.closed) {
+        return;
+      } else {
+        await new Promise<void>((resolve) => {
+          this.wake = resolve;
+        });
+        this.wake = null;
+      }
+    }
+  }
+}
+
+interface Pending {
+  frame: PermissionRequestFrame;
+  resolve: (result: PermissionResult) => void;
+}
+
+export interface SessionHostOptions {
+  spec: HostSpec;
+  log: HostLog;
+  /** Sends a frame to the connected core (dropped when none is connected). */
+  send: (frame: HostToCoreFrame) => void;
+  /** Called once when the host must exit: after `exiting` was sent. */
+  onFinish: (reason: ExitReason, code: number) => void;
+  now?: () => number;
+  /** The SDK's `query` (tests may wrap it). */
+  queryFn?: typeof query;
+  env?: Record<string, string | undefined>;
+}
+
+function iso(ms: number): string {
+  return new Date(ms).toISOString();
+}
+
+function errorName(error: unknown): string {
+  return error instanceof Error ? error.name : "unknown";
+}
+
+export class SessionHost {
+  state: HostState = "starting";
+  waitingFor: string | null = null;
+  claudePid: number | null = null;
+  lastTurn: LastTurn | null = null;
+  readonly startedAt: number;
+
+  private readonly options: SessionHostOptions;
+  private readonly spec: HostSpec;
+  private readonly log: HostLog;
+  private readonly now: () => number;
+  private readonly input = new InputQueue();
+  private readonly pending = new Map<string, Pending>();
+  private readonly closedIds = new Set<string>();
+  private q: Query | null = null;
+  private child: ChildProcess | null = null;
+  private childExited = false;
+  private stderrBytes = 0;
+  private stopping = false;
+  private finished = false;
+  private consumer: Promise<void> | null = null;
+
+  constructor(options: SessionHostOptions) {
+    this.options = options;
+    this.spec = options.spec;
+    this.log = options.log;
+    this.now = options.now ?? Date.now;
+    this.startedAt = this.now();
+  }
+
+  /** Starts the query; the CLI is spawned at once. */
+  start(): void {
+    const { spec } = this;
+    const sdkOptions: Options = {
+      cwd: spec.cwd,
+      sessionId: spec.mode === "launch" ? spec.sessionId : undefined,
+      settingSources: ["user", "project", "local"],
+      systemPrompt: { type: "preset", preset: "claude_code" },
+      pathToClaudeCodeExecutable: spec.claudeBin,
+      canUseTool: this.canUseTool,
+      env: sdkEnv(this.options.env ?? process.env),
+      spawnClaudeCodeProcess: (spawnOptions) => this.spawnCli(spawnOptions),
+      stderr: (data) => {
+        this.stderrBytes += data.length;
+      },
+    };
+    if (spec.mode === "continue") sdkOptions.resume = spec.sessionId;
+    if (spec.permissionMode !== undefined) sdkOptions.permissionMode = spec.permissionMode;
+    // The SDK passes bypass to the CLI only with this explicit opt-in (the core allowed it:
+    // config `allowBypassLaunch`).
+    if (spec.permissionMode === "bypassPermissions")
+      sdkOptions.allowDangerouslySkipPermissions = true;
+    if (spec.model !== undefined) sdkOptions.model = spec.model;
+    if (spec.title !== undefined && spec.mode === "launch") sdkOptions.title = spec.title;
+    if (spec.coreDev && spec.devMcpServers !== undefined) {
+      sdkOptions.mcpServers = spec.devMcpServers as Options["mcpServers"];
+    }
+    const run = this.options.queryFn ?? query;
+    const q = run({ prompt: this.input, options: sdkOptions });
+    this.q = q;
+    q.initializationResult().then(
+      () => {
+        if (this.state === "starting" && !this.finished) {
+          this.log.info("sdk_initialized", { claudePid: this.claudePid });
+          this.setState("idle", null);
+        }
+      },
+      (error: unknown) => {
+        this.log.warn("sdk_init_failed", { name: errorName(error) });
+      },
+    );
+    this.consumer = this.consume(q);
+  }
+
+  /** The `ready` frame for a new core connection. */
+  readyFrame(): ReadyFrame {
+    const { spec } = this;
+    return {
+      t: "ready",
+      v: HOST_PROTOCOL_VERSION,
+      hostVersion: HOST_VERSION,
+      sessionId: spec.sessionId,
+      pid: process.pid,
+      claudePid: this.claudePid,
+      projectRoot: spec.projectRoot,
+      cwd: spec.cwd,
+      origin: spec.mode,
+      startedAt: iso(this.startedAt),
+      state: this.state,
+      waitingFor: this.waitingFor,
+      permissionMode: spec.permissionMode ?? null,
+      model: spec.model ?? null,
+      pending: [...this.pending.values()].map((entry) => entry.frame),
+      lastTurn: this.lastTurn,
+    };
+  }
+
+  /** Runs one core command; resolves with its ack. */
+  async handle(frame: HostCommandFrame): Promise<AckFrame> {
+    switch (frame.t) {
+      case "message":
+        return this.message(frame.id, frame.text);
+      case "interrupt":
+        return this.interrupt(frame.id);
+      case "permission.answer":
+        return this.answer(frame);
+      case "set_permission_mode":
+        return this.setPermissionMode(frame.id, frame.mode);
+      case "stop":
+        return this.stop(frame.id, frame.interrupt);
+    }
+  }
+
+  // --- commands -------------------------------------------------------------------------
+
+  private message(id: string, text: string): AckFrame {
+    if (this.stopping || this.finished || this.input.isClosed)
+      return ack(id, false, "not_accepting");
+    const uuid = randomUUID();
+    this.input.push({
+      type: "user",
+      message: { role: "user", content: text },
+      parent_tool_use_id: null,
+      uuid,
+    } as SDKUserMessage);
+    this.log.info("message_pushed", { id });
+    return ack(id, true, null, { uuid });
+  }
+
+  private async interrupt(id: string): Promise<AckFrame> {
+    if (this.state !== "working" && this.state !== "waiting")
+      return ack(id, false, "not_accepting");
+    const q = this.q;
+    if (q === null) return ack(id, false, "not_accepting");
+    try {
+      const pending = q.interrupt();
+      this.closeAll("interrupted", "core");
+      await pending;
+      this.log.info("interrupted", { id });
+      return ack(id, true, null);
+    } catch (error) {
+      this.log.warn("interrupt_failed", { id, name: errorName(error) });
+      return ack(id, false, "sdk_error");
+    }
+  }
+
+  private answer(frame: PermissionAnswerFrame): AckFrame {
+    const entry = this.pending.get(frame.requestId);
+    if (!entry) {
+      return ack(
+        frame.id,
+        false,
+        this.closedIds.has(frame.requestId) ? "already_closed" : "no_such_request",
+      );
+    }
+    let result: PermissionResult;
+    if (frame.behavior === "allow") {
+      result = {
+        behavior: "allow",
+        updatedInput: frame.updatedInput ?? entry.frame.input,
+        ...(frame.updatedPermissions
+          ? { updatedPermissions: frame.updatedPermissions as PermissionUpdate[] }
+          : {}),
+      };
+    } else {
+      result = {
+        behavior: "deny",
+        message: frame.message ?? "Denied in agent-hub.",
+        ...(frame.interrupt ? { interrupt: true } : {}),
+      };
+    }
+    this.close(frame.requestId, "answered", "core", result);
+    return ack(frame.id, true, null);
+  }
+
+  private async setPermissionMode(id: string, mode: string): Promise<AckFrame> {
+    const q = this.q;
+    if (q === null || this.stopping) return ack(id, false, "not_accepting");
+    try {
+      await q.setPermissionMode(mode as Parameters<Query["setPermissionMode"]>[0]);
+      return ack(id, true, null);
+    } catch (error) {
+      this.log.warn("set_permission_mode_failed", { id, name: errorName(error) });
+      return ack(id, false, "sdk_error");
+    }
+  }
+
+  private stop(id: string, interrupt: boolean): AckFrame {
+    if (!this.stopping && !this.finished) void this.runStop(interrupt);
+    return ack(id, true, null);
+  }
+
+  /**
+   * Ends the input stream (after an interrupt when asked and a turn runs) and exits with
+   * `stop_command`, all within one 10 s deadline from the command (AD-39): the interrupt and
+   * the SDK's close come out of it, the CLI gets SIGTERM 2.5 s before the deadline and SIGKILL
+   * 0.5 s before it if still alive.
+   */
+  private async runStop(interrupt: boolean): Promise<void> {
+    this.stopping = true;
+    const deadline = this.now() + HOST_STOP_GRACE_MS;
+    const left = (reserve: number) => Math.max(0, deadline - reserve - this.now());
+    this.log.info("stopping", { interrupt });
+    const q = this.q;
+    if (interrupt && q !== null && (this.state === "working" || this.state === "waiting")) {
+      const pending = q.interrupt().catch(() => undefined);
+      this.closeAll("interrupted", "core");
+      await withTimeout(pending, Math.min(KILL_GRACE_MS, left(STOP_TERM_RESERVE_MS)));
+    }
+    this.closeAll("cancelled", "core");
+    this.input.close();
+    const closed = await withTimeout(
+      this.consumer ?? Promise.resolve(),
+      left(STOP_TERM_RESERVE_MS),
+    );
+    if (!closed) await this.killCli(left(STOP_KILL_RESERVE_MS));
+    this.finish("stop_command", 0);
+  }
+
+  /** SIGTERM to the CLI, SIGKILL if it is still alive after `graceMs`. */
+  async killCli(graceMs = KILL_GRACE_MS): Promise<void> {
+    const child = this.child;
+    if (child === null || this.childExited) return;
+    const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+    try {
+      child.kill("SIGTERM");
+    } catch {
+      return;
+    }
+    if (await withTimeout(exited, graceMs)) return;
+    this.log.warn("cli_killed", {});
+    try {
+      child.kill("SIGKILL");
+    } catch {
+      return;
+    }
+    await withTimeout(exited, 200);
+  }
+
+  // --- SDK side ---------------------------------------------------------------------------
+
+  private spawnCli(options: SpawnOptions): SpawnedProcess {
+    const child = spawn(options.command, options.args, {
+      cwd: options.cwd ?? this.spec.cwd,
+      // The SDK built this env from the already clean one plus what the CLI needs.
+      env: options.env as NodeJS.ProcessEnv,
+      stdio: ["pipe", "pipe", "pipe"],
+      signal: options.signal,
+    });
+    this.child = child;
+    this.claudePid = child.pid ?? null;
+    child.stderr?.on("data", (chunk: Buffer) => {
+      this.stderrBytes += chunk.length;
+    });
+    child.on("error", (error) => {
+      this.log.warn("cli_error", { name: errorName(error) });
+    });
+    child.once("exit", (code, signal) => {
+      this.childExited = true;
+      this.log.info("cli_exit", { code, signal, stderrBytes: this.stderrBytes });
+    });
+    this.log.info("cli_spawned", { claudePid: this.claudePid });
+    return child as unknown as SpawnedProcess;
+  }
+
+  private readonly canUseTool: CanUseTool = (toolName, input, options) => {
+    if (this.stopping || this.finished) {
+      return Promise.resolve({ behavior: "deny", message: "The session host is stopping." });
+    }
+    const requestId = options.requestId ?? randomUUID();
+    const frame: PermissionRequestFrame = {
+      t: "permission.request",
+      requestId,
+      toolUseId: options.toolUseID,
+      toolName,
+      agentId: options.agentID ?? null,
+      inputPreview: previewJson(input),
+      input,
+      suggestions: options.suggestions ?? null,
+      decisionReason: options.decisionReason ?? null,
+      at: iso(this.now()),
+    };
+    return new Promise<PermissionResult>((resolve) => {
+      this.pending.set(requestId, { frame, resolve });
+      options.signal.addEventListener(
+        "abort",
+        () =>
+          this.close(requestId, "cancelled", "signal", {
+            behavior: "deny",
+            message: "Cancelled.",
+          }),
+        { once: true },
+      );
+      this.log.info("permission_request", {
+        requestId,
+        toolUseId: options.toolUseID,
+        toolName,
+        pending: this.pending.size,
+      });
+      this.options.send(frame);
+      this.setState("waiting", toolName === "AskUserQuestion" ? "question" : "permission_prompt");
+    });
+  };
+
+  private async consume(q: Query): Promise<void> {
+    try {
+      for await (const message of q) this.onMessage(message);
+      this.log.info("sdk_stream_ended", { stopping: this.stopping });
+      if (!this.stopping) this.finish("agent_ended", 0);
+    } catch (error) {
+      this.log.warn("sdk_stream_failed", {
+        name: errorName(error),
+        cliExited: this.childExited,
+        stopping: this.stopping,
+      });
+      if (this.stopping) return;
+      // Give the CLI's exit event a moment to land so the reason is right.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      await this.killCli();
+      this.finish(this.childExited ? "claude_exit" : "sdk_error", 1);
+    }
+  }
+
+  private onMessage(message: SDKMessage): void {
+    if (this.state === "idle" && startsTurn(message)) {
+      const at = this.now();
+      this.lastTurn = { startedAt: iso(at), endedAt: null, resultSubtype: null };
+      this.log.info("turn_started", {});
+      this.options.send({
+        t: "turn",
+        phase: "started",
+        at: iso(at),
+        resultSubtype: null,
+        isError: null,
+        numTurns: null,
+      });
+      this.setState("working", null);
+    }
+    if (message.type === "result") {
+      const at = this.now();
+      this.closeAll("cancelled", "signal");
+      if (this.lastTurn !== null) {
+        this.lastTurn = { ...this.lastTurn, endedAt: iso(at), resultSubtype: message.subtype };
+      }
+      this.log.info("turn_ended", { resultSubtype: message.subtype, isError: message.is_error });
+      this.options.send({
+        t: "turn",
+        phase: "ended",
+        at: iso(at),
+        resultSubtype: message.subtype,
+        isError: message.is_error,
+        numTurns: message.num_turns,
+      });
+      this.setState("idle", null);
+    }
+  }
+
+  // --- state ------------------------------------------------------------------------------
+
+  private setState(state: HostState, waitingFor: string | null): void {
+    if (this.state === state && this.waitingFor === waitingFor) return;
+    this.state = state;
+    this.waitingFor = state === "waiting" ? waitingFor : null;
+    this.log.info("state", { state, waitingFor: this.waitingFor });
+    this.options.send({ t: "state", state, waitingFor: this.waitingFor, at: iso(this.now()) });
+  }
+
+  private close(
+    requestId: string,
+    reason: "answered" | "cancelled" | "interrupted",
+    by: "core" | "signal",
+    result: PermissionResult,
+  ): void {
+    const entry = this.pending.get(requestId);
+    if (!entry) return;
+    this.pending.delete(requestId);
+    this.closedIds.add(requestId);
+    if (this.closedIds.size > CLOSED_IDS_MAX) {
+      const oldest = this.closedIds.values().next();
+      if (!oldest.done) this.closedIds.delete(oldest.value);
+    }
+    entry.resolve(result);
+    this.log.info("permission_closed", { requestId, reason, by });
+    this.options.send({ t: "permission.closed", requestId, reason, by });
+    if (this.pending.size === 0 && this.state === "waiting") this.setState("working", null);
+  }
+
+  private closeAll(reason: "cancelled" | "interrupted", by: "core" | "signal"): void {
+    for (const requestId of [...this.pending.keys()]) {
+      this.close(requestId, reason, by, {
+        behavior: "deny",
+        message: reason === "interrupted" ? "Interrupted in agent-hub." : "Cancelled.",
+      });
+    }
+  }
+
+  private finish(reason: ExitReason, code: number): void {
+    if (this.finished) return;
+    this.finished = true;
+    this.closeAll("cancelled", "signal");
+    this.log.info("exiting", { reason, code });
+    this.options.send({ t: "exiting", reason, code, at: iso(this.now()) });
+    this.options.onFinish(reason, code);
+  }
+}
+
+/**
+ * Whether an SDK message, seen while idle, means a turn started: `system/init` (the CLI
+ * re-emits it at the start of every turn, spike e02-probe) or any `assistant`, `user` or
+ * `stream_event` message. Other system messages (state changes, hooks, titles) and
+ * lifecycle notes never do, so turns the CLI starts on its own show too, and nothing counts
+ * pushed messages.
+ */
+export function startsTurn(message: { type: string; subtype?: string }): boolean {
+  if (message.type === "system") return message.subtype === "init";
+  return message.type === "assistant" || message.type === "user" || message.type === "stream_event";
+}
+
+function ack(
+  id: string,
+  ok: boolean,
+  code: AckFrame["code"],
+  detail: Record<string, unknown> | null = null,
+): AckFrame {
+  return { t: "ack", id, ok, code: ok ? null : code, detail };
+}
+
+/** Resolves true when `promise` settles within `ms`, false otherwise. */
+async function withTimeout(promise: Promise<unknown>, ms: number): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), ms);
+  });
+  try {
+    return await Promise.race([
+      promise.then(
+        () => true,
+        () => true,
+      ),
+      timeout,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}

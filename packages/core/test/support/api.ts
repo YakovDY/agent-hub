@@ -1,9 +1,12 @@
 /** Builds the interface API on a temp store for `inject` and listened-server tests. */
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Meta } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
+import { Launcher, type LauncherOptions } from "../../src/actuators/launcher.ts";
+import { HostLinks } from "../../src/adapters/host-link/link.ts";
+import { ensureHostToken } from "../../src/adapters/host-link/token.ts";
 import { createSdkConversationReader } from "../../src/adapters/transcript/index.ts";
 import { AuthState } from "../../src/api/auth/state.ts";
 import type { WsTimings } from "../../src/api/events-socket.ts";
@@ -18,6 +21,7 @@ import type { Signal } from "../../src/domain/signals.ts";
 import { EventBus } from "../../src/events/bus.ts";
 import { createLogger, type Logger } from "../../src/log.ts";
 import { type Db, openStore } from "../../src/store/db.ts";
+import { endHost } from "../../src/store/hosts.ts";
 import { getProject, listProjects } from "../../src/store/projects.ts";
 import { projectSessionCwds } from "../../src/store/sessions.ts";
 import { type Http, injectHttp } from "./device-client.ts";
@@ -62,6 +66,10 @@ export interface TestApi {
   /** Metrics on the test store (freshness from the bus, waits from the sink). */
   metrics: Metrics;
   port: () => number;
+  /** Session hosts: links, launcher and a short home under /tmp (socket paths ≤103 bytes). */
+  links: HostLinks;
+  launcher: Launcher;
+  hostHome: { dir: string; hosts: string; hostToken: string; logs: string; token: string };
   close(): Promise<void>;
 }
 
@@ -80,6 +88,12 @@ export interface TestApiOptions {
   historyMs?: number;
   /** Conversation hub timings and hooks (defaults: the core's). */
   conversation?: Partial<Omit<ConversationHubOptions, "service" | "reader">>;
+  /** Launcher config (defaults: the core's, `claudeBin` = `/bin/sh`). */
+  launcher?: Partial<LauncherOptions["config"]>;
+  /** `hostCommandTimeoutMs` of the links (default 5000). */
+  hostCommandTimeoutMs?: number;
+  /** Env the launcher cleans for hosts (default: process.env). */
+  hostEnv?: NodeJS.ProcessEnv;
 }
 
 /** `Snapshot.core` the test API reports. */
@@ -156,6 +170,44 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     watchFile: () => ({ closed: false, close() {} }),
     ...options.conversation,
   });
+  const hostDir = realpathSync(mkdtempSync("/tmp/ah-s-"));
+  const hostHome = {
+    dir: hostDir,
+    hosts: join(hostDir, "hosts"),
+    hostToken: join(hostDir, "host.token"),
+    logs: join(hostDir, "logs"),
+    token: "",
+  };
+  mkdirSync(hostHome.hosts, { recursive: true, mode: 0o700 });
+  mkdirSync(hostHome.logs, { recursive: true });
+  hostHome.token = ensureHostToken(hostHome.hostToken);
+  const links = new HostLinks({
+    token: hostHome.token,
+    coreEpoch: TEST_EPOCH,
+    commandTimeoutMs: options.hostCommandTimeoutMs ?? 5000,
+    log: capture,
+    onSignal: (signal) => applyAndCommit(sink, signal),
+    onActivity: (sessionId) => conversationHub.notify(sessionId),
+    onEnded: (sessionId, reason, at) => endHost(db, sessionId, at, reason),
+  });
+  const launcher = new Launcher({
+    db,
+    roster,
+    links,
+    log: capture,
+    config: {
+      claudeBin: "/bin/sh",
+      maxHosts: 12,
+      launchTimeoutMs: 20_000,
+      allowBypassLaunch: false,
+      hostIdleStopMin: 60,
+      ...options.launcher,
+    },
+    paths: { hosts: hostHome.hosts, hostToken: hostHome.hostToken, logs: hostHome.logs },
+    coreDev: false,
+    onSignal: (signal) => applyAndCommit(sink, signal),
+    ...(options.hostEnv ? { env: options.hostEnv } : {}),
+  });
   let port = FAKE_API_PORT;
   const app = await buildApi({
     meta: () => META,
@@ -182,6 +234,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     conversation,
     conversationHub,
     metrics,
+    steer: { launcher, links },
   });
   if (options.listen) {
     await app.listen({ port: 0, host: "127.0.0.1" });
@@ -210,7 +263,12 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     conversationHub,
     metrics,
     port: () => port,
+    links,
+    launcher,
+    hostHome,
     async close() {
+      links.closeAll();
+      rmSync(hostDir, { recursive: true, force: true });
       conversationHub.stop();
       auth.sockets.closeAll(1001, "test end");
       await app.close();

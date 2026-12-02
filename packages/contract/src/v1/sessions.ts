@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Time } from "./common.ts";
+import { SteerCapabilities } from "./steer.ts";
 
 export const SessionState = z.enum(["working", "waiting", "idle", "asleep", "ended"]);
 export type SessionState = z.infer<typeof SessionState>;
@@ -19,8 +20,8 @@ export type ActivityKind = z.infer<typeof ActivityKind>;
 export const Origin = z.enum(["plugin", "cli", "background", "hub", "unknown"]);
 export type Origin = z.infer<typeof Origin>;
 
-/** Who holds the session's terminal. E02 adds `host`. */
-export const Holder = z.enum(["plugin", "none"]);
+/** Who holds the session's terminal: the IDE plugin, a hub session host (E02), or nothing. */
+export const Holder = z.enum(["plugin", "host", "none"]);
 export type Holder = z.infer<typeof Holder>;
 
 export const EndReason = z.enum(["clear", "resume", "logout", "prompt_input_exit", "other"]);
@@ -60,6 +61,10 @@ export const Session = z.object({
   startedAt: Time.nullable(),
   lastActivityAt: Time,
   endReason: EndReason.nullable(),
+  /** What the router can do for this session right now (AD-40); clients enable controls only from it. */
+  steer: SteerCapabilities,
+  /** `continued_in_hub`, `second_writer` (open enum), or null; always null until E02 story 4. */
+  warning: z.string().nullable(),
 });
 export type Session = z.infer<typeof Session>;
 

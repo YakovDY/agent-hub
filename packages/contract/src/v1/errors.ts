@@ -34,6 +34,14 @@ export const ErrorCodes = {
   // E02 additions (steer.ts).
   transcriptUnavailable: "transcript_unavailable",
   subagentNotFound: "subagent_not_found",
+  sessionNotLive: "session_not_live",
+  sessionNotWorking: "session_not_working",
+  channelBusy: "channel_busy",
+  channelFailed: "channel_failed",
+  unsupported: "unsupported",
+  launchFailed: "launch_failed",
+  hostLimitReached: "host_limit_reached",
+  notHubHeld: "not_hub_held",
 } as const;
 export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];
 

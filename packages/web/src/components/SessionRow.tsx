@@ -74,6 +74,15 @@ const ORIGIN_LABEL: Record<Origin, string> = {
   unknown: "unknown origin",
 };
 
+/** The row's glyph: the hub glyph while a hub session host holds it, else the origin's. */
+export function sessionGlyph(session: Pick<Session, "holder" | "origin">): {
+  glyph: string;
+  label: string;
+} {
+  if (session.holder === "host") return { glyph: ORIGIN_GLYPH.hub, label: "held by the hub" };
+  return { glyph: ORIGIN_GLYPH[session.origin], label: ORIGIN_LABEL[session.origin] };
+}
+
 /** Current time, re-read every `intervalMs` (the "since" column ticks every 15 s). */
 export function useNow(intervalMs = 15_000): number {
   const [now, setNow] = useState(() => Date.now());
@@ -110,6 +119,7 @@ export function SessionRow({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const removable = onRemove !== undefined && canRemove(session.state);
+  const glyph = sessionGlyph(session);
 
   async function remove() {
     if (!onRemove) return;
@@ -171,13 +181,8 @@ export function SessionRow({
           Remove
         </button>
       )}
-      <span
-        className="origin"
-        role="img"
-        title={ORIGIN_LABEL[session.origin]}
-        aria-label={ORIGIN_LABEL[session.origin]}
-      >
-        {ORIGIN_GLYPH[session.origin]}
+      <span className="origin" role="img" title={glyph.label} aria-label={glyph.label}>
+        {glyph.glyph}
       </span>
     </li>
   );

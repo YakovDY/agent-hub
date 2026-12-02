@@ -258,6 +258,7 @@ paths:
         "200": { $ref: "#/components/responses/CommandAccepted" }   # result: {}
         "404": { $ref: "#/components/responses/CommandRejected" }   # session_not_found
         "409": { $ref: "#/components/responses/CommandRejected" }   # not_hub_held, command_id_reused
+        "502": { $ref: "#/components/responses/CommandRejected" }   # channel_failed (the host is unreachable or failed the stop; E02 story 2)
 
 components:
   securitySchemes:

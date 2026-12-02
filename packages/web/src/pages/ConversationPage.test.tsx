@@ -229,6 +229,14 @@ describe("conversation panel", () => {
       startedAt: T,
       lastActivityAt: T,
       endReason: null,
+      steer: {
+        message: false,
+        interrupt: false,
+        continue: false,
+        stop: false,
+        reason: "terminal_session",
+      },
+      warning: null,
     };
     const row = renderToStaticMarkup(
       <SessionRow session={session} color="#E5484D" now={Date.parse(T)} selected />,

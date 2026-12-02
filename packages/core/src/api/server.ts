@@ -15,6 +15,7 @@ import type { Logger } from "../log.ts";
 import type { Db } from "../store/db.ts";
 import type { AuthState } from "./auth/state.ts";
 import { registerAuthRoutes } from "./auth-routes.ts";
+import { BODY_LIMIT_BYTES, bodyLimitOf } from "./body-limits.ts";
 import { registerDeviceCommands } from "./commands.ts";
 import { registerConversationRoutes } from "./conversation-routes.ts";
 import { registerDeviceRoutes } from "./devices-routes.ts";
@@ -26,9 +27,9 @@ import { registerMetricsRoute } from "./metrics-route.ts";
 import { registerProjectCommands } from "./project-commands.ts";
 import { registerSessionCommands } from "./session-commands.ts";
 import { registerSnapshotRoute } from "./snapshot-route.ts";
+import { registerSteerCommands, type SteerContext } from "./steer-commands.ts";
 
-/** Request bodies above this are refused with 400 `bad_request` (arch-epic Limits). */
-export const BODY_LIMIT_BYTES = 64 * 1024;
+export { BODY_LIMIT_BYTES } from "./body-limits.ts";
 
 /** `packages/web/dist/`, from both `src/api/` and `dist/api/`. */
 export const DEFAULT_WEB_DIST = fileURLToPath(new URL("../../../web/dist/", import.meta.url));
@@ -63,6 +64,8 @@ export interface ApiContext {
   conversationHub: ConversationHub;
   /** OKR metrics: the weekly read, and censoring a removed project's waits. */
   metrics: Metrics;
+  /** Launcher and host links behind the E02 steer commands (launch, message, interrupt, stop). */
+  steer: SteerContext;
 }
 
 /** Files that must be revalidated on every load so a new build is picked up. */
@@ -120,8 +123,9 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   // A declared length is refused before any routing, for every method and path.
   app.addHook("onRequest", async (request) => {
     const declared = Number(request.headers["content-length"] ?? 0);
-    if (declared > BODY_LIMIT_BYTES) {
-      throw new ApiError(400, ErrorCodes.badRequest, "Request body exceeds 64 KiB.");
+    const limit = bodyLimitOf(request.url);
+    if (declared > limit) {
+      throw new ApiError(400, ErrorCodes.badRequest, `Request body exceeds ${limit / 1024} KiB.`);
     }
   });
 
@@ -133,6 +137,7 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   registerSnapshotRoute(app, ctx);
   registerProjectCommands(app, ctx);
   registerSessionCommands(app, ctx);
+  registerSteerCommands(app, ctx, ctx.steer);
   registerHistoryRoute(app, ctx);
   registerConversationRoutes(app, ctx);
   registerMetricsRoute(app, ctx);
