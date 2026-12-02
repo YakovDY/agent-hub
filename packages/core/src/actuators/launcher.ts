@@ -141,8 +141,16 @@ export interface LaunchInput {
   model?: string | undefined;
 }
 
+/** The pending answer entry of an accepted launch; the caller commits or aborts it (AD-46). */
+export interface LaunchAnswer {
+  pending: PendingAnswer;
+  kind: "launch" | "continue";
+  sdkUuid: string | null;
+  projectId: string;
+}
+
 export type LaunchOutcome =
-  | { ok: true; sessionId: string; firstUuid: string | null }
+  | { ok: true; sessionId: string; firstUuid: string | null; answer?: LaunchAnswer }
   | { ok: false; status: number; code: string; message: string; details?: Record<string, unknown> };
 
 export interface ContinueInput {
@@ -430,17 +438,11 @@ export class Launcher {
     try {
       await this.run(sessionId, plan);
       log.info(`${kind}_accepted`, { sessionId, projectId, ms: Date.now() - started });
-      const { answers } = this.options;
-      if (plan.pending && answers) {
-        answers.commit(plan.pending, {
-          kind,
-          channel: "host",
-          sdkUuid: plan.firstUuid ?? null,
-          projectId,
-          at: answers.now(),
-        });
-      }
-      return { ok: true, sessionId, firstUuid: plan.firstUuid ?? null };
+      const firstUuid = plan.firstUuid ?? null;
+      const answer: LaunchAnswer | undefined = plan.pending
+        ? { pending: plan.pending, kind, sdkUuid: firstUuid, projectId }
+        : undefined;
+      return { ok: true, sessionId, firstUuid, ...(answer ? { answer } : {}) };
     } catch (error) {
       // A launch that failed records nothing: the pending hash goes (AD-46).
       if (plan.pending) this.options.answers?.abort(plan.pending);

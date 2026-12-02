@@ -10,21 +10,25 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import {
+  ConversationFrame,
   ConversationPage,
   ProjectsRegisterAccepted,
   SessionsContinueAccepted,
   SessionsLaunchAccepted,
   WeeklyMetrics,
 } from "@agent-hub/contract";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentRow } from "../../src/adapters/agents-poller/row.ts";
+import { buildHookIngress } from "../../src/adapters/hook-ingress/ingress.ts";
 import type { HookMeta } from "../../src/adapters/hook-ingress/meta.ts";
 import type { RegistryFs } from "../../src/adapters/swttch/registry.ts";
 import type { HistoryEntry } from "../../src/adapters/transcript/index.ts";
+import { createLogger } from "../../src/log.ts";
 import { createTestApi, pairedDevice, type TestApi } from "../support/api.ts";
 import { type DeviceClient, newCommandId } from "../support/device-client.ts";
 import { createSandbox, type Sandbox } from "../support/sandbox.ts";
 import { userMessage } from "../support/transcript.ts";
+import { authed } from "../support/ws.ts";
 
 const FAKE_HOST = fileURLToPath(new URL("../support/fake-host.mjs", import.meta.url));
 const PLUGIN_SESSION = "5f0c2a8e-3b1d-4c6e-9a7f-2d4b8e1c0a93";
@@ -105,6 +109,8 @@ async function setup(): Promise<Ctx> {
   const route = new FakeRoute();
   await route.listen();
   const api = await createTestApi({
+    listen: true,
+    conversation: { debounceMs: 20 },
     homeDir: sandbox.dir("home"),
     swttch: { fs, dir: DIR, isAlive: () => true },
     launcher: { sessionHostEntry: FAKE_HOST, launchTimeoutMs: 5000 },
@@ -188,6 +194,37 @@ function prompt(ctx: Ctx, sessionId: string, text: string, pid: number | null = 
     at: { wall: Date.now(), mono: performance.now() },
     promptSha256: sha(text),
   });
+}
+
+/** A `UserPromptSubmit` through the real hook ingress (hashing included), applied like the core. */
+async function ingressPrompt(ctx: Ctx, sessionId: string, text: string): Promise<void> {
+  const token = "dGVzdHRva2VudGVzdHRva2VudGVzdHRva2VudGVzdHQ";
+  const app = buildHookIngress({
+    token,
+    onHook: (signal) => ctx.api.apply(signal).some((change) => change.kind === "hookSeen"),
+    log: createLogger({ dir: null }),
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/hook/v1/UserPromptSubmit",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+        "x-agent-hub-pid": String(PID),
+      },
+      payload: JSON.stringify({
+        hook_event_name: "UserPromptSubmit",
+        session_id: sessionId,
+        cwd: ctx.root,
+        prompt: text,
+      }),
+    });
+    expect(response.statusCode).toBe(204);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  } finally {
+    await app.close();
+  }
 }
 
 describe("answers: hub sends on a host session", { timeout: 30_000 }, () => {
@@ -286,6 +323,70 @@ describe("answers: hub sends on a host session", { timeout: 30_000 }, () => {
     }
   });
 
+  it("reads a host session's hub message back as hub, on the page and in the stream", async () => {
+    const ctx = await setup();
+    const launched = await ctx.client.command("sessions.launch", {
+      commandId: newCommandId(),
+      projectId: ctx.projectId,
+      prompt: "hello",
+    });
+    const { sessionId } = SessionsLaunchAccepted.parse(launched.body).result;
+    await until("idle", () => ctx.api.roster.wireSession(sessionId)?.state === "idle");
+    // The fake host acks every message with this uuid (the SDK's own message uuid).
+    const ackUuid = "00000000-0000-4000-8000-000000000000";
+    ctx.api.conversationSdk.set(
+      sessionId,
+      [
+        userMessage(sessionId, "launch text as the SDK saw it", { uuid: ackUuid }),
+        userMessage(sessionId, "typed elsewhere"),
+      ],
+      [],
+    );
+    const page = await ctx.client.http({
+      method: "GET",
+      url: `/api/v1/sessions/${sessionId}/conversation`,
+      token: ctx.client.token ?? undefined,
+    });
+    expect(page.status).toBe(200);
+    const parsed = ConversationPage.parse(page.body);
+    expect(parsed.items.map((item) => item.origin)).toEqual(["hub", "elsewhere"]);
+
+    const { socket } = await authed(ctx.api, ctx.client.token ?? "");
+    socket.ws.send(JSON.stringify({ op: "subscribe", sessionId, after: parsed.headItemId }));
+    await socket.next((f) => (f as { op?: string }).op === "subscription");
+    const text = "streamed hub message";
+    const sent = await ctx.client.command("sessions.sendMessage", {
+      commandId: newCommandId(),
+      sessionId,
+      text,
+    });
+    expect(sent.status).toBe(200);
+    ctx.api.conversationSdk.append(sessionId, userMessage(sessionId, text));
+    ctx.api.conversationHub.notify(sessionId);
+    const frame = ConversationFrame.parse(
+      await socket.next((f) => (f as { op?: string }).op === "conversation"),
+    );
+    expect(frame.items.map((item) => item.origin)).toEqual(["hub"]);
+    socket.ws.close();
+  });
+
+  it("records nothing when the launch is rejected after the host started (no wire session)", async () => {
+    const ctx = await setup();
+    vi.spyOn(ctx.api.roster, "wireSession").mockReturnValue(null);
+    const launched = await ctx.client.command("sessions.launch", {
+      commandId: newCommandId(),
+      projectId: ctx.projectId,
+      prompt: "doomed launch",
+    });
+    expect(launched.status).toBe(502);
+    expect(ctx.api.db.prepare("SELECT count(*) AS n FROM hub_messages").get()).toEqual({ n: 0 });
+    expect(
+      ctx.api.db
+        .prepare("SELECT count(*) AS n FROM metric_events WHERE name LIKE 'answer.%'")
+        .get(),
+    ).toEqual({ n: 0 });
+  });
+
   it("records nothing for a failed send", async () => {
     const ctx = await setup();
     const launched = await ctx.client.command("sessions.launch", {
@@ -350,7 +451,16 @@ describe("answers: plugin and PhpStorm sessions", { timeout: 30_000 }, () => {
     });
 
     // The plugin's UserPromptSubmit of that text, and a prompt typed in PhpStorm elsewhere.
-    prompt(ctx, PLUGIN_SESSION, text);
+    await ingressPrompt(ctx, PLUGIN_SESSION, text);
+    await until(
+      "matched",
+      () =>
+        (
+          ctx.api.db.prepare("SELECT matched_at FROM hub_messages").get() as {
+            matched_at: number | null;
+          }
+        ).matched_at !== null,
+    );
     const typed = "typed in the IDE, not the hub";
     prompt(ctx, PHPSTORM_SESSION, typed, 7777);
 

@@ -230,6 +230,31 @@ describe("roster sink: metrics (origins and waits)", () => {
       )
       .all();
 
+  it("a prompt hook of a session the roster does not know counts no answer", () => {
+    sink.roster = new Roster({
+      roots: () => [{ projectId: "prj_A", rootPath: "/w/a" }],
+      isAlive: () => false,
+      hookGraceMs: 1000,
+      rosterWindowMs: 48 * 3_600_000,
+      membership: new Membership({ realpath: (path) => path }),
+    });
+    const meta = { hook_event_name: "UserPromptSubmit", session_id: S1, cwd: "/w/a" };
+    const changes = applyAndCommit(sink, {
+      kind: "hook",
+      event: "UserPromptSubmit",
+      meta,
+      fields: Object.keys(meta),
+      pid: 4242,
+      at: { wall: T0, mono: 1000 },
+      promptSha256: "a".repeat(64),
+    });
+    expect(changes.some((c) => c.kind === "hookSeen")).toBe(true);
+    expect(sink.roster.entry(S1)).toBeUndefined();
+    expect(
+      db.prepare("SELECT count(*) AS n FROM metric_events WHERE name LIKE 'answer.%'").get(),
+    ).toEqual({ n: 0 });
+  });
+
   it("hook changes count from the ingress receive time", () => {
     hook("SessionStart", 0);
     expect(samples.map((s) => [s.eventType, s.source, s.leftAt - s.sourceAt])).toEqual([
