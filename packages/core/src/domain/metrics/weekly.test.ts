@@ -103,6 +103,48 @@ describe("readWeekly", () => {
         summary: { cpuSelfPctMaxHour: 0, cpuTotalPctMaxHour: 0, rssMaxBytes: 0 },
       },
       reconciles: [],
+      answers: {
+        hub: 0,
+        elsewhere: 0,
+        hubSharePct: null,
+        byKind: [
+          { kind: "message", hub: 0, elsewhere: 0 },
+          { kind: "interrupt", hub: 0, elsewhere: 0 },
+          { kind: "launch", hub: 0, elsewhere: 0 },
+          { kind: "continue", hub: 0, elsewhere: 0 },
+        ],
+      },
+    });
+  });
+
+  it("counts answer rows of the week by kind and origin", () => {
+    const row = db.prepare(
+      "INSERT INTO metric_events (name, session_id, started_at, ended_at, origin, detail, censored) VALUES (?, 's', ?, ?, ?, 'host', 0)",
+    );
+    for (const [name, origin, atMs] of [
+      ["answer.message", "hub", MON + 1],
+      ["answer.message", "hub", MON + 2],
+      ["answer.message", "elsewhere", MON + 3],
+      ["answer.launch", "hub", MON + 4],
+      ["answer.interrupt", "hub", MON + 5],
+      ["answer.message", "hub", MON - 1],
+      ["answer.approval", "hub", MON + 6],
+    ] as const) {
+      row.run(name, atMs, atMs, origin);
+    }
+    const read = readWeekly(db, week);
+    expect(WeeklyMetrics.parse(read)).toEqual(read);
+    expect(read.answers).toEqual({
+      hub: 5,
+      elsewhere: 1,
+      hubSharePct: 83.3,
+      byKind: [
+        { kind: "message", hub: 2, elsewhere: 1 },
+        { kind: "interrupt", hub: 1, elsewhere: 0 },
+        { kind: "launch", hub: 1, elsewhere: 0 },
+        { kind: "continue", hub: 0, elsewhere: 0 },
+        { kind: "approval", hub: 1, elsewhere: 0 },
+      ],
     });
   });
 

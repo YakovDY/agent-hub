@@ -1,4 +1,4 @@
--- 0007-e04-subagents: E04 tracked subagents (arch-epic-subagent-watchdog, Data schema, AD-61,
+-- 0008-e04-subagents: E04 tracked subagents (arch-epic-subagent-watchdog, Data schema, AD-61,
 -- AD-62). Forward-only: never edit this file once shipped; append NNNN-<name>.sql instead.
 -- Numbered at merge: renumber if another branch added 0007 first.
 -- Metadata only (spine AD-18): ids, type, shape, states, times, the open tool's id, name and

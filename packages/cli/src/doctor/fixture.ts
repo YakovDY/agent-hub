@@ -9,12 +9,19 @@
  * - `capabilities.json` — a Swttch `capabilities` reply (`actions`, `version`);
  * - `subagent-meta.json` — `{files: [<one subagent meta.json object>, ...]}` (E04): the key names
  *   of each file;
- * - `versions.json` — `{claude?, swttch?}` overrides of the versions found above.
+ * - `versions.json` — `{claude?, swttch?}` overrides of the versions found above;
+ * - `conversation/session.json` — `{sdkVersion, messages, subagents}`: SDK message shapes.
  */
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { type AgentsRead, type HistoryInput, isStringArray, type SwttchInput } from "./checks.ts";
-import { agentsReadOf } from "./sources.ts";
+import {
+  type AgentsRead,
+  type ConversationRead,
+  type HistoryInput,
+  isStringArray,
+  type SwttchInput,
+} from "./checks.ts";
+import { agentsReadOf, conversationReadOf } from "./sources.ts";
 
 export const FIXTURE_FILES = [
   "hooks.json",
@@ -23,6 +30,7 @@ export const FIXTURE_FILES = [
   "capabilities.json",
   "subagent-meta.json",
   "versions.json",
+  "conversation/session.json",
 ] as const;
 
 /** The fixture dir is unusable: doctor itself cannot run (exit 2). */
@@ -46,6 +54,10 @@ export interface FixtureSources {
   swttch: SwttchInput | null;
   /** Key sets of the subagent `meta.json` files; null when `subagent-meta.json` is absent. */
   subagentMeta: string[][] | null;
+  /** Null when `conversation/session.json` is absent. */
+  conversation: ConversationRead | null;
+  /** The SDK version `conversation/session.json` was recorded with, if it says. */
+  sdkVersion: string | null;
 }
 
 type Json = Record<string, unknown>;
@@ -142,6 +154,7 @@ export function readFixture(dir: string): FixtureSources {
   const hooks = read("hooks.json");
   const agents = read("agents-json.json");
   const sessions = read("list-sessions.json");
+  const conversationRaw = read("conversation/session.json");
   const capabilities = objectOrAbsent("capabilities.json");
   const versions = objectOrAbsent("versions.json");
   const subagentMeta = read("subagent-meta.json");
@@ -165,5 +178,7 @@ export function readFixture(dir: string): FixtureSources {
     history: sessions === undefined ? null : historyOf(sessions),
     swttch: backend === null ? null : { health: null, backends: [backend] },
     subagentMeta: subagentMeta === undefined ? null : subagentMetaKeySetsOf(subagentMeta),
+    conversation: conversationRaw === undefined ? null : conversationReadOf(conversationRaw),
+    sdkVersion: isObject(conversationRaw) ? stringOrNull(conversationRaw.sdkVersion) : null,
   };
 }

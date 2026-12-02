@@ -11,9 +11,13 @@ import { join } from "node:path";
 import {
   agentsCensusCheck,
   agentsCheck,
+  conversationCensusCheck,
+  conversationSdkCheck,
   historyCheck,
   hookFieldsCheck,
+  hostProtocolCheck,
   installChecks,
+  sdkVersionCheck,
   skipped,
   subagentTraceCheck,
   swttchCheck,
@@ -29,6 +33,8 @@ import {
   readCensus,
   readEventFields,
   readInstallFacts,
+  readRecordedConversation,
+  readSdkVersion,
   readSupportedVersions,
 } from "../doctor/sources.ts";
 import {
@@ -79,6 +85,10 @@ async function fixtureReport(ctx: InstallContext, dir: string): Promise<DoctorRe
     swttchCheck(fixture.swttch),
     historyCheck(fixture.history),
     subagentTraceCheck(fixture.subagentMeta, "fixture"),
+    sdkVersionCheck(fixture.sdkVersion, supported.sdk, "fixture"),
+    conversationSdkCheck(fixture.conversation),
+    skipped("conversation.census", "fixture mode"),
+    skipped("host.protocol", "fixture mode"),
     ...installChecks("skip"),
   ];
   return buildReport("fixture", checks);
@@ -102,6 +112,7 @@ async function liveReport(ctx: InstallContext): Promise<DoctorReport> {
     readInstallFacts(ctx, paths, config, entries),
   ]);
 
+  const recorded = readRecordedConversation(ctx.fixturesDir, version);
   const checks: Check[] = [];
   if (census.ok) {
     const versions = census.census.swttch.backends
@@ -122,11 +133,20 @@ async function liveReport(ctx: InstallContext): Promise<DoctorReport> {
           Object.entries(census.census.hookFields).map(([event, fields]) => [event, [fields]]),
         ),
         events,
+        census.census.hookFieldSeen
+          ? { now: ctx.now().getTime(), times: census.census.hookFieldSeen }
+          : undefined,
       ),
     );
     checks.push(swttchCheck(census.census.swttch));
     checks.push(historyCheck(census.census.history));
     checks.push(subagentTraceCheck(census.census.subagentMetaKeys, "live"));
+    checks.push(sdkVersionCheck(readSdkVersion(ctx.sdkPackagePath), supported.sdk, "live"));
+    checks.push(
+      conversationSdkCheck(recorded, "no recorded conversation for this Claude Code version"),
+    );
+    checks.push(conversationCensusCheck(census.census.conversation?.unrecognized));
+    checks.push(hostProtocolCheck(census.census.hostProtocol));
   } else {
     const why = "core not reachable";
     checks.push(versionsCheck({ claude: version, swttch: null }, supported));
@@ -137,6 +157,12 @@ async function liveReport(ctx: InstallContext): Promise<DoctorReport> {
     checks.push(skipped("swttch.capabilities", why));
     checks.push(skipped("history.sdk", why));
     checks.push(skipped("subagents.trace", why));
+    checks.push(sdkVersionCheck(readSdkVersion(ctx.sdkPackagePath), supported.sdk, "live"));
+    checks.push(
+      conversationSdkCheck(recorded, "no recorded conversation for this Claude Code version"),
+    );
+    checks.push(skipped("conversation.census", why));
+    checks.push(skipped("host.protocol", why));
   }
   checks.push(...installChecks(install));
   return buildReport("live", checks);

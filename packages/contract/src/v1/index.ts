@@ -221,6 +221,8 @@ export {
 } from "./events.ts";
 export { Epoch, Meta } from "./meta.ts";
 export {
+  AnswersByKind,
+  AnswersMetrics,
   FreshnessRow,
   ISO_WEEK_PATTERN,
   LoadHour,
