@@ -1,11 +1,13 @@
-import type { SessionHistoryItem } from "@agent-hub/contract";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { MESSAGE_TEXT_MAX, type SessionHistoryItem } from "@agent-hub/contract";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { fetchHistory } from "../api/history.ts";
+import { continueSession } from "../api/sessions.ts";
 import { useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { relativeSince, useNow } from "../components/SessionRow.tsx";
-import { linkTo, sessionPath } from "../router.ts";
+import { linkTo, navigate, sessionPath } from "../router.ts";
+import { continueAndOpen, continueFailureText } from "./continueFailure.ts";
 
 const HISTORY_ROUTE = /^\/projects\/([^/]+)\/history\/?$/;
 
@@ -41,9 +43,68 @@ export function absoluteTime(iso: string): string {
 }
 
 /**
+ * "Continue" on a history item (E02 story 4): opens an inline text field; sending it posts
+ * `sessions.continue` with exactly that text (the caller navigates to the session on success).
+ * A refusal shows its text and the core's code.
+ */
+export function HistoryContinue({
+  item,
+  onContinue,
+}: {
+  item: SessionHistoryItem;
+  onContinue: (sessionId: string, text: string) => Promise<unknown>;
+}) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const label = item.title ?? item.sessionId.slice(0, 8);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy || text.trim().length === 0) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await onContinue(item.sessionId, text);
+      setText("");
+    } catch (failure) {
+      setError(continueFailureText(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <details className="history-continue">
+      <summary className="small" aria-label={`Continue ${label}`}>
+        Continue
+      </summary>
+      <form className="history-continue-form" onSubmit={(e) => void submit(e)}>
+        <input
+          type="text"
+          value={text}
+          maxLength={MESSAGE_TEXT_MAX}
+          placeholder="Your message to continue with…"
+          aria-label={`Message to continue ${label} with`}
+          onChange={(e) => setText(e.target.value)}
+        />
+        <button type="submit" disabled={busy || text.trim().length === 0}>
+          {busy ? "Continuing…" : "Continue"}
+        </button>
+      </form>
+      {error && (
+        <p className="error small" role="alert">
+          {error}
+        </p>
+      )}
+    </details>
+  );
+}
+
+/**
  * The history list as the core sent it: title (else short id), an "Open" link to its
- * conversation, relative cwd, last activity relative and absolute, state, a "removed" tag;
- * "load more" while there is a next page.
+ * conversation, "Continue" (when `onContinue` is given), relative cwd, last activity relative
+ * and absolute, state, a "removed" tag; "load more" while there is a next page.
  * Agent-supplied strings render as text only.
  */
 export function HistoryList({
@@ -52,12 +113,14 @@ export function HistoryList({
   hasMore,
   loading,
   onLoadMore,
+  onContinue,
 }: {
   items: readonly SessionHistoryItem[];
   now: number;
   hasMore: boolean;
   loading: boolean;
   onLoadMore: () => void;
+  onContinue?: (sessionId: string, text: string) => Promise<unknown>;
 }) {
   return (
     <>
@@ -78,6 +141,7 @@ export function HistoryList({
             >
               Open
             </a>
+            {onContinue && <HistoryContinue item={item} onContinue={onContinue} />}
             <span className="session-meta">
               <span className={`state-chip state-${item.state}`}>{item.state}</span>
               {item.removed && <span className="tag removed">removed</span>}{" "}
@@ -174,6 +238,12 @@ export function HistoryPage({ projectId }: { projectId: string }) {
         hasMore={state.nextCursor !== null}
         loading={state.loading}
         onLoadMore={() => void load(state.nextCursor)}
+        onContinue={(sessionId, text) =>
+          continueAndOpen(
+            () => session.authed((token) => continueSession(token, { sessionId, text })),
+            (id) => navigate(sessionPath(id)),
+          )
+        }
       />
     </section>
   );

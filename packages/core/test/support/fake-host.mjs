@@ -24,13 +24,21 @@
  * every pending one with `{interrupted, core}` (so does a stop with `interrupt` while the turn
  * runs), every exit closes the rest `{cancelled, core}` before `exiting` (as the real host),
  * and `ready.pending` lists the open ones.
+ *
+ * At start it writes `<logDir>/fake-<sessionId>.spec.json` = `{spec, cwd, pwd}` (its spec, working
+ * directory and `PWD`) so tests can check how the launcher started it.
  */
-import { appendFileSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 
 const input = readFileSync(0, "utf8");
 const spec = JSON.parse(input.split("\n")[0]);
+// What it was started with (E02 story 4 checks a continue's spec, cwd and PWD).
+writeFileSync(
+  join(spec.logDir, `fake-${spec.sessionId}.spec.json`),
+  JSON.stringify({ spec, cwd: process.cwd(), pwd: process.env.PWD ?? null }),
+);
 if (spec.model === "exit-at-once") process.exit(1);
 if (spec.model === "never-ready") {
   process.title = "fake-host-never-ready";
@@ -175,7 +183,10 @@ if (spec.model === "never-ready") {
               v: 1,
               hostVersion: "fake",
               sessionId: spec.sessionId,
-              pid: process.pid,
+              // `FAKE_HOST_READY_PID`: pose as another host holding the socket (E02 story 4).
+              pid: process.env.FAKE_HOST_READY_PID
+                ? Number(process.env.FAKE_HOST_READY_PID)
+                : process.pid,
               claudePid: null,
               projectRoot: spec.projectRoot,
               cwd: spec.model === "wrong-cwd" ? "/nonexistent/outside-every-root" : spec.cwd,
