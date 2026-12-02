@@ -43,6 +43,7 @@ function session(sessionId: string, extra: Partial<Session> = {}): Session {
       reason: "terminal_session",
     },
     warning: null,
+    attentionCount: 0,
     ...extra,
   };
 }

@@ -13,6 +13,8 @@ export const RETENTION = {
   loadSamplesMs: 90 * DAY,
   freshnessMs: 400 * DAY,
   metricEventsMs: 400 * DAY,
+  /** `attention_requests` rows, kept with the metrics (E03 AD-59). */
+  attentionMs: 400 * DAY,
   dailyBackupsKept: 7,
   logsMs: 14 * DAY,
   launchdLogMaxBytes: 10 * 1024 * 1024,
@@ -36,6 +38,8 @@ export interface RetentionOptions {
 
 export interface RetentionResult {
   deleted: Record<string, number>;
+  /** Non-open `attention_requests` rows whose `detail_json` was still set (AD-18). */
+  attentionDetailsCleared: number;
   backupWritten: string | null;
   backupsRemoved: number;
   logsRemoved: number;
@@ -59,6 +63,7 @@ export async function runRetention(options: RetentionOptions): Promise<Retention
   const now = options.now();
   const result: RetentionResult = {
     deleted: {},
+    attentionDetailsCleared: 0,
     backupWritten: null,
     backupsRemoved: 0,
     logsRemoved: 0,
@@ -91,6 +96,11 @@ export async function runRetention(options: RetentionOptions): Promise<Retention
         now - RETENTION.metricEventsMs,
       ],
       [
+        "attention_requests",
+        "DELETE FROM attention_requests WHERE opened_at < ?",
+        now - RETENTION.attentionMs,
+      ],
+      [
         "sessions",
         "DELETE FROM sessions WHERE live = 0 AND last_activity_at < ?",
         now - options.historyDays * DAY,
@@ -107,6 +117,18 @@ export async function runRetention(options: RetentionOptions): Promise<Retention
       result.deleted = {};
       throw error;
     }
+  });
+
+  // AD-18: a resolved request keeps no display text (the resolve already nulls it; this
+  // catches anything a failed or older write left behind).
+  await step("attention_detail", () => {
+    result.attentionDetailsCleared = Number(
+      db
+        .prepare(
+          "UPDATE attention_requests SET detail_json = NULL WHERE state != 'open' AND detail_json IS NOT NULL",
+        )
+        .run().changes,
+    );
   });
 
   await step("daily_backup", async () => {
@@ -159,6 +181,8 @@ export async function runRetention(options: RetentionOptions): Promise<Retention
     freshnessHourly: result.deleted.freshness_hourly,
     metricEvents: result.deleted.metric_events,
     sessions: result.deleted.sessions,
+    attentionRequests: result.deleted.attention_requests,
+    attentionDetailsCleared: result.attentionDetailsCleared,
     backupWritten: result.backupWritten !== null,
     backupsRemoved: result.backupsRemoved,
     logsRemoved: result.logsRemoved,

@@ -26,6 +26,10 @@ export const EventTypes = {
   sessionUpdated: "session.updated",
   sessionRemoved: "session.removed",
   healthUpdated: "health.updated",
+  // E03: data `{attention: AttentionSummary}` (AttentionEventData), summaries only (AD-51).
+  attentionOpened: "attention.opened",
+  attentionUpdated: "attention.updated",
+  attentionResolved: "attention.resolved",
 } as const;
 export type EventType = (typeof EventTypes)[keyof typeof EventTypes];
 

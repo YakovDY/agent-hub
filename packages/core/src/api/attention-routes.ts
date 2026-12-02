@@ -1,0 +1,62 @@
+import {
+  ATTENTION_LIST_LIMIT,
+  type Attention,
+  AttentionId,
+  type AttentionList,
+  ErrorCodes,
+} from "@agent-hub/contract";
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import { ApiError } from "./errors.ts";
+import { requireToken } from "./request-auth.ts";
+import type { ApiContext } from "./server.ts";
+
+/** `?state` (open|recent, default open) and `?limit` (1–500, default 200); others ignored. */
+const ListQuery = z.object({
+  state: z.enum(["open", "recent"]).optional(),
+  limit: z
+    .string()
+    .regex(/^[0-9]{1,3}$/)
+    .transform(Number)
+    .pipe(z.number().int().min(ATTENTION_LIST_LIMIT.min).max(ATTENTION_LIST_LIMIT.max))
+    .optional(),
+});
+
+/**
+ * `GET /api/v1/attention` (summaries only, AD-51) and `GET /api/v1/attention/{attentionId}`
+ * (the display detail while the request is open, else `detail: null`; 404
+ * `attention_not_found` for an unknown id). Both need a paired device's token.
+ */
+export function registerAttentionRoutes(app: FastifyInstance, ctx: ApiContext): void {
+  app.get<{ Querystring: Record<string, unknown> }>(
+    "/api/v1/attention",
+    { onRequest: requireToken(ctx.auth.tokens) },
+    async (request): Promise<AttentionList> => {
+      const parsed = ListQuery.safeParse(request.query ?? {});
+      if (!parsed.success) {
+        throw new ApiError(400, ErrorCodes.badRequest, "Invalid state or limit.");
+      }
+      return {
+        items: ctx.attention.list(
+          parsed.data.state ?? "open",
+          parsed.data.limit ?? ATTENTION_LIST_LIMIT.default,
+        ),
+      };
+    },
+  );
+
+  app.get<{ Params: { attentionId: string } }>(
+    "/api/v1/attention/:attentionId",
+    { onRequest: requireToken(ctx.auth.tokens) },
+    async (request): Promise<Attention> => {
+      const { attentionId } = request.params;
+      const found = AttentionId.safeParse(attentionId).success
+        ? ctx.attention.get(attentionId)
+        : null;
+      if (found === null) {
+        throw new ApiError(404, ErrorCodes.attentionNotFound, "Unknown attention request.");
+      }
+      return found;
+    },
+  );
+}

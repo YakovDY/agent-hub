@@ -12,6 +12,7 @@ import { homedir } from "node:os";
 import { type Meta, toTime } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
 import { ulid } from "ulid";
+import { ApprovalResponder } from "./actuators/approval-responder.ts";
 import { Launcher } from "./actuators/launcher.ts";
 import { AgentsPoller, runAgentsJson } from "./adapters/agents-poller/poller.ts";
 import { HookCensus } from "./adapters/hook-ingress/census.ts";
@@ -33,13 +34,14 @@ import { buildCensus } from "./api/census.ts";
 import { buildApi } from "./api/server.ts";
 import { type Config, ConfigError, loadConfig } from "./config.ts";
 import { readCoreInfo } from "./core-info.ts";
+import { AttentionDomain } from "./domain/attention/domain.ts";
 import { ConversationService } from "./domain/conversation.ts";
 import { ConversationHub } from "./domain/conversation-hub.ts";
 import { ProjectHistory } from "./domain/history.ts";
 import { FLUSH_INTERVAL_MS, Metrics } from "./domain/metrics/index.ts";
 import { Roster } from "./domain/roster.ts";
 import { applyAndCommit, type RosterSink } from "./domain/roster-sink.ts";
-import { stampOf, systemClock } from "./domain/signals.ts";
+import { type HostSignal, stampOf, systemClock } from "./domain/signals.ts";
 import { EventBus } from "./events/bus.ts";
 import { ExitCode } from "./exit-codes.ts";
 import { CORE_PROCESS_TITLE, checkLock, type LockInfo, removeLock, writeLock } from "./lock.ts";
@@ -47,6 +49,7 @@ import { createLogger, type Logger } from "./log.ts";
 import { Reconciler } from "./reconcile.ts";
 import { type HomePaths, homePaths, readSettings, SettingsError } from "./settings.ts";
 import { type Db, getMeta, openStore, StoreTooNewError, setMeta } from "./store/db.ts";
+import { getDevice } from "./store/devices.ts";
 import { endHost } from "./store/hosts.ts";
 import { MigrationError } from "./store/migrate.ts";
 import { getProject, listProjects } from "./store/projects.ts";
@@ -421,6 +424,32 @@ async function boot(): Promise<Running> {
   });
   conversationHub = hub;
 
+  // Attention requests (E03 AD-50): rows a previous run left open are swept before any host
+  // link exists; host frames feed it after the roster applied them; answers go back through
+  // the host links (AD-54).
+  const attention = new AttentionDomain({
+    db,
+    bus,
+    log,
+    roster,
+    responder: new ApprovalResponder({
+      link: (sessionId) => links.get(sessionId),
+      timeoutMs: config.hostCommandTimeoutMs,
+    }),
+    desk: () => auth.sockets.count() > 0,
+    deviceName: (deviceId) => getDevice(db, deviceId)?.name ?? null,
+  });
+  roster.setAttentionCounter((sessionId) => attention.count(sessionId));
+  try {
+    attention.boot();
+  } catch (error) {
+    log.error("attention_boot_failed", { code: errorCode(error) });
+  }
+  const hostSignal = (signal: HostSignal) => {
+    applyAndCommit(sink, signal);
+    attention.hostSignal(signal);
+  };
+
   // Session hosts (E02 AD-39, AD-44): the core links to the hosts it launches. Hosts never
   // depend on the core: shutdown closes the links and leaves every host running.
   let hostToken: string;
@@ -440,7 +469,8 @@ async function boot(): Promise<Running> {
     coreEpoch: epoch,
     commandTimeoutMs: config.hostCommandTimeoutMs,
     log,
-    onSignal: (signal) => applyAndCommit(sink, signal),
+    onSignal: hostSignal,
+    onPermission: (sessionId, frame) => attention.hostPermission(sessionId, frame),
     onActivity: (sessionId) => hub.notify(sessionId),
     onEnded: (sessionId, reason, at) => {
       try {
@@ -458,7 +488,7 @@ async function boot(): Promise<Running> {
     config,
     paths: { hosts: paths.hosts, hostToken: paths.hostToken, logs: paths.logs },
     coreDev: settings.dev,
-    onSignal: (signal) => applyAndCommit(sink, signal),
+    onSignal: hostSignal,
   });
 
   // Step: interface API (built, not yet bound), then the admin socket, then the API port: a
@@ -496,6 +526,7 @@ async function boot(): Promise<Running> {
       conversationHub: hub,
       metrics,
       steer: { launcher, links },
+      attention,
     });
   } catch (error) {
     log.error("api_bind_failed", { port: config.apiPort, code: errorCode(error) });

@@ -1,0 +1,240 @@
+/**
+ * The attention list, the request card, the sidebar link and the row mark (E03 story 1,
+ * criteria 7 and 9): agent text renders as text, suggestions become buttons only when the core
+ * offered them, a card resolved while shown fades with who answered.
+ */
+import type { AttentionDetail, AttentionSummary, Project, Session } from "@agent-hub/contract";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { ApiError, NetworkError } from "../api/client.ts";
+import { AttentionList } from "../pages/AttentionPage.tsx";
+import { AttentionLink } from "../pages/HomePage.tsx";
+import { attentionPath, parseAttentionPath } from "../router.ts";
+import {
+  AttentionCard,
+  type AttentionCardProps,
+  attentionFailureText,
+  resolvedText,
+} from "./AttentionCard.tsx";
+import { SessionRow } from "./SessionRow.tsx";
+
+const T = "2026-12-01T10:00:00.000Z";
+const NOW = Date.parse(T) + 3 * 60_000;
+
+function project(n: number, color: string): Project {
+  return {
+    projectId: `prj_${n}`,
+    name: `Project ${n}`,
+    rootPath: `/x/p${n}`,
+    color,
+    createdAt: T,
+    updatedAt: T,
+  };
+}
+
+function session(sessionId: string, projectId: string, title: string | null): Session {
+  return {
+    sessionId,
+    projectId,
+    title,
+    cwd: "/x",
+    relativeCwd: "",
+    origin: "hub",
+    holder: "host",
+    state: "waiting",
+    stateSince: T,
+    waitingFor: "permission_prompt",
+    activity: { kind: "calling_user", since: T, tool: null },
+    live: true,
+    pid: 1,
+    backgroundId: null,
+    backgroundState: null,
+    startedAt: T,
+    lastActivityAt: T,
+    endReason: null,
+    steer: { message: true, interrupt: true, continue: false, stop: true, reason: null },
+    warning: null,
+    attentionCount: 1,
+  };
+}
+
+function summary(extra: Partial<AttentionSummary> = {}): AttentionSummary {
+  return {
+    id: "att_01J9Z3K5V7X8Y9Z0A1B2C3D4E1",
+    sessionId: "s1",
+    projectId: "prj_1",
+    agentId: null,
+    kind: "permission",
+    toolName: "Bash",
+    toolUseId: "toolu_1",
+    state: "open",
+    channel: "host",
+    answerable: true,
+    answerAt: null,
+    openedAt: T,
+    resolvedAt: null,
+    resolvedBy: null,
+    decision: null,
+    deviceName: null,
+    ...extra,
+  };
+}
+
+const DETAIL: AttentionDetail = {
+  title: null,
+  description: "Claude wants to <b>run</b> a command",
+  inputText: "echo '<script>alert(1)</script>' > out.html",
+  cut: false,
+  questions: [],
+  suggestions: [{ suggestionId: "sug_0", label: "Allow all edits for this session" }],
+};
+
+function card(extra: Partial<AttentionCardProps> = {}): string {
+  return renderToStaticMarkup(
+    <AttentionCard
+      summary={summary()}
+      detail={DETAIL}
+      project={project(1, "#E5484D")}
+      session={session("s1", "prj_1", "Fix the build")}
+      resolved={null}
+      now={NOW}
+      busy={false}
+      error={null}
+      onAllow={() => {}}
+      onDeny={() => {}}
+      {...extra}
+    />,
+  );
+}
+
+function buttons(html: string): string[] {
+  return [...html.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1] ?? "");
+}
+
+describe("attention routes", () => {
+  it("parses /attention and /attention/:attentionId", () => {
+    expect(attentionPath()).toBe("/attention");
+    expect(attentionPath("att_1")).toBe("/attention/att_1");
+    expect(parseAttentionPath("/attention")).toEqual({ attentionId: null });
+    expect(parseAttentionPath("/attention/att_1")).toEqual({ attentionId: "att_1" });
+    expect(parseAttentionPath("/sessions/s1")).toBeNull();
+  });
+});
+
+describe("attention list (criterion 7)", () => {
+  it("lists open requests of two projects oldest first with colour, title, kind, tool and wait", () => {
+    const p1 = project(1, "#E5484D");
+    const p2 = project(2, "#46A758");
+    const html = renderToStaticMarkup(
+      <AttentionList
+        attention={[
+          summary({
+            id: "att_01J9Z3K5V7X8Y9Z0A1B2C3D4E2",
+            sessionId: "s2",
+            projectId: "prj_2",
+            toolName: "Write",
+            openedAt: "2026-12-01T10:01:00.000Z",
+          }),
+          summary(),
+        ]}
+        projects={[p1, p2]}
+        sessions={[session("s1", "prj_1", "Fix the build"), session("s2", "prj_2", "Docs")]}
+        now={NOW}
+      />,
+    );
+    expect(html.indexOf("Fix the build")).toBeLessThan(html.indexOf("Docs"));
+    expect(html).toContain("--project-color:#E5484D");
+    expect(html).toContain("--project-color:#46A758");
+    expect(html).toContain("Permission · Bash · waiting since");
+    expect(html).toContain("Permission · Write · waiting since");
+    expect(html).toContain(">3m</time>");
+    expect(html).toContain('href="/attention/att_01J9Z3K5V7X8Y9Z0A1B2C3D4E1"');
+  });
+
+  it("says so when nothing waits", () => {
+    expect(
+      renderToStaticMarkup(<AttentionList attention={[]} projects={[]} sessions={[]} now={NOW} />),
+    ).toContain("No agent is waiting for you.");
+  });
+});
+
+describe("request card (criteria 7, 9)", () => {
+  it("shows the description and the input as text, a <script> literally", () => {
+    const html = card();
+    expect(html).not.toContain("<script>");
+    expect(html).not.toContain("<b>run</b>");
+    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(html).toContain("Claude wants to &lt;b&gt;run&lt;/b&gt; a command");
+    expect(html).toMatch(/<pre class="attention-input">echo /);
+    expect(html).toContain("Fix the build");
+    expect(html).toContain("--project-color:#E5484D");
+  });
+
+  it("offers Allow, one button per session suggestion, and Deny with an optional message", () => {
+    const html = card();
+    expect(buttons(html)).toEqual(["Allow", "Allow all edits for this session", "Deny"]);
+    expect(html).toContain('placeholder="Message to the agent (optional)"');
+    // No suggestion offered: no suggestion button.
+    expect(buttons(card({ detail: { ...DETAIL, suggestions: [] } }))).toEqual(["Allow", "Deny"]);
+  });
+
+  it("names the subagent that asked", () => {
+    expect(card({ summary: summary({ agentId: "agent_sub_1" }) })).toContain(
+      "subagent agent_sub_1",
+    );
+    expect(card()).not.toContain("subagent");
+  });
+
+  it("fades with who answered when it resolves while shown", () => {
+    const answered = card({
+      resolved: summary({
+        state: "answered_in_hub",
+        answerable: false,
+        decision: "allow",
+        resolvedBy: "hub",
+        deviceName: "Phone",
+      }),
+    });
+    expect(answered).toContain('class="attention-card resolved"');
+    expect(answered).toContain("Answered in the hub on Phone");
+    expect(buttons(answered)).toEqual([]);
+    expect(answered).not.toContain("&lt;script&gt;");
+    expect(card({ resolved: summary({ state: "gone", resolvedBy: "interrupt" }) })).toContain(
+      "No longer waiting",
+    );
+    expect(resolvedText(summary({ state: "answered_elsewhere" }))).toBe("Answered elsewhere");
+  });
+
+  it("disables the buttons while an answer is in flight and shows the error per code", () => {
+    const html = card({
+      busy: true,
+      error: attentionFailureText(new ApiError(409, "already_resolved", "x")),
+    });
+    expect(html.match(/<button[^>]*disabled=""/g)).toHaveLength(3);
+    expect(html).toContain("This request was already answered or closed (already_resolved).");
+    expect(attentionFailureText(new ApiError(502, "channel_failed", "x"))).toBe(
+      "The agent's host did not take the answer; try again (channel_failed).",
+    );
+    expect(attentionFailureText(new ApiError(400, "bad_request", "x"))).toContain("(bad_request)");
+    expect(attentionFailureText(new NetworkError("x"))).toBe("The core is not reachable.");
+  });
+});
+
+describe("sidebar attention (criterion 1)", () => {
+  it("shows Attention (n) and the row mark while requests wait", () => {
+    expect(renderToStaticMarkup(<AttentionLink count={2} />)).toContain("Attention (2)");
+    const marked = renderToStaticMarkup(
+      <SessionRow session={session("s1", "prj_1", "Fix")} color="#E5484D" now={NOW} />,
+    );
+    expect(marked).toContain('class="attention-mark"');
+    expect(marked).toContain("1 waiting for your answer");
+    const clear = renderToStaticMarkup(
+      <SessionRow
+        session={{ ...session("s1", "prj_1", "Fix"), attentionCount: 0 }}
+        color="#E5484D"
+        now={NOW}
+      />,
+    );
+    expect(clear).not.toContain("attention-mark");
+  });
+});

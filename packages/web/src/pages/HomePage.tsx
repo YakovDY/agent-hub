@@ -5,11 +5,26 @@ import { useRoster } from "../app-state.ts";
 import { session as authSession } from "../auth/session.ts";
 import { HealthBanner } from "../components/HealthBanner.tsx";
 import { orderSessions, SessionRow, useNow } from "../components/SessionRow.tsx";
-import { launchPath, linkTo } from "../router.ts";
+import { attentionPath, launchPath, linkTo } from "../router.ts";
 
 /** `/projects/:projectId/history`. */
 export function historyPath(projectId: string): string {
   return `/projects/${encodeURIComponent(projectId)}/history`;
+}
+
+/** The sidebar header's "Attention (n)": the open requests, opening the attention list. */
+export function AttentionLink({ count }: { count: number }) {
+  return (
+    <p className="attention-link">
+      <a
+        href={attentionPath()}
+        onClick={linkTo(attentionPath())}
+        className={count > 0 ? "attention-open" : undefined}
+      >
+        Attention ({count})
+      </a>
+    </p>
+  );
 }
 
 /** `sessions.remove` with this device's token; the row leaves on the core's event. */
@@ -30,11 +45,12 @@ export function HomePage({
   /** The session whose conversation is open beside the sidebar. */
   selectedSessionId?: string | null;
 }) {
-  const { projects, sessions, health, coreStartedAt, phase } = useRoster();
+  const { projects, sessions, health, coreStartedAt, phase, attention } = useRoster();
   const now = useNow(15_000);
   return (
     <section>
       <HealthBanner health={health} sessions={sessions} coreStartedAt={coreStartedAt} now={now} />
+      <AttentionLink count={attention.length} />
       <p className="muted small">
         Signed in as <strong>{device.name}</strong> ·{" "}
         <a href="/settings" onClick={linkTo("/settings")}>

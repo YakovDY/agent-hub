@@ -2,7 +2,8 @@
  * The core's side of the session-host socket protocol (AD-44): one connection per session,
  * `hello` → `ready`, frames parsed through the contract schemas (a bad frame is logged by code
  * and the connection kept), commands with ids answered by `ack` within `commandTimeoutMs`,
- * frames turned into `HostSignal`s, open `permission.request`s kept in memory (for E03), and
+ * frames turned into `HostSignal`s, open `permission.request`s kept in memory and handed to
+ * the attention domain with their `permission.closed` (E03), and
  * a closed connection reported as `link_lost {hostAlive}` by `kill(hostPid, 0)`.
  *
  * Nothing here logs frame content: ids, codes and states only (C9).
@@ -18,6 +19,7 @@ import {
   type HostCommandFrame,
   HostToCoreFrame,
   LineSplitter,
+  type PermissionClosedFrame,
   type PermissionRequestFrame,
   type ReadyFrame,
 } from "@agent-hub/contract/host";
@@ -59,6 +61,11 @@ export interface HostLinksOptions {
   onSignal: (signal: HostSignal) => void;
   /** Any frame of a session arrived (the conversation hub reads it again). */
   onActivity?: (sessionId: string) => void;
+  /**
+   * A permission request opened or closed at the host (E03 attention domain). Called after the
+   * link's own `pending` map changed; `ready.pending` and HL4 reach it through `onSignal`.
+   */
+  onPermission?: (sessionId: string, frame: PermissionRequestFrame | PermissionClosedFrame) => void;
   /** The host ended: `exiting` arrived, or the link closed with the host process gone. */
   onEnded?: (sessionId: string, reason: string, at: number) => void;
   isAlive?: (pid: number) => boolean;
@@ -204,9 +211,11 @@ export class HostLink {
         break;
       case "permission.request":
         this.pending.set(frame.requestId, frame);
+        owner.permission(this.sessionId, frame);
         break;
       case "permission.closed":
         this.pending.delete(frame.requestId);
+        owner.permission(this.sessionId, frame);
         break;
       case "error":
         owner.log.warn("host_error_frame", { sessionId: this.sessionId, code: frame.code });
@@ -326,6 +335,19 @@ export class HostLinks {
     } catch (error) {
       this.log.error("host_signal_failed", {
         sessionId: signal.sessionId,
+        name: error instanceof Error ? error.name : "unknown",
+      });
+    }
+  }
+
+  /** @internal A `permission.request` or `permission.closed` frame, for the attention domain. */
+  permission(sessionId: string, frame: PermissionRequestFrame | PermissionClosedFrame): void {
+    if (this.closed) return;
+    try {
+      this.options.onPermission?.(sessionId, frame);
+    } catch (error) {
+      this.log.error("host_permission_failed", {
+        sessionId,
         name: error instanceof Error ? error.name : "unknown",
       });
     }

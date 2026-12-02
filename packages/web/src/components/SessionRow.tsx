@@ -1,7 +1,7 @@
 import type { Origin, Session, SessionState } from "@agent-hub/contract";
 import { type CSSProperties, useEffect, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
-import { linkTo, sessionPath } from "../router.ts";
+import { attentionPath, linkTo, sessionPath } from "../router.ts";
 
 /** States the core accepts `sessions.remove` in (the contract's `session_active` rule). */
 const REMOVABLE: ReadonlySet<SessionState> = new Set(["idle", "asleep", "ended"]);
@@ -94,8 +94,9 @@ export function useNow(intervalMs = 15_000): number {
 }
 
 /**
- * One session row: project colour bar, title (else short id) linking to its conversation,
- * state chip, activity kind with tool and a "since", an origin glyph, and a remove action on
+ * One session row: project colour bar, title (else short id) linking to its conversation, the
+ * attention mark while requests wait (E03), state chip, activity kind with tool and a "since",
+ * an origin glyph, and a remove action on
  * idle, asleep and ended rows.
  * Agent-supplied strings render as text only. The row leaves when the core's
  * `session.removed` arrives; a refusal shows inline with its code.
@@ -153,6 +154,17 @@ export function SessionRow({
           {sessionLabel(session)}
         </a>
         <span className="session-meta">
+          {session.attentionCount > 0 && (
+            <a
+              className="attention-mark"
+              href={attentionPath()}
+              onClick={linkTo(attentionPath())}
+              title={`${session.attentionCount} waiting for your answer`}
+              aria-label={`${session.attentionCount} waiting for your answer`}
+            >
+              ! {session.attentionCount}
+            </a>
+          )}{" "}
           <span className={`state-chip state-${session.state}`}>
             {session.state}
             {session.waitingFor ? ` · ${session.waitingFor.replaceAll("_", " ")}` : ""}

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AttentionSummary } from "./attention.ts";
 import { Time } from "./common.ts";
 import { Epoch } from "./meta.ts";
 import { Project } from "./projects.ts";
@@ -20,5 +21,7 @@ export const Snapshot = z.object({
   health: Health,
   projects: z.array(Project),
   sessions: z.array(Session),
+  /** Open attention requests, oldest first (E03, AD-51: summaries only). */
+  attention: z.array(AttentionSummary),
 });
 export type Snapshot = z.infer<typeof Snapshot>;

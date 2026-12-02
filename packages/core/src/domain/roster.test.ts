@@ -148,6 +148,7 @@ describe("roster reducer: poll path", () => {
           reason: "terminal_session",
         },
         warning: null,
+        attentionCount: 0,
       });
       expect(change.record).toMatchObject({ kind: "interactive", firstSeenAt: T0 + 100 });
     });

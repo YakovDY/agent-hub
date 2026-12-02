@@ -64,3 +64,7 @@ It delivers AD-59 (metric events, `desk`, `WeeklyMetrics.attention`, `answers.by
 - architecture — _bmad-output/initiative-agent-hub-mvp/tickets/epic-attention-and-approvals/arch-epic-attention-and-approvals/contract.yaml, schemas `AttentionMetrics`, `AnswersByKindE03`
 - architecture — _bmad-output/initiative-agent-hub-mvp/tickets/epic-session-roster/arch-epic-session-roster/arch-epic-session-roster.md, sections Metrics (AD-33), Doctor (AD-35)
 - spike — spikes/e03-probe/README.md
+
+## Notes
+
+- From 3.1: attention_requests.session_id cascades on session delete, and retention deletes non-live sessions after historyDays (90), so attention rows (AD-59 source) live ~90 days, not 400; settle this before the weekly read relies on long-range rows.

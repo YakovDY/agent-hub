@@ -11,8 +11,21 @@
  * By message text: `[[busy]]` acks not ok (`not_accepting`); `[[noack]]` never acks;
  * `[[silent]]` acks but no turn starts; `[[die]]` acks, then exits 1 before the turn;
  * `[[long]]` a turn that runs until interrupted; anything else a turn that ends in 50 ms.
+ *
+ * Permission requests (E03): `[[perm]]` starts a turn that asks one `permission.request` for
+ * `Bash` `touch fake-perm.txt` with one session-scope suggestion (`setMode acceptEdits`);
+ * `[[perm-all]]` offers one suggestion per destination (session, localSettings,
+ * projectSettings, userSettings, cliArg); `[[perm-nosession]]` offers none of destination
+ * session; `[[perm-agent]]` asks for a subagent (`agentId` `agent_sub_1`); `[[perm-ask]]` asks
+ * for `AskUserQuestion`; `[[perm-noack]]` leaves the next `permission.answer` unacked (the
+ * request stays pending). Every `permission.answer` is appended to
+ * `<hostsDir>/<sessionId>.answers.jsonl`; an answered request closes with
+ * `permission.closed {answered, core}` before its ack (as the real host), an interrupt closes
+ * every pending one with `{interrupted, core}` (so does a stop with `interrupt` while the turn
+ * runs), every exit closes the rest `{cancelled, core}` before `exiting` (as the real host),
+ * and `ready.pending` lists the open ones.
  */
-import { readFileSync, rmSync } from "node:fs";
+import { appendFileSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 
@@ -29,11 +42,84 @@ if (spec.model === "never-ready") {
   /** Commands the script makes fail with `sdk_error`. */
   const failing = new Set();
   let core = null;
+  /** Open permission requests by `requestId`, and the ids already closed. */
+  const pending = new Map();
+  const closedIds = new Set();
+  let skipAcks = 0;
+  let requestSeq = 0;
+  const answersPath = join(spec.hostsDir, `${spec.sessionId}.answers.jsonl`);
   const now = () => new Date().toISOString();
   const send = (frame) => core?.write(`${JSON.stringify(frame)}\n`);
-  const setState = (next) => {
+  const setState = (next, waitingFor = null) => {
     state = next;
-    send({ t: "state", state: next, waitingFor: null, at: now() });
+    send({ t: "state", state: next, waitingFor, at: now() });
+  };
+  const SUGGESTIONS = {
+    session: [{ type: "setMode", mode: "acceptEdits", destination: "session" }],
+    all: [
+      { type: "setMode", mode: "acceptEdits", destination: "session" },
+      {
+        type: "addRules",
+        rules: [{ toolName: "Bash", ruleContent: "touch:*" }],
+        behavior: "allow",
+        destination: "localSettings",
+      },
+      {
+        type: "addRules",
+        rules: [{ toolName: "Bash", ruleContent: "touch:*" }],
+        behavior: "allow",
+        destination: "projectSettings",
+      },
+      {
+        type: "addRules",
+        rules: [{ toolName: "Bash", ruleContent: "touch:*" }],
+        behavior: "allow",
+        destination: "userSettings",
+      },
+      { type: "addDirectories", directories: ["/tmp"], destination: "cliArg" },
+    ],
+    none: [
+      {
+        type: "addRules",
+        rules: [{ toolName: "Bash", ruleContent: "touch:*" }],
+        behavior: "allow",
+        destination: "localSettings",
+      },
+      { type: "setMode", mode: "acceptEdits", destination: "projectSettings" },
+    ],
+  };
+  const askPermission = (text) => {
+    requestSeq += 1;
+    const ask = text.includes("[[perm-ask]]");
+    const input = ask
+      ? { questions: [{ question: "Pick one?", options: [{ label: "A" }, { label: "B" }] }] }
+      : { command: "touch fake-perm.txt" };
+    const request = {
+      t: "permission.request",
+      requestId: `req_${requestSeq}_${process.pid}`,
+      toolUseId: `toolu_fake_${requestSeq}_${process.pid}`,
+      toolName: ask ? "AskUserQuestion" : "Bash",
+      agentId: text.includes("[[perm-agent]]") ? "agent_sub_1" : null,
+      inputPreview: JSON.stringify(input),
+      input,
+      suggestions: text.includes("[[perm-all]]")
+        ? SUGGESTIONS.all
+        : text.includes("[[perm-nosession]]")
+          ? SUGGESTIONS.none
+          : SUGGESTIONS.session,
+      decisionReason: "The agent wants to run a command",
+      at: now(),
+    };
+    pending.set(request.requestId, request);
+    send(request);
+    setState("waiting", ask ? "question" : "permission_prompt");
+  };
+  const closePending = (reason) => {
+    for (const requestId of [...pending.keys()]) {
+      pending.delete(requestId);
+      closedIds.add(requestId);
+      send({ t: "permission.closed", requestId, reason, by: "core" });
+    }
   };
   const endTurn = (subtype) => {
     send({
@@ -49,6 +135,8 @@ if (spec.model === "never-ready") {
   const ack = (id, ok, code = null, detail = null) =>
     send({ t: "ack", id, ok, code: ok ? null : code, detail });
   const exit = (reason, code) => {
+    // As the real host: every pending request closes `cancelled` before `exiting`.
+    closePending("cancelled");
     send({ t: "exiting", reason, code, at: now() });
     rmSync(socketPath, { force: true });
     setTimeout(() => process.exit(code), 20);
@@ -97,7 +185,7 @@ if (spec.model === "never-ready") {
               waitingFor: null,
               permissionMode: spec.permissionMode ?? null,
               model: spec.model ?? null,
-              pending: [],
+              pending: [...pending.values()],
               lastTurn: null,
             });
           if (spec.model === "late-ready") setTimeout(sendReady, 1500);
@@ -116,6 +204,7 @@ if (spec.model === "never-ready") {
             ack(frame.id, false, "sdk_error");
             continue;
           }
+          if (text.includes("[[perm-noack]]")) skipAcks += 1;
           if (text.includes("[[fail-interrupt]]")) failing.add("interrupt");
           if (text.includes("[[fail-stop]]")) failing.add("stop");
           const ackIt = () =>
@@ -139,8 +228,40 @@ if (spec.model === "never-ready") {
             numTurns: null,
           });
           setState("working");
+          if (text.includes("[[perm")) {
+            setTimeout(() => askPermission(text), 20);
+            continue;
+          }
           if (!text.includes("[[long]]") && !text.includes("[[fail-interrupt]]"))
             setTimeout(() => endTurn("success"), 50);
+        }
+        if (frame.t === "permission.answer") {
+          appendFileSync(answersPath, `${JSON.stringify(frame)}\n`);
+          if (skipAcks > 0) {
+            skipAcks -= 1;
+            continue;
+          }
+          if (!pending.has(frame.requestId)) {
+            ack(
+              frame.id,
+              false,
+              closedIds.has(frame.requestId) ? "already_closed" : "no_such_request",
+            );
+            continue;
+          }
+          pending.delete(frame.requestId);
+          closedIds.add(frame.requestId);
+          send({
+            t: "permission.closed",
+            requestId: frame.requestId,
+            reason: "answered",
+            by: "core",
+          });
+          ack(frame.id, true);
+          if (pending.size === 0) {
+            setState("working");
+            setTimeout(() => endTurn("success"), 20);
+          }
         }
         if (frame.t === "interrupt") {
           if (state !== "working" && state !== "waiting") {
@@ -151,6 +272,7 @@ if (spec.model === "never-ready") {
             ack(frame.id, false, "sdk_error");
             continue;
           }
+          closePending("interrupted");
           ack(frame.id, true);
           endTurn("error_during_execution");
         }
@@ -158,6 +280,10 @@ if (spec.model === "never-ready") {
           if (failing.has("stop")) {
             ack(frame.id, false, "sdk_error");
             continue;
+          }
+          // As the real host: a stop that interrupts a waiting turn closes `interrupted` first.
+          if (frame.interrupt && (state === "working" || state === "waiting")) {
+            closePending("interrupted");
           }
           ack(frame.id, true);
           setTimeout(() => exit("stop_command", 0), 20);

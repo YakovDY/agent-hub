@@ -2,13 +2,20 @@ import { lazy, type ReactNode, Suspense, useEffect } from "react";
 import { roster, useRoster, useSession } from "./app-state.ts";
 import { session } from "./auth/session.ts";
 import { Banner } from "./components/Banner.tsx";
+import { AttentionPage } from "./pages/AttentionPage.tsx";
 import { HistoryPage, parseHistoryPath } from "./pages/HistoryPage.tsx";
 import { HomePage } from "./pages/HomePage.tsx";
 import { LaunchPage } from "./pages/LaunchPage.tsx";
 import { MetricsPage } from "./pages/MetricsPage.tsx";
 import { PairPage } from "./pages/PairPage.tsx";
 import { SettingsPage } from "./pages/SettingsPage.tsx";
-import { navigate, parseConversationPath, parseLaunchPath, usePath } from "./router.ts";
+import {
+  navigate,
+  parseAttentionPath,
+  parseConversationPath,
+  parseLaunchPath,
+  usePath,
+} from "./router.ts";
 
 // The conversation panel (and its Markdown renderer) loads on first use: a separate chunk.
 const ConversationPanel = lazy(() =>
@@ -23,6 +30,7 @@ export function App() {
   const historyProjectId = parseHistoryPath(path);
   const conversation = parseConversationPath(path);
   const launchProjectId = parseLaunchPath(path);
+  const attention = parseAttentionPath(path);
 
   // Unpaired → the pairing screen; paired → off it. The socket runs only while signed in.
   useEffect(() => {
@@ -70,6 +78,10 @@ export function App() {
     content = <SettingsPage />;
   } else if (path === "/metrics") {
     content = <MetricsPage />;
+  } else if (attention !== null) {
+    content = (
+      <AttentionPage key={attention.attentionId ?? ""} attentionId={attention.attentionId} />
+    );
   } else if (launchProjectId !== null) {
     content = <LaunchPage key={launchProjectId} projectId={launchProjectId} />;
   } else if (historyProjectId !== null) {
