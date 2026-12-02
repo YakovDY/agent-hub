@@ -1,6 +1,6 @@
 /** A dev core for e2e runs: sources, a temp `AGENT_HUB_HOME`, offset ports (never 47800/1). */
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -37,32 +37,78 @@ function canBind(port: number): Promise<boolean> {
   });
 }
 
-/** Even offsets from `AGENT_HUB_TEST_PORT_OFFSETS="<min>-<max>"`, or null when unset. */
-function offsetRange(value = process.env.AGENT_HUB_TEST_PORT_OFFSETS): number[] | null {
-  if (value === undefined || value === "") return null;
-  const match = /^(\d+)-(\d+)$/.exec(value.trim());
-  if (!match) throw new Error("AGENT_HUB_TEST_PORT_OFFSETS must look like 1800-1899");
-  const min = Number(match[1]);
-  const max = Number(match[2]);
-  const offsets: number[] = [];
-  for (let offset = min + (min % 2); offset <= max; offset += 2) offsets.push(offset);
-  if (offsets.length === 0 || max + BASE_HOOK > 65535) {
-    throw new Error("AGENT_HUB_TEST_PORT_OFFSETS holds no usable even offset");
-  }
-  return offsets;
+/**
+ * A port offset whose API and hook ports are both free and claimed by this process. Test
+ * processes (parallel files, other worktrees) share one claim directory in the OS temp dir: a
+ * port is taken by creating `<port>.claim` exclusively (holding the owner's pid; a dead owner's
+ * claim is stale), so two runs never pick the same port, whatever the timing. Offsets 2-1349
+ * keep both ports in 47802-49150, below the OS's ephemeral range (client sockets and `:0`
+ * listeners never land there) and never 0 (47800/47801). Claims are released at process exit.
+ */
+const CLAIM_DIR = join(tmpdir(), "agent-hub-test-ports");
+const claimed = new Set<string>();
+
+function claimFile(port: number): string {
+  return join(CLAIM_DIR, `${port}.claim`);
 }
 
-/** A free offset (within `AGENT_HUB_TEST_PORT_OFFSETS` when set); never 0 (47800/47801). */
-async function freeOffset(): Promise<number> {
-  const range = offsetRange();
-  for (let attempt = 0; attempt < 50; attempt += 1) {
-    const offset = range
-      ? (range[Math.floor(Math.random() * range.length)] as number)
-      : 200 + Math.floor(Math.random() * 5000) * 2;
-    if (offset === 0) continue;
-    if ((await canBind(BASE_API + offset)) && (await canBind(BASE_HOOK + offset))) return offset;
+function claimPort(port: number): boolean {
+  const file = claimFile(port);
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      writeFileSync(file, String(process.pid), { flag: "wx" });
+      claimed.add(file);
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") return false;
+      let owner = 0;
+      try {
+        owner = Number(readFileSync(file, "utf8"));
+      } catch {
+        continue; // gone meanwhile: retry the claim
+      }
+      let alive = owner > 0;
+      if (alive) {
+        try {
+          process.kill(owner, 0);
+        } catch (killError) {
+          alive = (killError as NodeJS.ErrnoException).code === "EPERM";
+        }
+      }
+      if (alive) return false;
+      rmSync(file, { force: true });
+    }
+  }
+  return false;
+}
+
+function releaseClaims(): void {
+  for (const file of claimed) rmSync(file, { force: true });
+  claimed.clear();
+}
+
+async function osFreeOffset(): Promise<number> {
+  mkdirSync(CLAIM_DIR, { recursive: true });
+  if (claimed.size === 0) process.once("exit", releaseClaims);
+  for (let attempt = 0; attempt < 500; attempt += 1) {
+    const offset = 2 + Math.floor(Math.random() * 1348);
+    const api = BASE_API + offset;
+    const hook = BASE_HOOK + offset;
+    if (!claimPort(api)) continue;
+    if (!claimPort(hook)) {
+      rmSync(claimFile(api), { force: true });
+      claimed.delete(claimFile(api));
+      continue;
+    }
+    if ((await canBind(api)) && (await canBind(hook))) return offset;
+    // Held by an unrelated program: the claims stay (never retried by this run).
   }
   throw new Error("no free port pair");
+}
+
+/** A free offset (OS-assigned ports); never 0 (47800/47801). */
+function freeOffset(): Promise<number> {
+  return osFreeOffset();
 }
 
 export interface DevCoreOptions {
