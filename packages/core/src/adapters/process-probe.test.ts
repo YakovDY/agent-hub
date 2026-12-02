@@ -164,11 +164,67 @@ describe("process probe: process-tree CPU (story 1.8)", () => {
     probe.stop();
   });
 
+  it("req 9: etime parses ([[dd-]hh:]mm:ss) into elapsedMs, three columns leave it null", () => {
+    const rows = parsePs(
+      [
+        "  10     1   0:01.50       00:07",
+        "  11    10   0:00.50    03:05:09",
+        "  12    10   0:00.50 2-01:00:00",
+        "  13    10   0:00.50",
+        "  14    10   0:00.50 junk",
+      ].join("\n"),
+    );
+    expect(rows.map((r) => [r.pid, r.elapsedMs])).toEqual([
+      [10, 7000],
+      [11, (3 * 3600 + 5 * 60 + 9) * 1000],
+      [12, 2 * 86_400_000 + 3_600_000],
+      [13, null],
+      [14, null],
+    ]);
+    // treeCpu is unchanged by the new column.
+    expect(treeCpu(rows, [10]).get(10)).toBe(1500 + 500 + 500 + 500 + 500);
+  });
+
+  it("req 9: onSample gets the rows and the sample's wall time from the one ps call", async () => {
+    const seen: Array<{ pids: number[]; at: number }> = [];
+    let runs = 0;
+    const probe = new ProcessProbe({
+      livePids: () => [10],
+      onSignal: () => {},
+      runPs: async () => {
+        runs += 1;
+        return { ok: true, stdout: "  10     1   0:01.50       00:07\n  11    10   0:00.50 00:03" };
+      },
+      onSample: (rows, at) => seen.push({ pids: rows.map((r) => r.pid), at }),
+      clock: { wall: () => 1234, mono: () => 0 },
+    });
+    await probe.sampleCpu();
+    expect(runs).toBe(1);
+    expect(seen).toEqual([{ pids: [10, 11], at: 1234 }]);
+  });
+
+  it("req 9: a throwing onSample listener is logged and the sample still lands", async () => {
+    const logLines: string[] = [];
+    const probe = new ProcessProbe({
+      livePids: () => [10],
+      onSignal: () => {},
+      runPs: async () => ({ ok: true, stdout: "  10     1   0:01.50 00:07" }),
+      onSample: () => {
+        throw new Error("boom");
+      },
+      log: createLogger({ dir: null, mirrorToStderr: true, stderr: (l) => logLines.push(l) }),
+    });
+    await probe.sampleCpu();
+    expect(probe.treeCpuMs(10)).toBe(1500);
+    expect(logLines.join("")).toContain("probe_sample_listener_failed");
+  });
+
   it("runPs runs the real ps once and its output parses", async () => {
     const result = await runPs();
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const rows = parsePs(result.stdout);
+    expect(rows.find((row) => row.pid === process.pid)?.elapsedMs).not.toBeNull();
     expect(rows.some((row) => row.pid === process.pid)).toBe(true);
     expect(treeCpu(rows, [process.pid]).get(process.pid)).toBeGreaterThanOrEqual(0);
   });

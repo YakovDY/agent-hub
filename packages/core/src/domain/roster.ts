@@ -801,6 +801,17 @@ export class Roster {
     return this.hostViews.get(record.sessionId)?.claudePid ?? record.pid;
   }
 
+  /**
+   * The PID of the session's `claude` CLI, whose children are the tools (E04 AD-63): the host's
+   * CLI when a hub host holds the session, else the PID the session was last seen with; null
+   * when neither is known.
+   */
+  cliPid(sessionId: string): number | null {
+    const record = this.entry(sessionId)?.record;
+    if (!record) return null;
+    return this.referencePid(record) ?? record.pid;
+  }
+
   private setSecondWriter(sessionId: string, view: HostView, pid: number, mono: number): void {
     if (view.secondWriterPid === pid) return;
     view.secondWriterPid = pid;

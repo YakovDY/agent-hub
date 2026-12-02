@@ -27,8 +27,13 @@ import { ProjectHistory } from "../../src/domain/history.ts";
 import { Metrics } from "../../src/domain/metrics/index.ts";
 import { type Change, Roster } from "../../src/domain/roster.ts";
 import { applyAndCommit, type RosterSink } from "../../src/domain/roster-sink.ts";
-import type { HookSignal, HostSignal, Signal } from "../../src/domain/signals.ts";
-import { WatchdogDomain } from "../../src/domain/watchdog/domain.ts";
+import type { Clock, HookSignal, HostSignal, Signal } from "../../src/domain/signals.ts";
+import {
+  DEFAULT_WATCHDOG_CONFIG,
+  subagentKey,
+  type WatchdogConfig,
+  WatchdogDomain,
+} from "../../src/domain/watchdog/domain.ts";
 import { EventBus } from "../../src/events/bus.ts";
 import { createLogger, type Logger } from "../../src/log.ts";
 import { type Db, openStore } from "../../src/store/db.ts";
@@ -104,6 +109,10 @@ export interface TestApi {
 export interface TestApiOptions {
   /** The subagent trace files (E04); default: the real adapter over the filesystem. */
   subagentFiles?: SubagentFiles;
+  /** Watchdog thresholds over the defaults (E04 story 2). */
+  watchdog?: Partial<WatchdogConfig>;
+  /** The watchdog's clock for ticks, samples and reconciles (default: the system clock). */
+  watchdogClock?: Clock;
   webDist?: string;
   allowedHosts?: string[];
   tokenTtlMs?: number;
@@ -175,12 +184,26 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     historyMs: options.historyMs ?? 90 * 24 * 3_600_000,
     log: capture,
   });
+  // Open E03 requests carrying an `agentId` pause that subagent's silence clock (AD-64); the
+  // attention domain is created below, so the read is late-bound.
+  let attentionRef: AttentionDomain | null = null;
   const watchdog = new WatchdogDomain({
     db,
     bus,
     log: capture,
     roster,
     files: options.subagentFiles ?? createSubagentFiles(),
+    silence: metrics.silence,
+    cliPid: (sessionId) => roster.cliPid(sessionId),
+    openAgentWaits: () => {
+      const waits = new Set<string>();
+      for (const request of attentionRef?.openSummaries() ?? []) {
+        if (request.agentId) waits.add(subagentKey(request.sessionId, request.agentId));
+      }
+      return waits;
+    },
+    ...(options.watchdog ? { config: { ...DEFAULT_WATCHDOG_CONFIG, ...options.watchdog } } : {}),
+    ...(options.watchdogClock ? { clock: options.watchdogClock } : {}),
   });
   roster.setSubagentCounter((sessionId) => watchdog.counts(sessionId));
   watchdog.boot();
@@ -254,6 +277,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     deviceName: (deviceId) => getDevice(db, deviceId)?.name ?? null,
     now,
   });
+  attentionRef = attention;
   roster.setAttentionCounter((sessionId) => attention.count(sessionId));
   attention.boot();
   const artifacts = new ArtifactService({

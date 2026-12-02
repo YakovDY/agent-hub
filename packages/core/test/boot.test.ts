@@ -205,7 +205,7 @@ describe("agent-hub-core boot (real process)", { timeout: 30_000 }, () => {
 
     const db = new Database(join(home, "hub.db"), { readOnly: true });
     try {
-      expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 8 });
+      expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 9 });
       expect(db.prepare("PRAGMA journal_mode").get()).toEqual({ journal_mode: "wal" });
       const tables = db
         .prepare(
@@ -227,6 +227,7 @@ describe("agent-hub-core boot (real process)", { timeout: 30_000 }, () => {
           "projects",
           "sessions",
           "subagents",
+          "watchdog_events",
         ].map((name) => ({ name, strict: 1 })),
       );
     } finally {
@@ -382,6 +383,19 @@ describe("agent-hub-core boot (real process)", { timeout: 30_000 }, () => {
     expect(existsSync(join(home, "hub.db"))).toBe(false);
     expect(await canBind(BASE_API + offset)).toBe(true);
     expect(await canBind(BASE_HOOK + offset)).toBe(true);
+  });
+
+  it("req 8: exits non-zero on a watchdog config that cannot meet the flag band", async () => {
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, "config.json"), JSON.stringify({ watchdogFlagMs: 600000 }));
+    const core = launch();
+    const code = await withTimeout(core.exit, 10_000, "core exit");
+    expect(code).not.toBe(0);
+    expect([75, 78]).not.toContain(code);
+    expect(readLogLines(home)).toContainEqual(
+      expect.objectContaining({ event: "config_invalid", key: "watchdogFlagMs" }),
+    );
+    expect(existsSync(join(home, "hub.db"))).toBe(false);
   });
 
   it("exits non-zero when admin.sock is a regular file, keeping the file and removing the lock", async () => {

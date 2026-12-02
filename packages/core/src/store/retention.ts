@@ -17,6 +17,8 @@ export const RETENTION = {
   attentionMs: 400 * DAY,
   /** `subagents` rows of not-live sessions (E04 Data schema), by their last sign of life. */
   subagentsMs: 30 * DAY,
+  /** `watchdog_events` rows, kept with the metrics (E04 AD-67). */
+  watchdogEventsMs: 400 * DAY,
   /** Ended `hosts` rows (E02 Data schema); open rows are never deleted. */
   hostsMs: 90 * DAY,
   /** `hub_messages` rows (SHA-256 only), kept with the metrics (E02 AD-46). */
@@ -110,6 +112,11 @@ export async function runRetention(options: RetentionOptions): Promise<Retention
         "subagents",
         "DELETE FROM subagents WHERE last_sign_at < ? AND session_id IN (SELECT session_id FROM sessions WHERE live = 0)",
         now - RETENTION.subagentsMs,
+      ],
+      [
+        "watchdog_events",
+        "DELETE FROM watchdog_events WHERE at < ?",
+        now - RETENTION.watchdogEventsMs,
       ],
       [
         "hosts",
