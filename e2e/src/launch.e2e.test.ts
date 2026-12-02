@@ -315,10 +315,9 @@ describe.skipIf(!ENABLED)(
         (events.receivedAt[events.events.indexOf(idle)] ?? 0) - started;
       await until("interrupted notice", 15_000, async () => {
         const items = await conversation(sessionId);
+        // Only the AD-38 mapping counts: the CLI's interrupt marker as a system notice.
         return items?.some(
-          (item) =>
-            (item.kind === "system_notice" && item.notice?.subtype === "interrupted") ||
-            (item.kind === "user_text" && (item.text ?? "").includes("[Request interrupted")),
+          (item) => item.kind === "system_notice" && item.notice?.subtype === "interrupted",
         )
           ? true
           : null;

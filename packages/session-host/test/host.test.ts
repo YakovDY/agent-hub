@@ -326,6 +326,20 @@ describe("session host", { timeout: 30_000 }, () => {
     expect(existsSync(h.socketPath)).toBe(false);
   });
 
+  it("opts in to skipping permissions exactly for a bypassPermissions launch", async () => {
+    const argvOf = async (spec: Parameters<typeof startHost>[0]) => {
+      const h = await host(spec);
+      await idle(h);
+      return h.record().argv;
+    };
+    const bypass = await argvOf({ spec: { permissionMode: "bypassPermissions" } });
+    expect(bypass).toContain("--allow-dangerously-skip-permissions");
+    expect(bypass).toContain("--permission-mode=bypassPermissions");
+    for (const spec of [{ permissionMode: "default" as const }, {}]) {
+      expect(await argvOf({ spec })).not.toContain("--allow-dangerously-skip-permissions");
+    }
+  });
+
   it("shows a turn the CLI starts on its own as working", async () => {
     const h = await host();
     const client = await idle(h);
