@@ -1,0 +1,14 @@
+{
+  "pid": 90359,
+  "sessionId": "d578ccc5-e41d-4564-ab21-ee2c10208788",
+  "workingDir": "$REPO",
+  "startedAt": "2026-12-01T15:25:44.902Z",
+  "owner": {
+    "pid": 47584,
+    "argv1": "<argv1>"
+  },
+  "control": {
+    "port": 56088,
+    "token": "<token>"
+  }
+}
