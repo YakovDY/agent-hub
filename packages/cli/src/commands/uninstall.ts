@@ -65,7 +65,14 @@ function hostLine(host: HostEntry): string {
   return `${host.sessionId} (unreachable: ${host.unreachable})`;
 }
 /** Files only an agent-hub state dir holds (common names like `bin/` prove nothing). */
-const HUB_FILES = ["install-manifest.json", join("bin", "agent-hub-hook"), "hook.token", "hub.db"];
+const HUB_FILES = [
+  "install-manifest.json",
+  join("bin", "agent-hub-hook"),
+  "hook.token",
+  "hub.db",
+  // What an uninstall that left hub agents running keeps (with `hosts/` and `logs/`).
+  "host.token",
+];
 
 /**
  * Why the state dir must not be removed, or null. Guards a mistaken `AGENT_HUB_HOME`: never

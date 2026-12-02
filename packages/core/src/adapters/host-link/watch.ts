@@ -425,13 +425,17 @@ export class HostWatcher {
       const results = await Promise.all(
         this.options.links
           .all()
+          // A launch in flight owns its link until its first turn: never close it here.
+          .filter((link) => !this.options.isLaunching(link.sessionId))
           .map((link) => this.reread(link.sessionId, link.hostPid, left, floorMs)),
       );
       relinked = results.filter(Boolean).length;
     }
-    const connectMs = floorMs;
+    // Re-reads and scan share the step's deadline (which carries the floor).
+    const connectMs = Math.max(1, Math.min(floorMs, left()));
     const scan = this.scan(connectMs);
     await Promise.race([scan, sleep(connectMs)]);
+    this.followUpScan();
     const vanished = await this.closeVanished();
     this.options.log.info("hosts_reconciled", {
       trigger,
@@ -440,6 +444,23 @@ export class HostWatcher {
       vanished,
       ms: Math.round(this.clock.mono() - started),
     });
+  }
+
+  /**
+   * One more scan `retryMs` later when a socket is still unlinked after the step (a `hello` that
+   * timed out, `busy`, an error): the 10 s rescan starts only once the API is up.
+   */
+  private followUpScan(): void {
+    const unlinked = this.socketIds().filter(
+      (id) => !this.options.links.get(id) && !this.options.isLaunching(id),
+    );
+    if (unlinked.length === 0 || this.stopped) return;
+    setTimeout(
+      () => {
+        if (!this.stopped) void this.scan();
+      },
+      this.timing("retryMs", HOST_RETRY_MS),
+    ).unref();
   }
 
   /**

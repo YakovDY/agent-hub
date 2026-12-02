@@ -42,6 +42,8 @@ class FakeHost {
   pid: number = process.pid;
   /** Ms the slot stays taken after the core closes (busy window on a wake re-read). */
   releaseDelayMs = 0;
+  /** Ms the first connection's `ready` is held back (a host slow to answer after a restart). */
+  firstHelloDelayMs = 0;
   private server: Server | null = null;
   private core: Socket | null = null;
 
@@ -91,7 +93,14 @@ class FakeHost {
         const frame = JSON.parse(buffer.slice(0, i)) as Frame;
         buffer = buffer.slice(i + 1);
         received.push(frame);
-        if (frame.t === "hello") socket.write(`${JSON.stringify(this.ready())}\n`);
+        if (frame.t === "hello") {
+          const answer = () => {
+            if (!socket.destroyed) socket.write(`${JSON.stringify(this.ready())}\n`);
+          };
+          if (this.connections.length === 1 && this.firstHelloDelayMs > 0) {
+            setTimeout(answer, this.firstHelloDelayMs);
+          } else answer();
+        }
       }
     });
     socket.on("close", () => {
@@ -499,6 +508,33 @@ describe("host watcher", { timeout: 20_000 }, () => {
     expect(h.signals.at(-1)?.frame).toEqual({ t: "link_lost", hostAlive: false });
   });
 
+  it("the wake re-read leaves the link of a launch in flight alone", async () => {
+    const host = await fake(S1);
+    const h = harness({ launching: new Set([S1]) });
+    // The launcher's own link (the watcher skips sockets of launches in flight).
+    const link = await h.links.connect(S1, host.path, null);
+    await h.watcher.reconcileHosts("wake", 5000);
+    expect(h.links.get(S1)).toBe(link);
+    expect(link.closed).toBe(false);
+    expect(host.connections).toHaveLength(1);
+    expect(h.signals.some((s) => s.frame.t === "link_lost")).toBe(false);
+  });
+
+  it("a host that answers its first hello too late is linked by the follow-up scan ~1 s later", async () => {
+    const host = await fake(S1, (h) => {
+      h.firstHelloDelayMs = 1500;
+    });
+    const h = harness();
+    await h.watcher.reconcileHosts("start", 5000);
+    expect(h.links.get(S1)).toBeUndefined();
+    const after = Date.now();
+    // No rescan runs (the watcher was never started): only the follow-up scan can link it.
+    await until("linked by the follow-up scan", () => h.links.get(S1) !== undefined, 3000);
+    expect(Date.now() - after).toBeLessThan(2500);
+    expect(h.wire(S1)).toMatchObject({ holder: "host", steer: { reason: null } });
+    expect(host.frames().every((f) => f.t === "hello")).toBe(true);
+  });
+
   it("the directory watch links a host whose socket appears", async () => {
     const h = harness();
     // A watcher with the dir watch on (the harness one has it off).
@@ -511,11 +547,16 @@ describe("host watcher", { timeout: 20_000 }, () => {
       isLaunching: () => false,
       log: createLogger({ dir: null, stderr: () => {} }),
       hostProcesses: async () => new Set(),
+      // Only the dir watch may link it here (no rescan within the test).
+      timings: { rescanMs: 600_000 },
     });
     watching.start();
     cleanup.push(() => watching.stop());
+    // macOS starts the directory's event stream asynchronously; under a loaded parallel run its
+    // events can take seconds (the 10 s rescan covers that in the core).
+    await sleep(200);
     await fake(S1);
-    await until("linked", () => h.links.get(S1) !== undefined, 3000);
+    await until("linked", () => h.links.get(S1) !== undefined, 8000);
     expect(h.wire(S1)).toMatchObject({ holder: "host" });
   });
 });
