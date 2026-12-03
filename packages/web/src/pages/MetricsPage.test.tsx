@@ -65,9 +65,66 @@ const METRICS: WeeklyMetrics = {
       { kind: "continue", hub: 1, elsewhere: 0 },
     ],
   },
+  watchdog: {
+    episodes: 4,
+    flags: 2,
+    flagLatencyMedianMs: 541_000,
+    flagLatencyP90Ms: 600_000,
+    falseAlarms: 1,
+    workingDays: 3,
+    falseAlarmsPerWorkingDay: 0.33,
+    asks: { auto: 1, manual: 2 },
+  },
 };
 
 const cells = (html: string) => [...html.matchAll(/<td>([^<]*)<\/td>/g)].map((m) => m[1]);
+
+describe("metrics view: subagent watchdog (story 4.4 req 3)", () => {
+  const rows = (html: string) =>
+    [...html.matchAll(/<dt>([^<]*)<\/dt><dd>([^<]*)<\/dd>/g)].map((m) => [m[1], m[2]]);
+
+  it("shows the block's numbers, latencies as minutes:seconds", () => {
+    const html = renderToStaticMarkup(<MetricsView metrics={METRICS} />);
+    expect(html).toContain("<h3>Subagent watchdog</h3>");
+    expect(rows(html)).toEqual([
+      ["Silence episodes", "4"],
+      ["Flags", "2"],
+      ["Flag latency, median (m:ss)", "9:01"],
+      ["Flag latency, p90 (m:ss)", "10:00"],
+      ["False alarms", "1"],
+      ["Working days", "3"],
+      ["False alarms per working day", "0.33"],
+      ["Status asks, automatic", "1"],
+      ["Status asks, manual", "2"],
+    ]);
+  });
+
+  it("shows null as a dash", () => {
+    const empty = {
+      ...METRICS,
+      watchdog: {
+        episodes: 0,
+        flags: 0,
+        flagLatencyMedianMs: null,
+        flagLatencyP90Ms: null,
+        falseAlarms: 0,
+        workingDays: 0,
+        falseAlarmsPerWorkingDay: null,
+        asks: { auto: 0, manual: 0 },
+      },
+    };
+    const html = renderToStaticMarkup(<MetricsView metrics={empty} />);
+    expect(
+      rows(html)
+        .filter(([, value]) => value === "—")
+        .map(([label]) => label),
+    ).toEqual([
+      "Flag latency, median (m:ss)",
+      "Flag latency, p90 (m:ss)",
+      "False alarms per working day",
+    ]);
+  });
+});
 
 describe("metrics view", () => {
   it("renders every table with the core's numbers verbatim", () => {

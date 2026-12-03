@@ -10,12 +10,14 @@ import {
 import { ApiError, NetworkError } from "../api/client.ts";
 import { fetchConversation, fetchSubagentConversation } from "../api/conversation.ts";
 import { continueSession, interruptSession, sendMessage, stopSession } from "../api/sessions.ts";
+import { getWatchdogLog } from "../api/watchdog.ts";
 import { events, useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { AttentionRequest } from "../components/AttentionRequest.tsx";
 import { Markdown } from "../components/Markdown.tsx";
 import { sessionLabel } from "../components/SessionRow.tsx";
 import { SessionWarning } from "../components/SessionWarning.tsx";
+import { WatchdogLog } from "../components/WatchdogLog.tsx";
 import { linkTo, sessionFilePath, sessionPath, subagentPath } from "../router.ts";
 import { type ConversationState, ConversationStore } from "../state/conversation.ts";
 import { ArtifactsPanel } from "./ArtifactPage.tsx";
@@ -475,7 +477,15 @@ export function ConversationPanel({
   sessionId: string;
   agentId: string | null;
 }) {
-  const { sessions, attention } = useRoster();
+  const { sessions, attention, subagents, phase: rosterPhase } = useRoster();
+  const [tab, setTab] = useState<"conversation" | "watchdog">("conversation");
+  const agentTypes = useMemo(
+    () =>
+      new Map(
+        subagents.filter((a) => a.sessionId === sessionId).map((a) => [a.agentId, a.agentType]),
+      ),
+    [subagents, sessionId],
+  );
   const store = useMemo(
     () =>
       new ConversationStore({
@@ -518,36 +528,67 @@ export function ConversationPanel({
         {title}
         {agentId !== null ? ` · subagent ${agentId.slice(0, 8)}` : ""}
       </h2>
-      <ConversationStatus state={state} onReload={() => void store.reload()} />
-      {state.error && (
-        <p className="error" role="alert">
-          {state.error}
-        </p>
+      {agentId === null && (
+        <div className="conversation-tabs" role="tablist" aria-label="Session views">
+          {(["conversation", "watchdog"] as const).map((name) => (
+            <button
+              key={name}
+              type="button"
+              role="tab"
+              aria-selected={tab === name}
+              className={tab === name ? "tab active" : "tab"}
+              onClick={() => setTab(name)}
+            >
+              {name === "conversation" ? "Conversation" : "Watchdog"}
+            </button>
+          ))}
+        </div>
       )}
-      {state.phase === "loading" && <p className="muted">Loading…</p>}
-      {state.phase === "ready" && state.items.length === 0 && (
-        <p className="muted">Nothing in this conversation yet.</p>
-      )}
-      <ConversationItems
-        items={state.items}
-        sessionId={sessionId}
-        hasEarlier={state.olderCursor !== null}
-        loadingEarlier={state.loadingEarlier}
-        onLoadEarlier={() => void store.loadEarlier()}
-      />
-      {agentId === null && <ArtifactsPanel sessionId={sessionId} />}
-      {controls.warning !== null && <SessionWarning warning={controls.warning} />}
-      {agentId === null && <PinnedRequests sessionId={sessionId} attention={attention} />}
-      {controls.composer !== null && (
-        <SteerControls
-          session={controls.composer}
-          onSend={(text) => session.authed((token) => sendMessage(token, sessionId, text))}
-          onInterrupt={() => session.authed((token) => interruptSession(token, sessionId))}
-          onStop={() => session.authed((token) => stopSession(token, sessionId))}
-          onContinue={(text) =>
-            session.authed((token) => continueSession(token, { sessionId, text }))
+      {agentId === null && tab === "watchdog" && (
+        <WatchdogLog
+          sessionId={sessionId}
+          loadPage={(before) =>
+            session.authed((token) => getWatchdogLog(token, sessionId, { before }))
           }
+          socket={events}
+          agentTypes={agentTypes}
+          phase={rosterPhase}
         />
+      )}
+      {(agentId !== null || tab === "conversation") && (
+        <>
+          <ConversationStatus state={state} onReload={() => void store.reload()} />
+          {state.error && (
+            <p className="error" role="alert">
+              {state.error}
+            </p>
+          )}
+          {state.phase === "loading" && <p className="muted">Loading…</p>}
+          {state.phase === "ready" && state.items.length === 0 && (
+            <p className="muted">Nothing in this conversation yet.</p>
+          )}
+          <ConversationItems
+            items={state.items}
+            sessionId={sessionId}
+            hasEarlier={state.olderCursor !== null}
+            loadingEarlier={state.loadingEarlier}
+            onLoadEarlier={() => void store.loadEarlier()}
+          />
+          {agentId === null && <ArtifactsPanel sessionId={sessionId} />}
+          {controls.warning !== null && <SessionWarning warning={controls.warning} />}
+          {agentId === null && <PinnedRequests sessionId={sessionId} attention={attention} />}
+          {controls.composer !== null && (
+            <SteerControls
+              session={controls.composer}
+              onSend={(text) => session.authed((token) => sendMessage(token, sessionId, text))}
+              onInterrupt={() => session.authed((token) => interruptSession(token, sessionId))}
+              onStop={() => session.authed((token) => stopSession(token, sessionId))}
+              onContinue={(text) =>
+                session.authed((token) => continueSession(token, { sessionId, text }))
+              }
+            />
+          )}
+        </>
       )}
     </section>
   );

@@ -324,6 +324,7 @@ async function boot(): Promise<Running> {
     },
     silence: metrics.silence,
     asks: metrics.asks,
+    falseAlarms: metrics.falseAlarms,
     // Late-bound: the sender needs the host links and the plugin registry, created below.
     send: (sessionId, text) =>
       messageSender

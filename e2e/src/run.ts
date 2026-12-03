@@ -1,7 +1,8 @@
 /**
  * The pre-ship gate (`npm run e2e`; AD-36): E01's 14-step scripted check over the stream-json
  * harness (story 1.11), then E02's steps 1–10 plus a clean-up step on a core of their own
- * (`run-e02.ts`, story 7; not run when an E01 step failed). A dev core runs on a temp home and offset ports
+ * (`run-e02.ts`, story 7; not run when an E01 step failed), then E04's steps 1–9 on a third core
+ * (`run-e04.ts`, E04 story 4; not run when an earlier step failed). A dev core runs on a temp home and offset ports
  * (`AGENT_HUB_PORT_OFFSET` when set and non-zero, else a claimed free one;
  * never 47800/47801). Harness sessions run only under
  * `<repo>/sandbox/e2e/` with hooks from a `--settings` file; `~/.claude/settings.json`,
@@ -57,6 +58,7 @@ import {
 } from "./gate/report.ts";
 import { HarnessSession, type PermissionAnswer, writeHarnessSettings } from "./harness.ts";
 import { E02_MAX_TURNS, E02_STEP_COUNT, E02Run, e02Steps } from "./run-e02.ts";
+import { E04_MAX_TURNS, E04_STEP_COUNT, E04Run, e04Steps } from "./run-e04.ts";
 import { cli, envOffset } from "./support/cli.ts";
 import { type DevCore, startDevCore } from "./support/dev-core.ts";
 import { hookSettings } from "./support/hook-settings.ts";
@@ -804,17 +806,34 @@ async function main(): Promise<number> {
       show(result);
     }
   }
+  // E04 (story 4.4) runs on its own core after E02's is gone; not run when an earlier step failed.
+  const e04 = new E04Run();
+  let e04Turns = 0;
+  const e04Steps_ = e04Steps(e04);
+  if (results.every((result) => result.status === "PASS")) {
+    try {
+      results.push(...(await runSteps(e04Steps_, show)));
+    } finally {
+      await e04.cleanup();
+    }
+    e04Turns = e04.turns;
+  } else {
+    for (const result of notRunResults(e04Steps_)) {
+      results.push(result);
+      show(result);
+    }
+  }
   process.stdout.write(
     [
       "",
       g.endedLine,
-      `model turns: ${g.totalSent} message(s) sent in E01 (≤ ${MAX_TURNS}), ${e02Turns} in E02 (≤ ${E02_MAX_TURNS})`,
+      `model turns: ${g.totalSent} message(s) sent in E01 (≤ ${MAX_TURNS}), ${e02Turns} in E02 (≤ ${E02_MAX_TURNS}), ${e04Turns} in E04 (≤ ${E04_MAX_TURNS})`,
       g.gapLine,
       `${formatTotals(results)} in ${Math.round((Date.now() - started) / 1000)} s`,
       "",
     ].join("\n"),
   );
-  return gateExitCode(results, 14 + E02_STEP_COUNT);
+  return gateExitCode(results, 14 + E02_STEP_COUNT + E04_STEP_COUNT);
 }
 
 process.exitCode = await main();

@@ -114,6 +114,67 @@ describe("readWeekly", () => {
           { kind: "continue", hub: 0, elsewhere: 0 },
         ],
       },
+      watchdog: {
+        episodes: 0,
+        flags: 0,
+        flagLatencyMedianMs: null,
+        flagLatencyP90Ms: null,
+        falseAlarms: 0,
+        workingDays: 0,
+        falseAlarmsPerWorkingDay: null,
+        asks: { auto: 0, manual: 0 },
+      },
+    });
+  });
+
+  it("req 3: the watchdog block counts episodes, flags, latency, false alarms, working days and asks", () => {
+    const silence = (start: number, end: number | null, origin: string | null) =>
+      db
+        .prepare(
+          "INSERT INTO metric_events (name, session_id, started_at, ended_at, origin, detail, censored) VALUES ('subagent.silence', 's', ?, ?, ?, 'not_asked', 0)",
+        )
+        .run(start, end, origin);
+    const mark = (atMs: number, origin: string, episode: string) =>
+      db
+        .prepare(
+          "INSERT INTO metric_events (name, session_id, started_at, ended_at, origin, detail, censored) VALUES ('subagent.false_alarm', 's', ?, ?, ?, ?, 0)",
+        )
+        .run(atMs, atMs, origin, episode);
+    const ask = (atMs: number, origin: string) =>
+      db
+        .prepare(
+          "INSERT INTO metric_events (name, session_id, started_at, ended_at, origin, detail, censored) VALUES ('subagent.ask', 's', ?, ?, ?, 'host', 0)",
+        )
+        .run(atMs, atMs, origin);
+    silence(MON + 1000, MON + 541_000, "flagged"); // flagged after 9 min
+    silence(MON + 2000_000, MON + 2060_000, "recovered");
+    silence(MON - 5000, MON - 1000, "flagged"); // last week: not counted
+    // mark, undo, mark counts once; an episode whose last row is `undone` counts not at all.
+    mark(MON + 600_000, "marked", "epi_1");
+    mark(MON + 610_000, "undone", "epi_1");
+    mark(MON + 620_000, "marked", "epi_1");
+    mark(MON + 630_000, "marked", "epi_2");
+    mark(MON + 640_000, "undone", "epi_2");
+    ask(MON + 3000_000, "auto");
+    ask(MON + 3001_000, "manual");
+    ask(MON + 3002_000, "manual");
+    ask(MON - 1000, "auto");
+    // Working days: local days with a live session sample; a sample with 0 live does not count.
+    load(MON + 60_000, 0, 0, 1, 1);
+    load(MON + 120_000, 0, 0, 1, 2);
+    load(MON + 3 * 24 * HOUR_MS, 0, 0, 1, 0);
+
+    const read = readWeekly(db, week);
+    expect(WeeklyMetrics.parse(read)).toEqual(read);
+    expect(read.watchdog).toEqual({
+      episodes: 2,
+      flags: 1,
+      flagLatencyMedianMs: 540_000,
+      flagLatencyP90Ms: 540_000,
+      falseAlarms: 1,
+      workingDays: 1,
+      falseAlarmsPerWorkingDay: 1,
+      asks: { auto: 1, manual: 2 },
     });
   });
 

@@ -121,3 +121,69 @@ export const SubagentEventData = z.object({
   subagent: SubagentSummary,
 });
 export type SubagentEventData = z.infer<typeof SubagentEventData>;
+
+/** AD-67 log kinds. Open enum. */
+export const WatchdogEventKind = z.enum([
+  "tracked",
+  "silence_start",
+  "ask_sent",
+  "ask_skipped",
+  "flagged",
+  "cleared",
+  "reset",
+  "long_running",
+  "finished",
+  "reopened",
+  "false_alarm",
+  "false_alarm_undone",
+  "ambiguous_cpu",
+]);
+export type WatchdogEventKind = z.infer<typeof WatchdogEventKind>;
+
+/** One watchdog transition or decision (AD-67): ids, kinds, states, times and codes only. */
+export const WatchdogLogEntry = z.object({
+  id: z.string().regex(/^wdg_[0-9A-HJKMNP-TV-Z]{26}$/),
+  sessionId: z.string(),
+  agentId: z.string(),
+  episodeId: z.string().nullable(),
+  at: Time,
+  kind: WatchdogEventKind,
+  fromState: SubagentState.nullable(),
+  toState: SubagentState.nullable(),
+  /** FlagReason, AskReason, SubagentEndReason or null. */
+  reason: z.string().nullable(),
+  /** Codes only. */
+  detail: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])),
+});
+export type WatchdogLogEntry = z.infer<typeof WatchdogLogEntry>;
+
+/** `GET /api/v1/sessions/{sessionId}/watchdog`: newest first; `nextBefore` is the last item id. */
+export const WatchdogLogPage = z.object({
+  items: z.array(WatchdogLogEntry),
+  nextBefore: z.string().nullable(),
+});
+export type WatchdogLogPage = z.infer<typeof WatchdogLogPage>;
+
+/** `watchdog.logged`: one committed log row (for open log panels). */
+export const WatchdogLoggedEventData = z.object({
+  entry: WatchdogLogEntry,
+});
+export type WatchdogLoggedEventData = z.infer<typeof WatchdogLoggedEventData>;
+
+/** Weekly `watchdog` block (AD-68): OKR-3 and its counter-metric. */
+export const WatchdogMetrics = z.object({
+  episodes: z.number().int(),
+  flags: z.number().int(),
+  /** Silence start to flag, flagged episodes. */
+  flagLatencyMedianMs: z.number().int().nullable(),
+  flagLatencyP90Ms: z.number().int().nullable(),
+  falseAlarms: z.number().int(),
+  /** Local days with at least one live registered session. */
+  workingDays: z.number().int(),
+  falseAlarmsPerWorkingDay: z.number().nullable(),
+  asks: z.object({
+    auto: z.number().int(),
+    manual: z.number().int(),
+  }),
+});
+export type WatchdogMetrics = z.infer<typeof WatchdogMetrics>;

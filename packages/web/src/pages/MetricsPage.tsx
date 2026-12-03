@@ -23,6 +23,13 @@ function num(value: number | null): string {
   return value === null ? "—" : String(value);
 }
 
+/** Milliseconds as `m:ss` (a flag latency); null as a dash. */
+function minutesSeconds(ms: number | null): string {
+  if (ms === null) return "—";
+  const total = Math.round(ms / 1000);
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}
+
 /** Bytes as MB for reading, with the core's exact value on hover. */
 function Bytes({ value }: { value: number }) {
   return <span title={`${value} bytes`}>{(value / 1_000_000).toFixed(1)} MB</span>;
@@ -33,7 +40,7 @@ function Bytes({ value }: { value: number }) {
  * load with its summary, and reconciles. Every number is the core's (INV-1).
  */
 export function MetricsView({ metrics }: { metrics: WeeklyMetrics }) {
-  const { freshness, waits, load, reconciles, answers } = metrics;
+  const { freshness, waits, load, reconciles, answers, watchdog } = metrics;
   return (
     <div className="metrics">
       <p className="muted small">
@@ -64,6 +71,46 @@ export function MetricsView({ metrics }: { metrics: WeeklyMetrics }) {
           ))}
         </tbody>
       </table>
+
+      <h3>Subagent watchdog</h3>
+      <dl className="watchdog-list small">
+        <div>
+          <dt>Silence episodes</dt>
+          <dd>{watchdog.episodes}</dd>
+        </div>
+        <div>
+          <dt>Flags</dt>
+          <dd>{watchdog.flags}</dd>
+        </div>
+        <div>
+          <dt>Flag latency, median (m:ss)</dt>
+          <dd>{minutesSeconds(watchdog.flagLatencyMedianMs)}</dd>
+        </div>
+        <div>
+          <dt>Flag latency, p90 (m:ss)</dt>
+          <dd>{minutesSeconds(watchdog.flagLatencyP90Ms)}</dd>
+        </div>
+        <div>
+          <dt>False alarms</dt>
+          <dd>{watchdog.falseAlarms}</dd>
+        </div>
+        <div>
+          <dt>Working days</dt>
+          <dd>{watchdog.workingDays}</dd>
+        </div>
+        <div>
+          <dt>False alarms per working day</dt>
+          <dd>{num(watchdog.falseAlarmsPerWorkingDay)}</dd>
+        </div>
+        <div>
+          <dt>Status asks, automatic</dt>
+          <dd>{watchdog.asks.auto}</dd>
+        </div>
+        <div>
+          <dt>Status asks, manual</dt>
+          <dd>{watchdog.asks.manual}</dd>
+        </div>
+      </dl>
 
       <h3>Freshness</h3>
       {freshness.length === 0 ? (

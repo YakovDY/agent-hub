@@ -35,6 +35,8 @@ export const EventTypes = {
   artifactUpdated: "artifact.updated",
   // E04: data `{subagent: SubagentSummary}` (SubagentEventData), metadata only (AD-69).
   subagentUpdated: "subagent.updated",
+  // E04 story 4: data `{entry: WatchdogLogEntry}` (WatchdogLoggedEventData), AD-67.
+  watchdogLogged: "watchdog.logged",
 } as const;
 export type EventType = (typeof EventTypes)[keyof typeof EventTypes];
 
