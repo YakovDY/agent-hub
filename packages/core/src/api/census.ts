@@ -3,7 +3,8 @@
  * signals, as names only. Hook field names per event, the last poll's row key sets and the
  * unmapped `status` values, the Swttch backends' action names and versions, and the top-level
  * keys of one SDK `listSessions` item of the first registered root. Never paths, titles,
- * prompts, `name` values or tokens.
+ * prompts, `name` values or tokens. One exception: `projectNames` (registered project names,
+ * E06 AD-78) is for doctor's local machine-name comparison and is never printed.
  */
 import { type AdminCensus, type Health, toTime } from "@agent-hub/contract";
 import type { Logger } from "../log.ts";

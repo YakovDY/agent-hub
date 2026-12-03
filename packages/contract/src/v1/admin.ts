@@ -46,7 +46,8 @@ export type AdminStatus = z.infer<typeof AdminStatus>;
 /**
  * `GET /admin/v1/census` (AD-29, AD-35): what doctor compares with its baseline. Names only:
  * field and key names, unmapped `status` values (≤32 printable characters), Swttch action
- * names and versions. Never paths, titles, prompts or tokens.
+ * names and versions. Never paths, titles, prompts or tokens. One exception: `projectNames`
+ * (registered project names, E06 AD-78) is for doctor's local machine-name comparison, never printed.
  */
 export const AdminCensus = z.object({
   /** Union of top-level hook field names per event (`meta.hook_field_census`). */

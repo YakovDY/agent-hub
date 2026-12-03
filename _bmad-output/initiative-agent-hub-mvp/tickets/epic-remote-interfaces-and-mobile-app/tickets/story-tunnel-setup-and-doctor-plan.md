@@ -117,6 +117,7 @@ deferred: []
 - Fixtures dir has a README instead of per-file markers (JSON cannot carry comments). `status-running.json` contains a fake peer to prove peer data is never printed.
 - `findOnPath` in `install/context.ts` is now exported; `readRemoteOrigin` added there. `testContext` stubs `lsof` and points `tailscaleAppPath` at a missing path.
 - The census test lives in both `packages/core/src/api/census.test.ts` (extended) and `packages/core/test/api/census.test.ts` (unchanged).
+- Review fix: a missing API serve mapping fails only when `remoteOrigin` is a `.ts.net` host, warns when `remoteOrigin` is unset, and skips (with `remote.origin`) when it is another tunnel's host; the hook-port mapping and Funnel on always fail. Origin comparison is case-insensitive.
 - `npm run e2e` and the gated real-claude e2e were not run (orchestrator).
 
 ## Plan Change Log

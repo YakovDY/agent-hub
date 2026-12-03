@@ -126,6 +126,23 @@ describe("remote doctor checks (matrix)", () => {
     }
   });
 
+  it("origin comparison ignores case", async () => {
+    const { byId } = await checks({}, { remoteOrigin: "https://Desk.tail1234.ts.net" });
+    expect(byId["remote.origin"]?.status).toBe("pass");
+  });
+
+  it("serve mapping depends on remoteOrigin: unset warns, another tunnel skips, hook still fails", async () => {
+    const unset = await checks({ serve: fx("serve-empty.json") }, { remoteOrigin: null });
+    expect(unset.byId["remote.serve"]?.status).toBe("warn");
+    expect(unset.byId["remote.serve"]?.details.join()).toContain("(remoteOrigin not set)");
+    const other = { remoteOrigin: "https://hub.example.com" };
+    const skipped = await checks({ serve: fx("serve-empty.json") }, other);
+    expect(skipped.byId["remote.serve"]?.status).toBe("skip");
+    expect(skipped.byId["remote.origin"]?.status).toBe("skip");
+    const hook = await checks({ serve: fx("serve-hook.json") }, other);
+    expect(hook.byId["remote.serve"]?.status).toBe("fail");
+  });
+
   it("Funnel on: funnel text or AllowFunnel fails remote.funnel", async () => {
     expect((await checks({ funnel: fx("funnel-on.txt") })).byId["remote.funnel"]?.status).toBe(
       "fail",
