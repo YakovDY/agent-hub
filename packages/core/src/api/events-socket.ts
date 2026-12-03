@@ -221,10 +221,7 @@ export function registerEventsSocket(app: FastifyInstance, ctx: ApiContext): voi
   app.route({
     method: "GET",
     url: "/api/v1/events",
-    preValidation: requireAllowedOrigin({
-      apiPort: ctx.apiPort,
-      allowedHosts: ctx.allowedHosts,
-    }),
+    preValidation: requireAllowedOrigin(),
     handler: async () => {
       throw new ApiError(400, ErrorCodes.badRequest, "WebSocket upgrade required.");
     },

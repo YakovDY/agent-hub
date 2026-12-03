@@ -2,11 +2,19 @@ import { z } from "zod";
 import { Time } from "./common.ts";
 import { PairingCode } from "./devices.ts";
 import { Epoch } from "./meta.ts";
+import { FormFactor, PairingTarget } from "./remote.ts";
 
 /**
  * Local admin socket (`$AGENT_HUB_HOME/admin.sock`, AD-29). These shapes are for the CLI
  * only and are not part of the interface API's `schema/v1.json`.
  */
+
+/** `POST /admin/v1/pairing-codes` body (optional; E06): the code's target and form factor. */
+export const AdminPairingRequest = z.object({
+  target: PairingTarget.optional(),
+  formFactor: FormFactor.optional(),
+});
+export type AdminPairingRequest = z.infer<typeof AdminPairingRequest>;
 
 /** `POST /admin/v1/pairing-codes`. */
 export const AdminPairingCode = PairingCode;

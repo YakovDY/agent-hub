@@ -10,6 +10,7 @@
 import { doctorCommand } from "./commands/doctor.ts";
 import { installCommand } from "./commands/install.ts";
 import { pairCommand } from "./commands/pair.ts";
+import { remoteCommand } from "./commands/remote.ts";
 import { statusCommand } from "./commands/status.ts";
 import { uninstallCommand } from "./commands/uninstall.ts";
 import { defaultInstallContext, type InstallContext } from "./install/context.ts";
@@ -23,6 +24,9 @@ Commands:
   uninstall  Remove them and restore ~/.claude/settings.json [--yes] [--keep-data]
              [--stop-hosts] (hub agents keep running unless --stop-hosts)
   pair       Print a one-time code, URL and QR to pair a device (needs a terminal)
+             [--remote [--phone]] (a link on the tunnel origin; needs remote set-origin)
+  remote     set-origin <https-url>   Save the tunnel's HTTPS origin in config.json
+             (takes effect on the next core restart)
   status     Show the running core's version, epoch, ports, counts and health
   doctor     Check Claude Code, Swttch and the install against the drift baseline
              [--json] [--fixture <dir>]
@@ -38,12 +42,13 @@ export async function run(
     io.out(USAGE);
     return Exit.ok;
   }
-  if (rest.length > 0 && (command === "pair" || command === "status")) {
+  if (rest.length > 0 && command === "status") {
     io.err(`agent-hub ${command}: takes no arguments.\n${USAGE}`);
     return Exit.usage;
   }
-  if (command === "pair") return pairCommand(io);
+  if (command === "pair") return pairCommand(io, rest);
   if (command === "status") return statusCommand(io);
+  if (command === "remote") return remoteCommand(rest, io, ctx ?? defaultInstallContext());
   if (command === "install") return installCommand(rest, io, ctx ?? defaultInstallContext());
   if (command === "uninstall") return uninstallCommand(rest, io, ctx ?? defaultInstallContext());
   if (command === "doctor") return doctorCommand(rest, io, ctx ?? defaultInstallContext());

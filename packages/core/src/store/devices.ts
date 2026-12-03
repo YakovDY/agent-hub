@@ -1,4 +1,11 @@
-import { type Device, type PublicKeyJwk, toTime } from "@agent-hub/contract";
+import {
+  type Device,
+  type DeviceOrigin,
+  deviceKindOf,
+  type FormFactor,
+  type PublicKeyJwk,
+  toTime,
+} from "@agent-hub/contract";
 import type { Db } from "./db.ts";
 
 export interface DeviceRow {
@@ -8,6 +15,9 @@ export interface DeviceRow {
   thumbprint: string;
   createdAt: number;
   lastSeenAt: number | null;
+  /** Where it paired (AD-72); default `local`. */
+  origin: DeviceOrigin;
+  formFactor: FormFactor;
 }
 
 interface RawDeviceRow {
@@ -17,6 +27,8 @@ interface RawDeviceRow {
   key_thumbprint: string;
   created_at: number;
   last_seen_at: number | null;
+  origin: DeviceOrigin;
+  form_factor: FormFactor;
 }
 
 function fromRaw(raw: RawDeviceRow): DeviceRow {
@@ -27,6 +39,8 @@ function fromRaw(raw: RawDeviceRow): DeviceRow {
     thumbprint: raw.key_thumbprint,
     createdAt: raw.created_at,
     lastSeenAt: raw.last_seen_at,
+    origin: raw.origin,
+    formFactor: raw.form_factor,
   };
 }
 
@@ -38,12 +52,15 @@ export function toWireDevice(row: DeviceRow, current: boolean): Device {
     createdAt: toTime(row.createdAt),
     lastSeenAt: row.lastSeenAt === null ? null : toTime(row.lastSeenAt),
     current,
+    origin: row.origin,
+    formFactor: row.formFactor,
+    kind: deviceKindOf(row.origin, row.formFactor),
   };
 }
 
 export function insertDevice(db: Db, row: DeviceRow): void {
   db.prepare(
-    "INSERT INTO devices (id, name, public_key_jwk, key_thumbprint, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)",
+    "INSERT INTO devices (id, name, public_key_jwk, key_thumbprint, created_at, last_seen_at, origin, form_factor) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
   ).run(
     row.id,
     row.name,
@@ -51,6 +68,8 @@ export function insertDevice(db: Db, row: DeviceRow): void {
     row.thumbprint,
     row.createdAt,
     row.lastSeenAt,
+    row.origin,
+    row.formFactor,
   );
 }
 

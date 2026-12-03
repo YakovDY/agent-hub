@@ -1,0 +1,25 @@
+{"t_ms":1390,"ev":"A.host.assistant","text":"ONE"}
+{"t_ms":1407,"ev":"A.host.result","subtype":"success","session_id":"80b4b6d7-08db-4848-9346-b652dc310758"}
+{"t_ms":1439,"ev":"B.host.cli.argv","pids":[{"pid":11607,"args":"/Users/yakivzar/.local/bin/claude --output-format stream-json --verbose --input-format stream-json --model=haiku --setting-sources=user,project,local --permission-mode=default --session-id=<SID>"}]}
+{"t_ms":1439,"ev":"B.host.cli.sessionfile","pid":11607,"keys":["pid","sessionId","cwd","startedAt","procStart","version","peerProtocol","peerFeatures","kind","entrypoint","pidDomain","asksForConvertedSkills","messagingSocketPath","name","nameSource","nameSince","status","updatedAt","statusUpdatedAt"],"sameSession":true,"kind":"interactive","entrypoint":"sdk-ts"}
+{"t_ms":1542,"ev":"B.agents.row","row":{"kind":"interactive","status":"idle","keys":["pid","cwd","kind","startedAt","sessionId","name","status"]}}
+{"t_ms":6966,"ev":"A.second.writer","code":0,"ms":5423,"sameSession":true,"stderr":"Warning: no stdin data received in 3s, proceeding without it. If piping from a slow command, redirect stdin explicitly: < /dev/null to skip, or wait longer.\n","result":"{\"duration_api_ms\":934,\"stop_reason\":\"end_turn\",\"session_id\":\"80b4b6d7-08db-4848-9346-b652dc310758\",\"total_cost_usd\":0.00214663,\"usage\":{\"input_tokens\":2,\"cache_creation_input_tokens\":9946,\"cache_read…"}
+{"t_ms":6967,"ev":"A.transcript.after.second","file":"~/.claude/projects/-private-tmp-fb7-sandbox/80b4b6d7-08db-4848-9346-b652dc310758.jsonl","rows":53,"messages":4,"leaves":4,"userTexts":["Reply with the single word ONE. Do not use tools.","Reply with the single word TWO. Do not use tools."]}
+{"t_ms":10603,"ev":"C.bg.resume","code":1,"ms":3635,"stdout":"","stderr":"Workspace not trusted. Run `claude` in /private/tmp/fb7-sandbox once and accept the trust prompt, then retry.\n"}
+{"t_ms":18606,"ev":"C.transcript.after.bg","file":"~/.claude/projects/-private-tmp-fb7-sandbox/80b4b6d7-08db-4848-9346-b652dc310758.jsonl","rows":53,"messages":4,"leaves":4,"userTexts":["Reply with the single word ONE. Do not use tools.","Reply with the single word TWO. Do not use tools."]}
+{"t_ms":21439,"ev":"A.host.assistant","text":"Ваша єдина однослівна відповідь у цій розмові: **ONE**"}
+{"t_ms":21450,"ev":"A.host.result","subtype":"success","session_id":"80b4b6d7-08db-4848-9346-b652dc310758"}
+{"t_ms":21624,"ev":"A.transcript.after.host","file":"~/.claude/projects/-private-tmp-fb7-sandbox/80b4b6d7-08db-4848-9346-b652dc310758.jsonl","rows":64,"messages":7,"leaves":6,"userTexts":["Reply with the single word ONE. Do not use tools.","Reply with the single word TWO. Do not use tools.","List every single-word reply you gave in this conversation, …"]}
+{"t_ms":21628,"ev":"A.sdk.view","userTexts":["Reply with the single word ONE. Do not use tools.","List every single-word reply you gave in this conversation, …"]}
+{"t_ms":21955,"ev":"A.host.stream.end"}
+{"t_ms":23683,"ev":"D.host1.assistant","text":"ОК"}
+{"t_ms":23704,"ev":"D.host1.result","subtype":"success","session_id":"83c22b0e-62e7-4707-90a8-e0a9cd4997c6"}
+{"t_ms":24491,"ev":"D.host1.stream.end"}
+{"t_ms":25039,"ev":"D.host1.gone","livePids":0}
+{"t_ms":27336,"ev":"D.plugin.turn","code":0,"ms":2297,"sameSession":true,"text":"Ви просили запам'ятати слово **APPLE**.\n\nPLUGIN"}
+{"t_ms":31234,"ev":"D.host2.assistant","text":"ОК, APPLE, PLUGIN\n\nПерше слово «ОК» я написав кирилічними літерами, а не латинськими, як у вашому запиті. Тож вигляд одн…"}
+{"t_ms":31271,"ev":"D.host2.result","subtype":"success","session_id":"83c22b0e-62e7-4707-90a8-e0a9cd4997c6"}
+{"t_ms":31912,"ev":"D.host2.stream.end"}
+{"t_ms":31914,"ev":"D.transcript","file":"~/.claude/projects/-private-tmp-fb7-sandbox/83c22b0e-62e7-4707-90a8-e0a9cd4997c6.jsonl","rows":69,"messages":8,"leaves":6,"userTexts":["Remember the word APPLE. Reply with the single word OK. Do n…","Which word did I ask you to remember? Answer with it and the…","List every word in capitals you replied with in this convers…"]}
+{"t_ms":31917,"ev":"D.sdk.view","userTexts":["Remember the word APPLE. Reply with the single word OK. Do n…","Which word did I ask you to remember? Answer with it and the…","List every word in capitals you replied with in this convers…"]}
+{"t_ms":31917,"ev":"done"}

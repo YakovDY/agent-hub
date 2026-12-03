@@ -1,22 +1,22 @@
 ---
 id: 1
 type: story
-title: "Open the hub from another device through the tunnel"
+title: "Remote origin, guard, pairing and headers"
 parent: epic-remote-interfaces-and-mobile-app
-covers: [R1, R4, R6]
+covers: [R1, R4]
 after: ['1.2', '1.11', '3.1']
 refined: true
 hitl: false
 risk: high
 ---
 
-# Open the hub from another device through the tunnel
+# Remote origin, guard, pairing and headers
 
 ## Description
 
-A browser on another device reaches the hub through the tunnel's HTTPS name, pairs from a link the Mac shows and then does everything the Mac interface does, while unknown hosts and unpaired requests are refused and doctor checks that the tunnel is private.
+A browser on another device reaches the hub through the tunnel's HTTPS name, pairs from a link the Mac shows and then does everything the Mac interface does, while unknown hosts and unpaired requests are refused. Split from the original story 6.1 on 2026-12-03 (user-approved): the tunnel setup printout and doctor's `remote` section moved to story 5 ("Tunnel setup and doctor").
 
-It delivers the `remoteOrigin`, `trustForwardedHost` config keys and `agent-hub remote set-origin`, the host guard of AD-71 (remote host from config, `X-Forwarded-Host` only from a loopback peer), `GET /api/meta` `remoteOrigin`, remote pairing links (`devices.createPairingCode target` and `formFactor`, `agent-hub pair --remote`), pairing codes bound to their target origin, `PairRequest.formFactor`, the `devices.origin`/`form_factor` columns and migration, `devices.revoke` closing every path at once (AD-76), the security headers of AD-80, `agent-hub remote setup` (prints only) and doctor's read-only `remote` section (AD-78), and the e2e TLS proxy stand-in with steps 1–4, 6 and 7 of the arch-epic. No Tailscale is installed or needed.
+It delivers the `remoteOrigin`, `trustForwardedHost` config keys and `agent-hub remote set-origin`, the host guard of AD-71 (remote host from config, `X-Forwarded-Host` only from a loopback peer), `GET /api/meta` `remoteOrigin`, remote pairing links (`devices.createPairingCode target` and `formFactor`, `agent-hub pair --remote`), pairing codes bound to their target origin, `PairRequest.formFactor`, the `devices.origin`/`form_factor` columns and migration, `devices.revoke` closing every path at once (AD-76), the security headers of AD-80, `agent-hub remote set-origin` (validates, writes `config.json`, takes effect on the next core restart), and the e2e TLS proxy stand-in with steps 1–4, 6 and 7 of the arch-epic. No Tailscale is installed or needed.
 
 ## Requirements
 
@@ -49,20 +49,16 @@ It delivers the `remoteOrigin`, `trustForwardedHost` config keys and `agent-hub 
    **Given** any response (shell, static file, API, error)
    **Then** it carries the AD-80 `Content-Security-Policy`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`; every `/api/` response is `Cache-Control: no-store`; an artifact response keeps its own `sandbox; default-src 'none'` policy unchanged; and a build-time scan of the built client finds no inline `<script>`, no inline event-handler attribute and no `eval`/`new Function` (the browser check for CSP violations is part of story 4's manual acceptance).
 
-7. **Setup and doctor** (R6; AD-78)
-   **Given** `agent-hub remote setup`, and doctor run with fixtures of `tailscale serve status --json` and `tailscale funnel status` (mapping present; mapping missing; a mapping to `hookPort`; Funnel on; unknown shape), with `lsof` output fixtures (loopback only; one `*:` or LAN listener) and with no `tailscale` CLI
-   **Then** setup prints the steps and commands without running any; doctor passes the good fixture, fails missing mapping, a mapping to `hookPort` and Funnel on, reports drift on the unknown shape, reports "not set up" without the CLI, and fails on the non-loopback `lsof` fixture; doctor runs no mutating `tailscale` command (asserted by a recording stub).
-
 ## Boundaries
 
 - Must not change: the core's bind address (127.0.0.1); E01 pairing rules (single use, 5 min, signed sign-in).
 - Must not touch: the user's network settings, Tailscale, any open port; registered client projects.
-- Must not include: the phone layout (story 2), push (story 3).
+- Must not include: the phone layout (story 2), push (story 3), `agent-hub remote setup` and doctor's `remote` section (story 5).
 
 ## References
 
-- parent — _bmad-output/initiative-agent-hub-mvp/tickets/epic-remote-interfaces-and-mobile-app/epic-remote-interfaces-and-mobile-app.md, sections Requirements (R1, R4, R6), Constraints (C1, C2)
-- architecture — _bmad-output/initiative-agent-hub-mvp/tickets/epic-remote-interfaces-and-mobile-app/arch-epic-remote-interfaces-and-mobile-app/arch-epic-remote-interfaces-and-mobile-app.md, sections Remote origin, Devices, Request path through the tunnel, Pairing a remote device, Tunnel setup and doctor, End-to-end; AD-71, AD-72, AD-76, AD-78, AD-80
+- parent — _bmad-output/initiative-agent-hub-mvp/tickets/epic-remote-interfaces-and-mobile-app/epic-remote-interfaces-and-mobile-app.md, sections Requirements (R1, R4), Constraints (C1, C2)
+- architecture — _bmad-output/initiative-agent-hub-mvp/tickets/epic-remote-interfaces-and-mobile-app/arch-epic-remote-interfaces-and-mobile-app/arch-epic-remote-interfaces-and-mobile-app.md, sections Remote origin, Devices, Request path through the tunnel, Pairing a remote device, End-to-end; AD-71, AD-72, AD-76, AD-80
 - architecture — _bmad-output/initiative-agent-hub-mvp/tickets/epic-remote-interfaces-and-mobile-app/arch-epic-remote-interfaces-and-mobile-app/contract.yaml, schemas `MetaAdditions`, `DeviceAdditions`, `CreatePairingCodeAdditions`, `x-config-additions`, `x-cli-additions`
-- architecture — _bmad-output/initiative-agent-hub-mvp/tickets/epic-session-roster/arch-epic-session-roster/arch-epic-session-roster.md (AD-30 pairing and host guard, AD-35 doctor)
+- architecture — _bmad-output/initiative-agent-hub-mvp/tickets/epic-session-roster/arch-epic-session-roster/arch-epic-session-roster.md (AD-30 pairing and host guard)
 - spike — spikes/e06-probe/README.md, rows 4–7 and 11, open facts U1, U2, U6

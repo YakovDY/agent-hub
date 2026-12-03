@@ -639,6 +639,7 @@ async function boot(): Promise<Running> {
     minClientVersion: info.minClientVersion,
     coreVersion: info.coreVersion,
     epoch,
+    remoteOrigin: config.remoteOrigin,
   };
   let apiPort = config.apiPort;
   let api: FastifyInstance;
@@ -651,6 +652,7 @@ async function boot(): Promise<Running> {
       auth,
       apiPort: () => apiPort,
       allowedHosts: config.allowedHosts,
+      trustForwardedHost: config.trustForwardedHost,
       projects: { homeDir: homedir(), rosterWindowMs },
       // Set by `reconcile(start)` above, before this API binds; later wake reconciles move it.
       snapshotCore: () => ({

@@ -6,7 +6,9 @@ import {
   DevicesCreatePairingCodeAccepted,
   DevicesList,
   DevicesRevokeAccepted,
+  type FormFactor,
   type PairingCode,
+  type PairingTarget,
   PairResponse,
   type PublicKeyJwk,
 } from "@agent-hub/contract";
@@ -17,6 +19,7 @@ export async function pairDevice(body: {
   code: string;
   name: string;
   publicKey: PublicKeyJwk;
+  formFactor?: FormFactor;
 }): Promise<Device> {
   const { device } = await requestJson("/api/v1/pair", { body, schema: PairResponse });
   return device;
@@ -42,10 +45,17 @@ export async function listDevices(token: string): Promise<Device[]> {
   return items;
 }
 
-export async function createPairingCode(token: string): Promise<PairingCode> {
+/** `target: "remote"` makes a link for the tunnel origin; `formFactor: "phone"` picks `/m/pair`. */
+export async function createPairingCode(
+  token: string,
+  options: { target?: PairingTarget; formFactor?: FormFactor } = {},
+): Promise<PairingCode> {
   const { result } = await sendCommand(
     CommandNames.devicesCreatePairingCode,
-    {},
+    {
+      ...(options.target === undefined ? {} : { target: options.target }),
+      ...(options.formFactor === undefined ? {} : { formFactor: options.formFactor }),
+    },
     { token, schema: DevicesCreatePairingCodeAccepted },
   );
   return result;
