@@ -29,7 +29,7 @@ import type { AgentRow } from "../adapters/agents-poller/row.ts";
 import type { HookEventName } from "../adapters/hook-ingress/meta.ts";
 import type { Logger } from "../log.ts";
 import { type SessionRecord, toWireSession } from "../store/sessions.ts";
-import { deriveActivity } from "./activity.ts";
+import { activityKindOf, deriveActivity } from "./activity.ts";
 import { Membership, type Root } from "./membership.ts";
 import type {
   HistoryHealthSignal,
@@ -247,6 +247,17 @@ function censusValue(status: string): string {
   return /^[\x20-\x7e]+$/.test(cut) ? cut : "(unprintable)";
 }
 
+/** FB-8: what a second writer's own hooks and poll row say about the session (memory only). */
+interface WriterState {
+  state: SessionState;
+  waitingFor: string | null;
+  since: number;
+  tool: string | null;
+  activitySince: number;
+  /** Monotonic time of the last hook that changed the writer's state (poll grace, P6/P7). */
+  lastHookMono: number;
+}
+
 export class Roster {
   private readonly options: RosterOptions;
   private readonly membership: Membership;
@@ -273,6 +284,8 @@ export class Roster {
   private registryRoutes: readonly RegistryRoute[] = [];
   /** Session hosts the launcher expects or that hold a session (E02 AD-43; memory only). */
   private readonly hostViews = new Map<string, HostView>();
+  /** FB-8: the second writer's state per session; shown on the wire while the host is idle. */
+  private readonly writerStates = new Map<string, WriterState>();
   private attentionCount: (sessionId: string) => number = () => 0;
   private artifactCount: (sessionId: string) => number = () => 0;
   private subagentCounts: (sessionId: string) => SubagentCounts = () => ({
@@ -383,8 +396,18 @@ export class Roster {
    * `artifactCount`.
    */
   wire(record: SessionRecord): Session {
+    const w = this.writerOverlay(record);
     return {
       ...toWireSession(record),
+      ...(w && {
+        state: w.state,
+        waitingFor: w.waitingFor,
+        stateSince: toTime(w.since),
+        activity: {
+          ...activityKindOf(w.state, w.tool),
+          since: toTime(w.activitySince),
+        },
+      }),
       steer: steerOf(
         record,
         this.hostViews.get(record.sessionId),
@@ -395,6 +418,17 @@ export class Roster {
       artifactCount: this.artifactCount(record.sessionId),
       subagentCounts: this.subagentCounts(record.sessionId),
     };
+  }
+
+  /**
+   * FB-8: the second writer's state when it shows on the wire: a host-held session whose
+   * stored state is `idle` and whose writer works or waits; else null (the host's state wins).
+   */
+  private writerOverlay(record: SessionRecord): WriterState | null {
+    if (record.state !== "idle" || !this.hostHolds(record)) return null;
+    if (this.hostViews.get(record.sessionId)?.secondWriterPid == null) return null;
+    const w = this.writerStates.get(record.sessionId);
+    return w && w.state !== "idle" ? w : null;
   }
 
   /**
@@ -508,6 +542,7 @@ export class Roster {
   anyBusy(): boolean {
     for (const { record } of this.entries.values()) {
       if (record.live && (record.state === "working" || record.state === "waiting")) return true;
+      if (this.writerOverlay(record) !== null) return true;
     }
     return false;
   }
@@ -773,6 +808,7 @@ export class Roster {
    */
   private dropUnlinkedHostView(sessionId: string): void {
     const view = this.hostViews.get(sessionId);
+    this.writerStates.delete(sessionId);
     if (view?.held && !view.linked) this.hostViews.delete(sessionId);
     else if (view) view.secondWriterPid = null;
   }
@@ -812,17 +848,112 @@ export class Roster {
     return this.referencePid(record) ?? record.pid;
   }
 
-  private setSecondWriter(sessionId: string, view: HostView, pid: number, mono: number): void {
+  private setSecondWriter(
+    sessionId: string,
+    view: HostView,
+    pid: number,
+    mono: number,
+    now: number,
+  ): void {
     if (view.secondWriterPid === pid) return;
     view.secondWriterPid = pid;
     view.secondWriterAtMono = mono;
+    this.writerStates.set(sessionId, {
+      state: "idle",
+      waitingFor: null,
+      since: now,
+      tool: null,
+      activitySince: now,
+      lastHookMono: Number.NEGATIVE_INFINITY,
+    });
     this.options.log?.warn("second_writer_seen", { sessionId });
   }
 
   private clearSecondWriter(sessionId: string, view: HostView, by: string): void {
     if (view.secondWriterPid === null) return;
     view.secondWriterPid = null;
+    this.writerStates.delete(sessionId);
     this.options.log?.info("second_writer_gone", { sessionId, by });
+  }
+
+  /** FB-8: move the writer's state; `since` follows a state change, the activity a kind/tool one. */
+  private setWriterState(
+    sessionId: string,
+    state: SessionState,
+    waitingFor: string | null,
+    tool: string | null,
+    now: number,
+  ): boolean {
+    const w = this.writerStates.get(sessionId);
+    if (!w) return false;
+    const next = state === "waiting" ? waitingFor : null;
+    const before = activityKindOf(w.state, w.tool);
+    const after = activityKindOf(state, tool);
+    const changed = state !== w.state || next !== w.waitingFor;
+    if (state !== w.state) w.since = now;
+    if (before.kind !== after.kind || before.tool !== after.tool) w.activitySince = now;
+    w.state = state;
+    w.waitingFor = next;
+    w.tool = tool;
+    return changed;
+  }
+
+  /** FB-8: a main-agent hook of the second writer (Design Notes rows). */
+  private writerHook(sessionId: string, signal: HookSignal): void {
+    const { meta, at } = signal;
+    const now = at.wall;
+    const w = this.writerStates.get(sessionId);
+    if (!w) return;
+    const set = (state: SessionState, waitingFor: string | null, tool: string | null) => {
+      if (this.setWriterState(sessionId, state, waitingFor, tool, now)) w.lastHookMono = at.mono;
+    };
+    switch (signal.event) {
+      case "SessionStart":
+        set("idle", null, null);
+        break;
+      case "UserPromptSubmit":
+        set("working", null, null);
+        break;
+      case "PreToolUse":
+        if (meta.tool_name === "AskUserQuestion") set("waiting", "question", meta.tool_name);
+        else set("working", null, meta.tool_name ?? null);
+        break;
+      case "PostToolUse":
+      case "PostToolUseFailure":
+      case "PermissionDenied":
+        set("working", null, null);
+        break;
+      case "PermissionRequest":
+        set(
+          "waiting",
+          meta.tool_name === "AskUserQuestion" ? "question" : "permission_prompt",
+          meta.tool_name ?? null,
+        );
+        break;
+      case "Notification":
+        if (meta.notification_type === "permission_prompt") {
+          set("waiting", "permission_prompt", w.tool);
+        } else if (meta.notification_type === "idle_prompt") {
+          set("idle", null, null);
+        }
+        break;
+      case "Stop":
+      case "StopFailure":
+        set("idle", null, null);
+        break;
+      default:
+        break;
+    }
+  }
+
+  /** FB-8: the writer's own poll row, under the same grace rule as P6/P7. */
+  private writerRow(sessionId: string, row: AgentRow, signal: PollSignal): void {
+    const w = this.writerStates.get(sessionId);
+    if (!w) return;
+    const mapped = this.mapRow(row);
+    if (!mapped) return;
+    if (signal.startedAt.mono < w.lastHookMono + this.options.hookGraceMs) return;
+    this.setWriterState(sessionId, mapped.state, mapped.waitingFor, null, signal.endedAt.wall);
   }
 
   /**
@@ -840,6 +971,7 @@ export class Roster {
     const rows: AgentRow[] = [];
     const listed = new Set<string>();
     const foreign = new Map<string, number[]>();
+    const foreignRows = new Map<string, AgentRow>();
     for (const row of signal.rows) {
       const sessionId = row.sessionId;
       const entry = typeof sessionId === "string" ? this.entries.get(sessionId) : undefined;
@@ -856,7 +988,10 @@ export class Roster {
       const { sessionId: id } = entry.record;
       listed.add(id);
       const pids = foreign.get(id) ?? [];
-      if (this.options.isAlive(row.pid)) pids.push(row.pid);
+      if (this.options.isAlive(row.pid)) {
+        pids.push(row.pid);
+        foreignRows.set(`${id}:${row.pid}`, row);
+      }
       foreign.set(id, pids);
     }
     for (const [sessionId, view] of this.hostViews) {
@@ -864,11 +999,18 @@ export class Roster {
       if (!entry || !this.hostHolds(entry.record)) continue;
       const pids = foreign.get(sessionId) ?? [];
       const current = view.secondWriterPid;
-      if (current !== null && pids.includes(current)) continue;
+      if (current !== null && pids.includes(current)) {
+        this.touch(entry, touched, now);
+        const row = foreignRows.get(`${sessionId}:${current}`);
+        if (row) this.writerRow(sessionId, row, signal);
+        continue;
+      }
       const next = pids[0];
       if (next !== undefined) {
         this.touch(entry, touched, now);
-        this.setSecondWriter(sessionId, view, next, signal.startedAt.mono);
+        this.setSecondWriter(sessionId, view, next, signal.startedAt.mono, now);
+        const row = foreignRows.get(`${sessionId}:${next}`);
+        if (row) this.writerRow(sessionId, row, signal);
       } else if (current !== null && signal.startedAt.mono > view.secondWriterAtMono) {
         this.touch(entry, touched, now);
         this.clearSecondWriter(sessionId, view, "poll");
@@ -880,8 +1022,10 @@ export class Roster {
   /**
    * HL6 on a hook: a hook of a host-held session whose header PID is known and differs from
    * the reference PID comes from another process. Its `SessionStart` (PID alive) makes that
-   * process the second writer, its `SessionEnd` ends it; any of its hooks only marks activity
-   * and never changes `pid`, `live` or `state` (state follows the host). True when handled.
+   * process the second writer (so does any other hook of a live PID while none is set), its
+   * `SessionEnd` ends it. Its hooks never change the record's `pid`, `live` or `state` (the
+   * record follows the host); its main-agent hooks feed `writerStates`, which the wire shows
+   * while the host is idle (FB-8). True when handled.
    */
   private foreignHook(entry: RosterEntry, signal: HookSignal): boolean {
     const { record } = entry;
@@ -889,10 +1033,18 @@ export class Roster {
     if (reference === null || signal.pid === null || signal.pid === reference) return false;
     const view = this.hostViews.get(record.sessionId);
     if (!view) return false;
-    if (signal.event === "SessionStart" && this.pidAlive(signal.pid)) {
-      this.setSecondWriter(record.sessionId, view, signal.pid, signal.at.mono);
-    } else if (signal.event === "SessionEnd" && view.secondWriterPid === signal.pid) {
-      this.clearSecondWriter(record.sessionId, view, "session_end");
+    const adopt =
+      signal.event === "SessionStart" ||
+      (signal.event !== "SessionEnd" && view.secondWriterPid === null);
+    if (adopt && this.pidAlive(signal.pid)) {
+      this.setSecondWriter(record.sessionId, view, signal.pid, signal.at.mono, signal.at.wall);
+    }
+    if (signal.event === "SessionEnd") {
+      if (view.secondWriterPid === signal.pid) {
+        this.clearSecondWriter(record.sessionId, view, "session_end");
+      }
+    } else if (view.secondWriterPid === signal.pid && signal.meta.agent_id === undefined) {
+      this.writerHook(record.sessionId, signal);
     }
     record.lastActivityAt = signal.at.wall;
     record.lastHookAt = signal.at.wall;
@@ -1108,6 +1260,7 @@ export class Roster {
       this.touch(entry, touched, signal.at.wall);
     }
     this.hostViews.delete(sessionId);
+    this.writerStates.delete(sessionId);
     if (!entry || !touched.has(sessionId)) return;
     const { record } = entry;
     const now = signal.at.wall;
