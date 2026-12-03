@@ -7,6 +7,7 @@ import type { FastifyInstance } from "fastify";
 import { ApprovalResponder } from "../../src/actuators/approval-responder.ts";
 import { Launcher, type LauncherOptions } from "../../src/actuators/launcher.ts";
 import { MessageSender } from "../../src/actuators/message-sender.ts";
+import { HeldHooks } from "../../src/adapters/hook-ingress/held.ts";
 import { HostLinks } from "../../src/adapters/host-link/link.ts";
 import { ensureHostToken } from "../../src/adapters/host-link/token.ts";
 import type { FetchFn } from "../../src/adapters/swttch/capabilities.ts";
@@ -21,7 +22,7 @@ import type { WsTimings } from "../../src/api/events-socket.ts";
 import { buildApi } from "../../src/api/server.ts";
 import type { PluginChannel } from "../../src/api/steer-commands.ts";
 import { ArtifactService } from "../../src/domain/artifacts.ts";
-import { AttentionDomain } from "../../src/domain/attention/domain.ts";
+import { AttentionDomain, type AttentionDomainOptions } from "../../src/domain/attention/domain.ts";
 import { ConversationService } from "../../src/domain/conversation.ts";
 import { ConversationHub, type ConversationHubOptions } from "../../src/domain/conversation-hub.ts";
 import { ProjectHistory } from "../../src/domain/history.ts";
@@ -91,6 +92,8 @@ export interface TestApi {
   hostHome: { dir: string; hosts: string; hostToken: string; logs: string; token: string };
   /** Attention requests, fed by the links like the core's. */
   attention: AttentionDomain;
+  /** The held `PermissionRequest` connections (story 3.2). */
+  held: HeldHooks;
   /** Tracked subagents (E04); the sink hands it every signal like the core's. */
   watchdog: WatchdogDomain;
   /** Shared artifacts; `apply` hands it admitted share hooks like the core's ingress. */
@@ -111,6 +114,13 @@ export interface TestApi {
 export interface TestApiOptions {
   /** The subagent trace files (E04); default: the real adapter over the filesystem. */
   subagentFiles?: SubagentFiles;
+  /** Attention domain options over the test defaults (story 3.2: `matchWaitMs`, `pollSoon`, …). */
+  attention?: Partial<
+    Pick<
+      AttentionDomainOptions,
+      "matchWaitMs" | "hookGraceMs" | "pollSoon" | "mono" | "holdTerminal"
+    >
+  >;
   /** Watchdog thresholds over the defaults (E04 story 2). */
   watchdog?: Partial<WatchdogConfig>;
   /** The watchdog's clock for ticks, samples and reconciles (default: the system clock). */
@@ -222,7 +232,16 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
   });
   roster.setSubagentCounter((sessionId) => watchdog.counts(sessionId));
   watchdog.boot();
-  const sink: RosterSink = { roster, db, bus, log: capture, metrics, watchdog };
+  const sink: RosterSink = {
+    roster,
+    db,
+    bus,
+    log: capture,
+    metrics,
+    watchdog,
+    // As the core: the attention domain sees every signal after the roster and the watchdog.
+    afterApply: (signal) => attentionRef?.signal(signal),
+  };
   const reader = new FakeTranscriptReader();
   const history = new ProjectHistory({
     reader,
@@ -279,6 +298,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
   mkdirSync(hostHome.hosts, { recursive: true, mode: 0o700 });
   mkdirSync(hostHome.logs, { recursive: true });
   hostHome.token = ensureHostToken(hostHome.hostToken);
+  const held = new HeldHooks();
   const attention = new AttentionDomain({
     db,
     bus,
@@ -287,10 +307,14 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     responder: new ApprovalResponder({
       link: (sessionId) => links.get(sessionId),
       timeoutMs: options.hostCommandTimeoutMs ?? 5000,
+      held,
     }),
     desk: () => auth.sockets.count() > 0,
     deviceName: (deviceId) => getDevice(db, deviceId)?.name ?? null,
     now,
+    held,
+    hookGraceMs: 1000,
+    ...(options.attention ?? {}),
   });
   attentionRef = attention;
   roster.setAttentionCounter((sessionId) => attention.count(sessionId));
@@ -308,7 +332,6 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
   roster.setArtifactCounter((sessionId) => artifacts.count(sessionId));
   const hostSignal = (signal: HostSignal) => {
     applyAndCommit(sink, signal);
-    attention.hostSignal(signal);
   };
   const links = new HostLinks({
     token: hostHome.token,
@@ -421,11 +444,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     clock,
     roster,
     deadPids,
-    apply: (signal) => {
-      const changes = applyAndCommit(sink, signal);
-      if (signal.kind === "host") attention.hostSignal(signal);
-      return changes;
-    },
+    apply: (signal) => applyAndCommit(sink, signal),
     hook: async (signal) => {
       const changes = applyAndCommit(sink, signal);
       if (changes.some((change) => change.kind === "hookSeen")) await artifacts.onHook(signal);
@@ -442,10 +461,13 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     launcher,
     hostHome,
     attention,
+    held,
     watchdog,
     artifacts,
     registry,
     async close() {
+      attention.stop();
+      held.releaseAll();
       registry?.stop();
       links.closeAll();
       rmSync(hostDir, { recursive: true, force: true });

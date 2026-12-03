@@ -21,6 +21,10 @@ export interface AttentionRow {
   kind: AttentionKind;
   toolName: string;
   toolUseId: string | null;
+  /** The `prompt_id` of a hook request (AD-50 matching); null for host requests. */
+  promptId: string | null;
+  /** SHA-256 of the canonical tool input (AD-50); null for host requests. */
+  inputSha256: string | null;
   hostRequestId: string | null;
   channel: AttentionChannel;
   state: AttentionState;
@@ -41,6 +45,8 @@ interface RawAttentionRow {
   kind: string;
   tool_name: string;
   tool_use_id: string | null;
+  prompt_id: string | null;
+  input_sha256: string | null;
   host_request_id: string | null;
   channel: string;
   state: string;
@@ -62,6 +68,8 @@ function fromRaw(raw: RawAttentionRow): AttentionRow {
     kind: raw.kind as AttentionKind,
     toolName: raw.tool_name,
     toolUseId: raw.tool_use_id,
+    promptId: raw.prompt_id,
+    inputSha256: raw.input_sha256,
     hostRequestId: raw.host_request_id,
     channel: raw.channel as AttentionChannel,
     state: raw.state as AttentionState,
@@ -80,7 +88,7 @@ export function insertAttention(db: Db, row: AttentionRow, detail: AttentionDeta
     `INSERT INTO attention_requests (id, session_id, project_id, agent_id, kind, tool_name,
        tool_use_id, prompt_id, input_sha256, host_request_id, channel, state, opened_at,
        resolved_at, resolved_by, decision, device_id, desk, detail_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     row.id,
     row.sessionId,
@@ -89,6 +97,8 @@ export function insertAttention(db: Db, row: AttentionRow, detail: AttentionDeta
     row.kind,
     row.toolName,
     row.toolUseId,
+    row.promptId,
+    row.inputSha256,
     row.hostRequestId,
     row.channel,
     row.state,
@@ -157,13 +167,16 @@ export function getAttentionByToolUse(
  */
 export function reopenAttention(db: Db, row: AttentionRow, detail: AttentionDetail): void {
   db.prepare(
-    `UPDATE attention_requests SET agent_id = ?, kind = ?, tool_name = ?, host_request_id = ?,
+    `UPDATE attention_requests SET agent_id = ?, kind = ?, tool_name = ?, prompt_id = ?,
+       input_sha256 = ?, host_request_id = ?,
        channel = ?, state = ?, opened_at = ?, resolved_at = NULL, resolved_by = NULL,
        decision = NULL, device_id = NULL, desk = ?, detail_json = ? WHERE id = ?`,
   ).run(
     row.agentId,
     row.kind,
     row.toolName,
+    row.promptId,
+    row.inputSha256,
     row.hostRequestId,
     row.channel,
     row.state,
@@ -172,6 +185,37 @@ export function reopenAttention(db: Db, row: AttentionRow, detail: AttentionDeta
     JSON.stringify(detail),
     row.id,
   );
+}
+
+/**
+ * An open row's `tool_use_id` (a late match, AD-50) and/or `channel` (the held connection
+ * closed, AD-56). False when the row is not open or a unique `(session, tool_use_id)` clash
+ * refused the id.
+ */
+export function updateOpenAttention(
+  db: Db,
+  id: string,
+  change: { toolUseId?: string; channel?: AttentionChannel },
+): boolean {
+  const sets: string[] = [];
+  const values: (string | null)[] = [];
+  if (change.toolUseId !== undefined) {
+    sets.push("tool_use_id = ?");
+    values.push(change.toolUseId);
+  }
+  if (change.channel !== undefined) {
+    sets.push("channel = ?");
+    values.push(change.channel);
+  }
+  if (sets.length === 0) return false;
+  try {
+    const result = db
+      .prepare(`UPDATE attention_requests SET ${sets.join(", ")} WHERE id = ? AND state = 'open'`)
+      .run(...values, id);
+    return Number(result.changes) === 1;
+  } catch {
+    return false;
+  }
 }
 
 /** Rows resolved at or after `since`, newest first. */

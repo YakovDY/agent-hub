@@ -3,11 +3,14 @@
  * channel and reports how the channel took it. E03 story 1 builds `channel host`: the host's
  * `permission.answer` with `updatedInput` = the request's own input (the hub never edits a
  * tool call), the one chosen session-scope suggestion as `updatedPermissions`, and the user's
- * deny message (or the default). Held hooks and the plugin route come with stories 3.2 and 3.4.
+ * deny message (or the default). Story 3.2 adds `channel hook`: the same decision written as the
+ * `200` body of the held `PermissionRequest` connection (`x-hook-ingress-hold`). The plugin
+ * route comes with story 3.4.
  *
  * Nothing here logs or keeps the input, the suggestion or the message (AD-18, C9).
  */
 import { type AttentionChannel, DEFAULT_DENY_MESSAGE } from "@agent-hub/contract";
+import type { HeldHooks } from "../adapters/hook-ingress/held.ts";
 import type { HostLink } from "../adapters/host-link/link.ts";
 
 /** What an answer is routed with (memory only). */
@@ -16,6 +19,8 @@ export interface RoutedRequest {
   channel: AttentionChannel;
   /** The host's `requestId` (channel host). */
   hostRequestId: string | null;
+  /** The held hook connection (channel hook). */
+  holdId?: string | null;
   /** The tool input exactly as the agent asked. */
   input: Record<string, unknown>;
 }
@@ -47,6 +52,27 @@ export interface ApprovalResponderOptions {
   link: (sessionId: string) => Pick<HostLink, "command"> | undefined;
   /** `hostCommandTimeoutMs` (5000). */
   timeoutMs: number;
+  /** The held `PermissionRequest` connections (channel hook). */
+  held?: Pick<HeldHooks, "decide">;
+}
+
+/**
+ * The body of a hub decision on a held `PermissionRequest` (contract `x-hook-ingress-hold`):
+ * allow carries `updatedInput` = the hook's own input and, with a chosen suggestion, exactly
+ * that one as `updatedPermissions`; deny carries the message.
+ */
+export function hookDecisionBody(request: RoutedRequest, answer: RoutedAnswer): string {
+  const decision =
+    answer.behavior === "allow"
+      ? {
+          behavior: "allow",
+          updatedInput: request.input,
+          ...(answer.suggestion !== null ? { updatedPermissions: [answer.suggestion] } : {}),
+        }
+      : { behavior: "deny", message: answer.message ?? DEFAULT_DENY_MESSAGE };
+  return JSON.stringify({
+    hookSpecificOutput: { hookEventName: "PermissionRequest", decision },
+  });
 }
 
 export class ApprovalResponder implements Responder {
@@ -57,6 +83,14 @@ export class ApprovalResponder implements Responder {
   }
 
   async answer(request: RoutedRequest, answer: RoutedAnswer): Promise<ChannelOutcome> {
+    if (request.channel === "hook") {
+      const { held } = this.options;
+      if (!held || !request.holdId) return { kind: "failed", why: "no_channel" };
+      // The connection may have closed meanwhile: nothing was written, the close rule applies.
+      return held.decide(request.holdId, hookDecisionBody(request, answer))
+        ? { kind: "ok" }
+        : { kind: "failed", why: "closed" };
+    }
     if (request.channel !== "host" || request.hostRequestId === null) {
       return { kind: "failed", why: "no_channel" };
     }

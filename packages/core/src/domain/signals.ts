@@ -91,6 +91,11 @@ export interface HookSignal {
    * leaves the ingress. Absent for every other hook or a non-string prompt.
    */
   promptSha256?: string;
+  /**
+   * Hex SHA-256 of the canonical JSON of `tool_input` for `PreToolUse` and `PermissionRequest`
+   * (AD-50 matching); the input itself never leaves the ingress handler.
+   */
+  toolInputSha256?: string;
 }
 
 /**

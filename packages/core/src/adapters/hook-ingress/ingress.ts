@@ -3,7 +3,9 @@
  * shim. It checks the token before the body is read, parses the payload, keeps only the
  * `HookMeta` whitelist, answers 204 with no body (for `PermissionRequest` that means "no
  * decision"), and only after the response went out applies the hook signal. Every response
- * has an empty body. The raw body is never logged, stored or passed on; refusals log
+ * has an empty body, except a hub decision on a held `PermissionRequest` (AD-52): with
+ * `onPermissionRequest` set, that hook is applied first and its connection is held until the
+ * core decides (`200` with the decision) or releases it (`204`); nothing times it out. The raw body is never logged, stored or passed on; refusals log
  * `hook_rejected {status}` only.
  *
  * Statuses: 401 bad or missing token; 404 other path, method or event; 400 invalid JSON, not an
@@ -14,6 +16,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import { type Clock, type HookSignal, stampOf, systemClock } from "../../domain/signals.ts";
 import type { Logger } from "../../log.ts";
+import { HeldHooks, type Hold } from "./held.ts";
 import {
   fieldNamesOf,
   isHookEvent,
@@ -22,10 +25,29 @@ import {
   redactPayload,
   shareFieldsOf,
   subagentFieldsOf,
+  toolInputSha256Of,
 } from "./meta.ts";
+
 import type { HookRecorder } from "./record.ts";
 
 export const HOOK_BODY_LIMIT = 8 * 1024 * 1024;
+
+/**
+ * What a `PermissionRequest` carries beyond the whitelist (AD-51): memory only, handed to the
+ * core once and kept there only while the request is open.
+ */
+export interface PermissionContent {
+  toolInput: Record<string, unknown>;
+  /** `permission_suggestions` as Claude Code sent them; null when absent. */
+  suggestions: unknown[] | null;
+  toolInputSha256: string | null;
+}
+
+/** The core's verdict on a `PermissionRequest`: applied (admitted) and held, or answered 204. */
+export interface PermissionVerdict {
+  admitted: boolean;
+  hold: boolean;
+}
 
 export interface HookIngressOptions {
   /** The token of `hook.token`; requests carry `Authorization: Bearer <token>`. */
@@ -35,6 +57,22 @@ export interface HookIngressOptions {
    * (its session is known or its `cwd` is under a registered root).
    */
   onHook: (signal: HookSignal) => boolean;
+  /**
+   * Holds `PermissionRequest` (E03 story 2): applies the signal itself and returns whether to
+   * hold the connection. `holdId` is null when the limit `maxHeld` is reached (the verdict must
+   * then release). Absent: every hook, `PermissionRequest` included, is answered 204 at once.
+   */
+  onPermissionRequest?: (
+    signal: HookSignal,
+    content: PermissionContent,
+    hold: { holdId: string | null },
+  ) => PermissionVerdict;
+  /** The registry of held connections; the core keeps it to decide and release. */
+  held?: HeldHooks;
+  /** At most this many held at once (`attentionMaxHeld`); beyond it the verdict gets no hold id (the domain logs `hold_refused` when it would have held). */
+  maxHeld?: number;
+  /** A held client closed its connection before the core settled it. */
+  onHeldClosed?: (holdId: string) => void;
   log: Logger;
   /** Dev core: logs `hook_received {hook, sessionId, receivedAt}` for each admitted hook. */
   dev?: boolean;
@@ -78,6 +116,8 @@ export function buildHookIngress(options: HookIngressOptions): FastifyInstance {
   const clock = options.clock ?? systemClock;
   const expected = digest(`Bearer ${options.token}`);
   const pending = new WeakMap<FastifyRequest, Pending>();
+  const held = options.held ?? new HeldHooks();
+  const maxHeld = options.maxHeld ?? 200;
 
   const refuse = (reply: FastifyReply, status: number): FastifyReply => {
     log.info("hook_rejected", { status });
@@ -92,6 +132,8 @@ export function buildHookIngress(options: HookIngressOptions): FastifyInstance {
   const app = Fastify({
     logger: false,
     bodyLimit: HOOK_BODY_LIMIT,
+    // A held `PermissionRequest` outlives Node's 300 s default; the body arrives at once.
+    requestTimeout: 0,
     // The router refuses a malformed escape or an over-long param before `onRequest` runs;
     // answer those like any other refusal: empty body, token first, else 404.
     frameworkErrors: (_error, request, reply) =>
@@ -135,12 +177,65 @@ export function buildHookIngress(options: HookIngressOptions): FastifyInstance {
     if (event === "UserPromptSubmit" && typeof body.prompt === "string") {
       signal.promptSha256 = createHash("sha256").update(body.prompt, "utf8").digest("hex");
     }
-    pending.set(request, {
+    if (event === "PreToolUse") {
+      const sha = toolInputSha256Of(body);
+      if (sha !== null) signal.toolInputSha256 = sha;
+    }
+    const item: Pending = {
       signal,
       payload: options.recorder ? redactPayload(body, meta, share) : null,
-    });
-    return reply.code(204).send();
+    };
+    if (event !== "PermissionRequest" || !options.onPermissionRequest) {
+      pending.set(request, item);
+      return reply.code(204).send();
+    }
+    // Held path: `tool_input` and the suggestions stay in this local object until the core
+    // has taken them (AD-51); the signal carries only the hash.
+    const input = body.tool_input;
+    const suggestions = body.permission_suggestions;
+    const content: PermissionContent = {
+      toolInput:
+        input !== null && typeof input === "object" && !Array.isArray(input)
+          ? (input as Record<string, unknown>)
+          : {},
+      suggestions: Array.isArray(suggestions) ? (suggestions as unknown[]) : null,
+      toolInputSha256: toolInputSha256Of(body),
+    };
+    if (content.toolInputSha256 !== null) signal.toolInputSha256 = content.toolInputSha256;
+    const canHold = held.size < maxHeld;
+    let hold: Hold | null = null;
+    if (canHold) hold = held.create(() => notifyClosed(hold?.id ?? null));
+    let verdict: PermissionVerdict;
+    try {
+      verdict = options.onPermissionRequest(signal, content, { holdId: hold?.id ?? null });
+    } catch (error) {
+      log.error("hook_apply_failed", {
+        hook: signal.event,
+        name: error instanceof Error ? error.name : "unknown",
+      });
+      verdict = { admitted: false, hold: false };
+    }
+    noteAdmitted(item, verdict.admitted);
+    if (hold === null || !verdict.hold) {
+      if (hold !== null) held.release(hold.id);
+      return reply.code(204).send();
+    }
+    // A client that goes away first (the CLI's hook timeout, the CLI exiting) closes the
+    // response before it was written; `closed` is a no-op once the core settled the hold.
+    reply.raw.on("close", () => held.closed(hold.id));
+    const decision = await hold.promise;
+    if (decision === null) return reply.code(204).send();
+    return reply.code(200).type("application/json").send(decision);
   });
+
+  function notifyClosed(holdId: string | null): void {
+    if (holdId === null) return;
+    try {
+      options.onHeldClosed?.(holdId);
+    } catch (error) {
+      log.error("hold_close_failed", { name: error instanceof Error ? error.name : "unknown" });
+    }
+  }
 
   app.setNotFoundHandler((_request, reply) => refuse(reply, 404));
 
@@ -159,7 +254,7 @@ export function buildHookIngress(options: HookIngressOptions): FastifyInstance {
   });
 
   function apply(item: Pending): void {
-    const { signal, payload } = item;
+    const { signal } = item;
     let admitted: boolean;
     try {
       admitted = options.onHook(signal);
@@ -170,6 +265,12 @@ export function buildHookIngress(options: HookIngressOptions): FastifyInstance {
       });
       return;
     }
+    noteAdmitted(item, admitted);
+  }
+
+  /** Dev log and record mode for an admitted hook. */
+  function noteAdmitted(item: Pending, admitted: boolean): void {
+    const { signal, payload } = item;
     if (!admitted) return;
     if (options.dev) {
       // `receivedAt`: the ingress receive time (wall ms), the start of the latency checks.

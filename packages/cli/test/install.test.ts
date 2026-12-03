@@ -300,7 +300,11 @@ describe("agent-hub install and uninstall", { timeout: 120_000 }, () => {
     }
     expect(settings.hooks.PermissionRequest?.at(-1)).toEqual({
       hooks: [
-        { type: "command", command: `${shim} PermissionRequest 5 ${t.stateDir}`, timeout: 30 },
+        {
+          type: "command",
+          command: `${shim} PermissionRequest 86400 ${t.stateDir}`,
+          timeout: 86400,
+        },
       ],
     });
     expect(readFileSync(t.settings, "utf8")).toBe(`${JSON.stringify(settings, null, 2)}\n`);
@@ -393,6 +397,38 @@ describe("agent-hub install and uninstall", { timeout: 120_000 }, () => {
     expect(existsSync(t.link)).toBe(false);
     expect(existsSync(t.stateDir)).toBe(false);
     expect(readCalls(t).at(-1)).toBe(`bootout gui/${uid}/local.agent-hub.core`);
+  });
+
+  it("E03 criterion 7: the held PermissionRequest group is 86400 s, not async; foreign groups stay; uninstall restores the bytes", async () => {
+    const foreignGroup = {
+      matcher: "Bash",
+      hooks: [{ type: "command", command: "/usr/local/bin/ask-me.sh", timeout: 30 }],
+    };
+    const text = JSON.stringify(
+      { model: "opus", hooks: { PermissionRequest: [foreignGroup], Stop: [] } },
+      null,
+      4,
+    );
+    writeSettings(text, 0o644);
+    await installWithCore();
+    const settings = settingsJson();
+    const groups = settings.hooks.PermissionRequest ?? [];
+    expect(groups[0]).toEqual(foreignGroup);
+    expect(groups).toHaveLength(2);
+    expect(groups[1]).toEqual({
+      hooks: [
+        {
+          type: "command",
+          command: `${shim} PermissionRequest 86400 ${t.stateDir}`,
+          timeout: 86400,
+        },
+      ],
+    });
+    expect(JSON.stringify(groups[1])).not.toContain("async");
+    await stopHubCore();
+    const removed = await cli(["uninstall", "--yes"]);
+    expect(removed.code, removed.text).toBe(0);
+    expect(readFileSync(t.settings, "utf8")).toBe(text);
   });
 
   it("criterion 8: install adds the MCP server and allow rule once; a repeat changes nothing; uninstall removes both", async () => {
