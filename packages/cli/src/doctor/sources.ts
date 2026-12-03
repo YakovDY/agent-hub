@@ -21,6 +21,7 @@ import {
   blockProblems,
   type ConversationRead,
   type EventFields,
+  holdProblems,
   type InstallFacts,
   parseVersion,
   rowCensusOf,
@@ -240,13 +241,16 @@ export async function readInstallFacts(
   const manifest = readManifest(paths.manifest);
   if (manifest === null) return null;
   let problems: string[];
+  let hold: string[];
   let allowRulePresent: boolean | null = null;
   try {
     const settings: unknown = JSON.parse(readFileSync(paths.settings, "utf8"));
     problems = blockProblems(settings, events, paths.shim, paths.stateDir);
+    hold = holdProblems(settings, events);
     allowRulePresent = hasAllowRule(settings, SHARE_ALLOW_RULE);
   } catch {
     problems = ["settings.json cannot be read"];
+    hold = ["settings.json cannot be read"];
   }
   const claudeBin = manifest.claudeBin ?? config.claudeBin;
   const serverState =
@@ -264,6 +268,7 @@ export async function readInstallFacts(
   ]);
   return {
     blockProblems: problems,
+    holdProblems: hold,
     launchctlPrintOk: printed.ok,
     nodePathExists,
     metaOk: meta !== null,

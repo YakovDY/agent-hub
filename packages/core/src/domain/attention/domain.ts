@@ -5,7 +5,9 @@
  * host channel (AD-54).
  *
  * Lifecycle: `open → answered_in_hub | answered_elsewhere | gone`, with the internal
- * `answering` claim (never on the wire) between `open` and `answered_in_hub`:
+ * `answering` claim (never on the wire) between `open` and `answered_in_hub`. Story 3.2 adds
+ * the hook producer (a held `PermissionRequest`, matched to its `PreToolUse` by input hash,
+ * AD-50), the answered-elsewhere signals (AD-53), poll-only requests and `answerAt`:
  *
  * - `answer()` is synchronous up to the claim: unknown → 404; claimed → wait for that answer,
  *   then try again; not open → 409 `already_resolved`; invalid body → 400 (still open); then
@@ -31,6 +33,8 @@ import {
 import type { PermissionClosedFrame, PermissionRequestFrame } from "@agent-hub/contract/host";
 import { ulid } from "ulid";
 import type { ChannelOutcome, Responder } from "../../actuators/approval-responder.ts";
+import type { HeldHooks } from "../../adapters/hook-ingress/held.ts";
+import type { PermissionContent } from "../../adapters/hook-ingress/ingress.ts";
 import type { EventBus } from "../../events/bus.ts";
 import type { Logger } from "../../log.ts";
 import {
@@ -43,12 +47,14 @@ import {
   reopenAttention,
   resolveAttention,
   sweepOpenAttention,
+  updateOpenAttention,
 } from "../../store/attention.ts";
 import { inTransaction } from "../../store/commands.ts";
 import type { Db } from "../../store/db.ts";
-import type { Roster } from "../roster.ts";
-import type { HostSignal } from "../signals.ts";
+import { mapStatus, type Roster } from "../roster.ts";
+import type { HookSignal, HostSignal, PollSignal, Signal } from "../signals.ts";
 import { inputText } from "./input-text.ts";
+import { type CallKey, type Candidate, Candidates, sameCall } from "./matching.ts";
 import { type OfferedSuggestion, sessionSuggestions } from "./suggestions.ts";
 
 /** `state=recent` lists requests resolved in the last this many ms (`attentionRecentHours`). */
@@ -73,6 +79,29 @@ interface Live {
   input: Record<string, unknown>;
   offered: OfferedSuggestion[];
   claim: Claim | null;
+  /** Who raised it: the session host, a held hook, or a poll that saw a wait (AD-50). */
+  source: "host" | "hook" | "poll";
+  /** The held connection (`HeldHooks` id) while it is open; null once closed or released. */
+  holdId: string | null;
+  /** Monotonic time (signal clock) the request opened; the poll rule of AD-53 counts from it. */
+  openedMono: number;
+  /** Monotonic time the held connection closed while the request was open (AD-53 rule 4). */
+  closedMono: number | null;
+}
+
+/** A held `PermissionRequest` not yet opened: it waits up to `matchWaitMs` for its `PreToolUse`. */
+interface PendingRequest {
+  id: string;
+  sessionId: string;
+  projectId: string;
+  key: CallKey;
+  holdId: string | null;
+  /** The tool input and raw suggestions: memory only, dropped when it opens or is dropped. */
+  input: Record<string, unknown>;
+  suggestions: unknown[] | null;
+  openedMono: number;
+  closedMono: number | null;
+  timer: ReturnType<typeof setTimeout> | null;
 }
 
 export interface AnswerInput {
@@ -108,6 +137,24 @@ export interface AttentionDomainOptions {
   deviceName: (deviceId: string) => string | null;
   now?: () => number;
   newId?: () => string;
+  /** The held hook connections (story 3.2); absent in tests that hold none. */
+  held?: Pick<HeldHooks, "release">;
+  /** `attentionMatchWaitMs` (500). */
+  matchWaitMs?: number;
+  /** `hookGraceMs` (1000): a poll counts as evidence only this long after a hook. */
+  hookGraceMs?: number;
+  /** Brings the next poll forward (the poller's `requestSoon`). */
+  pollSoon?: () => void;
+  /**
+   * A monotonic clock on the signals' scale (`performance.now`). Default: the latest `mono` any
+   * signal carried (tests stamp their own).
+   */
+  mono?: () => number;
+  /**
+   * Hold terminal sessions' prompts too (default true). False is the D2 variant of the story
+   * plan: only plugin-held and background sessions are held, terminal ones are released at once.
+   */
+  holdTerminal?: boolean;
 }
 
 function failure(
@@ -145,11 +192,32 @@ export class AttentionDomain {
   private readonly newId: () => string;
   /** Open requests by `att_` id. */
   private readonly live = new Map<string, Live>();
+  /** Held `PermissionRequest`s not yet opened: waiting for their `PreToolUse` (AD-50). */
+  private readonly pending = new Map<string, PendingRequest>();
+  private readonly candidates = new Candidates();
+  /** The latest `mono` any signal carried (the default clock of `mono`). */
+  private lastMono = Number.NEGATIVE_INFINITY;
+  /** Per session: `mono` of its latest resolution (a poll that started before it proves nothing). */
+  private readonly resolvedMono = new Map<string, number>();
 
   constructor(options: AttentionDomainOptions) {
     this.options = options;
     this.now = options.now ?? Date.now;
     this.newId = options.newId ?? (() => `att_${ulid()}`);
+  }
+
+  /** Shutdown: pending matches stop waiting (their connections are released by the caller). */
+  stop(): void {
+    for (const pending of this.pending.values()) if (pending.timer) clearTimeout(pending.timer);
+    this.pending.clear();
+  }
+
+  private monoNow(): number {
+    return this.options.mono ? this.options.mono() : this.lastMono;
+  }
+
+  private noteMono(mono: number): void {
+    if (mono > this.lastMono) this.lastMono = mono;
   }
 
   /**
@@ -201,7 +269,13 @@ export class AttentionDomain {
    */
   forgetProject(projectId: string): void {
     for (const [id, live] of this.live) {
-      if (live.row.projectId === projectId) this.live.delete(id);
+      if (live.row.projectId !== projectId) continue;
+      this.live.delete(id);
+      if (live.holdId !== null) this.options.held?.release(live.holdId);
+    }
+    for (const [id, pending] of this.pending) {
+      if (pending.projectId !== projectId) continue;
+      this.dropPending(id);
     }
   }
 
@@ -270,6 +344,11 @@ export class AttentionDomain {
         await live.claim.done;
         continue;
       }
+      if (live.row.channel === "none") {
+        return failure(422, ErrorCodes.notAnswerable, "The hub cannot answer this request.", {
+          answerAt: this.answerAt(live.row),
+        });
+      }
       if (input.answers !== undefined) {
         return failure(400, ErrorCodes.badRequest, "answers are only for questions.");
       }
@@ -282,11 +361,6 @@ export class AttentionDomain {
         if (suggestion === null) {
           return failure(400, ErrorCodes.badRequest, "This request offers no such suggestion.");
         }
-      }
-      if (live.row.channel === "none") {
-        return failure(422, ErrorCodes.notAnswerable, "The hub cannot answer this request.", {
-          answerAt: null,
-        });
       }
       return this.claimAndSend(live, input, suggestion);
     }
@@ -316,6 +390,7 @@ export class AttentionDomain {
           sessionId: row.sessionId,
           channel: row.channel,
           hostRequestId: row.hostRequestId,
+          holdId: live.holdId,
           input: live.input,
         },
         {
@@ -391,10 +466,477 @@ export class AttentionDomain {
     });
   }
 
+  // --- signals after the roster (AD-50, AD-53) ----------------------------------------------
+
+  /**
+   * Every signal, after the roster applied it (the sink's `afterApply`): host frames, hooks and
+   * polls feed the producers and the answered-elsewhere rules; every signal re-checks that the
+   * sessions with open requests are still live.
+   */
+  signal(signal: Signal): void {
+    switch (signal.kind) {
+      case "host":
+        this.hostSignal(signal);
+        break;
+      case "hook":
+        this.noteMono(signal.at.mono);
+        this.hookSignal(signal);
+        break;
+      case "poll":
+        this.noteMono(signal.endedAt.mono);
+        this.pollSignal(signal);
+        break;
+      default:
+        break;
+    }
+    this.liveness();
+  }
+
+  /**
+   * A `PermissionRequest` the ingress holds (the signal was applied to the roster already):
+   * `hold` opens a request, matched to its `PreToolUse` now or within `matchWaitMs`;
+   * `release` answers the hook 204 at once and opens nothing here.
+   */
+  holdPermission(
+    signal: HookSignal,
+    content: PermissionContent,
+    holdId: string | null,
+  ): "hold" | "release" {
+    const { meta } = signal;
+    const sessionId = meta.session_id;
+    const entry = this.options.roster.entry(sessionId);
+    const toolName = meta.tool_name ?? "unknown";
+    const refuse = (reason: string): "release" => {
+      this.options.log.info("hold_released", { sessionId, reason });
+      return "release";
+    };
+    if (holdId === null) return "release";
+    if (!entry) return refuse("unknown");
+    const { holder, origin } = entry.record;
+    if (holder === "host") return refuse("host");
+    if (toolName === "AskUserQuestion") return refuse("question");
+    if (
+      this.options.holdTerminal === false &&
+      holder !== "plugin" &&
+      origin !== "plugin" &&
+      origin !== "background"
+    ) {
+      return refuse("terminal");
+    }
+    const pending: PendingRequest = {
+      id: this.newId(),
+      sessionId,
+      projectId: entry.record.projectId,
+      key: {
+        agentId: meta.agent_id ?? null,
+        promptId: meta.prompt_id ?? null,
+        toolName,
+        sha: content.toolInputSha256,
+      },
+      holdId,
+      input: content.toolInput,
+      suggestions: content.suggestions,
+      openedMono: signal.at.mono,
+      closedMono: null,
+      timer: null,
+    };
+    this.pending.set(pending.id, pending);
+    const candidate = this.candidates.find(sessionId, pending.key);
+    if (candidate) {
+      this.openHook(pending, candidate);
+      return "hold";
+    }
+    pending.timer = setTimeout(() => this.openHook(pending, null), this.options.matchWaitMs ?? 500);
+    pending.timer.unref();
+    return "hold";
+  }
+
+  /** The held connection of `holdId` closed before the core settled it (AD-53 rule 4, AD-56). */
+  connectionClosed(holdId: string): void {
+    for (const pending of [...this.pending.values()]) {
+      if (pending.holdId !== holdId) continue;
+      pending.holdId = null;
+      pending.closedMono = this.monoNow();
+      // No answerer is left: open it now (channel none), matched when a `PreToolUse` is known.
+      this.openHook(pending, this.candidates.find(pending.sessionId, pending.key) ?? null);
+      this.options.pollSoon?.();
+      return;
+    }
+    for (const live of this.live.values()) {
+      if (live.holdId !== holdId) continue;
+      live.holdId = null;
+      live.closedMono = this.monoNow();
+      if (live.row.channel === "hook") this.setChannel(live, "none");
+      this.options.pollSoon?.();
+      return;
+    }
+  }
+
+  private setChannel(live: Live, channel: "none"): void {
+    const { db, log, bus } = this.options;
+    live.row = { ...live.row, channel };
+    try {
+      inTransaction(db, () => updateOpenAttention(db, live.row.id, { channel }));
+    } catch (error) {
+      log.error("attention_store_failed", {
+        id: live.row.id,
+        code: String((error as { code?: unknown }).code ?? "unknown"),
+      });
+    }
+    log.info("attention_channel_changed", { id: live.row.id, channel });
+    bus.publish(EventTypes.attentionUpdated, { attention: this.summary(live.row) });
+  }
+
+  private hookSignal(signal: HookSignal): void {
+    const { meta, event } = signal;
+    const sessionId = meta.session_id;
+    const agentId = meta.agent_id ?? null;
+    switch (event) {
+      case "PreToolUse":
+        this.preToolUse(signal);
+        break;
+      case "PostToolUse":
+      case "PostToolUseFailure":
+      case "PermissionDenied":
+        this.toolDone(signal);
+        break;
+      case "Stop":
+      case "StopFailure":
+        if (agentId === null) this.agentMoved(sessionId, null);
+        break;
+      case "SubagentStop":
+        if (agentId !== null) this.agentMoved(sessionId, agentId);
+        break;
+      case "UserPromptSubmit":
+        this.promptSubmitted(sessionId);
+        break;
+      case "SessionEnd":
+        this.sessionEnded(sessionId);
+        break;
+      default:
+        break;
+    }
+  }
+
+  /** Non-host requests of an agent of a session. */
+  private requestsOf(sessionId: string, agentId: string | null): Live[] {
+    return this.ofSession(sessionId).filter(
+      (live) => live.source !== "host" && live.row.agentId === agentId,
+    );
+  }
+
+  private elsewhere(live: Live): void {
+    this.resolveOrHold(live, { state: "answered_elsewhere", resolvedBy: "elsewhere" });
+  }
+
+  private preToolUse(signal: HookSignal): void {
+    const { meta } = signal;
+    const sessionId = meta.session_id;
+    const toolUseId = meta.tool_use_id;
+    const toolName = meta.tool_name;
+    if (toolUseId === undefined || toolName === undefined) return;
+    const key: CallKey = {
+      agentId: meta.agent_id ?? null,
+      promptId: meta.prompt_id ?? null,
+      toolName,
+      sha: signal.toolInputSha256 ?? null,
+    };
+    const candidate = { ...key, toolUseId, closed: false, matched: false, wall: signal.at.wall };
+    this.candidates.add(sessionId, candidate);
+    const stored = this.candidates.get(sessionId, toolUseId) ?? candidate;
+    for (const pending of [...this.pending.values()]) {
+      if (pending.sessionId !== sessionId || !sameCall(pending.key, key)) continue;
+      this.openHook(pending, stored);
+      return;
+    }
+    for (const live of this.requestsOf(sessionId, key.agentId)) {
+      if (live.source !== "hook" || live.row.toolUseId !== null) continue;
+      if (!sameCall(this.keyOf(live), key)) continue;
+      this.matchLate(live, stored);
+      return;
+    }
+    // AD-53 rule 2: another tool call of the same agent cannot start while it waits.
+    for (const live of this.requestsOf(sessionId, key.agentId)) {
+      if (live.row.toolUseId !== toolUseId) this.elsewhere(live);
+    }
+  }
+
+  private toolDone(signal: HookSignal): void {
+    const { meta, event } = signal;
+    const sessionId = meta.session_id;
+    const toolUseId = meta.tool_use_id;
+    if (toolUseId !== undefined) {
+      const candidate = this.candidates.get(sessionId, toolUseId);
+      if (candidate) candidate.closed = true;
+    }
+    const interrupted = event === "PostToolUseFailure" && signal.subagent?.isInterrupt === true;
+    for (const live of this.requestsOf(sessionId, meta.agent_id ?? null)) {
+      if (live.row.toolUseId !== null && live.row.toolUseId === toolUseId && interrupted) {
+        this.resolveOrHold(live, { state: "gone", resolvedBy: "interrupt" });
+      } else {
+        // Rule 1 (its own id) and rule 2 (another tool of the same agent finished).
+        this.elsewhere(live);
+      }
+    }
+  }
+
+  /** `Stop`, `StopFailure` (main) or `SubagentStop`: the agent's turn moved on (rule 2). */
+  private agentMoved(sessionId: string, agentId: string | null): void {
+    for (const live of this.requestsOf(sessionId, agentId)) this.elsewhere(live);
+    for (const [id, pending] of [...this.pending]) {
+      if (pending.sessionId === sessionId && pending.key.agentId === agentId) this.dropPending(id);
+    }
+  }
+
+  private promptSubmitted(sessionId: string): void {
+    for (const live of this.ofSession(sessionId)) if (live.source !== "host") this.elsewhere(live);
+    for (const [id, pending] of [...this.pending]) {
+      if (pending.sessionId === sessionId) this.dropPending(id);
+    }
+  }
+
+  private sessionEnded(sessionId: string): void {
+    for (const live of this.ofSession(sessionId)) {
+      if (live.source !== "host") {
+        this.resolveOrHold(live, { state: "gone", resolvedBy: "session_end" });
+      }
+    }
+    for (const [id, pending] of [...this.pending]) {
+      if (pending.sessionId === sessionId) this.dropPending(id);
+    }
+    this.candidates.forget(sessionId);
+  }
+
+  /** A session that is not live or asleep keeps no hook or poll-only request (AD-53 gone). */
+  private liveness(): void {
+    if (this.live.size === 0) return;
+    for (const live of [...this.live.values()]) {
+      if (live.source === "host") continue;
+      const record = this.options.roster.entry(live.row.sessionId)?.record;
+      if (record && record.live && record.state !== "asleep" && record.state !== "ended") continue;
+      this.options.log.info("attention_session_gone", {
+        id: live.row.id,
+        known: record !== undefined,
+        live: record?.live ?? null,
+        state: record?.state ?? null,
+      });
+      this.resolveOrHold(live, { state: "gone", resolvedBy: "session_end" });
+    }
+  }
+
+  /** The poll (AD-53 rules 3 and 4) and poll-only requests (AD-50, AD-55). */
+  private pollSignal(signal: PollSignal): void {
+    const rows = new Map<string, PollSignal["rows"][number]>();
+    for (const row of signal.rows) if (row.sessionId) rows.set(row.sessionId, row);
+    const grace = this.options.hookGraceMs ?? 1000;
+    const started = signal.startedAt.mono;
+    for (const live of [...this.live.values()]) {
+      if (live.source === "host") continue;
+      const row = rows.get(live.row.sessionId);
+      const mapped = row ? mapStatus(row.status, row.waitingFor) : null;
+      if (!mapped) continue;
+      // A poll counts when it started after the connection closed (rule 4), after the grace
+      // since the hook (rule 3), or strictly after the poll that opened a poll-only request.
+      const since = live.closedMono ?? live.openedMono + (live.source === "poll" ? 0 : grace);
+      const after =
+        live.source === "poll" && live.closedMono === null ? started > since : started >= since;
+      if (!after) continue;
+      if (mapped.state !== "waiting" || !this.explains(live, mapped.waitingFor))
+        this.elsewhere(live);
+    }
+    for (const [sessionId, row] of rows) {
+      const mapped = mapStatus(row.status, row.waitingFor);
+      if (!mapped || mapped.state !== "waiting") continue;
+      const kind =
+        mapped.waitingFor === "permission_prompt"
+          ? "permission"
+          : mapped.waitingFor === "input_needed" || mapped.waitingFor === "question"
+            ? "question"
+            : null;
+      if (kind === null) continue;
+      const entry = this.options.roster.entry(sessionId);
+      if (!entry?.record.live || entry.record.holder === "host") continue;
+      if (entry.record.state === "asleep" || entry.record.state === "ended") continue;
+      // The hooks of the last second may still explain the wait; a request resolved after this
+      // poll started is not a new wait.
+      if (started < entry.lastStateHookMono + grace) continue;
+      if (started <= (this.resolvedMono.get(sessionId) ?? Number.NEGATIVE_INFINITY)) continue;
+      if (this.hasRequest(sessionId, kind)) continue;
+      this.openPollOnly(sessionId, kind, started);
+    }
+  }
+
+  /** Whether the poll's `waitingFor` is the wait this request stands for. */
+  private explains(live: Live, waitingFor: string | null): boolean {
+    const permission = waitingFor === "permission_prompt";
+    const question = waitingFor === "input_needed" || waitingFor === "question";
+    if (!permission && !question) return true; // an unknown label proves nothing
+    return live.row.kind === "permission" ? permission : question;
+  }
+
+  private hasRequest(sessionId: string, kind: "permission" | "question"): boolean {
+    for (const live of this.live.values()) {
+      if (live.row.sessionId === sessionId && live.row.kind === kind) return true;
+    }
+    for (const pending of this.pending.values()) {
+      if (pending.sessionId === sessionId && kind === "permission") return true;
+    }
+    return false;
+  }
+
+  private keyOf(live: Live): CallKey {
+    return {
+      agentId: live.row.agentId,
+      promptId: live.row.promptId,
+      toolName: live.row.toolName,
+      sha: live.row.inputSha256,
+    };
+  }
+
+  private dropPending(id: string): void {
+    const pending = this.pending.get(id);
+    if (!pending) return;
+    this.pending.delete(id);
+    if (pending.timer) clearTimeout(pending.timer);
+    if (pending.holdId !== null) this.options.held?.release(pending.holdId);
+  }
+
+  /** Opens the request of a held `PermissionRequest`, matched to `candidate` when known. */
+  private openHook(pending: PendingRequest, candidate: Candidate | null): void {
+    if (!this.pending.has(pending.id)) return;
+    this.pending.delete(pending.id);
+    if (pending.timer) clearTimeout(pending.timer);
+    const { db, roster } = this.options;
+    const entry = roster.entry(pending.sessionId);
+    if (!entry) {
+      if (pending.holdId !== null) this.options.held?.release(pending.holdId);
+      return;
+    }
+    const { key } = pending;
+    let toolUseId = candidate?.toolUseId ?? null;
+    if (toolUseId !== null && candidate) candidate.matched = true;
+    // A unique `(session, tool_use_id)` clash (a request of that call exists) stays unmatched.
+    if (
+      toolUseId !== null &&
+      getAttentionByToolUse(db, pending.sessionId, toolUseId)?.state === "open"
+    ) {
+      toolUseId = null;
+    }
+    const offered = sessionSuggestions(pending.suggestions);
+    const text = inputText(key.toolName, pending.input);
+    const detail: AttentionDetail = {
+      title: null,
+      description: null,
+      inputText: text.text,
+      cut: text.cut,
+      questions: [],
+      suggestions: offered.map(({ suggestionId, label }) => ({ suggestionId, label })),
+    };
+    const row: AttentionRow = {
+      id: pending.id,
+      sessionId: pending.sessionId,
+      projectId: entry.record.projectId,
+      agentId: key.agentId,
+      kind: "permission",
+      toolName: key.toolName,
+      toolUseId,
+      promptId: key.promptId,
+      inputSha256: key.sha,
+      hostRequestId: null,
+      channel: pending.holdId === null ? "none" : "hook",
+      state: "open",
+      openedAt: this.now(),
+      resolvedAt: null,
+      resolvedBy: null,
+      decision: null,
+      deviceId: null,
+      desk: this.options.desk(),
+    };
+    this.commitOpen(row, detail, pending.input, offered, pending.suggestions, {
+      source: "hook",
+      holdId: pending.holdId,
+      openedMono: pending.openedMono,
+      closedMono: pending.closedMono,
+    });
+  }
+
+  /** Opens a poll-only request: the poll saw a wait no hook explains (`channel none`). */
+  private openPollOnly(sessionId: string, kind: "permission" | "question", mono: number): void {
+    const entry = this.options.roster.entry(sessionId);
+    if (!entry) return;
+    const toolName =
+      kind === "question"
+        ? "AskUserQuestion"
+        : (this.candidates.lastToolName(sessionId) ?? "unknown");
+    const detail: AttentionDetail = {
+      title: null,
+      description: null,
+      inputText: "",
+      cut: false,
+      questions: [],
+      suggestions: [],
+    };
+    const row: AttentionRow = {
+      id: this.newId(),
+      sessionId,
+      projectId: entry.record.projectId,
+      agentId: null,
+      kind,
+      toolName,
+      toolUseId: null,
+      promptId: null,
+      inputSha256: null,
+      hostRequestId: null,
+      channel: "none",
+      state: "open",
+      openedAt: this.now(),
+      resolvedAt: null,
+      resolvedBy: null,
+      decision: null,
+      deviceId: null,
+      desk: this.options.desk(),
+    };
+    this.commitOpen(row, detail, {}, [], null, {
+      source: "poll",
+      holdId: null,
+      openedMono: mono,
+      closedMono: null,
+    });
+  }
+
+  /** A late `PreToolUse` gives an open unmatched request its `toolUseId` (AD-50). */
+  private matchLate(live: Live, candidate: Candidate): void {
+    const { db, log, bus } = this.options;
+    candidate.matched = true;
+    live.row = { ...live.row, toolUseId: candidate.toolUseId };
+    try {
+      inTransaction(db, () =>
+        updateOpenAttention(db, live.row.id, { toolUseId: candidate.toolUseId }),
+      );
+    } catch (error) {
+      log.error("attention_store_failed", {
+        id: live.row.id,
+        code: String((error as { code?: unknown }).code ?? "unknown"),
+      });
+    }
+    log.info("attention_matched", { id: live.row.id, sessionId: live.row.sessionId });
+    bus.publish(EventTypes.attentionUpdated, { attention: this.summary(live.row) });
+  }
+
+  /** Where the user can still answer a request the hub cannot (AD-54), from the roster. */
+  private answerAt(row: AttentionRow): NonNullable<AttentionSummary["answerAt"]> {
+    const record = this.options.roster.entry(row.sessionId)?.record;
+    if (!record) return "terminal";
+    if (record.holder === "host") return "host";
+    if (record.holder === "plugin" || record.origin === "plugin") return "phpstorm";
+    if (record.origin === "background") return "background";
+    return "terminal";
+  }
+
   // --- lifecycle -----------------------------------------------------------------------
 
   private open(sessionId: string, frame: PermissionRequestFrame): void {
-    const { db, log, roster } = this.options;
+    const { log, roster } = this.options;
     if (this.byHostRequest(sessionId, frame.requestId)) return;
     if (frame.toolName === "AskUserQuestion") {
       // Questions open with story 3.3; until then the session shows `waiting` as in E02.
@@ -425,6 +967,8 @@ export class AttentionDomain {
       kind: "permission",
       toolName: frame.toolName,
       toolUseId: frame.toolUseId,
+      promptId: null,
+      inputSha256: null,
       hostRequestId: frame.requestId,
       channel: "host",
       state: "open",
@@ -435,11 +979,30 @@ export class AttentionDomain {
       deviceId: null,
       desk: this.options.desk(),
     };
+    this.commitOpen(row, detail, frame.input, offered, frame.suggestions, {
+      source: "host",
+      holdId: null,
+      openedMono: this.lastMono,
+      closedMono: null,
+    });
+  }
+
+  /** Stores a new open request, keeps it in memory, and announces it. */
+  private commitOpen(
+    row: AttentionRow,
+    detail: AttentionDetail,
+    input: Record<string, unknown>,
+    offered: OfferedSuggestion[],
+    rawSuggestions: readonly unknown[] | null,
+    extra: Pick<Live, "source" | "holdId" | "openedMono" | "closedMono">,
+  ): void {
+    const { db, log } = this.options;
+    const { sessionId } = row;
     try {
       inTransaction(db, () => {
         // A row of the same tool call already resolved (the boot sweep, then the host's
         // `ready.pending`) opens again under its own id.
-        const earlier = getAttentionByToolUse(db, sessionId, frame.toolUseId);
+        const earlier = getAttentionByToolUse(db, sessionId, row.toolUseId);
         if (earlier) {
           row.id = earlier.id;
           reopenAttention(db, row, detail);
@@ -454,19 +1017,21 @@ export class AttentionDomain {
         code: String((error as { code?: unknown }).code ?? "unknown"),
       });
     }
-    this.live.set(row.id, { row, detail, input: frame.input, offered, claim: null });
+    this.live.set(row.id, { row, detail, input, offered, claim: null, ...extra });
     log.info("attention_opened", {
       id: row.id,
       sessionId,
       kind: row.kind,
       toolName: row.toolName,
       channel: row.channel,
+      source: extra.source,
+      matched: row.toolUseId !== null,
       suggestions: offered.length,
       // Shapes only (type, destination, field names): no rule content, no paths (drift record).
-      suggestionShapes: suggestionShapes(frame.suggestions).join(" "),
+      suggestionShapes: suggestionShapes(rawSuggestions).join(" "),
     });
     this.options.bus.publish(EventTypes.attentionOpened, { attention: this.summary(row) });
-    this.countChanged(sessionId, at);
+    this.countChanged(sessionId, row.openedAt);
   }
 
   private end(sessionId: string): void {
@@ -495,6 +1060,10 @@ export class AttentionDomain {
     const { db, log, bus } = this.options;
     const { row } = live;
     this.live.delete(row.id);
+    this.resolvedMono.set(row.sessionId, this.monoNow());
+    // Every non-hub resolution frees the shim (204); after a hub answer the hold is gone.
+    if (live.holdId !== null) this.options.held?.release(live.holdId);
+    live.holdId = null;
     try {
       inTransaction(db, () => resolveAttention(db, row.id, resolution));
     } catch (error) {
@@ -548,7 +1117,7 @@ export class AttentionDomain {
       state: row.state,
       channel: row.channel,
       answerable: row.state === "open" && row.channel !== "none",
-      answerAt: null,
+      answerAt: row.state === "open" && row.channel === "none" ? this.answerAt(row) : null,
       openedAt: toTime(row.openedAt),
       resolvedAt: row.resolvedAt === null ? null : toTime(row.resolvedAt),
       resolvedBy: row.resolvedBy,

@@ -78,7 +78,9 @@ describe("agent-hub block build, apply and strip", () => {
       ],
     });
     expect(block.find((b) => b.event === "PermissionRequest")?.group).toEqual({
-      hooks: [{ type: "command", command: `${SHIM} PermissionRequest 5 ${HOME}`, timeout: 30 }],
+      hooks: [
+        { type: "command", command: `${SHIM} PermissionRequest 86400 ${HOME}`, timeout: 86400 },
+      ],
     });
     const spaced = buildBlock(events, "/a b/bin/agent-hub-hook", "/a b");
     expect(spaced[0]?.group).toMatchObject({
