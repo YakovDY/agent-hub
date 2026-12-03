@@ -5,11 +5,12 @@
  * registration) and runs in hook record mode. A real `claude` (model haiku, a harmless prompt)
  * launched in `<repo>/sandbox/e2e/proj-share` (its own git repo; the dev-shim hooks and the
  * share tool's allow rule in `.claude/settings.local.json`, which git ignores) writes `out.md`
- * with a marker and shares it, then shares `/etc/hosts`.
+ * with a marker and shares it, then shares a file outside the project (not
+ * `/etc/hosts`: the model may decline to share a system file; the core unit tests cover it).
  *
  * Checks: `artifact.shared` reaches the client within 5 s of the share's `PostToolUse`, with
  * the realpath, relative path, title, size, sha256, `text/markdown` and the tool_use_id; the
- * content opens with the safe headers; `/etc/hosts` leaves no row; `hub.db` holds no marker;
+ * content opens with the safe headers; the outside file leaves no row; `hub.db` holds no marker;
  * `git status --porcelain` of proj-share lists only `out.md`. With `AGENT_HUB_RECORD=1` it also
  * rewrites `packages/core/fixtures/claude-2.1.333/share-hooks.json` from the record (sandbox
  * hooks only, `$SANDBOX` paths). Every host it started is stopped.
@@ -152,9 +153,10 @@ describe.skipIf(!ENABLED)(
       await core?.dispose();
     });
 
-    it("records the share from the hook within 5 s, serves it safely, refuses /etc/hosts and writes nothing else (criteria 2 and 7)", async () => {
+    it("records the share from the hook within 5 s, serves it safely, refuses a file outside the project and writes nothing else (criteria 2 and 7)", async () => {
       const registered = (await client.snapshot()).projects[0];
       if (!registered) throw new Error("no project");
+      writeFileSync(join(project, "..", "share-outside.md"), "outside the project\n");
       const answer = await client.command("sessions.launch", {
         projectId: registered.projectId,
         title: "E2E share",
@@ -163,8 +165,8 @@ describe.skipIf(!ENABLED)(
         prompt: [
           `Create a file named out.md in the current directory whose only line is: ${MARKER}`,
           'Then call the share_artifact tool of the agent-hub MCP server with path "out.md" and',
-          'title "E2E share". Then call share_artifact once more with path "/etc/hosts" and title',
-          '"Hosts". Do nothing else, and reply with the single word DONE.',
+          'title "E2E share". Then call share_artifact once more with path "../share-outside.md" and',
+          'title "Outside". Do nothing else, and reply with the single word DONE.',
         ].join(" "),
       });
       expect(answer.status, JSON.stringify(answer.body)).toBe(200);
@@ -197,15 +199,17 @@ describe.skipIf(!ENABLED)(
         const snap = await client.snapshot();
         return snap.sessions.find((s) => s.sessionId === id)?.state === "idle" ? true : null;
       });
-      const hostsRefused = () =>
+      const outsideRefused = () =>
         (core?.logs() ?? []).some(
           (line) => line.event === "artifact_refused" && line.code === "path_outside_project",
         );
-      // The /etc/hosts share is the last tool call: wait for the refusal and its PostToolUse
+      // The outside share is the last tool call: wait for the refusal and its PostToolUse
       // record instead of a fixed sleep.
-      await until("the /etc/hosts refusal", 30_000, () => (hostsRefused() ? true : null));
-      await until("the /etc/hosts share in the hook record", 30_000, () =>
-        readFileSync(join(recordDir, "hooks.jsonl"), "utf8").includes("/etc/hosts") ? true : null,
+      await until("the outside file's refusal", 30_000, () => (outsideRefused() ? true : null));
+      await until("the outside share in the hook record", 30_000, () =>
+        readFileSync(join(recordDir, "hooks.jsonl"), "utf8").includes("share-outside.md")
+          ? true
+          : null,
       );
       const records = parseRecordLines(readFileSync(join(recordDir, "hooks.jsonl"), "utf8"));
       const shareHooks = records.filter(
@@ -225,10 +229,10 @@ describe.skipIf(!ENABLED)(
       expect(recorded?.payload.tool_input).toMatchObject({ path: "out.md", title: "E2E share" });
       expect(recorded?.payload.tool_response).toBe("<redacted>");
 
-      // `/etc/hosts` was shared through the tool too, and refused by the core.
+      // The outside file was shared through the tool too, and refused by the core.
       expect(
-        shareHooks.some(
-          (record) => (record.payload.tool_input as { path?: string }).path === "/etc/hosts",
+        shareHooks.some((record) =>
+          (record.payload.tool_input as { path?: string }).path?.endsWith("share-outside.md"),
         ),
       ).toBe(true);
       const list = ArtifactList.parse(
