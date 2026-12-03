@@ -53,6 +53,18 @@ export function InterruptButton({
   );
 }
 
+/** Artifacts and history live in the desktop layout. */
+export function DesktopLink({ sessionId }: { sessionId: string }) {
+  return (
+    <p className="muted small">
+      <a className="phone-link" href={sessionPath(sessionId)}>
+        Open in the desktop layout
+      </a>{" "}
+      for files and history.
+    </p>
+  );
+}
+
 /** `/m/s/:id`: the conversation of a session in one column. */
 export function PhoneConversation({ sessionId }: { sessionId: string }) {
   const { sessions, attention } = useRoster();
@@ -65,7 +77,7 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
   return (
     <section className="conversation-panel" aria-label="Conversation">
       <header className="phone-conversation-head">
-        <a href="/m/sessions" onClick={linkTo("/m/sessions")}>
+        <a className="phone-link" href="/m/sessions" onClick={linkTo("/m/sessions")}>
           ← Sessions
         </a>
         <h2>{title}</h2>
@@ -106,9 +118,7 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
           }
         />
       )}
-      <p className="muted small">
-        <a href={sessionPath(sessionId)}>Open in the desktop layout</a> for files and history.
-      </p>
+      <DesktopLink sessionId={sessionId} />
     </section>
   );
 }

@@ -55,7 +55,10 @@ self.addEventListener("fetch", (event) => {
         .then((response) => {
           if (response.ok) {
             const copy = response.clone();
-            caches.open(CACHE).then((cache) => cache.put(shell, copy));
+            // A phone deep link is answered with the desktop document: keep the phone shell.
+            if (!isPhone(url) || url.pathname === "/m" || url.pathname === "/m/") {
+              caches.open(CACHE).then((cache) => cache.put(shell, copy));
+            }
           }
           return response;
         })

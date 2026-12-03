@@ -48,6 +48,7 @@ export function PhoneRequest({
       <header className="phone-request-head">
         <span className="color-bar" aria-hidden="true" />
         <a
+          className="phone-link"
           href={phoneSessionPath(item.sessionId)}
           onClick={linkTo(phoneSessionPath(item.sessionId))}
         >
@@ -112,7 +113,7 @@ export function PhoneRequestPage({ attentionId }: { attentionId: string }) {
   return (
     <section>
       <p>
-        <a href="/m/" onClick={linkTo("/m/")}>
+        <a className="phone-link" href="/m/" onClick={linkTo("/m/")}>
           ← Attention
         </a>
       </p>

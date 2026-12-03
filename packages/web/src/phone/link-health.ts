@@ -53,6 +53,7 @@ export function linkView(
 ): LinkView {
   const live = status === "live" && phase === "live";
   if (live) return { live, banner: null };
+  if (status === "live") return { live, banner: "Catching up with the hub…" };
   if (lastFrameAt === null) return { live, banner: "Connecting to the hub…" };
   return {
     live,
@@ -65,11 +66,13 @@ export function linkView(
  * `timeoutMs` (default 120 s).
  */
 export function waitForLink(
-  socket: Pick<LinkSocket, "getStatus" | "getLastFrameAt">,
+  socket: Pick<LinkSocket, "getStatus" | "getLastFrameAt" | "checkNow">,
   since: number,
   options: { timeoutMs?: number; pollMs?: number } = {},
 ): Promise<boolean> {
   const { timeoutMs = 120_000, pollMs = 500 } = options;
+  // A failed request on a still-live socket: ping now instead of waiting out the 60 s silence.
+  socket.checkNow();
   return new Promise((resolve) => {
     const started = Date.now();
     const check = () => {
