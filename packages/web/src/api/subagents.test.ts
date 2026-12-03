@@ -1,7 +1,7 @@
 /** `askSubagentStatus` (E04 story 3): the command, its body and a refusal with its reason. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "./client.ts";
-import { askSubagentStatus } from "./subagents.ts";
+import { askSubagentStatus, markFalseAlarm } from "./subagents.ts";
 
 function stubFetch(status: number, body: unknown) {
   const calls: Array<{ url: string; init: RequestInit }> = [];
@@ -57,5 +57,41 @@ describe("askSubagentStatus", () => {
       code: "ask_not_possible",
       details: { reason: "no_message_channel" },
     });
+  });
+});
+
+describe("markFalseAlarm", () => {
+  const target = {
+    sessionId: "s1",
+    agentId: "a1",
+    episodeId: "epi_01J9Z3K5V7X8Y9Z0A1B2C3D4E1",
+    falseAlarm: true,
+  };
+
+  it("posts subagents.markFalseAlarm with the episode and the value", async () => {
+    const calls = stubFetch(200, {
+      commandId: "cmd_x",
+      status: "accepted",
+      result: { episodeId: target.episodeId, falseAlarm: true },
+    });
+    expect(await markFalseAlarm("tok", target)).toEqual({
+      episodeId: target.episodeId,
+      falseAlarm: true,
+    });
+    expect(calls[0]?.url).toBe("/api/v1/commands/subagents.markFalseAlarm");
+    const body = JSON.parse(String(calls[0]?.init.body));
+    expect(body).toMatchObject(target);
+    expect(body.commandId).toMatch(/^cmd_/);
+  });
+
+  it("turns episode_not_flagged into an ApiError", async () => {
+    stubFetch(409, {
+      commandId: "cmd_x",
+      status: "rejected",
+      error: { code: "episode_not_flagged", message: "no" },
+    });
+    const error = await markFalseAlarm("tok", target).catch((e) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ status: 409, code: "episode_not_flagged" });
   });
 });

@@ -35,6 +35,7 @@ import { registerSessionCommands } from "./session-commands.ts";
 import { registerSnapshotRoute } from "./snapshot-route.ts";
 import { registerSteerCommands, type SteerContext } from "./steer-commands.ts";
 import { registerWatchdogCommands } from "./watchdog-commands.ts";
+import { registerWatchdogRoutes } from "./watchdog-routes.ts";
 
 export { BODY_LIMIT_BYTES } from "./body-limits.ts";
 
@@ -183,6 +184,7 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   registerSessionCommands(app, ctx);
   registerSteerCommands(app, ctx, ctx.steer);
   registerWatchdogCommands(app, ctx);
+  registerWatchdogRoutes(app, ctx);
   registerHistoryRoute(app, ctx);
   registerConversationRoutes(app, ctx);
   registerMetricsRoute(app, ctx);

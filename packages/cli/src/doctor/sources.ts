@@ -109,7 +109,7 @@ export function readRecordedConversation(
   }
 }
 
-/** `events.json` entries with their `requiredFields`. */
+/** `events.json` entries with their `requiredFields` and the epic that added the event. */
 export function readEventFields(path: string): EventFields[] {
   let raw: unknown;
   try {
@@ -124,7 +124,11 @@ export function readEventFields(path: string): EventFields[] {
     if (!e || typeof e.event !== "string" || !isStringList(e.requiredFields)) {
       throw new BaselineError("events.json has an entry without event or requiredFields");
     }
-    return { event: e.event, requiredFields: e.requiredFields };
+    return {
+      event: e.event,
+      requiredFields: e.requiredFields,
+      ...(typeof e.epic === "string" ? { epic: e.epic } : {}),
+    };
   });
 }
 

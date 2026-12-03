@@ -1032,7 +1032,7 @@ describe("agent-hub doctor --fixture", { timeout: 30_000 }, () => {
       const { code, out } = await doctor(["--fixture", dir], ctx);
       expect(code).toBe(1);
       expect(out).toContain("FAIL  hooks.fields");
-      expect(out).toContain("SubagentStart: missing agent_id");
+      expect(out).toContain("SubagentStart: missing agent_id (E04)");
     });
 
     it("a meta.json fixture without toolUseId fails subagents.trace naming the key", async () => {

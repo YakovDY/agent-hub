@@ -21,6 +21,16 @@ const WEEKLY = {
   load: { hourly: [], summary: { cpuSelfPctMaxHour: 0, cpuTotalPctMaxHour: 0, rssMaxBytes: 0 } },
   reconciles: [],
   answers: { hub: 0, elsewhere: 0, hubSharePct: null, byKind: [] },
+  watchdog: {
+    episodes: 0,
+    flags: 0,
+    flagLatencyMedianMs: null,
+    flagLatencyP90Ms: null,
+    falseAlarms: 0,
+    workingDays: 0,
+    falseAlarmsPerWorkingDay: null,
+    asks: { auto: 0, manual: 0 },
+  },
 };
 
 function stubFetch(status: number, body: unknown) {

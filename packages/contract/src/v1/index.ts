@@ -53,6 +53,8 @@ import {
   SessionsStopAccepted,
   SubagentsAskStatus,
   SubagentsAskStatusAccepted,
+  SubagentsMarkFalseAlarm,
+  SubagentsMarkFalseAlarmAccepted,
 } from "./commands.ts";
 import { CommandId, DeviceId, Time } from "./common.ts";
 import {
@@ -122,6 +124,11 @@ import {
   SubagentShape,
   SubagentState,
   SubagentSummary,
+  WatchdogEventKind,
+  WatchdogLogEntry,
+  WatchdogLoggedEventData,
+  WatchdogLogPage,
+  WatchdogMetrics,
 } from "./watchdog.ts";
 
 export { AdminCensus, AdminPairingCode, AdminPairingRequest, AdminStatus } from "./admin.ts";
@@ -185,6 +192,8 @@ export {
   SessionsStopAccepted,
   SubagentsAskStatus,
   SubagentsAskStatusAccepted,
+  SubagentsMarkFalseAlarm,
+  SubagentsMarkFalseAlarmAccepted,
 } from "./commands.ts";
 export { CommandId, DeviceId, Time, toTime } from "./common.ts";
 export {
@@ -291,6 +300,11 @@ export {
   SubagentShape,
   SubagentState,
   SubagentSummary,
+  WatchdogEventKind,
+  WatchdogLogEntry,
+  WatchdogLoggedEventData,
+  WatchdogLogPage,
+  WatchdogMetrics,
 } from "./watchdog.ts";
 
 /** API version served under `/api/v1` and reported by `GET /api/meta`. */
@@ -386,6 +400,8 @@ export const v1Schemas = {
   SessionsContinueAccepted,
   SubagentsAskStatus,
   SubagentsAskStatusAccepted,
+  SubagentsMarkFalseAlarm,
+  SubagentsMarkFalseAlarmAccepted,
   AttentionId,
   AttentionKind,
   AttentionState,
@@ -417,4 +433,9 @@ export const v1Schemas = {
   SubagentSummary,
   SubagentCounts,
   SubagentEventData,
+  WatchdogEventKind,
+  WatchdogLogEntry,
+  WatchdogLogPage,
+  WatchdogLoggedEventData,
+  WatchdogMetrics,
 };

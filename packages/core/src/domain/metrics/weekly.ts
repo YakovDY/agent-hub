@@ -9,10 +9,15 @@
  * - Load: hourly CPU as % of one core (`Σ cpu ms / (samples · 60 s)`), RSS and live sessions.
  * - Reconciles: closed `core.reconcile` events started in the week.
  * - Answers (AD-46): `answer.*` rows started in the week, by kind and origin.
+ * - Watchdog (E04 AD-68): silence episodes, flags and their latency, false alarms (distinct
+ *   episodes whose latest mark is `marked`), working days (local days with a live session
+ *   sample) and automatic and manual asks.
  */
 import { toTime, type WeeklyMetrics } from "@agent-hub/contract";
 import type { Db } from "../../store/db.ts";
 import { readAnswers } from "./answers.ts";
+import { ASK_EVENT } from "./asks.ts";
+import { FALSE_ALARM_EVENT } from "./false-alarms.ts";
 import {
   BUCKET_COLUMNS,
   emptyHistogram,
@@ -22,6 +27,7 @@ import {
   withinPct,
 } from "./freshness.ts";
 import { SAMPLE_INTERVAL_MS } from "./load.ts";
+import { SILENCE_EVENT } from "./silence.ts";
 import { WAIT_EVENT } from "./waits.ts";
 
 export const RECONCILE_EVENT = "core.reconcile";
@@ -248,6 +254,71 @@ function readReconciles(db: Db, week: IsoWeek): WeeklyMetrics["reconciles"] {
   );
 }
 
+function readWatchdog(db: Db, week: IsoWeek): WeeklyMetrics["watchdog"] {
+  const silences = db
+    .prepare(
+      `SELECT started_at, ended_at, origin FROM metric_events
+       WHERE name = ? AND started_at >= ? AND started_at < ?`,
+    )
+    .all(SILENCE_EVENT, week.from, week.to) as Array<{
+    started_at: number;
+    ended_at: number | null;
+    origin: string | null;
+  }>;
+  const latencies: number[] = [];
+  for (const row of silences) {
+    if (row.origin === "flagged" && row.ended_at !== null) {
+      latencies.push(Math.max(0, row.ended_at - row.started_at));
+    }
+  }
+  latencies.sort((a, b) => a - b);
+  // The latest mark of each episode decides (mark, undo, mark counts once).
+  const marks = db
+    .prepare(
+      `SELECT started_at, origin, detail FROM metric_events
+       WHERE name = ? AND started_at < ? ORDER BY started_at, id`,
+    )
+    .all(FALSE_ALARM_EVENT, week.to) as Array<{
+    started_at: number;
+    origin: string | null;
+    detail: string | null;
+  }>;
+  const latest = new Map<string, { at: number; origin: string | null }>();
+  for (const mark of marks) {
+    if (mark.detail !== null) latest.set(mark.detail, { at: mark.started_at, origin: mark.origin });
+  }
+  let falseAlarms = 0;
+  for (const mark of latest.values()) {
+    if (mark.origin === "marked" && mark.at >= week.from) falseAlarms += 1;
+  }
+  const asks = db
+    .prepare(
+      `SELECT origin, count(*) AS n FROM metric_events
+       WHERE name = ? AND started_at >= ? AND started_at < ? GROUP BY origin`,
+    )
+    .all(ASK_EVENT, week.from, week.to) as Array<{ origin: string | null; n: number }>;
+  const askCount = (origin: string) => Number(asks.find((a) => a.origin === origin)?.n ?? 0);
+  const samples = db
+    .prepare(`SELECT at FROM load_samples WHERE at >= ? AND at < ? AND live_sessions > 0`)
+    .all(week.from, week.to) as Array<{ at: number }>;
+  const days = new Set<string>();
+  for (const sample of samples) {
+    const d = new Date(sample.at);
+    days.add(`${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`);
+  }
+  const workingDays = days.size;
+  return {
+    episodes: silences.length,
+    flags: silences.filter((row) => row.origin === "flagged").length,
+    flagLatencyMedianMs: nearestRank(latencies, 0.5),
+    flagLatencyP90Ms: nearestRank(latencies, 0.9),
+    falseAlarms,
+    workingDays,
+    falseAlarmsPerWorkingDay: workingDays === 0 ? null : round(falseAlarms / workingDays, 2),
+    asks: { auto: askCount("auto"), manual: askCount("manual") },
+  };
+}
+
 /** The weekly read for `week` (already flushed histograms are all it sees). */
 export function readWeekly(db: Db, week: IsoWeek): WeeklyMetrics {
   return {
@@ -259,5 +330,6 @@ export function readWeekly(db: Db, week: IsoWeek): WeeklyMetrics {
     load: readLoad(db, week),
     reconciles: readReconciles(db, week),
     answers: readAnswers(db, week.from, week.to),
+    watchdog: readWatchdog(db, week),
   };
 }

@@ -14,6 +14,7 @@ import type { Change } from "../roster.ts";
 import type { Signal, Stamp } from "../signals.ts";
 import { AnswerLedger } from "./answers.ts";
 import { AskMetrics, type AskMetricsApi } from "./asks.ts";
+import { FalseAlarmMetrics, type FalseAlarmMetricsApi } from "./false-alarms.ts";
 import { FreshnessHistograms, type FreshnessSample } from "./freshness.ts";
 import { type CpuUsage, LoadSampler } from "./load.ts";
 import { SilenceEpisodes, type SilenceEpisodesApi, type SilenceOrigin } from "./silence.ts";
@@ -49,6 +50,8 @@ export class Metrics {
   readonly silence: SilenceEpisodesApi;
   /** Status asks (E04 AD-68): the only writer of `subagent.ask`. */
   readonly asks: AskMetricsApi;
+  /** False-alarm marks (E04 AD-68): the only writer of `subagent.false_alarm`. */
+  readonly falseAlarms: FalseAlarmMetricsApi;
   private sampler: LoadSampler | null = null;
   /** Set between `beginReconcile` and `finishReconcile`. */
   private reconciling: { trigger: ReconcileTrigger; startedAt: Stamp } | null = null;
@@ -114,6 +117,16 @@ export class Metrics {
           log.error("metrics_ask_failed", { code: codeOf(error) });
           // A store that cannot count must not allow unlimited asks.
           return Number.MAX_SAFE_INTEGER;
+        }
+      },
+    };
+    const falseAlarms = new FalseAlarmMetrics(options.db);
+    this.falseAlarms = {
+      record: (mark) => {
+        try {
+          falseAlarms.record(mark);
+        } catch (error) {
+          log.error("metrics_false_alarm_failed", { code: codeOf(error) });
         }
       },
     };

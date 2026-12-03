@@ -7719,6 +7719,67 @@
         "result"
       ]
     },
+    "SubagentsMarkFalseAlarm": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string",
+          "pattern": "^cmd_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "episodeId": {
+          "type": "string",
+          "pattern": "^epi_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "falseAlarm": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "commandId",
+        "sessionId",
+        "agentId",
+        "episodeId",
+        "falseAlarm"
+      ]
+    },
+    "SubagentsMarkFalseAlarmAccepted": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "const": "accepted"
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "episodeId": {
+              "type": "string"
+            },
+            "falseAlarm": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "episodeId",
+            "falseAlarm"
+          ]
+        }
+      },
+      "required": [
+        "commandId",
+        "status",
+        "result"
+      ]
+    },
     "SubscribeFrame": {
       "type": "object",
       "properties": {
@@ -7797,6 +7858,464 @@
       "required": [
         "op",
         "sessionId"
+      ]
+    },
+    "WatchdogEventKind": {
+      "type": "string",
+      "enum": [
+        "tracked",
+        "silence_start",
+        "ask_sent",
+        "ask_skipped",
+        "flagged",
+        "cleared",
+        "reset",
+        "long_running",
+        "finished",
+        "reopened",
+        "false_alarm",
+        "false_alarm_undone",
+        "ambiguous_cpu"
+      ]
+    },
+    "WatchdogLogEntry": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^wdg_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "episodeId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "tracked",
+            "silence_start",
+            "ask_sent",
+            "ask_skipped",
+            "flagged",
+            "cleared",
+            "reset",
+            "long_running",
+            "finished",
+            "reopened",
+            "false_alarm",
+            "false_alarm_undone",
+            "ambiguous_cpu"
+          ]
+        },
+        "fromState": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "running",
+                "silent",
+                "status_asked",
+                "flagged_stuck",
+                "finished"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "toState": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "running",
+                "silent",
+                "status_asked",
+                "flagged_stuck",
+                "finished"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "detail": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      "required": [
+        "id",
+        "sessionId",
+        "agentId",
+        "episodeId",
+        "at",
+        "kind",
+        "fromState",
+        "toState",
+        "reason",
+        "detail"
+      ]
+    },
+    "WatchdogLogPage": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^wdg_[0-9A-HJKMNP-TV-Z]{26}$"
+              },
+              "sessionId": {
+                "type": "string"
+              },
+              "agentId": {
+                "type": "string"
+              },
+              "episodeId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "tracked",
+                  "silence_start",
+                  "ask_sent",
+                  "ask_skipped",
+                  "flagged",
+                  "cleared",
+                  "reset",
+                  "long_running",
+                  "finished",
+                  "reopened",
+                  "false_alarm",
+                  "false_alarm_undone",
+                  "ambiguous_cpu"
+                ]
+              },
+              "fromState": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "running",
+                      "silent",
+                      "status_asked",
+                      "flagged_stuck",
+                      "finished"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "toState": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "running",
+                      "silent",
+                      "status_asked",
+                      "flagged_stuck",
+                      "finished"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "detail": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "id",
+              "sessionId",
+              "agentId",
+              "episodeId",
+              "at",
+              "kind",
+              "fromState",
+              "toState",
+              "reason",
+              "detail"
+            ]
+          }
+        },
+        "nextBefore": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "items",
+        "nextBefore"
+      ]
+    },
+    "WatchdogLoggedEventData": {
+      "type": "object",
+      "properties": {
+        "entry": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^wdg_[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "sessionId": {
+              "type": "string"
+            },
+            "agentId": {
+              "type": "string"
+            },
+            "episodeId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "at": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "tracked",
+                "silence_start",
+                "ask_sent",
+                "ask_skipped",
+                "flagged",
+                "cleared",
+                "reset",
+                "long_running",
+                "finished",
+                "reopened",
+                "false_alarm",
+                "false_alarm_undone",
+                "ambiguous_cpu"
+              ]
+            },
+            "fromState": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "running",
+                    "silent",
+                    "status_asked",
+                    "flagged_stuck",
+                    "finished"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "toState": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "running",
+                    "silent",
+                    "status_asked",
+                    "flagged_stuck",
+                    "finished"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "reason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "detail": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean",
+                  "null"
+                ]
+              }
+            }
+          },
+          "required": [
+            "id",
+            "sessionId",
+            "agentId",
+            "episodeId",
+            "at",
+            "kind",
+            "fromState",
+            "toState",
+            "reason",
+            "detail"
+          ]
+        }
+      },
+      "required": [
+        "entry"
+      ]
+    },
+    "WatchdogMetrics": {
+      "type": "object",
+      "properties": {
+        "episodes": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "flags": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "flagLatencyMedianMs": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "flagLatencyP90Ms": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "falseAlarms": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "workingDays": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "falseAlarmsPerWorkingDay": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "asks": {
+          "type": "object",
+          "properties": {
+            "auto": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "manual": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "auto",
+            "manual"
+          ]
+        }
+      },
+      "required": [
+        "episodes",
+        "flags",
+        "flagLatencyMedianMs",
+        "flagLatencyP90Ms",
+        "falseAlarms",
+        "workingDays",
+        "falseAlarmsPerWorkingDay",
+        "asks"
       ]
     },
     "WeeklyMetrics": {
@@ -8096,6 +8615,90 @@
             "hubSharePct",
             "byKind"
           ]
+        },
+        "watchdog": {
+          "type": "object",
+          "properties": {
+            "episodes": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "flags": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "flagLatencyMedianMs": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "flagLatencyP90Ms": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "falseAlarms": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "workingDays": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "falseAlarmsPerWorkingDay": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "asks": {
+              "type": "object",
+              "properties": {
+                "auto": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "manual": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "auto",
+                "manual"
+              ]
+            }
+          },
+          "required": [
+            "episodes",
+            "flags",
+            "flagLatencyMedianMs",
+            "flagLatencyP90Ms",
+            "falseAlarms",
+            "workingDays",
+            "falseAlarmsPerWorkingDay",
+            "asks"
+          ]
         }
       },
       "required": [
@@ -8106,7 +8709,8 @@
         "waits",
         "load",
         "reconciles",
-        "answers"
+        "answers",
+        "watchdog"
       ]
     }
   }
