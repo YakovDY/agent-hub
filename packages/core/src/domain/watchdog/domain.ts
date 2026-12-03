@@ -968,7 +968,7 @@ export class WatchdogDomain {
       t.metricId,
       at,
       origin,
-      t.episode?.askedAt != null ? "asked" : "not_asked",
+      t.episode?.askedAt != null || t.askInFlight ? "asked" : "not_asked",
     );
     t.metricId = null;
   }
@@ -1095,14 +1095,17 @@ export class WatchdogDomain {
     const decision = this.decide(t, "auto");
     if (decision.ok) {
       const episodeId = ep.episodeId;
-      void this.dispatchAsk(t, "auto").then((result) => {
-        try {
+      void this.dispatchAsk(t, "auto")
+        .then((result) => {
           if (!result.ok) this.skipAsk(t, episodeId, skipReasonOf(result), this.clock.wall());
-          this.commitOne(t);
-        } catch (error) {
+        })
+        .catch((error) => {
+          // `dispatchAsk` released the in-flight flag and the cap slot already (as a failed send).
           this.options.log.error("subagent_ask_failed", { name: errorName(error) });
-        }
-      });
+        })
+        .finally(() => this.commitOne(t));
+      // `ask` turns `already_asked` while the send is in flight.
+      this.commitOne(t);
       return;
     }
     // A working parent only waits; at the flag it is the last word.
