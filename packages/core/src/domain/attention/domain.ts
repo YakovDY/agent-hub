@@ -39,7 +39,6 @@ import type { HeldHooks } from "../../adapters/hook-ingress/held.ts";
 import type { PermissionContent } from "../../adapters/hook-ingress/ingress.ts";
 import type { EventBus } from "../../events/bus.ts";
 import type { Logger } from "../../log.ts";
-import type { AnswerLedger } from "../metrics/answers.ts";
 import type { ReconcilePoll } from "../../reconcile.ts";
 import {
   type AttentionResolution,
@@ -55,6 +54,7 @@ import {
 } from "../../store/attention.ts";
 import { inTransaction } from "../../store/commands.ts";
 import type { Db } from "../../store/db.ts";
+import type { AnswerLedger } from "../metrics/answers.ts";
 import { mapStatus, type Roster } from "../roster.ts";
 import type { HookSignal, HostSignal, PollSignal, Signal } from "../signals.ts";
 import { inputText } from "./input-text.ts";
