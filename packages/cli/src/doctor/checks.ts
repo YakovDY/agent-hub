@@ -91,6 +91,7 @@ export const TITLES = {
   "swttch.capabilities": "Swttch capabilities",
   "history.sdk": "SDK listSessions keys",
   "subagents.trace": "Subagent meta.json keys",
+  "permission.prompt": "can_use_tool request keys",
   "sdk.version": "Installed Agent SDK version",
   "conversation.sdk": "SDK conversation message shapes",
   "conversation.census": "Conversation items the core could not map",
@@ -315,6 +316,43 @@ export function subagentTraceCheck(keySets: string[][] | null, source: "fixture"
     fails: [...new Set(fails)],
     warns,
     passes: [`${keySets.length} key set(s) hold ${SUBAGENT_META_REQUIRED.join(", ")}`],
+  });
+}
+
+/** The key names of the recorded `can_use_tool` requests, or why there are none to check. */
+export type CanUseToolRead = { ok: true; keySets: string[][] } | { ok: false; problem: string };
+
+/**
+ * Keys the host reads on the CLI's `can_use_tool` control request (E03 AD-60): the tool, its
+ * input and the call id the hub matches the request to (`permission_suggestions` and `agent_id`
+ * are absent when there are none).
+ */
+export const CAN_USE_TOOL_REQUIRED = ["tool_name", "input", "tool_use_id"] as const;
+
+/**
+ * `permission.prompt` (E03 AD-60): the key sets of the recorded `can_use_tool` requests (live:
+ * the file of the installed Claude version; fixture: `can-use-tool.json`) against
+ * `CAN_USE_TOOL_REQUIRED`. Null (no recording) warns; an unusable one fails. Names only.
+ */
+export function permissionPromptCheck(
+  input: CanUseToolRead | null,
+  missing = "not in fixture",
+): Check {
+  const title = TITLES["permission.prompt"];
+  if (input === null) return checkFrom("permission.prompt", title, { warns: [missing] });
+  if (!input.ok) return checkFrom("permission.prompt", title, { fails: [input.problem] });
+  if (input.keySets.length === 0) {
+    return checkFrom("permission.prompt", title, { warns: ["no can_use_tool request recorded"] });
+  }
+  const fails: string[] = [];
+  for (const keys of input.keySets) {
+    for (const key of CAN_USE_TOOL_REQUIRED) {
+      if (!keys.includes(key)) fails.push(`can_use_tool: missing ${key} (E03)`);
+    }
+  }
+  return checkFrom("permission.prompt", title, {
+    fails: [...new Set(fails)],
+    passes: [`${input.keySets.length} request(s) hold ${CAN_USE_TOOL_REQUIRED.join(", ")}`],
   });
 }
 
