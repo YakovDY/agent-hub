@@ -25,6 +25,8 @@ deferred: []
 
 ## For the user's approval
 
+**Approved by the user on 2026-12-03 with D1 (b):** `pluginAnswerFallback` defaults to `false`; the user turns it on for the 3.6 manual acceptance, and 3.6 flips the default after one real `answer_tool` call passes (`docs/decisions.md`, 2026-12-03 "Story 3.4 D1 and FB-13"). Implementation continues from this plan.
+
 The ticket has `plan_checkpoint: true`. The plan stops here (status `ready-for-dev`) and no code is written until you approve it. To approve, tell the orchestrator to continue story 3.4, with your answer to D1. It then re-runs `bmad-build-auto` on this plan, which goes straight to implementation.
 
 **What the hub does that it does not do today.**
@@ -133,7 +135,7 @@ Decided technically, no answer needed: route requests offer no session-scope sug
   - `attention.boot()` (~449);
   - Reconciler (~549).
   - `packages/core/test/support/api.ts` (~303) needs the same wiring.
-- `packages/core/src/config.ts` (~76): add `pluginAnswerFallback` (default `false` per the D1 recommendation (b); `true` if the user picks (a)).
+- `packages/core/src/config.ts` (~76): add `pluginAnswerFallback` (default `false`, D1 (b) approved).
 - Test models:
   - `test/api/plugin.test.ts` (fake registry fs and route server on `:0`);
   - `test/question-host-e2e.test.ts` and `test/launch-e2e.test.ts` (dev core, session host, fake CLI);
@@ -245,4 +247,4 @@ Decided technically, no answer needed: route requests offer no session-scope sug
 Status: ready-for-dev
 
 - Halted after planning (ticket `plan_checkpoint: true`): no code written. Branch `epic-attention-and-approvals-s4`, base `epic-session-roster` `a0bf5ac`.
-- Waiting for the user's approval and answer to D1 (`pluginAnswerFallback` default until the 3.6 manual check; recommended (b) off).
+- Approved 2026-12-03 with D1 (b) (`pluginAnswerFallback` off by default); implementation resumed after merging `epic-session-roster` `ed1a856`.
