@@ -24,6 +24,8 @@ deferred: []
 
 ## For the user's approval
 
+**Approved 2026-12-03** by the user with all three recommendations: automatic ask off by default behind `watchdogAutoAsk` with the manual "Ask for status" button (OQ-E04-1 a), the ask text as written, 6 min and 20 per day when on; thresholds 6/9/60 min kept (docs/decisions.md, 2026-12-03 entry). Folded in: backlog FB-9 (subagent counts/flag glyph on every session row and the subagent tree status whether or not the session is selected), see the web task below.
+
 Plan checkpoint (story 4.3): this is the first message the hub sends to an agent without a user command. No code is written until you approve.
 
 **What is sent.** One fixed English line, nothing else:
@@ -105,6 +107,7 @@ Decision order (first hit wins). Manual: unknown subagent → 404 `subagent_not_
 - [ ] `packages/core/src/domain/watchdog/{model.ts,domain.ts}`, `store/watchdog-events.ts` + tests (`domain/watchdog/ask.test.ts` new) -- every I/O row; Req 3 timeline with injected clock (ask at 20 s, flag at 30 s, second episode `daily_cap`, manual accepted); Req 4 default `auto_ask_off`; Req 5 asleep session and restart (`after_restart`, no ask within the first `watchdogFlagMs`, reconcile never calls `send`); Req 7 parent waiting/working/idle, `already_asked`, `not_silent`; concurrent manual + auto → exactly one send; Req 8 text contains only type, `HH:MM`, minutes; `lastSignAt` unchanged after an ask.
 - [ ] `packages/core/src/api/watchdog-commands.ts` (new), `server.ts`, `main.ts`, `test/support/api.ts` + `packages/core/test/api/watchdog-ask.test.ts` -- Req 1 (host fake link: accepted, `ask_sent` manual, metric, `lastSignAt` same), Req 2 (foreground 422), Req 6 (plugin fake route delivery `plugin`; terminal 422 with `steerReason terminal_session`), Req 5 asleep → 409, `subagent.updated` carries `ask`/`askedAt`; Req 8 store search: no row in `watchdog_events`, `metric_events`, `hub_messages` holds the text.
 - [ ] `packages/web/src/api/*`, `components/SubagentTree.tsx`, `styles.css` + tests -- button, reason text, asked mark, result.
+- [ ] FB-9 (`packages/web/src/components/` sidebar session row + subagent tree) + render test -- the subagent counts/flag glyph show on every session row and the subagent tree status shows whether or not the session is selected (subagent data kept for all sessions, not only the selected one).
 - [ ] `e2e/src/watchdog.e2e.test.ts` -- scenario C (gated): config `watchdogSilentMs 15000`, `watchdogAskMs 20000`, `watchdogFlagMs 30000`, `watchdogAutoAsk true`, `watchdogAskDailyCap 1`; a hub-launched agent (E02 `sessions.launch` on the sandbox project) starts a background subagent running `python3 -c "import time; time.sleep(25)"; echo x; python3 -c "import time; time.sleep(60)"` and ends its turn (bare `sleep` is backgrounded by 2.1.334, see 4.2 notes); expect one `ask_sent` origin `auto` channel `host` and `status_asked` in episode 1, `cleared` after the echo, `ask_skipped daily_cap` then `flagged_stuck` in episode 2, then a manual `subagents.askStatus` accepted.
 
 **Acceptance Criteria:**
@@ -140,5 +143,5 @@ Decision order (first hit wins). Manual: unknown subagent → 404 `subagent_not_
 
 ## Auto Run Result
 
-- Status: ready-for-dev
-- Halted after planning: `plan_checkpoint: true`; the user approves the plan (and answers OQ-E04-1) before implementation. No production code written.
+- Status: approved, implementing
+- Plan approved by the user on 2026-12-03 (OQ-E04-1: off by default, manual button).
