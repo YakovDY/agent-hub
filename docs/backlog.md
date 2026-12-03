@@ -11,7 +11,6 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-5 | Readable session titles | E01 roster titles (AD-25 title precedence), E02 history | With FB-1 (one UI polish pass) |
 | FB-6 | Hide HTML comments in rendered Markdown | E02 renderer (AD-48), artifact Markdown view | With FB-4 |
 | FB-7 | A session answered in two places forks and PhpStorm stops showing it | E02 session host / plugin route (AD-37…AD-40), research first | Research spike now; build after the user reviews its result |
-| FB-8 | Missed state update: PhpStorm reply leaves the session `idle` in the hub | E01 roster (hooks H1–H17, poll) — a bug | Fix first, before the next stories merge |
 | FB-9 | Subagent status shown only for the selected session | E04 sidebar (story 4.1 web) | With E04 story 4.3 |
 | FB-10 | Menu-bar status icon (idea from pixel-office) | New desktop surface outside the PWA | After the MVP |
 | FB-11 | Author → reviewer pairing between sessions, diff only (idea from pixel-office) | New capability; never passes transcripts between sessions (AGENTS.md) | After the MVP |
@@ -44,10 +43,6 @@ E02 manual acceptance: sharing `AGENTS.md` rendered it well, but `<!-- bmad:cont
 ## FB-7 — Second writer: hub-launched session answered in PhpStorm (2026-12-03)
 
 E02 manual acceptance: a session the hub launched (the hub's session host holds it) was answered from PhpStorm. The hub then showed "Another process is also writing to this session. Its conversation may fork; the hub stops neither process.", and PhpStorm stopped showing new messages. The user wants one session viewable and answerable everywhere. Known from `spikes/e02-probe` (second writer): two `claude` processes on one session id fork its transcript. Research first: is the stop in PhpStorm the plugin's own behaviour, can the plugin attach to a hub-hosted session (or the hub hand the session over to the plugin, or route PhpStorm input through the host), and what Claude Code allows. Then a design decision.
-
-## FB-8 — Missed state update after a PhpStorm reply (2026-12-03)
-
-E02 manual acceptance: after registering a project the hub showed its running agents; the user answered one of them in PhpStorm, the conversation updated in the hub, but the session state stayed `idle` while the agent worked. A roster bug: a `UserPromptSubmit` (or the following tool hooks) from a plugin session did not move the state to `working`, and the poll did not correct it. Reproduce with recorded hooks, fix, add a regression test.
 
 ## FB-9 — Subagent status only for the selected session (2026-12-03)
 
