@@ -176,7 +176,7 @@ export function getAttentionByToolUse(
 
 /**
  * Opens an existing row of the same tool call again (a request the host still holds after the
- * row was resolved, e.g. by the boot sweep): every column but `id` from `row`.
+ * row was resolved, e.g. by a reconcile, a session end or an earlier answer): every column but `id` from `row`.
  */
 export function reopenAttention(
   db: Db,

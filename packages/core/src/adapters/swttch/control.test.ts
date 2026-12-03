@@ -6,12 +6,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { answerToolVersionOk } from "../../domain/attention/route-pin.ts";
 import type { FetchFn } from "./capabilities.ts";
-import {
-  backendVersionOf,
-  CONTROL_TIMEOUT_MS,
-  callControl,
-  controlBody,
-} from "./control.ts";
+import { backendVersionOf, CONTROL_TIMEOUT_MS, callControl, controlBody } from "./control.ts";
 
 const S1 = "11111111-1111-4111-8111-111111111111";
 const TOKEN = "tok-SECRET-0123456789";

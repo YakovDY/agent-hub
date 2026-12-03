@@ -215,13 +215,13 @@ Decided technically, no answer needed: route requests offer no session-scope sug
 ### 2026-12-03 — Review pass
 - verdicts: 7 findings — high 0, medium 3, low 4, false 0, maybe-false 0
 - findings:
-  - `[low]` `[patch]` Domain value-imports `answerToolVersionOk` from the Swttch adapter (arch spine dependency rule) — move the pin to a pure domain module; sent to implementer.
-  - `[medium]` `[patch]` `restart-attention.e2e` counts leftover shims but never asserts them; criteria 1+2 never wait for held shims to drain — assert 0 before cleanup, wait in 1+2; sent to implementer.
-  - `[low]` `[patch]` Route eligibility unit matrix misses "no `toolUseId`" — add the case; sent to implementer.
-  - `[medium]` `[patch]` Route 404 (`not_holding`) resolves with `resolvedBy: session_end` while the session lives — use `elsewhere` for that code; sent to implementer.
-  - `[low]` `[patch]` Stale comments still cite the removed boot sweep — reword; sent to implementer.
-  - `[low]` `[patch]` decisions.md says the `capabilities` reply has no version, but the adapter parses an optional one — reword; sent to implementer.
-  - `[medium]` `[patch]` Released requests are re-classified only on registry signals though `holder` changes on poll/hook signals, and send does not re-check holder — re-classify after every signal and re-check eligibility before a route send; sent to implementer.
+  - `[low]` `[patch]` Domain value-imports `answerToolVersionOk` from the Swttch adapter (arch spine dependency rule) — move the pin to a pure domain module; patched by the implementer (targeted tests 593 passed, full verification pending).
+  - `[medium]` `[patch]` `restart-attention.e2e` counts leftover shims but never asserts them; criteria 1+2 never wait for held shims to drain — assert 0 before cleanup, wait in 1+2; patched by the implementer (targeted tests 593 passed, full verification pending).
+  - `[low]` `[patch]` Route eligibility unit matrix misses "no `toolUseId`" — add the case; patched by the implementer (targeted tests 593 passed, full verification pending).
+  - `[medium]` `[patch]` Route 404 (`not_holding`) resolves with `resolvedBy: session_end` while the session lives — use `elsewhere` for that code; patched by the implementer (targeted tests 593 passed, full verification pending).
+  - `[low]` `[patch]` Stale comments still cite the removed boot sweep — reword; patched by the implementer (targeted tests 593 passed, full verification pending).
+  - `[low]` `[patch]` decisions.md says the `capabilities` reply has no version, but the adapter parses an optional one — reword; patched by the implementer (targeted tests 593 passed, full verification pending).
+  - `[medium]` `[patch]` Released requests are re-classified only on registry signals though `holder` changes on poll/hook signals, and send does not re-check holder — re-classify after every signal and re-check eligibility before a route send; patched by the implementer (targeted tests 593 passed, full verification pending).
 
 ## Design Notes
 
