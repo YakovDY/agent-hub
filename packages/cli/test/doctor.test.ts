@@ -54,7 +54,7 @@ import {
   writeConfig,
 } from "./install-support.ts";
 
-const SUPPORTED = { claude: ["2.1.333"], swttch: ["0.39.1"], sdk: ["0.3.333"] };
+const SUPPORTED = { claude: ["2.1.333"], swttch: ["0.39.1", "0.39.2"], sdk: ["0.3.333"] };
 const ALL_ACTIONS = ["interrupt", "send_message", "answer_tool", "activity", "set_model"];
 const ROW = {
   pid: 4242,
@@ -103,6 +103,7 @@ describe("doctor checks (pure)", () => {
 
   it("versions: supported pass; another version or an unknown one warns", () => {
     expect(versionsCheck({ claude: "2.1.333", swttch: "0.39.1" }, SUPPORTED).status).toBe("pass");
+    expect(versionsCheck({ claude: "2.1.333", swttch: "0.39.2" }, SUPPORTED).status).toBe("pass");
     const other = versionsCheck({ claude: "2.1.400", swttch: null }, SUPPORTED);
     expect(other.status).toBe("warn");
     expect(other.details).toEqual([

@@ -3,7 +3,7 @@ title: 'FB-8: a hub-held session shows the second writer working'
 type: bugfix
 ticket: ''
 created: '2026-12-03'
-status: in-review
+status: built
 baseline_revision: 'ee112e66fadc9501e5280e46f42955718e877341'
 route: full
 route_source: auto
@@ -83,3 +83,22 @@ Decision to record in `docs/decisions.md`: HL6 amended — the host's own state 
 **Commands:**
 - `npx vitest run packages/core/src/domain` -- expected: all pass, FB-8 tests included
 - `npm run build && npm run typecheck && npx biome check . && npm test` -- expected: all green
+
+## Triage Log
+
+Review (quick, one Opus pass): 5 findings; 4 fixed, 1 rejected.
+
+| # | Finding | Outcome |
+|---|---|---|
+| 1 | An agreeing poll row after the hook grace could reset the hook-set tool or coarsen `waitingFor` | Fixed: the poll only refines `waitingFor`; `input_needed` never replaces `question` (test: agreeing busy poll keeps the tool) |
+| 2 | A late `UserPromptSubmit`/`PreToolUse` from a stopped prompt could flip the wire back to working | Fixed: `lastStoppedPromptId` drops late hooks of the stopped `prompt_id` (test added) |
+| 3 | The overlay was not covered for HL4 and X1 (writer gone) | Fixed: tests assert the overlay drops on both |
+| 4 | A poll row alone that moved the writer state may not emit `session.updated` | Fixed: test added, behaviour confirmed |
+| 5 | Out-of-scope refactor of the roster state model | Rejected: outside this bug fix; the overlay keeps the stored record untouched |
+
+## Auto Run Result
+
+- Fix: roster tracks a second writer's state in `writerStates`; while a hub-held session is idle, the wire shows the writer's state; the stored record is unchanged (HL6 amended, recorded in `docs/decisions.md`).
+- Also: Swttch `0.39.2` added to `supported-versions.json` (registry entry key set and `capabilities` reply identical to the 0.39.1 fixtures; no new fixture); doctor test and `docs/environment.md` updated.
+- Verification: build, typecheck, `biome check`, `contract:check` green; `npm test` 1329 passed, 27 skipped, 1 flake (`poller.test.ts` process-group kill under load; passes alone, 31/31); `npm run e2e` 25 passed; gated `AGENT_HUB_E2E=1 vitest run e2e --no-file-parallelism` 59 passed.
+- Not merged.
