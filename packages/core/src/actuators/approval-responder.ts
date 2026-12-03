@@ -7,6 +7,9 @@
  * `200` body of the held `PermissionRequest` connection (`x-hook-ingress-hold`). The plugin
  * route comes with story 3.4.
  *
+ * A question's `request.input` already carries the user's `answers` (story 3.3: the attention
+ * domain builds `{...input, answers}`), so both channels send it unchanged as `updatedInput`.
+ *
  * Nothing here logs or keeps the input, the suggestion or the message (AD-18, C9).
  */
 import { type AttentionChannel, DEFAULT_DENY_MESSAGE } from "@agent-hub/contract";

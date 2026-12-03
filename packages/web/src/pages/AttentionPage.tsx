@@ -1,9 +1,8 @@
-import type { Attention, AttentionSummary, Project, Session } from "@agent-hub/contract";
-import { type CSSProperties, useEffect, useState } from "react";
-import { answerAttention, fetchAttention } from "../api/attention.ts";
+import type { AttentionSummary, Project, Session } from "@agent-hub/contract";
+import type { CSSProperties } from "react";
 import { useRoster } from "../app-state.ts";
-import { session as authSession } from "../auth/session.ts";
-import { AttentionCard, attentionFailureText, kindLabel } from "../components/AttentionCard.tsx";
+import { kindLabel } from "../components/AttentionCard.tsx";
+import { AttentionRequest } from "../components/AttentionRequest.tsx";
 import { relativeSince, sessionLabel, useNow } from "../components/SessionRow.tsx";
 import { attentionPath, linkTo } from "../router.ts";
 
@@ -55,87 +54,6 @@ export function AttentionList({
   );
 }
 
-/** `/attention/:attentionId`: one card; loads its detail and sends the answer. */
-function AttentionCardPage({ attentionId }: { attentionId: string }) {
-  const { attention, resolvedAttention, projects, sessions, phase } = useRoster();
-  const now = useNow(15_000);
-  const [loaded, setLoaded] = useState<Attention | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [answered, setAnswered] = useState<AttentionSummary | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const open = attention.find((a) => a.id === attentionId);
-  const resolved = answered ?? resolvedAttention[attentionId] ?? null;
-  // Left the open list without a resolve event seen here (a snapshot reload): read it again.
-  const stale = phase === "live" && open === undefined && loaded?.summary.state === "open";
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `stale` triggers the re-read.
-  useEffect(() => {
-    let cancelled = false;
-    authSession
-      .authed((token) => fetchAttention(token, attentionId))
-      .then((read) => {
-        if (!cancelled) setLoaded(read);
-      })
-      .catch((failure: unknown) => {
-        if (!cancelled) setLoadError(attentionFailureText(failure));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [attentionId, stale]);
-
-  async function send(answer: {
-    behavior: "allow" | "deny";
-    message?: string;
-    suggestionId?: string;
-  }) {
-    setBusy(true);
-    setError(null);
-    try {
-      const summary = await authSession.authed((token) =>
-        answerAttention(token, { attentionId, ...answer }),
-      );
-      setAnswered(summary);
-    } catch (failure) {
-      setError(attentionFailureText(failure));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const summary = open ?? loaded?.summary ?? null;
-  if (summary === null) {
-    return loadError ? (
-      <p className="error" role="alert">
-        {loadError}
-      </p>
-    ) : (
-      <p className="muted">Loading…</p>
-    );
-  }
-  return (
-    <AttentionCard
-      summary={summary}
-      detail={loaded?.detail ?? null}
-      project={projects.find((p) => p.projectId === summary.projectId)}
-      session={sessions.find((s) => s.sessionId === summary.sessionId)}
-      resolved={resolved}
-      now={now}
-      busy={busy}
-      error={error}
-      onAllow={(suggestionId) =>
-        void send(
-          suggestionId === undefined ? { behavior: "allow" } : { behavior: "allow", suggestionId },
-        )
-      }
-      onDeny={(message) =>
-        void send(message.trim() === "" ? { behavior: "deny" } : { behavior: "deny", message })
-      }
-    />
-  );
-}
-
 /** `/attention` and `/attention/:attentionId`. */
 export function AttentionPage({ attentionId }: { attentionId: string | null }) {
   const { attention, projects, sessions } = useRoster();
@@ -162,7 +80,7 @@ export function AttentionPage({ attentionId }: { attentionId: string | null }) {
           <AttentionList attention={attention} projects={projects} sessions={sessions} now={now} />
         </>
       ) : (
-        <AttentionCardPage key={attentionId} attentionId={attentionId} />
+        <AttentionRequest key={attentionId} attentionId={attentionId} />
       )}
     </section>
   );

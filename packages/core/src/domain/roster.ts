@@ -180,6 +180,8 @@ export interface RosterOptions {
   endTombstoneMs?: number;
   membership?: Membership;
   log?: Logger;
+  /** Row P5′ (AD-55): the session has an open `question` attention request (late-bound). */
+  hasOpenQuestion?: (sessionId: string) => boolean;
 }
 
 /** What `remove` found: the session is unknown, busy, or now flagged removed. */
@@ -1705,8 +1707,16 @@ export class Roster {
     const { record } = entry;
     entry.missCount = 0;
     this.followRow(record, row);
-    const mapped = this.mapRow(row);
-    if (!mapped) return; // P8
+    const polled = this.mapRow(row);
+    if (!polled) return; // P8
+    // P5′: the CLI reports an open AskUserQuestion as `input needed`; an open question request
+    // keeps (or sets) `question`.
+    const mapped =
+      polled.state === "waiting" &&
+      polled.waitingFor === "input_needed" &&
+      this.options.hasOpenQuestion?.(record.sessionId) === true
+        ? { ...polled, waitingFor: "question" as const }
+        : polled;
     if (mapped.state === record.state) {
       // P5: the poll agrees; it may refine `waitingFor`.
       // `input_needed` is the CLI's coarser label for an open question; keep `question`.
