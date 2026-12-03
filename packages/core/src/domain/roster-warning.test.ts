@@ -267,6 +267,9 @@ describe("roster: HL6 second writer", () => {
     // Its other hooks show on the wire only (FB-8); the record follows the host.
     h.hook("UserPromptSubmit", FOREIGN_PID);
     h.hook("PreToolUse", FOREIGN_PID, { tool_name: "Bash", tool_use_id: "t1" });
+    expect(h.record()).toMatchObject({ pid: CLAUDE_PID, state: "idle", live: true });
+    expect(h.wire().state).toBe("working");
+    expect(h.wire().activity.tool).toBe("Bash");
     h.hook("Stop", FOREIGN_PID);
     expect(h.record()).toMatchObject({ pid: CLAUDE_PID, state: "idle", live: true });
     expect(h.wire().state).toBe("idle");
@@ -499,6 +502,53 @@ describe("roster: FB-8 second writer state", () => {
     other.dead.add(FOREIGN_PID);
     other.hook("UserPromptSubmit", FOREIGN_PID);
     expect(other.wire()).toMatchObject({ state: "idle", warning: null });
+  });
+
+  it("an agreeing busy poll after the grace keeps the hook-set tool", () => {
+    h.hook("SessionStart", FOREIGN_PID);
+    h.hook("PreToolUse", FOREIGN_PID, { tool_name: "Bash", tool_use_id: "t1" });
+    h.clock.mono += 5_000;
+    h.poll([
+      { pid: CLAUDE_PID, status: "idle" },
+      { pid: FOREIGN_PID, status: "busy" },
+    ]);
+    expect(h.wire().activity).toMatchObject({ kind: "running", tool: "Bash" });
+  });
+
+  it("a late prompt hook with the stopped prompt_id leaves the wire idle", () => {
+    h.hook("SessionStart", FOREIGN_PID);
+    h.hook("UserPromptSubmit", FOREIGN_PID, { prompt_id: "p1" });
+    h.hook("Stop", FOREIGN_PID, { prompt_id: "p1" });
+    h.hook("UserPromptSubmit", FOREIGN_PID, { prompt_id: "p1" });
+    expect(h.wire().state).toBe("idle");
+    h.hook("UserPromptSubmit", FOREIGN_PID, { prompt_id: "p2" });
+    expect(h.wire().state).toBe("working");
+  });
+
+  it("HL4 drops the overlay", () => {
+    h.hook("UserPromptSubmit", FOREIGN_PID);
+    h.host(exiting);
+    expect(h.wire()).toMatchObject({ state: "asleep", warning: null });
+  });
+
+  it("X1 (two polls without the session) drops the overlay", () => {
+    h.hook("UserPromptSubmit", FOREIGN_PID);
+    h.host({ t: "link_lost", hostAlive: true });
+    h.poll([]);
+    h.poll([]);
+    expect(h.wire()).toMatchObject({ live: false, warning: null });
+    expect(h.wire().state).not.toBe("working");
+  });
+
+  it("a poll row alone that moves the writer state emits session.updated", () => {
+    const rows = (writer: string) => [
+      { pid: CLAUDE_PID, status: "idle" },
+      { pid: FOREIGN_PID, status: writer },
+    ];
+    h.poll(rows("idle"));
+    const changes = updates(h.poll(rows("busy")));
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.session).toMatchObject({ state: "working" });
   });
 
   it("subagent hooks do not change the writer state", () => {
