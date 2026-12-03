@@ -3,7 +3,7 @@ title: 'False alarms are counted and the E04 gate passes'
 type: feature
 ticket: '4'
 created: '2026-12-03'
-status: in-review
+status: built
 baseline_revision: 'a708629b463e64d32be6c0058f800441a0ae7c24'
 route: full
 route_source: auto
@@ -74,12 +74,12 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `packages/contract/src/v1/*`, `schema/v1.json`, `packages/contract/test/watchdog.test.ts` -- schemas, names, error code, weekly block; `contract:check` additive.
-- [ ] `packages/core/src/store/watchdog-events.ts`, `domain/metrics/{false-alarms,index,weekly}.ts`, `domain/watchdog/domain.ts`, `main.ts`, `test/support/api.ts` + unit tests (`domain/watchdog/false-alarm.test.ts`, `domain/metrics/false-alarms.test.ts`, `weekly.test.ts` watchdog case) -- Req 1 (mark/undo/mark rows and summary, idempotent, `episode_not_flagged`, older episode, restart rebuilds `falseAlarm`), Req 3 (weekly numbers for the matrix row with injected times and a `load_samples` row).
-- [ ] `packages/core/src/api/{watchdog-commands,watchdog-routes,server}.ts` + `packages/core/test/api/watchdog-log.test.ts` -- Req 1 over HTTP (token required, 404, 409), Req 2 (paging by `before`, newest first, 404, `watchdog.logged` on the event socket when a row is committed, entries validate against the contract).
-- [ ] `packages/cli/src/doctor/checks.ts`, `packages/cli/test/doctor.test.ts` -- Req 4 drift names E04.
-- [ ] `packages/web/src/api/{subagents,watchdog}.ts`, `components/{SubagentTree,WatchdogLog}.tsx`, `pages/{ConversationPage,MetricsPage}.tsx`, `styles.css` + tests -- "Not stuck"/undo, Watchdog tab with paging and live rows, metrics section (Req 1–3 web surface).
-- [ ] `e2e/src/run-e04.ts`, `e2e/src/run.ts`, `e2e/src/support/watchdog-scenarios.ts`, `e2e/src/watchdog.e2e.test.ts` -- Req 5 steps: (1) tree: foreground `python3` sleep subagent appears ≤5 s after `SubagentStart`, `shape foreground`, `parentToolUseId` linked; (2) silent ~15 s, `flagged_stuck tool_no_cpu` Bash ≤40 s after last sign, `ask_skipped parent_in_subagent_call`, then `finished`; (3) CPU-busy 60 s: never silent, `longRunning` from 40 s, no flag; (4) hub-launched background subagent: one `ask_sent` origin auto channel host, `status_asked`, cleared, then `ask_skipped daily_cap` and flag; (5) kill -9 + restart while a subagent is silent (tree restored, no `ask_sent`/`flagged` within the first 30 s after restart) and while a CPU-busy tool runs (keeps `inTool`, no flag); (6) `subagents.markFalseAlarm` on step 2's flag, then weekly `watchdog` shows episodes ≥2, flags ≥1, latency non-null, `falseAlarms 1`, `workingDays ≥1` (wait for the first `load_samples` row), `asks.auto 1`, and `GET …/watchdog` lists the `false_alarm` row; (7) live `doctor --json` has no fail and `--fixture` (2.1.334 copy with `SubagentStart.agent_id` renamed) fails `hooks.fields` naming E04; (8) installer round-trip on a temp `HOME` + stub `launchctl` + fake `claude`: `settings.json` has the `SubagentStart` and `SubagentStop` groups after install and is byte-identical to the pre-install bytes after uninstall; (9) clean: porcelain unchanged, E04 turns ≤ 12.
+- [x] `packages/contract/src/v1/*`, `schema/v1.json`, `packages/contract/test/watchdog.test.ts` -- schemas, names, error code, weekly block; `contract:check` additive.
+- [x] `packages/core/src/store/watchdog-events.ts`, `domain/metrics/{false-alarms,index,weekly}.ts`, `domain/watchdog/domain.ts`, `main.ts`, `test/support/api.ts` + unit tests (`domain/watchdog/false-alarm.test.ts`, `domain/metrics/false-alarms.test.ts`, `weekly.test.ts` watchdog case) -- Req 1 (mark/undo/mark rows and summary, idempotent, `episode_not_flagged`, older episode, restart rebuilds `falseAlarm`), Req 3 (weekly numbers for the matrix row with injected times and a `load_samples` row).
+- [x] `packages/core/src/api/{watchdog-commands,watchdog-routes,server}.ts` + `packages/core/test/api/watchdog-log.test.ts` -- Req 1 over HTTP (token required, 404, 409), Req 2 (paging by `before`, newest first, 404, `watchdog.logged` on the event socket when a row is committed, entries validate against the contract).
+- [x] `packages/cli/src/doctor/checks.ts`, `packages/cli/test/doctor.test.ts` -- Req 4 drift names E04.
+- [x] `packages/web/src/api/{subagents,watchdog}.ts`, `components/{SubagentTree,WatchdogLog}.tsx`, `pages/{ConversationPage,MetricsPage}.tsx`, `styles.css` + tests -- "Not stuck"/undo, Watchdog tab with paging and live rows, metrics section (Req 1–3 web surface).
+- [x] `e2e/src/run-e04.ts`, `e2e/src/run.ts`, `e2e/src/support/watchdog-scenarios.ts`, `e2e/src/watchdog.e2e.test.ts` -- Req 5 steps: (1) tree: foreground `python3` sleep subagent appears ≤5 s after `SubagentStart`, `shape foreground`, `parentToolUseId` linked; (2) silent ~15 s, `flagged_stuck tool_no_cpu` Bash ≤40 s after last sign, `ask_skipped parent_in_subagent_call`, then `finished`; (3) CPU-busy 60 s: never silent, `longRunning` from 40 s, no flag; (4) hub-launched background subagent: one `ask_sent` origin auto channel host, `status_asked`, cleared, then `ask_skipped daily_cap` and flag; (5) kill -9 + restart while a subagent is silent (tree restored, no `ask_sent`/`flagged` within the first 30 s after restart) and while a CPU-busy tool runs (keeps `inTool`, no flag); (6) `subagents.markFalseAlarm` on step 2's flag, then weekly `watchdog` shows episodes ≥2, flags ≥1, latency non-null, `falseAlarms 1`, `workingDays ≥1` (wait for the first `load_samples` row), `asks.auto 1`, and `GET …/watchdog` lists the `false_alarm` row; (7) live `doctor --json` has no fail and `--fixture` (2.1.334 copy with `SubagentStart.agent_id` renamed) fails `hooks.fields` naming E04; (8) installer round-trip on a temp `HOME` + stub `launchctl` + fake `claude`: `settings.json` has the `SubagentStart` and `SubagentStop` groups after install and is byte-identical to the pre-install bytes after uninstall; (9) clean: porcelain unchanged, E04 turns ≤ 12.
 - [ ] Manual acceptance checklist (below, filled at planning) -- left for the user.
 
 **Acceptance Criteria:**
@@ -118,17 +118,21 @@ Prerequisites: the branch merged and built (`npm run build`), `agent-hub install
 ### 2026-12-03 — Review pass
 - verdicts: 11 findings — high 0, medium 2, low 7, false 2, maybe-false 0
 - findings:
-  - `[low]` `[patch]` `mergeLog` puts live rows with the same `at` oldest first (one tick writes several rows with one wall time), unlike the route's `at DESC, rowid DESC` — newly arrived rows go first at equal `at`; test changed to assert it.
-  - `[medium]` `[patch]` The open Watchdog tab never refetches after an event gap/resync, so rows committed during the gap stay missing — refetch and merge the first page when the roster returns to live after resyncing; pure-function test.
+  - `[low]` `[patch]` `mergeLog` puts live rows with the same `at` oldest first (one tick writes several rows with one wall time), unlike the route's `at DESC, rowid DESC` — newly arrived rows go first at equal `at`; test changed to assert it. (fixed)
+  - `[medium]` `[patch]` The open Watchdog tab never refetches after an event gap/resync, so rows committed during the gap stay missing — refetch and merge the first page when the roster returns to live after resyncing; pure-function test. (fixed)
   - `[false]` `[reject]` `WatchdogEventKind` is commented "Open enum" but is a closed `z.enum` — the same convention as every other contract enum (`SubagentState`, `AskReason`: "Open enum" means it grows additively, guarded by `contract:check`); web and core ship from one contract build.
-  - `[low]` `[patch]` `markFalseAlarm` answers a store read error as 409 `episode_not_flagged` and logs it as a write failure — now 500 with the internal error code and `watchdog_read_failed`; commit log name made neutral.
+  - `[low]` `[patch]` `markFalseAlarm` answers a store read error as 409 `episode_not_flagged` and logs it as a write failure — now 500 with the internal error code and `watchdog_read_failed`; commit log name made neutral. (fixed)
   - `[low]` `[reject]` Older-episode path reads only committed rows, so a mark queued after a failed commit could be judged stale — needs a failing store plus a second mark on an older episode; the fix (merging the in-memory queue) adds a branch for a case not met in everyday use.
-  - `[low]` `[patch]` "a restart rebuilds falseAlarm" only checks `loadEpisodes` — added a domain rebuilt on the same db whose summary has `episode.falseAlarm` true.
-  - `[medium]` `[patch]` run-e04 step 4 adds 2 assumed turns instead of counting the hub-launched session's turns (Req 5) — now counted from what the core saw for that session.
-  - `[low]` `[patch]` run-e04 step 5(a) checks 25 s of quiet after the restart, the plan says the first `watchdogFlagMs` (30 s) — window raised to ≥ 30 s.
-  - `[low]` `[patch]` No test of "Older" paging, the live subscription filter or the tab — the filter and the older-page merge extracted into pure functions with unit tests (no DOM environment in the repo).
+  - `[low]` `[patch]` "a restart rebuilds falseAlarm" only checks `loadEpisodes` — added a domain rebuilt on the same db whose summary has `episode.falseAlarm` true. (fixed)
+  - `[medium]` `[patch]` run-e04 step 4 adds 2 assumed turns instead of counting the hub-launched session's turns (Req 5) — now counted from what the core saw for that session. (fixed)
+  - `[low]` `[patch]` run-e04 step 5(a) checks 25 s of quiet after the restart, the plan says the first `watchdogFlagMs` (30 s) — window raised to ≥ 30 s. (fixed)
+  - `[low]` `[patch]` No test of "Older" paging, the live subscription filter or the tab — the filter and the older-page merge extracted into pure functions with unit tests (no DOM environment in the repo). (fixed)
   - `[false]` `[reject]` 400 `bad_request` vs the plan's `invalid_request` — `invalid_request` is not a contract code; the code uses the right one (recorded in Implementation Notes).
-  - `[low]` `[patch]` Doctor names the epic only on `missing <field>` fails, not on stale-field findings of E04 events — suffix added there too.
+  - `[low]` `[patch]` Doctor names the epic only on `missing <field>` fails, not on stale-field findings of E04 events — suffix added there too. (fixed)
+
+## Auto Run Result
+
+Status `built`; the manual acceptance below is the user's. Review fixes applied in commit "Apply 4.4 review fixes" (live rows with equal times newest first, refetch after a resync, store read error as 500 `internal`, rebuilt-domain test, e2e step 4 counts `user_text` turns of the hub session, 30 s restart window measured from the core's boot, pure tests for merge/live filter/refetch, stale-field doctor findings name the epic). Verification: build, typecheck, `biome check`, `contract:check` (exit 0) pass; `npm test` 1557 passed, 49 skipped; `npm run e2e` 34 of 34 steps PASS (E01 14, E02 11, E04 9), turns E01 6, E02 8, E04 8 (budget 12); `AGENT_HUB_E2E=1 vitest run e2e --no-file-parallelism` 80 passed in 28 files. One real e2e failure found and fixed: step 5 measured its 30 s quiet window from the core's answer instead of its boot, so the legitimate flag at boot plus 30 s tripped it. No known flakes hit.
 
 ## Design Notes
 
