@@ -120,6 +120,14 @@ deferred: []
   - `[medium]` `[patch]` `waitForLink` never pinged, so a resend after an HTTP failure on a live socket waited for the 60 s stale ping — it calls `checkNow()` when the wait starts. (fixed)
   - `[low]` `[patch]` The phone's sign-in failure text dropped the device name — uses the desktop wording. (fixed)
 
+### Follow-up review (pass 2)
+- scope: the 8 pass-1 fixes and the rest of `git diff ed1a856 65ef345 -- packages e2e`; web tests (251) and typecheck green, build emits `dist/m/index.html` linking `/m/manifest.webmanifest`.
+- pass-1 fixes checked in code, all real: composer `bottom: calc(56px + safe-area)` above the fixed 56 px tab bar; `.phone-link` 44 px on the request head, back and desktop links; `sw.js` stores only `/m` and `/m/` under `/m/` (`/m` is served `dist/m/index.html` by @fastify/static 11 without a redirect, so no desktop shell lands there); "Catching up with the hub…" on a live socket with a resyncing roster; `waitForLink` calls `checkNow()` first; desktop sign-in failure wording; phone tests added.
+- verified safe: only `attention.answer` is resent, with one `commandId` (the core's `attention.answer` is idempotent by `commandId`); the service worker caches shell documents and static files only, never `/api`; no third-party origin; no inline script, CSP unchanged (`style-src 'unsafe-inline'` already covers the `--project-color` attribute).
+- findings:
+  - `[medium]` `[patch]` `packages/web/src/phone/PhoneConversation.tsx:79-84`, `packages/web/src/phone/phone.css:83` -- Interrupt sits only in the header, which scrolls away, and the composer hides its own Interrupt (`showInterrupt={false}`). In a long conversation the user must scroll back to the top (past every loaded item) to stop a runaway agent, while Send/Stop stay pinned at the bottom. Fix: make `.phone-conversation-head` sticky (`position: sticky; top: 0; z-index: 1; background: var(--bg)`), and drop the banner's own `sticky` or offset the head below it so the two do not overlap; or keep the header button and pass `showInterrupt` true to the composer.
+  - `[low]` `[patch]` `packages/web/src/phone/phone.css:43` -- `.phone-banner` is sticky over scrolling content but inherits `.banner`'s 12 % tinted background (`styles.css:146-152`), so "Hub unreachable — last update …" overlaps the text scrolling beneath it. Fix: give `.phone-banner` an opaque background (for example `background: linear-gradient(<tint>, <tint>), var(--bg)` or `var(--bg)` with the border kept).
+
 ## Design Notes
 
 - Two ways into the phone document: `/m/` gets `dist/m/index.html` from fastify-static (correct manifest before any script); deep links fall back to the root shell, so `applyPhoneHead` fixes the manifest link at start. Chrome reads the manifest at install time, so both paths install the `/m/` app.
