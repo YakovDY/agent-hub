@@ -714,7 +714,7 @@ function steps(g: GateRun): StepDef[] {
         check(failed.length === 0, `live doctor failed: ${failed.map((c) => c.id).join(", ")}`);
         const install = report.checks.filter((c) => c.id.startsWith("install."));
         check(
-          install.length === 6 && install.every((c) => c.status === "warn"),
+          install.length === 7 && install.every((c) => c.status === "warn"),
           "install checks are not all warnings in the dev home",
         );
         const warned = report.checks.filter(
