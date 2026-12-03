@@ -23,6 +23,8 @@ export interface AttentionAnswerRequest {
   suggestionId?: string;
   /** Allow on a question: one answer per question text (AD-55). */
   answers?: Record<string, string>;
+  /** Reuse an id to resend the same answer after a drop; the core acts once. */
+  commandId?: string;
 }
 
 /**
@@ -33,10 +35,11 @@ export async function answerAttention(
   token: string,
   request: AttentionAnswerRequest,
 ): Promise<AttentionSummary> {
+  const { commandId, ...body } = request;
   const { result } = await sendCommand(
     CommandNames.attentionAnswer,
-    { ...request },
-    { token, schema: AttentionAnswerAccepted },
+    { ...body },
+    { token, schema: AttentionAnswerAccepted, ...(commandId === undefined ? {} : { commandId }) },
   );
   return result.attention;
 }

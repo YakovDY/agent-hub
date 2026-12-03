@@ -162,6 +162,52 @@ describe("event socket client", () => {
     socket.stop();
   });
 
+  it("records the last frame time and checkNow pings at once, redialling when nothing answers", async () => {
+    let clock = 1_000;
+    const { socket } = setup({ staleMs: 10_000, staleGraceMs: 30, now: () => clock });
+    expect(socket.getLastFrameAt()).toBeNull();
+    socket.start();
+    await tick();
+    const ws = FakeSocket.last();
+    ws.open();
+    ws.receive({ op: "ready", epoch: EPOCH, seq: 0, replayed: 0 });
+    expect(socket.getLastFrameAt()).toBe(1_000);
+    clock = 5_000;
+    socket.checkNow();
+    expect(ws.sent.at(-1)).toEqual({ op: "ping" });
+    // An answer within the grace keeps the link.
+    ws.receive({ op: "pong" });
+    expect(socket.getLastFrameAt()).toBe(5_000);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(ws.closed).toBeNull();
+    // No answer: dropped and redialled.
+    socket.checkNow();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(ws.closed).toBe(1000);
+    expect(FakeSocket.instances.length).toBe(2);
+    socket.stop();
+  });
+
+  it("checkNow redials now while waiting on backoff and is a no-op when stopped", async () => {
+    const { socket } = setup({ backoffMs: () => 60_000 });
+    socket.checkNow();
+    expect(FakeSocket.instances.length).toBe(0);
+    socket.start();
+    await tick();
+    const ws = FakeSocket.last();
+    ws.open();
+    ws.receive({ op: "ready", epoch: EPOCH, seq: 0, replayed: 0 });
+    ws.serverClose(1006);
+    expect(socket.getStatus()).toBe("reconnecting");
+    expect(FakeSocket.instances.length).toBe(1);
+    socket.checkNow();
+    await tick();
+    expect(FakeSocket.instances.length).toBe(2);
+    socket.stop();
+    socket.checkNow();
+    expect(FakeSocket.instances.length).toBe(2);
+  });
+
   it("sends subscribe frames only while live and hands conversation frames to their listeners", async () => {
     const { socket } = setup();
     const frames: unknown[] = [];

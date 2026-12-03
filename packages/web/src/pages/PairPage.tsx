@@ -1,3 +1,4 @@
+import type { FormFactor } from "@agent-hub/contract";
 import { type FormEvent, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { session } from "../auth/session.ts";
@@ -23,10 +24,32 @@ function errorText(error: unknown): string {
   return "Pairing failed.";
 }
 
-/** `/pair`: code from `#code=` or typed, device name (default "Mac sidebar"), Pair. */
-export function PairPage() {
+/** What the form sends: `formFactor` only when the page is not the desktop one. */
+export async function submitPairing(
+  input: { code: string; name: string; formFactor?: FormFactor | undefined },
+  pair: (code: string, name: string, formFactor?: FormFactor) => Promise<void>,
+): Promise<void> {
+  const code = input.code.trim();
+  const name = input.name.trim();
+  if (input.formFactor === undefined) await pair(code, name);
+  else await pair(code, name, input.formFactor);
+}
+
+/**
+ * `/pair` (and the phone's `/m/pair`): code from `#code=` or typed, device name, Pair; then
+ * `home`.
+ */
+export function PairPage({
+  formFactor,
+  home = "/",
+  defaultName = "Mac sidebar",
+}: {
+  formFactor?: FormFactor;
+  home?: string;
+  defaultName?: string;
+} = {}) {
   const [code, setCode] = useState(codeFromHash);
-  const [name, setName] = useState("Mac sidebar");
+  const [name, setName] = useState(defaultName);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -35,8 +58,8 @@ export function PairPage() {
     setBusy(true);
     setError(null);
     try {
-      await session.pair(code.trim(), name.trim());
-      navigate("/", { replace: true });
+      await submitPairing({ code, name, formFactor }, (c, n, f) => session.pair(c, n, f));
+      navigate(home, { replace: true });
     } catch (failure) {
       setError(errorText(failure));
     } finally {

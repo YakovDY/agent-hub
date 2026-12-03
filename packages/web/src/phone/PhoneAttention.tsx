@@ -1,0 +1,123 @@
+import type { AttentionSummary, Project, Session } from "@agent-hub/contract";
+import type { CSSProperties, ReactNode } from "react";
+import { sendAcrossDrops } from "../api/resend.ts";
+import { useRoster } from "../app-state.ts";
+import { kindLabel } from "../components/AttentionCard.tsx";
+import { AttentionRequest } from "../components/AttentionRequest.tsx";
+import { sessionLabel } from "../components/SessionRow.tsx";
+import { linkTo } from "../router.ts";
+import { useLink, waitForAppLink } from "./link-health.ts";
+import { phoneSessionPath } from "./routes.ts";
+
+/** Open requests newest first (the desktop list is oldest first). */
+export function newestFirst(attention: readonly AttentionSummary[]): AttentionSummary[] {
+  return attention
+    .filter((a) => a.state === "open")
+    .sort((a, b) => Date.parse(b.openedAt) - Date.parse(a.openedAt) || (a.id < b.id ? 1 : -1));
+}
+
+/** The live card of one request: answers resend across a dropped link, disabled while down. */
+export function LiveRequest({ attentionId, live }: { attentionId: string; live: boolean }) {
+  return (
+    <AttentionRequest
+      attentionId={attentionId}
+      linkDown={!live}
+      send={(run) => sendAcrossDrops(run, waitForAppLink)}
+    />
+  );
+}
+
+/** One request: project colour, session (linking to its conversation), kind, then the card. */
+export function PhoneRequest({
+  item,
+  project,
+  owner,
+  card,
+}: {
+  item: AttentionSummary;
+  project: Project | undefined;
+  owner: Session | undefined;
+  card: ReactNode;
+}) {
+  return (
+    <li
+      className="phone-request"
+      data-attention-id={item.id}
+      style={{ "--project-color": project?.color } as CSSProperties}
+    >
+      <header className="phone-request-head">
+        <span className="color-bar" aria-hidden="true" />
+        <a
+          className="phone-link"
+          href={phoneSessionPath(item.sessionId)}
+          onClick={linkTo(phoneSessionPath(item.sessionId))}
+        >
+          {owner ? sessionLabel(owner) : item.sessionId.slice(0, 8)}
+        </a>
+        <span className="chip">{kindLabel(item.kind)}</span>
+      </header>
+      {card}
+    </li>
+  );
+}
+
+/** The Attention tab's list; `renderCard` is a test seam for the live card. */
+export function PhoneAttentionList({
+  attention,
+  projects,
+  sessions,
+  renderCard,
+}: {
+  attention: readonly AttentionSummary[];
+  projects: readonly Project[];
+  sessions: readonly Session[];
+  renderCard: (attentionId: string) => ReactNode;
+}) {
+  const open = newestFirst(attention);
+  if (open.length === 0) return <p className="muted">No agent is waiting for you.</p>;
+  return (
+    <ul className="phone-list">
+      {open.map((item) => (
+        <PhoneRequest
+          key={item.id}
+          item={item}
+          project={projects.find((p) => p.projectId === item.projectId)}
+          owner={sessions.find((s) => s.sessionId === item.sessionId)}
+          card={renderCard(item.id)}
+        />
+      ))}
+    </ul>
+  );
+}
+
+/** The Attention tab (`/m/`). */
+export function PhoneAttention() {
+  const { attention, projects, sessions } = useRoster();
+  const { live } = useLink();
+  return (
+    <section>
+      <h2>Attention ({newestFirst(attention).length})</h2>
+      <PhoneAttentionList
+        attention={attention}
+        projects={projects}
+        sessions={sessions}
+        renderCard={(id) => <LiveRequest attentionId={id} live={live} />}
+      />
+    </section>
+  );
+}
+
+/** `/m/a/:id`: one request. */
+export function PhoneRequestPage({ attentionId }: { attentionId: string }) {
+  const { live } = useLink();
+  return (
+    <section>
+      <p>
+        <a className="phone-link" href="/m/" onClick={linkTo("/m/")}>
+          ← Attention
+        </a>
+      </p>
+      <LiveRequest key={attentionId} attentionId={attentionId} live={live} />
+    </section>
+  );
+}
