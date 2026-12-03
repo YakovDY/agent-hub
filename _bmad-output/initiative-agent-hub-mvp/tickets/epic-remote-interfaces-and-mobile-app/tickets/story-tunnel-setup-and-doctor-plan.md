@@ -3,14 +3,14 @@ title: 'Tunnel setup and doctor'
 type: feature
 ticket: '5'
 created: '2026-12-03'
-status: in-progress
+status: in-review
 baseline_revision: '3dbf46916c223636986f328107954a4113d6a4c6'
 route: full
 route_source: auto
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
