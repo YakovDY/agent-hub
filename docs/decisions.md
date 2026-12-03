@@ -2,6 +2,15 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-03 — FB-13 built: 24 h roster window, 5 min sweep, "Remove all asleep"
+
+Amends E01 AD-26 (roster window and sweep) and the sidebar rules. Built on branch `fb13-asleep-window`, plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-13-asleep-window.md`; FB-13 leaves the backlog.
+
+- The window stays one core rule in the snapshot (`Roster.inRoster`: not removed, and live or `lastActivityAt` within `rosterWindowHours`), so the desktop sidebar, the phone `/m/` and the group counts agree; no web-side time filter. `rosterWindowHours` remains the config key; its default drops from 48 to 24. A session that wakes re-enters with `session.added` as before.
+- The roster sweep runs every 5 minutes instead of hourly, so a session leaves the sidebar within minutes of crossing the window.
+- New additive command `sessions.removeAsleep {commandId, projectId}` → `{removed}` (404 `project_not_found`): sets the `sessions.remove` flag on every not-live `asleep`/`ended` session of the project the core still holds (in or out of the window); never touches live sessions. `session.removed {user}` goes out only for sessions that were in the roster at the call or at the last sweep (clients may still hold those); older ones are already gone from every client. R1 clears the flag on wake, as for a single remove.
+- The sidebar group header shows "Remove all asleep" when the group shows an asleep or ended session, behind a confirm dialog. No "+N older" count: the group's History link is the path to older sessions.
+
 ## 2026-12-03 — Story 3.4 D1 and FB-13
 
 - E03 story 3.4 plan approved with D1 (b): `pluginAnswerFallback` (the Swttch route's `answer_tool` for released PhpStorm prompts) is off by default; the user turns it on for the 3.6 manual acceptance, and 3.6 flips the default once one real `answer_tool` call passes.
