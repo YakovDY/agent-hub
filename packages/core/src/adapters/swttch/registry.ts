@@ -28,6 +28,7 @@ import { watch as fsWatch } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type Health, toTime } from "@agent-hub/contract";
+import { answerToolVersionOk } from "../../domain/attention/route-pin.ts";
 import { Membership, type Root } from "../../domain/membership.ts";
 import {
   type Clock,
@@ -44,7 +45,6 @@ import type { Logger } from "../../log.ts";
 import { isAlive as processIsAlive } from "../process-probe.ts";
 import { CAPABILITIES_TIMEOUT_MS, callCapabilities, type FetchFn } from "./capabilities.ts";
 import {
-  answerToolVersionOk,
   backendVersionOf,
   CONTROL_TIMEOUT_MS,
   type ControlRequest,

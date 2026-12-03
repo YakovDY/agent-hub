@@ -85,13 +85,6 @@ export function backendVersionOf(argv1: string | undefined): string | null {
   return match?.[1] ?? null;
 }
 
-/**
- * `answer_tool` was read from Swttch 0.39's source and is called only on that series (OQ-E03-1):
- * any other or unreadable version fails closed.
- */
-export function answerToolVersionOk(version: string | null): boolean {
-  return version !== null && /^0\.39\.\d+$/.test(version);
-}
 
 function isTimeout(error: unknown): boolean {
   const name = (error as { name?: unknown } | null)?.name;

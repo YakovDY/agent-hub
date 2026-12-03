@@ -37,7 +37,6 @@ import type { ChannelOutcome, Responder } from "../../actuators/approval-respond
 import type { PluginRoute } from "../../actuators/message-router.ts";
 import type { HeldHooks } from "../../adapters/hook-ingress/held.ts";
 import type { PermissionContent } from "../../adapters/hook-ingress/ingress.ts";
-import { answerToolVersionOk } from "../../adapters/swttch/control.ts";
 import type { EventBus } from "../../events/bus.ts";
 import type { Logger } from "../../log.ts";
 import type { ReconcilePoll } from "../../reconcile.ts";
@@ -58,6 +57,7 @@ import type { Db } from "../../store/db.ts";
 import { mapStatus, type Roster } from "../roster.ts";
 import type { HookSignal, HostSignal, PollSignal, Signal } from "../signals.ts";
 import { inputText } from "./input-text.ts";
+import { answerToolVersionOk } from "./route-pin.ts";
 import { type CallKey, type Candidate, Candidates, sameCall } from "./matching.ts";
 import { answeredInput, checkAnswers, parseQuestions } from "./questions.ts";
 import { type OfferedSuggestion, sessionSuggestions } from "./suggestions.ts";
