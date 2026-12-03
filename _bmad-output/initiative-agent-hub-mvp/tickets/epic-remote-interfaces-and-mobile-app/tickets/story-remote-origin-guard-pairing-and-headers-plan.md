@@ -3,7 +3,7 @@ title: 'Remote origin, guard, pairing and headers'
 type: feature
 ticket: '1'
 created: '2026-12-03'
-status: in-review
+status: built
 baseline_revision: '37803de768be05eff26f6b8fccdd0351bd15cc2a'
 route: full
 route_source: auto
@@ -125,7 +125,7 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution (A–E = exposure; F1 = `set-origin`):**
-- [ ] A1 `packages/contract/src/v1/remote.ts` (new) plus `devices.ts`, `commands.ts`, `meta.ts`, `errors.ts`, `index.ts`. Add:
+- [x] A1 `packages/contract/src/v1/remote.ts` (new) plus `devices.ts`, `commands.ts`, `meta.ts`, `errors.ts`, `index.ts`. Add:
   - `RemoteOrigin`, a zod string refined per AD-71 (`https:`, origin only, no userinfo; host not `localhost`/`*.localhost`/an IPv4/IPv6 literal), plus `remoteHostOf(origin)` returning `URL.host` lower-cased;
   - `Meta.remoteOrigin` (nullable, optional);
   - `Device.origin`/`formFactor`/`kind` (optional);
@@ -133,8 +133,8 @@ deferred: []
   - `ErrorCodes.remoteOriginUnset`.
 
   Run `contract:check` and commit the regenerated `schema/v1.json`. These are the shared validator and the additive API.
-- [ ] A2 `packages/core/src/config.ts`. Add `remoteOrigin: RemoteOrigin.nullable().default(null)` and `trustForwardedHost: z.boolean().default(true)`. Cover them in `config.test.ts` with every refused shape.
-- [ ] B1 `packages/core/src/api/host-guard.ts`. Replace the logic with AD-71 steps 1–5:
+- [x] A2 `packages/core/src/config.ts`. Add `remoteOrigin: RemoteOrigin.nullable().default(null)` and `trustForwardedHost: z.boolean().default(true)`. Cover them in `config.test.ts` with every refused shape.
+- [x] B1 `packages/core/src/api/host-guard.ts`. Replace the logic with AD-71 steps 1–5:
   - compute `request.effectiveHost` and `request.originKind` (`local`|`remote`), declared with `decorateRequest`;
   - redirect only on step 4 with `127.0.0.1`;
   - add an `Origin` check on every request carrying `Origin`, against `http(s)://<effective host>`;
@@ -142,33 +142,33 @@ deferred: []
   - read the peer from `request.raw.socket.remoteAddress` (`127.0.0.1`, `::1`, `::ffff:127.0.0.1`).
 
   Wire `remoteOrigin` and `trustForwardedHost` through `ApiContext` and `main.ts`.
-- [ ] B2 `packages/core/test/api/host.test.ts`. Add one test per I/O-matrix row, including WS upgrades with good and bad `Origin`, an absent `Access-Control-Allow-Origin`, and `Tailscale-User-Login` giving no access (401 without a token).
-- [ ] C1 `packages/core/src/api/server.ts`. Add a global `onSend` hook that sets the AD-80 CSP, nosniff and Referrer-Policy only when they are absent, and `no-store` on `/api/`. Keep `no-cache` on `sw.js` and the manifest. Test it on the shell, a static file, an API response, a 421/404 error and an artifact.
-- [ ] C2 `packages/web/scripts/csp-scan.ts` (new) plus root `package.json` (`csp:scan`, chained after the web build in `build`). Scan `packages/web/dist/**/*.html|js` for `<script>` without `src`, `on*=` attributes and `eval(`/`new Function(`; exit 1 on a hit. Unit-test the scanner on inline fixtures.
-- [ ] D1 `packages/core/migrations/0010-e06-devices.sql`: the two `ALTER TABLE devices` lines from the arch-epic. Update `store/devices.ts` (row fields, insert, `toWireDevice` with `kind`).
-- [ ] D2 `auth/codes.ts`, `auth/state.ts`, `commands.ts`, `admin.ts`, `auth-routes.ts`:
+- [x] B2 `packages/core/test/api/host.test.ts`. Add one test per I/O-matrix row, including WS upgrades with good and bad `Origin`, an absent `Access-Control-Allow-Origin`, and `Tailscale-User-Login` giving no access (401 without a token).
+- [x] C1 `packages/core/src/api/server.ts`. Add a global `onSend` hook that sets the AD-80 CSP, nosniff and Referrer-Policy only when they are absent, and `no-store` on `/api/`. Keep `no-cache` on `sw.js` and the manifest. Test it on the shell, a static file, an API response, a 421/404 error and an artifact.
+- [x] C2 `packages/web/scripts/csp-scan.ts` (new) plus root `package.json` (`csp:scan`, chained after the web build in `build`). Scan `packages/web/dist/**/*.html|js` for `<script>` without `src`, `on*=` attributes and `eval(`/`new Function(`; exit 1 on a hit. Unit-test the scanner on inline fixtures.
+- [x] D1 `packages/core/migrations/0010-e06-devices.sql`: the two `ALTER TABLE devices` lines from the arch-epic. Update `store/devices.ts` (row fields, insert, `toWireDevice` with `kind`).
+- [x] D2 `auth/codes.ts`, `auth/state.ts`, `commands.ts`, `admin.ts`, `auth-routes.ts`:
   - `create(target)` stores the target, and `check(input, originKind)` treats a mismatch as invalid plus a wrong try;
   - `createPairingCode({target, formFactor})` builds `<remoteOrigin>/pair#code=` (or `/m/pair#code=` for a phone), or rejects `remote_origin_unset`;
   - the admin route parses an optional body;
   - `pair` accepts `formFactor` and stores `origin` from `request.originKind`.
 
   Tests go in `test/api/auth.test.ts`/`devices.test.ts`/`admin.test.ts`, including the existing replay of `createPairingCode` keeping the target.
-- [ ] D3 `packages/web/src/pages/SettingsPage.tsx`, `api/devices.ts`, `api/meta.ts`:
+- [x] D3 `packages/web/src/pages/SettingsPage.tsx`, `api/devices.ts`, `api/meta.ts`:
   - when `meta.remoteOrigin` is set, a "Pair a phone or another computer" button with a phone/computer choice opens `PairDialog` with `target: remote`;
   - the device list shows the kind (desk/remote/phone);
   - on a socket close 4403, the client re-signs, gets `device_unknown` and shows `/pair`. Add this in `auth/session.ts` or the roster socket if it is not already done.
 
   Add render tests.
-- [ ] D4 `packages/cli/src/main.ts`, `admin-client.ts` (an optional JSON body) and `commands/pair.ts`. Add `pair --remote [--phone]`; the core's `remote_origin_unset` becomes a clear error and exit 1. Test against a real core.
-- [ ] E1 `e2e/src/support/tls-proxy.ts` (new). Generate a per-run self-signed cert in a temp dir with `openssl`, and run a `node:https` proxy on 127.0.0.1 (HTTP and WS upgrade) in mode `A` (keeps `Host: desk.e2e-tailnet.ts.net`) or `B` (`Host: 127.0.0.1:P` + `X-Forwarded-Host`). Test clients trust the cert by CA; never `NODE_TLS_REJECT_UNAUTHORIZED=0`. Extend `HubClient` to take a base URL plus the CA.
-- [ ] E2 `e2e/src/remote.e2e.test.ts` (new, gated `AGENT_HUB_E2E=1`). Run arch-epic steps 1–4, 6 and 7 for both variants:
+- [x] D4 `packages/cli/src/main.ts`, `admin-client.ts` (an optional JSON body) and `commands/pair.ts`. Add `pair --remote [--phone]`; the core's `remote_origin_unset` becomes a clear error and exit 1. Test against a real core.
+- [x] E1 `e2e/src/support/tls-proxy.ts` (new). Generate a per-run self-signed cert in a temp dir with `openssl`, and run a `node:https` proxy on 127.0.0.1 (HTTP and WS upgrade) in mode `A` (keeps `Host: desk.e2e-tailnet.ts.net`) or `B` (`Host: 127.0.0.1:P` + `X-Forwarded-Host`). Test clients trust the cert by CA; never `NODE_TLS_REJECT_UNAUTHORIZED=0`. Extend `HubClient` to take a base URL plus the CA.
+- [x] E2 `e2e/src/remote.e2e.test.ts` (new, gated `AGENT_HUB_E2E=1`). Run arch-epic steps 1–4, 6 and 7 for both variants:
   - 1: the 421 cases;
   - 2: unpaired 401 and socket 4401;
   - 3: pairing with `target: remote, formFactor: phone`, then the mismatch cases;
   - 4: shell, snapshot and events through the proxy;
   - 6: a sandbox agent's permission approved through the proxy; the agent proceeds and a replayed `commandId` acts once;
   - 7: revoke closes the socket within 5 s and the token gets 401.
-- [ ] F1 `packages/cli/src/commands/remote.ts` (new) plus `main.ts` USAGE: `remote set-origin <url>` validates with `RemoteOrigin`, read-modify-writes `config.json` atomically (`install/atomic.ts`, other keys preserved) and prints the restart command. Tests cover refused inputs and preserved keys.
+- [x] F1 `packages/cli/src/commands/remote.ts` (new) plus `main.ts` USAGE: `remote set-origin <url>` validates with `RemoteOrigin`, read-modify-writes `config.json` atomically (`install/atomic.ts`, other keys preserved) and prints the restart command. Tests cover refused inputs and preserved keys.
 
 **Acceptance Criteria:**
 - Given the I/O matrix rows, when each request is sent through the e2e TLS proxy, then each gets the listed outcome in both variants, and no response carries `Access-Control-Allow-Origin`.
@@ -181,11 +181,30 @@ deferred: []
 
 ## Implementation Notes
 
+- The remote origin reaches the guard through `meta().remoteOrigin`; `trustForwardedHost` through `ApiContext`. A pairing-code mismatch is checked before the lock-out state, so it cannot be told apart through `pairing_locked`.
+- The 4403 close → forget → `/pair` path already existed in the web session; no code was added for it.
+- `meta.test.ts` sent a foreign `Origin` on `GET /api/meta` and expected 200; it now expects 421 (every request carrying `Origin` is checked). A WS upgrade with `Origin: http://127.0.0.1:<port>` on a `localhost` Host now gets 421.
+- E2E clients trust the throwaway CA with `tls.setDefaultCACertificates` for the test process instead of a per-`HubClient` CA option; `NODE_TLS_REJECT_UNAUTHORIZED` is never touched.
+- Review fix: the web client sets zod's `jitless` in `src/zod-jitless.ts`, imported first in `main.tsx`, so zod never probes `Function` under the CSP; `csp:scan` now flags `Function(` with or without `new`, allowing only zod's dead `allowsEval` probe. `packages/web/scripts` is now typechecked, and `zod` is a direct dependency of the web package.
+- Review fixes applied by the orchestrator directly (small patches) rather than by re-engaging the implementer.
+
 ## Plan Change Log
 
 - 2026-12-03 — Split per the user's approval. Requirement 7 and task F2 (doctor's `remote` section: serve/funnel/lsof parsers, injectable `exec`, recording stub, fixtures in `packages/cli/test/fixtures/remote/`, shapes after Tailscale's documented `ServeConfig` `TCP`/`Web["host:443"].Handlers["/"].Proxy`/`AllowFunnel`) and `remote setup` moved to story 5 "Tunnel setup and doctor", which plans them at pickup. `remote set-origin` stays here (requirement 1 tests it). The migration becomes `0010-e06-devices.sql` (0007–0009 exist after merging epic-session-roster at ee112e6).
 
 ## Review Triage Log
+
+### 2026-12-03 — Review pass
+- verdicts: 8 findings — high 0, medium 1, low 6, false 1, maybe-false 0
+- findings:
+  - `[medium]` `[patch]` `csp:scan` misses a bare `Function(...)`; the built client holds zod's `allowsEval` probe, which the CSP would refuse (a console violation on every load) — set zod `jitless` before any schema is built (`src/zod-jitless.ts`, first import of `main.tsx`), scanner matches `Function(` with or without `new` and allows only the zod probe; scanner tests added.
+  - `[low]` `[patch]` `headers.test.ts` test title claims an artifact check it does not make — retitled; the sandbox CSP stays asserted in `artifacts.test.ts` through the same `buildApi`.
+  - `[false]` `[reject]` e2e step 6 does not assert the answer origin `hub` — the step asserts the request's recorded state `answered_in_hub`, which is the hub-answer record the criterion names.
+  - `[low]` `[reject]` matrix rows go through the TLS proxy in `raw` mode with hand-set headers, and trust-off only in the unit matrix — every row still crosses the TLS proxy with the exact headers of both variants; a second dev core just for trust-off adds e2e cost for a branch the unit matrix covers.
+  - `[low]` `[reject]` the test CA is trusted process-wide instead of per `HubClient` — test-only vitest worker, throwaway CA on 127.0.0.1, no `NODE_TLS_REJECT_UNAUTHORIZED`; no harm in practice (noted in Implementation Notes).
+  - `[low]` `[patch]` `packages/web/scripts/csp-scan.ts` was never typechecked — `scripts` added to `packages/web/tsconfig.json` `include`; typecheck green.
+  - `[low]` `[patch]` Phone/Computer choice stays enabled while a dialog is open and never resets, so a second click issues a second code — the choice buttons take `disabled` and close the choice on click.
+  - `[low]` `[reject]` `https://desk.ts.net:443` or an IDN host gets the "origin only" message — Tailscale names are ASCII `*.ts.net` without a port; only the reason text is off, the refusal is safe.
 
 ## Design Notes
 
@@ -208,5 +227,24 @@ deferred: []
 
 ## Auto Run Result
 
-Status: ready-for-dev
-Plan approved on 2026-12-03 and split; implementation continues at the implement step.
+Status: built
+
+**Summary.** Story 6.1a: a validated `remoteOrigin` and `trustForwardedHost` (default true), the AD-71 host guard with an effective origin per request and an `Origin` check on every request, pairing codes bound to `local`/`remote` with `origin`/`formFactor` on devices (migration 0010), remote pairing links in Settings and `agent-hub pair --remote [--phone]`, `agent-hub remote set-origin` (takes effect on the next core restart), the AD-80 headers on every response with `no-store` on `/api/`, a build-time `csp:scan`, and a TLS-proxy e2e for both Host variants. The core still binds 127.0.0.1 only; nothing on the machine was changed.
+
+**Files changed.**
+- `packages/contract/src/v1/remote.ts` (new) and `devices.ts`, `commands.ts`, `meta.ts`, `errors.ts`, `admin.ts`, `index.ts`, `schema/v1.json`: `RemoteOrigin`, device origin/formFactor/kind, pairing target, `remote_origin_unset` (additive).
+- `packages/core/src/config.ts`, `main.ts`: the two config keys, wired into the API.
+- `packages/core/src/api/host-guard.ts`, `server.ts`, `events-socket.ts`: AD-71 guard, global AD-80 header hook.
+- `packages/core/src/api/auth/codes.ts`, `auth/state.ts`, `auth-routes.ts`, `commands.ts`, `admin.ts`; `store/devices.ts`; `migrations/0010-e06-devices.sql`: pairing per origin and device columns.
+- `packages/web/src/pages/SettingsPage.tsx`, `api/devices.ts`, `auth/session.ts`, `zod-jitless.ts` (new), `main.tsx`, `scripts/csp-scan.ts` (new), `tsconfig.json`, `package.json`: remote pairing UI, device kind, zod jitless, CSP scan.
+- `packages/cli/src/commands/remote.ts` (new), `commands/pair.ts`, `admin-client.ts`, `main.ts`: `remote set-origin`, `pair --remote [--phone]`.
+- `e2e/src/support/tls-proxy.ts` (new), `e2e/src/remote.e2e.test.ts` (new), `hub-client.ts`: TLS proxy stand-in and steps 1–4, 6, 7 in variants A and B.
+- Tests: `host.test.ts`, `headers.test.ts`, `remote-pairing.test.ts`, config, codes, migration counts, `SettingsPage.test.tsx`, `csp-scan.test.ts`, `cli/test/remote.test.ts`, `pair.test.ts`.
+
+**Review (one quick pass, Opus).** 8 findings: 4 patched (1 medium: zod `Function` probe and the scan; 3 low: test title, scan typecheck, pair choice), 0 deferred, 4 rejected (1 false: the hub answer is asserted as `answered_in_hub`; 3 low: matrix rows through the raw proxy mode with trust-off only in the unit matrix, process-wide test CA, the `:443`/IDN refusal message). See the Review Triage Log.
+
+**Follow-up review recommendation:** false (patched: high 0, medium 1, low 3).
+
+**Verification.** `npm run build` (with `csp:scan`) green; `npm run typecheck` green; `npx biome check .` clean; `npm run contract:check` additive/unchanged; `npm test` 1358 passed, 39 skipped; `npm run e2e` 25 passed; `AGENT_HUB_E2E=1 npx vitest run e2e --no-file-parallelism` 26 files, 71 tests passed (includes `remote.e2e.test.ts`, 12 tests, A and B). One unrelated flaky test (`agents-poller/poller.test.ts`, process-group kill) failed once during the implementer's run and passed on re-run and in both full runs here.
+
+**Residual risks.** The CSP is only checked in a real browser at story 4's manual acceptance. `trustForwardedHost: true` lets a local process pose as the remote name (it still needs a device token) until story 4 observes U2. The e2e shell step needs a built web client. Not built here (story 5): `remote setup` and doctor's `remote` section.
