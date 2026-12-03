@@ -242,7 +242,7 @@ describe("roster: plugin route steer (E02 story 5)", () => {
     pid = PID,
     sessionId = S1,
     actions: string[] = state === "ok" ? ACTIONS : [],
-  ): RegistryRoute => ({ pid, sessionId, state, actions });
+  ): RegistryRoute => ({ pid, sessionId, state, actions, version: null });
 
   it("steer follows the route state with one session.updated per change", () => {
     const h = setup();
@@ -292,13 +292,13 @@ describe("roster: plugin route steer (E02 story 5)", () => {
     h.registry([entryOf(PID, S1)], "ok", [route("ok", PID2, S1), route("failing", PID, "x")]);
     h.poll([h.row()]);
     expect(h.record().holder).toBe("plugin");
-    expect(h.roster.pluginRoute(S1)).toEqual({ state: "failing", actions: [] });
+    expect(h.roster.pluginRoute(S1)).toEqual({ state: "failing", actions: [], version: null });
 
     const noPid = setup();
     noPid.hook("SessionStart", null, S2);
     noPid.registry([entryOf(PID2, S2)], "ok", [route("ok", PID2, S2)]);
     expect(noPid.record(S2)).toMatchObject({ pid: null, holder: "plugin" });
-    expect(noPid.roster.pluginRoute(S2)).toEqual({ state: "ok", actions: ACTIONS });
+    expect(noPid.roster.pluginRoute(S2)).toEqual({ state: "ok", actions: ACTIONS, version: null });
     expect(noPid.roster.wireSession(S2)?.steer.message).toBe(true);
   });
 

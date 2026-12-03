@@ -420,12 +420,14 @@ async function boot(): Promise<Running> {
   writeLock(paths.lock, lock);
   writeHookUrl(paths, hookPort);
 
-  // Attention requests (E03 AD-50): rows a previous run left open are swept before any host
-  // link exists; host frames feed it after the roster applied them; answers go back through
+  // Attention requests (E03 AD-50): rows a previous run left open are reloaded before any host
+  // link exists and settled by the reconcile's `attention` step (story 3.4, AD-56); host frames feed it after the roster applied them; answers go back through
   // the host links (AD-54). It exists before the hosts so a request a host replays during
   // `reconcile(start)` is seen. The paired-socket count is read once the auth state exists.
   let pairedSockets: () => number = () => 0;
   let hostLinks: HostLinks | null = null;
+  // The Swttch registry is created below; the responder reaches its route through this seam.
+  let attentionPlugin: SwttchRegistry | null = null;
   const attention = new AttentionDomain({
     db,
     bus,
@@ -435,7 +437,18 @@ async function boot(): Promise<Running> {
       link: (sessionId) => hostLinks?.get(sessionId),
       timeoutMs: config.hostCommandTimeoutMs,
       held,
+      plugin: {
+        send: async (target, request) =>
+          attentionPlugin
+            ? attentionPlugin.send(target, request)
+            : { ok: false, kind: "missing" as const },
+        rescan: async () => {
+          await attentionPlugin?.rescan();
+        },
+      },
     }),
+    routeOf: (sessionId) => roster.pluginRoute(sessionId),
+    pluginAnswerFallback: config.pluginAnswerFallback,
     desk: () => pairedSockets() > 0,
     deviceName: (deviceId) => getDevice(db, deviceId)?.name ?? null,
     held,
@@ -525,6 +538,7 @@ async function boot(): Promise<Running> {
     },
     log,
   });
+  attentionPlugin = registry;
   const agentsPoller = new AgentsPoller({
     run: (timeoutMs) => runAgentsJson(config.claudeBin, timeoutMs),
     timeoutMs: config.pollTimeoutMs,
@@ -554,6 +568,7 @@ async function boot(): Promise<Running> {
     probeTick: () => probe.tick(),
     reconcileHosts: (trigger, remainingMs) => hostWatcher.reconcileHosts(trigger, remainingMs),
     reconcileSubagents: () => watchdog.reconcile(),
+    reconcileAttention: (trigger, poll) => attention.reconcile(trigger, poll),
     closeWaits: (trigger, at) =>
       metrics.closeWaits(trigger, at.wall, (sessionId) => {
         return roster.entry(sessionId)?.record.state === "waiting";

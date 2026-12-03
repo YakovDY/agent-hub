@@ -42,6 +42,8 @@ type SteerInput = Pick<SessionRecord, "live" | "holder" | "origin" | "state">;
 export interface PluginRoute {
   state: "ok" | "pending" | "failing" | "missing";
   actions: readonly string[];
+  /** The Swttch version its entry's path names (the `answer_tool` pin); absent = unknown. */
+  version?: string | null;
 }
 
 const WORKING = new Set(["working", "waiting"]);

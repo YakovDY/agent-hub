@@ -1,7 +1,10 @@
 /** Answer routing for `channel: host` (AD-54): the frame built, and acks mapped to outcomes. */
+import { DEFAULT_DENY_MESSAGE } from "@agent-hub/contract";
 import type { AckFrame } from "@agent-hub/contract/host";
 import { describe, expect, it } from "vitest";
 import type { CommandResult, HostCommand } from "../adapters/host-link/link.ts";
+import type { ControlRequest } from "../adapters/swttch/control.ts";
+import type { PluginSendResult, PluginSendTarget } from "../adapters/swttch/registry.ts";
 import { ApprovalResponder, type RoutedRequest } from "./approval-responder.ts";
 
 const REQUEST: RoutedRequest = {
@@ -193,5 +196,102 @@ describe("ApprovalResponder (channel hook)", () => {
         { behavior: "allow", message: null, suggestion: null },
       ),
     ).toEqual({ kind: "failed", why: "no_channel" });
+  });
+});
+
+describe("ApprovalResponder (channel route, story 3.4)", () => {
+  const ROUTED: RoutedRequest = {
+    sessionId: "s1",
+    channel: "route",
+    hostRequestId: null,
+    toolUseId: "toolu_1",
+    pid: 4242,
+    input: { command: "touch x" },
+  };
+
+  function routeResponder(result: PluginSendResult | "throw") {
+    const sent: Array<{ target: PluginSendTarget; request: ControlRequest }> = [];
+    let rescans = 0;
+    const responder = new ApprovalResponder({
+      link: () => undefined,
+      timeoutMs: 5000,
+      plugin: {
+        send: async (target, request) => {
+          sent.push({ target, request });
+          return result === "throw" ? { ok: false, kind: "refused" } : result;
+        },
+        rescan: async () => {
+          rescans += 1;
+        },
+      },
+    });
+    return { responder, sent, rescans: () => rescans };
+  }
+
+  it("allow sends answer_tool with the request's own input; deny the message or the default", async () => {
+    const { responder, sent } = routeResponder({ ok: true });
+    expect(
+      await responder.answer(ROUTED, { behavior: "allow", message: null, suggestion: null }),
+    ).toEqual({ kind: "ok" });
+    await responder.answer(ROUTED, { behavior: "deny", message: "no", suggestion: null });
+    await responder.answer(ROUTED, { behavior: "deny", message: null, suggestion: null });
+    expect(sent.map((s) => s.target)).toEqual([
+      { sessionId: "s1", pid: 4242 },
+      { sessionId: "s1", pid: 4242 },
+      { sessionId: "s1", pid: 4242 },
+    ]);
+    expect(sent.map((s) => s.request)).toEqual([
+      {
+        action: "answer_tool",
+        toolUseId: "toolu_1",
+        approved: true,
+        updatedInput: { command: "touch x" },
+      },
+      { action: "answer_tool", toolUseId: "toolu_1", approved: false, reason: "no" },
+      {
+        action: "answer_tool",
+        toolUseId: "toolu_1",
+        approved: false,
+        reason: DEFAULT_DENY_MESSAGE,
+      },
+    ]);
+  });
+
+  it("maps 404 to gone after a rescan, 409 to busy, anything else to route_failed", async () => {
+    const answer = { behavior: "allow", message: null, suggestion: null } as const;
+    const gone = routeResponder({ ok: false, kind: "not_holding", status: 404 });
+    expect(await gone.responder.answer(ROUTED, answer)).toEqual({
+      kind: "gone",
+      code: "not_holding",
+    });
+    expect(gone.rescans()).toBe(1);
+    const busy = routeResponder({ ok: false, kind: "busy", status: 409 });
+    expect(await busy.responder.answer(ROUTED, answer)).toEqual({ kind: "failed", why: "busy" });
+    for (const result of [
+      { ok: false, kind: "status", status: 500 },
+      { ok: false, kind: "refused" },
+      { ok: false, kind: "timeout" },
+      { ok: false, kind: "missing" },
+      { ok: false, kind: "failing" },
+    ] as const) {
+      const other = routeResponder(result);
+      expect(await other.responder.answer(ROUTED, answer)).toEqual({
+        kind: "failed",
+        why: "route_failed",
+      });
+      expect(other.rescans()).toBe(0);
+    }
+  });
+
+  it("fails closed without a toolUseId or a plugin channel", async () => {
+    const answer = { behavior: "allow", message: null, suggestion: null } as const;
+    const { responder, sent } = routeResponder({ ok: true });
+    expect(await responder.answer({ ...ROUTED, toolUseId: null }, answer)).toEqual({
+      kind: "failed",
+      why: "no_channel",
+    });
+    expect(sent).toEqual([]);
+    const bare = new ApprovalResponder({ link: () => undefined, timeoutMs: 5000 });
+    expect(await bare.answer(ROUTED, answer)).toEqual({ kind: "failed", why: "no_channel" });
   });
 });

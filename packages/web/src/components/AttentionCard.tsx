@@ -256,7 +256,8 @@ export function AttentionCard({
                 <button type="button" disabled={disabled} onClick={() => onAllow()}>
                   Allow
                 </button>
-                {detail.suggestions.map((suggestion) => (
+                {/* The plugin route takes no session-scope suggestions (story 3.4). */}
+                {(summary.channel === "route" ? [] : detail.suggestions).map((suggestion) => (
                   <button
                     key={suggestion.suggestionId}
                     type="button"

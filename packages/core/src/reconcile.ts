@@ -6,7 +6,8 @@
  * Order: `reconcile_started` → hold the event bus → registry rescan (cut at
  * `min(500 ms, remaining budget)`) → `pollNow` (one retry `retryDelayMs` after a failure) →
  * probe tick → session hosts (E02 story 3: link every host socket, re-read linked hosts on
- * wake, end vanished hosts; with the remaining budget, run even with no project) → close waits → `reconciledAt` → `onFinish` (metrics: `core.reconcile`) → release
+ * wake, end vanished hosts; with the remaining budget, run even with no project) → subagents → attention
+ * (settle and re-classify open requests, story 3.4) → close waits → `reconciledAt` → `onFinish` (metrics: `core.reconcile`) → release
  * the bus with `resync {reason: "reconcile"}` → `reconcile_finished`. `onBegin` runs right after
  * the hold (metrics: changes of this run count from its start). The registry is scanned before the
  * poll so P1 already sees `origin=plugin` on the reconcile poll; the scan reads files only.
@@ -44,6 +45,13 @@ export interface ReconcilerOptions {
    * `session_gone`, `meta.json` `finished` ends `reconciled`. Never sends anything.
    */
   reconcileSubagents?: (trigger: ReconcileTrigger) => void;
+  /**
+   * Settles the open attention requests (step "attention", E03 story 4, AD-56): rows loaded at
+   * boot become `gone` / `answered_elsewhere` by `reconcile` or stay, and every non-host
+   * request's channel is re-classified. `poll` says whether the reconcile poll succeeded. Never
+   * sends anything.
+   */
+  reconcileAttention?: (trigger: ReconcileTrigger, poll: ReconcilePoll) => void;
   /** Closes or censors open waits (step "waits", story 1.10). */
   closeWaits?: (trigger: ReconcileTrigger, at: Stamp) => void;
   /** Called after the bus hold with the run's start (metrics: the reconcile origin). */
@@ -160,6 +168,9 @@ export class Reconciler {
       }
       await this.step("subagents", () => {
         this.options.reconcileSubagents?.(trigger);
+      });
+      await this.step("attention", () => {
+        this.options.reconcileAttention?.(trigger, poll);
       });
       await this.step("waits", () => {
         this.options.closeWaits?.(trigger, stampOf(clock));

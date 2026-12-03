@@ -635,16 +635,16 @@ describe("swttch registry: control route (E02 story 5)", () => {
     h.fs.files.set("4343.json", entryText({ pid: 4343, sessionId: S2, control: undefined }));
     const first = await h.registry.rescan();
     expect(first.routes).toEqual([
-      { pid: 4242, sessionId: S1, state: "pending", actions: [] },
-      { pid: 4343, sessionId: S2, state: "missing", actions: [] },
+      { pid: 4242, sessionId: S1, state: "pending", actions: [], version: null },
+      { pid: 4343, sessionId: S2, state: "missing", actions: [], version: null },
     ]);
     const count = h.signals.length;
     await flush();
     // Health stays `failing` (an entry without control), but the route changed: a new signal.
     expect(h.signals).toHaveLength(count + 1);
     expect(h.last().routes).toEqual([
-      { pid: 4242, sessionId: S1, state: "ok", actions: ACTIONS },
-      { pid: 4343, sessionId: S2, state: "missing", actions: [] },
+      { pid: 4242, sessionId: S1, state: "ok", actions: ACTIONS, version: null },
+      { pid: 4343, sessionId: S2, state: "missing", actions: [], version: null },
     ]);
     expect(h.last().entries).toEqual([
       { pid: 4242, sessionId: S1, ownerPid: OWNER },
@@ -660,7 +660,7 @@ describe("swttch registry: control route (E02 story 5)", () => {
     await flush();
     expect(h.last()).toMatchObject({
       swttch: "failing",
-      routes: [{ pid: 4242, sessionId: S1, state: "failing", actions: [] }],
+      routes: [{ pid: 4242, sessionId: S1, state: "failing", actions: [], version: null }],
     });
   });
 
@@ -817,6 +817,64 @@ describe("swttch registry: control route (E02 story 5)", () => {
       expect.objectContaining({ action: "send_message", outcome: "not_holding", status: 404 }),
       expect.objectContaining({ action: "send_message", outcome: "status", status: 500 }),
     ]);
+  });
+
+  it("answer_tool: needs the listed action and an entry path naming Swttch 0.39.x (story 3.4)", async () => {
+    const answer = {
+      action: "answer_tool",
+      toolUseId: "toolu_1",
+      approved: true,
+      updatedInput: { command: "touch x" },
+    } as const;
+    const path = (v: string) => `/x/claude-code-gui/${v}/backend/backend.mjs`;
+    const h = setup();
+    h.fs.files.set("4242.json", entryText({ owner: { pid: OWNER, argv1: path("0.39.2") } }));
+    await h.registry.rescan();
+    await flush();
+    expect(h.last().routes).toEqual([
+      { pid: 4242, sessionId: S1, state: "ok", actions: ACTIONS, version: "0.39.2" },
+    ]);
+    expect(await h.registry.send({ sessionId: S1, pid: 4242 }, answer)).toEqual({ ok: true });
+    expect(controlCalls(h)).toEqual([
+      {
+        url: "http://127.0.0.1:51234/internal/session-control",
+        method: "POST",
+        token: TOKEN,
+        body: JSON.stringify({
+          sessionId: S1,
+          action: "answer_tool",
+          toolUseId: "toolu_1",
+          approved: true,
+          updatedInput: { command: "touch x" },
+        }),
+      },
+    ]);
+    // Another series, or a path that names no version: no call is made.
+    for (const argv1 of [path("0.40.0"), "<argv1>", undefined]) {
+      const other = setup();
+      other.fs.files.set("4242.json", entryText({ owner: { pid: OWNER, argv1 } }));
+      await other.registry.rescan();
+      await flush();
+      expect(await other.registry.send({ sessionId: S1, pid: 4242 }, answer)).toEqual({
+        ok: false,
+        kind: "missing",
+      });
+      expect(controlCalls(other)).toEqual([]);
+      // The other actions are not pinned.
+      expect(
+        await other.registry.send({ sessionId: S1, pid: 4242 }, { action: "interrupt" }),
+      ).toEqual({ ok: true });
+    }
+    // The listed action is still required.
+    const noCap = setup();
+    noCap.setReply({ status: 200, body: JSON.stringify({ ok: true, actions: ["interrupt"] }) });
+    noCap.fs.files.set("4242.json", entryText({ owner: { pid: OWNER, argv1: path("0.39.2") } }));
+    await noCap.registry.rescan();
+    await flush();
+    expect(await noCap.registry.send({ sessionId: S1, pid: 4242 }, answer)).toEqual({
+      ok: false,
+      kind: "missing",
+    });
   });
 
   it("only capabilities, send_message and interrupt are ever called", async () => {

@@ -4,8 +4,9 @@
  * `permission.answer` with `updatedInput` = the request's own input (the hub never edits a
  * tool call), the one chosen session-scope suggestion as `updatedPermissions`, and the user's
  * deny message (or the default). Story 3.2 adds `channel hook`: the same decision written as the
- * `200` body of the held `PermissionRequest` connection (`x-hook-ingress-hold`). The plugin
- * route comes with story 3.4.
+ * `200` body of the held `PermissionRequest` connection (`x-hook-ingress-hold`). Story 3.4 adds
+ * `channel route`: the plugin's `answer_tool {toolUseId, approved, updatedInput | reason}` for a
+ * released PhpStorm prompt (AD-56). A route offers no session-scope suggestions.
  *
  * A question's `request.input` already carries the user's `answers` (story 3.3: the attention
  * domain builds `{...input, answers}`), so both channels send it unchanged as `updatedInput`.
@@ -15,6 +16,7 @@
 import { type AttentionChannel, DEFAULT_DENY_MESSAGE } from "@agent-hub/contract";
 import type { HeldHooks } from "../adapters/hook-ingress/held.ts";
 import type { HostLink } from "../adapters/host-link/link.ts";
+import type { PluginChannel } from "./message-sender.ts";
 
 /** What an answer is routed with (memory only). */
 export interface RoutedRequest {
@@ -24,6 +26,10 @@ export interface RoutedRequest {
   hostRequestId: string | null;
   /** The held hook connection (channel hook). */
   holdId?: string | null;
+  /** The tool call's id (channel route: the plugin's `answer_tool` names the call by it). */
+  toolUseId?: string | null;
+  /** The session's CLI pid when known (channel route: finds the registry entry). */
+  pid?: number | null;
   /** The tool input exactly as the agent asked. */
   input: Record<string, unknown>;
 }
@@ -57,6 +63,8 @@ export interface ApprovalResponderOptions {
   timeoutMs: number;
   /** The held `PermissionRequest` connections (channel hook). */
   held?: Pick<HeldHooks, "decide">;
+  /** The Swttch registry's send path and rescan (channel route, story 3.4); absent = no route. */
+  plugin?: PluginChannel;
 }
 
 /**
@@ -94,6 +102,7 @@ export class ApprovalResponder implements Responder {
         ? { kind: "ok" }
         : { kind: "failed", why: "closed" };
     }
+    if (request.channel === "route") return this.viaRoute(request, answer);
     if (request.channel !== "host" || request.hostRequestId === null) {
       return { kind: "failed", why: "no_channel" };
     }
@@ -117,5 +126,35 @@ export class ApprovalResponder implements Responder {
     const code = result.ack.code ?? "unknown";
     if (code === "no_such_request" || code === "already_closed") return { kind: "gone", code };
     return { kind: "failed", why: code };
+  }
+
+  /** `channel route`: one `answer_tool` call; the registry adapter re-checks every pin. */
+  private async viaRoute(request: RoutedRequest, answer: RoutedAnswer): Promise<ChannelOutcome> {
+    const { plugin } = this.options;
+    const toolUseId = request.toolUseId ?? null;
+    if (!plugin || toolUseId === null) return { kind: "failed", why: "no_channel" };
+    const result = await plugin.send(
+      { sessionId: request.sessionId, pid: request.pid ?? null },
+      answer.behavior === "allow"
+        ? { action: "answer_tool", toolUseId, approved: true, updatedInput: request.input }
+        : {
+            action: "answer_tool",
+            toolUseId,
+            approved: false,
+            reason: answer.message ?? DEFAULT_DENY_MESSAGE,
+          },
+    );
+    if (result.ok) return { kind: "ok" };
+    if (result.kind === "busy") return { kind: "failed", why: "busy" };
+    if (result.kind === "not_holding") {
+      // 404 "holds no process": the registry decides whether the prompt is still held.
+      try {
+        await plugin.rescan();
+      } catch {
+        // The last signal stands.
+      }
+      return { kind: "gone", code: "not_holding" };
+    }
+    return { kind: "failed", why: "route_failed" };
   }
 }

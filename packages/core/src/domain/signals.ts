@@ -120,6 +120,8 @@ export interface RegistryRoute {
   state: "ok" | "pending" | "failing" | "missing";
   /** The backend's listed actions when `state` is `ok`, else empty. */
   actions: string[];
+  /** The Swttch version its `owner.argv1` path names (`answer_tool` pin), else null. */
+  version: string | null;
 }
 
 /**
