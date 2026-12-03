@@ -8,10 +8,17 @@ import { ApprovalResponder } from "../../src/actuators/approval-responder.ts";
 import { Launcher, type LauncherOptions } from "../../src/actuators/launcher.ts";
 import { HostLinks } from "../../src/adapters/host-link/link.ts";
 import { ensureHostToken } from "../../src/adapters/host-link/token.ts";
+import type { FetchFn } from "../../src/adapters/swttch/capabilities.ts";
+import { type RegistryFs, SwttchRegistry } from "../../src/adapters/swttch/registry.ts";
 import { createSdkConversationReader } from "../../src/adapters/transcript/index.ts";
+import {
+  createSubagentFiles,
+  type SubagentFiles,
+} from "../../src/adapters/transcript/subagent-files.ts";
 import { AuthState } from "../../src/api/auth/state.ts";
 import type { WsTimings } from "../../src/api/events-socket.ts";
 import { buildApi } from "../../src/api/server.ts";
+import type { PluginChannel } from "../../src/api/steer-commands.ts";
 import { ArtifactService } from "../../src/domain/artifacts.ts";
 import { AttentionDomain } from "../../src/domain/attention/domain.ts";
 import { ConversationService } from "../../src/domain/conversation.ts";
@@ -20,7 +27,13 @@ import { ProjectHistory } from "../../src/domain/history.ts";
 import { Metrics } from "../../src/domain/metrics/index.ts";
 import { type Change, Roster } from "../../src/domain/roster.ts";
 import { applyAndCommit, type RosterSink } from "../../src/domain/roster-sink.ts";
-import type { HookSignal, HostSignal, Signal } from "../../src/domain/signals.ts";
+import type { Clock, HookSignal, HostSignal, Signal } from "../../src/domain/signals.ts";
+import {
+  DEFAULT_WATCHDOG_CONFIG,
+  subagentKey,
+  type WatchdogConfig,
+  WatchdogDomain,
+} from "../../src/domain/watchdog/domain.ts";
 import { EventBus } from "../../src/events/bus.ts";
 import { createLogger, type Logger } from "../../src/log.ts";
 import { type Db, openStore } from "../../src/store/db.ts";
@@ -76,8 +89,15 @@ export interface TestApi {
   hostHome: { dir: string; hosts: string; hostToken: string; logs: string; token: string };
   /** Attention requests, fed by the links like the core's. */
   attention: AttentionDomain;
+  /** Tracked subagents (E04); the sink hands it every signal like the core's. */
+  watchdog: WatchdogDomain;
   /** Shared artifacts; `apply` hands it admitted share hooks like the core's ingress. */
   artifacts: ArtifactService;
+  /**
+   * The real Swttch registry adapter when `swttch` was given (not started: tests call
+   * `rescan`), else null.
+   */
+  registry: SwttchRegistry | null;
   /**
    * Applies a hook like the core's ingress (roster first, then the artifact service when it was
    * admitted) and resolves once a share was recorded or refused.
@@ -87,6 +107,12 @@ export interface TestApi {
 }
 
 export interface TestApiOptions {
+  /** The subagent trace files (E04); default: the real adapter over the filesystem. */
+  subagentFiles?: SubagentFiles;
+  /** Watchdog thresholds over the defaults (E04 story 2). */
+  watchdog?: Partial<WatchdogConfig>;
+  /** The watchdog's clock for ticks, samples and reconciles (default: the system clock). */
+  watchdogClock?: Clock;
   webDist?: string;
   allowedHosts?: string[];
   tokenTtlMs?: number;
@@ -109,6 +135,20 @@ export interface TestApiOptions {
   hostEnv?: NodeJS.ProcessEnv;
   /** `artifactMaxBytes` (default 20 MiB). */
   artifactMaxBytes?: number;
+  /**
+   * A real Swttch registry adapter on a fake registry dir (E02 story 5): its signals are applied
+   * like the core's and it is the plugin send path. Without it the send path is a stub no test
+   * reaches (the router answers first).
+   */
+  swttch?: {
+    fs: RegistryFs;
+    /** The registry dir the fake fs serves (default `/reg`). */
+    dir?: string;
+    isAlive?: (pid: number) => boolean;
+    fetch?: FetchFn;
+    controlTimeoutMs?: number;
+    timeoutMs?: number;
+  };
 }
 
 /** `Snapshot.core` the test API reports. */
@@ -144,7 +184,30 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     historyMs: options.historyMs ?? 90 * 24 * 3_600_000,
     log: capture,
   });
-  const sink: RosterSink = { roster, db, bus, log: capture, metrics };
+  // Open E03 requests carrying an `agentId` pause that subagent's silence clock (AD-64); the
+  // attention domain is created below, so the read is late-bound.
+  let attentionRef: AttentionDomain | null = null;
+  const watchdog = new WatchdogDomain({
+    db,
+    bus,
+    log: capture,
+    roster,
+    files: options.subagentFiles ?? createSubagentFiles(),
+    silence: metrics.silence,
+    cliPid: (sessionId) => roster.cliPid(sessionId),
+    openAgentWaits: () => {
+      const waits = new Set<string>();
+      for (const request of attentionRef?.openSummaries() ?? []) {
+        if (request.agentId) waits.add(subagentKey(request.sessionId, request.agentId));
+      }
+      return waits;
+    },
+    ...(options.watchdog ? { config: { ...DEFAULT_WATCHDOG_CONFIG, ...options.watchdog } } : {}),
+    ...(options.watchdogClock ? { clock: options.watchdogClock } : {}),
+  });
+  roster.setSubagentCounter((sessionId) => watchdog.counts(sessionId));
+  watchdog.boot();
+  const sink: RosterSink = { roster, db, bus, log: capture, metrics, watchdog };
   const reader = new FakeTranscriptReader();
   const history = new ProjectHistory({
     reader,
@@ -161,7 +224,12 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     clock: now,
   });
   const conversationSdk = new FakeConversationSdk();
-  const conversationReader = createSdkConversationReader(conversationSdk);
+  const conversationReader = createSdkConversationReader(conversationSdk, {
+    hubOrigin: (sessionId) => ({
+      uuids: metrics.answers.hubUuids(sessionId),
+      hashes: metrics.answers.hubHashes(sessionId),
+    }),
+  });
   const registered = () =>
     listProjects(db).map((row) => ({ projectId: row.id, rootPath: row.rootPath }));
   const conversation = new ConversationService({
@@ -209,6 +277,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     deviceName: (deviceId) => getDevice(db, deviceId)?.name ?? null,
     now,
   });
+  attentionRef = attention;
   roster.setAttentionCounter((sessionId) => attention.count(sessionId));
   attention.boot();
   const artifacts = new ArtifactService({
@@ -252,6 +321,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     paths: { hosts: hostHome.hosts, hostToken: hostHome.hostToken, logs: hostHome.logs },
     coreDev: false,
     onSignal: hostSignal,
+    answers: metrics.answers,
     ...(options.hostEnv ? { env: options.hostEnv } : {}),
   });
   // As the core: the continue guard reads the conversation locator and the (fake) transcript
@@ -260,6 +330,26 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     locate: (sessionId) => conversation.locate(sessionId),
     listSessions: (dir) => reader.listSessions(dir),
   });
+  const registry = options.swttch
+    ? new SwttchRegistry({
+        enabled: true,
+        dir: options.swttch.dir ?? "/reg",
+        roots: registered,
+        onSignal: (signal) => applyAndCommit(sink, signal),
+        log: capture,
+        fs: options.swttch.fs,
+        ...(options.swttch.isAlive ? { isAlive: options.swttch.isAlive } : {}),
+        ...(options.swttch.fetch ? { fetch: options.swttch.fetch } : {}),
+        ...(options.swttch.controlTimeoutMs === undefined
+          ? {}
+          : { controlTimeoutMs: options.swttch.controlTimeoutMs }),
+        ...(options.swttch.timeoutMs === undefined ? {} : { timeoutMs: options.swttch.timeoutMs }),
+      })
+    : null;
+  const plugin: PluginChannel = registry ?? {
+    send: () => Promise.reject(new Error("no Swttch registry in this test API")),
+    rescan: () => Promise.reject(new Error("no Swttch registry in this test API")),
+  };
   let port = FAKE_API_PORT;
   const app = await buildApi({
     meta: () => META,
@@ -286,8 +376,9 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     conversation,
     conversationHub,
     metrics,
-    steer: { launcher, links },
+    steer: { launcher, links, plugin },
     attention,
+    watchdog,
     artifacts,
   });
   if (options.listen) {
@@ -330,8 +421,11 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     launcher,
     hostHome,
     attention,
+    watchdog,
     artifacts,
+    registry,
     async close() {
+      registry?.stop();
       links.closeAll();
       rmSync(hostDir, { recursive: true, force: true });
       conversationHub.stop();

@@ -6,7 +6,7 @@ version: 1.0.0
 category: delivery
 status: final
 created: "2026-12-01"
-updated: "2026-12-01"
+updated: "2026-12-03"
 sources:
   - _bmad-output/initiative-agent-hub-mvp/initiative-agent-hub-mvp.md
   - _bmad-output/initiative-agent-hub-mvp/prd-agent-hub-mvp/prd-agent-hub-mvp.md
@@ -285,7 +285,7 @@ The hub runs no model. The probabilistic parts are the Claude Code agents it obs
 ### AD-13 — The core never listens beyond loopback
 - **Binds:** E06, all
 - **Prevents:** a public port; session content through a third-party relay (INV-3).
-- **Rule:** The core binds `127.0.0.1` only. Remote devices reach it only through a private tunnel whose local end proxies to the interface API port and terminates TLS for a private name; Tailscale Serve is the reference setup (tailnet only, never Funnel). The core does not depend on the tunnel's identity headers; AD-12 applies on top. Any tunnel that meets this rule can replace Tailscale without core changes.
+- **Rule:** The core binds `127.0.0.1` only. Remote devices reach it only through a private tunnel whose local end proxies to the interface API port and terminates TLS for a private name; Tailscale Serve is the reference setup (tailnet only, never Funnel). The core does not depend on the tunnel's identity headers; AD-12 applies on top. Any tunnel that meets this rule can replace Tailscale without core changes. The core accepts the tunnel's host only from `remoteOrigin` or `allowedHosts`, and `X-Forwarded-Host` only from a loopback peer and only when it names that host (E06 AD-71; amended 2026-12-03).
 
 ### AD-14 — Artifacts are shared through one hub tool
 - **Binds:** E02, E06
@@ -322,7 +322,7 @@ The hub runs no model. The probabilistic parts are the Claude Code agents it obs
 ### AD-19 — Push notifications carry no session content
 - **Binds:** E03, E06
 - **Prevents:** session content passing through a push service (G2).
-- **Rule:** A push payload holds only an opaque event id and a generic title ("An agent needs attention"). The client fetches details from the core over the tunnel when opened. Web Push payloads are also encrypted end to end per RFC 8291. Which push path the phone uses is settled in E06.
+- **Rule:** A push payload holds only an opaque event id and a generic title ("An agent needs attention"). The client fetches details from the core over the tunnel when opened. Web Push payloads are also encrypted end to end per RFC 8291. The push path is standard Web Push sent by the core with the hub's own VAPID keys straight to the browser's push service, no push SaaS (E06 AD-74; amended 2026-12-03).
 
 ### AD-20 — No content flows between sessions through the hub
 - **Binds:** all
@@ -332,7 +332,7 @@ The hub runs no model. The probabilistic parts are the Claude Code agents it obs
 ### AD-21 — One web client for every device
 - **Binds:** E01, E05, E06
 - **Prevents:** three UI codebases; the Mac UI holding logic the phone lacks (INV-1).
-- **Rule:** The interface is one TypeScript web app, built to static files and served by the core at `/`. It is installable as a Progressive Web App (PWA): on the Mac from `http://localhost:47800` (a secure context), and on other devices from the tunnel's HTTPS name. The desktop layout is the MVP sidebar; the phone gets its own layout and entry point inside the same app, installable as a separate Home Screen app. A native mobile app is not built in the MVP; if E06 needs one, it uses the same API v1.
+- **Rule:** The interface is one TypeScript web app, built to static files and served by the core at `/`. It is installable as a Progressive Web App (PWA): on the Mac from `http://localhost:47800` (a secure context), and on other devices from the tunnel's HTTPS name. The desktop layout is the MVP sidebar; the phone gets its own layout and entry point inside the same app, installable as a separate Home Screen app. The phone entry point is `/m/` with its own manifest (`id`, `scope`, `start_url` `/m/`), chosen by path, not width (E06 AD-73; amended 2026-12-03). A native mobile app is not built in the MVP; if E06 needs one, it uses the same API v1.
 
 ### AD-22 — Core-recorded metrics are the OKR source
 - **Binds:** all
@@ -491,9 +491,9 @@ E01's contracts are designed in its arch-epic; the rest are planned.
 | Whether `getSessionMessages` spawns the CLI, and its latency for a live session (`listSessions` and `getSessionInfo` verified in E01: no CLI spawn, 6–38 ms and ~1 ms) | E02 arch-epic | Spike at E02 start; fallback is the in-adapter parser (AD-7) |
 | Watchdog thresholds. Start values: status ask after 6 min of silence, stuck flag at 9 min if no sign of life (both within OKR-3 Passable); "long-running" mark at 60 min in one tool call; tuned in use | User (OQ-4), E04 | First week of E04 use |
 | Status ask wording, and whether a parent blocked inside a subagent call can be asked at all | E04 arch-epic (OQ-3) | Spike at E04 start |
-| Push path for the phone (Web Push from a Home Screen app or other) and Mac notifications | E06 arch-epic (OQ-5), E03 for desktop | Before E06 build |
+| ~~Push path for the phone (Web Push from a Home Screen app or other) and Mac notifications~~ Settled 2026-12-02 in E06 AD-74/AD-75: Web Push from the core with the hub's VAPID keys, content-free `{v,t,id}`; Mac push is the same per-device opt-in (OQ-E06-3) | E06 arch-epic (OQ-5), E03 for desktop | Settled |
 | Meadow rendering library and animation model | E05 arch-epic | When E05 starts |
-| Tunnel setup details (names, ACLs, device enrolment) | E06 arch-epic | After the user picks the tunnel |
+| ~~Tunnel setup details (names, ACLs, device enrolment)~~ Settled 2026-12-02 in E06 AD-71/AD-72/AD-78: the user runs `tailscale serve` from the hub's printed steps, the hub stores `remoteOrigin` and checks the setup read-only in doctor (Funnel fails it), devices pair per origin | E06 arch-epic | Settled |
 
 ## Open questions
 

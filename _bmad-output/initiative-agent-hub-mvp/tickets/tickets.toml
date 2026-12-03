@@ -36,6 +36,7 @@ covers = ["R4"]
 after = [
   { epic = 1, needs = "E01's roster, hook ingress and process probe" },
   { epic = 2, needs = "E02's messaging (message router) for the status ask and its transcript adapter for trace growth" },
+  { epic = 3, needs = "E03's attention requests carrying the subagent's agentId (a subagent waiting for the user is not silent)" },
 ]
 
 [[epic]]
@@ -58,7 +59,8 @@ title = "Remote interfaces & mobile app"
 description = "The hub's interface on another device and the Android phone, both clients of the Mac's core over the private tunnel, see all sessions, answer agents and approve permissions." # PRD E06
 covers = ["R6"]
 after = [
-  { epic = 1, needs = "the web client, API v1 and device pairing" },
-  { epic = 2, needs = "conversation, messaging and artifact views to answer agents" },
-  { epic = 3, needs = "attention requests and approval commands" },
+  { epic = 1, needs = "E01's web client, API v1, host guard, device pairing, doctor and metrics" },
+  { epic = 2, needs = "E02's conversation view, messaging and answer-origin metrics" },
+  { epic = 3, needs = "E03's attention requests, approval commands and in-page notifier" },
+  { epic = 4, needs = "E04's gate passed first, so the E06 gate runs on the full e2e suite" },
 ]

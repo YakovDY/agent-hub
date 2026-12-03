@@ -39,6 +39,11 @@ export interface ReconcilerOptions {
    * hosts nothing but `hello`.
    */
   reconcileHosts?: (trigger: ReconcileTrigger, remainingMs: number) => Promise<unknown>;
+  /**
+   * Settles tracked subagents (step "subagents", E04 story 1): sessions no longer live end
+   * `session_gone`, `meta.json` `finished` ends `reconciled`. Never sends anything.
+   */
+  reconcileSubagents?: (trigger: ReconcileTrigger) => void;
   /** Closes or censors open waits (step "waits", story 1.10). */
   closeWaits?: (trigger: ReconcileTrigger, at: Stamp) => void;
   /** Called after the bus hold with the run's start (metrics: the reconcile origin). */
@@ -153,6 +158,9 @@ export class Reconciler {
       if (reconcileHosts) {
         await this.step("hosts", () => reconcileHosts(trigger, Math.max(0, remaining())));
       }
+      await this.step("subagents", () => {
+        this.options.reconcileSubagents?.(trigger);
+      });
       await this.step("waits", () => {
         this.options.closeWaits?.(trigger, stampOf(clock));
       });

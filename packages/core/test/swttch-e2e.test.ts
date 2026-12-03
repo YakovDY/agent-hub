@@ -1,8 +1,10 @@
 /**
  * Story 1.8 in a spawned core (criteria 1–6): a fake `claudeBin` lists a live `sleep` child
  * under a sandbox root, a temp Swttch registry holds a marker-token entry for it plus a
- * foreign entry, and a fake control route on an ephemeral port answers `capabilities`. Never
- * the real registry, `~/.agent-hub` or ports 47800/47801.
+ * foreign entry, and a fake control route on an ephemeral port answers every action with the
+ * `capabilities` reply (since E02 story 5 the case also sends one `send_message`; any 2xx is
+ * accepted, the recorded replies are covered by `test/api/plugin.test.ts`). Never the real
+ * registry, `~/.agent-hub` or ports 47800/47801.
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -176,7 +178,7 @@ describe("Swttch registry in a spawned core", { timeout: 90_000 }, () => {
     return { core, apiPort };
   }
 
-  it("marks the plugin session, reads capabilities only, follows the entry and leaks nothing", async () => {
+  it("marks the plugin session, steers it through the route, follows the entry and leaks nothing", async () => {
     const pid = sleeper.pid;
     if (pid === undefined) throw new Error("sleep did not start");
     const project = sandbox.dir("proj");
@@ -280,6 +282,27 @@ describe("Swttch registry in a spawned core", { timeout: 90_000 }, () => {
     expect(stored.backends).toEqual([
       { ownerPid: process.pid, actions: ACTIONS, version: null, checkedAt: expect.any(String) },
     ]);
+
+    // E02 story 5, criterion 1: a message to the plugin-held session reaches the route.
+    const steerable = await until("steer.message", 5000, async () => {
+      const session = (await snapshot()).sessions.find((s) => s.sessionId === INSIDE_ID);
+      return session?.steer.message ? session : null;
+    });
+    expect(steerable.steer.message).toBe(true);
+    const sent = await client.command("sessions.sendMessage", {
+      commandId: newCommandId(),
+      sessionId: INSIDE_ID,
+      text: "Hi through the plugin",
+    });
+    expect(sent.status).toBe(200);
+    expect((sent.body as { result: { delivery: string } }).result.delivery).toBe("plugin");
+    const lastCall = control.calls.at(-1);
+    expect(lastCall?.token).toBe(marker);
+    expect(JSON.parse(lastCall?.body ?? "{}")).toMatchObject({
+      sessionId: INSIDE_ID,
+      action: "send_message",
+      text: "Hi through the plugin",
+    });
 
     // Criterion 2: the entry goes → holder none within 5 s, origin stays plugin.
     unlinkSync(entryPath);

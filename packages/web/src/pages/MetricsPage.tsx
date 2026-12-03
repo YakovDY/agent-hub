@@ -29,17 +29,41 @@ function Bytes({ value }: { value: number }) {
 }
 
 /**
- * The weekly read as plain tables: freshness, waits (overall and per `waitingFor`), hourly
+ * The weekly read as plain tables: answers (OKR-1), freshness, waits (overall and per `waitingFor`), hourly
  * load with its summary, and reconciles. Every number is the core's (INV-1).
  */
 export function MetricsView({ metrics }: { metrics: WeeklyMetrics }) {
-  const { freshness, waits, load, reconciles } = metrics;
+  const { freshness, waits, load, reconciles, answers } = metrics;
   return (
     <div className="metrics">
       <p className="muted small">
         Week {metrics.week}: {metrics.from.slice(0, 10)} to {metrics.to.slice(0, 10)} (UTC, end
         exclusive)
       </p>
+
+      <h3>Answers</h3>
+      <p className="small">
+        In the hub: {answers.hub}; elsewhere: {answers.elsewhere}; hub share{" "}
+        {answers.hubSharePct === null ? "—" : `${answers.hubSharePct} %`}.
+      </p>
+      <table className="answers-table">
+        <thead>
+          <tr>
+            <th>Kind</th>
+            <th>Hub</th>
+            <th>Elsewhere</th>
+          </tr>
+        </thead>
+        <tbody>
+          {answers.byKind.map((row) => (
+            <tr key={row.kind}>
+              <td>{row.kind}</td>
+              <td>{row.hub}</td>
+              <td>{row.elsewhere}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
 
       <h3>Freshness</h3>
       {freshness.length === 0 ? (

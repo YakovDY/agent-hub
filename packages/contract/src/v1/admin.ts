@@ -56,10 +56,27 @@ export const AdminCensus = z.object({
     /** The current backends' `capabilities` (`meta.swttch_capabilities`). */
     backends: z.array(z.object({ actions: z.array(z.string()), version: z.string().nullable() })),
   }),
+  /** Distinct sorted key sets of the `meta.json` files read since the core started (E04, AD-70). */
+  subagentMetaKeys: z.array(z.array(z.string())).default([]),
   /** `listSessions({dir: <first root>, limit: 1})`: the first item's top-level keys. */
   history: z.object({
     status: z.enum(["ok", "no_project", "empty", "failing"]),
     keys: z.array(z.string()),
   }),
+  /**
+   * E02 additions (AD-35): when each hook field was last seen (epoch ms as `Time`, null when
+   * unknown, e.g. a census persisted before times were kept), the conversation mapper's
+   * unrecognized `{type, subtype}` counts since the core started, and the host protocol
+   * version the core speaks.
+   */
+  hookFieldSeen: z.record(z.string(), z.record(z.string(), Time.nullable())).optional(),
+  conversation: z
+    .object({
+      unrecognized: z.array(
+        z.object({ type: z.string(), subtype: z.string().nullable(), count: z.number().int() }),
+      ),
+    })
+    .optional(),
+  hostProtocol: z.number().int().optional(),
 });
 export type AdminCensus = z.infer<typeof AdminCensus>;

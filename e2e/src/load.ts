@@ -8,7 +8,7 @@
  * 300 MB, or no load sample was written. Both CPU parts are printed.
  *
  * Env: `AGENT_HUB_LOAD_MS` (run length, default 600 000), `AGENT_HUB_PORT_OFFSET` (else a free
- * offset, within `AGENT_HUB_TEST_PORT_OFFSETS` when set). Never touches 47800/47801,
+ * offset). Never touches 47800/47801,
  * `~/.agent-hub` or `~/.claude/settings.json`; no real `claude` runs.
  */
 import { randomUUID } from "node:crypto";
