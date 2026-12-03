@@ -1,0 +1,13 @@
+{"t_ms":2479,"ev":"host.turn_end","turnEnds":1,"subtype":"success"}
+{"t_ms":2657,"ev":"registered","cliPid":18444,"port":55426,"cliArgsHaveSession":true,"ownerArgsHaveArgv1":true}
+{"t_ms":2665,"ev":"route.call","action":"activity","sameSession":true,"textLen":null}
+{"t_ms":2668,"ev":"self.activity","status":200,"body":{"ok":true,"activity":"idle","turnStartedAt":null,"inputMode":"default"}}
+{"t_ms":2669,"ev":"route.call","action":"send_message","sameSession":true,"textLen":55}
+{"t_ms":2670,"ev":"self.send_message","status":200,"body":{"ok":true}}
+{"t_ms":2670,"ev":"route.call","action":"await_turn_end","sameSession":true,"textLen":null}
+{"t_ms":3553,"ev":"host.turn_end","turnEnds":2,"subtype":"success"}
+{"t_ms":3675,"ev":"self.await_turn_end","status":200,"body":{"ok":true,"ended":true,"turnEnds":2}}
+{"t_ms":3676,"ev":"route.call","action":"release","sameSession":true,"textLen":null}
+{"t_ms":3676,"ev":"shutdown","why":"release","entryRemoved":true}
+{"t_ms":4423,"ev":"host.stream_end"}
+{"t_ms":4424,"ev":"self.release","status":200,"body":{"ok":true}}
