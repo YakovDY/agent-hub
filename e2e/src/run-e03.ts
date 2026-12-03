@@ -334,16 +334,6 @@ export class E03Run {
     );
   }
 
-  /** Kills and restarts the core on the same home and ports. */
-  async restartCore(): Promise<void> {
-    this.collectHostPids();
-    const { home, offset } = this.liveCore;
-    await this.liveCore.kill();
-    this.core = await startDevCore({}, { reuse: { home, offset } });
-    await this.hub.signIn();
-    await this.second?.signIn();
-  }
-
   collectHostPids(): void {
     for (const line of this.core?.logs() ?? []) {
       if (line.event === "host_spawned" && typeof line.hostPid === "number") {
