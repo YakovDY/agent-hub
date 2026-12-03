@@ -3,7 +3,7 @@ title: 'Prompts survive restart, wake and hook expiry (E03 story 4)'
 type: feature
 ticket: '4'
 created: '2026-12-03'
-status: in-review
+status: built
 baseline_revision: 'a0bf5ac8034d7c82385b6ef9b555670f62306835'
 route: full
 route_source: auto
@@ -148,43 +148,43 @@ Decided technically, no answer needed: route requests offer no session-scope sug
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `packages/core/migrations/0011-e03-attention-input.sql`, `src/store/attention.ts`, `src/store/retention.ts` (+ `migrate.test.ts`, `retention.test.ts`):
+- [x] `packages/core/migrations/0011-e03-attention-input.sql`, `src/store/attention.ts`, `src/store/retention.ts` (+ `migrate.test.ts`, `retention.test.ts`):
   - `input_json` holds `{input, suggestions}` (raw) and is written on insert and reopen;
   - it is nulled with `detail_json` on resolve and by retention;
   - `listOpenAttention`; drop `sweepOpenAttention`.
-- [ ] `src/config.ts` (+ test): `pluginAnswerFallback` boolean, default from the approved D1 (recommended `false`).
-- [ ] `src/adapters/swttch/{control,registry}.ts`, `domain/signals.ts`, `domain/roster.ts`, `actuators/message-router.ts` (+ `control.test.ts`, `registry.test.ts`):
+- [x] `src/config.ts` (+ test): `pluginAnswerFallback` boolean, default from the approved D1 (recommended `false`).
+- [x] `src/adapters/swttch/{control,registry}.ts`, `domain/signals.ts`, `domain/roster.ts`, `actuators/message-router.ts` (+ `control.test.ts`, `registry.test.ts`):
   - the `answer_tool` body, byte-exact for allow, deny and question;
   - version parse (0.39.1/0.39.2 paths pass; 0.40.0, `<argv1>` or missing → null);
   - `send` refuses `answer_tool` without the pin;
   - routes carry `version`.
-- [ ] `src/actuators/approval-responder.ts` (+ test): `channel route` → `plugin.send({sessionId, pid}, answer_tool…)`. Outcomes:
+- [x] `src/actuators/approval-responder.ts` (+ test): `channel route` → `plugin.send({sessionId, pid}, answer_tool…)`. Outcomes:
   - `ok`;
   - `not_holding` → `rescan()`, then `{kind:"gone", code:"not_holding"}`;
   - `busy` → `failed why busy`;
   - anything else → `failed why route_failed`;
   - a missing `toolUseId` → `failed no_channel`.
-- [ ] `src/domain/attention/domain.ts` (+ new `domain-restart.test.ts`, per Design Notes):
+- [x] `src/domain/attention/domain.ts` (+ new `domain-restart.test.ts`, per Design Notes):
   - reload, `reconcile(trigger, poll)`, `classify`, registry re-classification, `connectionClosed` → `classify`;
   - route outcomes (busy keeps `route`; other failures → sticky `routeFailed`, `channel none`, `attention.updated`; `gone`);
   - `suggestionId` on `route` → 400;
   - unit tests for every matrix row and per holder (`host`, `plugin` eligible and each ineligible reason, `none` terminal and background).
-- [ ] `src/reconcile.ts` (+ test), `src/main.ts`, `test/support/api.ts`: append the step; wire `plugin`, `routeOf`, `pluginAnswerFallback`; `boot()` stays before `reconciler.run("start")`.
-- [ ] `test/api/attention-route.test.ts` (new): criterion 5 through the API.
+- [x] `src/reconcile.ts` (+ test), `src/main.ts`, `test/support/api.ts`: append the step; wire `plugin`, `routeOf`, `pluginAnswerFallback`; `boot()` stays before `reconciler.run("start")`.
+- [x] `test/api/attention-route.test.ts` (new): criterion 5 through the API.
   - The setup is a fake registry entry with `argv1 …/claude-code-gui/0.39.2/backend/backend.mjs`, a fake route listing `answer_tool`, and a matched hook request whose connection the fake shim closes.
   - Allow → exact body and token → `answered_in_hub`.
   - Each refusal reason (no capability, fallback off, version `0.40.0`) → `channel none`, `answerAt phpstorm`.
   - Route 404 / 409 / 500 → per the matrix.
   - Assert no route request carries anything but `capabilities` and `answer_tool`.
-- [ ] `test/attention-restart-host-e2e.test.ts` (new): criterion 3 and the host half of 8, with a spawned dev core, a session host and the fake CLI (`[[perm]]`).
+- [x] `test/attention-restart-host-e2e.test.ts` (new): criterion 3 and the host half of 8, with a spawned dev core, a session host and the fake CLI (`[[perm]]`).
   - Kill the core with `kill -9` and restart it on the same home and ports (`holdPorts`).
   - The same `att_` id is `open`, `channel host`.
   - Allow → the fake CLI's recorded `updatedInput` equals the original input, and the tool runs.
   - The fake CLI got no answer or message before the Allow.
-- [ ] `e2e/src/support/hook-settings.ts` (+ test): `holdSec?: number` overrides `PermissionRequest` `timeout` and `maxTimeSec`.
-- [ ] `e2e/src/restart-attention.e2e.test.ts` (new, gated real CLI, `sandbox/e2e/restart-a`): criteria 1, 2, 4, 7, 8 per Design Notes. Record timings in Implementation Notes. No leftover shims (counted before cleanup).
-- [ ] `packages/web/src/components/AttentionCard.tsx` (+ test): no suggestions on `channel route`.
-- [ ] `docs/decisions.md`: build-time calls:
+- [x] `e2e/src/support/hook-settings.ts` (+ test): `holdSec?: number` overrides `PermissionRequest` `timeout` and `maxTimeSec`.
+- [x] `e2e/src/restart-attention.e2e.test.ts` (new, gated real CLI, `sandbox/e2e/restart-a`): criteria 1, 2, 4, 7, 8 per Design Notes. Record timings in Implementation Notes. No leftover shims (counted before cleanup).
+- [x] `packages/web/src/components/AttentionCard.tsx` (+ test): no suggestions on `channel route`.
+- [x] `docs/decisions.md`: build-time calls:
   - `input_json` (migration 0011);
   - reload and the reconcile step (`resolvedBy reconcile` only when the poll succeeded);
   - pin by the `argv1` path;
@@ -214,14 +214,15 @@ Decided technically, no answer needed: route requests offer no session-scope sug
 
 ### 2026-12-03 — Review pass
 - verdicts: 7 findings — high 0, medium 3, low 4, false 0, maybe-false 0
+- all 7 findings fixed in commit `b0d52f5`; full verification re-run on the fixed code (see Auto Run Result).
 - findings:
-  - `[low]` `[patch]` Domain value-imports `answerToolVersionOk` from the Swttch adapter (arch spine dependency rule) — move the pin to a pure domain module; patched by the implementer (targeted tests 593 passed, full verification pending).
-  - `[medium]` `[patch]` `restart-attention.e2e` counts leftover shims but never asserts them; criteria 1+2 never wait for held shims to drain — assert 0 before cleanup, wait in 1+2; patched by the implementer (targeted tests 593 passed, full verification pending).
-  - `[low]` `[patch]` Route eligibility unit matrix misses "no `toolUseId`" — add the case; patched by the implementer (targeted tests 593 passed, full verification pending).
-  - `[medium]` `[patch]` Route 404 (`not_holding`) resolves with `resolvedBy: session_end` while the session lives — use `elsewhere` for that code; patched by the implementer (targeted tests 593 passed, full verification pending).
-  - `[low]` `[patch]` Stale comments still cite the removed boot sweep — reword; patched by the implementer (targeted tests 593 passed, full verification pending).
-  - `[low]` `[patch]` decisions.md says the `capabilities` reply has no version, but the adapter parses an optional one — reword; patched by the implementer (targeted tests 593 passed, full verification pending).
-  - `[medium]` `[patch]` Released requests are re-classified only on registry signals though `holder` changes on poll/hook signals, and send does not re-check holder — re-classify after every signal and re-check eligibility before a route send; patched by the implementer (targeted tests 593 passed, full verification pending).
+  - `[low]` `[patch]` Domain value-imports `answerToolVersionOk` from the Swttch adapter (arch spine dependency rule) — move the pin to a pure domain module; patched by the implementer (fixed in commit `b0d52f5`; full verification passed).
+  - `[medium]` `[patch]` `restart-attention.e2e` counts leftover shims but never asserts them; criteria 1+2 never wait for held shims to drain — assert 0 before cleanup, wait in 1+2; patched by the implementer (fixed in commit `b0d52f5`; full verification passed).
+  - `[low]` `[patch]` Route eligibility unit matrix misses "no `toolUseId`" — add the case; patched by the implementer (fixed in commit `b0d52f5`; full verification passed).
+  - `[medium]` `[patch]` Route 404 (`not_holding`) resolves with `resolvedBy: session_end` while the session lives — use `elsewhere` for that code; patched by the implementer (fixed in commit `b0d52f5`; full verification passed).
+  - `[low]` `[patch]` Stale comments still cite the removed boot sweep — reword; patched by the implementer (fixed in commit `b0d52f5`; full verification passed).
+  - `[low]` `[patch]` decisions.md says the `capabilities` reply has no version, but the adapter parses an optional one — reword; patched by the implementer (fixed in commit `b0d52f5`; full verification passed).
+  - `[medium]` `[patch]` Released requests are re-classified only on registry signals though `holder` changes on poll/hook signals, and send does not re-check holder — re-classify after every signal and re-check eligibility before a route send; patched by the implementer (fixed in commit `b0d52f5`; full verification passed).
 
 ## Design Notes
 
@@ -259,7 +260,11 @@ Decided technically, no answer needed: route requests offer no session-scope sug
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-- Halted after planning (ticket `plan_checkpoint: true`): no code written. Branch `epic-attention-and-approvals-s4`, base `epic-session-roster` `a0bf5ac`.
-- Approved 2026-12-03 with D1 (b) (`pluginAnswerFallback` off by default); implementation resumed after merging `epic-session-roster` `ed1a856`.
+- Branch `epic-attention-and-approvals-s4`, review fixes in `b0d52f5`; stray tracked `e2e/src/held-hook.e2e.test.ts-E` removed.
+- `npm ci`, `npm run build` (csp:scan clean), `npm run typecheck`, `npx biome check .` (451 files, no fixes), `npm run contract:check` (schema unchanged): all pass.
+- `npm test`: 150 files passed, 19 skipped (169); 1603 tests passed, 54 skipped (1657). No flakes.
+- `npm run e2e`: 25 passed, 0 failed, 0 not run (124 s).
+- `AGENT_HUB_E2E=1 npx vitest run e2e --no-file-parallelism`: 32 files passed, 88 tests passed (711 s). No flakes.
+- Open: the real Swttch `answer_tool` check (`pluginAnswerFallback` on, after `launchctl kickstart -k`) is manual acceptance for story 3.6, not ticked here.
