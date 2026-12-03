@@ -94,7 +94,7 @@ Review (quick, one Opus pass): 5 findings; 4 fixed, 1 rejected.
 | 2 | A late `UserPromptSubmit`/`PreToolUse` from a stopped prompt could flip the wire back to working | Fixed: `lastStoppedPromptId` drops late hooks of the stopped `prompt_id` (test added) |
 | 3 | The overlay was not covered for HL4 and X1 (writer gone) | Fixed: tests assert the overlay drops on both |
 | 4 | A poll row alone that moved the writer state may not emit `session.updated` | Fixed: test added, behaviour confirmed |
-| 5 | Out-of-scope refactor of the roster state model | Rejected: outside this bug fix; the overlay keeps the stored record untouched |
+| 5 | Writer state goes stale when the host stops holding a live session | Rejected (false): `held` is only ever set false in `newHostView`, which also drops the writer overlay |
 
 ## Auto Run Result
 
