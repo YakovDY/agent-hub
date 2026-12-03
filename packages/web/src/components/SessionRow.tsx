@@ -120,6 +120,7 @@ export function SessionRow({
   onRemove,
   selected = false,
   subagents = [],
+  onAskStatus,
 }: {
   session: Session;
   color: string;
@@ -129,6 +130,8 @@ export function SessionRow({
   selected?: boolean;
   /** The session's tracked subagents (the roster's `subagents`, already filtered). */
   subagents?: readonly SubagentSummary[];
+  /** "Ask for status" of a silent or flagged subagent (E04 AD-66). */
+  onAskStatus?: (subagent: SubagentSummary) => Promise<void>;
 }) {
   const { activity } = session;
   const kind = activity.kind.replace("_", " ");
@@ -245,7 +248,12 @@ export function SessionRow({
       <span className="origin" role="img" title={glyph.label} aria-label={glyph.label}>
         {glyph.glyph}
       </span>
-      <SubagentTree sessionId={session.sessionId} subagents={subagents} now={now} />
+      <SubagentTree
+        sessionId={session.sessionId}
+        subagents={subagents}
+        now={now}
+        {...(onAskStatus ? { onAsk: onAskStatus } : {})}
+      />
     </li>
   );
 }

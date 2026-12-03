@@ -56,6 +56,7 @@ if (spec.model === "never-ready") {
   let skipAcks = 0;
   let requestSeq = 0;
   const answersPath = join(spec.hostsDir, `${spec.sessionId}.answers.jsonl`);
+  const messagesPath = join(spec.logDir, `fake-${spec.sessionId}.messages.jsonl`);
   const now = () => new Date().toISOString();
   const send = (frame) => core?.write(`${JSON.stringify(frame)}\n`);
   const setState = (next, waitingFor = null) => {
@@ -206,6 +207,8 @@ if (spec.model === "never-ready") {
         if (frame.t === "ping") send({ t: "pong" });
         if (frame.t === "message") {
           const text = frame.text;
+          // Every message is appended to `<logDir>/fake-<sessionId>.messages.jsonl` (E04 story 3).
+          appendFileSync(messagesPath, `${JSON.stringify({ text })}\n`);
           if (text.includes("[[noack]]")) continue;
           if (text.includes("[[busy]]")) {
             ack(frame.id, false, "not_accepting");

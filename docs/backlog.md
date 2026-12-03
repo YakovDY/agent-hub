@@ -11,7 +11,9 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-5 | Readable session titles | E01 roster titles (AD-25 title precedence), E02 history | With FB-1 (one UI polish pass) |
 | FB-6 | Hide HTML comments in rendered Markdown | E02 renderer (AD-48), artifact Markdown view | With FB-4 |
 | FB-7 | A session answered in two places forks and PhpStorm stops showing it | E02 session host / plugin route (AD-37…AD-40); researched in `spikes/fb7-probe` | Manual PhpStorm check, then the story "Session host announces itself to Swttch" after the user approves |
-| FB-9 | Subagent status shown only for the selected session | E04 sidebar (story 4.1 web) | With E04 story 4.3 |
+| FB-7 | A session answered in two places forks and PhpStorm stops showing it | E02 session host / plugin route (AD-37…AD-40), research first | Research spike now; build after the user reviews its result |
+| FB-8 | Missed state update: PhpStorm reply leaves the session `idle` in the hub | E01 roster (hooks H1–H17, poll) — a bug | Fix first, before the next stories merge |
+| FB-9 | Subagent status shown only for the selected session | E04 sidebar (story 4.1 web) | Done in E04 story 4.3 (pending acceptance) |
 | FB-10 | Menu-bar status icon (idea from pixel-office) | New desktop surface outside the PWA | After the MVP |
 | FB-11 | Author → reviewer pairing between sessions, diff only (idea from pixel-office) | New capability; never passes transcripts between sessions (AGENTS.md) | After the MVP |
 | FB-12 | Tool → character-state mapping for the meadow (idea from pixel-office) | E05 Meadow view | When E05 is planned |

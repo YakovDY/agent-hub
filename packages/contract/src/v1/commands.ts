@@ -44,6 +44,7 @@ export const CommandNames = {
   sessionsStop: "sessions.stop",
   sessionsContinue: "sessions.continue",
   attentionAnswer: "attention.answer",
+  subagentsAskStatus: "subagents.askStatus",
 } as const;
 export type CommandName = (typeof CommandNames)[keyof typeof CommandNames];
 
@@ -200,3 +201,18 @@ export const SessionsContinueAccepted = CommandAccepted(
   z.object({ sessionId: z.string(), session: Session }),
 );
 export type SessionsContinueAccepted = z.infer<typeof SessionsContinueAccepted>;
+
+/**
+ * `subagents.askStatus` (E04 AD-66): sends the fixed watchdog text to the parent session of a
+ * silent or flagged background subagent. Accepted result as `sessions.sendMessage`. Rejections:
+ * `subagent_not_found` 404, `session_not_live` and `channel_busy` 409, `ask_not_possible` 422
+ * (`details.reason` an `AskReason`, with `no_message_channel` also `details.steerReason`),
+ * `channel_failed` 502.
+ */
+export const SubagentsAskStatus = CommandBase.extend({
+  sessionId: z.string(),
+  agentId: z.string(),
+});
+export type SubagentsAskStatus = z.infer<typeof SubagentsAskStatus>;
+export const SubagentsAskStatusAccepted = CommandAccepted(SendResult);
+export type SubagentsAskStatusAccepted = z.infer<typeof SubagentsAskStatusAccepted>;

@@ -22,7 +22,8 @@ export const MATCH_WINDOW_MS = 60_000;
 /** The answer kinds the weekly read always lists, in order (E03 adds approval, question). */
 export const ANSWER_KINDS = ["message", "interrupt", "launch", "continue"] as const;
 
-export type HubMessageKind = "message" | "launch" | "continue";
+/** `watchdog` (E04 AD-66) is the hub's own status ask: a `hub_messages` row, never an `answer.*` metric. */
+export type HubMessageKind = "message" | "launch" | "continue" | "watchdog";
 export type AnswerChannel = "host" | "plugin";
 
 /** One hub send in flight or recently committed; opaque to callers. */
@@ -118,6 +119,8 @@ export class AnswerLedger {
           details.at,
           entry.matchedAt,
         );
+      // OKR-1 counts the user's answers only: the watchdog's ask is not one.
+      if (details.kind === "watchdog") return;
       this.metric(
         details.kind,
         "hub",

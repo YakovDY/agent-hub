@@ -17,6 +17,7 @@ import type { FastifyInstance } from "fastify";
 import { ulid } from "ulid";
 import { ApprovalResponder } from "./actuators/approval-responder.ts";
 import { Launcher } from "./actuators/launcher.ts";
+import { MessageSender } from "./actuators/message-sender.ts";
 import { AgentsPoller, runAgentsJson } from "./adapters/agents-poller/poller.ts";
 import { HookCensus } from "./adapters/hook-ingress/census.ts";
 import { boundPort, startHookIngress } from "./adapters/hook-ingress/ingress.ts";
@@ -298,6 +299,7 @@ async function boot(): Promise<Running> {
   // The attention domain is created later: a late-bound read of its open requests that carry an
   // `agentId` pauses that subagent's silence clock (AD-64).
   let attentionRef: AttentionDomain | null = null;
+  let messageSender: MessageSender | null = null;
   const watchdog = new WatchdogDomain({
     db,
     bus,
@@ -310,8 +312,17 @@ async function boot(): Promise<Running> {
       flagMs: config.watchdogFlagMs,
       longRunningMs: config.watchdogLongRunningMs,
       cpuLifeMs: config.watchdogCpuLifeMs,
+      autoAsk: config.watchdogAutoAsk,
+      askMs: config.watchdogAskMs,
+      askDailyCap: config.watchdogAskDailyCap,
     },
     silence: metrics.silence,
+    asks: metrics.asks,
+    // Late-bound: the sender needs the host links and the plugin registry, created below.
+    send: (sessionId, text) =>
+      messageSender
+        ? messageSender.send({ sessionId, text, origin: "watchdog" })
+        : Promise.reject(new Error("message sender not ready")),
     cliPid: (sessionId) => roster.cliPid(sessionId),
     openAgentWaits: () => {
       const waits = new Set<string>();
@@ -609,6 +620,8 @@ async function boot(): Promise<Running> {
     epoch,
     remoteOrigin: config.remoteOrigin,
   };
+  const sender = new MessageSender({ roster, links, plugin: registry, answers: metrics.answers });
+  messageSender = sender;
   let apiPort = config.apiPort;
   let api: FastifyInstance;
   try {
@@ -635,7 +648,7 @@ async function boot(): Promise<Running> {
       conversation,
       conversationHub: hub,
       metrics,
-      steer: { launcher, links, plugin: registry },
+      steer: { launcher, links, plugin: registry, sender },
       attention,
       watchdog,
       artifacts,
