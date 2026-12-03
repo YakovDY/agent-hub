@@ -1,0 +1,12 @@
+{
+  "Version": "1.80.0",
+  "BackendState": "Running",
+  "Self": { "ID": "n1", "HostName": "desk", "DNSName": "desk.tail1234.ts.net.", "Online": true },
+  "Peer": {
+    "nodekey:aa": {
+      "HostName": "peer-secret-host",
+      "DNSName": "peer-secret-host.tail1234.ts.net.",
+      "TailscaleIPs": ["100.64.0.9"]
+    }
+  }
+}
