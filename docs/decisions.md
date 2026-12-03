@@ -2,6 +2,15 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-03 — User decisions after the overnight run; E02 accepted
+
+- E02 manual acceptance (story 2.7) passed on 2026-12-03, with findings recorded as FB-6…FB-9 in [backlog.md](backlog.md).
+- Plans approved with the recommendations: E03 3.2 (D1 the user re-runs `agent-hub install`; D2 if the terminal probe fails, hold only PhpStorm and background sessions), E04 4.3 (automatic status ask off by default, manual "Ask for status", the ask text as planned, 6 min and 20 per day when on), E06 6.1 (split into 6.1a origin/guard/pairing/headers and 6.1b tunnel setup and doctor; `trustForwardedHost` on by default until 6.4; `set-origin` needs a core restart).
+- E04: thresholds stay 6/9/60 min for the first week; the watchdog watches subagents only; tools working outside the Mac's process tree may be flagged and are cleared with "Not stuck" (OQ-E04-1, OQ-4, OQ-E04-2 settled).
+- E06: machine name `desk` and the random tailnet name kept; Tailscale Standalone app on the Mac; Web Push on the Mac too, off until enabled; Funnel denied for the whole tailnet in the ACL; Tailscale, not self-hosted WireGuard (OQ-E06-1…5 settled).
+- A session continued from history starts in its recorded working directory inside the project (AGENTS.md amended).
+- Ideas from pixel-office go to the backlog as FB-10…FB-12.
+
 ## 2026-12-03 — E06 architecture review: host guard, pairing and push endpoints tightened
 
 Refines the 2026-12-02 E06 entry (details in the arch-epic's Review notes): `X-Forwarded-Host` is checked before the loopback match (must equal a remote `Host`, or name the remote host on a loopback `Host`), every request carrying `Origin` must name the effective origin, pairing codes are redeemable only on their target origin, push endpoints are limited to the browser push services (`pushEndpointHosts`), and `/api/` responses are `no-store` while the artifact route keeps its sandbox CSP. Reason: the first host-guard order served a rewritten `Host` as local, and the remote path widened who can reach the unauthenticated routes.
@@ -66,7 +75,7 @@ The user's weekly limits are shared with paid work. Planning, analysis, review a
 - **Viewer metadata through the session's list.** There is no single-artifact metadata route (the contract has none): the panel links to `/artifacts/:artifactId?session=<sessionId>`, and the viewer reads title, note, path and state from that session's list; the content route's `X-Agent-Hub-Changed: 1` marks it changed. Content is fetched with the Bearer token into a `Blob` and shown from an object URL (images, PDF in `<iframe sandbox="">`, Download); no token ever travels in a URL. Tool-call file paths open through `/sessions/:sessionId/file?path=` in the same viewer.
 - **Installer.** `claude mcp get agent-hub` runs once, in preflight (with `ctx.env`): a nonzero exit is "absent", output naming `<repo>/packages/mcp-share/dist/main.js` is "ours", anything else fails the `mcpServer` check before any change; a missing build fails `mcpShare`. The allow rule rides in the hook block's backed-up atomic write. `claude mcp add` runs after the settings and manifest are written; a failure exits 1 at step "MCP server" with the settings already changed (a re-run picks up from there). Uninstall runs `claude mcp remove --scope user agent-hub` with the manifest's `claudeBin` only when `mcpServerAdded`; a failure is printed and uninstall goes on. Without a manifest (or with one from before this story) nothing says install added the allow rule or the server, so both stay.
 - **Dev share server.** `devMcpServers` (config) reaches the host spec only from a dev core (`AGENT_HUB_DEV=1`); the e2e passes the share server's source with `--conditions=development`. A production core never hands MCP servers to hosts.
-- **Test ports.** With `AGENT_HUB_TEST_PORT_OFFSETS` set, installer tests (`freeInstallOffset`) take the top fifth of that range and other spawned-core tests (`freeOffset`) the rest, so installer tests stay inside the worktree's range without racing the other cores for the same offsets.
+- **Test ports (2026-12-03).** Spawned and dev cores in tests (core `freeOffset`, installer `freeInstallOffset`, e2e `startDevCore`) claim a port pair through exclusive claim files (`<tmpdir>/agent-hub-test-ports/<port>.claim`, owner pid, stale when dead), shared by every test process and worktree, so two runs never pick the same ports. Offsets 2–1349 keep both ports in 47802–49150, below the OS ephemeral range (an OS-assigned `:0` pick collided with ephemeral client sockets under load and was dropped). `AGENT_HUB_TEST_PORT_OFFSETS` is removed; the core and the production defaults 47800/47801 are unchanged.
 - **Allow-rule ownership on re-install.** `allowRuleAdded` stays true while our hook block and the rule are still in place, even when the settings were edited since our last write, so uninstall still removes the rule install added.
 
 ## 2026-12-02 — Continue a session from history: build-time calls (E02 story 4)
@@ -221,7 +230,7 @@ The SDK's `summary` can fall back to a prompt, so a history title may contain se
 - **Health precedence:** `disabled` (config; the dir is never read or watched) > `absent` (dir missing, or no `*.json`) > `failing` (a dir read error other than ENOENT, a file invalid on two scans in a row, an admitted entry without `control`, or the last `capabilities` call of a current backend failed) > `ok`. One bad read is ignored because the plugin writes entries non-atomically. With no registered project the dir is not read and health stays as it was.
 - **Scans:** on start, every 3 s, and ~100 ms after a file event (the watch starts once the dir exists). The periodic rescan bounds a missed file event to 3 s, inside the 5 s holder target.
 - **Process-tree CPU** (for E04) is one `ps -A -o pid=,ppid=,time=` after each 10 s probe tick, summed over each live session's PID and its descendants, kept only in the probe's memory (`treeCpuMs(pid)`). A `ps` failure keeps the previous sample.
-- **Tests never read the real registry:** spawned and dev cores in tests point `swttch.registryDir` at a temp dir, and `AGENT_HUB_TEST_PORT_OFFSETS="<min>-<max>"` keeps parallel runs to disjoint port ranges.
+- **Tests never read the real registry:** spawned and dev cores in tests point `swttch.registryDir` at a temp dir, and test ports come from the OS (no fixed ranges; see "Test ports").
 
 ## 2026-12-01 — Installer: build-time calls (E01 story 6)
 
@@ -479,3 +488,7 @@ Code, comments, commits and documents in English; conversation with the user in 
 ## 2026-12-01 — Global machine changes are allowed
 
 Agents may install global tools and change `~/.claude/` settings, hooks and MCP config without asking first.
+
+## 2026-12-03 — Subagent permission pause also ends when the roster leaves the prompt
+
+Amends E04 AD-64: besides the subagent's own end hooks and the E03 resolution, a roster record leaving `waiting`/`permission_prompt` ends every subagent pause of that session, because approvals in a terminal or PhpStorm send no hook.

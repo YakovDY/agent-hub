@@ -78,6 +78,19 @@ describe("retention job", () => {
     // A resolved row that still holds its text (a write that failed to null it) and an open one.
     attention.run("att_left", "answered_in_hub", NOW - DAY, '{"inputText":"touch x"}');
     attention.run("att_open", "open", NOW - HOUR, '{"inputText":"touch y"}');
+    // Subagent rows of not-live sessions go 30 days after their last sign; live sessions keep theirs.
+    const subagent = db.prepare(
+      "INSERT INTO subagents (session_id, agent_id, project_id, agent_type, shape, state, started_at, last_sign_at) VALUES (?, ?, 'prj_1', 'general-purpose', 'foreground', 'finished', 0, ?)",
+    );
+    subagent.run("s_recent", "a_old", NOW - 31 * DAY);
+    subagent.run("s_recent", "a_new", NOW - 29 * DAY);
+    subagent.run("s_old_live", "a_live_old", NOW - 31 * DAY);
+    // Watchdog log rows go after 400 days.
+    const wd = db.prepare(
+      "INSERT INTO watchdog_events (id, session_id, agent_id, at, kind) VALUES (?, 's_recent', 'a1', ?, 'tracked')",
+    );
+    wd.run("wdg_old", NOW - 401 * DAY);
+    wd.run("wdg_new", NOW - 399 * DAY);
     // Ended host rows past 90 days go; newer ended rows and open rows stay (criterion 10).
     const host = db.prepare(
       "INSERT INTO hosts (session_id, host_pid, socket_path, origin, started_at, ended_at, exit_reason) VALUES (?, 1, '/h.sock', 'launch', 0, ?, ?)",
@@ -109,6 +122,8 @@ describe("retention job", () => {
       freshness_hourly: 1,
       metric_events: 1,
       attention_requests: 1,
+      subagents: 1,
+      watchdog_events: 1,
       hosts: 1,
       hub_messages: 1,
       sessions: 1,
@@ -118,9 +133,14 @@ describe("retention job", () => {
       { id: "att_left", detail_json: null },
       { id: "att_open", detail_json: '{"inputText":"touch y"}' },
     ]);
+    expect(db.prepare("SELECT id FROM watchdog_events").all()).toEqual([{ id: "wdg_new" }]);
     expect(db.prepare("SELECT session_id FROM hosts ORDER BY session_id").all()).toEqual([
       { session_id: "s_old_live" },
       { session_id: "s_recent" },
+    ]);
+    expect(db.prepare("SELECT agent_id FROM subagents ORDER BY agent_id").all()).toEqual([
+      { agent_id: "a_live_old" },
+      { agent_id: "a_new" },
     ]);
     expect(db.prepare("SELECT id FROM hub_messages").all()).toEqual([{ id: "msg_new" }]);
     expect(count(db, "commands")).toBe(1);
@@ -170,6 +190,8 @@ describe("retention job", () => {
       "hub-pre-0005.db",
       "hub-pre-0006.db",
       "hub-pre-0007.db",
+      "hub-pre-0008.db",
+      "hub-pre-0009.db",
     ]);
     expect(statSync(join(backupDir, "hub-2026-12-20.db")).size).toBeGreaterThan(0);
 

@@ -1,0 +1,410 @@
+{
+  "claudeVersion": "2.1.334",
+  "recordedWith": "spikes/e04-probe (hooks.jsonl key names, Claude Code 2.1.334, haiku; values redacted)",
+  "sequences": [
+    {
+      "sessionId": "5b0f6f6e-0000-4000-8000-000000000001",
+      "cwd": "$SANDBOX/e2e/record",
+      "hooks": [
+        {
+          "offsetMs": 0,
+          "payload": {
+            "cwd": "$SANDBOX/e2e/record",
+            "hook_event_name": "SessionStart",
+            "session_id": "5b0f6f6e-0000-4000-8000-000000000001",
+            "source": "<redacted>",
+            "transcript_path": "<redacted>"
+          }
+        },
+        {
+          "offsetMs": 426,
+          "payload": {
+            "cwd": "$SANDBOX/e2e/record",
+            "hook_event_name": "UserPromptSubmit",
+            "permission_mode": "<redacted>",
+            "prompt": "<redacted>",
+            "prompt_id": "prompt-redacted",
+            "session_id": "5b0f6f6e-0000-4000-8000-000000000001",
+            "transcript_path": "<redacted>"
+          }
+        },
+        {
+          "offsetMs": 1974,
+          "payload": {
+            "cwd": "$SANDBOX/e2e/record",
+            "effort": "<redacted>",
+            "hook_event_name": "PreToolUse",
+            "permission_mode": "<redacted>",
+            "prompt_id": "prompt-redacted",
+            "session_id": "5b0f6f6e-0000-4000-8000-000000000001",
+            "tool_input": "<redacted>",
+            "tool_name": "Agent",
+            "tool_use_id": "toolu_redacted",
+            "transcript_path": "<redacted>"
+          }
+        },
+        {
+          "offsetMs": 2009,
+          "payload": {
+            "agent_id": "agent-redacted",
+            "agent_type": "general-purpose",
+            "cwd": "$SANDBOX/e2e/record",
+            "hook_event_name": "SubagentStart",
+            "prompt_id": "prompt-redacted",
+            "session_id": "5b0f6f6e-0000-4000-8000-000000000001",
+            "transcript_path": "<redacted>"
+          }
+        },
+        {
+          "offsetMs": 3063,
+          "payload": {
+            "agent_id": "agent-redacted",
+            "agent_type": "general-purpose",
+            "cwd": "$SANDBOX/e2e/record",
+            "effort": "<redacted>",
+            "hook_event_name": "PreToolUse",
+            "permission_mode": "<redacted>",
+            "prompt_id": "prompt-redacted",
+            "session_id": "5b0f6f6e-0000-4000-8000-000000000001",
+            "tool_input": "<redacted>",
+            "tool_name": "Bash",
+            "tool_use_id": "toolu_redacted",
+            "transcript_path": "<redacted>"
+          }
+        },
+        {
+          "offsetMs": 73849,
+          "payload": {
+            "agent_id": "agent-redacted",
+            "agent_type": "general-purpose",
+            "cwd": "$SANDBOX/e2e/record",
+            "duration_ms": "<redacted>",
+            "effort": "<redacted>",
+            "hook_event_name": "PostToolUse",
+            "permission_mode": "<redacted>",
+            "prompt_id": "prompt-redacted",
+            "session_id": "5b0f6f6e-0000-4000-8000-000000000001",
+            "tool_input": "<redacted>",
+            "tool_name": "Bash",
+            "tool_response": "<redacted>",
+            "tool_use_id": "toolu_redacted",
+            "transcript_path": "<redacted>"
+          }
+        },
+        {
+          "offsetMs": 74505,
+          "payload": {
+            "agent_id": "agent-redacted",
+            "agent_transcript_path": "<redacted>",
+            "agent_type": "general-purpose",
+            "background_tasks": [],
+            "cwd": "$SANDBOX/e2e/record",
+            "effort": "<redacted>",
+            "hook_event_name": "SubagentStop",
+            "last_assistant_message": "<redacted>",
+            "permission_mode": "<redacted>",
+            "prompt_id": "prompt-redacted",
+            "session_crons": "<redacted>",
+            "session_id": "5b0f6f6e-0000-4000-8000-000000000001",
+            "stop_hook_active": "<redacted>",
+            "transcript_path": "<redacted>"
+          }
+        },
+        {
+          "offsetMs": 74557,
+          "payload": {
+            "cwd": "$SANDBOX/e2e/record",
+            "duration_ms": "<redacted>",
+            "effort": "<redacted>",
+            "hook_event_name": "PostToolUse",
+            "permission_mode": "<redacted>",
+            "prompt_id": "prompt-redacted",
+            "session_id": "5b0f6f6e-0000-4000-8000-000000000001",
+            "tool_input": "<redacted>",
+            "tool_name": "Agent",
+            "tool_response": "<redacted>",
+            "tool_use_id": "toolu_redacted",
+            "transcript_path": "<redacted>"
+          }
+        },
+        {
+          "offsetMs": 74563,
+          "payload": {
+            "cwd": "$SANDBOX/e2e/record",
+            "hook_event_name": "UserPromptSubmit",
+            "permission_mode": "<redacted>",
+            "prompt": "<redacted>",
+            "prompt_id": "prompt-redacted",
+            "session_id": "5b0f6f6e-0000-4000-8000-000000000001",
+            "transcript_path": "<redacted>"
+          }
+        },
+        {
+          "offsetMs": 75957,
+          "payload": {
+            "background_tasks": [],
+            "cwd": "$SANDBOX/e2e/record",
+            "effort": "<redacted>",
+            "hook_event_name": "Stop",
+            "last_assistant_message": "<redacted>",
+            "permission_mode": "<redacted>",
+            "prompt_id": "prompt-redacted",
+            "session_crons": "<redacted>",
+            "session_id": "5b0f6f6e-0000-4000-8000-000000000001",
+            "stop_hook_active": "<redacted>",
+            "transcript_path": "<redacted>"
+          }
+        },
+        {
+          "offsetMs": 86355,
+          "payload": {
+            "cwd": "$SANDBOX/e2e/record",
+            "hook_event_name": "SessionEnd",
+            "prompt_id": "prompt-redacted",
+            "reason": "<redacted>",
+            "session_id": "5b0f6f6e-0000-4000-8000-000000000001",
+            "transcript_path": "<redacted>"
+          }
+        }
+      ]
+    },
+    {
+      "sessionId": "5b0f6f6e-0000-4000-8000-000000000002",
+      "cwd": "$SANDBOX/e2e/record",
+      "hooks": [
+        {
+          "offsetMs": 0,
+          "payload": {
+            "cwd": "$SANDBOX/e2e/record",
+            "hook_event_name": "SessionStart",
+            "session_id": "5b0f6f6e-0000-4000-8000-000000000002",
+            "source": "<redacted>",
+            "transcript_path": "<redacted>"
+          }
+        },
+        {
+          "offsetMs": 109,
+          "payload": {
+            "cwd": "$SANDBOX/e2e/record",
+            "hook_event_name": "UserPromptSubmit",
+            "permission_mode": "<redacted>",
+            "prompt": "<redacted>",
+            "prompt_id": "prompt-redacted",
+            "session_id": "5b0f6f6e-0000-4000-8000-000000000002",
+            "transcript_path": "<redacted>"
+          }
+        },
+        {
+          "offsetMs": 1761,
+          "payload": {
+            "cwd": "$SANDBOX/e2e/record",
+            "effort": "<redacted>",
+            "hook_event_name": "PreToolUse",
+            "permission_mode": "<redacted>",
+            "prompt_id": "prompt-redacted",
+            "session_id": "5b0f6f6e-0000-4000-8000-000000000002",
+            "tool_input": "<redacted>",
+            "tool_name": "Agent",
+            "tool_use_id": "toolu_redacted",
+            "transcript_path": "<redacted>"
+          }
+        },
+        {
+          "offsetMs": 1813,
+          "payload": {
+            "agent_id": "agent-redacted",
+            "agent_type": "general-purpose",
+            "cwd": "$SANDBOX/e2e/record",
+            "hook_event_name": "SubagentStart",
+            "prompt_id": "prompt-redacted",
+            "session_id": "5b0f6f6e-0000-4000-8000-000000000002",
+            "transcript_path": "<redacted>"
+          }
+        },
+        {
+          "offsetMs": 1841,
+          "payload": {
+            "cwd": "$SANDBOX/e2e/record",
+            "duration_ms": "<redacted>",
+            "effort": "<redacted>",
+            "hook_event_name": "PostToolUse",
+            "permission_mode": "<redacted>",
+            "prompt_id": "prompt-redacted",
+            "session_id": "5b0f6f6e-0000-4000-8000-000000000002",
+            "tool_input": "<redacted>",
+            "tool_name": "Agent",
+            "tool_response": "<redacted>",
+            "tool_use_id": "toolu_redacted",
+            "transcript_path": "<redacted>"
+          }
+        },
+        {
+          "offsetMs": 2525,
+          "payload": {
+            "background_tasks": [
+              {
+                "id": "agent-redacted",
+                "type": "subagent",
+                "status": "running",
+                "description": "<redacted>"
+              }
+            ],
+            "cwd": "$SANDBOX/e2e/record",
+            "effort": "<redacted>",
+            "hook_event_name": "Stop",
+            "last_assistant_message": "<redacted>",
+            "permission_mode": "<redacted>",
+            "prompt_id": "prompt-redacted",
+            "session_crons": "<redacted>",
+            "session_id": "5b0f6f6e-0000-4000-8000-000000000002",
+            "stop_hook_active": "<redacted>",
+            "transcript_path": "<redacted>"
+          }
+        },
+        {
+          "offsetMs": 2940,
+          "payload": {
+            "agent_id": "agent-redacted",
+            "agent_type": "general-purpose",
+            "cwd": "$SANDBOX/e2e/record",
+            "effort": "<redacted>",
+            "hook_event_name": "PreToolUse",
+            "permission_mode": "<redacted>",
+            "prompt_id": "prompt-redacted",
+            "session_id": "5b0f6f6e-0000-4000-8000-000000000002",
+            "tool_input": "<redacted>",
+            "tool_name": "Bash",
+            "tool_use_id": "toolu_redacted",
+            "transcript_path": "<redacted>"
+          }
+        },
+        {
+          "offsetMs": 22225,
+          "payload": {
+            "cwd": "$SANDBOX/e2e/record",
+            "hook_event_name": "UserPromptSubmit",
+            "permission_mode": "<redacted>",
+            "prompt": "<redacted>",
+            "prompt_id": "prompt-redacted",
+            "session_id": "5b0f6f6e-0000-4000-8000-000000000002",
+            "transcript_path": "<redacted>"
+          }
+        },
+        {
+          "offsetMs": 23494,
+          "payload": {
+            "background_tasks": [
+              {
+                "id": "agent-redacted",
+                "type": "subagent",
+                "status": "running",
+                "description": "<redacted>"
+              }
+            ],
+            "cwd": "$SANDBOX/e2e/record",
+            "effort": "<redacted>",
+            "hook_event_name": "Stop",
+            "last_assistant_message": "<redacted>",
+            "permission_mode": "<redacted>",
+            "prompt_id": "prompt-redacted",
+            "session_crons": "<redacted>",
+            "session_id": "5b0f6f6e-0000-4000-8000-000000000002",
+            "stop_hook_active": "<redacted>",
+            "transcript_path": "<redacted>"
+          }
+        },
+        {
+          "offsetMs": 73639,
+          "payload": {
+            "agent_id": "agent-redacted",
+            "agent_type": "general-purpose",
+            "cwd": "$SANDBOX/e2e/record",
+            "duration_ms": "<redacted>",
+            "effort": "<redacted>",
+            "hook_event_name": "PostToolUse",
+            "permission_mode": "<redacted>",
+            "prompt_id": "prompt-redacted",
+            "session_id": "5b0f6f6e-0000-4000-8000-000000000002",
+            "tool_input": "<redacted>",
+            "tool_name": "Bash",
+            "tool_response": "<redacted>",
+            "tool_use_id": "toolu_redacted",
+            "transcript_path": "<redacted>"
+          }
+        },
+        {
+          "offsetMs": 74293,
+          "payload": {
+            "agent_id": "agent-redacted",
+            "agent_transcript_path": "<redacted>",
+            "agent_type": "general-purpose",
+            "background_tasks": [
+              {
+                "id": "agent-redacted",
+                "type": "subagent",
+                "status": "running",
+                "description": "<redacted>"
+              }
+            ],
+            "cwd": "$SANDBOX/e2e/record",
+            "effort": "<redacted>",
+            "hook_event_name": "SubagentStop",
+            "last_assistant_message": "<redacted>",
+            "permission_mode": "<redacted>",
+            "prompt_id": "prompt-redacted",
+            "session_crons": "<redacted>",
+            "session_id": "5b0f6f6e-0000-4000-8000-000000000002",
+            "stop_hook_active": "<redacted>",
+            "transcript_path": "<redacted>"
+          }
+        },
+        {
+          "offsetMs": 74385,
+          "payload": {
+            "cwd": "$SANDBOX/e2e/record",
+            "hook_event_name": "UserPromptSubmit",
+            "permission_mode": "<redacted>",
+            "prompt": "<redacted>",
+            "prompt_id": "prompt-redacted",
+            "session_id": "5b0f6f6e-0000-4000-8000-000000000002",
+            "transcript_path": "<redacted>"
+          }
+        },
+        {
+          "offsetMs": 75210,
+          "payload": {
+            "background_tasks": [
+              {
+                "id": "agent-redacted",
+                "type": "subagent",
+                "status": "running",
+                "description": "<redacted>"
+              }
+            ],
+            "cwd": "$SANDBOX/e2e/record",
+            "effort": "<redacted>",
+            "hook_event_name": "Stop",
+            "last_assistant_message": "<redacted>",
+            "permission_mode": "<redacted>",
+            "prompt_id": "prompt-redacted",
+            "session_crons": "<redacted>",
+            "session_id": "5b0f6f6e-0000-4000-8000-000000000002",
+            "stop_hook_active": "<redacted>",
+            "transcript_path": "<redacted>"
+          }
+        },
+        {
+          "offsetMs": 85395,
+          "payload": {
+            "cwd": "$SANDBOX/e2e/record",
+            "hook_event_name": "SessionEnd",
+            "prompt_id": "prompt-redacted",
+            "reason": "<redacted>",
+            "session_id": "5b0f6f6e-0000-4000-8000-000000000002",
+            "transcript_path": "<redacted>"
+          }
+        }
+      ]
+    }
+  ]
+}

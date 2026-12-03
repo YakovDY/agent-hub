@@ -42,6 +42,7 @@ describe("buildCensus", () => {
         health: "ok",
         backends: [{ actions: ["interrupt", "send_message"], version: null }],
       },
+      subagentMetaKeys: [],
       history: { status: "ok", keys: ["lastModified", "sessionId", "summary"] },
     });
     const text = JSON.stringify(census);

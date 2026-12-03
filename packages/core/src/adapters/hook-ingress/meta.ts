@@ -5,7 +5,7 @@
  * store or an event. Values are kept only when they are strings of bounded length.
  */
 
-/** The E01 events of `packages/hook-shim/events.json`; a core test keeps the two equal. */
+/** The events (E01, E04) of `packages/hook-shim/events.json`; a core test keeps the two equal. */
 export const HOOK_EVENTS = [
   "SessionStart",
   "SessionEnd",
@@ -18,6 +18,8 @@ export const HOOK_EVENTS = [
   "Notification",
   "Stop",
   "StopFailure",
+  "SubagentStart",
+  "SubagentStop",
 ] as const;
 
 export type HookEventName = (typeof HOOK_EVENTS)[number];
@@ -117,6 +119,85 @@ export function shareFieldsOf(body: Record<string, unknown>): ShareFields | null
     if (typeof note !== "string" || note.length > SHARE_FIELD_LIMITS.note) return null;
   }
   return { toolUseId, path, title, note: typeof note === "string" ? note : null };
+}
+
+/** One `background_tasks` entry of a `Stop`/`SubagentStop` (AD-70): id and status, no description. */
+export interface BackgroundTaskRef {
+  id: string;
+  status: string;
+}
+
+/** What the E04 extractors keep of a payload (AD-70); every key is optional. */
+export interface SubagentFields {
+  /** `PreToolUse` of `Agent`/`Task`: `tool_input.run_in_background`; null when absent. */
+  runInBackground?: boolean | null;
+  /** `Stop`/`SubagentStop`: the subagent entries of `background_tasks`; null when absent. */
+  backgroundTasks?: BackgroundTaskRef[] | null;
+  /** `PostToolUseFailure`: the payload's `is_interrupt`. */
+  isInterrupt?: boolean;
+}
+
+export const AGENT_TOOL_NAMES: ReadonlySet<string> = new Set(["Agent", "Task"]);
+
+/**
+ * `PreToolUse` of the `Agent`/`Task` tool: `{runInBackground}` from `tool_input.run_in_background`
+ * (a boolean, else null); nothing else of the input (AD-18). Null for every other hook.
+ */
+export function agentCallOf(
+  body: Record<string, unknown>,
+): { runInBackground: boolean | null } | null {
+  if (body.hook_event_name !== "PreToolUse") return null;
+  const tool = body.tool_name;
+  if (typeof tool !== "string" || !AGENT_TOOL_NAMES.has(tool)) return null;
+  const input = body.tool_input;
+  const flag =
+    input !== null && typeof input === "object" && !Array.isArray(input)
+      ? (input as Record<string, unknown>).run_in_background
+      : undefined;
+  return { runInBackground: typeof flag === "boolean" ? flag : null };
+}
+
+/** Most `background_tasks` entries kept. */
+export const BACKGROUND_TASKS_MAX = 100;
+
+/**
+ * `Stop`/`SubagentStop`: `[{id, status}]` of the `background_tasks` entries with `type`
+ * `subagent` (description dropped, AD-18); null when the field is absent or not an array.
+ * Null for every other hook.
+ */
+export function backgroundTasksOf(body: Record<string, unknown>): BackgroundTaskRef[] | null {
+  if (body.hook_event_name !== "Stop" && body.hook_event_name !== "SubagentStop") return null;
+  const list = body.background_tasks;
+  if (!Array.isArray(list)) return null;
+  const out: BackgroundTaskRef[] = [];
+  for (const entry of list) {
+    if (out.length >= BACKGROUND_TASKS_MAX) break;
+    if (entry === null || typeof entry !== "object" || Array.isArray(entry)) continue;
+    const { id, type, status } = entry as Record<string, unknown>;
+    if (type !== "subagent" || typeof id !== "string" || id.length === 0) continue;
+    if (id.length > HOOK_META_LIMITS.agent_id) continue;
+    out.push({ id, status: typeof status === "string" ? status.slice(0, 64) : "" });
+  }
+  return out;
+}
+
+/** `PostToolUseFailure`: whether the payload says `is_interrupt: true`; null for other hooks. */
+export function isInterruptOf(body: Record<string, unknown>): boolean | null {
+  if (body.hook_event_name !== "PostToolUseFailure") return null;
+  return body.is_interrupt === true;
+}
+
+/** The E04 extractors' results for one payload, or null when none applies. */
+export function subagentFieldsOf(body: Record<string, unknown>): SubagentFields | null {
+  const out: SubagentFields = {};
+  const call = agentCallOf(body);
+  if (call) out.runInBackground = call.runInBackground;
+  if (body.hook_event_name === "Stop" || body.hook_event_name === "SubagentStop") {
+    out.backgroundTasks = backgroundTasksOf(body);
+  }
+  const interrupt = isInterruptOf(body);
+  if (interrupt !== null) out.isInterrupt = interrupt;
+  return Object.keys(out).length === 0 ? null : out;
 }
 
 /** Census bounds: longer names and names beyond the count are ignored. */

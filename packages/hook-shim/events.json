@@ -102,6 +102,35 @@
       "maxTimeSec": 3,
       "epic": "E01",
       "requiredFields": ["hook_event_name", "session_id", "cwd", "transcript_path", "prompt_id"]
+    },
+    {
+      "event": "SubagentStart",
+      "async": true,
+      "timeoutSec": 10,
+      "maxTimeSec": 3,
+      "epic": "E04",
+      "requiredFields": [
+        "hook_event_name",
+        "session_id",
+        "agent_id",
+        "agent_type",
+        "transcript_path"
+      ]
+    },
+    {
+      "event": "SubagentStop",
+      "async": true,
+      "timeoutSec": 10,
+      "maxTimeSec": 3,
+      "epic": "E04",
+      "requiredFields": [
+        "hook_event_name",
+        "session_id",
+        "agent_id",
+        "agent_type",
+        "transcript_path",
+        "agent_transcript_path"
+      ]
     }
   ]
 }

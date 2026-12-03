@@ -29,10 +29,19 @@ async function host(options: Parameters<typeof startHost>[0] = {}): Promise<Test
 }
 
 async function connected(target: TestHost): Promise<HostClient> {
-  const client = await target.connect();
-  clients.push(client);
-  await client.waitFor((f) => f.t === "ready");
-  return client;
+  // A reconnect right after `close()` can reach the host before it has seen the old socket
+  // end; it then answers `error busy` and hangs up. Retry on exactly that frame (no sleep: the
+  // next `connect()` already waits for the socket).
+  for (let attempt = 0; ; attempt += 1) {
+    const client = await target.connect();
+    clients.push(client);
+    const first = await client.waitFor((f) => f.t === "ready" || f.t === "error");
+    if (first.t === "ready") return client;
+    if (first.code !== "busy" || attempt >= 50) {
+      throw new Error(`host refused the connection: ${JSON.stringify(first)}`);
+    }
+    await client.close().catch(() => {});
+  }
 }
 
 /** Connects and waits for the SDK init (state idle). */

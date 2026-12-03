@@ -88,6 +88,7 @@ export const TITLES = {
   "hooks.fields": "Hook fields against events.json requiredFields",
   "swttch.capabilities": "Swttch capabilities",
   "history.sdk": "SDK listSessions keys",
+  "subagents.trace": "Subagent meta.json keys",
   "sdk.version": "Installed Agent SDK version",
   "conversation.sdk": "SDK conversation message shapes",
   "conversation.census": "Conversation items the core could not map",
@@ -268,6 +269,42 @@ export function hookFieldsCheck(
     fails,
     warns,
     passes: [`${observed} event(s) hold their required fields`],
+  });
+}
+
+/** Keys the hub reads of a subagent's `meta.json` (E04 AD-70): `finished` is added at its end. */
+export const SUBAGENT_META_REQUIRED = ["toolUseId", "requestShape"] as const;
+
+/**
+ * `subagents.trace` (E04 AD-70): the key sets of the subagents' `meta.json` files (live: those the
+ * core read; fixture: the recorded files) against `toolUseId` and `requestShape`, which the
+ * subagent link and shape come from. `finished` is only expected once a subagent ended, so its
+ * absence from every set warns. Null (no file in the fixture) warns; no set (none read yet) warns.
+ */
+export function subagentTraceCheck(keySets: string[][] | null, source: "fixture" | "live"): Check {
+  const title = TITLES["subagents.trace"];
+  if (keySets === null) return checkFrom("subagents.trace", title, { warns: ["not in fixture"] });
+  if (keySets.length === 0) {
+    return checkFrom("subagents.trace", title, {
+      warns: [
+        source === "live" ? "not observed (no subagent started yet)" : "no meta.json in fixture",
+      ],
+    });
+  }
+  const fails: string[] = [];
+  const warns: string[] = [];
+  for (const keys of keySets) {
+    for (const key of SUBAGENT_META_REQUIRED) {
+      if (!keys.includes(key)) fails.push(`meta.json: missing ${key}`);
+    }
+  }
+  if (!keySets.some((keys) => keys.includes("finished"))) {
+    warns.push("finished not observed (added when a subagent ends)");
+  }
+  return checkFrom("subagents.trace", title, {
+    fails: [...new Set(fails)],
+    warns,
+    passes: [`${keySets.length} key set(s) hold ${SUBAGENT_META_REQUIRED.join(", ")}`],
   });
 }
 

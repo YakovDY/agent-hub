@@ -56,6 +56,8 @@ export const AdminCensus = z.object({
     /** The current backends' `capabilities` (`meta.swttch_capabilities`). */
     backends: z.array(z.object({ actions: z.array(z.string()), version: z.string().nullable() })),
   }),
+  /** Distinct sorted key sets of the `meta.json` files read since the core started (E04, AD-70). */
+  subagentMetaKeys: z.array(z.array(z.string())).default([]),
   /** `listSessions({dir: <first root>, limit: 1})`: the first item's top-level keys. */
   history: z.object({
     status: z.enum(["ok", "no_project", "empty", "failing"]),
