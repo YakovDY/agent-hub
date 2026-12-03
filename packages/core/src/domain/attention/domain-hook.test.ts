@@ -83,17 +83,21 @@ function permissionRequest(meta: Partial<HookMeta> = {}, sha = SHA): HookSignal 
   );
 }
 
-function content(suggestions: unknown[] | null = [SUGGESTION]): PermissionContent {
-  return { toolInput: INPUT, suggestions, toolInputSha256: SHA };
+function content(
+  suggestions: unknown[] | null = [SUGGESTION],
+  toolInput: Record<string, unknown> = INPUT,
+): PermissionContent {
+  return { toolInput, suggestions, toolInputSha256: SHA };
 }
 
 /** The ingress's job: create the hold, then ask the domain. */
 function hold(
   signal: HookSignal,
   suggestions: unknown[] | null = [SUGGESTION],
+  toolInput: Record<string, unknown> = INPUT,
 ): { id: string; verdict: "hold" | "release"; body: Promise<string | null> } {
   const created = held.create(() => domain.connectionClosed(created.id));
-  const verdict = domain.holdPermission(signal, content(suggestions), created.id);
+  const verdict = domain.holdPermission(signal, content(suggestions, toolInput), created.id);
   if (verdict === "release") held.release(created.id);
   return { id: created.id, verdict, body: created.promise };
 }
@@ -293,11 +297,10 @@ describe("hold and match (AD-50)", () => {
 });
 
 describe("released at once", () => {
-  it("holder host, AskUserQuestion, unknown session, no slot: 204, no request", () => {
+  it("holder host, unknown session, no slot: 204, no request", () => {
     rec.holder = "host";
     expect(hold(permissionRequest()).verdict).toBe("release");
     rec.holder = "plugin";
-    expect(hold(permissionRequest({ tool_name: "AskUserQuestion" })).verdict).toBe("release");
     expect(hold(permissionRequest({ session_id: "nope" })).verdict).toBe("release");
     expect(domain.holdPermission(permissionRequest(), content(), null)).toBe("release");
     expect(domain.openSummaries()).toHaveLength(0);
@@ -743,5 +746,84 @@ describe("review fixes", () => {
     rec.holder = "plugin";
     expect(domain.holdPermission(permissionRequest(), content(), null)).toBe("release");
     expect(logLines.some((line) => line.includes("hold_refused"))).toBe(true);
+  });
+});
+
+describe("questions through the held hook (E03 story 3)", () => {
+  const ASK = {
+    questions: [
+      {
+        question: "Which secret colour?",
+        header: "Colour",
+        multiSelect: false,
+        options: [{ label: "Red", description: "warm" }, { label: "Blue" }],
+      },
+    ],
+  };
+  const ASK_META = { tool_name: "AskUserQuestion" };
+
+  function openQuestion(): { body: Promise<string | null>; id: string } {
+    domain.signal(preToolUse("toolu_q", ASK_META));
+    const request = hold(permissionRequest(ASK_META), [], ASK);
+    return { body: request.body, id: openOne().id };
+  }
+
+  it("opens kind question with detail questions; a pending one counts for P5'", () => {
+    domain.signal(permissionRequest(ASK_META));
+    const request = hold(permissionRequest(ASK_META), [], ASK);
+    expect(request.verdict).toBe("hold");
+    expect(domain.hasOpenQuestion(S)).toBe(true); // still matching its PreToolUse
+    vi.advanceTimersByTime(600);
+    const summary = openOne();
+    expect(summary).toMatchObject({
+      kind: "question",
+      channel: "hook",
+      toolName: "AskUserQuestion",
+    });
+    expect(domain.get(summary.id)?.detail?.questions).toMatchObject([
+      { question: "Which secret colour?", header: "Colour", multiSelect: false },
+    ]);
+    expect(domain.hasOpenQuestion(S)).toBe(true);
+    expect(JSON.stringify(events)).not.toContain("secret colour");
+    expect(logLines.join("\n")).not.toContain("secret colour");
+  });
+
+  it("allow with answers: the decision carries updatedInput = input + answers", async () => {
+    const { body, id } = openQuestion();
+    const outcome = await domain.answer({
+      attentionId: id,
+      behavior: "allow",
+      answers: { "Which secret colour?": "Blue" },
+      deviceId: null,
+    });
+    expect(outcome.ok).toBe(true);
+    expect(JSON.parse((await body) as string).hookSpecificOutput.decision).toEqual({
+      behavior: "allow",
+      updatedInput: { ...ASK, answers: { "Which secret colour?": "Blue" } },
+    });
+    expect(held.size).toBe(0);
+  });
+
+  it("invalid answers: 400, still open; decline is a deny", async () => {
+    const { body, id } = openQuestion();
+    const bad = await domain.answer({
+      attentionId: id,
+      behavior: "allow",
+      answers: { "Which secret colour?": "Blue", extra: "x" },
+      deviceId: null,
+    });
+    expect(rejected(bad)).toMatchObject({ status: 400, code: ErrorCodes.invalidAnswers });
+    expect(domain.openSummaries()).toHaveLength(1);
+    await domain.answer({ attentionId: id, behavior: "deny", deviceId: null });
+    expect(JSON.parse((await body) as string).hookSpecificOutput.decision.behavior).toBe("deny");
+  });
+
+  it("PostToolUse of the matched AskUserQuestion: answered_elsewhere, hold released", async () => {
+    const { body, id } = openQuestion();
+    domain.signal(hook("PostToolUse", { ...ASK_META, tool_use_id: "toolu_q" }));
+    expect(domain.get(id)?.summary).toMatchObject({ state: "answered_elsewhere" });
+    expect(await body).toBeNull();
+    expect(held.size).toBe(0);
+    expect(domain.hasOpenQuestion(S)).toBe(false);
   });
 });

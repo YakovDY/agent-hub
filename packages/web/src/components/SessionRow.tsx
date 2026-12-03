@@ -180,7 +180,10 @@ export function SessionRow({
               title={`${session.attentionCount} waiting for your answer`}
               aria-label={`${session.attentionCount} waiting for your answer`}
             >
-              ! {session.attentionCount}
+              {session.waitingFor === "question" || session.waitingFor === "input_needed"
+                ? "?"
+                : "!"}{" "}
+              {session.attentionCount}
             </a>
           )}{" "}
           {session.artifactCount > 0 && (

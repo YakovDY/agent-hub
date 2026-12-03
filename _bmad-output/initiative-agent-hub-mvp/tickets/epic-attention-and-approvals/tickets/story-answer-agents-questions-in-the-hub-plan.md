@@ -3,7 +3,7 @@ title: "Answer agents' questions in the hub (E03 story 3)"
 type: feature
 ticket: '3'
 created: '2026-12-03'
-status: ready-for-dev
+status: in-progress
 baseline_revision: 'a708629b463e64d32be6c0058f800441a0ae7c24'
 route: full
 route_source: pinned
@@ -89,6 +89,10 @@ deferred: []
 - Given an open question, when its snapshot, `attention.*` events, logs and `hub.db` metric rows are read, then no question or option text appears in them.
 
 ## Implementation Notes
+
+- Real-CLI run of `e2e/src/question.e2e.test.ts` (haiku): request opened 20 ms after the CLI's prompt; answered at the harness, `answered_elsewhere` after 33 ms (limit 5 s); no leftover shims. Blue answered in the hub came back in the agent's reply.
+- `PinnedRequests` takes an injectable `renderRequest` so the pinned-section test runs without the roster store; the live default is `AttentionRequest`.
+- A poll-only question (`source: poll`) does not count for P5′, so it keeps the poll's `input needed` as in 3.2.
 
 ## Plan Change Log
 

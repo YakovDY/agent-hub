@@ -55,6 +55,7 @@ import { mapStatus, type Roster } from "../roster.ts";
 import type { HookSignal, HostSignal, PollSignal, Signal } from "../signals.ts";
 import { inputText } from "./input-text.ts";
 import { type CallKey, type Candidate, Candidates, sameCall } from "./matching.ts";
+import { answeredInput, checkAnswers, parseQuestions } from "./questions.ts";
 import { type OfferedSuggestion, sessionSuggestions } from "./suggestions.ts";
 
 /** `state=recent` lists requests resolved in the last this many ms (`attentionRecentHours`). */
@@ -242,6 +243,29 @@ export class AttentionDomain {
     return count;
   }
 
+  /**
+   * Row P5′ (AD-55): the session has an open question of the host or a held hook (a pending
+   * one still matching its `PreToolUse` counts). A poll-only question does not: it has no
+   * questions and keeps the poll's `input needed`.
+   */
+  hasOpenQuestion(sessionId: string): boolean {
+    for (const live of this.live.values()) {
+      if (
+        live.row.sessionId === sessionId &&
+        live.row.kind === "question" &&
+        live.source !== "poll"
+      ) {
+        return true;
+      }
+    }
+    for (const pending of this.pending.values()) {
+      if (pending.sessionId === sessionId && pending.key.toolName === "AskUserQuestion") {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** Open requests, oldest first (`Snapshot.attention`). */
   openSummaries(): AttentionSummary[] {
     return [...this.live.values()]
@@ -352,8 +376,21 @@ export class AttentionDomain {
           answerAt: this.answerAt(live.row),
         });
       }
-      if (input.answers !== undefined) {
+      if (live.row.kind !== "question" && input.answers !== undefined) {
         return failure(400, ErrorCodes.badRequest, "answers are only for questions.");
+      }
+      if (live.row.kind === "question") {
+        if (input.behavior === "deny") {
+          if (input.answers !== undefined) {
+            return failure(400, ErrorCodes.badRequest, "A decline carries no answers.");
+          }
+        } else if (checkAnswers(live.detail.questions, input.answers) !== "ok") {
+          return failure(
+            400,
+            ErrorCodes.invalidAnswers,
+            "Answers must have exactly one non-empty entry per question.",
+          );
+        }
       }
       let suggestion: OfferedSuggestion | null = null;
       if (input.suggestionId !== undefined) {
@@ -394,7 +431,10 @@ export class AttentionDomain {
           channel: row.channel,
           hostRequestId: row.hostRequestId,
           holdId: live.holdId,
-          input: live.input,
+          input:
+            input.behavior === "allow" && live.row.kind === "question" && input.answers
+              ? answeredInput(live.input, input.answers)
+              : live.input,
         },
         {
           behavior: input.behavior,
@@ -517,7 +557,6 @@ export class AttentionDomain {
     if (!entry) return refuse("unknown");
     const { holder, origin } = entry.record;
     if (holder === "host") return refuse("host");
-    if (toolName === "AskUserQuestion") return refuse("question");
     if (
       this.options.holdTerminal === false &&
       holder !== "plugin" &&
@@ -798,7 +837,8 @@ export class AttentionDomain {
       if (live.row.sessionId === sessionId && live.row.kind === kind) return true;
     }
     for (const pending of this.pending.values()) {
-      if (pending.sessionId === sessionId && kind === "permission") return true;
+      if (pending.sessionId !== sessionId) continue;
+      if ((pending.key.toolName === "AskUserQuestion") === (kind === "question")) return true;
     }
     return false;
   }
@@ -843,12 +883,13 @@ export class AttentionDomain {
     }
     const offered = sessionSuggestions(pending.suggestions);
     const text = inputText(key.toolName, pending.input);
+    const isQuestion = key.toolName === "AskUserQuestion";
     const detail: AttentionDetail = {
       title: null,
       description: null,
       inputText: text.text,
       cut: text.cut,
-      questions: [],
+      questions: isQuestion ? parseQuestions(pending.input) : [],
       suggestions: offered.map(({ suggestionId, label }) => ({ suggestionId, label })),
     };
     const row: AttentionRow = {
@@ -856,7 +897,7 @@ export class AttentionDomain {
       sessionId: pending.sessionId,
       projectId: entry.record.projectId,
       agentId: key.agentId,
-      kind: "permission",
+      kind: isQuestion ? "question" : "permission",
       toolName: key.toolName,
       toolUseId,
       promptId: key.promptId,
@@ -961,11 +1002,6 @@ export class AttentionDomain {
   private open(sessionId: string, frame: PermissionRequestFrame): void {
     const { log, roster } = this.options;
     if (this.byHostRequest(sessionId, frame.requestId)) return;
-    if (frame.toolName === "AskUserQuestion") {
-      // Questions open with story 3.3; until then the session shows `waiting` as in E02.
-      log.info("attention_skipped", { sessionId, requestId: frame.requestId, reason: "question" });
-      return;
-    }
     const entry = roster.entry(sessionId);
     if (!entry) {
       log.warn("attention_skipped", { sessionId, requestId: frame.requestId, reason: "unknown" });
@@ -973,12 +1009,13 @@ export class AttentionDomain {
     }
     const offered = sessionSuggestions(frame.suggestions);
     const text = inputText(frame.toolName, frame.input);
+    const isQuestion = frame.toolName === "AskUserQuestion";
     const detail: AttentionDetail = {
       title: null,
       description: frame.decisionReason,
       inputText: text.text,
       cut: text.cut,
-      questions: [],
+      questions: isQuestion ? parseQuestions(frame.input) : [],
       suggestions: offered.map(({ suggestionId, label }) => ({ suggestionId, label })),
     };
     const at = this.now();
@@ -987,7 +1024,7 @@ export class AttentionDomain {
       sessionId,
       projectId: entry.record.projectId,
       agentId: frame.agentId,
-      kind: "permission",
+      kind: isQuestion ? "question" : "permission",
       toolName: frame.toolName,
       toolUseId: frame.toolUseId,
       promptId: null,
