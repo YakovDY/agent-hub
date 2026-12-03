@@ -2,6 +2,15 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-03 — User decisions after the overnight run; E02 accepted
+
+- E02 manual acceptance (story 2.7) passed on 2026-12-03, with findings recorded as FB-6…FB-9 in [backlog.md](backlog.md).
+- Plans approved with the recommendations: E03 3.2 (D1 the user re-runs `agent-hub install`; D2 if the terminal probe fails, hold only PhpStorm and background sessions), E04 4.3 (automatic status ask off by default, manual "Ask for status", the ask text as planned, 6 min and 20 per day when on), E06 6.1 (split into 6.1a origin/guard/pairing/headers and 6.1b tunnel setup and doctor; `trustForwardedHost` on by default until 6.4; `set-origin` needs a core restart).
+- E04: thresholds stay 6/9/60 min for the first week; the watchdog watches subagents only; tools working outside the Mac's process tree may be flagged and are cleared with "Not stuck" (OQ-E04-1, OQ-4, OQ-E04-2 settled).
+- E06: machine name `desk` and the random tailnet name kept; Tailscale Standalone app on the Mac; Web Push on the Mac too, off until enabled; Funnel denied for the whole tailnet in the ACL; Tailscale, not self-hosted WireGuard (OQ-E06-1…5 settled).
+- A session continued from history starts in its recorded working directory inside the project (AGENTS.md amended).
+- Ideas from pixel-office go to the backlog as FB-10…FB-12.
+
 ## 2026-12-03 — E06 architecture review: host guard, pairing and push endpoints tightened
 
 Refines the 2026-12-02 E06 entry (details in the arch-epic's Review notes): `X-Forwarded-Host` is checked before the loopback match (must equal a remote `Host`, or name the remote host on a loopback `Host`), every request carrying `Origin` must name the effective origin, pairing codes are redeemable only on their target origin, push endpoints are limited to the browser push services (`pushEndpointHosts`), and `/api/` responses are `no-store` while the artifact route keeps its sandbox CSP. Reason: the first host-guard order served a rewritten `Host` as local, and the remote path widened who can reach the unauthenticated routes.

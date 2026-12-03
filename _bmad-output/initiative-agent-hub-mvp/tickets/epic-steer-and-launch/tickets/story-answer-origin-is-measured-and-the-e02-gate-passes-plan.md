@@ -3,7 +3,7 @@ title: 'Answer origin is measured and the E02 gate passes'
 type: feature
 ticket: '7'
 created: '2026-12-02'
-status: built
+status: done
 baseline_revision: 'fb0e582f3031b3a03e07e06e1faec46710c2ccd0'
 route: full
 route_source: auto
@@ -126,14 +126,14 @@ Run from this checkout after merge, with the core installed from it. Mark each r
 
 | # | Item | Result | Date | Signed off by |
 |---|---|---|---|---|
-| 1 | Install with MCP server and allow rule | | | |
-| 2 | Plugin session shares a file without a prompt | | | |
-| 3 | Message and interrupt to agent-hub's own PhpStorm session | | | |
-| 4 | Doctor passes E02 checks on the installed versions | | | |
-| 5 | Launch in a real project, continue next day from history | | | |
-| 6 | Hub agent survives `launchctl kickstart -k` | | | |
-| 7 | Weekly answers show hub and elsewhere | | | |
-| 8 | Uninstall restores the config; no project `git status` changed | | | |
+| 1 | Install with MCP server and allow rule | Pass — 13 hook groups, MCP server connected, allow rule added | 2026-12-03 | the user |
+| 2 | Plugin session shares a file without a prompt | Pass — vitest.config.ts offered as download, AGENTS.md rendered (HTML comments shown as text → FB-6) | 2026-12-03 | the user |
+| 3 | Message and interrupt to agent-hub's own PhpStorm session | Pass — message and interrupt work; second-writer fork when a hub-launched session is answered in PhpStorm → FB-7; a missed state update → FB-8 | 2026-12-03 | the user |
+| 4 | Doctor passes E02 checks on the installed versions | Pass — 0 FAIL, 4 WARN (claude 2.1.335 not yet in supported-versions; hook fields not observed yet; subagent `finished` not observed; no 2.1.335 conversation fixture) | 2026-12-03 | the user |
+| 5 | Launch in a real project, continue next day from history | Pass — continued an earlier session from history the same day; works and shows live | 2026-12-03 | the user |
+| 6 | Hub agent survives `launchctl kickstart -k` | Pass — sessions unaffected across several core restarts (kickstart and process kill) | 2026-12-03 | the user |
+| 7 | Weekly answers show hub and elsewhere | Pass — hub and elsewhere counts correct | 2026-12-03 | the user |
+| 8 | Uninstall restores the config; no project `git status` changed | Pass — MCP server and config removed | 2026-12-03 | the user |
 
 ## Implementation Notes
 
