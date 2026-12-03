@@ -3,14 +3,14 @@ title: 'FB-13: asleep sessions leave the sidebar after a window; "Remove all asl
 type: feature
 ticket: ''
 created: '2026-12-03'
-status: in-progress
+status: in-review
 baseline_revision: 'ed1a85660da0369d81cffef7634e9abc3d207c52'
 route: full
 route_source: auto
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:

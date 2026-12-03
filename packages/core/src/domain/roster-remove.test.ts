@@ -1,6 +1,6 @@
 /**
  * Story 1.9 in the reducer: `remove`, row R1 on the hook and poll paths, the roster window at
- * load, the hourly sweep (`aged_out` once, memory prune past `historyDays`), unchanged poll
+ * load, the sweep (`aged_out` once, memory prune past `historyDays`), unchanged poll
  * rows keeping `lastActivityAt`, and `health.history`.
  */
 import { beforeEach, describe, expect, it } from "vitest";

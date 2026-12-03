@@ -5,6 +5,7 @@
 import {
   CommandRejected,
   type EventEnvelope,
+  ProjectHistory,
   ProjectsRegisterAccepted,
   SessionRemovedData,
   SessionsRemoveAsleepAccepted,
@@ -102,6 +103,37 @@ describe("sessions.removeAsleep", () => {
       };
       expect(row.removed_at, id).toBe(api.clock.now);
     }
+
+    const at = api.clock.now;
+    api.reader.set(root, [
+      {
+        sessionId: "a1",
+        title: "a1",
+        lastModified: at - HOUR,
+        createdAt: at - 2 * HOUR,
+        gitBranch: null,
+        cwd: root,
+      },
+      {
+        sessionId: "old",
+        title: "old",
+        lastModified: at - 30 * HOUR,
+        createdAt: at - 31 * HOUR,
+        gitBranch: null,
+        cwd: root,
+      },
+    ]);
+    const historyResponse = await client.http({
+      method: "GET",
+      url: `/api/v1/projects/${projectId}/history`,
+      token: client.token ?? "",
+    });
+    expect(historyResponse.status, JSON.stringify(historyResponse.body)).toBe(200);
+    const items = ProjectHistory.parse(historyResponse.body).items;
+    expect(items.map((i) => [i.sessionId, i.removed])).toEqual([
+      ["a1", true],
+      ["old", true],
+    ]);
 
     events.length = 0;
     const repeat = await removeAsleep(projectId, commandId);

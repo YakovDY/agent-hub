@@ -48,7 +48,7 @@ export async function removeAllAsleep(
   confirm: (message: string) => boolean,
   send: (projectId: string) => Promise<unknown>,
 ): Promise<boolean> {
-  const message = `Remove all asleep sessions of ${projectName} from the sidebar? Live sessions are not touched, and a removed session returns when it is resumed.`;
+  const message = `Remove all asleep and ended sessions of ${projectName} from the sidebar, including older ones already only in History? Live sessions are not touched, and a removed session returns when it is resumed.`;
   if (!confirm(message)) return false;
   await send(projectId);
   return true;
