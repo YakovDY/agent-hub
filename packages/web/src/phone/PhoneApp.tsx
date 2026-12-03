@@ -79,7 +79,10 @@ export function PhoneApp() {
     content = (
       <>
         <p className="error" role="alert">
-          Signing in failed ({state.code}).
+          {state.deviceName
+            ? `Signing in as ${state.deviceName} failed`
+            : "Loading this device failed"}{" "}
+          ({state.code}).
         </p>
         <button type="button" onClick={() => session.start()}>
           Retry

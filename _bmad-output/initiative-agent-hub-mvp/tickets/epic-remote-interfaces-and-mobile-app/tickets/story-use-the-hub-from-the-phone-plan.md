@@ -3,14 +3,14 @@ title: 'Use the hub from the phone'
 type: feature
 ticket: '2'
 created: '2026-12-03'
-status: in-progress
+status: in-review
 baseline_revision: 'a0bf5ac8034d7c82385b6ef9b555670f62306835'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -95,9 +95,29 @@ deferred: []
 
 ## Implementation Notes
 
+- Web client only; no core or contract change. `/m/` is served `dist/m/index.html` by fastify-static's `index`; deep links get the root shell and `applyPhoneHead` swaps the manifest link and title at start.
+- `EventSocket` gained `getLastFrameAt()`, `checkNow()` and an injectable `now`; the stale grace timer moved into `armDeadTimer` (shared by the 60 s stale ping and `checkNow`).
+- `ConversationPanel`'s store wiring moved into the exported `useConversation`, shared with `PhoneConversation`; desktop output unchanged.
+- Shared components got additive props only: `AttentionRequest` (`linkDown`, `send`), `SteerControls` (`showInterrupt`), `PairPage` (`formFactor`, `home`, `defaultName`, exported `submitPairing`).
+- Only `attention.answer` goes through `sendAcrossDrops`; message and interrupt are not resent after a reconnect (Design Notes).
+- Orchestrator fix before review: `width: 100%` in `phone.css` excludes radio and checkbox inputs (the 3.3 question form).
+- Layout overflow at 390 px is covered by CSS rules and a CSS test only (no browser, spike row 10); the user checks it on the phone in 6.4.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-03 — Review pass
+- verdicts: 8 findings — high 1, medium 4, low 3, false 0, maybe-false 0
+- findings:
+  - `[high]` `[patch]` The fixed phone tab bar covers the sticky `.composer` on a long conversation, hiding Send/Stop — tab bar gets a fixed height and `.phone .composer` sticks above it.
+  - `[medium]` `[patch]` Inline nav links (request head, back links, desktop links) are under 44 px; `.phone a.attention-mark` matched nothing — `phone-link` class with a 44 px minimum on those anchors, dead selector dropped, CSS test extended.
+  - `[medium]` `[patch]` `sw.js` cached every `/m/…` navigation under `/m/`, so a deep link's desktop shell overwrote the phone shell — only `/m` and `/m/` responses are stored under `/m/`.
+  - `[low]` `[patch]` AC3 tests did not cover the desktop links from phone settings and conversation — static-render tests assert `/`, `/settings` and `sessionPath(id)`. Send/interrupt go through the same imported API functions (`sendMessage`, `interruptSession`); clicking needs a DOM the suite lacks.
+  - `[low]` `[patch]` AC4 tests lacked a visible-event ping from a `live` socket and a redial → `ready` → live case — both added.
+  - `[medium]` `[patch]` A roster resync with a live socket showed "Hub unreachable" — answers stay disabled but the banner says "Catching up with the hub…".
+  - `[medium]` `[patch]` `waitForLink` never pinged, so a resend after an HTTP failure on a live socket waited for the 60 s stale ping — it calls `checkNow()` when the wait starts.
+  - `[low]` `[patch]` The phone's sign-in failure text dropped the device name — uses the desktop wording.
 
 ## Design Notes
 

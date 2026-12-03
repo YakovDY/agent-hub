@@ -61,10 +61,10 @@ export function PhoneSettings() {
       {devices && <DevicesList devices={devices} onRevoke={revoke} />}
       <h3>Desktop layout</h3>
       <p>
-        <a href="/">Open the desktop layout</a> for launch, history, artifacts and metrics.
+        <a className="phone-link" href="/">Open the desktop layout</a> for launch, history, artifacts and metrics.
       </p>
       <p>
-        <a href="/settings">Open desktop settings</a> for pairing and projects.
+        <a className="phone-link" href="/settings">Open desktop settings</a> for pairing and projects.
       </p>
     </section>
   );

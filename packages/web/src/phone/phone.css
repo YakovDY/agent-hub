@@ -7,7 +7,7 @@
 }
 
 .phone-main {
-  padding: 12px 16px calc(72px + env(safe-area-inset-bottom));
+  padding: 12px 16px calc(56px + 16px + env(safe-area-inset-bottom));
   max-width: 100%;
 }
 
@@ -28,14 +28,14 @@
 .phone select,
 .phone .phone-tabs a,
 .phone .phone-row-link,
-.phone a.attention-mark {
+.phone .phone-link {
   min-height: 44px;
   min-width: 44px;
   box-sizing: border-box;
 }
 
 .phone textarea,
-.phone input {
+.phone input:not([type="radio"]):not([type="checkbox"]) {
   width: 100%;
   font-size: 16px;
 }
@@ -100,8 +100,20 @@
   left: 0;
   display: flex;
   background: var(--bg);
+  box-sizing: content-box;
+  height: 56px;
   border-top: 1px solid var(--muted);
   padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* The sticky composer stays above the fixed tab bar. */
+.phone .composer {
+  bottom: calc(56px + env(safe-area-inset-bottom));
+}
+
+.phone .phone-link {
+  display: inline-flex;
+  align-items: center;
 }
 
 .phone .phone-tabs a {
