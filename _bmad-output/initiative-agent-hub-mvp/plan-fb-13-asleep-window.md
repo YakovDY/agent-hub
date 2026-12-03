@@ -3,7 +3,7 @@ title: 'FB-13: asleep sessions leave the sidebar after a window; "Remove all asl
 type: feature
 ticket: ''
 created: '2026-12-03'
-status: in-review
+status: built
 baseline_revision: 'ed1a85660da0369d81cffef7634e9abc3d207c52'
 route: full
 route_source: auto
@@ -17,7 +17,14 @@ context:
   - '{project-root}/AGENTS.md'
   - '{project-root}/_bmad-output/initiative-agent-hub-mvp/tickets/epic-session-roster/arch-epic-session-roster/arch-epic-session-roster.md'
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      After a failed write-through, restoreRemovedAt restores removedAt but not updatedAt in memory.
+    evidence: |-
+      Inherited from sessions.remove; removeAsleep copies it per record. updatedAt is not a wire field, so no client sees the drift.
+    location: >-
+      packages/core/src/domain/roster.ts restoreRemovedAt
+    severity: low
 ---
 
 <intent-contract>
@@ -76,12 +83,12 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `packages/contract/src/v1/commands.ts`, `packages/contract/src/v1/index.ts` -- add the command schemas; run `npm run contract:check` and commit the regenerated `packages/contract/schema/v1.json` -- additive contract.
-- [ ] `packages/core/src/config.ts`, `packages/core/src/config.test.ts` -- default 24 -- FB-13 window.
-- [ ] `packages/core/src/main.ts` -- sweep every 5 min -- window respected within minutes.
-- [ ] `packages/core/src/domain/roster.ts` + `packages/core/src/domain/roster-remove.test.ts` -- `removeAsleep` and unit tests for the matrix rows (state filter, live filter, already removed, out-of-window included, `visible`, R1 clears after wake).
-- [ ] `packages/core/src/api/session-commands.ts` + new `packages/core/test/api/sessions-remove-asleep.test.ts` -- command and API tests: result count, events, 404, idempotent repeat, snapshot afterwards lacks them, history marks them `removed`, default window 24 h via snapshot (a session 25 h old absent, 23 h present).
-- [ ] `packages/web/src/api/sessions.ts`, `packages/web/src/pages/HomePage.tsx` + a test (`packages/web/src/pages/HomePage.test.tsx`, following existing page tests' setup) -- button visible only with asleep/ended rows, confirm cancel sends nothing, confirm sends the command.
+- [x] `packages/contract/src/v1/commands.ts`, `packages/contract/src/v1/index.ts` -- add the command schemas; run `npm run contract:check` and commit the regenerated `packages/contract/schema/v1.json` -- additive contract.
+- [x] `packages/core/src/config.ts`, `packages/core/src/config.test.ts` -- default 24 -- FB-13 window.
+- [x] `packages/core/src/main.ts` -- sweep every 5 min -- window respected within minutes.
+- [x] `packages/core/src/domain/roster.ts` + `packages/core/src/domain/roster-remove.test.ts` -- `removeAsleep` and unit tests for the matrix rows (state filter, live filter, already removed, out-of-window included, `visible`, R1 clears after wake).
+- [x] `packages/core/src/api/session-commands.ts` + new `packages/core/test/api/sessions-remove-asleep.test.ts` -- command and API tests: result count, events, 404, idempotent repeat, snapshot afterwards lacks them, history marks them `removed`, default window 24 h via snapshot (a session 25 h old absent, 23 h present).
+- [x] `packages/web/src/api/sessions.ts`, `packages/web/src/pages/HomePage.tsx` + a test (`packages/web/src/pages/HomePage.test.tsx`, following existing page tests' setup) -- button visible only with asleep/ended rows, confirm cancel sends nothing, confirm sends the command.
 
 **Acceptance Criteria:**
 - Given a core with default config, when a not-live session's last activity is older than 24 h, then `GET /api/v1/snapshot` omits it and the project's history lists it.
@@ -100,6 +107,18 @@ deferred: []
 
 ## Review Triage Log
 
+### 2026-12-03 — Review pass
+- verdicts: 8 findings — high 0, medium 1, low 6, false 0, maybe-false 0 (plus 1 low already covered)
+- findings:
+  - `[medium]` `[patch]` History part of the bulk-remove AC untested — added a history-endpoint assertion (a1 and the 30 h old session listed with `removed: true`) to `sessions-remove-asleep.test.ts`.
+  - `[low]` `[reject]` 24 h default not exercised through the API harness — the default is one literal checked in `config.test.ts`; `main.ts` wiring of `rosterWindowHours` is unchanged and covered by existing boot tests.
+  - `[low]` `[patch]` Comments still said "hourly sweep" — updated in `roster.ts` (2), `signals.ts`, `roster-remove.test.ts`.
+  - `[low]` `[patch]` 5 min sweep and the visible-only event rule not recorded — recorded in `docs/decisions.md` (2026-12-03 "FB-13 built").
+  - `[low]` `[defer]` `updatedAt` stays bumped in memory after a failed write — pre-existing in `sessions.remove`'s `restoreRemovedAt`; harmless (`updatedAt` is not on the wire), deferred.
+  - `[low]` `[reject]` No unit test for `removeAsleepSessions` wrapper — thin `sendCommand` call validated by its schema; covered by typecheck.
+  - `[low]` `[reject]` Button visibility tested via `hasAsleep` not a rendered header — the header renders the button only behind `hasAsleep(own)`; a DOM test needs roster-context mocking beyond this change.
+  - `[low]` `[patch]` Confirm text omitted ended and older History-only sessions — text now names asleep and ended sessions, including older ones only in History.
+
 ## Design Notes
 
 Why core, not web filter: the snapshot already implements the window (AD-26) and both clients render it; a web-only filter would make the phone and counts disagree. Lowering the default reuses the existing key, so users who set `rosterWindowHours` keep their value.
@@ -114,3 +133,13 @@ Event fan-out: one `session.removed` per visible session (up to a few hundred on
 - `npm run contract:check` -- expected: exit 0
 - `npm test` -- expected: all pass
 - `npm run e2e` -- expected: pass
+
+## Auto Run Result
+
+Status: built
+
+- Summary: sidebar asleep/ended sessions now leave after a 24 h default window (core snapshot rule `rosterWindowHours`, default 48→24, sweep every 5 min); new additive command `sessions.removeAsleep` and a "Remove all asleep" button with confirm per sidebar group.
+- Files: contract `commands.ts`/`index.ts`/`schema/v1.json` (command); core `config.ts` (default), `main.ts` (sweep cadence), `domain/roster.ts` (`removeAsleep`), `api/session-commands.ts` (command); web `api/sessions.ts`, `pages/HomePage.tsx` (button); tests `roster-remove.test.ts`, `test/api/sessions-remove-asleep.test.ts`, `HomePage.test.tsx`, `config.test.ts`; docs `decisions.md`, `backlog.md`.
+- Review: 4 patches (1 medium, 3 low), 1 deferred (low), 3 rejected low (reasons in the triage log). Follow-up review recommended: false (no high patched; one medium).
+- Verification: build, typecheck, biome, contract:check (additive), `npm test` 1562 passed / 51 skipped, `npm run e2e` 25/25 passed; gated real-claude vitest e2e: 80 passed, 3 failed — all in `held-hook.e2e.test.ts` (criteria 2–4, a real-claude stream message never arrives within 120 s), reproduced on a rerun; the file exercises the held PermissionRequest hook, which this change does not touch. Not checked against the baseline.
+- Residual risks: the button was not checked in a browser; bulk remove publishes up to a few hundred events at once (bus ring 2 000).
