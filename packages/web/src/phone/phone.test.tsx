@@ -283,6 +283,17 @@ describe("phone.css", () => {
     expect(css).toMatch(/\.phone pre,\s*\.phone code \{[^}]*overflow-x: auto/);
   });
 
+  it("keeps Interrupt reachable: sticky head stacked under an opaque sticky banner", () => {
+    expect(css).toMatch(
+      /\.phone-conversation-head \{[^}]*position: sticky;[^}]*top: 0;[^}]*z-index: 1;[^}]*background: var\(--bg\)/,
+    );
+    expect(css).toMatch(/\.phone-banner ~ \.phone-main \.phone-conversation-head \{[^}]*top: 44px/);
+    expect(css).toMatch(/\.phone-banner \{[^}]*height: 44px/);
+    expect(css).toMatch(
+      /\.phone-banner \{[^}]*background: color-mix\(in srgb, var\(--muted\) 12%, var\(--bg\)\)/,
+    );
+  });
+
   it("has no fixed width above 358 px (390 px minus gutters)", () => {
     const widths = [...css.matchAll(/(?<![-\w])(?:width|min-width)\s*:\s*(\d+)px/g)].map((m) =>
       Number(m[1]),
