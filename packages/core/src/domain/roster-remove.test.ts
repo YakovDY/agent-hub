@@ -1,6 +1,6 @@
 /**
  * Story 1.9 in the reducer: `remove`, row R1 on the hook and poll paths, the roster window at
- * load, the hourly sweep (`aged_out` once, memory prune past `historyDays`), unchanged poll
+ * load, the sweep (`aged_out` once, memory prune past `historyDays`), unchanged poll
  * rows keeping `lastActivityAt`, and `health.history`.
  */
 import { beforeEach, describe, expect, it } from "vitest";
@@ -455,5 +455,50 @@ describe("health.history (story 1.9)", () => {
     expect(h.roster.apply({ kind: "historyHealth", ok: false, at })).toEqual([]);
     const ok = h.roster.apply({ kind: "historyHealth", ok: true, at });
     expect(ok).toEqual([{ kind: "health", health: { ...h.roster.health, history: "ok" } }]);
+  });
+});
+
+describe("roster.removeAsleep (FB-13)", () => {
+  const S3 = "33333333-3333-4333-8333-333333333333";
+  const S4 = "44444444-4444-4444-8444-444444444444";
+  const S5 = "55555555-5555-4555-8555-555555555555";
+  let h: Harness;
+  beforeEach(() => {
+    h = setup();
+  });
+
+  it("flags only not-live asleep/ended sessions of the project, in or out of the window", () => {
+    h.roster.load(
+      [
+        stored({ sessionId: S1, lastActivityAt: T0 - HOUR }),
+        stored({ sessionId: S2, state: "ended", lastActivityAt: T0 - HOUR }),
+        stored({ sessionId: S3, live: true, state: "idle", pid: PID }),
+        stored({ sessionId: S4, removedAt: T0 - 1000 }),
+        stored({ sessionId: S5, lastActivityAt: T0 - 60 * HOUR }),
+        stored({ sessionId: "other", projectId: "prj_B", lastActivityAt: T0 - HOUR }),
+      ],
+      T0,
+    );
+    h.sweep();
+    const flagged = h.roster.removeAsleep("prj_A", T0);
+    expect(flagged.map((f) => [f.record.sessionId, f.visible]).sort()).toEqual([
+      [S1, true],
+      [S2, true],
+      [S5, false],
+    ]);
+    expect(h.record(S1).removedAt).toBe(T0);
+    expect(h.record(S4).removedAt).toBe(T0 - 1000);
+    expect(h.record(S3).removedAt).toBeNull();
+    expect(h.record("other").removedAt).toBeNull();
+    expect(h.roster.removeAsleep("prj_A", T0)).toEqual([]);
+  });
+
+  it("a removed session that wakes returns with session.added (R1)", () => {
+    h.roster.load([stored({ sessionId: S1, lastActivityAt: T0 - HOUR })], T0);
+    h.roster.removeAsleep("prj_A", T0);
+    expect(h.roster.rosterSessions(T0)).toEqual([]);
+    const changes = h.hook("UserPromptSubmit");
+    expect(events(changes)).toEqual([["added", S1]]);
+    expect(h.record().removedAt).toBeNull();
   });
 });

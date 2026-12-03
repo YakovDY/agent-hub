@@ -28,7 +28,7 @@ export const ConfigFile = z.object({
   endTombstoneMs: ms.default(10000),
   wakeJumpMs: ms.default(30000),
   wakeTickMs: ms.default(1000),
-  rosterWindowHours: z.number().positive().default(48),
+  rosterWindowHours: z.number().positive().default(24),
   historyDays: z.number().positive().default(90),
   conversationReadDebounceMs: ms.default(300),
   conversationSafetyPollMs: ms.default(5000),

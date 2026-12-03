@@ -7,6 +7,7 @@ import {
   SessionsInterruptAccepted,
   SessionsLaunchAccepted,
   SessionsRemoveAccepted,
+  SessionsRemoveAsleepAccepted,
   SessionsSendMessageAccepted,
   SessionsStopAccepted,
 } from "@agent-hub/contract";
@@ -22,6 +23,19 @@ export async function removeSession(token: string, sessionId: string): Promise<v
     { sessionId },
     { token, schema: SessionsRemoveAccepted },
   );
+}
+
+/**
+ * `sessions.removeAsleep` (FB-13): the hub hides every not-live asleep or ended session of the
+ * project; live sessions are untouched. Resolves with the number newly hidden.
+ */
+export async function removeAsleepSessions(token: string, projectId: string): Promise<number> {
+  const { result } = await sendCommand(
+    CommandNames.sessionsRemoveAsleep,
+    { projectId },
+    { token, schema: SessionsRemoveAsleepAccepted },
+  );
+  return result.removed;
 }
 
 /** A launch waits for the host and the first turn (up to 20 s at the core); allow more. */
