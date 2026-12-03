@@ -35,6 +35,8 @@ const TURN_MS = 120_000;
 const OPEN_MS = 2000;
 /** Criteria 3 and 4: an answer elsewhere reaches the hub this soon. */
 const ELSEWHERE_MS = 5000;
+/** Cleanup waits (a hook curl exiting, a cancel request arriving): asserted to happen, not timed, so generous under load. */
+const CLEANUP_MS = 30_000;
 const DENY_MESSAGE = "use the tmp folder";
 const FILES = [
   "held-allow.txt",
@@ -217,12 +219,12 @@ describe.skipIf(!ENABLED)(
         state: "answered_in_hub",
         decision: "allow",
       });
-      await until("control_cancel_request for the pending can_use_tool", 5000, () =>
+      await until("control_cancel_request for the pending can_use_tool", CLEANUP_MS, () =>
         session.cancels.find((c) => c.requestId === prompt.requestId),
       );
       await session.waitForResult(TURN_MS);
       expect(existsSync(join(dir, "held-allow.txt"))).toBe(true);
-      await until("the held shim gone", 5000, () => heldShims(core.home).length === 0);
+      await until("the held shim gone", CLEANUP_MS, () => heldShims(core.home).length === 0);
       await session.close();
     });
 
@@ -240,7 +242,7 @@ describe.skipIf(!ENABLED)(
         message: DENY_MESSAGE,
       });
       expect(answered.status, JSON.stringify(answered.body)).toBe(200);
-      await until("control_cancel_request", 5000, () =>
+      await until("control_cancel_request", CLEANUP_MS, () =>
         session.cancels.find((c) => c.requestId === prompt.requestId),
       );
       await session.waitForResult(TURN_MS);
@@ -249,7 +251,7 @@ describe.skipIf(!ENABLED)(
         (line) => line.includes(DENY_MESSAGE) && line.includes("is_error"),
       );
       expect(errored, "the deny message came back as an error tool_result").toBe(true);
-      await until("the held shim gone", 5000, () => heldShims(core.home).length === 0);
+      await until("the held shim gone", CLEANUP_MS, () => heldShims(core.home).length === 0);
       await session.close();
     });
 
@@ -270,7 +272,7 @@ describe.skipIf(!ENABLED)(
         state: "answered_elsewhere",
         resolvedBy: "elsewhere",
       });
-      await until("the held shim gone", 5000, () => heldShims(core.home).length === 0);
+      await until("the held shim gone", CLEANUP_MS, () => heldShims(core.home).length === 0);
       const late = await answer({ attentionId: summary.id, behavior: "allow" });
       expect(late.status).toBe(409);
       expect(CommandRejected.parse(late.body).error.code).toBe("already_resolved");
@@ -292,7 +294,7 @@ describe.skipIf(!ENABLED)(
       timings.deniedElsewhereMs = receivedAt(event) - answeredAt;
       expect(timings.deniedElsewhereMs).toBeLessThanOrEqual(ELSEWHERE_MS);
       expect(summaryOf(event).state).toBe("answered_elsewhere");
-      await until("the held shim gone", 5000, () => heldShims(core.home).length === 0);
+      await until("the held shim gone", CLEANUP_MS, () => heldShims(core.home).length === 0);
       // The model may retry the denied call and leave a new prompt pending, so no turn result is awaited.
       expect(existsSync(join(dir, "held-elsewhere-deny.txt"))).toBe(false);
       await session.close();
@@ -407,7 +409,7 @@ describe.skipIf(!ENABLED)(
       expect(timings.shutdownMs).toBeLessThan(5000);
       await until(
         "the held shim gone after shutdown",
-        5000,
+        CLEANUP_MS,
         () => heldShims(core.home).length === 0,
       );
       // The released hook is a plain no-decision exit: code 0, nothing printed, no hook error.
