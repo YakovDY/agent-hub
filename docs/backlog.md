@@ -17,6 +17,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-10 | Menu-bar status icon (idea from pixel-office) | New desktop surface outside the PWA | After the MVP |
 | FB-11 | Author → reviewer pairing between sessions, diff only (idea from pixel-office) | New capability; never passes transcripts between sessions (AGENTS.md) | After the MVP |
 | FB-12 | Tool → character-state mapping for the meadow (idea from pixel-office) | E05 Meadow view | When E05 is planned |
+| FB-13 | Too many asleep sessions in the sidebar | E01 roster/sidebar (AD on snapshot and history) | Approved 2026-12-03; building now |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -55,3 +56,7 @@ E04 check: subagents appear under a session row, but their status shows only whi
 ## FB-10…FB-12 — Ideas from pixel-office (2026-12-03)
 
 Reviewed `_bmad-output/pixel-office.zip` (Go TUI/menu-bar launcher; no licence, so ideas only, no code): a menu-bar icon with one tiny desk per agent showing its state (FB-10); an author → reviewer loop where a second session reads only the diff and answers `VERDICT: APPROVED|CHANGES_REQUESTED`, three rounds then the user decides (FB-11); a tool → activity mapping (Read/Grep → reading, Edit/Write → typing, Bash → running, else thinking; done/error) with a one-line bubble, for the meadow (FB-12).
+
+## FB-13 — Asleep sessions pile up (2026-12-03)
+
+After a day of builds the hub listed about 500 agent-hub sessions (412 from `.claude/worktrees/`, 91 from e2e `sandbox/`, 490 of them asleep): asleep and ended sessions stay in the sidebar until removed one by one. Approved fix, both parts: (1) the sidebar shows asleep/ended sessions only within a configurable window after their last activity (default 24 h); older ones move to History only and return when they wake; (2) a "Remove all asleep" action per project group.
