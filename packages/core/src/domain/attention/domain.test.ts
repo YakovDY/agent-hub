@@ -281,6 +281,8 @@ describe("attention domain: answering", () => {
       channel: "host",
       hostRequestId: "req_1",
       holdId: null,
+      toolUseId: "toolu_1",
+      pid: null,
       input: { command: "touch secret-file.txt" },
     });
     expect(responder.calls[0]?.answer).toEqual({
@@ -572,7 +574,38 @@ describe("attention domain: host signals", () => {
     });
   });
 
-  it("boot sweeps rows a previous run left open; their tool call opens again under its id", () => {
+  it("boot reloads rows a previous run left open (nothing emitted); the host's replay keeps the id", () => {
+    domain.hostPermission(SESSION, request());
+    const { id } = opened();
+    const bus2 = new EventBus({ epoch: "ep_test2" });
+    const events2: EventEnvelope[] = [];
+    bus2.subscribe((event) => events2.push(event));
+    const next = new AttentionDomain({
+      db,
+      bus: bus2,
+      log: createLogger({ dir: null }),
+      roster: {
+        entry: () =>
+          ({ record: { projectId: "prj_1", live: true, state: "waiting" } }) as RosterEntry,
+        wireIfInRoster: () => null,
+      },
+      responder,
+      desk: () => false,
+      deviceName: () => null,
+      now: () => clock + 1000,
+    });
+    expect(next.boot()).toBe(1);
+    expect(events2).toEqual([]);
+    expect(next.get(id)).toMatchObject({
+      summary: { state: "open", channel: "host" },
+      detail: { inputText: "touch secret-file.txt" },
+    });
+    next.hostSignal(hostSignal(ready([request()])));
+    expect(next.openSummaries().map((s) => s.id)).toEqual([id]);
+    expect(events2).toEqual([]);
+  });
+
+  it("a row whose host no longer lists it is gone by the host's ready (E02 rule), detail and input dropped", () => {
     domain.hostPermission(SESSION, request());
     const { id } = opened();
     const next = new AttentionDomain({
@@ -588,15 +621,13 @@ describe("attention domain: host signals", () => {
       deviceName: () => null,
       now: () => clock + 1000,
     });
-    expect(next.boot()).toBe(1);
+    next.boot();
+    next.hostSignal(hostSignal(ready([])));
     expect(next.get(id)).toEqual({
       summary: expect.objectContaining({ state: "gone", resolvedBy: "reconcile" }),
       detail: null,
     });
     expect(allStoredText()).not.toContain("secret-file");
-    next.hostSignal(hostSignal(ready([request()])));
-    expect(next.openSummaries().map((s) => s.id)).toEqual([id]);
-    expect(next.get(id)?.detail?.inputText).toBe("touch secret-file.txt");
   });
 });
 

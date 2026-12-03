@@ -1,6 +1,6 @@
 /**
- * The Swttch control-route send path (E02 story 5; AD-40, C6): `send_message` and `interrupt`,
- * the only actions besides E01's `capabilities` the hub ever calls. `POST
+ * The Swttch control-route send path (E02 story 5; AD-40, C6): `send_message`, `interrupt` and
+ * (story 3.4) `answer_tool`, the only actions besides E01's `capabilities` the hub ever calls. `POST
  * http://127.0.0.1:<port>/internal/session-control` with header `x-ccg-token`, `redirect:
  * "error"` and a 5 s timeout; the body is `{sessionId, action: "send_message", text,
  * messageUuid}` or `{sessionId, action: "interrupt"}`, where `text` is exactly the user's text
@@ -16,7 +16,16 @@ export const CONTROL_TIMEOUT_MS = 5000;
 
 export type ControlRequest =
   | { action: "send_message"; text: string; messageUuid: string }
-  | { action: "interrupt" };
+  | { action: "interrupt" }
+  // E03 story 4 (AD-56): answers one held tool prompt. Allow carries the tool's own input (a
+  // question's with `answers`); deny the reason. Called only for a paired device's answer.
+  | {
+      action: "answer_tool";
+      toolUseId: string;
+      approved: true;
+      updatedInput: Record<string, unknown>;
+    }
+  | { action: "answer_tool"; toolUseId: string; approved: false; reason: string };
 
 export type ControlAction = ControlRequest["action"];
 
@@ -43,7 +52,45 @@ export function controlBody(sessionId: string, request: ControlRequest): string 
       messageUuid: request.messageUuid,
     });
   }
+  if (request.action === "answer_tool") {
+    return JSON.stringify(
+      request.approved
+        ? {
+            sessionId,
+            action: "answer_tool",
+            toolUseId: request.toolUseId,
+            approved: true,
+            updatedInput: request.updatedInput,
+          }
+        : {
+            sessionId,
+            action: "answer_tool",
+            toolUseId: request.toolUseId,
+            approved: false,
+            reason: request.reason,
+          },
+    );
+  }
   return JSON.stringify({ sessionId, action: "interrupt" });
+}
+
+/**
+ * The backend's version from its entry's `owner.argv1`
+ * (`…/claude-code-gui/0.39.2/backend/backend.mjs`), or null when it does not name one. Memory
+ * only: the path itself is never kept (AD-18).
+ */
+export function backendVersionOf(argv1: string | undefined): string | null {
+  const match =
+    argv1 === undefined ? null : /claude-code-gui\/(\d+\.\d+\.\d+)\/backend\//.exec(argv1);
+  return match?.[1] ?? null;
+}
+
+/**
+ * `answer_tool` was read from Swttch 0.39's source and is called only on that series (OQ-E03-1):
+ * any other or unreadable version fails closed.
+ */
+export function answerToolVersionOk(version: string | null): boolean {
+  return version !== null && /^0\.39\.\d+$/.test(version);
 }
 
 function isTimeout(error: unknown): boolean {

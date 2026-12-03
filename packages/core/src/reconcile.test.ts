@@ -373,6 +373,39 @@ describe("Reconciler", () => {
     expect(result).toMatchObject({ ms: 150 });
   });
 
+  it("runs the attention step after hosts and subagents and before waits, with the poll outcome (E03 story 4)", async () => {
+    const time = new FakeTime();
+    const { reconciler: r, steps } = reconciler(time, {
+      reconcileHosts: async () => {
+        steps.push("hosts");
+      },
+      reconcileSubagents: () => steps.push("subagents"),
+      reconcileAttention: (trigger, poll) => steps.push(`attention:${trigger}:${poll}`),
+    });
+    await time.drive(r.run("start"));
+    expect(steps.slice(-4)).toEqual(["hosts", "subagents", "attention:start:ok", "waits:start"]);
+  });
+
+  it("the attention step sees poll failed after two failed polls, and a throw does not stop the run", async () => {
+    const time = new FakeTime();
+    const {
+      reconciler: r,
+      steps,
+      events,
+    } = reconciler(time, {
+      pollNow: async () => pollFailed(time),
+      reconcileAttention: (trigger, poll) => {
+        steps.push(`attention:${trigger}:${poll}`);
+        throw new Error("boom");
+      },
+    });
+    await time.drive(r.run("wake"));
+    expect(steps).toEqual(["rescan@1000", "probe@1300", "attention:wake:failed", "waits:wake"]);
+    expect(events()).toContainEqual(
+      expect.objectContaining({ event: "reconcile_step_failed", step: "attention" }),
+    );
+  });
+
   it("runs the hosts step with no project registered", async () => {
     const time = new FakeTime();
     const { reconciler: r, steps } = reconciler(time, {

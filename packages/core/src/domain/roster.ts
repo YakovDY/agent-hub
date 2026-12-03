@@ -450,7 +450,9 @@ export class Roster {
     const found = this.registryRoutes.find((route) =>
       record.pid !== null ? route.pid === record.pid : route.sessionId === record.sessionId,
     );
-    return found ? { state: found.state, actions: found.actions } : undefined;
+    return found
+      ? { state: found.state, actions: found.actions, version: found.version ?? null }
+      : undefined;
   }
 
   /** The last Swttch registry signal lists the session's id (continue guard, AD-42). */

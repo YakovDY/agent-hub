@@ -183,6 +183,10 @@ describe("request card (criteria 7, 9)", () => {
     expect(buttons(card({ detail: { ...DETAIL, suggestions: [] } }))).toEqual(["Allow", "Deny"]);
   });
 
+  it("offers no session suggestions on the plugin route (story 3.4)", () => {
+    expect(buttons(card({ summary: summary({ channel: "route" }) }))).toEqual(["Allow", "Deny"]);
+  });
+
   it("names the subagent that asked", () => {
     expect(card({ summary: summary({ agentId: "agent_sub_1" }) })).toContain(
       "subagent agent_sub_1",

@@ -149,7 +149,7 @@ export async function runRetention(options: RetentionOptions): Promise<Retention
     result.attentionDetailsCleared = Number(
       db
         .prepare(
-          "UPDATE attention_requests SET detail_json = NULL WHERE state != 'open' AND detail_json IS NOT NULL",
+          "UPDATE attention_requests SET detail_json = NULL, input_json = NULL WHERE state != 'open' AND (detail_json IS NOT NULL OR input_json IS NOT NULL)",
         )
         .run().changes,
     );

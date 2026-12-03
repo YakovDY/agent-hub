@@ -5,7 +5,13 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { FetchFn } from "./capabilities.ts";
-import { CONTROL_TIMEOUT_MS, callControl, controlBody } from "./control.ts";
+import {
+  answerToolVersionOk,
+  backendVersionOf,
+  CONTROL_TIMEOUT_MS,
+  callControl,
+  controlBody,
+} from "./control.ts";
 
 const S1 = "11111111-1111-4111-8111-111111111111";
 const TOKEN = "tok-SECRET-0123456789";
@@ -37,6 +43,45 @@ describe("swttch control route", () => {
     expect(controlBody(S1, { action: "interrupt" })).toBe(
       `{"sessionId":"${S1}","action":"interrupt"}`,
     );
+  });
+
+  it("builds the answer_tool bodies byte for byte, in key order (story 3.4)", () => {
+    const updatedInput = { command: 'touch "x"', answers: { "Q?": "Blue" } };
+    expect(
+      controlBody(S1, {
+        action: "answer_tool",
+        toolUseId: "toolu_1",
+        approved: true,
+        updatedInput,
+      }),
+    ).toBe(
+      `{"sessionId":"${S1}","action":"answer_tool","toolUseId":"toolu_1","approved":true,"updatedInput":${JSON.stringify(updatedInput)}}`,
+    );
+    expect(
+      controlBody(S1, {
+        action: "answer_tool",
+        toolUseId: "toolu_1",
+        approved: false,
+        reason: "Nope \u{1F44B}",
+      }),
+    ).toBe(
+      `{"sessionId":"${S1}","action":"answer_tool","toolUseId":"toolu_1","approved":false,"reason":"Nope \u{1F44B}"}`,
+    );
+  });
+
+  it("reads the backend version from the entry's path and pins 0.39.x", () => {
+    const path = (v: string) =>
+      `/Users/u/Library/x/plugins/claude-code-gui/${v}/backend/backend.mjs`;
+    expect(backendVersionOf(path("0.39.2"))).toBe("0.39.2");
+    expect(backendVersionOf(path("0.39.1"))).toBe("0.39.1");
+    expect(backendVersionOf(path("0.40.0"))).toBe("0.40.0");
+    expect(backendVersionOf("<argv1>")).toBeNull();
+    expect(backendVersionOf(undefined)).toBeNull();
+    expect(answerToolVersionOk("0.39.2")).toBe(true);
+    expect(answerToolVersionOk("0.39.1")).toBe(true);
+    expect(answerToolVersionOk("0.40.0")).toBe(false);
+    expect(answerToolVersionOk("1.39.2")).toBe(false);
+    expect(answerToolVersionOk(null)).toBe(false);
   });
 
   it("posts to the route with the token header, no redirects and a 5 s timeout", async () => {
