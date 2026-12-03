@@ -36,7 +36,10 @@ describe("watchLink", () => {
 describe("linkView", () => {
   it("is live only with a live socket and a live roster", () => {
     expect(linkView("live", "live", 1)).toEqual({ live: true, banner: null });
-    expect(linkView("live", "resyncing", 1).live).toBe(false);
+    expect(linkView("live", "resyncing", 1)).toEqual({
+      live: false,
+      banner: "Catching up with the hub…",
+    });
     expect(linkView("stale", "live", 1).live).toBe(false);
   });
 
@@ -54,7 +57,8 @@ describe("waitForLink", () => {
     vi.useFakeTimers();
     let status: "live" | "reconnecting" = "reconnecting";
     let last: number | null = 100;
-    const socket = { getStatus: () => status, getLastFrameAt: () => last };
+    const checkNow = vi.fn();
+    const socket = { getStatus: () => status, getLastFrameAt: () => last, checkNow };
     const result = waitForLink(socket, 200, { timeoutMs: 5_000, pollMs: 100 });
     await vi.advanceTimersByTimeAsync(300);
     status = "live"; // live, but the last frame is older than the failure
@@ -62,11 +66,13 @@ describe("waitForLink", () => {
     last = 250;
     await vi.advanceTimersByTimeAsync(200);
     await expect(result).resolves.toBe(true);
+    expect(checkNow).toHaveBeenCalledTimes(1);
 
-    const never = waitForLink({ getStatus: () => "reconnecting", getLastFrameAt: () => null }, 0, {
-      timeoutMs: 1_000,
-      pollMs: 100,
-    });
+    const never = waitForLink(
+      { getStatus: () => "reconnecting", getLastFrameAt: () => null, checkNow: () => {} },
+      0,
+      { timeoutMs: 1_000, pollMs: 100 },
+    );
     await vi.advanceTimersByTimeAsync(1_200);
     await expect(never).resolves.toBe(false);
   });
@@ -104,6 +110,56 @@ describe("silent link on a fake socket", () => {
 
     ws.receive({ op: "pong" });
     expect(linkView(socket.getStatus(), "live", socket.getLastFrameAt()).live).toBe(true);
+    socket.stop();
+  });
+});
+
+function liveSocket() {
+  FakeSocket.instances = [];
+  return new EventSocket({
+    session: { getToken: async () => "t", invalidateToken() {}, forget: async () => {} },
+    url: () => "ws://localhost:1/api/v1/events",
+    WebSocketImpl: FakeSocket as unknown as typeof WebSocket,
+    backoffMs: () => 0,
+    staleMs: 10_000,
+    staleGraceMs: 10_000,
+  });
+}
+
+describe("foreground and reconnect on a fake socket", () => {
+  it("pings at once when the document turns visible on a live socket", async () => {
+    const socket = liveSocket();
+    socket.start();
+    await tick();
+    const ws = FakeSocket.last();
+    ws.open();
+    ws.receive({ op: "ready", epoch: EPOCH, seq: 0, replayed: 0 });
+    const doc = new Target();
+    const remove = watchLink({ socket, doc, win: new Target() });
+    doc.dispatchEvent(new Event("visibilitychange"));
+    expect(ws.sent.at(-1)).toEqual({ op: "ping" });
+    remove();
+    socket.stop();
+  });
+
+  it("is live again after a drop, a redial and the new ready frame", async () => {
+    const socket = liveSocket();
+    socket.start();
+    await tick();
+    const first = FakeSocket.last();
+    first.open();
+    first.receive({ op: "ready", epoch: EPOCH, seq: 0, replayed: 0 });
+    first.serverClose(1006);
+    expect(linkView(socket.getStatus(), "live", socket.getLastFrameAt()).live).toBe(false);
+    await tick();
+    const second = FakeSocket.last();
+    expect(second).not.toBe(first);
+    second.open();
+    second.receive({ op: "ready", epoch: EPOCH, seq: 0, replayed: 0 });
+    expect(linkView(socket.getStatus(), "live", socket.getLastFrameAt())).toEqual({
+      live: true,
+      banner: null,
+    });
     socket.stop();
   });
 });

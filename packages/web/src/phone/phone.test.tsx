@@ -9,10 +9,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { answerAttention } from "../api/attention.ts";
 import { AttentionCard } from "../components/AttentionCard.tsx";
 import { PairPage, submitPairing } from "../pages/PairPage.tsx";
+import { sessionPath } from "../router.ts";
 import { PhoneTabs } from "./PhoneApp.tsx";
 import { LiveRequest, newestFirst, PhoneAttentionList } from "./PhoneAttention.tsx";
-import { InterruptButton } from "./PhoneConversation.tsx";
+import { DesktopLink, InterruptButton } from "./PhoneConversation.tsx";
 import { PhoneSessionList } from "./PhoneSessions.tsx";
+import { DesktopLinks } from "./PhoneSettings.tsx";
 
 const T = "2026-12-01T10:00:00.000Z";
 const NOW = Date.parse(T) + 5 * 60_000;
@@ -232,6 +234,16 @@ describe("phone actions go through the desktop API functions", () => {
   });
 });
 
+describe("links to the desktop layout", () => {
+  it("settings link to / and /settings, the conversation to its desktop session path", () => {
+    const settings = renderToStaticMarkup(<DesktopLinks />);
+    expect(settings).toContain('href="/"');
+    expect(settings).toContain('href="/settings"');
+    const conversation = renderToStaticMarkup(<DesktopLink sessionId="s1" />);
+    expect(conversation).toContain(`href="${sessionPath("s1")}"`);
+  });
+});
+
 describe("phone pairing", () => {
   it("sends formFactor phone", async () => {
     const pair = vi.fn(async () => {});
@@ -261,6 +273,11 @@ describe("phone.css", () => {
     expect(css).toMatch(/\.phone button[\s\S]*?min-height: 44px;[\s\S]*?min-width: 44px;/);
     expect(css).toContain(".phone .phone-tabs a");
     expect(css).toContain(".phone .phone-row-link");
+    expect(css).toMatch(/\.phone \.phone-link \{[^}]*min-height: 44px/);
+    expect(css).toMatch(/\.phone \.phone-link \{[^}]*display: inline-flex/);
+    expect(css).toMatch(/\.phone-tabs \{[^}]*height: 56px/);
+    expect(css).toMatch(/\.phone \.composer \{[^}]*bottom: calc\(56px/);
+    expect(css).not.toContain("a.attention-mark");
     expect(css).toContain("overflow-wrap: anywhere");
     expect(css).toContain("env(safe-area-inset-bottom)");
     expect(css).toMatch(/\.phone pre,\s*\.phone code \{[^}]*overflow-x: auto/);
