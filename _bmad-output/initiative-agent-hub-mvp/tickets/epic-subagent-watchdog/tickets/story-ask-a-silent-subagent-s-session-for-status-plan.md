@@ -3,14 +3,14 @@ title: "Ask a silent subagent's session for status"
 type: feature
 ticket: '3'
 created: '2026-12-03'
-status: in-progress
+status: in-review
 baseline_revision: 'bfcf8a3e932244ec20dd87adcecf10e1e417e465'
 route: full
 route_source: auto
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -129,6 +129,17 @@ Decision order (first hit wins). Manual: unknown subagent → 404 `subagent_not_
 - Scenario C: the subagent makes three separate Bash calls (`sleep 45`, `echo x`, `sleep 60`) instead of one command: an `echo` inside one Bash call is no sign of life, and 25 s is shorter than the flag plus tick lag, so the ask could land after the tool ended. Episode 1 now ends flagged after the ask, then the echo clears it.
 
 ## Review Triage Log
+
+### 2026-12-03 — Review pass
+- verdicts: 7 findings — high 0, medium 2, low 4, false 1, maybe-false 0
+- findings:
+  - `[low]` `[patch]` docs/decisions.md: the new "Status ask … counts as idle" entry sits among old entries in a newest-first file — moved to the top.
+  - `[low]` `[patch]` SubagentTree `<details open>` is React-controlled, so the tree collapses on its own when the last quiet/flagged subagent recovers, even if the user opened it — now opened imperatively on the transition to quiet/flagged and never closed by the component; render test added.
+  - `[low]` `[patch]` AskControl's inline result survives into the next silence episode and reads as current — keyed by the episode id; render test added.
+  - `[medium]` `[patch]` An automatic ask dispatched at the flag tick closes `subagent.silence` with `not_asked` though it lands in that episode (matrix: `asked` when asked) — `closeMetric` treats an in-flight ask as asked; unit test added.
+  - `[medium]` `[patch]` The automatic path does not publish the in-flight state (`ask.possible` stays true during the send) and its `.then` chain has no `.catch`, so a store throw in `applyAsk`/`skipAsk` is an unhandled rejection that can stop the core — `commitOne` after dispatch and a `.catch` that logs the code and releases the in-flight flag and cap slot.
+  - `[low]` `[reject]` fake-host.mjs writes received message text to `logDir` — test-only harness; no current test scans the log directory for the text, and moving the file changes the harness used by the ask tests, more than a direct correction.
+  - `[false]` `[reject]` Plan still names `AGENT_HUB_TEST_PORT_OFFSETS=2600-2699` while pause-status says plain `npm test` suffices — names no defect in the code (both commands pass; the variable is harmless).
 
 ## Design Notes
 
