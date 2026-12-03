@@ -17,6 +17,8 @@ import {
   SessionRemovedData,
   SessionUpdatedData,
   type Snapshot,
+  SubagentEventData,
+  type SubagentSummary,
 } from "@agent-hub/contract";
 import type { ResumePosition, SocketStatus } from "../api/events.ts";
 
@@ -46,6 +48,8 @@ export interface RosterState {
   coreStartedAt: string | null;
   /** Open attention requests, oldest first (snapshot `attention`, then `attention.*`). */
   attention: readonly AttentionSummary[];
+  /** Tracked subagents of the roster sessions (snapshot `subagents`, then `subagent.updated`). */
+  subagents: readonly SubagentSummary[];
   /**
    * Requests seen leaving `open` since the app loaded (`attention.resolved`), by id, so a card
    * shown at that moment can say who answered. At most `RESOLVED_KEEP`, newest kept.
@@ -96,6 +100,7 @@ const INITIAL: RosterState = {
   health: DEFAULT_HEALTH,
   coreStartedAt: null,
   attention: [],
+  subagents: [],
   resolvedAttention: {},
   phase: "idle",
   banner: null,
@@ -126,6 +131,19 @@ function keepResolved(
   const entries = Object.entries(resolved).filter(([id]) => id !== summary.id);
   entries.push([summary.id, summary]);
   return Object.fromEntries(entries.slice(-RESOLVED_KEEP));
+}
+
+function upsertSubagent(
+  items: readonly SubagentSummary[],
+  summary: SubagentSummary,
+): SubagentSummary[] {
+  const index = items.findIndex(
+    (s) => s.sessionId === summary.sessionId && s.agentId === summary.agentId,
+  );
+  if (index < 0) return [...items, summary];
+  const next = [...items];
+  next[index] = summary;
+  return next;
 }
 
 function upsert(projects: readonly Project[], project: Project): Project[] {
@@ -252,6 +270,7 @@ export class RosterStore {
       health: snapshot.health,
       coreStartedAt: snapshot.core.startedAt,
       attention: byOpenedAt([...snapshot.attention]),
+      subagents: snapshot.subagents,
       phase: "live",
     });
     for (const event of held) this.apply(event);
@@ -301,7 +320,7 @@ export class RosterStore {
   }
 
   private fold(event: EventEnvelope): Partial<RosterState> {
-    const { projects, sessions, attention, resolvedAttention } = this.state;
+    const { projects, sessions, attention, subagents, resolvedAttention } = this.state;
     switch (event.type) {
       case EventTypes.projectRegistered: {
         const parsed = ProjectRegisteredData.safeParse(event.data);
@@ -319,6 +338,7 @@ export class RosterStore {
           projects: projects.filter((p) => p.projectId !== projectId),
           sessions: sessions.filter((s) => s.projectId !== projectId),
           attention: attention.filter((a) => a.projectId !== projectId),
+          subagents: subagents.filter((a) => a.projectId !== projectId),
         };
       }
       case EventTypes.sessionAdded: {
@@ -328,6 +348,10 @@ export class RosterStore {
       case EventTypes.sessionUpdated: {
         const parsed = SessionUpdatedData.safeParse(event.data);
         return parsed.success ? { sessions: upsertSession(sessions, parsed.data.session) } : {};
+      }
+      case EventTypes.subagentUpdated: {
+        const parsed = SubagentEventData.safeParse(event.data);
+        return parsed.success ? { subagents: upsertSubagent(subagents, parsed.data.subagent) } : {};
       }
       case EventTypes.healthUpdated: {
         const parsed = HealthUpdatedData.safeParse(event.data);
@@ -358,7 +382,10 @@ export class RosterStore {
       case EventTypes.sessionRemoved: {
         const parsed = SessionRemovedData.safeParse(event.data);
         if (!parsed.success) return {};
-        return { sessions: sessions.filter((s) => s.sessionId !== parsed.data.sessionId) };
+        return {
+          sessions: sessions.filter((s) => s.sessionId !== parsed.data.sessionId),
+          subagents: subagents.filter((a) => a.sessionId !== parsed.data.sessionId),
+        };
       }
       default:
         return {};

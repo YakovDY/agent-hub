@@ -145,9 +145,12 @@ describe("sessions store", () => {
   });
 
   it("maps to a contract-valid wire session", () => {
-    const wire = Session.omit({ steer: true, attentionCount: true, artifactCount: true }).parse(
-      toWireSession(record({ relativeCwd: "" })),
-    );
+    const wire = Session.omit({
+      steer: true,
+      attentionCount: true,
+      artifactCount: true,
+      subagentCounts: true,
+    }).parse(toWireSession(record({ relativeCwd: "" })));
     expect(wire).toMatchObject({
       relativeCwd: "",
       stateSince: new Date(T).toISOString(),

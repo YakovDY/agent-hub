@@ -19,6 +19,7 @@ const SNAPSHOT = {
   projects: [PROJECT],
   sessions: [],
   attention: [],
+  subagents: [],
 };
 
 function stubFetch(status: number, body: unknown) {

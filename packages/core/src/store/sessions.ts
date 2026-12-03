@@ -122,7 +122,10 @@ function fromRaw(raw: RawSessionRow): SessionRecord {
  * The stored part of a wire `Session`; the roster adds the router's `steer`, the attention
  * domain's `attentionCount` and the artifact index's `artifactCount`.
  */
-export type StoredWireSession = Omit<Session, "steer" | "attentionCount" | "artifactCount">;
+export type StoredWireSession = Omit<
+  Session,
+  "steer" | "attentionCount" | "artifactCount" | "subagentCounts"
+>;
 
 export function toWireSession(record: SessionRecord): StoredWireSession {
   return {

@@ -1,15 +1,19 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  agentCallOf,
+  backgroundTasksOf,
   CENSUS_FIELDS_MAX,
   fieldNamesOf,
   HOOK_EVENTS,
   HOOK_META_FIELDS,
+  isInterruptOf,
   parseHookMeta,
   REDACTED,
   redactPayload,
   SHARE_TOOL_NAME,
   shareFieldsOf,
+  subagentFieldsOf,
 } from "./meta.ts";
 
 const EVENTS_JSON = new URL("../../../../hook-shim/events.json", import.meta.url);
@@ -172,5 +176,67 @@ describe("share fields (AD-45)", () => {
       tool_input: REDACTED,
       tool_response: REDACTED,
     });
+  });
+});
+
+describe("E04 subagent extractors (AD-70)", () => {
+  it("agentCallOf keeps run_in_background of Agent/Task PreToolUse only", () => {
+    const pre = { hook_event_name: "PreToolUse", session_id: "s1", tool_name: "Agent" };
+    expect(agentCallOf({ ...pre, tool_input: { run_in_background: true, prompt: "x" } })).toEqual({
+      runInBackground: true,
+    });
+    expect(
+      agentCallOf({ ...pre, tool_name: "Task", tool_input: { run_in_background: false } }),
+    ).toEqual({ runInBackground: false });
+    expect(agentCallOf({ ...pre, tool_input: { run_in_background: "yes" } })).toEqual({
+      runInBackground: null,
+    });
+    expect(agentCallOf({ ...pre })).toEqual({ runInBackground: null });
+    expect(
+      agentCallOf({ ...pre, tool_name: "Bash", tool_input: { run_in_background: true } }),
+    ).toBeNull();
+    expect(agentCallOf({ ...pre, hook_event_name: "PostToolUse" })).toBeNull();
+  });
+
+  it("backgroundTasksOf keeps id and status of subagent entries, never the description", () => {
+    const stop = {
+      hook_event_name: "Stop",
+      session_id: "s1",
+      background_tasks: [
+        { id: "a1", type: "subagent", status: "running", description: "SECRET" },
+        { id: "sh1", type: "shell", status: "running" },
+        { id: "", type: "subagent" },
+        "junk",
+      ],
+    };
+    const tasks = backgroundTasksOf(stop);
+    expect(tasks).toEqual([{ id: "a1", status: "running" }]);
+    expect(JSON.stringify(tasks)).not.toContain("SECRET");
+    expect(backgroundTasksOf({ ...stop, hook_event_name: "SubagentStop" })).toEqual(tasks);
+    expect(backgroundTasksOf({ ...stop, background_tasks: [] })).toEqual([]);
+    expect(backgroundTasksOf({ hook_event_name: "Stop", session_id: "s1" })).toBeNull();
+    expect(backgroundTasksOf({ ...stop, hook_event_name: "PostToolUse" })).toBeNull();
+  });
+
+  it("isInterruptOf reads PostToolUseFailure only", () => {
+    expect(isInterruptOf({ hook_event_name: "PostToolUseFailure", is_interrupt: true })).toBe(true);
+    expect(isInterruptOf({ hook_event_name: "PostToolUseFailure" })).toBe(false);
+    expect(isInterruptOf({ hook_event_name: "PostToolUse", is_interrupt: true })).toBeNull();
+  });
+
+  it("subagentFieldsOf is null when no extractor applies", () => {
+    expect(subagentFieldsOf({ hook_event_name: "Notification" })).toBeNull();
+    expect(subagentFieldsOf({ hook_event_name: "Stop" })).toEqual({ backgroundTasks: null });
+  });
+
+  it("record mode redacts background_tasks", () => {
+    const body = {
+      hook_event_name: "Stop",
+      session_id: "s1",
+      background_tasks: [{ id: "a1", type: "subagent", description: "SECRET" }],
+    };
+    const meta = parseHookMeta(body);
+    if (!meta) throw new Error("no meta");
+    expect(redactPayload(body, meta).background_tasks).toBe(REDACTED);
   });
 });

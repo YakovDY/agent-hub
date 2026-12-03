@@ -30,6 +30,7 @@ const SESSION: Session = {
   warning: "continued_in_hub",
   attentionCount: 0,
   artifactCount: 0,
+  subagentCounts: { running: 0, silent: 0, flagged: 0 },
   alert: null,
   alertAt: null,
 };

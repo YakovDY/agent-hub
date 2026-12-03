@@ -21,6 +21,7 @@ import {
   type RecordedValue,
   redactPayload,
   shareFieldsOf,
+  subagentFieldsOf,
 } from "./meta.ts";
 import type { HookRecorder } from "./record.ts";
 
@@ -127,6 +128,8 @@ export function buildHookIngress(options: HookIngressOptions): FastifyInstance {
       at: stampOf(clock),
     };
     if (share) signal.share = share;
+    const subagent = subagentFieldsOf(body);
+    if (subagent) signal.subagent = subagent;
     // AD-46: only the SHA-256 of the prompt leaves this handler, to tell hub answers from
     // PhpStorm ones; the text itself is never kept (C9).
     if (event === "UserPromptSubmit" && typeof body.prompt === "string") {
