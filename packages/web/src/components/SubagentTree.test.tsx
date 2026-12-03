@@ -1,9 +1,12 @@
 import type { Session, SubagentSummary } from "@agent-hub/contract";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { ApiError, NetworkError } from "../api/client.ts";
 import { subagentPath } from "../router.ts";
 import { SessionRow } from "./SessionRow.tsx";
 import {
+  askFailureText,
+  askReasonText,
   SubagentTree,
   subagentActivityText,
   subagentCountText,
@@ -149,7 +152,7 @@ describe("SubagentTree", () => {
     const html = renderToStaticMarkup(
       <SubagentTree sessionId="s1" now={NOW} subagents={[quiet, toolNoCpu]} />,
     );
-    expect(html).toContain("<summary>2 subagents · 1 flagged</summary>");
+    expect(html).toContain("<summary>2 subagents · 1 flagged · 1 quiet</summary>");
     expect(html).toContain('data-mark="silent"');
     expect(html).toContain("stuck? Bash open 45m, no CPU");
   });
@@ -240,5 +243,166 @@ describe("SubagentTree", () => {
       <SessionRow session={session} color="#E5484D" now={NOW} />,
     );
     expect(without).not.toContain("subagent");
+  });
+});
+
+describe("status ask on the subagent row (E04 story 3)", () => {
+  const silentSince = "2026-12-02T09:55:00.000Z";
+  const quiet = (extra: Partial<SubagentSummary> = {}) =>
+    sub("a1", {
+      shape: "background",
+      state: "silent",
+      silentSince,
+      ask: { possible: true, reason: null },
+      ...extra,
+    });
+  const html = (subagent: SubagentSummary, onAsk?: () => Promise<void>) =>
+    renderToStaticMarkup(
+      <SubagentTree
+        sessionId="s1"
+        now={NOW}
+        subagents={[subagent]}
+        {...(onAsk ? { onAsk } : {})}
+      />,
+    );
+
+  it("shows the Ask for status button on a silent or flagged row only while the core says it can go", () => {
+    const onAsk = async () => {};
+    expect(html(quiet(), onAsk)).toContain(">Ask for status</button>");
+    expect(html(quiet({ state: "flagged_stuck" }), onAsk)).toContain(">Ask for status</button>");
+    expect(html(quiet({ ask: { possible: false, reason: "parent_busy" } }), onAsk)).not.toContain(
+      "Ask for status",
+    );
+    expect(html(sub("a1"), onAsk)).not.toContain("Ask for status");
+    // Without a handler (a page with no token) there is no button.
+    expect(html(quiet())).not.toContain("Ask for status");
+  });
+
+  it("says why an ask cannot go on a silent or flagged row", () => {
+    const refused = html(
+      quiet({ shape: "foreground", ask: { possible: false, reason: "parent_in_subagent_call" } }),
+    );
+    expect(refused).toContain("can&#x27;t ask: the parent waits for it (foreground)");
+    expect(refused).toContain('data-reason="parent_in_subagent_call"');
+    expect(html(quiet({ ask: { possible: false, reason: "no_message_channel" } }))).toContain(
+      "no channel to this session",
+    );
+    // Not on a running row.
+    expect(html(sub("a1", { ask: { possible: false, reason: "not_silent" } }))).not.toContain(
+      "can&#x27;t ask",
+    );
+  });
+
+  it("shows asked HH:MM for the open episode and no reason or button after an ask", () => {
+    const askedAt = "2026-12-02T10:01:30.000Z";
+    const local = new Date(askedAt);
+    const hhmm = `${String(local.getHours()).padStart(2, "0")}:${String(local.getMinutes()).padStart(2, "0")}`;
+    const subagent = quiet({
+      state: "status_asked",
+      ask: { possible: false, reason: "already_asked" },
+      episode: {
+        episodeId: "epi_01J9Z3K5V7X8Y9Z0A1B2C3D4E1",
+        silentSince,
+        askedAt,
+        askSkipped: null,
+        flaggedAt: null,
+        flagReason: null,
+        falseAlarm: false,
+        endedAt: null,
+        outcome: null,
+      },
+    });
+    const out = html(subagent, async () => {});
+    expect(out).toContain(`asked <time dateTime="${askedAt}">${hhmm}</time>`);
+    expect(out).not.toContain("Ask for status");
+    expect(out).not.toContain("can&#x27;t ask");
+    expect(out).toContain("quiet 7m");
+  });
+
+  it("names the reasons and the failure texts with the core's code", () => {
+    expect(askReasonText("daily_cap")).toBe("daily cap reached");
+    expect(askReasonText("future_reason")).toBe("future_reason");
+    expect(
+      askFailureText(
+        new ApiError(422, "ask_not_possible", "no", undefined, { reason: "parent_busy" }),
+      ),
+    ).toBe("Not sent: the parent is waiting for you or busy (parent_busy).");
+    expect(askFailureText(new ApiError(409, "channel_busy", "busy"))).toBe(
+      "Not sent: the core refused this (channel_busy).",
+    );
+    expect(askFailureText(new NetworkError("down"))).toBe("Not sent: the core is not reachable.");
+  });
+});
+
+describe("subagent status on every session row (FB-9)", () => {
+  const session = (sessionId: string, counts: Session["subagentCounts"]): Session => ({
+    sessionId,
+    projectId: "prj_1",
+    title: null,
+    cwd: "/w/a",
+    relativeCwd: "",
+    origin: "hub",
+    holder: "host",
+    state: "idle",
+    stateSince: T,
+    waitingFor: null,
+    activity: { kind: "thinking", since: T, tool: null },
+    live: true,
+    pid: 1,
+    backgroundId: null,
+    backgroundState: null,
+    startedAt: T,
+    lastActivityAt: T,
+    endReason: null,
+    steer: { message: true, interrupt: false, continue: false, stop: true, reason: null },
+    warning: null,
+    attentionCount: 0,
+    artifactCount: 0,
+    subagentCounts: counts,
+    alert: null,
+    alertAt: null,
+  });
+  const flagged = sub("a1", {
+    sessionId: "s2",
+    state: "flagged_stuck",
+    silentSince: "2026-12-02T09:53:00.000Z",
+    inTool: null,
+    episode: {
+      episodeId: "epi_01J9Z3K5V7X8Y9Z0A1B2C3D4E1",
+      silentSince: "2026-12-02T09:53:00.000Z",
+      askedAt: null,
+      askSkipped: null,
+      flaggedAt: T,
+      flagReason: "no_output",
+      falseAlarm: false,
+      endedAt: null,
+      outcome: null,
+    },
+  });
+
+  it("a row that is not selected shows the flag glyph, the counts and the flagged tree like a selected one", () => {
+    for (const selected of [true, false]) {
+      const out = renderToStaticMarkup(
+        <SessionRow
+          session={session("s2", { running: 2, silent: 1, flagged: 1 })}
+          color="#E5484D"
+          now={NOW}
+          selected={selected}
+          subagents={[flagged, sub("a2", { sessionId: "s2", state: "silent" })]}
+        />,
+      );
+      expect(out).toContain('class="subagent-flag"');
+      expect(out).toContain('class="subagent-quiet-dot"');
+      expect(out).toContain("2 subagents · 1 flagged · 1 quiet");
+      expect(out).toContain("stuck? no output 9m");
+      expect(out).toMatch(/<details[^>]* open=""/);
+    }
+  });
+
+  it("a tree with only running subagents stays collapsed", () => {
+    const out = renderToStaticMarkup(
+      <SubagentTree sessionId="s1" now={NOW} subagents={[sub("a1")]} />,
+    );
+    expect(out).not.toContain(" open");
   });
 });

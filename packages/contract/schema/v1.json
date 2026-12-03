@@ -493,7 +493,8 @@
         "no_message_channel",
         "daily_cap",
         "auto_ask_off",
-        "not_silent"
+        "not_silent",
+        "after_restart"
       ]
     },
     "Attention": {
@@ -6515,7 +6516,8 @@
                               "no_message_channel",
                               "daily_cap",
                               "auto_ask_off",
-                              "not_silent"
+                              "not_silent",
+                              "after_restart"
                             ]
                           },
                           {
@@ -6616,7 +6618,8 @@
                           "no_message_channel",
                           "daily_cap",
                           "auto_ask_off",
-                          "not_silent"
+                          "not_silent",
+                          "after_restart"
                         ]
                       },
                       {
@@ -6765,7 +6768,8 @@
                 "no_message_channel",
                 "daily_cap",
                 "auto_ask_off",
-                "not_silent"
+                "not_silent",
+                "after_restart"
               ]
             },
             {
@@ -7029,7 +7033,8 @@
                             "no_message_channel",
                             "daily_cap",
                             "auto_ask_off",
-                            "not_silent"
+                            "not_silent",
+                            "after_restart"
                           ]
                         },
                         {
@@ -7130,7 +7135,8 @@
                         "no_message_channel",
                         "daily_cap",
                         "auto_ask_off",
-                        "not_silent"
+                        "not_silent",
+                        "after_restart"
                       ]
                     },
                     {
@@ -7379,7 +7385,8 @@
                         "no_message_channel",
                         "daily_cap",
                         "auto_ask_off",
-                        "not_silent"
+                        "not_silent",
+                        "after_restart"
                       ]
                     },
                     {
@@ -7480,7 +7487,8 @@
                     "no_message_channel",
                     "daily_cap",
                     "auto_ask_off",
-                    "not_silent"
+                    "not_silent",
+                    "after_restart"
                   ]
                 },
                 {
@@ -7513,6 +7521,65 @@
         "silentSince",
         "episode",
         "ask"
+      ]
+    },
+    "SubagentsAskStatus": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string",
+          "pattern": "^cmd_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "agentId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "sessionId",
+        "agentId"
+      ]
+    },
+    "SubagentsAskStatusAccepted": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "const": "accepted"
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "delivery": {
+              "type": "string",
+              "enum": [
+                "host",
+                "plugin"
+              ]
+            },
+            "messageId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "delivery",
+            "messageId"
+          ]
+        }
+      },
+      "required": [
+        "commandId",
+        "status",
+        "result"
       ]
     },
     "SubscribeFrame": {

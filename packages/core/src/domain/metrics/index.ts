@@ -13,6 +13,7 @@ import type { Db } from "../../store/db.ts";
 import type { Change } from "../roster.ts";
 import type { Signal, Stamp } from "../signals.ts";
 import { AnswerLedger } from "./answers.ts";
+import { AskMetrics, type AskMetricsApi } from "./asks.ts";
 import { FreshnessHistograms, type FreshnessSample } from "./freshness.ts";
 import { type CpuUsage, LoadSampler } from "./load.ts";
 import { SilenceEpisodes, type SilenceEpisodesApi, type SilenceOrigin } from "./silence.ts";
@@ -46,6 +47,8 @@ export class Metrics {
   readonly answers: AnswerLedger;
   /** Subagent silence episodes (E04 AD-68): the only writer of `subagent.silence`. */
   readonly silence: SilenceEpisodesApi;
+  /** Status asks (E04 AD-68): the only writer of `subagent.ask`. */
+  readonly asks: AskMetricsApi;
   private sampler: LoadSampler | null = null;
   /** Set between `beginReconcile` and `finishReconcile`. */
   private reconciling: { trigger: ReconcileTrigger; startedAt: Stamp } | null = null;
@@ -92,6 +95,25 @@ export class Metrics {
         } catch (error) {
           log.error("metrics_silence_failed", { code: codeOf(error) });
           return null;
+        }
+      },
+    };
+    const asks = new AskMetrics(options.db);
+    this.asks = {
+      record: (ask) => {
+        try {
+          asks.record(ask);
+        } catch (error) {
+          log.error("metrics_ask_failed", { code: codeOf(error) });
+        }
+      },
+      autoSince: (wall) => {
+        try {
+          return asks.autoSince(wall);
+        } catch (error) {
+          log.error("metrics_ask_failed", { code: codeOf(error) });
+          // A store that cannot count must not allow unlimited asks.
+          return Number.MAX_SAFE_INTEGER;
         }
       },
     };

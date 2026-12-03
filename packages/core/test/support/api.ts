@@ -6,6 +6,7 @@ import type { Meta } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
 import { ApprovalResponder } from "../../src/actuators/approval-responder.ts";
 import { Launcher, type LauncherOptions } from "../../src/actuators/launcher.ts";
+import { MessageSender } from "../../src/actuators/message-sender.ts";
 import { HostLinks } from "../../src/adapters/host-link/link.ts";
 import { ensureHostToken } from "../../src/adapters/host-link/token.ts";
 import type { FetchFn } from "../../src/adapters/swttch/capabilities.ts";
@@ -29,6 +30,7 @@ import { type Change, Roster } from "../../src/domain/roster.ts";
 import { applyAndCommit, type RosterSink } from "../../src/domain/roster-sink.ts";
 import type { Clock, HookSignal, HostSignal, Signal } from "../../src/domain/signals.ts";
 import {
+  type AskOutcome,
   DEFAULT_WATCHDOG_CONFIG,
   subagentKey,
   type WatchdogConfig,
@@ -113,6 +115,8 @@ export interface TestApiOptions {
   watchdog?: Partial<WatchdogConfig>;
   /** The watchdog's clock for ticks, samples and reconciles (default: the system clock). */
   watchdogClock?: Clock;
+  /** Replaces the watchdog's send path (default: the real router-backed sender). */
+  watchdogSend?: (sessionId: string, text: string) => Promise<AskOutcome>;
   webDist?: string;
   allowedHosts?: string[];
   tokenTtlMs?: number;
@@ -187,6 +191,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
   // Open E03 requests carrying an `agentId` pause that subagent's silence clock (AD-64); the
   // attention domain is created below, so the read is late-bound.
   let attentionRef: AttentionDomain | null = null;
+  let sender: MessageSender | null = null;
   const watchdog = new WatchdogDomain({
     db,
     bus,
@@ -194,6 +199,13 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     roster,
     files: options.subagentFiles ?? createSubagentFiles(),
     silence: metrics.silence,
+    asks: metrics.asks,
+    send:
+      options.watchdogSend ??
+      ((sessionId, text) =>
+        sender
+          ? sender.send({ sessionId, text, origin: "watchdog" })
+          : Promise.reject(new Error("message sender not ready"))),
     cliPid: (sessionId) => roster.cliPid(sessionId),
     openAgentWaits: () => {
       const waits = new Set<string>();
@@ -350,6 +362,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     send: () => Promise.reject(new Error("no Swttch registry in this test API")),
     rescan: () => Promise.reject(new Error("no Swttch registry in this test API")),
   };
+  sender = new MessageSender({ roster, links, plugin, answers: metrics.answers });
   let port = FAKE_API_PORT;
   const app = await buildApi({
     meta: () => META,
@@ -376,7 +389,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     conversation,
     conversationHub,
     metrics,
-    steer: { launcher, links, plugin },
+    steer: { launcher, links, plugin, sender },
     attention,
     watchdog,
     artifacts,

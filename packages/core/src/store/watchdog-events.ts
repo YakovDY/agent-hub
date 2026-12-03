@@ -3,10 +3,10 @@
  * decision. Metadata only (spine AD-18): ids, kinds, states, times, reason codes and the tool
  * name. Never trace text, tool input or a reply.
  */
-import type { FlagReason, SubagentState } from "@agent-hub/contract";
+import type { AskReason, FlagReason, SubagentState } from "@agent-hub/contract";
 import type { Db } from "./db.ts";
 
-/** AD-67 kinds; story 4.2 writes all of them except the ask and false-alarm ones. */
+/** AD-67 kinds; story 4.3 adds the ask ones, story 4.4 the false-alarm ones. */
 export type WatchdogEventKind =
   | "tracked"
   | "silence_start"
@@ -32,7 +32,7 @@ export interface WatchdogEventRow {
   fromState: SubagentState | null;
   toState: SubagentState | null;
   reason: string | null;
-  /** Codes only (tool name, pid, silent-since time). */
+  /** Codes only (tool name, pid, silent-since time, ask origin and channel). */
   detail: Record<string, string | number | boolean | null> | null;
 }
 
@@ -91,6 +91,8 @@ export function loadSessionEvents(db: Db, sessionId: string): WatchdogEventRow[]
 export interface StoredEpisode {
   episodeId: string;
   silentSince: number;
+  askedAt: number | null;
+  askSkipped: AskReason | null;
   flaggedAt: number | null;
   flagReason: FlagReason | null;
   endedAt: number | null;
@@ -115,13 +117,19 @@ export function loadEpisodes(db: Db): Map<string, StoredEpisode> {
       out.set(key, {
         episodeId: raw.episode_id,
         silentSince,
+        askedAt: null,
+        askSkipped: null,
         flaggedAt: null,
         flagReason: null,
         endedAt: null,
         outcome: null,
       });
     } else if (current && current.episodeId === raw.episode_id) {
-      if (raw.kind === "flagged") {
+      if (raw.kind === "ask_sent") {
+        current.askedAt = raw.at;
+      } else if (raw.kind === "ask_skipped") {
+        current.askSkipped = raw.reason as AskReason | null;
+      } else if (raw.kind === "flagged") {
         current.flaggedAt = raw.at;
         current.flagReason = raw.reason as FlagReason | null;
       } else if (raw.kind === "cleared") {

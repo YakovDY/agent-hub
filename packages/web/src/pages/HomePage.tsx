@@ -1,6 +1,7 @@
-import type { Device, Session } from "@agent-hub/contract";
+import type { Device, Session, SubagentSummary } from "@agent-hub/contract";
 import type { CSSProperties } from "react";
 import { removeSession } from "../api/sessions.ts";
+import { askSubagentStatus } from "../api/subagents.ts";
 import { useRoster } from "../app-state.ts";
 import { session as authSession } from "../auth/session.ts";
 import { HealthBanner } from "../components/HealthBanner.tsx";
@@ -30,6 +31,11 @@ export function AttentionLink({ count }: { count: number }) {
 /** `sessions.remove` with this device's token; the row leaves on the core's event. */
 function removeFromSidebar(target: Session): Promise<void> {
   return authSession.authed((token) => removeSession(token, target.sessionId));
+}
+
+/** `subagents.askStatus` with this device's token (the manual ask of a silent subagent). */
+async function askFromSidebar(target: SubagentSummary): Promise<void> {
+  await authSession.authed((token) => askSubagentStatus(token, target.sessionId, target.agentId));
 }
 
 /**
@@ -108,6 +114,7 @@ export function HomePage({
                       color={project.color}
                       now={now}
                       onRemove={removeFromSidebar}
+                      onAskStatus={askFromSidebar}
                       selected={session.sessionId === selectedSessionId}
                       subagents={subagents.filter((a) => a.sessionId === session.sessionId)}
                     />

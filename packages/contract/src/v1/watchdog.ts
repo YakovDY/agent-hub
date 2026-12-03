@@ -49,6 +49,8 @@ export const AskReason = z.enum([
   "daily_cap",
   "auto_ask_off",
   "not_silent",
+  /** The first silence after a core restart or Mac wake is never asked automatically. */
+  "after_restart",
 ]);
 export type AskReason = z.infer<typeof AskReason>;
 

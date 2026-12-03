@@ -54,6 +54,8 @@ export const ErrorCodes = {
   artifactTooLarge: "artifact_too_large",
   fileNotFound: "file_not_found",
   pathOutsideProject: "path_outside_project",
+  // E04 story 3 additions (watchdog.ts).
+  askNotPossible: "ask_not_possible",
 } as const;
 export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];
 

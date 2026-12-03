@@ -154,7 +154,7 @@ describe("watchdog domain", () => {
       silentSince: null,
       episode: null,
       longRunning: false,
-      ask: { possible: false, reason: "not_silent" },
+      ask: { possible: false, reason: "parent_in_subagent_call" },
     });
     const sent = events.slice(before);
     // The roster's own session.updated first, then the watchdog's two, the last with the count.

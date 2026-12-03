@@ -489,6 +489,10 @@ Code, comments, commits and documents in English; conversation with the user in 
 
 Agents may install global tools and change `~/.claude/` settings, hooks and MCP config without asking first.
 
+## 2026-12-03 — Status ask: a parent that only waits for background work counts as idle
+
+Amends E04 AD-66 (story 4.3). The real e2e showed that a hub-launched (host) session stays `working` for the whole time a background subagent runs, so "parent `idle`" would never hold and the automatic ask would never go. For the automatic ask a `working` parent now counts as idle when its last turn ended (`Stop` hook) and no main-agent hook (`UserPromptSubmit`, tool or permission hooks) came since; a parent that is mid-turn still defers, and a manual ask never needed idle. The ask stays off by default (OQ-E04-1 a). FB-9 is covered by the collapsed-row status (`· N flagged · N quiet`) and the tree opening while a subagent is quiet or flagged.
+
 ## 2026-12-03 — Subagent permission pause also ends when the roster leaves the prompt
 
 Amends E04 AD-64: besides the subagent's own end hooks and the E03 resolution, a roster record leaving `waiting`/`permission_prompt` ends every subagent pause of that session, because approvals in a terminal or PhpStorm send no hook.
