@@ -73,8 +73,13 @@ describe("runAgentsJson with a fake claudeBin", () => {
 
   it("kills the whole process group at the timeout: a grandchild is gone too", async () => {
     const pidFile = join(dir, "grandchild.pid");
-    const bin = script("tree", `sleep 30 &\necho $! > '${pidFile}'\nwait`);
-    expect(await runAgentsJson(bin, 300).result).toMatchObject({ ok: false, reason: "timeout" });
+    // The pid file is written atomically (tmp + mv), and the timeout leaves the shell ample time
+    // to start under a loaded machine: the test needs the file before the timeout fires.
+    const bin = script(
+      "tree",
+      `sleep 30 &\necho $! > '${pidFile}.tmp'\nmv '${pidFile}.tmp' '${pidFile}'\nwait`,
+    );
+    expect(await runAgentsJson(bin, 2500).result).toMatchObject({ ok: false, reason: "timeout" });
     const pid = Number(readFileSync(pidFile, "utf8").trim());
     expect(pid).toBeGreaterThan(0);
     const alive = () => {
@@ -85,7 +90,7 @@ describe("runAgentsJson with a fake claudeBin", () => {
         return false;
       }
     };
-    const deadline = Date.now() + 2000;
+    const deadline = Date.now() + 5000;
     while (alive() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
     expect(alive()).toBe(false);
   });
