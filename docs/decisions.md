@@ -2,6 +2,11 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-03 — Story 3.4 D1 and FB-13
+
+- E03 story 3.4 plan approved with D1 (b): `pluginAnswerFallback` (the Swttch route's `answer_tool` for released PhpStorm prompts) is off by default; the user turns it on for the 3.6 manual acceptance, and 3.6 flips the default once one real `answer_tool` call passes.
+- FB-13 approved (both parts): the sidebar shows `asleep` and `ended` sessions only for a configurable window (default 24 h) after their last activity; older ones live in History and come back when they wake. Each project group gets "Remove all asleep". Cause: about 500 agent-hub sessions from build worktrees (`.claude/worktrees/`) and e2e sandboxes in one day.
+
 ## 2026-12-03 — Status ask: a parent that only waits for background work counts as idle
 
 Amends E04 AD-66 (story 4.3). The real e2e showed that a hub-launched (host) session stays `working` for the whole time a background subagent runs, so "parent `idle`" would never hold and the automatic ask would never go. For the automatic ask a `working` parent now counts as idle when its last turn ended (`Stop` hook) and no main-agent hook (`UserPromptSubmit`, tool or permission hooks) came since; a parent that is mid-turn still defers, and a manual ask never needed idle. The ask stays off by default (OQ-E04-1 a). FB-9 is covered by the collapsed-row status (`· N flagged · N quiet`) and the tree opening while a subagent is quiet or flagged.
