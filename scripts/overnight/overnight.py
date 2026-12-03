@@ -5,7 +5,9 @@ Subcommands:
   start DEADLINE   keep the Mac awake until DEADLINE (local "YYYY-MM-DD HH:MM")
                    and run the watchdog loop in the background
   usage            probe the account's usage windows and print them
-  check            print CONTINUE or STOP with the reason (exit 0 / 3)
+  check            print CONTINUE, PAUSE or STOP with the reason (exit 0 / 4 / 3);
+                   PAUSE: the five-hour window is spent but resets before
+                   the deadline, so wait for the reset instead of stopping
   status           show deadline, last usage sample and the stop flag
   stop             stop caffeinate and the watchdog
 
@@ -117,7 +119,9 @@ def check(fresh=False):
     detail = (f"five-hour remaining {remaining:.0%}, resets {fmt(resets)}; "
               f"deadline {fmt(deadline)}")
     if five.get("status") == "rejected":
-        return "STOP", "five-hour limit exhausted; " + detail
+        if resets > deadline:
+            return "STOP", "five-hour limit exhausted; " + detail
+        return "PAUSE", "five-hour limit exhausted until it resets; " + detail
     if resets > deadline and remaining <= MIN_REMAINING:
         return "STOP", "session budget at the 30% floor; " + detail
     return "CONTINUE", detail
@@ -186,7 +190,7 @@ def main():
     elif cmd == "check":
         verdict, reason = check()
         print(f"{verdict}: {reason}")
-        sys.exit(0 if verdict == "CONTINUE" else 3)
+        sys.exit({"CONTINUE": 0, "PAUSE": 4}.get(verdict, 3))
     elif cmd == "status":
         status()
     elif cmd == "stop":
