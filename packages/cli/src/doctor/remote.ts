@@ -296,6 +296,14 @@ async function tailscaleChecks(input: RemoteInput): Promise<Check[]> {
     return TAILSCALE_IDS.map((rid) => skipped(rid, why));
   }
   const originSet = input.remoteOrigin !== null;
+  let originHost: string | null = null;
+  try {
+    originHost = input.remoteOrigin === null ? null : new URL(input.remoteOrigin).hostname;
+  } catch {
+    originHost = null;
+  }
+  const tsNetOrigin = originHost?.toLowerCase().endsWith(".ts.net") ?? false;
+  const otherTunnel = originSet && !tsNetOrigin;
   const status = await input.exec("tailscale", ["status", "--json"]);
   let parsed: TailscaleStatus | null = null;
   if (status.code === 0) parsed = parseTailscaleStatus(status.stdout);
@@ -347,18 +355,25 @@ async function tailscaleChecks(input: RemoteInput): Promise<Check[]> {
     } else {
       funnelAllowed = serveResult.findings.funnelAllowed;
       const fails: string[] = [];
+      const warns: string[] = [];
       if (serveResult.findings.hookTargeted) fails.push("a serve mapping targets the hook port");
-      if (!serveResult.findings.apiMapped) {
-        fails.push(
-          `no serve mapping of https://${dnsName ?? "<name>"} to 127.0.0.1:${input.apiPort}`,
+      const missing = `no serve mapping of https://${dnsName ?? "<name>"} to 127.0.0.1:${input.apiPort}`;
+      if (!serveResult.findings.apiMapped && !otherTunnel) {
+        if (tsNetOrigin) fails.push(missing);
+        else warns.push(`${missing} (remoteOrigin not set)`);
+      }
+      if (otherTunnel && fails.length === 0) {
+        // Another tunnel carries the hub: the mapping is not Tailscale's to provide.
+        checks.push(skipped("remote.serve", "remoteOrigin is another tunnel"));
+      } else {
+        checks.push(
+          checkFrom("remote.serve", T["remote.serve"], {
+            fails,
+            warns,
+            passes: [`https://${dnsName} maps to 127.0.0.1:${input.apiPort}`],
+          }),
         );
       }
-      checks.push(
-        checkFrom("remote.serve", T["remote.serve"], {
-          fails,
-          passes: [`https://${dnsName} maps to 127.0.0.1:${input.apiPort}`],
-        }),
-      );
     }
   }
   const funnel = await input.exec("tailscale", ["funnel", "status"]);
@@ -382,6 +397,8 @@ async function tailscaleChecks(input: RemoteInput): Promise<Check[]> {
   // remote.origin
   if (dnsName === null) {
     checks.push(skipped("remote.origin", "no tailnet name"));
+  } else if (otherTunnel) {
+    checks.push(skipped("remote.origin", "remoteOrigin is another tunnel"));
   } else if (input.remoteOrigin === null) {
     checks.push(
       checkFrom("remote.origin", T["remote.origin"], {
@@ -392,7 +409,7 @@ async function tailscaleChecks(input: RemoteInput): Promise<Check[]> {
     checks.push(
       checkFrom("remote.origin", T["remote.origin"], {
         fails:
-          input.remoteOrigin === `https://${dnsName}`
+          input.remoteOrigin?.toLowerCase() === `https://${dnsName.toLowerCase()}`
             ? []
             : [`remoteOrigin differs from https://${dnsName}`],
         passes: [`remoteOrigin is https://${dnsName}`],
