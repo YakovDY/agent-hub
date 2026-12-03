@@ -115,6 +115,9 @@ export interface TestApiOptions {
   watchdogClock?: Clock;
   webDist?: string;
   allowedHosts?: string[];
+  /** The tunnel origin (AD-71); shows in `meta` and joins the guard's remote set. */
+  remoteOrigin?: string;
+  trustForwardedHost?: boolean;
   tokenTtlMs?: number;
   wsTimings?: Partial<WsTimings>;
   /** Use a controllable clock (starts at real now). */
@@ -350,9 +353,11 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     send: () => Promise.reject(new Error("no Swttch registry in this test API")),
     rescan: () => Promise.reject(new Error("no Swttch registry in this test API")),
   };
+  const meta: Meta =
+    options.remoteOrigin === undefined ? META : { ...META, remoteOrigin: options.remoteOrigin };
   let port = FAKE_API_PORT;
   const app = await buildApi({
-    meta: () => META,
+    meta: () => meta,
     log: capture,
     webDist: options.webDist ?? join(dir, "no-web"),
     db,
@@ -360,6 +365,9 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     auth,
     apiPort: () => port,
     allowedHosts: options.allowedHosts ?? [],
+    ...(options.trustForwardedHost === undefined
+      ? {}
+      : { trustForwardedHost: options.trustForwardedHost }),
     ...(options.wsTimings ? { wsTimings: options.wsTimings } : {}),
     projects: {
       homeDir: options.homeDir ?? join(dir, "home"),

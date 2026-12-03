@@ -54,6 +54,8 @@ export const ErrorCodes = {
   artifactTooLarge: "artifact_too_large",
   fileNotFound: "file_not_found",
   pathOutsideProject: "path_outside_project",
+  // E06 additions (remote.ts).
+  remoteOriginUnset: "remote_origin_unset",
 } as const;
 export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];
 

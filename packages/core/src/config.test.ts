@@ -191,3 +191,47 @@ describe("environment settings", () => {
     expect(() => readSettings({ AGENT_HUB_PORT_OFFSET: "abc" })).toThrow(SettingsError);
   });
 });
+
+describe("remote origin keys (AD-71)", () => {
+  it("defaults to no remote origin and trusting the forwarded host", () => {
+    const { config } = parseConfig({}, 0);
+    expect(config.remoteOrigin).toBeNull();
+    expect(config.trustForwardedHost).toBe(true);
+  });
+
+  it("accepts an https origin, with or without a port, and the boolean", () => {
+    expect(
+      parseConfig({ remoteOrigin: "https://desk.tailnet.ts.net", trustForwardedHost: false }, 0)
+        .config,
+    ).toMatchObject({ remoteOrigin: "https://desk.tailnet.ts.net", trustForwardedHost: false });
+    expect(parseConfig({ remoteOrigin: "https://desk.ts.net:8443" }, 0).config.remoteOrigin).toBe(
+      "https://desk.ts.net:8443",
+    );
+  });
+
+  it("refuses http, paths, queries, user info, IP literals and loopback names", () => {
+    for (const bad of [
+      "http://desk.ts.net",
+      "https://desk.ts.net/",
+      "https://desk.ts.net/x",
+      "https://desk.ts.net?x=1",
+      "https://desk.ts.net#a",
+      "https://user@desk.ts.net",
+      "https://127.0.0.1",
+      "https://127.0.0.1:47800",
+      "https://[::1]",
+      "https://localhost",
+      "https://a.localhost",
+      "desk.ts.net",
+      "",
+    ]) {
+      expect(
+        failingKey(() => parseConfig({ remoteOrigin: bad }, 0)),
+        bad,
+      ).toBe("remoteOrigin");
+    }
+    expect(failingKey(() => parseConfig({ trustForwardedHost: "yes" }, 0))).toBe(
+      "trustForwardedHost",
+    );
+  });
+});

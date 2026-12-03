@@ -41,6 +41,7 @@ export { BODY_LIMIT_BYTES } from "./body-limits.ts";
 export const DEFAULT_WEB_DIST = fileURLToPath(new URL("../../../web/dist/", import.meta.url));
 
 export interface ApiContext {
+  /** `remoteOrigin` (AD-71) is the one source of the tunnel origin; null leaves it to `allowedHosts`. */
   meta: () => Meta;
   log: Logger;
   /** Built web client; when it has no `index.html`, non-`/api` paths answer 503. */
@@ -53,6 +54,8 @@ export interface ApiContext {
   apiPort: () => number;
   /** `config.allowedHosts`, added to `localhost:<apiPort>` and `127.0.0.1:<apiPort>`. */
   allowedHosts: readonly string[];
+  /** `config.trustForwardedHost` (default true). */
+  trustForwardedHost?: boolean;
   wsTimings?: Partial<WsTimings>;
   /** Project rules: `$HOME` for `~` and the forbidden-root check; roster window for removal. */
   projects: { homeDir: string; rosterWindowMs: number };
@@ -82,6 +85,10 @@ export interface ApiContext {
   /** Shared artifacts (E02 story 6): the index, content and mentioned-file routes. */
   artifacts: ArtifactService;
 }
+
+/** AD-80: the client needs no inline script and no `eval`; styles may be inline attributes. */
+export const CONTENT_SECURITY_POLICY =
+  "default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
 /** Files that must be revalidated on every load so a new build is picked up. */
 const NO_CACHE_FILES = new Set(["index.html", "sw.js", "manifest.webmanifest"]);
@@ -133,7 +140,28 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   await app.register(fastifyWebsocket, { options: { maxPayload: WS_MAX_PAYLOAD_BYTES } });
 
   // First check of all: the Host check (and the 127.0.0.1 HTML redirect) for every request.
-  installHostGuard(app, { apiPort: ctx.apiPort, allowedHosts: ctx.allowedHosts });
+  installHostGuard(app, {
+    apiPort: ctx.apiPort,
+    allowedHosts: ctx.allowedHosts,
+    remoteOrigin: ctx.meta().remoteOrigin ?? null,
+    trustForwardedHost: ctx.trustForwardedHost ?? true,
+  });
+
+  // AD-80 on every response (errors, static files and the shell included). A route that set
+  // its own value keeps it: the artifact route's `sandbox; default-src 'none'` is never replaced.
+  app.addHook("onSend", async (request, reply, payload) => {
+    if (!reply.hasHeader("content-security-policy")) {
+      reply.header("content-security-policy", CONTENT_SECURITY_POLICY);
+    }
+    if (!reply.hasHeader("x-content-type-options")) {
+      reply.header("x-content-type-options", "nosniff");
+    }
+    if (!reply.hasHeader("referrer-policy")) reply.header("referrer-policy", "no-referrer");
+    if (isApiPath(request.url) && !reply.hasHeader("cache-control")) {
+      reply.header("cache-control", "no-store");
+    }
+    return payload;
+  });
 
   // A declared length is refused before any routing, for every method and path.
   app.addHook("onRequest", async (request) => {

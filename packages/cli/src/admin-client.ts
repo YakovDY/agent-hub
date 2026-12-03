@@ -27,11 +27,19 @@ export class CoreUnreachableError extends Error {
 /** The core answered, but not with 2xx JSON. */
 export class AdminResponseError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  /** The core's error code (`{error: {code}}`) when the answer carried one. */
+  readonly code: string | undefined;
+  constructor(status: number, message: string, code?: string) {
     super(message);
     this.name = "AdminResponseError";
     this.status = status;
+    this.code = code;
   }
+}
+
+function errorCodeOf(body: unknown): string | undefined {
+  const code = (body as { error?: { code?: unknown } } | null)?.error?.code;
+  return typeof code === "string" ? code : undefined;
 }
 
 const UNREACHABLE = new Set(["ENOENT", "ECONNREFUSED", "ENOTSOCK", "EACCES", "ECONNRESET"]);
@@ -43,12 +51,26 @@ const UNREACHABLE = new Set(["ENOENT", "ECONNREFUSED", "ENOTSOCK", "EACCES", "EC
 export function adminRequest(
   method: "GET" | "POST",
   path: string,
-  options: { socketPath?: string; timeoutMs?: number } = {},
+  options: { socketPath?: string; timeoutMs?: number; body?: unknown } = {},
 ): Promise<unknown> {
   const socketPath = options.socketPath ?? adminSocketPath();
+  const payload = options.body === undefined ? null : JSON.stringify(options.body);
   return new Promise((resolvePromise, reject) => {
     const req = request(
-      { socketPath, method, path, headers: { accept: "application/json" } },
+      {
+        socketPath,
+        method,
+        path,
+        headers: {
+          accept: "application/json",
+          ...(payload === null
+            ? {}
+            : {
+                "content-type": "application/json",
+                "content-length": String(Buffer.byteLength(payload)),
+              }),
+        },
+      },
       (response) => {
         let text = "";
         response.setEncoding("utf8");
@@ -65,7 +87,7 @@ export function adminRequest(
             return;
           }
           if (status < 200 || status >= 300) {
-            reject(new AdminResponseError(status, `core answered ${status}`));
+            reject(new AdminResponseError(status, `core answered ${status}`, errorCodeOf(body)));
             return;
           }
           resolvePromise(body);
@@ -81,6 +103,6 @@ export function adminRequest(
         UNREACHABLE.has(code) || code === "ETIMEDOUT" ? new CoreUnreachableError(code) : error,
       );
     });
-    req.end();
+    req.end(payload ?? undefined);
   });
 }
