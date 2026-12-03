@@ -3,7 +3,7 @@
  * session state. It implements the arch-epic transition table's poll rows (P1–P9, X1, X2),
  * hook rows H1–H15 (story 1.5; H15 `SessionEnd` and its tombstone, story 1.7), membership,
  * the activity table, the Swttch registry's `holder` / `origin` (story 1.8), row R1 and
- * removal, the roster window with its hourly sweep (story 1.9) and the `agentsPoll` /
+ * removal, the roster window with its sweep (story 1.9; every 5 min since FB-13) and the `agentsPoll` /
  * `swttch` / `history` / `lastHookAt` health. E02 adds the session host rows HL1–HL5, P1′ and
  * (story 4) HL6 with the derived `warning` (`continued_in_hub`, `second_writer`).
  *
@@ -62,6 +62,13 @@ const TURN_ERROR = SessionAlert.turnError;
 
 /** `endReason` values that make a gone session `ended` rather than `asleep`. */
 const ENDED_REASONS: ReadonlySet<EndReason> = new Set(["clear", "logout", "prompt_input_exit"]);
+/** One session flagged by `removeAsleep`. */
+export interface RemoveAsleepEntry {
+  record: SessionRecord;
+  previousRemovedAt: number | null;
+  visible: boolean;
+}
+
 /** States a session may be removed in (AD-26); R1 clears `removed` on leaving them for work. */
 const RESTING_STATES: ReadonlySet<SessionState> = new Set(["idle", "asleep", "ended"]);
 const WORKING_STATES: ReadonlySet<SessionState> = new Set(["working", "waiting"]);
@@ -620,6 +627,28 @@ export class Roster {
     return { record: { ...record }, wasInRoster, previousRemovedAt };
   }
 
+  /**
+   * `sessions.removeAsleep` (FB-13): flags every not-live asleep/ended session of the project
+   * as removed (in or out of the roster window). Returns only the newly flagged records;
+   * `visible` says whether clients could still hold the row (in the roster at `now` or at the
+   * last sweep), so `session.removed` goes out for those.
+   */
+  removeAsleep(projectId: string, now: number): RemoveAsleepEntry[] {
+    const flagged: RemoveAsleepEntry[] = [];
+    for (const { record } of this.entries.values()) {
+      if (record.projectId !== projectId || record.live) continue;
+      if (record.state !== "asleep" && record.state !== "ended") continue;
+      if (record.removedAt !== null) continue;
+      const visible =
+        this.inRoster(record, now) ||
+        (this.lastSweepWall !== null && this.inRoster(record, this.lastSweepWall));
+      record.removedAt = now;
+      record.updatedAt = now;
+      flagged.push({ record: { ...record }, previousRemovedAt: null, visible });
+    }
+    return flagged;
+  }
+
   /** Undoes `remove` when its write-through failed (memory stays equal to the store). */
   restoreRemovedAt(sessionId: string, removedAt: number | null): void {
     const entry = this.entries.get(sessionId);
@@ -1089,7 +1118,7 @@ export class Roster {
   }
 
   /**
-   * The hourly sweep (AD-26). A session in the roster at the previous sweep (or load) and
+   * The roster sweep (AD-26; every 5 min since FB-13). A session in the roster at the previous sweep (or load) and
    * outside it now gets `removed {aged_out}`; its row stays (history). Then memory drops
    * not-live sessions whose `lastActivityAt` is older than `historyMs`, the rule retention
    * applies to stored rows. Removed and live sessions never age out of the window here:

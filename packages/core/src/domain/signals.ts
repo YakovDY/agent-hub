@@ -139,7 +139,7 @@ export interface RegistrySignal {
 }
 
 /**
- * The hourly roster sweep (AD-26): sessions that left the roster window since the previous
+ * The roster sweep (AD-26; every 5 min since FB-13): sessions that left the roster window since the previous
  * sweep get `session.removed {aged_out}`, and memory drops not-live sessions older than
  * `historyDays` (retention's rule for stored rows).
  */

@@ -38,6 +38,7 @@ export const CommandNames = {
   projectsUpdate: "projects.update",
   projectsRemove: "projects.remove",
   sessionsRemove: "sessions.remove",
+  sessionsRemoveAsleep: "sessions.removeAsleep",
   sessionsLaunch: "sessions.launch",
   sessionsSendMessage: "sessions.sendMessage",
   sessionsInterrupt: "sessions.interrupt",
@@ -117,6 +118,20 @@ export const SessionsRemove = CommandBase.extend({
 export type SessionsRemove = z.infer<typeof SessionsRemove>;
 export const SessionsRemoveAccepted = CommandAccepted(z.object({}));
 export type SessionsRemoveAccepted = z.infer<typeof SessionsRemoveAccepted>;
+
+/**
+ * `sessions.removeAsleep` (FB-13): the `sessions.remove` flag on every not-live asleep or
+ * ended session of one project. Live sessions are never touched. `removed` counts the
+ * sessions newly flagged by this call.
+ */
+export const SessionsRemoveAsleep = CommandBase.extend({
+  projectId: z.string(),
+});
+export type SessionsRemoveAsleep = z.infer<typeof SessionsRemoveAsleep>;
+export const SessionsRemoveAsleepAccepted = CommandAccepted(
+  z.object({ removed: z.number().int().min(0) }),
+);
+export type SessionsRemoveAsleepAccepted = z.infer<typeof SessionsRemoveAsleepAccepted>;
 
 /**
  * `sessions.launch` (AD-41): starts a session host at the registered project's root with
