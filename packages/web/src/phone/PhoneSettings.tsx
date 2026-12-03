@@ -6,6 +6,27 @@ import { session } from "../auth/session.ts";
 import { DevicesList } from "../pages/SettingsPage.tsx";
 import { useLink } from "./link-health.ts";
 
+/** Launch, history, artifacts, metrics, pairing and projects live in the desktop layout. */
+export function DesktopLinks() {
+  return (
+    <>
+      <h3>Desktop layout</h3>
+      <p>
+        <a className="phone-link" href="/">
+          Open the desktop layout
+        </a>{" "}
+        for launch, history, artifacts and metrics.
+      </p>
+      <p>
+        <a className="phone-link" href="/settings">
+          Open desktop settings
+        </a>{" "}
+        for pairing and projects.
+      </p>
+    </>
+  );
+}
+
 /** Settings tab: this device, the paired devices, the link state and links to the desktop layout. */
 export function PhoneSettings() {
   const state = useSession();
@@ -59,13 +80,7 @@ export function PhoneSettings() {
       {error && <p className="error">{error}</p>}
       {devices === null && !error && <p className="muted">Loading…</p>}
       {devices && <DevicesList devices={devices} onRevoke={revoke} />}
-      <h3>Desktop layout</h3>
-      <p>
-        <a className="phone-link" href="/">Open the desktop layout</a> for launch, history, artifacts and metrics.
-      </p>
-      <p>
-        <a className="phone-link" href="/settings">Open desktop settings</a> for pairing and projects.
-      </p>
+      <DesktopLinks />
     </section>
   );
 }
