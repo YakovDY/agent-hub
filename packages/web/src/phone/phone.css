@@ -44,7 +44,17 @@
   position: sticky;
   top: 0;
   z-index: 2;
-  padding: 10px 16px;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 44px;
+  margin: 0;
+  padding: 0 16px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  /* Opaque: the tint is mixed into the page background so scrolling text never shows through. */
+  background: color-mix(in srgb, var(--muted) 12%, var(--bg));
 }
 
 .phone-list {
@@ -81,10 +91,19 @@
 }
 
 .phone-conversation-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
+}
+
+/* Stack below the sticky banner (fixed 44 px) so the two never overlap. */
+.phone-banner ~ .phone-main .phone-conversation-head {
+  top: 44px;
 }
 
 .phone-conversation-head h2 {
