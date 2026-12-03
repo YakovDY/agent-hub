@@ -7,6 +7,7 @@ import {
   DeviceName,
   ErrorCodes,
   EventTypes,
+  FormFactor,
   type PairResponse,
   toTime,
 } from "@agent-hub/contract";
@@ -36,6 +37,7 @@ const PairBody = z.object({
   code: z.string().max(64),
   name: DeviceName,
   publicKey: z.record(z.string(), z.unknown()),
+  formFactor: FormFactor.optional(),
 });
 
 const CODE_STATUS: Record<string, number> = {
@@ -72,7 +74,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ApiContext): void 
         throw new ApiError(400, ErrorCodes.keyInvalid, "This key is already paired.");
       }
 
-      const check = auth.codes.check(body.code);
+      const check = auth.codes.check(body.code, request.originKind);
       if (!check.ok) {
         log.info("pairing_refused", { reason: check.error });
         throw new ApiError(
@@ -90,6 +92,8 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ApiContext): void 
         thumbprint: key.thumbprint,
         createdAt: auth.now(),
         lastSeenAt: null,
+        origin: request.originKind,
+        formFactor: body.formFactor ?? "desktop",
       };
       insertDevice(db, row);
       log.info("device_paired", { deviceId: row.id });

@@ -1710,6 +1710,28 @@
             },
             "current": {
               "type": "boolean"
+            },
+            "origin": {
+              "type": "string",
+              "enum": [
+                "local",
+                "remote"
+              ]
+            },
+            "formFactor": {
+              "type": "string",
+              "enum": [
+                "desktop",
+                "phone"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "desk",
+                "remote",
+                "phone"
+              ]
             }
           },
           "required": [
@@ -2745,6 +2767,28 @@
         },
         "current": {
           "type": "boolean"
+        },
+        "origin": {
+          "type": "string",
+          "enum": [
+            "local",
+            "remote"
+          ]
+        },
+        "formFactor": {
+          "type": "string",
+          "enum": [
+            "desktop",
+            "phone"
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "desk",
+            "remote",
+            "phone"
+          ]
         }
       },
       "required": [
@@ -2791,6 +2835,28 @@
             },
             "current": {
               "type": "boolean"
+            },
+            "origin": {
+              "type": "string",
+              "enum": [
+                "local",
+                "remote"
+              ]
+            },
+            "formFactor": {
+              "type": "string",
+              "enum": [
+                "desktop",
+                "phone"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "desk",
+                "remote",
+                "phone"
+              ]
             }
           },
           "required": [
@@ -2823,6 +2889,20 @@
         "commandId": {
           "type": "string",
           "pattern": "^cmd_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "target": {
+          "type": "string",
+          "enum": [
+            "local",
+            "remote"
+          ]
+        },
+        "formFactor": {
+          "type": "string",
+          "enum": [
+            "desktop",
+            "phone"
+          ]
         }
       },
       "required": [
@@ -2901,6 +2981,28 @@
               },
               "current": {
                 "type": "boolean"
+              },
+              "origin": {
+                "type": "string",
+                "enum": [
+                  "local",
+                  "remote"
+                ]
+              },
+              "formFactor": {
+                "type": "string",
+                "enum": [
+                  "desktop",
+                  "phone"
+                ]
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "desk",
+                  "remote",
+                  "phone"
+                ]
               }
             },
             "required": [
@@ -3256,6 +3358,12 @@
         "epoch": {
           "type": "string",
           "pattern": "^ep_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "remoteOrigin": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -3310,6 +3418,13 @@
             "x",
             "y"
           ]
+        },
+        "formFactor": {
+          "type": "string",
+          "enum": [
+            "desktop",
+            "phone"
+          ]
         }
       },
       "required": [
@@ -3350,6 +3465,28 @@
             },
             "current": {
               "type": "boolean"
+            },
+            "origin": {
+              "type": "string",
+              "enum": [
+                "local",
+                "remote"
+              ]
+            },
+            "formFactor": {
+              "type": "string",
+              "enum": [
+                "desktop",
+                "phone"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "desk",
+                "remote",
+                "phone"
+              ]
             }
           },
           "required": [

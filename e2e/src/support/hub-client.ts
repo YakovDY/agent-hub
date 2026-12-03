@@ -134,20 +134,47 @@ export class HubClient {
 
   /** Pairs a new device with a code from the admin socket and signs it in. */
   static async pair(baseUrl: string, adminSock: string, name = "e2e"): Promise<HubClient> {
+    const { code } = AdminPairingCode.parse(
+      await socketRequest(adminSock, "POST", "/admin/v1/pairing-codes"),
+    );
+    return HubClient.pairWithCode(baseUrl, code, { name });
+  }
+
+  /**
+   * Pairs a new device with `code` at `baseUrl` (a TLS proxy URL works once its certificate is
+   * trusted) and signs it in; `formFactor: "phone"` is what the phone entry sends.
+   */
+  static async pairWithCode(
+    baseUrl: string,
+    code: string,
+    options: { name?: string; formFactor?: "desktop" | "phone" } = {},
+  ): Promise<HubClient> {
+    const { client, answer } = await HubClient.tryPair(baseUrl, code, options);
+    if (answer.status !== 200) throw new Error(`pair answered ${answer.status}`);
+    client.deviceId = PairResponse.parse(answer.body).device.deviceId;
+    await client.signIn();
+    return client;
+  }
+
+  /** One pairing attempt with a fresh key; any answer resolves (for refusal checks). */
+  static async tryPair(
+    baseUrl: string,
+    code: string,
+    options: { name?: string; formFactor?: "desktop" | "phone" } = {},
+  ): Promise<{ client: HubClient; answer: HttpAnswer }> {
     const keyPair = (await subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, [
       "sign",
       "verify",
     ])) as webcrypto.CryptoKeyPair;
     const client = new HubClient(baseUrl, keyPair);
-    const { code } = AdminPairingCode.parse(
-      await socketRequest(adminSock, "POST", "/admin/v1/pairing-codes"),
-    );
     const publicKey = await subtle.exportKey("jwk", keyPair.publicKey);
-    const paired = await client.http("POST", "/api/v1/pair", { code, name, publicKey });
-    if (paired.status !== 200) throw new Error(`pair answered ${paired.status}`);
-    client.deviceId = PairResponse.parse(paired.body).device.deviceId;
-    await client.signIn();
-    return client;
+    const answer = await client.http("POST", "/api/v1/pair", {
+      code,
+      name: options.name ?? "e2e",
+      publicKey,
+      ...(options.formFactor === undefined ? {} : { formFactor: options.formFactor }),
+    });
+    return { client, answer };
   }
 
   async signIn(): Promise<void> {

@@ -86,6 +86,21 @@ describe("device API", () => {
     expect(calls[0]?.url).toBe("/api/v1/commands/devices.createPairingCode");
   });
 
+  it("createPairingCode sends the remote target and form factor only when given", async () => {
+    const result = {
+      code: "K7QM-2XRT",
+      expiresAt: "2026-12-01T10:05:00.000Z",
+      url: "https://desk.ts.net/m/pair#code=K7QM-2XRT",
+    };
+    const calls = stubFetch(200, { commandId: "cmd_x", status: "accepted", result });
+    await createPairingCode("tok", { target: "remote", formFactor: "phone" });
+    const body = JSON.parse(String(calls[0]?.init.body)) as Record<string, unknown>;
+    expect(body).toMatchObject({ target: "remote", formFactor: "phone" });
+    await createPairingCode("tok");
+    const plain = JSON.parse(String(calls[1]?.init.body)) as Record<string, unknown>;
+    expect(plain).not.toHaveProperty("target");
+  });
+
   it("revokeDevice accepts {} and throws device_not_found", async () => {
     stubFetch(200, { commandId: "cmd_x", status: "accepted", result: {} });
     await expect(revokeDevice("tok", DEVICE.deviceId)).resolves.toBeUndefined();

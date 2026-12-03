@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { ErrorCodes } from "@agent-hub/contract";
+import { ErrorCodes, type PairingTarget } from "@agent-hub/contract";
 
 /** Crockford base32 alphabet (no I, L, O, U). 32 symbols: one byte & 31 has no bias. */
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -15,6 +15,8 @@ type CodeState = "open" | "used" | "locked";
 interface CodeEntry {
   expiresAt: number;
   state: CodeState;
+  /** Where the code may be redeemed (AD-72). */
+  target: PairingTarget;
 }
 
 export interface IssuedCode {
@@ -57,23 +59,29 @@ export class PairingCodes {
     this.ttlMs = options.ttlMs ?? PAIRING_CODE_TTL_MS;
   }
 
-  create(): IssuedCode {
+  create(target: PairingTarget = "local"): IssuedCode {
     this.prune();
     let code: string;
     do {
       code = Array.from(randomBytes(8), (byte) => ALPHABET[byte & 31]).join("");
     } while (this.entries.has(code));
     const expiresAt = this.now() + this.ttlMs;
-    this.entries.set(code, { expiresAt, state: "open" });
+    this.entries.set(code, { expiresAt, state: "open", target });
     this.wrongTries = 0;
     return { code: displayCode(code), expiresAt };
   }
 
-  /** Checks a code without consuming it; a failure counts as a wrong try. */
-  check(input: string): CodeCheck {
+  /**
+   * Checks a code without consuming it; a failure counts as a wrong try. A code redeemed on
+   * the wrong origin kind (a `remote` code on localhost, a `local` code through the tunnel)
+   * looks exactly like an unknown code (AD-72).
+   */
+  check(input: string, originKind: PairingTarget): CodeCheck {
     this.prune();
     const code = normalizeCode(input);
-    const entry = CODE.test(code) ? this.entries.get(code) : undefined;
+    const found = CODE.test(code) ? this.entries.get(code) : undefined;
+    // A code for the other origin kind is indistinguishable from an unknown one.
+    const entry = found?.target === originKind ? found : undefined;
     if (entry?.state === "locked") return { ok: false, error: ErrorCodes.pairingLocked };
     let error: CodeCheck & { ok: false };
     if (entry === undefined || entry.state === "used") {

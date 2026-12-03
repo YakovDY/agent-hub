@@ -1,6 +1,7 @@
 import {
   type AdminCensus,
   type AdminPairingCode,
+  AdminPairingRequest,
   type AdminStatus,
   ErrorCodes,
   type Meta,
@@ -63,8 +64,15 @@ export function buildAdmin(ctx: AdminContext): FastifyInstance {
   const app = Fastify({ logger: false, bodyLimit: 64 * 1024, return503OnClosing: false });
   installErrorHandling(app, ctx.log);
 
-  app.post("/admin/v1/pairing-codes", async (): Promise<AdminPairingCode> => {
-    return ctx.auth.createPairingCode(ctx.apiPort());
+  app.post("/admin/v1/pairing-codes", async (request): Promise<AdminPairingCode> => {
+    const parsed = AdminPairingRequest.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      throw new ApiError(400, ErrorCodes.badRequest, "Body must be {target?, formFactor?}.");
+    }
+    return ctx.auth.createPairingCode(ctx.apiPort(), {
+      ...parsed.data,
+      remoteOrigin: ctx.meta().remoteOrigin ?? null,
+    });
   });
 
   app.get("/admin/v1/status", async (): Promise<AdminStatus> => {
