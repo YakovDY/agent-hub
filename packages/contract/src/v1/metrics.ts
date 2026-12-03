@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AttentionKind } from "./attention.ts";
 import { Time } from "./common.ts";
 import { WatchdogMetrics } from "./watchdog.ts";
 
@@ -50,7 +51,7 @@ export const ReconcileTiming = z.object({
 });
 export type ReconcileTiming = z.infer<typeof ReconcileTiming>;
 
-/** One answer kind of the week (AD-46): `message | interrupt | launch | continue` (open enum). */
+/** One answer kind of the week (AD-46, AD-59): `message | interrupt | launch | continue | approval | question` (open enum). */
 export const AnswersByKind = z.object({
   kind: z.string(),
   hub: z.number().int(),
@@ -69,6 +70,34 @@ export const AnswersMetrics = z.object({
   byKind: z.array(AnswersByKind),
 });
 export type AnswersMetrics = z.infer<typeof AnswersMetrics>;
+
+/** One attention kind of the week: answered requests of that kind (E03, AD-59). */
+export const AttentionByKind = z.object({
+  kind: AttentionKind,
+  count: z.number().int(),
+  medianMs: z.number().int().nullable(),
+});
+export type AttentionByKind = z.infer<typeof AttentionByKind>;
+
+/**
+ * OKR-2 for approvals and questions (E03, AD-59): the wait from open to resolve over requests
+ * answered in the hub or elsewhere and opened in the week; gone requests only count in
+ * `byResolution`. `deskMedianMs` covers requests opened while a paired interface was connected.
+ */
+export const AttentionMetrics = z.object({
+  count: z.number().int(),
+  medianMs: z.number().int().nullable(),
+  p90Ms: z.number().int().nullable(),
+  deskCount: z.number().int(),
+  deskMedianMs: z.number().int().nullable(),
+  byKind: z.array(AttentionByKind),
+  byResolution: z.object({
+    answered_in_hub: z.number().int(),
+    answered_elsewhere: z.number().int(),
+    gone: z.number().int(),
+  }),
+});
+export type AttentionMetrics = z.infer<typeof AttentionMetrics>;
 
 /**
  * `GET /api/v1/metrics/weekly?week=YYYY-Www`: OKR-4 freshness, OKR-2 waits, hub load and
@@ -100,6 +129,8 @@ export const WeeklyMetrics = z.object({
   answers: AnswersMetrics,
   /** OKR-3 subagent watchdog (E04, AD-68). */
   watchdog: WatchdogMetrics,
+  /** OKR-2 approvals and questions (E03, AD-59). */
+  attention: AttentionMetrics,
 });
 export type WeeklyMetrics = z.infer<typeof WeeklyMetrics>;
 

@@ -18,6 +18,7 @@ import {
   ProjectsRegisterAccepted,
   SessionsLaunchAccepted,
   Snapshot,
+  WeeklyMetrics,
 } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
@@ -28,6 +29,7 @@ import { createTestApi, pairedDevice, type TestApi } from "../support/api.ts";
 import { type DeviceClient, newCommandId } from "../support/device-client.ts";
 import { shimPost } from "../support/fake-shim.ts";
 import { createSandbox, type Sandbox } from "../support/sandbox.ts";
+import { authed } from "../support/ws.ts";
 
 const FAKE_HOST = fileURLToPath(new URL("../support/fake-host.mjs", import.meta.url));
 const TOKEN = "dGVzdHRva2VudGVzdHRva2VudGVzdHRva2VudGVzdHQ";
@@ -52,10 +54,11 @@ interface Ctx {
 
 const open: Ctx[] = [];
 
-async function setup(): Promise<Ctx> {
+async function setup(listen = false): Promise<Ctx> {
   const sandbox = createSandbox("api-attention-hook");
   const api = await createTestApi({
     homeDir: sandbox.dir("home"),
+    listen,
     launcher: { sessionHostEntry: FAKE_HOST, launchTimeoutMs: 5000 },
   });
   const client = await pairedDevice(api, "Desk Mac");
@@ -582,6 +585,91 @@ describe("held PermissionRequest through the API", { timeout: 30_000 }, () => {
     expect(
       ctx.api.db.prepare("SELECT detail_json FROM attention_requests WHERE state != 'open'").all(),
     ).toEqual([{ detail_json: null }]);
+  });
+
+  it("req 1-3 (E03 story 6): rows and answer metrics for hub, elsewhere and gone; desk 0 and 1; the weekly read", async () => {
+    const ctx = await setup(true);
+    const metricRows = () =>
+      ctx.api.db
+        .prepare(
+          "SELECT name, origin, detail, started_at, ended_at FROM metric_events WHERE name LIKE 'answer.%' ORDER BY id",
+        )
+        .all() as Array<{
+        name: string;
+        origin: string;
+        detail: string;
+        started_at: number;
+        ended_at: number;
+      }>;
+    const row = (id: string) =>
+      ctx.api.db
+        .prepare(
+          "SELECT opened_at, resolved_at, resolved_by, decision, device_id, desk, state FROM attention_requests WHERE id = ?",
+        )
+        .get(id) as Record<string, number | string | null>;
+
+    // No paired client connected: desk 0; answered in the hub.
+    const first = await heldPrompt(ctx, { toolUseId: "toolu_1" });
+    expect(row(first.summary.id)?.desk).toBe(0);
+    const allowed = await answer(ctx.client, { attentionId: first.summary.id, behavior: "allow" });
+    expect(allowed.status).toBe(200);
+    expect((await first.shim.done).status).toBe(200);
+    const hubRow = row(first.summary.id);
+    expect(hubRow).toMatchObject({
+      state: "answered_in_hub",
+      resolved_by: "hub",
+      decision: "allow",
+      desk: 0,
+    });
+    expect(hubRow.device_id).toEqual(expect.any(String));
+    expect(hubRow.resolved_at).toBeGreaterThanOrEqual(Number(hubRow.opened_at));
+
+    // A paired client connected: desk 1; answered elsewhere (its own PostToolUse).
+    const { socket } = await authed(ctx.api, ctx.client.token ?? "");
+    const second = await heldPrompt(ctx, { toolUseId: "toolu_2" });
+    expect(row(second.summary.id)?.desk).toBe(1);
+    await send(ctx, "PostToolUse", { tool_use_id: "toolu_2" }).done;
+    await resolvedFor(ctx, second.summary.id);
+    expect(row(second.summary.id)).toMatchObject({ state: "answered_elsewhere", desk: 1 });
+    await second.shim.done;
+
+    // A session end: gone, no metric.
+    const third = await heldPrompt(ctx, { toolUseId: "toolu_3" });
+    await send(ctx, "SessionEnd").done;
+    expect((await resolvedFor(ctx, third.summary.id)).state).toBe("gone");
+    await third.shim.done;
+
+    const metrics = metricRows();
+    expect(metrics.map((m) => [m.name, m.origin, m.detail])).toEqual([
+      ["answer.approval", "hub", "hook"],
+      ["answer.approval", "elsewhere", "hook"],
+    ]);
+    for (const m of metrics) expect(m.started_at).toBe(m.ended_at);
+    // Ids, kinds, origins, channels and times only (AD-18).
+    expect(JSON.stringify(metrics)).not.toContain(MARKER);
+
+    const weekly = await ctx.client.http({
+      method: "GET",
+      url: "/api/v1/metrics/weekly",
+      token: ctx.client.token ?? "",
+    });
+    const read = WeeklyMetrics.parse(weekly.body);
+    expect(read.attention).toMatchObject({
+      count: 2,
+      deskCount: 1,
+      byKind: [
+        { kind: "permission", count: 2 },
+        { kind: "question", count: 0, medianMs: null },
+      ],
+      byResolution: { answered_in_hub: 1, answered_elsewhere: 1, gone: 1 },
+    });
+    expect(read.answers.byKind.filter((k) => k.kind === "approval")).toEqual([
+      { kind: "approval", hub: 1, elsewhere: 1 },
+    ]);
+    expect(read.answers.byKind.filter((k) => k.kind === "question")).toEqual([
+      { kind: "question", hub: 0, elsewhere: 0 },
+    ]);
+    socket.ws.close();
   });
 
   it("shutdown releases every held connection with 204 before the ingress closes", async () => {

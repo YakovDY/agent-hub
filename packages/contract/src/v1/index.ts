@@ -240,6 +240,8 @@ export { Epoch, Meta } from "./meta.ts";
 export {
   AnswersByKind,
   AnswersMetrics,
+  AttentionByKind,
+  AttentionMetrics,
   FreshnessRow,
   ISO_WEEK_PATTERN,
   LoadHour,
