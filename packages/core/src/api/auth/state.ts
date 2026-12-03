@@ -1,9 +1,18 @@
-import { CloseCodes, EventTypes, type PairingCode, toTime } from "@agent-hub/contract";
+import {
+  CloseCodes,
+  ErrorCodes,
+  EventTypes,
+  type FormFactor,
+  type PairingCode,
+  type PairingTarget,
+  toTime,
+} from "@agent-hub/contract";
 import type { EventBus } from "../../events/bus.ts";
 import type { Logger } from "../../log.ts";
 import { inTransaction } from "../../store/commands.ts";
 import type { Db } from "../../store/db.ts";
 import { deleteDevice } from "../../store/devices.ts";
+import { ApiError } from "../errors.ts";
 import { PairingCodes } from "./codes.ts";
 import { TokenBucket } from "./rate-limit.ts";
 import { NonceStore, TokenStore } from "./tokens.ts";
@@ -111,14 +120,37 @@ export class AuthState {
     };
   }
 
-  /** A fresh one-time code and its pairing URL on the canonical origin. */
-  createPairingCode(apiPort: number): PairingCode {
-    const issued = this.codes.create();
-    this.log.info("pairing_code_created", { expiresAt: toTime(issued.expiresAt) });
+  /**
+   * A fresh one-time code bound to its target (AD-72) and its pairing URL: `localhost` for
+   * `local`, `<remoteOrigin>/pair` (`/m/pair` for a phone) for `remote`. A remote code without
+   * a configured `remoteOrigin` is `remote_origin_unset`.
+   */
+  createPairingCode(
+    apiPort: number,
+    options: {
+      target?: PairingTarget | undefined;
+      formFactor?: FormFactor | undefined;
+      remoteOrigin?: string | null | undefined;
+    } = {},
+  ): PairingCode {
+    const target = options.target ?? "local";
+    if (target === "remote" && !options.remoteOrigin) {
+      throw new ApiError(
+        400,
+        ErrorCodes.remoteOriginUnset,
+        "No remoteOrigin is configured; run `agent-hub remote set-origin <https-url>`.",
+      );
+    }
+    const issued = this.codes.create(target);
+    this.log.info("pairing_code_created", { expiresAt: toTime(issued.expiresAt), target });
+    const path = options.formFactor === "phone" ? "/m/pair" : "/pair";
     return {
       code: issued.code,
       expiresAt: toTime(issued.expiresAt),
-      url: `http://localhost:${apiPort}/pair#code=${issued.code}`,
+      url:
+        target === "remote"
+          ? `${options.remoteOrigin}${path}#code=${issued.code}`
+          : `http://localhost:${apiPort}${path}#code=${issued.code}`,
     };
   }
 

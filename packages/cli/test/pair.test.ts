@@ -1,4 +1,12 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ReadyFrame } from "@agent-hub/contract";
@@ -115,6 +123,49 @@ describe("agent-hub pair", { timeout: 60_000 }, () => {
     expect(challenge.status).toBe(401);
     expect((challenge.body as { error: { code: string } }).error.code).toBe("device_unknown");
 
+    expect(await stopCore(core)).toBe(0);
+  });
+
+  it("pair --remote prints the tunnel link (/pair or /m/pair); without remoteOrigin it is refused; mismatched redemptions look like wrong codes", async () => {
+    const apiPort = BASE_API + offset;
+    // No remoteOrigin: refused with a clear message, exit 1.
+    core = startCore(home, offset);
+    await waitForMeta(apiPort, core);
+    const refused = await runCli(["pair", "--remote"], { home, tty: true });
+    expect(refused.status).toBe(1);
+    expect(refused.stdout.match(CODE_PATTERN)).toBeNull();
+    expect(refused.stderr + refused.stdout).toContain("set-origin");
+    expect(await stopCore(core)).toBe(0);
+
+    mkdirSync(home, { recursive: true });
+    writeFileSync(
+      join(home, "config.json"),
+      '{"remoteOrigin":"https://desk.e2e-tailnet.ts.net"}\n',
+    );
+    core = startCore(home, offset);
+    const meta = await waitForMeta(apiPort, core);
+    expect(meta.remoteOrigin).toBe("https://desk.e2e-tailnet.ts.net");
+
+    const desktop = await runCli(["pair", "--remote"], { home, tty: true });
+    expect(desktop.status, desktop.stderr + desktop.stdout).toBe(0);
+    const remoteCode = desktop.stdout.match(CODE_PATTERN)?.[0] ?? "";
+    expect(desktop.stdout).toContain(`https://desk.e2e-tailnet.ts.net/pair#code=${remoteCode}`);
+
+    const phone = await runCli(["pair", "--remote", "--phone"], { home, tty: true });
+    const phoneCode = phone.stdout.match(CODE_PATTERN)?.[0] ?? "";
+    expect(phone.stdout).toContain(`https://desk.e2e-tailnet.ts.net/m/pair#code=${phoneCode}`);
+
+    const local = await runCli(["pair"], { home, tty: true });
+    expect(local.stdout).toContain(`http://localhost:${apiPort}/pair#code=`);
+
+    // A remote code on localhost is exactly a wrong code.
+    const http = fetchHttp(`http://127.0.0.1:${apiPort}`);
+    const client = await DeviceClient.create(http);
+    const mismatch = await client.pairRaw(remoteCode);
+    expect(mismatch.status).toBe(401);
+    expect((mismatch.body as { error: { code: string } }).error.code).toBe("pairing_code_invalid");
+
+    expect((await runCli(["pair", "--phone"], { home, tty: true })).status).toBe(2);
     expect(await stopCore(core)).toBe(0);
   });
 });
