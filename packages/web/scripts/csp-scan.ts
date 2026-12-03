@@ -1,7 +1,9 @@
 /**
  * csp:scan (AD-80): the built client must run under `default-src 'self'` without
  * `'unsafe-inline'` scripts or `'unsafe-eval'`. Scans `dist/**` for an inline `<script>`, an
- * inline event-handler attribute, and `eval(` / `new Function(` in scripts.
+ * inline event-handler attribute, and `eval(` / `Function(` (with or without `new`) in scripts.
+ * The one allowed hit is zod's `allowsEval` probe, which never runs because the client sets
+ * zod's `jitless` before any schema is built (`src/zod-jitless.ts`).
  *
  * Usage: node packages/web/scripts/csp-scan.ts [distDir]   (exit 1 on any finding)
  */
@@ -21,7 +23,9 @@ const HAS_SRC = /(?:^|\s)src\s*=/i;
 const HTML_TAG = /<[a-zA-Z][^>]*>/g;
 const HANDLER = /(?:^|[\s"'/])on[a-z]+\s*=/i;
 const EVAL_CALL = /(?<![\w$.])eval\s*\(/;
-const NEW_FUNCTION = /new\s+Function\s*\(/;
+const FUNCTION_CALL = /(?<![\w$.])(?:new\s+)?Function\s*\(/g;
+/** zod 4's `allowsEval` probe as the bundler prints it; dead code under `jitless` (src/zod-jitless.ts). */
+const ZOD_EVAL_PROBE = /^Function\(``\),!0\}catch\{return!1\}/;
 
 function excerpt(text: string, index: number): string {
   return text.slice(Math.max(0, index - 15), index + 45).replace(/\s+/g, " ");
@@ -50,8 +54,14 @@ export function scanScript(file: string, text: string): Finding[] {
   const findings: Finding[] = [];
   const evalHit = EVAL_CALL.exec(text);
   if (evalHit) findings.push({ file, rule: "eval", excerpt: excerpt(text, evalHit.index) });
-  const fnHit = NEW_FUNCTION.exec(text);
-  if (fnHit) findings.push({ file, rule: "new-function", excerpt: excerpt(text, fnHit.index) });
+  for (const fnHit of text.matchAll(FUNCTION_CALL)) {
+    const isZodProbe =
+      text.slice(Math.max(0, fnHit.index - 11), fnHit.index) === "try{return " &&
+      ZOD_EVAL_PROBE.test(text.slice(fnHit.index));
+    if (isZodProbe) continue;
+    findings.push({ file, rule: "new-function", excerpt: excerpt(text, fnHit.index) });
+    break;
+  }
   return findings;
 }
 
