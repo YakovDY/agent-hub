@@ -120,6 +120,17 @@ describe("AnswerLedger", () => {
     expect(metrics()).toEqual([{ name: "answer.interrupt", origin: "hub", detail: "plugin" }]);
   });
 
+  it("req 1: writes answer.approval / answer.question with the origin and channel, no row", () => {
+    const base = { sessionId: "s1", projectId: null, at: 7 };
+    ledger.attention({ ...base, kind: "permission", origin: "hub", channel: "host" });
+    ledger.attention({ ...base, kind: "question", origin: "elsewhere", channel: "poll" });
+    expect(rows()).toEqual([]);
+    expect(metrics()).toEqual([
+      { name: "answer.approval", origin: "hub", detail: "host" },
+      { name: "answer.question", origin: "elsewhere", detail: "poll" },
+    ]);
+  });
+
   it("looks up the session's uuids and hashes, and reads the week", () => {
     send("s1", "one", 1000, "u1");
     send("s1", "two", 2000, null);

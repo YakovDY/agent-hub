@@ -20,7 +20,14 @@ export const ANSWER_PREFIX = "answer.";
 /** A hook matches a hub message sent at most this long before it. */
 export const MATCH_WINDOW_MS = 60_000;
 /** The answer kinds the weekly read always lists, in order (E03 adds approval, question). */
-export const ANSWER_KINDS = ["message", "interrupt", "launch", "continue"] as const;
+export const ANSWER_KINDS = [
+  "message",
+  "interrupt",
+  "launch",
+  "continue",
+  "approval",
+  "question",
+] as const;
 
 /** `watchdog` (E04 AD-66) is the hub's own status ask: a `hub_messages` row, never an `answer.*` metric. */
 export type HubMessageKind = "message" | "launch" | "continue" | "watchdog";
@@ -185,6 +192,31 @@ export class AnswerLedger {
       this.metric("message", "elsewhere", null, sessionId, projectId, at),
     );
     return "elsewhere";
+  }
+
+  /**
+   * A request that left `open` answered (AD-59): `answer.approval` (permission) or
+   * `answer.question`, origin `hub` or `elsewhere`, `detail` the channel it came through.
+   * A write error is logged by code and never reaches the resolve.
+   */
+  attention(details: {
+    kind: "permission" | "question";
+    origin: "hub" | "elsewhere";
+    channel: string;
+    sessionId: string;
+    projectId: string | null;
+    at: number;
+  }): void {
+    this.guard("answers_attention_failed", () =>
+      this.metric(
+        details.kind === "permission" ? "approval" : "question",
+        details.origin,
+        details.channel,
+        details.sessionId,
+        details.projectId,
+        details.at,
+      ),
+    );
   }
 
   /** `sdk_uuid`s of the session's hub-sent messages (conversation origin). */

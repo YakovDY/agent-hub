@@ -112,7 +112,21 @@ describe("readWeekly", () => {
           { kind: "interrupt", hub: 0, elsewhere: 0 },
           { kind: "launch", hub: 0, elsewhere: 0 },
           { kind: "continue", hub: 0, elsewhere: 0 },
+          { kind: "approval", hub: 0, elsewhere: 0 },
+          { kind: "question", hub: 0, elsewhere: 0 },
         ],
+      },
+      attention: {
+        count: 0,
+        medianMs: null,
+        p90Ms: null,
+        deskCount: 0,
+        deskMedianMs: null,
+        byKind: [
+          { kind: "permission", count: 0, medianMs: null },
+          { kind: "question", count: 0, medianMs: null },
+        ],
+        byResolution: { answered_in_hub: 0, answered_elsewhere: 0, gone: 0 },
       },
       watchdog: {
         episodes: 0,
@@ -205,7 +219,51 @@ describe("readWeekly", () => {
         { kind: "launch", hub: 1, elsewhere: 0 },
         { kind: "continue", hub: 0, elsewhere: 0 },
         { kind: "approval", hub: 1, elsewhere: 0 },
+        { kind: "question", hub: 0, elsewhere: 0 },
       ],
+    });
+  });
+
+  it("req 3: the attention block takes waits of answered rows, desk rows and resolutions", () => {
+    db.prepare(
+      "INSERT INTO projects (id, root_path, name, color, created_at, updated_at) VALUES ('prj_1', '/p', 'p', '#46A758', 0, 0)",
+    ).run();
+    db.prepare(
+      "INSERT INTO sessions (session_id, project_id, cwd, origin, state, state_since, activity_kind, activity_since, live, holder, first_seen_at, last_activity_at, updated_at) VALUES ('s', 'prj_1', '/p', 'cli', 'asleep', 0, 'sleeping', 0, 1, 'none', 0, 0, 0)",
+    ).run();
+    let n = 0;
+    const att = (
+      kind: string,
+      state: string,
+      opened: number,
+      waitMs: number | null,
+      desk: number,
+    ) => {
+      n += 1;
+      db.prepare(
+        "INSERT INTO attention_requests (id, session_id, project_id, kind, tool_name, channel, state, opened_at, resolved_at, desk) VALUES (?, 's', 'prj_1', ?, 'Bash', 'host', ?, ?, ?, ?)",
+      ).run(`att_${n}`, kind, state, opened, waitMs === null ? null : opened + waitMs, desk);
+    };
+    att("permission", "answered_in_hub", MON + 10, 1000, 1);
+    att("permission", "answered_in_hub", MON + 20, 3000, 1);
+    att("permission", "answered_elsewhere", MON + 30, 5000, 0);
+    att("question", "answered_in_hub", MON + 40, 2000, 0);
+    att("question", "gone", MON + 50, 9000, 1); // gone: counted in byResolution only
+    att("permission", "open", MON + 60, null, 1); // open: left out
+    att("permission", "answered_in_hub", MON - 5, 100, 1); // last week
+    const read = readWeekly(db, week);
+    expect(WeeklyMetrics.parse(read)).toEqual(read);
+    expect(read.attention).toEqual({
+      count: 4,
+      medianMs: 2000,
+      p90Ms: 5000,
+      deskCount: 2,
+      deskMedianMs: 1000,
+      byKind: [
+        { kind: "permission", count: 3, medianMs: 3000 },
+        { kind: "question", count: 1, medianMs: 2000 },
+      ],
+      byResolution: { answered_in_hub: 3, answered_elsewhere: 1, gone: 1 },
     });
   });
 

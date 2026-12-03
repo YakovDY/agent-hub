@@ -14,7 +14,7 @@ export const RETENTION = {
   freshnessMs: 400 * DAY,
   metricEventsMs: 400 * DAY,
   /** `attention_requests` rows, kept with the metrics (E03 AD-59). */
-  attentionMs: 400 * DAY,
+  attentionMs: 90 * DAY,
   /** `subagents` rows of not-live sessions (E04 Data schema), by their last sign of life. */
   subagentsMs: 30 * DAY,
   /** `watchdog_events` rows, kept with the metrics (E04 AD-67). */
