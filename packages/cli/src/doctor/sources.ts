@@ -8,7 +8,7 @@
 import { execFile } from "node:child_process";
 import { accessSync, constants, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { AdminCensus } from "@agent-hub/contract";
+import { AdminCensus, AdminStatus } from "@agent-hub/contract";
 import { AdminResponseError, adminRequest, CoreUnreachableError } from "../admin-client.ts";
 import type { InstallConfig, InstallContext, InstallPaths } from "../install/context.ts";
 import { launchctl, serviceTarget } from "../install/launchd.ts";
@@ -203,6 +203,17 @@ export async function readCensus(socketPath: string): Promise<CensusRead> {
         ? error.code
         : String((error as NodeJS.ErrnoException | null)?.code ?? "error");
     return { ok: false, problem: `not reachable over admin.sock (${code})`, unreachable: true };
+  }
+}
+
+/** `GET /admin/v1/status` over `admin.sock`, or null when the core does not answer. */
+export async function readStatus(socketPath: string): Promise<AdminStatus | null> {
+  try {
+    const body = await adminRequest("GET", "/admin/v1/status", { socketPath, timeoutMs: 5000 });
+    const parsed = AdminStatus.safeParse(body);
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
   }
 }
 

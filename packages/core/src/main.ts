@@ -671,6 +671,7 @@ async function boot(): Promise<Running> {
         subagentMetaKeys: () => watchdog.metaKeys(),
         swttchCapabilities: () => getMeta(db, "swttch_capabilities"),
         firstRoot: () => listProjects(db)[0]?.rootPath ?? null,
+        projectNames: () => listProjects(db).map((row) => row.name),
         sessionKeys: (dir) => sessionKeys(dir),
         log,
       }),
