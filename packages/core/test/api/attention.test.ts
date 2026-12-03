@@ -458,15 +458,83 @@ describe("attention requests of hub-launched agents", { timeout: 30_000 }, () =>
     expect(hostAnswers(ctx, sessionId)).toHaveLength(1);
   });
 
-  it("names a subagent and opens no AskUserQuestion yet", async () => {
+  it("names a subagent", async () => {
     const ctx = await setup();
     const sub = await launch(ctx, "[[perm-agent]]");
     expect((await openedFor(ctx, sub)).agentId).toBe("agent_sub_1");
+  });
+
+  it("opens an AskUserQuestion as a question and answers it with answers (story 3)", async () => {
+    const ctx = await setup();
     const ask = await launch(ctx, "[[perm-ask]]");
-    await until("waiting for a question", () =>
-      ctx.api.roster.wireSession(ask)?.waitingFor === "question" ? true : null,
+    const summary = await openedFor(ctx, ask);
+    expect(summary).toMatchObject({
+      kind: "question",
+      toolName: "AskUserQuestion",
+      channel: "host",
+    });
+    // Events and the snapshot carry no question text (AD-18, AD-51).
+    expect(JSON.stringify(ctx.events)).not.toContain("Pick one?");
+    expect(JSON.stringify(await snapshot(ctx))).not.toContain("Pick one?");
+    expect(Attention.parse((await detail(ctx, summary.id)).body).detail?.questions).toEqual([
+      {
+        question: "Pick one?",
+        header: null,
+        multiSelect: false,
+        options: [
+          { label: "A", description: null },
+          { label: "B", description: null },
+        ],
+      },
+    ]);
+    // Invalid answers: 400, still open, nothing sent.
+    for (const body of [
+      { behavior: "allow" },
+      { behavior: "allow", answers: {} },
+      { behavior: "allow", answers: { "Other?": "A" } },
+      { behavior: "allow", answers: { "Pick one?": "A", "Other?": "B" } },
+    ]) {
+      expect(
+        rejection(await answer(ctx.client, { attentionId: summary.id, ...body })),
+      ).toMatchObject({ status: 400, code: "invalid_answers" });
+    }
+    expect(
+      rejection(
+        await answer(ctx.client, {
+          attentionId: summary.id,
+          behavior: "deny",
+          answers: { "Pick one?": "A" },
+        }),
+      ),
+    ).toMatchObject({ status: 400, code: "bad_request" });
+    expect(hostAnswers(ctx, ask)).toEqual([]);
+    const ok = await answer(ctx.client, {
+      attentionId: summary.id,
+      behavior: "allow",
+      answers: { "Pick one?": "B" },
+    });
+    expect(ok.status).toBe(200);
+    expect(await resolvedFor(ctx, summary.id)).toMatchObject({ state: "answered_in_hub" });
+    const sent = hostAnswers(ctx, ask);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      behavior: "allow",
+      updatedInput: {
+        questions: [{ question: "Pick one?" }],
+        answers: { "Pick one?": "B" },
+      },
+    });
+    expect(storedText(ctx)).not.toContain("Pick one?");
+  });
+
+  it("declines a question with a deny", async () => {
+    const ctx = await setup();
+    const ask = await launch(ctx, "[[perm-ask]]");
+    const summary = await openedFor(ctx, ask);
+    expect((await answer(ctx.client, { attentionId: summary.id, behavior: "deny" })).status).toBe(
+      200,
     );
-    expect(attentionEvents(ctx, "attention.opened").some((a) => a.sessionId === ask)).toBe(false);
+    expect(hostAnswers(ctx, ask)[0]).toMatchObject({ behavior: "deny" });
   });
 
   it("needs a token, answers 404 for an unknown id and 400 for a bad query", async () => {

@@ -3,16 +3,24 @@
  * tool calls and results collapsed, "load earlier", subagent links to their trace route,
  * agent content rendered inert, and the sidebar row and history "Open" links.
  */
-import type { ConversationItem, Session, SessionHistoryItem } from "@agent-hub/contract";
+import type {
+  AttentionDetail,
+  AttentionSummary,
+  ConversationItem,
+  Session,
+  SessionHistoryItem,
+} from "@agent-hub/contract";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ApiError, NetworkError } from "../api/client.ts";
+import { AttentionCard } from "../components/AttentionCard.tsx";
 import { SessionRow } from "../components/SessionRow.tsx";
 import { parseConversationPath, sessionPath, subagentPath } from "../router.ts";
 import {
   ConversationItems,
   ConversationStatus,
   conversationFailureText,
+  PinnedRequests,
 } from "./ConversationPage.tsx";
 import { HistoryList } from "./HistoryPage.tsx";
 
@@ -270,5 +278,102 @@ describe("conversation panel", () => {
       />,
     );
     expect(list).toMatch(new RegExp(`href="${sessionPath(SESSION)}"[^>]*>Open</a>`));
+  });
+});
+
+function request(id: string, sessionId: string, extra: Partial<AttentionSummary> = {}) {
+  return {
+    id,
+    sessionId,
+    projectId: "prj_1",
+    agentId: null,
+    kind: "question",
+    toolName: "AskUserQuestion",
+    toolUseId: null,
+    state: "open",
+    channel: "host",
+    answerable: true,
+    answerAt: null,
+    openedAt: T,
+    resolvedAt: null,
+    resolvedBy: null,
+    decision: null,
+    deviceName: null,
+    ...extra,
+  } satisfies AttentionSummary;
+}
+
+const QUESTION_DETAIL: AttentionDetail = {
+  title: null,
+  description: null,
+  inputText: "",
+  cut: false,
+  questions: [
+    {
+      question: "Which <b>colour</b>?",
+      header: null,
+      multiSelect: false,
+      options: [{ label: "Red", description: null }],
+    },
+  ],
+  suggestions: [],
+};
+
+/** Stands in for the live `AttentionRequest` (it needs the roster store and the core). */
+function stubCard(attention: readonly AttentionSummary[]) {
+  return (id: string) => {
+    const summary = attention.find((a) => a.id === id) as AttentionSummary;
+    return (
+      <AttentionCard
+        summary={summary}
+        detail={QUESTION_DETAIL}
+        project={undefined}
+        session={undefined}
+        resolved={null}
+        now={Date.parse(T)}
+        busy={false}
+        error={null}
+        onAllow={() => {}}
+        onDeny={() => {}}
+        onAnswer={() => {}}
+      />
+    );
+  };
+}
+
+describe("pinned requests (E03 story 3, criterion 7)", () => {
+  it("pins every open request of the session, subagents' included, and nothing of other sessions", () => {
+    const attention = [
+      request("att_1", SESSION),
+      request("att_2", SESSION, { agentId: "agent_1", kind: "permission", toolName: "Bash" }),
+      request("att_3", "other-session"),
+    ];
+    const html = renderToStaticMarkup(
+      <PinnedRequests
+        sessionId={SESSION}
+        attention={attention}
+        renderRequest={stubCard(attention)}
+      />,
+    );
+    expect(
+      [...html.matchAll(/class="pinned-request" data-attention-id="([^"]+)"/g)].map((m) => m[1]),
+    ).toEqual(["att_1", "att_2"]);
+    // Question text is text, never markup.
+    expect(html).toContain("Which &lt;b&gt;colour&lt;/b&gt;?");
+    expect(html).not.toContain("<b>colour</b>");
+  });
+
+  it("renders nothing once the request left the open list", () => {
+    const attention = [request("att_1", SESSION)];
+    expect(
+      renderToStaticMarkup(
+        <PinnedRequests
+          sessionId={SESSION}
+          attention={attention}
+          renderRequest={stubCard(attention)}
+        />,
+      ),
+    ).toContain("att_1");
+    expect(renderToStaticMarkup(<PinnedRequests sessionId={SESSION} attention={[]} />)).toBe("");
   });
 });

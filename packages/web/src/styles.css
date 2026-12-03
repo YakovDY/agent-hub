@@ -795,3 +795,18 @@ select {
   height: 80vh;
   border: 1px solid color-mix(in srgb, var(--muted) 30%, transparent);
 }
+
+/* E03 story 3: the question form and the requests pinned above the composer. */
+.attention-question {
+  margin-top: 8px;
+}
+.question-fieldset {
+  margin: 0 0 8px;
+}
+.question-option {
+  display: block;
+  margin: 2px 0;
+}
+.pinned-requests {
+  margin: 12px 0;
+}

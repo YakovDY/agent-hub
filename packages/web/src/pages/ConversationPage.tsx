@@ -1,10 +1,18 @@
-import type { ConversationItem, Session } from "@agent-hub/contract";
-import { type FormEvent, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import type { AttentionSummary, ConversationItem, Session } from "@agent-hub/contract";
+import {
+  type FormEvent,
+  type ReactNode,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { fetchConversation, fetchSubagentConversation } from "../api/conversation.ts";
 import { continueSession, interruptSession, sendMessage, stopSession } from "../api/sessions.ts";
 import { events, useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
+import { AttentionRequest } from "../components/AttentionRequest.tsx";
 import { Markdown } from "../components/Markdown.tsx";
 import { sessionLabel } from "../components/SessionRow.tsx";
 import { SessionWarning } from "../components/SessionWarning.tsx";
@@ -429,6 +437,34 @@ export function SteerControls({
 }
 
 /**
+ * Every open request of the session (its subagents' included), pinned above the composer as the
+ * same card as `/attention/:id` (E03 story 3, AD-55): it is gone once the request leaves the
+ * open list.
+ */
+export function PinnedRequests({
+  sessionId,
+  attention,
+  renderRequest = (id) => <AttentionRequest attentionId={id} />,
+}: {
+  sessionId: string;
+  attention: readonly AttentionSummary[];
+  /** The card of one request (a test stand-in for the live `AttentionRequest`). */
+  renderRequest?: (attentionId: string) => ReactNode;
+}) {
+  const mine = attention.filter((a) => a.sessionId === sessionId && a.state === "open");
+  if (mine.length === 0) return null;
+  return (
+    <section className="pinned-requests" aria-label="Waiting for your answer">
+      {mine.map((request) => (
+        <div key={request.id} className="pinned-request" data-attention-id={request.id}>
+          {renderRequest(request.id)}
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/**
  * `/sessions/:sessionId` (live, beside the sidebar) and `/sessions/:id/subagents/:agentId`
  * (read-only trace): the core's pages, then live items appended as they arrive.
  */
@@ -439,7 +475,7 @@ export function ConversationPanel({
   sessionId: string;
   agentId: string | null;
 }) {
-  const { sessions } = useRoster();
+  const { sessions, attention } = useRoster();
   const store = useMemo(
     () =>
       new ConversationStore({
@@ -501,6 +537,7 @@ export function ConversationPanel({
       />
       {agentId === null && <ArtifactsPanel sessionId={sessionId} />}
       {controls.warning !== null && <SessionWarning warning={controls.warning} />}
+      {agentId === null && <PinnedRequests sessionId={sessionId} attention={attention} />}
       {controls.composer !== null && (
         <SteerControls
           session={controls.composer}
