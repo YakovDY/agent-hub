@@ -111,14 +111,14 @@ deferred: []
 - verdicts: 8 findings — high 1, medium 4, low 3, false 0, maybe-false 0
 - status: all 8 fixed in "Apply 6.2 review fixes"
 - findings:
-  - `[high]` `[patch]` The fixed phone tab bar covers the sticky `.composer` on a long conversation, hiding Send/Stop — tab bar gets a fixed height and `.phone .composer` sticks above it.
-  - `[medium]` `[patch]` Inline nav links (request head, back links, desktop links) are under 44 px; `.phone a.attention-mark` matched nothing — `phone-link` class with a 44 px minimum on those anchors, dead selector dropped, CSS test extended.
-  - `[medium]` `[patch]` `sw.js` cached every `/m/…` navigation under `/m/`, so a deep link's desktop shell overwrote the phone shell — only `/m` and `/m/` responses are stored under `/m/`.
-  - `[low]` `[patch]` AC3 tests did not cover the desktop links from phone settings and conversation — static-render tests assert `/`, `/settings` and `sessionPath(id)`. Send/interrupt go through the same imported API functions (`sendMessage`, `interruptSession`); clicking needs a DOM the suite lacks.
-  - `[low]` `[patch]` AC4 tests lacked a visible-event ping from a `live` socket and a redial → `ready` → live case — both added.
-  - `[medium]` `[patch]` A roster resync with a live socket showed "Hub unreachable" — answers stay disabled but the banner says "Catching up with the hub…".
-  - `[medium]` `[patch]` `waitForLink` never pinged, so a resend after an HTTP failure on a live socket waited for the 60 s stale ping — it calls `checkNow()` when the wait starts.
-  - `[low]` `[patch]` The phone's sign-in failure text dropped the device name — uses the desktop wording.
+  - `[high]` `[patch]` The fixed phone tab bar covers the sticky `.composer` on a long conversation, hiding Send/Stop — tab bar gets a fixed height and `.phone .composer` sticks above it. (fixed)
+  - `[medium]` `[patch]` Inline nav links (request head, back links, desktop links) are under 44 px; `.phone a.attention-mark` matched nothing — `phone-link` class with a 44 px minimum on those anchors, dead selector dropped, CSS test extended. (fixed)
+  - `[medium]` `[patch]` `sw.js` cached every `/m/…` navigation under `/m/`, so a deep link's desktop shell overwrote the phone shell — only `/m` and `/m/` responses are stored under `/m/`. (fixed)
+  - `[low]` `[patch]` AC3 tests did not cover the desktop links from phone settings and conversation — static-render tests assert `/`, `/settings` and `sessionPath(id)`. Send/interrupt go through the same imported API functions (`sendMessage`, `interruptSession`); clicking needs a DOM the suite lacks. (fixed)
+  - `[low]` `[patch]` AC4 tests lacked a visible-event ping from a `live` socket and a redial → `ready` → live case — both added. (fixed)
+  - `[medium]` `[patch]` A roster resync with a live socket showed "Hub unreachable" — answers stay disabled but the banner says "Catching up with the hub…". (fixed)
+  - `[medium]` `[patch]` `waitForLink` never pinged, so a resend after an HTTP failure on a live socket waited for the 60 s stale ping — it calls `checkNow()` when the wait starts. (fixed)
+  - `[low]` `[patch]` The phone's sign-in failure text dropped the device name — uses the desktop wording. (fixed)
 
 ## Design Notes
 
