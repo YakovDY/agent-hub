@@ -3,7 +3,7 @@ title: 'Tunnel setup and doctor'
 type: feature
 ticket: '5'
 created: '2026-12-03'
-status: in-review
+status: built
 baseline_revision: '3dbf46916c223636986f328107954a4113d6a4c6'
 route: full
 route_source: auto
@@ -78,11 +78,11 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `packages/cli/src/doctor/remote.ts` (new) -- pure parsers `parseTailscaleStatus`, `parseServeStatus(json, {apiPort, hookPort, dnsName})`, `parseFunnelStatus(text)`, `parseLsofListen(text)`. Also `remoteChecks(input)` → `Check[]` for ids `remote.tailscale`, `remote.serve`, `remote.funnel`, `remote.origin`, `remote.name`, `remote.listen`, plus `REMOTE_ALLOWED` argv allowlist and `remoteExec(bin, args)`: it throws before spawning when `[basename-role, ...args]` is not allowlisted, and returns `{code, stdout}` with a 5 s timeout. Includes `findTailscale(ctx)`: PATH, then `ctx.tailscaleAppPath`. -- one module for the AD-78 section.
-- [ ] `packages/cli/src/doctor/checks.ts` -- add the six `remote.*` titles to `TITLES`.
-- [ ] `packages/cli/src/commands/doctor.ts` -- wire live (census `projectNames`, status `pid`/`ports.api`/`ports.hook`, falling back to config ports) and fixture (skip) modes.
-- [ ] `packages/cli/src/doctor/sources.ts` -- `readStatus(socketPath)` → `AdminStatus | null`.
-- [ ] `packages/cli/src/commands/remote.ts` + `src/main.ts` -- `remote setup`: print numbered steps:
+- [x] `packages/cli/src/doctor/remote.ts` (new) -- pure parsers `parseTailscaleStatus`, `parseServeStatus(json, {apiPort, hookPort, dnsName})`, `parseFunnelStatus(text)`, `parseLsofListen(text)`. Also `remoteChecks(input)` → `Check[]` for ids `remote.tailscale`, `remote.serve`, `remote.funnel`, `remote.origin`, `remote.name`, `remote.listen`, plus `REMOTE_ALLOWED` argv allowlist and `remoteExec(bin, args)`: it throws before spawning when `[basename-role, ...args]` is not allowlisted, and returns `{code, stdout}` with a 5 s timeout. Includes `findTailscale(ctx)`: PATH, then `ctx.tailscaleAppPath`. -- one module for the AD-78 section.
+- [x] `packages/cli/src/doctor/checks.ts` -- add the six `remote.*` titles to `TITLES`.
+- [x] `packages/cli/src/commands/doctor.ts` -- wire live (census `projectNames`, status `pid`/`ports.api`/`ports.hook`, falling back to config ports) and fixture (skip) modes.
+- [x] `packages/cli/src/doctor/sources.ts` -- `readStatus(socketPath)` → `AdminStatus | null`.
+- [x] `packages/cli/src/commands/remote.ts` + `src/main.ts` -- `remote setup`: print numbered steps:
   1. Install the Tailscale Standalone app on the Mac and the client devices, in one tailnet.
   2. Use a neutral machine name such as `desk`: no person, client or project names, because the name appears in public certificate logs.
   3. Turn on MagicDNS and HTTPS certificates in the admin console.
@@ -93,16 +93,16 @@ deferred: []
   8. `agent-hub pair --remote [--phone]`.
 
   It runs nothing. Extra args → exit 2.
-- [ ] `packages/contract/src/v1/admin.ts`, `packages/core/src/api/census.ts`, `packages/core/src/main.ts`, `packages/core/src/api/census.test.ts` -- optional `projectNames`.
-- [ ] `packages/cli/src/install/context.ts`, `packages/cli/test/install-support.ts` -- the two ctx fields.
-- [ ] `packages/cli/test/fixtures/remote/` -- sample outputs (marked "sample, not recorded; story 6.4 replaces"):
+- [x] `packages/contract/src/v1/admin.ts`, `packages/core/src/api/census.ts`, `packages/core/src/main.ts`, `packages/core/src/api/census.test.ts` -- optional `projectNames`.
+- [x] `packages/cli/src/install/context.ts`, `packages/cli/test/install-support.ts` -- the two ctx fields.
+- [x] `packages/cli/test/fixtures/remote/` -- sample outputs (marked "sample, not recorded; story 6.4 replaces"):
   - `status-running.json`, `status-stopped.json`;
   - `serve-good.json`, `serve-empty.json`, `serve-other-port.json`, `serve-hook.json`, `serve-foreground-hook.json`, `serve-funnel.json`, `serve-unknown.json`;
   - `funnel-off.txt`, `funnel-on.txt`, `funnel-none.txt`, `funnel-unknown.txt`;
   - `lsof-loopback.txt`, `lsof-wildcard.txt`, `lsof-lan.txt`.
-- [ ] `packages/cli/test/doctor-remote.test.ts` (new) -- every matrix row via `remoteChecks` on fixtures. The live doctor runs with stub `tailscale` and `lsof` executables on a temp PATH that append argv to a log and cat fixtures. The test asserts that the log holds only the four allowed argvs, `remoteExec` refuses `serve --bg …`/`funnel 443 on` without spawning, no project name appears in the output, and `remote setup` prints the commands with ports and calls neither stub nor `launchctl`.
-- [ ] `packages/cli/test/doctor.test.ts`, `packages/cli/test/remote.test.ts` -- update the pinned id list; add setup usage/exit tests if not covered above.
-- [ ] `docs/decisions.md` -- 2026-12-03 entry: doctor's remote section and the `projectNames` census field (names compared locally, never printed).
+- [x] `packages/cli/test/doctor-remote.test.ts` (new) -- every matrix row via `remoteChecks` on fixtures. The live doctor runs with stub `tailscale` and `lsof` executables on a temp PATH that append argv to a log and cat fixtures. The test asserts that the log holds only the four allowed argvs, `remoteExec` refuses `serve --bg …`/`funnel 443 on` without spawning, no project name appears in the output, and `remote setup` prints the commands with ports and calls neither stub nor `launchctl`.
+- [x] `packages/cli/test/doctor.test.ts`, `packages/cli/test/remote.test.ts` -- update the pinned id list; add setup usage/exit tests if not covered above.
+- [x] `docs/decisions.md` -- 2026-12-03 entry: doctor's remote section and the `projectNames` census field (names compared locally, never printed).
 
 **Acceptance Criteria:**
 - Given any doctor run, when the remote section runs, then the recorded stub log contains only `status --json`, `serve status --json`, `funnel status` and `lsof -nP -iTCP -sTCP:LISTEN -a -p <pid>`.
@@ -124,6 +124,11 @@ deferred: []
 
 ## Review Triage Log
 
+- Medium (fixed): `remote.origin` compared case-sensitively; now lower-cases both sides.
+- Medium (fixed): `remote.serve`/`remote.origin` failed whenever Tailscale ran without a mapping (AD-78); now they fail only for a `*.ts.net` remoteOrigin, warn when unset, skip for another tunnel; hook-port mapping and Funnel on always fail. Matrix tests added.
+- Low (fixed): census header and `AdminCensus` doc comment name `projectNames` as the one exception to "never name values".
+- Low (rejected): a timeout shares exit code -1 with not-runnable; both read as "not usable" and the doctor output is the same.
+
 ## Design Notes
 
 - Serve JSON walk (Tailscale's `ServeConfig`): for the config and each `Foreground[*]` value:
@@ -142,3 +147,7 @@ deferred: []
 - `npm run build && npm run typecheck && npx biome check . && npm run contract:check` -- expected: clean.
 - `npx vitest run packages/cli packages/core/src/api/census.test.ts` -- expected: all pass.
 - `npm test` and `npm run e2e`; once `AGENT_HUB_E2E=1 npx vitest run e2e --no-file-parallelism` -- expected: all pass.
+
+## Auto Run Result
+
+Status: built. Review fixes applied; merged epic-session-roster (one conflict in `docs/decisions.md`, kept both entries). build, typecheck, biome, contract:check clean. `npm test`: 1389 passed, 39 skipped, 1 flake (poller timeout process-group test failed under load, passes alone). `npm run e2e`: 25 passed. Gated `AGENT_HUB_E2E=1 vitest run e2e --no-file-parallelism`: 71 passed.
