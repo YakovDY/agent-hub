@@ -19,6 +19,7 @@ import { type EventEntry, hasAllowRule } from "../install/settings-block.ts";
 import {
   type AgentsRead,
   blockProblems,
+  type CanUseToolRead,
   type ConversationRead,
   type EventFields,
   holdProblems,
@@ -106,6 +107,47 @@ export function readRecordedConversation(
     return conversationReadOf(JSON.parse(readFileSync(path, "utf8")));
   } catch {
     return { ok: false, problem: "the recorded session.json is not valid JSON" };
+  }
+}
+
+/**
+ * The key names of each request of a `can-use-tool.json` (`{claudeVersion, recordedBy,
+ * requests: [{<key>: "<redacted>"}]}`); names only, values are never read.
+ */
+export function canUseToolReadOf(raw: unknown): CanUseToolRead {
+  const requests = (raw as { requests?: unknown } | null)?.requests;
+  if (!Array.isArray(requests)) {
+    return { ok: false, problem: "can-use-tool.json has no requests list" };
+  }
+  const keySets: string[][] = [];
+  for (const request of requests) {
+    if (typeof request !== "object" || request === null || Array.isArray(request)) {
+      return { ok: false, problem: "can-use-tool.json has a request that is not an object" };
+    }
+    keySets.push(
+      Object.keys(request)
+        .filter((key) => key.length > 0 && key.length <= 64)
+        .sort(),
+    );
+  }
+  return { ok: true, keySets };
+}
+
+/**
+ * The recorded `can_use_tool` requests of the installed Claude version
+ * (`<fixturesDir>/claude-<v>/can-use-tool.json`), or null when none was recorded for it.
+ */
+export function readRecordedCanUseTool(
+  fixturesDir: string,
+  claude: string | null,
+): CanUseToolRead | null {
+  if (claude === null || !/^[0-9A-Za-z.+-]{1,40}$/.test(claude)) return null;
+  const path = join(fixturesDir, `claude-${claude}`, "can-use-tool.json");
+  if (!existsSync(path)) return null;
+  try {
+    return canUseToolReadOf(JSON.parse(readFileSync(path, "utf8")));
+  } catch {
+    return { ok: false, problem: "the recorded can-use-tool.json is not valid JSON" };
   }
 }
 

@@ -18,6 +18,7 @@ import {
   hookFieldsCheck,
   hostProtocolCheck,
   installChecks,
+  permissionPromptCheck,
   sdkVersionCheck,
   skipped,
   subagentTraceCheck,
@@ -41,6 +42,7 @@ import {
   readCensus,
   readEventFields,
   readInstallFacts,
+  readRecordedCanUseTool,
   readRecordedConversation,
   readSdkVersion,
   readStatus,
@@ -61,6 +63,8 @@ export const DOCTOR_USAGE = `Usage: agent-hub doctor [--json] [--fixture <dir>]
   --json            print the report as JSON
   --fixture <dir>   check recorded files instead of live sources
 `;
+
+const NO_RECORDED_PROMPT = "no recorded can_use_tool request for this Claude Code version";
 
 interface DoctorFlags {
   json: boolean;
@@ -101,6 +105,7 @@ async function fixtureReport(ctx: InstallContext, dir: string): Promise<DoctorRe
     swttchCheck(fixture.swttch),
     historyCheck(fixture.history),
     subagentTraceCheck(fixture.subagentMeta, "fixture"),
+    permissionPromptCheck(fixture.canUseTool),
     sdkVersionCheck(fixture.sdkVersion, supported.sdk, "fixture"),
     conversationSdkCheck(fixture.conversation),
     skipped("conversation.census", "fixture mode"),
@@ -135,6 +140,7 @@ async function liveReport(ctx: InstallContext): Promise<DoctorReport> {
   ]);
 
   const recorded = readRecordedConversation(ctx.fixturesDir, version);
+  const recordedPrompt = readRecordedCanUseTool(ctx.fixturesDir, version);
   const checks: Check[] = [];
   if (census.ok) {
     const versions = census.census.swttch.backends
@@ -163,6 +169,7 @@ async function liveReport(ctx: InstallContext): Promise<DoctorReport> {
     checks.push(swttchCheck(census.census.swttch));
     checks.push(historyCheck(census.census.history));
     checks.push(subagentTraceCheck(census.census.subagentMetaKeys, "live"));
+    checks.push(permissionPromptCheck(recordedPrompt, NO_RECORDED_PROMPT));
     checks.push(sdkVersionCheck(readSdkVersion(ctx.sdkPackagePath), supported.sdk, "live"));
     checks.push(
       conversationSdkCheck(recorded, "no recorded conversation for this Claude Code version"),
@@ -179,6 +186,7 @@ async function liveReport(ctx: InstallContext): Promise<DoctorReport> {
     checks.push(skipped("swttch.capabilities", why));
     checks.push(skipped("history.sdk", why));
     checks.push(skipped("subagents.trace", why));
+    checks.push(permissionPromptCheck(recordedPrompt, NO_RECORDED_PROMPT));
     checks.push(sdkVersionCheck(readSdkVersion(ctx.sdkPackagePath), supported.sdk, "live"));
     checks.push(
       conversationSdkCheck(recorded, "no recorded conversation for this Claude Code version"),
