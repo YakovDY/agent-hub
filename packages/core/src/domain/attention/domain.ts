@@ -732,7 +732,7 @@ export class AttentionDomain {
     for (const live of [...this.live.values()]) {
       if (live.source === "host") continue;
       const record = this.options.roster.entry(live.row.sessionId)?.record;
-      if (record && record.live && record.state !== "asleep" && record.state !== "ended") continue;
+      if (record?.live && record.state !== "asleep" && record.state !== "ended") continue;
       this.options.log.info("attention_session_gone", {
         id: live.row.id,
         known: record !== undefined,
@@ -765,7 +765,7 @@ export class AttentionDomain {
     }
     for (const [sessionId, row] of rows) {
       const mapped = mapStatus(row.status, row.waitingFor);
-      if (!mapped || mapped.state !== "waiting") continue;
+      if (mapped?.state !== "waiting") continue;
       const kind =
         mapped.waitingFor === "permission_prompt"
           ? "permission"
