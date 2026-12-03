@@ -3,14 +3,14 @@ title: 'False alarms are counted and the E04 gate passes'
 type: feature
 ticket: '4'
 created: '2026-12-03'
-status: in-progress
+status: in-review
 baseline_revision: 'a708629b463e64d32be6c0058f800441a0ae7c24'
 route: full
 route_source: auto
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -105,9 +105,30 @@ Prerequisites: the branch merged and built (`npm run build`), `agent-hub install
 
 ## Implementation Notes
 
+- The log route answers a bad `limit`/`before` with 400 `bad_request` (the existing `ErrorCodes` code; the plan's `invalid_request` does not exist in the contract).
+- `e2e/scripts/install-driver.ts` (outside `e2e/src`, whose tsconfig `rootDir` forbids importing CLI sources) runs install and uninstall in-process on a temp `HOME` with stub `launchctl`, `lsof` and `claude`; `run-e04.ts` step 8 calls it.
+- Shared scenario prompts live in `e2e/src/support/watchdog-scenarios.ts`; `watchdog.e2e.test.ts` imports them.
+- The web has no DOM test environment (no jsdom; Stack: no new dependencies), so the Watchdog tab's merge, paging, live filter and resync refetch are tested as pure functions plus static render.
+- The log route 404s a session the in-memory roster does not know (sessions outside the roster window included).
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-03 — Review pass
+- verdicts: 11 findings — high 0, medium 2, low 7, false 2, maybe-false 0
+- findings:
+  - `[low]` `[patch]` `mergeLog` puts live rows with the same `at` oldest first (one tick writes several rows with one wall time), unlike the route's `at DESC, rowid DESC` — newly arrived rows go first at equal `at`; test changed to assert it.
+  - `[medium]` `[patch]` The open Watchdog tab never refetches after an event gap/resync, so rows committed during the gap stay missing — refetch and merge the first page when the roster returns to live after resyncing; pure-function test.
+  - `[false]` `[reject]` `WatchdogEventKind` is commented "Open enum" but is a closed `z.enum` — the same convention as every other contract enum (`SubagentState`, `AskReason`: "Open enum" means it grows additively, guarded by `contract:check`); web and core ship from one contract build.
+  - `[low]` `[patch]` `markFalseAlarm` answers a store read error as 409 `episode_not_flagged` and logs it as a write failure — now 500 with the internal error code and `watchdog_read_failed`; commit log name made neutral.
+  - `[low]` `[reject]` Older-episode path reads only committed rows, so a mark queued after a failed commit could be judged stale — needs a failing store plus a second mark on an older episode; the fix (merging the in-memory queue) adds a branch for a case not met in everyday use.
+  - `[low]` `[patch]` "a restart rebuilds falseAlarm" only checks `loadEpisodes` — added a domain rebuilt on the same db whose summary has `episode.falseAlarm` true.
+  - `[medium]` `[patch]` run-e04 step 4 adds 2 assumed turns instead of counting the hub-launched session's turns (Req 5) — now counted from what the core saw for that session.
+  - `[low]` `[patch]` run-e04 step 5(a) checks 25 s of quiet after the restart, the plan says the first `watchdogFlagMs` (30 s) — window raised to ≥ 30 s.
+  - `[low]` `[patch]` No test of "Older" paging, the live subscription filter or the tab — the filter and the older-page merge extracted into pure functions with unit tests (no DOM environment in the repo).
+  - `[false]` `[reject]` 400 `bad_request` vs the plan's `invalid_request` — `invalid_request` is not a contract code; the code uses the right one (recorded in Implementation Notes).
+  - `[low]` `[patch]` Doctor names the epic only on `missing <field>` fails, not on stale-field findings of E04 events — suffix added there too.
 
 ## Design Notes
 
