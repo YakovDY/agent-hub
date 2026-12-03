@@ -1,0 +1,2 @@
+https://desk.tail1234.ts.net (Funnel on)
+|-- / proxy http://127.0.0.1:47900

@@ -54,6 +54,11 @@ export interface TempHome {
   coreMain: string;
   /** Fake built share server (`packages/mcp-share/dist/main.js` role). */
   mcpShareMain: string;
+  /** Recording stub `lsof` (appends argv to `lsof-calls.log`, prints no rows, exits 1). */
+  lsof: string;
+  lsofCallsLog: string;
+  /** A path that does not exist: the Tailscale app CLI is never found in tests. */
+  tailscaleAppPath: string;
   cleanup(): void;
 }
 
@@ -99,6 +104,9 @@ export function createTempHome(): TempHome {
       "exit 0",
     ].join("\n"),
   );
+  const lsofCallsLog = join(root, "lsof-calls.log");
+  const lsof = join(stub, "lsof");
+  writeScript(lsof, `printf '%s\\n' "$*" >> '${lsofCallsLog}'\nexit 1`);
   const coreMain = join(root, "core-dist-main.js");
   writeFileSync(coreMain, "// fake built core\n");
   const mcpShareMain = join(root, "mcp-share-dist-main.js");
@@ -119,6 +127,9 @@ export function createTempHome(): TempHome {
     mcpAddFails,
     coreMain,
     mcpShareMain,
+    lsof,
+    lsofCallsLog,
+    tailscaleAppPath: join(root, "no-such-tailscale"),
     cleanup: () => {
       rmSync(root, { recursive: true, force: true });
       rmSync(claudeState, { recursive: true, force: true });
@@ -151,6 +162,8 @@ export function testContext(
     coreMain: t.coreMain,
     mcpShareMain: t.mcpShareMain,
     launchctl: t.launchctl,
+    lsof: t.lsof,
+    tailscaleAppPath: t.tailscaleAppPath,
     metaTimeoutMs: 10_000,
     ...overrides,
   };

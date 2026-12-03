@@ -50,6 +50,13 @@ describe("buildCensus", () => {
     expect(text).not.toContain("private-root");
   });
 
+  it("projectNames: present only when wired, capped to valid names", async () => {
+    const { deps: d } = deps({ projectNames: () => ["alpha", "", "x".repeat(65), "beta"] });
+    expect(AdminCensus.parse(await buildCensus(d)).projectNames).toEqual(["alpha", "beta"]);
+    const { deps: plain } = deps();
+    expect(await buildCensus(plain)).not.toHaveProperty("projectNames");
+  });
+
   it("no poll yet: at null, no key sets", async () => {
     const { deps: d } = deps({ lastRowKeys: () => null });
     expect((await buildCensus(d)).poll).toEqual({

@@ -93,6 +93,12 @@ export const TITLES = {
   "conversation.sdk": "SDK conversation message shapes",
   "conversation.census": "Conversation items the core could not map",
   "host.protocol": "Session host protocol version",
+  "remote.tailscale": "Tailscale CLI and state",
+  "remote.serve": "Tailscale serve maps only the API port",
+  "remote.funnel": "Tailscale Funnel is off",
+  "remote.origin": "remoteOrigin matches the tailnet name",
+  "remote.name": "Machine name carries no project name",
+  "remote.listen": "Core listens on loopback only",
 } as const;
 
 /** Keys doctor needs on a `listSessions` item. */

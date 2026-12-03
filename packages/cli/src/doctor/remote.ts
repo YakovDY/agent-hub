@@ -1,0 +1,461 @@
+/**
+ * Doctor's remote section (E06 story 6.5, AD-78): read-only checks that the Tailscale tunnel
+ * stays private. The hub runs only the four allowlisted commands below through `remoteExec`,
+ * which refuses any other argv before spawning. `tailscale status --json` stays in memory:
+ * only `Self.DNSName`, `Self.HostName` and `BackendState` are read. Unknown output shapes
+ * report `drift:` (the check fails). Never printed: project names, peer data, tokens.
+ */
+import { execFile } from "node:child_process";
+import { accessSync, constants } from "node:fs";
+import { findOnPath, type InstallContext } from "../install/context.ts";
+import { skipped, TITLES } from "./checks.ts";
+import { type Check, checkFrom } from "./report.ts";
+
+export type RemoteRole = "tailscale" | "lsof";
+
+/** The only argvs the hub runs for the remote section (lsof's `-p` takes a numeric pid). */
+export const REMOTE_ALLOWED: ReadonlyArray<{
+  role: RemoteRole;
+  args: readonly string[];
+}> = [
+  { role: "tailscale", args: ["status", "--json"] },
+  { role: "tailscale", args: ["serve", "status", "--json"] },
+  { role: "tailscale", args: ["funnel", "status"] },
+];
+
+const LSOF_ARGS = ["-nP", "-iTCP", "-sTCP:LISTEN", "-a", "-p"] as const;
+
+export function isAllowedRemoteArgv(role: RemoteRole, args: readonly string[]): boolean {
+  if (role === "lsof") {
+    return (
+      args.length === LSOF_ARGS.length + 1 &&
+      LSOF_ARGS.every((arg, i) => args[i] === arg) &&
+      /^[1-9][0-9]{0,9}$/.test(args[LSOF_ARGS.length] ?? "")
+    );
+  }
+  return REMOTE_ALLOWED.some(
+    (entry) =>
+      entry.role === role &&
+      entry.args.length === args.length &&
+      entry.args.every((arg, i) => args[i] === arg),
+  );
+}
+
+export interface ExecResult {
+  /** Exit code; -1 when the program could not run or timed out. */
+  code: number;
+  stdout: string;
+}
+
+export type RemoteExec = (role: RemoteRole, args: readonly string[]) => Promise<ExecResult>;
+
+const EXEC_TIMEOUT_MS = 5000;
+const EXEC_MAX_BUFFER = 4 * 1024 * 1024;
+
+/** Runs one allowlisted argv; throws before spawning when `[role, ...args]` is not allowed. */
+export function remoteExec(
+  role: RemoteRole,
+  bin: string,
+  args: readonly string[],
+): Promise<ExecResult> {
+  if (!isAllowedRemoteArgv(role, args)) {
+    return Promise.reject(new Error(`remote doctor refuses to run ${role} with that argv`));
+  }
+  return new Promise((done) => {
+    execFile(
+      bin,
+      [...args],
+      { timeout: EXEC_TIMEOUT_MS, maxBuffer: EXEC_MAX_BUFFER, windowsHide: true },
+      (error, stdout) => {
+        if (!error) {
+          done({ code: 0, stdout: String(stdout) });
+          return;
+        }
+        const failure = error as NodeJS.ErrnoException & { killed?: boolean };
+        done({
+          code: typeof failure.code === "number" && !failure.killed ? failure.code : -1,
+          stdout: typeof failure.code === "number" && !failure.killed ? String(stdout) : "",
+        });
+      },
+    );
+  });
+}
+
+/** The Tailscale CLI: PATH first, then the Standalone app's binary; null when neither runs. */
+export function findTailscale(ctx: InstallContext): string | null {
+  const onPath = findOnPath("tailscale", ctx.env.PATH);
+  if (onPath !== null) return onPath;
+  try {
+    accessSync(ctx.tailscaleAppPath, constants.X_OK);
+    return ctx.tailscaleAppPath;
+  } catch {
+    return null;
+  }
+}
+
+// ---- parsers -----------------------------------------------------------------------------
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export type TailscaleStatus =
+  | { ok: true; backendState: string; dnsName: string | null; hostName: string | null }
+  | { ok: false; drift: string };
+
+/** Reads only `BackendState`, `Self.DNSName` (trailing dot cut) and `Self.HostName`. */
+export function parseTailscaleStatus(text: string): TailscaleStatus {
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return { ok: false, drift: "drift: tailscale status --json is not JSON" };
+  }
+  if (!isRecord(json) || typeof json.BackendState !== "string") {
+    return { ok: false, drift: "drift: tailscale status --json has no BackendState" };
+  }
+  const self = json.Self;
+  const dns = isRecord(self) && typeof self.DNSName === "string" ? self.DNSName : null;
+  const host = isRecord(self) && typeof self.HostName === "string" ? self.HostName : null;
+  return {
+    ok: true,
+    backendState: json.BackendState,
+    dnsName: dns === null || dns.length === 0 ? null : dns.replace(/\.$/, ""),
+    hostName: host === null || host.length === 0 ? null : host,
+  };
+}
+
+export interface ServeFindings {
+  /** `https://<dnsName>` (port 443, path `/`) proxies to loopback `apiPort`. */
+  apiMapped: boolean;
+  /** Any `Proxy` or `TCPForward` (also under `Foreground`) targets `hookPort`. */
+  hookTargeted: boolean;
+  /** `AllowFunnel` holds a true entry. */
+  funnelAllowed: boolean;
+}
+
+export type ServeParse = { ok: true; findings: ServeFindings } | { ok: false; drift: string };
+
+/** The port of `http(s)://host:port[/…]` or `host:port`, with its host; null when unparseable. */
+function targetOf(text: string): { host: string; port: number } | null {
+  const match = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(\[[^\]]+\]|[^/:\s]+):(\d{1,5})(?:\/.*)?$/i.exec(text);
+  if (!match?.[1] || !match[2]) return null;
+  return { host: match[1].toLowerCase(), port: Number(match[2]) };
+}
+
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+export function parseServeStatus(
+  json: unknown,
+  opts: { apiPort: number; hookPort: number; dnsName: string | null },
+): ServeParse {
+  if (!isRecord(json)) return { ok: false, drift: "drift: serve status is not an object" };
+  const findings: ServeFindings = { apiMapped: false, hookTargeted: false, funnelAllowed: false };
+  const configs: Record<string, unknown>[] = [json];
+  if (json.Foreground !== undefined) {
+    if (!isRecord(json.Foreground)) {
+      return { ok: false, drift: "drift: serve status Foreground is not an object" };
+    }
+    for (const value of Object.values(json.Foreground)) {
+      if (!isRecord(value)) {
+        return { ok: false, drift: "drift: a serve status Foreground entry is not an object" };
+      }
+      configs.push(value);
+    }
+  }
+  for (const config of configs) {
+    if (config.TCP !== undefined) {
+      if (!isRecord(config.TCP))
+        return { ok: false, drift: "drift: serve status TCP is not an object" };
+      for (const entry of Object.values(config.TCP)) {
+        const forward = isRecord(entry) ? entry.TCPForward : undefined;
+        if (typeof forward === "string" && targetOf(forward)?.port === opts.hookPort) {
+          findings.hookTargeted = true;
+        }
+      }
+    }
+    if (config.Web !== undefined) {
+      if (!isRecord(config.Web))
+        return { ok: false, drift: "drift: serve status Web is not an object" };
+      for (const [hostport, site] of Object.entries(config.Web)) {
+        const handlers = isRecord(site) ? site.Handlers : undefined;
+        if (!isRecord(handlers)) {
+          return { ok: false, drift: "drift: a serve status Web entry has no Handlers object" };
+        }
+        for (const [path, handler] of Object.entries(handlers)) {
+          const proxy = isRecord(handler) ? handler.Proxy : undefined;
+          if (typeof proxy !== "string") continue;
+          const target = targetOf(proxy);
+          if (target === null) continue;
+          if (target.port === opts.hookPort) findings.hookTargeted = true;
+          if (
+            target.port === opts.apiPort &&
+            LOOPBACK_HOSTS.has(target.host) &&
+            opts.dnsName !== null &&
+            hostport.toLowerCase() === `${opts.dnsName.toLowerCase()}:443` &&
+            path === "/"
+          ) {
+            findings.apiMapped = true;
+          }
+        }
+      }
+    }
+    if (config.AllowFunnel !== undefined) {
+      if (!isRecord(config.AllowFunnel)) {
+        return { ok: false, drift: "drift: serve status AllowFunnel is not an object" };
+      }
+      if (Object.values(config.AllowFunnel).some((value) => value === true)) {
+        findings.funnelAllowed = true;
+      }
+    }
+  }
+  return { ok: true, findings };
+}
+
+/** "Funnel on" anywhere is on; "(tailnet only)" or "No serve config" is off; else drift. */
+export function parseFunnelStatus(text: string): "on" | "off" | "drift" {
+  if (/Funnel on/i.test(text)) return "on";
+  if (/\(tailnet only\)|No serve config/i.test(text)) return "off";
+  return "drift";
+}
+
+export interface Listener {
+  addr: string;
+  port: number;
+  loopback: boolean;
+}
+
+export type LsofParse = { ok: true; listeners: Listener[] } | { ok: false; drift: string };
+
+/** Rows of `lsof -nP -iTCP -sTCP:LISTEN`: the NAME column before ` (LISTEN)` is `addr:port`. */
+export function parseLsofListen(text: string): LsofParse {
+  const listeners: Listener[] = [];
+  const lines = text.split("\n").filter((line) => line.trim().length > 0);
+  for (const line of lines) {
+    if (/^COMMAND\s/.test(line)) continue;
+    const match = /(\S+):(\d{1,5}) \(LISTEN\)\s*$/.exec(line);
+    if (!match?.[1] || !match[2]) {
+      return { ok: false, drift: "drift: an lsof row has no addr:port (LISTEN) name" };
+    }
+    const addr = match[1];
+    const loopback =
+      addr.startsWith("127.") || addr.toLowerCase() === "localhost" || addr === "[::1]";
+    listeners.push({ addr, port: Number(match[2]), loopback });
+  }
+  return { ok: true, listeners };
+}
+
+function normalize(text: string): string {
+  return text.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+// ---- the checks --------------------------------------------------------------------------
+
+export interface RemoteInput {
+  /** The Tailscale CLI path, or null when not found. */
+  tailscaleBin: string | null;
+  exec: RemoteExec;
+  apiPort: number;
+  hookPort: number;
+  /** The core's pid from `/admin/v1/status`; null when the core is not reachable. */
+  corePid: number | null;
+  remoteOrigin: string | null;
+  /** Registered project names from the census; empty when the core is down. Never printed. */
+  projectNames: readonly string[];
+}
+
+const T = TITLES;
+
+export async function remoteChecks(input: RemoteInput): Promise<Check[]> {
+  const checks: Check[] = [];
+  const tail = await tailscaleChecks(input);
+  checks.push(...tail);
+  checks.push(await listenCheck(input));
+  return checks;
+}
+
+const TAILSCALE_IDS = [
+  "remote.tailscale",
+  "remote.serve",
+  "remote.funnel",
+  "remote.origin",
+  "remote.name",
+] as const;
+
+/** Every remote check id, in report order. */
+export const REMOTE_IDS = [...TAILSCALE_IDS, "remote.listen"] as const;
+
+function skipRest(why: string, from: number): Check[] {
+  return TAILSCALE_IDS.slice(from).map((id) => skipped(id, why));
+}
+
+async function tailscaleChecks(input: RemoteInput): Promise<Check[]> {
+  const id = "remote.tailscale";
+  if (input.tailscaleBin === null) {
+    const why = "not set up (tailscale CLI not found)";
+    return TAILSCALE_IDS.map((rid) => skipped(rid, why));
+  }
+  const originSet = input.remoteOrigin !== null;
+  let originHost: string | null = null;
+  try {
+    originHost = input.remoteOrigin === null ? null : new URL(input.remoteOrigin).hostname;
+  } catch {
+    originHost = null;
+  }
+  const tsNetOrigin = originHost?.toLowerCase().endsWith(".ts.net") ?? false;
+  const otherTunnel = originSet && !tsNetOrigin;
+  const status = await input.exec("tailscale", ["status", "--json"]);
+  let parsed: TailscaleStatus | null = null;
+  if (status.code === 0) parsed = parseTailscaleStatus(status.stdout);
+  if (parsed !== null && !parsed.ok) {
+    return [
+      checkFrom(id, T[id], { fails: [parsed.drift] }),
+      ...skipRest("tailscale not readable", 1),
+    ];
+  }
+  if (parsed === null || parsed.backendState !== "Running") {
+    const detail = "installed but not running";
+    return [
+      checkFrom(id, T[id], originSet ? { fails: [detail] } : { warns: [detail] }),
+      ...skipRest("tailscale is not running", 1),
+    ];
+  }
+  const dnsName = parsed.dnsName;
+  const checks: Check[] = [];
+  if (dnsName === null) {
+    checks.push(checkFrom(id, T[id], { fails: ["drift: tailscale status has no Self.DNSName"] }));
+  } else {
+    checks.push(checkFrom(id, T[id], { passes: ["running"] }));
+  }
+
+  // remote.serve and remote.funnel
+  let funnelAllowed = false;
+  const serve = await input.exec("tailscale", ["serve", "status", "--json"]);
+  if (serve.code !== 0) {
+    checks.push(
+      checkFrom("remote.serve", T["remote.serve"], {
+        fails: [`drift: tailscale serve status exited with code ${serve.code}`],
+      }),
+    );
+  } else {
+    let json: unknown;
+    let serveResult: ServeParse;
+    try {
+      json = JSON.parse(serve.stdout);
+      serveResult = parseServeStatus(json, {
+        apiPort: input.apiPort,
+        hookPort: input.hookPort,
+        dnsName,
+      });
+    } catch {
+      serveResult = { ok: false, drift: "drift: serve status is not JSON" };
+    }
+    if (!serveResult.ok) {
+      checks.push(checkFrom("remote.serve", T["remote.serve"], { fails: [serveResult.drift] }));
+    } else {
+      funnelAllowed = serveResult.findings.funnelAllowed;
+      const fails: string[] = [];
+      const warns: string[] = [];
+      if (serveResult.findings.hookTargeted) fails.push("a serve mapping targets the hook port");
+      const missing = `no serve mapping of https://${dnsName ?? "<name>"} to 127.0.0.1:${input.apiPort}`;
+      if (!serveResult.findings.apiMapped && !otherTunnel) {
+        if (tsNetOrigin) fails.push(missing);
+        else warns.push(`${missing} (remoteOrigin not set)`);
+      }
+      if (otherTunnel && fails.length === 0) {
+        // Another tunnel carries the hub: the mapping is not Tailscale's to provide.
+        checks.push(skipped("remote.serve", "remoteOrigin is another tunnel"));
+      } else {
+        checks.push(
+          checkFrom("remote.serve", T["remote.serve"], {
+            fails,
+            warns,
+            passes: [`https://${dnsName} maps to 127.0.0.1:${input.apiPort}`],
+          }),
+        );
+      }
+    }
+  }
+  const funnel = await input.exec("tailscale", ["funnel", "status"]);
+  const funnelState = funnel.code === 0 ? parseFunnelStatus(funnel.stdout) : "drift";
+  const funnelFails: string[] = [];
+  if (funnelState === "on" || funnelAllowed) funnelFails.push("Funnel is on: the hub is public");
+  if (funnelState === "drift") {
+    funnelFails.push(
+      funnel.code === 0
+        ? "drift: tailscale funnel status output is not recognized"
+        : `drift: tailscale funnel status exited with code ${funnel.code}`,
+    );
+  }
+  checks.push(
+    checkFrom("remote.funnel", T["remote.funnel"], {
+      fails: funnelFails,
+      passes: ["Funnel is off"],
+    }),
+  );
+
+  // remote.origin
+  if (dnsName === null) {
+    checks.push(skipped("remote.origin", "no tailnet name"));
+  } else if (otherTunnel) {
+    checks.push(skipped("remote.origin", "remoteOrigin is another tunnel"));
+  } else if (input.remoteOrigin === null) {
+    checks.push(
+      checkFrom("remote.origin", T["remote.origin"], {
+        warns: [`run agent-hub remote set-origin https://${dnsName}`],
+      }),
+    );
+  } else {
+    checks.push(
+      checkFrom("remote.origin", T["remote.origin"], {
+        fails:
+          input.remoteOrigin?.toLowerCase() === `https://${dnsName.toLowerCase()}`
+            ? []
+            : [`remoteOrigin differs from https://${dnsName}`],
+        passes: [`remoteOrigin is https://${dnsName}`],
+      }),
+    );
+  }
+
+  // remote.name: compared, never printing the project name
+  const label = normalize((dnsName ?? "").split(".")[0] ?? "");
+  const host = normalize(parsed.hostName ?? "");
+  const hit = input.projectNames
+    .map(normalize)
+    .filter((name) => name.length >= 3)
+    .some((name) => label.includes(name) || host.includes(name));
+  checks.push(
+    checkFrom("remote.name", T["remote.name"], {
+      warns: hit
+        ? ["the machine name contains a registered project name (public certificate logs)"]
+        : [],
+      passes: [
+        input.projectNames.length === 0
+          ? "no project names to compare (core not reachable or none registered)"
+          : "no registered project name in the machine name",
+      ],
+    }),
+  );
+  return checks;
+}
+
+async function listenCheck(input: RemoteInput): Promise<Check> {
+  const id = "remote.listen";
+  if (input.corePid === null) return skipped(id, "core not reachable");
+  const result = await input.exec("lsof", [...LSOF_ARGS, String(input.corePid)]);
+  if (result.code === -1) return skipped(id, "lsof could not run");
+  if (result.code !== 0 && !(result.code === 1 && result.stdout.trim().length === 0)) {
+    return checkFrom(id, T[id], { fails: [`drift: lsof exited with code ${result.code}`] });
+  }
+  const parsed = parseLsofListen(result.stdout);
+  if (!parsed.ok) return checkFrom(id, T[id], { fails: [parsed.drift] });
+  if (parsed.listeners.length === 0) {
+    return checkFrom(id, T[id], { warns: ["no listening sockets found for the core"] });
+  }
+  return checkFrom(id, T[id], {
+    fails: parsed.listeners
+      .filter((listener) => !listener.loopback)
+      .map((listener) => `the core listens on ${listener.addr}:${listener.port}`),
+    passes: [`${parsed.listeners.length} listener(s), all on loopback`],
+  });
+}
