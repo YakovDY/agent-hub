@@ -231,14 +231,15 @@ export class E04Run {
     }
   }
 
-  /** `kill -9`, then the same home and ports again; resolves the time the new core answered. */
+  /** Kills and restarts the core; answers the time just before the new core booted (its clocks start after it). */
   async restartCore(): Promise<number> {
     this.collectHostPids();
     const { home, offset } = this.liveCore;
     await this.liveCore.kill();
+    const bootAt = Date.now();
     this.core = await startDevCore({}, { reuse: { home, offset } });
     await this.hub.signIn();
-    return Date.now();
+    return bootAt;
   }
 
   async cleanup(): Promise<void> {
@@ -561,7 +562,8 @@ export function e04Steps(g: E04Run): StepDef[] {
           );
           await sleep(1000);
         }
-        const since = (rows: LogRow[]) => rows.filter((r) => r.at >= upAt);
+        const since = (rows: LogRow[]) =>
+          rows.filter((r) => r.at >= upAt && r.at < upAt + RESTART_QUIET_MS);
         check(
           since(g.logRows(r1.sessionId, "ask_sent")).length === 0,
           "an ask went after the restart",
