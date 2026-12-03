@@ -45,6 +45,7 @@ export const CommandNames = {
   sessionsContinue: "sessions.continue",
   attentionAnswer: "attention.answer",
   subagentsAskStatus: "subagents.askStatus",
+  subagentsMarkFalseAlarm: "subagents.markFalseAlarm",
 } as const;
 export type CommandName = (typeof CommandNames)[keyof typeof CommandNames];
 
@@ -216,3 +217,20 @@ export const SubagentsAskStatus = CommandBase.extend({
 export type SubagentsAskStatus = z.infer<typeof SubagentsAskStatus>;
 export const SubagentsAskStatusAccepted = CommandAccepted(SendResult);
 export type SubagentsAskStatusAccepted = z.infer<typeof SubagentsAskStatusAccepted>;
+
+/**
+ * `subagents.markFalseAlarm` (E04 AD-67): marks a flagged silence episode a false alarm, or
+ * undoes the mark. Idempotent per episode and value. Accepted result `{episodeId, falseAlarm}`.
+ * Rejections: `subagent_not_found` 404, `episode_not_flagged` 409.
+ */
+export const SubagentsMarkFalseAlarm = CommandBase.extend({
+  sessionId: z.string(),
+  agentId: z.string(),
+  episodeId: z.string().regex(/^epi_[0-9A-HJKMNP-TV-Z]{26}$/),
+  falseAlarm: z.boolean(),
+});
+export type SubagentsMarkFalseAlarm = z.infer<typeof SubagentsMarkFalseAlarm>;
+export const SubagentsMarkFalseAlarmAccepted = CommandAccepted(
+  z.object({ episodeId: z.string(), falseAlarm: z.boolean() }),
+);
+export type SubagentsMarkFalseAlarmAccepted = z.infer<typeof SubagentsMarkFalseAlarmAccepted>;

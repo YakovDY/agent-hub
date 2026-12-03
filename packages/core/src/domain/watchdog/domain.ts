@@ -56,6 +56,7 @@ import { inTransaction } from "../../store/commands.ts";
 import type { Db } from "../../store/db.ts";
 import { loadSubagents, type SubagentRow, upsertSubagent } from "../../store/subagents.ts";
 import {
+  episodeFlagState,
   insertWatchdogEvent,
   loadEpisodes,
   type StoredEpisode,
@@ -64,6 +65,7 @@ import {
 } from "../../store/watchdog-events.ts";
 import { activityKindOf } from "../activity.ts";
 import type { AskMetricsApi } from "../metrics/asks.ts";
+import type { FalseAlarmMetricsApi } from "../metrics/false-alarms.ts";
 import type { SilenceEpisodesApi, SilenceOrigin } from "../metrics/silence.ts";
 import type { Change, Roster } from "../roster.ts";
 import {
@@ -75,6 +77,7 @@ import {
   type Timers,
 } from "../signals.ts";
 import { CpuAttributor, type ToolRecord } from "./cpu.ts";
+import { toLogEntry } from "./log-entry.ts";
 import {
   type AskDecision,
   askDecision,
@@ -137,7 +140,7 @@ interface Activity {
   tool: string | null;
 }
 
-/** One silence episode (the contract's `episode` minus the false-alarm field). */
+/** One silence episode. */
 interface Episode {
   episodeId: string;
   silentSince: number;
@@ -150,6 +153,8 @@ interface Episode {
   endedAt: number | null;
   /** How it ended; null while open. */
   outcome: "recovered" | "finished" | "reset" | null;
+  /** The user's false-alarm mark (the store's last `false_alarm*` row of the episode wins). */
+  falseAlarm: boolean;
 }
 
 /** One tracked subagent: the stored row plus what lives in memory only. */
@@ -199,6 +204,11 @@ export type AskOutcome =
       details?: Record<string, unknown>;
     };
 
+/** What `markFalseAlarm` gives back. */
+export type MarkOutcome =
+  | { ok: true; episodeId: string; falseAlarm: boolean }
+  | { ok: false; status: number; code: string };
+
 export interface WatchdogOptions {
   db: Db;
   bus: EventBus;
@@ -215,6 +225,8 @@ export interface WatchdogOptions {
   silence?: SilenceEpisodesApi;
   /** The status ask writer (`metrics.asks`); no ask metric rows and no daily count when absent. */
   asks?: AskMetricsApi;
+  /** The false-alarm mark writer (`metrics.falseAlarms`); no metric rows when absent. */
+  falseAlarms?: FalseAlarmMetricsApi;
   /**
    * Sends the fixed ask text to a session through the router with origin `watchdog` (late-bound
    * in `main.ts`); every ask is refused `channel_failed` when absent.
@@ -882,6 +894,7 @@ export class WatchdogDomain {
       flagReason: null,
       endedAt: null,
       outcome: null,
+      falseAlarm: false,
     };
     t.row.askedAt = null;
     t.row.state = "silent";
@@ -1084,6 +1097,55 @@ export class WatchdogDomain {
     const result = await sending;
     this.commitOne(t);
     return result;
+  }
+
+  /**
+   * `subagents.markFalseAlarm` (AD-67): marks a flagged episode of this subagent a false alarm,
+   * or undoes the mark. The store's `false_alarm*` rows are the truth (the last one wins); the
+   * in-memory episode mirrors them for the subagent's last episode. A user command: written and
+   * committed at once. Idempotent per episode and value: no row and no metric for the same value.
+   */
+  markFalseAlarm(
+    sessionId: string,
+    agentId: string,
+    episodeId: string,
+    value: boolean,
+  ): MarkOutcome {
+    const t = this.get(sessionId, agentId);
+    if (!t) return { ok: false, status: 404, code: ErrorCodes.subagentNotFound };
+    const last = t.episode?.episodeId === episodeId ? t.episode : null;
+    let flagged: boolean;
+    let current: boolean;
+    if (last) {
+      flagged = last.flaggedAt !== null;
+      current = last.falseAlarm;
+    } else {
+      let stored: ReturnType<typeof episodeFlagState> = null;
+      try {
+        stored = episodeFlagState(this.options.db, sessionId, agentId, episodeId);
+      } catch (error) {
+        this.options.log.error("subagent_write_failed", { code: errorCode(error) });
+      }
+      flagged = stored?.flagged ?? false;
+      current = stored?.falseAlarm ?? false;
+    }
+    if (!flagged) return { ok: false, status: 409, code: ErrorCodes.episodeNotFlagged };
+    if (current === value) return { ok: true, episodeId, falseAlarm: value };
+    const wall = this.clock.wall();
+    if (last) last.falseAlarm = value;
+    this.logRow(t, value ? "false_alarm" : "false_alarm_undone", wall, {
+      episodeId,
+      detail: { falseAlarm: value },
+    });
+    this.options.falseAlarms?.record({
+      sessionId,
+      projectId: t.row.projectId,
+      at: wall,
+      episodeId,
+      marked: value,
+    });
+    this.commitOne(t);
+    return { ok: true, episodeId, falseAlarm: value };
   }
 
   /** The automatic ask (AD-66), checked on every evaluation from `askMs` until the flag. */
@@ -1430,6 +1492,7 @@ export class WatchdogDomain {
         JSON.stringify(this.summary(t)),
     );
     let written = true;
+    let logged: WatchdogEventRow[] = [];
     if (changed.length > 0 || this.logQueue.length > 0) {
       const batch = this.logQueue.slice();
       try {
@@ -1438,6 +1501,7 @@ export class WatchdogDomain {
           for (const row of batch) insertWatchdogEvent(db, row);
         });
         this.logQueue.splice(0, batch.length);
+        logged = batch;
       } catch (error) {
         // Memory (and so the snapshot) already holds the change: clients still get the events.
         written = false;
@@ -1445,6 +1509,8 @@ export class WatchdogDomain {
         log.error("subagent_write_failed", { code: errorCode(error) });
       }
     }
+    // One `watchdog.logged` per row, only once it is in the store (AD-67).
+    for (const row of logged) bus.publish(EventTypes.watchdogLogged, { entry: toLogEntry(row) });
     for (const t of changed) {
       const summary = this.summary(t);
       // After a failed write the summary stays unrecorded, so the next observation writes it.
@@ -1479,7 +1545,7 @@ export class WatchdogDomain {
           askSkipped: ep.askSkipped,
           flaggedAt: ep.flaggedAt === null ? null : toTime(ep.flaggedAt),
           flagReason: ep.flagReason,
-          falseAlarm: false,
+          falseAlarm: ep.falseAlarm,
           endedAt: ep.endedAt === null ? null : toTime(ep.endedAt),
           outcome: ep.outcome,
         }
@@ -1541,6 +1607,7 @@ function episodeOf(row: SubagentRow, stored: StoredEpisode | undefined): Episode
     flagReason: row.flagReason,
     endedAt: null,
     outcome: open ? null : "recovered",
+    falseAlarm: false,
   };
 }
 

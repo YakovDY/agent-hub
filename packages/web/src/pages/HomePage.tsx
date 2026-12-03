@@ -1,7 +1,7 @@
 import type { Device, Session, SubagentSummary } from "@agent-hub/contract";
 import type { CSSProperties } from "react";
 import { removeSession } from "../api/sessions.ts";
-import { askSubagentStatus } from "../api/subagents.ts";
+import { askSubagentStatus, markFalseAlarm } from "../api/subagents.ts";
 import { useRoster } from "../app-state.ts";
 import { session as authSession } from "../auth/session.ts";
 import { HealthBanner } from "../components/HealthBanner.tsx";
@@ -36,6 +36,20 @@ function removeFromSidebar(target: Session): Promise<void> {
 /** `subagents.askStatus` with this device's token (the manual ask of a silent subagent). */
 async function askFromSidebar(target: SubagentSummary): Promise<void> {
   await authSession.authed((token) => askSubagentStatus(token, target.sessionId, target.agentId));
+}
+
+/** `subagents.markFalseAlarm` with this device's token ("Not stuck" of a flagged episode). */
+async function markFromSidebar(target: SubagentSummary, falseAlarm: boolean): Promise<void> {
+  const episodeId = target.episode?.episodeId;
+  if (!episodeId) return;
+  await authSession.authed((token) =>
+    markFalseAlarm(token, {
+      sessionId: target.sessionId,
+      agentId: target.agentId,
+      episodeId,
+      falseAlarm,
+    }),
+  );
 }
 
 /**
@@ -115,6 +129,7 @@ export function HomePage({
                       now={now}
                       onRemove={removeFromSidebar}
                       onAskStatus={askFromSidebar}
+                      onMarkFalseAlarm={markFromSidebar}
                       selected={session.sessionId === selectedSessionId}
                       subagents={subagents.filter((a) => a.sessionId === session.sessionId)}
                     />

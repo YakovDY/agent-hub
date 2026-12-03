@@ -12,7 +12,12 @@ import {
   SubagentSummary,
   SubagentsAskStatus,
   SubagentsAskStatusAccepted,
+  SubagentsMarkFalseAlarm,
   v1Schemas,
+  WatchdogLogEntry,
+  WatchdogLogPage,
+  WatchdogMetrics,
+  WeeklyMetrics,
 } from "../src/index.ts";
 
 const T = "2026-12-02T10:00:00.000Z";
@@ -105,6 +110,63 @@ describe("E04 status ask contract (story 4.3)", () => {
   it("adds after_restart to AskReason and lists the command schemas in v1Schemas", () => {
     expect(AskReason.parse("after_restart")).toBe("after_restart");
     for (const name of ["SubagentsAskStatus", "SubagentsAskStatusAccepted"]) {
+      expect(Object.keys(v1Schemas), name).toContain(name);
+    }
+  });
+});
+
+describe("E04 false alarms, log and weekly block (story 4.4)", () => {
+  const entry = {
+    id: "wdg_01J9ZZZZZZZZZZZZZZZZZZZZZZ",
+    sessionId: "s",
+    agentId: "a",
+    episodeId: "epi_01J9ZZZZZZZZZZZZZZZZZZZZZZ",
+    at: T,
+    kind: "false_alarm",
+    fromState: null,
+    toState: null,
+    reason: null,
+    detail: { falseAlarm: true },
+  };
+
+  it("names the command, the error code and the event, and parses the body", () => {
+    expect(CommandNames.subagentsMarkFalseAlarm).toBe("subagents.markFalseAlarm");
+    expect(ErrorCodes.episodeNotFlagged).toBe("episode_not_flagged");
+    expect(EventTypes.watchdogLogged).toBe("watchdog.logged");
+    const body = {
+      commandId: "cmd_01J9ZZZZZZZZZZZZZZZZZZZZZZ",
+      sessionId: "s",
+      agentId: "a",
+      episodeId: "epi_01J9ZZZZZZZZZZZZZZZZZZZZZZ",
+      falseAlarm: true,
+    };
+    expect(SubagentsMarkFalseAlarm.parse(body).falseAlarm).toBe(true);
+    expect(SubagentsMarkFalseAlarm.safeParse({ ...body, episodeId: "x" }).success).toBe(false);
+    expect(SubagentsMarkFalseAlarm.safeParse({ ...body, falseAlarm: "yes" }).success).toBe(false);
+  });
+
+  it("parses a log entry and a page, and rejects a bad id or kind", () => {
+    expect(WatchdogLogEntry.parse(entry).kind).toBe("false_alarm");
+    expect(WatchdogLogPage.parse({ items: [entry], nextBefore: null }).items).toHaveLength(1);
+    expect(WatchdogLogEntry.safeParse({ ...entry, id: "x" }).success).toBe(false);
+    expect(WatchdogLogEntry.safeParse({ ...entry, kind: "nope" }).success).toBe(false);
+  });
+
+  it("adds watchdog to the weekly metrics", () => {
+    expect(Object.keys(WeeklyMetrics.shape)).toContain("watchdog");
+    expect(
+      WatchdogMetrics.parse({
+        episodes: 0,
+        flags: 0,
+        flagLatencyMedianMs: null,
+        flagLatencyP90Ms: null,
+        falseAlarms: 0,
+        workingDays: 0,
+        falseAlarmsPerWorkingDay: null,
+        asks: { auto: 0, manual: 0 },
+      }).asks,
+    ).toEqual({ auto: 0, manual: 0 });
+    for (const name of ["WatchdogLogEntry", "WatchdogLogPage", "WatchdogMetrics"]) {
       expect(Object.keys(v1Schemas), name).toContain(name);
     }
   });

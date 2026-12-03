@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Time } from "./common.ts";
+import { WatchdogMetrics } from "./watchdog.ts";
 
 /**
  * One freshness row of the weekly read (R10, AD-33): how long changes of one event type from
@@ -97,6 +98,8 @@ export const WeeklyMetrics = z.object({
   reconciles: z.array(ReconcileTiming),
   /** OKR-1 answers by origin (E02, AD-46). */
   answers: AnswersMetrics,
+  /** OKR-3 subagent watchdog (E04, AD-68). */
+  watchdog: WatchdogMetrics,
 });
 export type WeeklyMetrics = z.infer<typeof WeeklyMetrics>;
 
