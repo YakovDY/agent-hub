@@ -3,8 +3,8 @@ title: 'Approve PhpStorm and terminal prompts through the held hook (E03 story 2
 type: feature
 ticket: '2'
 created: '2026-12-02'
-status: ready-for-dev
-baseline_revision: 'bd3befbcb4838723f381ab34ff072023b5c054f4'
+status: in-progress
+baseline_revision: '8961475c86c46e722ced0df2cde43d7692c47030'
 route: full
 route_source: auto
 risk: high
@@ -132,6 +132,7 @@ No other group or key changes; the installer backs the file up to `~/.agent-hub/
 ## Plan Change Log
 
 - 2026-12-03 — Rebased on `epic-session-roster` `ee112e6` (merge `a075248`): E02 2.5/2.7, E04 4.1/4.2, test port-claim helpers. Effects on this plan: `AGENT_HUB_TEST_PORT_OFFSETS` is gone (tests claim ports via `<tmpdir>/agent-hub-test-ports/*.claim`; plain `npm test`); `roster-sink.ts` now has `publishAndObserve` calling `watchdog.observe(signal, changes)` after publish, so `afterApply` is added next to it (attention after the watchdog, each in its own try/catch); E04 reads `attention.openSummaries()` for `agentId` waits (AD-64), so hook requests must carry `agentId` there; the ingress already hashes `UserPromptSubmit.prompt` (`promptSha256`, AD-46), so `toolInputSha256` follows that pattern with canonical JSON; migrations now end at 0009 (this story still adds none); main.ts line numbers in the Code Map are approximate. Approval and D2 recorded above.
+- 2026-12-03 — `baseline_revision` moved from `bd3befb` to `8961475c86c46e722ced0df2cde43d7692c47030` (the post-merge WIP commit) so the review diff holds only this story's changes.
 
 ## Review Triage Log
 
