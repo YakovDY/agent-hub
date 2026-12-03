@@ -673,3 +673,75 @@ describe("AD-18: nothing of the input after resolve", () => {
     });
   });
 });
+
+describe("review fixes", () => {
+  it("a late finish of an older call does not resolve; a newer call's finish does (rule 2)", () => {
+    domain.signal(preToolUse("toolu_old", { tool_name: "Read" }, "b".repeat(64)));
+    clock += 50;
+    domain.signal(preToolUse("toolu_1"));
+    hold(permissionRequest());
+    const { id } = openOne();
+    clock += 50;
+    domain.signal(hook("PostToolUse", { tool_name: "Read", tool_use_id: "toolu_old" }));
+    expect(domain.get(id)?.summary.state).toBe("open");
+    // A call that started after the request opened cannot, while the request waits.
+    clock += 50;
+    domain.signal(
+      hook("PreToolUse", { tool_name: "Read", tool_use_id: "toolu_new", prompt_id: "p1" }),
+    );
+    expect(domain.get(id)?.summary.state).toBe("answered_elsewhere");
+  });
+
+  it("after stop() a late PermissionRequest is released, not held", () => {
+    domain.stop();
+    const request = hold(permissionRequest());
+    expect(request.verdict).toBe("release");
+    expect(held.size).toBe(0);
+    expect(domain.openSummaries()).toHaveLength(0);
+  });
+
+  it("hooks of a session the roster did not admit are not tracked", () => {
+    domain.signal(preToolUse("toolu_z", { session_id: "nope" }));
+    expect(
+      (
+        domain as unknown as { candidates: { lastToolName(s: string): string | null } }
+      ).candidates.lastToolName("nope"),
+    ).toBeNull();
+  });
+
+  it("a refused late match (duplicate tool_use_id) leaves the request unmatched", () => {
+    domain.signal(preToolUse("toolu_1"));
+    hold(permissionRequest());
+    hold(permissionRequest());
+    vi.advanceTimersByTime(600);
+    const unmatched = domain.openSummaries().find((item) => item.toolUseId === null);
+    expect(unmatched).toBeDefined();
+    domain.signal(preToolUse("toolu_1"));
+    expect(domain.openSummaries().find((item) => item.id === unmatched?.id)?.toolUseId).toBeNull();
+    expect(
+      db.prepare("SELECT tool_use_id FROM attention_requests WHERE id = ?").get(unmatched?.id),
+    ).toEqual({ tool_use_id: null });
+  });
+
+  it("a PreToolUse that matches a pending request still resolves the agent's other requests", () => {
+    domain.signal(preToolUse("toolu_1"));
+    hold(permissionRequest());
+    const first = openOne().id;
+    hold(permissionRequest()); // pending: its only candidate is taken
+    domain.signal(preToolUse("toolu_2"));
+    const states = Object.fromEntries(
+      domain.openSummaries().map((item) => [item.id, item.toolUseId]),
+    );
+    expect(domain.get(first)?.summary.state).toBe("answered_elsewhere");
+    expect(Object.values(states)).toEqual(["toolu_2"]);
+  });
+
+  it("hold_refused is logged only for a prompt that would be held", () => {
+    rec.holder = "host";
+    domain.holdPermission(permissionRequest(), content(), null);
+    expect(logLines.some((line) => line.includes("hold_refused"))).toBe(false);
+    rec.holder = "plugin";
+    expect(domain.holdPermission(permissionRequest(), content(), null)).toBe("release");
+    expect(logLines.some((line) => line.includes("hold_refused"))).toBe(true);
+  });
+});

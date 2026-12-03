@@ -69,7 +69,7 @@ export interface HookIngressOptions {
   ) => PermissionVerdict;
   /** The registry of held connections; the core keeps it to decide and release. */
   held?: HeldHooks;
-  /** At most this many held at once (`attentionMaxHeld`); beyond it `204` and `hold_refused`. */
+  /** At most this many held at once (`attentionMaxHeld`); beyond it the verdict gets no hold id (the domain logs `hold_refused` when it would have held). */
   maxHeld?: number;
   /** A held client closed its connection before the core settled it. */
   onHeldClosed?: (holdId: string) => void;
@@ -203,7 +203,6 @@ export function buildHookIngress(options: HookIngressOptions): FastifyInstance {
     };
     if (content.toolInputSha256 !== null) signal.toolInputSha256 = content.toolInputSha256;
     const canHold = held.size < maxHeld;
-    if (!canHold) log.warn("hold_refused", { limit: maxHeld });
     let hold: Hold | null = null;
     if (canHold) hold = held.create(() => notifyClosed(hold?.id ?? null));
     let verdict: PermissionVerdict;

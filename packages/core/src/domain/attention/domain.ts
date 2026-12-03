@@ -195,6 +195,8 @@ export class AttentionDomain {
   /** Held `PermissionRequest`s not yet opened: waiting for their `PreToolUse` (AD-50). */
   private readonly pending = new Map<string, PendingRequest>();
   private readonly candidates = new Candidates();
+  /** Set by `stop()`: no new hold is taken afterwards (shutdown released them all). */
+  private stopped = false;
   /** The latest `mono` any signal carried (the default clock of `mono`). */
   private lastMono = Number.NEGATIVE_INFINITY;
   /** Per session: `mono` of its latest resolution (a poll that started before it proves nothing). */
@@ -208,6 +210,7 @@ export class AttentionDomain {
 
   /** Shutdown: pending matches stop waiting (their connections are released by the caller). */
   stop(): void {
+    this.stopped = true;
     for (const pending of this.pending.values()) if (pending.timer) clearTimeout(pending.timer);
     this.pending.clear();
   }
@@ -510,7 +513,7 @@ export class AttentionDomain {
       this.options.log.info("hold_released", { sessionId, reason });
       return "release";
     };
-    if (holdId === null) return "release";
+    if (this.stopped) return "release";
     if (!entry) return refuse("unknown");
     const { holder, origin } = entry.record;
     if (holder === "host") return refuse("host");
@@ -522,6 +525,11 @@ export class AttentionDomain {
       origin !== "background"
     ) {
       return refuse("terminal");
+    }
+    if (holdId === null) {
+      // The ingress is at `maxHeld`: only a prompt that would be held is a refused hold.
+      this.options.log.warn("hold_refused", { sessionId });
+      return "release";
     }
     const pending: PendingRequest = {
       id: this.newId(),
@@ -591,6 +599,8 @@ export class AttentionDomain {
     const { meta, event } = signal;
     const sessionId = meta.session_id;
     const agentId = meta.agent_id ?? null;
+    // Hooks of sessions the roster did not admit are not tracked (nothing could prune them).
+    if (!this.options.roster.entry(sessionId)) return;
     switch (event) {
       case "PreToolUse":
         this.preToolUse(signal);
@@ -644,20 +654,24 @@ export class AttentionDomain {
     const candidate = { ...key, toolUseId, closed: false, matched: false, wall: signal.at.wall };
     this.candidates.add(sessionId, candidate);
     const stored = this.candidates.get(sessionId, toolUseId) ?? candidate;
+    let matched: string | null = null;
     for (const pending of [...this.pending.values()]) {
       if (pending.sessionId !== sessionId || !sameCall(pending.key, key)) continue;
-      this.openHook(pending, stored);
-      return;
+      matched = this.openHook(pending, stored);
+      break;
     }
-    for (const live of this.requestsOf(sessionId, key.agentId)) {
-      if (live.source !== "hook" || live.row.toolUseId !== null) continue;
-      if (!sameCall(this.keyOf(live), key)) continue;
-      this.matchLate(live, stored);
-      return;
+    if (!matched) {
+      for (const live of this.requestsOf(sessionId, key.agentId)) {
+        if (live.source !== "hook" || live.row.toolUseId !== null) continue;
+        if (!sameCall(this.keyOf(live), key)) continue;
+        this.matchLate(live, stored);
+        matched = live.row.id;
+        break;
+      }
     }
     // AD-53 rule 2: another tool call of the same agent cannot start while it waits.
     for (const live of this.requestsOf(sessionId, key.agentId)) {
-      if (live.row.toolUseId !== toolUseId) this.elsewhere(live);
+      if (live.row.id !== matched && live.row.toolUseId !== toolUseId) this.elsewhere(live);
     }
   }
 
@@ -670,11 +684,16 @@ export class AttentionDomain {
       if (candidate) candidate.closed = true;
     }
     const interrupted = event === "PostToolUseFailure" && signal.subagent?.isInterrupt === true;
+    const finished =
+      toolUseId === undefined ? undefined : this.candidates.get(sessionId, toolUseId);
     for (const live of this.requestsOf(sessionId, meta.agent_id ?? null)) {
       if (live.row.toolUseId !== null && live.row.toolUseId === toolUseId && interrupted) {
         this.resolveOrHold(live, { state: "gone", resolvedBy: "interrupt" });
-      } else {
-        // Rule 1 (its own id) and rule 2 (another tool of the same agent finished).
+      } else if (live.row.toolUseId !== null && live.row.toolUseId === toolUseId) {
+        this.elsewhere(live); // rule 1: its own id
+      } else if (!finished || finished.wall > live.row.openedAt) {
+        // Rule 2: another tool of the same agent finished. An older call (its `PreToolUse`
+        // came before the request opened) finishing late proves nothing; an unknown one does.
         this.elsewhere(live);
       }
     }
@@ -802,15 +821,15 @@ export class AttentionDomain {
   }
 
   /** Opens the request of a held `PermissionRequest`, matched to `candidate` when known. */
-  private openHook(pending: PendingRequest, candidate: Candidate | null): void {
-    if (!this.pending.has(pending.id)) return;
+  private openHook(pending: PendingRequest, candidate: Candidate | null): string | null {
+    if (!this.pending.has(pending.id)) return null;
     this.pending.delete(pending.id);
     if (pending.timer) clearTimeout(pending.timer);
     const { db, roster } = this.options;
     const entry = roster.entry(pending.sessionId);
     if (!entry) {
       if (pending.holdId !== null) this.options.held?.release(pending.holdId);
-      return;
+      return null;
     }
     const { key } = pending;
     let toolUseId = candidate?.toolUseId ?? null;
@@ -858,6 +877,7 @@ export class AttentionDomain {
       openedMono: pending.openedMono,
       closedMono: pending.closedMono,
     });
+    return pending.id;
   }
 
   /** Opens a poll-only request: the poll saw a wait no hook explains (`channel none`). */
@@ -907,10 +927,9 @@ export class AttentionDomain {
   /** A late `PreToolUse` gives an open unmatched request its `toolUseId` (AD-50). */
   private matchLate(live: Live, candidate: Candidate): void {
     const { db, log, bus } = this.options;
-    candidate.matched = true;
-    live.row = { ...live.row, toolUseId: candidate.toolUseId };
+    let updated = false;
     try {
-      inTransaction(db, () =>
+      updated = inTransaction(db, () =>
         updateOpenAttention(db, live.row.id, { toolUseId: candidate.toolUseId }),
       );
     } catch (error) {
@@ -919,6 +938,10 @@ export class AttentionDomain {
         code: String((error as { code?: unknown }).code ?? "unknown"),
       });
     }
+    // A refused update (the unique `(session, tool_use_id)`) leaves the request unmatched.
+    if (!updated) return;
+    candidate.matched = true;
+    live.row = { ...live.row, toolUseId: candidate.toolUseId };
     log.info("attention_matched", { id: live.row.id, sessionId: live.row.sessionId });
     bus.publish(EventTypes.attentionUpdated, { attention: this.summary(live.row) });
   }
