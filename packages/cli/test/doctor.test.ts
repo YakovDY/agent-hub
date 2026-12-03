@@ -54,7 +54,7 @@ import {
   writeConfig,
 } from "./install-support.ts";
 
-const SUPPORTED = { claude: ["2.1.333"], swttch: ["0.39.1"], sdk: ["0.3.333"] };
+const SUPPORTED = { claude: ["2.1.333"], swttch: ["0.39.1", "0.39.2"], sdk: ["0.3.333"] };
 const ALL_ACTIONS = ["interrupt", "send_message", "answer_tool", "activity", "set_model"];
 const ROW = {
   pid: 4242,
@@ -103,6 +103,7 @@ describe("doctor checks (pure)", () => {
 
   it("versions: supported pass; another version or an unknown one warns", () => {
     expect(versionsCheck({ claude: "2.1.333", swttch: "0.39.1" }, SUPPORTED).status).toBe("pass");
+    expect(versionsCheck({ claude: "2.1.333", swttch: "0.39.2" }, SUPPORTED).status).toBe("pass");
     const other = versionsCheck({ claude: "2.1.400", swttch: null }, SUPPORTED);
     expect(other.status).toBe("warn");
     expect(other.details).toEqual([
@@ -640,7 +641,7 @@ describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
     const first = await doctorJson(ctx);
     expect(first.code).toBe(1);
     expect(detailsOf(first.report, "versions")).toEqual([
-      "claude 2.1.400 is not in supported-versions.json (2.1.333, 2.1.334)",
+      "claude 2.1.400 is not in supported-versions.json (2.1.333, 2.1.334, 2.1.335)",
       "swttch version unknown",
     ]);
     expect(detailsOf(first.report, "agents.live")).toEqual([
@@ -907,7 +908,7 @@ describe("agent-hub doctor --fixture", { timeout: 30_000 }, () => {
       const report = JSON.parse(out) as DoctorReport;
       expect(report.checks.filter((c) => c.status === "fail")).toEqual([]);
       expect(detailsOf(report, "versions")).not.toContain(
-        "claude 2.1.334 is not in supported-versions.json (2.1.333, 2.1.334)",
+        "claude 2.1.334 is not in supported-versions.json (2.1.333, 2.1.334, 2.1.335)",
       );
       expect(statusOf(report, "hooks.fields")).not.toBe("fail");
       expect(detailsOf(report, "hooks.fields")).not.toContain("SubagentStart: not observed");
@@ -1003,7 +1004,7 @@ describe("agent-hub doctor --fixture", { timeout: 30_000 }, () => {
     expect(code).toBe(0);
     const report = JSON.parse(out) as DoctorReport;
     expect(detailsOf(report, "versions")).toEqual([
-      "claude 2.1.400 is not in supported-versions.json (2.1.333, 2.1.334)",
+      "claude 2.1.400 is not in supported-versions.json (2.1.333, 2.1.334, 2.1.335)",
     ]);
     expect(detailsOf(report, "history.sdk")).toEqual(["not in fixture"]);
   });
