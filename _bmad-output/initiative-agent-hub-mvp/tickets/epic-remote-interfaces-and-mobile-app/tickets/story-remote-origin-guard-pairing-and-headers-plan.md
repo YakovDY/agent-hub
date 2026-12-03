@@ -3,8 +3,8 @@ title: 'Remote origin, guard, pairing and headers'
 type: feature
 ticket: '1'
 created: '2026-12-03'
-status: ready-for-dev
-baseline_revision: '08185bb'
+status: in-progress
+baseline_revision: '37803de768be05eff26f6b8fccdd0351bd15cc2a'
 route: full
 route_source: auto
 risk: high

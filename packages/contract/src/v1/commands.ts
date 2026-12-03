@@ -3,6 +3,7 @@ import { CommandId } from "./common.ts";
 import { PairingCode } from "./devices.ts";
 import { ErrorBody } from "./errors.ts";
 import { Project, ProjectName } from "./projects.ts";
+import { FormFactor, PairingTarget } from "./remote.ts";
 import { Session } from "./sessions.ts";
 import { MESSAGE_TEXT_MAX, PermissionMode, SendResult } from "./steer.ts";
 
@@ -47,7 +48,12 @@ export const CommandNames = {
 export type CommandName = (typeof CommandNames)[keyof typeof CommandNames];
 
 /** `devices.createPairingCode`: never persisted; a repeat within 5 min returns the same code. */
-export const DevicesCreatePairingCode = CommandBase;
+export const DevicesCreatePairingCode = CommandBase.extend({
+  /** E06: `remote` makes a code for the tunnel origin (needs `remoteOrigin`). Default `local`. */
+  target: PairingTarget.optional(),
+  /** E06: `phone` picks `/m/pair` in the link. Default `desktop`. */
+  formFactor: FormFactor.optional(),
+});
 export type DevicesCreatePairingCode = z.infer<typeof DevicesCreatePairingCode>;
 export const DevicesCreatePairingCodeAccepted = CommandAccepted(PairingCode);
 export type DevicesCreatePairingCodeAccepted = z.infer<typeof DevicesCreatePairingCodeAccepted>;

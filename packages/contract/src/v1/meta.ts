@@ -9,5 +9,7 @@ export const Meta = z.object({
   minClientVersion: z.string(),
   coreVersion: z.string(),
   epoch: Epoch,
+  /** E06: the tunnel's HTTPS origin, or null when none is configured. */
+  remoteOrigin: z.string().nullable().optional(),
 });
 export type Meta = z.infer<typeof Meta>;

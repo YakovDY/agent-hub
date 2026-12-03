@@ -287,7 +287,20 @@ export function registerDeviceCommands(app: FastifyInstance, ctx: ApiContext): v
     schema: DevicesCreatePairingCode,
     persist: false,
     run(body, call) {
-      const code = auth.createPairingCode(ctx.apiPort());
+      const remoteOrigin = ctx.meta().remoteOrigin ?? null;
+      if (body.target === "remote" && remoteOrigin === null) {
+        return rejected(
+          body.commandId,
+          400,
+          ErrorCodes.remoteOriginUnset,
+          "No remoteOrigin is configured; run `agent-hub remote set-origin <https-url>`.",
+        );
+      }
+      const code = auth.createPairingCode(ctx.apiPort(), {
+        target: body.target,
+        formFactor: body.formFactor,
+        remoteOrigin,
+      });
       auth.rememberPairingCommand(body.commandId, {
         name: CommandNames.devicesCreatePairingCode,
         bodyHash: call.bodyHash,

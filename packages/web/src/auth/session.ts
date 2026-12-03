@@ -1,4 +1,9 @@
-import { authChallengeMessage, type Device, ErrorCodes } from "@agent-hub/contract";
+import {
+  authChallengeMessage,
+  type Device,
+  ErrorCodes,
+  type FormFactor,
+} from "@agent-hub/contract";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { pairDevice, requestChallenge, requestToken } from "../api/devices.ts";
 import { type DeviceRecord, type DeviceStore, indexedDbDeviceStore } from "./device-store.ts";
@@ -101,7 +106,7 @@ export class Session {
   }
 
   /** Creates a non-extractable P-256 key, pairs it with `code`, stores it, signs in. */
-  async pair(code: string, name: string): Promise<void> {
+  async pair(code: string, name: string, formFactor?: FormFactor): Promise<void> {
     const keyPair = (await this.deps.subtle.generateKey(
       { name: "ECDSA", namedCurve: "P-256" },
       false,
@@ -112,6 +117,7 @@ export class Session {
       code,
       name,
       publicKey: { kty: "EC", crv: "P-256", x: jwk.x ?? "", y: jwk.y ?? "" },
+      ...(formFactor === undefined ? {} : { formFactor }),
     });
     const record: DeviceRecord = {
       deviceId: device.deviceId,

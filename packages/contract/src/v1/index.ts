@@ -122,7 +122,7 @@ import {
   SubagentSummary,
 } from "./watchdog.ts";
 
-export { AdminCensus, AdminPairingCode, AdminStatus } from "./admin.ts";
+export { AdminCensus, AdminPairingCode, AdminPairingRequest, AdminStatus } from "./admin.ts";
 export {
   ARTIFACT_LIMITS,
   Artifact,
@@ -231,6 +231,16 @@ export {
   WeeklyMetrics,
 } from "./metrics.ts";
 export { Color, PALETTE, Project, ProjectId, ProjectName } from "./projects.ts";
+export {
+  DeviceKind,
+  DeviceOrigin,
+  deviceKindOf,
+  FormFactor,
+  PairingTarget,
+  RemoteOrigin,
+  remoteHostOf,
+  remoteOriginProblem,
+} from "./remote.ts";
 export {
   Activity,
   ActivityKind,
