@@ -119,7 +119,7 @@ describe.skipIf(!ENABLED)(
       const session = HarnessSession.start({
         cwd: dir,
         settingsPath,
-        extraArgs: ["--model", "haiku"],
+        extraArgs: ["--model", "haiku", "--include-hook-events"],
         onPermission: () => null,
       });
       sessions.push(session);
@@ -410,6 +410,16 @@ describe.skipIf(!ENABLED)(
         5000,
         () => heldShims(core.home).length === 0,
       );
+      // The released hook is a plain no-decision exit: code 0, nothing printed, no hook error.
+      const response = await session.waitFor(
+        (m) =>
+          m.type === "system" &&
+          m.subtype === "hook_response" &&
+          m.hook_event === "PermissionRequest",
+        10_000,
+        0,
+      );
+      expect(response.message).toMatchObject({ outcome: "success", exit_code: 0, stdout: "" });
       expect(existsSync(join(dir, "held-shutdown.txt"))).toBe(false);
       await session.close(3000);
     });

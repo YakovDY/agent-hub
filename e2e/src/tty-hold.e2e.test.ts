@@ -56,6 +56,20 @@ function squash(text: string): string {
   return plain(text).replace(/\s+/g, "").toLowerCase();
 }
 
+/** Pids of processes whose working directory is `dir` (the interactive claude and its tree). */
+function pidsInDir(dir: string): number[] {
+  const listed = spawnSync("lsof", ["-d", "cwd", "-Fpn"], { encoding: "utf8" }).stdout ?? "";
+  const pids: number[] = [];
+  let current = 0;
+  for (const line of listed.split("\n")) {
+    if (line.startsWith("p")) current = Number(line.slice(1));
+    else if (line.startsWith("n") && line.slice(1) === dir && current !== process.pid) {
+      pids.push(current);
+    }
+  }
+  return pids;
+}
+
 async function until<T>(
   what: string,
   ms: number,
@@ -89,8 +103,25 @@ describe.skipIf(!ENABLED)(
     });
     afterAll(async () => {
       stream?.close();
-      if (pty && pty.exitCode === null) pty.kill("SIGKILL");
+      // The whole tree (sh, cat, script, the interactive claude): one process group.
+      if (pty?.pid) {
+        try {
+          process.kill(-pty.pid, "SIGKILL");
+        } catch {
+          // already gone
+        }
+      }
       spawnSync("pkill", ["-f", `cat ${tmpdir()}/ah-tty-`]);
+      // A `claude` that left the group (its own session) is found by its working directory.
+      for (const pid of pidsInDir(dir)) {
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {
+          // already gone
+        }
+      }
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(pidsInDir(dir), "processes left in the tty sandbox").toEqual([]);
       if (fifoFd >= 0) closeSync(fifoFd);
       if (fifo) rmSync(fifo, { force: true });
       await core?.dispose();
@@ -134,6 +165,7 @@ describe.skipIf(!ENABLED)(
         ],
         {
           cwd: dir,
+          detached: true,
           stdio: ["ignore", "pipe", "pipe"],
           env: { ...cleanClaudeEnv(), TERM: "xterm-256color" },
         },

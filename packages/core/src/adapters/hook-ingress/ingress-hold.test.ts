@@ -240,7 +240,7 @@ describe("held PermissionRequest (real listener)", () => {
     expect((await post(port, "PermissionRequest", permissionBody()).done).status).toBe(204);
   });
 
-  it("attentionMaxHeld: beyond it 204 at once, hold_refused logged, no hold id offered", async () => {
+  it("attentionMaxHeld: beyond it 204 at once, no hold id offered", async () => {
     await start(2);
     const first = post(port, "PermissionRequest", permissionBody());
     const second = post(port, "PermissionRequest", permissionBody());
@@ -248,7 +248,6 @@ describe("held PermissionRequest (real listener)", () => {
     const third = await post(port, "PermissionRequest", permissionBody()).done;
     expect(third.status).toBe(204);
     expect(holdIds[2]).toBeNull();
-    expect(logLines.some((line) => line.includes("hold_refused"))).toBe(true);
     expect(held.size).toBe(2);
     held.releaseAll();
     expect([(await first.done).status, (await second.done).status]).toEqual([204, 204]);

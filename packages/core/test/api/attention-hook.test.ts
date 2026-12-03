@@ -479,6 +479,17 @@ describe("held PermissionRequest through the API", { timeout: 30_000 }, () => {
     await new Promise((resolve) => setTimeout(resolve, 600));
     expect(attentionEvents(ctx, "attention.opened")).toHaveLength(1);
     expect(ctx.api.held.size).toBe(0);
+    // A non-host (harness) session prompting beside it: only that prompt is held.
+    const { shim, summary } = await heldPrompt(ctx);
+    expect(summary).toMatchObject({ sessionId: S1, channel: "hook" });
+    expect(ctx.api.held.size).toBe(1);
+    expect(attentionEvents(ctx, "attention.opened")).toHaveLength(2);
+    expect(ctx.api.attention.openSummaries().find((a) => a.sessionId === sessionId)?.channel).toBe(
+      "host",
+    );
+    const accepted = await answer(ctx.client, { attentionId: summary.id, behavior: "deny" });
+    expect(accepted.status).toBe(200);
+    expect((await shim.done).status).toBe(200);
   });
 
   it("fake suggestions naming only file-writing destinations are not offered (criterion 10)", async () => {
