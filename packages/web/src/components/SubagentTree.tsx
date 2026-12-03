@@ -1,5 +1,5 @@
 import type { AskReason, SubagentShape, SubagentSummary } from "@agent-hub/contract";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { linkTo, subagentPath } from "../router.ts";
 
@@ -211,14 +211,23 @@ export function SubagentTree({
   /** "Ask for status" (`subagents.askStatus`); without it the row shows no button. */
   onAsk?: (subagent: SubagentSummary) => Promise<void>;
 }) {
-  if (subagents.length === 0) return null;
   const flagged = subagents.filter((subagent) => subagent.state === "flagged_stuck").length;
+  const attention = flagged > 0 || quietCount(subagents) > 0;
+  // `open` is fixed at the first render so React never closes a tree the user opened; a quiet or
+  // flagged subagent that appears later opens it through the element, and nothing closes it.
+  const [initiallyOpen] = useState(attention);
+  const detailsRef = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (attention && detailsRef.current) detailsRef.current.open = true;
+  }, [attention]);
+  if (subagents.length === 0) return null;
   return (
     <details
       className="subagents"
       data-session-id={sessionId}
+      ref={detailsRef}
       // A flagged or quiet subagent is visible without opening the row (FB-9).
-      {...(flagged > 0 || quietCount(subagents) > 0 ? { open: true } : {})}
+      {...(initiallyOpen ? { open: true } : {})}
     >
       <summary>{subagentCountText(subagents.length, flagged, quietCount(subagents))}</summary>
       <ul className="subagent-list">
@@ -258,7 +267,11 @@ export function SubagentTree({
                   </span>
                 </>
               )}
-              <AskControl subagent={subagent} {...(onAsk ? { onAsk } : {})} />
+              <AskControl
+                key={subagent.episode?.episodeId ?? "none"}
+                subagent={subagent}
+                {...(onAsk ? { onAsk } : {})}
+              />
             </li>
           );
         })}

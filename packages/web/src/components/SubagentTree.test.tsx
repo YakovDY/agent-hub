@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { Session, SubagentSummary } from "@agent-hub/contract";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -404,5 +405,20 @@ describe("subagent status on every session row (FB-9)", () => {
       <SubagentTree sessionId="s1" now={NOW} subagents={[sub("a1")]} />,
     );
     expect(out).not.toContain(" open");
+  });
+});
+
+describe("tree openness and ask result lifetime", () => {
+  it("fixes `open` at the first render, so a recovery never removes it", () => {
+    const render = (subagents: SubagentSummary[]) =>
+      renderToStaticMarkup(<SubagentTree sessionId="s1" now={NOW} subagents={subagents} />);
+    expect(render([sub("a1", { state: "silent", silentSince: T })])).toContain(' open=""');
+    // A tree first rendered with only running subagents has no `open` attribute to lose.
+    expect(render([sub("a1")])).not.toContain(" open");
+  });
+
+  it("keys the ask control by the silence episode, so a result does not outlive it", () => {
+    const src = readFileSync(new URL("./SubagentTree.tsx", import.meta.url), "utf8");
+    expect(src.replace(/\s+/g, " ")).toContain('key={subagent.episode?.episodeId ?? "none"}');
   });
 });

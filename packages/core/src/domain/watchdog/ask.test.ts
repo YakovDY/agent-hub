@@ -615,6 +615,24 @@ describe("watchdog status ask", () => {
     ]);
   });
 
+  it("an automatic ask sent at the flag tick counts as asked in the silence metric", async () => {
+    const s = scripted();
+    await silentAgent({ send: s.send, config: { autoAsk: true, askMs: 29_000 } }, 0);
+    h.tick(10_000);
+    h.tick(10_000);
+    expect(s.sent).toEqual([]);
+    h.tick(10_000); // due and flagged in the same evaluation
+    await flush();
+    expect(s.sent).toHaveLength(1);
+    expect(h.one("a1")).toMatchObject({
+      state: "flagged_stuck",
+      episode: { askedAt: expect.any(String) },
+    });
+    expect(h.silenceRows()).toEqual([
+      expect.objectContaining({ origin: "flagged", detail: "asked" }),
+    ]);
+  });
+
   it("req 8: no row of the store holds the ask text", async () => {
     const s = scripted();
     await silentAgent({ send: s.send }, 15_000);
