@@ -33,13 +33,22 @@ export interface HookSettingsOptions {
   allow?: string[];
   /** Another shim (tests). */
   shimPath?: string;
+  /**
+   * Overrides the `PermissionRequest` hook's `timeout` and the shim's `--max-time` (seconds), so
+   * a hold expires early (E03 story 4, criterion 4); other events keep `events.json`.
+   */
+  holdSec?: number;
 }
 
 /** `{hooks, permissions?}` for `--settings`: `<shim> <Event> <maxTimeSec> <home>` per event. */
 export function hookSettings(home: string, options: HookSettingsOptions = {}) {
   const shim = options.shimPath ?? SHIM_PATH;
   const hooks: Record<string, unknown[]> = {};
-  for (const entry of readEvents()) {
+  for (const event of readEvents()) {
+    const short = event.event === "PermissionRequest" && options.holdSec !== undefined;
+    const entry = short
+      ? { ...event, timeoutSec: options.holdSec as number, maxTimeSec: options.holdSec as number }
+      : event;
     hooks[entry.event] = [
       {
         hooks: [

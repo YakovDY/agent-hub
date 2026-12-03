@@ -118,7 +118,7 @@ export interface TestApiOptions {
   attention?: Partial<
     Pick<
       AttentionDomainOptions,
-      "matchWaitMs" | "hookGraceMs" | "pollSoon" | "mono" | "holdTerminal"
+      "matchWaitMs" | "hookGraceMs" | "pollSoon" | "mono" | "holdTerminal" | "pluginAnswerFallback"
     >
   >;
   /** Watchdog thresholds over the defaults (E04 story 2). */
@@ -301,6 +301,8 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
   mkdirSync(hostHome.logs, { recursive: true });
   hostHome.token = ensureHostToken(hostHome.hostToken);
   const held = new HeldHooks();
+  // The Swttch registry (if the test has one) is created below the attention domain.
+  let attentionPlugin: PluginChannel | null = null;
   const attention = new AttentionDomain({
     db,
     bus,
@@ -310,7 +312,17 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
       link: (sessionId) => links.get(sessionId),
       timeoutMs: options.hostCommandTimeoutMs ?? 5000,
       held,
+      plugin: {
+        send: async (target, request) =>
+          attentionPlugin
+            ? attentionPlugin.send(target, request)
+            : { ok: false, kind: "missing" as const },
+        rescan: async () => {
+          await attentionPlugin?.rescan();
+        },
+      },
     }),
+    routeOf: (sessionId) => roster.pluginRoute(sessionId),
     desk: () => auth.sockets.count() > 0,
     deviceName: (deviceId) => getDevice(db, deviceId)?.name ?? null,
     now,
@@ -386,6 +398,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
         ...(options.swttch.timeoutMs === undefined ? {} : { timeoutMs: options.swttch.timeoutMs }),
       })
     : null;
+  attentionPlugin = registry;
   const plugin: PluginChannel = registry ?? {
     send: () => Promise.reject(new Error("no Swttch registry in this test API")),
     rescan: () => Promise.reject(new Error("no Swttch registry in this test API")),

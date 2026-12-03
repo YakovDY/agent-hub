@@ -33,6 +33,18 @@ describe("harness hook settings", () => {
     expect(hookSettings("/h")).not.toHaveProperty("permissions");
   });
 
+  it("holdSec overrides only the PermissionRequest timeout and the shim's max time", () => {
+    const settings = hookSettings("/h", { holdSec: 20 });
+    expect(settings.hooks.PermissionRequest).toEqual([
+      {
+        hooks: [
+          { type: "command", command: `'${SHIM_PATH}' PermissionRequest 20 '/h'`, timeout: 20 },
+        ],
+      },
+    ]);
+    expect(settings.hooks.PreToolUse).toEqual(hookSettings("/h").hooks.PreToolUse);
+  });
+
   it("quotes words for sh", () => {
     expect(shellQuote("it's")).toBe(`'it'\\''s'`);
   });

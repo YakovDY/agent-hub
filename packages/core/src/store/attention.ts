@@ -13,6 +13,12 @@ import type {
 } from "@agent-hub/contract";
 import type { Db } from "./db.ts";
 
+/** The raw input and session-scope suggestions of an open request (`input_json`, AD-18). */
+export interface StoredInput {
+  input: Record<string, unknown>;
+  suggestions: unknown[] | null;
+}
+
 export interface AttentionRow {
   id: string;
   sessionId: string;
@@ -57,6 +63,7 @@ interface RawAttentionRow {
   device_id: string | null;
   desk: number;
   detail_json: string | null;
+  input_json: string | null;
 }
 
 function fromRaw(raw: RawAttentionRow): AttentionRow {
@@ -83,12 +90,17 @@ function fromRaw(raw: RawAttentionRow): AttentionRow {
 }
 
 /** Inserts an open request with its display detail. */
-export function insertAttention(db: Db, row: AttentionRow, detail: AttentionDetail): void {
+export function insertAttention(
+  db: Db,
+  row: AttentionRow,
+  detail: AttentionDetail,
+  stored: StoredInput,
+): void {
   db.prepare(
     `INSERT INTO attention_requests (id, session_id, project_id, agent_id, kind, tool_name,
        tool_use_id, prompt_id, input_sha256, host_request_id, channel, state, opened_at,
-       resolved_at, resolved_by, decision, device_id, desk, detail_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       resolved_at, resolved_by, decision, device_id, desk, detail_json, input_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     row.id,
     row.sessionId,
@@ -109,6 +121,7 @@ export function insertAttention(db: Db, row: AttentionRow, detail: AttentionDeta
     row.deviceId,
     row.desk ? 1 : 0,
     JSON.stringify(detail),
+    JSON.stringify(stored),
   );
 }
 
@@ -128,7 +141,7 @@ export function resolveAttention(db: Db, id: string, resolution: AttentionResolu
   const result = db
     .prepare(
       `UPDATE attention_requests SET state = ?, resolved_at = ?, resolved_by = ?, decision = ?,
-         device_id = ?, detail_json = NULL WHERE id = ? AND state = 'open'`,
+         device_id = ?, detail_json = NULL, input_json = NULL WHERE id = ? AND state = 'open'`,
     )
     .run(
       resolution.state,
@@ -163,14 +176,19 @@ export function getAttentionByToolUse(
 
 /**
  * Opens an existing row of the same tool call again (a request the host still holds after the
- * row was resolved, e.g. by the boot sweep): every column but `id` from `row`.
+ * row was resolved, e.g. by a reconcile, a session end or an earlier answer): every column but `id` from `row`.
  */
-export function reopenAttention(db: Db, row: AttentionRow, detail: AttentionDetail): void {
+export function reopenAttention(
+  db: Db,
+  row: AttentionRow,
+  detail: AttentionDetail,
+  stored: StoredInput,
+): void {
   db.prepare(
     `UPDATE attention_requests SET agent_id = ?, kind = ?, tool_name = ?, prompt_id = ?,
        input_sha256 = ?, host_request_id = ?,
        channel = ?, state = ?, opened_at = ?, resolved_at = NULL, resolved_by = NULL,
-       decision = NULL, device_id = NULL, desk = ?, detail_json = ? WHERE id = ?`,
+       decision = NULL, device_id = NULL, desk = ?, detail_json = ?, input_json = ? WHERE id = ?`,
   ).run(
     row.agentId,
     row.kind,
@@ -183,6 +201,7 @@ export function reopenAttention(db: Db, row: AttentionRow, detail: AttentionDeta
     row.openedAt,
     row.desk ? 1 : 0,
     JSON.stringify(detail),
+    JSON.stringify(stored),
     row.id,
   );
 }
@@ -230,16 +249,31 @@ export function listRecentAttention(db: Db, since: number, limit: number): Atten
   ).map(fromRaw);
 }
 
-/**
- * Boot (story 3.4 replaces it): rows left open by a previous core run become `gone` by
- * `reconcile`, detail dropped. Returns how many.
- */
-export function sweepOpenAttention(db: Db, at: number): number {
-  const result = db
-    .prepare(
-      `UPDATE attention_requests SET state = 'gone', resolved_at = ?, resolved_by = 'reconcile',
-         detail_json = NULL WHERE state = 'open'`,
-    )
-    .run(at);
-  return Number(result.changes);
+/** An open row as a restarted core reloads it (story 3.4, AD-56). */
+export interface OpenAttention {
+  row: AttentionRow;
+  detail: AttentionDetail | null;
+  /** Null for a row written before migration 0011. */
+  stored: StoredInput | null;
+}
+
+/** Every row still `open`, oldest first: what the previous core run left waiting. */
+export function listOpenAttention(db: Db): OpenAttention[] {
+  const raws = db
+    .prepare("SELECT * FROM attention_requests WHERE state = 'open' ORDER BY opened_at, id")
+    .all() as unknown as RawAttentionRow[];
+  return raws.map((raw) => ({
+    row: fromRaw(raw),
+    detail: parseJson<AttentionDetail>(raw.detail_json),
+    stored: parseJson<StoredInput>(raw.input_json),
+  }));
+}
+
+function parseJson<T>(text: string | null): T | null {
+  if (text === null) return null;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return null;
+  }
 }

@@ -72,12 +72,24 @@ describe("retention job", () => {
     session.run("s_old_live", 1, NOW - 91 * DAY);
     session.run("s_recent", 0, NOW - 89 * DAY);
     const attention = db.prepare(
-      "INSERT INTO attention_requests (id, session_id, project_id, kind, tool_name, channel, state, opened_at, desk, detail_json) VALUES (?, 's_old_live', 'prj_1', 'permission', 'Bash', 'host', ?, ?, 0, ?)",
+      "INSERT INTO attention_requests (id, session_id, project_id, kind, tool_name, channel, state, opened_at, desk, detail_json, input_json) VALUES (?, 's_old_live', 'prj_1', 'permission', 'Bash', 'host', ?, ?, 0, ?, ?)",
     );
-    attention.run("att_old", "gone", NOW - 401 * DAY, null);
+    attention.run("att_old", "gone", NOW - 401 * DAY, null, null);
     // A resolved row that still holds its text (a write that failed to null it) and an open one.
-    attention.run("att_left", "answered_in_hub", NOW - DAY, '{"inputText":"touch x"}');
-    attention.run("att_open", "open", NOW - HOUR, '{"inputText":"touch y"}');
+    attention.run(
+      "att_left",
+      "answered_in_hub",
+      NOW - DAY,
+      '{"inputText":"touch x"}',
+      '{"input":{}}',
+    );
+    attention.run(
+      "att_open",
+      "open",
+      NOW - HOUR,
+      '{"inputText":"touch y"}',
+      '{"input":{"command":"touch y"}}',
+    );
     // Subagent rows of not-live sessions go 30 days after their last sign; live sessions keep theirs.
     const subagent = db.prepare(
       "INSERT INTO subagents (session_id, agent_id, project_id, agent_type, shape, state, started_at, last_sign_at) VALUES (?, ?, 'prj_1', 'general-purpose', 'foreground', 'finished', 0, ?)",
@@ -129,9 +141,15 @@ describe("retention job", () => {
       sessions: 1,
     });
     expect(result.attentionDetailsCleared).toBe(1);
-    expect(db.prepare("SELECT id, detail_json FROM attention_requests ORDER BY id").all()).toEqual([
-      { id: "att_left", detail_json: null },
-      { id: "att_open", detail_json: '{"inputText":"touch y"}' },
+    expect(
+      db.prepare("SELECT id, detail_json, input_json FROM attention_requests ORDER BY id").all(),
+    ).toEqual([
+      { id: "att_left", detail_json: null, input_json: null },
+      {
+        id: "att_open",
+        detail_json: '{"inputText":"touch y"}',
+        input_json: '{"input":{"command":"touch y"}}',
+      },
     ]);
     expect(db.prepare("SELECT id FROM watchdog_events").all()).toEqual([{ id: "wdg_new" }]);
     expect(db.prepare("SELECT session_id FROM hosts ORDER BY session_id").all()).toEqual([
@@ -193,6 +211,7 @@ describe("retention job", () => {
       "hub-pre-0008.db",
       "hub-pre-0009.db",
       "hub-pre-0010.db",
+      "hub-pre-0011.db",
     ]);
     expect(statSync(join(backupDir, "hub-2026-12-20.db")).size).toBeGreaterThan(0);
 
