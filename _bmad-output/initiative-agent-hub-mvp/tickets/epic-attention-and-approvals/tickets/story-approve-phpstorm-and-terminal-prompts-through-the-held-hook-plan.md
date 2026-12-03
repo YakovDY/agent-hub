@@ -3,14 +3,14 @@ title: 'Approve PhpStorm and terminal prompts through the held hook (E03 story 2
 type: feature
 ticket: '2'
 created: '2026-12-02'
-status: in-progress
+status: in-review
 baseline_revision: '8961475c86c46e722ced0df2cde43d7692c47030'
 route: full
 route_source: auto
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -129,12 +129,35 @@ No other group or key changes; the installer backs the file up to `~/.agent-hub/
 
 ## Implementation Notes
 
+- **TTY probe (risk 1): passed.** In a real pty (`e2e/src/tty-hold.e2e.test.ts`) the terminal's own permission dialog stayed visible while the hub held the hook; answering in the terminal resolved the request `answered_elsewhere` and left no shim. D2 (a) was not needed; terminal sessions are held like PhpStorm and background ones (`holdTerminal` option, default true).
+- **`updatedPermissions` works (criterion 10).** Claude Code applied the chosen `session` suggestion; a second write raised no `PermissionRequest`. Suggestion shape seen from the CLI: `setMode` with `destination`, `mode`, `type`.
+- **Real-CLI timings** (`sandbox/e2e/held-hook-timings.json`, haiku): allowed elsewhere 471 ms, denied elsewhere 2311 ms, core shutdown mid-hold 12 ms, 0 leftover shims.
+- Criterion 4's e2e no longer waits for the turn's final result after a deny elsewhere (the model may retry and leave a new prompt pending); the hub-side assertions are unchanged.
+- The e2e harness scrubs inherited `CLAUDE*` env vars (an inherited `CLAUDE_CODE_CHILD_SESSION` hid the child from `claude agents --json`); the TTY test presses Enter on start-up dialogs (worktree external-CLAUDE.md import dialog).
+- Raw `hub.db` pages may still hold `detail_json` bytes after resolve (no `secure_delete`), as in story 1; the scan covers the never-stored deny message. Recorded in docs/decisions.md.
+- AD-53 rule 2: with parallel tool calls a `PreToolUse` of another id resolves an earlier open request of the same agent as answered elsewhere (by design).
+- Matching lives in `domain/attention/matching.ts`; the elsewhere rules sit in `domain.ts` (no separate `elsewhere.ts`).
+
 ## Plan Change Log
 
 - 2026-12-03 — Rebased on `epic-session-roster` `ee112e6` (merge `a075248`): E02 2.5/2.7, E04 4.1/4.2, test port-claim helpers. Effects on this plan: `AGENT_HUB_TEST_PORT_OFFSETS` is gone (tests claim ports via `<tmpdir>/agent-hub-test-ports/*.claim`; plain `npm test`); `roster-sink.ts` now has `publishAndObserve` calling `watchdog.observe(signal, changes)` after publish, so `afterApply` is added next to it (attention after the watchdog, each in its own try/catch); E04 reads `attention.openSummaries()` for `agentId` waits (AD-64), so hook requests must carry `agentId` there; the ingress already hashes `UserPromptSubmit.prompt` (`promptSha256`, AD-46), so `toolInputSha256` follows that pattern with canonical JSON; migrations now end at 0009 (this story still adds none); main.ts line numbers in the Code Map are approximate. Approval and D2 recorded above.
 - 2026-12-03 — `baseline_revision` moved from `bd3befb` to `8961475c86c46e722ced0df2cde43d7692c47030` (the post-merge WIP commit) so the review diff holds only this story's changes.
 
 ## Review Triage Log
+
+### 2026-12-03 — Review pass
+- verdicts: 10 findings — high 0, medium 4, low 6, false 0, maybe-false 0
+- findings:
+  - `[medium]` `[patch]` `toolDone()` applies AD-53 rule 2 to a `PostToolUse` of a call that started before the request (parallel batch; async PostToolUse lands late), releasing a hold the user could still answer — rule 2 now only for calls whose `PreToolUse` followed the request.
+  - `[medium]` `[patch]` Shutdown: a `PermissionRequest` arriving after `releaseAll()` is held with no settler and Fastify `close()` waits on it — `stop()` sets a stopped flag; `holdPermission` releases afterwards.
+  - `[medium]` `[patch]` TTY probe `afterAll` SIGKILLs only the `sh` wrapper; `script` and the raw-mode `claude` survive — kill the whole tree and assert none left.
+  - `[low]` `[reject]` TTY probe presses Enter on start-up trust/external-import dialogs, recording trust for the git-ignored sandbox folder in the real `~/.claude.json` — limited to `sandbox/e2e/proj-tty`, needed for an interactive run with the user's real login; avoiding it needs a separate auth home (more than a direct fix).
+  - `[low]` `[patch]` Candidates kept for hooks of non-admitted sessions, never pruned — hook tracking skipped when the roster has no entry.
+  - `[low]` `[patch]` `matchLate()` ignores a refused `tool_use_id` update, so memory and store disagree — result checked as in `openHook`.
+  - `[low]` `[patch]` `hold_refused` logged for prompts that would be released anyway — logged only when the domain would have held.
+  - `[medium]` `[patch]` Criterion 9 test runs only the host session; the concurrent host + harness case is not asserted — test extended.
+  - `[low]` `[patch]` SIGTERM mid-hold e2e does not assert the real shim exited 0 with no output — assertion added from the stream's hook response.
+  - `[low]` `[patch]` `preToolUse()` returns before rule 2 when it matches a pending request — rule 2 now runs for the agent's other open requests.
 
 ## Design Notes
 
