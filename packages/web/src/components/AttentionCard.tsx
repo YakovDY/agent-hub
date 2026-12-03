@@ -1,6 +1,7 @@
 import type { AttentionDetail, AttentionSummary, Project, Session } from "@agent-hub/contract";
 import { type CSSProperties, type FormEvent, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
+import { buildAnswers, type QuestionPick } from "./question-form.ts";
 import { relativeSince, sessionLabel } from "./SessionRow.tsx";
 
 const ATTENTION_CODE_TEXT: Record<string, string> = {
@@ -55,6 +56,109 @@ export interface AttentionCardProps {
   error: string | null;
   onAllow: (suggestionId?: string) => void;
   onDeny: (message: string) => void;
+  /** `kind` question: Submit, as allow with `answers` (AD-55). */
+  onAnswer: (answers: Record<string, string>) => void;
+}
+
+const ANSWER_AT_TEXT: Record<string, string> = {
+  host: "in the agent's host",
+  phpstorm: "in PhpStorm",
+  terminal: "in the terminal",
+  background: "in the background session",
+};
+
+/**
+ * The question form (AD-55): per question its header and text, radios or checkboxes with label
+ * and description, an "Other" free text; Submit is allow with the built answers, disabled until
+ * every question has one; Decline is a deny. All agent text renders as text.
+ */
+function QuestionForm({
+  id,
+  detail,
+  disabled,
+  onAnswer,
+  onDecline,
+}: {
+  id: string;
+  detail: AttentionDetail;
+  disabled: boolean;
+  onAnswer: (answers: Record<string, string>) => void;
+  onDecline: () => void;
+}) {
+  const [picks, setPicks] = useState<Record<string, QuestionPick | undefined>>({});
+  const answers = buildAnswers(detail.questions, picks);
+
+  function update(question: string, change: (pick: QuestionPick) => QuestionPick) {
+    setPicks((current) => ({
+      ...current,
+      [question]: change(current[question] ?? { labels: [], other: "" }),
+    }));
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!disabled && answers !== null) onAnswer(answers);
+  }
+
+  return (
+    <form className="attention-question" onSubmit={submit} aria-label="Answer the question">
+      {detail.questions.map((question, index) => {
+        const name = `${id}-q${index}`;
+        const pick = picks[question.question];
+        return (
+          <fieldset key={question.question} className="question-fieldset" disabled={disabled}>
+            <legend>
+              {question.header !== null && <span className="chip">{question.header}</span>}{" "}
+              <span className="question-text">{question.question}</span>
+            </legend>
+            {question.options.map((option) => (
+              <label key={option.label} className="question-option">
+                <input
+                  type={question.multiSelect ? "checkbox" : "radio"}
+                  name={name}
+                  checked={pick?.labels.includes(option.label) ?? false}
+                  onChange={(e) =>
+                    update(question.question, (p) => ({
+                      ...p,
+                      labels: question.multiSelect
+                        ? e.target.checked
+                          ? [...p.labels, option.label]
+                          : p.labels.filter((l) => l !== option.label)
+                        : [option.label],
+                    }))
+                  }
+                />{" "}
+                <span className="question-label">{option.label}</span>
+                {option.description !== null && (
+                  <span className="muted small"> — {option.description}</span>
+                )}
+              </label>
+            ))}
+            <label className="question-option">
+              <span className="muted small">Other:</span>{" "}
+              <input
+                type="text"
+                value={pick?.other ?? ""}
+                maxLength={4000}
+                aria-label={`Other answer for ${question.question}`}
+                onChange={(e) =>
+                  update(question.question, (p) => ({ ...p, other: e.target.value }))
+                }
+              />
+            </label>
+          </fieldset>
+        );
+      })}
+      <div className="attention-actions">
+        <button type="submit" disabled={disabled || answers === null}>
+          Submit
+        </button>
+        <button type="button" disabled={disabled} onClick={onDecline}>
+          Decline
+        </button>
+      </div>
+    </form>
+  );
 }
 
 /**
@@ -74,6 +178,7 @@ export function AttentionCard({
   error,
   onAllow,
   onDeny,
+  onAnswer,
 }: AttentionCardProps) {
   const [message, setMessage] = useState("");
   const final = resolved ?? (summary.state === "open" ? null : summary);
@@ -121,37 +226,63 @@ export function AttentionCard({
           {detail.description !== null && (
             <p className="attention-description">{detail.description}</p>
           )}
-          <pre className="attention-input">{detail.inputText}</pre>
-          {detail.cut && <p className="muted small">The input is cut at 64 KiB.</p>}
-          <div className="attention-actions">
-            <button type="button" disabled={disabled} onClick={() => onAllow()}>
-              Allow
-            </button>
-            {detail.suggestions.map((suggestion) => (
-              <button
-                key={suggestion.suggestionId}
-                type="button"
-                className="attention-suggestion"
+          {summary.kind === "question" ? (
+            <>
+              {!summary.answerable && summary.answerAt !== null && (
+                <p className="muted small attention-answer-at">
+                  The hub cannot answer this question; answer it{" "}
+                  {ANSWER_AT_TEXT[summary.answerAt] ?? summary.answerAt}.
+                </p>
+              )}
+              <QuestionForm
+                id={summary.id}
+                detail={detail}
                 disabled={disabled}
-                onClick={() => onAllow(suggestion.suggestionId)}
-              >
-                {suggestion.label}
-              </button>
-            ))}
-          </div>
-          <form className="attention-deny" onSubmit={deny} aria-label="Deny with a message">
-            <input
-              type="text"
-              value={message}
-              maxLength={4000}
-              placeholder="Message to the agent (optional)"
-              disabled={disabled}
-              onChange={(e) => setMessage(e.target.value)}
-            />
-            <button type="submit" disabled={disabled}>
-              Deny
-            </button>
-          </form>
+                onAnswer={onAnswer}
+                onDecline={() => onDeny("")}
+              />
+            </>
+          ) : (
+            <>
+              {!summary.answerable && summary.answerAt !== null && (
+                <p className="muted small attention-answer-at">
+                  The hub cannot answer this request; answer it{" "}
+                  {ANSWER_AT_TEXT[summary.answerAt] ?? summary.answerAt}.
+                </p>
+              )}
+              <pre className="attention-input">{detail.inputText}</pre>
+              {detail.cut && <p className="muted small">The input is cut at 64 KiB.</p>}
+              <div className="attention-actions">
+                <button type="button" disabled={disabled} onClick={() => onAllow()}>
+                  Allow
+                </button>
+                {detail.suggestions.map((suggestion) => (
+                  <button
+                    key={suggestion.suggestionId}
+                    type="button"
+                    className="attention-suggestion"
+                    disabled={disabled}
+                    onClick={() => onAllow(suggestion.suggestionId)}
+                  >
+                    {suggestion.label}
+                  </button>
+                ))}
+              </div>
+              <form className="attention-deny" onSubmit={deny} aria-label="Deny with a message">
+                <input
+                  type="text"
+                  value={message}
+                  maxLength={4000}
+                  placeholder="Message to the agent (optional)"
+                  disabled={disabled}
+                  onChange={(e) => setMessage(e.target.value)}
+                />
+                <button type="submit" disabled={disabled}>
+                  Deny
+                </button>
+              </form>
+            </>
+          )}
         </>
       )}
       {error && (

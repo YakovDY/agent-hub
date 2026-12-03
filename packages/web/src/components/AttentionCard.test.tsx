@@ -106,6 +106,7 @@ function card(extra: Partial<AttentionCardProps> = {}): string {
       error={null}
       onAllow={() => {}}
       onDeny={() => {}}
+      onAnswer={() => {}}
       {...extra}
     />,
   );
@@ -240,5 +241,84 @@ describe("sidebar attention (criterion 1)", () => {
       />,
     );
     expect(clear).not.toContain("attention-mark");
+  });
+
+  it("marks a waiting question with ? and a permission with !", () => {
+    const row = (waitingFor: string) =>
+      renderToStaticMarkup(
+        <SessionRow
+          session={{ ...session("s1", "prj_1", "Fix"), waitingFor }}
+          color="#E5484D"
+          now={NOW}
+        />,
+      );
+    expect(row("question")).toMatch(/attention-mark[^>]*>\? 1</);
+    expect(row("input_needed")).toMatch(/attention-mark[^>]*>\? 1</);
+    expect(row("permission_prompt")).toMatch(/attention-mark[^>]*>! 1</);
+  });
+});
+
+describe("question card (E03 story 3)", () => {
+  const QUESTION_DETAIL: AttentionDetail = {
+    title: null,
+    description: null,
+    inputText: "",
+    cut: false,
+    questions: [
+      {
+        question: "Which <b>colour</b>?",
+        header: "Colour",
+        multiSelect: false,
+        options: [
+          { label: "Red <i>x</i>", description: "warm <script>1</script>" },
+          { label: "Blue", description: null },
+        ],
+      },
+      {
+        question: "Sizes?",
+        header: null,
+        multiSelect: true,
+        options: [{ label: "S", description: null }],
+      },
+    ],
+    suggestions: [],
+  };
+  const q = (extra: Partial<AttentionCardProps> = {}) =>
+    card({
+      summary: summary({ kind: "question", toolName: "AskUserQuestion" }),
+      detail: QUESTION_DETAIL,
+      ...extra,
+    });
+
+  it("renders the form as text: radios or checkboxes, Other, Submit disabled, Decline", () => {
+    const html = q();
+    expect(html).not.toContain("<b>colour</b>");
+    expect(html).not.toContain("<script>");
+    expect(html).toContain("Which &lt;b&gt;colour&lt;/b&gt;?");
+    expect(html).toContain("Red &lt;i&gt;x&lt;/i&gt;");
+    expect(html).toContain("warm &lt;script&gt;1&lt;/script&gt;");
+    expect(html).toContain('type="radio"');
+    expect(html).toContain('type="checkbox"');
+    expect(html).toContain("Other:");
+    expect(buttons(html)).toEqual(["Submit", "Decline"]);
+    expect(html).toMatch(/<button type="submit" disabled="">Submit/);
+    expect(html).not.toContain("Allow");
+    expect(html).not.toContain("Deny");
+  });
+
+  it("disables the controls and says where to answer when the hub cannot", () => {
+    const html = q({
+      summary: summary({
+        kind: "question",
+        toolName: "AskUserQuestion",
+        channel: "none",
+        answerable: false,
+        answerAt: "phpstorm",
+      }),
+      detail: { ...QUESTION_DETAIL, questions: [] },
+    });
+    expect(html).toContain("answer it in PhpStorm");
+    expect(html).toMatch(/<button type="submit" disabled="">Submit/);
+    expect(html).toMatch(/<button type="button" disabled="">Decline/);
   });
 });

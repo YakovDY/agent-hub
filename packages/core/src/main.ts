@@ -245,6 +245,8 @@ async function boot(): Promise<Running> {
     historyMs,
     endTombstoneMs: config.endTombstoneMs,
     log,
+    // The attention domain is created later (AD-55 row P5′).
+    hasOpenQuestion: (sessionId) => attentionRef?.hasOpenQuestion(sessionId) ?? false,
   });
   try {
     // Open `hosts` rows keep their sessions held by a (not yet linked) host (E02 story 3).

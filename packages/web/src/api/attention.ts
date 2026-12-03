@@ -21,6 +21,8 @@ export interface AttentionAnswerRequest {
   message?: string;
   /** Allow only: one of the detail's session-scope suggestions. */
   suggestionId?: string;
+  /** Allow on a question: one answer per question text (AD-55). */
+  answers?: Record<string, string>;
 }
 
 /**

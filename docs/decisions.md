@@ -519,3 +519,13 @@ Builder decisions for the held hook (AD-50, AD-52, AD-53, AD-54), none of which 
 ## 2026-12-03 — HL6 amended: the wire shows the second writer's state while the host is idle (FB-8)
 
 Fixes backlog FB-8 (branch `fix-fb8-state`). Root cause, from the live hub's log and store: the user continued a session in the hub, then answered it in PhpStorm, which resumed it in a second `claude -p --resume` process; HL6 kept "state still follows the host", so that process's hooks and its `busy` poll row were dropped and the session stayed `idle`. The stored record keeps the host's state, `pid` and holder (a second writer's hooks and poll rows never change them). The roster also tracks the second writer's own state from its main-agent hooks and its poll row (same grace rule as P6/P7; any live foreign-PID hook adopts it as the writer when none is set), and `wire()` and `anyBusy()` show it while a host-held session's record is `idle`. Host `working`/`waiting` always wins; the overlay drops when the writer is cleared.
+
+## 2026-12-03 — E03 story 3: questions answered in the hub, build-time calls
+
+Builder decisions for AD-55; none changes the contract (`answers`, `questions` and `invalid_answers` already existed). This supersedes story 2's "AskUserQuestion hooks are released at once".
+- **Answers are validated as an exact key set by question text**: allow needs one non-empty text per question and no other key, else `400 invalid_answers` (the request stays open, nothing is sent). Values are free text, so "Other" is accepted; a request with no parsable question can never be allowed.
+- **Joining is the client's job.** The web form builds the strings (single: the label; multi: labels joined ", " in option order; "Other": the trimmed text); the core never interprets values.
+- **Deny plus `answers` is `400 bad_request`**, as is `answers` on a permission request. Decline is a plain deny with the default message.
+- **The domain builds the routed input** (`{...input, answers}`), so the host and hook channels share it and `approval-responder` is unchanged.
+- **P5′ is a late-bound guard**: the roster option `hasOpenQuestion(sessionId)` reads the attention domain (host or held-hook question, also one still waiting for its `PreToolUse`; not a poll-only question). A poll `waiting`/`input needed` for such a session keeps or sets `waitingFor: question`, in the agree branch and the P6/P7 move; writer rows (FB-8) are untouched.
+- **The conversation view pins one card per open request of the session** (subagents' included) above the composer, rendered by the same `AttentionRequest` component as `/attention/:id`; the session row mark is `?` while `waitingFor` is `question` or `input_needed`, else `!`.

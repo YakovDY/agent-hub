@@ -200,6 +200,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     rosterWindowMs: options.rosterWindowMs ?? 48 * 3_600_000,
     historyMs: options.historyMs ?? 90 * 24 * 3_600_000,
     log: capture,
+    hasOpenQuestion: (sessionId) => attentionRef?.hasOpenQuestion(sessionId) ?? false,
   });
   // Open E03 requests carrying an `agentId` pause that subagent's silence clock (AD-64); the
   // attention domain is created below, so the read is late-bound.

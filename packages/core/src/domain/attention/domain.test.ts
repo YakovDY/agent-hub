@@ -231,8 +231,7 @@ describe("attention domain: opening", () => {
     expect(logLines.join("\n")).not.toContain("secret-file");
   });
 
-  it("opens no AskUserQuestion (story 3.3) and nothing for an unknown session", () => {
-    domain.hostPermission(SESSION, request({ toolName: "AskUserQuestion" }));
+  it("opens nothing for an unknown session", () => {
     domain.hostPermission("other", request());
     expect(domain.count(SESSION)).toBe(0);
     expect(events).toEqual([]);
@@ -598,5 +597,120 @@ describe("attention domain: host signals", () => {
     next.hostSignal(hostSignal(ready([request()])));
     expect(next.openSummaries().map((s) => s.id)).toEqual([id]);
     expect(next.get(id)?.detail?.inputText).toBe("touch secret-file.txt");
+  });
+});
+
+const ASK_INPUT = {
+  questions: [
+    {
+      question: "Which secret colour?",
+      header: "Colour",
+      multiSelect: false,
+      options: [{ label: "Red", description: "warm" }, { label: "Blue" }],
+    },
+  ],
+};
+
+function askRequest(): PermissionRequestFrame {
+  return request({
+    toolName: "AskUserQuestion",
+    input: ASK_INPUT,
+    inputPreview: JSON.stringify(ASK_INPUT),
+    suggestions: [],
+  });
+}
+
+describe("attention domain: questions (E03 story 3)", () => {
+  it("opens kind question with detail questions; events and logs carry no text", () => {
+    domain.hostPermission(SESSION, askRequest());
+    const summary = opened();
+    expect(summary).toMatchObject({
+      kind: "question",
+      toolName: "AskUserQuestion",
+      channel: "host",
+    });
+    expect(domain.get(summary.id)?.detail?.questions).toEqual([
+      {
+        question: "Which secret colour?",
+        header: "Colour",
+        multiSelect: false,
+        options: [
+          { label: "Red", description: "warm" },
+          { label: "Blue", description: null },
+        ],
+      },
+    ]);
+    expect(domain.hasOpenQuestion(SESSION)).toBe(true);
+    expect(JSON.stringify(events)).not.toContain("secret colour");
+    expect(logLines.join("\n")).not.toContain("secret colour");
+  });
+
+  it("allow with answers routes {...input, answers}; nothing is kept afterwards", async () => {
+    responder.auto = { kind: "ok" };
+    domain.hostPermission(SESSION, askRequest());
+    const { id } = opened();
+    const outcome = await domain.answer({
+      attentionId: id,
+      behavior: "allow",
+      answers: { "Which secret colour?": "Blue" },
+      deviceId: "dev_1",
+    });
+    expect(outcome.ok).toBe(true);
+    expect(responder.calls[0]?.request.input).toEqual({
+      ...ASK_INPUT,
+      answers: { "Which secret colour?": "Blue" },
+    });
+    expect(domain.hasOpenQuestion(SESSION)).toBe(false);
+    expect(allStoredText()).not.toContain("secret colour");
+    expect(JSON.stringify(events)).not.toContain("secret colour");
+    expect(logLines.join("\n")).not.toContain("secret colour");
+  });
+
+  it("rejects missing, unknown and absent answers with 400 invalid_answers, still open", async () => {
+    domain.hostPermission(SESSION, askRequest());
+    const { id } = opened();
+    for (const answers of [
+      undefined,
+      {},
+      { nope: "Red" },
+      { "Which secret colour?": "Red", x: "y" },
+    ]) {
+      const outcome = await domain.answer({
+        attentionId: id,
+        behavior: "allow",
+        answers,
+        deviceId: null,
+      });
+      expect(rejectedWith(outcome)).toMatchObject({ status: 400, code: ErrorCodes.invalidAnswers });
+    }
+    expect(responder.calls).toHaveLength(0);
+    expect(domain.count(SESSION)).toBe(1);
+  });
+
+  it("deny declines; deny with answers is bad_request", async () => {
+    responder.auto = { kind: "ok" };
+    domain.hostPermission(SESSION, askRequest());
+    const { id } = opened();
+    const bad = await domain.answer({
+      attentionId: id,
+      behavior: "deny",
+      answers: { "Which secret colour?": "Red" },
+      deviceId: null,
+    });
+    expect(rejectedWith(bad)).toMatchObject({ status: 400, code: ErrorCodes.badRequest });
+    const outcome = await domain.answer({ attentionId: id, behavior: "deny", deviceId: null });
+    expect(outcome.ok && outcome.summary).toMatchObject({ decision: "deny" });
+    expect(responder.calls[0]?.request.input).toEqual(ASK_INPUT);
+  });
+
+  it("answers on a permission request stay bad_request", async () => {
+    domain.hostPermission(SESSION, request());
+    const outcome = await domain.answer({
+      attentionId: opened().id,
+      behavior: "allow",
+      answers: { a: "b" },
+      deviceId: null,
+    });
+    expect(rejectedWith(outcome)).toMatchObject({ status: 400, code: ErrorCodes.badRequest });
   });
 });

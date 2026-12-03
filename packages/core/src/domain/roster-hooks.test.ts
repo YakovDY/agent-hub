@@ -39,6 +39,8 @@ interface Harness {
   logLines: string[];
   clock: { wall: number; mono: number };
   advance(ms: number): void;
+  /** Row P5′: whether the attention domain reports an open question. */
+  question: { open: boolean };
   hook(
     event: HookEventName,
     meta?: Partial<HookMeta>,
@@ -55,11 +57,13 @@ function setup(): Harness {
   ];
   const dead = new Set<number>([DEAD_PID]);
   const logLines: string[] = [];
+  const question = { open: false };
   const roster = new Roster({
     roots: () => roots,
     isAlive: (pid) => !dead.has(pid),
     hookGraceMs: 1000,
     rosterWindowMs: 48 * HOUR,
+    hasOpenQuestion: () => question.open,
     membership: new Membership({ realpath: (path) => path }),
     log: createLogger({ dir: null, mirrorToStderr: true, stderr: (l) => logLines.push(l) }),
   });
@@ -74,6 +78,7 @@ function setup(): Harness {
     logLines,
     clock,
     advance,
+    question,
     hook(event, meta = {}, options = {}) {
       const full: HookMeta = { hook_event_name: event, session_id: S1, cwd: "/w/a", ...meta };
       const changes = roster.apply({
@@ -488,6 +493,43 @@ describe("roster reducer: hook path", () => {
       expect(h.record()).toMatchObject({ state: "waiting", waitingFor: "question" });
       h.poll([row({ status: "waiting", waitingFor: "input needed" })]);
       expect(h.record()).toMatchObject({ state: "waiting", waitingFor: "question" });
+    });
+
+    it("P5': an open question keeps `question` against the poll's `input needed`", () => {
+      h.hook("UserPromptSubmit", { prompt_id: "p1" });
+      h.hook("PreToolUse", { tool_name: "AskUserQuestion", tool_use_id: "q", prompt_id: "p1" });
+      h.hook("PermissionRequest", { tool_name: "AskUserQuestion", prompt_id: "p1" });
+      h.question.open = true;
+      h.advance(2000);
+      h.poll([row({ status: "waiting", waitingFor: "input needed" })]);
+      expect(h.record()).toMatchObject({ state: "waiting", waitingFor: "question" });
+    });
+
+    it("P5': a row that held another waiting label is set to `question` while one is open", () => {
+      h.hook("UserPromptSubmit", { prompt_id: "p1" });
+      h.hook("PermissionRequest", { tool_name: "Bash", prompt_id: "p1" });
+      expect(h.record()).toMatchObject({ waitingFor: "permission_prompt" });
+      h.question.open = true;
+      h.advance(2000);
+      h.poll([row({ status: "waiting", waitingFor: "input needed" })]);
+      expect(h.record()).toMatchObject({ state: "waiting", waitingFor: "question" });
+    });
+
+    it("P5': a poll moving the session into waiting/input needed gets `question`", () => {
+      h.hook("UserPromptSubmit", { prompt_id: "p1" });
+      h.hook("Stop", { prompt_id: "p1" });
+      h.question.open = true;
+      h.advance(2000);
+      h.poll([row({ status: "waiting", waitingFor: "input needed" })]);
+      expect(h.record()).toMatchObject({ state: "waiting", waitingFor: "question" });
+    });
+
+    it("P5': without an open question the poll's `input needed` stands", () => {
+      h.hook("UserPromptSubmit", { prompt_id: "p1" });
+      h.hook("Stop", { prompt_id: "p1" });
+      h.advance(2000);
+      h.poll([row({ status: "waiting", waitingFor: "input needed" })]);
+      expect(h.record()).toMatchObject({ state: "waiting", waitingFor: "input_needed" });
     });
 
     it("H11: Notification permission_prompt waits unless already waiting", () => {

@@ -437,21 +437,77 @@ describe("held PermissionRequest through the API", { timeout: 30_000 }, () => {
     expect((await resolvedFor(ctx, question.id)).state).toBe("answered_elsewhere");
   });
 
-  it("AskUserQuestion through the hook is released at once and opens nothing (3.3 owns it)", async () => {
-    const ctx = await setup();
-    await send(ctx, "PreToolUse", {
-      tool_name: "AskUserQuestion",
-      tool_use_id: "toolu_q",
-      tool_input: {},
-    }).done;
-    await until("session", () => ctx.api.roster.entry(S1));
-    const reply = await send(ctx, "PermissionRequest", {
-      tool_name: "AskUserQuestion",
-      tool_input: { questions: [] },
-    }).done;
-    expect(reply).toMatchObject({ status: 204, body: "" });
-    expect(ctx.api.held.size).toBe(0);
-    expect(attentionEvents(ctx, "attention.opened")).toHaveLength(0);
+  describe("AskUserQuestion through the hook (story 3)", () => {
+    const ASK = {
+      questions: [
+        {
+          question: "Which secret colour?",
+          header: "Colour",
+          multiSelect: false,
+          options: [{ label: "Red", description: "warm" }, { label: "Blue" }],
+        },
+      ],
+    };
+
+    async function heldQuestion(ctx: Ctx) {
+      const meta = { tool_name: "AskUserQuestion", tool_use_id: "toolu_q", tool_input: ASK };
+      await send(ctx, "PreToolUse", meta).done;
+      await until("session", () => ctx.api.roster.entry(S1));
+      const shim = send(ctx, "PermissionRequest", {
+        tool_name: "AskUserQuestion",
+        tool_input: ASK,
+        permission_suggestions: [],
+      });
+      const summary = await until("attention.opened", () =>
+        attentionEvents(ctx, "attention.opened").find((a) => a.toolUseId === "toolu_q"),
+      );
+      return { shim, summary };
+    }
+
+    it("opens kind question with questions; answers go back as updatedInput.answers", async () => {
+      const ctx = await setup();
+      const { shim, summary } = await heldQuestion(ctx);
+      expect(summary).toMatchObject({ kind: "question", channel: "hook", answerable: true });
+      expect((await detail(ctx, summary.id)).detail).toMatchObject({
+        questions: [
+          {
+            question: "Which secret colour?",
+            header: "Colour",
+            multiSelect: false,
+            options: [
+              { label: "Red", description: "warm" },
+              { label: "Blue", description: null },
+            ],
+          },
+        ],
+      });
+      expect(JSON.stringify(ctx.events)).not.toContain("secret colour");
+      expect(JSON.stringify(await snapshot(ctx))).not.toContain("secret colour");
+      const bad = await answer(ctx.client, { attentionId: summary.id, behavior: "allow" });
+      expect(rejection(bad)).toMatchObject({ status: 400, code: "invalid_answers" });
+      const result = await answer(ctx.client, {
+        attentionId: summary.id,
+        behavior: "allow",
+        answers: { "Which secret colour?": "Blue" },
+      });
+      expect(result.status).toBe(200);
+      const reply = await shim.done;
+      expect(JSON.parse(reply.body).hookSpecificOutput.decision).toEqual({
+        behavior: "allow",
+        updatedInput: { ...ASK, answers: { "Which secret colour?": "Blue" } },
+      });
+      expect(ctx.api.held.size).toBe(0);
+      expect(storedText(ctx)).not.toContain("secret colour");
+    });
+
+    it("the PostToolUse of the matched call resolves it answered_elsewhere; the hold is released", async () => {
+      const ctx = await setup();
+      const { shim, summary } = await heldQuestion(ctx);
+      await send(ctx, "PostToolUse", { tool_name: "AskUserQuestion", tool_use_id: "toolu_q" }).done;
+      expect((await resolvedFor(ctx, summary.id)).state).toBe("answered_elsewhere");
+      expect(await shim.done).toMatchObject({ status: 204, body: "" });
+      expect(ctx.api.held.size).toBe(0);
+    });
   });
 
   it("a hub-launched (host) session's hook is released at once and opens no second request (criterion 9)", async () => {
