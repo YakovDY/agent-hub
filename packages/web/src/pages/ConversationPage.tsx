@@ -441,7 +441,7 @@ export function ConversationPanel({
   sessionId: string;
   agentId: string | null;
 }) {
-  const { sessions, subagents } = useRoster();
+  const { sessions, subagents, phase: rosterPhase } = useRoster();
   const [tab, setTab] = useState<"conversation" | "watchdog">("conversation");
   const agentTypes = useMemo(
     () =>
@@ -516,6 +516,7 @@ export function ConversationPanel({
           }
           socket={events}
           agentTypes={agentTypes}
+          phase={rosterPhase}
         />
       )}
       {(agentId !== null || tab === "conversation") && (

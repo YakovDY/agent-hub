@@ -1124,7 +1124,8 @@ export class WatchdogDomain {
       try {
         stored = episodeFlagState(this.options.db, sessionId, agentId, episodeId);
       } catch (error) {
-        this.options.log.error("subagent_write_failed", { code: errorCode(error) });
+        this.options.log.error("watchdog_read_failed", { code: errorCode(error) });
+        return { ok: false, status: 500, code: ErrorCodes.internal };
       }
       flagged = stored?.flagged ?? false;
       current = stored?.falseAlarm ?? false;
@@ -1506,7 +1507,7 @@ export class WatchdogDomain {
         // Memory (and so the snapshot) already holds the change: clients still get the events.
         written = false;
         for (const t of changed) this.unwritten.add(t);
-        log.error("subagent_write_failed", { code: errorCode(error) });
+        log.error("watchdog_write_failed", { code: errorCode(error) });
       }
     }
     // One `watchdog.logged` per row, only once it is in the store (AD-67).

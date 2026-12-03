@@ -336,6 +336,23 @@ describe("doctor checks (pure)", () => {
     expect(check({ session_id: fresh, prompt_id: null, extra: null }).status).toBe("pass");
   });
 
+  it("hook fields: a stale required field of a later epic's event names the epic", () => {
+    const now = Date.parse("2026-12-10T00:00:00.000Z");
+    const day = 24 * 3_600_000;
+    const iso = (ms: number) => new Date(ms).toISOString();
+    const e04 = [{ event: "SubagentStart", requiredFields: ["agent_id", "extra"], epic: "E04" }];
+    const check = hookFieldsCheck({ SubagentStart: [["agent_id", "extra"]] }, e04 as never, {
+      now,
+      times: {
+        SubagentStart: { agent_id: iso(now - day), extra: iso(now - 8 * day) },
+      },
+    });
+    expect(check).toMatchObject({
+      status: "fail",
+      details: ["SubagentStart: extra not seen in 7 days (E04)"],
+    });
+  });
+
   it("sdk.version: live fails when unreadable or unsupported; a fixture only warns", () => {
     expect(sdkVersionCheck("0.3.333", ["0.3.333"], "live").status).toBe("pass");
     expect(sdkVersionCheck("0.4.0", ["0.3.333"], "live")).toMatchObject({

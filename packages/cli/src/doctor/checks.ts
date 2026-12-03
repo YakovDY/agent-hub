@@ -273,7 +273,7 @@ export function hookFieldsCheck(
         if (!fields.includes(field)) fails.push(`${event}: missing ${field}${suffix}`);
       }
     }
-    if (seen) staleFindings(event, requiredFields, seen, fails, warns);
+    if (seen) staleFindings(event, requiredFields, seen, fails, warns, suffix);
   }
   return checkFrom("hooks.fields", title, {
     fails,
@@ -335,6 +335,7 @@ function staleFindings(
   seen: HookSeen,
   fails: string[],
   warns: string[],
+  suffix = "",
 ): void {
   const times = Object.hasOwn(seen.times, event) ? seen.times[event] : undefined;
   if (!times) return;
@@ -346,7 +347,9 @@ function staleFindings(
   if (at.length === 0 || seen.now - latest > HOOK_FIELD_STALE_MS) return;
   for (const [field, ms] of at) {
     if (seen.now - ms <= HOOK_FIELD_STALE_MS) continue;
-    (required.includes(field) ? fails : warns).push(`${event}: ${field} not seen in 7 days`);
+    (required.includes(field) ? fails : warns).push(
+      `${event}: ${field} not seen in 7 days${required.includes(field) ? suffix : ""}`,
+    );
   }
 }
 

@@ -29,6 +29,7 @@ import { join } from "node:path";
 import { Database } from "node:sqlite";
 import { promisify } from "node:util";
 import {
+  ConversationPage,
   ProjectsRegisterAccepted,
   type Session,
   SessionsLaunchAccepted,
@@ -63,8 +64,8 @@ export const E04_MAX_TURNS = 12;
 const TURN_MS = 240_000;
 /** The subagent is in the snapshot this long after `SubagentStart` reached the ingress. */
 const VISIBLE_MS = 5000;
-/** After a restart nothing may be asked or flagged within the fresh flag window (30 s) minus slack. */
-const RESTART_QUIET_MS = 25_000;
+/** After a restart nothing may be asked or flagged within the fresh flag window (30 s). */
+const RESTART_QUIET_MS = 30_000;
 const INSTALL_DRIVER = join(REPO_ROOT, "e2e", "scripts", "install-driver.ts");
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -194,6 +195,16 @@ export class E04Run {
     session.send(prompt);
     this.turns += 1;
     return session;
+  }
+
+  /** The conversation items of a session as the core reads them (null when it answers no). */
+  async conversation(sessionId: string): Promise<ConversationPage["items"] | null> {
+    const answer = await this.hub.http(
+      "GET",
+      `/api/v1/sessions/${sessionId}/conversation?limit=500`,
+    );
+    if (answer.status !== 200) return null;
+    return ConversationPage.parse(answer.body).items;
   }
 
   /** The `watchdog_events` rows of a session from the core's database (read only). */
@@ -469,7 +480,6 @@ export function e04Steps(g: E04Run): StepDef[] {
           `launch answered ${launched.status}: ${JSON.stringify(launched.body)}`,
         );
         g.hubSessionId = SessionsLaunchAccepted.parse(launched.body).result.sessionId;
-        g.turns += 1;
         const sessionId = g.hubSessionId;
 
         const asked = await until(
@@ -514,8 +524,12 @@ export function e04Steps(g: E04Run): StepDef[] {
           const session = (await g.hub.snapshot()).sessions.find((s) => s.sessionId === sessionId);
           return session?.state === "idle" ? true : null;
         });
-        // The ask's reply and the completion notice are two more model turns of the parent.
-        g.turns += 2;
+        // Every model turn of the parent starts from one `user_text` item the core saw: the
+        // launch prompt, the ask, and a completion notice that reaches the parent as user text.
+        const seen = (await g.conversation(sessionId)) ?? [];
+        const hubTurns = seen.filter((item) => item.kind === "user_text").length;
+        check(hubTurns >= 1, "the core saw no user turn of the hub session");
+        g.turns += hubTurns;
         step.note("one auto ask (host), cleared, then daily_cap and a flag");
       },
     },
