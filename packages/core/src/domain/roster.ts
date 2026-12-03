@@ -256,6 +256,8 @@ interface WriterState {
   activitySince: number;
   /** Monotonic time of the last hook that changed the writer's state (poll grace, P6/P7). */
   lastHookMono: number;
+  /** `prompt_id` of the writer's last `Stop`; its late prompt/tool hooks are dropped. */
+  lastStoppedPromptId: string | null;
 }
 
 export class Roster {
@@ -865,6 +867,7 @@ export class Roster {
       tool: null,
       activitySince: now,
       lastHookMono: Number.NEGATIVE_INFINITY,
+      lastStoppedPromptId: null,
     });
     this.options.log?.warn("second_writer_seen", { sessionId });
   }
@@ -907,14 +910,16 @@ export class Roster {
     const set = (state: SessionState, waitingFor: string | null, tool: string | null) => {
       if (this.setWriterState(sessionId, state, waitingFor, tool, now)) w.lastHookMono = at.mono;
     };
+    const stale = meta.prompt_id !== undefined && meta.prompt_id === w.lastStoppedPromptId;
     switch (signal.event) {
       case "SessionStart":
         set("idle", null, null);
         break;
       case "UserPromptSubmit":
-        set("working", null, null);
+        if (!stale) set("working", null, null);
         break;
       case "PreToolUse":
+        if (stale) break;
         if (meta.tool_name === "AskUserQuestion") set("waiting", "question", meta.tool_name);
         else set("working", null, meta.tool_name ?? null);
         break;
@@ -939,6 +944,7 @@ export class Roster {
         break;
       case "Stop":
       case "StopFailure":
+        if (meta.prompt_id !== undefined) w.lastStoppedPromptId = meta.prompt_id;
         set("idle", null, null);
         break;
       default:
@@ -953,6 +959,14 @@ export class Roster {
     const mapped = this.mapRow(row);
     if (!mapped) return;
     if (signal.startedAt.mono < w.lastHookMono + this.options.hookGraceMs) return;
+    if (mapped.state === w.state) {
+      // P5: the poll agrees; it may only refine `waitingFor` (`input_needed` keeps `question`).
+      const coarser = w.waitingFor === "question" && mapped.waitingFor === "input_needed";
+      if (w.state === "waiting" && mapped.waitingFor !== null && !coarser) {
+        w.waitingFor = mapped.waitingFor;
+      }
+      return;
+    }
     this.setWriterState(sessionId, mapped.state, mapped.waitingFor, null, signal.endedAt.wall);
   }
 
