@@ -241,7 +241,7 @@ describe("watchdog silence", () => {
       falseAlarm: false,
     });
     expect(silent.episode?.episodeId).toMatch(/^epi_[0-9A-HJKMNP-TV-Z]{26}$/);
-    expect(silent.ask).toEqual({ possible: false, reason: "not_silent" });
+    expect(silent.ask).toEqual({ possible: false, reason: "parent_in_subagent_call" });
     expect(counts()).toMatchObject({ running: 1, silent: 1, flagged: 0 });
     const row = logRows().find((r) => r.kind === "silence_start");
     expect(row).toMatchObject({

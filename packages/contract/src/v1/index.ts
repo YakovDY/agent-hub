@@ -51,6 +51,8 @@ import {
   SessionsSendMessageAccepted,
   SessionsStop,
   SessionsStopAccepted,
+  SubagentsAskStatus,
+  SubagentsAskStatusAccepted,
 } from "./commands.ts";
 import { CommandId, DeviceId, Time } from "./common.ts";
 import {
@@ -181,6 +183,8 @@ export {
   SessionsSendMessageAccepted,
   SessionsStop,
   SessionsStopAccepted,
+  SubagentsAskStatus,
+  SubagentsAskStatusAccepted,
 } from "./commands.ts";
 export { CommandId, DeviceId, Time, toTime } from "./common.ts";
 export {
@@ -380,6 +384,8 @@ export const v1Schemas = {
   SessionsStopAccepted,
   SessionsContinue,
   SessionsContinueAccepted,
+  SubagentsAskStatus,
+  SubagentsAskStatusAccepted,
   AttentionId,
   AttentionKind,
   AttentionState,

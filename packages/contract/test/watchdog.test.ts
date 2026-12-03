@@ -1,12 +1,17 @@
 /** E04 story 1 schemas: subagent summary, counts, snapshot field, event type (AD-69). */
 import { describe, expect, it } from "vitest";
 import {
+  AskReason,
+  CommandNames,
+  ErrorCodes,
   EventTypes,
   Session,
   Snapshot,
   SubagentCounts,
   SubagentEventData,
   SubagentSummary,
+  SubagentsAskStatus,
+  SubagentsAskStatusAccepted,
   v1Schemas,
 } from "../src/index.ts";
 
@@ -66,6 +71,40 @@ describe("E04 watchdog contract (story 4.1)", () => {
 
   it("lists the new schemas in v1Schemas", () => {
     for (const name of ["SubagentSummary", "SubagentCounts", "SubagentState", "SubagentShape"]) {
+      expect(Object.keys(v1Schemas), name).toContain(name);
+    }
+  });
+});
+
+describe("E04 status ask contract (story 4.3)", () => {
+  it("names the command and the error code, and parses the body and its accepted result", () => {
+    expect(CommandNames.subagentsAskStatus).toBe("subagents.askStatus");
+    expect(ErrorCodes.askNotPossible).toBe("ask_not_possible");
+    expect(
+      SubagentsAskStatus.parse({
+        commandId: "cmd_01J9ZZZZZZZZZZZZZZZZZZZZZZ",
+        sessionId: "s",
+        agentId: "a",
+      }),
+    ).toMatchObject({ sessionId: "s", agentId: "a" });
+    expect(
+      SubagentsAskStatus.safeParse({
+        commandId: "cmd_01J9ZZZZZZZZZZZZZZZZZZZZZZ",
+        sessionId: "s",
+      }).success,
+    ).toBe(false);
+    expect(
+      SubagentsAskStatusAccepted.parse({
+        commandId: "x",
+        status: "accepted",
+        result: { delivery: "host", messageId: "msg_1" },
+      }).result.delivery,
+    ).toBe("host");
+  });
+
+  it("adds after_restart to AskReason and lists the command schemas in v1Schemas", () => {
+    expect(AskReason.parse("after_restart")).toBe("after_restart");
+    for (const name of ["SubagentsAskStatus", "SubagentsAskStatusAccepted"]) {
       expect(Object.keys(v1Schemas), name).toContain(name);
     }
   });

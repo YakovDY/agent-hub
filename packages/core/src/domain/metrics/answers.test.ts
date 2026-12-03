@@ -34,6 +34,24 @@ describe("AnswerLedger", () => {
     return entry;
   };
 
+  it("a watchdog ask writes the hub_messages row (so its prompt matches as hub) but no answer.* metric (E04 AD-66)", () => {
+    const entry = ledger.begin("s1", sha("status ask"), 1000);
+    ledger.commit(entry, {
+      kind: "watchdog",
+      channel: "host",
+      sdkUuid: "u9",
+      projectId: null,
+      at: 1000,
+    });
+    expect(rows()).toEqual([
+      expect.objectContaining({ kind: "watchdog", prompt_sha256: sha("status ask") }),
+    ]);
+    expect(metrics()).toEqual([]);
+    expect(ledger.prompt("s1", null, sha("status ask"), 2000, "plugin")).toBe("hub");
+    expect(metrics()).toEqual([]);
+    expect(ledger.hubUuids("s1")).toEqual(new Set(["u9"]));
+  });
+
   it("commits a row with the hash only and a hub metric; the later prompt matches it", () => {
     send("s1", "secret text", 1000);
     expect(rows()).toEqual([

@@ -2,6 +2,10 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-03 — Status ask: a parent that only waits for background work counts as idle
+
+Amends E04 AD-66 (story 4.3). The real e2e showed that a hub-launched (host) session stays `working` for the whole time a background subagent runs, so "parent `idle`" would never hold and the automatic ask would never go. For the automatic ask a `working` parent now counts as idle when its last turn ended (`Stop` hook) and no main-agent hook (`UserPromptSubmit`, tool or permission hooks) came since; a parent that is mid-turn still defers, and a manual ask never needed idle. The ask stays off by default (OQ-E04-1 a). FB-9 is covered by the collapsed-row status (`· N flagged · N quiet`) and the tree opening while a subagent is quiet or flagged.
+
 ## 2026-12-03 — User decisions after the overnight run; E02 accepted
 
 - E02 manual acceptance (story 2.7) passed on 2026-12-03, with findings recorded as FB-6…FB-9 in [backlog.md](backlog.md).
