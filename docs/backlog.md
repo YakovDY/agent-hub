@@ -9,6 +9,13 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-3 | Group tool calls and results in the conversation | E02 conversation view (story 2.1 code), new small story | After E02 story 2.7, before E03 story 3.3 (questions in the conversation) |
 | FB-4 | Full Markdown in the conversation (tables and the rest) | E02 renderer (AD-48) | Together with FB-3 |
 | FB-5 | Readable session titles | E01 roster titles (AD-25 title precedence), E02 history | With FB-1 (one UI polish pass) |
+| FB-6 | Hide HTML comments in rendered Markdown | E02 renderer (AD-48), artifact Markdown view | With FB-4 |
+| FB-7 | A session answered in two places forks and PhpStorm stops showing it | E02 session host / plugin route (AD-37…AD-40), research first | Research spike now; build after the user reviews its result |
+| FB-8 | Missed state update: PhpStorm reply leaves the session `idle` in the hub | E01 roster (hooks H1–H17, poll) — a bug | Fix first, before the next stories merge |
+| FB-9 | Subagent status shown only for the selected session | E04 sidebar (story 4.1 web) | With E04 story 4.3 |
+| FB-10 | Menu-bar status icon (idea from pixel-office) | New desktop surface outside the PWA | After the MVP |
+| FB-11 | Author → reviewer pairing between sessions, diff only (idea from pixel-office) | New capability; never passes transcripts between sessions (AGENTS.md) | After the MVP |
+| FB-12 | Tool → character-state mapping for the meadow (idea from pixel-office) | E05 Meadow view | When E05 is planned |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -29,3 +36,23 @@ An agent's table came out as raw text. The E02 renderer (AD-48, `react-markdown`
 ## FB-5 — Readable session titles (2026-12-02)
 
 Sessions in the hub should carry readable names wherever possible, not ids or the random names `claude agents --json` gives. Pull the best title Claude Code already has, in this order: a title the user set (plugin rename, `customTitle`), the `session_title` Claude Code generates (hooks, SDK), the SDK `summary`; only then fall back to "project · short id". Constraints: the hub runs no model of its own (spine, AI boundaries), so it never generates titles itself; a title that may echo prompt text stays out of the store and logs, as decided for history titles (AD-18). Check which of these sources fill for plugin, terminal and hub-launched sessions before building.
+
+## FB-6 — HTML comments shown in rendered Markdown (2026-12-03)
+
+E02 manual acceptance: sharing `AGENTS.md` rendered it well, but `<!-- bmad:context -->`-style comments appeared as text. The renderer keeps raw HTML off (AD-48), so comments must be dropped from the Markdown tree, not rendered. Same for the conversation renderer.
+
+## FB-7 — Second writer: hub-launched session answered in PhpStorm (2026-12-03)
+
+E02 manual acceptance: a session the hub launched (the hub's session host holds it) was answered from PhpStorm. The hub then showed "Another process is also writing to this session. Its conversation may fork; the hub stops neither process.", and PhpStorm stopped showing new messages. The user wants one session viewable and answerable everywhere. Known from `spikes/e02-probe` (second writer): two `claude` processes on one session id fork its transcript. Research first: is the stop in PhpStorm the plugin's own behaviour, can the plugin attach to a hub-hosted session (or the hub hand the session over to the plugin, or route PhpStorm input through the host), and what Claude Code allows. Then a design decision.
+
+## FB-8 — Missed state update after a PhpStorm reply (2026-12-03)
+
+E02 manual acceptance: after registering a project the hub showed its running agents; the user answered one of them in PhpStorm, the conversation updated in the hub, but the session state stayed `idle` while the agent worked. A roster bug: a `UserPromptSubmit` (or the following tool hooks) from a plugin session did not move the state to `working`, and the poll did not correct it. Reproduce with recorded hooks, fix, add a regression test.
+
+## FB-9 — Subagent status only for the selected session (2026-12-03)
+
+E04 check: subagents appear under a session row, but their status shows only while that session is selected. Show the counts/flag glyph on every session row and the status in the tree whether or not the session is selected.
+
+## FB-10…FB-12 — Ideas from pixel-office (2026-12-03)
+
+Reviewed `_bmad-output/pixel-office.zip` (Go TUI/menu-bar launcher; no licence, so ideas only, no code): a menu-bar icon with one tiny desk per agent showing its state (FB-10); an author → reviewer loop where a second session reads only the diff and answers `VERDICT: APPROVED|CHANGES_REQUESTED`, three rounds then the user decides (FB-11); a tool → activity mapping (Read/Grep → reading, Edit/Write → typing, Bash → running, else thinking; done/error) with a one-line bubble, for the meadow (FB-12).
