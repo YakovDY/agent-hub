@@ -37,7 +37,15 @@ describe("csp:scan", () => {
     expect(scanScript("a.js", "const f = new Function('a','return a')").map((f) => f.rule)).toEqual(
       ["new-function"],
     );
+    expect(
+      scanScript("a.js", "try{return Function(`return 1`)}catch{}").map((f) => f.rule),
+    ).toEqual(["new-function"]);
     expect(scanScript("a.js", "retrieval(1); obj.eval(2); const evaluate = 3")).toEqual([]);
+    expect(scanScript("a.js", "myFunction(1); o.Function(2)")).toEqual([]);
+  });
+
+  it("allows only zod's allowsEval probe (dead under jitless)", () => {
+    expect(scanScript("a.js", "try{return Function(``),!0}catch{return!1}")).toEqual([]);
   });
 
   describe("scanDist", () => {

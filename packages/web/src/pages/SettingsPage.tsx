@@ -111,13 +111,21 @@ export function PairButtons({
               <legend className="visually-hidden">Device type</legend>
               <button
                 type="button"
-                onClick={() => onPair({ target: "remote", formFactor: "phone" })}
+                onClick={() => {
+                  setChoosing(false);
+                  onPair({ target: "remote", formFactor: "phone" });
+                }}
+                disabled={disabled}
               >
                 Phone
               </button>
               <button
                 type="button"
-                onClick={() => onPair({ target: "remote", formFactor: "desktop" })}
+                onClick={() => {
+                  setChoosing(false);
+                  onPair({ target: "remote", formFactor: "desktop" });
+                }}
+                disabled={disabled}
               >
                 Computer
               </button>

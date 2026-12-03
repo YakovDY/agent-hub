@@ -61,7 +61,7 @@ describe("security headers", () => {
     }
   });
 
-  it("keeps the artifact route's own sandbox policy (see artifacts.test.ts) and a bare 421 has the headers", async () => {
+  it("gives a bare 421 the headers (the artifact sandbox policy is asserted in artifacts.test.ts)", async () => {
     const response = await api.app.inject({
       method: "POST",
       url: "/api/v1/pair",

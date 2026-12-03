@@ -3,14 +3,14 @@ title: 'Remote origin, guard, pairing and headers'
 type: feature
 ticket: '1'
 created: '2026-12-03'
-status: in-progress
+status: in-review
 baseline_revision: '37803de768be05eff26f6b8fccdd0351bd15cc2a'
 route: full
 route_source: auto
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
