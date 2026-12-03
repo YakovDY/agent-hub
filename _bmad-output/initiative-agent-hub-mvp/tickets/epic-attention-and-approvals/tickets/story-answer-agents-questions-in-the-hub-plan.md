@@ -3,14 +3,14 @@ title: "Answer agents' questions in the hub (E03 story 3)"
 type: feature
 ticket: '3'
 created: '2026-12-03'
-status: in-progress
+status: in-review
 baseline_revision: 'a708629b463e64d32be6c0058f800441a0ae7c24'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:

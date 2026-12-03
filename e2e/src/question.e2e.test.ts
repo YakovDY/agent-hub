@@ -136,6 +136,7 @@ describe.skipIf(!ENABLED)(
       expect(read.detail?.questions).toHaveLength(1);
       expect(read.detail?.questions[0]).toMatchObject({
         question: QUESTION,
+        header: "Colour",
         multiSelect: false,
         options: [
           { label: "Red", description: "A warm colour" },

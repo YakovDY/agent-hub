@@ -5,6 +5,7 @@
  * `answers` and ends the turn with that label. Same setup as `launch-e2e.test.ts`.
  */
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -190,19 +191,27 @@ describe("a hub-launched agent's question through a spawned core", { timeout: 90
       decision: "allow",
     });
 
-    const recorded = readFileSync(`${recordPath}.answers`, "utf8")
-      .split("\n")
-      .filter((line) => line.length > 0)
-      .map(
-        (line) => JSON.parse(line) as { behavior: string; updatedInput: Record<string, unknown> },
-      );
+    const readRecorded = () =>
+      existsSync(`${recordPath}.answers`)
+        ? readFileSync(`${recordPath}.answers`, "utf8")
+            .split("\n")
+            .filter((line) => line.length > 0)
+        : [];
+    await until("the fake CLI recorded the answer", 10_000, () => readRecorded().length === 1);
+    const recorded = readRecorded().map(
+      (line) => JSON.parse(line) as { behavior: string; updatedInput: Record<string, unknown> },
+    );
     expect(recorded).toHaveLength(1);
     expect(recorded[0]?.behavior).toBe("allow");
     expect(recorded[0]?.updatedInput.answers).toEqual(answers);
     expect(recorded[0]?.updatedInput.questions).toEqual([
       { question: "Pick one?", options: [{ label: "A" }, { label: "B" }] },
     ]);
-    // The fake CLI's turn ends ("allowed <updatedInput>"): the session leaves `waiting`.
+    // The fake CLI's tool result is `allowed ${JSON.stringify(updatedInput)}`: it carries "B".
+    expect(`allowed ${JSON.stringify(recorded[0]?.updatedInput)}`).toContain(
+      '"answers":{"Pick one?":"B"}',
+    );
+    // Its turn ends: the session leaves `waiting`.
     await until("turn ended", 10_000, async () => {
       const found = (await snapshot()).sessions.find((s) => s.sessionId === sessionId);
       return found !== undefined && found.state !== "waiting" && found.state !== "working";
