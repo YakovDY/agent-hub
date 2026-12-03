@@ -1,4 +1,5 @@
 {
+  "id": "/",
   "name": "agent-hub",
   "short_name": "Hub",
   "start_url": "/",

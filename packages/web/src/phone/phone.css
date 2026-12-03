@@ -1,0 +1,150 @@
+/* The phone layout (`/m/…`, AD-73): one column, touch targets of at least 44 px. */
+.phone {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: 100vh;
+  overflow-wrap: anywhere;
+}
+
+.phone-main {
+  padding: 12px 16px calc(56px + 16px + env(safe-area-inset-bottom));
+  max-width: 100%;
+}
+
+.phone pre,
+.phone code {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.phone img,
+.phone table {
+  max-width: 100%;
+}
+
+.phone button,
+.phone input,
+.phone textarea,
+.phone select,
+.phone .phone-tabs a,
+.phone .phone-row-link,
+.phone .phone-link {
+  min-height: 44px;
+  min-width: 44px;
+  box-sizing: border-box;
+}
+
+.phone textarea,
+.phone input:not([type="radio"]):not([type="checkbox"]) {
+  width: 100%;
+  font-size: 16px;
+}
+
+.phone-banner {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 44px;
+  margin: 0;
+  padding: 0 16px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  /* Opaque: the tint is mixed into the page background so scrolling text never shows through. */
+  background: color-mix(in srgb, var(--muted) 12%, var(--bg));
+}
+
+.phone-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.phone-request {
+  margin: 0 0 16px;
+}
+
+.phone-request-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+
+.phone .phone-row-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+.phone-row-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.phone-conversation-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+/* Stack below the sticky banner (fixed 44 px) so the two never overlap. */
+.phone-banner ~ .phone-main .phone-conversation-head {
+  top: 44px;
+}
+
+.phone-conversation-head h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.phone-tabs {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  background: var(--bg);
+  box-sizing: content-box;
+  height: 56px;
+  border-top: 1px solid var(--muted);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* The sticky composer stays above the fixed tab bar. */
+.phone .composer {
+  bottom: calc(56px + env(safe-area-inset-bottom));
+}
+
+.phone .phone-link {
+  display: inline-flex;
+  align-items: center;
+}
+
+.phone .phone-tabs a {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.phone .phone-tabs a[aria-current="page"] {
+  font-weight: 700;
+  box-shadow: inset 0 -3px 0 var(--attention);
+}

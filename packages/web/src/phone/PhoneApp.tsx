@@ -1,0 +1,131 @@
+import { lazy, type ReactNode, Suspense, useEffect } from "react";
+import { events, roster, useRoster, useSession } from "../app-state.ts";
+import { session } from "../auth/session.ts";
+import { PairPage } from "../pages/PairPage.tsx";
+import { linkTo, navigate, usePath } from "../router.ts";
+import { useLink, watchLink } from "./link-health.ts";
+import { PhoneAttention, PhoneRequestPage } from "./PhoneAttention.tsx";
+import { PhoneSessions } from "./PhoneSessions.tsx";
+import { PhoneSettings } from "./PhoneSettings.tsx";
+import { parsePhonePath } from "./routes.ts";
+import "./phone.css";
+
+const PhoneConversation = lazy(() =>
+  import("./PhoneConversation.tsx").then((module) => ({ default: module.PhoneConversation })),
+);
+
+const TABS = [
+  { kind: "attention", path: "/m/", label: "Attention" },
+  { kind: "sessions", path: "/m/sessions", label: "Sessions" },
+  { kind: "settings", path: "/m/settings", label: "Settings" },
+] as const;
+
+/** Bottom tab bar: Attention (n) / Sessions / Settings. */
+export function PhoneTabs({
+  current,
+  attentionCount,
+}: {
+  current: string;
+  attentionCount: number;
+}) {
+  return (
+    <nav className="phone-tabs" aria-label="Hub">
+      {TABS.map((tab) => (
+        <a
+          key={tab.kind}
+          href={tab.path}
+          onClick={linkTo(tab.path)}
+          aria-current={current === tab.kind ? "page" : undefined}
+        >
+          {tab.kind === "attention" ? `${tab.label} (${attentionCount})` : tab.label}
+        </a>
+      ))}
+    </nav>
+  );
+}
+
+/** The phone shell (`/m/…`): same session states as the desktop `App`, one column. */
+export function PhoneApp() {
+  const state = useSession();
+  const { attention } = useRoster();
+  const link = useLink();
+  const path = usePath();
+  const route = parsePhonePath(path);
+
+  useEffect(() => {
+    if (state.status === "unpaired" && route.kind !== "pair") {
+      navigate("/m/pair", { replace: true });
+    }
+    if (state.status === "ready" && route.kind === "pair") navigate("/m/", { replace: true });
+  }, [state.status, route.kind]);
+
+  useEffect(() => {
+    if (state.status === "ready") roster.start();
+    if (state.status === "unpaired") roster.stop();
+  }, [state.status]);
+
+  useEffect(() => watchLink({ socket: events }), []);
+
+  const open = attention.filter((a) => a.state === "open").length;
+  let content: ReactNode;
+  if (state.status === "loading") {
+    content = <p className="muted">Loading…</p>;
+  } else if (state.status === "unpaired") {
+    content =
+      route.kind === "pair" ? <PairPage formFactor="phone" home="/m/" defaultName="Phone" /> : null;
+  } else if (state.status === "signing-in") {
+    content = <p className="muted">Signing in as {state.deviceName}…</p>;
+  } else if (state.status === "failed") {
+    content = (
+      <>
+        <p className="error" role="alert">
+          {state.deviceName
+            ? `Signing in as ${state.deviceName} failed`
+            : "Loading this device failed"}{" "}
+          ({state.code}).
+        </p>
+        <button type="button" onClick={() => session.start()}>
+          Retry
+        </button>
+      </>
+    );
+  } else if (state.status === "offline") {
+    content = (
+      <>
+        <p className="error">The core is not reachable.</p>
+        <button type="button" onClick={() => session.start()}>
+          Retry
+        </button>
+      </>
+    );
+  } else if (route.kind === "sessions") {
+    content = <PhoneSessions />;
+  } else if (route.kind === "settings") {
+    content = <PhoneSettings />;
+  } else if (route.kind === "request") {
+    content = <PhoneRequestPage attentionId={route.attentionId} />;
+  } else if (route.kind === "session") {
+    content = (
+      <Suspense fallback={<p className="muted">Loading…</p>}>
+        <PhoneConversation key={route.sessionId} sessionId={route.sessionId} />
+      </Suspense>
+    );
+  } else {
+    content = <PhoneAttention />;
+  }
+
+  const ready = state.status === "ready";
+  const tab =
+    route.kind === "session" ? "sessions" : route.kind === "request" ? "attention" : route.kind;
+  return (
+    <div className="phone">
+      {ready && link.banner && (
+        <div className="banner phone-banner" role="status" data-link={link.live ? "live" : "down"}>
+          {link.banner}
+        </div>
+      )}
+      <main className="phone-main">{content}</main>
+      {ready && <PhoneTabs current={tab} attentionCount={open} />}
+    </div>
+  );
+}
