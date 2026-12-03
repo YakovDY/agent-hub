@@ -1,59 +1,43 @@
-# Pause status — work stopped 2026-12-03 01:45 (temporary)
+# Pause status — overnight run of 2026-12-03/04 (temporary)
 
-Temporary note: where the overnight run of 2026-12-02/03 stopped and how to resume. Delete this file once work resumes and the items below are picked up. The durable records stay in the ticket tree (`tickets.py status`), `docs/decisions.md` and `docs/backlog.md`.
+Temporary note: where the run stands and how to resume. Delete this file once its items are picked up. The durable records stay in the ticket tree (`tickets.py status`), `docs/decisions.md` and `docs/backlog.md`.
 
-The run ended before its 09:00 deadline because every remaining story waits on the user (plan approvals, manual acceptance, decisions). The overnight guard (`scripts/overnight/overnight.py`) was stopped at the end.
+Last updated 2026-12-03 23:50, run still going (deadline 2026-12-04 09:00).
 
 ## Where things are
 
-- Branch `epic-session-roster` holds everything merged; working tree clean (except the untracked `_bmad-output/pixel-office.zip` the user added). Nothing is pushed.
-- Tests on the last merged code (4.2 branch after merging the tip): build, typecheck, biome, `contract:check` clean; `npm test` 1318 pass (twice, no flakes); `npm run e2e` (E01+E02 gate) 25/25; gated vitest e2e 59 pass.
-- Spawned-core tests now claim ports through claim files in `<tmpdir>/agent-hub-test-ports/` (offsets 2–1349, ports 47802–49150); `AGENT_HUB_TEST_PORT_OFFSETS` is gone, plain `npm test` is enough, and parallel worktrees no longer collide.
-- Migrations on the tip: 0007-e02-hub-messages, 0008-e04-subagents, 0009-e04-watchdog. The 6.1 plan names `0008-e06-devices` — renumber to 0010 when 6.1 is built.
-- The user's machine: the hub is installed from an older build. Re-running `agent-hub install` is needed for 4.1's `SubagentStart`/`SubagentStop` hooks (and later 3.2's held hook) — the user does it (decision D1 below).
+- Branch `epic-session-roster` holds everything merged; nothing is pushed.
+- Merged this run: FB-7 research, FB-8, 3.2, 3.3, 3.4, 4.3 (with FB-9), 4.4, 6.1a, 6.2, 6.5, FB-13, flaky-test fixes.
+- Last full verification, on the tip before the 3.4 merge: `npm test` 1627 pass, `npm run e2e` 34/34 (E01, E02, E04), gated vitest e2e 83 pass. The 3.4 branch passed the same suites on its own (E01+E02 gate 25/25, gated e2e 88). The full run on the merged tip is in progress.
+- The user's hub runs the build of 2026-12-03 22:59 (core restarted 23:41, schema 11). Database copy from before the restart: `~/.agent-hub/hub.db.before-0011-20261203-2341`.
 
-## Done overnight
+## In progress
 
-| Item | Result |
+| Item | State |
 |---|---|
-| E02 2.5 Steer PhpStorm sessions through the plugin | built, reviewed, merged |
-| E02 2.7 Answer origin + E02 gate | built, reviewed, merged; gate 25/25; **manual acceptance (criterion 6) open** — checklist and empty sign-off table in its plan |
-| E04 planning | refined, spike `spikes/e04-probe/`, arch-epic AD-61…AD-70, stories 4.1–4.4, merged |
-| E04 4.1 Subagent tree | built, reviewed, merged |
-| E04 4.2 Silent subagents flagged | built, two review passes (all findings fixed; AD-64 amended 2026-12-03), merged |
-| E06 planning | refined, spike `spikes/e06-probe/`, arch-epic AD-71…AD-81 + architect review (1 high, 10 medium fixed), spine updated, stories 6.1–6.4, merged |
-| Test infrastructure | port-claim files, `host.test.ts` race fixed, merged |
-| Housekeeping | all merged worktrees and branches removed |
+| Full verification of the merged tip | running |
+| E06 6.3 Phone alerts without session content | not started; planning starts after the usage window resets (00:50), then stops for the user's plan approval |
+| E03 3.6 Waits are measured and the E03 gate passes | not started; build starts after the reset, manual acceptance is the user's |
 
-## Plans waiting for the user's approval (not merged; each in its own worktree)
+## Waiting on the user
 
-| Story | Branch / worktree | Plan's questions (recommendation) |
-|---|---|---|
-| E03 3.2 Held `PermissionRequest` hook | `epic-attention-and-approvals-s2`, `.claude/worktrees/agent-a95b76e70bf83a272` | D1 who re-runs `agent-hub install` (the user); D2 if the terminal probe fails: hold only PhpStorm/background sessions (a) |
-| E04 4.3 Ask a silent subagent's session | `epic-subagent-watchdog-s3`, `.claude/worktrees/agent-aa4674f1770a73add` | automatic ask off by default + manual button (OQ-E04-1); approve the ask text; 6 min / 20 per day when on |
-| E06 6.1 Open the hub through the tunnel | `epic-remote-interfaces-and-mobile-app-s1`, `.claude/worktrees/agent-a7d2fff3677b2d523` | split into 6.1a/6.1b (yes); `trustForwardedHost` on by default (yes); `set-origin` needs a core restart (yes) |
-
-Each plan has a "For the user's approval" section at its top. After approval: run `bmad-build-auto` on the ticket inside that worktree (it continues at implement), merge the current tip into the branch first.
-
-## Waiting on the user (other)
-
-1. Manual acceptance of E02 story 2.7 (8 items in its plan).
-2. E04 decisions: OQ-4 thresholds (keep 6/9/60 min for a week); confirm the watchdog watches subagents only; accept OQ-E04-2 (tools working outside the Mac's process tree get flagged, "Not stuck" clears).
-3. E06 decisions OQ-E06-1…5: neutral machine name and keep the random tailnet name; Tailscale Standalone app on the Mac; Web Push on the Mac too (built, off until enabled); Funnel off via ACL; stay with Tailscale rather than WireGuard. Tailscale install is needed only before story 6.4 (earlier after 6.1 settles the `Host` header question).
-4. Still open from before: may `AGENTS.md` say that a session continued from history starts in its recorded working directory, not always at the project root?
-5. Backlog FB-1…FB-5 (`docs/backlog.md`): build only after the user says to continue. Possible new items from the reviewed `pixel-office.zip` (menu-bar status icon, author→reviewer pairing, tool→activity mapping for E05) were offered to the user, not yet recorded.
+1. `node packages/cli/dist/main.js install`: `doctor` reports 2 FAIL, the installed `PermissionRequest` hook still has the old 30 s timeout instead of 24 h.
+2. 4.4 manual acceptance: 8 items in its plan, including a one-hour run with `watchdogAutoAsk`.
+3. 4.3: accept the three deviations in its plan (mainly: a parent counts as idle when its turn has ended); visual check of FB-9.
+4. FB-7: manual PhpStorm check (`cd spikes/fb7-probe && ../e02-probe/clean-env.sh node holder-shim.mjs manual`) and two approvals: writing into `~/.claude-code-gui/cli-registry`, and using `release` for "Continue in hub" (reverses AD-42).
+5. 3.6: manual check of `answer_tool` against a real PhpStorm session with `pluginAnswerFallback` on (off by default, D1 b).
+6. 6.4: needs the Tailscale install; the on-phone checks of 6.2 are part of it.
 
 ## Known open technical items
 
-- Record a 2.1.334 conversation fixture (doctor's `conversation.sdk` warns on 2.1.334; the E02 gate accepts that warn).
 - `WatchdogDomain` in-memory maps are never pruned (deferred from 4.1).
-- An expired E03 hold ends a subagent's silence pause even if a terminal prompt is still open (4.2).
-- `registry.rescan()` does not wait for `capabilities`: a new plugin session shows `plugin_route_missing` until it answers (2.5).
-- Builder agents running `bmad-build-auto` were cut off after ~33 minutes twice; finishing work was handed to a fresh agent. Commit WIP after each step.
+- `doctor` warns that no conversation is recorded for the installed Claude Code version (`conversation.sdk`).
+- The E02 share step of `npm run e2e` failed once on the 6.2 branch and passed on rerun; cause not investigated.
+- `held-hook.e2e.test.ts` failed twice on the FB-13 branch and passes on the merged tip; load from parallel runs is the likely cause, not proven.
 
 ## How to resume
 
-1. `git switch epic-session-roster && git status`, `uv run _bmad/method/scripts/tickets.py --project-root . next` (ready: 3.2, 4.3, 6.1 — all at plan checkpoints).
-2. Get the user's approvals above; build each approved story in its worktree after merging the tip into it; merge back (union-resolve `docs/decisions.md`, renumber clashing migrations, then `npm ci`, build, typecheck, `npx biome check .`, `npm test`, `npm run e2e`, gated vitest e2e with `--no-file-parallelism`).
-3. Next unblocked after approvals: 3.3 (after 3.2), 6.2 (after 6.1), 4.4 (after 4.3; hitl), 3.4 (plan checkpoint), 6.3 (plan checkpoint), then the gates 3.6 and 6.4 (hitl).
+1. `git switch epic-session-roster && git status`, then `uv run _bmad/method/scripts/tickets.py --project-root . next`.
+2. Build each story in its own worktree from the tip and merge back with `--no-ff`; then build, typecheck, `npx biome check .`, `npm run contract:check`, `npm test`, `npm run e2e`, and the gated vitest e2e with `--no-file-parallelism`.
+3. After a merge, restart the user's core so it matches the rebuilt web client: `launchctl kickstart -k gui/$(id -u)/local.agent-hub.core`.
 4. Unattended runs: `python3 scripts/overnight/overnight.py start "YYYY-MM-DD HH:MM"` (see docs/environment.md).
