@@ -204,6 +204,10 @@ Decided technically, no answer needed: route requests offer no session-scope sug
 
 ## Implementation Notes
 
+- Built to the plan; D1 (b) applied (`pluginAnswerFallback` default `false`). `RegistryRoute.version` is the version named by the entry's `owner.argv1` path (the `capabilities` reply's own `version` field is separate and unused for the pin).
+- Gated harness timings (`sandbox/e2e/restart-attention-timings.json`, haiku, Claude Code 2.1.335): re-classified 11 ms after `/api/meta`; harness answer resolved `answered_elsewhere` 478 ms after it; a 20 s hold expired at 19996 ms and turned `channel none`; 0 leftover shims. Wake (criterion 7) kept `channel hook`, hub Allow ran the tool.
+- Reload: `listOpenAttention` + `reconcile(trigger, poll)` on `AttentionDomain`; a stored `hook` channel is shown as such until the step re-classifies it (so `attention.updated` is emitted in the new core's replay ring).
+
 ## Plan Change Log
 
 ## Review Triage Log

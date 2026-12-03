@@ -23,6 +23,7 @@
  */
 import {
   type Attention,
+  type AttentionChannel,
   type AttentionDetail,
   type AttentionSummary,
   ErrorCodes,
@@ -33,20 +34,23 @@ import {
 import type { PermissionClosedFrame, PermissionRequestFrame } from "@agent-hub/contract/host";
 import { ulid } from "ulid";
 import type { ChannelOutcome, Responder } from "../../actuators/approval-responder.ts";
+import type { PluginRoute } from "../../actuators/message-router.ts";
 import type { HeldHooks } from "../../adapters/hook-ingress/held.ts";
 import type { PermissionContent } from "../../adapters/hook-ingress/ingress.ts";
+import { answerToolVersionOk } from "../../adapters/swttch/control.ts";
 import type { EventBus } from "../../events/bus.ts";
 import type { Logger } from "../../log.ts";
+import type { ReconcilePoll } from "../../reconcile.ts";
 import {
   type AttentionResolution,
   type AttentionRow,
   getAttention,
   getAttentionByToolUse,
   insertAttention,
+  listOpenAttention,
   listRecentAttention,
   reopenAttention,
   resolveAttention,
-  sweepOpenAttention,
   updateOpenAttention,
 } from "../../store/attention.ts";
 import { inTransaction } from "../../store/commands.ts";
@@ -88,6 +92,15 @@ interface Live {
   openedMono: number;
   /** Monotonic time the held connection closed while the request was open (AD-53 rule 4). */
   closedMono: number | null;
+  /**
+   * Loaded from the store at boot and not yet settled by the reconcile's `attention` step
+   * (story 3.4): the poll rules and the liveness check leave it alone until then.
+   */
+  reloaded: boolean;
+  /** A route answer failed (not busy, not gone): the request stays `none` for good (AD-56). */
+  routeFailed: boolean;
+  /** The raw input is known (false for a row written before migration 0011). */
+  inputKnown: boolean;
 }
 
 /** A held `PermissionRequest` not yet opened: it waits up to `matchWaitMs` for its `PreToolUse`. */
@@ -156,6 +169,10 @@ export interface AttentionDomainOptions {
    * plan: only plugin-held and background sessions are held, terminal ones are released at once.
    */
   holdTerminal?: boolean;
+  /** The plugin control route of a plugin-held session, from the last registry signal. */
+  routeOf?: (sessionId: string) => PluginRoute | undefined;
+  /** `pluginAnswerFallback`: released PhpStorm prompts may use route `answer_tool` (AD-56). */
+  pluginAnswerFallback?: boolean;
 }
 
 function failure(
@@ -225,15 +242,80 @@ export class AttentionDomain {
   }
 
   /**
-   * Boot (before any host link): rows left open by a previous core run are `gone` by
-   * `reconcile`, their detail dropped (story 3.4 replaces this with re-classification).
+   * Boot (before any host link and the reconcile's first poll, story 3.4, AD-56): rows a
+   * previous core run left open come back into memory with their stored input, nothing is
+   * emitted and nothing is sent. The reconcile's `attention` step then settles them.
    */
   boot(): number {
-    const swept = inTransaction(this.options.db, () =>
-      sweepOpenAttention(this.options.db, this.now()),
-    );
-    if (swept > 0) this.options.log.info("attention_boot_swept", { count: swept });
-    return swept;
+    const rows = listOpenAttention(this.options.db);
+    const bootMono = this.monoNow();
+    for (const { row, detail, stored } of rows) {
+      const raw = stored?.suggestions ?? null;
+      const source: Live["source"] =
+        row.hostRequestId !== null
+          ? "host"
+          : row.inputSha256 !== null || row.promptId !== null
+            ? "hook"
+            : "poll";
+      this.live.set(row.id, {
+        row,
+        detail: detail ?? {
+          title: null,
+          description: null,
+          inputText: "",
+          cut: false,
+          questions: [],
+          suggestions: [],
+        },
+        input: stored?.input ?? {},
+        offered: sessionSuggestions(raw),
+        claim: null,
+        source,
+        holdId: null,
+        openedMono: Number.NEGATIVE_INFINITY,
+        closedMono: bootMono,
+        reloaded: true,
+        routeFailed: false,
+        inputKnown: stored !== null,
+      });
+    }
+    if (rows.length > 0) this.options.log.info("attention_boot_reloaded", { count: rows.length });
+    return rows.length;
+  }
+
+  /**
+   * The reconcile's `attention` step (story 3.4; runs after the hosts replayed `ready.pending`):
+   * settles the rows loaded at boot, then re-classifies every non-host request's channel (AD-56).
+   * A reloaded row whose session is not live is `gone`; with a good poll, one whose session no
+   * longer waits for it was `answered_elsewhere`; both by `reconcile`. It sends nothing (INV-6).
+   */
+  reconcile(_trigger: string, poll: ReconcilePoll): void {
+    for (const live of [...this.live.values()]) {
+      if (this.live.get(live.row.id) !== live) continue;
+      if (live.reloaded) {
+        live.reloaded = false;
+        const record = this.options.roster.entry(live.row.sessionId)?.record;
+        if (!record?.live || record.state === "asleep" || record.state === "ended") {
+          this.options.log.info("attention_session_gone", {
+            id: live.row.id,
+            known: record !== undefined,
+            live: record?.live ?? null,
+            state: record?.state ?? null,
+          });
+          this.resolveOrHold(live, { state: "gone", resolvedBy: "reconcile" });
+          continue;
+        }
+        if (
+          live.source !== "host" &&
+          poll === "ok" &&
+          (record.state !== "waiting" || !this.explains(live, record.waitingFor))
+        ) {
+          this.resolveOrHold(live, { state: "answered_elsewhere", resolvedBy: "reconcile" });
+          continue;
+        }
+      }
+      this.classify(live);
+    }
   }
 
   /** Open requests of a session (`Session.attentionCount`); a claimed one still counts. */
@@ -397,6 +479,9 @@ export class AttentionDomain {
         if (input.behavior !== "allow") {
           return failure(400, ErrorCodes.badRequest, "A suggestion goes only with allow.");
         }
+        if (live.row.channel === "route") {
+          return failure(400, ErrorCodes.badRequest, "A plugin-route answer takes no suggestion.");
+        }
         suggestion = live.offered.find((o) => o.suggestionId === input.suggestionId) ?? null;
         if (suggestion === null) {
           return failure(400, ErrorCodes.badRequest, "This request offers no such suggestion.");
@@ -431,6 +516,8 @@ export class AttentionDomain {
           channel: row.channel,
           hostRequestId: row.hostRequestId,
           holdId: live.holdId,
+          toolUseId: row.toolUseId,
+          pid: this.options.roster.entry(row.sessionId)?.record.pid ?? null,
           input:
             input.behavior === "allow" && live.row.kind === "question" && input.answers
               ? answeredInput(live.input, input.answers)
@@ -490,6 +577,12 @@ export class AttentionDomain {
         why: outcome.why,
         ms,
       });
+      if (row.channel === "route" && outcome.why !== "busy" && this.live.get(row.id) === live) {
+        // The route failed for any reason but "busy": the request now shows where to answer, and
+        // stays there (AD-56, `x-plugin-route-use`).
+        live.routeFailed = true;
+        this.setChannel(live, "none");
+      }
       return failure(502, ErrorCodes.channelFailed, "The session host did not take the answer.");
     } finally {
       release();
@@ -528,6 +621,12 @@ export class AttentionDomain {
       case "poll":
         this.noteMono(signal.endedAt.mono);
         this.pollSignal(signal);
+        break;
+      case "registry":
+        // A route may have appeared or gone for a released plugin request (AD-56).
+        for (const live of [...this.live.values()]) {
+          if (live.source !== "host" && live.holdId === null && !live.reloaded) this.classify(live);
+        }
         break;
       default:
         break;
@@ -613,13 +712,48 @@ export class AttentionDomain {
       if (live.holdId !== holdId) continue;
       live.holdId = null;
       live.closedMono = this.monoNow();
-      if (live.row.channel === "hook") this.setChannel(live, "none");
+      if (live.row.channel === "hook") this.classify(live, true);
       this.options.pollSoon?.();
       return;
     }
   }
 
-  private setChannel(live: Live, channel: "none"): void {
+  /**
+   * The channel of a non-host request by AD-56: `hook` while its connection is held, else
+   * `route` when the plugin's `answer_tool` may answer it, else `none` (`answerAt` names where).
+   * Publishes `attention.updated` when it changed. A request with an answer in flight is left
+   * alone unless `force`.
+   */
+  private classify(live: Live, force = false): void {
+    if (live.source === "host" || (live.claim && !force)) return;
+    const channel: AttentionChannel =
+      live.holdId !== null ? "hook" : this.routeEligible(live.row, live) ? "route" : "none";
+    if (channel !== live.row.channel) this.setChannel(live, channel);
+  }
+
+  /**
+   * Whether the plugin route may answer a released request: a plugin-held session whose route
+   * is `ok`, lists `answer_tool` and names Swttch 0.39.x; the call's `toolUseId` and input are
+   * known; `pluginAnswerFallback` is on; no route answer failed before. The adapter checks the
+   * same pins again at send time. Anything else fails closed.
+   */
+  private routeEligible(
+    row: Pick<AttentionRow, "sessionId" | "toolUseId">,
+    flags: Pick<Live, "routeFailed" | "inputKnown">,
+  ): boolean {
+    if (this.options.pluginAnswerFallback !== true) return false;
+    if (row.toolUseId === null || !flags.inputKnown || flags.routeFailed) return false;
+    const record = this.options.roster.entry(row.sessionId)?.record;
+    if (record?.holder !== "plugin") return false;
+    const route = this.options.routeOf?.(row.sessionId);
+    return (
+      route?.state === "ok" &&
+      route.actions.includes("answer_tool") &&
+      answerToolVersionOk(route.version ?? null)
+    );
+  }
+
+  private setChannel(live: Live, channel: AttentionChannel): void {
     const { db, log, bus } = this.options;
     live.row = { ...live.row, channel };
     try {
@@ -769,7 +903,7 @@ export class AttentionDomain {
   private liveness(): void {
     if (this.live.size === 0) return;
     for (const live of [...this.live.values()]) {
-      if (live.source === "host") continue;
+      if (live.source === "host" || live.reloaded) continue;
       const record = this.options.roster.entry(live.row.sessionId)?.record;
       if (record?.live && record.state !== "asleep" && record.state !== "ended") continue;
       this.options.log.info("attention_session_gone", {
@@ -789,7 +923,7 @@ export class AttentionDomain {
     const grace = this.options.hookGraceMs ?? 1000;
     const started = signal.startedAt.mono;
     for (const live of [...this.live.values()]) {
-      if (live.source === "host") continue;
+      if (live.source === "host" || live.reloaded) continue;
       const row = rows.get(live.row.sessionId);
       const mapped = row ? mapStatus(row.status, row.waitingFor) : null;
       if (!mapped) continue;
@@ -903,7 +1037,15 @@ export class AttentionDomain {
       promptId: key.promptId,
       inputSha256: key.sha,
       hostRequestId: null,
-      channel: pending.holdId === null ? "none" : "hook",
+      channel:
+        pending.holdId !== null
+          ? "hook"
+          : this.routeEligible(
+                { sessionId: pending.sessionId, toolUseId },
+                { routeFailed: false, inputKnown: true },
+              )
+            ? "route"
+            : "none",
       state: "open",
       openedAt: this.now(),
       resolvedAt: null,
@@ -985,6 +1127,8 @@ export class AttentionDomain {
     live.row = { ...live.row, toolUseId: candidate.toolUseId };
     log.info("attention_matched", { id: live.row.id, sessionId: live.row.sessionId });
     bus.publish(EventTypes.attentionUpdated, { attention: this.summary(live.row) });
+    // The call's id may make a released request answerable through the route (AD-56).
+    this.classify(live);
   }
 
   /** Where the user can still answer a request the hub cannot (AD-54), from the roster. */
@@ -1001,7 +1145,14 @@ export class AttentionDomain {
 
   private open(sessionId: string, frame: PermissionRequestFrame): void {
     const { log, roster } = this.options;
-    if (this.byHostRequest(sessionId, frame.requestId)) return;
+    const existing = this.byHostRequest(sessionId, frame.requestId);
+    if (existing) {
+      // A replay of a request reloaded at boot: the host's frame is the source of its input.
+      existing.input = frame.input;
+      existing.offered = sessionSuggestions(frame.suggestions);
+      existing.inputKnown = true;
+      return;
+    }
     const entry = roster.entry(sessionId);
     if (!entry) {
       log.warn("attention_skipped", { sessionId, requestId: frame.requestId, reason: "unknown" });
@@ -1058,6 +1209,7 @@ export class AttentionDomain {
   ): void {
     const { db, log } = this.options;
     const { sessionId } = row;
+    const stored = { input, suggestions: rawSuggestions === null ? null : [...rawSuggestions] };
     try {
       inTransaction(db, () => {
         // A row of the same tool call already resolved (the boot sweep, then the host's
@@ -1065,9 +1217,9 @@ export class AttentionDomain {
         const earlier = getAttentionByToolUse(db, sessionId, row.toolUseId);
         if (earlier) {
           row.id = earlier.id;
-          reopenAttention(db, row, detail);
+          reopenAttention(db, row, detail, stored);
         } else {
-          insertAttention(db, row, detail);
+          insertAttention(db, row, detail, stored);
         }
       });
     } catch (error) {
@@ -1077,7 +1229,17 @@ export class AttentionDomain {
         code: String((error as { code?: unknown }).code ?? "unknown"),
       });
     }
-    this.live.set(row.id, { row, detail, input, offered, claim: null, ...extra });
+    this.live.set(row.id, {
+      row,
+      detail,
+      input,
+      offered,
+      claim: null,
+      reloaded: false,
+      routeFailed: false,
+      inputKnown: true,
+      ...extra,
+    });
     log.info("attention_opened", {
       id: row.id,
       sessionId,

@@ -45,9 +45,17 @@ describe("config.json", () => {
       swttch: { enabled: true, registryDir: join(homedir(), ".claude-code-gui/cli-registry") },
       allowedHosts: [],
       artifactMaxBytes: 20971520,
+      pluginAnswerFallback: false,
     });
     expect(config.devMcpServers).toBeUndefined();
     expect(config.claudeBin.length).toBeGreaterThan(0);
+  });
+
+  it("reads pluginAnswerFallback (E03 story 4, default off)", () => {
+    expect(parseConfig({ pluginAnswerFallback: true }, 0).config.pluginAnswerFallback).toBe(true);
+    expect(failingKey(() => parseConfig({ pluginAnswerFallback: "on" }, 0))).toBe(
+      "pluginAnswerFallback",
+    );
   });
 
   it("adds the port offset to both ports", () => {

@@ -2,8 +2,9 @@
  * The Swttch plugin enhancer (AD-8, C6): the only reader of `swttch.registryDir` and the only
  * caller of the plugin's control route. E01 calls only its `capabilities` action; E02 story 5
  * adds `send_message` and `interrupt` through `send` (AD-40), each only while the backend's
- * last `capabilities` lists it. `answer_tool`, `release`, `start_session`, `activity` and
- * `await_turn_end` are never called.
+ * last `capabilities` lists it; story 3.4 adds `answer_tool`, which also needs the entry's path
+ * to name Swttch 0.39.x. `release`, `start_session`, `activity` and `await_turn_end` are never
+ * called.
  *
  * Each scan reads every `*.json` entry, keeps the valid ones whose `workingDir` is equal to or
  * under a registered root (the roster's membership rule) and whose CLI and owner PIDs are
@@ -43,6 +44,8 @@ import type { Logger } from "../../log.ts";
 import { isAlive as processIsAlive } from "../process-probe.ts";
 import { CAPABILITIES_TIMEOUT_MS, callCapabilities, type FetchFn } from "./capabilities.ts";
 import {
+  answerToolVersionOk,
+  backendVersionOf,
   CONTROL_TIMEOUT_MS,
   type ControlRequest,
   type ControlResult,
@@ -134,6 +137,8 @@ interface Backend {
   token: string;
   /** `sessionId` of one of its admitted entries (the request body's). */
   sessionId: string;
+  /** The version its entry's `owner.argv1` path names (`answer_tool` pin); memory only. */
+  pathVersion: string | null;
   status: "pending" | "ok" | "failed";
   /** The `capabilities` call in flight, or null. */
   check: Promise<void> | null;
@@ -315,7 +320,13 @@ export class SwttchRegistry {
 
     const current = new Map<
       string,
-      { ownerPid: number; port: number; token: string; sessionId: string }
+      {
+        ownerPid: number;
+        port: number;
+        token: string;
+        sessionId: string;
+        pathVersion: string | null;
+      }
     >();
     for (const entry of admitted) {
       if (!entry.control) {
@@ -330,6 +341,7 @@ export class SwttchRegistry {
           port: entry.control.port,
           token: entry.control.token,
           sessionId: entry.sessionId,
+          pathVersion: backendVersionOf(entry.owner.argv1),
         });
       }
     }
@@ -353,6 +365,7 @@ export class SwttchRegistry {
         void this.callBackend(key, backend);
       } else {
         backend.sessionId = target.sessionId;
+        backend.pathVersion = target.pathVersion;
         if (
           backend.status === "failed" &&
           backend.check === null &&
@@ -447,7 +460,12 @@ export class SwttchRegistry {
       result = { ok: false, kind: "missing" };
     } else if (backend.status === "failed") {
       result = { ok: false, kind: "failing" };
-    } else if (backend.status !== "ok" || !backend.actions.includes(request.action)) {
+    } else if (
+      backend.status !== "ok" ||
+      !backend.actions.includes(request.action) ||
+      // `answer_tool` is called only on the pinned Swttch series (OQ-E03-1).
+      (request.action === "answer_tool" && !answerToolVersionOk(backend.pathVersion))
+    ) {
       result = { ok: false, kind: "missing" };
     } else {
       result = await callControl(
@@ -492,6 +510,7 @@ export class SwttchRegistry {
         sessionId: entry.sessionId,
         state,
         actions: state === "ok" && backend ? [...backend.actions] : [],
+        version: backend?.pathVersion ?? null,
       };
     });
   }
