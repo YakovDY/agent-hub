@@ -4,8 +4,14 @@
  */
 import { EventTypes, WatchdogLogEntry } from "@agent-hub/contract";
 import { afterEach, describe, expect, it } from "vitest";
-import { type AskHarness, createAskHarness } from "../../../test/support/ask-harness.ts";
+import {
+  ASK_SCALED,
+  type AskHarness,
+  createAskHarness,
+  NoFiles,
+} from "../../../test/support/ask-harness.ts";
 import { loadEpisodes } from "../../store/watchdog-events.ts";
+import { DEFAULT_WATCHDOG_CONFIG, WatchdogDomain } from "./domain.ts";
 
 describe("watchdog false alarms (story 4.4)", () => {
   let h: AskHarness;
@@ -153,5 +159,34 @@ describe("watchdog false alarms (story 4.4)", () => {
     expect([...loadEpisodes(h.api.db).values()]).toMatchObject([{ episodeId, falseAlarm: true }]);
     h.api.watchdog.markFalseAlarm(h.sessionId, "a1", episodeId, false);
     expect([...loadEpisodes(h.api.db).values()]).toMatchObject([{ episodeId, falseAlarm: false }]);
+  });
+  it("req 1: a domain rebuilt on the same store shows episode.falseAlarm in its summary", async () => {
+    const episodeId = await flagged();
+    h.api.watchdog.markFalseAlarm(h.sessionId, "a1", episodeId, true);
+    const rebooted = new WatchdogDomain({
+      db: h.api.db,
+      bus: h.api.bus,
+      log: h.api.log,
+      roster: h.api.roster,
+      files: new NoFiles(),
+      config: { ...DEFAULT_WATCHDOG_CONFIG, ...ASK_SCALED },
+    });
+    rebooted.boot();
+    const summary = rebooted.summaries(Date.now()).find((s) => s.agentId === "a1");
+    expect(summary?.episode).toMatchObject({ episodeId, falseAlarm: true });
+    rebooted.stop();
+  });
+
+  it("a store read error answers 500 internal, not episode_not_flagged", async () => {
+    const first = await flagged();
+    h.agentHook("PostToolUse", "a1", { tool_name: "Bash", tool_use_id: "t1" });
+    h.agentTool("a1", "t2");
+    h.tick(30_000);
+    h.api.db.exec("DROP TABLE watchdog_events");
+    expect(h.api.watchdog.markFalseAlarm(h.sessionId, "a1", first, true)).toEqual({
+      ok: false,
+      status: 500,
+      code: "internal",
+    });
   });
 });

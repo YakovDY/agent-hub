@@ -38,7 +38,11 @@ export function registerWatchdogCommands(app: FastifyInstance, ctx: ApiContext):
         });
       }
       const message =
-        result.status === 404 ? "Unknown subagent." : "That episode was never flagged.";
+        result.status === 404
+          ? "Unknown subagent."
+          : result.status === 409
+            ? "That episode was never flagged."
+            : "The watchdog could not read its log.";
       return rejected(body.commandId, result.status, result.code, message);
     },
   });
