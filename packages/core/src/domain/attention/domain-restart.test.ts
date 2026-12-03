@@ -434,6 +434,48 @@ describe("re-classification (AD-56)", () => {
     if (!eligible) expect(summary?.answerAt).toBe("phpstorm"); // origin stays plugin
   });
 
+  it("no known toolUseId: channel none, answerAt phpstorm, an answer is 422 and nothing is sent", async () => {
+    const run = instance();
+    // A PermissionRequest with no matching PreToolUse, its connection lost at once.
+    const created = run.held.create(() => run.domain.connectionClosed(created.id));
+    run.domain.holdPermission(
+      hook("PermissionRequest", { tool_name: "Bash", prompt_id: "p1" }),
+      content(),
+      created.id,
+    );
+    run.domain.connectionClosed(created.id);
+    const [open] = run.domain.openSummaries();
+    expect(open).toMatchObject({ toolUseId: null, channel: "none", answerAt: "phpstorm" });
+    expect(failed(await run.domain.answer(allow(open?.id ?? "")))).toEqual({
+      status: 422,
+      code: ErrorCodes.notAnswerable,
+    });
+    expect(responder.calls).toEqual([]);
+  });
+
+  it("a holder change on a poll signal drops a released route request to none; an answer re-checks", async () => {
+    const run = instance();
+    const id = openHooked(run);
+    closeHold(run);
+    expect(run.domain.get(id)?.summary.channel).toBe("route");
+    rec.holder = "none";
+    run.domain.signal(pollSignal("waiting", "permission prompt"));
+    expect(run.domain.get(id)?.summary).toMatchObject({ state: "open", channel: "none" });
+    expect(types(run, "attention.updated").at(-1)).toMatchObject({ id, channel: "none" });
+
+    // Back to a route, then the holder changes with no signal in between: the answer re-checks.
+    rec.holder = "plugin";
+    run.domain.signal(pollSignal("waiting", "permission prompt"));
+    expect(run.domain.get(id)?.summary.channel).toBe("route");
+    rec.holder = "none";
+    expect(failed(await run.domain.answer(allow(id)))).toEqual({
+      status: 422,
+      code: ErrorCodes.notAnswerable,
+    });
+    expect(run.domain.get(id)?.summary.channel).toBe("none");
+    expect(responder.calls).toEqual([]);
+  });
+
   it("wake keeps a held hook on channel hook and answerable", () => {
     const run = instance();
     const id = openHooked(run);

@@ -105,6 +105,7 @@ describe.skipIf(!ENABLED)(
     afterAll(async () => {
       for (const stream of streams) stream.close();
       await Promise.all(sessions.map((s) => s.close(3000)));
+      // Count first, clean up, then fail: a leak must not be hidden by the cleanup.
       leftoverShims = core ? anyShims(core.home).length : 0;
       killAll(anyShims(core?.home ?? "/nonexistent"));
       await core?.dispose();
@@ -113,6 +114,7 @@ describe.skipIf(!ENABLED)(
         join(E2E_ROOT, "restart-attention-timings.json"),
         `${JSON.stringify({ timings, leftoverShims }, null, 2)}\n`,
       );
+      expect(leftoverShims).toBe(0);
     });
 
     it("criteria 1, 2, 8: kill -9 mid-hold leaves the prompt pending; the restart keeps it open on channel none and the harness answer resolves it elsewhere", async () => {
@@ -183,6 +185,7 @@ describe.skipIf(!ENABLED)(
       expect(session.sent).toHaveLength(1);
       expect(session.prompts).toHaveLength(1);
       expect(session.cancels).toEqual([]);
+      await until("the held shim gone", CLEANUP_MS, () => heldShims(core.home).length === 0);
       await session.close();
     });
 

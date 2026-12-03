@@ -386,7 +386,7 @@ describe("released plugin prompt answered through answer_tool", { timeout: 30_00
     const result = await answer(ctx, { attentionId: opened.id, behavior: "allow" });
     expect(rejection(result)).toMatchObject({ status: 409, code: ErrorCodes.alreadyResolved });
     expect(ctx.fs.readDirs).toBeGreaterThan(scans);
-    expect(current(ctx, opened.id)).toMatchObject({ state: "gone" });
+    expect(current(ctx, opened.id)).toMatchObject({ state: "gone", resolvedBy: "elsewhere" });
   });
 
   it("route 409 (busy): 502 channel_failed and the request stays open on the route", async () => {

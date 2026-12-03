@@ -57,9 +57,9 @@ import type { Db } from "../../store/db.ts";
 import { mapStatus, type Roster } from "../roster.ts";
 import type { HookSignal, HostSignal, PollSignal, Signal } from "../signals.ts";
 import { inputText } from "./input-text.ts";
-import { answerToolVersionOk } from "./route-pin.ts";
 import { type CallKey, type Candidate, Candidates, sameCall } from "./matching.ts";
 import { answeredInput, checkAnswers, parseQuestions } from "./questions.ts";
+import { answerToolVersionOk } from "./route-pin.ts";
 import { type OfferedSuggestion, sessionSuggestions } from "./suggestions.ts";
 
 /** `state=recent` lists requests resolved in the last this many ms (`attentionRecentHours`). */
@@ -487,6 +487,13 @@ export class AttentionDomain {
           return failure(400, ErrorCodes.badRequest, "This request offers no such suggestion.");
         }
       }
+      if (live.row.channel === "route" && !this.routeEligible(live.row, live)) {
+        // The pins no longer hold: show where to answer instead of calling the route.
+        this.classify(live);
+        return failure(422, ErrorCodes.notAnswerable, "The hub cannot answer this request.", {
+          answerAt: this.answerAt(live.row),
+        });
+      }
       return this.claimAndSend(live, input, suggestion);
     }
   }
@@ -558,7 +565,13 @@ export class AttentionDomain {
         const summary = this.resolve(live, {
           state: held?.state ?? "gone",
           resolvedAt: this.now(),
-          resolvedBy: held?.resolvedBy ?? "session_end",
+          // A route 404 means the plugin no longer holds the call (answered or cancelled there):
+          // the session usually lives, so it is not a session end.
+          resolvedBy:
+            held?.resolvedBy ??
+            (outcome.kind === "gone" && outcome.code === "not_holding"
+              ? "elsewhere"
+              : "session_end"),
           decision: null,
           deviceId: null,
         });
@@ -622,16 +635,15 @@ export class AttentionDomain {
         this.noteMono(signal.endedAt.mono);
         this.pollSignal(signal);
         break;
-      case "registry":
-        // A route may have appeared or gone for a released plugin request (AD-56).
-        for (const live of [...this.live.values()]) {
-          if (live.source !== "host" && live.holdId === null && !live.reloaded) this.classify(live);
-        }
-        break;
       default:
         break;
     }
     this.liveness();
+    // The holder or the route may have changed for a released request (AD-56): every signal
+    // kind can move either, so released rows are re-classified after each one.
+    for (const live of [...this.live.values()]) {
+      if (live.source !== "host" && live.holdId === null && !live.reloaded) this.classify(live);
+    }
   }
 
   /**
@@ -1212,8 +1224,8 @@ export class AttentionDomain {
     const stored = { input, suggestions: rawSuggestions === null ? null : [...rawSuggestions] };
     try {
       inTransaction(db, () => {
-        // A row of the same tool call already resolved (the boot sweep, then the host's
-        // `ready.pending`) opens again under its own id.
+        // A row of the same tool call already resolved (a reconcile, a session end or an
+        // earlier answer, then the host's `ready.pending`) opens again under its own id.
         const earlier = getAttentionByToolUse(db, sessionId, row.toolUseId);
         if (earlier) {
           row.id = earlier.id;

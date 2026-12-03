@@ -85,7 +85,6 @@ export function backendVersionOf(argv1: string | undefined): string | null {
   return match?.[1] ?? null;
 }
 
-
 function isTimeout(error: unknown): boolean {
   const name = (error as { name?: unknown } | null)?.name;
   return name === "TimeoutError" || name === "AbortError";
