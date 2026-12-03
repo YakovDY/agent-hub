@@ -115,6 +115,26 @@ describe("sessions.removeAsleep", () => {
     expect(events).toEqual([]);
   });
 
+  it("a failed write restores every flag and sends no event", async () => {
+    seed();
+    api.db.exec(
+      `CREATE TRIGGER fail_update BEFORE UPDATE ON sessions WHEN NEW.session_id = 'e1'
+       BEGIN SELECT RAISE(ABORT, 'write failed'); END;`,
+    );
+    events.length = 0;
+    const response = await removeAsleep(projectId);
+    expect(response.status).toBe(500);
+    expect(events).toEqual([]);
+    api.db.exec("DROP TRIGGER fail_update");
+    expect((await snapshotIds()).sort()).toEqual(["a1", "a2", "e1", "live"]);
+    const flagged = api.db
+      .prepare("SELECT COUNT(*) AS n FROM sessions WHERE removed_at IS NOT NULL")
+      .get() as { n: number };
+    expect(flagged.n).toBe(1);
+    const retry = await removeAsleep(projectId);
+    expect(SessionsRemoveAsleepAccepted.parse(retry.body).result).toEqual({ removed: 4 });
+  });
+
   it("rejects an unknown project", async () => {
     const response = await removeAsleep("prj_missing");
     expect(response.status).toBe(404);

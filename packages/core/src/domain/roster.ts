@@ -62,7 +62,6 @@ const TURN_ERROR = SessionAlert.turnError;
 
 /** `endReason` values that make a gone session `ended` rather than `asleep`. */
 const ENDED_REASONS: ReadonlySet<EndReason> = new Set(["clear", "logout", "prompt_input_exit"]);
-/** States a session may be removed in (AD-26); R1 clears `removed` on leaving them for work. */
 /** One session flagged by `removeAsleep`. */
 export interface RemoveAsleepEntry {
   record: SessionRecord;
@@ -70,6 +69,7 @@ export interface RemoveAsleepEntry {
   visible: boolean;
 }
 
+/** States a session may be removed in (AD-26); R1 clears `removed` on leaving them for work. */
 const RESTING_STATES: ReadonlySet<SessionState> = new Set(["idle", "asleep", "ended"]);
 const WORKING_STATES: ReadonlySet<SessionState> = new Set(["working", "waiting"]);
 /** `historyDays` default (arch-epic Config), as ms. */
