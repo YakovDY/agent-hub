@@ -1,6 +1,6 @@
 import type { Device, Session, SubagentSummary } from "@agent-hub/contract";
-import type { CSSProperties } from "react";
-import { removeSession } from "../api/sessions.ts";
+import { type CSSProperties, useState } from "react";
+import { removeAsleepSessions, removeSession } from "../api/sessions.ts";
 import { askSubagentStatus } from "../api/subagents.ts";
 import { useRoster } from "../app-state.ts";
 import { session as authSession } from "../auth/session.ts";
@@ -31,6 +31,62 @@ export function AttentionLink({ count }: { count: number }) {
 /** `sessions.remove` with this device's token; the row leaves on the core's event. */
 function removeFromSidebar(target: Session): Promise<void> {
   return authSession.authed((token) => removeSession(token, target.sessionId));
+}
+
+/** Whether a sidebar group holds a session "Remove all asleep" would hide. */
+export function hasAsleep(sessions: Session[]): boolean {
+  return sessions.some((s) => !s.live && (s.state === "asleep" || s.state === "ended"));
+}
+
+/**
+ * "Remove all asleep" for one project: asks first, then sends `sessions.removeAsleep`.
+ * Resolves false when the user cancelled (nothing sent). The rows leave on the core's events.
+ */
+export async function removeAllAsleep(
+  projectName: string,
+  projectId: string,
+  confirm: (message: string) => boolean,
+  send: (projectId: string) => Promise<unknown>,
+): Promise<boolean> {
+  const message = `Remove all asleep sessions of ${projectName} from the sidebar? Live sessions are not touched, and a removed session returns when it is resumed.`;
+  if (!confirm(message)) return false;
+  await send(projectId);
+  return true;
+}
+
+function RemoveAsleepButton({
+  projectId,
+  projectName,
+}: {
+  projectId: string;
+  projectName: string;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const onClick = () => {
+    setError(null);
+    setBusy(true);
+    removeAllAsleep(
+      projectName,
+      projectId,
+      (message) => window.confirm(message),
+      (id) => authSession.authed((token) => removeAsleepSessions(token, id)),
+    )
+      .catch(() => setError("Could not remove the asleep sessions. Try again."))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <>
+      <button type="button" className="small" disabled={busy} onClick={onClick}>
+        Remove all asleep
+      </button>
+      {error !== null && (
+        <span className="small" role="alert">
+          {error}
+        </span>
+      )}
+    </>
+  );
 }
 
 /** `subagents.askStatus` with this device's token (the manual ask of a silent subagent). */
@@ -101,6 +157,9 @@ export function HomePage({
                 >
                   Launch
                 </a>
+                {hasAsleep(own) && (
+                  <RemoveAsleepButton projectId={project.projectId} projectName={project.name} />
+                )}
                 <span className="count" title={`${own.length} sessions`}>
                   {own.length}
                 </span>

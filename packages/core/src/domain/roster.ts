@@ -63,6 +63,13 @@ const TURN_ERROR = SessionAlert.turnError;
 /** `endReason` values that make a gone session `ended` rather than `asleep`. */
 const ENDED_REASONS: ReadonlySet<EndReason> = new Set(["clear", "logout", "prompt_input_exit"]);
 /** States a session may be removed in (AD-26); R1 clears `removed` on leaving them for work. */
+/** One session flagged by `removeAsleep`. */
+export interface RemoveAsleepEntry {
+  record: SessionRecord;
+  previousRemovedAt: number | null;
+  visible: boolean;
+}
+
 const RESTING_STATES: ReadonlySet<SessionState> = new Set(["idle", "asleep", "ended"]);
 const WORKING_STATES: ReadonlySet<SessionState> = new Set(["working", "waiting"]);
 /** `historyDays` default (arch-epic Config), as ms. */
@@ -618,6 +625,28 @@ export class Roster {
       record.updatedAt = now;
     }
     return { record: { ...record }, wasInRoster, previousRemovedAt };
+  }
+
+  /**
+   * `sessions.removeAsleep` (FB-13): flags every not-live asleep/ended session of the project
+   * as removed (in or out of the roster window). Returns only the newly flagged records;
+   * `visible` says whether clients could still hold the row (in the roster at `now` or at the
+   * last sweep), so `session.removed` goes out for those.
+   */
+  removeAsleep(projectId: string, now: number): RemoveAsleepEntry[] {
+    const flagged: RemoveAsleepEntry[] = [];
+    for (const { record } of this.entries.values()) {
+      if (record.projectId !== projectId || record.live) continue;
+      if (record.state !== "asleep" && record.state !== "ended") continue;
+      if (record.removedAt !== null) continue;
+      const visible =
+        this.inRoster(record, now) ||
+        (this.lastSweepWall !== null && this.inRoster(record, this.lastSweepWall));
+      record.removedAt = now;
+      record.updatedAt = now;
+      flagged.push({ record: { ...record }, previousRemovedAt: null, visible });
+    }
+    return flagged;
   }
 
   /** Undoes `remove` when its write-through failed (memory stays equal to the store). */
