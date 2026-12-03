@@ -42,6 +42,8 @@ export interface PermissionPrompt {
   suggestions: unknown[];
   /** The asking subagent's `agent_id`; null for the main agent. */
   agentId: string | null;
+  /** The top-level key names of the raw `can_use_tool` request (names only; E03 doctor fixture). */
+  requestKeys: string[];
   /** `Date.now()` when the request arrived. */
   at: number;
 }
@@ -252,6 +254,7 @@ export class HarnessSession {
         ? (request.permission_suggestions as unknown[])
         : [],
       agentId: typeof request.agent_id === "string" ? request.agent_id : null,
+      requestKeys: Object.keys(request).sort(),
       at: Date.now(),
     };
     this.prompts.push(prompt);
