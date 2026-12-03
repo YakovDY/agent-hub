@@ -58,6 +58,8 @@ export const ErrorCodes = {
   remoteOriginUnset: "remote_origin_unset",
   // E04 story 3 additions (watchdog.ts).
   askNotPossible: "ask_not_possible",
+  // E04 story 4 additions (watchdog.ts).
+  episodeNotFlagged: "episode_not_flagged",
 } as const;
 export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];
 

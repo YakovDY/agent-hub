@@ -8,6 +8,7 @@ import { SessionRow } from "./SessionRow.tsx";
 import {
   askFailureText,
   askReasonText,
+  markFailureText,
   SubagentTree,
   subagentActivityText,
   subagentCountText,
@@ -332,6 +333,72 @@ describe("status ask on the subagent row (E04 story 3)", () => {
       "Not sent: the core refused this (channel_busy).",
     );
     expect(askFailureText(new NetworkError("down"))).toBe("Not sent: the core is not reachable.");
+  });
+});
+
+describe("Not stuck (story 4.4, req 1)", () => {
+  const silentSince = "2026-12-02T09:55:00.000Z";
+  const episode = (extra: Partial<NonNullable<SubagentSummary["episode"]>> = {}) => ({
+    episodeId: "epi_01J9Z3K5V7X8Y9Z0A1B2C3D4E1",
+    silentSince,
+    askedAt: null,
+    askSkipped: null,
+    flaggedAt: "2026-12-02T10:00:00.000Z",
+    flagReason: "tool_no_cpu" as const,
+    falseAlarm: false,
+    endedAt: null,
+    outcome: "flagged" as const,
+    ...extra,
+  });
+  const flagged = (extra: Partial<SubagentSummary> = {}) =>
+    sub("a1", { state: "flagged_stuck", silentSince, episode: episode(), ...extra });
+  const html = (subagent: SubagentSummary, withHandler = true) =>
+    renderToStaticMarkup(
+      <SubagentTree
+        sessionId="s1"
+        now={NOW}
+        subagents={[subagent]}
+        {...(withHandler ? { onMarkFalseAlarm: async () => {} } : {})}
+      />,
+    );
+
+  it("shows a Not stuck button on a flagged episode", () => {
+    expect(html(flagged())).toContain(">Not stuck</button>");
+    expect(html(flagged())).not.toContain("Marked not stuck");
+  });
+
+  it("shows Marked not stuck with Undo when the core says it is marked", () => {
+    const out = html(flagged({ episode: episode({ falseAlarm: true }) }));
+    expect(out).toContain("Marked not stuck");
+    expect(out).toContain(">Undo</button>");
+    expect(out).not.toContain(">Not stuck</button>");
+  });
+
+  it("shows it on a recovered row whose episode was flagged, never on an unflagged one", () => {
+    expect(html(sub("a1", { episode: episode({ outcome: "recovered" }) }))).toContain(
+      ">Not stuck</button>",
+    );
+    const quiet = sub("a1", {
+      state: "silent",
+      silentSince,
+      episode: episode({ flaggedAt: null, flagReason: null, outcome: null }),
+    });
+    expect(html(quiet)).not.toContain("Not stuck");
+    expect(html(sub("a1"))).not.toContain("Not stuck");
+    // Without a handler (a page with no token) there is no button.
+    expect(html(flagged(), false)).not.toContain("Not stuck");
+  });
+
+  it("names a refusal with the core's code", () => {
+    expect(markFailureText(new ApiError(409, "episode_not_flagged", "no"))).toBe(
+      "Not marked: this episode was never flagged (episode_not_flagged).",
+    );
+    expect(markFailureText(new ApiError(404, "subagent_not_found", "no"))).toBe(
+      "Not marked: the core refused this (subagent_not_found).",
+    );
+    expect(markFailureText(new NetworkError("down"))).toBe(
+      "Not marked: the core is not reachable.",
+    );
   });
 });
 

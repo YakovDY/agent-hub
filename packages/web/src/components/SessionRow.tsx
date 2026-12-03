@@ -121,6 +121,7 @@ export function SessionRow({
   selected = false,
   subagents = [],
   onAskStatus,
+  onMarkFalseAlarm,
 }: {
   session: Session;
   color: string;
@@ -132,6 +133,8 @@ export function SessionRow({
   subagents?: readonly SubagentSummary[];
   /** "Ask for status" of a silent or flagged subagent (E04 AD-66). */
   onAskStatus?: (subagent: SubagentSummary) => Promise<void>;
+  /** "Not stuck" of a flagged subagent and its undo (E04 AD-67). */
+  onMarkFalseAlarm?: (subagent: SubagentSummary, falseAlarm: boolean) => Promise<void>;
 }) {
   const { activity } = session;
   const kind = activity.kind.replace("_", " ");
@@ -256,6 +259,7 @@ export function SessionRow({
         subagents={subagents}
         now={now}
         {...(onAskStatus ? { onAsk: onAskStatus } : {})}
+        {...(onMarkFalseAlarm ? { onMarkFalseAlarm } : {})}
       />
     </li>
   );

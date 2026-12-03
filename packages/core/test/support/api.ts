@@ -214,6 +214,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     files: options.subagentFiles ?? createSubagentFiles(),
     silence: metrics.silence,
     asks: metrics.asks,
+    falseAlarms: metrics.falseAlarms,
     send:
       options.watchdogSend ??
       ((sessionId, text) =>

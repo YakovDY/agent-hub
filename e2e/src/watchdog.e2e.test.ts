@@ -34,11 +34,16 @@ import { type DevCore, startDevCore } from "./support/dev-core.ts";
 import { hookSettings } from "./support/hook-settings.ts";
 import { HubClient } from "./support/hub-client.ts";
 import { claudeBin, e2eDir } from "./support/paths.ts";
+import {
+  FLAG_BAND_MS,
+  SCALED_WATCHDOG,
+  SCENARIO_A_PROMPT,
+  SCENARIO_B_PROMPT,
+  SCENARIO_C_PROMPT,
+} from "./support/watchdog-scenarios.ts";
 
 const ENABLED = process.env.AGENT_HUB_E2E === "1";
 const TURN_MS = 240_000;
-/** The flag comes at most this long after the subagent's last sign of life (flag 30 s + a tick). */
-const FLAG_BAND_MS = 40_000;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -51,12 +56,7 @@ describe.skipIf(!ENABLED)("subagent watchdog (harness, real claude)", { timeout:
   let session: HarnessSession | undefined;
 
   beforeAll(async () => {
-    core = await startDevCore({
-      watchdogSilentMs: 15_000,
-      watchdogAskMs: 20_000,
-      watchdogFlagMs: 30_000,
-      watchdogLongRunningMs: 40_000,
-    });
+    core = await startDevCore({ ...SCALED_WATCHDOG });
     client = await HubClient.pair(core.baseUrl, core.adminSock);
   });
   afterAll(async () => {
@@ -108,14 +108,7 @@ describe.skipIf(!ENABLED)("subagent watchdog (harness, real claude)", { timeout:
 
   it("A: a silent tool wait is silent at 15 s and flagged_stuck within 40 s of its last sign, then finishes", async () => {
     const dir = e2eDir("watchdog-a");
-    const started = await run(
-      dir,
-      "watchdog-a",
-      "Use the Agent tool exactly once, with subagent_type general-purpose, in the foreground, " +
-        "to run this Bash command and nothing else (it waits without CPU; Claude Code turns a bare " +
-        "`sleep` into a background task, so the wait is a python call): " +
-        '`python3 -c "import time; time.sleep(60)"`. Then reply with the word: done.',
-    );
+    const started = await run(dir, "watchdog-a", SCENARIO_A_PROMPT);
     const observed = await watch(started.sessionId);
     const seen = observed.map((o) => o.sub);
     const silent = seen.find((s) => s.state === "silent");
@@ -138,14 +131,7 @@ describe.skipIf(!ENABLED)("subagent watchdog (harness, real claude)", { timeout:
 
   it("B: a CPU-busy tool is never silent, cpuActive is true, longRunning from 40 s, no flag", async () => {
     const dir = e2eDir("watchdog-b");
-    const started = await run(
-      dir,
-      "watchdog-b",
-      "Use the Agent tool exactly once, with subagent_type general-purpose, in the foreground, " +
-        "to run this Bash command and nothing else: " +
-        "`python3 -c \"import time; e=time.time()+60; exec('while time.time()<e: pass')\"`. " +
-        "Then reply with the word: done.",
-    );
+    const started = await run(dir, "watchdog-b", SCENARIO_B_PROMPT);
     const observed = await watch(started.sessionId);
     const seen = observed.map((o) => o.sub);
     expect(seen.some((s) => s.state === "silent" || s.state === "flagged_stuck")).toBe(false);
@@ -168,12 +154,6 @@ describe.skipIf(!ENABLED)(
     let client: HubClient;
     let sessionId = "";
     let projectId = "";
-    /** Three separate Bash calls, so the echo is a sign of life that ends episode 1. */
-    const STEPS = [
-      '`python3 -c "import time; time.sleep(45)"`',
-      "`echo x`",
-      '`python3 -c "import time; time.sleep(60)"`',
-    ];
 
     const rows = (db: Database, kind?: string) =>
       db
@@ -261,10 +241,7 @@ describe.skipIf(!ENABLED)(
       core = await startDevCore(
         {
           claudeBin: claudeBin(),
-          watchdogSilentMs: 15_000,
-          watchdogAskMs: 20_000,
-          watchdogFlagMs: 30_000,
-          watchdogLongRunningMs: 40_000,
+          ...SCALED_WATCHDOG,
           watchdogAutoAsk: true,
           watchdogAskDailyCap: 1,
         },
@@ -295,11 +272,7 @@ describe.skipIf(!ENABLED)(
         projectId,
         title: "E2E ask",
         model: "haiku",
-        prompt:
-          "Use the Agent tool exactly once, with subagent_type general-purpose and " +
-          "run_in_background true. The subagent must make exactly three separate Bash tool calls, " +
-          `one after the other, and nothing else: ${STEPS.join(", then ")}. ` +
-          "Then end your own turn with the single word: started.",
+        prompt: SCENARIO_C_PROMPT,
       });
       expect(launched.status, JSON.stringify(launched.body)).toBe(200);
       sessionId = SessionsLaunchAccepted.parse(launched.body).result.sessionId;

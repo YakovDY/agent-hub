@@ -193,6 +193,85 @@ function AskControl({
   );
 }
 
+/** What a failed mark means to the user; the core's code is always shown. */
+export function markFailureText(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === "episode_not_flagged") {
+      return "Not marked: this episode was never flagged (episode_not_flagged).";
+    }
+    return `Not marked: the core refused this (${error.code}).`;
+  }
+  if (error instanceof NetworkError) return "Not marked: the core is not reachable.";
+  return "Not marked: something went wrong.";
+}
+
+/**
+ * The false-alarm part of a row (E04 AD-67) for a subagent whose episode was flagged: the
+ * "Not stuck" button, or "Marked not stuck · Undo" once the core says it is marked. A refusal
+ * shows inline. The mark itself is the core's `episode.falseAlarm` (INV-1).
+ */
+function NotStuckControl({
+  subagent,
+  onMark,
+}: {
+  subagent: SubagentSummary;
+  onMark?: (subagent: SubagentSummary, falseAlarm: boolean) => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const episode = subagent.episode;
+  if (!onMark || episode === null || episode.flaggedAt === null) return null;
+
+  async function press(falseAlarm: boolean) {
+    if (!onMark) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await onMark(subagent, falseAlarm);
+    } catch (failure) {
+      setError(markFailureText(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      {" "}
+      {episode.falseAlarm ? (
+        <span className="subagent-not-stuck small">
+          Marked not stuck ·{" "}
+          <button
+            type="button"
+            className="row-action"
+            disabled={busy}
+            onClick={() => void press(false)}
+          >
+            Undo
+          </button>
+        </span>
+      ) : (
+        <button
+          type="button"
+          className="row-action"
+          disabled={busy}
+          onClick={() => void press(true)}
+        >
+          Not stuck
+        </button>
+      )}
+      {error && (
+        <>
+          {" "}
+          <span className="error small" role="alert">
+            {error}
+          </span>
+        </>
+      )}
+    </>
+  );
+}
+
 /**
  * The subagent tree under a session row (E04, AD-69): a chevron with the count, and one row per
  * subagent the core tracks: agent type (text only), `fg`/`bg`/`?`, its activity while it runs, or
@@ -204,12 +283,15 @@ export function SubagentTree({
   subagents,
   now,
   onAsk,
+  onMarkFalseAlarm,
 }: {
   sessionId: string;
   subagents: readonly SubagentSummary[];
   now: number;
   /** "Ask for status" (`subagents.askStatus`); without it the row shows no button. */
   onAsk?: (subagent: SubagentSummary) => Promise<void>;
+  /** "Not stuck" and its undo (`subagents.markFalseAlarm`); without it the row shows no button. */
+  onMarkFalseAlarm?: (subagent: SubagentSummary, falseAlarm: boolean) => Promise<void>;
 }) {
   const flagged = subagents.filter((subagent) => subagent.state === "flagged_stuck").length;
   const attention = flagged > 0 || quietCount(subagents) > 0;
@@ -271,6 +353,11 @@ export function SubagentTree({
                 key={subagent.episode?.episodeId ?? "none"}
                 subagent={subagent}
                 {...(onAsk ? { onAsk } : {})}
+              />
+              <NotStuckControl
+                key={`mark-${subagent.episode?.episodeId ?? "none"}`}
+                subagent={subagent}
+                {...(onMarkFalseAlarm ? { onMark: onMarkFalseAlarm } : {})}
               />
             </li>
           );

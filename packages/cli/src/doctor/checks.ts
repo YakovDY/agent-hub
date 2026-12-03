@@ -33,6 +33,8 @@ export interface SupportedVersions {
 export interface EventFields {
   event: string;
   requiredFields: string[];
+  /** The epic that added the event (`E01`, `E04`, ...); named in drift findings of later epics. */
+  epic?: string;
 }
 
 /** Key sets and `kind`/`status` values of `agents --json` rows (names and enum values only). */
@@ -257,7 +259,9 @@ export function hookFieldsCheck(
   const fails: string[] = [];
   const warns: string[] = [];
   let observed = 0;
-  for (const { event, requiredFields } of events) {
+  for (const { event, requiredFields, epic } of events) {
+    // Drift of an event added after E01 names its epic, so the user sees which feature breaks.
+    const suffix = epic !== undefined && epic !== "E01" ? ` (${epic})` : "";
     const sets = Object.hasOwn(fieldSets, event) ? (fieldSets[event] ?? []) : [];
     if (sets.length === 0) {
       warns.push(`${event}: not observed`);
@@ -266,10 +270,10 @@ export function hookFieldsCheck(
     observed += 1;
     for (const fields of sets) {
       for (const field of requiredFields) {
-        if (!fields.includes(field)) fails.push(`${event}: missing ${field}`);
+        if (!fields.includes(field)) fails.push(`${event}: missing ${field}${suffix}`);
       }
     }
-    if (seen) staleFindings(event, requiredFields, seen, fails, warns);
+    if (seen) staleFindings(event, requiredFields, seen, fails, warns, suffix);
   }
   return checkFrom("hooks.fields", title, {
     fails,
@@ -331,6 +335,7 @@ function staleFindings(
   seen: HookSeen,
   fails: string[],
   warns: string[],
+  suffix = "",
 ): void {
   const times = Object.hasOwn(seen.times, event) ? seen.times[event] : undefined;
   if (!times) return;
@@ -342,7 +347,9 @@ function staleFindings(
   if (at.length === 0 || seen.now - latest > HOOK_FIELD_STALE_MS) return;
   for (const [field, ms] of at) {
     if (seen.now - ms <= HOOK_FIELD_STALE_MS) continue;
-    (required.includes(field) ? fails : warns).push(`${event}: ${field} not seen in 7 days`);
+    (required.includes(field) ? fails : warns).push(
+      `${event}: ${field} not seen in 7 days${required.includes(field) ? suffix : ""}`,
+    );
   }
 }
 
