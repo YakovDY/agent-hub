@@ -492,3 +492,7 @@ Agents may install global tools and change `~/.claude/` settings, hooks and MCP 
 ## 2026-12-03 — Subagent permission pause also ends when the roster leaves the prompt
 
 Amends E04 AD-64: besides the subagent's own end hooks and the E03 resolution, a roster record leaving `waiting`/`permission_prompt` ends every subagent pause of that session, because approvals in a terminal or PhpStorm send no hook.
+
+## 2026-12-03 — HL6 amended: the wire shows the second writer's state while the host is idle (FB-8)
+
+The stored record keeps the host's state, `pid` and holder (a second writer's hooks and poll rows never change them). The roster also tracks the second writer's own state from its main-agent hooks and its poll row (same grace rule as P6/P7; any live foreign-PID hook adopts it as the writer when none is set), and `wire()` and `anyBusy()` show it while a host-held session's record is `idle`. Host `working`/`waiting` always wins; the overlay drops when the writer is cleared.
