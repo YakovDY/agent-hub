@@ -24,9 +24,11 @@ deferred: []
 
 ## For the user's approval
 
+**Approved 2026-12-03** by the user with the recommendations (docs/decisions.md, 2026-12-03): **D1 (b)** the user re-runs `agent-hub install` after the merge; the builder never runs install/uninstall against the real `~/.claude`. **D2 (a)** pre-approved: if the TTY probe shows the terminal's own dialog does not appear while the hook is held, the builder implements the variant (hold only plugin-held/PhpStorm and background sessions, release terminal sessions with `204` at once; their waits show as poll-only `answerAt: terminal`) instead of halting.
+
 The ticket has `plan_checkpoint: true`. This plan is complete and stops here (status `ready-for-dev`, the skill's "halted after planning" state); no code is written until you approve it. To approve, tell the orchestrator to continue story 3.2: it re-runs `bmad-build-auto` on this plan, which goes straight to implementation.
 
-**What changes on your machine.** Nothing while the story is built: every test uses a temp `HOME`, ports from `AGENT_HUB_TEST_PORT_OFFSETS=2400-2499`, and `--settings` files under `sandbox/e2e/`; `~/.claude/settings.json` and `~/.agent-hub` are not touched. The change reaches your machine only when `agent-hub install` runs again after the merge. That rewrites one group of the agent-hub hook block in `~/.claude/settings.json`:
+**What changes on your machine.** Nothing while the story is built: every test uses a temp `HOME`, ports claimed through the shared claim files, and `--settings` files under `sandbox/e2e/`; `~/.claude/settings.json` and `~/.agent-hub` are not touched. The change reaches your machine only when `agent-hub install` runs again after the merge. That rewrites one group of the agent-hub hook block in `~/.claude/settings.json`:
 
 | | Today | After `agent-hub install` |
 |---|---|---|
@@ -61,7 +63,7 @@ No other group or key changes; the installer backs the file up to `~/.agent-hub/
 - AD-18/AD-51: `tool_input` and `permission_suggestions` of a `PermissionRequest` live in core memory and `detail_json` only while open; `PreToolUse.tool_input` is hashed in the ingress handler and dropped; nothing of either in `HookMeta`, the census, logs, events, record mode or `metric_events`.
 - Every non-hub resolution releases the held connection with `204`; core shutdown releases every held connection before `app.close()`; the ingress never answers a held hook with a decision except from `attention.answer`.
 - Hooks change only through `events.json` and the installer's one block (C4); the shim script stays byte-identical.
-- Tests: temp `HOME` under `/tmp`, `AGENT_HUB_TEST_PORT_OFFSETS=2400-2499`; never `~/.agent-hub`, ports 47800/47801, or the real `~/.claude/settings.json`. Real-`claude` runs only under git-ignored `sandbox/e2e/`, haiku, harmless prompts, gated `AGENT_HUB_E2E=1`, `--no-file-parallelism`; every session and held shim gone afterwards.
+- Tests: temp `HOME` under `/tmp`, ports from the claim-file helpers (`freeOffset`, `startDevCore`); never `~/.agent-hub`, ports 47800/47801, or the real `~/.claude/settings.json`. Real-`claude` runs only under git-ignored `sandbox/e2e/`, haiku, harmless prompts, gated `AGENT_HUB_E2E=1`, `--no-file-parallelism`; every session and held shim gone afterwards.
 
 **Never:**
 - No `AskUserQuestion` hold, question detail or answers (3.3): a hook `PermissionRequest` for `AskUserQuestion` is answered `204` at once and opens nothing; its wait shows up as a poll-only question.
@@ -107,7 +109,7 @@ No other group or key changes; the installer backs the file up to `~/.agent-hub/
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `e2e/src/tty-hold.e2e.test.ts` -- FIRST, gated probe (risk 1): a dev core, `claude` (haiku, default mode) started in a pseudo-terminal with macOS `script -q /dev/null` in `sandbox/e2e/proj-tty` with `hookSettings(devHome)` on the new events.json values, asked to `touch` a file; assert the request opens held AND the terminal output shows Claude Code's permission dialog within 5 s while held; answer "Yes" on the terminal; assert the file exists and the request resolves `answered_elsewhere` ≤5 s. If the dialog does not appear while held, STOP the build and HALT `blocked` with the evidence (decision D2).
+- [ ] `e2e/src/tty-hold.e2e.test.ts` -- FIRST, gated probe (risk 1): a dev core, `claude` (haiku, default mode) started in a pseudo-terminal with macOS `script -q /dev/null` in `sandbox/e2e/proj-tty` with `hookSettings(devHome)` on the new events.json values, asked to `touch` a file; assert the request opens held AND the terminal output shows Claude Code's permission dialog within 5 s while held; answer "Yes" on the terminal; assert the file exists and the request resolves `answered_elsewhere` ≤5 s. If the dialog does not appear while held, implement the approved D2 (a) variant: a session whose `origin` is `terminal` (holder `none`, not plugin, not background) is released 204 at once; record the evidence in Implementation Notes and docs/decisions.md; the probe then asserts the terminal session is not held.
 - [ ] `packages/hook-shim/events.json` -- `PermissionRequest`: `async:false`, `timeoutSec:86400`, `maxTimeSec:86400`, `epic:"E03"`; update the pinned-value tests listed in the Code Map.
 - [ ] `packages/core/src/adapters/hook-ingress/{ingress,meta,held}.ts` (+ tests) -- held path and `HeldHooks` per Design Notes; `toolInputSha256` on `PreToolUse` and `PermissionRequest` signals; `requestTimeout: 0`; tests with a real listening ingress and a node-http fake shim: hold, decision bodies (allow with and without `updatedPermissions`, deny), release 204, client close callback, holder-host and not-admitted 204, `attentionMaxHeld`, `releaseAll`, and an opt-in 6-minute hold (`AGENT_HUB_SLOW=1`).
 - [ ] `packages/core/src/store/attention.ts` -- `promptId`, `inputSha256` in rows; `updateOpenAttention(id, {toolUseId?, channel?})`.
@@ -129,6 +131,8 @@ No other group or key changes; the installer backs the file up to `~/.agent-hub/
 
 ## Plan Change Log
 
+- 2026-12-03 — Rebased on `epic-session-roster` `ee112e6` (merge `a075248`): E02 2.5/2.7, E04 4.1/4.2, test port-claim helpers. Effects on this plan: `AGENT_HUB_TEST_PORT_OFFSETS` is gone (tests claim ports via `<tmpdir>/agent-hub-test-ports/*.claim`; plain `npm test`); `roster-sink.ts` now has `publishAndObserve` calling `watchdog.observe(signal, changes)` after publish, so `afterApply` is added next to it (attention after the watchdog, each in its own try/catch); E04 reads `attention.openSummaries()` for `agentId` waits (AD-64), so hook requests must carry `agentId` there; the ingress already hashes `UserPromptSubmit.prompt` (`promptSha256`, AD-46), so `toolInputSha256` follows that pattern with canonical JSON; migrations now end at 0009 (this story still adds none); main.ts line numbers in the Code Map are approximate. Approval and D2 recorded above.
+
 ## Review Triage Log
 
 ## Design Notes
@@ -144,11 +148,11 @@ No other group or key changes; the installer backs the file up to `~/.agent-hub/
 ## Verification
 
 **Commands:**
-- `AGENT_HUB_E2E=1 AGENT_HUB_TEST_PORT_OFFSETS=2400-2499 npx vitest run --no-file-parallelism e2e/src/tty-hold.e2e.test.ts` -- expected: pass (run first; failure → HALT blocked, decision D2).
-- `npm run build && npm run typecheck && AGENT_HUB_TEST_PORT_OFFSETS=2400-2499 npm test && npm run contract:check` -- expected: all exit 0; contract schema unchanged.
+- `AGENT_HUB_E2E=1 npx vitest run --no-file-parallelism e2e/src/tty-hold.e2e.test.ts` -- expected: pass (run first; failure → D2 (a) variant, approved).
+- `npm run build && npm run typecheck && npm test && npm run contract:check` -- expected: all exit 0; contract schema unchanged.
 - `npx biome check .` -- expected: clean.
-- `AGENT_HUB_SLOW=1 AGENT_HUB_TEST_PORT_OFFSETS=2400-2499 npx vitest run packages/core/src/adapters/hook-ingress` -- expected: the 6-minute hold passes.
-- `AGENT_HUB_E2E=1 AGENT_HUB_TEST_PORT_OFFSETS=2400-2499 npx vitest run --no-file-parallelism e2e/src/held-hook.e2e.test.ts e2e/src/attention.e2e.test.ts e2e/src/hooks.e2e.test.ts` -- expected: pass against real `claude` (haiku); afterwards `pgrep -f agent-hub-hook` and `pgrep -f agent-hub-host` list nothing of the test's homes.
+- `AGENT_HUB_SLOW=1 npx vitest run packages/core/src/adapters/hook-ingress` -- expected: the 6-minute hold passes.
+- `AGENT_HUB_E2E=1 npx vitest run --no-file-parallelism e2e/src/held-hook.e2e.test.ts e2e/src/attention.e2e.test.ts e2e/src/hooks.e2e.test.ts` -- expected: pass against real `claude` (haiku); afterwards `pgrep -f agent-hub-hook` and `pgrep -f agent-hub-host` list nothing of the test's homes.
 
 **Manual checks (if no CLI):**
 - Story 3.6 manual acceptance (not here): after `agent-hub install`, a PhpStorm prompt in agent-hub is answered in the hub and the plugin's card closes; a PhpStorm chat with the hub stopped shows no hook notice.
