@@ -20,14 +20,22 @@
  * tool), a monotonic silence clock per subagent that pauses while it waits for the user and
  * restarts at core start and wake, the states `running -> silent -> flagged_stuck -> running`,
  * `longRunning` (a field, never a state), the `watchdog_events` log and one `subagent.silence`
- * metric row per episode. Asks come in story 4.3, the false-alarm mark in story 4.4: the summary's
- * `ask` stays `{possible: false, reason: "not_silent"}`.
+ * metric row per episode. The false-alarm mark comes in story 4.4.
+ *
+ * Status ask (story 4.3, AD-66): the first message the hub sends without a user command. The
+ * pure `askDecision` rule gives the live `SubagentSummary.ask` (manual rules) and decides the
+ * automatic ask (`watchdogAutoAsk`, default off) and the manual `askStatus`. Both send the fixed
+ * text through the late-bound `send` (the router-backed sender, origin `watchdog`), once per
+ * episode; a sent ask moves `silent` to `status_asked`, is logged `ask_sent` and metered
+ * `subagent.ask`, and is never a sign of life. The reply is never read. A reconcile never asks.
  *
  * Content rule (AD-18): rows and logs hold ids, type, shape, states, times and the open tool's
  * id and name. No `background_tasks` description, tool input, prompt text or trace content.
  */
 import {
+  type AskReason,
   AttentionEventData,
+  ErrorCodes,
   type EventEnvelope,
   EventTypes,
   type SubagentCounts,
@@ -38,6 +46,7 @@ import {
   toTime,
 } from "@agent-hub/contract";
 import { ulid } from "ulid";
+import { steerOf } from "../../actuators/message-router.ts";
 import { AGENT_TOOL_NAMES } from "../../adapters/hook-ingress/meta.ts";
 import type { PsRow } from "../../adapters/process-probe.ts";
 import type { SubagentFiles, SubagentMeta } from "../../adapters/transcript/subagent-files.ts";
@@ -54,6 +63,7 @@ import {
   type WatchdogEventRow,
 } from "../../store/watchdog-events.ts";
 import { activityKindOf } from "../activity.ts";
+import type { AskMetricsApi } from "../metrics/asks.ts";
 import type { SilenceEpisodesApi, SilenceOrigin } from "../metrics/silence.ts";
 import type { Change, Roster } from "../roster.ts";
 import {
@@ -66,6 +76,9 @@ import {
 } from "../signals.ts";
 import { CpuAttributor, type ToolRecord } from "./cpu.ts";
 import {
+  type AskDecision,
+  askDecision,
+  askText,
   claimPending,
   confirmLink,
   countsOf,
@@ -89,6 +102,16 @@ export const WATCHDOG_TICK_MS = 10_000;
 
 /** Pending `Agent` calls kept per session (a runaway session cannot grow it). */
 const PENDING_MAX = 32;
+
+/** Hooks of the main agent that mean it is working (they end its "turn ended" mark). */
+const MAIN_ACTIVITY: ReadonlySet<string> = new Set([
+  "UserPromptSubmit",
+  "PreToolUse",
+  "PostToolUse",
+  "PostToolUseFailure",
+  "PermissionRequest",
+  "PermissionDenied",
+]);
 
 /** `agent_type` values are cut to the contract's bound. */
 const AGENT_TYPE_MAX = 128;
@@ -114,10 +137,14 @@ interface Activity {
   tool: string | null;
 }
 
-/** One silence episode (the contract's `episode` minus the ask and false-alarm fields). */
+/** One silence episode (the contract's `episode` minus the false-alarm field). */
 interface Episode {
   episodeId: string;
   silentSince: number;
+  /** An ask (automatic or manual) went in this episode. */
+  askedAt: number | null;
+  /** Why the automatic ask was skipped (once per episode). */
+  askSkipped: AskReason | null;
   flaggedAt: number | null;
   flagReason: "no_output" | "tool_no_cpu" | null;
   endedAt: number | null;
@@ -155,7 +182,22 @@ interface Tracked {
   longLogged: Set<string>;
   /** Own tool calls whose end hook arrived (a late `PreToolUse` of one is ignored). */
   closedTools: Set<string>;
+  /** An ask of this subagent is being sent (the one-ask-per-episode guard). */
+  askInFlight: boolean;
+  /** Set by a core start or wake reconcile, cleared at the first real sign of life. */
+  afterReconcile: boolean;
 }
+
+/** What a send gave back (the router-backed sender's outcome). */
+export type AskOutcome =
+  | { ok: true; delivery: "host" | "plugin"; messageId: string | null }
+  | {
+      ok: false;
+      status: number;
+      code: string;
+      message: string;
+      details?: Record<string, unknown>;
+    };
 
 export interface WatchdogOptions {
   db: Db;
@@ -171,6 +213,13 @@ export interface WatchdogOptions {
   config?: WatchdogConfig;
   /** The silence metric writer (`metrics.silence`); no metric rows when absent. */
   silence?: SilenceEpisodesApi;
+  /** The status ask writer (`metrics.asks`); no ask metric rows and no daily count when absent. */
+  asks?: AskMetricsApi;
+  /**
+   * Sends the fixed ask text to a session through the router with origin `watchdog` (late-bound
+   * in `main.ts`); every ask is refused `channel_failed` when absent.
+   */
+  send?: (sessionId: string, text: string) => Promise<AskOutcome>;
   /** The PID of a session's CLI (`roster.cliPid`); no CPU signs when absent or null. */
   cliPid?: (sessionId: string) => number | null;
   /** `subagentKey`s of subagents with an open E03 request of their own (AD-64 pause). */
@@ -208,6 +257,12 @@ export class WatchdogDomain {
   private readonly logQueue: WatchdogEventRow[] = [];
   /** Per session: its roster record was `waiting` with `permission_prompt` at the last signal. */
   private readonly waitingPermission = new Map<string, boolean>();
+  /** Per session: the main agent's open `Agent` call ids (it is blocked inside a subagent call). */
+  private readonly openAgentCalls = new Map<string, Set<string>>();
+  /** Per session: the main agent's last turn ended (`Stop`) and no main hook came since. */
+  private readonly turnEnded = new Map<string, boolean>();
+  /** Automatic asks being sent now (their daily cap slots are reserved). */
+  private capReserved = 0;
   private timer: unknown = null;
   private stopped = true;
 
@@ -304,6 +359,8 @@ export class WatchdogDomain {
           row.longRunningAt !== null && row.openToolUseId !== null ? [row.openToolUseId] : [],
         ),
         closedTools: new Set(),
+        askInFlight: false,
+        afterReconcile: false,
       });
       const t = this.get(row.sessionId, row.agentId);
       if (t) this.published.set(keyOf(row.sessionId, row.agentId), JSON.stringify(this.summary(t)));
@@ -393,6 +450,8 @@ export class WatchdogDomain {
         this.waitingPermission.delete(record.sessionId);
         continue;
       }
+      // The parent's state, holder or steer may have changed: `ask` is re-published.
+      this.markAskDirty(record.sessionId, dirty);
       // Approving in a terminal or an IDE sends no hook: the roster record leaving
       // `waiting`/`permission_prompt` ends every subagent pause of that session (AD-64).
       const waiting = record.state === "waiting" && record.waitingFor === "permission_prompt";
@@ -593,6 +652,8 @@ export class WatchdogDomain {
       traceSize: null,
       longLogged: new Set(),
       closedTools: new Set(),
+      askInFlight: false,
+      afterReconcile: false,
     };
     this.add(t);
     this.options.log.info("subagent_tracked", { sessionId: row.sessionId, agentId });
@@ -669,9 +730,18 @@ export class WatchdogDomain {
     const { meta, at } = signal;
     const sessionId = meta.session_id;
     const extra = signal.subagent;
+    // The main agent's turn: `Stop` ends it, any other main-agent activity starts it again.
+    const wasEnded = this.turnEnded.get(sessionId) === true;
+    const ended = signal.event === "Stop";
+    if (ended !== wasEnded && (ended || MAIN_ACTIVITY.has(signal.event))) {
+      this.turnEnded.set(sessionId, ended);
+      this.markAskDirty(sessionId, dirty);
+    }
     switch (signal.event) {
       case "PreToolUse": {
         if (extra?.runInBackground === undefined || meta.tool_use_id === undefined) return;
+        this.openCallsOf(sessionId).add(meta.tool_use_id);
+        this.markAskDirty(sessionId, dirty);
         // `SubagentStart` may have arrived first: link the call to the latest unlinked subagent.
         const early = this.of(sessionId)
           .filter(
@@ -701,6 +771,7 @@ export class WatchdogDomain {
       case "PostToolUseFailure": {
         const id = meta.tool_use_id;
         if (id === undefined) return;
+        if (this.openAgentCalls.get(sessionId)?.delete(id)) this.markAskDirty(sessionId, dirty);
         const list = this.pending.get(sessionId);
         if (list)
           this.pending.set(
@@ -719,6 +790,10 @@ export class WatchdogDomain {
         return;
       }
       case "Stop": {
+        if (this.openAgentCalls.get(sessionId)?.size) {
+          this.openAgentCalls.delete(sessionId);
+          this.markAskDirty(sessionId, dirty);
+        }
         const tasks = extra?.backgroundTasks ?? null;
         if (tasks === null) return;
         const listed = new Set(tasks.map((task) => task.id));
@@ -739,7 +814,9 @@ export class WatchdogDomain {
 
   /** The open `subagent.silence` row of a stored silent row, never one already given out. */
   private claimMetric(row: SubagentRow, claimed: Set<number>): number | null {
-    if (row.state !== "silent" || row.silentSince === null) return null;
+    if ((row.state !== "silent" && row.state !== "status_asked") || row.silentSince === null) {
+      return null;
+    }
     const id = this.options.silence?.findOpen(row.sessionId, row.silentSince, claimed) ?? null;
     if (id !== null) claimed.add(id);
     return id;
@@ -781,9 +858,15 @@ export class WatchdogDomain {
   private silence(t: Tracked, mono: number, wall: number): void {
     const state = t.row.state;
     const target = silenceTarget(state, mono - t.lastSignMono, this.config);
-    if (target === state || target === "running") return;
+    if (target === "running" || state === "flagged_stuck") return;
     if (state === "running") this.openEpisode(t, wall);
-    if (target === "flagged_stuck") this.flag(t, wall);
+    if (target === "flagged_stuck") {
+      // The last chance of the automatic ask is gone with the flag: it is sent or skipped now.
+      this.autoAsk(t, mono, wall, true);
+      this.flag(t, wall);
+      return;
+    }
+    this.autoAsk(t, mono, wall, false);
   }
 
   /** Silence starts at the last sign of life; the row is written when it is detected. */
@@ -793,11 +876,14 @@ export class WatchdogDomain {
     t.episode = {
       episodeId,
       silentSince,
+      askedAt: null,
+      askSkipped: null,
       flaggedAt: null,
       flagReason: null,
       endedAt: null,
       outcome: null,
     };
+    t.row.askedAt = null;
     t.row.state = "silent";
     t.row.silentSince = silentSince;
     t.row.episodeId = episodeId;
@@ -835,6 +921,7 @@ export class WatchdogDomain {
 
   /** A sign of life: the clock restarts, and an open silence episode ends `recovered`. */
   private sign(t: Tracked, wall: number, mono: number): void {
+    t.afterReconcile = false;
     t.row.lastSignAt = wall;
     if (mono > t.lastSignMono) t.lastSignMono = mono;
     const state = t.row.state;
@@ -848,6 +935,8 @@ export class WatchdogDomain {
     t.row.lastSignAt = wall;
     t.lastSignMono = mono;
     t.cpuActive = false;
+    // The first silence after this gets no automatic ask (a hook of its own clears it).
+    t.afterReconcile = true;
     const state = t.row.state;
     if (state === "silent" || state === "status_asked" || state === "flagged_stuck") {
       this.endEpisode(t, wall, "reset", "reset");
@@ -875,7 +964,12 @@ export class WatchdogDomain {
   /** Closes the episode's metric row when it is still open (a flag closed it at flag time). */
   private closeMetric(t: Tracked, at: number, origin: SilenceOrigin): void {
     if (t.metricId === null) return;
-    this.options.silence?.close(t.metricId, at, origin, "not_asked");
+    this.options.silence?.close(
+      t.metricId,
+      at,
+      origin,
+      t.episode?.askedAt != null ? "asked" : "not_asked",
+    );
     t.metricId = null;
   }
 
@@ -907,6 +1001,200 @@ export class WatchdogDomain {
     if (size === null) return;
     if (t.traceSize !== null && size > t.traceSize) this.sign(t, wall, mono);
     t.traceSize = size;
+  }
+
+  // ---- status ask (AD-66) -------------------------------------------------------------------
+
+  /** Re-publishes the `ask` of the session's silent or flagged subagents after a parent change. */
+  private markAskDirty(sessionId: string, dirty: Set<Tracked>): void {
+    for (const t of this.of(sessionId)) {
+      const state = t.row.state;
+      if (state === "silent" || state === "status_asked" || state === "flagged_stuck") dirty.add(t);
+    }
+  }
+
+  private openCallsOf(sessionId: string): Set<string> {
+    let set = this.openAgentCalls.get(sessionId);
+    if (!set) {
+      set = new Set();
+      this.openAgentCalls.set(sessionId, set);
+    }
+    return set;
+  }
+
+  /** The AD-66 decision for one subagent from what the roster and the domain know now. */
+  private decide(t: Tracked, origin: "manual" | "auto"): AskDecision {
+    const { roster, asks } = this.options;
+    const sessionId = t.row.sessionId;
+    const record = roster.entry(sessionId)?.record;
+    const ep = t.episode;
+    return askDecision({
+      origin,
+      shape: t.row.shape,
+      state: t.row.state,
+      episodeAsked: ep !== null && ep.outcome === null && ep.askedAt !== null,
+      inFlight: t.askInFlight,
+      live: record?.live ?? false,
+      sessionState: record?.state ?? "ended",
+      turnEnded: this.turnEnded.get(sessionId) === true,
+      steer: record
+        ? steerOf(record, roster.hostView(sessionId), false, roster.pluginRoute(sessionId))
+        : { message: false, reason: "not_live" },
+      openAgentCall: (this.openAgentCalls.get(sessionId)?.size ?? 0) > 0,
+      fgSibling: this.of(sessionId).some(
+        (other) =>
+          other !== t && other.row.state !== "finished" && other.row.shape !== "background",
+      ),
+      autoAsk: this.config.autoAsk,
+      afterReconcile: t.afterReconcile,
+      capLeft:
+        origin === "auto"
+          ? this.config.askDailyCap - (asks?.autoSince(this.clock.wall()) ?? 0) - this.capReserved
+          : 0,
+    });
+  }
+
+  /** `SubagentSummary.ask`: whether `subagents.askStatus` would be accepted now. */
+  private askOf(t: Tracked): { possible: boolean; reason: AskReason | null } {
+    const decision = this.decide(t, "manual");
+    return decision.ok
+      ? { possible: true, reason: null }
+      : { possible: false, reason: decision.reason };
+  }
+
+  /**
+   * `subagents.askStatus`: the manual ask. Refused with the AD-66 reason, else sent at once; not
+   * capped per day. The outcome is the router's (`delivery`, `messageId`, or its refusal).
+   */
+  async askStatus(sessionId: string, agentId: string): Promise<AskOutcome> {
+    const t = this.get(sessionId, agentId);
+    if (!t) return refuse(404, ErrorCodes.subagentNotFound, "Unknown subagent.");
+    const decision = this.decide(t, "manual");
+    if (!decision.ok) {
+      if (decision.reason === "session_not_live") {
+        return refuse(409, ErrorCodes.sessionNotLive, "The session is not running.");
+      }
+      return refuse(422, ErrorCodes.askNotPossible, "A status ask cannot go now.", {
+        reason: decision.reason,
+        ...(decision.steerReason === undefined ? {} : { steerReason: decision.steerReason }),
+      });
+    }
+    const sending = this.dispatchAsk(t, "manual");
+    this.commitOne(t); // `ask` turns `already_asked` while it is in flight
+    const result = await sending;
+    this.commitOne(t);
+    return result;
+  }
+
+  /** The automatic ask (AD-66), checked on every evaluation from `askMs` until the flag. */
+  private autoAsk(t: Tracked, mono: number, wall: number, atFlag: boolean): void {
+    const ep = t.episode;
+    if (!ep || ep.outcome !== null || ep.askedAt !== null || ep.askSkipped !== null) return;
+    if (t.row.state !== "silent" || t.askInFlight) return;
+    if (mono - t.lastSignMono < this.config.askMs) return;
+    const decision = this.decide(t, "auto");
+    if (decision.ok) {
+      const episodeId = ep.episodeId;
+      void this.dispatchAsk(t, "auto").then((result) => {
+        try {
+          if (!result.ok) this.skipAsk(t, episodeId, skipReasonOf(result), this.clock.wall());
+          this.commitOne(t);
+        } catch (error) {
+          this.options.log.error("subagent_ask_failed", { name: errorName(error) });
+        }
+      });
+      return;
+    }
+    // A working parent only waits; at the flag it is the last word.
+    if (decision.defer && !atFlag) return;
+    this.skipAsk(t, ep.episodeId, decision.reason, wall);
+  }
+
+  /** One `ask_skipped` row per episode (the automatic ask), the reason on the episode. */
+  private skipAsk(t: Tracked, episodeId: string, reason: AskReason, wall: number): void {
+    const ep = t.episode;
+    if (!ep || ep.episodeId !== episodeId || ep.outcome !== null || ep.askSkipped !== null) return;
+    ep.askSkipped = reason;
+    this.logRow(t, "ask_skipped", wall, {
+      episodeId,
+      reason,
+      detail: { origin: "auto" },
+    });
+  }
+
+  /**
+   * Sends the fixed text (both origins). The in-flight flag and, for the automatic ask, a daily
+   * cap slot are taken before the await, so a manual and an automatic ask never both go. The
+   * reply is never read.
+   */
+  private async dispatchAsk(t: Tracked, origin: "manual" | "auto"): Promise<AskOutcome> {
+    const episodeId = t.episode?.episodeId ?? null;
+    t.askInFlight = true;
+    if (origin === "auto") this.capReserved += 1;
+    try {
+      let result: AskOutcome;
+      const send = this.options.send;
+      if (!send) {
+        result = refuse(502, ErrorCodes.channelFailed, "The session host did not answer.");
+      } else {
+        const text = askText({
+          agentType: t.row.agentType,
+          startedAt: t.row.startedAt,
+          silentMs: Math.max(0, this.clock.mono() - t.lastSignMono),
+        });
+        try {
+          result = await send(t.row.sessionId, text);
+        } catch (error) {
+          this.options.log.error("subagent_ask_send_failed", { name: errorName(error) });
+          result = refuse(502, ErrorCodes.channelFailed, "The session host did not answer.");
+        }
+      }
+      if (result.ok) this.applyAsk(t, origin, result.delivery, episodeId, this.clock.wall());
+      return result;
+    } finally {
+      t.askInFlight = false;
+      if (origin === "auto") this.capReserved -= 1;
+    }
+  }
+
+  /**
+   * An ask went: the metric and the `ask_sent` row always; the episode, `asked_at` and the
+   * `status_asked` state only while the episode it was sent in is still open. Never a sign of life.
+   */
+  private applyAsk(
+    t: Tracked,
+    origin: "manual" | "auto",
+    delivery: "host" | "plugin",
+    episodeId: string | null,
+    wall: number,
+  ): void {
+    this.options.asks?.record({
+      sessionId: t.row.sessionId,
+      projectId: t.row.projectId,
+      at: wall,
+      origin,
+      channel: delivery,
+    });
+    const detail = { origin, channel: delivery === "plugin" ? "route" : "host" };
+    const ep = t.episode;
+    if (ep && ep.episodeId === episodeId && ep.outcome === null && t.row.state !== "finished") {
+      const from = t.row.state;
+      ep.askedAt = wall;
+      t.row.askedAt = wall;
+      if (from === "silent") t.row.state = "status_asked";
+      this.logRow(t, "ask_sent", wall, { episodeId, from, to: t.row.state, detail });
+      return;
+    }
+    this.logRow(t, "ask_sent", wall, { episodeId, detail });
+  }
+
+  /** Writes and publishes one subagent after an ask finished (outside any observation). */
+  private commitOne(t: Tracked): void {
+    try {
+      this.commit(new Set([t]), new Set([t.row.sessionId]), this.clock.wall());
+    } catch (error) {
+      this.options.log.error("subagent_ask_failed", { name: errorName(error) });
+    }
   }
 
   // ---- tool records (CPU attribution) -----------------------------------------------------
@@ -1001,6 +1289,8 @@ export class WatchdogDomain {
     sessions: Set<string>,
   ): void {
     this.pending.delete(sessionId);
+    this.openAgentCalls.delete(sessionId);
+    this.turnEnded.delete(sessionId);
     this.tools.delete(sessionId);
     for (const t of this.of(sessionId)) {
       if (t.row.state === "finished") continue;
@@ -1182,8 +1472,8 @@ export class WatchdogDomain {
       ? {
           episodeId: ep.episodeId,
           silentSince: toTime(ep.silentSince),
-          askedAt: null,
-          askSkipped: null,
+          askedAt: ep.askedAt === null ? null : toTime(ep.askedAt),
+          askSkipped: ep.askSkipped,
           flaggedAt: ep.flaggedAt === null ? null : toTime(ep.flaggedAt),
           flagReason: ep.flagReason,
           falseAlarm: false,
@@ -1208,7 +1498,7 @@ export class WatchdogDomain {
       lastSignAt: toTime(row.lastSignAt),
       silentSince: row.silentSince === null ? null : toTime(row.silentSince),
       episode,
-      ask: { possible: false, reason: "not_silent" },
+      ask: this.askOf(t),
     };
   }
 
@@ -1237,15 +1527,36 @@ export class WatchdogDomain {
 function episodeOf(row: SubagentRow, stored: StoredEpisode | undefined): Episode | null {
   if (stored) return { ...stored };
   if (row.episodeId === null) return null;
-  const open = row.state === "silent" || row.state === "flagged_stuck";
+  const open =
+    row.state === "silent" || row.state === "status_asked" || row.state === "flagged_stuck";
   return {
     episodeId: row.episodeId,
     silentSince: row.silentSince ?? row.lastSignAt,
+    askedAt: row.askedAt,
+    askSkipped: null,
     flaggedAt: row.flaggedAt,
     flagReason: row.flagReason,
     endedAt: null,
     outcome: open ? null : "recovered",
   };
+}
+
+function refuse(
+  status: number,
+  code: string,
+  message: string,
+  details?: Record<string, unknown>,
+): AskOutcome {
+  return details
+    ? { ok: false, status, code, message, details }
+    : { ok: false, status, code, message };
+}
+
+/** The `ask_skipped` reason of a refused automatic send. */
+function skipReasonOf(result: { code: string }): AskReason {
+  if (result.code === ErrorCodes.channelBusy) return "parent_busy";
+  if (result.code === ErrorCodes.sessionNotLive) return "session_not_live";
+  return "no_message_channel";
 }
 
 function errorName(error: unknown): string {

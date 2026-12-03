@@ -3,7 +3,7 @@ title: "Ask a silent subagent's session for status"
 type: feature
 ticket: '3'
 created: '2026-12-03'
-status: ready-for-dev
+status: in-progress
 baseline_revision: 'bfcf8a3e932244ec20dd87adcecf10e1e417e465'
 route: full
 route_source: auto
@@ -117,7 +117,16 @@ Decision order (first hit wins). Manual: unknown subagent → 404 `subagent_not_
 
 ## Implementation Notes
 
+- The sender is `actuators/message-sender.ts` (`MessageSender`, also owns `PluginChannel`); `sessions.interrupt` and `sessions.stop` use its `channelFor`/`viaPlugin` too, so every outcome stays as before. `SteerContext` gains `sender`.
+- `summary().ask` follows the plan's decision order (shape before state), so a `running` foreground or `unknown` subagent reads `parent_in_subagent_call`, not `not_silent`; two 4.1/4.2 tests were updated for that. The web shows the reason only on silent, asked and flagged rows.
+- `subagent.silence` `detail` is `asked` only when the ask went before the episode's metric row closed (a flag closes it at flag time, so a manual ask after the flag is logged and metered as `subagent.ask` but leaves that row `not_asked`).
+- FB-9: the roster already kept subagents and `subagentCounts` for every session; the row now also shows `· N quiet` in the collapsed summary and opens the tree by default while a subagent is quiet or flagged, with a render test for selected and unselected rows.
+- Tests: `domain/watchdog/ask.test.ts`, `test/api/watchdog-ask.test.ts` (host fake and Swttch fake route), `domain/metrics/asks.test.ts`, `test/support/ask-harness.ts` (fake host records the messages it receives in `logs/fake-<id>.messages.jsonl`).
+
 ## Plan Change Log
+
+- Idle rule: the e2e showed a hub-launched session stays `working` while its background subagent runs, so the plan's "working parent defers, idle asks" could never ask. For the automatic ask a `working` parent whose turn ended (`Stop`, no main-agent hook since) now counts as idle (`AskInput.turnEnded`); a mid-turn parent still defers. Recorded in docs/decisions.md.
+- Scenario C: the subagent makes three separate Bash calls (`sleep 45`, `echo x`, `sleep 60`) instead of one command: an `echo` inside one Bash call is no sign of life, and 25 s is shorter than the flag plus tick lag, so the ask could land after the tool ended. Episode 1 now ends flagged after the ask, then the echo clears it.
 
 ## Review Triage Log
 

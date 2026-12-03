@@ -10,14 +10,30 @@
  * (`tool_no_cpu`, Bash) at most 40 s after its last sign of life, then it finishes.
  * B: a foreground subagent runs a 60 s CPU-busy command: never `silent`, `inTool.cpuActive` true,
  * `longRunning` from 40 s, and no flag.
+ *
+ * C (story 4.3): a hub-launched agent (E02 `sessions.launch` on `<repo>/sandbox/e2e/watchdog-c`)
+ * starts a background subagent that waits 45 s, echoes (three separate Bash calls), and waits 60 s
+ * more, with
+ * `watchdogAutoAsk true`, `watchdogAskDailyCap 1`: one automatic ask (origin auto, channel host)
+ * and `status_asked` in episode 1, `cleared` after the echo, `ask_skipped daily_cap` then
+ * `flagged_stuck` in episode 2, then a manual `subagents.askStatus` is accepted.
  */
-import { ProjectsRegisterAccepted, type Session, type SubagentSummary } from "@agent-hub/contract";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { Database } from "node:sqlite";
+import {
+  ProjectsRegisterAccepted,
+  type Session,
+  SessionsLaunchAccepted,
+  type SubagentSummary,
+  SubagentsAskStatusAccepted,
+} from "@agent-hub/contract";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { HarnessSession, writeHarnessSettings } from "./harness.ts";
 import { type DevCore, startDevCore } from "./support/dev-core.ts";
 import { hookSettings } from "./support/hook-settings.ts";
 import { HubClient } from "./support/hub-client.ts";
-import { e2eDir } from "./support/paths.ts";
+import { claudeBin, e2eDir } from "./support/paths.ts";
 
 const ENABLED = process.env.AGENT_HUB_E2E === "1";
 const TURN_MS = 240_000;
@@ -143,3 +159,207 @@ describe.skipIf(!ENABLED)("subagent watchdog (harness, real claude)", { timeout:
     await started.waitForResult(TURN_MS);
   });
 });
+
+describe.skipIf(!ENABLED)(
+  "status ask of a silent background subagent (hub-launched agent, real claude)",
+  { timeout: 600_000 },
+  () => {
+    let core: DevCore | undefined;
+    let client: HubClient;
+    let sessionId = "";
+    let projectId = "";
+    /** Three separate Bash calls, so the echo is a sign of life that ends episode 1. */
+    const STEPS = [
+      '`python3 -c "import time; time.sleep(45)"`',
+      "`echo x`",
+      '`python3 -c "import time; time.sleep(60)"`',
+    ];
+
+    const rows = (db: Database, kind?: string) =>
+      db
+        .prepare(
+          `SELECT kind, episode_id, reason, from_state, to_state, detail_json, at FROM watchdog_events
+           WHERE session_id = ? ${kind ? "AND kind = ?" : ""} ORDER BY at, rowid`,
+        )
+        .all(...(kind ? [sessionId, kind] : [sessionId])) as Array<{
+        kind: string;
+        episode_id: string | null;
+        reason: string | null;
+        from_state: string | null;
+        to_state: string | null;
+        detail_json: string | null;
+        at: number;
+      }>;
+    const logRows = (kind?: string) => {
+      const db = new Database(join(core?.home as string, "hub.db"), { readOnly: true });
+      try {
+        return rows(db, kind);
+      } finally {
+        db.close();
+      }
+    };
+
+    /** The parent's state changes, polled once a second (time since the test started). */
+    const timeline: string[] = [];
+    let timelineTimer: NodeJS.Timeout | undefined;
+    const startedAt = Date.now();
+    function trackTimeline() {
+      timelineTimer = setInterval(() => {
+        void client
+          .snapshot()
+          .then((snapshot) => {
+            const session = snapshot.sessions.find((s) => s.sessionId === sessionId);
+            if (!session) return;
+            const text = `${session.state}${session.waitingFor ? `/${session.waitingFor}` : ""}`;
+            if (timeline.at(-1)?.split(" ")[1] !== text) {
+              timeline.push(`${Math.round((Date.now() - startedAt) / 1000)}s ${text}`);
+            }
+          })
+          .catch(() => {});
+      }, 1000);
+    }
+
+    /** What the watchdog and the session looked like when a wait ran out (codes only). */
+    async function diagnose(): Promise<string> {
+      const snapshot = await client.snapshot().catch(() => null);
+      const session = snapshot?.sessions.find((s) => s.sessionId === sessionId);
+      return JSON.stringify({
+        timeline,
+        session: session && { state: session.state, steer: session.steer },
+        subagents: snapshot?.subagents.map((s) => ({
+          state: s.state,
+          shape: s.shape,
+          ask: s.ask,
+          episode: s.episode,
+          lastSignAt: s.lastSignAt,
+        })),
+        log: logRows().map(
+          (r) => `${r.kind}:${r.reason ?? ""}:${r.from_state ?? ""}>${r.to_state ?? ""}`,
+        ),
+      });
+    }
+
+    async function until<T>(what: string, ms: number, check: () => Promise<T | null> | T | null) {
+      const deadline = Date.now() + ms;
+      for (;;) {
+        const value = await check();
+        if (value !== null) return value;
+        if (Date.now() > deadline) throw new Error(`timed out: ${what} ${await diagnose()}`);
+        await sleep(500);
+      }
+    }
+
+    beforeAll(async () => {
+      const project = e2eDir("watchdog-c");
+      // A /tmp home: host socket paths stay under 103 bytes.
+      const home = mkdtempSync("/tmp/ah-e2e-");
+      mkdirSync(join(project, ".claude"), { recursive: true });
+      writeFileSync(
+        join(project, ".claude", "settings.local.json"),
+        `${JSON.stringify(hookSettings(home, { allow: ["Bash", "Agent"] }), null, 2)}\n`,
+      );
+      core = await startDevCore(
+        {
+          claudeBin: claudeBin(),
+          watchdogSilentMs: 15_000,
+          watchdogAskMs: 20_000,
+          watchdogFlagMs: 30_000,
+          watchdogLongRunningMs: 40_000,
+          watchdogAutoAsk: true,
+          watchdogAskDailyCap: 1,
+        },
+        { home },
+      );
+      client = await HubClient.pair(core.baseUrl, core.adminSock);
+      const registered = await client.command("projects.register", { path: project });
+      projectId = ProjectsRegisterAccepted.parse(registered.body).result.project.projectId;
+    });
+    afterAll(async () => {
+      clearInterval(timelineTimer);
+      if (sessionId) await client?.command("sessions.stop", { sessionId }).catch(() => {});
+      await sleep(1000);
+      for (const line of core?.logs() ?? []) {
+        if (line.event === "host_spawned" && typeof line.hostPid === "number") {
+          try {
+            process.kill(-line.hostPid, "SIGTERM");
+          } catch {
+            // gone
+          }
+        }
+      }
+      await core?.dispose();
+    });
+
+    it("C: one automatic ask in episode 1, daily_cap in episode 2, then a manual ask is accepted", async () => {
+      const launched = await client.command("sessions.launch", {
+        projectId,
+        title: "E2E ask",
+        model: "haiku",
+        prompt:
+          "Use the Agent tool exactly once, with subagent_type general-purpose and " +
+          "run_in_background true. The subagent must make exactly three separate Bash tool calls, " +
+          `one after the other, and nothing else: ${STEPS.join(", then ")}. ` +
+          "Then end your own turn with the single word: started.",
+      });
+      expect(launched.status, JSON.stringify(launched.body)).toBe(200);
+      sessionId = SessionsLaunchAccepted.parse(launched.body).result.sessionId;
+      trackTimeline();
+
+      // Episode 1: the ask goes at about 20 s of silence, the echo ends the episode.
+      const asked = await until("an ask_sent row", 180_000, () => {
+        const [row] = logRows("ask_sent");
+        return row ?? null;
+      });
+      expect(JSON.parse(asked.detail_json ?? "{}")).toEqual({ origin: "auto", channel: "host" });
+      expect(asked.from_state).toBe("silent");
+      expect(asked.to_state).toBe("status_asked");
+      const episode1 = asked.episode_id;
+      // The 45 s wait outlasts the flag (30 s): episode 1 ends flagged, after the ask.
+      await until("the flag of episode 1", 120_000, () =>
+        logRows("flagged").some((r) => r.episode_id === episode1) ? true : null,
+      );
+      await until("cleared after the echo", 120_000, () =>
+        logRows("cleared").some((r) => r.episode_id === episode1) ? true : null,
+      );
+      // Episode 2: the cap is used up, so the ask is skipped and the flag comes.
+      const skipped = await until("ask_skipped daily_cap", 120_000, () => {
+        const [row] = logRows("ask_skipped");
+        return row ?? null;
+      });
+      expect(skipped.reason).toBe("daily_cap");
+      expect(skipped.episode_id).not.toBe(episode1);
+      const flagged = await until("a flag in episode 2", 120_000, async () => {
+        const sub = (await client.snapshot()).subagents.find((s) => s.sessionId === sessionId);
+        return sub?.state === "flagged_stuck" ? sub : null;
+      });
+      expect(flagged.episode?.askSkipped).toBe("daily_cap");
+      expect(logRows("ask_sent")).toHaveLength(1);
+      // A manual ask is not capped and is accepted.
+      const manual = await client.command("subagents.askStatus", {
+        sessionId,
+        agentId: flagged.agentId,
+      });
+      expect(manual.status, JSON.stringify(manual.body)).toBe(200);
+      expect(SubagentsAskStatusAccepted.parse(manual.body).result).toMatchObject({
+        delivery: "host",
+      });
+      const sent = logRows("ask_sent");
+      expect(sent).toHaveLength(2);
+      expect(JSON.parse(sent[1]?.detail_json ?? "{}")).toEqual({
+        origin: "manual",
+        channel: "host",
+      });
+      // The ask text is in no store row.
+      const db = new Database(join(core?.home as string, "hub.db"), { readOnly: true });
+      try {
+        const dump = JSON.stringify([
+          db.prepare("SELECT * FROM watchdog_events").all(),
+          db.prepare("SELECT * FROM metric_events").all(),
+        ]);
+        expect(dump).not.toContain("status check");
+      } finally {
+        db.close();
+      }
+    });
+  },
+);
