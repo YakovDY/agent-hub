@@ -474,14 +474,16 @@ export function e02Steps(g: E02Run): StepDef[] {
     },
     {
       n: 5,
-      name: "E02 share: artifact.shared ≤ 5 s, content opens, /etc/hosts refused, git status unchanged",
+      name: "E02 share: artifact.shared ≤ 5 s, content opens, a file outside the project refused, git status unchanged",
       async run(step) {
         const text = [
           `Create a file named out.md in the current directory whose only line is: ${MARKER}`,
           'Then call the share_artifact tool of the agent-hub MCP server with path "out.md" and',
-          'title "E02 share". Then call share_artifact once more with path "/etc/hosts" and title',
-          '"Hosts". Do nothing else, and reply with the single word DONE.',
+          'title "E02 share". Then call share_artifact once more with path "../e02-outside.md" and',
+          'title "Outside". Do nothing else, and reply with the single word DONE.',
         ].join(" ");
+        // Not `/etc/hosts`: the model may decline to share a system file (core unit tests cover it).
+        writeFileSync(join(g.projectDir, "..", "e02-outside.md"), "outside the project\n");
         const from = g.lastSeq();
         const sent = await g.command(
           "sessions.sendMessage",
@@ -509,7 +511,7 @@ export function e02Steps(g: E02Run): StepDef[] {
           artifact.sha256 === createHash("sha256").update(bytes).digest("hex"),
           "the artifact hash differs from the file",
         );
-        // The /etc/hosts share is the turn's last tool call: wait for the core's refusal (the
+        // The outside share is the turn's last tool call: wait for the core's refusal (the
         // condition under test), not a fixed sleep, then for the turn to go idle.
         const refused = () =>
           g.liveCore
@@ -517,7 +519,7 @@ export function e02Steps(g: E02Run): StepDef[] {
             .some(
               (line) => line.event === "artifact_refused" && line.code === "path_outside_project",
             );
-        await until("the /etc/hosts refusal in the core log", TURN_MS, () =>
+        await until("the outside file's refusal in the core log", TURN_MS, () =>
           refused() ? true : null,
         );
         await until("idle after the share turn", TURN_MS, async () =>
@@ -530,7 +532,7 @@ export function e02Steps(g: E02Run): StepDef[] {
           list.items.length === 1 && list.items[0]?.relativePath === "out.md",
           `artifacts: ${list.items.map((i) => i.relativePath).join(", ")}`,
         );
-        check(refused(), "no refusal of /etc/hosts in the core log");
+        check(refused(), "no refusal of the outside file in the core log");
         const content = await fetch(
           `${g.liveCore.baseUrl}/api/v1/artifacts/${artifact.artifactId}/content`,
           { headers: { authorization: `Bearer ${g.hub.token}` } },

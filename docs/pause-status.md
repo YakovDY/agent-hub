@@ -2,20 +2,19 @@
 
 Temporary note: where the run stands and how to resume. Delete this file once its items are picked up. The durable records stay in the ticket tree (`tickets.py status`), `docs/decisions.md` and `docs/backlog.md`.
 
-Last updated 2026-12-03 23:50, run still going (deadline 2026-12-04 09:00).
+Last updated 2026-12-04 00:15, run still going (deadline 2026-12-04 09:00).
 
 ## Where things are
 
 - Branch `epic-session-roster` holds everything merged; nothing is pushed.
 - Merged this run: FB-7 research, FB-8, 3.2, 3.3, 3.4, 4.3 (with FB-9), 4.4, 6.1a, 6.2, 6.5, FB-13, flaky-test fixes.
-- Last full verification, on the tip before the 3.4 merge: `npm test` 1627 pass, `npm run e2e` 34/34 (E01, E02, E04), gated vitest e2e 83 pass. The 3.4 branch passed the same suites on its own (E01+E02 gate 25/25, gated e2e 88). The full run on the merged tip is in progress.
+- Full verification of the merged tip (2026-12-04 00:14): `npm test` 1678 pass, `npm run e2e` 34/34 (E01, E02, E04). Gated vitest e2e: 85 of 88 passed; the 3 failures were in `held-hook.e2e.test.ts`, which passes after its fix (the whole gated suite was not rerun).
 - The user's hub runs the build of 2026-12-03 22:59 (core restarted 23:41, schema 11). Database copy from before the restart: `~/.agent-hub/hub.db.before-0011-20261203-2341`.
 
 ## In progress
 
 | Item | State |
 |---|---|
-| Full verification of the merged tip | running |
 | E06 6.3 Phone alerts without session content | not started; planning starts after the usage window resets (00:50), then stops for the user's plan approval |
 | E03 3.6 Waits are measured and the E03 gate passes | not started; build starts after the reset, manual acceptance is the user's |
 
@@ -32,8 +31,7 @@ Last updated 2026-12-03 23:50, run still going (deadline 2026-12-04 09:00).
 
 - `WatchdogDomain` in-memory maps are never pruned (deferred from 4.1).
 - `doctor` warns that no conversation is recorded for the installed Claude Code version (`conversation.sdk`).
-- The E02 share step of `npm run e2e` failed once on the 6.2 branch and passed on rerun; cause not investigated.
-- `held-hook.e2e.test.ts` failed twice on the FB-13 branch and passes on the merged tip; load from parallel runs is the likely cause, not proven.
+- Fixed 2026-12-04: the E02 share step and `held-hook` criteria 2-4 failed now and then because of what the model chose to do (declined to share `/etc/hosts`; retried a denied command), not because of load.
 
 ## How to resume
 

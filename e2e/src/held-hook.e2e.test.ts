@@ -21,7 +21,7 @@ import {
   type EventEnvelope,
   ProjectsRegisterAccepted,
 } from "@agent-hub/contract";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { HarnessSession, type PermissionPrompt, writeHarnessSettings } from "./harness.ts";
 import { type DevCore, startDevCore } from "./support/dev-core.ts";
 import { hookSettings } from "./support/hook-settings.ts";
@@ -189,6 +189,11 @@ describe.skipIf(!ENABLED)(
       );
     });
 
+    // A failed test must not leave its held shim to fail the next one.
+    afterEach(async () => {
+      await Promise.all(sessions.map((s) => s.close(3000)));
+    });
+
     it("criteria 1, 2: a held prompt opens a matched hook request; allow in the hub runs the tool", async () => {
       const session = start();
       const from = lastSeq();
@@ -242,16 +247,16 @@ describe.skipIf(!ENABLED)(
         message: DENY_MESSAGE,
       });
       expect(answered.status, JSON.stringify(answered.body)).toBe(200);
+      // Checked before the model's next turn: it may retry the denied call and hold a new shim.
+      await until("the held shim gone", CLEANUP_MS, () => heldShims(core.home).length === 0);
       await until("control_cancel_request", CLEANUP_MS, () =>
         session.cancels.find((c) => c.requestId === prompt.requestId),
       );
-      await session.waitForResult(TURN_MS);
-      expect(existsSync(join(dir, "held-deny.txt"))).toBe(false);
-      const errored = session.lines.some(
-        (line) => line.includes(DENY_MESSAGE) && line.includes("is_error"),
+      // The retry's prompt stays pending, so the error tool_result is awaited, not the turn result.
+      await until("the deny message as an error tool_result", TURN_MS, () =>
+        session.lines.some((line) => line.includes(DENY_MESSAGE) && line.includes("is_error")),
       );
-      expect(errored, "the deny message came back as an error tool_result").toBe(true);
-      await until("the held shim gone", CLEANUP_MS, () => heldShims(core.home).length === 0);
+      expect(existsSync(join(dir, "held-deny.txt"))).toBe(false);
       await session.close();
     });
 
