@@ -2,11 +2,15 @@
 import "./zod-jitless.ts";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { App } from "./App.tsx";
 import { session } from "./auth/session.ts";
 import { openPathOf } from "./notify/desktop.ts";
+import { applyPhoneHead, isPhonePath } from "./phone/routes.ts";
+import { Root } from "./Root.tsx";
 import { navigate } from "./router.ts";
 import "./styles.css";
+
+// A deep link (`/m/s/…`) gets the root shell: point it at the phone manifest and title.
+if (isPhonePath(window.location.pathname)) applyPhoneHead(document);
 
 // Load this browser's device record (IndexedDB) and sign in; the shell renders meanwhile.
 void session.start();
@@ -15,7 +19,7 @@ const root = document.getElementById("root");
 if (root) {
   createRoot(root).render(
     <StrictMode>
-      <App />
+      <Root />
     </StrictMode>,
   );
 }

@@ -44,6 +44,8 @@ export interface EventSocketOptions {
   resume?: () => ResumePosition | null;
   staleMs?: number;
   staleGraceMs?: number;
+  /** Clock for `getLastFrameAt` (epoch ms). */
+  now?: () => number;
 }
 
 function defaultUrl(): string {
@@ -71,6 +73,7 @@ export class EventSocket {
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private staleTimer: ReturnType<typeof setTimeout> | null = null;
   private deadTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastFrameAt: number | null = null;
   private readonly eventListeners = new Set<(event: EventEnvelopeType) => void>();
   private readonly controlListeners = new Set<(frame: ReadyFrame | ResyncFrame) => void>();
   private readonly conversationListeners = new Set<(frame: ConversationStreamFrameType) => void>();
@@ -85,6 +88,7 @@ export class EventSocket {
       resume: () => null,
       staleMs: STALE_AFTER_MS,
       staleGraceMs: STALE_GRACE_MS,
+      now: Date.now,
       ...options,
     };
   }
@@ -93,6 +97,42 @@ export class EventSocket {
 
   /** The current reconnect attempt (1-based while `reconnecting`, else 0). */
   getAttempt = (): number => this.attempt;
+
+  /** When the last frame arrived (epoch ms); null before the first one. */
+  getLastFrameAt = (): number | null => this.lastFrameAt;
+
+  /**
+   * The phone returned to the foreground or the network came back (AD-77): on a live or stale
+   * socket ping now and redial if no frame answers within the grace; on a socket waiting for its
+   * backoff redial now; otherwise nothing.
+   */
+  checkNow(): void {
+    if (this.stopped) return;
+    const ws = this.ws;
+    if ((this.status === "live" || this.status === "stale") && ws && ws.readyState === 1) {
+      if (this.deadTimer) return;
+      if (this.staleTimer) clearTimeout(this.staleTimer);
+      this.staleTimer = null;
+      ws.send(JSON.stringify({ op: "ping" }));
+      this.armDeadTimer(ws);
+      return;
+    }
+    if (this.status === "reconnecting" && this.retryTimer) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+      void this.connect();
+    }
+  }
+
+  private armDeadTimer(ws: WebSocket): void {
+    this.deadTimer = setTimeout(() => {
+      this.deadTimer = null;
+      if (ws !== this.ws) return;
+      this.ws = null;
+      ws.close(1000, "stale");
+      this.scheduleReconnect();
+    }, this.options.staleGraceMs);
+  }
 
   subscribeStatus = (listener: () => void): (() => void) => {
     this.statusListeners.add(listener);
@@ -167,6 +207,7 @@ export class EventSocket {
 
   /** Any frame proves the link: re-arm the silence timers and leave `stale`. */
   private sawFrame(ws: WebSocket): void {
+    this.lastFrameAt = this.options.now();
     this.clearStaleTimers();
     if (this.status === "stale") this.setStatus("live");
     if (this.status !== "live") return;
@@ -176,13 +217,7 @@ export class EventSocket {
       this.setStatus("stale");
       // Ask for a frame; a link that stays silent is dropped and redialled.
       ws.send(JSON.stringify({ op: "ping" }));
-      this.deadTimer = setTimeout(() => {
-        this.deadTimer = null;
-        if (ws !== this.ws) return;
-        this.ws = null;
-        ws.close(1000, "stale");
-        this.scheduleReconnect();
-      }, this.options.staleGraceMs);
+      this.armDeadTimer(ws);
     }, this.options.staleMs);
   }
 

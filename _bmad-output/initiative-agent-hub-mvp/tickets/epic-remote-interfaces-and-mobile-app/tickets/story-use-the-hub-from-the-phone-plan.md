@@ -3,7 +3,7 @@ title: 'Use the hub from the phone'
 type: feature
 ticket: '2'
 created: '2026-12-03'
-status: ready-for-dev
+status: in-progress
 baseline_revision: 'a0bf5ac8034d7c82385b6ef9b555670f62306835'
 route: full
 route_source: pinned

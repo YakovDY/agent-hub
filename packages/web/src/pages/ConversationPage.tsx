@@ -343,12 +343,15 @@ export function SteerControls({
   onInterrupt,
   onStop,
   onContinue,
+  showInterrupt = true,
 }: {
   session: Pick<Session, "steer">;
   onSend: (text: string) => Promise<unknown>;
   onInterrupt: () => Promise<unknown>;
   onStop: () => Promise<unknown>;
   onContinue?: (text: string) => Promise<unknown>;
+  /** The phone header carries Interrupt, so the composer hides its own there. */
+  showInterrupt?: boolean;
 }) {
   const { steer } = target;
   const [text, setText] = useState("");
@@ -405,7 +408,7 @@ export function SteerControls({
             {continuing ? "Continue" : "Send"}
           </button>
         )}
-        {(steer.interrupt || writable) && (
+        {showInterrupt && (steer.interrupt || writable) && (
           <button
             type="button"
             disabled={!steer.interrupt || busy}
@@ -464,18 +467,11 @@ export function PinnedRequests({
   );
 }
 
-/**
- * `/sessions/:sessionId` (live, beside the sidebar) and `/sessions/:id/subagents/:agentId`
- * (read-only trace): the core's pages, then live items appended as they arrive.
- */
-export function ConversationPanel({
-  sessionId,
-  agentId,
-}: {
-  sessionId: string;
-  agentId: string | null;
-}) {
-  const { sessions, attention } = useRoster();
+/** The conversation store of a session or subagent, started while mounted, and its state. */
+export function useConversation(
+  sessionId: string,
+  agentId: string | null,
+): { store: ConversationStore; state: ConversationState } {
   const store = useMemo(
     () =>
       new ConversationStore({
@@ -497,6 +493,22 @@ export function ConversationPanel({
     return () => store.stop();
   }, [store]);
   const state = useSyncExternalStore(store.subscribe, store.getState);
+  return { store, state };
+}
+
+/**
+ * `/sessions/:sessionId` (live, beside the sidebar) and `/sessions/:id/subagents/:agentId`
+ * (read-only trace): the core's pages, then live items appended as they arrive.
+ */
+export function ConversationPanel({
+  sessionId,
+  agentId,
+}: {
+  sessionId: string;
+  agentId: string | null;
+}) {
+  const { sessions, attention } = useRoster();
+  const { store, state } = useConversation(sessionId, agentId);
   const rosterSession = sessions.find((s) => s.sessionId === sessionId);
   const title = rosterSession ? sessionLabel(rosterSession) : sessionId.slice(0, 8);
   const controls = panelControls(agentId, rosterSession, state);

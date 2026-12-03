@@ -1,6 +1,7 @@
 import type { Attention, AttentionSummary } from "@agent-hub/contract";
 import { useEffect, useState } from "react";
 import { answerAttention, fetchAttention } from "../api/attention.ts";
+import { newCommandId } from "../api/client.ts";
 import { useRoster } from "../app-state.ts";
 import { session as authSession } from "../auth/session.ts";
 import { AttentionCard, attentionFailureText } from "./AttentionCard.tsx";
@@ -11,7 +12,17 @@ import { useNow } from "./SessionRow.tsx";
  * fades when it resolves. Used by `/attention/:id` and, pinned above the composer, by the
  * conversation view: one answer path for both.
  */
-export function AttentionRequest({ attentionId }: { attentionId: string }) {
+export function AttentionRequest({
+  attentionId,
+  linkDown = false,
+  send: sendVia = (run) => run(newCommandId()),
+}: {
+  attentionId: string;
+  /** The phone's link is not live: the card's controls are disabled (AD-77). */
+  linkDown?: boolean;
+  /** Runs the answer; the phone resends it across a dropped link with the same `commandId`. */
+  send?: <T>(run: (commandId: string) => Promise<T>) => Promise<T>;
+}) {
   const { attention, resolvedAttention, projects, sessions, phase } = useRoster();
   const now = useNow(15_000);
   const [loaded, setLoaded] = useState<Attention | null>(null);
@@ -49,8 +60,10 @@ export function AttentionRequest({ attentionId }: { attentionId: string }) {
     setBusy(true);
     setError(null);
     try {
-      const summary = await authSession.authed((token) =>
-        answerAttention(token, { attentionId, ...answer }),
+      const summary = await sendVia((commandId) =>
+        authSession.authed((token) =>
+          answerAttention(token, { attentionId, ...answer, commandId }),
+        ),
       );
       setAnswered(summary);
     } catch (failure) {
@@ -78,7 +91,7 @@ export function AttentionRequest({ attentionId }: { attentionId: string }) {
       session={sessions.find((s) => s.sessionId === summary.sessionId)}
       resolved={resolved}
       now={now}
-      busy={busy}
+      busy={busy || linkDown}
       error={error}
       onAllow={(suggestionId) =>
         void send(

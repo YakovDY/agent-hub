@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
@@ -9,6 +10,13 @@ export default defineConfig({
   build: {
     outDir: "dist",
     emptyOutDir: true,
+    rollupOptions: {
+      // Two entries of one client: the desktop shell and the phone entry `/m/` (AD-73).
+      input: {
+        main: resolve(import.meta.dirname, "index.html"),
+        m: resolve(import.meta.dirname, "m/index.html"),
+      },
+    },
   },
   server: {
     host: "127.0.0.1",
