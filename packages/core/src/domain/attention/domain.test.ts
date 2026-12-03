@@ -281,6 +281,7 @@ describe("attention domain: answering", () => {
       sessionId: SESSION,
       channel: "host",
       hostRequestId: "req_1",
+      holdId: null,
       input: { command: "touch secret-file.txt" },
     });
     expect(responder.calls[0]?.answer).toEqual({

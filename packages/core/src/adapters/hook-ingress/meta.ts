@@ -4,6 +4,7 @@
  * `last_assistant_message`, paths, …) is dropped here and never reaches the domain, a log, the
  * store or an event. Values are kept only when they are strings of bounded length.
  */
+import { createHash } from "node:crypto";
 
 /** The events (E01, E04) of `packages/hook-shim/events.json`; a core test keeps the two equal. */
 export const HOOK_EVENTS = [
@@ -213,6 +214,30 @@ export function fieldNamesOf(body: Record<string, unknown>): string[] {
     if (names.length >= CENSUS_FIELDS_MAX) break;
   }
   return names;
+}
+
+/** Canonical JSON: object keys sorted at every depth, no whitespace. */
+export function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
+  if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item)).join(",")}]`;
+  const record = value as Record<string, unknown>;
+  const parts: string[] = [];
+  for (const key of Object.keys(record).sort()) {
+    if (record[key] === undefined) continue;
+    parts.push(`${JSON.stringify(key)}:${canonicalJson(record[key])}`);
+  }
+  return `{${parts.join(",")}}`;
+}
+
+/**
+ * AD-50: hex SHA-256 of the canonical JSON of a `tool_input` object, the key that matches a
+ * `PermissionRequest` to its `PreToolUse`. Null when `tool_input` is not an object. The input
+ * itself never leaves the ingress handler through this (AD-18).
+ */
+export function toolInputSha256Of(body: Record<string, unknown>): string | null {
+  const input = body.tool_input;
+  if (input === null || typeof input !== "object" || Array.isArray(input)) return null;
+  return createHash("sha256").update(canonicalJson(input), "utf8").digest("hex");
 }
 
 export const REDACTED = "<redacted>";

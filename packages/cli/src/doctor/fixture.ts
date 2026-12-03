@@ -10,6 +10,8 @@
  * - `subagent-meta.json` — `{files: [<one subagent meta.json object>, ...]}` (E04): the key names
  *   of each file;
  * - `versions.json` — `{claude?, swttch?}` overrides of the versions found above;
+ * - `settings.json` — a Claude Code settings file (E03): only `install.hold` runs over it, on the
+ *   installed agent-hub `PermissionRequest` hook (its `timeout`, and that it is not `async`);
  * - `conversation/session.json` — `{sdkVersion, messages, subagents}`: SDK message shapes.
  */
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -30,6 +32,7 @@ export const FIXTURE_FILES = [
   "capabilities.json",
   "subagent-meta.json",
   "versions.json",
+  "settings.json",
   "conversation/session.json",
 ] as const;
 
@@ -54,6 +57,8 @@ export interface FixtureSources {
   swttch: SwttchInput | null;
   /** Key sets of the subagent `meta.json` files; null when `subagent-meta.json` is absent. */
   subagentMeta: string[][] | null;
+  /** The parsed `settings.json` (any JSON); null when absent. */
+  settings: unknown;
   /** Null when `conversation/session.json` is absent. */
   conversation: ConversationRead | null;
   /** The SDK version `conversation/session.json` was recorded with, if it says. */
@@ -158,6 +163,7 @@ export function readFixture(dir: string): FixtureSources {
   const capabilities = objectOrAbsent("capabilities.json");
   const versions = objectOrAbsent("versions.json");
   const subagentMeta = read("subagent-meta.json");
+  const settings = read("settings.json");
 
   const backend =
     capabilities === undefined
@@ -178,6 +184,7 @@ export function readFixture(dir: string): FixtureSources {
     history: sessions === undefined ? null : historyOf(sessions),
     swttch: backend === null ? null : { health: null, backends: [backend] },
     subagentMeta: subagentMeta === undefined ? null : subagentMetaKeySetsOf(subagentMeta),
+    settings: settings === undefined ? null : settings,
     conversation: conversationRaw === undefined ? null : conversationReadOf(conversationRaw),
     sdkVersion: isObject(conversationRaw) ? stringOrNull(conversationRaw.sdkVersion) : null,
   };

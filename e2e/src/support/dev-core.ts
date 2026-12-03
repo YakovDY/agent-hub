@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CORE_MAIN, E2E_ROOT } from "./paths.ts";
+import { CORE_MAIN, cleanClaudeEnv, E2E_ROOT } from "./paths.ts";
 
 const BASE_API = 47800;
 const BASE_HOOK = 47801;
@@ -152,7 +152,7 @@ export async function startDevCore(
   const child = spawn(process.execPath, ["--conditions=development", CORE_MAIN], {
     cwd: E2E_ROOT,
     env: {
-      ...process.env,
+      ...cleanClaudeEnv(),
       AGENT_HUB_HOME: home,
       AGENT_HUB_PORT_OFFSET: String(offset),
       AGENT_HUB_DEV: "1",

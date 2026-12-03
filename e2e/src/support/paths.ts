@@ -19,6 +19,15 @@ export function claudeBin(): string {
   return existsSync(local) ? local : "claude";
 }
 
+/**
+ * `process.env` without the `CLAUDE*` variables a surrounding Claude Code session exports
+ * (`CLAUDECODE`, `CLAUDE_CODE_CHILD_SESSION`, …): a child `claude` that inherits them is not
+ * registered in `claude agents --json`, and the hub never sees it as a session of its own.
+ */
+export function cleanClaudeEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith("CLAUDE")));
+}
+
 export function isUnder(path: string, root: string): boolean {
   return path === root || path.startsWith(root.endsWith(sep) ? root : `${root}${sep}`);
 }

@@ -23,8 +23,8 @@ describe("harness hook settings", () => {
         hooks: [
           {
             type: "command",
-            command: `'${SHIM_PATH}' PermissionRequest 5 '/tmp/ah e2e'`,
-            timeout: 30,
+            command: `'${SHIM_PATH}' PermissionRequest 86400 '/tmp/ah e2e'`,
+            timeout: 86400,
           },
         ],
       },

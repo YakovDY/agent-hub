@@ -13,7 +13,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { assertUnderE2e, claudeBin, E2E_ROOT } from "./support/paths.ts";
+import { assertUnderE2e, claudeBin, cleanClaudeEnv, E2E_ROOT } from "./support/paths.ts";
 
 /**
  * Writes a harness settings file (e.g. `hookSettings(devHome)`) and returns its path. `name`
@@ -36,7 +36,19 @@ export interface PermissionPrompt {
   requestId: string;
   toolName: string;
   input: Record<string, unknown>;
+  /** The call's `tool_use_id` (E03: matched against the hub's request). */
+  toolUseId: string | null;
+  /** `permission_suggestions` as Claude Code sent them (E03); `[]` when absent. */
+  suggestions: unknown[];
+  /** The asking subagent's `agent_id`; null for the main agent. */
+  agentId: string | null;
   /** `Date.now()` when the request arrived. */
+  at: number;
+}
+
+/** A `control_cancel_request` the CLI sent: it withdrew a pending `can_use_tool` (E03). */
+export interface PermissionCancel {
+  requestId: string;
   at: number;
 }
 
@@ -84,6 +96,8 @@ export class HarnessSession {
   readonly messages: StreamMessage[] = [];
   /** Permission prompts received. */
   readonly prompts: PermissionPrompt[] = [];
+  /** Prompts the CLI withdrew (a hook or another answerer decided first), in order. */
+  readonly cancels: PermissionCancel[] = [];
   /** The text of every user message this harness wrote to the session, in order. */
   readonly sent: string[] = [];
   private readonly waiters = new Set<() => void>();
@@ -141,7 +155,7 @@ export class HarnessSession {
         ...(options.replayUserMessages ? ["--replay-user-messages"] : []),
         ...(options.extraArgs ?? []),
       ],
-      { cwd, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, ...options.env } },
+      { cwd, stdio: ["pipe", "pipe", "pipe"], env: { ...cleanClaudeEnv(), ...options.env } },
     );
     return new HarnessSession(sessionId, cwd, child, options.onPermission);
   }
@@ -219,6 +233,9 @@ export class HarnessSession {
     }
     this.messages.push({ at: Date.now(), message });
     if (message.type === "control_request") this.onControlRequest(message);
+    if (message.type === "control_cancel_request") {
+      this.cancels.push({ requestId: String(message.request_id ?? ""), at: Date.now() });
+    }
     for (const waiter of [...this.waiters]) waiter();
   }
 
@@ -230,6 +247,11 @@ export class HarnessSession {
       requestId,
       toolName: String(request.tool_name ?? ""),
       input: (request.input ?? {}) as Record<string, unknown>,
+      toolUseId: typeof request.tool_use_id === "string" ? request.tool_use_id : null,
+      suggestions: Array.isArray(request.permission_suggestions)
+        ? (request.permission_suggestions as unknown[])
+        : [],
+      agentId: typeof request.agent_id === "string" ? request.agent_id : null,
       at: Date.now(),
     };
     this.prompts.push(prompt);

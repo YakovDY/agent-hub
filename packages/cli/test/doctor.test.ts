@@ -31,6 +31,7 @@ import {
   conversationCensusCheck,
   conversationSdkCheck,
   historyCheck,
+  holdProblems,
   hookFieldsCheck,
   hostProtocolCheck,
   installChecks,
@@ -250,6 +251,7 @@ describe("doctor checks (pure)", () => {
   it("install: facts pass or fail each; no manifest warns each; fixture mode skips each", () => {
     const good = installChecks({
       blockProblems: [],
+      holdProblems: [],
       launchctlPrintOk: true,
       nodePathExists: true,
       metaOk: true,
@@ -261,9 +263,10 @@ describe("doctor checks (pure)", () => {
         allowRulePresent: true,
       },
     });
-    expect(good.map((c) => c.status)).toEqual(["pass", "pass", "pass", "pass", "pass", "pass"]);
+    expect(good.map((c) => c.status)).toEqual(Array(7).fill("pass"));
     const bad = installChecks({
       blockProblems: ["Stop: 0 agent-hub groups, expected 1"],
+      holdProblems: ["no agent-hub PermissionRequest hook is installed"],
       launchctlPrintOk: false,
       nodePathExists: false,
       metaOk: false,
@@ -275,13 +278,18 @@ describe("doctor checks (pure)", () => {
         allowRulePresent: false,
       },
     });
-    expect(bad.map((c) => c.status)).toEqual(["fail", "fail", "fail", "fail", "fail", "fail"]);
+    expect(bad.map((c) => c.status)).toEqual(Array(7).fill("fail"));
+    expect(bad[6]).toMatchObject({
+      id: "install.hold",
+      details: ["no agent-hub PermissionRequest hook is installed"],
+    });
     expect(bad[5]?.details).toEqual([
       "MCP server agent-hub is foreign, not ours",
       "the share tool's allow rule is missing from settings.json",
     ]);
     const none = installChecks({
       blockProblems: [],
+      holdProblems: [],
       launchctlPrintOk: true,
       nodePathExists: true,
       metaOk: true,
@@ -299,9 +307,9 @@ describe("doctor checks (pure)", () => {
       details: ["the manifest records no MCP server or allow rule"],
     });
     expect(installChecks(null).map((c) => [c.status, c.details])).toEqual(
-      Array(6).fill(["warn", ["not installed in this home"]]),
+      Array(7).fill(["warn", ["not installed in this home"]]),
     );
-    expect(installChecks("skip").map((c) => c.status)).toEqual(Array(6).fill("skip"));
+    expect(installChecks("skip").map((c) => c.status)).toEqual(Array(7).fill("skip"));
   });
 
   it("hook fields: a stale field fails when required, warns otherwise; unknown times give no verdict", () => {
@@ -411,6 +419,46 @@ describe("doctor checks (pure)", () => {
     ]);
     expect(blockProblems([], entries, shim, "/h")).toEqual([
       "settings.json does not hold a JSON object",
+    ]);
+  });
+
+  it("hold: the installed PermissionRequest hook needs events.json's timeout and no async (E03)", () => {
+    const entries = [
+      { event: "PermissionRequest", async: false, timeoutSec: 86400, maxTimeSec: 86400 },
+    ];
+    const shim = "/h/.agent-hub/bin/agent-hub-hook";
+    const withHook = (hook: Record<string, unknown>, foreign = true) => ({
+      hooks: {
+        PermissionRequest: [
+          ...(foreign
+            ? [{ hooks: [{ type: "command", command: "/usr/local/bin/guard.sh" }] }]
+            : []),
+          {
+            hooks: [
+              {
+                type: "command",
+                command: `${shim} PermissionRequest 86400 /h/.agent-hub`,
+                ...hook,
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect(holdProblems(withHook({ timeout: 86400 }), entries)).toEqual([]);
+    expect(holdProblems(withHook({ timeout: 600 }), entries)).toEqual([
+      "PermissionRequest timeout is 600, events.json says 86400",
+    ]);
+    expect(holdProblems(withHook({ timeout: 86400, async: true }), entries)).toEqual([
+      "PermissionRequest is async: true (a held hook must be synchronous)",
+    ]);
+    expect(holdProblems(withHook({ timeout: 30 }), entries)).toHaveLength(1);
+    expect(holdProblems({ hooks: {} }, entries)).toEqual([
+      "no agent-hub PermissionRequest hook is installed",
+    ]);
+    expect(holdProblems([], entries)).toEqual(["settings.json does not hold a JSON object"]);
+    expect(holdProblems(withHook({ timeout: 86400 }), [])).toEqual([
+      "events.json has no PermissionRequest entry",
     ]);
   });
 
@@ -582,6 +630,7 @@ describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
       "install.meta",
       "install.shim",
       "install.mcp",
+      "install.hold",
     ]);
     for (const check of report.checks.filter((c) => !c.id.startsWith("install."))) {
       expect(check.status, check.id).toBe("pass");
@@ -862,6 +911,7 @@ describe("agent-hub doctor --fixture", { timeout: 30_000 }, () => {
       "install.meta",
       "install.shim",
       "install.mcp",
+      "install.hold",
     ]);
     expect(report.checks.filter((c) => c.status === "fail")).toEqual([]);
     expect(detailsOf(report, "subagents.trace")).toEqual(["not in fixture"]);
@@ -872,7 +922,58 @@ describe("agent-hub doctor --fixture", { timeout: 30_000 }, () => {
     expect(statusOf(report, "swttch.capabilities")).toBe("pass");
     // Swttch 0.39.1 reports no version (OQ-E01-5).
     expect(detailsOf(report, "versions")).toEqual(["swttch version unknown"]);
-    expect(report.checks.slice(-6).map((c) => c.status)).toEqual(Array(6).fill("skip"));
+    expect(report.checks.slice(-7).map((c) => c.status)).toEqual(Array(7).fill("skip"));
+  });
+
+  describe("install.hold over a fixture settings.json (E03, criterion 8)", () => {
+    const shim = "/h/.agent-hub/bin/agent-hub-hook";
+    const settingsWith = (hook: Record<string, unknown>) => ({
+      hooks: {
+        PermissionRequest: [
+          {
+            hooks: [
+              {
+                type: "command",
+                command: `${shim} PermissionRequest 86400 /h/.agent-hub`,
+                ...hook,
+              },
+            ],
+          },
+        ],
+      },
+    });
+    const withSettings = async (settings: unknown) => {
+      writeFileSync(join(dir, "settings.json"), JSON.stringify(settings));
+      const { code, out } = await doctor(["--fixture", dir, "--json"], ctx);
+      return { code, report: JSON.parse(out) as DoctorReport };
+    };
+
+    it("passes on the events.json values; the other install checks stay skipped", async () => {
+      const { code, report } = await withSettings(settingsWith({ timeout: 86400 }));
+      expect(code).toBe(0);
+      expect(statusOf(report, "install.hold")).toBe("pass");
+      expect(report.checks.slice(-7, -1).map((c) => c.status)).toEqual(Array(6).fill("skip"));
+    });
+
+    it.each([
+      ["timeout 600", { timeout: 600 }, "PermissionRequest timeout is 600, events.json says 86400"],
+      [
+        "async true",
+        { timeout: 86400, async: true },
+        "PermissionRequest is async: true (a held hook must be synchronous)",
+      ],
+    ])("reports %s as drift (exit 1)", async (_name, hook, detail) => {
+      const { code, report } = await withSettings(settingsWith(hook));
+      expect(code).toBe(1);
+      expect(statusOf(report, "install.hold")).toBe("fail");
+      expect(detailsOf(report, "install.hold")).toEqual([detail]);
+    });
+
+    it("an invalid settings.json is a fixture error", async () => {
+      writeFileSync(join(dir, "settings.json"), "{ nope");
+      const { code } = await doctor(["--fixture", dir, "--json"], ctx);
+      expect(code).toBe(2);
+    });
   });
 
   describe("subagent fixtures recorded on Claude Code 2.1.334 (E04, AD-70)", () => {

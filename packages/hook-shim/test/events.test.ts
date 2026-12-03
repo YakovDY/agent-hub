@@ -25,7 +25,7 @@ const TABLE: Array<[string, boolean, number, number, string[]]> = [
   ["PostToolUse", true, 10, 3, ["tool_use_id"]],
   ["PostToolUseFailure", true, 10, 3, ["tool_use_id"]],
   ["PermissionDenied", true, 10, 3, ["tool_use_id"]],
-  ["PermissionRequest", false, 30, 5, []],
+  ["PermissionRequest", false, 86400, 86400, []],
   ["Notification", true, 10, 3, ["notification_type"]],
   ["Stop", true, 10, 3, ["prompt_id"]],
   ["StopFailure", true, 10, 3, ["prompt_id"]],
@@ -91,7 +91,7 @@ describe("events.json", () => {
         async,
         timeoutSec,
         maxTimeSec,
-        epic: "E01",
+        epic: event === "PermissionRequest" ? "E03" : "E01",
         requiredFields: [...BASE, ...extra],
       })),
       ...E04_TABLE,
@@ -107,7 +107,7 @@ describe("events.json", () => {
     }
   });
 
-  it("only PermissionRequest is synchronous (30 s timeout, 5 s max time)", () => {
+  it("only PermissionRequest is synchronous (86400 s timeout and max time)", () => {
     const sync = file.events.filter((entry) => !entry.async);
     expect(sync).toEqual([expect.objectContaining({ event: "PermissionRequest" })]);
   });

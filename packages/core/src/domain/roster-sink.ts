@@ -41,6 +41,11 @@ export interface RosterSink {
   metrics?: Metrics;
   /** The subagent watchdog (E04): observes every signal after its changes were published. */
   watchdog?: WatchdogDomain;
+  /**
+   * The attention domain (E03): sees every signal after the roster and the watchdog, so a
+   * request never shows `open` on a session the reducer has made asleep.
+   */
+  afterApply?: (signal: Signal, changes: Change[]) => void;
 }
 
 export function applyAndCommit(sink: RosterSink, signal: Signal): Change[] {
@@ -92,6 +97,14 @@ function publishAndObserve(sink: RosterSink, signal: Signal, changes: Change[]):
     sink.watchdog?.observe(signal, changes);
   } catch (error) {
     sink.log.error("watchdog_observe_failed", {
+      signal: signal.kind,
+      name: error instanceof Error ? error.name : "unknown",
+    });
+  }
+  try {
+    sink.afterApply?.(signal, changes);
+  } catch (error) {
+    sink.log.error("after_apply_failed", {
       signal: signal.kind,
       name: error instanceof Error ? error.name : "unknown",
     });

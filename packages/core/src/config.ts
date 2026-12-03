@@ -67,6 +67,11 @@ export const ConfigFile = z.object({
   watchdogCpuLifeMs: z.number().int().min(1).default(50),
   watchdogAutoAsk: z.boolean().default(false),
   watchdogAskDailyCap: z.number().int().min(0).default(20),
+  // E03 story 2: held PermissionRequest hooks (AD-52, AD-50).
+  /** Held `PermissionRequest` connections at once; beyond it 204 and a logged `hold_refused`. */
+  attentionMaxHeld: z.number().int().positive().default(200),
+  /** How long an unmatched `PermissionRequest` waits for its `PreToolUse`. */
+  attentionMatchWaitMs: z.number().int().positive().default(500),
 });
 
 /** 580 s plus up to 20 s of detection lag stays inside the 10 min band (AD-65). */
