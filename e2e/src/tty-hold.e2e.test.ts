@@ -175,30 +175,41 @@ describe.skipIf(!ENABLED)(
         output += chunk;
       });
       pty.stderr?.resume();
-      // Start-up dialogs of a new folder (trust, external CLAUDE.md imports when the sandbox
-      // sits in a worktree of the repo): Enter takes the highlighted option and goes on.
-      let startupAnswers = 0;
+      // Start-up dialogs of a new folder (trust, external CLAUDE.md imports) are never answered:
+      // accepting one writes into the user's real ~/.claude.json, and an isolated config dir
+      // cannot be used because it loses the login. The sandbox sits under the trusted checkout,
+      // so none should appear; if one does, fail fast instead of touching the real config.
+      let blockedByStartup = "";
       const startupTimer = setInterval(() => {
         const text = squash(output);
-        if (
-          startupAnswers < 3 &&
-          /(trust|externalclaude\.md)/.test(text) &&
-          !/doyouwantto/.test(text)
-        ) {
-          startupAnswers += 1;
-          output = "";
-          type("\r");
+        if (/(doyoutrustthefiles|externalclaude\.md)/.test(text) && !/doyouwantto/.test(text)) {
+          blockedByStartup = plain(output).slice(-800);
         }
-      }, 1500);
+      }, 1000);
 
       let opened: AttentionSummary;
       try {
-        const event = await events.waitFor(
-          (e) =>
-            e.type === "attention.opened" &&
-            (e.data as AttentionEventData).attention.sessionId === sessionId,
-          150_000,
-        );
+        const event = await Promise.race([
+          events.waitFor(
+            (e) =>
+              e.type === "attention.opened" &&
+              (e.data as AttentionEventData).attention.sessionId === sessionId,
+            150_000,
+          ),
+          new Promise<never>((_, reject) => {
+            const watch = setInterval(() => {
+              if (blockedByStartup) {
+                clearInterval(watch);
+                reject(
+                  new Error(
+                    `claude stopped at a start-up dialog (trust it once by hand, never from a test):\n${blockedByStartup}`,
+                  ),
+                );
+              }
+            }, 500);
+            setTimeout(() => clearInterval(watch), 151_000);
+          }),
+        ]);
         opened = (event.data as AttentionEventData).attention;
       } catch (error) {
         writeFileSync(
