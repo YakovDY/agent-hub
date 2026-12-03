@@ -109,6 +109,7 @@ deferred: []
 
 ### 2026-12-03 — Review pass
 - verdicts: 8 findings — high 1, medium 4, low 3, false 0, maybe-false 0
+- status: all 8 fixed in "Apply 6.2 review fixes"
 - findings:
   - `[high]` `[patch]` The fixed phone tab bar covers the sticky `.composer` on a long conversation, hiding Send/Stop — tab bar gets a fixed height and `.phone .composer` sticks above it.
   - `[medium]` `[patch]` Inline nav links (request head, back links, desktop links) are under 44 px; `.phone a.attention-mark` matched nothing — `phone-link` class with a 44 px minimum on those anchors, dead selector dropped, CSS test extended.
