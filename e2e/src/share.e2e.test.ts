@@ -197,7 +197,16 @@ describe.skipIf(!ENABLED)(
         const snap = await client.snapshot();
         return snap.sessions.find((s) => s.sessionId === id)?.state === "idle" ? true : null;
       });
-      await new Promise((resolve) => setTimeout(resolve, 1500));
+      const hostsRefused = () =>
+        (core?.logs() ?? []).some(
+          (line) => line.event === "artifact_refused" && line.code === "path_outside_project",
+        );
+      // The /etc/hosts share is the last tool call: wait for the refusal and its PostToolUse
+      // record instead of a fixed sleep.
+      await until("the /etc/hosts refusal", 30_000, () => (hostsRefused() ? true : null));
+      await until("the /etc/hosts share in the hook record", 30_000, () =>
+        readFileSync(join(recordDir, "hooks.jsonl"), "utf8").includes("/etc/hosts") ? true : null,
+      );
       const records = parseRecordLines(readFileSync(join(recordDir, "hooks.jsonl"), "utf8"));
       const shareHooks = records.filter(
         (record) =>

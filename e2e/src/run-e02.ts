@@ -509,10 +509,20 @@ export function e02Steps(g: E02Run): StepDef[] {
           artifact.sha256 === createHash("sha256").update(bytes).digest("hex"),
           "the artifact hash differs from the file",
         );
+        // The /etc/hosts share is the turn's last tool call: wait for the core's refusal (the
+        // condition under test), not a fixed sleep, then for the turn to go idle.
+        const refused = () =>
+          g.liveCore
+            .logs()
+            .some(
+              (line) => line.event === "artifact_refused" && line.code === "path_outside_project",
+            );
+        await until("the /etc/hosts refusal in the core log", TURN_MS, () =>
+          refused() ? true : null,
+        );
         await until("idle after the share turn", TURN_MS, async () =>
           (await g.snapshotSession())?.state === "idle" ? true : null,
         );
-        await sleep(1500);
         const list = ArtifactList.parse(
           (await g.hub.http("GET", `/api/v1/sessions/${id}/artifacts`)).body,
         );
@@ -520,14 +530,7 @@ export function e02Steps(g: E02Run): StepDef[] {
           list.items.length === 1 && list.items[0]?.relativePath === "out.md",
           `artifacts: ${list.items.map((i) => i.relativePath).join(", ")}`,
         );
-        check(
-          g.liveCore
-            .logs()
-            .some(
-              (line) => line.event === "artifact_refused" && line.code === "path_outside_project",
-            ),
-          "no refusal of /etc/hosts in the core log",
-        );
+        check(refused(), "no refusal of /etc/hosts in the core log");
         const content = await fetch(
           `${g.liveCore.baseUrl}/api/v1/artifacts/${artifact.artifactId}/content`,
           { headers: { authorization: `Bearer ${g.hub.token}` } },
