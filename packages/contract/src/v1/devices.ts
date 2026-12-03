@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { DeviceId, Time } from "./common.ts";
+import { DeviceKind, DeviceOrigin, FormFactor } from "./remote.ts";
 
 /** A device's public key as exported by WebCrypto (EC P-256). Extra JWK members are ignored. */
 export const PublicKeyJwk = z.object({
@@ -20,6 +21,12 @@ export const Device = z.object({
   createdAt: Time,
   lastSeenAt: Time.nullable(),
   current: z.boolean(),
+  /** E06: where the device paired (`remote` = through the tunnel). */
+  origin: DeviceOrigin.optional(),
+  /** E06: declared by the client at pairing. */
+  formFactor: FormFactor.optional(),
+  /** E06: `desk` (local), `remote` (remote desktop) or `phone`. */
+  kind: DeviceKind.optional(),
 });
 export type Device = z.infer<typeof Device>;
 
@@ -40,6 +47,8 @@ export const PairRequest = z.object({
   code: z.string(),
   name: DeviceName,
   publicKey: PublicKeyJwk,
+  /** E06: the client's form factor (default `desktop`). */
+  formFactor: FormFactor.optional(),
 });
 export type PairRequest = z.infer<typeof PairRequest>;
 

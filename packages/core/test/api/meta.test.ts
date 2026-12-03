@@ -54,11 +54,19 @@ describe("interface API basics", () => {
     const response = await inject({
       method: "GET",
       url: "/api/meta",
-      headers: { origin: "http://evil.example" },
+      headers: { origin: api?.host ? `http://${api.host}` : "" },
     });
     expect(response.statusCode).toBe(200);
     expect(Meta.parse(response.json())).toEqual(META);
     expectNoCors(response.headers);
+    // A foreign Origin is refused on every request (AD-71), still without CORS headers.
+    const foreign = await inject({
+      method: "GET",
+      url: "/api/meta",
+      headers: { origin: "http://evil.example" },
+    });
+    expect(foreign.statusCode).toBe(421);
+    expectNoCors(foreign.headers);
   });
 
   it("answers an unknown /api path with the not_found envelope", async () => {

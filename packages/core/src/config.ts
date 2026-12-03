@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { RemoteOrigin } from "@agent-hub/contract";
 import { z } from "zod";
 import { expandHome } from "./settings.ts";
 
@@ -36,6 +37,9 @@ export const ConfigFile = z.object({
     registryDir: "~/.claude-code-gui/cli-registry",
   }),
   allowedHosts: z.array(z.string().min(1)).default([]),
+  // E06 story 1: the tunnel's HTTPS origin and the forwarded-host switch (AD-71).
+  remoteOrigin: RemoteOrigin.nullable().default(null),
+  trustForwardedHost: z.boolean().default(true),
   // E02 story 2: session hosts (AD-39, AD-41).
   maxHosts: z.number().int().min(0).default(12),
   launchTimeoutMs: ms.default(20000),

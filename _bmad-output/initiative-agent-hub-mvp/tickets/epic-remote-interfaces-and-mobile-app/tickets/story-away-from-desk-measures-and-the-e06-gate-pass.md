@@ -4,7 +4,7 @@ type: story
 title: "Away-from-desk measures and the E06 gate pass"
 parent: epic-remote-interfaces-and-mobile-app
 covers: [R1, R2, R3, R6, R7]
-after: [3, '1.10', '2.7', '4.4']
+after: [3, 5, '1.10', '2.7', '4.4']
 refined: true
 hitl: true
 risk: medium

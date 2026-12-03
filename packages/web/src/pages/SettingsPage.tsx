@@ -1,4 +1,12 @@
-import type { Device, Meta, PairingCode } from "@agent-hub/contract";
+import type {
+  Device,
+  DeviceKind,
+  FormFactor,
+  Meta,
+  PairingCode,
+  PairingTarget,
+} from "@agent-hub/contract";
+import { deviceKindOf } from "@agent-hub/contract";
 import QRCode from "qrcode";
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
@@ -26,7 +34,118 @@ function formatTime(iso: string | null): string {
   return iso === null ? "never" : new Date(iso).toLocaleString();
 }
 
-function PairDialog({ onClose }: { onClose: () => void }) {
+const KIND_LABEL: Record<DeviceKind, string> = {
+  desk: "desk",
+  remote: "remote",
+  phone: "phone",
+};
+
+/** The kind chip text of a device; devices from an older core (no `kind`) count as `desk`. */
+export function deviceKindLabel(device: Device): string {
+  const kind =
+    device.kind ?? deviceKindOf(device.origin ?? "local", device.formFactor ?? "desktop");
+  return KIND_LABEL[kind];
+}
+
+/** The paired devices, current marked, with their kind. */
+export function DevicesList({
+  devices,
+  onRevoke,
+}: {
+  devices: readonly Device[];
+  onRevoke: (device: Device) => void;
+}) {
+  return (
+    <ul className="devices">
+      {devices.map((device) => (
+        <li key={device.deviceId} data-current={device.current}>
+          <div>
+            <strong>{device.name}</strong>
+            <span className="chip" data-kind={deviceKindLabel(device)}>
+              {deviceKindLabel(device)}
+            </span>
+            {device.current && <span className="chip">this device</span>}
+            <div className="muted small">
+              Paired {formatTime(device.createdAt)} · last seen {formatTime(device.lastSeenAt)}
+            </div>
+          </div>
+          <button type="button" onClick={() => onRevoke(device)}>
+            Revoke
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * The pairing buttons: "Pair a device" for another browser on this Mac and, when the core has a
+ * `remoteOrigin`, "Pair a phone or another computer" with a phone/computer choice (AD-72).
+ */
+export function PairButtons({
+  remoteOrigin,
+  onPair,
+  disabled,
+}: {
+  remoteOrigin: string | null;
+  onPair: (options: { target: PairingTarget; formFactor: FormFactor }) => void;
+  disabled: boolean;
+}) {
+  const [choosing, setChoosing] = useState(false);
+  return (
+    <div className="pair-buttons">
+      <button
+        type="button"
+        onClick={() => onPair({ target: "local", formFactor: "desktop" })}
+        disabled={disabled}
+      >
+        Pair a device
+      </button>
+      {remoteOrigin !== null && (
+        <>
+          <button type="button" onClick={() => setChoosing(true)} disabled={disabled}>
+            Pair a phone or another computer
+          </button>
+          {choosing && (
+            <fieldset className="pair-choice">
+              <legend className="visually-hidden">Device type</legend>
+              <button
+                type="button"
+                onClick={() => {
+                  setChoosing(false);
+                  onPair({ target: "remote", formFactor: "phone" });
+                }}
+                disabled={disabled}
+              >
+                Phone
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setChoosing(false);
+                  onPair({ target: "remote", formFactor: "desktop" });
+                }}
+                disabled={disabled}
+              >
+                Computer
+              </button>
+            </fieldset>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function PairDialog({
+  onClose,
+  target,
+  formFactor,
+}: {
+  onClose: () => void;
+  target: PairingTarget;
+  formFactor: FormFactor;
+}) {
   const [code, setCode] = useState<PairingCode | null>(null);
   const [qr, setQr] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -34,7 +153,7 @@ function PairDialog({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     let cancelled = false;
     session
-      .authed((token) => createPairingCode(token))
+      .authed((token) => createPairingCode(token, { target, formFactor }))
       .then(async (created) => {
         if (cancelled) return;
         setCode(created);
@@ -47,7 +166,7 @@ function PairDialog({ onClose }: { onClose: () => void }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [target, formFactor]);
 
   return (
     <div className="dialog" role="dialog" aria-label="Pair a device">
@@ -109,7 +228,10 @@ export function SettingsPage() {
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [meta, setMeta] = useState<Meta | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [pairing, setPairing] = useState(false);
+  const [pairing, setPairing] = useState<{
+    target: PairingTarget;
+    formFactor: FormFactor;
+  } | null>(null);
 
   const reload = useCallback(() => {
     session
@@ -157,28 +279,19 @@ export function SettingsPage() {
       <h2>Devices</h2>
       {error && <p className="error">{error}</p>}
       {devices === null && !error && <p className="muted">Loading…</p>}
-      {devices && (
-        <ul className="devices">
-          {devices.map((device) => (
-            <li key={device.deviceId} data-current={device.current}>
-              <div>
-                <strong>{device.name}</strong>
-                {device.current && <span className="chip">this device</span>}
-                <div className="muted small">
-                  Paired {formatTime(device.createdAt)} · last seen {formatTime(device.lastSeenAt)}
-                </div>
-              </div>
-              <button type="button" onClick={() => revoke(device)}>
-                Revoke
-              </button>
-            </li>
-          ))}
-        </ul>
+      {devices && <DevicesList devices={devices} onRevoke={revoke} />}
+      <PairButtons
+        remoteOrigin={meta?.remoteOrigin ?? null}
+        onPair={setPairing}
+        disabled={pairing !== null}
+      />
+      {pairing && (
+        <PairDialog
+          target={pairing.target}
+          formFactor={pairing.formFactor}
+          onClose={() => setPairing(null)}
+        />
       )}
-      <button type="button" onClick={() => setPairing(true)} disabled={pairing}>
-        Pair a device
-      </button>
-      {pairing && <PairDialog onClose={() => setPairing(false)} />}
       <DesktopNotificationsToggle deps={{ session, notification: browserNotificationApi() }} />
       <h2>Core</h2>
       <p className="muted">
