@@ -553,10 +553,50 @@ export function blockProblems(
   return problems;
 }
 
+/**
+ * Why the installed agent-hub `PermissionRequest` hook does not hold the prompt for as long as
+ * `events.json` says (E03 AD-52, AD-60), or none: it must exist, carry `timeout` equal to the
+ * entry's `timeoutSec`, and must not be `async: true`. The hook is found by its command
+ * (`…agent-hub-hook PermissionRequest …`), so a fixture's settings file needs no shim path.
+ */
+export function holdProblems(settings: unknown, events: readonly EventEntry[]): string[] {
+  const entry = events.find((e) => e.event === "PermissionRequest");
+  if (!entry) return ["events.json has no PermissionRequest entry"];
+  if (!isJsonObject(settings)) return ["settings.json does not hold a JSON object"];
+  const hooks = isJsonObject(settings.hooks) ? settings.hooks : {};
+  const groups = Array.isArray(hooks.PermissionRequest) ? hooks.PermissionRequest : [];
+  const ours = groups.flatMap((group: unknown) =>
+    isJsonObject(group) && Array.isArray(group.hooks)
+      ? group.hooks.filter(
+          (hook: unknown) =>
+            isJsonObject(hook) &&
+            typeof hook.command === "string" &&
+            /agent-hub-hook['"]?\s+PermissionRequest(\s|$)/.test(hook.command),
+        )
+      : [],
+  );
+  if (ours.length === 0) return ["no agent-hub PermissionRequest hook is installed"];
+  const problems: string[] = [];
+  for (const hook of ours) {
+    if (!isJsonObject(hook)) continue;
+    if (hook.timeout !== entry.timeoutSec) {
+      problems.push(
+        `PermissionRequest timeout is ${censusValue(String(hook.timeout))}, events.json says ${entry.timeoutSec}`,
+      );
+    }
+    if (hook.async === true) {
+      problems.push("PermissionRequest is async: true (a held hook must be synchronous)");
+    }
+  }
+  return problems;
+}
+
 /** What doctor found about an install (gathered only when the manifest is valid). */
 export interface InstallFacts {
   /** `blockProblems`, or the reason settings.json could not be read. */
   blockProblems: string[];
+  /** `holdProblems`, or the reason settings.json could not be read. */
+  holdProblems: string[];
   launchctlPrintOk: boolean;
   /** Null when the plist or its `ProgramArguments` could not be read. */
   nodePathExists: boolean | null;
@@ -584,27 +624,35 @@ export const INSTALL_CHECKS = [
   ["install.meta", "/api/meta answers"],
   ["install.shim", "Hook shim is executable"],
   ["install.mcp", "Share MCP server and allow rule are in place"],
+  ["install.hold", "PermissionRequest is held 24 h"],
 ] as const;
 
 /**
- * The five install checks. `facts` null (no valid manifest: a dev or e2e home) warns each as
- * "not installed in this home"; `"skip"` (fixture mode) skips each.
+ * The install checks. `facts` null (no valid manifest: a dev or e2e home) warns each as
+ * "not installed in this home"; `"skip"` (fixture mode) skips each, except `install.hold`, which
+ * runs over the fixture's `settings.json` when it holds one (`fixtureHold`: its
+ * `holdProblems`; null: no such file).
  */
-export function installChecks(facts: InstallFacts | null | "skip"): Check[] {
+export function installChecks(
+  facts: InstallFacts | null | "skip",
+  fixtureHold: string[] | null = null,
+): Check[] {
   if (facts === "skip") {
-    return INSTALL_CHECKS.map(([id, title]) => ({
-      id,
-      title,
-      status: "skip" as const,
-      details: ["fixture mode"],
-    }));
+    return INSTALL_CHECKS.map(([id, title]) =>
+      id === "install.hold" && fixtureHold !== null
+        ? checkFrom(id, title, {
+            fails: fixtureHold,
+            passes: ["PermissionRequest timeout equals events.json and the hook is synchronous"],
+          })
+        : { id, title, status: "skip" as const, details: ["fixture mode"] },
+    );
   }
   if (facts === null) {
     return INSTALL_CHECKS.map(([id, title]) =>
       checkFrom(id, title, { warns: ["not installed in this home"] }),
     );
   }
-  const [block, agent, node, meta, shim, mcp] = INSTALL_CHECKS;
+  const [block, agent, node, meta, shim, mcp, hold] = INSTALL_CHECKS;
   const mcpFails: string[] = [];
   if (facts.mcp.serverExpected && facts.mcp.serverState !== "ours") {
     mcpFails.push(`MCP server agent-hub is ${facts.mcp.serverState ?? "unknown"}, not ours`);
@@ -645,6 +693,10 @@ export function installChecks(facts: InstallFacts | null | "skip"): Check[] {
       fails: mcpFails,
       warns: mcpNone ? ["the manifest records no MCP server or allow rule"] : [],
       passes: ["the MCP server is ours and the allow rule is present"],
+    }),
+    checkFrom(hold[0], hold[1], {
+      fails: facts.holdProblems,
+      passes: ["PermissionRequest timeout equals events.json and the hook is synchronous"],
     }),
   ];
 }

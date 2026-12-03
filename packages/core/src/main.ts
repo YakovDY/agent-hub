@@ -20,6 +20,7 @@ import { Launcher } from "./actuators/launcher.ts";
 import { MessageSender } from "./actuators/message-sender.ts";
 import { AgentsPoller, runAgentsJson } from "./adapters/agents-poller/poller.ts";
 import { HookCensus } from "./adapters/hook-ingress/census.ts";
+import { HeldHooks } from "./adapters/hook-ingress/held.ts";
 import { boundPort, startHookIngress } from "./adapters/hook-ingress/ingress.ts";
 import { createHookRecorder, type HookRecorder } from "./adapters/hook-ingress/record.ts";
 import { ensureHookToken } from "./adapters/hook-ingress/token.ts";
@@ -49,7 +50,7 @@ import { ProjectHistory } from "./domain/history.ts";
 import { FLUSH_INTERVAL_MS, Metrics } from "./domain/metrics/index.ts";
 import { Roster } from "./domain/roster.ts";
 import { applyAndCommit, type RosterSink } from "./domain/roster-sink.ts";
-import { type HostSignal, stampOf, systemClock } from "./domain/signals.ts";
+import { type HookSignal, type HostSignal, stampOf, systemClock } from "./domain/signals.ts";
 import { subagentKey, WatchdogDomain } from "./domain/watchdog/domain.ts";
 import { EventBus } from "./events/bus.ts";
 import { ExitCode } from "./exit-codes.ts";
@@ -85,6 +86,9 @@ interface Running {
   db: Db;
   lock: LockInfo;
   hookIngress: FastifyInstance;
+  /** Held `PermissionRequest` connections (E03): released before the ingress closes. */
+  held: HeldHooks;
+  attention: AttentionDomain;
   api: FastifyInstance;
   admin: FastifyInstance;
   auth: AuthState;
@@ -349,6 +353,32 @@ async function boot(): Promise<Running> {
     onPollSoon: () => poller?.requestSoon(),
     metrics,
     watchdog,
+    // Late-bound: the attention domain exists once the ingress is up (it needs `held`).
+    afterApply: (signal) => attentionRef?.signal(signal),
+  };
+
+  // The held `PermissionRequest` connections (E03 AD-52); every boot failure path and the
+  // shutdown release them before the ingress closes, so no shim is left waiting.
+  const held = new HeldHooks();
+  const closeIngress = async (ingress: FastifyInstance): Promise<void> => {
+    held.releaseAll();
+    await ingress.close();
+  };
+  /** Applies one admitted-or-not hook; true when admitted. */
+  const applyHook = (signal: HookSignal): boolean => {
+    const admitted = applyAndCommit(sink, signal).some((change) => change.kind === "hookSeen");
+    if (admitted) {
+      metrics.hookEvent();
+      conversationHub?.notify(signal.meta.session_id, signal.meta.transcript_path ?? null);
+      if (signal.share) {
+        artifacts
+          .onHook(signal)
+          .catch((error: unknown) =>
+            log.error("artifact_share_failed", { code: errorCode(error) }),
+          );
+      }
+    }
+    return admitted;
   };
 
   // Step: single instance, part 2 (exclusive hook port; the ingress applies hooks from here),
@@ -358,21 +388,17 @@ async function boot(): Promise<Running> {
     hookIngress = await startHookIngress({
       port: config.hookPort,
       token: hookToken,
-      onHook: (signal) => {
-        const admitted = applyAndCommit(sink, signal).some((change) => change.kind === "hookSeen");
-        if (admitted) {
-          metrics.hookEvent();
-          conversationHub?.notify(signal.meta.session_id, signal.meta.transcript_path ?? null);
-          if (signal.share) {
-            artifacts
-              .onHook(signal)
-              .catch((error: unknown) =>
-                log.error("artifact_share_failed", { code: errorCode(error) }),
-              );
-          }
-        }
-        return admitted;
+      onHook: applyHook,
+      // E03: a `PermissionRequest` is applied here, then held when the attention domain says so.
+      onPermissionRequest: (signal, content, hold) => {
+        const admitted = applyHook(signal);
+        if (!admitted || attentionRef === null) return { admitted, hold: false };
+        const verdict = attentionRef.holdPermission(signal, content, hold.holdId);
+        return { admitted, hold: verdict === "hold" };
       },
+      held,
+      maxHeld: config.attentionMaxHeld,
+      onHeldClosed: (holdId) => attentionRef?.connectionClosed(holdId),
       log,
       dev: settings.dev,
       recorder,
@@ -405,9 +431,15 @@ async function boot(): Promise<Running> {
     responder: new ApprovalResponder({
       link: (sessionId) => hostLinks?.get(sessionId),
       timeoutMs: config.hostCommandTimeoutMs,
+      held,
     }),
     desk: () => pairedSockets() > 0,
     deviceName: (deviceId) => getDevice(db, deviceId)?.name ?? null,
+    held,
+    matchWaitMs: config.attentionMatchWaitMs,
+    hookGraceMs: config.hookGraceMs,
+    pollSoon: () => poller?.requestSoon(),
+    mono: () => performance.now(),
   });
   attentionRef = attention;
   roster.setAttentionCounter((sessionId) => attention.count(sessionId));
@@ -416,9 +448,9 @@ async function boot(): Promise<Running> {
   } catch (error) {
     log.error("attention_boot_failed", { code: errorCode(error) });
   }
+  // Host frames reach the attention domain through the sink's `afterApply`.
   const hostSignal = (signal: HostSignal) => {
     applyAndCommit(sink, signal);
-    attention.hostSignal(signal);
   };
 
   // Step: session hosts (E02 AD-39, AD-44; story 3): the host token, the links and the
@@ -429,7 +461,7 @@ async function boot(): Promise<Running> {
     hostToken = ensureHostToken(paths.hostToken);
   } catch (error) {
     log.error("host_token_failed", { code: errorCode(error) });
-    await hookIngress.close();
+    await closeIngress(hookIngress);
     db.close();
     removeLock(paths.lock, lock);
     throw new BootExit(ExitCode.fatal);
@@ -656,7 +688,7 @@ async function boot(): Promise<Running> {
   } catch (error) {
     log.error("api_bind_failed", { port: config.apiPort, code: errorCode(error) });
     stopSources();
-    await hookIngress.close();
+    await closeIngress(hookIngress);
     db.close();
     removeLock(paths.lock, lock);
     throw new BootExit(ExitCode.fatal);
@@ -698,7 +730,7 @@ async function boot(): Promise<Running> {
     await admin.close();
     removeSocketFile(paths.adminSock);
     await api.close();
-    await hookIngress.close();
+    await closeIngress(hookIngress);
     db.close();
     removeLock(paths.lock, lock);
     throw new BootExit(ExitCode.fatal);
@@ -712,7 +744,7 @@ async function boot(): Promise<Running> {
     await api.close();
     await admin.close();
     removeSocketFile(paths.adminSock);
-    await hookIngress.close();
+    await closeIngress(hookIngress);
     db.close();
     removeLock(paths.lock, lock);
     throw new BootExit(ExitCode.fatal);
@@ -727,6 +759,8 @@ async function boot(): Promise<Running> {
     db,
     lock,
     hookIngress,
+    held,
+    attention,
     api,
     admin,
     auth,
@@ -809,6 +843,9 @@ async function shutdown(running: Running, signal: string): Promise<never> {
   // keep running (AD-39).
   running.hostWatcher.stop();
   running.links.closeAll();
+  // Every held hook gets 204 before any listener closes, so no shim lingers (AD-52).
+  running.attention.stop();
+  running.held.releaseAll();
   let exitCode: ExitCode = ExitCode.ok;
   try {
     running.auth.sockets.closeAll(1001, "core stopping");

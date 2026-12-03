@@ -14,6 +14,7 @@ import {
   conversationCensusCheck,
   conversationSdkCheck,
   historyCheck,
+  holdProblems,
   hookFieldsCheck,
   hostProtocolCheck,
   installChecks,
@@ -77,6 +78,12 @@ function parseFlags(args: readonly string[]): DoctorFlags | string {
 async function fixtureReport(ctx: InstallContext, dir: string): Promise<DoctorReport> {
   const supported = readSupportedVersions(ctx.supportedVersionsPath);
   const events = readEventFields(ctx.eventsPath);
+  let entries: ReturnType<typeof readEvents>;
+  try {
+    entries = readEvents(ctx.eventsPath);
+  } catch {
+    throw new BaselineError("events.json cannot be read");
+  }
   const fixture = readFixture(dir);
   const checks: Check[] = [
     versionsCheck({ claude: fixture.claudeVersion, swttch: fixture.swttchVersion }, supported),
@@ -89,7 +96,10 @@ async function fixtureReport(ctx: InstallContext, dir: string): Promise<DoctorRe
     conversationSdkCheck(fixture.conversation),
     skipped("conversation.census", "fixture mode"),
     skipped("host.protocol", "fixture mode"),
-    ...installChecks("skip"),
+    ...installChecks(
+      "skip",
+      fixture.settings === null ? null : holdProblems(fixture.settings, entries),
+    ),
   ];
   return buildReport("fixture", checks);
 }

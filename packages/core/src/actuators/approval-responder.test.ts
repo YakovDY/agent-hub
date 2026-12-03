@@ -114,3 +114,84 @@ describe("ApprovalResponder (channel host)", () => {
     });
   });
 });
+
+describe("ApprovalResponder (channel hook)", () => {
+  const INPUT = { command: "touch x" };
+  const suggestion = { type: "setMode", mode: "acceptEdits", destination: "session" };
+
+  function hookResponder(open: boolean) {
+    const written: Array<{ id: string; body: string }> = [];
+    const responder = new ApprovalResponder({
+      link: () => undefined,
+      timeoutMs: 5000,
+      held: {
+        decide: (id, body) => {
+          if (!open) return false;
+          written.push({ id, body });
+          return true;
+        },
+      },
+    });
+    return { responder, written };
+  }
+
+  const request: RoutedRequest = {
+    sessionId: "s1",
+    channel: "hook",
+    hostRequestId: null,
+    holdId: "hold_1",
+    input: INPUT,
+  };
+
+  it("allow writes the contract's decision body with updatedInput = the hook's own input", async () => {
+    const { responder, written } = hookResponder(true);
+    expect(
+      await responder.answer(request, { behavior: "allow", message: "ignored", suggestion: null }),
+    ).toEqual({ kind: "ok" });
+    expect(written).toHaveLength(1);
+    expect(written[0]?.id).toBe("hold_1");
+    expect(JSON.parse(written[0]?.body as string)).toEqual({
+      hookSpecificOutput: {
+        hookEventName: "PermissionRequest",
+        decision: { behavior: "allow", updatedInput: INPUT },
+      },
+    });
+  });
+
+  it("allow with a suggestion sends exactly that object as updatedPermissions", async () => {
+    const { responder, written } = hookResponder(true);
+    await responder.answer(request, { behavior: "allow", message: null, suggestion });
+    expect(JSON.parse(written[0]?.body as string).hookSpecificOutput.decision).toEqual({
+      behavior: "allow",
+      updatedInput: INPUT,
+      updatedPermissions: [suggestion],
+    });
+  });
+
+  it("deny sends the message, or the default", async () => {
+    const { responder, written } = hookResponder(true);
+    await responder.answer(request, { behavior: "deny", message: "use tmp", suggestion: null });
+    await responder.answer(request, { behavior: "deny", message: null, suggestion: null });
+    const decisions = written.map((w) => JSON.parse(w.body).hookSpecificOutput.decision);
+    expect(decisions).toEqual([
+      { behavior: "deny", message: "use tmp" },
+      { behavior: "deny", message: "Denied in agent-hub" },
+    ]);
+  });
+
+  it("a connection that is gone is failed: closed; no hold id is no_channel", async () => {
+    expect(
+      await hookResponder(false).responder.answer(request, {
+        behavior: "allow",
+        message: null,
+        suggestion: null,
+      }),
+    ).toEqual({ kind: "failed", why: "closed" });
+    expect(
+      await hookResponder(true).responder.answer(
+        { ...request, holdId: null },
+        { behavior: "allow", message: null, suggestion: null },
+      ),
+    ).toEqual({ kind: "failed", why: "no_channel" });
+  });
+});

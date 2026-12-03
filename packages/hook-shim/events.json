@@ -68,9 +68,9 @@
     {
       "event": "PermissionRequest",
       "async": false,
-      "timeoutSec": 30,
-      "maxTimeSec": 5,
-      "epic": "E01",
+      "timeoutSec": 86400,
+      "maxTimeSec": 86400,
+      "epic": "E03",
       "requiredFields": ["hook_event_name", "session_id", "cwd", "transcript_path"]
     },
     {
