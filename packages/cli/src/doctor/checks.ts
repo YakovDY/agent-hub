@@ -11,6 +11,9 @@ import {
   AGENT_ROW_REQUIRED_KEYS,
   AgentRow,
 } from "@agent-hub/contract";
+import { HOST_PROTOCOL_VERSION } from "@agent-hub/contract/host";
+import { flatItems, mapMessages } from "@agent-hub/core/conversation-mapper";
+import type { McpState } from "../install/mcp.ts";
 import {
   buildBlock,
   type EventEntry,
@@ -22,6 +25,8 @@ import { type Check, checkFrom } from "./report.ts";
 export interface SupportedVersions {
   claude: string[];
   swttch: string[];
+  /** The Agent SDK versions the hub's conversation mapping was recorded against. */
+  sdk: string[];
 }
 
 /** One `events.json` entry as doctor reads it. */
@@ -58,13 +63,20 @@ export interface HistoryInput {
   keys: string[];
 }
 
-/** The actions E02–E04 call on a Swttch backend, with the epic that needs each (AD-35). */
+/**
+ * The actions E02–E04 call on a Swttch backend, with the epic that needs each (AD-35). A
+ * backend without an E02 action fails (steering through the plugin is broken); E03 and E04
+ * actions warn until those epics ship.
+ */
 export const SWTTCH_ACTIONS: ReadonlyArray<readonly [string, string]> = [
   ["send_message", "E02"],
   ["interrupt", "E02"],
   ["answer_tool", "E03"],
   ["activity", "E04"],
 ];
+
+/** A hook field is stale when it was last seen longer ago than this (census times, 7 days). */
+export const HOOK_FIELD_STALE_MS = 7 * 24 * 3_600_000;
 
 /** Check titles by id (the install ones are in `INSTALL_CHECKS`). */
 export const TITLES = {
@@ -76,6 +88,11 @@ export const TITLES = {
   "hooks.fields": "Hook fields against events.json requiredFields",
   "swttch.capabilities": "Swttch capabilities",
   "history.sdk": "SDK listSessions keys",
+  "subagents.trace": "Subagent meta.json keys",
+  "sdk.version": "Installed Agent SDK version",
+  "conversation.sdk": "SDK conversation message shapes",
+  "conversation.census": "Conversation items the core could not map",
+  "host.protocol": "Session host protocol version",
 } as const;
 
 /** Keys doctor needs on a `listSessions` item. */
@@ -227,6 +244,7 @@ export function agentsCensusCheck(poll: { rowKeySets: string[][]; unknownStatuse
 export function hookFieldsCheck(
   fieldSets: Record<string, string[][]> | null,
   events: readonly EventFields[],
+  seen?: HookSeen,
 ): Check {
   const title = TITLES["hooks.fields"];
   if (fieldSets === null) return checkFrom("hooks.fields", title, { warns: ["not in fixture"] });
@@ -245,6 +263,7 @@ export function hookFieldsCheck(
         if (!fields.includes(field)) fails.push(`${event}: missing ${field}`);
       }
     }
+    if (seen) staleFindings(event, requiredFields, seen, fails, warns);
   }
   return checkFrom("hooks.fields", title, {
     fails,
@@ -253,11 +272,83 @@ export function hookFieldsCheck(
   });
 }
 
-/** `swttch.capabilities`: every backend lists the actions E02–E04 need (a gap warns). */
+/** Keys the hub reads of a subagent's `meta.json` (E04 AD-70): `finished` is added at its end. */
+export const SUBAGENT_META_REQUIRED = ["toolUseId", "requestShape"] as const;
+
+/**
+ * `subagents.trace` (E04 AD-70): the key sets of the subagents' `meta.json` files (live: those the
+ * core read; fixture: the recorded files) against `toolUseId` and `requestShape`, which the
+ * subagent link and shape come from. `finished` is only expected once a subagent ended, so its
+ * absence from every set warns. Null (no file in the fixture) warns; no set (none read yet) warns.
+ */
+export function subagentTraceCheck(keySets: string[][] | null, source: "fixture" | "live"): Check {
+  const title = TITLES["subagents.trace"];
+  if (keySets === null) return checkFrom("subagents.trace", title, { warns: ["not in fixture"] });
+  if (keySets.length === 0) {
+    return checkFrom("subagents.trace", title, {
+      warns: [
+        source === "live" ? "not observed (no subagent started yet)" : "no meta.json in fixture",
+      ],
+    });
+  }
+  const fails: string[] = [];
+  const warns: string[] = [];
+  for (const keys of keySets) {
+    for (const key of SUBAGENT_META_REQUIRED) {
+      if (!keys.includes(key)) fails.push(`meta.json: missing ${key}`);
+    }
+  }
+  if (!keySets.some((keys) => keys.includes("finished"))) {
+    warns.push("finished not observed (added when a subagent ends)");
+  }
+  return checkFrom("subagents.trace", title, {
+    fails: [...new Set(fails)],
+    warns,
+    passes: [`${keySets.length} key set(s) hold ${SUBAGENT_META_REQUIRED.join(", ")}`],
+  });
+}
+
+/** Hook field last-seen times from the core's census (ISO strings; null: unknown). */
+export interface HookSeen {
+  now: number;
+  times: Record<string, Record<string, string | null>>;
+}
+
+/**
+ * Staleness (E02 story 7): for an event seen within 7 days, a field not seen for longer fails
+ * when `events.json` requires it and warns otherwise. Unknown times (a census persisted before
+ * times were kept) and events not seen within 7 days give no verdict.
+ */
+function staleFindings(
+  event: string,
+  required: readonly string[],
+  seen: HookSeen,
+  fails: string[],
+  warns: string[],
+): void {
+  const times = Object.hasOwn(seen.times, event) ? seen.times[event] : undefined;
+  if (!times) return;
+  const at = Object.entries(times).flatMap(([field, time]) => {
+    const ms = time === null ? Number.NaN : Date.parse(time);
+    return Number.isFinite(ms) ? [[field, ms] as const] : [];
+  });
+  const latest = Math.max(...at.map(([, ms]) => ms));
+  if (at.length === 0 || seen.now - latest > HOOK_FIELD_STALE_MS) return;
+  for (const [field, ms] of at) {
+    if (seen.now - ms <= HOOK_FIELD_STALE_MS) continue;
+    (required.includes(field) ? fails : warns).push(`${event}: ${field} not seen in 7 days`);
+  }
+}
+
+/**
+ * `swttch.capabilities`: every backend lists the actions E02–E04 need. A missing E02 action
+ * fails; a missing E03/E04 one warns; no backend warns.
+ */
 export function swttchCheck(input: SwttchInput | null): Check {
   const title = TITLES["swttch.capabilities"];
   if (input === null) return checkFrom("swttch.capabilities", title, { warns: ["not in fixture"] });
   const warns: string[] = [];
+  const fails: string[] = [];
   if (input.backends.length === 0) {
     const health = input.health === null ? "" : ` (health.swttch=${censusValue(input.health)})`;
     warns.push(`no backend answered capabilities${health}`);
@@ -266,10 +357,12 @@ export function swttchCheck(input: SwttchInput | null): Check {
   }
   for (const backend of input.backends) {
     for (const [action, epic] of SWTTCH_ACTIONS) {
-      if (!backend.actions.includes(action)) warns.push(`${action} missing (needed by ${epic})`);
+      if (backend.actions.includes(action)) continue;
+      (epic === "E02" ? fails : warns).push(`${action} missing (needed by ${epic})`);
     }
   }
   return checkFrom("swttch.capabilities", title, {
+    fails,
     warns,
     passes: [
       `${input.backends.length} backend(s) list ${SWTTCH_ACTIONS.map(([a]) => a).join(", ")}`,
@@ -295,6 +388,136 @@ export function historyCheck(input: HistoryInput | null): Check {
       (key) => `listSessions item missing ${key}`,
     ),
     passes: [`listSessions item holds ${HISTORY_KEYS.join(", ")}`],
+  });
+}
+
+/** The messages of one recorded or live conversation read, or why there are none. */
+export type ConversationRead = { ok: true; messages: unknown[] } | { ok: false; problem: string };
+
+/** Keys the hub reads on every SDK user/assistant message. */
+export const MESSAGE_KEYS = [
+  "type",
+  "uuid",
+  "session_id",
+  "message",
+  "parent_tool_use_id",
+] as const;
+/** Keys the hub reads on the content blocks it maps. */
+export const BLOCK_KEYS: Readonly<Record<string, readonly string[]>> = {
+  text: ["text"],
+  thinking: ["thinking"],
+  tool_use: ["id", "name", "input"],
+  tool_result: ["tool_use_id", "content"],
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * `conversation.sdk`: the SDK's message shapes against what the hub's mapper reads. Each
+ * user/assistant message must hold `MESSAGE_KEYS` and each mapped content block its
+ * `BLOCK_KEYS` (`tool_use: missing input`); any item the real mapper cannot place fails too.
+ * Names only: no message text leaves this function.
+ */
+export function conversationSdkCheck(
+  input: ConversationRead | null,
+  missing = "not in fixture",
+): Check {
+  const title = TITLES["conversation.sdk"];
+  if (input === null) return checkFrom("conversation.sdk", title, { warns: [missing] });
+  if (!input.ok) return checkFrom("conversation.sdk", title, { fails: [input.problem] });
+  if (input.messages.length === 0) {
+    return checkFrom("conversation.sdk", title, { warns: ["no messages to check"] });
+  }
+  const fails: string[] = [];
+  for (const message of input.messages) {
+    if (!isRecord(message)) continue;
+    const type = message.type;
+    if (type !== "user" && type !== "assistant") continue;
+    for (const key of MESSAGE_KEYS) {
+      if (!(key in message)) fails.push(`${type}: missing ${key}`);
+    }
+    const body = message.message;
+    const content = isRecord(body) ? body.content : undefined;
+    if (!Array.isArray(content)) continue;
+    for (const block of content) {
+      if (!isRecord(block) || typeof block.type !== "string") continue;
+      const keys = Object.hasOwn(BLOCK_KEYS, block.type) ? BLOCK_KEYS[block.type] : undefined;
+      for (const key of keys ?? []) {
+        if (!(key in block)) fails.push(`${block.type}: missing ${key}`);
+      }
+    }
+  }
+  for (const item of flatItems(mapMessages(input.messages))) {
+    if (item.kind !== "unrecognized") continue;
+    const { type, subtype } = item.raw ?? { type: "unknown", subtype: null };
+    fails.push(
+      `unrecognized ${censusValue(type)}${subtype === null ? "" : `/${censusValue(subtype)}`}`,
+    );
+  }
+  return checkFrom("conversation.sdk", title, {
+    fails,
+    passes: [`${input.messages.length} message(s) hold the keys the mapper reads`],
+  });
+}
+
+/** `conversation.census`: items the running core could not map since it started. */
+export function conversationCensusCheck(
+  unrecognized: ReadonlyArray<{ type: string; subtype: string | null }> | undefined,
+): Check {
+  const title = TITLES["conversation.census"];
+  if (unrecognized === undefined) {
+    return checkFrom("conversation.census", title, { warns: ["the core reports no census"] });
+  }
+  return checkFrom("conversation.census", title, {
+    fails: unrecognized.map(
+      (item) =>
+        `unrecognized ${censusValue(item.type)}${item.subtype === null ? "" : `/${censusValue(item.subtype)}`}`,
+    ),
+    passes: ["every conversation item the core read was mapped"],
+  });
+}
+
+/** `host.protocol`: the core and this checkout speak the same session host protocol. */
+export function hostProtocolCheck(reported: number | undefined): Check {
+  const title = TITLES["host.protocol"];
+  if (reported === undefined) {
+    return checkFrom("host.protocol", title, { warns: ["the core reports no host protocol"] });
+  }
+  return checkFrom("host.protocol", title, {
+    fails:
+      reported === HOST_PROTOCOL_VERSION
+        ? []
+        : [`the core speaks host protocol ${reported}, this checkout ${HOST_PROTOCOL_VERSION}`],
+    passes: [`host protocol ${HOST_PROTOCOL_VERSION}`],
+  });
+}
+
+/**
+ * `sdk.version`: the installed Agent SDK against `supported-versions.json`. Live, an unreadable
+ * or unsupported one fails (the mapping was recorded against listed versions only); in a
+ * fixture it is the version the fixture was recorded with, and only warns.
+ */
+export function sdkVersionCheck(
+  found: string | null,
+  supported: readonly string[],
+  mode: "live" | "fixture",
+): Check {
+  const title = TITLES["sdk.version"];
+  const problems: string[] = [];
+  if (found === null) {
+    problems.push(mode === "live" ? "installed SDK version cannot be read" : "not in fixture");
+  } else if (!supported.includes(found)) {
+    problems.push(
+      `sdk ${censusValue(found)} is not in supported-versions.json (${supported.join(", ")})`,
+    );
+  }
+  const live = mode === "live";
+  return checkFrom("sdk.version", title, {
+    fails: live ? problems : [],
+    warns: live ? [] : problems,
+    passes: [`sdk ${found} is supported`],
   });
 }
 
@@ -339,6 +562,19 @@ export interface InstallFacts {
   nodePathExists: boolean | null;
   metaOk: boolean;
   shimExecutable: boolean;
+  mcp: McpFacts;
+}
+
+/** What the manifest says install added for the share tool, and what is there now. */
+export interface McpFacts {
+  /** `mcpServerAdded`: install ran `claude mcp add`. */
+  serverExpected: boolean;
+  /** `allowRuleAdded`: install added the allow rule. */
+  allowRuleExpected: boolean;
+  /** `mcpGet`, or null when it was not asked. */
+  serverState: McpState | null;
+  /** The rule is in `permissions.allow`; null when settings.json could not be read. */
+  allowRulePresent: boolean | null;
 }
 
 export const INSTALL_CHECKS = [
@@ -347,6 +583,7 @@ export const INSTALL_CHECKS = [
   ["install.node", "Plist node path exists"],
   ["install.meta", "/api/meta answers"],
   ["install.shim", "Hook shim is executable"],
+  ["install.mcp", "Share MCP server and allow rule are in place"],
 ] as const;
 
 /**
@@ -367,7 +604,15 @@ export function installChecks(facts: InstallFacts | null | "skip"): Check[] {
       checkFrom(id, title, { warns: ["not installed in this home"] }),
     );
   }
-  const [block, agent, node, meta, shim] = INSTALL_CHECKS;
+  const [block, agent, node, meta, shim, mcp] = INSTALL_CHECKS;
+  const mcpFails: string[] = [];
+  if (facts.mcp.serverExpected && facts.mcp.serverState !== "ours") {
+    mcpFails.push(`MCP server agent-hub is ${facts.mcp.serverState ?? "unknown"}, not ours`);
+  }
+  if (facts.mcp.allowRuleExpected && facts.mcp.allowRulePresent !== true) {
+    mcpFails.push("the share tool's allow rule is missing from settings.json");
+  }
+  const mcpNone = !facts.mcp.serverExpected && !facts.mcp.allowRuleExpected;
   return [
     checkFrom(block[0], block[1], {
       fails: facts.blockProblems,
@@ -395,6 +640,11 @@ export function installChecks(facts: InstallFacts | null | "skip"): Check[] {
     checkFrom(shim[0], shim[1], {
       fails: facts.shimExecutable ? [] : ["the hook shim is missing or not executable"],
       passes: ["the hook shim is executable"],
+    }),
+    checkFrom(mcp[0], mcp[1], {
+      fails: mcpFails,
+      warns: mcpNone ? ["the manifest records no MCP server or allow rule"] : [],
+      passes: ["the MCP server is ours and the allow rule is present"],
     }),
   ];
 }

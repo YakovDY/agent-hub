@@ -12,6 +12,7 @@ import type { ConversationHub } from "../domain/conversation-hub.ts";
 import type { ProjectHistory } from "../domain/history.ts";
 import type { Metrics } from "../domain/metrics/index.ts";
 import type { Roster } from "../domain/roster.ts";
+import type { WatchdogDomain } from "../domain/watchdog/domain.ts";
 import type { EventBus } from "../events/bus.ts";
 import type { Logger } from "../log.ts";
 import type { Db } from "../store/db.ts";
@@ -69,10 +70,15 @@ export interface ApiContext {
   conversationHub: ConversationHub;
   /** OKR metrics: the weekly read, and censoring a removed project's waits. */
   metrics: Metrics;
-  /** Launcher and host links behind the E02 steer commands (launch, message, interrupt, stop). */
+  /**
+   * Launcher, host links and the Swttch send path behind the E02 steer commands (launch,
+   * message, interrupt, stop).
+   */
   steer: SteerContext;
   /** Attention requests (E03): snapshot field, routes and `attention.answer`. */
   attention: AttentionDomain;
+  /** Tracked subagents (E04): snapshot field, `Session.subagentCounts`, `subagent.updated`. */
+  watchdog: WatchdogDomain;
   /** Shared artifacts (E02 story 6): the index, content and mentioned-file routes. */
   artifacts: ArtifactService;
 }

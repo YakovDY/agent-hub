@@ -21,9 +21,10 @@ import {
   SessionAlert,
   type SessionState,
   SessionWarning,
+  type SubagentCounts,
   toTime,
 } from "@agent-hub/contract";
-import { type HostView, steerOf } from "../actuators/message-router.ts";
+import { type HostView, type PluginRoute, steerOf } from "../actuators/message-router.ts";
 import type { AgentRow } from "../adapters/agents-poller/row.ts";
 import type { HookEventName } from "../adapters/hook-ingress/meta.ts";
 import type { Logger } from "../log.ts";
@@ -36,6 +37,7 @@ import type {
   HostSignal,
   PollSignal,
   ProbeSignal,
+  RegistryRoute,
   RegistrySignal,
   Signal,
   SweepSignal,
@@ -267,10 +269,17 @@ export class Roster {
   private registryPids = new Set<number>();
   /** `sessionId`s of the last registry signal's admitted entries. */
   private registrySessionIds = new Set<string>();
+  /** The last registry signal's control routes (absent = every entry `missing`). */
+  private registryRoutes: readonly RegistryRoute[] = [];
   /** Session hosts the launcher expects or that hold a session (E02 AD-43; memory only). */
   private readonly hostViews = new Map<string, HostView>();
   private attentionCount: (sessionId: string) => number = () => 0;
   private artifactCount: (sessionId: string) => number = () => 0;
+  private subagentCounts: (sessionId: string) => SubagentCounts = () => ({
+    running: 0,
+    silent: 0,
+    flagged: 0,
+  });
 
   constructor(options: RosterOptions) {
     this.options = options;
@@ -355,6 +364,20 @@ export class Roster {
   }
 
   /**
+   * The watchdog domain's subagent counts per session (E04 AD-69); set once at boot, after the
+   * domain exists. Zeros until then.
+   */
+  setSubagentCounter(counts: (sessionId: string) => SubagentCounts): void {
+    this.subagentCounts = counts;
+  }
+
+  /** Whether a known session is in the roster window at `now` (removed ones never are). */
+  isInRoster(sessionId: string, now: number): boolean {
+    const entry = this.entries.get(sessionId);
+    return entry !== undefined && this.inRoster(entry.record, now);
+  }
+
+  /**
    * The wire session: the stored fields (with the derived `warning`) plus the router's `steer`
    * (AD-40), the attention domain's `attentionCount` (E03) and the artifact index's
    * `artifactCount`.
@@ -366,10 +389,30 @@ export class Roster {
         record,
         this.hostViews.get(record.sessionId),
         this.registrySessionIds.has(record.sessionId),
+        this.pluginRouteOf(record),
       ),
       attentionCount: this.attentionCount(record.sessionId),
       artifactCount: this.artifactCount(record.sessionId),
+      subagentCounts: this.subagentCounts(record.sessionId),
     };
+  }
+
+  /**
+   * The plugin control route of a plugin-held session (E02 story 5), found by the same rule as
+   * `registryHolds` (the entry with the session's PID when known, else its `sessionId`), so
+   * holder and route never disagree. Undefined when not plugin-held or no route is known.
+   */
+  pluginRoute(sessionId: string): PluginRoute | undefined {
+    const entry = this.entries.get(sessionId);
+    return entry ? this.pluginRouteOf(entry.record) : undefined;
+  }
+
+  private pluginRouteOf(record: SessionRecord): PluginRoute | undefined {
+    if (record.holder !== "plugin") return undefined;
+    const found = this.registryRoutes.find((route) =>
+      record.pid !== null ? route.pid === record.pid : route.sessionId === record.sessionId,
+    );
+    return found ? { state: found.state, actions: found.actions } : undefined;
   }
 
   /** The last Swttch registry signal lists the session's id (continue guard, AD-42). */
@@ -672,16 +715,21 @@ export class Roster {
     const now = signal.at.wall;
     const touched = new Map<string, Touched>();
     const sessionIds = new Set(signal.entries.map((entry) => entry.sessionId));
-    // `steer.continue` of a not-live session follows whether the registry lists it (AD-42):
-    // touch those whose listing flips before the sets change, so the wire diff sees it.
+    // `steer.continue` of a not-live session follows whether the registry lists it (AD-42),
+    // and `steer` of a plugin-held session follows its route (story 2.5): touch those before
+    // the sets change, so the wire diff sees it.
     for (const entry of this.entries.values()) {
-      const { sessionId } = entry.record;
-      if (this.registrySessionIds.has(sessionId) !== sessionIds.has(sessionId)) {
+      const { sessionId, holder } = entry.record;
+      if (
+        holder === "plugin" ||
+        this.registrySessionIds.has(sessionId) !== sessionIds.has(sessionId)
+      ) {
         this.touch(entry, touched, now);
       }
     }
     this.registryPids = new Set(signal.entries.map((entry) => entry.pid));
     this.registrySessionIds = sessionIds;
+    this.registryRoutes = signal.routes ?? [];
     if (this.swttch !== signal.swttch) {
       this.swttch = signal.swttch;
       changes.push({ kind: "health", health: this.health });
@@ -751,6 +799,17 @@ export class Roster {
   private referencePid(record: SessionRecord): number | null {
     if (!this.hostHolds(record)) return null;
     return this.hostViews.get(record.sessionId)?.claudePid ?? record.pid;
+  }
+
+  /**
+   * The PID of the session's `claude` CLI, whose children are the tools (E04 AD-63): the host's
+   * CLI when a hub host holds the session, else the PID the session was last seen with; null
+   * when neither is known.
+   */
+  cliPid(sessionId: string): number | null {
+    const record = this.entry(sessionId)?.record;
+    if (!record) return null;
+    return this.referencePid(record) ?? record.pid;
   }
 
   private setSecondWriter(sessionId: string, view: HostView, pid: number, mono: number): void {
@@ -1266,6 +1325,18 @@ export class Roster {
         return false;
       case "SessionEnd": // H15
         this.endProcess(entry, signal);
+        return false;
+      case "SubagentStart": // H16: the watchdog domain tracks it; the main session is unchanged
+        return false;
+      case "SubagentStop": // H17
+        // Only a wait owned by that very subagent ends with it.
+        if (
+          meta.agent_id !== undefined &&
+          record.state === "waiting" &&
+          entry.waitOwner === owner
+        ) {
+          this.setState(entry, "working", null, now);
+        }
         return false;
       case "SessionStart":
         return false;

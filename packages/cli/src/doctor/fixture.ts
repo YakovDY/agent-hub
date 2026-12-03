@@ -7,19 +7,30 @@
  * - `agents-json.json` — the rows of one `claude agents --json`;
  * - `list-sessions.json` — `{dirs[].sessions[]}`: the first session of the first dir with one;
  * - `capabilities.json` — a Swttch `capabilities` reply (`actions`, `version`);
- * - `versions.json` — `{claude?, swttch?}` overrides of the versions found above.
+ * - `subagent-meta.json` — `{files: [<one subagent meta.json object>, ...]}` (E04): the key names
+ *   of each file;
+ * - `versions.json` — `{claude?, swttch?}` overrides of the versions found above;
+ * - `conversation/session.json` — `{sdkVersion, messages, subagents}`: SDK message shapes.
  */
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { type AgentsRead, type HistoryInput, isStringArray, type SwttchInput } from "./checks.ts";
-import { agentsReadOf } from "./sources.ts";
+import {
+  type AgentsRead,
+  type ConversationRead,
+  type HistoryInput,
+  isStringArray,
+  type SwttchInput,
+} from "./checks.ts";
+import { agentsReadOf, conversationReadOf } from "./sources.ts";
 
 export const FIXTURE_FILES = [
   "hooks.json",
   "agents-json.json",
   "list-sessions.json",
   "capabilities.json",
+  "subagent-meta.json",
   "versions.json",
+  "conversation/session.json",
 ] as const;
 
 /** The fixture dir is unusable: doctor itself cannot run (exit 2). */
@@ -41,6 +52,12 @@ export interface FixtureSources {
   history: HistoryInput | null;
   /** Null when `capabilities.json` is absent. */
   swttch: SwttchInput | null;
+  /** Key sets of the subagent `meta.json` files; null when `subagent-meta.json` is absent. */
+  subagentMeta: string[][] | null;
+  /** Null when `conversation/session.json` is absent. */
+  conversation: ConversationRead | null;
+  /** The SDK version `conversation/session.json` was recorded with, if it says. */
+  sdkVersion: string | null;
 }
 
 type Json = Record<string, unknown>;
@@ -92,6 +109,20 @@ export function historyOf(listSessions: unknown): HistoryInput {
   return { status: "empty", keys: [] };
 }
 
+/** The top-level key names of each file of `subagent-meta.json` (names only). */
+export function subagentMetaKeySetsOf(meta: unknown): string[][] {
+  if (!isObject(meta) || !Array.isArray(meta.files)) {
+    throw new FixtureError("subagent-meta.json has no files list");
+  }
+  return meta.files.map((file: unknown) => {
+    if (!isObject(file))
+      throw new FixtureError("subagent-meta.json has a file that is not an object");
+    return Object.keys(file)
+      .filter((key) => key.length > 0 && key.length <= 64)
+      .sort();
+  });
+}
+
 function readJson(path: string, name: string): unknown {
   try {
     return JSON.parse(readFileSync(path, "utf8"));
@@ -123,8 +154,10 @@ export function readFixture(dir: string): FixtureSources {
   const hooks = read("hooks.json");
   const agents = read("agents-json.json");
   const sessions = read("list-sessions.json");
+  const conversationRaw = read("conversation/session.json");
   const capabilities = objectOrAbsent("capabilities.json");
   const versions = objectOrAbsent("versions.json");
+  const subagentMeta = read("subagent-meta.json");
 
   const backend =
     capabilities === undefined
@@ -144,5 +177,8 @@ export function readFixture(dir: string): FixtureSources {
     agents: agents === undefined ? null : agentsReadOf(JSON.stringify(agents)),
     history: sessions === undefined ? null : historyOf(sessions),
     swttch: backend === null ? null : { health: null, backends: [backend] },
+    subagentMeta: subagentMeta === undefined ? null : subagentMetaKeySetsOf(subagentMeta),
+    conversation: conversationRaw === undefined ? null : conversationReadOf(conversationRaw),
+    sdkVersion: isObject(conversationRaw) ? stringOrNull(conversationRaw.sdkVersion) : null,
   };
 }

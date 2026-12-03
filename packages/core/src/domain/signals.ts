@@ -6,7 +6,12 @@
 import type { Health } from "@agent-hub/contract";
 import type { ExitingFrame, ReadyFrame, StateFrame, TurnFrame } from "@agent-hub/contract/host";
 import type { AgentRow } from "../adapters/agents-poller/row.ts";
-import type { HookEventName, HookMeta, ShareFields } from "../adapters/hook-ingress/meta.ts";
+import type {
+  HookEventName,
+  HookMeta,
+  ShareFields,
+  SubagentFields,
+} from "../adapters/hook-ingress/meta.ts";
 
 /** `wall` = `Date.now()` (display, storage); `mono` = `performance.now()` (all ordering). */
 export interface Stamp {
@@ -79,6 +84,13 @@ export interface HookSignal {
    * every other hook.
    */
   share?: ShareFields;
+  /** The E04 extractors' results (AD-70): `run_in_background`, `background_tasks`, `is_interrupt`. */
+  subagent?: SubagentFields;
+  /**
+   * Hex SHA-256 of the UTF-8 `prompt` of a `UserPromptSubmit` (AD-46); the text itself never
+   * leaves the ingress. Absent for every other hook or a non-string prompt.
+   */
+  promptSha256?: string;
 }
 
 /**
@@ -92,13 +104,29 @@ export interface RegistryEntry {
 }
 
 /**
- * The full registry state after one scan (or after a `capabilities` result changed health):
- * every admitted entry, and `health.swttch`. Entries outside every registered root never get
- * here.
+ * The control route of one admitted entry (E02 story 5): `ok` when its backend's last
+ * `capabilities` answered (then `actions` holds the listed names), `pending` while the first
+ * call runs, `failing` when the last call failed, `missing` for an entry without `control`.
+ * Names only: no port and no token (AD-18).
+ */
+export interface RegistryRoute {
+  pid: number;
+  sessionId: string;
+  state: "ok" | "pending" | "failing" | "missing";
+  /** The backend's listed actions when `state` is `ok`, else empty. */
+  actions: string[];
+}
+
+/**
+ * The full registry state after one scan (or after a `capabilities` result changed health or a
+ * route): every admitted entry, and `health.swttch`. Entries outside every registered root
+ * never get here.
  */
 export interface RegistrySignal {
   kind: "registry";
   entries: RegistryEntry[];
+  /** One per admitted entry; absent means every entry's route is `missing` (E02 story 5). */
+  routes?: RegistryRoute[];
   swttch: Health["swttch"];
   at: Stamp;
   /** The first file event this scan answers (freshness counts from it); absent otherwise. */

@@ -21,7 +21,7 @@ Personal project: a hub that discovers, monitors, launches and remotely controls
 ## Conventions that differ from defaults
 
 - Write code, comments, commits and docs (including `docs/` and `_bmad-output/`) in English; talk to the user in Ukrainian.
-- Every agent the hub launches runs the `claude` CLI with its working directory at the target project's root, so it loads that project's own CLAUDE.md/AGENTS.md; never launch from this repo or from Claude Desktop.
+- Every agent the hub launches runs the `claude` CLI with its working directory at the target project's root, so it loads that project's own CLAUDE.md/AGENTS.md; a session continued from history starts in its recorded working directory (a folder inside that project). Never launch from this repo or from Claude Desktop.
 - Never pass one session's transcript, memory or context into another session; the hub observes sessions, it never merges them.
 
 <!-- /bmad:context -->

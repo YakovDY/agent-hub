@@ -31,6 +31,33 @@ const TABLE: Array<[string, boolean, number, number, string[]]> = [
   ["StopFailure", true, 10, 3, ["prompt_id"]],
 ];
 
+/** E04 (AD-70): the two subagent events, async, with their own required fields. */
+const E04_TABLE: EventEntry[] = [
+  {
+    event: "SubagentStart",
+    async: true,
+    timeoutSec: 10,
+    maxTimeSec: 3,
+    epic: "E04",
+    requiredFields: ["hook_event_name", "session_id", "agent_id", "agent_type", "transcript_path"],
+  },
+  {
+    event: "SubagentStop",
+    async: true,
+    timeoutSec: 10,
+    maxTimeSec: 3,
+    epic: "E04",
+    requiredFields: [
+      "hook_event_name",
+      "session_id",
+      "agent_id",
+      "agent_type",
+      "transcript_path",
+      "agent_transcript_path",
+    ],
+  },
+];
+
 /** The `HookMeta` whitelist: requiredFields may only name fields the ingress keeps. */
 const WHITELIST = new Set([
   "hook_event_name",
@@ -56,10 +83,10 @@ describe("events.json", () => {
     events: EventEntry[];
   };
 
-  it("holds exactly the 11 E01 events of the arch-epic table", () => {
+  it("holds the 11 E01 events of the arch-epic table, then the two E04 events", () => {
     expect(file.version).toBe(1);
-    expect(file.events).toEqual(
-      TABLE.map(([event, async, timeoutSec, maxTimeSec, extra]) => ({
+    expect(file.events).toEqual([
+      ...TABLE.map(([event, async, timeoutSec, maxTimeSec, extra]) => ({
         event,
         async,
         timeoutSec,
@@ -67,13 +94,13 @@ describe("events.json", () => {
         epic: "E01",
         requiredFields: [...BASE, ...extra],
       })),
-    );
+      ...E04_TABLE,
+    ]);
   });
 
-  it("has no subagent events (E04) and only whitelisted required fields", () => {
+  it("has the async subagent events (E04) and only whitelisted required fields", () => {
     const names = file.events.map((entry) => entry.event);
-    expect(names).not.toContain("SubagentStart");
-    expect(names).not.toContain("SubagentStop");
+    expect(names.slice(-2)).toEqual(["SubagentStart", "SubagentStop"]);
     expect(new Set(names).size).toBe(names.length);
     for (const entry of file.events) {
       for (const field of entry.requiredFields) expect(WHITELIST.has(field), field).toBe(true);

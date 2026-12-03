@@ -110,6 +110,17 @@ import {
   SubscriptionFrame,
   UnsubscribeFrame,
 } from "./steer.ts";
+import {
+  AskReason,
+  FlagReason,
+  SubagentCounts,
+  SubagentEndReason,
+  SubagentEpisode,
+  SubagentEventData,
+  SubagentShape,
+  SubagentState,
+  SubagentSummary,
+} from "./watchdog.ts";
 
 export { AdminCensus, AdminPairingCode, AdminStatus } from "./admin.ts";
 export {
@@ -210,6 +221,8 @@ export {
 } from "./events.ts";
 export { Epoch, Meta } from "./meta.ts";
 export {
+  AnswersByKind,
+  AnswersMetrics,
   FreshnessRow,
   ISO_WEEK_PATTERN,
   LoadHour,
@@ -254,6 +267,17 @@ export {
   SubscriptionFrame,
   UnsubscribeFrame,
 } from "./steer.ts";
+export {
+  AskReason,
+  FlagReason,
+  SubagentCounts,
+  SubagentEndReason,
+  SubagentEpisode,
+  SubagentEventData,
+  SubagentShape,
+  SubagentState,
+  SubagentSummary,
+} from "./watchdog.ts";
 
 /** API version served under `/api/v1` and reported by `GET /api/meta`. */
 export const API_VERSION = 1;
@@ -368,4 +392,13 @@ export const v1Schemas = {
   Artifact,
   ArtifactList,
   ArtifactEventData,
+  SubagentState,
+  SubagentShape,
+  SubagentEndReason,
+  FlagReason,
+  AskReason,
+  SubagentEpisode,
+  SubagentSummary,
+  SubagentCounts,
+  SubagentEventData,
 };

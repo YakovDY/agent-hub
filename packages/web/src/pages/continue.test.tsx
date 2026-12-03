@@ -46,6 +46,7 @@ function session(extra: Partial<Session> = {}): Session {
     warning: null,
     attentionCount: 0,
     artifactCount: 0,
+    subagentCounts: { running: 0, silent: 0, flagged: 0 },
     alert: null,
     alertAt: null,
     ...extra,
@@ -187,7 +188,7 @@ describe("composer of an asleep session", () => {
         onContinue={noop}
       />,
     );
-    expect(html).toMatch(/<textarea[^>]*disabled/);
+    expect(html).not.toContain("<textarea");
     expect(html).toContain("(not_live)");
   });
 

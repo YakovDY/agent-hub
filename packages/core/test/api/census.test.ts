@@ -106,6 +106,7 @@ describe("admin census route", () => {
       },
       poll: { at: null, rowKeySets: [], unknownStatuses: [] },
       swttch: { health: "absent", backends: [] },
+      subagentMetaKeys: [],
       history: { status: "no_project", keys: [] },
     });
     expect(listCalls).toEqual([]);

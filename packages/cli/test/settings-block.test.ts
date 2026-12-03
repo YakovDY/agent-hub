@@ -86,6 +86,19 @@ describe("agent-hub block build, apply and strip", () => {
     });
   });
 
+  it("holds async SubagentStart and SubagentStop groups (E04, AD-70)", () => {
+    const block = buildBlock(events, SHIM, HOME);
+    for (const event of ["SubagentStart", "SubagentStop"]) {
+      expect(block.find((b) => b.event === event)?.group).toEqual({
+        hooks: [
+          { type: "command", command: `${SHIM} ${event} 3 ${HOME}`, async: true, timeout: 10 },
+        ],
+      });
+    }
+    const applied = applyBlock({}, events, SHIM, HOME).settings.hooks as Record<string, unknown[]>;
+    expect(Object.keys(applied)).toEqual(expect.arrayContaining(["SubagentStart", "SubagentStop"]));
+  });
+
   it("applies idempotently and keeps foreign hooks, matchers and keys", () => {
     const foreign = {
       model: "opus",
@@ -109,11 +122,11 @@ describe("agent-hub block build, apply and strip", () => {
   });
 
   it("strip at install keeps emptied containers; strip at uninstall drops only what it emptied", () => {
-    const installed = applyBlock({ hooks: { SubagentStop: [] } }, events, SHIM, HOME).settings;
+    const installed = applyBlock({ hooks: { PreCompact: [] } }, events, SHIM, HOME).settings;
     const kept = stripBlock(installed, SHIM, { dropEmptied: false }).settings;
-    expect(kept.hooks).toMatchObject({ SubagentStop: [], SessionStart: [] });
+    expect(kept.hooks).toMatchObject({ PreCompact: [], SessionStart: [] });
     const dropped = stripBlock(installed, SHIM, { dropEmptied: true }).settings;
-    expect(dropped).toEqual({ hooks: { SubagentStop: [] } });
+    expect(dropped).toEqual({ hooks: { PreCompact: [] } });
 
     const onlyOurs = applyBlock({}, events, SHIM, HOME).settings;
     expect(stripBlock(onlyOurs, SHIM, { dropEmptied: true }).settings).toEqual({});

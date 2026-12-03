@@ -1,9 +1,10 @@
 /**
- * The message router (AD-40, concretises spine AD-9), story 2.2 scope: the host rows, the
- * `unsupported` rows for sessions without a channel, and not live. `steerOf` is published on
- * every session (the roster's wire form); `route` decides a command's channel or rejection.
- * Pure: no I/O. Story 2.4 adds `steer.continue` (not live and no registry entry; the
- * launcher's guard checks the rest in one step), story 2.5 the plugin route.
+ * The message router (AD-40, concretises spine AD-9): the host rows (story 2.2), the
+ * `unsupported` rows for sessions without a channel, not live, `steer.continue` (story 2.4: not
+ * live and no registry entry; the launcher's guard checks the rest in one step) and the plugin
+ * rows (story 2.5: the Swttch control route, only for actions its `capabilities` lists).
+ * `steerOf` is published on every session (the roster's wire form); `route` decides a
+ * command's channel or rejection. Pure: no I/O.
  */
 import { ErrorCodes, type SteerCapabilities } from "@agent-hub/contract";
 import type { SessionRecord } from "../store/sessions.ts";
@@ -34,6 +35,15 @@ export interface HostView {
 
 type SteerInput = Pick<SessionRecord, "live" | "holder" | "origin" | "state">;
 
+/**
+ * The plugin control route of a plugin-held session, from the last registry signal (story
+ * 2.5): `ok` with the listed actions, or `pending` / `failing` / `missing`. Undefined = missing.
+ */
+export interface PluginRoute {
+  state: "ok" | "pending" | "failing" | "missing";
+  actions: readonly string[];
+}
+
 const WORKING = new Set(["working", "waiting"]);
 
 /** `reason` for a live session with no channel (holder `none`). */
@@ -46,15 +56,26 @@ function noneReason(record: SteerInput): string {
 
 const NOTHING = { message: false, interrupt: false, continue: false, stop: false } as const;
 
+/** The route lists `action` (its last `capabilities` answered and named it). */
+function listed(plugin: PluginRoute | undefined, action: string): boolean {
+  return plugin?.state === "ok" && plugin.actions.includes(action);
+}
+
+/** Why a plugin-held session cannot take a command: the route fails, or offers no such action. */
+function pluginReason(plugin: PluginRoute | undefined): string {
+  return plugin?.state === "failing" ? "plugin_route_failing" : "plugin_route_missing";
+}
+
 /**
  * The router table for one session (Design Notes, story 2.2). `registryListed`: the last
  * Swttch registry signal lists the session's id (a plugin process may hold it), so continue is
- * refused (AD-42).
+ * refused (AD-42). `plugin`: the session's control route when the plugin holds it (story 2.5).
  */
 export function steerOf(
   record: SteerInput,
   view: HostView | undefined,
   registryListed = false,
+  plugin?: PluginRoute,
 ): SteerCapabilities {
   if (!record.live) {
     return { ...NOTHING, continue: !registryListed, reason: "not_live" };
@@ -71,14 +92,24 @@ export function steerOf(
     }
     return { ...NOTHING, reason: "host_unreachable" };
   }
-  if (record.holder === "plugin") return { ...NOTHING, reason: "plugin_route_missing" };
+  if (record.holder === "plugin") {
+    if (plugin?.state === "failing") return { ...NOTHING, reason: "plugin_route_failing" };
+    const message = listed(plugin, "send_message");
+    return {
+      message,
+      interrupt: listed(plugin, "interrupt") && WORKING.has(record.state),
+      continue: false,
+      stop: false,
+      reason: message ? null : "plugin_route_missing",
+    };
+  }
   return { ...NOTHING, reason: noneReason(record) };
 }
 
 export type RouteCommand = "sendMessage" | "interrupt" | "stop";
 
 export type Route =
-  | { ok: true; channel: "host" }
+  | { ok: true; channel: "host" | "plugin" }
   | {
       ok: false;
       status: number;
@@ -106,6 +137,7 @@ export function route(
   command: RouteCommand,
   record: SteerInput,
   view: HostView | undefined,
+  plugin?: PluginRoute,
 ): Route {
   if (command === "stop") {
     if (record.holder !== "host" || !record.live) {
@@ -119,12 +151,26 @@ export function route(
   if (!record.live) {
     return refuse(409, ErrorCodes.sessionNotLive, "The session is not running.");
   }
-  const steer = steerOf(record, view);
+  const steer = steerOf(record, view, false, plugin);
   if (record.holder === "host" && view?.linked) {
     if (command === "interrupt" && !steer.interrupt) {
       return refuse(409, ErrorCodes.sessionNotWorking, "The session is not working.");
     }
     return { ok: true, channel: "host" };
+  }
+  if (record.holder === "plugin" && plugin?.state !== "failing") {
+    const action = command === "sendMessage" ? "send_message" : "interrupt";
+    if (listed(plugin, action)) {
+      if (command === "interrupt" && !WORKING.has(record.state)) {
+        return refuse(409, ErrorCodes.sessionNotWorking, "The session is not working.");
+      }
+      return { ok: true, channel: "plugin" };
+    }
+  }
+  if (record.holder === "plugin") {
+    return refuse(422, ErrorCodes.unsupported, "The IDE plugin offers no channel for this.", {
+      reason: pluginReason(plugin),
+    });
   }
   return refuse(422, ErrorCodes.unsupported, "The hub has no channel to this session.", {
     reason: steer.reason,

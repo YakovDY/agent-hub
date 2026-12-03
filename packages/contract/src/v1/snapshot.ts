@@ -4,6 +4,7 @@ import { Time } from "./common.ts";
 import { Epoch } from "./meta.ts";
 import { Project } from "./projects.ts";
 import { Health, Session } from "./sessions.ts";
+import { SubagentSummary } from "./watchdog.ts";
 
 /**
  * `GET /api/v1/snapshot`: the full roster at `(epoch, seq)`, where `seq` is the last event
@@ -23,5 +24,7 @@ export const Snapshot = z.object({
   sessions: z.array(Session),
   /** Open attention requests, oldest first (E03, AD-51: summaries only). */
   attention: z.array(AttentionSummary),
+  /** Every tracked subagent of sessions in the roster window (E04, AD-69). */
+  subagents: z.array(SubagentSummary),
 });
 export type Snapshot = z.infer<typeof Snapshot>;

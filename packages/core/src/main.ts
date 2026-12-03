@@ -12,6 +12,7 @@
 import { chmodSync, lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { type Meta, toTime } from "@agent-hub/contract";
+import { HOST_PROTOCOL_VERSION } from "@agent-hub/contract/host";
 import type { FastifyInstance } from "fastify";
 import { ulid } from "ulid";
 import { ApprovalResponder } from "./actuators/approval-responder.ts";
@@ -29,7 +30,9 @@ import { SwttchRegistry } from "./adapters/swttch/registry.ts";
 import {
   createSdkConversationReader,
   createSdkTranscriptReader,
+  createSubagentFiles,
   sessionKeys,
+  UnrecognizedCensus,
 } from "./adapters/transcript/index.ts";
 import { buildAdmin } from "./api/admin.ts";
 import { type AuthState, createAuthState } from "./api/auth/state.ts";
@@ -46,6 +49,7 @@ import { FLUSH_INTERVAL_MS, Metrics } from "./domain/metrics/index.ts";
 import { Roster } from "./domain/roster.ts";
 import { applyAndCommit, type RosterSink } from "./domain/roster-sink.ts";
 import { type HostSignal, stampOf, systemClock } from "./domain/signals.ts";
+import { subagentKey, WatchdogDomain } from "./domain/watchdog/domain.ts";
 import { EventBus } from "./events/bus.ts";
 import { ExitCode } from "./exit-codes.ts";
 import { CORE_PROCESS_TITLE, checkLock, type LockInfo, removeLock, writeLock } from "./lock.ts";
@@ -289,6 +293,40 @@ async function boot(): Promise<Running> {
     maxBytes: config.artifactMaxBytes,
   });
   roster.setArtifactCounter((sessionId) => artifacts.count(sessionId));
+  // Subagents (E04 AD-61): tracked from `SubagentStart`; the sink hands it every signal after the
+  // roster applied it. Stored rows load before the first hook; `reconcile(start)` settles them.
+  // The attention domain is created later: a late-bound read of its open requests that carry an
+  // `agentId` pauses that subagent's silence clock (AD-64).
+  let attentionRef: AttentionDomain | null = null;
+  const watchdog = new WatchdogDomain({
+    db,
+    bus,
+    log,
+    roster,
+    files: createSubagentFiles(),
+    config: {
+      enabled: config.watchdogEnabled,
+      silentMs: config.watchdogSilentMs,
+      flagMs: config.watchdogFlagMs,
+      longRunningMs: config.watchdogLongRunningMs,
+      cpuLifeMs: config.watchdogCpuLifeMs,
+    },
+    silence: metrics.silence,
+    cliPid: (sessionId) => roster.cliPid(sessionId),
+    openAgentWaits: () => {
+      const waits = new Set<string>();
+      for (const request of attentionRef?.openSummaries() ?? []) {
+        if (request.agentId) waits.add(subagentKey(request.sessionId, request.agentId));
+      }
+      return waits;
+    },
+  });
+  roster.setSubagentCounter((sessionId) => watchdog.counts(sessionId));
+  try {
+    watchdog.boot();
+  } catch (error) {
+    log.error("watchdog_boot_failed", { code: errorCode(error) });
+  }
   // Hook field census: fed by the sink, read by doctor's census route.
   const hookCensus = new HookCensus(db, log);
   const sink: RosterSink = {
@@ -299,6 +337,7 @@ async function boot(): Promise<Running> {
     census: hookCensus,
     onPollSoon: () => poller?.requestSoon(),
     metrics,
+    watchdog,
   };
 
   // Step: single instance, part 2 (exclusive hook port; the ingress applies hooks from here),
@@ -359,6 +398,7 @@ async function boot(): Promise<Running> {
     desk: () => pairedSockets() > 0,
     deviceName: (deviceId) => getDevice(db, deviceId)?.name ?? null,
   });
+  attentionRef = attention;
   roster.setAttentionCounter((sessionId) => attention.count(sessionId));
   try {
     attention.boot();
@@ -410,6 +450,7 @@ async function boot(): Promise<Running> {
     paths: { hosts: paths.hosts, hostToken: paths.hostToken, logs: paths.logs },
     coreDev: settings.dev,
     onSignal: hostSignal,
+    answers: metrics.answers,
   });
   const hostWatcher = new HostWatcher({
     hostsDir: paths.hosts,
@@ -457,6 +498,7 @@ async function boot(): Promise<Running> {
     onSignal: (signal) => applyAndCommit(sink, signal),
     onError: (error) =>
       log.error("probe_apply_failed", { name: error instanceof Error ? error.name : "unknown" }),
+    onSample: (rows, at) => watchdog.cpuSample(rows, at),
     log,
   });
   const reconciler = new Reconciler({
@@ -465,6 +507,7 @@ async function boot(): Promise<Running> {
     rescanRegistry: () => registry.rescan(),
     probeTick: () => probe.tick(),
     reconcileHosts: (trigger, remainingMs) => hostWatcher.reconcileHosts(trigger, remainingMs),
+    reconcileSubagents: () => watchdog.reconcile(),
     closeWaits: (trigger, at) =>
       metrics.closeWaits(trigger, at.wall, (sessionId) => {
         return roster.entry(sessionId)?.record.state === "waiting";
@@ -485,6 +528,7 @@ async function boot(): Promise<Running> {
   });
   const stopSources = () => {
     wake.stop();
+    watchdog.stop();
     reconciler.stop();
     hostWatcher.stop();
     links.closeAll();
@@ -517,7 +561,15 @@ async function boot(): Promise<Running> {
   });
 
   // Conversations: read on request and while a socket subscribes; never stored (AD-18).
-  const conversationReader = createSdkConversationReader();
+  const unrecognizedCensus = new UnrecognizedCensus();
+  const conversationReader = createSdkConversationReader(undefined, {
+    hubOrigin: (sessionId) => ({
+      uuids: metrics.answers.hubUuids(sessionId),
+      hashes: metrics.answers.hubHashes(sessionId),
+    }),
+    onHubOriginError: (error) => log.error("hub_origin_failed", { code: errorCode(error) }),
+    onUnrecognized: (type, subtype) => unrecognizedCensus.add(type, subtype),
+  });
   const conversation = new ConversationService({
     reader: conversationReader,
     session: (sessionId) => roster.entry(sessionId)?.record,
@@ -581,8 +633,9 @@ async function boot(): Promise<Running> {
       conversation,
       conversationHub: hub,
       metrics,
-      steer: { launcher, links },
+      steer: { launcher, links, plugin: registry },
       attention,
+      watchdog,
       artifacts,
     });
   } catch (error) {
@@ -607,9 +660,13 @@ async function boot(): Promise<Running> {
     census: () =>
       buildCensus({
         hookFields: () => hookCensus.toJSON(),
+        hookFieldSeen: () => hookCensus.seenJSON(),
+        unrecognized: () => unrecognizedCensus.toJSON(),
+        hostProtocol: HOST_PROTOCOL_VERSION,
         lastRowKeys: () => agentsPoller.lastRowKeys,
         unknownStatuses: () => roster.unknownStatusCensus,
         swttchHealth: () => roster.health.swttch,
+        subagentMetaKeys: () => watchdog.metaKeys(),
         swttchCapabilities: () => getMeta(db, "swttch_capabilities"),
         firstRoot: () => listProjects(db)[0]?.rootPath ?? null,
         sessionKeys: (dir) => sessionKeys(dir),
@@ -691,6 +748,7 @@ async function boot(): Promise<Running> {
   registry.start();
   agentsPoller.start();
   probe.start();
+  watchdog.start();
   hostWatcher.start();
   wake.start();
 

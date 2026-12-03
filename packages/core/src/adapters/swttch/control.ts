@@ -1,0 +1,86 @@
+/**
+ * The Swttch control-route send path (E02 story 5; AD-40, C6): `send_message` and `interrupt`,
+ * the only actions besides E01's `capabilities` the hub ever calls. `POST
+ * http://127.0.0.1:<port>/internal/session-control` with header `x-ccg-token`, `redirect:
+ * "error"` and a 5 s timeout; the body is `{sessionId, action: "send_message", text,
+ * messageUuid}` or `{sessionId, action: "interrupt"}`, where `text` is exactly the user's text
+ * (C5, AD-20). Only the registry adapter calls this, and only for an action the backend's last
+ * `capabilities` listed. The token and the text are never logged here (AD-18).
+ *
+ * A 2xx answer means the route took the message, not that a turn ran: the route's `activity`
+ * lags (spike d), so the hub never asks it; state keeps following hooks and the poll.
+ */
+import type { FetchFn } from "./capabilities.ts";
+
+export const CONTROL_TIMEOUT_MS = 5000;
+
+export type ControlRequest =
+  | { action: "send_message"; text: string; messageUuid: string }
+  | { action: "interrupt" };
+
+export type ControlAction = ControlRequest["action"];
+
+/**
+ * `busy`: 409 "not accepting input"; `not_holding`: 404 "holds no process"; `status`: any
+ * other non-2xx; `refused`: the connection failed (closed port, redirect); `timeout`.
+ */
+export type ControlFailure = "busy" | "not_holding" | "status" | "refused" | "timeout";
+
+export type ControlResult = { ok: true } | { ok: false; kind: ControlFailure; status?: number };
+
+export interface ControlTarget {
+  port: number;
+  token: string;
+}
+
+/** The request body, byte for byte (exported so tests assert exactly what is sent). */
+export function controlBody(sessionId: string, request: ControlRequest): string {
+  if (request.action === "send_message") {
+    return JSON.stringify({
+      sessionId,
+      action: "send_message",
+      text: request.text,
+      messageUuid: request.messageUuid,
+    });
+  }
+  return JSON.stringify({ sessionId, action: "interrupt" });
+}
+
+function isTimeout(error: unknown): boolean {
+  const name = (error as { name?: unknown } | null)?.name;
+  return name === "TimeoutError" || name === "AbortError";
+}
+
+/** Calls the route once for the entry `sessionId`. Never throws. */
+export async function callControl(
+  fetchFn: FetchFn,
+  target: ControlTarget & { sessionId: string },
+  request: ControlRequest,
+  timeoutMs = CONTROL_TIMEOUT_MS,
+): Promise<ControlResult> {
+  const signal = AbortSignal.timeout(timeoutMs);
+  let response: Response;
+  try {
+    response = await fetchFn(`http://127.0.0.1:${target.port}/internal/session-control`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-ccg-token": target.token },
+      body: controlBody(target.sessionId, request),
+      redirect: "error",
+      signal,
+    });
+  } catch (error) {
+    return { ok: false, kind: isTimeout(error) ? "timeout" : "refused" };
+  }
+  // The reply body says nothing the status does not (`{"ok":true}`); it is read only to free
+  // the connection, and a failure reading it does not change the outcome.
+  try {
+    await response.text();
+  } catch {
+    // ignored
+  }
+  const { status } = response;
+  if (status >= 200 && status <= 299) return { ok: true };
+  if (status === 409) return { ok: false, kind: "busy", status };
+  if (status === 404) return { ok: false, kind: "not_holding", status };
+  return { ok: false, kind: "status", status };
+}

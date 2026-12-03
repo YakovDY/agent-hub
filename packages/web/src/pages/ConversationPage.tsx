@@ -236,8 +236,8 @@ const STEER_REASON_TEXT: Record<string, string> = {
   not_live: "The session is not running",
   terminal_session: "This session runs in a terminal; the hub cannot type into it",
   background_session: "This is a background session; the hub cannot type into it",
-  plugin_route_missing: "The hub cannot message IDE plugin sessions yet",
-  plugin_route_failing: "The IDE plugin does not answer",
+  plugin_route_missing: "The IDE plugin does not offer messaging for this session",
+  plugin_route_failing: "The IDE plugin's control route does not answer",
   host_unreachable: "The hub cannot reach this session's host",
 };
 
@@ -251,7 +251,7 @@ const STEER_CODE_TEXT: Record<string, string> = {
   session_not_live: "The session is not running",
   session_not_working: "The session is not working",
   channel_busy: "The session is not accepting input right now",
-  channel_failed: "The session's host did not answer",
+  channel_failed: "The session's channel did not answer",
   unsupported: "The hub cannot steer this session",
   not_hub_held: "No hub host holds this session",
 };
@@ -381,40 +381,42 @@ export function SteerControls({
       onSubmit={submit}
       aria-label={continuing ? "Continue the session" : "Message the agent"}
     >
-      <textarea
-        rows={3}
-        value={text}
-        disabled={!writable}
-        placeholder={
-          continuing
-            ? "Continue this session in the hub with a message…"
-            : steer.message
-              ? "Message the agent…"
-              : undefined
-        }
-        title={writable ? undefined : (reason ?? undefined)}
-        onChange={(e) => setText(e.target.value)}
-      />
+      {writable && (
+        <textarea
+          rows={3}
+          value={text}
+          placeholder={
+            continuing ? "Continue this session in the hub with a message…" : "Message the agent…"
+          }
+          onChange={(e) => setText(e.target.value)}
+        />
+      )}
       <div className="composer-actions">
-        <button type="submit" disabled={!writable || busy || text.trim().length === 0}>
-          {continuing ? "Continue" : "Send"}
-        </button>
-        <button
-          type="button"
-          disabled={!steer.interrupt || busy}
-          title={steer.interrupt ? undefined : (reason ?? "The session is not working.")}
-          onClick={() => void run(onInterrupt)}
-        >
-          Interrupt
-        </button>
-        <button
-          type="button"
-          disabled={!steer.stop || busy}
-          title={steer.stop ? undefined : (reason ?? undefined)}
-          onClick={() => void run(onStop)}
-        >
-          Stop
-        </button>
+        {writable && (
+          <button type="submit" disabled={busy || text.trim().length === 0}>
+            {continuing ? "Continue" : "Send"}
+          </button>
+        )}
+        {(steer.interrupt || writable) && (
+          <button
+            type="button"
+            disabled={!steer.interrupt || busy}
+            title={steer.interrupt ? undefined : (reason ?? "The session is not working.")}
+            onClick={() => void run(onInterrupt)}
+          >
+            Interrupt
+          </button>
+        )}
+        {(steer.stop || writable) && (
+          <button
+            type="button"
+            disabled={!steer.stop || busy}
+            title={steer.stop ? undefined : (reason ?? undefined)}
+            onClick={() => void run(onStop)}
+          >
+            Stop
+          </button>
+        )}
       </div>
       {reason && !steer.message && <p className="muted small steer-reason">{reason}</p>}
       {error && (

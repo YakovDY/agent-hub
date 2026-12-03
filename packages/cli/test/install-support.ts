@@ -1,7 +1,7 @@
 /**
  * Installer test support (story 1.6): a temp `HOME`, a `launchctl` stub that appends its
  * argv to `calls.log`, a fake `claude`, a fake built core and share server, a scripted `Io`,
- * and a port-offset picker inside 1600–1699 (or `AGENT_HUB_TEST_PORT_OFFSETS`). Nothing here
+ * and a claim-file port-offset picker. Nothing here
  * touches the real `~/.claude`, `~/.claude.json`, `~/.agent-hub` or `~/Library/LaunchAgents`.
  *
  * The fake `claude` (E02 story 6) also plays `mcp get|add|remove`: each `mcp` call is appended
@@ -234,45 +234,78 @@ function canBind(port: number): Promise<boolean> {
   });
 }
 
-/** `[min, max]` of `AGENT_HUB_TEST_PORT_OFFSETS="<min>-<max>"`, or null when unset. */
-function envOffsetRange(value = process.env.AGENT_HUB_TEST_PORT_OFFSETS): [number, number] | null {
-  if (value === undefined || value === "") return null;
-  const match = /^(\d+)-(\d+)$/.exec(value.trim());
-  if (!match) throw new Error("AGENT_HUB_TEST_PORT_OFFSETS must look like 1800-1899");
-  return [Number(match[1]), Number(match[2])];
+/**
+ * A port offset whose API and hook ports are both free and claimed by this process. Test
+ * processes (parallel files, other worktrees) share one claim directory in the OS temp dir: a
+ * port is taken by creating `<port>.claim` exclusively (holding the owner's pid; a dead owner's
+ * claim is stale), so two runs never pick the same port, whatever the timing. Offsets 2-1349
+ * keep both ports in 47802-49150, below the OS's ephemeral range (client sockets and `:0`
+ * listeners never land there) and never 0 (47800/47801). Claims are released at process exit.
+ */
+const CLAIM_DIR = join(tmpdir(), "agent-hub-test-ports");
+const claimed = new Set<string>();
+
+function claimFile(port: number): string {
+  return join(CLAIM_DIR, `${port}.claim`);
 }
 
-/**
- * A random even offset in `[low, high]` whose API and hook ports are both free. The range is
- * inside 1600–1699 by default; with `AGENT_HUB_TEST_PORT_OFFSETS` set, the same share of that
- * range's top fifth instead (the halves a caller asks for map onto its halves).
- */
-export async function freeInstallOffset(
-  requestedLow = 1600,
-  requestedHigh = 1699,
-): Promise<number> {
-  if (requestedLow < 1600 || requestedHigh > 1699) {
-    throw new Error("offsets must stay inside 1600–1699");
+function claimPort(port: number): boolean {
+  const file = claimFile(port);
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      writeFileSync(file, String(process.pid), { flag: "wx" });
+      claimed.add(file);
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") return false;
+      let owner = 0;
+      try {
+        owner = Number(readFileSync(file, "utf8"));
+      } catch {
+        continue; // gone meanwhile: retry the claim
+      }
+      let alive = owner > 0;
+      if (alive) {
+        try {
+          process.kill(owner, 0);
+        } catch (killError) {
+          alive = (killError as NodeJS.ErrnoException).code === "EPERM";
+        }
+      }
+      if (alive) return false;
+      rmSync(file, { force: true });
+    }
   }
-  let low = requestedLow;
-  let high = requestedHigh;
-  const range = envOffsetRange();
-  if (range) {
-    // Installer tests take the top fifth of the range; spawned-core tests
-    // (`packages/core/test/support/core-process.ts` `freeOffset`) keep to the rest, so the two
-    // pools never pick the same offset in one run (as with 1600–1699 when the range is unset).
-    const [rangeMin, max] = range;
-    const min = max - Math.floor((max - rangeMin) / 5);
-    const scale = (n: number) => min + Math.floor(((n - 1600) / 99) * (max - min));
-    low = scale(requestedLow);
-    high = Math.max(low, scale(requestedHigh));
+  return false;
+}
+
+function releaseClaims(): void {
+  for (const file of claimed) rmSync(file, { force: true });
+  claimed.clear();
+}
+
+async function osFreeOffset(): Promise<number> {
+  mkdirSync(CLAIM_DIR, { recursive: true });
+  if (claimed.size === 0) process.once("exit", releaseClaims);
+  for (let attempt = 0; attempt < 500; attempt += 1) {
+    const offset = 2 + Math.floor(Math.random() * 1348);
+    const api = BASE_API + offset;
+    const hook = BASE_HOOK + offset;
+    if (!claimPort(api)) continue;
+    if (!claimPort(hook)) {
+      rmSync(claimFile(api), { force: true });
+      claimed.delete(claimFile(api));
+      continue;
+    }
+    if ((await canBind(api)) && (await canBind(hook))) return offset;
+    // Held by an unrelated program: the claims stay (never retried by this run).
   }
-  const even = Array.from({ length: high - low + 1 }, (_, i) => low + i).filter((n) => n % 2 === 0);
-  for (let attempt = 0; attempt < 60; attempt += 1) {
-    const offset = even[Math.floor(Math.random() * even.length)] ?? low;
-    if ((await canBind(BASE_API + offset)) && (await canBind(BASE_HOOK + offset))) return offset;
-  }
-  throw new Error("no free port pair in the offset range");
+  throw new Error("no free port pair");
+}
+
+/** A free offset (OS-assigned API port, hook port checked free); never 0. */
+export function freeInstallOffset(): Promise<number> {
+  return osFreeOffset();
 }
 
 /** Settings fixtures for the byte-equality round trip (story note: absent, `{}`, foreign). */
