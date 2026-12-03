@@ -1,5 +1,12 @@
-import { CommandNames, ErrorCodes, EventTypes, SessionsRemove } from "@agent-hub/contract";
+import {
+  CommandNames,
+  ErrorCodes,
+  EventTypes,
+  SessionsRemove,
+  SessionsRemoveAsleep,
+} from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
+import { getProject } from "../store/projects.ts";
 import { upsertSession } from "../store/sessions.ts";
 import { accepted, registerCommand, rejected } from "./commands.ts";
 import type { ApiContext } from "./server.ts";
@@ -45,6 +52,45 @@ export function registerSessionCommands(app: FastifyInstance, ctx: ApiContext): 
           log.info("session_removed", { sessionId });
           if (result.previousRemovedAt === null) {
             bus.publish(EventTypes.sessionRemoved, { sessionId, projectId, reason: "user" });
+          }
+        },
+      };
+    },
+  });
+
+  registerCommand(app, ctx, {
+    name: CommandNames.sessionsRemoveAsleep,
+    schema: SessionsRemoveAsleep,
+    persist: true,
+    run(body) {
+      if (!getProject(db, body.projectId)) {
+        return rejected(body.commandId, 404, ErrorCodes.projectNotFound, "Unknown project.");
+      }
+      const flagged = roster.removeAsleep(body.projectId, auth.now());
+      try {
+        for (const entry of flagged) {
+          upsertSession(db, entry.record);
+        }
+      } catch (error) {
+        for (const entry of flagged) {
+          roster.restoreRemovedAt(entry.record.sessionId, entry.previousRemovedAt);
+        }
+        throw error;
+      }
+      return {
+        ...accepted(body.commandId, { removed: flagged.length }),
+        afterCommit: () => {
+          log.info("sessions_removed_asleep", {
+            projectId: body.projectId,
+            count: flagged.length,
+          });
+          for (const { record, visible } of flagged) {
+            if (!visible) continue;
+            bus.publish(EventTypes.sessionRemoved, {
+              sessionId: record.sessionId,
+              projectId: record.projectId,
+              reason: "user",
+            });
           }
         },
       };

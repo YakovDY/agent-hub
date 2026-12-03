@@ -5799,6 +5799,52 @@
         "result"
       ]
     },
+    "SessionsRemoveAsleep": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string",
+          "pattern": "^cmd_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "projectId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "projectId"
+      ]
+    },
+    "SessionsRemoveAsleepAccepted": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "const": "accepted"
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "removed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "removed"
+          ]
+        }
+      },
+      "required": [
+        "commandId",
+        "status",
+        "result"
+      ]
+    },
     "SessionsSendMessage": {
       "type": "object",
       "properties": {

@@ -38,7 +38,7 @@ describe("config.json", () => {
       endTombstoneMs: 10000,
       wakeJumpMs: 30000,
       wakeTickMs: 1000,
-      rosterWindowHours: 48,
+      rosterWindowHours: 24,
       historyDays: 90,
       conversationReadDebounceMs: 300,
       conversationSafetyPollMs: 5000,

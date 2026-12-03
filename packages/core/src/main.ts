@@ -68,8 +68,8 @@ import { loadSessions, projectSessionCwds } from "./store/sessions.ts";
 import { WakeDetector } from "./wake.ts";
 
 const HOUR_MS = 3_600_000;
-/** The roster sweep cadence (AD-26: hourly). */
-const SWEEP_INTERVAL_MS = HOUR_MS;
+/** The roster sweep cadence (AD-26 said hourly; FB-13 sweeps every 5 minutes). */
+const SWEEP_INTERVAL_MS = 5 * 60_000;
 
 /** Thrown inside boot to end the process with a specific code after logging. */
 class BootExit extends Error {

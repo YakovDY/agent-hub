@@ -3,7 +3,7 @@ title: 'FB-13: asleep sessions leave the sidebar after a window; "Remove all asl
 type: feature
 ticket: ''
 created: '2026-12-03'
-status: ready-for-dev
+status: in-progress
 baseline_revision: 'ed1a85660da0369d81cffef7634e9abc3d207c52'
 route: full
 route_source: auto
@@ -90,6 +90,11 @@ deferred: []
 - Given a bulk-removed session, when it becomes live again, then it returns to the sidebar.
 
 ## Implementation Notes
+
+- Implemented as planned. Files: contract `commands.ts`/`index.ts` + regenerated `schema/v1.json`; core `config.ts`(+test) default 24, `main.ts` sweep 5 min, `domain/roster.ts` `removeAsleep` (+ exported `RemoveAsleepEntry`), `api/session-commands.ts` command; web `api/sessions.ts`, `pages/HomePage.tsx` (`hasAsleep`, `removeAllAsleep`, `RemoveAsleepButton`).
+- Tests: `roster-remove.test.ts` (2 new), `test/api/sessions-remove-asleep.test.ts` (new), `pages/HomePage.test.tsx` (new, pure-function level: web tests use static rendering, no DOM). The API test harness hardcodes a 48 h default window, so the 25 h/23 h check passes `rosterWindowMs: 24h`; the real default is covered by `config.test.ts`.
+- Write failure restore: all flagged records' `removedAt` restored to null on any upsert error, then rethrown.
+- Verified: build, typecheck, biome, contract:check (additive), npm test (1561 passed). `npm run e2e` not run (real-claude suite; no hook/host/reducer change).
 
 ## Plan Change Log
 
