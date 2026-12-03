@@ -2,7 +2,7 @@
 
 Temporary note: where the run stands and how to resume. Delete this file once its items are picked up. The durable records stay in the ticket tree (`tickets.py status`), `docs/decisions.md` and `docs/backlog.md`.
 
-Last updated 2026-12-04 00:15, run still going (deadline 2026-12-04 09:00).
+Last updated 2026-12-04 00:58, run still going (deadline 2026-12-04 09:00).
 
 ## Where things are
 
@@ -15,17 +15,18 @@ Last updated 2026-12-04 00:15, run still going (deadline 2026-12-04 09:00).
 
 | Item | State |
 |---|---|
-| E06 6.3 Phone alerts without session content | not started; planning starts after the usage window resets (00:50), then stops for the user's plan approval |
-| E03 3.6 Waits are measured and the E03 gate passes | not started; build starts after the reset, manual acceptance is the user's |
+| E06 6.3 Phone alerts without session content | plan written, waiting for the user's approval (item 1 below); branch `epic-remote-interfaces-and-mobile-app-s3`, worktree `.claude/worktrees/agent-ab99d3dcf1666ffa4`. Build it after 3.6 is merged: its migration 0013 needs 0012 |
+| E03 3.6 Waits are measured and the E03 gate passes | being built since 00:52, branch `epic-attention-and-approvals-s6`; manual acceptance is the user's |
 
 ## Waiting on the user
 
-1. `node packages/cli/dist/main.js install`: `doctor` reports 2 FAIL, the installed `PermissionRequest` hook still has the old 30 s timeout instead of 24 h.
-2. 4.4 manual acceptance: 8 items in its plan, including a one-hour run with `watchdogAutoAsk`.
-3. 4.3: accept the three deviations in its plan (mainly: a parent counts as idle when its turn has ended); visual check of FB-9.
-4. FB-7: manual PhpStorm check (`cd spikes/fb7-probe && ../e02-probe/clean-env.sh node holder-shim.mjs manual`) and two approvals: writing into `~/.claude-code-gui/cli-registry`, and using `release` for "Continue in hub" (reverses AD-42).
-5. 3.6: manual check of `answer_tool` against a real PhpStorm session with `pluginAnswerFallback` on (off by default, D1 b).
-6. 6.4: needs the Tailscale install; the on-phone checks of 6.2 are part of it.
+1. 6.3 plan: may Google see the hub's address (for example `https://desk.<tailnet>.ts.net`)? Chrome registers it with Google when alerts are turned on. Recommended: yes; if not, 6.3 is not built.
+2. `node packages/cli/dist/main.js install`: `doctor` reports 2 FAIL, the installed `PermissionRequest` hook still has the old 30 s timeout instead of 24 h.
+3. 4.4 manual acceptance: 8 items in its plan, including a one-hour run with `watchdogAutoAsk`.
+4. 4.3: accept the three deviations in its plan (mainly: a parent counts as idle when its turn has ended); visual check of FB-9.
+5. FB-7: manual PhpStorm check (`cd spikes/fb7-probe && ../e02-probe/clean-env.sh node holder-shim.mjs manual`) and two approvals: writing into `~/.claude-code-gui/cli-registry`, and using `release` for "Continue in hub" (reverses AD-42).
+6. 3.6: manual check of `answer_tool` against a real PhpStorm session with `pluginAnswerFallback` on (off by default, D1 b).
+7. 6.4: needs the Tailscale install; the on-phone checks of 6.2 are part of it.
 
 ## Known open technical items
 
