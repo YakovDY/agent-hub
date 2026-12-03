@@ -25,6 +25,13 @@ import {
   versionsCheck,
 } from "../doctor/checks.ts";
 import { FixtureError, readFixture } from "../doctor/fixture.ts";
+import {
+  findTailscale,
+  REMOTE_IDS,
+  type RemoteExec,
+  remoteChecks,
+  remoteExec,
+} from "../doctor/remote.ts";
 import { buildReport, type Check, type DoctorReport, formatReport } from "../doctor/report.ts";
 import {
   BaselineError,
@@ -35,6 +42,7 @@ import {
   readInstallFacts,
   readRecordedConversation,
   readSdkVersion,
+  readStatus,
   readSupportedVersions,
 } from "../doctor/sources.ts";
 import {
@@ -42,6 +50,7 @@ import {
   type InstallContext,
   installPaths,
   readInstallConfig,
+  readRemoteOrigin,
 } from "../install/context.ts";
 import { readEvents } from "../install/settings-block.ts";
 import { Exit, type Io } from "../io.ts";
@@ -90,6 +99,7 @@ async function fixtureReport(ctx: InstallContext, dir: string): Promise<DoctorRe
     skipped("conversation.census", "fixture mode"),
     skipped("host.protocol", "fixture mode"),
     ...installChecks("skip"),
+    ...REMOTE_IDS.map((id) => skipped(id, "fixture mode")),
   ];
   return buildReport("fixture", checks);
 }
@@ -105,11 +115,13 @@ async function liveReport(ctx: InstallContext): Promise<DoctorReport> {
   }
   const paths = installPaths(ctx);
   const config = readInstallConfig(ctx, paths);
-  const [version, agents, census, install] = await Promise.all([
+  const socketPath = join(paths.stateDir, "admin.sock");
+  const [version, agents, census, install, status] = await Promise.all([
     claudeVersion(config.claudeBin),
     readAgents(config.claudeBin),
-    readCensus(join(paths.stateDir, "admin.sock")),
+    readCensus(socketPath),
     readInstallFacts(ctx, paths, config, entries),
+    readStatus(socketPath),
   ]);
 
   const recorded = readRecordedConversation(ctx.fixturesDir, version);
@@ -165,6 +177,20 @@ async function liveReport(ctx: InstallContext): Promise<DoctorReport> {
     checks.push(skipped("host.protocol", why));
   }
   checks.push(...installChecks(install));
+  const tailscaleBin = findTailscale(ctx);
+  const exec: RemoteExec = (role, args) =>
+    remoteExec(role, role === "tailscale" ? (tailscaleBin ?? "") : ctx.lsof, args);
+  checks.push(
+    ...(await remoteChecks({
+      tailscaleBin,
+      exec,
+      apiPort: status?.ports.api ?? config.apiPort,
+      hookPort: status?.ports.hook ?? config.hookPort,
+      corePid: status?.pid ?? null,
+      remoteOrigin: readRemoteOrigin(paths),
+      projectNames: census.ok ? (census.census.projectNames ?? []) : [],
+    })),
+  );
   return buildReport("live", checks);
 }
 

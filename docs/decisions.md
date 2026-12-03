@@ -492,3 +492,7 @@ Agents may install global tools and change `~/.claude/` settings, hooks and MCP 
 ## 2026-12-03 — Subagent permission pause also ends when the roster leaves the prompt
 
 Amends E04 AD-64: besides the subagent's own end hooks and the E03 resolution, a roster record leaving `waiting`/`permission_prompt` ends every subagent pause of that session, because approvals in a terminal or PhpStorm send no hook.
+
+## 2026-12-03 — Doctor's remote section and the `projectNames` census field
+
+E06 AD-78: live `agent-hub doctor` appends `remote.*` checks that run only `tailscale status --json`, `tailscale serve status --json`, `tailscale funnel status` and `lsof -nP -iTCP -sTCP:LISTEN -a -p <corePid>` through one allowlisted exec seam; `agent-hub remote setup` only prints the steps. The census gains an optional `projectNames` list so doctor can compare the tunnel machine name with registered project names locally; the names are never printed.

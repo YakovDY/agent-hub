@@ -582,8 +582,16 @@ describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
       "install.meta",
       "install.shim",
       "install.mcp",
+      "remote.tailscale",
+      "remote.serve",
+      "remote.funnel",
+      "remote.origin",
+      "remote.name",
+      "remote.listen",
     ]);
-    for (const check of report.checks.filter((c) => !c.id.startsWith("install."))) {
+    for (const check of report.checks.filter(
+      (c) => !c.id.startsWith("install.") && !c.id.startsWith("remote."),
+    )) {
       expect(check.status, check.id).toBe("pass");
     }
     for (const check of report.checks.filter((c) => c.id.startsWith("install."))) {
@@ -738,7 +746,12 @@ describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
 
     const good = await doctorJson(ctx);
     expect(good.code, JSON.stringify(good.report, null, 2)).toBe(0);
-    for (const check of good.report.checks) expect(check.status, check.id).toBe("pass");
+    for (const check of good.report.checks) {
+      // No Tailscale CLI in the test PATH: the remote checks skip (never run the real one).
+      if (check.id.startsWith("remote."))
+        expect(["pass", "skip"], check.id).toContain(check.status);
+      else expect(check.status, check.id).toBe("pass");
+    }
     expect(readCalls(t)).toContain(`print gui/${ctx.uid}/local.agent-hub.core`);
 
     expect(detailsOf(good.report, "install.mcp")).toEqual([
@@ -862,6 +875,12 @@ describe("agent-hub doctor --fixture", { timeout: 30_000 }, () => {
       "install.meta",
       "install.shim",
       "install.mcp",
+      "remote.tailscale",
+      "remote.serve",
+      "remote.funnel",
+      "remote.origin",
+      "remote.name",
+      "remote.listen",
     ]);
     expect(report.checks.filter((c) => c.status === "fail")).toEqual([]);
     expect(detailsOf(report, "subagents.trace")).toEqual(["not in fixture"]);
@@ -872,7 +891,7 @@ describe("agent-hub doctor --fixture", { timeout: 30_000 }, () => {
     expect(statusOf(report, "swttch.capabilities")).toBe("pass");
     // Swttch 0.39.1 reports no version (OQ-E01-5).
     expect(detailsOf(report, "versions")).toEqual(["swttch version unknown"]);
-    expect(report.checks.slice(-6).map((c) => c.status)).toEqual(Array(6).fill("skip"));
+    expect(report.checks.slice(-12).map((c) => c.status)).toEqual(Array(12).fill("skip"));
   });
 
   describe("subagent fixtures recorded on Claude Code 2.1.334 (E04, AD-70)", () => {

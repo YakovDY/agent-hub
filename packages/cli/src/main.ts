@@ -27,6 +27,7 @@ Commands:
              [--remote [--phone]] (a link on the tunnel origin; needs remote set-origin)
   remote     set-origin <https-url>   Save the tunnel's HTTPS origin in config.json
              (takes effect on the next core restart)
+             setup   Print the steps and commands to set up the Tailscale tunnel
   status     Show the running core's version, epoch, ports, counts and health
   doctor     Check Claude Code, Swttch and the install against the drift baseline
              [--json] [--fixture <dir>]

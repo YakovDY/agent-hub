@@ -3,7 +3,7 @@ title: 'Tunnel setup and doctor'
 type: feature
 ticket: '5'
 created: '2026-12-03'
-status: ready-for-dev
+status: in-progress
 baseline_revision: '3dbf46916c223636986f328107954a4113d6a4c6'
 route: full
 route_source: auto
@@ -110,6 +110,14 @@ deferred: []
 - Given the dev-home live doctor test, when the CLI is absent, then the remote checks skip or pass and exit stays 0.
 
 ## Implementation Notes
+
+- `remoteExec(role, bin, args)` takes an explicit role (`tailscale` or `lsof`) instead of a basename; the allowlist (`isAllowedRemoteArgv`) is exact, and lsof's `-p` value must be a numeric pid. `remoteChecks` takes an injected `exec` so matrix rows run on fixtures without spawning.
+- `serve status` exiting non-zero, or `funnel status` exiting non-zero, reports `drift:` (fail). A Tailscale status that is not JSON or has no `BackendState` is drift on `remote.tailscale`; a missing `Self.DNSName` is drift too and skips the origin check.
+- `remote.name` passes when no names are available (core down); `lsof` that cannot run (spawn error or timeout) skips `remote.listen`.
+- Fixtures dir has a README instead of per-file markers (JSON cannot carry comments). `status-running.json` contains a fake peer to prove peer data is never printed.
+- `findOnPath` in `install/context.ts` is now exported; `readRemoteOrigin` added there. `testContext` stubs `lsof` and points `tailscaleAppPath` at a missing path.
+- The census test lives in both `packages/core/src/api/census.test.ts` (extended) and `packages/core/test/api/census.test.ts` (unchanged).
+- `npm run e2e` and the gated real-claude e2e were not run (orchestrator).
 
 ## Plan Change Log
 

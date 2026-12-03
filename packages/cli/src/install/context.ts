@@ -43,6 +43,10 @@ export interface InstallContext {
   fixturesDir: string;
   /** The `launchctl` executable. */
   launchctl: string;
+  /** The Tailscale Standalone app's CLI, tried after PATH (E06 doctor). */
+  tailscaleAppPath: string;
+  /** The `lsof` executable (E06 doctor's listener check). */
+  lsof: string;
   now: () => Date;
   /** How long install waits for `GET /api/meta` after `bootstrap` (10 s). */
   metaTimeoutMs: number;
@@ -82,6 +86,8 @@ export function defaultInstallContext(): InstallContext {
     ),
     fixturesDir: join(REPO_ROOT, "packages", "core", "fixtures"),
     launchctl: "/bin/launchctl",
+    tailscaleAppPath: "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+    lsof: "/usr/sbin/lsof",
     now: () => new Date(),
     metaTimeoutMs: 10_000,
   };
@@ -178,7 +184,7 @@ function isExecutable(path: string): boolean {
   }
 }
 
-function findOnPath(name: string, pathVar: string | undefined): string | null {
+export function findOnPath(name: string, pathVar: string | undefined): string | null {
   for (const dir of (pathVar ?? "").split(delimiter)) {
     if (!isAbsolute(dir)) continue;
     const candidate = join(dir, name);
@@ -240,4 +246,14 @@ export function readInstallConfig(ctx: InstallContext, paths: InstallPaths): Ins
     claudeBin = existsSync(local) ? local : findOnPath("claude", ctx.env.PATH);
   }
   return { apiPort, hookPort, portOffset, claudeBin };
+}
+
+/** `remoteOrigin` of `config.json` when it is a string, else null (a missing or odd file too). */
+export function readRemoteOrigin(paths: InstallPaths): string | null {
+  try {
+    const parsed = JSON.parse(readFileSync(paths.config, "utf8")) as { remoteOrigin?: unknown };
+    return typeof parsed.remoteOrigin === "string" ? parsed.remoteOrigin : null;
+  } catch {
+    return null;
+  }
 }

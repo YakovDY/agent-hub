@@ -86,5 +86,10 @@ export const AdminCensus = z.object({
     })
     .optional(),
   hostProtocol: z.number().int().optional(),
+  /**
+   * E06 (AD-78): registered project names, for doctor to compare with the tunnel machine name.
+   * Compared locally and never printed.
+   */
+  projectNames: z.array(z.string()).optional(),
 });
 export type AdminCensus = z.infer<typeof AdminCensus>;
