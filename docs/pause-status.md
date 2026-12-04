@@ -2,7 +2,7 @@
 
 Temporary note: where the run stands and how to resume. Delete this file once its items are picked up. The durable records stay in the ticket tree (`tickets.py status`), `docs/decisions.md` and `docs/backlog.md`.
 
-Last updated 2026-12-04 00:15, run still going (deadline 2026-12-04 09:00).
+Last updated 2026-12-04 01:15. The run ended before its 09:00 deadline: every remaining item waits on the user. The overnight guard is stopped.
 
 ## Where things are
 
@@ -11,21 +11,23 @@ Last updated 2026-12-04 00:15, run still going (deadline 2026-12-04 09:00).
 - Full verification of the merged tip (2026-12-04 00:14): `npm test` 1678 pass, `npm run e2e` 34/34 (E01, E02, E04). Gated vitest e2e: 85 of 88 passed; the 3 failures were in `held-hook.e2e.test.ts`, which passes after its fix (the whole gated suite was not rerun).
 - The user's hub runs the build of 2026-12-03 22:59 (core restarted 23:41, schema 11). Database copy from before the restart: `~/.agent-hub/hub.db.before-0011-20261203-2341`.
 
-## In progress
+## Stopped, waiting on the user
 
 | Item | State |
 |---|---|
-| E06 6.3 Phone alerts without session content | not started; planning starts after the usage window resets (00:50), then stops for the user's plan approval |
-| E03 3.6 Waits are measured and the E03 gate passes | not started; build starts after the reset, manual acceptance is the user's |
+| E06 6.3 Phone alerts without session content | plan approved by the user on 2026-12-04, build postponed until the user starts it in the evening; branch `epic-remote-interfaces-and-mobile-app-s3`, worktree `.claude/worktrees/agent-ab99d3dcf1666ffa4`. 3.6 ended up with no migration, so renumber its 0013 to 0012; build it after 3.6 is merged |
+| E03 3.6 Waits are measured and the E03 gate passes | code built and reviewed, plan status `blocked`, not merged: the auto-mode permission check denied `npm run e2e` to the agent, so the new E03 gate has never run (item 1). Branch `epic-attention-and-approvals-s6` at `9625e7a`, worktree `.claude/worktrees/agent-a4578d9b1283a4228`. `npm test` 1695 pass |
 
 ## Waiting on the user
 
-1. `node packages/cli/dist/main.js install`: `doctor` reports 2 FAIL, the installed `PermissionRequest` hook still has the old 30 s timeout instead of 24 h.
-2. 4.4 manual acceptance: 8 items in its plan, including a one-hour run with `watchdogAutoAsk`.
-3. 4.3: accept the three deviations in its plan (mainly: a parent counts as idle when its turn has ended); visual check of FB-9.
-4. FB-7: manual PhpStorm check (`cd spikes/fb7-probe && ../e02-probe/clean-env.sh node holder-shim.mjs manual`) and two approvals: writing into `~/.claude-code-gui/cli-registry`, and using `release` for "Continue in hub" (reverses AD-42).
-5. 3.6: manual check of `answer_tool` against a real PhpStorm session with `pluginAnswerFallback` on (off by default, D1 b).
-6. 6.4: needs the Tailscale install; the on-phone checks of 6.2 are part of it.
+1. 3.6: the user allowed the e2e runs on 2026-12-04; `AGENT_HUB_RECORD=1 npm run e2e` is running in its worktree. Then: fix what the first run shows, commit the `can-use-tool.json` fixture it writes, run the gated vitest e2e, set the plan to `built`, merge.
+2. 6.3: approved on 2026-12-04, including that Google may see the hub's address. Do not build it until the user says so (planned for the evening). Record the approval in the plan and `docs/decisions.md` when building starts.
+3. `node packages/cli/dist/main.js install`: `doctor` reports 2 FAIL, the installed `PermissionRequest` hook still has the old 30 s timeout instead of 24 h.
+4. 4.4 manual acceptance: 8 items in its plan, including a one-hour run with `watchdogAutoAsk`.
+5. 4.3: accept the three deviations in its plan (mainly: a parent counts as idle when its turn has ended); visual check of FB-9.
+6. FB-7: manual PhpStorm check (`cd spikes/fb7-probe && ../e02-probe/clean-env.sh node holder-shim.mjs manual`) and two approvals: writing into `~/.claude-code-gui/cli-registry`, and using `release` for "Continue in hub" (reverses AD-42).
+7. 3.6: manual check of `answer_tool` against a real PhpStorm session with `pluginAnswerFallback` on (off by default, D1 b).
+8. 6.4: needs the Tailscale install; the on-phone checks of 6.2 are part of it.
 
 ## Known open technical items
 
