@@ -3,14 +3,14 @@ title: 'Agent providers 2/3: Claude monitoring moves to providers/claude'
 type: refactor
 ticket: 'FB-15'
 created: '2026-12-04'
-status: in-progress
+status: built
 baseline_revision: '75e13361b5ab5eb0b966d81c101871aa099f6d3b'
 route: full
 route_source: auto
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -73,9 +73,9 @@ Adapters that move: `adapters/{agents-poller,hook-ingress,swttch}/`, `adapters/p
 
 **Execution:**
 
-- [ ] `git mv` the adapters above to `packages/core/src/providers/claude/`. In the moved subfolders every path that starts with `../../` gains one `../`, fixtures and test support included; `process-probe` goes from `../` to `../../`. Update `context.ts` and its comment.
-- [ ] Split `domain/signals.ts`: `Stamp`, `Clock`, `systemClock`, `stampOf`, `Timers`, `systemTimers` go to `domain/clock.ts`; the rest is `git mv`'d to `providers/claude/signals.ts`. `SweepSignal` and the two provider signals are deleted.
-- [ ] `git mv domain/roster.ts providers/claude/sessions.ts` (most lines go there), then write the new `domain/roster.ts` from the left column, with this seam:
+- [x] `git mv` the adapters above to `packages/core/src/providers/claude/`. In the moved subfolders every path that starts with `../../` gains one `../`, fixtures and test support included; `process-probe` goes from `../` to `../../`. Update `context.ts` and its comment.
+- [x] Split `domain/signals.ts`: `Stamp`, `Clock`, `systemClock`, `stampOf`, `Timers`, `systemTimers` go to `domain/clock.ts`; the rest is `git mv`'d to `providers/claude/signals.ts`. `SweepSignal` and the two provider signals are deleted.
+- [x] `git mv domain/roster.ts providers/claude/sessions.ts` (most lines go there), then write the new `domain/roster.ts` from the left column, with this seam:
 
 ```ts
 /** What a built-in provider adds to the wire form of its sessions. */
@@ -103,7 +103,7 @@ class Roster {
 ```
 
   A provider without a view has `WATCH_ONLY` and no warning. `Change` keeps `session`, `health` and `removed`; `ClaudeChange = Change | pollSoon | hookSeen` lives in `sessions.ts`.
-- [ ] `providers/claude/sessions.ts` -- `class ClaudeSessions`, options `{roster, isAlive, hookGraceMs, endTombstoneMs?, hasOpenQuestion?, log?}`. The constructor calls `roster.provider(CLAUDE_PROVIDER, view)`, whose `wire` gives the `writerOverlay` fields and `steerOf(…)` as today's `wire` does. Replace only:
+- [x] `providers/claude/sessions.ts` -- `class ClaudeSessions`, options `{roster, isAlive, hookGraceMs, endTombstoneMs?, hasOpenQuestion?, log?}`. The constructor calls `roster.provider(CLAUDE_PROVIDER, view)`, whose `wire` gives the `writerOverlay` fields and `steerOf(…)` as today's `wire` does. Replace only:
 
 | Was | Is |
 |---|---|
@@ -113,7 +113,7 @@ class Roster {
 | `this.membership`, `this.options.roots()` | `this.options.roster.membership`, `this.options.roster.roots()` |
 
   `load(records, now, openHosts)` keeps its signature: it adapts the holder, sets host views and warnings, and hands the entries to `roster.load`. `entry(id)` returns `this.own.get(id)`. The guard against ids with `:` stays.
-- [ ] `domain/roster-sink.ts` becomes the generic commit; `providers/claude/sink.ts` keeps `applyAndCommit`, with `RosterSink.roster` now a `ClaudeSessions`:
+- [x] `domain/roster-sink.ts` becomes the generic commit; `providers/claude/sink.ts` keeps `applyAndCommit`, with `RosterSink.roster` now a `ClaudeSessions`:
 
 ```ts
 export function commitChanges(
@@ -123,15 +123,15 @@ export function commitChanges(
 ```
 
   Claude passes as `after`, in this order: the prompt ledger entry, hook census, the `lastHookAt` heartbeat (including "a published health change counts as published"), `onPollSoon`, the watchdog, `afterApply`. Nothing between the metrics write and the publish reads the ledger, so moving its entry into `after` changes nothing visible.
-- [ ] `domain/metrics/index.ts` -- `Signal` is replaced by a local structural `MeasuredSignal {kind: string; event?: string; at?, startedAt?, eventAt?: Stamp; previousStartedAt?: Stamp | null}`, which Claude's signals fit. `originOf` and `observe` keep their rules, and their tests stay as they are.
-- [ ] Callers:
+- [x] `domain/metrics/index.ts` -- `Signal` is replaced by a local structural `MeasuredSignal {kind: string; event?: string; at?, startedAt?, eventAt?: Stamp; previousStartedAt?: Stamp | null}`, which Claude's signals fit. `originOf` and `observe` keep their rules, and their tests stay as they are.
+- [x] Callers:
   - `launcher.ts` and `message-sender.ts` keep the option name `roster`, typed `ClaudeSessions`.
   - `AttentionDomain`'s `roster` option takes `entry` from Claude's sessions (it reads `lastStateHookMono`) and `wireIfInRoster` from the store.
   - `WatchdogDomain` calls `roster.steer(record)` instead of `steerOf(…)`.
   - `SteerContext` gains `expectInterrupt(sessionId)`, used by `steer-commands.ts`.
   - `main.ts` creates `Roster`, then `ClaudeSessions`; loads Claude rows through `claude.load` and the others through `roster.load`; the sweep timer and plugin reports call `commitChanges`.
   - Let `npm run typecheck` find the rest. Test files are not type-checked, so also run the grep under Verification.
-- [ ] `packages/core/test/support/claude-roster.ts` (new) keeps the test bodies unchanged. Every `new Roster(` in existing tests and in `test/support/api.ts` becomes `claudeRoster(`; tests of plugin reports use `roster.report(…)`:
+- [x] `packages/core/test/support/claude-roster.ts` (new) keeps the test bodies unchanged. Every `new Roster(` in existing tests and in `test/support/api.ts` becomes `claudeRoster(`; tests of plugin reports use `roster.report(…)`:
 
 ```ts
 /** The store and Claude's rules as one object, the shape the roster tests were written for. */
@@ -150,8 +150,8 @@ export function claudeRoster(options) {
 }
 ```
 
-- [ ] `git mv` the tests of Claude's rules (`roster.test.ts`, `roster-end`, `-hooks`, `-host`, `-registry`, `-remove`, `-sink`, `-warning`) to `providers/claude/`. `roster-provider.test.ts` stays in the domain.
-- [ ] `docs/decisions.md` -- extend the FB-15 entry with the split.
+- [x] `git mv` the tests of Claude's rules (`roster.test.ts`, `roster-end`, `-hooks`, `-host`, `-registry`, `-remove`, `-sink`, `-warning`) to `providers/claude/`. `roster-provider.test.ts` stays in the domain.
+- [x] `docs/decisions.md` -- extend the FB-15 entry with the split.
 
 **Acceptance Criteria:**
 - Given the moved roster tests, when `git diff -M` is read, then only imports, the factory call and fixture paths differ, and all pass.
@@ -165,6 +165,13 @@ export function claudeRoster(options) {
 
 ## Review Triage Log
 
+### 2026-12-04 — Review pass
+- verdicts: 3 findings — high 0, medium 1, low 2, false 0, maybe-false 0
+- findings:
+  - `[medium]` `[patch]` a command to a plugin's session answers 404 instead of `watch_only` — `MessageSender` looks the session up in the shared store; API test added
+  - `[low]` `[reject]` after a restart, sessions of several providers sweep in another order — no plugin exists yet, snapshots are sorted, and only the order within one mixed batch changes
+  - `[low]` `[patch]` two comments in `domain/roster.ts` describe Claude's rules — reworded
+
 ## Verification
 
 **Commands:**
@@ -173,3 +180,13 @@ export function claudeRoster(options) {
 - `npm test` -- expected: green, with no fewer tests than before.
 - `AGENT_HUB_E2E=1 npx vitest run e2e/src --no-file-parallelism` and `npm run e2e` -- expected: green.
 - `node packages/cli/dist/main.js doctor` -- expected: reads `supported-versions.json` from its new place.
+
+## Auto Run Result
+
+Status: built
+
+**Change:** `domain/roster.ts` is the session store every provider uses; Claude's merge rules, sink, signals and monitoring adapters live in `providers/claude`. The moved tests keep their bodies.
+
+**Review:** one pass on Opus, 3 findings: 2 patched (medium 1, low 1), 1 low rejected. Follow-up recommended: no.
+
+**Verification (2026-12-04):** build, typecheck, Biome, `contract:check` green (`schema/v1.json` unchanged); `npm test` green; the full gated vitest e2e (83 tests) and `npm run e2e` (45/45) passed before the review fixes and run again at the end of step 3.
