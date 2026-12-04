@@ -3,8 +3,8 @@ title: 'Agent providers 3/3: Claude conversation, approvals and control move to 
 type: refactor
 ticket: 'FB-15'
 created: '2026-12-04'
-status: ready-for-dev
-baseline_revision: ''
+status: in-progress
+baseline_revision: '0ec10361ffbbc5520a8fdcc2f81c757a2a89b835'
 route: full
 route_source: auto
 risk: medium
