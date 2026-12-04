@@ -18,12 +18,11 @@ const KEY_TEXT =
   "BAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-P0A";
 const KEY = base64urlToBytes(KEY_TEXT);
 
-function subscription(serverKey: Uint8Array | null = KEY): BrowserSubscription & {
+function subscription(): BrowserSubscription & {
   unsubscribe: ReturnType<typeof vi.fn>;
 } {
   return {
     endpoint: "https://push.example.test/x",
-    serverKey,
     toJSON: () => ({ endpoint: "https://push.example.test/x", keys: { p256dh: "P", auth: "A" } }),
     unsubscribe: vi.fn(async () => true),
   };
@@ -218,5 +217,24 @@ describe("re-subscribe on open", () => {
     await Promise.all([t.alerts.reconcile(), t.alerts.reconcile()]);
     expect(t.api.pushSubscribe).toHaveBeenCalledTimes(1);
     expect(t.alerts.view().on).toBe(false);
+  });
+});
+
+describe("two windows", () => {
+  it("does not subscribe again when alerts were turned off while it waited for the lock", async () => {
+    const t = setup({ alerts: "phone", permission: "granted" });
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    t.browser.exclusive = async (work) => {
+      await held;
+      return work();
+    };
+    const waiting = t.alerts.reconcile();
+    t.state.alerts = null;
+    release();
+    await waiting;
+    expect(t.api.pushSubscribe).not.toHaveBeenCalled();
   });
 });

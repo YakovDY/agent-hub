@@ -20,11 +20,13 @@ export const roster: RosterStore = new RosterStore({
   loadSnapshot: async () => {
     const snapshot = await session.authed((token) => fetchSnapshot(token));
     // A `device.updated` may have been missed (held bus, resync): read this device's push state.
+    const before = session.corePush();
     void session
       .authed((token) => listDevices(token))
       .then((items) => {
         const self = items.find((device) => device.current);
-        if (self) session.applyDeviceUpdate(self);
+        // Anything newer (the switch, an event) that arrived meanwhile wins over this answer.
+        if (self && session.corePush() === before) session.applyDeviceUpdate(self);
       })
       .catch(() => {});
     return snapshot;

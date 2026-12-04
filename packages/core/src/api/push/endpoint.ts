@@ -31,6 +31,8 @@ export function endpointProblem(endpoint: string, allowed: readonly string[]): s
   // `web-push` connects with `url.parse`, which reads some spellings (`%2E`, `\\`, `@`, tabs)
   // differently from `new URL`; only a plain authority is accepted.
   if (!/^https:\/\/[A-Za-z0-9.-]+(:\d+)?\//.test(endpoint)) return "authority";
+  // `url.parse` drops a host name longer than DNS allows, and the request would go to localhost.
+  if (url.hostname.length > 253) return "host";
   if (!hostAllowed(url.hostname, allowed)) return "host";
   return null;
 }

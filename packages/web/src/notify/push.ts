@@ -19,8 +19,6 @@ export const DISABLED_NOTE = "Push alerts are turned off on the hub.";
 /** The browser's push subscription as the page uses it. */
 export interface BrowserSubscription {
   endpoint: string;
-  /** The key it was made with (`options.applicationServerKey`), when readable. */
-  serverKey: Uint8Array | null;
   toJSON(): { endpoint?: string; keys?: { p256dh?: string; auth?: string } };
   unsubscribe(): Promise<boolean>;
 }
@@ -32,6 +30,11 @@ export interface PushBrowser {
   requestPermission(): Promise<NotificationPermission>;
   getSubscription(): Promise<BrowserSubscription | null>;
   subscribe(applicationServerKey: Uint8Array): Promise<BrowserSubscription>;
+  /**
+   * Runs `work` while no other window of this browser does: they share one subscription.
+   * Omitted or unsupported, it runs at once.
+   */
+  exclusive?<T>(work: () => Promise<T>): Promise<T>;
 }
 
 export interface PushAlertsDeps {
@@ -113,6 +116,11 @@ export class PushAlerts {
     return { supported: true, on, note: this.note };
   }
 
+  private exclusive<T>(work: () => Promise<T>): Promise<T> {
+    const { browser } = this.deps;
+    return browser.exclusive ? browser.exclusive(work) : work();
+  }
+
   /** A new subscription with the hub's key; an existing (possibly dead) one is dropped first. */
   private async browserSubscription(key: Uint8Array): Promise<BrowserSubscription> {
     const { browser } = this.deps;
@@ -147,8 +155,10 @@ export class PushAlerts {
     }
     if (permission !== "granted") return this.setNote(BLOCKED_NOTE);
     try {
-      await this.register();
-      await session.setAlerts(this.deps.layout());
+      await this.exclusive(async () => {
+        await this.register();
+        await session.setAlerts(this.deps.layout());
+      });
       this.setNote(null);
     } catch (error) {
       this.setNote(failureNote(error, FAILED_NOTE));
@@ -156,7 +166,11 @@ export class PushAlerts {
   }
 
   /** Turns alerts off: the core's row first, then the browser's subscription. */
-  async turnOff(): Promise<void> {
+  turnOff(): Promise<void> {
+    return this.exclusive(() => this.unregister());
+  }
+
+  private async unregister(): Promise<void> {
     const { browser, session, api } = this.deps;
     this.setNote(null);
     // The choice goes first, so no re-subscribe (here or in another window) undoes the switch.
@@ -208,9 +222,11 @@ export class PushAlerts {
     ) {
       return Promise.resolve();
     }
-    this.reconciling = session
-      .alertsStored()
-      .then((layout) => (layout === null ? undefined : this.register()))
+    this.reconciling = this.exclusive(async () => {
+      // Another window may have changed the choice or subscribed while this one waited.
+      if ((await session.alertsStored()) === null || session.corePush() !== "off") return;
+      await this.register();
+    })
       .catch(() => {})
       .finally(() => {
         this.reconciling = null;
@@ -233,14 +249,13 @@ export function browserPushApi(): PushBrowser {
   };
   const wrap = (subscription: PushSubscription): BrowserSubscription => ({
     endpoint: subscription.endpoint,
-    serverKey: subscription.options.applicationServerKey
-      ? new Uint8Array(subscription.options.applicationServerKey)
-      : null,
     toJSON: () => subscription.toJSON(),
     unsubscribe: () => subscription.unsubscribe(),
   });
   return {
     supported: hasPush,
+    exclusive: async (work) =>
+      navigator.locks ? await navigator.locks.request("agent-hub-push", work) : await work(),
     permission: () => (typeof Notification === "undefined" ? "denied" : Notification.permission),
     requestPermission: () => Notification.requestPermission(),
     getSubscription: async () => {

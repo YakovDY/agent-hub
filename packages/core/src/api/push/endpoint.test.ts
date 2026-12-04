@@ -35,6 +35,7 @@ describe("endpointProblem", () => {
       [`https://fcm.googleapis.com/${"a".repeat(2048)}`, "length"],
       ["", "length"],
       ["nope", "not a URL"],
+      [`https://${"a.".repeat(125)}notify.windows.com/`, "host"],
       ["https://evil.test@fcm.googleapis.com/x", "user info"],
     ];
     for (const [endpoint, reason] of cases) {

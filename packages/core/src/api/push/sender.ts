@@ -99,8 +99,8 @@ export class PushSender {
   /**
    * Reads the open requests once, after the boot reconcile (which settles requests answered
    * while the core was down); `bootAt` is the time the core started, so a request opened during
-   * the reconcile still counts as recent. Reads the open requests once at boot: one that opened before the restart window already had
-   * its push (or deliberately none), a younger one is scheduled again (same tag, so it replaces
+   * the reconcile still counts as recent. One that opened before the restart window already had
+   * its push (or deliberately none); a younger one is scheduled again (same tag, so it replaces
    * the first).
    */
   start(bootAt: number = this.options.now()): void {
