@@ -14,7 +14,14 @@
  * base64url JSON `{b: itemId}` of the page's first item; `headItemId` on the newest page
  * only). Nothing read here is stored or logged: logs carry ids, counts and durations.
  */
-import { CONVERSATION_PAGE_LIMIT, type ConversationPage } from "@agent-hub/contract";
+import {
+  CONVERSATION_OUTLINE_LIMITS,
+  CONVERSATION_PAGE_LIMIT,
+  type ConversationItem,
+  type ConversationOutline,
+  type ConversationOutlineEntry,
+  type ConversationPage,
+} from "@agent-hub/contract";
 import {
   type ConversationReader,
   flatItems,
@@ -136,6 +143,89 @@ export function pageItems(
   };
 }
 
+/**
+ * Text Claude Code injects as a user message (`<task-notification>`, `<system-reminder>`,
+ * `<command-…>`, `<local-command-…>`, hook output and the like): not typed by the user.
+ */
+const INJECTED_TEXT = /^<(?:[a-z][a-z0-9_]*(?:-[a-z0-9_]+)+|ide_[a-z_]+)[\s>/]/;
+
+/** True for what the user typed or the agent said to the user, in the main transcript. */
+export function isOutlineItem(item: ConversationItem): boolean {
+  if (item.agentId !== null || item.parentToolUseId !== null) return false;
+  if (item.kind === "assistant_text") return typeof item.text === "string";
+  if (item.kind !== "user_text" || typeof item.text !== "string") return false;
+  if (item.origin === "agent") return false;
+  return !INJECTED_TEXT.test(item.text.trimStart());
+}
+
+function clip(text: string): string {
+  const chars = Array.from(text);
+  return chars.length <= CONVERSATION_OUTLINE_LIMITS.textChars
+    ? text
+    : `${chars.slice(0, CONVERSATION_OUTLINE_LIMITS.textChars - 1).join("")}…`;
+}
+
+/** The first non-empty line, clipped. */
+function firstLine(text: string): string {
+  const line = text.split(/\r?\n/).find((l) => l.trim() !== "") ?? "";
+  return clip(line.trim());
+}
+
+/** A snippet of the text around the first hit of `needle` (lowercase), whitespace collapsed. */
+function snippet(text: string, needle: string): string {
+  const max = CONVERSATION_OUTLINE_LIMITS.textChars;
+  const flat = text.replace(/\s+/g, " ").trim();
+  const hit = Math.max(0, flat.toLowerCase().indexOf(needle.replace(/\s+/g, " ")));
+  const length = Math.min(needle.length, max);
+  let start = Math.max(0, hit - Math.floor((max - length) / 2));
+  const end = Math.min(flat.length, start + max);
+  start = Math.max(0, end - max);
+  return `${start > 0 ? "…" : ""}${flat.slice(start, end)}${end < flat.length ? "…" : ""}`;
+}
+
+/**
+ * The outline of a transcript (pure): without `query` the latest 1000 user messages in order
+ * (text = first line); with it the matches (case-insensitive) newest first, at most 200
+ * (text = a snippet around the first hit). `query` is already trimmed and length-checked.
+ */
+export function outlineItems(
+  items: readonly ConversationItem[],
+  sessionId: string,
+  query: string | null,
+): ConversationOutline {
+  const entry = (item: ConversationItem, text: string): ConversationOutlineEntry => ({
+    itemId: item.itemId,
+    kind: item.kind === "assistant_text" ? "assistant_text" : "user_text",
+    at: item.at,
+    text,
+  });
+  if (query === null) {
+    const users = items.filter((item) => item.kind === "user_text" && isOutlineItem(item));
+    const limit = CONVERSATION_OUTLINE_LIMITS.userEntries;
+    return {
+      sessionId,
+      entries: users.slice(-limit).map((item) => entry(item, firstLine(item.text ?? ""))),
+      more: users.length > limit,
+    };
+  }
+  const needle = query.toLowerCase();
+  const entries: ConversationOutlineEntry[] = [];
+  let more = false;
+  for (let i = items.length - 1; i >= 0; i -= 1) {
+    const item = items[i];
+    if (!item || !isOutlineItem(item)) continue;
+    const text = item.text ?? "";
+    const hit = text.toLowerCase().indexOf(needle);
+    if (hit < 0) continue;
+    if (entries.length >= CONVERSATION_OUTLINE_LIMITS.matchEntries) {
+      more = true;
+      break;
+    }
+    entries.push(entry(item, snippet(text, needle)));
+  }
+  return { sessionId, entries, more };
+}
+
 export class ConversationService {
   private readonly options: ConversationServiceOptions;
 
@@ -182,6 +272,14 @@ export class ConversationService {
       live: located.live,
       ...pageItems(flatItems(mapped), request),
     };
+  }
+
+  /** The outline (or the matches of `query`) over the whole transcript; nothing is kept. */
+  async outline(sessionId: string, query: string | null): Promise<ConversationOutline> {
+    const located = await this.locate(sessionId);
+    const mapped = await this.readAll(located);
+    if (mapped.length === 0 && !located.live) throw new TranscriptUnavailable();
+    return outlineItems(flatItems(mapped), sessionId, query);
   }
 
   /** One page of a subagent's trace (read on request only, not streamed). */
