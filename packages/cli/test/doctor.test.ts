@@ -35,6 +35,7 @@ import {
   hookFieldsCheck,
   hostProtocolCheck,
   installChecks,
+  permissionPromptCheck,
   rowCensusOf,
   sdkVersionCheck,
   subagentTraceCheck,
@@ -204,6 +205,30 @@ describe("doctor checks (pure)", () => {
     });
     const noFinished = subagentTraceCheck([["requestShape", "toolUseId"]], "fixture");
     expect(noFinished).toMatchObject({ status: "warn" });
+  });
+
+  it("req 4: permission.prompt: a recorded can_use_tool request without tool_use_id fails naming E03; none recorded warns", () => {
+    const full = ["input", "tool_name", "tool_use_id", "permission_suggestions"];
+    expect(permissionPromptCheck({ ok: true, keySets: [full] }).status).toBe("pass");
+    const drift = permissionPromptCheck({ ok: true, keySets: [["input", "tool_name"]] });
+    expect(drift).toMatchObject({
+      status: "fail",
+      details: ["can_use_tool: missing tool_use_id (E03)"],
+    });
+    expect(permissionPromptCheck(null).status).toBe("warn");
+    expect(permissionPromptCheck({ ok: true, keySets: [] }).status).toBe("warn");
+    expect(permissionPromptCheck({ ok: false, problem: "bad" }).status).toBe("fail");
+  });
+
+  it("req 4: a capabilities list without answer_tool warns naming E03", () => {
+    const check = swttchCheck({
+      health: "ok",
+      backends: [{ actions: ["interrupt", "send_message", "activity"], version: null }],
+    });
+    expect(check).toMatchObject({
+      status: "warn",
+      details: ["answer_tool missing (needed by E03)"],
+    });
   });
 
   it("swttch: a missing action warns naming its epic; no backend warns with health.swttch", () => {
@@ -638,6 +663,7 @@ describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
       "swttch.capabilities",
       "history.sdk",
       "subagents.trace",
+      "permission.prompt",
       "sdk.version",
       "conversation.sdk",
       "conversation.census",
@@ -659,7 +685,8 @@ describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
     for (const check of report.checks.filter(
       (c) => !c.id.startsWith("install.") && !c.id.startsWith("remote."),
     )) {
-      expect(check.status, check.id).toBe("pass");
+      // No can_use_tool request is recorded for the fake Claude 2.1.333: warn, not fail.
+      expect(check.status, check.id).toBe(check.id === "permission.prompt" ? "warn" : "pass");
     }
     for (const check of report.checks.filter((c) => c.id.startsWith("install."))) {
       expect([check.status, check.details], check.id).toEqual([
@@ -817,7 +844,7 @@ describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
       // No Tailscale CLI in the test PATH: the remote checks skip (never run the real one).
       if (check.id.startsWith("remote."))
         expect(["pass", "skip"], check.id).toContain(check.status);
-      else expect(check.status, check.id).toBe("pass");
+      else expect(check.status, check.id).toBe(check.id === "permission.prompt" ? "warn" : "pass");
     }
     expect(readCalls(t)).toContain(`print gui/${ctx.uid}/local.agent-hub.core`);
 
@@ -932,6 +959,7 @@ describe("agent-hub doctor --fixture", { timeout: 30_000 }, () => {
       "swttch.capabilities",
       "history.sdk",
       "subagents.trace",
+      "permission.prompt",
       "sdk.version",
       "conversation.sdk",
       "conversation.census",
@@ -1010,6 +1038,69 @@ describe("agent-hub doctor --fixture", { timeout: 30_000 }, () => {
       writeFileSync(join(dir, "settings.json"), "{ nope");
       const { code } = await doctor(["--fixture", dir, "--json"], ctx);
       expect(code).toBe(2);
+    });
+  });
+
+  describe("E03 hook and prompt fields (story 6, req 4)", () => {
+    const requestOf = (keys: string[]) => ({
+      claudeVersion: "2.1.333",
+      recordedBy: "test",
+      requests: [Object.fromEntries(keys.map((key) => [key, "<redacted>"]))],
+    });
+
+    it("the repo fixtures pass; a fixture without can-use-tool.json warns", async () => {
+      const { code, out } = await doctor(["--fixture", dir, "--json"], ctx);
+      expect(code, out).toBe(0);
+      const report = JSON.parse(out) as DoctorReport;
+      expect(statusOf(report, "permission.prompt")).toBe("warn");
+      expect(detailsOf(report, "permission.prompt")).toEqual(["not in fixture"]);
+      writeFileSync(
+        join(dir, "can-use-tool.json"),
+        JSON.stringify(requestOf(["input", "tool_name", "tool_use_id"])),
+      );
+      const again = await doctor(["--fixture", dir, "--json"], ctx);
+      expect(again.code, again.out).toBe(0);
+      expect(statusOf(JSON.parse(again.out) as DoctorReport, "permission.prompt")).toBe("pass");
+    });
+
+    it("a PermissionRequest payload with tool_input renamed fails hooks.fields naming E03", async () => {
+      const path = join(dir, "hooks.json");
+      const hooks = JSON.parse(readFileSync(path, "utf8"));
+      let renamed = 0;
+      for (const sequence of hooks.sequences) {
+        for (const hook of sequence.hooks) {
+          if (hook.payload.hook_event_name !== "PermissionRequest") continue;
+          hook.payload.toolInput = hook.payload.tool_input;
+          delete hook.payload.tool_input;
+          renamed += 1;
+        }
+      }
+      expect(renamed).toBeGreaterThan(0);
+      writeFileSync(path, JSON.stringify(hooks));
+      const { code, out } = await doctor(["--fixture", dir], ctx);
+      expect(code).toBe(1);
+      expect(out).toContain("FAIL  hooks.fields");
+      expect(out).toContain("PermissionRequest: missing tool_input (E03)");
+    });
+
+    it("a can_use_tool request without tool_use_id fails permission.prompt naming E03", async () => {
+      writeFileSync(
+        join(dir, "can-use-tool.json"),
+        JSON.stringify(requestOf(["input", "tool_name"])),
+      );
+      const { code, out } = await doctor(["--fixture", dir], ctx);
+      expect(code).toBe(1);
+      expect(out).toContain("FAIL  permission.prompt");
+      expect(out).toContain("can_use_tool: missing tool_use_id (E03)");
+    });
+
+    it("an invalid can-use-tool.json or one of the wrong shape exits 2", async () => {
+      writeFileSync(join(dir, "can-use-tool.json"), "{ nope");
+      expect((await doctor(["--fixture", dir], ctx)).code).toBe(2);
+      writeFileSync(join(dir, "can-use-tool.json"), JSON.stringify({ requests: "no" }));
+      expect((await doctor(["--fixture", dir], ctx)).code).toBe(2);
+      writeFileSync(join(dir, "can-use-tool.json"), JSON.stringify({ requests: [1] }));
+      expect((await doctor(["--fixture", dir], ctx)).code).toBe(2);
     });
   });
 

@@ -25,7 +25,7 @@ const TABLE: Array<[string, boolean, number, number, string[]]> = [
   ["PostToolUse", true, 10, 3, ["tool_use_id"]],
   ["PostToolUseFailure", true, 10, 3, ["tool_use_id"]],
   ["PermissionDenied", true, 10, 3, ["tool_use_id"]],
-  ["PermissionRequest", false, 86400, 86400, []],
+  ["PermissionRequest", false, 86400, 86400, ["prompt_id", "tool_name", "tool_input"]],
   ["Notification", true, 10, 3, ["notification_type"]],
   ["Stop", true, 10, 3, ["prompt_id"]],
   ["StopFailure", true, 10, 3, ["prompt_id"]],
@@ -75,6 +75,9 @@ const WHITELIST = new Set([
   "permission_mode",
   "transcript_path",
   "agent_transcript_path",
+  // Not in `HookMeta`, but a legal required field: the census keeps every top-level field name
+  // (`fieldNamesOf`), and `PermissionRequest` needs `tool_input` for the held prompt (E03 AD-60).
+  "tool_input",
 ]);
 
 describe("events.json", () => {

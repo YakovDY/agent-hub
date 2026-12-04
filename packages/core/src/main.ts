@@ -450,6 +450,7 @@ async function boot(): Promise<Running> {
     routeOf: (sessionId) => roster.pluginRoute(sessionId),
     pluginAnswerFallback: config.pluginAnswerFallback,
     desk: () => pairedSockets() > 0,
+    answers: metrics.answers,
     deviceName: (deviceId) => getDevice(db, deviceId)?.name ?? null,
     held,
     matchWaitMs: config.attentionMatchWaitMs,

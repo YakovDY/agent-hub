@@ -13,8 +13,8 @@ export const RETENTION = {
   loadSamplesMs: 90 * DAY,
   freshnessMs: 400 * DAY,
   metricEventsMs: 400 * DAY,
-  /** `attention_requests` rows, kept with the metrics (E03 AD-59). */
-  attentionMs: 400 * DAY,
+  /** `attention_requests` rows, as long as the default session history they cascade with (E03 story 6). */
+  attentionMs: 90 * DAY,
   /** `subagents` rows of not-live sessions (E04 Data schema), by their last sign of life. */
   subagentsMs: 30 * DAY,
   /** `watchdog_events` rows, kept with the metrics (E04 AD-67). */

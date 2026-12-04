@@ -20,6 +20,7 @@ import type { HookEventName, HookMeta } from "../../adapters/hook-ingress/meta.t
 import { EventBus } from "../../events/bus.ts";
 import { createLogger } from "../../log.ts";
 import { type Db, openStore } from "../../store/db.ts";
+import { AnswerLedger } from "../metrics/answers.ts";
 import type { RosterEntry } from "../roster.ts";
 import type { HookSignal, PollSignal } from "../signals.ts";
 import { type AnswerOutcome, AttentionDomain } from "./domain.ts";
@@ -189,6 +190,7 @@ beforeEach(async () => {
       timeoutMs: 1000,
       held,
     }),
+    answers: new AnswerLedger({ db, log: createLogger({ dir: null }) }),
     desk: () => true,
     deviceName: () => null,
     now: () => clock,
@@ -825,5 +827,64 @@ describe("questions through the held hook (E03 story 3)", () => {
     expect(await body).toBeNull();
     expect(held.size).toBe(0);
     expect(domain.hasOpenQuestion(S)).toBe(false);
+  });
+});
+
+describe("answer metrics (E03 story 6, requirement 1, AD-59)", () => {
+  const metrics = () =>
+    db
+      .prepare("SELECT name, origin, detail FROM metric_events WHERE name LIKE 'answer.%'")
+      .all()
+      .map((row) => ({ ...row }));
+
+  it("a hub answer to a question writes answer.question, origin hub, detail hook", async () => {
+    const input = {
+      questions: [{ question: "Which?", header: "H", options: [{ label: "Blue" }] }],
+    };
+    const meta = { tool_name: "AskUserQuestion" };
+    domain.signal(preToolUse("toolu_q", meta));
+    hold(permissionRequest(meta), null, input);
+    const outcome = await domain.answer({
+      attentionId: openOne().id,
+      behavior: "deny",
+      deviceId: null,
+    });
+    expect(outcome.ok).toBe(true);
+    expect(metrics()).toEqual([{ name: "answer.question", origin: "hub", detail: "hook" }]);
+  });
+
+  it("answered elsewhere after its hold was released still names the hook", () => {
+    domain.signal(preToolUse("toolu_1"));
+    const request = hold(permissionRequest());
+    domain.connectionClosed(request.id);
+    expect(openOne().channel).toBe("none");
+    domain.signal(hook("PostToolUse", { tool_name: "Bash", tool_use_id: "toolu_1" }));
+    expect(metrics()).toEqual([{ name: "answer.approval", origin: "elsewhere", detail: "hook" }]);
+  });
+
+  it("a poll-only request answered elsewhere names the poll", () => {
+    domain.signal(poll("waiting", "permission prompt"));
+    expect(openOne().channel).toBe("none");
+    rec.state = "working";
+    domain.signal(poll("busy"));
+    expect(domain.openSummaries()).toHaveLength(0);
+    expect(metrics()).toEqual([{ name: "answer.approval", origin: "elsewhere", detail: "poll" }]);
+  });
+
+  it("a gone request writes none", () => {
+    domain.signal(preToolUse("toolu_1"));
+    hold(permissionRequest());
+    domain.signal(hook("SessionEnd", {}));
+    expect(domain.openSummaries()).toHaveLength(0);
+    expect(metrics()).toEqual([]);
+  });
+
+  it("a failed metric write leaves the resolve standing", () => {
+    domain.signal(preToolUse("toolu_1"));
+    hold(permissionRequest());
+    const { id } = openOne();
+    db.exec("DROP TABLE metric_events");
+    domain.signal(hook("PostToolUse", { tool_name: "Bash", tool_use_id: "toolu_1" }));
+    expect(domain.get(id)?.summary.state).toBe("answered_elsewhere");
   });
 });

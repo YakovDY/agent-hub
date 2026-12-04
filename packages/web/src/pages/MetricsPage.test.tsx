@@ -63,7 +63,21 @@ const METRICS: WeeklyMetrics = {
       { kind: "interrupt", hub: 1, elsewhere: 0 },
       { kind: "launch", hub: 1, elsewhere: 0 },
       { kind: "continue", hub: 1, elsewhere: 0 },
+      { kind: "approval", hub: 3, elsewhere: 1 },
+      { kind: "question", hub: 2, elsewhere: 0 },
     ],
+  },
+  attention: {
+    count: 6,
+    medianMs: 12_000,
+    p90Ms: 75_000,
+    deskCount: 4,
+    deskMedianMs: 9_000,
+    byKind: [
+      { kind: "permission", count: 4, medianMs: 15_000 },
+      { kind: "question", count: 2, medianMs: null },
+    ],
+    byResolution: { answered_in_hub: 5, answered_elsewhere: 1, gone: 2 },
   },
   watchdog: {
     episodes: 4,
@@ -78,6 +92,63 @@ const METRICS: WeeklyMetrics = {
 };
 
 const cells = (html: string) => [...html.matchAll(/<td>([^<]*)<\/td>/g)].map((m) => m[1]);
+
+describe("metrics view: approvals and questions (E03 story 6 req 3)", () => {
+  const rows = (html: string) =>
+    [
+      ...html.matchAll(
+        /<th scope="row">([^<]*)<\/th><td>([^<]*)(?:<!-- -->)?([^<]*)(?:<!-- -->)?([^<]*)<\/td>/g,
+      ),
+    ].map((m) => [m[1], `${m[2]}${m[3]}${m[4]}`]);
+
+  it("shows count, medians, p90, desk, kinds and resolutions; waits as minutes:seconds", () => {
+    const html = renderToStaticMarkup(<MetricsView metrics={METRICS} />);
+    expect(html).toContain("<h3>Approvals and questions</h3>");
+    expect(rows(html)).toEqual([
+      ["Answered requests", "6"],
+      ["Wait, median (m:ss)", "0:12"],
+      ["Wait, p90 (m:ss)", "1:15"],
+      ["Answered with the desk connected", "4"],
+      ["Desk wait, median (m:ss)", "0:09"],
+      ["Kind permission: answered, median (m:ss)", "4, 0:15"],
+      ["Kind question: answered, median (m:ss)", "2, —"],
+      ["Resolved in the hub", "5"],
+      ["Resolved elsewhere", "1"],
+      ["Gone before an answer", "2"],
+    ]);
+  });
+
+  it("lists approval and question in the answers table", () => {
+    const html = renderToStaticMarkup(<MetricsView metrics={METRICS} />);
+    expect(cells(html)).toEqual(
+      expect.arrayContaining(["approval", "3", "1", "question", "2", "0"]),
+    );
+  });
+
+  it("shows no data as zeros and dashes", () => {
+    const html = renderToStaticMarkup(
+      <MetricsView
+        metrics={{
+          ...METRICS,
+          attention: {
+            count: 0,
+            medianMs: null,
+            p90Ms: null,
+            deskCount: 0,
+            deskMedianMs: null,
+            byKind: [
+              { kind: "permission", count: 0, medianMs: null },
+              { kind: "question", count: 0, medianMs: null },
+            ],
+            byResolution: { answered_in_hub: 0, answered_elsewhere: 0, gone: 0 },
+          },
+        }}
+      />,
+    );
+    expect(rows(html)[1]).toEqual(["Wait, median (m:ss)", "—"]);
+    expect(rows(html)[0]).toEqual(["Answered requests", "0"]);
+  });
+});
 
 describe("metrics view: subagent watchdog (story 4.4 req 3)", () => {
   const rows = (html: string) =>
@@ -178,7 +249,8 @@ describe("metrics view", () => {
     expect(html).toContain("No samples this week.");
     expect(html).toContain("No load samples this week.");
     expect(html).toContain("No reconciles this week.");
-    expect(cells(html)).toEqual(["message", "0", "0", "all", "0", "—", "—", "0"]);
+    const withoutAttention = html.replace(/<table class="attention-table">.*?<\/table>/s, "");
+    expect(cells(withoutAttention)).toEqual(["message", "0", "0", "all", "0", "—", "—", "0"]);
   });
 
   it("explains failures by code", () => {
