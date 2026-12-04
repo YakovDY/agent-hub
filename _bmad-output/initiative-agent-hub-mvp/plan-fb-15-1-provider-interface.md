@@ -3,8 +3,8 @@ title: 'Agent providers 1/3: the interface, the provider field and configured pl
 type: feature
 ticket: 'FB-15'
 created: '2026-12-04'
-status: ready-for-dev
-baseline_revision: ''
+status: in-progress
+baseline_revision: '2e637afa3e22c6801660144591fe40243ae4648a'
 route: full
 route_source: auto
 risk: medium
