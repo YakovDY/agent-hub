@@ -146,6 +146,42 @@ describe("ProviderPlugins", { timeout: 20_000 }, () => {
     expect(reports).toEqual([]);
   });
 
+  it("config order wins a duplicate id even when the later plugin says hello first", async () => {
+    run([
+      plugin(
+        "slow",
+        `await new Promise((r) => setTimeout(r, 300));\n${module("same", `ctx.report({ type: "session", sessionId: "a", cwd: "/x", state: "idle" });`)}`,
+      ),
+      plugin(
+        "fast",
+        module(
+          "same",
+          `ctx.report({ type: "session", sessionId: "b", cwd: "/x", state: "idle" });`,
+        ),
+      ),
+    ]);
+    await until("loser off", () => off("id_taken").length >= 1);
+    await until("winner report", () => reports.length > 0);
+    expect(off("id_taken")[0]?.fields.index).toBe(1);
+    expect(reports.map(([, r]) => r.sessionId)).toEqual(["a"]);
+    expect(offs).toEqual([]);
+  });
+
+  it("switches off a plugin that floods with reports", async () => {
+    run([
+      plugin(
+        "flood",
+        module(
+          "demo",
+          `for (let i = 0; i < 1500; i += 1) ctx.report({ type: "session", sessionId: "s", cwd: "/x", state: "idle" }); setInterval(() => {}, 1000);`,
+        ),
+      ),
+    ]);
+    await until("flood off", () => off("flood").length >= 1);
+    expect(offs).toEqual(["demo"]);
+    expect(reports.length).toBeLessThanOrEqual(1000);
+  });
+
   it("drops a malformed report and logs it once per plugin", async () => {
     run([
       plugin(

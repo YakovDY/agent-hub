@@ -22,6 +22,7 @@ async function readSessions(): Promise<Seen[]> {
 
 const POLL_MS = 5000;
 let timer: NodeJS.Timeout | undefined;
+let stopped = false;
 let known = new Set<string>();
 
 async function tick(ctx: ProviderContext): Promise<void> {
@@ -47,11 +48,16 @@ const provider: AgentProvider = {
   id: "skeleton",
   name: "Skeleton agent",
   start(ctx) {
-    timer = setInterval(() => void tick(ctx).catch(() => undefined), POLL_MS);
-    void tick(ctx).catch(() => undefined);
+    // The next tick is scheduled only after the previous one finished, so ticks never overlap.
+    const loop = async (): Promise<void> => {
+      await tick(ctx).catch(() => undefined);
+      if (!stopped) timer = setTimeout(() => void loop(), POLL_MS);
+    };
+    void loop();
   },
   stop() {
-    clearInterval(timer);
+    stopped = true;
+    clearTimeout(timer);
   },
 };
 

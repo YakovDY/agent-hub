@@ -5,7 +5,14 @@ import { Session } from "@agent-hub/contract";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Db, openStore } from "./db.ts";
 import { insertProject } from "./projects.ts";
-import { loadSessions, type SessionRecord, toWireSession, upsertSession } from "./sessions.ts";
+import {
+  loadSessions,
+  projectSessionCwds,
+  type SessionRecord,
+  sleepProviderSessions,
+  toWireSession,
+  upsertSession,
+} from "./sessions.ts";
 
 const T = Date.parse("2026-12-01T10:00:00.000Z");
 
@@ -133,6 +140,38 @@ describe("sessions store", () => {
     });
     upsertSession(db, record());
     expect(loadSessions(db)[0]).toMatchObject({ warning: null });
+  });
+
+  it("FB-15: sleepProviderSessions sleeps live provider rows only; history cwds skip them", () => {
+    upsertSession(db, record());
+    upsertSession(
+      db,
+      record({
+        sessionId: "demo:s1",
+        provider: "demo",
+        cwd: "/w/a/plugin-dir",
+        state: "working",
+        waitingFor: "x",
+        activityKind: "running",
+        currentTool: "Bash",
+      }),
+    );
+    expect(projectSessionCwds(db, "prj_A")).toEqual(["/w/a/src"]);
+    sleepProviderSessions(db, T + 500);
+    const rows = loadSessions(db);
+    const claude = rows.find((r) => r.sessionId !== "demo:s1");
+    const demo = rows.find((r) => r.sessionId === "demo:s1");
+    expect(claude).toMatchObject({ live: true, state: "waiting" });
+    expect(demo).toMatchObject({
+      live: false,
+      state: "asleep",
+      activityKind: "sleeping",
+      currentTool: null,
+      waitingFor: null,
+      stateSince: T + 500,
+      activitySince: T + 500,
+      updatedAt: T + 500,
+    });
   });
 
   it("updates in place, keeping project and first sight", () => {
