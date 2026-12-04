@@ -3,14 +3,14 @@ title: 'Conversation view: own scrolling, latest first, anchors, search; closes 
 type: feature
 ticket: ''
 created: '2026-12-04'
-status: in-progress
+status: in-review
 baseline_revision: 'b3092d873be823f8a58fa97050bbffae76d80c69'
 route: full
 route_source: auto
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -90,6 +90,24 @@ deferred: []
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-04 — Review pass
+- verdicts: 14 findings — high 0, medium 8, low 6, false 0, maybe-false 0
+- findings:
+  - `[medium]` `[patch]` the view leaves the end when the scroll area shrinks (request card, composer) — size is observed
+  - `[medium]` `[patch]` fixed siblings can squeeze the message area to 0 on a phone — guaranteed share, the lower block scrolls
+  - `[medium]` `[patch]` compaction summaries count as typed by the user — excluded by their fixed opening
+  - `[medium]` `[patch]` a typed `<my-widget> …` is dropped from search — explicit tag list
+  - `[low]` `[patch]` `[image]`/`[document]` placeholders become anchors — left out
+  - `[low]` `[patch]` snippets can exceed 160 characters — room reserved
+  - `[medium]` `[patch]` "Next" sticks at the bottom, "Prev" skips messages in view — moves from the last anchor
+  - `[medium]` `[patch]` an entry not held is always treated as older — decided by order, newest page reloaded first
+  - `[low]` `[patch]` a jump before the first page says the message is missing — navigation waits for `ready`
+  - `[medium]` `[patch]` a jump during a reload mixes two runs — it waits for the reload
+  - `[medium]` `[patch]` a failed reload leaves "Load earlier" disabled — cleared
+  - `[low]` `[reject]` a removal missed while disconnected leaves the conversation open — a snapshot cannot tell a removal from `aged_out`, which must stay open; needs a removal from another device while this one is offline
+  - `[low]` `[patch]` Enter runs the search twice — timer cancelled
+  - `[low]` `[patch]` wrong hint under "My messages" — reworded
 
 ## Verification
 

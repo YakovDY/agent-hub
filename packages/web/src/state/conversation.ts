@@ -105,6 +105,8 @@ export class ConversationStore {
   private jumpSeq = 0;
   /** The "load earlier" read in flight, so a jump waits for it instead of racing it. */
   private earlierRun: Promise<void> | null = null;
+  /** The newest-page (re)load in flight: earlier pages are read only after it. */
+  private newestRun: Promise<void> | null = null;
 
   constructor(deps: ConversationDeps) {
     this.deps = deps;
@@ -171,10 +173,11 @@ export class ConversationStore {
    */
   async loadUntil(itemId: string): Promise<LoadUntilResult> {
     const jump = ++this.jumpSeq;
+    const holds = () => this.state.items.some((item) => item.itemId === itemId);
+    await this.settled();
+    // Only a reload that starts from here on makes this run stale.
     const seq = this.loadSeq;
     const stale = () => this.stopped || seq !== this.loadSeq || jump !== this.jumpSeq;
-    const holds = () => this.state.items.some((item) => item.itemId === itemId);
-    if (this.earlierRun !== null) await this.earlierRun.catch(() => {});
     for (;;) {
       if (stale()) return "stale";
       const done = holds() ? "held" : this.state.olderCursor === null ? "missing" : null;
@@ -211,7 +214,14 @@ export class ConversationStore {
     });
   }
 
+  /** Waits for the newest-page load in flight (and one that starts meanwhile). */
+  private async settled(): Promise<void> {
+    while (this.newestRun !== null) await this.newestRun;
+    if (this.earlierRun !== null) await this.earlierRun.catch(() => {});
+  }
+
   private async readEarlier(): Promise<void> {
+    while (this.newestRun !== null) await this.newestRun;
     const cursor = this.state.olderCursor;
     if (cursor === null || this.state.loadingEarlier || this.stopped) return;
     // A newest-page (re)load or a stop meanwhile makes this answer stale.
@@ -237,7 +247,15 @@ export class ConversationStore {
     return this.deps.describeError?.(error) ?? "The conversation could not be read.";
   }
 
-  private async loadNewest(first: boolean): Promise<void> {
+  private loadNewest(first: boolean): Promise<void> {
+    const run = this.runNewest(first).finally(() => {
+      if (this.newestRun === run) this.newestRun = null;
+    });
+    this.newestRun = run;
+    return run;
+  }
+
+  private async runNewest(first: boolean): Promise<void> {
     if (this.stopped) return;
     const seq = ++this.loadSeq;
     this.buffered = [];
@@ -266,6 +284,7 @@ export class ConversationStore {
       this.set({
         phase: this.state.phase === "ready" ? "ready" : "failed",
         error: this.describe(error),
+        loadingEarlier: false,
       });
     }
   }

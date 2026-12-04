@@ -110,6 +110,36 @@ describe("conversation outline route", () => {
     }
   });
 
+  it("counts a typed tag and leaves out compaction summaries and attachment placeholders", async () => {
+    api.conversationSdk.set(LIVE, [
+      userMessage(LIVE, "<my-widget> is broken"),
+      userMessage(
+        LIVE,
+        "This session is being continued from a previous conversation that ran out",
+      ),
+      userMessage(LIVE, "[image]"),
+      userMessage(LIVE, "<command-name>/clear</command-name>"),
+      userMessage(LIVE, "<bash-stdout>out</bash-stdout>"),
+    ]);
+    const parsed = ConversationOutline.parse((await outline()).body);
+    expect(parsed.entries.map((e) => e.text)).toEqual(["<my-widget> is broken"]);
+    expect((await outline("?q=image")).body).toMatchObject({ entries: [] });
+    expect((await outline("?q=continued")).body).toMatchObject({ entries: [] });
+  });
+
+  it("keeps a snippet within 160 characters, ellipses included, cut at a code point", async () => {
+    const text = `${"😀".repeat(200)} needle ${"😀".repeat(200)}`;
+    api.conversationSdk.set(LIVE, [userMessage(LIVE, text)]);
+    const [entry] = ConversationOutline.parse((await outline("?q=needle")).body).entries;
+    const chars = Array.from(entry?.text ?? "");
+    expect(chars.length).toBeLessThanOrEqual(CONVERSATION_OUTLINE_LIMITS.textChars);
+    expect(entry?.text).toContain("needle");
+    expect(entry?.text.startsWith("…") && entry.text.endsWith("…")).toBe(true);
+    expect(entry?.text).not.toMatch(
+      /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/,
+    );
+  });
+
   it("finds matches among the oldest of 600 items and caps at 200 with more", async () => {
     const messages = [];
     for (let i = 0; i < 600; i += 1) {
