@@ -35,9 +35,25 @@ describe("endpointProblem", () => {
       [`https://fcm.googleapis.com/${"a".repeat(2048)}`, "length"],
       ["", "length"],
       ["nope", "not a URL"],
+      ["https://evil.test@fcm.googleapis.com/x", "user info"],
     ];
     for (const [endpoint, reason] of cases) {
       expect(endpointProblem(endpoint, HOSTS)).toBe(reason);
+    }
+  });
+
+  it("refuses spellings that new URL and url.parse read differently (host allowlist bypass)", () => {
+    for (const endpoint of [
+      "https://192.168.1.10%2Enotify.windows.com/",
+      "https://192.168.1.10\\@fcm.googleapis.com/",
+      "https://evil.test@fcm.googleapis.com/x",
+      "https://fcm.googleapis.com\t.evil.test/x",
+      "https://fcm.googleapis.com\n/x",
+      "https://fcm.googleapis.com /x",
+      " https://fcm.googleapis.com/x",
+      "https://fcm.googleapis.com",
+    ]) {
+      expect(endpointProblem(endpoint, HOSTS), JSON.stringify(endpoint)).not.toBeNull();
     }
   });
 });

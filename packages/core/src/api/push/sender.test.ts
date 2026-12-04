@@ -26,13 +26,15 @@ class MemoryStore implements PushStore {
   rows = new Map<string, PushRow>();
   list = () => [...this.rows.values()];
   get = (deviceId: string) => this.rows.get(deviceId) ?? null;
-  ok = (deviceId: string, at: number) => {
+  ok = (deviceId: string, endpoint: string, at: number) => {
     const r = this.rows.get(deviceId);
-    if (r) this.rows.set(deviceId, { ...r, failures: 0, failingSince: null, lastOkAt: at });
+    if (r?.endpoint === endpoint) {
+      this.rows.set(deviceId, { ...r, failures: 0, failingSince: null, lastOkAt: at });
+    }
   };
-  failed = (deviceId: string, at: number) => {
+  failed = (deviceId: string, endpoint: string, at: number) => {
     const r = this.rows.get(deviceId);
-    if (r) {
+    if (r?.endpoint === endpoint) {
       this.rows.set(deviceId, {
         ...r,
         failures: r.failures + 1,
@@ -40,7 +42,8 @@ class MemoryStore implements PushStore {
       });
     }
   };
-  remove = (deviceId: string) => void this.rows.delete(deviceId);
+  remove = (deviceId: string, endpoint: string) =>
+    this.rows.get(deviceId)?.endpoint === endpoint && this.rows.delete(deviceId);
 }
 
 interface Rig {
@@ -194,7 +197,7 @@ describe("push sender", () => {
     r.send.outcomes.set(B, { ok: false, status: 500, code: "http_500" });
     opened(r, "att_1");
     await advance(r, 3000);
-    r.store.remove("dev_b"); // revoke: the row cascades away
+    r.store.remove("dev_b", B); // revoke: the row cascades away
     await advance(r, 30_000);
     expect(r.send.sent.filter((s) => s.endpoint === B)).toHaveLength(1);
     opened(r, "att_2");
@@ -248,6 +251,16 @@ describe("push sender", () => {
     expect(r.removed).toEqual(["dev_a"]);
   });
 
+  it("a late answer for an old endpoint touches neither a newer row nor announces", async () => {
+    r.send.outcomes.set(A, { ok: false, status: 410, code: "http_410" });
+    // The device re-subscribed while the old push was in flight.
+    r.send.onSend = () => r.store.rows.set("dev_a", row("dev_a", "https://push.example.test/new"));
+    opened(r, "att_1");
+    await advance(r, 3000);
+    expect(r.removed).toEqual([]);
+    expect(r.store.get("dev_a")?.endpoint).toBe("https://push.example.test/new");
+  });
+
   it("stop cancels everything", async () => {
     opened(r, "att_1");
     r.sender.stop();
@@ -281,5 +294,16 @@ describe("push sender at boot", () => {
     expect(r.send.sent).toHaveLength(0);
     await advance(r, 1);
     expect(r.send.sent).toHaveLength(1);
+  });
+
+  it("uses the boot time for the window: a request opened during the reconcile is scheduled", async () => {
+    const r = rig();
+    r.store.rows.set("dev_a", row("dev_a", A));
+    const bootAt = r.timers.time - 120_000; // the reconcile took two minutes
+    r.open.push({ id: "att_during", openedAt: bootAt + 90_000 });
+    r.open.push({ id: "att_before", openedAt: bootAt - 61_000 });
+    r.sender.start(bootAt);
+    await advance(r, 5000);
+    expect(r.send.sent.map((s) => s.payload.id)).toEqual(["att_during"]);
   });
 });

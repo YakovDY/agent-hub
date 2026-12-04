@@ -516,9 +516,9 @@ async function boot(): Promise<Running> {
     store: {
       list: () => listPush(db),
       get: (deviceId) => getPush(db, deviceId),
-      ok: (deviceId, at) => recordPushOk(db, deviceId, at),
-      failed: (deviceId, at) => recordPushFailure(db, deviceId, at),
-      remove: (deviceId) => void deletePush(db, deviceId),
+      ok: (deviceId, endpoint, at) => recordPushOk(db, deviceId, endpoint, at),
+      failed: (deviceId, endpoint, at) => recordPushFailure(db, deviceId, endpoint, at),
+      remove: (deviceId, endpoint) => deletePush(db, deviceId, endpoint),
     },
     send: vapidKeys
       ? webPushSend(vapidKeys, config.pushTtlSec)
@@ -533,8 +533,6 @@ async function boot(): Promise<Running> {
     delayMs: config.pushDelayMs,
     log,
   });
-  pushSender.watch(bus);
-  pushSender.start();
 
   // Host frames reach the attention domain through the sink's `afterApply`.
   const hostSignal = (signal: HostSignal) => {
@@ -673,7 +671,11 @@ async function boot(): Promise<Running> {
   };
 
   // Step: reconcile(start), before the API binds: the first snapshot already reflects it.
+  const bootAt = Date.now();
   await reconciler.run("start");
+  // After the reconcile: requests answered while the core was down are settled by now.
+  pushSender.watch(bus);
+  pushSender.start(bootAt);
 
   // Step: auth state (memory only: codes, nonces, tokens, sockets).
   const auth = createAuthState({ db, bus, log });

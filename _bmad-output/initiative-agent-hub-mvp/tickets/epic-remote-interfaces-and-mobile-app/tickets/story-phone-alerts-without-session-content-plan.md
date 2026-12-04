@@ -3,14 +3,14 @@ title: 'Phone alerts without session content'
 type: feature
 ticket: '3'
 created: '2026-12-04'
-status: in-progress
+status: in-review
 baseline_revision: 'dac73a9e84237ac4d33e17202bfd00d92df4fa12'
 route: full
 route_source: auto
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -139,6 +139,20 @@ Only the subscribed browser can decrypt the body. Inside is `{"v":1,"t":"attenti
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-04 — Review pass
+- verdicts: 10 findings — high 1, medium 7, low 2, false 0, maybe-false 0
+- findings:
+  - `[high]` `[patch]` turning Alerts off turns them back on — `markPush("off")` runs the listener that calls `reconcile()` while the choice is still set; the choice is now cleared first and read from the stored record
+  - `[medium]` `[patch]` endpoint host allowlist bypass through `%2E` — confirmed: `new URL()` gives `192.168.1.10.notify.windows.com`, `url.parse` gives `192.168.1.10`; only a plain authority is accepted now
+  - `[medium]` `[patch]` a subscription dropped after 404/410 is stored again with the same dead endpoint — registering always makes a new browser subscription
+  - `[medium]` `[patch]` a request answered while the core was down can be pushed during the boot reconcile — the sender starts after the start reconcile
+  - `[medium]` `[patch]` `corePush()` stays `on` after a missed `device.updated` — the device is read again on a resync
+  - `[medium]` `[patch]` a late 404/410 can delete a newer subscription — bookkeeping is bound to the endpoint sent to
+  - `[medium]` `[patch]` with push off, `GET /push/key` answers an empty key and the user sees the wrong note — 409 `push_disabled`
+  - `[medium]` `[patch]` `/attention/<id>` does not show "Already answered" — passed on the desktop page too
+  - `[low]` `[patch]` "Already answered" shows for a `gone` request — only for answered states
+  - `[low]` `[patch]` a tap on a test or malformed alert does not open the start page in an open window — `/` and `/m/` are accepted
 
 ## Design Notes
 

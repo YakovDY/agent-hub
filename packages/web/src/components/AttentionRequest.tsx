@@ -59,7 +59,12 @@ export function AttentionRequest({
         if (cancelled) return;
         setLoaded(read);
         // Decided once, when the request is first read: answered before this page opened.
-        setAnsweredBeforeOpen((known) => known ?? read.summary.state !== "open");
+        setAnsweredBeforeOpen(
+          (known) =>
+            known ??
+            (read.summary.state === "answered_in_hub" ||
+              read.summary.state === "answered_elsewhere"),
+        );
       })
       .catch((failure: unknown) => {
         if (!cancelled) setLoadError(attentionFailureText(failure));

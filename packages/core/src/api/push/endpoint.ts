@@ -28,6 +28,9 @@ export function endpointProblem(endpoint: string, allowed: readonly string[]): s
   }
   if (url.protocol !== "https:") return "scheme";
   if (url.username !== "" || url.password !== "") return "user info";
+  // `web-push` connects with `url.parse`, which reads some spellings (`%2E`, `\\`, `@`, tabs)
+  // differently from `new URL`; only a plain authority is accepted.
+  if (!/^https:\/\/[A-Za-z0-9.-]+(:\d+)?\//.test(endpoint)) return "authority";
   if (!hostAllowed(url.hostname, allowed)) return "host";
   return null;
 }

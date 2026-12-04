@@ -228,12 +228,13 @@ export function browserBadgeDeps(): BadgeDeps {
   };
 }
 
-/** The `/attention/:id` or `/m/a/:id` path of a service worker `open` message, else null. */
+/** The `/attention/:id`, `/m/a/:id` or start-page path of a service worker `open` message, else null. */
 export function openPathOf(message: unknown): string | null {
   if (typeof message !== "object" || message === null) return null;
   const { type, path } = message as { type?: unknown; path?: unknown };
   if (type !== "open" || typeof path !== "string") return null;
   if (parseAttentionPath(path)?.attentionId) return path;
+  if (path === "/" || path === "/m/") return path; // start pages of a test or malformed alert
   return /^\/m\/a\/[^/]+$/.test(path) ? path : null;
 }
 

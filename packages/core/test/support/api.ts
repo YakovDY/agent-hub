@@ -433,9 +433,9 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     store: {
       list: () => listPush(db),
       get: (deviceId) => getPush(db, deviceId),
-      ok: (deviceId, at) => recordPushOk(db, deviceId, at),
-      failed: (deviceId, at) => recordPushFailure(db, deviceId, at),
-      remove: (deviceId) => void deletePush(db, deviceId),
+      ok: (deviceId, endpoint, at) => recordPushOk(db, deviceId, endpoint, at),
+      failed: (deviceId, endpoint, at) => recordPushFailure(db, deviceId, endpoint, at),
+      remove: (deviceId, endpoint) => deletePush(db, deviceId, endpoint),
     },
     send: pushSend.send,
     endpointOk: (endpoint) => endpointProblem(endpoint, pushHosts) === null,

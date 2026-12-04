@@ -1,5 +1,6 @@
 import { DeviceUpdatedData, EventTypes } from "@agent-hub/contract";
 import { useSyncExternalStore } from "react";
+import { listDevices } from "./api/devices.ts";
 import { EventSocket } from "./api/events.ts";
 import { fetchSnapshot } from "./api/projects.ts";
 import { fetchPushKey, pushSubscribe, pushTest, pushUnsubscribe } from "./api/push.ts";
@@ -16,7 +17,18 @@ export const events = new EventSocket({ session, resume: () => roster.position()
 /** The one roster store: snapshot, then the event socket (started by the store). */
 export const roster: RosterStore = new RosterStore({
   socket: events,
-  loadSnapshot: () => session.authed((token) => fetchSnapshot(token)),
+  loadSnapshot: async () => {
+    const snapshot = await session.authed((token) => fetchSnapshot(token));
+    // A `device.updated` may have been missed (held bus, resync): read this device's push state.
+    void session
+      .authed((token) => listDevices(token))
+      .then((items) => {
+        const self = items.find((device) => device.current);
+        if (self) session.applyDeviceUpdate(self);
+      })
+      .catch(() => {});
+    return snapshot;
+  },
 });
 
 /**
