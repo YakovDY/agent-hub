@@ -10,26 +10,12 @@
  * history never loads it.
  */
 import { isAbsolute } from "node:path";
+import type { HistoryEntry, TranscriptReader } from "../../domain/transcript.ts";
+
+export type { HistoryEntry, TranscriptReader };
 
 /** Title length cap (arch-epic Field lists). */
 export const HISTORY_TITLE_MAX = 200;
-
-/** One session of a directory, as the hub may keep it. Times are epoch ms. */
-export interface HistoryEntry {
-  sessionId: string;
-  title: string | null;
-  /** The transcript's last change. */
-  lastModified: number;
-  createdAt: number | null;
-  gitBranch: string | null;
-  /** The session's working directory, when the SDK reports it. */
-  cwd: string | null;
-}
-
-/** Reads the session list of exactly one directory (its git worktrees included). */
-export interface TranscriptReader {
-  listSessions(dir: string): Promise<HistoryEntry[]>;
-}
 
 /** The SDK call this adapter needs; its options always carry `dir`. */
 export type ListSessionsFn = (options: {

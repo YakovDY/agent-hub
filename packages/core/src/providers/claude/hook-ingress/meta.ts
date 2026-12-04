@@ -5,6 +5,7 @@
  * store or an event. Values are kept only when they are strings of bounded length.
  */
 import { createHash } from "node:crypto";
+import type { ShareFields } from "../../../domain/artifacts.ts";
 
 /** The events (E01, E04) of `packages/hook-shim/events.json`; a core test keeps the two equal. */
 export const HOOK_EVENTS = [
@@ -83,13 +84,7 @@ export const SHARE_TOOL_NAME = "mcp__agent-hub__share_artifact";
 /** Longest `tool_input` value kept for the share tool (longer values drop the share). */
 export const SHARE_FIELD_LIMITS = { path: 4096, title: 200, note: 2000 } as const;
 
-/** The share fields of one `share_artifact` call (AD-45): metadata, never file content. */
-export interface ShareFields {
-  toolUseId: string;
-  path: string;
-  title: string;
-  note: string | null;
-}
+export type { ShareFields };
 
 /**
  * The share fields of a payload: only for `PostToolUse` of `SHARE_TOOL_NAME`, with a

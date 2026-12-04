@@ -17,7 +17,7 @@
  */
 import { relative, sep } from "node:path";
 import { type SessionHistoryItem, toTime } from "@agent-hub/contract";
-import type { HistoryEntry, TranscriptReader } from "../adapters/transcript/index.ts";
+import type { HistoryEntry, TranscriptReader } from "./transcript.ts";
 import type { Logger } from "../log.ts";
 import type { SessionRecord } from "../store/sessions.ts";
 

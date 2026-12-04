@@ -29,7 +29,7 @@ import {
   type ConversationReader,
   flatItems,
   type MappedMessage,
-} from "../adapters/transcript/index.ts";
+} from "./transcript.ts";
 import type { Logger } from "../log.ts";
 import {
   type ConversationService,
