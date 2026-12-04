@@ -96,6 +96,7 @@ export const TITLES = {
   "conversation.sdk": "SDK conversation message shapes",
   "conversation.census": "Conversation items the core could not map",
   "host.protocol": "Session host protocol version",
+  "push.delivery": "Push subscriptions deliver",
   "remote.tailscale": "Tailscale CLI and state",
   "remote.serve": "Tailscale serve maps only the API port",
   "remote.funnel": "Tailscale Funnel is off",
@@ -542,6 +543,32 @@ export function hostProtocolCheck(reported: number | undefined): Check {
         ? []
         : [`the core speaks host protocol ${reported}, this checkout ${HOST_PROTOCOL_VERSION}`],
     passes: [`host protocol ${HOST_PROTOCOL_VERSION}`],
+  });
+}
+
+/**
+ * `push.delivery` (E06 story 3): warns when a push subscription has failed for a day; counts
+ * only (`health.push` of the admin status), never an endpoint. A core that reports none passes.
+ */
+export function pushDeliveryCheck(health: unknown): Check {
+  const title = TITLES["push.delivery"];
+  const push = (health as { push?: unknown } | null | undefined)?.push as
+    | { enabled?: unknown; subscriptions?: unknown; failingForDay?: unknown }
+    | undefined;
+  if (push === undefined || typeof push.subscriptions !== "number") {
+    return checkFrom("push.delivery", title, { passes: ["no push subscriptions reported"] });
+  }
+  const failing = typeof push.failingForDay === "number" ? push.failingForDay : 0;
+  return checkFrom("push.delivery", title, {
+    warns:
+      failing > 0
+        ? [`${failing} push subscription(s) have failed for a day; turn Alerts off and on again`]
+        : [],
+    passes: [
+      push.enabled === false
+        ? "push is turned off in config.json"
+        : `${push.subscriptions} push subscription(s), none failing for a day`,
+    ],
   });
 }
 

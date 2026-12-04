@@ -6,7 +6,12 @@ import {
 } from "@agent-hub/contract";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { pairDevice, requestChallenge, requestToken } from "../api/devices.ts";
-import { type DeviceRecord, type DeviceStore, indexedDbDeviceStore } from "./device-store.ts";
+import {
+  type AlertsLayout,
+  type DeviceRecord,
+  type DeviceStore,
+  indexedDbDeviceStore,
+} from "./device-store.ts";
 
 export type SessionState =
   | { status: "loading" }
@@ -212,6 +217,47 @@ export class Session {
     const next: DeviceRecord = { ...record, notify: on };
     await this.deps.store.save(next);
     if (this.record === record) this.record = next;
+  }
+
+  /** The layout this device turned push alerts on from; null when they are off (E06 AD-74). */
+  alertsLayout(): AlertsLayout | null {
+    return this.record?.alerts ?? null;
+  }
+
+  /**
+   * Keeps the push alerts choice in the device record (the service worker reads it to pick the
+   * layout a tap opens). The choice changes only when the save succeeds.
+   */
+  async setAlerts(layout: AlertsLayout | null): Promise<void> {
+    const record = this.record;
+    if (!record) throw new NotPairedError();
+    const { alerts: _previous, ...rest } = record;
+    const next: DeviceRecord = layout === null ? rest : { ...rest, alerts: layout };
+    await this.deps.store.save(next);
+    if (this.record === record) this.record = next;
+  }
+
+  /**
+   * A `device.updated` event for this device (carries `current: false`): the signed-in device
+   * takes its new fields, e.g. `push`. Other devices' updates are ignored.
+   */
+  applyDeviceUpdate(device: Device): void {
+    const state = this.state;
+    if (state.status !== "ready" || state.device.deviceId !== device.deviceId) return;
+    this.setState({ status: "ready", device: { ...device, current: true } });
+  }
+
+  /** The core's view of this device's push subscription; null until signed in. */
+  corePush(): "on" | "off" | null {
+    const state = this.state;
+    return state.status === "ready" ? (state.device.push ?? "off") : null;
+  }
+
+  /** Records what the core just confirmed (`push.subscribe` or `push.unsubscribe` accepted). */
+  markPush(push: "on" | "off"): void {
+    const state = this.state;
+    if (state.status !== "ready" || state.device.push === push) return;
+    this.setState({ status: "ready", device: { ...state.device, push } });
   }
 
   /** Forget the token (the core refused it); the next `getToken` signs in again. */

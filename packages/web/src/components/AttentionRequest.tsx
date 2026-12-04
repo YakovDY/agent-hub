@@ -7,6 +7,14 @@ import { session as authSession } from "../auth/session.ts";
 import { AttentionCard, attentionFailureText } from "./AttentionCard.tsx";
 import { useNow } from "./SessionRow.tsx";
 
+/** "Already answered" shows above the card of an alert's request that was answered before. */
+export function showsAlreadyAnswered(
+  noteAlreadyAnswered: boolean,
+  answeredBeforeOpen: boolean | null,
+): boolean {
+  return noteAlreadyAnswered && answeredBeforeOpen === true;
+}
+
 /**
  * One request as a live card: loads its detail, sends the answer (allow, deny, answers) and
  * fades when it resolves. Used by `/attention/:id` and, pinned above the composer, by the
@@ -16,18 +24,25 @@ export function AttentionRequest({
   attentionId,
   linkDown = false,
   send: sendVia = (run) => run(newCommandId()),
+  noteAlreadyAnswered = false,
 }: {
   attentionId: string;
   /** The phone's link is not live: the card's controls are disabled (AD-77). */
   linkDown?: boolean;
   /** Runs the answer; the phone resends it across a dropped link with the same `commandId`. */
   send?: <T>(run: (commandId: string) => Promise<T>) => Promise<T>;
+  /**
+   * A tapped alert for a request that was answered meanwhile says "Already answered" above its
+   * card (E06 AD-74); set where the request is opened from an alert (`/m/a/:id`).
+   */
+  noteAlreadyAnswered?: boolean;
 }) {
   const { attention, resolvedAttention, projects, sessions, phase } = useRoster();
   const now = useNow(15_000);
   const [loaded, setLoaded] = useState<Attention | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [answered, setAnswered] = useState<AttentionSummary | null>(null);
+  const [answeredBeforeOpen, setAnsweredBeforeOpen] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const open = attention.find((a) => a.id === attentionId);
@@ -41,7 +56,10 @@ export function AttentionRequest({
     authSession
       .authed((token) => fetchAttention(token, attentionId))
       .then((read) => {
-        if (!cancelled) setLoaded(read);
+        if (cancelled) return;
+        setLoaded(read);
+        // Decided once, when the request is first read: answered before this page opened.
+        setAnsweredBeforeOpen((known) => known ?? read.summary.state !== "open");
       })
       .catch((failure: unknown) => {
         if (!cancelled) setLoadError(attentionFailureText(failure));
@@ -84,24 +102,33 @@ export function AttentionRequest({
     );
   }
   return (
-    <AttentionCard
-      summary={summary}
-      detail={loaded?.detail ?? null}
-      project={projects.find((p) => p.projectId === summary.projectId)}
-      session={sessions.find((s) => s.sessionId === summary.sessionId)}
-      resolved={resolved}
-      now={now}
-      busy={busy || linkDown}
-      error={error}
-      onAllow={(suggestionId) =>
-        void send(
-          suggestionId === undefined ? { behavior: "allow" } : { behavior: "allow", suggestionId },
-        )
-      }
-      onDeny={(message) =>
-        void send(message.trim() === "" ? { behavior: "deny" } : { behavior: "deny", message })
-      }
-      onAnswer={(answers) => void send({ behavior: "allow", answers })}
-    />
+    <>
+      {showsAlreadyAnswered(noteAlreadyAnswered, answeredBeforeOpen) && (
+        <p className="attention-resolved" role="status">
+          Already answered
+        </p>
+      )}
+      <AttentionCard
+        summary={summary}
+        detail={loaded?.detail ?? null}
+        project={projects.find((p) => p.projectId === summary.projectId)}
+        session={sessions.find((s) => s.sessionId === summary.sessionId)}
+        resolved={resolved}
+        now={now}
+        busy={busy || linkDown}
+        error={error}
+        onAllow={(suggestionId) =>
+          void send(
+            suggestionId === undefined
+              ? { behavior: "allow" }
+              : { behavior: "allow", suggestionId },
+          )
+        }
+        onDeny={(message) =>
+          void send(message.trim() === "" ? { behavior: "deny" } : { behavior: "deny", message })
+        }
+        onAnswer={(answers) => void send({ behavior: "allow", answers })}
+      />
+    </>
   );
 }

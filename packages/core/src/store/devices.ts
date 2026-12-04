@@ -18,6 +18,8 @@ export interface DeviceRow {
   /** Where it paired (AD-72); default `local`. */
   origin: DeviceOrigin;
   formFactor: FormFactor;
+  /** True while a push subscription row exists for the device (AD-75). */
+  push: boolean;
 }
 
 interface RawDeviceRow {
@@ -29,7 +31,12 @@ interface RawDeviceRow {
   last_seen_at: number | null;
   origin: DeviceOrigin;
   form_factor: FormFactor;
+  has_push: number;
 }
+
+/** Every device query selects the row plus whether a push subscription exists. */
+const SELECT_DEVICE =
+  "SELECT devices.*, EXISTS (SELECT 1 FROM push_subscriptions WHERE push_subscriptions.device_id = devices.id) AS has_push FROM devices";
 
 function fromRaw(raw: RawDeviceRow): DeviceRow {
   return {
@@ -41,6 +48,7 @@ function fromRaw(raw: RawDeviceRow): DeviceRow {
     lastSeenAt: raw.last_seen_at,
     origin: raw.origin,
     formFactor: raw.form_factor,
+    push: raw.has_push === 1,
   };
 }
 
@@ -55,6 +63,7 @@ export function toWireDevice(row: DeviceRow, current: boolean): Device {
     origin: row.origin,
     formFactor: row.formFactor,
     kind: deviceKindOf(row.origin, row.formFactor),
+    push: row.push ? "on" : "off",
   };
 }
 
@@ -74,12 +83,12 @@ export function insertDevice(db: Db, row: DeviceRow): void {
 }
 
 export function getDevice(db: Db, id: string): DeviceRow | null {
-  const raw = db.prepare("SELECT * FROM devices WHERE id = ?").get(id) as RawDeviceRow | undefined;
+  const raw = db.prepare(`${SELECT_DEVICE} WHERE id = ?`).get(id) as RawDeviceRow | undefined;
   return raw ? fromRaw(raw) : null;
 }
 
 export function getDeviceByThumbprint(db: Db, thumbprint: string): DeviceRow | null {
-  const raw = db.prepare("SELECT * FROM devices WHERE key_thumbprint = ?").get(thumbprint) as
+  const raw = db.prepare(`${SELECT_DEVICE} WHERE key_thumbprint = ?`).get(thumbprint) as
     | RawDeviceRow
     | undefined;
   return raw ? fromRaw(raw) : null;
@@ -88,7 +97,7 @@ export function getDeviceByThumbprint(db: Db, thumbprint: string): DeviceRow | n
 /** All devices, oldest first. */
 export function listDevices(db: Db): DeviceRow[] {
   return (
-    db.prepare("SELECT * FROM devices ORDER BY created_at, id").all() as unknown as RawDeviceRow[]
+    db.prepare(`${SELECT_DEVICE} ORDER BY created_at, id`).all() as unknown as RawDeviceRow[]
   ).map(fromRaw);
 }
 

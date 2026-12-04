@@ -13,7 +13,15 @@ export interface DeviceRecord {
    * E03) means off.
    */
   notify?: boolean;
+  /**
+   * This device wants push alerts (E06 AD-74), and from which layout it turned them on: the
+   * service worker opens `/m/a/<id>` for `phone` and `/attention/<id>` for `desktop`. Absent
+   * means alerts were not turned on.
+   */
+  alerts?: AlertsLayout;
 }
+
+export type AlertsLayout = "phone" | "desktop";
 
 export interface DeviceStore {
   load(): Promise<DeviceRecord | null>;

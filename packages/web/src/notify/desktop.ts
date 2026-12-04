@@ -47,6 +47,12 @@ export interface DesktopNotifierDeps {
   focused: () => boolean;
   /** The service worker registration, null without one. */
   registration: () => Promise<NotificationRegistration | null>;
+  /**
+   * The core holds a push subscription for this device (`Device.push` is `on`): the push is its
+   * alert, so the page shows none (E06 AD-74). Follows the core, not the browser: a browser
+   * keeps its subscription after the core has dropped it.
+   */
+  pushCovered?: () => boolean;
   /** The project's name, null when the roster does not know it. */
   projectName: (projectId: string) => string | null;
   /** The fallback constructor; null or absent without the API. */
@@ -140,6 +146,7 @@ export class DesktopNotifier {
 
   private async allowed(): Promise<boolean> {
     try {
+      if (this.deps.pushCovered?.() === true) return false;
       if (this.deps.permission() !== "granted" || this.deps.focused()) return false;
       return (await this.deps.enabled()) === true;
     } catch {
@@ -221,17 +228,18 @@ export function browserBadgeDeps(): BadgeDeps {
   };
 }
 
-/** The `/attention/:id` path of a service worker `open` message, else null. */
+/** The `/attention/:id` or `/m/a/:id` path of a service worker `open` message, else null. */
 export function openPathOf(message: unknown): string | null {
   if (typeof message !== "object" || message === null) return null;
   const { type, path } = message as { type?: unknown; path?: unknown };
   if (type !== "open" || typeof path !== "string") return null;
-  return parseAttentionPath(path)?.attentionId ? path : null;
+  if (parseAttentionPath(path)?.attentionId) return path;
+  return /^\/m\/a\/[^/]+$/.test(path) ? path : null;
 }
 
 /** The notifier's browser dependencies other than the device opt-in and project names. */
 export function browserNotifierDeps(
-  deps: Pick<DesktopNotifierDeps, "enabled" | "projectName" | "open">,
+  deps: Pick<DesktopNotifierDeps, "enabled" | "projectName" | "open" | "pushCovered">,
 ): DesktopNotifierDeps {
   const NotificationApi = typeof Notification === "undefined" ? null : Notification;
   return {

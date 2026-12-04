@@ -19,6 +19,7 @@ export type EventEnvelope = z.infer<typeof EventEnvelope>;
 export const EventTypes = {
   devicePaired: "device.paired",
   deviceRevoked: "device.revoked",
+  deviceUpdated: "device.updated",
   projectRegistered: "project.registered",
   projectUpdated: "project.updated",
   projectRemoved: "project.removed",
@@ -45,6 +46,12 @@ export const DevicePairedData = z.object({
   device: Device,
 });
 export type DevicePairedData = z.infer<typeof DevicePairedData>;
+
+/** `device.updated`: a device's push state changed; carries the full device (`current` false). */
+export const DeviceUpdatedData = z.object({
+  device: Device,
+});
+export type DeviceUpdatedData = z.infer<typeof DeviceUpdatedData>;
 
 export const DeviceRevokedData = z.object({
   deviceId: z.string(),

@@ -668,6 +668,7 @@ describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
       "conversation.sdk",
       "conversation.census",
       "host.protocol",
+      "push.delivery",
       "install.block",
       "install.launchagent",
       "install.node",
@@ -820,6 +821,7 @@ describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
       "subagents.trace",
       "conversation.census",
       "host.protocol",
+      "push.delivery",
     ]) {
       expect(statusOf(report, id), id).toBe("skip");
     }
@@ -964,6 +966,7 @@ describe("agent-hub doctor --fixture", { timeout: 30_000 }, () => {
       "conversation.sdk",
       "conversation.census",
       "host.protocol",
+      "push.delivery",
       "install.block",
       "install.launchagent",
       "install.node",

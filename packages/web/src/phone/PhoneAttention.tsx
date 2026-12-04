@@ -17,10 +17,20 @@ export function newestFirst(attention: readonly AttentionSummary[]): AttentionSu
 }
 
 /** The live card of one request: answers resend across a dropped link, disabled while down. */
-export function LiveRequest({ attentionId, live }: { attentionId: string; live: boolean }) {
+export function LiveRequest({
+  attentionId,
+  live,
+  fromAlert = false,
+}: {
+  attentionId: string;
+  live: boolean;
+  /** Opened from an alert (`/m/a/:id`): an answered request says "Already answered". */
+  fromAlert?: boolean;
+}) {
   return (
     <AttentionRequest
       attentionId={attentionId}
+      noteAlreadyAnswered={fromAlert}
       linkDown={!live}
       send={(run) => sendAcrossDrops(run, waitForAppLink)}
     />
@@ -117,7 +127,7 @@ export function PhoneRequestPage({ attentionId }: { attentionId: string }) {
           ← Attention
         </a>
       </p>
-      <LiveRequest key={attentionId} attentionId={attentionId} live={live} />
+      <LiveRequest key={attentionId} attentionId={attentionId} live={live} fromAlert />
     </section>
   );
 }

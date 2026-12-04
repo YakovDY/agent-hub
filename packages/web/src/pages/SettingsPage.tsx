@@ -14,6 +14,7 @@ import { createPairingCode, listDevices, revokeDevice } from "../api/devices.ts"
 import { fetchMeta } from "../api/meta.ts";
 import { events } from "../app-state.ts";
 import { session } from "../auth/session.ts";
+import { AlertsSwitch } from "../components/AlertsSwitch.tsx";
 import {
   browserNotificationApi,
   type DesktopNotificationsView,
@@ -249,7 +250,13 @@ export function SettingsPage() {
       .then(setMeta)
       .catch(() => setMeta(null));
     return events.onEvent((event) => {
-      if (event.type === "device.paired" || event.type === "device.revoked") reload();
+      if (
+        event.type === "device.paired" ||
+        event.type === "device.revoked" ||
+        event.type === "device.updated"
+      ) {
+        reload();
+      }
     });
   }, [reload]);
 
@@ -293,6 +300,7 @@ export function SettingsPage() {
         />
       )}
       <DesktopNotificationsToggle deps={{ session, notification: browserNotificationApi() }} />
+      <AlertsSwitch level={2} />
       <h2>Core</h2>
       <p className="muted">
         {meta ? `core ${meta.coreVersion} · API v${meta.apiVersion}` : "Core version unavailable."}

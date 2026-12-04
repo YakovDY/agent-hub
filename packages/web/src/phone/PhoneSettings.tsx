@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { listDevices, revokeDevice } from "../api/devices.ts";
 import { events, useSession } from "../app-state.ts";
 import { session } from "../auth/session.ts";
+import { AlertsSwitch } from "../components/AlertsSwitch.tsx";
 import { DevicesList } from "../pages/SettingsPage.tsx";
 import { useLink } from "./link-health.ts";
 
@@ -47,7 +48,13 @@ export function PhoneSettings() {
   useEffect(() => {
     reload();
     return events.onEvent((event) => {
-      if (event.type === "device.paired" || event.type === "device.revoked") reload();
+      if (
+        event.type === "device.paired" ||
+        event.type === "device.revoked" ||
+        event.type === "device.updated"
+      ) {
+        reload();
+      }
     });
   }, [reload]);
 
@@ -76,6 +83,7 @@ export function PhoneSettings() {
       <p className={link.live ? "muted" : "error"}>
         {link.live ? "Link to the hub: live" : (link.banner ?? "Link to the hub: not live")}
       </p>
+      <AlertsSwitch />
       <h3>Devices</h3>
       {error && <p className="error">{error}</p>}
       {devices === null && !error && <p className="muted">Loading…</p>}
