@@ -164,6 +164,9 @@ port.postMessage({ t: "started" });
 
 ## Implementation Notes
 
+- Acceptance criterion 4 run on 2026-12-04 with a scratch harness outside the repo (spawned core with a plugin reporting `demo:s1` that alternates idle and working under a registered project; headless Chrome driven over CDP, nothing kept). Result: after pairing, the sidebar showed "Demo work" and its state changed live (idle and working with `Edit` seen within 8 s); the session page said "The hub cannot steer this session (watch_only)." and the conversation showed the 503 `transcript_unavailable` text. Chrome and the core were stopped (core exit 0).
+- Duplicate plugin ids are decided in `providers` order (a valid hello waits for earlier entries; the wait does not count against the start time). A plugin sending more than 1000 reports in 10 s is switched off as `flood`.
+
 ## Plan Change Log
 
 ## Review Triage Log
