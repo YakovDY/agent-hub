@@ -15,10 +15,11 @@ Where work stopped and how the next session resumes. Delete this file once its i
 Start only when the user says so (planned for the evening of 2026-12-04).
 
 1. **6.3 Phone alerts without session content.** The user approved the plan on 2026-12-04, including that Google may see the hub's address. Worktree `.claude/worktrees/agent-ab99d3dcf1666ffa4`, branch `epic-remote-interfaces-and-mobile-app-s3` at `4abff41` (plan only, no code). Before building: merge `epic-session-roster` into it, use migration **0012** (the plan says 0013, but 3.6 added none), and record the approval in the plan and `docs/decisions.md`.
-2. **Meadow slimes (FB-14).** Once 6.3 is done, show the first 3-4 shape variants, animated and numbered on one page, for the user to choose from. E05 itself is not refined yet; the rendering library (PixiJS proposed) is decided in its architecture, after research.
-3. **Provider interface (FB-15)**, overnight, after 6.3 is merged. Brief: `_bmad-output/initiative-agent-hub-mvp/brief-agent-providers.md`.
+2. **Conversation fixes (FB-16, FB-17)**, right after 6.3: a removed session's conversation closes; own scrolling, latest message first, anchors, search.
+3. **Meadow slimes (FB-14).** Then show the first 3-4 shape variants, animated and numbered on one page, for the user to choose from. E05 itself is not refined yet; the rendering library (PixiJS proposed) is decided in its architecture, after research.
+4. **Provider interface (FB-15)**, overnight, after 6.3 is merged. Brief: `_bmad-output/initiative-agent-hub-mvp/brief-agent-providers.md`.
 
-Waiting in `docs/backlog.md`, not in the order above yet: FB-16 (a removed session's conversation stays open; small, take it along with the first web client change), FB-17 (conversation scrolling, latest message first, anchors, search) and FB-18 (inactive projects).
+Waiting in `docs/backlog.md`, not in the order above yet: FB-18 (inactive projects).
 
 ## Waiting on the user
 
