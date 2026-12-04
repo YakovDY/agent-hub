@@ -324,6 +324,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     }),
     routeOf: (sessionId) => roster.pluginRoute(sessionId),
     desk: () => auth.sockets.count() > 0,
+    answers: metrics.answers,
     deviceName: (deviceId) => getDevice(db, deviceId)?.name ?? null,
     now,
     held,

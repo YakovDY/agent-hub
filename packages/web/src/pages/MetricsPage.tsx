@@ -36,11 +36,11 @@ function Bytes({ value }: { value: number }) {
 }
 
 /**
- * The weekly read as plain tables: answers (OKR-1), freshness, waits (overall and per `waitingFor`), hourly
+ * The weekly read as plain tables: answers (OKR-1), approvals and questions (OKR-2), freshness, waits (overall and per `waitingFor`), hourly
  * load with its summary, and reconciles. Every number is the core's (INV-1).
  */
 export function MetricsView({ metrics }: { metrics: WeeklyMetrics }) {
-  const { freshness, waits, load, reconciles, answers, watchdog } = metrics;
+  const { freshness, waits, load, reconciles, answers, watchdog, attention } = metrics;
   return (
     <div className="metrics">
       <p className="muted small">
@@ -69,6 +69,52 @@ export function MetricsView({ metrics }: { metrics: WeeklyMetrics }) {
               <td>{row.elsewhere}</td>
             </tr>
           ))}
+        </tbody>
+      </table>
+
+      <h3>Approvals and questions</h3>
+      <table className="attention-table">
+        <tbody>
+          <tr>
+            <th scope="row">Answered requests</th>
+            <td>{attention.count}</td>
+          </tr>
+          <tr>
+            <th scope="row">Wait, median (m:ss)</th>
+            <td>{minutesSeconds(attention.medianMs)}</td>
+          </tr>
+          <tr>
+            <th scope="row">Wait, p90 (m:ss)</th>
+            <td>{minutesSeconds(attention.p90Ms)}</td>
+          </tr>
+          <tr>
+            <th scope="row">Answered with the desk connected</th>
+            <td>{attention.deskCount}</td>
+          </tr>
+          <tr>
+            <th scope="row">Desk wait, median (m:ss)</th>
+            <td>{minutesSeconds(attention.deskMedianMs)}</td>
+          </tr>
+          {attention.byKind.map((row) => (
+            <tr key={row.kind}>
+              <th scope="row">Kind {row.kind}: answered, median (m:ss)</th>
+              <td>
+                {row.count}, {minutesSeconds(row.medianMs)}
+              </td>
+            </tr>
+          ))}
+          <tr>
+            <th scope="row">Resolved in the hub</th>
+            <td>{attention.byResolution.answered_in_hub}</td>
+          </tr>
+          <tr>
+            <th scope="row">Resolved elsewhere</th>
+            <td>{attention.byResolution.answered_elsewhere}</td>
+          </tr>
+          <tr>
+            <th scope="row">Gone before an answer</th>
+            <td>{attention.byResolution.gone}</td>
+          </tr>
         </tbody>
       </table>
 
