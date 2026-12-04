@@ -200,6 +200,7 @@ The hub runs no model. The probabilistic parts are the Claude Code agents it obs
 - **Binds:** all
 - **Prevents:** duplicate rows when the plugin parks and resumes a session under a new PID; showing a parked session as ended.
 - **Rule:** The identity of a Session is Claude Code's `sessionId`; PID, plugin registry entry and background short id are attributes that change. A session whose process is gone is `asleep` unless its last `SessionEnd.reason` shows the user ended it (`clear`, `logout`, `prompt_input_exit`) — then `ended`. `removed` is a hub-only flag set by the user; a removed session reappears only if it becomes live again. Subagents are keyed by `(sessionId, agent_id)`.
+- **Amended 2026-12-04 (FB-15):** sessions of another provider (a configured plugin) carry the provider id as a prefix, `demo:s1`; Claude's ids stay unprefixed and never hold a `:`, so no Claude signal can reach another provider's session.
 
 ### AD-4 — Four sources, one precedence order
 - **Binds:** E01, E03, E04
