@@ -3,7 +3,7 @@ title: 'Waits are measured and the E03 gate passes'
 type: feature
 ticket: '6'
 created: '2026-12-04'
-status: blocked
+status: built
 baseline_revision: 'fd85d95f515c7497654f31ec60ab7a473ba25bba'
 route: full
 route_source: auto
@@ -18,8 +18,6 @@ context:
   - '{project-root}/_bmad-output/initiative-agent-hub-mvp/tickets/epic-attention-and-approvals/arch-epic-attention-and-approvals/contract.yaml'
 warnings: [oversized]
 deferred: []
-blocked_at: "2026-12-04"
-blocked_reason: "implementation verification failed: npm run e2e was denied by the permission system, so the E03 gate has never run"
 ---
 
 <intent-contract>
@@ -75,10 +73,10 @@ blocked_reason: "implementation verification failed: npm run e2e was denied by t
 - [x] `packages/core/test/api/` (new or existing attention API test) -- Req 2 with a real event socket connected, then none; Req 3 over `GET /api/v1/metrics/weekly`.
 - [x] `packages/core/src/store/retention.ts`, `retention.test.ts`, `docs/decisions.md` -- attention retention (Design Notes), plus the other build-time calls of this story under one new `## 2026-12-04 — E03 story 6 …` heading.
 - [x] `packages/hook-shim/events.json` + test, `packages/cli/src/doctor/*`, `commands/doctor.ts`, `test/doctor.test.ts` -- Req 4, every doctor row of the matrix.
-- [ ] `packages/core/fixtures/claude-<installed>/can-use-tool.json` -- `{claudeVersion, recordedBy, requests: [{<every key the CLI sent>: "<redacted>"}]}`, written by `run-e03.ts` only when `AGENT_HUB_RECORD=1` (pattern: `share.e2e.test.ts`); record it once. Keep the raw request keys in the harness's `PermissionPrompt`.
+- [x] `packages/core/fixtures/claude-<installed>/can-use-tool.json` -- `{claudeVersion, recordedBy, requests: [{<every key the CLI sent>: "<redacted>"}]}`, written by `run-e03.ts` only when `AGENT_HUB_RECORD=1` (pattern: `share.e2e.test.ts`); record it once. Keep the raw request keys in the harness's `PermissionPrompt`.
 - [x] `packages/web/src/pages/MetricsPage.tsx`, its test -- "Approvals and questions" section with every number of the block.
-- [ ] `e2e/src/run-e03.ts`, `e2e/src/run.ts` -- Req 5, steps in Design Notes; runs after E02 and before E04 on its own core; step counts, turn summary and header comment updated.
-- [ ] `e2e/src/run-e04.ts` step 8 -- also assert the installed `PermissionRequest` group (`timeout` 86400, not `async`, command ending `PermissionRequest 86400`); name the step for E03 and E04. No second round-trip.
+- [x] `e2e/src/run-e03.ts`, `e2e/src/run.ts` -- Req 5, steps in Design Notes; runs after E02 and before E04 on its own core; step counts, turn summary and header comment updated.
+- [x] `e2e/src/run-e04.ts` step 8 -- also assert the installed `PermissionRequest` group (`timeout` 86400, not `async`, command ending `PermissionRequest 86400`); name the step for E03 and E04. No second round-trip.
 - [ ] Manual acceptance checklist (below) -- left for the user.
 
 **Acceptance Criteria:**
@@ -115,7 +113,7 @@ Prerequisites: the branch is merged and built (`npm run build`); `agent-hub inst
 ### 2026-12-04 — Review pass
 - verdicts: 5 findings — high 0, medium 2, low 3, false 0, maybe-false 0
 - findings:
-  - `[medium]` `[patch]` `packages/core/fixtures/claude-<installed>/can-use-tool.json` was never recorded, so live `permission.prompt` can only warn — open: recording needs `npm run e2e`, which was denied.
+  - `[medium]` `[patch]` `packages/core/fixtures/claude-<installed>/can-use-tool.json` was never recorded, so live `permission.prompt` can only warn — fixed 2026-12-04: recorded by the allowed e2e run.
   - `[low]` `[patch]` `docs/decisions.md` says a week is "complete or gone"; the week crossing the 90-day cutoff is partial and a smaller `historyDays` shortens the range — wording corrected; the limit stays.
   - `[low]` `[patch]` The comment above `attentionMs` still said "kept with the metrics" — corrected.
   - `[medium]` `[patch]` Matrix rows without a test through the domain: metric write error, poll-only detail, detail after a released hold, a question answer — five tests added in `domain-hook.test.ts`.
@@ -123,15 +121,13 @@ Prerequisites: the branch is merged and built (`npm run build`); `agent-hub inst
 
 ## Auto Run Result
 
-Status: blocked
-Blocking condition: implementation verification failed: `npm run e2e` was denied by the permission system, so the E03 gate has never run
+Status: built
 
-- **Built:** answer metrics for approvals and questions, `WeeklyMetrics.attention` and its `/metrics` section, 90-day attention retention, the doctor hook-field and `permission.prompt` checks, `e2e/src/run-e03.ts` (11 steps), the hold assertion in the installer round-trip, and the manual acceptance checklist.
-- **Passed (after the review fixes):** build; typecheck; `npx biome check .` (483 files); `contract:check` (schema unchanged); `npm test` 1695 passed, 54 skipped, 0 failed.
-- **Not run:** `npm run e2e` (the auto-mode classifier denied it twice to the implementing agent, "Destructive or Unwanted Actions"; the orchestrator did not run it in its place) and `AGENT_HUB_E2E=1 npx vitest run e2e --no-file-parallelism` (starts the same real `claude` sessions).
-- **Requirements:** 1, 2 and 4 are proven by tests, except that live doctor warns on `permission.prompt` until a fixture is recorded. 3 is proven by API and web tests, not yet on an e2e run. 5 is written, not proven. 6 is the user's.
-- **Review:** one quick pass, 5 findings; 4 fixed (medium 1, low 3), 1 medium open (the fixture recording). Follow-up review: false.
-- **To resume:** once the user allows it, run `AGENT_HUB_RECORD=1 npm run e2e` (45 steps), commit the `can-use-tool.json` it writes, run the gated vitest suite, then set the status to `built`.
+- **Built:** answer metrics for approvals and questions, `WeeklyMetrics.attention` and its `/metrics` section, 90-day attention retention, the doctor hook-field and `permission.prompt` checks, `e2e/src/run-e03.ts` (11 steps), the hold assertion in the installer round-trip, the `can_use_tool` fixture for Claude Code 2.1.336, and the manual acceptance checklist.
+- **`npm run e2e`** (2026-12-04, `AGENT_HUB_RECORD=1`): 45 of 45 steps passed in 623 s; model turns E01 6, E02 8, E03 10 (budget 10), E04 8. It had first been denied to the implementing agent by the permission system; the user then allowed it.
+- **After merging the tip:** build, typecheck, `npx biome check .` (484 files) and `contract:check` pass; `npm test` 1695 passed, 54 skipped; `AGENT_HUB_E2E=1 npx vitest run e2e --no-file-parallelism` 88 passed.
+- **Review:** one quick pass, 5 findings (2 medium, 3 low), all fixed. Follow-up review: false.
+- **Left for the user:** requirement 6, the manual acceptance checklist above.
 
 ## Design Notes
 
