@@ -3,7 +3,7 @@ title: 'Phone alerts without session content'
 type: feature
 ticket: '3'
 created: '2026-12-04'
-status: in-review
+status: built
 baseline_revision: 'dac73a9e84237ac4d33e17202bfd00d92df4fa12'
 route: full
 route_source: auto
@@ -112,19 +112,19 @@ Only the subscribed browser can decrypt the body. Inside is `{"v":1,"t":"attenti
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `packages/contract/src/v1/{remote,devices,commands,events,errors}.ts`, `schema/v1.json` -- `PushKey`, `PushSubscriptionIn` (endpoint as a plain string, so the core can answer `push_endpoint_invalid`), `PushPayload`, `Device.push`, three commands, `device.updated`, three error codes -- per contract.yaml.
-- [ ] `packages/core/migrations/0012-e06-push.sql` -- `push_subscriptions` from the arch-epic plus `failing_since INTEGER` -- without it doctor cannot tell a day of failures from one. Update `user_version` in `test/boot.test.ts`.
-- [ ] `packages/core/src/config.ts`, `settings.ts` -- `pushEnabled`, `pushTtlSec`, `pushDelayMs`, `pushEndpointHosts` (bounds from contract.yaml) and the key path.
-- [ ] `packages/core/src/store/push.ts`, `store/devices.ts` -- subscription rows; `DeviceRow.push` from an `EXISTS` query.
-- [ ] `packages/core/package.json`, lockfile, `src/types/web-push.d.ts` -- `web-push` pinned to `3.6.7`, with local types for the calls used.
-- [ ] `packages/core/src/api/push/{vapid,endpoint,payload,sender}.ts` -- key file; endpoint and key validation; the 128-byte payload; a sender taking `{openRequests: () => {id, openedAt}[], send, timers, now}`. It checks that the request is still open when the delay ends instead of relying on the resolve event.
-- [ ] `packages/core/src/api/push-routes.ts`, `api/server.ts`, `main.ts` -- `GET /push/key` (token required), the commands, wiring. `push.test` makes one attempt and answers `{delivered}`.
-- [ ] `packages/core/src/api/admin.ts`, `packages/cli/src/doctor/checks.ts`, `packages/cli/src/commands/doctor.ts` -- `health.push`; doctor warns when a subscription has failed for a day.
-- [ ] `packages/web/public/sw-push.js`, `packages/web/public/sw.js` -- `push` and `notificationclick` move to a module loaded with `importScripts`; the file joins `NO_CACHE_FILES`. Fixed titles: "An agent needs attention" and, for `t: test`, "Test alert from the hub". No body; tag = id.
-- [ ] `packages/web/src/notify/push.ts`, `api/push.ts`, `auth/*`, `app-state.ts`, `components/AlertsSwitch.tsx` (all under `packages/web/src/`) -- turn on, off and test; re-subscribe on open when this device wants alerts but the core has no subscription; apply `device.updated` to the signed-in device. The switch goes in both Settings pages.
-- [ ] `packages/web/src/notify/desktop.ts`, `main.tsx`, `phone/PhoneAttention.tsx` -- skip when the core reports `push: on` for this device; accept `/m/a/:id` in the open message; show "Already answered" for an answered request.
-- [ ] Tests beside each module, `packages/core/test/api/push.test.ts`, `e2e/src/support/fake-push.ts`, `e2e/src/push.e2e.test.ts` -- the matrix and the criteria below. The test decrypts with `node:crypto`, independently of the library under test.
-- [ ] `docs/decisions.md` -- build-time calls and the user's answer above.
+- [x] `packages/contract/src/v1/{remote,devices,commands,events,errors}.ts`, `schema/v1.json` -- `PushKey`, `PushSubscriptionIn` (endpoint as a plain string, so the core can answer `push_endpoint_invalid`), `PushPayload`, `Device.push`, three commands, `device.updated`, three error codes -- per contract.yaml.
+- [x] `packages/core/migrations/0012-e06-push.sql` -- `push_subscriptions` from the arch-epic plus `failing_since INTEGER` -- without it doctor cannot tell a day of failures from one. Update `user_version` in `test/boot.test.ts`.
+- [x] `packages/core/src/config.ts`, `settings.ts` -- `pushEnabled`, `pushTtlSec`, `pushDelayMs`, `pushEndpointHosts` (bounds from contract.yaml) and the key path.
+- [x] `packages/core/src/store/push.ts`, `store/devices.ts` -- subscription rows; `DeviceRow.push` from an `EXISTS` query.
+- [x] `packages/core/package.json`, lockfile, `src/types/web-push.d.ts` -- `web-push` pinned to `3.6.7`, with local types for the calls used.
+- [x] `packages/core/src/api/push/{vapid,endpoint,payload,sender}.ts` -- key file; endpoint and key validation; the 128-byte payload; a sender taking `{openRequests: () => {id, openedAt}[], send, timers, now}`. It checks that the request is still open when the delay ends instead of relying on the resolve event.
+- [x] `packages/core/src/api/push-routes.ts`, `api/server.ts`, `main.ts` -- `GET /push/key` (token required), the commands, wiring. `push.test` makes one attempt and answers `{delivered}`.
+- [x] `packages/core/src/api/admin.ts`, `packages/cli/src/doctor/checks.ts`, `packages/cli/src/commands/doctor.ts` -- `health.push`; doctor warns when a subscription has failed for a day.
+- [x] `packages/web/public/sw-push.js`, `packages/web/public/sw.js` -- `push` and `notificationclick` move to a module loaded with `importScripts`; the file joins `NO_CACHE_FILES`. Fixed titles: "An agent needs attention" and, for `t: test`, "Test alert from the hub". No body; tag = id.
+- [x] `packages/web/src/notify/push.ts`, `api/push.ts`, `auth/*`, `app-state.ts`, `components/AlertsSwitch.tsx` (all under `packages/web/src/`) -- turn on, off and test; re-subscribe on open when this device wants alerts but the core has no subscription; apply `device.updated` to the signed-in device. The switch goes in both Settings pages.
+- [x] `packages/web/src/notify/desktop.ts`, `main.tsx`, `phone/PhoneAttention.tsx` -- skip when the core reports `push: on` for this device; accept `/m/a/:id` in the open message; show "Already answered" for an answered request.
+- [x] Tests beside each module, `packages/core/test/api/push.test.ts`, `e2e/src/support/fake-push.ts`, `e2e/src/push.e2e.test.ts` -- the matrix and the criteria below. The test decrypts with `node:crypto`, independently of the library under test.
+- [x] `docs/decisions.md` -- build-time calls and the user's answer above.
 
 **Acceptance Criteria:**
 - Given a paired device, when it subscribes twice and then unsubscribes, then one row exists and then none, `Device.push` follows, and `https://192.168.1.10/` is refused (req. 1).
@@ -135,6 +135,8 @@ Only the subscribed browser can decrypt the body. Inside is `{"v":1,"t":"attenti
 - Given two subscribed devices, when one presses "Send a test alert", then only that device gets one `t: test` push (req. 6).
 
 ## Implementation Notes
+
+Built as planned. Build-time calls are in `docs/decisions.md` ("E06 story 3: phone alerts, build-time calls").
 
 ## Plan Change Log
 
@@ -153,6 +155,14 @@ Only the subscribed browser can decrypt the body. Inside is `{"v":1,"t":"attenti
   - `[medium]` `[patch]` `/attention/<id>` does not show "Already answered" — passed on the desktop page too
   - `[low]` `[patch]` "Already answered" shows for a `gone` request — only for answered states
   - `[low]` `[patch]` a tap on a test or malformed alert does not open the start page in an open window — `/` and `/m/` are accepted
+### 2026-12-04 — Follow-up pass (fixes only, because the first pass fixed a high finding)
+- verdicts: 5 findings — high 0, medium 2, low 3, false 0, maybe-false 0
+- findings:
+  - `[medium]` `[patch]` a host name over 253 characters passes the allowlist and `url.parse` drops it (request to localhost) — refused
+  - `[medium]` `[patch]` two windows can destroy each other's browser subscription — registering and turning off run under one Web Lock
+  - `[low]` `[patch]` a re-subscribe in flight can undo "off" from another window — the choice is read again inside the lock
+  - `[low]` `[patch]` a late `GET /devices` answer can overwrite a newer push state — dropped when the state changed meanwhile
+  - `[low]` `[patch]` a doubled comment and an unused field — cleaned up
 
 ## Design Notes
 
@@ -191,6 +201,12 @@ Only the subscribed browser can decrypt the body. Inside is `{"v":1,"t":"attenti
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-The plan checkpoint passed on 2026-12-04: the user approved the plan and answered the question at the top. Ready for implementation.
+**Change:** the core sends content-free Web Push itself to devices that turned alerts on; the service worker shows a fixed text and a tap opens the request through the hub.
+
+**Review:** two passes on Opus, 15 findings, all patched (high 1, medium 9, low 5), none rejected or deferred. Follow-up recommended: no.
+
+**Verification (2026-12-04):** build, typecheck, Biome and `contract:check` green; `npm test` 1766 pass; gated `push`, `remote` and `restart-attention` e2e green with a fake push service on 127.0.0.1. `npm audit`: 0 vulnerabilities.
+
+**Residual risks:** Google's real service, the installed phone app and the tailnet address are untested (story 6.4). The Settings switch was not rendered in a real browser.
