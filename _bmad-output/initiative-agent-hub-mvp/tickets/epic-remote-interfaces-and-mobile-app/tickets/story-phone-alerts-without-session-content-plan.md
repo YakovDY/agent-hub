@@ -21,11 +21,11 @@ warnings: [oversized]
 deferred: []
 ---
 
-## For the user's approval
+## The user's approval
 
-**Not approved yet; no code is written until you approve.** Approving the plan lets the hub send its first data off the Mac: an alert that says only "something is waiting", through Google's push service. Nothing is sent until you turn "Alerts" on for a device.
+**Approved by the user on 2026-12-04, including that Google may see the hub's address.** The approval lets the hub send its first data off the Mac: an alert that says only "something is waiting", through Google's push service. Nothing is sent until you turn "Alerts" on for a device.
 
-**One question: may Google see the hub's address?**
+**The question asked: may Google see the hub's address? Answer: yes.**
 
 When you turn alerts on, Chrome registers that browser with Google. According to Chrome's source code, the registration includes the address of the page, for example `https://desk.tail1234.ts.net`. The earlier design did not list this.
 
@@ -96,7 +96,7 @@ Only the subscribed browser can decrypt the body. Inside is `{"v":1,"t":"attenti
 
 ## Code Map
 
-- `packages/core/src/store/migrate.ts` (`listMigrations`) -- **migration numbers must run 1..N without gaps**, so 0013 does not boot without 0012 (see Design Notes).
+- `packages/core/src/store/migrate.ts` (`listMigrations`) -- **migration numbers must run 1..N without gaps**, so this one is 0012 (see Design Notes).
 - `packages/core/src/store/devices.ts` -- `DeviceRow`, `toWireDevice`; used in `api/devices-routes.ts` and `api/auth-routes.ts`. Foreign keys are on, so `deleteDevice` cascades.
 - `packages/core/src/api/commands.ts` -- `registerCommand` (subscribe, unsubscribe), `registerAsyncCommand` (test). `commands` stores a body hash and the response, so no endpoint is persisted there.
 - `packages/core/src/domain/attention/domain.ts` -- `openSummaries()`; read-only. Publishes `attention.opened`.
@@ -113,7 +113,7 @@ Only the subscribed browser can decrypt the body. Inside is `{"v":1,"t":"attenti
 
 **Execution:**
 - [ ] `packages/contract/src/v1/{remote,devices,commands,events,errors}.ts`, `schema/v1.json` -- `PushKey`, `PushSubscriptionIn` (endpoint as a plain string, so the core can answer `push_endpoint_invalid`), `PushPayload`, `Device.push`, three commands, `device.updated`, three error codes -- per contract.yaml.
-- [ ] `packages/core/migrations/0013-e06-push.sql` -- `push_subscriptions` from the arch-epic plus `failing_since INTEGER` -- without it doctor cannot tell a day of failures from one. Update `user_version` in `test/boot.test.ts`.
+- [ ] `packages/core/migrations/0012-e06-push.sql` -- `push_subscriptions` from the arch-epic plus `failing_since INTEGER` -- without it doctor cannot tell a day of failures from one. Update `user_version` in `test/boot.test.ts`.
 - [ ] `packages/core/src/config.ts`, `settings.ts` -- `pushEnabled`, `pushTtlSec`, `pushDelayMs`, `pushEndpointHosts` (bounds from contract.yaml) and the key path.
 - [ ] `packages/core/src/store/push.ts`, `store/devices.ts` -- subscription rows; `DeviceRow.push` from an `EXISTS` query.
 - [ ] `packages/core/package.json`, lockfile, `src/types/web-push.d.ts` -- `web-push` pinned to `3.6.7`, with local types for the calls used.
@@ -151,13 +151,13 @@ Only the subscribed browser can decrypt the body. Inside is `{"v":1,"t":"attenti
 
 **Google sees the page address.** Chromium's `components/push_messaging/app_identifier.h` defines the id passed to the push service as `wp:<origin>#<guid>`. This was read in the source, not captured from traffic.
 
-**Migration order.** Number 0012 belongs to story 3.6. Start this build after 3.6 merges. If it has to start earlier, name the file `0012-e06-push.sql` on this branch and rename it to 0013 when merging, before any run against the user's real database. If 3.6 ends up with no migration, the file stays 0012.
+**Migration order.** The file is `0012-e06-push.sql`: story 3.6 merged without a migration, and 0011 is the last one on the branch.
 
 **Which layout a tap opens.** The payload is fixed at `{v,t,id}`, so the device record in IndexedDB keeps `alerts: "phone" | "desktop"`, set when alerts are turned on. The service worker reads it and falls back to the phone path. The same field records that this device wants alerts.
 
 **In-page alerts follow the core, not the browser.** The browser keeps its subscription after the core has dropped it. Skipping on the browser's word would then leave the device with no alerts at all.
 
-**Rollback.** Revert the merge and restore `~/.agent-hub/backup/hub-pre-0013.db` (an older core refuses the newer schema). Changes since that backup are lost.
+**Rollback.** Revert the merge and restore `~/.agent-hub/backup/hub-pre-0012.db` (an older core refuses the newer schema). Changes since that backup are lost.
 
 ## Verification
 
@@ -179,4 +179,4 @@ Only the subscribed browser can decrypt the body. Inside is `{"v":1,"t":"attenti
 
 Status: ready-for-dev
 
-Halted after planning, at the story's plan checkpoint. The user's approval and the answer to the question at the top are needed before implementation.
+The plan checkpoint passed on 2026-12-04: the user approved the plan and answered the question at the top. Ready for implementation.
