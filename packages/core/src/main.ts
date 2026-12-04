@@ -769,6 +769,7 @@ async function boot(): Promise<Running> {
   };
   const sender = new MessageSender({
     roster: claude,
+    store: roster,
     links,
     plugin: registry,
     answers: metrics.answers,

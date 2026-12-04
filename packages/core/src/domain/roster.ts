@@ -323,7 +323,7 @@ export class Roster {
 
   /**
    * Drops every session of a removed project from memory (its rows went with the project).
-   * Later polls see their `cwd` outside every root and drop them.
+   * What is reported about them later lies outside every root and is dropped.
    */
   forgetProject(projectId: string): void {
     for (const [sessionId, entry] of this.entries) {
@@ -555,7 +555,7 @@ export class Roster {
       const { record } = entry;
       record.warning = this.views.get(record.provider)?.warning(record) ?? null;
       const session = this.wire(record);
-      // A change of `steer` alone (e.g. the host link dropped) is still a wire change.
+      // A change of `steer` alone is still a wire change.
       if (
         before !== null &&
         JSON.stringify(record) === before &&

@@ -12,6 +12,7 @@ import { ErrorCodes } from "@agent-hub/contract";
 import { ulid } from "ulid";
 import type { HostLinks } from "../adapters/host-link/link.ts";
 import type { AnswerLedger } from "../domain/metrics/answers.ts";
+import type { Roster } from "../domain/roster.ts";
 import type { ClaudeSessions } from "../providers/claude/sessions.ts";
 import type { ControlRequest } from "../providers/claude/swttch/control.ts";
 import type { PluginSendResult, PluginSendTarget } from "../providers/claude/swttch/registry.ts";
@@ -68,6 +69,8 @@ export type ChannelTarget =
 
 export interface MessageSenderDeps {
   roster: ClaudeSessions;
+  /** The session store: every provider's sessions, so a watch-only one is refused as such. */
+  store: Pick<Roster, "entry">;
   links: HostLinks;
   plugin: PluginChannel;
   answers: AnswerLedger;
@@ -82,8 +85,8 @@ export class MessageSender {
 
   /** The channel for a routed command (the host link or the plugin route), or the refusal. */
   channelFor(command: RouteCommand, sessionId: string): ChannelTarget {
-    const { roster, links } = this.deps;
-    const entry = roster.entry(sessionId);
+    const { roster, store, links } = this.deps;
+    const entry = store.entry(sessionId);
     if (!entry) return refused(404, ErrorCodes.sessionNotFound, "Unknown session.");
     const decided = route(
       command,

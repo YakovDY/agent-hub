@@ -422,7 +422,13 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
   };
   const meta: Meta =
     options.remoteOrigin === undefined ? META : { ...META, remoteOrigin: options.remoteOrigin };
-  sender = new MessageSender({ roster, links, plugin, answers: metrics.answers });
+  sender = new MessageSender({
+    roster,
+    store: roster.store,
+    links,
+    plugin,
+    answers: metrics.answers,
+  });
   const pushSend = new FakeSend();
   const pushTimers = new FakeTimers();
   const pushHosts = options.push?.endpointHosts ?? ["push.example.test"];
