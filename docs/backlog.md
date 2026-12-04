@@ -64,5 +64,10 @@ From the user, for E05 planning:
 - It must cope with hundreds of agents (the hub once showed 500), not about 20.
 - Pixel style for the slimes and the field. Every status has an animation of at least 5 frames; perfect smoothness is not needed. Random extra animations per status may come later.
 - Statuses change several times a second while an agent works, so the meadow smooths them over time and animations do not flicker.
+- Slimes are interactive. Clicking one selects it, draws it above the slimes covering it, and highlights and opens its session in the sidebar.
+- A slime can be picked up (left button held) and slammed on the ground, where it bounces, or shaken in the air. Either sends its session a prompt asking for its status, to wake a sleeping agent or restart a stuck one.
+- A light shadow shows height: it always follows the mouse on X; on Y it stays put until the slime is lifted past a set height, then follows it up, and it follows the slime down when the mouse goes below it.
+
+Proposed for the status prompt, not decided: send it only to idle, sleeping and stuck agents (a working one just bounces; one waiting on the user opens its request); a 3 s "Cancel" bubble before sending; one prompt per agent per minute; a subagent's slime asks through its main session, as E04 story 4.3 does. It uses the existing send, continue and ask commands, so nothing meadow-only is added to the core.
 
 Proposed, not decided (the E05 architecture decides): the installed PWA as the window, with a Tauri shell only if a menu-bar icon (FB-10) or always-on-top is wanted; PixiJS 8 (MIT; its `pixi.js/unsafe-eval` entry works without `unsafe-eval` in the page policy) with one grey sprite sheet tinted per project; each animation holds for about 2 s, except calling the user and ending, which show at once. Smoothing is presentation only: the sidebar keeps the exact status.
