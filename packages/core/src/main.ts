@@ -59,6 +59,7 @@ import { EventBus } from "./events/bus.ts";
 import { ExitCode } from "./exit-codes.ts";
 import { CORE_PROCESS_TITLE, checkLock, type LockInfo, removeLock, writeLock } from "./lock.ts";
 import { createLogger, type Logger } from "./log.ts";
+import { ProviderPlugins } from "./providers/plugins.ts";
 import { Reconciler } from "./reconcile.ts";
 import { type HomePaths, homePaths, readSettings, SettingsError } from "./settings.ts";
 import { type Db, getMeta, openStore, StoreTooNewError, setMeta } from "./store/db.ts";
@@ -75,7 +76,7 @@ import {
   recordPushOk,
 } from "./store/push.ts";
 import { RETENTION_INTERVAL_MS, runRetention } from "./store/retention.ts";
-import { loadSessions, projectSessionCwds } from "./store/sessions.ts";
+import { loadSessions, projectSessionCwds, sleepProviderSessions } from "./store/sessions.ts";
 import { WakeDetector } from "./wake.ts";
 
 const HOUR_MS = 3_600_000;
@@ -117,6 +118,8 @@ interface Running {
   conversationHub: ConversationHub;
   links: HostLinks;
   hostWatcher: HostWatcher;
+  /** Provider plugins (FB-15); set right after `core_ready`. */
+  plugins: ProviderPlugins | null;
   pushSender: PushSender;
 }
 
@@ -262,6 +265,8 @@ async function boot(): Promise<Running> {
   });
   try {
     // Open `hosts` rows keep their sessions held by a (not yet linked) host (E02 story 3).
+    // FB-15: a plugin reports its sessions again after a restart; until then they sleep.
+    sleepProviderSessions(db, Date.now());
     roster.load(loadSessions(db), Date.now(), openHosts(db));
   } catch (error) {
     log.error("roster_load_failed", { code: errorCode(error) });
@@ -887,6 +892,7 @@ async function boot(): Promise<Running> {
     conversationHub: hub,
     links,
     hostWatcher,
+    plugins: null,
     pushSender,
   };
   running.retentionTimer.unref();
@@ -905,6 +911,17 @@ async function boot(): Promise<Running> {
   wake.start();
 
   log.info("core_ready", { epoch, apiPort, hookPort, pid: process.pid });
+  // FB-15: plugins start after the API is up, so they never delay the core.
+  const plugins = new ProviderPlugins({
+    paths: config.providers,
+    log,
+    onReport: (provider, report) =>
+      applyAndCommit(sink, { kind: "provider", provider, report, at: stampOf(systemClock) }),
+    onOff: (provider) =>
+      applyAndCommit(sink, { kind: "providerOff", provider, at: stampOf(systemClock) }),
+  });
+  running.plugins = plugins;
+  plugins.start();
   return running;
 }
 
@@ -946,6 +963,7 @@ async function shutdown(running: Running, signal: string): Promise<never> {
   // keep running (AD-39).
   running.hostWatcher.stop();
   running.links.closeAll();
+  await running.plugins?.stop();
   running.pushSender.stop();
   // Every held hook gets 204 before any listener closes, so no shim lingers (AD-52).
   running.attention.stop();

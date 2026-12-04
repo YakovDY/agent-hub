@@ -62,6 +62,7 @@ function record(sessionId: string, extra: Partial<SessionRecord> = {}): SessionR
     live: false,
     pid: null,
     backgroundId: null,
+    provider: "claude",
     backgroundState: null,
     holder: "none",
     endReason: null,

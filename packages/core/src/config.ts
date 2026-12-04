@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { RemoteOrigin } from "@agent-hub/contract";
 import { z } from "zod";
 import { expandHome } from "./settings.ts";
@@ -37,6 +37,8 @@ export const ConfigFile = z.object({
     registryDir: "~/.claude-code-gui/cli-registry",
   }),
   allowedHosts: z.array(z.string().min(1)).default([]),
+  // FB-15: provider plugins, absolute module paths only; no `~` expansion.
+  providers: z.array(z.string().refine(isAbsolute, "must be an absolute path")).default([]),
   // E06 story 1: the tunnel's HTTPS origin and the forwarded-host switch (AD-71).
   remoteOrigin: RemoteOrigin.nullable().default(null),
   trustForwardedHost: z.boolean().default(true),

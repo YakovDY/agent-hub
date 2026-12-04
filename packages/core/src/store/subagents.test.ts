@@ -69,6 +69,7 @@ describe("subagents store", () => {
       live: true,
       pid: 1,
       backgroundId: null,
+      provider: "claude",
       backgroundState: null,
       holder: "none",
       endReason: null,

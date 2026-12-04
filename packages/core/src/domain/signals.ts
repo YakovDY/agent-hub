@@ -5,6 +5,7 @@
  */
 import type { Health } from "@agent-hub/contract";
 import type { ExitingFrame, ReadyFrame, StateFrame, TurnFrame } from "@agent-hub/contract/host";
+import type { ParsedReport } from "@agent-hub/contract/provider";
 import type { AgentRow } from "../adapters/agents-poller/row.ts";
 import type {
   HookEventName,
@@ -177,7 +178,24 @@ export interface HostSignal {
   at: Stamp;
 }
 
+/** One valid report of a configured provider plugin; `provider` is its validated id (FB-15). */
+export interface ProviderSignal {
+  kind: "provider";
+  provider: string;
+  report: ParsedReport;
+  at: Stamp;
+}
+
+/** A plugin was switched off: its live sessions go asleep (FB-15). */
+export interface ProviderOffSignal {
+  kind: "providerOff";
+  provider: string;
+  at: Stamp;
+}
+
 export type Signal =
+  | ProviderSignal
+  | ProviderOffSignal
   | HostSignal
   | PollSignal
   | PollFailedSignal

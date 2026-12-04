@@ -42,6 +42,7 @@ function stored(extra: Partial<SessionRecord> = {}): SessionRecord {
     live: false,
     pid: OLD_PID,
     backgroundId: null,
+    provider: "claude",
     backgroundState: null,
     holder: "none",
     endReason: null,

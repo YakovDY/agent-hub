@@ -228,7 +228,8 @@ export const SteerCapabilities = z.object({
   stop: z.boolean(),
   /**
    * Why `message`/`interrupt` are false (open enum): `not_live`, `terminal_session`,
-   * `background_session`, `plugin_route_missing`, `plugin_route_failing`, `host_unreachable`.
+   * `background_session`, `plugin_route_missing`, `plugin_route_failing`, `host_unreachable`,
+   * `watch_only` (a session of a configured provider plugin, FB-15).
    */
   reason: z.string().nullable(),
 });

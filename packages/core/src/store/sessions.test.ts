@@ -27,6 +27,7 @@ function record(extra: Partial<SessionRecord> = {}): SessionRecord {
     live: true,
     pid: 4242,
     backgroundId: null,
+    provider: "claude",
     backgroundState: null,
     holder: "none",
     endReason: null,
