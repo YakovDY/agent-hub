@@ -31,6 +31,15 @@ const WEEKLY = {
     falseAlarmsPerWorkingDay: null,
     asks: { auto: 0, manual: 0 },
   },
+  attention: {
+    count: 0,
+    medianMs: null,
+    p90Ms: null,
+    deskCount: 0,
+    deskMedianMs: null,
+    byKind: [],
+    byResolution: { answered_in_hub: 0, answered_elsewhere: 0, gone: 0 },
+  },
 };
 
 function stubFetch(status: number, body: unknown) {

@@ -287,6 +287,8 @@ describe("answers: hub sends on a host session", { timeout: 30_000 }, () => {
       interrupt: [1, 0],
       launch: [1, 0],
       continue: [1, 0],
+      approval: [0, 0],
+      question: [0, 0],
     });
     expect(read.answers).toMatchObject({ hub: 5, elsewhere: 0, hubSharePct: 100 });
 
