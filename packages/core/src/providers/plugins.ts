@@ -245,7 +245,7 @@ export class ProviderPlugins {
     if (plugin.timer) clearTimeout(plugin.timer);
     plugin.timer = null;
     void plugin.worker.terminate();
-    const provider = plugin.id ?? claimedId ?? null;
+    const provider = plugin.id ?? claimedId ?? plugin.pendingId;
     this.options.log.warn("provider_off", { index: plugin.index, provider, reason });
     if (plugin.id !== null) this.options.onOff(plugin.id);
     this.settle();
