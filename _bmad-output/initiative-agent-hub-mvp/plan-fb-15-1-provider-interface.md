@@ -3,14 +3,14 @@ title: 'Agent providers 1/3: the interface, the provider field and configured pl
 type: feature
 ticket: 'FB-15'
 created: '2026-12-04'
-status: in-progress
+status: in-review
 baseline_revision: '2e637afa3e22c6801660144591fe40243ae4648a'
 route: full
 route_source: auto
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -167,6 +167,19 @@ port.postMessage({ t: "started" });
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-04 — Review pass
+- verdicts: 9 findings — high 0, medium 4, low 5, false 0, maybe-false 0
+- findings:
+  - `[medium]` `[patch]` a duplicate plugin id is won by the fastest worker — config order wins
+  - `[low]` `[patch]` the guide's `.mjs` copy of the skeleton fails — corrected
+  - `[low]` `[patch]` `sleepProviderSessions` has no test — added
+  - `[low]` `[patch]` a refused command gives another reason than `steer` — same reason
+  - `[medium]` `[patch]` plugin sessions add folders to Claude's history scan — filtered by provider
+  - `[medium]` `[patch]` a plugin can flood the core with reports — switched off above a limit
+  - `[medium]` `[patch]` stopping plugins delays held hooks and listeners at shutdown — moved after the listeners close
+  - `[low]` `[patch]` overlapping ticks in the skeleton report live sessions as ended — next tick after the previous one
+  - `[low]` `[patch]` the headless Chrome criterion was not run — run
 
 ## Verification
 

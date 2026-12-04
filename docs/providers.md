@@ -4,7 +4,7 @@ A provider plugin shows another kind of agent (another vendor's CLI) in the hub.
 
 ## Write one
 
-1. Copy `packages/core/src/providers/skeleton.ts` to a folder outside any client project, as `.mjs` or `.ts` (Node strips types). Reason: an agent working in a client project could otherwise change the plugin.
+1. Copy `packages/core/src/providers/skeleton.ts` to a folder outside any client project, as `.ts`/`.mts` (Node strips types only from those), or as plain JavaScript (`.mjs`) with the types removed. Reason: an agent working in a client project could otherwise change the plugin.
 2. Give it a unique `id` (`^[a-z][a-z0-9-]{0,31}$`, not `claude`) and a `name` (1 to 64 characters).
 3. Replace `readSessions()` with a read of your agent's own session list.
 
@@ -27,7 +27,7 @@ Paths are absolute (no `~`); a relative one stops the core at start. Plugins sta
 
 ## Switch-off
 
-A plugin is terminated for good (its sessions go asleep, one `provider_off` line with `index`, `provider`, `reason`) when: `start_timeout` (not started in 10 s), `error` (it threw, including later), `exit`, `bad_hello` (invalid id or name), `id_taken` (id already used, or `claude`). A malformed report is dropped and logged once per plugin as `provider_report_invalid`. There is no automatic restart; restart the core.
+A plugin is terminated for good (its sessions go asleep, one `provider_off` line with `index`, `provider`, `reason`) when: `start_timeout` (not started in 10 s), `error` (it threw, including later), `exit`, `bad_hello` (invalid id or name), `id_taken` (id already used by an earlier entry in `providers`, or `claude`; the order in `providers` decides). A plugin that sends more than 1000 reports within 10 s is switched off with `flood`; the rest is dropped unparsed. A malformed report is dropped and logged once per plugin as `provider_report_invalid`. There is no automatic restart; restart the core.
 
 ## Trust
 

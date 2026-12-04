@@ -963,7 +963,8 @@ async function shutdown(running: Running, signal: string): Promise<never> {
   // keep running (AD-39).
   running.hostWatcher.stop();
   running.links.closeAll();
-  await running.plugins?.stop();
+  // Reports stop applying now; the workers end after the listeners close.
+  running.plugins?.mute();
   running.pushSender.stop();
   // Every held hook gets 204 before any listener closes, so no shim lingers (AD-52).
   running.attention.stop();
@@ -973,6 +974,7 @@ async function shutdown(running: Running, signal: string): Promise<never> {
     running.auth.sockets.closeAll(1001, "core stopping");
     await Promise.all([running.admin.close(), running.api.close(), running.hookIngress.close()]);
     removeSocketFile(running.paths.adminSock);
+    await running.plugins?.stop();
     await running.retentionInFlight;
     // Freshness of the last minutes (store errors are logged inside, never thrown).
     running.metrics.flush();

@@ -113,6 +113,11 @@ describe("message router: steer", () => {
 });
 
 describe("message router: route", () => {
+  it("FB-15: a command on a provider session is refused as watch_only", () => {
+    const result = route("sendMessage", { ...s({}), provider: "demo" }, undefined);
+    expect(result).toMatchObject({ ok: false, status: 422, details: { reason: "watch_only" } });
+  });
+
   it("routes host commands to the host channel", () => {
     const working = s({ holder: "host", origin: "hub", state: "working" });
     expect(route("sendMessage", working, linked)).toEqual({ ok: true, channel: "host" });

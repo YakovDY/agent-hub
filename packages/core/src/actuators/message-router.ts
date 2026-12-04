@@ -33,7 +33,10 @@ export interface HostView {
   secondWriterAtMono: number;
 }
 
-type SteerInput = Pick<SessionRecord, "live" | "holder" | "origin" | "state">;
+type SteerInput = Pick<SessionRecord, "live" | "holder" | "origin" | "state"> & {
+  /** Absent means `claude`. */
+  provider?: string;
+};
 
 /**
  * The plugin control route of a plugin-held session, from the last registry signal (story
@@ -149,6 +152,11 @@ export function route(
       return refuse(502, ErrorCodes.channelFailed, "The session host is not reachable.");
     }
     return { ok: true, channel: "host" };
+  }
+  if (record.provider !== undefined && record.provider !== "claude") {
+    return refuse(422, ErrorCodes.unsupported, "The hub only watches this session.", {
+      reason: "watch_only",
+    });
   }
   if (!record.live) {
     return refuse(409, ErrorCodes.sessionNotLive, "The session is not running.");

@@ -178,7 +178,9 @@ export function loadSessions(db: Db): SessionRecord[] {
  */
 export function projectSessionCwds(db: Db, projectId: string): string[] {
   const rows = db
-    .prepare("SELECT DISTINCT cwd FROM sessions WHERE project_id = ? ORDER BY cwd")
+    .prepare(
+      "SELECT DISTINCT cwd FROM sessions WHERE project_id = ? AND provider = 'claude' ORDER BY cwd",
+    )
     .all(projectId) as Array<{ cwd: string }>;
   return rows.map((row) => row.cwd);
 }
