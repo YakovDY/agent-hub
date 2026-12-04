@@ -71,7 +71,15 @@
       "timeoutSec": 86400,
       "maxTimeSec": 86400,
       "epic": "E03",
-      "requiredFields": ["hook_event_name", "session_id", "cwd", "transcript_path"]
+      "requiredFields": [
+        "hook_event_name",
+        "session_id",
+        "cwd",
+        "transcript_path",
+        "prompt_id",
+        "tool_name",
+        "tool_input"
+      ]
     },
     {
       "event": "Notification",

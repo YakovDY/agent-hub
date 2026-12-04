@@ -11,12 +11,16 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-5 | Readable session titles | E01 roster titles (AD-25 title precedence), E02 history | With FB-1 (one UI polish pass) |
 | FB-6 | Hide HTML comments in rendered Markdown | E02 renderer (AD-48), artifact Markdown view | With FB-4 |
 | FB-7 | A session answered in two places forks and PhpStorm stops showing it | E02 session host / plugin route (AD-37…AD-40); researched in `spikes/fb7-probe` | Manual PhpStorm check, then the story "Session host announces itself to Swttch" after the user approves |
-| FB-7 | A session answered in two places forks and PhpStorm stops showing it | E02 session host / plugin route (AD-37…AD-40), research first | Research spike now; build after the user reviews its result |
 | FB-8 | Missed state update: PhpStorm reply leaves the session `idle` in the hub | E01 roster (hooks H1–H17, poll) — a bug | Fix first, before the next stories merge |
 | FB-9 | Subagent status shown only for the selected session | E04 sidebar (story 4.1 web) | Done in E04 story 4.3 (pending acceptance) |
 | FB-10 | Menu-bar status icon (idea from pixel-office) | New desktop surface outside the PWA | After the MVP |
 | FB-11 | Author → reviewer pairing between sessions, diff only (idea from pixel-office) | New capability; never passes transcripts between sessions (AGENTS.md) | After the MVP |
 | FB-12 | Tool → character-state mapping for the meadow (idea from pixel-office) | E05 Meadow view | When E05 is planned |
+| FB-14 | Meadow requirements from the user | E05 Meadow view | When E05 is planned |
+| FB-15 | Plugin interface for other kinds of agents, Claude moved behind it | Core: adapters and roster; brief in `_bmad-output/initiative-agent-hub-mvp/brief-agent-providers.md` | After 6.3 is merged |
+| FB-16 | Removing a session from the hub closes its open conversation | E01/E02 web client (sidebar remove, conversation panel), small fix | Right after E06 6.3, before the meadow slimes (the user, 2026-12-04) |
+| FB-17 | Conversation: own scrolling, opens at the latest message, anchors, search | E02 conversation view (web), search also in the core | Right after E06 6.3, before the meadow slimes (the user, 2026-12-04) |
+| FB-18 | Inactive projects: a switch that moves a project out of the active list | E01 sidebar and project settings; also the meadow (E05) | Before E05, with the next sidebar story |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -56,3 +60,45 @@ E04 check: subagents appear under a session row, but their status shows only whi
 
 Reviewed `_bmad-output/pixel-office.zip` (Go TUI/menu-bar launcher; no licence, so ideas only, no code): a menu-bar icon with one tiny desk per agent showing its state (FB-10); an author → reviewer loop where a second session reads only the diff and answers `VERDICT: APPROVED|CHANGES_REQUESTED`, three rounds then the user decides (FB-11); a tool → activity mapping (Read/Grep → reading, Edit/Write → typing, Bash → running, else thinking; done/error) with a one-line bubble, for the meadow (FB-12).
 
+## FB-14 — Meadow requirements (2026-12-04)
+
+From the user, for E05 planning:
+
+- The whole hub UI (sidebar and meadow) opens in its own window, apart from the browser: an installed app, or an app shell around the web client.
+- It must cope with hundreds of agents (the hub once showed 500), not about 20.
+- Pixel style for the slimes and the field. Every status has an animation of at least 5 frames; perfect smoothness is not needed. Random extra animations per status may come later.
+- Statuses change several times a second while an agent works, so the meadow smooths them over time and animations do not flicker.
+- Slimes are interactive. Clicking one selects it, draws it above the slimes covering it, and highlights and opens its session in the sidebar.
+- A slime can be picked up (left button held) and slammed on the ground, where it bounces, or shaken in the air. Either sends its session a prompt asking for its status, to wake a sleeping agent or restart a stuck one.
+- A light shadow shows height: it always follows the mouse on X; on Y it stays put until the slime is lifted past a set height, then follows it up, and it follows the slime down when the mouse goes below it.
+- Subagents are small slimes that come out of their agent's slime. They move 1.5 times faster than it and stay within a set radius of it, so it is clear whose they are.
+- Finished subagents disappear from the meadow. The sidebar may keep listing them.
+- A settings tab for the visible numbers of the interface, so the field can be tuned without code changes: slime sizes, movement speed, the subagents' radius, animation speed and the like. Only plain numeric values.
+
+How the art is made (the user, 2026-12-04): several variants of each element (slimes, subagent slimes, status effects) are shown side by side; the user picks one or sends screenshots with changes drawn on them; the corrected assets are shown again until accepted. The slime's shape is settled first, then all its animations.
+
+Status prompt rules, approved by the user on 2026-12-04: send it only to idle, sleeping and stuck agents (a working one just bounces; one waiting on the user opens its request); a 3 s "Cancel" bubble before sending; one prompt per agent per minute; a subagent's slime asks through its main session, as E04 story 4.3 does. It uses the existing send, continue and ask commands, so nothing meadow-only is added to the core.
+
+Proposed, not decided (the E05 architecture decides): the installed PWA as the window, with a Tauri shell only if a menu-bar icon (FB-10) or always-on-top is wanted; PixiJS 8 (MIT; its `pixi.js/unsafe-eval` entry works without `unsafe-eval` in the page policy) with one grey sprite sheet tinted per project; each animation holds for about 2 s, except calling the user and ending, which show at once. Smoothing is presentation only: the sidebar keeps the exact status.
+
+## FB-16 — Removing a session leaves its conversation open (2026-12-04)
+
+With a session open, removing it from the hub keeps its conversation on screen until "Close" is pressed. Expected: the conversation closes by itself when its session is removed. Cover both ways of removing (one session, "Remove all asleep") and check the phone view.
+
+## FB-17 — Conversation view (2026-12-04)
+
+- The conversation scrolls on its own. Today a long one scrolls the whole page, and the projects' sessions in the sidebar go out of sight.
+- Opening a conversation shows the latest messages. Today it opens at the first one, and a long session takes long scrolling to reach the end.
+- Anchors tied to the user's messages, to jump quickly between the points where answers begin.
+- A simple text search in the conversation. It covers only what the user typed and what the agent said to the user, not tool calls or their results.
+
+For the builder: older messages load in pages, so the anchors and the search must also cover pages not loaded yet. Check the phone view too.
+
+## FB-18 — Inactive projects (2026-12-04)
+
+Many projects can be registered while only some have active agents. The user can switch a project to "not active":
+
+- It leaves the active list and moves to a tab of inactive projects at the bottom of the sidebar. Its agents also disappear from the meadow.
+- Nothing happens to its sessions: a working agent keeps working and does not notice the switch. Switching back returns everything.
+
+Approved by the user on 2026-12-04: the core keeps recording the project in the background, so switching back shows the right state at once. Its requests send no notifications, but the inactive tab shows how many are waiting; they can still be answered in PhpStorm or the terminal.

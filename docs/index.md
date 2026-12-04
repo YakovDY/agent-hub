@@ -15,6 +15,7 @@ Research and planning artifacts (BMad output) live in `_bmad-output/`:
 
 - MVP initiative PRD (final, 2026-12-01): `_bmad-output/initiative-agent-hub-mvp/prd-agent-hub-mvp/prd-agent-hub-mvp.md` — read before planning or building any epic.
 - MVP architecture spine (2026-12-01): `_bmad-output/initiative-agent-hub-mvp/arch-spine-agent-hub-mvp/arch-spine-agent-hub-mvp.md` — read before designing or building any epic; its AD-n rules bind every epic.
+- Agent providers brief (2026-12-04): `_bmad-output/initiative-agent-hub-mvp/brief-agent-providers.md` — read before connecting another kind of agent or moving the Claude adapters (FB-15).
 - Hub tools research (2026-12-01): `_bmad-output/research-claude-code-agent-hub-tools/research-claude-code-agent-hub-tools.md`
 - Architecture facts research (2026-12-01): `_bmad-output/research-agent-hub-architecture-facts/research-agent-hub-architecture-facts.md` — read before fixing the architecture (session control surfaces, hooks, SDK session reading, PWA/Web Push, Tailscale/WireGuard, Node runtime).
 

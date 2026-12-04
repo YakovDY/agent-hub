@@ -54,6 +54,7 @@ import {
 } from "../../store/attention.ts";
 import { inTransaction } from "../../store/commands.ts";
 import type { Db } from "../../store/db.ts";
+import type { AnswerLedger } from "../metrics/answers.ts";
 import { mapStatus, type Roster } from "../roster.ts";
 import type { HookSignal, HostSignal, PollSignal, Signal } from "../signals.ts";
 import { inputText } from "./input-text.ts";
@@ -171,6 +172,8 @@ export interface AttentionDomainOptions {
   holdTerminal?: boolean;
   /** The plugin control route of a plugin-held session, from the last registry signal. */
   routeOf?: (sessionId: string) => PluginRoute | undefined;
+  /** The answer metrics' writer (AD-59); absent in tests that read none. */
+  answers?: Pick<AnswerLedger, "attention">;
   /** `pluginAnswerFallback`: released PhpStorm prompts may use route `answer_tool` (AD-56). */
   pluginAnswerFallback?: boolean;
 }
@@ -1304,6 +1307,16 @@ export class AttentionDomain {
       log.error("attention_store_failed", {
         id: row.id,
         code: String((error as { code?: unknown }).code ?? "unknown"),
+      });
+    }
+    if (resolution.state === "answered_in_hub" || resolution.state === "answered_elsewhere") {
+      this.options.answers?.attention({
+        kind: row.kind,
+        origin: resolution.state === "answered_in_hub" ? "hub" : "elsewhere",
+        channel: row.channel !== "none" ? row.channel : live.source,
+        sessionId: row.sessionId,
+        projectId: row.projectId,
+        at: resolution.resolvedAt,
       });
     }
     const resolved: AttentionRow = { ...row, ...resolution };

@@ -704,7 +704,7 @@ export function e04Steps(g: E04Run): StepDef[] {
     },
     {
       n: 8,
-      name: "E04 installer round-trip (temp HOME, stub launchctl): SubagentStart and SubagentStop installed, uninstall restores settings.json byte for byte",
+      name: "E03 and E04 installer round-trip (temp HOME, stub launchctl): the 86400 s PermissionRequest hold, SubagentStart and SubagentStop installed, uninstall restores settings.json byte for byte",
       async run(step) {
         const root = realpathSync(mkdtempSync("/tmp/ahi4-"));
         g.installRoot = root;
@@ -782,8 +782,19 @@ export function e04Steps(g: E04Run): StepDef[] {
         const installed = await driver(["install", "--yes"]);
         check(installed.code === 0, `install exited ${installed.code}: ${installed.out}`);
         const after = JSON.parse(readFileSync(settings, "utf8")) as {
-          hooks: Record<string, Array<{ hooks: Array<{ command: string; async?: boolean }> }>>;
+          hooks: Record<
+            string,
+            Array<{ hooks: Array<{ command: string; async?: boolean; timeout?: number }> }>
+          >;
         };
+        // E03 (AD-52): the held PermissionRequest is synchronous with the 24 h timeout.
+        const hold = after.hooks.PermissionRequest?.at(-1)?.hooks[0];
+        check(
+          hold?.command.includes("agent-hub-hook PermissionRequest 86400 ") === true &&
+            hold.timeout === 86400 &&
+            hold.async !== true,
+          "settings.json has no synchronous 86400 s PermissionRequest group of agent-hub",
+        );
         for (const event of ["SubagentStart", "SubagentStop"]) {
           const group = after.hooks[event]?.at(-1)?.hooks[0];
           check(
@@ -803,7 +814,7 @@ export function e04Steps(g: E04Run): StepDef[] {
           "uninstall did not restore settings.json byte for byte",
         );
         step.note(
-          "SubagentStart and SubagentStop groups installed; settings.json restored byte for byte",
+          "PermissionRequest (86400 s, synchronous), SubagentStart and SubagentStop groups installed; settings.json restored byte for byte",
         );
       },
     },

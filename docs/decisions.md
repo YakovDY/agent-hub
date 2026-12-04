@@ -2,6 +2,18 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-04 — Inactive projects send no notifications
+
+A project the user switches to "not active" (FB-18) is hidden but still recorded. Its requests send no notifications; the inactive tab shows how many are waiting, and they are answered in PhpStorm or the terminal.
+
+## 2026-12-04 — Other kinds of agents connect through a provider plugin
+
+The core gets a provider interface, and Claude Code is moved behind it as the first provider (FB-15). Only the Claude provider is tested; whoever connects another agent tests their own plugin. Brief: `_bmad-output/initiative-agent-hub-mvp/brief-agent-providers.md`.
+
+## 2026-12-04 — Slimes are interactive; rules for the status prompt
+
+Slamming or shaking a slime on the meadow (E05) asks its agent for its status: only idle, sleeping and stuck agents get the prompt, after a 3 s "Cancel" bubble, at most once a minute per agent; a subagent is asked through its main session. Details in `docs/backlog.md`, FB-14.
+
 ## 2026-12-03 — FB-13 built: 24 h roster window, 5 min sweep, "Remove all asleep"
 
 Amends E01 AD-26 (roster window and sweep) and the sidebar rules. Built on branch `fb13-asleep-window`, plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-13-asleep-window.md`; FB-13 leaves the backlog.
@@ -555,3 +567,13 @@ Builder decisions for AD-56 (and the D1 answer recorded above: `pluginAnswerFall
 - **Route failures are sticky except busy.** `409` (busy) keeps `route`; `404` (`not_holding`) rescans the registry and marks the request `gone`; any other failure (5xx, refused, timeout, `missing`, `failing`) answers `502 channel_failed`, sets the request to `channel none` for good and publishes `attention.updated`. No other route action is added.
 - **A route request offers no session-scope suggestions.** The route body has no place for `updatedPermissions`, so an allow sends none and a `suggestionId` is `400 bad_request`; the web card hides the suggestion buttons on `channel route`.
 - **Body and token.** `{sessionId, action:"answer_tool", toolUseId, approved:true, updatedInput}` or `…approved:false, reason}` (the user's message or the default), header `x-ccg-token`; the token, input and reason are never logged.
+
+## 2026-12-04 — E03 story 6: waits are measured and the E03 gate passes, build-time calls
+
+Builder decisions for AD-59 and AD-60; none changes an existing contract name (the additions are `WeeklyMetrics.attention` and the `approval` and `question` kinds of `answers.byKind`).
+- **Attention retention is 90 days, not 400.** Rows cascade with their session, which retention deletes `historyDays` (90) after its last activity; keeping the job's limit at 400 would let a week between 90 and 400 days old show only the rows of sessions still in use, a wrong median. `attentionMs` is 90 days, so with the default `historyDays` weeks younger than 90 days are complete and older ones are gone; the week that crosses the cutoff is partial while it expires, and a smaller `historyDays` shortens the range. The `answer.*` metric rows stay 400 days, so the hub's share keeps its long range. No migration.
+- **The answer metrics are written at the one exit from `open`.** `AttentionDomain.resolve()` writes `answer.approval` (permission) or `answer.question` through `AnswerLedger.attention()` after the store write: origin `hub` for `answered_in_hub`, `elsewhere` for `answered_elsewhere`, nothing for `gone`; `detail` is the row's channel, or for a `none` row the source that raised it (`hook`, `host`, `poll`), and `started_at` = `ended_at` = `resolved_at`. A write error is logged by code and never reaches the resolve. A request answered elsewhere after its hold was released still names `hook`; a poll-only one names `poll`.
+- **The weekly `attention` block reads `attention_requests` by `opened_at`.** `count`, `medianMs`, `p90Ms` and `deskCount`/`deskMedianMs` are over answered rows (hub and elsewhere); `byResolution` is over every resolved row, `gone` included; open rows are left out; `byKind` always lists `permission` and `question`.
+- **`hooks.fields` also requires `prompt_id`, `tool_name` and `tool_input` of `PermissionRequest`** (`permission_suggestions` is absent when there are none, so it is not required). The census keeps every top-level field name, so `tool_input` is a legal name there.
+- **`permission.prompt` is a new doctor check on the CLI's `can_use_tool` request keys** (`tool_name`, `input`, `tool_use_id`). Its source is `packages/core/fixtures/claude-<installed>/can-use-tool.json` (live, WARN when the installed version has no recording) or `can-use-tool.json` in a `--fixture` dir (WARN when absent; invalid JSON or shape exits 2). The file holds key names only, values `"<redacted>"`, and is written by `e2e/src/run-e03.ts` only with `AGENT_HUB_RECORD=1`, after its porcelain check.
+- **The E03 gate stays independent of model choices.** Its request under test is the first of a session and every later prompt is denied at once (the harness denies its own, a snapshot sweep denies the hub sessions'); no step awaits a turn result after a deny, and answers are checked in the `tool_result`. Its hub-launch step uses two launches instead of two turns of one session, so no turn end is awaited. The gate takes 10 turns, the budget.

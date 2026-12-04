@@ -319,6 +319,69 @@ function readWatchdog(db: Db, week: IsoWeek): WeeklyMetrics["watchdog"] {
   };
 }
 
+/**
+ * E03 (AD-59): `attention_requests` rows opened in the week. Waits (open to resolve) over the
+ * answered ones (in the hub or elsewhere); `byResolution` counts every resolved row, `gone`
+ * included; open rows are left out.
+ */
+function readAttention(db: Db, week: IsoWeek): WeeklyMetrics["attention"] {
+  const rows = db
+    .prepare(
+      `SELECT kind, state, desk, opened_at, resolved_at FROM attention_requests
+       WHERE opened_at >= ? AND opened_at < ? AND state != 'open' AND resolved_at IS NOT NULL`,
+    )
+    .all(week.from, week.to) as Array<{
+    kind: string;
+    state: string;
+    desk: number;
+    opened_at: number;
+    resolved_at: number;
+  }>;
+  const byResolution = { answered_in_hub: 0, answered_elsewhere: 0, gone: 0 };
+  const all: number[] = [];
+  const desk: number[] = [];
+  const byKind = new Map<string, number[]>([
+    ["permission", []],
+    ["question", []],
+  ]);
+  for (const row of rows) {
+    if (row.state === "answered_in_hub" || row.state === "answered_elsewhere") {
+      byResolution[row.state] += 1;
+    } else if (row.state === "gone") {
+      byResolution.gone += 1;
+      continue;
+    } else continue;
+    const wait = Math.max(0, row.resolved_at - row.opened_at);
+    all.push(wait);
+    if (row.desk === 1) desk.push(wait);
+    let list = byKind.get(row.kind);
+    if (!list) {
+      list = [];
+      byKind.set(row.kind, list);
+    }
+    list.push(wait);
+  }
+  const ascending = (a: number, b: number) => a - b;
+  all.sort(ascending);
+  desk.sort(ascending);
+  return {
+    count: all.length,
+    medianMs: nearestRank(all, 0.5),
+    p90Ms: nearestRank(all, 0.9),
+    deskCount: desk.length,
+    deskMedianMs: nearestRank(desk, 0.5),
+    byKind: [...byKind.entries()].map(([kind, waits]) => {
+      waits.sort(ascending);
+      return {
+        kind: kind as "permission" | "question",
+        count: waits.length,
+        medianMs: nearestRank(waits, 0.5),
+      };
+    }),
+    byResolution,
+  };
+}
+
 /** The weekly read for `week` (already flushed histograms are all it sees). */
 export function readWeekly(db: Db, week: IsoWeek): WeeklyMetrics {
   return {
@@ -331,5 +394,6 @@ export function readWeekly(db: Db, week: IsoWeek): WeeklyMetrics {
     reconciles: readReconciles(db, week),
     answers: readAnswers(db, week.from, week.to),
     watchdog: readWatchdog(db, week),
+    attention: readAttention(db, week),
   };
 }

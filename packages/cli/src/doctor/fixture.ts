@@ -9,6 +9,8 @@
  * - `capabilities.json` — a Swttch `capabilities` reply (`actions`, `version`);
  * - `subagent-meta.json` — `{files: [<one subagent meta.json object>, ...]}` (E04): the key names
  *   of each file;
+ * - `can-use-tool.json` — `{claudeVersion?, requests: [{<key>: "<redacted>"}]}` (E03): the key names
+ *   of each `can_use_tool` request;
  * - `versions.json` — `{claude?, swttch?}` overrides of the versions found above;
  * - `settings.json` — a Claude Code settings file (E03): only `install.hold` runs over it, on the
  *   installed agent-hub `PermissionRequest` hook (its `timeout`, and that it is not `async`);
@@ -18,12 +20,13 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   type AgentsRead,
+  type CanUseToolRead,
   type ConversationRead,
   type HistoryInput,
   isStringArray,
   type SwttchInput,
 } from "./checks.ts";
-import { agentsReadOf, conversationReadOf } from "./sources.ts";
+import { agentsReadOf, canUseToolReadOf, conversationReadOf } from "./sources.ts";
 
 export const FIXTURE_FILES = [
   "hooks.json",
@@ -31,6 +34,7 @@ export const FIXTURE_FILES = [
   "list-sessions.json",
   "capabilities.json",
   "subagent-meta.json",
+  "can-use-tool.json",
   "versions.json",
   "settings.json",
   "conversation/session.json",
@@ -57,6 +61,8 @@ export interface FixtureSources {
   swttch: SwttchInput | null;
   /** Key sets of the subagent `meta.json` files; null when `subagent-meta.json` is absent. */
   subagentMeta: string[][] | null;
+  /** The key sets of the recorded `can_use_tool` requests; null when `can-use-tool.json` is absent. */
+  canUseTool: CanUseToolRead | null;
   /** The parsed `settings.json` (any JSON); null when absent. */
   settings: unknown;
   /** Null when `conversation/session.json` is absent. */
@@ -164,6 +170,9 @@ export function readFixture(dir: string): FixtureSources {
   const versions = objectOrAbsent("versions.json");
   const subagentMeta = read("subagent-meta.json");
   const settings = read("settings.json");
+  const canUseTool = read("can-use-tool.json");
+  const canUseToolRead = canUseTool === undefined ? null : canUseToolReadOf(canUseTool);
+  if (canUseToolRead !== null && !canUseToolRead.ok) throw new FixtureError(canUseToolRead.problem);
 
   const backend =
     capabilities === undefined
@@ -184,6 +193,7 @@ export function readFixture(dir: string): FixtureSources {
     history: sessions === undefined ? null : historyOf(sessions),
     swttch: backend === null ? null : { health: null, backends: [backend] },
     subagentMeta: subagentMeta === undefined ? null : subagentMetaKeySetsOf(subagentMeta),
+    canUseTool: canUseToolRead,
     settings: settings === undefined ? null : settings,
     conversation: conversationRaw === undefined ? null : conversationReadOf(conversationRaw),
     sdkVersion: isObject(conversationRaw) ? stringOrNull(conversationRaw.sdkVersion) : null,
