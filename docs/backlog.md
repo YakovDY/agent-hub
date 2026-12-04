@@ -19,6 +19,8 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-14 | Meadow requirements from the user | E05 Meadow view | When E05 is planned |
 | FB-15 | Plugin interface for other kinds of agents, Claude moved behind it | Core: adapters and roster; brief in `_bmad-output/initiative-agent-hub-mvp/brief-agent-providers.md` | After 6.3 is merged |
 | FB-16 | Removing a session from the hub closes its open conversation | E01/E02 web client (sidebar remove, conversation panel), small fix | With the next story that touches the web client |
+| FB-17 | Conversation: own scrolling, opens at the latest message, anchors, search | E02 conversation view (web), search also in the core | With FB-3 and FB-4 (same view) |
+| FB-18 | Inactive projects: a switch that moves a project out of the active list | E01 sidebar and project settings; also the meadow (E05) | Before E05, with the next sidebar story |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -82,3 +84,21 @@ Proposed, not decided (the E05 architecture decides): the installed PWA as the w
 ## FB-16 — Removing a session leaves its conversation open (2026-12-04)
 
 With a session open, removing it from the hub keeps its conversation on screen until "Close" is pressed. Expected: the conversation closes by itself when its session is removed. Cover both ways of removing (one session, "Remove all asleep") and check the phone view.
+
+## FB-17 — Conversation view (2026-12-04)
+
+- The conversation scrolls on its own. Today a long one scrolls the whole page, and the projects' sessions in the sidebar go out of sight.
+- Opening a conversation shows the latest messages. Today it opens at the first one, and a long session takes long scrolling to reach the end.
+- Anchors tied to the user's messages, to jump quickly between the points where answers begin.
+- A simple text search in the conversation. It covers only what the user typed and what the agent said to the user, not tool calls or their results.
+
+For the builder: older messages load in pages, so the anchors and the search must also cover pages not loaded yet. Check the phone view too.
+
+## FB-18 — Inactive projects (2026-12-04)
+
+Many projects can be registered while only some have active agents. The user can switch a project to "not active":
+
+- It leaves the active list and moves to a tab of inactive projects at the bottom of the sidebar. Its agents also disappear from the meadow.
+- Nothing happens to its sessions: a working agent keeps working and does not notice the switch. Switching back returns everything.
+
+Proposed, not decided: the core keeps recording the project in the background, so switching back shows the right state at once. Its requests send no notifications, but the inactive tab shows how many are waiting; they can still be answered in PhpStorm or the terminal.
