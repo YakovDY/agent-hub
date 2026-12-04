@@ -39,6 +39,8 @@ export interface PushAlertsDeps {
   session: {
     authed<T>(call: (token: string) => Promise<T>): Promise<T>;
     alertsLayout(): AlertsLayout | null;
+    /** The choice as stored now, so another window's change is seen. */
+    alertsStored(): Promise<AlertsLayout | null>;
     setAlerts(layout: AlertsLayout | null): Promise<void>;
     /** The core's view: this device holds a push subscription there. */
     corePush(): "on" | "off" | null;
@@ -69,11 +71,6 @@ export function base64urlToBytes(text: string): Uint8Array {
   const padded = text.replaceAll("-", "+").replaceAll("_", "/");
   const binary = atob(padded + "=".repeat((4 - (padded.length % 4)) % 4));
   return Uint8Array.from(binary, (char) => char.charCodeAt(0));
-}
-
-function sameBytes(a: Uint8Array | null, b: Uint8Array): boolean {
-  if (a === null || a.length !== b.length) return false;
-  return a.every((byte, index) => byte === b[index]);
 }
 
 function failureNote(error: unknown, fallback: string): string {
@@ -116,14 +113,10 @@ export class PushAlerts {
     return { supported: true, on, note: this.note };
   }
 
-  /** A subscription made with the hub's current key: reuses the browser's, else makes one. */
+  /** A new subscription with the hub's key; an existing (possibly dead) one is dropped first. */
   private async browserSubscription(key: Uint8Array): Promise<BrowserSubscription> {
     const { browser } = this.deps;
-    const existing = await browser.getSubscription();
-    if (existing) {
-      if (sameBytes(existing.serverKey, key)) return existing;
-      await existing.unsubscribe();
-    }
+    await (await browser.getSubscription())?.unsubscribe();
     return browser.subscribe(key);
   }
 
@@ -166,9 +159,18 @@ export class PushAlerts {
   async turnOff(): Promise<void> {
     const { browser, session, api } = this.deps;
     this.setNote(null);
+    // The choice goes first, so no re-subscribe (here or in another window) undoes the switch.
+    let previous: AlertsLayout | null = null;
+    try {
+      previous = await session.alertsStored();
+      await session.setAlerts(null);
+    } catch {
+      return this.setNote(OFF_FAILED_NOTE);
+    }
     try {
       await session.authed((token) => api.pushUnsubscribe(token));
     } catch {
+      if (previous !== null) await session.setAlerts(previous).catch(() => {});
       return this.setNote(OFF_FAILED_NOTE);
     }
     session.markPush("off");
@@ -176,11 +178,6 @@ export class PushAlerts {
       await (await browser.getSubscription())?.unsubscribe();
     } catch {
       // The core no longer sends; a leftover browser subscription is harmless.
-    }
-    try {
-      await session.setAlerts(null);
-    } catch {
-      // The record keeps wanting alerts; the next open re-subscribes only if it is asked to.
     }
     this.setNote(null);
   }
@@ -205,14 +202,15 @@ export class PushAlerts {
     if (this.reconciling) return this.reconciling;
     const { browser, session } = this.deps;
     if (
-      session.alertsLayout() === null ||
       session.corePush() !== "off" ||
       !browser.supported() ||
       browser.permission() !== "granted"
     ) {
       return Promise.resolve();
     }
-    this.reconciling = this.register()
+    this.reconciling = session
+      .alertsStored()
+      .then((layout) => (layout === null ? undefined : this.register()))
       .catch(() => {})
       .finally(() => {
         this.reconciling = null;

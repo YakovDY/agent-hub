@@ -212,11 +212,21 @@ export class Session {
    * The choice changes only when the save succeeds.
    */
   async setNotify(on: boolean): Promise<void> {
-    const record = this.record;
-    if (!record) throw new NotPairedError();
-    const next: DeviceRecord = { ...record, notify: on };
+    await this.patchStored((record) => ({ ...record, notify: on }));
+  }
+
+  /** Reads the stored record, changes it and saves it: never writes back a stale copy. */
+  private async patchStored(change: (record: DeviceRecord) => DeviceRecord): Promise<void> {
+    const stored = (await this.deps.store.load()) ?? this.record;
+    if (!stored) throw new NotPairedError();
+    const next = change(stored);
     await this.deps.store.save(next);
-    if (this.record === record) this.record = next;
+    this.record = next;
+  }
+
+  /** The alerts choice as stored now (another window may have changed it). */
+  async alertsStored(): Promise<AlertsLayout | null> {
+    return (await this.deps.store.load())?.alerts ?? null;
   }
 
   /** The layout this device turned push alerts on from; null when they are off (E06 AD-74). */
@@ -229,12 +239,10 @@ export class Session {
    * layout a tap opens). The choice changes only when the save succeeds.
    */
   async setAlerts(layout: AlertsLayout | null): Promise<void> {
-    const record = this.record;
-    if (!record) throw new NotPairedError();
-    const { alerts: _previous, ...rest } = record;
-    const next: DeviceRecord = layout === null ? rest : { ...rest, alerts: layout };
-    await this.deps.store.save(next);
-    if (this.record === record) this.record = next;
+    await this.patchStored((record) => {
+      const { alerts: _previous, ...rest } = record;
+      return layout === null ? rest : { ...rest, alerts: layout };
+    });
   }
 
   /**

@@ -282,6 +282,18 @@ describe("push alerts state (E06 story 3)", () => {
     expect(t.session.alertsLayout()).toBeNull();
   });
 
+  it("changes the stored record, not a stale copy, when another window saved meanwhile", async () => {
+    const t = await ready();
+    // Another window turned notifications on and alerts on in the shared store.
+    if (t.store.record) t.store.record = { ...t.store.record, notify: true, alerts: "desktop" };
+    await t.session.setAlerts(null);
+    expect(t.store.record?.notify).toBe(true);
+    expect(t.store.record).not.toHaveProperty("alerts");
+    expect(await t.session.alertsStored()).toBeNull();
+    await t.session.setNotify(false);
+    expect(t.store.record?.notify).toBe(false);
+  });
+
   it("follows the core's push state from the token answer, markPush and device.updated", async () => {
     const t = await ready();
     expect(t.session.corePush()).toBe("off");

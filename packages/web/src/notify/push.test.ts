@@ -57,15 +57,18 @@ function setup(
     pushUnsubscribe: vi.fn(async () => {}),
     pushTest: vi.fn(async () => true),
   };
+  const listeners = new Set<() => void>();
   const session = {
     authed: <T>(call: (token: string) => Promise<T>) => call("tok"),
     alertsLayout: () => state.alerts,
+    alertsStored: async () => state.alerts,
     setAlerts: vi.fn(async (layout: AlertsLayout | null) => {
       state.alerts = layout;
     }),
     corePush: () => state.corePush,
     markPush: vi.fn((push: "on" | "off") => {
       state.corePush = push;
+      for (const listener of listeners) listener();
     }),
   };
   const alerts = new PushAlerts({
@@ -74,7 +77,9 @@ function setup(
     api,
     layout: () => options.layout ?? "phone",
   });
-  return { alerts, browser, api, session, state, made };
+  // The session's listeners re-run the on-open re-subscribe, as app-state does.
+  listeners.add(() => void alerts.reconcile());
+  return { alerts, browser, api, session, state, made, listeners };
 }
 
 describe("turn on", () => {
@@ -91,21 +96,13 @@ describe("turn on", () => {
     expect(t.alerts.view()).toEqual({ supported: true, on: true, note: null });
   });
 
-  it("reuses the browser's subscription when it was made with the same key", async () => {
+  it("always replaces an existing browser subscription, so a dead endpoint is not stored again", async () => {
     const existing = subscription();
-    const t = setup({ existing });
-    await t.alerts.turnOn();
-    expect(t.browser.subscribe).not.toHaveBeenCalled();
-    expect(existing.unsubscribe).not.toHaveBeenCalled();
-    expect(t.api.pushSubscribe).toHaveBeenCalledTimes(1);
-  });
-
-  it("replaces a subscription made with another key", async () => {
-    const existing = subscription(new Uint8Array(65));
     const t = setup({ existing });
     await t.alerts.turnOn();
     expect(existing.unsubscribe).toHaveBeenCalled();
     expect(t.browser.subscribe).toHaveBeenCalledWith(KEY);
+    expect(t.api.pushSubscribe).toHaveBeenCalledTimes(1);
   });
 
   it("stays off with a note when the browser blocks, lacks the API, or the core refuses", async () => {
@@ -145,6 +142,29 @@ describe("turn off and test", () => {
     expect(existing.unsubscribe).toHaveBeenCalled();
     expect(t.state.alerts).toBeNull();
     expect(t.alerts.view().on).toBe(false);
+  });
+
+  it("does not turn itself back on: the choice is cleared before the session listeners run", async () => {
+    const t = setup({ permission: "granted", alerts: "phone", corePush: "on" });
+    await t.alerts.turnOff();
+    await t.alerts.reconcile();
+    expect(t.api.pushSubscribe).not.toHaveBeenCalled();
+    expect(t.state.alerts).toBeNull();
+    expect(t.alerts.view().on).toBe(false);
+  });
+
+  it("another window with a stale view reads the stored choice and stays off", async () => {
+    const t = setup({ permission: "granted", alerts: "phone", corePush: "on" });
+    const second = new PushAlerts({
+      browser: t.browser,
+      session: { ...t.session, alertsLayout: () => "phone" }, // its in-memory record is stale
+      api: t.api,
+      layout: () => "phone",
+    });
+    await t.alerts.turnOff();
+    t.state.corePush = "off";
+    await second.reconcile();
+    expect(t.api.pushSubscribe).not.toHaveBeenCalled();
   });
 
   it("keeps alerts on when the core cannot be told", async () => {

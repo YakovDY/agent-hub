@@ -86,12 +86,15 @@ export function listPush(db: Db): PushRow[] {
   ).map(fromRaw);
 }
 
-/** True when a row was deleted. */
-export function deletePush(db: Db, deviceId: string): boolean {
-  return (
-    Number(db.prepare("DELETE FROM push_subscriptions WHERE device_id = ?").run(deviceId).changes) >
-    0
-  );
+/** True when a row was deleted. With `endpoint`, only the row still holding that endpoint. */
+export function deletePush(db: Db, deviceId: string, endpoint?: string): boolean {
+  const result =
+    endpoint === undefined
+      ? db.prepare("DELETE FROM push_subscriptions WHERE device_id = ?").run(deviceId)
+      : db
+          .prepare("DELETE FROM push_subscriptions WHERE device_id = ? AND endpoint = ?")
+          .run(deviceId, endpoint);
+  return Number(result.changes) > 0;
 }
 
 /** Drops every subscription; returns the device ids that had one. */
@@ -103,16 +106,17 @@ export function deleteAllPush(db: Db): string[] {
   return ids;
 }
 
-export function recordPushOk(db: Db, deviceId: string, at: number): void {
+/** Only the row still holding `endpoint` changes: a late answer never touches a newer one. */
+export function recordPushOk(db: Db, deviceId: string, endpoint: string, at: number): void {
   db.prepare(
-    "UPDATE push_subscriptions SET failures = 0, failing_since = NULL, last_ok_at = ? WHERE device_id = ?",
-  ).run(at, deviceId);
+    "UPDATE push_subscriptions SET failures = 0, failing_since = NULL, last_ok_at = ? WHERE device_id = ? AND endpoint = ?",
+  ).run(at, deviceId, endpoint);
 }
 
-export function recordPushFailure(db: Db, deviceId: string, at: number): void {
+export function recordPushFailure(db: Db, deviceId: string, endpoint: string, at: number): void {
   db.prepare(
-    "UPDATE push_subscriptions SET failures = failures + 1, failing_since = COALESCE(failing_since, ?) WHERE device_id = ?",
-  ).run(at, deviceId);
+    "UPDATE push_subscriptions SET failures = failures + 1, failing_since = COALESCE(failing_since, ?) WHERE device_id = ? AND endpoint = ?",
+  ).run(at, deviceId, endpoint);
 }
 
 /** Subscriptions whose run of failures began at or before `before` (doctor: a day of failures). */

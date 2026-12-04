@@ -167,8 +167,15 @@ describe("push disabled", () => {
   });
   afterEach(() => api.close());
 
-  it("refuses subscribe and test with push_disabled", async () => {
+  it("refuses the key, subscribe and test with push_disabled", async () => {
     const phone = await pairedDevice(api, "Phone");
+    const key = await api.http({
+      method: "GET",
+      url: "/api/v1/push/key",
+      token: phone.token ?? "",
+    });
+    expect(key.status).toBe(409);
+    expect(ErrorEnvelope.parse(key.body).error.code).toBe("push_disabled");
     rejection(await subscribe(phone), 409, "push_disabled");
     rejection(
       await phone.command("push.test", { commandId: newCommandId() }),

@@ -50,8 +50,11 @@ export interface RecordedSend {
 export class FakeSend {
   readonly sent: RecordedSend[] = [];
   outcomes = new Map<string, SendOutcome>();
+  /** Runs while a send is in flight (before its answer returns). */
+  onSend: (() => void) | null = null;
   readonly send = async (target: PushTarget, payload: PushPayload): Promise<SendOutcome> => {
     this.sent.push({ endpoint: target.endpoint, payload });
+    this.onSend?.();
     return this.outcomes.get(target.endpoint) ?? { ok: true };
   };
 }

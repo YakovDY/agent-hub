@@ -10,6 +10,7 @@ import type { FastifyInstance } from "fastify";
 import { getDevice, toWireDevice } from "../store/devices.ts";
 import { deletePush, upsertPush } from "../store/push.ts";
 import { accepted, registerAsyncCommand, registerCommand, rejected } from "./commands.ts";
+import { ApiError } from "./errors.ts";
 import { endpointProblem, keysProblem } from "./push/endpoint.ts";
 import { requireToken } from "./request-auth.ts";
 import type { ApiContext } from "./server.ts";
@@ -24,9 +25,10 @@ export function registerPushRoutes(app: FastifyInstance, ctx: ApiContext): void 
     if (row) bus.publish(EventTypes.deviceUpdated, { device: toWireDevice(row, false) });
   };
 
-  app.get("/api/v1/push/key", { onRequest: requireToken(ctx.auth.tokens) }, async () => ({
-    vapidPublicKey: push.vapidPublicKey,
-  }));
+  app.get("/api/v1/push/key", { onRequest: requireToken(ctx.auth.tokens) }, async () => {
+    if (!push.enabled) throw new ApiError(409, ErrorCodes.pushDisabled, "Web Push is turned off.");
+    return { vapidPublicKey: push.vapidPublicKey };
+  });
 
   registerCommand(app, ctx, {
     name: CommandNames.pushSubscribe,

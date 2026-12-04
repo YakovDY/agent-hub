@@ -41,9 +41,10 @@ export type PushSend = (target: PushTarget, payload: PushPayload) => Promise<Sen
 export interface PushStore {
   list(): PushRow[];
   get(deviceId: string): PushRow | null;
-  ok(deviceId: string, at: number): void;
-  failed(deviceId: string, at: number): void;
-  remove(deviceId: string): void;
+  /** Each acts only on the row still holding `endpoint`; `remove` says whether it deleted one. */
+  ok(deviceId: string, endpoint: string, at: number): void;
+  failed(deviceId: string, endpoint: string, at: number): void;
+  remove(deviceId: string, endpoint: string): boolean;
 }
 
 export interface Timers {
@@ -96,13 +97,15 @@ export class PushSender {
   }
 
   /**
-   * Reads the open requests once at boot: one that opened before the restart window already had
+   * Reads the open requests once, after the boot reconcile (which settles requests answered
+   * while the core was down); `bootAt` is the time the core started, so a request opened during
+   * the reconcile still counts as recent. Reads the open requests once at boot: one that opened before the restart window already had
    * its push (or deliberately none), a younger one is scheduled again (same tag, so it replaces
    * the first).
    */
-  start(): void {
-    const { openRequests, now, restartWindowMs = RESTART_WINDOW_MS } = this.options;
-    const at = now();
+  start(bootAt: number = this.options.now()): void {
+    const { openRequests, restartWindowMs = RESTART_WINDOW_MS } = this.options;
+    const at = bootAt;
     for (const request of openRequests()) {
       this.known.add(request.id);
       if (at - request.openedAt <= restartWindowMs) this.schedule(request);
@@ -228,12 +231,11 @@ export class PushSender {
     if (this.stopped) return outcome;
     this.safe(() => {
       if (outcome.ok) {
-        store.ok(row.deviceId, now());
+        store.ok(row.deviceId, row.endpoint, now());
       } else if (outcome.status === 404 || outcome.status === 410) {
-        store.remove(row.deviceId);
-        this.options.onRemoved(row.deviceId);
+        if (store.remove(row.deviceId, row.endpoint)) this.options.onRemoved(row.deviceId);
       } else {
-        store.failed(row.deviceId, now());
+        store.failed(row.deviceId, row.endpoint, now());
       }
     });
     if (outcome.ok) {

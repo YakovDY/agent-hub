@@ -389,6 +389,8 @@ describe("notification click (criterion 5)", () => {
     expect(openPathOf({ type: "open", path: `/m/a/${ID}` })).toBe(`/m/a/${ID}`);
     expect(openPathOf({ type: "open", path: "/m/a/" })).toBeNull();
     expect(openPathOf({ type: "open", path: "/m/sessions" })).toBeNull();
+    expect(openPathOf({ type: "open", path: "/" })).toBe("/");
+    expect(openPathOf({ type: "open", path: "/m/" })).toBe("/m/");
     expect(openPathOf({ type: "open", path: "/settings" })).toBeNull();
     expect(openPathOf({ type: "open", path: "/attention" })).toBeNull();
     expect(openPathOf({ type: "other", path: attentionPath(ID) })).toBeNull();
