@@ -2,25 +2,25 @@
 
 Temporary note: where the run stands and how to resume. Delete this file once its items are picked up. The durable records stay in the ticket tree (`tickets.py status`), `docs/decisions.md` and `docs/backlog.md`.
 
-Last updated 2026-12-04 01:15. The run ended before its 09:00 deadline: every remaining item waits on the user. The overnight guard is stopped.
+Last updated 2026-12-04 12:27. No run in progress; 6.3 starts in the evening when the user says so.
 
 ## Where things are
 
 - Branch `epic-session-roster` holds everything merged; nothing is pushed.
-- Merged this run: FB-7 research, FB-8, 3.2, 3.3, 3.4, 4.3 (with FB-9), 4.4, 6.1a, 6.2, 6.5, FB-13, flaky-test fixes.
-- Full verification of the merged tip (2026-12-04 00:14): `npm test` 1678 pass, `npm run e2e` 34/34 (E01, E02, E04). Gated vitest e2e: 85 of 88 passed; the 3 failures were in `held-hook.e2e.test.ts`, which passes after its fix (the whole gated suite was not rerun).
-- The user's hub runs the build of 2026-12-03 22:59 (core restarted 23:41, schema 11). Database copy from before the restart: `~/.agent-hub/hub.db.before-0011-20261203-2341`.
+- Merged this run: FB-7 research, FB-8, 3.2, 3.3, 3.4, 3.6, 4.3 (with FB-9), 4.4, 6.1a, 6.2, 6.5, FB-13, flaky-test fixes.
+- Full verification of the merged tip (2026-12-04 12:27, same tree as the 3.6 branch): `npm test` 1695 pass, `npm run e2e` 45/45 (E01-E04), gated vitest e2e 88/88.
+- The user's hub runs the tip with 3.6 (core restarted 2026-12-04 12:30, schema 11). Database copy from before the restart: `~/.agent-hub/hub.db.before-0011-20261203-2341`.
 
 ## Stopped, waiting on the user
 
 | Item | State |
 |---|---|
 | E06 6.3 Phone alerts without session content | plan approved by the user on 2026-12-04, build postponed until the user starts it in the evening; branch `epic-remote-interfaces-and-mobile-app-s3`, worktree `.claude/worktrees/agent-ab99d3dcf1666ffa4`. 3.6 ended up with no migration, so renumber its 0013 to 0012; build it after 3.6 is merged |
-| E03 3.6 Waits are measured and the E03 gate passes | code built and reviewed, plan status `blocked`, not merged: the auto-mode permission check denied `npm run e2e` to the agent, so the new E03 gate has never run (item 1). Branch `epic-attention-and-approvals-s6` at `9625e7a`, worktree `.claude/worktrees/agent-a4578d9b1283a4228`. `npm test` 1695 pass |
+| E03 3.6 Waits are measured and the E03 gate passes | built and merged; only the manual acceptance is left (the user) |
 
 ## Waiting on the user
 
-1. 3.6: the user allowed the e2e runs on 2026-12-04; `AGENT_HUB_RECORD=1 npm run e2e` is running in its worktree. Then: fix what the first run shows, commit the `can-use-tool.json` fixture it writes, run the gated vitest e2e, set the plan to `built`, merge.
+1. 3.6 manual acceptance: the checklist in its plan (needs item 3 first).
 2. 6.3: approved on 2026-12-04, including that Google may see the hub's address. Do not build it until the user says so (planned for the evening). Record the approval in the plan and `docs/decisions.md` when building starts.
 3. `node packages/cli/dist/main.js install`: `doctor` reports 2 FAIL, the installed `PermissionRequest` hook still has the old 30 s timeout instead of 24 h.
 4. 4.4 manual acceptance: 8 items in its plan, including a one-hour run with `watchdogAutoAsk`.
