@@ -148,3 +148,33 @@
   font-weight: 700;
   box-shadow: inset 0 -3px 0 var(--attention);
 }
+
+/* A conversation fills the screen between the banner and the tab bar; only its list scrolls (FB-17). */
+.phone-fill {
+  height: 100dvh;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.phone-fill .phone-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: calc(56px + 8px + env(safe-area-inset-bottom));
+}
+
+.phone-fill .conversation-panel {
+  flex: 1;
+  min-height: 0;
+}
+
+.phone-fill .phone-conversation-head {
+  position: static;
+}
+
+.phone .outline-entry {
+  min-height: 44px;
+}
