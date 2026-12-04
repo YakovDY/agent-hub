@@ -2,6 +2,10 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-04 — Inactive projects send no notifications
+
+A project the user switches to "not active" (FB-18) is hidden but still recorded. Its requests send no notifications; the inactive tab shows how many are waiting, and they are answered in PhpStorm or the terminal.
+
 ## 2026-12-04 — Other kinds of agents connect through a provider plugin
 
 The core gets a provider interface, and Claude Code is moved behind it as the first provider (FB-15). Only the Claude provider is tested; whoever connects another agent tests their own plugin. Brief: `_bmad-output/initiative-agent-hub-mvp/brief-agent-providers.md`.
