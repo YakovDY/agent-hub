@@ -3,7 +3,7 @@ title: 'Agent providers 1/3: the interface, the provider field and configured pl
 type: feature
 ticket: 'FB-15'
 created: '2026-12-04'
-status: in-review
+status: built
 baseline_revision: '2e637afa3e22c6801660144591fe40243ae4648a'
 route: full
 route_source: auto
@@ -77,7 +77,7 @@ deferred:
 
 **Execution:**
 
-- [ ] `packages/contract/src/provider/v1.ts` (new), export `./provider` in `package.json` (a subpath instead of the brief's new package: the same result without another workspace):
+- [x] `packages/contract/src/provider/v1.ts` (new), export `./provider` in `package.json` (a subpath instead of the brief's new package: the same result without another workspace):
 
 ```ts
 /** The built-in provider. Its session ids carry no prefix. */
@@ -118,11 +118,11 @@ export interface AgentProvider {
 }
 ```
 
-- [ ] `packages/contract/src/v1/sessions.ts` -- `Session.provider: z.string().optional()` ("absent means `claude`"; optional, so existing fixtures stay valid; the core always sends it). Regenerate `schema/v1.json`.
-- [ ] `packages/core/migrations/0013-fb15-provider.sql` -- `ALTER TABLE sessions ADD COLUMN provider TEXT NOT NULL DEFAULT 'claude';` with the header comment of `0012`. Update the pinned version in `store/migrate.test.ts`, `store/retention.test.ts` and `test/boot.test.ts`.
-- [ ] `packages/core/src/store/sessions.ts` -- `SessionRecord.provider: string` (inserted, never updated on conflict, in `toWireSession`); `sleepProviderSessions(db, now)`: rows with `provider <> 'claude' AND live = 1` become `live 0`, `state asleep`, `activity_kind sleeping`, `current_tool` and `waiting_for` NULL, with `state_since`, `activity_since` and `updated_at` set to now. Add `provider: "claude"` to the `SessionRecord` literals in tests (`grep -rl "backgroundState: null" packages/core/src --include='*.test.ts'`).
-- [ ] `packages/core/src/domain/signals.ts` -- `ProviderSignal {kind: "provider", provider, report: ParsedReport, at}` and `ProviderOffSignal {kind: "providerOff", provider, at}` in `Signal`.
-- [ ] `packages/core/src/domain/roster.ts`:
+- [x] `packages/contract/src/v1/sessions.ts` -- `Session.provider: z.string().optional()` ("absent means `claude`"; optional, so existing fixtures stay valid; the core always sends it). Regenerate `schema/v1.json`.
+- [x] `packages/core/migrations/0013-fb15-provider.sql` -- `ALTER TABLE sessions ADD COLUMN provider TEXT NOT NULL DEFAULT 'claude';` with the header comment of `0012`. Update the pinned version in `store/migrate.test.ts`, `store/retention.test.ts` and `test/boot.test.ts`.
+- [x] `packages/core/src/store/sessions.ts` -- `SessionRecord.provider: string` (inserted, never updated on conflict, in `toWireSession`); `sleepProviderSessions(db, now)`: rows with `provider <> 'claude' AND live = 1` become `live 0`, `state asleep`, `activity_kind sleeping`, `current_tool` and `waiting_for` NULL, with `state_since`, `activity_since` and `updated_at` set to now. Add `provider: "claude"` to the `SessionRecord` literals in tests (`grep -rl "backgroundState: null" packages/core/src --include='*.test.ts'`).
+- [x] `packages/core/src/domain/signals.ts` -- `ProviderSignal {kind: "provider", provider, report: ParsedReport, at}` and `ProviderOffSignal {kind: "providerOff", provider, at}` in `Signal`.
+- [x] `packages/core/src/domain/roster.ts`:
   - `provider: CLAUDE_PROVIDER` in the three record literals.
   - `private *claudeEntries()` (entries whose record has that provider), used in the seven loops of the Code Map.
   - Ignore ids with `:`: first line of `applyHook` and `applyHost` returns `[]`, and `admitRows` skips the row. Claude ids never hold one, so no Claude signal can reach another provider's session.
@@ -130,9 +130,9 @@ export interface AgentProvider {
   - `applyProvider`: id = `${provider}:${report.sessionId}`. A new session needs `membership.admit` and gets `origin: "unknown"`, `holder: "none"`, `kind: null`. Every `session` report sets `live`, `pid`, `title`, clears `endReason`, calls `moveState`, then sets the activity: while `working`, `report.activity` or else `activityKindOf(state, tool).kind`; otherwise the derived one. `activitySince` and `lastActivityAt` move only when kind or tool changed. Coming back to life does not clear `removedAt`; R1 does it when the session works or waits.
   - `applyProviderOff`: every live session of the provider goes asleep like an `ended` report.
   - `wire`: for other providers `steer` is the exported `WATCH_ONLY` (`message`, `interrupt`, `continue`, `stop` false, `reason: "watch_only"`), not `steerOf`. Add the reason to the doc comment in `contract/src/v1/steer.ts`.
-- [ ] `packages/core/src/domain/conversation.ts` -- `locate`: a known session of another provider throws `TranscriptUnavailable`, before the id check.
-- [ ] `packages/core/src/config.ts` -- `providers: z.array(z.string().refine(isAbsolute, "must be an absolute path")).default([])`; no `~` expansion.
-- [ ] `packages/core/src/providers/plugin-worker.ts` (new; only `import type` from workspace packages, so it needs no export conditions):
+- [x] `packages/core/src/domain/conversation.ts` -- `locate`: a known session of another provider throws `TranscriptUnavailable`, before the id check.
+- [x] `packages/core/src/config.ts` -- `providers: z.array(z.string().refine(isAbsolute, "must be an absolute path")).default([])`; no `~` expansion.
+- [x] `packages/core/src/providers/plugin-worker.ts` (new; only `import type` from workspace packages, so it needs no export conditions):
 
 ```ts
 const port = parentPort;
@@ -148,12 +148,12 @@ await provider.start({ report: (report) => port.postMessage({ t: "report", repor
 port.postMessage({ t: "started" });
 ```
 
-- [ ] `packages/core/src/providers/plugins.ts` (new) -- `class ProviderPlugins` with `{paths, onReport(provider, parsed), onOff(provider), log, startMs = 10_000}`, `start()` (returns at once) and `stop()` (posts `"stop"`, terminates what is left after 1 s; no report or `onOff` afterwards). The worker file is `new URL(import.meta.url.endsWith(".ts") ? "./plugin-worker.ts" : "./plugin-worker.js", import.meta.url)`. Workers get `stdout: true, stderr: true`, and both streams are `resume()`d, so plugin output never reaches the core's logs. The start timer runs from creation to `started`. Validate `hello` (`ProviderId`, name of 1 to 64 characters) and parse every report with `ProviderReport.safeParse`. Reports before a valid `hello` are dropped. `index` in the log is the position in `providers`.
-- [ ] `packages/core/src/main.ts` -- `sleepProviderSessions` before `loadSessions`; `ProviderPlugins` started right after `core_ready`, feeding `applyAndCommit(sink, …)`; in `shutdown`, `await plugins.stop()` before the store closes.
-- [ ] `packages/core/src/providers/skeleton.ts` (new) -- a commented provider that reports from a `readSessions()` stub on a 5 s timer and reports sessions that vanished as `ended`. Type-checked by the core's `tsc`, not tested.
-- [ ] `docs/providers.md` (new, at most 60 lines, listed in `docs/index.md`) -- how to copy the skeleton, the two reports, the `providers` config, the switch-off reasons. Also: a plugin runs with the user's rights and can read everything the user can, so keep it outside client projects (an agent working there could change it), and send session content nowhere.
-- [ ] `docs/decisions.md` -- a dated FB-15 entry: worker threads, watch-only plugins, prefixed ids. Amend AD-3 in the architecture spine: ids of other providers carry the provider id as a prefix.
-- [ ] Tests: `src/domain/roster-provider.test.ts` (matrix rows 1 to 6 and restart), `src/providers/plugins.test.ts` (real workers on `.mjs` files in a temp dir: good, throws, endless loop, never resolves, late throw, taken id, bad report; short `startMs`), `src/config.test.ts`, the conversation 503 in `test/api/conversation.test.ts`, and `test/providers-e2e.test.ts` (below).
+- [x] `packages/core/src/providers/plugins.ts` (new) -- `class ProviderPlugins` with `{paths, onReport(provider, parsed), onOff(provider), log, startMs = 10_000}`, `start()` (returns at once) and `stop()` (posts `"stop"`, terminates what is left after 1 s; no report or `onOff` afterwards). The worker file is `new URL(import.meta.url.endsWith(".ts") ? "./plugin-worker.ts" : "./plugin-worker.js", import.meta.url)`. Workers get `stdout: true, stderr: true`, and both streams are `resume()`d, so plugin output never reaches the core's logs. The start timer runs from creation to `started`. Validate `hello` (`ProviderId`, name of 1 to 64 characters) and parse every report with `ProviderReport.safeParse`. Reports before a valid `hello` are dropped. `index` in the log is the position in `providers`.
+- [x] `packages/core/src/main.ts` -- `sleepProviderSessions` before `loadSessions`; `ProviderPlugins` started right after `core_ready`, feeding `applyAndCommit(sink, …)`; in `shutdown`, `await plugins.stop()` before the store closes.
+- [x] `packages/core/src/providers/skeleton.ts` (new) -- a commented provider that reports from a `readSessions()` stub on a 5 s timer and reports sessions that vanished as `ended`. Type-checked by the core's `tsc`, not tested.
+- [x] `docs/providers.md` (new, at most 60 lines, listed in `docs/index.md`) -- how to copy the skeleton, the two reports, the `providers` config, the switch-off reasons. Also: a plugin runs with the user's rights and can read everything the user can, so keep it outside client projects (an agent working there could change it), and send session content nowhere.
+- [x] `docs/decisions.md` -- a dated FB-15 entry: worker threads, watch-only plugins, prefixed ids. Amend AD-3 in the architecture spine: ids of other providers carry the provider id as a prefix.
+- [x] Tests: `src/domain/roster-provider.test.ts` (matrix rows 1 to 6 and restart), `src/providers/plugins.test.ts` (real workers on `.mjs` files in a temp dir: good, throws, endless loop, never resolves, late throw, taken id, bad report; short `startMs`), `src/config.test.ts`, the conversation 503 in `test/api/conversation.test.ts`, and `test/providers-e2e.test.ts` (below).
 
 **Acceptance Criteria:**
 - Given a core spawned with `providers` naming one good plugin, one whose `start` loops forever and one that throws, when it boots with a registered project, then `/api/meta` answers as fast as without plugins, the snapshot lists the good plugin's session under the project with `provider: "demo"`, and the log names the two others as off.
@@ -190,3 +190,13 @@ port.postMessage({ t: "started" });
 - `npm run build && npm run typecheck && npx biome check . && npm run contract:check` -- expected: green.
 - `npm test` -- expected: green.
 - `AGENT_HUB_E2E=1 npx vitest run e2e/src/roster.e2e.test.ts e2e/src/hooks.e2e.test.ts --no-file-parallelism` -- expected: green.
+
+## Auto Run Result
+
+Status: built
+
+**Change:** a plugin named in `config.json` reports sessions from a worker thread, and the hub shows them like any other, watch-only. Claude runs as before.
+
+**Review:** one pass on Opus, 9 findings, all patched (medium 4, low 5). Follow-up recommended: no.
+
+**Verification (2026-12-04):** build, typecheck, Biome, `contract:check` green; `npm test` 1811 pass; gated `roster` and `hooks` e2e green; the built core was run with two plugins on an isolated home. A racy assertion of the new e2e test was fixed (an error can overtake the plugin's hello, so a switched-off plugin may be logged without its id).

@@ -154,9 +154,8 @@ describe("provider plugins in a spawned core", { timeout: 60_000 }, () => {
         .join("");
     await until("both off in the log", 15_000, async () => {
       const log = readLog();
-      return log.includes('"provider":"thrower"') && log.includes('"reason":"start_timeout"')
-        ? true
-        : null;
+      // By position: an error may overtake the plugin's hello, and then its id is unknown.
+      return log.includes('"index":2') && log.includes('"reason":"start_timeout"') ? true : null;
     });
     const log = readLog();
     expect(log).toContain('"event":"provider_off"');
