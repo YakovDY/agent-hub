@@ -11,12 +11,12 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-5 | Readable session titles | E01 roster titles (AD-25 title precedence), E02 history | With FB-1 (one UI polish pass) |
 | FB-6 | Hide HTML comments in rendered Markdown | E02 renderer (AD-48), artifact Markdown view | With FB-4 |
 | FB-7 | A session answered in two places forks and PhpStorm stops showing it | E02 session host / plugin route (AD-37…AD-40); researched in `spikes/fb7-probe` | Manual PhpStorm check, then the story "Session host announces itself to Swttch" after the user approves |
-| FB-7 | A session answered in two places forks and PhpStorm stops showing it | E02 session host / plugin route (AD-37…AD-40), research first | Research spike now; build after the user reviews its result |
 | FB-8 | Missed state update: PhpStorm reply leaves the session `idle` in the hub | E01 roster (hooks H1–H17, poll) — a bug | Fix first, before the next stories merge |
 | FB-9 | Subagent status shown only for the selected session | E04 sidebar (story 4.1 web) | Done in E04 story 4.3 (pending acceptance) |
 | FB-10 | Menu-bar status icon (idea from pixel-office) | New desktop surface outside the PWA | After the MVP |
 | FB-11 | Author → reviewer pairing between sessions, diff only (idea from pixel-office) | New capability; never passes transcripts between sessions (AGENTS.md) | After the MVP |
 | FB-12 | Tool → character-state mapping for the meadow (idea from pixel-office) | E05 Meadow view | When E05 is planned |
+| FB-14 | Meadow requirements from the user | E05 Meadow view | When E05 is planned |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -56,3 +56,13 @@ E04 check: subagents appear under a session row, but their status shows only whi
 
 Reviewed `_bmad-output/pixel-office.zip` (Go TUI/menu-bar launcher; no licence, so ideas only, no code): a menu-bar icon with one tiny desk per agent showing its state (FB-10); an author → reviewer loop where a second session reads only the diff and answers `VERDICT: APPROVED|CHANGES_REQUESTED`, three rounds then the user decides (FB-11); a tool → activity mapping (Read/Grep → reading, Edit/Write → typing, Bash → running, else thinking; done/error) with a one-line bubble, for the meadow (FB-12).
 
+## FB-14 — Meadow requirements (2026-12-04)
+
+From the user, for E05 planning:
+
+- The whole hub UI (sidebar and meadow) opens in its own window, apart from the browser: an installed app, or an app shell around the web client.
+- It must cope with hundreds of agents (the hub once showed 500), not about 20.
+- Pixel style for the slimes and the field. Every status has an animation of at least 5 frames; perfect smoothness is not needed. Random extra animations per status may come later.
+- Statuses change several times a second while an agent works, so the meadow smooths them over time and animations do not flicker.
+
+Proposed, not decided (the E05 architecture decides): the installed PWA as the window, with a Tauri shell only if a menu-bar icon (FB-10) or always-on-top is wanted; PixiJS 8 (MIT; its `pixi.js/unsafe-eval` entry works without `unsafe-eval` in the page policy) with one grey sprite sheet tinted per project; each animation holds for about 2 s, except calling the user and ending, which show at once. Smoothing is presentation only: the sidebar keeps the exact status.
