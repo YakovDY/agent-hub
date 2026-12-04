@@ -3,8 +3,8 @@ title: 'Agent providers 2/3: Claude monitoring moves to providers/claude'
 type: refactor
 ticket: 'FB-15'
 created: '2026-12-04'
-status: ready-for-dev
-baseline_revision: ''
+status: in-progress
+baseline_revision: '75e13361b5ab5eb0b966d81c101871aa099f6d3b'
 route: full
 route_source: auto
 risk: high
