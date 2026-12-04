@@ -14,7 +14,10 @@ const UUID = "0b7c4f0e-5d1a-4c3b-9e2f-8a6d4c2b1e0f";
 const target = { port: 51234, token: TOKEN, sessionId: S1 };
 
 function fixture(name: string): string {
-  return readFileSync(new URL(`../../../fixtures/swttch-0.39.1/${name}`, import.meta.url), "utf8");
+  return readFileSync(
+    new URL(`../../../../fixtures/swttch-0.39.1/${name}`, import.meta.url),
+    "utf8",
+  );
 }
 
 function recorder(reply: () => Promise<Response>) {

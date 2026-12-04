@@ -268,7 +268,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
       return row ? { projectId: row.id, rootPath: row.rootPath } : null;
     },
     knownCwds: (projectId) => projectSessionCwds(db, projectId),
-    session: (sessionId) => roster.entry(sessionId)?.record,
+    session: (sessionId) => roster.store.entry(sessionId)?.record,
     historyMs: options.historyMs ?? 90 * 24 * 3_600_000,
     onHealth: (ok) =>
       applyAndCommit(sink, { kind: "historyHealth", ok, at: { wall: now(), mono: now() } }),
@@ -286,7 +286,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     listProjects(db).map((row) => ({ projectId: row.id, rootPath: row.rootPath }));
   const conversation = new ConversationService({
     reader: conversationReader,
-    session: (sessionId) => roster.entry(sessionId)?.record,
+    session: (sessionId) => roster.store.entry(sessionId)?.record,
     project: (projectId) => {
       const row = getProject(db, projectId);
       return row ? { projectId: row.id, rootPath: row.rootPath } : null;

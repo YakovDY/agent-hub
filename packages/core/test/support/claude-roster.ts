@@ -7,7 +7,8 @@ import { Roster, type RosterOptions } from "../../src/domain/roster.ts";
 import { ClaudeSessions, type ClaudeSessionsOptions } from "../../src/providers/claude/sessions.ts";
 import type { Signal } from "../../src/providers/claude/signals.ts";
 
-export type ClaudeRoster = Roster & ClaudeSessions;
+/** `store` is the plain `Roster`: its `entry` sees every provider, the proxy's only Claude's. */
+export type ClaudeRoster = Roster & ClaudeSessions & { readonly store: Roster };
 
 export function claudeRoster(
   options: RosterOptions & Omit<ClaudeSessionsOptions, "roster">,
@@ -19,6 +20,7 @@ export function claudeRoster(
   return new Proxy(roster, {
     get(_target, key) {
       if (key === "apply") return apply;
+      if (key === "store") return roster;
       const owner = key in claude ? claude : roster;
       const value = (owner as unknown as Record<string | symbol, unknown>)[key];
       return typeof value === "function" ? value.bind(owner) : value;
