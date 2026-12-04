@@ -12,8 +12,8 @@ import {
   Snapshot,
 } from "@agent-hub/contract";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { HistoryEntry } from "../../src/providers/claude/transcript/index.ts";
 import type { AgentRow } from "../../src/providers/claude/agents-poller/row.ts";
+import type { HistoryEntry } from "../../src/providers/claude/transcript/index.ts";
 import { createTestApi, pairedDevice, type TestApi } from "../support/api.ts";
 import { type DeviceClient, type HttpResult, newCommandId } from "../support/device-client.ts";
 import { createSandbox, type Sandbox } from "../support/sandbox.ts";

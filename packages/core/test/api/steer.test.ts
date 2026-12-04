@@ -17,8 +17,8 @@ import {
   Snapshot,
 } from "@agent-hub/contract";
 import { afterEach, describe, expect, it } from "vitest";
-import { Launcher } from "../../src/providers/claude/control/launcher.ts";
 import type { AgentRow } from "../../src/providers/claude/agents-poller/row.ts";
+import { Launcher } from "../../src/providers/claude/control/launcher.ts";
 import { getHost } from "../../src/store/hosts.ts";
 import { createTestApi, pairedDevice, type TestApi, type TestApiOptions } from "../support/api.ts";
 import { type DeviceClient, newCommandId } from "../support/device-client.ts";

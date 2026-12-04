@@ -4,16 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventTypes, type Meta } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
-import { ApprovalResponder } from "../../src/providers/claude/control/approval-responder.ts";
-import { Launcher, type LauncherOptions } from "../../src/providers/claude/control/launcher.ts";
-import { MessageSender } from "../../src/providers/claude/control/message-sender.ts";
-import { HostLinks } from "../../src/providers/claude/host-link/link.ts";
-import { ensureHostToken } from "../../src/providers/claude/host-link/token.ts";
-import { createSdkConversationReader } from "../../src/providers/claude/transcript/index.ts";
-import {
-  createSubagentFiles,
-  type SubagentFiles,
-} from "../../src/providers/claude/transcript/subagent-files.ts";
 import { AuthState } from "../../src/api/auth/state.ts";
 import type { WsTimings } from "../../src/api/events-socket.ts";
 import { endpointProblem } from "../../src/api/push/endpoint.ts";
@@ -21,12 +11,33 @@ import { PushSender } from "../../src/api/push/sender.ts";
 import { buildApi } from "../../src/api/server.ts";
 import type { PluginChannel } from "../../src/api/steer-commands.ts";
 import { ArtifactService } from "../../src/domain/artifacts.ts";
-import { AttentionDomain, type AttentionDomainOptions } from "../../src/providers/claude/attention/domain.ts";
 import type { Clock } from "../../src/domain/clock.ts";
 import { ConversationService } from "../../src/domain/conversation.ts";
 import { ConversationHub, type ConversationHubOptions } from "../../src/domain/conversation-hub.ts";
 import { ProjectHistory } from "../../src/domain/history.ts";
 import { Metrics } from "../../src/domain/metrics/index.ts";
+import { EventBus } from "../../src/events/bus.ts";
+import { createLogger, type Logger } from "../../src/log.ts";
+import {
+  AttentionDomain,
+  type AttentionDomainOptions,
+} from "../../src/providers/claude/attention/domain.ts";
+import { ApprovalResponder } from "../../src/providers/claude/control/approval-responder.ts";
+import { Launcher, type LauncherOptions } from "../../src/providers/claude/control/launcher.ts";
+import { MessageSender } from "../../src/providers/claude/control/message-sender.ts";
+import { HeldHooks } from "../../src/providers/claude/hook-ingress/held.ts";
+import { HostLinks } from "../../src/providers/claude/host-link/link.ts";
+import { ensureHostToken } from "../../src/providers/claude/host-link/token.ts";
+import type { Change } from "../../src/providers/claude/sessions.ts";
+import type { HookSignal, HostSignal, Signal } from "../../src/providers/claude/signals.ts";
+import { applyAndCommit, type RosterSink } from "../../src/providers/claude/sink.ts";
+import type { FetchFn } from "../../src/providers/claude/swttch/capabilities.ts";
+import { type RegistryFs, SwttchRegistry } from "../../src/providers/claude/swttch/registry.ts";
+import { createSdkConversationReader } from "../../src/providers/claude/transcript/index.ts";
+import {
+  createSubagentFiles,
+  type SubagentFiles,
+} from "../../src/providers/claude/transcript/subagent-files.ts";
 import {
   type AskOutcome,
   DEFAULT_WATCHDOG_CONFIG,
@@ -34,14 +45,6 @@ import {
   type WatchdogConfig,
   WatchdogDomain,
 } from "../../src/providers/claude/watchdog/domain.ts";
-import { EventBus } from "../../src/events/bus.ts";
-import { createLogger, type Logger } from "../../src/log.ts";
-import { HeldHooks } from "../../src/providers/claude/hook-ingress/held.ts";
-import type { Change } from "../../src/providers/claude/sessions.ts";
-import type { HookSignal, HostSignal, Signal } from "../../src/providers/claude/signals.ts";
-import { applyAndCommit, type RosterSink } from "../../src/providers/claude/sink.ts";
-import type { FetchFn } from "../../src/providers/claude/swttch/capabilities.ts";
-import { type RegistryFs, SwttchRegistry } from "../../src/providers/claude/swttch/registry.ts";
 import { type Db, openStore } from "../../src/store/db.ts";
 import { getDevice, toWireDevice } from "../../src/store/devices.ts";
 import { endHost } from "../../src/store/hosts.ts";

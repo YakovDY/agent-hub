@@ -25,11 +25,6 @@ import { type FSWatcher, watch as fsWatch } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, normalize, sep } from "node:path";
 import type { ConversationFrame, ConversationItem, SubscriptionFrame } from "@agent-hub/contract";
-import {
-  type ConversationReader,
-  flatItems,
-  type MappedMessage,
-} from "./transcript.ts";
 import type { Logger } from "../log.ts";
 import {
   type ConversationService,
@@ -37,6 +32,7 @@ import {
   SessionNotFound,
   TranscriptUnavailable,
 } from "./conversation.ts";
+import { type ConversationReader, flatItems, type MappedMessage } from "./transcript.ts";
 
 /** Defaults (arch-epic Config additions and AD-38). */
 export const CONVERSATION_DEFAULTS = {

@@ -13,16 +13,16 @@ import {
   type Session,
 } from "@agent-hub/contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApprovalResponder } from "../control/approval-responder.ts";
+import { AnswerLedger } from "../../../domain/metrics/answers.ts";
 import { EventBus } from "../../../events/bus.ts";
 import { createLogger } from "../../../log.ts";
+import { type Db, openStore } from "../../../store/db.ts";
+import { ApprovalResponder } from "../control/approval-responder.ts";
 import { HeldHooks } from "../hook-ingress/held.ts";
 import type { PermissionContent } from "../hook-ingress/ingress.ts";
 import type { HookEventName, HookMeta } from "../hook-ingress/meta.ts";
 import type { ClaudeEntry as RosterEntry } from "../sessions.ts";
 import type { HookSignal, PollSignal } from "../signals.ts";
-import { type Db, openStore } from "../../../store/db.ts";
-import { AnswerLedger } from "../../../domain/metrics/answers.ts";
 import { type AnswerOutcome, AttentionDomain } from "./domain.ts";
 
 const S = "s1";

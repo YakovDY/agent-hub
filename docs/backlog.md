@@ -17,7 +17,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-11 | Author → reviewer pairing between sessions, diff only (idea from pixel-office) | New capability; never passes transcripts between sessions (AGENTS.md) | After the MVP |
 | FB-12 | Tool → character-state mapping for the meadow (idea from pixel-office) | E05 Meadow view | When E05 is planned |
 | FB-14 | Meadow requirements from the user | E05 Meadow view | When E05 is planned |
-| FB-15 | Plugin interface for other kinds of agents, Claude moved behind it | Core: adapters and roster; brief in `_bmad-output/initiative-agent-hub-mvp/brief-agent-providers.md` | After 6.3 is merged |
+| FB-15 | Plugin interface for other kinds of agents, Claude moved behind it | Core: adapters and roster; brief in `_bmad-output/initiative-agent-hub-mvp/brief-agent-providers.md` | Built on branch `fb-15-agent-providers` (3 parts, 2026-12-04), awaiting the user's acceptance |
 | FB-16 | Removing a session from the hub closes its open conversation | E01/E02 web client (sidebar remove, conversation panel), small fix | Built on branch `fb-16-17-conversation-view` (2026-12-04), awaiting the user's acceptance |
 | FB-17 | Conversation: own scrolling, opens at the latest message, anchors, search | E02 conversation view (web), search also in the core | Built on branch `fb-16-17-conversation-view` (2026-12-04), awaiting the user's acceptance |
 | FB-18 | Inactive projects: a switch that moves a project out of the active list | E01 sidebar and project settings; also the meadow (E05) | Before E05, with the next sidebar story |

@@ -21,23 +21,18 @@ import { fileURLToPath } from "node:url";
 import { ErrorCodes, type PermissionMode } from "@agent-hub/contract";
 import { HOST_HELLO_TIMEOUT_MS, type HostSpec, hostSocketName } from "@agent-hub/contract/host";
 import { ulid } from "ulid";
-import {
-  type HostLink,
-  type HostLinks,
-  LinkError,
-  type LinkFrame,
-} from "../host-link/link.ts";
-import { probeHostSocket } from "../host-link/probe.ts";
 import { stampOf, systemClock } from "../../../domain/clock.ts";
 import { SessionNotFound } from "../../../domain/conversation.ts";
 import { isUnder } from "../../../domain/membership.ts";
 import type { AnswerLedger, PendingAnswer } from "../../../domain/metrics/answers.ts";
 import type { Logger } from "../../../log.ts";
-import type { ClaudeSessions } from "../sessions.ts";
-import type { HostSignal } from "../signals.ts";
 import type { Db } from "../../../store/db.ts";
 import { endHost, insertHost } from "../../../store/hosts.ts";
 import { getProject } from "../../../store/projects.ts";
+import { type HostLink, type HostLinks, LinkError, type LinkFrame } from "../host-link/link.ts";
+import { probeHostSocket } from "../host-link/probe.ts";
+import type { ClaudeSessions } from "../sessions.ts";
+import type { HostSignal } from "../signals.ts";
 
 /** macOS `sun_path` holds 104 bytes including the terminating NUL. */
 export const SOCKET_PATH_MAX_BYTES = 103;
@@ -55,7 +50,9 @@ export function defaultHostEntry(): string {
   const fromSource = import.meta.url.endsWith(".ts");
   return fileURLToPath(
     new URL(
-      fromSource ? "../../../session-host/src/main.ts" : "../../../session-host/dist/main.js",
+      fromSource
+        ? "../../../../../session-host/src/main.ts"
+        : "../../../../../session-host/dist/main.js",
       import.meta.url,
     ),
   );

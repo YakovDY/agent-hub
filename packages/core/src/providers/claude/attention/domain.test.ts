@@ -14,17 +14,17 @@ import {
 } from "@agent-hub/contract";
 import type { PermissionRequestFrame, ReadyFrame } from "@agent-hub/contract/host";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { EventBus } from "../../../events/bus.ts";
+import { createLogger } from "../../../log.ts";
+import { type Db, openStore } from "../../../store/db.ts";
 import type {
   ChannelOutcome,
   Responder,
   RoutedAnswer,
   RoutedRequest,
 } from "../control/approval-responder.ts";
-import { EventBus } from "../../../events/bus.ts";
-import { createLogger } from "../../../log.ts";
 import type { ClaudeEntry as RosterEntry } from "../sessions.ts";
 import type { HostSignal } from "../signals.ts";
-import { type Db, openStore } from "../../../store/db.ts";
 import { type AnswerOutcome, AttentionDomain, suggestionShapes } from "./domain.ts";
 
 const T = Date.parse("2026-12-01T10:00:00.000Z");

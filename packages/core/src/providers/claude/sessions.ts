@@ -27,7 +27,6 @@ import {
   toTime,
 } from "@agent-hub/contract";
 import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
-import { type HostView, type PluginRoute, steerOf } from "./control/message-router.ts";
 import { activityKindOf, deriveActivity } from "../../domain/activity.ts";
 import type { Membership } from "../../domain/membership.ts";
 import {
@@ -41,6 +40,7 @@ import {
 import type { Logger } from "../../log.ts";
 import type { SessionRecord } from "../../store/sessions.ts";
 import type { AgentRow } from "./agents-poller/row.ts";
+import { type HostView, type PluginRoute, steerOf } from "./control/message-router.ts";
 import type { HookEventName } from "./hook-ingress/meta.ts";
 import type {
   HistoryHealthSignal,
