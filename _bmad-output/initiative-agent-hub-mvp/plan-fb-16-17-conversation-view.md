@@ -3,7 +3,7 @@ title: 'Conversation view: own scrolling, latest first, anchors, search; closes 
 type: feature
 ticket: ''
 created: '2026-12-04'
-status: in-review
+status: built
 baseline_revision: 'b3092d873be823f8a58fa97050bbffae76d80c69'
 route: full
 route_source: auto
@@ -70,14 +70,14 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `packages/contract/src/v1/steer.ts` + exports, `schema/v1.json` -- `ConversationOutline {sessionId, entries: [{itemId, kind: user_text|assistant_text, at, text}], more}`.
-- [ ] `packages/core/src/domain/conversation.ts`, `api/conversation-routes.ts` -- `GET /api/v1/sessions/:sessionId/conversation/outline?q=`: without `q` the user's messages in order (latest 1000, `text` = first line, at most 160 characters); with `q` the matches, `text` = a snippet of at most 160 characters around the first hit. Same errors as the page route.
-- [ ] `packages/web/src/api/conversation.ts`, `state/conversation.ts` -- `fetchOutline`; `loadUntil(itemId)` loads 500-item pages until the item is held, no page is left, or the run is stale.
-- [ ] `packages/web/src/components/ConversationScroll.tsx` (new) + a pure helper module -- the scroll area: starts at the end, follows, "New messages ↓", keeps the position when older items are put on top (do not rely on the browser's scroll anchoring: Safari has none), scrolls to an item.
-- [ ] `packages/web/src/components/ConversationNav.tsx` (new) -- "My messages" list (read when opened), previous/next message buttons, and the search field with its results; picking one jumps.
-- [ ] `packages/web/src/pages/ConversationPage.tsx`, `phone/PhoneConversation.tsx`, `App.tsx`, `styles.css`, `phone/phone.css` -- a full-height layout: the sidebar and the conversation each scroll on their own, the header and the composer stay visible, a tall pinned request scrolls inside its own area, and "Shared files" moves into a collapsed block above the messages. At 720 px or less only the conversation shows; "Close" returns to the sidebar.
-- [ ] The same two pages -- close when the session is removed (FB-16), with the decision in a pure function.
-- [ ] Tests beside each module, `packages/core/test/api` for the route; `docs/backlog.md` marks FB-16 and FB-17 as built; `docs/decisions.md` records the new route.
+- [x] `packages/contract/src/v1/steer.ts` + exports, `schema/v1.json` -- `ConversationOutline {sessionId, entries: [{itemId, kind: user_text|assistant_text, at, text}], more}`.
+- [x] `packages/core/src/domain/conversation.ts`, `api/conversation-routes.ts` -- `GET /api/v1/sessions/:sessionId/conversation/outline?q=`: without `q` the user's messages in order (latest 1000, `text` = first line, at most 160 characters); with `q` the matches, `text` = a snippet of at most 160 characters around the first hit. Same errors as the page route.
+- [x] `packages/web/src/api/conversation.ts`, `state/conversation.ts` -- `fetchOutline`; `loadUntil(itemId)` loads 500-item pages until the item is held, no page is left, or the run is stale.
+- [x] `packages/web/src/components/ConversationScroll.tsx` (new) + a pure helper module -- the scroll area: starts at the end, follows, "New messages ↓", keeps the position when older items are put on top (do not rely on the browser's scroll anchoring: Safari has none), scrolls to an item.
+- [x] `packages/web/src/components/ConversationNav.tsx` (new) -- "My messages" list (read when opened), previous/next message buttons, and the search field with its results; picking one jumps.
+- [x] `packages/web/src/pages/ConversationPage.tsx`, `phone/PhoneConversation.tsx`, `App.tsx`, `styles.css`, `phone/phone.css` -- a full-height layout: the sidebar and the conversation each scroll on their own, the header and the composer stay visible, a tall pinned request scrolls inside its own area, and "Shared files" moves into a collapsed block above the messages. At 720 px or less only the conversation shows; "Close" returns to the sidebar.
+- [x] The same two pages -- close when the session is removed (FB-16), with the decision in a pure function.
+- [x] Tests beside each module, `packages/core/test/api` for the route; `docs/backlog.md` marks FB-16 and FB-17 as built; `docs/decisions.md` records the new route.
 
 **Acceptance Criteria:**
 - Given the hub open on a conversation longer than the window, when it opens, then the page itself does not scroll, the last message and the composer are visible, and the sidebar scrolls separately. Check this in headless Chrome at 1280×800 and 390×844 and keep no harness file in the repo.
@@ -115,3 +115,15 @@ deferred: []
 - `npm run build && npm run typecheck && npx biome check . && npm run contract:check` -- expected: green.
 - `npm test` -- expected: green.
 - `AGENT_HUB_E2E=1 npx vitest run e2e/src/conversation.e2e.test.ts e2e/src/history.e2e.test.ts --no-file-parallelism` -- expected: green.
+
+## Auto Run Result
+
+Status: built
+
+**Change:** the conversation has its own scroll area that opens at the latest message, navigation between the user's messages, and a search over the whole transcript (new read-only route `GET …/conversation/outline`); it closes when its session is removed.
+
+**Review:** one pass on Opus, 14 findings: 13 patched (medium 8, low 5), 1 low rejected (see the log). Follow-up recommended: no (no high finding).
+
+**Verification (2026-12-04):** build, typecheck, Biome, `contract:check` green; `npm test` 1790 pass; gated `conversation` and `history` e2e green; layout checked in headless Chrome at 1280×800 and 390×844.
+
+**Residual risks:** closing on removal and "New messages ↓" were not driven in a browser (their decisions are unit-tested); each search reads the whole transcript.
