@@ -7,7 +7,7 @@
  * still-open tool: MCP servers started before the tool, the CLI's housekeeping, a parent's or a
  * sibling's tools and processes that outlive their tool credit nobody.
  */
-import type { PsRow } from "../../providers/claude/process-probe.ts";
+import type { PsRow } from "../process-probe.ts";
 
 /** A tool call of any agent of a watched session (the main agent has `agentId` null). */
 export interface ToolRecord {

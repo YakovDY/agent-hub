@@ -5,8 +5,8 @@
  * per row of the plan's I/O matrix; the requirement number is in the test name.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { type AskHarness, createAskHarness } from "../../../test/support/ask-harness.ts";
-import { insertWatchdogEvent, loadEpisodes } from "../../store/watchdog-events.ts";
+import { type AskHarness, createAskHarness } from "../../../../test/support/ask-harness.ts";
+import { insertWatchdogEvent, loadEpisodes } from "../../../store/watchdog-events.ts";
 import type { AskOutcome } from "./domain.ts";
 import { type AskInput, askDecision, askText } from "./model.ts";
 
@@ -341,7 +341,7 @@ describe("watchdog status ask", () => {
     await silentAgent({ send: s.send, config: { autoAsk: true } }, 15_000);
     expect(h.one("a1").state).toBe("silent");
     const stopped = await h.client.command("sessions.stop", {
-      commandId: (await import("../../../test/support/device-client.ts")).newCommandId(),
+      commandId: (await import("../../../../test/support/device-client.ts")).newCommandId(),
       sessionId: h.sessionId,
     });
     expect(stopped.status).toBe(200);

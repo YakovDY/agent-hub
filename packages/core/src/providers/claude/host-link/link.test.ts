@@ -7,8 +7,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createLogger } from "../../log.ts";
-import type { HostSignal } from "../../providers/claude/signals.ts";
+import { createLogger } from "../../../log.ts";
+import type { HostSignal } from "../signals.ts";
 import { HostLinks } from "./link.ts";
 
 const SESSION = "0b5f6c2e-1111-4111-8111-111111111111";

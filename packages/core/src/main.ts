@@ -16,19 +16,19 @@ import { HOST_PROTOCOL_VERSION } from "@agent-hub/contract/host";
 import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
 import type { FastifyInstance } from "fastify";
 import { ulid } from "ulid";
-import { ApprovalResponder } from "./actuators/approval-responder.ts";
-import { Launcher } from "./actuators/launcher.ts";
-import { MessageSender } from "./actuators/message-sender.ts";
-import { HostLinks } from "./adapters/host-link/link.ts";
-import { ensureHostToken } from "./adapters/host-link/token.ts";
-import { HostWatcher } from "./adapters/host-link/watch.ts";
+import { ApprovalResponder } from "./providers/claude/control/approval-responder.ts";
+import { Launcher } from "./providers/claude/control/launcher.ts";
+import { MessageSender } from "./providers/claude/control/message-sender.ts";
+import { HostLinks } from "./providers/claude/host-link/link.ts";
+import { ensureHostToken } from "./providers/claude/host-link/token.ts";
+import { HostWatcher } from "./providers/claude/host-link/watch.ts";
 import {
   createSdkConversationReader,
   createSdkTranscriptReader,
   createSubagentFiles,
   sessionKeys,
   UnrecognizedCensus,
-} from "./adapters/transcript/index.ts";
+} from "./providers/claude/transcript/index.ts";
 import { buildAdmin } from "./api/admin.ts";
 import { type AuthState, createAuthState } from "./api/auth/state.ts";
 import { buildCensus } from "./api/census.ts";
@@ -39,7 +39,7 @@ import { buildApi } from "./api/server.ts";
 import { type Config, ConfigError, loadConfig } from "./config.ts";
 import { readCoreInfo } from "./core-info.ts";
 import { ArtifactService } from "./domain/artifacts.ts";
-import { AttentionDomain } from "./domain/attention/domain.ts";
+import { AttentionDomain } from "./providers/claude/attention/domain.ts";
 import { stampOf, systemClock } from "./domain/clock.ts";
 import { ConversationService, SessionNotFound } from "./domain/conversation.ts";
 import { ConversationHub } from "./domain/conversation-hub.ts";
@@ -47,7 +47,7 @@ import { ProjectHistory } from "./domain/history.ts";
 import { FLUSH_INTERVAL_MS, Metrics } from "./domain/metrics/index.ts";
 import { Roster } from "./domain/roster.ts";
 import { commitChanges } from "./domain/roster-sink.ts";
-import { subagentKey, WatchdogDomain } from "./domain/watchdog/domain.ts";
+import { subagentKey, WatchdogDomain } from "./providers/claude/watchdog/domain.ts";
 import { EventBus } from "./events/bus.ts";
 import { ExitCode } from "./exit-codes.ts";
 import { CORE_PROCESS_TITLE, checkLock, type LockInfo, removeLock, writeLock } from "./lock.ts";

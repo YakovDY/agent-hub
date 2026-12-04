@@ -1,7 +1,7 @@
 import { SessionHistoryItem } from "@agent-hub/contract";
 import { beforeEach, describe, expect, it } from "vitest";
 import { FakeTranscriptReader, loadListSessionsFixture } from "../../test/support/transcript.ts";
-import { type HistoryEntry, toHistoryEntry } from "../adapters/transcript/index.ts";
+import { type HistoryEntry, toHistoryEntry } from "../providers/claude/transcript/index.ts";
 import { createLogger } from "../log.ts";
 import type { SessionRecord } from "../store/sessions.ts";
 import {

@@ -7,7 +7,7 @@
  * command's channel or rejection. Pure: no I/O.
  */
 import { ErrorCodes, type SteerCapabilities } from "@agent-hub/contract";
-import type { SessionRecord } from "../store/sessions.ts";
+import type { SessionRecord } from "../../../store/sessions.ts";
 
 /** What the roster knows about a session's host (memory only). */
 export interface HostView {

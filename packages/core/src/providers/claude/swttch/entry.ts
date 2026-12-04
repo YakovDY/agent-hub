@@ -2,7 +2,7 @@
  * One Swttch 0.39.1 registry entry: `<registryDir>/<pid>.json`, written by the plugin for each
  * CLI it spawns (`pid`, `sessionId`, `workingDir`, `startedAt`, `owner {pid, argv1}`,
  * `control {port, token}`). Unknown keys are ignored. The parsed value holds the control token:
- * it stays inside `adapters/swttch` and is never logged, stored or put in a signal (AD-18).
+ * it stays inside `providers/claude/swttch` and is never logged, stored or put in a signal (AD-18).
  */
 import { z } from "zod";
 

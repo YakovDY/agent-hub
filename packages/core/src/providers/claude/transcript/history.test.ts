@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loadListSessionsFixture } from "../../../test/support/transcript.ts";
+import { loadListSessionsFixture } from "../../../../test/support/transcript.ts";
 import {
   createSdkTranscriptReader,
   HISTORY_TITLE_MAX,

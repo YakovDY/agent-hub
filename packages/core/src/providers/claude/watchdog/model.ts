@@ -10,7 +10,7 @@ import type {
   SubagentShape,
   SubagentState,
 } from "@agent-hub/contract";
-import type { SubagentMeta } from "../../adapters/transcript/subagent-files.ts";
+import type { SubagentMeta } from "../transcript/subagent-files.ts";
 
 /** A `SubagentStart` takes the oldest pending `Agent` call at most this old (AD-61). */
 export const LINK_WINDOW_MS = 2_000;

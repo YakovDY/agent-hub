@@ -17,8 +17,8 @@ import type {
   SubagentFiles,
   SubagentMeta,
   SubagentRef,
-} from "../../src/adapters/transcript/subagent-files.ts";
-import type { AskOutcome, WatchdogConfig } from "../../src/domain/watchdog/domain.ts";
+} from "../../src/providers/claude/transcript/subagent-files.ts";
+import type { AskOutcome, WatchdogConfig } from "../../src/providers/claude/watchdog/domain.ts";
 import type { HookEventName } from "../../src/providers/claude/hook-ingress/meta.ts";
 import type { HookSignal } from "../../src/providers/claude/signals.ts";
 import { loadSessionEvents } from "../../src/store/watchdog-events.ts";

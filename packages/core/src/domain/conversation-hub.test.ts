@@ -20,7 +20,7 @@ import {
   FakeConversationSdk,
   userMessage,
 } from "../../test/support/transcript.ts";
-import { createSdkConversationReader } from "../adapters/transcript/index.ts";
+import { createSdkConversationReader } from "../providers/claude/transcript/index.ts";
 import { type LocatedSession, SessionNotFound } from "./conversation.ts";
 import {
   ConversationHub,

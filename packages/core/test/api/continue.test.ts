@@ -18,7 +18,7 @@ import {
   Snapshot,
 } from "@agent-hub/contract";
 import { afterEach, describe, expect, it } from "vitest";
-import type { HistoryEntry } from "../../src/adapters/transcript/index.ts";
+import type { HistoryEntry } from "../../src/providers/claude/transcript/index.ts";
 import type { HookEventName, HookMeta } from "../../src/providers/claude/hook-ingress/meta.ts";
 import { getHost } from "../../src/store/hosts.ts";
 import { createTestApi, pairedDevice, type TestApi, type TestApiOptions } from "../support/api.ts";

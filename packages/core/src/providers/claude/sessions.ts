@@ -27,7 +27,7 @@ import {
   toTime,
 } from "@agent-hub/contract";
 import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
-import { type HostView, type PluginRoute, steerOf } from "../../actuators/message-router.ts";
+import { type HostView, type PluginRoute, steerOf } from "./control/message-router.ts";
 import { activityKindOf, deriveActivity } from "../../domain/activity.ts";
 import type { Membership } from "../../domain/membership.ts";
 import {

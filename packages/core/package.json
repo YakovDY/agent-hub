@@ -11,9 +11,9 @@
       "default": "./dist/main.js"
     },
     "./conversation-mapper": {
-      "development": "./src/adapters/transcript/conversation.ts",
-      "types": "./dist/adapters/transcript/conversation.d.ts",
-      "default": "./dist/adapters/transcript/conversation.js"
+      "development": "./src/providers/claude/transcript/conversation.ts",
+      "types": "./dist/providers/claude/transcript/conversation.d.ts",
+      "default": "./dist/providers/claude/transcript/conversation.js"
     }
   },
   "agentHub": {

@@ -9,8 +9,8 @@ import {
   type AskHarness,
   createAskHarness,
   NoFiles,
-} from "../../../test/support/ask-harness.ts";
-import { loadEpisodes } from "../../store/watchdog-events.ts";
+} from "../../../../test/support/ask-harness.ts";
+import { loadEpisodes } from "../../../store/watchdog-events.ts";
 import { DEFAULT_WATCHDOG_CONFIG, WatchdogDomain } from "./domain.ts";
 
 describe("watchdog false alarms (story 4.4)", () => {

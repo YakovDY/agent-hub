@@ -5,7 +5,7 @@
  */
 import type { SteerCapabilities } from "@agent-hub/contract";
 import { describe, expect, it } from "vitest";
-import type { SessionRecord } from "../store/sessions.ts";
+import type { SessionRecord } from "../../../store/sessions.ts";
 import { type HostView, type PluginRoute, route, steerOf } from "./message-router.ts";
 
 type Input = Pick<SessionRecord, "live" | "holder" | "origin" | "state">;

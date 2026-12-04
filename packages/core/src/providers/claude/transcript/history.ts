@@ -1,5 +1,5 @@
 /**
- * The history part of `adapters/transcript` (AD-7, AD-26): Claude Code's session list for one
+ * The history part of `providers/claude/transcript` (AD-7, AD-26): Claude Code's session list for one
  * directory, read in-process through the Agent SDK's `listSessions` (no CLI spawn). It is the
  * only place the hub calls the SDK for history, and it always passes `dir`, so it never reads
  * other projects' session metadata.
@@ -10,7 +10,7 @@
  * history never loads it.
  */
 import { isAbsolute } from "node:path";
-import type { HistoryEntry, TranscriptReader } from "../../domain/transcript.ts";
+import type { HistoryEntry, TranscriptReader } from "../../../domain/transcript.ts";
 
 export type { HistoryEntry, TranscriptReader };
 

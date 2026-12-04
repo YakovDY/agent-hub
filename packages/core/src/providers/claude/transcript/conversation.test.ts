@@ -10,7 +10,7 @@ import {
   type ConversationItemKind,
 } from "@agent-hub/contract";
 import { describe, expect, it } from "vitest";
-import { FakeConversationSdk, loadConversationFixture } from "../../../test/support/transcript.ts";
+import { FakeConversationSdk, loadConversationFixture } from "../../../../test/support/transcript.ts";
 import {
   createSdkConversationReader,
   cutUtf8,
