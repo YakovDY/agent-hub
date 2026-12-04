@@ -29,6 +29,10 @@ Last updated 2026-12-04 12:27. No run in progress; 6.3 starts in the evening whe
 7. 3.6: manual check of `answer_tool` against a real PhpStorm session with `pluginAnswerFallback` on (off by default, D1 b).
 8. 6.4: needs the Tailscale install; the on-phone checks of 6.2 are part of it.
 
+## Order for the evening of 2026-12-04 (the user's)
+
+1. 6.3 (approved). 2. Meadow slimes: first shape variants for the user to choose from, once 6.3 is done (FB-14). 3. Overnight: the provider interface (FB-15).
+
 ## Known open technical items
 
 - `WatchdogDomain` in-memory maps are never pruned (deferred from 4.1).
