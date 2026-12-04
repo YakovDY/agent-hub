@@ -85,26 +85,34 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
         <h2>{title}</h2>
         {rosterSession && <InterruptButton steer={rosterSession.steer} onInterrupt={interrupt} />}
       </header>
-      <ConversationView store={store} state={state} sessionId={sessionId} agentId={null} />
-      {controls.warning !== null && <SessionWarning warning={controls.warning} />}
-      <PinnedRequests
+      <ConversationView
+        store={store}
+        state={state}
         sessionId={sessionId}
-        attention={attention}
-        renderRequest={(id) => <LiveRequest attentionId={id} live={live} />}
+        agentId={null}
+        compact
+        navExtra={<DesktopLink sessionId={sessionId} />}
       />
-      {controls.composer !== null && (
-        <SteerControls
-          session={controls.composer}
-          showInterrupt={false}
-          onSend={(text) => authSession.authed((token) => sendMessage(token, sessionId, text))}
-          onInterrupt={interrupt}
-          onStop={() => authSession.authed((token) => stopSession(token, sessionId))}
-          onContinue={(text) =>
-            authSession.authed((token) => continueSession(token, { sessionId, text }))
-          }
+      <div className="panel-foot">
+        {controls.warning !== null && <SessionWarning warning={controls.warning} />}
+        <PinnedRequests
+          sessionId={sessionId}
+          attention={attention}
+          renderRequest={(id) => <LiveRequest attentionId={id} live={live} />}
         />
-      )}
-      <DesktopLink sessionId={sessionId} />
+        {controls.composer !== null && (
+          <SteerControls
+            session={controls.composer}
+            showInterrupt={false}
+            onSend={(text) => authSession.authed((token) => sendMessage(token, sessionId, text))}
+            onInterrupt={interrupt}
+            onStop={() => authSession.authed((token) => stopSession(token, sessionId))}
+            onContinue={(text) =>
+              authSession.authed((token) => continueSession(token, { sessionId, text }))
+            }
+          />
+        )}
+      </div>
     </section>
   );
 }

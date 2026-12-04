@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  anchorPositions,
   classifyChange,
   isNearEnd,
   itemScrollTop,
@@ -38,20 +39,49 @@ describe("conversation scroll decisions", () => {
     expect(itemScrollTop(100, 100, 0)).toBe(0);
   });
 
-  it("picks the previous and next user message relative to the viewport", () => {
+  it("places entries that are not held as older or newer", () => {
+    const outline = ["u1", "u2", "u3", "u4"].map((itemId, i) => ({
+      itemId,
+      at: `2026-01-0${i + 1}T00:00:00Z`,
+    }));
+    const held = new Map([["u2", 100]]);
+    const positions = anchorPositions(outline, held, "2026-01-02T12:00:00Z");
+    expect(positions.get("u1")).toBe(Number.NEGATIVE_INFINITY);
+    expect(positions.get("u2")).toBe(100);
+    expect(positions.get("u3")).toBe(Number.POSITIVE_INFINITY);
+    // No entry held: the time against the newest held item decides.
+    const none = anchorPositions(outline, new Map(), "2026-01-02T12:00:00Z");
+    expect([none.get("u2"), none.get("u3")]).toEqual([
+      Number.NEGATIVE_INFINITY,
+      Number.POSITIVE_INFINITY,
+    ]);
+  });
+
+  it("picks the previous and next user message relative to the view or the last jump", () => {
     const outline = ["u1", "u2", "u3", "u4"];
-    // u1 is not held (older than everything loaded).
-    const tops = new Map([
+    const pos = new Map([
+      ["u1", Number.NEGATIVE_INFINITY],
       ["u2", 100],
       ["u3", 500],
       ["u4", 900],
     ]);
-    expect(neighbourAnchor(outline, tops, 500, "previous")).toBe("u2");
-    expect(neighbourAnchor(outline, tops, 500, "next")).toBe("u4");
-    expect(neighbourAnchor(outline, tops, 0, "previous")).toBe("u1");
-    expect(neighbourAnchor(outline, tops, 950, "next")).toBeNull();
-    expect(neighbourAnchor([], tops, 0, "previous")).toBeNull();
-    expect(neighbourAnchor(["u2"], tops, 100, "previous")).toBeNull();
+    const view = (scrollTop: number) => ({ scrollTop, height: 300 });
+    expect(neighbourAnchor(outline, pos, view(500), "previous")).toBe("u2");
+    expect(neighbourAnchor(outline, pos, view(500), "next")).toBe("u4");
+    expect(neighbourAnchor(outline, pos, view(0), "previous")).toBe("u2");
+    expect(neighbourAnchor(outline, pos, view(950), "next")).toBeNull();
+    expect(neighbourAnchor([], pos, view(0), "previous")).toBeNull();
+    // Right after opening at the end: the last message in the last viewport comes first.
+    expect(neighbourAnchor(outline, pos, view(700), "previous")).toBe("u4");
+    // The view is clamped at the bottom after a jump to u4: move from u4, not from the offset.
+    expect(neighbourAnchor(outline, pos, view(850), "next", "u4")).toBeNull();
+    expect(neighbourAnchor(outline, pos, view(850), "previous", "u4")).toBe("u3");
+    // A jumped-to anchor out of view is forgotten.
+    expect(neighbourAnchor(outline, pos, view(0), "next", "u4")).toBe("u2");
+    // A newer entry that is not held is reachable with Next.
+    const withNewer = new Map(pos).set("u4", Number.POSITIVE_INFINITY);
+    expect(neighbourAnchor(outline, withNewer, view(450), "next")).toBe("u3");
+    expect(neighbourAnchor(outline, withNewer, view(500), "next")).toBe("u4");
   });
 
   it("searches only from 2 to 200 characters after trimming", () => {

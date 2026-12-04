@@ -144,10 +144,27 @@ export function pageItems(
 }
 
 /**
- * Text Claude Code injects as a user message (`<task-notification>`, `<system-reminder>`,
- * `<command-…>`, `<local-command-…>`, hook output and the like): not typed by the user.
+ * Text Claude Code injects as a user message, not typed by the user: its own tags (task
+ * notifications, system reminders, slash-command and local-command echoes, shell echoes, hook
+ * output, agent messages) and the summary that opens a compacted session.
  */
-const INJECTED_TEXT = /^<(?:[a-z][a-z0-9_]*(?:-[a-z0-9_]+)+|ide_[a-z_]+)[\s>/]/;
+const INJECTED_TAGS = [
+  "task-notification",
+  "system-reminder",
+  "command-name",
+  "command-message",
+  "command-args",
+  "local-command-stdout",
+  "local-command-stderr",
+  "local-command-caveat",
+  "bash-input",
+  "bash-stdout",
+  "bash-stderr",
+  "user-prompt-submit-hook",
+  "agent-message",
+];
+const INJECTED_TEXT = new RegExp(`^<(?:${INJECTED_TAGS.join("|")})[\\s>/]`);
+const COMPACTION_SUMMARY = "This session is being continued from a previous conversation";
 
 /** True for what the user typed or the agent said to the user, in the main transcript. */
 export function isOutlineItem(item: ConversationItem): boolean {
@@ -155,7 +172,9 @@ export function isOutlineItem(item: ConversationItem): boolean {
   if (item.kind === "assistant_text") return typeof item.text === "string";
   if (item.kind !== "user_text" || typeof item.text !== "string") return false;
   if (item.origin === "agent") return false;
-  return !INJECTED_TEXT.test(item.text.trimStart());
+  const text = item.text.trimStart();
+  if (text === "[image]" || text === "[document]") return false;
+  return !INJECTED_TEXT.test(text) && !text.startsWith(COMPACTION_SUMMARY);
 }
 
 function clip(text: string): string {
@@ -171,16 +190,25 @@ function firstLine(text: string): string {
   return clip(line.trim());
 }
 
-/** A snippet of the text around the first hit of `needle` (lowercase), whitespace collapsed. */
+/**
+ * A snippet of at most 160 characters (ellipses included, cut at code points) around the first
+ * hit of `needle` (lowercase), whitespace collapsed.
+ */
 function snippet(text: string, needle: string): string {
-  const max = CONVERSATION_OUTLINE_LIMITS.textChars;
   const flat = text.replace(/\s+/g, " ").trim();
-  const hit = Math.max(0, flat.toLowerCase().indexOf(needle.replace(/\s+/g, " ")));
-  const length = Math.min(needle.length, max);
-  let start = Math.max(0, hit - Math.floor((max - length) / 2));
-  const end = Math.min(flat.length, start + max);
-  start = Math.max(0, end - max);
-  return `${start > 0 ? "…" : ""}${flat.slice(start, end)}${end < flat.length ? "…" : ""}`;
+  const chars = Array.from(flat);
+  if (chars.length <= CONVERSATION_OUTLINE_LIMITS.textChars) return flat;
+  const window = CONVERSATION_OUTLINE_LIMITS.textChars - 2;
+  const at = flat.toLowerCase().indexOf(needle.replace(/\s+/g, " "));
+  const hit = at < 0 ? 0 : Array.from(flat.slice(0, at)).length;
+  const length = Math.min(Array.from(needle).length, window);
+  let start = Math.max(0, hit - Math.floor((window - length) / 2));
+  let end = start + window;
+  if (end > chars.length) {
+    end = chars.length;
+    start = Math.max(0, end - window);
+  }
+  return `${start > 0 ? "…" : ""}${chars.slice(start, end).join("")}${end < chars.length ? "…" : ""}`;
 }
 
 /**

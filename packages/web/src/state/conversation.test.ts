@@ -327,6 +327,88 @@ describe("conversation store", () => {
     store.stop();
   });
 
+  it("loadUntil and loadEarlier wait for a reload in flight, then read from its cursor", async () => {
+    let answer: (value: ConversationPage) => void = () => {};
+    const reloaded = new Promise<ConversationPage>((resolve) => {
+      answer = resolve;
+    });
+    const befores: Array<string | null> = [];
+    const pages: Array<ConversationPage | Promise<ConversationPage>> = [
+      page(range(7, 9), { olderCursor: "old" }),
+      reloaded,
+      page(range(1, 6)),
+      page(range(1, 2)),
+    ];
+    const store = new ConversationStore({
+      sessionId: SESSION,
+      loadPage: async (before) => {
+        befores.push(before);
+        return pages.shift() as ConversationPage;
+      },
+    });
+    store.start();
+    await flush();
+    void store.reload();
+    const jump = store.loadUntil("m1:0");
+    await flush();
+    // Nothing earlier is read while the reload is in flight.
+    expect(befores).toEqual([null, null]);
+    answer(page(range(8, 10), { olderCursor: "fresh" }));
+    expect(await jump).toBe("held");
+    expect(befores).toEqual([null, null, "fresh"]);
+    expect(ids(store)[0]).toBe("m1:0");
+    store.stop();
+  });
+
+  it("a reload that lands while an earlier page is in flight drops that page", async () => {
+    let answer: (value: ConversationPage) => void = () => {};
+    const slow = new Promise<ConversationPage>((resolve) => {
+      answer = resolve;
+    });
+    const pages: Array<ConversationPage | Promise<ConversationPage>> = [
+      page(range(7, 9), { olderCursor: "old" }),
+      slow,
+      page(range(8, 10), { olderCursor: "fresh" }),
+    ];
+    const store = new ConversationStore({
+      sessionId: SESSION,
+      loadPage: async () => pages.shift() as ConversationPage,
+    });
+    store.start();
+    await flush();
+    const jump = store.loadUntil("m1:0");
+    await flush();
+    await store.reload();
+    answer(page(range(1, 6)));
+    expect(await jump).toBe("stale");
+    expect(ids(store)).toEqual(["m8:0", "m9:0", "m10:0"]);
+    expect(store.getState()).toMatchObject({ olderCursor: "fresh", loadingEarlier: false });
+    store.stop();
+  });
+
+  it("a failed reload clears the loading-earlier flag", async () => {
+    let fail = false;
+    const store = new ConversationStore({
+      sessionId: SESSION,
+      loadPage: async (before) => {
+        if (fail || before !== null) {
+          await new Promise((r) => setTimeout(r, 5));
+          if (fail) throw new Error("boom");
+        }
+        return page(range(5, 6), { olderCursor: "c1" });
+      },
+      describeError: () => "failed",
+    });
+    store.start();
+    await flush();
+    const earlier = store.loadEarlier();
+    fail = true;
+    await store.reload();
+    await earlier;
+    expect(store.getState()).toMatchObject({ loadingEarlier: false, error: "failed" });
+    store.stop();
+  });
+
   it("dedupes by itemId", () => {
     expect(appendNew(range(1, 2), [item(2), item(3), item(3)]).map((i) => i.itemId)).toEqual([
       "m1:0",

@@ -25,7 +25,7 @@ export interface ConversationScrollHandle {
   scrollToItem(itemId: string): boolean;
   scrollToEnd(): void;
   /** Content offsets of the user messages in the DOM, and the current `scrollTop`. */
-  userPositions(): { tops: Map<string, number>; scrollTop: number } | null;
+  userPositions(): { tops: Map<string, number>; scrollTop: number; height: number } | null;
 }
 
 const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
@@ -42,6 +42,7 @@ export const ConversationScroll = forwardRef<
   { items: ReadonlyArray<{ itemId: string }>; children: ReactNode }
 >(function ConversationScroll({ items, children }, ref) {
   const area = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
   const previous = useRef<ItemsSignature | null>(null);
   /** Taken during render, before the DOM changes: where the reader was. */
@@ -65,6 +66,7 @@ export const ConversationScroll = forwardRef<
       setUnseen(false);
     } else if (change === "prepend" && before.current) {
       el.scrollTop = keepPosition(before.current, el.scrollHeight);
+      atEnd.current = isNearEnd(el);
     } else if (change === "append") {
       if (atEnd.current) el.scrollTop = el.scrollHeight;
       else setUnseen(true);
@@ -76,6 +78,20 @@ export const ConversationScroll = forwardRef<
     return () => {
       for (const timer of timers) clearTimeout(timer);
     };
+  }, []);
+
+  // A request card or the composer appearing, a block opening or the window resizing changes
+  // the area's size or its content's without changing `items`: stay at the end if the reader was.
+  useEffect(() => {
+    const el = area.current;
+    const inner = content.current;
+    if (!el || !inner || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (atEnd.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(el);
+    observer.observe(inner);
+    return () => observer.disconnect();
   }, []);
 
   const toEnd = useCallback(() => {
@@ -118,7 +134,7 @@ export const ConversationScroll = forwardRef<
         for (const node of el.querySelectorAll<HTMLElement>('[data-kind="user_text"]')) {
           if (node.dataset.itemId) tops.set(node.dataset.itemId, node.offsetTop);
         }
-        return { tops, scrollTop: el.scrollTop };
+        return { tops, scrollTop: el.scrollTop, height: el.clientHeight };
       },
     }),
     [toEnd],
@@ -135,7 +151,7 @@ export const ConversationScroll = forwardRef<
           if (near) setUnseen(false);
         }}
       >
-        {children}
+        <div ref={content}>{children}</div>
       </div>
       {unseen && (
         <button type="button" className="new-messages" onClick={toEnd}>

@@ -66,28 +66,72 @@ export function itemScrollTop(
   return Math.max(0, Math.round(itemTop - containerTop + scrollTop - margin));
 }
 
+/** Where an outline entry is: a content offset (held), or `-Infinity` (older) / `Infinity` (newer). */
+export type AnchorPositions = ReadonlyMap<string, number>;
+
 /**
- * The previous or next user message of the outline, relative to the viewport. `tops` holds the
- * content offsets of the user messages currently in the DOM; an outline entry not held is older
- * than every held one and so counts as above the viewport. Null when there is none.
+ * Positions of the outline entries (oldest first). A held entry has its content offset from
+ * `tops`; one that is not held is older than the held items, or newer than them (a refused or
+ * lagging stream). Outline order decides when any entry is held; otherwise the entry's `at`
+ * against the newest held item's.
+ */
+export function anchorPositions(
+  outline: ReadonlyArray<{ itemId: string; at: string | null }>,
+  tops: ReadonlyMap<string, number>,
+  headAt: string | null,
+): AnchorPositions {
+  let lastHeld = -1;
+  outline.forEach((entry, i) => {
+    if (tops.has(entry.itemId)) lastHeld = i;
+  });
+  const positions = new Map<string, number>();
+  outline.forEach((entry, i) => {
+    const top = tops.get(entry.itemId);
+    if (top !== undefined) {
+      positions.set(entry.itemId, top);
+    } else if (lastHeld >= 0) {
+      positions.set(
+        entry.itemId,
+        i > lastHeld ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY,
+      );
+    } else {
+      const newer = entry.at !== null && headAt !== null && entry.at > headAt;
+      positions.set(entry.itemId, newer ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY);
+    }
+  });
+  return positions;
+}
+
+/**
+ * The previous or next user message. While the anchor last jumped to is still in view, move
+ * from it (the view may be clamped at the bottom, so its offset says nothing). Otherwise
+ * "previous" is the last message at or above the bottom of the view that is not already at its
+ * top, and "next" the first one below the top. Null when there is none.
  */
 export function neighbourAnchor(
   outline: readonly string[],
-  tops: ReadonlyMap<string, number>,
-  scrollTop: number,
+  positions: AnchorPositions,
+  view: { scrollTop: number; height: number },
   direction: "previous" | "next",
+  current: string | null = null,
   slack = 16,
 ): string | null {
+  const { scrollTop, height } = view;
+  const at = current === null ? -1 : outline.indexOf(current);
+  const where = current === null ? undefined : positions.get(current);
+  if (at >= 0 && where !== undefined && where >= scrollTop - slack && where < scrollTop + height) {
+    return outline[direction === "previous" ? at - 1 : at + 1] ?? null;
+  }
   if (direction === "previous") {
     for (let i = outline.length - 1; i >= 0; i -= 1) {
       const id = outline[i] as string;
-      const top = tops.get(id);
-      if (top === undefined || top < scrollTop - slack) return id;
+      const top = positions.get(id) ?? Number.NEGATIVE_INFINITY;
+      if (top <= scrollTop + height && !(Math.abs(top - scrollTop) <= slack)) return id;
     }
     return null;
   }
   for (const id of outline) {
-    const top = tops.get(id);
+    const top = positions.get(id);
     if (top !== undefined && top > scrollTop + slack) return id;
   }
   return null;

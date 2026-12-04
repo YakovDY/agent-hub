@@ -539,11 +539,12 @@ a.session-title {
   margin: 0.25rem 0;
 }
 
-/* The one area that scrolls: opens at the end (FB-17). */
-.conversation-panel > .conversation-scroll-wrap,
-.conversation-panel > .panel-scroll {
+/* The one area that scrolls: opens at the end (FB-17). It keeps about a third of the panel;
+   whatever sits around it shrinks and scrolls on its own before it can squeeze it. */
+.conversation-scroll-wrap,
+.panel-scroll {
   flex: 1 1 0;
-  min-height: 0;
+  min-height: 35%;
 }
 
 .conversation-scroll-wrap {
@@ -564,6 +565,25 @@ a.session-title {
   overflow-y: auto;
 }
 
+/* Warning, requests and composer: a shared maximum, the composer stays at its bottom edge. */
+.panel-foot,
+.shared-files,
+.conversation-nav {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.panel-foot {
+  max-height: 40%;
+  /* The composer (sticky at its bottom edge) always stays reachable. */
+  min-height: 96px;
+}
+
+.panel-foot:empty {
+  display: none;
+}
+
 .new-messages {
   position: absolute;
   bottom: 8px;
@@ -580,12 +600,7 @@ a.session-title {
 
 .shared-files {
   max-height: 30vh;
-  overflow-y: auto;
   margin: 4px 0;
-}
-
-.shared-files .artifacts-panel h3 {
-  display: none;
 }
 
 .conversation-nav {
@@ -617,7 +632,7 @@ a.session-title {
 }
 
 .outline-panel {
-  max-height: 40vh;
+  max-height: 30vh;
   overflow-y: auto;
   margin-top: 6px;
   border: 1px solid color-mix(in srgb, var(--muted) 40%, transparent);
@@ -897,6 +912,10 @@ select {
   margin: 12px 0 4px;
 }
 
+.shared-files .artifacts-panel h3 {
+  display: none;
+}
+
 .artifact-list {
   list-style: none;
   padding: 0;
@@ -955,9 +974,6 @@ select {
 }
 .pinned-requests {
   margin: 12px 0;
-  /* A tall request scrolls inside its own area, leaving the composer on screen. */
-  max-height: 40vh;
-  overflow-y: auto;
 }
 
 /* E04 story 4: the Conversation | Watchdog tabs, the log rows and the weekly watchdog block. */
