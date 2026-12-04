@@ -6,7 +6,7 @@ import {
   type Snapshot,
 } from "@agent-hub/contract";
 import { describe, expect, it, vi } from "vitest";
-import swSource from "../../public/sw.js?raw";
+import swSource from "../../public/sw-push.js?raw";
 import { attentionPath } from "../router.ts";
 import { RosterStore } from "../state/roster.ts";
 import { tick } from "../testing/fake-socket.ts";
@@ -159,6 +159,17 @@ describe("desktop notifications (E03 AD-57)", () => {
     ]);
     const text = JSON.stringify(b.shown);
     for (const secret of ["Bash", "toolu_1", "11111111"]) expect(text).not.toContain(secret);
+  });
+
+  it("shows nothing while the core reports push on for this device, and follows it back off (E06)", async () => {
+    const b = fakeBrowser();
+    let covered = true;
+    const notifier = new DesktopNotifier({ ...b.deps, pushCovered: () => covered });
+    await notifier.handle(opened(summary(ID)));
+    expect(b.shown).toEqual([]);
+    covered = false; // the core dropped the subscription: in-page alerts work again
+    await notifier.handle(opened(summary(ID2)));
+    expect(b.shown.map((n) => n.options.tag)).toEqual([ID2]);
   });
 
   it("names the kind (question, other kinds as request) and an unknown project", async () => {
@@ -375,6 +386,9 @@ describe("Dock badge and title (criterion 6)", () => {
 describe("notification click (criterion 5)", () => {
   it("accepts only open messages for /attention/:id", () => {
     expect(openPathOf({ type: "open", path: attentionPath(ID) })).toBe(attentionPath(ID));
+    expect(openPathOf({ type: "open", path: `/m/a/${ID}` })).toBe(`/m/a/${ID}`);
+    expect(openPathOf({ type: "open", path: "/m/a/" })).toBeNull();
+    expect(openPathOf({ type: "open", path: "/m/sessions" })).toBeNull();
     expect(openPathOf({ type: "open", path: "/settings" })).toBeNull();
     expect(openPathOf({ type: "open", path: "/attention" })).toBeNull();
     expect(openPathOf({ type: "other", path: attentionPath(ID) })).toBeNull();
@@ -382,7 +396,7 @@ describe("notification click (criterion 5)", () => {
     expect(openPathOf("open")).toBeNull();
   });
 
-  /** Runs `public/sw.js` against a fake worker scope; returns its `notificationclick` handler. */
+  /** Runs `public/sw-push.js` against a fake worker scope; returns its `notificationclick` handler. */
   function serviceWorker(windows: Array<{ url: string }>) {
     const handlers = new Map<string, (event: unknown) => void>();
     const posted: Array<{ client: string; message: unknown }> = [];

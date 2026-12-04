@@ -1733,6 +1733,13 @@
                 "remote",
                 "phone"
               ]
+            },
+            "push": {
+              "type": "string",
+              "enum": [
+                "on",
+                "off"
+              ]
             }
           },
           "required": [
@@ -2790,6 +2797,13 @@
             "remote",
             "phone"
           ]
+        },
+        "push": {
+          "type": "string",
+          "enum": [
+            "on",
+            "off"
+          ]
         }
       },
       "required": [
@@ -2858,6 +2872,13 @@
                 "remote",
                 "phone"
               ]
+            },
+            "push": {
+              "type": "string",
+              "enum": [
+                "on",
+                "off"
+              ]
             }
           },
           "required": [
@@ -2882,6 +2903,82 @@
       },
       "required": [
         "deviceId"
+      ]
+    },
+    "DeviceUpdatedData": {
+      "type": "object",
+      "properties": {
+        "device": {
+          "type": "object",
+          "properties": {
+            "deviceId": {
+              "type": "string",
+              "pattern": "^dev_[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "name": {
+              "type": "string"
+            },
+            "createdAt": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+            },
+            "lastSeenAt": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "current": {
+              "type": "boolean"
+            },
+            "origin": {
+              "type": "string",
+              "enum": [
+                "local",
+                "remote"
+              ]
+            },
+            "formFactor": {
+              "type": "string",
+              "enum": [
+                "desktop",
+                "phone"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "desk",
+                "remote",
+                "phone"
+              ]
+            },
+            "push": {
+              "type": "string",
+              "enum": [
+                "on",
+                "off"
+              ]
+            }
+          },
+          "required": [
+            "deviceId",
+            "name",
+            "createdAt",
+            "lastSeenAt",
+            "current"
+          ]
+        }
+      },
+      "required": [
+        "device"
       ]
     },
     "DevicesCreatePairingCode": {
@@ -3003,6 +3100,13 @@
                   "desk",
                   "remote",
                   "phone"
+                ]
+              },
+              "push": {
+                "type": "string",
+                "enum": [
+                  "on",
+                  "off"
                 ]
               }
             },
@@ -3487,6 +3591,13 @@
                 "desk",
                 "remote",
                 "phone"
+              ]
+            },
+            "push": {
+              "type": "string",
+              "enum": [
+                "on",
+                "off"
               ]
             }
           },
@@ -4014,6 +4125,202 @@
         "crv",
         "x",
         "y"
+      ]
+    },
+    "PushKey": {
+      "type": "object",
+      "properties": {
+        "vapidPublicKey": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "vapidPublicKey"
+      ]
+    },
+    "PushPayload": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "t": {
+          "type": "string",
+          "enum": [
+            "attention",
+            "test"
+          ]
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "v",
+        "t",
+        "id"
+      ]
+    },
+    "PushSubscribe": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string",
+          "pattern": "^cmd_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "subscription": {
+          "type": "object",
+          "properties": {
+            "endpoint": {
+              "type": "string"
+            },
+            "keys": {
+              "type": "object",
+              "properties": {
+                "p256dh": {
+                  "type": "string"
+                },
+                "auth": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "p256dh",
+                "auth"
+              ]
+            }
+          },
+          "required": [
+            "endpoint",
+            "keys"
+          ]
+        }
+      },
+      "required": [
+        "commandId",
+        "subscription"
+      ]
+    },
+    "PushSubscribeAccepted": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "const": "accepted"
+        },
+        "result": {
+          "type": "object",
+          "properties": {}
+        }
+      },
+      "required": [
+        "commandId",
+        "status",
+        "result"
+      ]
+    },
+    "PushSubscriptionIn": {
+      "type": "object",
+      "properties": {
+        "endpoint": {
+          "type": "string"
+        },
+        "keys": {
+          "type": "object",
+          "properties": {
+            "p256dh": {
+              "type": "string"
+            },
+            "auth": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "p256dh",
+            "auth"
+          ]
+        }
+      },
+      "required": [
+        "endpoint",
+        "keys"
+      ]
+    },
+    "PushTest": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string",
+          "pattern": "^cmd_[0-9A-HJKMNP-TV-Z]{26}$"
+        }
+      },
+      "required": [
+        "commandId"
+      ]
+    },
+    "PushTestAccepted": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "const": "accepted"
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "delivered": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "delivered"
+          ]
+        }
+      },
+      "required": [
+        "commandId",
+        "status",
+        "result"
+      ]
+    },
+    "PushUnsubscribe": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string",
+          "pattern": "^cmd_[0-9A-HJKMNP-TV-Z]{26}$"
+        }
+      },
+      "required": [
+        "commandId"
+      ]
+    },
+    "PushUnsubscribeAccepted": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "const": "accepted"
+        },
+        "result": {
+          "type": "object",
+          "properties": {}
+        }
+      },
+      "required": [
+        "commandId",
+        "status",
+        "result"
       ]
     },
     "ResolvedBy": {

@@ -11,6 +11,7 @@ import { z } from "zod";
 import type { Logger } from "../log.ts";
 import type { Db } from "../store/db.ts";
 import { countRows } from "../store/devices.ts";
+import { countFailingSince, countPush } from "../store/push.ts";
 import type { AuthState } from "./auth/state.ts";
 import { ApiError, installErrorHandling } from "./errors.ts";
 
@@ -29,6 +30,23 @@ export interface AdminContext {
   onClockJump?: (ms: number) => void;
   /** `GET /admin/v1/census` for doctor (AD-35); the route is 404 without it. Names only. */
   census?: () => Promise<AdminCensus>;
+  /** `health.push` (E06 story 3): the clock for "failing for a day"; omitted means push is off. */
+  push?: { enabled: boolean; now: () => number };
+}
+
+/** A subscription that has failed for this long makes doctor warn (AD-74). */
+export const PUSH_FAILING_MS = 24 * 3_600_000;
+
+function pushHealth(db: Db, push: { enabled: boolean; now: () => number }) {
+  try {
+    return {
+      enabled: push.enabled,
+      subscriptions: countPush(db),
+      failingForDay: countFailingSince(db, push.now() - PUSH_FAILING_MS),
+    };
+  } catch {
+    return { enabled: push.enabled, subscriptions: 0, failingForDay: 0 };
+  }
 }
 
 /** `POST /admin/v1/debug/clock-jump` body: a jump of 1 ms up to one day. */
@@ -85,7 +103,10 @@ export function buildAdmin(ctx: AdminContext): FastifyInstance {
       startedAt: ctx.startedAt,
       ports: { api: ctx.apiPort(), hook: ctx.hookPort() },
       counts: counts(ctx.db, ctx.auth),
-      health: { store: storeHealth(ctx.db) },
+      health: {
+        store: storeHealth(ctx.db),
+        ...(ctx.push ? { push: pushHealth(ctx.db, ctx.push) } : {}),
+      },
     };
   });
 

@@ -3,7 +3,7 @@ import { CommandId } from "./common.ts";
 import { PairingCode } from "./devices.ts";
 import { ErrorBody } from "./errors.ts";
 import { Project, ProjectName } from "./projects.ts";
-import { FormFactor, PairingTarget } from "./remote.ts";
+import { FormFactor, PairingTarget, PushSubscriptionIn } from "./remote.ts";
 import { Session } from "./sessions.ts";
 import { MESSAGE_TEXT_MAX, PermissionMode, SendResult } from "./steer.ts";
 
@@ -34,6 +34,9 @@ export type CommandRejected = z.infer<typeof CommandRejected>;
 export const CommandNames = {
   devicesCreatePairingCode: "devices.createPairingCode",
   devicesRevoke: "devices.revoke",
+  pushSubscribe: "push.subscribe",
+  pushUnsubscribe: "push.unsubscribe",
+  pushTest: "push.test",
   projectsRegister: "projects.register",
   projectsUpdate: "projects.update",
   projectsRemove: "projects.remove",
@@ -68,6 +71,26 @@ export const DevicesRevoke = CommandBase.extend({
 export type DevicesRevoke = z.infer<typeof DevicesRevoke>;
 export const DevicesRevokeAccepted = CommandAccepted(z.object({}));
 export type DevicesRevokeAccepted = z.infer<typeof DevicesRevokeAccepted>;
+
+/** `push.subscribe`: stores this device's subscription, replacing any previous one (AD-75). */
+export const PushSubscribe = CommandBase.extend({
+  subscription: PushSubscriptionIn,
+});
+export type PushSubscribe = z.infer<typeof PushSubscribe>;
+export const PushSubscribeAccepted = CommandAccepted(z.object({}));
+export type PushSubscribeAccepted = z.infer<typeof PushSubscribeAccepted>;
+
+/** `push.unsubscribe`: deletes this device's subscription. */
+export const PushUnsubscribe = CommandBase;
+export type PushUnsubscribe = z.infer<typeof PushUnsubscribe>;
+export const PushUnsubscribeAccepted = CommandAccepted(z.object({}));
+export type PushUnsubscribeAccepted = z.infer<typeof PushUnsubscribeAccepted>;
+
+/** `push.test`: one `t: test` push to the calling device; one attempt, no retry. */
+export const PushTest = CommandBase;
+export type PushTest = z.infer<typeof PushTest>;
+export const PushTestAccepted = CommandAccepted(z.object({ delivered: z.boolean() }));
+export type PushTestAccepted = z.infer<typeof PushTestAccepted>;
 
 /**
  * `projects.register`. `path` is absolute or `~`-prefixed (any other shape is 400

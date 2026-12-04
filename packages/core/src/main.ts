@@ -11,7 +11,7 @@
  */
 import { chmodSync, lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { type Meta, toTime } from "@agent-hub/contract";
+import { EventTypes, type Meta, toTime } from "@agent-hub/contract";
 import { HOST_PROTOCOL_VERSION } from "@agent-hub/contract/host";
 import type { FastifyInstance } from "fastify";
 import { ulid } from "ulid";
@@ -39,6 +39,9 @@ import {
 import { buildAdmin } from "./api/admin.ts";
 import { type AuthState, createAuthState } from "./api/auth/state.ts";
 import { buildCensus } from "./api/census.ts";
+import { endpointProblem } from "./api/push/endpoint.ts";
+import { PushSender, realTimers, webPushSend } from "./api/push/sender.ts";
+import { ensureVapid } from "./api/push/vapid.ts";
 import { buildApi } from "./api/server.ts";
 import { type Config, ConfigError, loadConfig } from "./config.ts";
 import { readCoreInfo } from "./core-info.ts";
@@ -59,10 +62,18 @@ import { createLogger, type Logger } from "./log.ts";
 import { Reconciler } from "./reconcile.ts";
 import { type HomePaths, homePaths, readSettings, SettingsError } from "./settings.ts";
 import { type Db, getMeta, openStore, StoreTooNewError, setMeta } from "./store/db.ts";
-import { getDevice } from "./store/devices.ts";
+import { getDevice, toWireDevice } from "./store/devices.ts";
 import { endHost, openHosts } from "./store/hosts.ts";
 import { MigrationError } from "./store/migrate.ts";
 import { getProject, listProjects } from "./store/projects.ts";
+import {
+  deleteAllPush,
+  deletePush,
+  getPush,
+  listPush,
+  recordPushFailure,
+  recordPushOk,
+} from "./store/push.ts";
 import { RETENTION_INTERVAL_MS, runRetention } from "./store/retention.ts";
 import { loadSessions, projectSessionCwds } from "./store/sessions.ts";
 import { WakeDetector } from "./wake.ts";
@@ -106,6 +117,7 @@ interface Running {
   conversationHub: ConversationHub;
   links: HostLinks;
   hostWatcher: HostWatcher;
+  pushSender: PushSender;
 }
 
 function errorCode(error: unknown): string {
@@ -465,6 +477,65 @@ async function boot(): Promise<Running> {
   } catch (error) {
     log.error("attention_boot_failed", { code: errorCode(error) });
   }
+  // Web Push (E06 story 3, AD-74, AD-75). A new or unreadable key pair, or `pushEnabled: false`,
+  // drops every subscription (devices with alerts on subscribe again when next opened). The
+  // sender reads ids and opening times of open requests only, never their summaries.
+  let vapidPublicKey = "";
+  let pushEnabled = config.pushEnabled;
+  let vapidKeys: ReturnType<typeof ensureVapid>["keys"] | null = null;
+  if (pushEnabled) {
+    try {
+      const vapid = ensureVapid(paths.vapid);
+      vapidKeys = vapid.keys;
+      vapidPublicKey = vapid.keys.publicKey;
+      if (vapid.created) {
+        const dropped = deleteAllPush(db).length;
+        log.info("vapid_created", { subscriptionsDropped: dropped });
+      }
+    } catch (error) {
+      log.error("vapid_failed", { code: errorCode(error) });
+      pushEnabled = false;
+    }
+  }
+  if (!pushEnabled) {
+    try {
+      const dropped = deleteAllPush(db).length;
+      if (dropped > 0) log.info("push_subscriptions_dropped", { count: dropped });
+    } catch (error) {
+      log.error("push_drop_failed", { code: errorCode(error) });
+    }
+  }
+  const pushSender = new PushSender({
+    openRequests: () =>
+      pushEnabled
+        ? attention.openSummaries().map((summary) => ({
+            id: summary.id,
+            openedAt: Date.parse(summary.openedAt),
+          }))
+        : [],
+    store: {
+      list: () => listPush(db),
+      get: (deviceId) => getPush(db, deviceId),
+      ok: (deviceId, at) => recordPushOk(db, deviceId, at),
+      failed: (deviceId, at) => recordPushFailure(db, deviceId, at),
+      remove: (deviceId) => void deletePush(db, deviceId),
+    },
+    send: vapidKeys
+      ? webPushSend(vapidKeys, config.pushTtlSec)
+      : async () => ({ ok: false, status: null, code: "no_keys" }),
+    endpointOk: (endpoint) => endpointProblem(endpoint, config.pushEndpointHosts) === null,
+    onRemoved: (deviceId) => {
+      const row = getDevice(db, deviceId);
+      if (row) bus.publish(EventTypes.deviceUpdated, { device: toWireDevice(row, false) });
+    },
+    timers: realTimers,
+    now: Date.now,
+    delayMs: config.pushDelayMs,
+    log,
+  });
+  pushSender.watch(bus);
+  pushSender.start();
+
   // Host frames reach the attention domain through the sink's `afterApply`.
   const hostSignal = (signal: HostSignal) => {
     applyAndCommit(sink, signal);
@@ -478,6 +549,7 @@ async function boot(): Promise<Running> {
     hostToken = ensureHostToken(paths.hostToken);
   } catch (error) {
     log.error("host_token_failed", { code: errorCode(error) });
+    pushSender.stop();
     await closeIngress(hookIngress);
     db.close();
     removeLock(paths.lock, lock);
@@ -589,6 +661,7 @@ async function boot(): Promise<Running> {
     log,
   });
   const stopSources = () => {
+    pushSender.stop();
     wake.stop();
     watchdog.stop();
     reconciler.stop();
@@ -703,6 +776,12 @@ async function boot(): Promise<Running> {
       attention,
       watchdog,
       artifacts,
+      push: {
+        enabled: pushEnabled,
+        vapidPublicKey,
+        endpointHosts: config.pushEndpointHosts,
+        sender: pushSender,
+      },
     });
   } catch (error) {
     log.error("api_bind_failed", { port: config.apiPort, code: errorCode(error) });
@@ -722,6 +801,7 @@ async function boot(): Promise<Running> {
     pid: process.pid,
     startedAt: lock.startedAt,
     dev: settings.dev,
+    push: { enabled: pushEnabled, now: Date.now },
     onClockJump: (ms) => wake.injectJump(ms),
     census: () =>
       buildCensus({
@@ -805,6 +885,7 @@ async function boot(): Promise<Running> {
     conversationHub: hub,
     links,
     hostWatcher,
+    pushSender,
   };
   running.retentionTimer.unref();
   running.sweepTimer.unref();
@@ -863,6 +944,7 @@ async function shutdown(running: Running, signal: string): Promise<never> {
   // keep running (AD-39).
   running.hostWatcher.stop();
   running.links.closeAll();
+  running.pushSender.stop();
   // Every held hook gets 204 before any listener closes, so no shim lingers (AD-52).
   running.attention.stop();
   running.held.releaseAll();
