@@ -4,12 +4,13 @@
  * rows keeping `lastActivityAt`, and `health.history`.
  */
 import { beforeEach, describe, expect, it } from "vitest";
-import type { AgentRow } from "../adapters/agents-poller/row.ts";
-import type { HookEventName, HookMeta } from "../adapters/hook-ingress/meta.ts";
-import { createLogger } from "../log.ts";
-import type { SessionRecord } from "../store/sessions.ts";
-import { Membership } from "./membership.ts";
-import { type Change, Roster } from "./roster.ts";
+import { claudeRoster, type ClaudeRoster as Roster } from "../../../test/support/claude-roster.ts";
+import { Membership } from "../../domain/membership.ts";
+import { createLogger } from "../../log.ts";
+import type { SessionRecord } from "../../store/sessions.ts";
+import type { AgentRow } from "./agents-poller/row.ts";
+import type { HookEventName, HookMeta } from "./hook-ingress/meta.ts";
+import type { Change } from "./sessions.ts";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -39,7 +40,7 @@ interface Harness {
 function setup(): Harness {
   const dead = new Set<number>([DEAD_PID]);
   const logLines: string[] = [];
-  const roster = new Roster({
+  const roster = claudeRoster({
     roots: () => [{ projectId: "prj_A", rootPath: "/w/a" }],
     isAlive: (pid) => !dead.has(pid),
     hookGraceMs: 1000,

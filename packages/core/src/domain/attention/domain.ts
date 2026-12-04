@@ -35,10 +35,12 @@ import type { PermissionClosedFrame, PermissionRequestFrame } from "@agent-hub/c
 import { ulid } from "ulid";
 import type { ChannelOutcome, Responder } from "../../actuators/approval-responder.ts";
 import type { PluginRoute } from "../../actuators/message-router.ts";
-import type { HeldHooks } from "../../adapters/hook-ingress/held.ts";
-import type { PermissionContent } from "../../adapters/hook-ingress/ingress.ts";
 import type { EventBus } from "../../events/bus.ts";
 import type { Logger } from "../../log.ts";
+import type { HeldHooks } from "../../providers/claude/hook-ingress/held.ts";
+import type { PermissionContent } from "../../providers/claude/hook-ingress/ingress.ts";
+import { type ClaudeEntry, mapStatus } from "../../providers/claude/sessions.ts";
+import type { HookSignal, HostSignal, PollSignal, Signal } from "../../providers/claude/signals.ts";
 import type { ReconcilePoll } from "../../reconcile.ts";
 import {
   type AttentionResolution,
@@ -55,8 +57,7 @@ import {
 import { inTransaction } from "../../store/commands.ts";
 import type { Db } from "../../store/db.ts";
 import type { AnswerLedger } from "../metrics/answers.ts";
-import { mapStatus, type Roster } from "../roster.ts";
-import type { HookSignal, HostSignal, PollSignal, Signal } from "../signals.ts";
+import type { Roster } from "../roster.ts";
 import { inputText } from "./input-text.ts";
 import { type CallKey, type Candidate, Candidates, sameCall } from "./matching.ts";
 import { answeredInput, checkAnswers, parseQuestions } from "./questions.ts";
@@ -144,7 +145,11 @@ export interface AttentionDomainOptions {
   db: Db;
   bus: EventBus;
   log: Logger;
-  roster: Pick<Roster, "entry" | "wireIfInRoster">;
+  /** `entry` comes from Claude's sessions (it reads `lastStateHookMono`), the wire form from the store. */
+  roster: {
+    entry(sessionId: string): ClaudeEntry | undefined;
+    wireIfInRoster: Roster["wireIfInRoster"];
+  };
   responder: Responder;
   /** At least one paired interface is connected now (AD-59 `desk`). */
   desk: () => boolean;

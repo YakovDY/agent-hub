@@ -6,11 +6,11 @@ import {
   AgentRow as ContractAgentRow,
 } from "@agent-hub/contract";
 import { describe, expect, it } from "vitest";
-import { Membership } from "../../domain/membership.ts";
-import { Roster } from "../../domain/roster.ts";
+import { claudeRoster } from "../../../../test/support/claude-roster.ts";
+import { Membership } from "../../../domain/membership.ts";
 import { AgentRow, parseAgentsJson, rowKeySets } from "./row.ts";
 
-const FIXTURE = new URL("../../../fixtures/claude-2.1.333/agents-json.json", import.meta.url);
+const FIXTURE = new URL("../../../../fixtures/claude-2.1.333/agents-json.json", import.meta.url);
 const SANDBOX = "/tmp/fixture-sandbox";
 
 /** The recorded fixture with `$SANDBOX` replaced by a test root. */
@@ -37,7 +37,7 @@ describe("AgentRow", () => {
   it("feeds the reducer: recorded rows become sessions of the registered root", () => {
     const parsed = parseAgentsJson(recorded());
     if (!parsed.ok) throw new Error("fixture does not parse");
-    const roster = new Roster({
+    const roster = claudeRoster({
       roots: () => [{ projectId: "prj_R", rootPath: `${SANDBOX}/e2e/record` }],
       isAlive: () => true,
       hookGraceMs: 1000,

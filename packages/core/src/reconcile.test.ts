@@ -4,12 +4,13 @@
  * held events and one resync at the end, single flight with one queued run.
  */
 import { describe, expect, it } from "vitest";
-import { AgentsPoller, type RunResult } from "./adapters/agents-poller/poller.ts";
+import { claudeRoster } from "../test/support/claude-roster.ts";
+import type { Timers } from "./domain/clock.ts";
 import { Membership } from "./domain/membership.ts";
-import { Roster } from "./domain/roster.ts";
-import type { PollFailedSignal, PollSignal, Timers } from "./domain/signals.ts";
 import { EventBus } from "./events/bus.ts";
 import { createLogger } from "./log.ts";
+import { AgentsPoller, type RunResult } from "./providers/claude/agents-poller/poller.ts";
+import type { PollFailedSignal, PollSignal } from "./providers/claude/signals.ts";
 import { Reconciler, type ReconcilerOptions } from "./reconcile.ts";
 
 const T0 = Date.parse("2026-12-01T10:00:00.000Z");
@@ -210,7 +211,7 @@ describe("Reconciler", () => {
 
   it("two failed polls (2 s timeouts): agentsPoll failing, stored states kept, done within 5 s", async () => {
     const time = new FakeTime();
-    const roster = new Roster({
+    const roster = claudeRoster({
       roots: () => [{ projectId: "prj_A", rootPath: "/w/a" }],
       isAlive: () => true,
       hookGraceMs: 1000,

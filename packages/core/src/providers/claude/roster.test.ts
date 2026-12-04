@@ -1,9 +1,10 @@
 import { Session } from "@agent-hub/contract";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { AgentRow } from "../adapters/agents-poller/row.ts";
-import { createLogger } from "../log.ts";
-import { Membership } from "./membership.ts";
-import { type Change, mapStatus, Roster, snakeCase } from "./roster.ts";
+import { claudeRoster, type ClaudeRoster as Roster } from "../../../test/support/claude-roster.ts";
+import { Membership } from "../../domain/membership.ts";
+import { createLogger } from "../../log.ts";
+import type { AgentRow } from "./agents-poller/row.ts";
+import { type Change, mapStatus, snakeCase } from "./sessions.ts";
 
 const HOUR = 3_600_000;
 const T0 = Date.parse("2026-12-01T10:00:00.000Z");
@@ -31,7 +32,7 @@ function setup(): Harness {
   const dead = new Set<number>();
   const logLines: string[] = [];
   const log = createLogger({ dir: null, mirrorToStderr: true, stderr: (l) => logLines.push(l) });
-  const roster = new Roster({
+  const roster = claudeRoster({
     roots: () => roots,
     isAlive: (pid) => !dead.has(pid),
     hookGraceMs: 1000,

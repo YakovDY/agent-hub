@@ -13,10 +13,10 @@ import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 import type { PermissionRequestFrame, ReadyFrame } from "@agent-hub/contract/host";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { claudeRoster, type ClaudeRoster as Roster } from "../../../test/support/claude-roster.ts";
 import { Membership } from "../../domain/membership.ts";
-import { Roster } from "../../domain/roster.ts";
-import type { HostSignal } from "../../domain/signals.ts";
 import { createLogger } from "../../log.ts";
+import type { HostSignal } from "../../providers/claude/signals.ts";
 import { HostLinks } from "./link.ts";
 import { HostWatcher, type OpenHost, parseHostProcesses } from "./watch.ts";
 
@@ -219,7 +219,7 @@ function harness(
   } = {},
 ) {
   const log = createLogger({ dir: null, stderr: () => {} });
-  const roster = new Roster({
+  const roster = claudeRoster({
     roots: () => [{ projectId: "prj_A", rootPath: ROOT }],
     isAlive: () => true,
     hookGraceMs: 1000,

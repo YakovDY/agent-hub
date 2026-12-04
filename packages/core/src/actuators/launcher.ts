@@ -28,12 +28,13 @@ import {
   type LinkFrame,
 } from "../adapters/host-link/link.ts";
 import { probeHostSocket } from "../adapters/host-link/probe.ts";
+import { stampOf, systemClock } from "../domain/clock.ts";
 import { SessionNotFound } from "../domain/conversation.ts";
 import { isUnder } from "../domain/membership.ts";
 import type { AnswerLedger, PendingAnswer } from "../domain/metrics/answers.ts";
-import type { Roster } from "../domain/roster.ts";
-import { type HostSignal, stampOf, systemClock } from "../domain/signals.ts";
 import type { Logger } from "../log.ts";
+import type { ClaudeSessions } from "../providers/claude/sessions.ts";
+import type { HostSignal } from "../providers/claude/signals.ts";
 import type { Db } from "../store/db.ts";
 import { endHost, insertHost } from "../store/hosts.ts";
 import { getProject } from "../store/projects.ts";
@@ -194,7 +195,7 @@ interface RunPlan {
 
 export interface LauncherOptions {
   db: Db;
-  roster: Roster;
+  roster: ClaudeSessions;
   links: HostLinks;
   log: Logger;
   config: {

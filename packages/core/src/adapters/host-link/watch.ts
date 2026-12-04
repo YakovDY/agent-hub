@@ -25,9 +25,10 @@ import { execFile } from "node:child_process";
 import { existsSync, type FSWatcher, readdirSync, rmSync, watch } from "node:fs";
 import { join } from "node:path";
 import { HostSessionId, hostSocketName } from "@agent-hub/contract/host";
-import { type Clock, type HostSignal, stampOf, systemClock } from "../../domain/signals.ts";
+import { type Clock, stampOf, systemClock } from "../../domain/clock.ts";
 import type { Logger } from "../../log.ts";
-import { isAlive as defaultIsAlive } from "../process-probe.ts";
+import { isAlive as defaultIsAlive } from "../../providers/claude/process-probe.ts";
+import type { HostSignal } from "../../providers/claude/signals.ts";
 import { type HostLinks, LinkError } from "./link.ts";
 
 export const HOST_RESCAN_MS = 10_000;

@@ -14,15 +14,15 @@ import {
 } from "@agent-hub/contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApprovalResponder } from "../../actuators/approval-responder.ts";
-import { HeldHooks } from "../../adapters/hook-ingress/held.ts";
-import type { PermissionContent } from "../../adapters/hook-ingress/ingress.ts";
-import type { HookEventName, HookMeta } from "../../adapters/hook-ingress/meta.ts";
 import { EventBus } from "../../events/bus.ts";
 import { createLogger } from "../../log.ts";
+import { HeldHooks } from "../../providers/claude/hook-ingress/held.ts";
+import type { PermissionContent } from "../../providers/claude/hook-ingress/ingress.ts";
+import type { HookEventName, HookMeta } from "../../providers/claude/hook-ingress/meta.ts";
+import type { ClaudeEntry as RosterEntry } from "../../providers/claude/sessions.ts";
+import type { HookSignal, PollSignal } from "../../providers/claude/signals.ts";
 import { type Db, openStore } from "../../store/db.ts";
 import { AnswerLedger } from "../metrics/answers.ts";
-import type { RosterEntry } from "../roster.ts";
-import type { HookSignal, PollSignal } from "../signals.ts";
 import { type AnswerOutcome, AttentionDomain } from "./domain.ts";
 
 const S = "s1";

@@ -5,15 +5,9 @@
  * 1.8, for E04). CPU numbers stay in this object's memory: never in a signal, the API or the store.
  */
 import { execFile } from "node:child_process";
-import {
-  type Clock,
-  type ProbeSignal,
-  stampOf,
-  systemClock,
-  systemTimers,
-  type Timers,
-} from "../domain/signals.ts";
-import type { Logger } from "../log.ts";
+import { type Clock, stampOf, systemClock, systemTimers, type Timers } from "../../domain/clock.ts";
+import type { Logger } from "../../log.ts";
+import type { ProbeSignal } from "./signals.ts";
 
 export const PROBE_INTERVAL_MS = 10_000;
 export const PS_TIMEOUT_MS = 5000;

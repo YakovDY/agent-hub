@@ -46,12 +46,13 @@ import {
   toTime,
 } from "@agent-hub/contract";
 import { ulid } from "ulid";
-import { steerOf } from "../../actuators/message-router.ts";
-import { AGENT_TOOL_NAMES } from "../../adapters/hook-ingress/meta.ts";
-import type { PsRow } from "../../adapters/process-probe.ts";
 import type { SubagentFiles, SubagentMeta } from "../../adapters/transcript/subagent-files.ts";
 import type { EventBus } from "../../events/bus.ts";
 import type { Logger } from "../../log.ts";
+import { AGENT_TOOL_NAMES } from "../../providers/claude/hook-ingress/meta.ts";
+import type { PsRow } from "../../providers/claude/process-probe.ts";
+import type { Change } from "../../providers/claude/sessions.ts";
+import type { HookSignal, Signal } from "../../providers/claude/signals.ts";
 import { inTransaction } from "../../store/commands.ts";
 import type { Db } from "../../store/db.ts";
 import { loadSubagents, type SubagentRow, upsertSubagent } from "../../store/subagents.ts";
@@ -64,18 +65,11 @@ import {
   type WatchdogEventRow,
 } from "../../store/watchdog-events.ts";
 import { activityKindOf } from "../activity.ts";
+import { type Clock, systemClock, systemTimers, type Timers } from "../clock.ts";
 import type { AskMetricsApi } from "../metrics/asks.ts";
 import type { FalseAlarmMetricsApi } from "../metrics/false-alarms.ts";
 import type { SilenceEpisodesApi, SilenceOrigin } from "../metrics/silence.ts";
-import type { Change, Roster } from "../roster.ts";
-import {
-  type Clock,
-  type HookSignal,
-  type Signal,
-  systemClock,
-  systemTimers,
-  type Timers,
-} from "../signals.ts";
+import type { Roster } from "../roster.ts";
 import { CpuAttributor, type ToolRecord } from "./cpu.ts";
 import { toLogEntry } from "./log-entry.ts";
 import {
@@ -1050,9 +1044,7 @@ export class WatchdogDomain {
       live: record?.live ?? false,
       sessionState: record?.state ?? "ended",
       turnEnded: this.turnEnded.get(sessionId) === true,
-      steer: record
-        ? steerOf(record, roster.hostView(sessionId), false, roster.pluginRoute(sessionId))
-        : { message: false, reason: "not_live" },
+      steer: record ? roster.steer(record) : { message: false, reason: "not_live" },
       openAgentCall: (this.openAgentCalls.get(sessionId)?.size ?? 0) > 0,
       fgSibling: this.of(sessionId).some(
         (other) =>

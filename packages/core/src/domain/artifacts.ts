@@ -25,6 +25,7 @@ import { type Artifact, type ArtifactState, EventTypes, toTime } from "@agent-hu
 import { monotonicFactory } from "ulid";
 import type { EventBus } from "../events/bus.ts";
 import type { Logger } from "../log.ts";
+import type { HookSignal } from "../providers/claude/signals.ts";
 import {
   type ArtifactRow,
   countArtifacts,
@@ -39,7 +40,6 @@ import type { Db } from "../store/db.ts";
 import { SessionNotFound } from "./conversation.ts";
 import { isUnder } from "./membership.ts";
 import type { Roster } from "./roster.ts";
-import type { HookSignal } from "./signals.ts";
 
 /** Why a path was not accepted (logged as `code`; never the path). */
 export type RefusalCode = "path_outside_project" | "not_found" | "not_regular" | "too_large";

@@ -5,10 +5,11 @@
  */
 import { Session } from "@agent-hub/contract";
 import { describe, expect, it } from "vitest";
-import type { AgentRow } from "../adapters/agents-poller/row.ts";
-import type { HookEventName } from "../adapters/hook-ingress/meta.ts";
-import { Membership } from "./membership.ts";
-import { type Change, Roster } from "./roster.ts";
+import { claudeRoster } from "../../../test/support/claude-roster.ts";
+import { Membership } from "../../domain/membership.ts";
+import type { AgentRow } from "./agents-poller/row.ts";
+import type { HookEventName } from "./hook-ingress/meta.ts";
+import type { Change } from "./sessions.ts";
 import type { RegistryEntry, RegistryRoute, RegistrySignal } from "./signals.ts";
 
 const HOUR = 3_600_000;
@@ -22,7 +23,7 @@ const OWNER = 900;
 function setup() {
   const roots = [{ projectId: "prj_A", rootPath: "/w/a" }];
   const dead = new Set<number>();
-  const roster = new Roster({
+  const roster = claudeRoster({
     roots: () => roots,
     isAlive: (pid) => !dead.has(pid),
     hookGraceMs: 1000,

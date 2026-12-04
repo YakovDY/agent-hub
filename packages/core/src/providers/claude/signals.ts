@@ -5,34 +5,9 @@
  */
 import type { Health } from "@agent-hub/contract";
 import type { ExitingFrame, ReadyFrame, StateFrame, TurnFrame } from "@agent-hub/contract/host";
-import type { ParsedReport } from "@agent-hub/contract/provider";
-import type { AgentRow } from "../adapters/agents-poller/row.ts";
-import type {
-  HookEventName,
-  HookMeta,
-  ShareFields,
-  SubagentFields,
-} from "../adapters/hook-ingress/meta.ts";
-
-/** `wall` = `Date.now()` (display, storage); `mono` = `performance.now()` (all ordering). */
-export interface Stamp {
-  wall: number;
-  mono: number;
-}
-
-export interface Clock {
-  wall(): number;
-  mono(): number;
-}
-
-export const systemClock: Clock = {
-  wall: () => Date.now(),
-  mono: () => performance.now(),
-};
-
-export function stampOf(clock: Clock): Stamp {
-  return { wall: clock.wall(), mono: clock.mono() };
-}
+import type { Stamp } from "../../domain/clock.ts";
+import type { AgentRow } from "./agents-poller/row.ts";
+import type { HookEventName, HookMeta, ShareFields, SubagentFields } from "./hook-ingress/meta.ts";
 
 /** A successful `claude agents --json` poll: every parsed row, not yet filtered by root. */
 export interface PollSignal {
@@ -141,16 +116,6 @@ export interface RegistrySignal {
   eventAt?: Stamp;
 }
 
-/**
- * The roster sweep (AD-26; every 5 min since FB-13): sessions that left the roster window since the previous
- * sweep get `session.removed {aged_out}`, and memory drops not-live sessions older than
- * `historyDays` (retention's rule for stored rows).
- */
-export interface SweepSignal {
-  kind: "sweep";
-  at: Stamp;
-}
-
 /** The outcome of one history read; `health.history` follows it. */
 export interface HistoryHealthSignal {
   kind: "historyHealth";
@@ -178,46 +143,11 @@ export interface HostSignal {
   at: Stamp;
 }
 
-/** One valid report of a configured provider plugin; `provider` is its validated id (FB-15). */
-export interface ProviderSignal {
-  kind: "provider";
-  provider: string;
-  report: ParsedReport;
-  at: Stamp;
-}
-
-/** A plugin was switched off: its live sessions go asleep (FB-15). */
-export interface ProviderOffSignal {
-  kind: "providerOff";
-  provider: string;
-  at: Stamp;
-}
-
 export type Signal =
-  | ProviderSignal
-  | ProviderOffSignal
   | HostSignal
   | PollSignal
   | PollFailedSignal
   | ProbeSignal
   | HookSignal
-  | SweepSignal
   | HistoryHealthSignal
   | RegistrySignal;
-
-/** Timer seam so schedulers run on an injected clock in tests. */
-export interface Timers {
-  set(fn: () => void, ms: number): unknown;
-  clear(handle: unknown): void;
-}
-
-export const systemTimers: Timers = {
-  set(fn, ms) {
-    const handle = setTimeout(fn, ms);
-    handle.unref();
-    return handle;
-  },
-  clear(handle) {
-    clearTimeout(handle as NodeJS.Timeout);
-  },
-};

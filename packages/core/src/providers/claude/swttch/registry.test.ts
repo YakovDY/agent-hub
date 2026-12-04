@@ -6,9 +6,10 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { Membership } from "../../domain/membership.ts";
-import type { RegistrySignal, Timers } from "../../domain/signals.ts";
-import { createLogger } from "../../log.ts";
+import type { Timers } from "../../../domain/clock.ts";
+import { Membership } from "../../../domain/membership.ts";
+import { createLogger } from "../../../log.ts";
+import type { RegistrySignal } from "../signals.ts";
 import {
   CAPABILITIES_TIMEOUT_MS,
   CapabilitiesReply,
@@ -214,7 +215,7 @@ function setup(options: { enabled?: boolean; roots?: string[] } = {}) {
 describe("swttch registry entry and capabilities schemas (0.39.1 fixtures)", () => {
   it("parses the synthetic 0.39.1 entry and capabilities reply fixtures", () => {
     const entryFixture = readFileSync(
-      new URL("../../../fixtures/swttch-0.39.1/registry-entry.json", import.meta.url),
+      new URL("../../../../fixtures/swttch-0.39.1/registry-entry.json", import.meta.url),
       "utf8",
     );
     const entry = parseEntry(entryFixture);
@@ -226,7 +227,7 @@ describe("swttch registry entry and capabilities schemas (0.39.1 fixtures)", () 
       control: { port: expect.any(Number), token: "<token>" },
     });
     const capsFixture = readFileSync(
-      new URL("../../../fixtures/swttch-0.39.1/capabilities.json", import.meta.url),
+      new URL("../../../../fixtures/swttch-0.39.1/capabilities.json", import.meta.url),
       "utf8",
     );
     expect(CapabilitiesReply.parse(JSON.parse(capsFixture)).actions).toEqual(ACTIONS);
@@ -238,7 +239,7 @@ describe("swttch registry entry and capabilities schemas (0.39.1 fixtures)", () 
   });
 
   const recorded = new URL(
-    "../../../fixtures/swttch-0.39.1/registry-entry.recorded.json",
+    "../../../../fixtures/swttch-0.39.1/registry-entry.recorded.json",
     import.meta.url,
   );
   it.skipIf(!existsSync(recorded))(
@@ -262,7 +263,7 @@ describe("swttch registry entry and capabilities schemas (0.39.1 fixtures)", () 
         expect(entry?.control?.token).toBe("<token>");
         expect(entry?.workingDir.startsWith(root)).toBe(true);
         const synthetic = readFileSync(
-          new URL("../../../fixtures/swttch-0.39.1/registry-entry.json", import.meta.url),
+          new URL("../../../../fixtures/swttch-0.39.1/registry-entry.json", import.meta.url),
           "utf8",
         );
         expect(keyPaths(JSON.parse(text))).toEqual(keyPaths(JSON.parse(synthetic)));

@@ -6,7 +6,7 @@
  */
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import type { Logger } from "../../log.ts";
+import type { Logger } from "../../../log.ts";
 import type { RecordedValue } from "./meta.ts";
 
 export interface HookRecorder {

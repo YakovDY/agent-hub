@@ -7,10 +7,11 @@
 import { readFileSync } from "node:fs";
 import type { EndReason } from "@agent-hub/contract";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { AgentRow } from "../adapters/agents-poller/row.ts";
-import type { HookEventName, HookMeta } from "../adapters/hook-ingress/meta.ts";
-import { Membership } from "./membership.ts";
-import { type Change, END_TOMBSTONE_MS, endReasonOf, Roster } from "./roster.ts";
+import { claudeRoster } from "../../../test/support/claude-roster.ts";
+import { Membership } from "../../domain/membership.ts";
+import type { AgentRow } from "./agents-poller/row.ts";
+import type { HookEventName, HookMeta } from "./hook-ingress/meta.ts";
+import { type Change, END_TOMBSTONE_MS, endReasonOf } from "./sessions.ts";
 
 const HOUR = 3_600_000;
 const T0 = Date.parse("2026-12-01T10:00:00.000Z");
@@ -21,7 +22,7 @@ const NEW_PID = 5151;
 
 function setup() {
   const dead = new Set<number>();
-  const roster = new Roster({
+  const roster = claudeRoster({
     roots: () => [{ projectId: "prj_A", rootPath: "/w/a" }],
     isAlive: (pid) => !dead.has(pid),
     hookGraceMs: 1000,
@@ -173,7 +174,7 @@ describe("H15: SessionEnd on a live session", () => {
   });
 
   it("uses endTombstoneMs from the options", () => {
-    const roster = new Roster({
+    const roster = claudeRoster({
       roots: () => [{ projectId: "prj_A", rootPath: "/w/a" }],
       isAlive: () => true,
       hookGraceMs: 1000,
@@ -311,7 +312,7 @@ describe("a parked session keeps one entry (criterion 7)", () => {
 
   it("the recorded harness park ends with SessionEnd reason other (OQ-E01-2)", () => {
     const fixture = JSON.parse(
-      readFileSync(new URL("../../fixtures/claude-2.1.333/hooks.json", import.meta.url), "utf8"),
+      readFileSync(new URL("../../../fixtures/claude-2.1.333/hooks.json", import.meta.url), "utf8"),
     ) as { sequences: Array<{ hooks: Array<{ payload: Record<string, unknown> }> }> };
     const ends = fixture.sequences.flatMap((s) =>
       s.hooks.filter((x) => x.payload.hook_event_name === "SessionEnd").map((x) => x.payload),

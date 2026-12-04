@@ -15,16 +15,14 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import {
   type Clock,
-  type PollFailedSignal,
-  type PollFailure,
-  type PollSignal,
   type Stamp,
   stampOf,
   systemClock,
   systemTimers,
   type Timers,
-} from "../../domain/signals.ts";
-import type { Logger } from "../../log.ts";
+} from "../../../domain/clock.ts";
+import type { Logger } from "../../../log.ts";
+import type { PollFailedSignal, PollFailure, PollSignal } from "../signals.ts";
 import { parseAgentsJson } from "./row.ts";
 
 /** Stdout above this fails the poll (`output_too_large`). */

@@ -16,9 +16,9 @@ import {
   SessionsSendMessageAccepted,
 } from "@agent-hub/contract";
 import { afterEach, describe, expect, it } from "vitest";
-import type { AgentRow } from "../../src/adapters/agents-poller/row.ts";
-import type { HookEventName, HookMeta } from "../../src/adapters/hook-ingress/meta.ts";
-import type { RegistryFs } from "../../src/adapters/swttch/registry.ts";
+import type { AgentRow } from "../../src/providers/claude/agents-poller/row.ts";
+import type { HookEventName, HookMeta } from "../../src/providers/claude/hook-ingress/meta.ts";
+import type { RegistryFs } from "../../src/providers/claude/swttch/registry.ts";
 import { createTestApi, pairedDevice, type TestApi } from "../support/api.ts";
 import { type DeviceClient, newCommandId } from "../support/device-client.ts";
 import { createSandbox, type Sandbox } from "../support/sandbox.ts";

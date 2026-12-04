@@ -23,9 +23,10 @@ import {
   type PermissionRequestFrame,
   type ReadyFrame,
 } from "@agent-hub/contract/host";
-import { type Clock, type HostSignal, stampOf, systemClock } from "../../domain/signals.ts";
+import { type Clock, stampOf, systemClock } from "../../domain/clock.ts";
 import type { Logger } from "../../log.ts";
-import { isAlive as defaultIsAlive } from "../process-probe.ts";
+import { isAlive as defaultIsAlive } from "../../providers/claude/process-probe.ts";
+import type { HostSignal } from "../../providers/claude/signals.ts";
 
 /** A host frame as the link received it (after `ready`). */
 export type LinkFrame = HostToCoreFrame;

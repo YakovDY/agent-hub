@@ -1,33 +1,30 @@
 /**
- * Applies one signal to the roster and commits its changes: the session rows are written
- * through in one transaction, then the events go out (so a snapshot is consistent with `seq`).
- * Synchronous: no other signal or command can interleave.
+ * Applies one Claude signal to the sessions and commits its changes (`commitChanges`).
  *
  * Hook changes: `hookSeen` feeds the field census; `pollSoon` calls the poller's debounced
  * `requestSoon`; `health.updated` carries a new `lastHookAt` when none was published yet or
  * the published one is at least `HOOK_HEALTH_EVERY_MS` older (the 10-minute no-hook banner
  * needs no finer grain, and a heartbeat per hook would flood the replay buffer).
  *
- * Metrics (story 1.10): the session changes feed the wait episodes after the write-through,
- * and the events go out under the signal's origin (freshness).
+ * After the events: an admitted prompt feeds the prompt ledger, then the census, the heartbeat
+ * and the poll request, then the watchdog and the attention domain observe the signal.
  */
 import { EventTypes } from "@agent-hub/contract";
-import type { HookCensus } from "../adapters/hook-ingress/census.ts";
-import type { EventBus } from "../events/bus.ts";
-import type { Logger } from "../log.ts";
-import { inTransaction } from "../store/commands.ts";
-import type { Db } from "../store/db.ts";
-import { upsertSession } from "../store/sessions.ts";
-import type { Metrics } from "./metrics/index.ts";
-import type { Change, Roster } from "./roster.ts";
+import type { Metrics } from "../../domain/metrics/index.ts";
+import { commitChanges } from "../../domain/roster-sink.ts";
+import type { WatchdogDomain } from "../../domain/watchdog/domain.ts";
+import type { EventBus } from "../../events/bus.ts";
+import type { Logger } from "../../log.ts";
+import type { Db } from "../../store/db.ts";
+import type { HookCensus } from "./hook-ingress/census.ts";
+import type { Change, ClaudeSessions } from "./sessions.ts";
 import type { Signal } from "./signals.ts";
-import type { WatchdogDomain } from "./watchdog/domain.ts";
 
 /** `health.updated` for `lastHookAt` at most this often. */
 export const HOOK_HEALTH_EVERY_MS = 60_000;
 
 export interface RosterSink {
-  roster: Roster;
+  roster: ClaudeSessions;
   db: Db;
   bus: EventBus;
   log: Logger;
@@ -49,71 +46,50 @@ export interface RosterSink {
 }
 
 export function applyAndCommit(sink: RosterSink, signal: Signal): Change[] {
-  const { roster, db, bus, log } = sink;
+  const { roster, metrics } = sink;
   const changes = roster.apply(signal);
-  const sessions = changes.filter((change) => change.kind === "session");
-  try {
-    if (sessions.length > 0) {
-      inTransaction(db, () => {
-        for (const change of sessions) upsertSession(db, change.record);
+  commitChanges(sink, signal, changes, () => {
+    if (
+      metrics &&
+      signal.kind === "hook" &&
+      signal.promptSha256 !== undefined &&
+      changes.some((change) => change.kind === "hookSeen")
+    ) {
+      // AD-46: an admitted prompt is a hub message (matched) or an answer given elsewhere.
+      const record = roster.entry(signal.meta.session_id)?.record;
+      if (record !== undefined) {
+        metrics.answers.prompt(
+          signal.meta.session_id,
+          record.projectId,
+          signal.promptSha256,
+          signal.at.wall,
+          record.holder,
+        );
+      }
+    }
+    publishHookSide(sink, changes);
+    try {
+      sink.watchdog?.observe(signal, changes);
+    } catch (error) {
+      sink.log.error("watchdog_observe_failed", {
+        signal: signal.kind,
+        name: error instanceof Error ? error.name : "unknown",
       });
     }
-  } catch (error) {
-    // Memory (and so the snapshot) already holds the change: clients still get the events.
-    log.error("roster_write_failed", {
-      signal: signal.kind,
-      code: String((error as { code?: unknown }).code ?? "unknown"),
-    });
-  }
-  const { metrics } = sink;
-  if (!metrics) return publishAndObserve(sink, signal, changes);
-  metrics.observe(signal, changes);
-  if (
-    signal.kind === "hook" &&
-    signal.promptSha256 !== undefined &&
-    changes.some((change) => change.kind === "hookSeen") &&
-    roster.entry(signal.meta.session_id) !== undefined
-  ) {
-    // AD-46: an admitted prompt is a hub message (matched) or an answer given elsewhere.
-    const record = roster.entry(signal.meta.session_id)?.record;
-    metrics.answers.prompt(
-      signal.meta.session_id,
-      record?.projectId ?? null,
-      signal.promptSha256,
-      signal.at.wall,
-      record?.holder,
-    );
-  }
-  return bus.withOrigin(metrics.originOf(signal), () => publishAndObserve(sink, signal, changes));
-}
-
-/**
- * Publishes the changes, then lets the watchdog observe the signal: it publishes its own
- * `session.updated` for new subagent counts, which must follow the roster's events.
- */
-function publishAndObserve(sink: RosterSink, signal: Signal, changes: Change[]): Change[] {
-  publishChanges(sink, changes);
-  try {
-    sink.watchdog?.observe(signal, changes);
-  } catch (error) {
-    sink.log.error("watchdog_observe_failed", {
-      signal: signal.kind,
-      name: error instanceof Error ? error.name : "unknown",
-    });
-  }
-  try {
-    sink.afterApply?.(signal, changes);
-  } catch (error) {
-    sink.log.error("after_apply_failed", {
-      signal: signal.kind,
-      name: error instanceof Error ? error.name : "unknown",
-    });
-  }
+    try {
+      sink.afterApply?.(signal, changes);
+    } catch (error) {
+      sink.log.error("after_apply_failed", {
+        signal: signal.kind,
+        name: error instanceof Error ? error.name : "unknown",
+      });
+    }
+  });
   return changes;
 }
 
-/** Publishes the committed changes, then the `lastHookAt` heartbeat and the poll request. */
-function publishChanges(sink: RosterSink, changes: Change[]): Change[] {
+/** The census, the `lastHookAt` heartbeat and the poll request that follow the events. */
+function publishHookSide(sink: RosterSink, changes: readonly Change[]): void {
   const { roster, bus, log } = sink;
   if (!sink.hookHealth) sink.hookHealth = { publishedAt: null };
   const hookHealth = sink.hookHealth;
@@ -122,27 +98,8 @@ function publishChanges(sink: RosterSink, changes: Change[]): Change[] {
   for (const change of changes) {
     switch (change.kind) {
       case "health":
-        log.info("health_changed", {
-          agentsPoll: change.health.agentsPoll,
-          swttch: change.health.swttch,
-          history: change.health.history,
-        });
-        bus.publish(EventTypes.healthUpdated, { health: change.health });
+        // A published health change carries `lastHookAt` too.
         hookHealth.publishedAt = roster.lastHookWall;
-        break;
-      case "session":
-        if (change.event === "added") {
-          bus.publish(EventTypes.sessionAdded, { session: change.session });
-        } else if (change.event === "updated") {
-          bus.publish(EventTypes.sessionUpdated, { session: change.session });
-        }
-        break;
-      case "removed":
-        bus.publish(EventTypes.sessionRemoved, {
-          sessionId: change.sessionId,
-          projectId: change.projectId,
-          reason: change.reason,
-        });
         break;
       case "hookSeen":
         hookSeen = true;
@@ -150,6 +107,8 @@ function publishChanges(sink: RosterSink, changes: Change[]): Change[] {
         break;
       case "pollSoon":
         pollSoon = true;
+        break;
+      default:
         break;
     }
   }
@@ -168,5 +127,4 @@ function publishChanges(sink: RosterSink, changes: Change[]): Change[] {
       log.error("poll_soon_failed", { name: error instanceof Error ? error.name : "unknown" });
     }
   }
-  return changes;
 }

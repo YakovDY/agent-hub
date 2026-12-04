@@ -3,8 +3,8 @@
  * doctor (story 1.11). Names only, never values. It counts admitted hooks only (a hook dropped
  * as outside leaves no trace) and is persisted in `meta.hook_field_census` whenever it grows.
  */
-import type { Logger } from "../../log.ts";
-import { type Db, getMeta, setMeta } from "../../store/db.ts";
+import type { Logger } from "../../../log.ts";
+import { type Db, getMeta, setMeta } from "../../../store/db.ts";
 import { CENSUS_FIELDS_MAX, CENSUS_NAME_MAX, isHookEvent } from "./meta.ts";
 
 export const CENSUS_META_KEY = "hook_field_census";

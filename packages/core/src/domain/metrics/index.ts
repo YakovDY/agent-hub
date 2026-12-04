@@ -10,8 +10,8 @@ import type { WeeklyMetrics } from "@agent-hub/contract";
 import type { EventOrigin, FreshnessSampleListener } from "../../events/bus.ts";
 import type { Logger } from "../../log.ts";
 import type { Db } from "../../store/db.ts";
+import type { Stamp } from "../clock.ts";
 import type { Change } from "../roster.ts";
-import type { Signal, Stamp } from "../signals.ts";
 import { AnswerLedger } from "./answers.ts";
 import { AskMetrics, type AskMetricsApi } from "./asks.ts";
 import { FalseAlarmMetrics, type FalseAlarmMetricsApi } from "./false-alarms.ts";
@@ -38,6 +38,23 @@ export interface MetricsOptions {
 
 function codeOf(error: unknown): string {
   return String((error as { code?: unknown } | null)?.code ?? "unknown");
+}
+
+/**
+ * What the metrics read of a signal: its kind and the stamps its origin and waits count from.
+ * Claude's signals fit it; any provider's signal may (an unknown kind has no origin).
+ */
+export interface MeasuredSignal {
+  kind: string;
+  event?: string;
+  at?: Stamp;
+  startedAt?: Stamp;
+  eventAt?: Stamp;
+  previousStartedAt?: Stamp | null;
+}
+
+function wallOf(stamp: Stamp | null | undefined): number {
+  return stamp?.wall ?? 0;
 }
 
 export class Metrics {
@@ -138,18 +155,21 @@ export class Metrics {
    * (sweep, history health, a probe outside a reconcile). While a reconcile runs, its poll,
    * registry and probe signals count from the reconcile start.
    */
-  originOf(signal: Signal): EventOrigin | null {
+  originOf(signal: MeasuredSignal): EventOrigin | null {
     const reconcile = this.reconciling;
     switch (signal.kind) {
       case "hook":
-        return { source: `hook:${signal.event}`, sourceAt: signal.at.wall };
+        return { source: `hook:${signal.event}`, sourceAt: wallOf(signal.at) };
       case "poll":
       case "pollFailed":
         if (reconcile) return { source: "reconcile", sourceAt: reconcile.startedAt.wall };
-        return { source: "poll", sourceAt: (signal.previousStartedAt ?? signal.startedAt).wall };
+        return {
+          source: "poll",
+          sourceAt: wallOf(signal.previousStartedAt ?? signal.startedAt),
+        };
       case "registry":
         if (reconcile) return { source: "reconcile", sourceAt: reconcile.startedAt.wall };
-        return { source: "registry", sourceAt: (signal.eventAt ?? signal.at).wall };
+        return { source: "registry", sourceAt: wallOf(signal.eventAt ?? signal.at) };
       case "probe":
         if (reconcile) return { source: "reconcile", sourceAt: reconcile.startedAt.wall };
         return null;
@@ -159,17 +179,17 @@ export class Metrics {
   }
 
   /** Waits use the event origin; a probe outside a reconcile (it only ever closes) its own. */
-  private waitOriginOf(signal: Signal): EventOrigin {
+  private waitOriginOf(signal: MeasuredSignal): EventOrigin {
     const origin = this.originOf(signal);
     if (origin) return origin;
     return {
       source: signal.kind,
-      sourceAt: "at" in signal ? signal.at.wall : signal.startedAt.wall,
+      sourceAt: wallOf(signal.at ?? signal.startedAt),
     };
   }
 
   /** The roster sink, after its write-through: opens and closes wait episodes. */
-  observe(signal: Signal, changes: readonly Change[]): void {
+  observe(signal: MeasuredSignal, changes: readonly Change[]): void {
     let origin: EventOrigin | null = null;
     for (const change of changes) {
       if (change.kind !== "session") continue;

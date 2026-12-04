@@ -4,7 +4,7 @@
  * not; `injectJump` (the dev clock-jump route) drives the same path on the next tick.
  */
 import { describe, expect, it } from "vitest";
-import type { Timers } from "./domain/signals.ts";
+import type { Timers } from "./domain/clock.ts";
 import { createLogger } from "./log.ts";
 import { WakeDetector } from "./wake.ts";
 

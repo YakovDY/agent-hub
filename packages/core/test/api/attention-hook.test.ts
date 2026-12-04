@@ -22,9 +22,9 @@ import {
 } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
-import { boundPort, startHookIngress } from "../../src/adapters/hook-ingress/ingress.ts";
-import type { PollSignal } from "../../src/domain/signals.ts";
 import { createLogger } from "../../src/log.ts";
+import { boundPort, startHookIngress } from "../../src/providers/claude/hook-ingress/ingress.ts";
+import type { PollSignal } from "../../src/providers/claude/signals.ts";
 import { createTestApi, pairedDevice, type TestApi } from "../support/api.ts";
 import { type DeviceClient, newCommandId } from "../support/device-client.ts";
 import { shimPost } from "../support/fake-shim.ts";
