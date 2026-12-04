@@ -18,7 +18,7 @@ import {
 } from "./conversation-scroll.ts";
 
 /** How long a jumped-to item stays marked. */
-const MARK_MS = 1600;
+const MARK_MS = 2000;
 
 export interface ConversationScrollHandle {
   /** Scrolls the held item near the top and marks it briefly; false when it is not held. */

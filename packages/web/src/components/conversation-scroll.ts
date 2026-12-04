@@ -76,7 +76,7 @@ export function neighbourAnchor(
   tops: ReadonlyMap<string, number>,
   scrollTop: number,
   direction: "previous" | "next",
-  slack = 4,
+  slack = 16,
 ): string | null {
   if (direction === "previous") {
     for (let i = outline.length - 1; i >= 0; i -= 1) {
