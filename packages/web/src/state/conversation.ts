@@ -19,12 +19,22 @@ export interface ConversationDeps {
   /** Set for a subagent trace (read-only, not streamed). */
   agentId?: string | null;
   /** Reads one page: `before` = an `olderCursor`, null = the newest page. */
-  loadPage(before: string | null): Promise<ConversationPage>;
+  loadPage(before: string | null, limit?: number): Promise<ConversationPage>;
   /** The event socket; absent for a subagent trace. */
   socket?: ConversationSocket;
   /** What a failed read means to the user. */
   describeError?: (error: unknown) => string;
 }
+
+/** Items per page while loading toward a jump target (the route's maximum). */
+export const JUMP_PAGE_LIMIT = 500;
+
+/**
+ * How `loadUntil` ended: the item is `held`; no older page is left and it is not there
+ * (`missing`); a read `failed` (the error is in the state); or the run went `stale` (a reload,
+ * a newer jump or a stop).
+ */
+export type LoadUntilResult = "held" | "missing" | "failed" | "stale";
 
 /** `loading` until the first page; `ready` after it; `failed` when it could not be read. */
 export type ConversationPhase = "loading" | "ready" | "failed";
@@ -91,6 +101,10 @@ export class ConversationStore {
   private buffered: ConversationItem[] | null = null;
   /** Bumped on every newest-page load, so a stale answer is dropped. */
   private loadSeq = 0;
+  /** Bumped by every `loadUntil`: a newer jump cancels an older one. */
+  private jumpSeq = 0;
+  /** The "load earlier" read in flight, so a jump waits for it instead of racing it. */
+  private earlierRun: Promise<void> | null = null;
 
   constructor(deps: ConversationDeps) {
     this.deps = deps;
@@ -142,7 +156,62 @@ export class ConversationStore {
   }
 
   /** Reads the page before the oldest item held. */
-  async loadEarlier(): Promise<void> {
+  loadEarlier(): Promise<void> {
+    if (this.earlierRun !== null) return this.earlierRun;
+    const run = this.readEarlier().finally(() => {
+      if (this.earlierRun === run) this.earlierRun = null;
+    });
+    this.earlierRun = run;
+    return run;
+  }
+
+  /**
+   * Loads earlier pages (500 items each) until `itemId` is held, no page is left, a read
+   * fails, or the run is stale. A failed read keeps the list and shows the error.
+   */
+  async loadUntil(itemId: string): Promise<LoadUntilResult> {
+    const jump = ++this.jumpSeq;
+    const seq = this.loadSeq;
+    const stale = () => this.stopped || seq !== this.loadSeq || jump !== this.jumpSeq;
+    const holds = () => this.state.items.some((item) => item.itemId === itemId);
+    if (this.earlierRun !== null) await this.earlierRun.catch(() => {});
+    for (;;) {
+      if (stale()) return "stale";
+      const done = holds() ? "held" : this.state.olderCursor === null ? "missing" : null;
+      if (done !== null) {
+        // A jump this one replaced may have left the flag on.
+        if (this.state.loadingEarlier && this.earlierRun === null) {
+          this.set({ loadingEarlier: false });
+        }
+        return done;
+      }
+      const cursor = this.state.olderCursor;
+      if (cursor === null) return "missing";
+      this.set({ loadingEarlier: true, error: null });
+      try {
+        const page = await this.deps.loadPage(cursor, JUMP_PAGE_LIMIT);
+        if (stale()) return "stale";
+        this.mergeOlder(page);
+      } catch (error) {
+        if (stale()) return "stale";
+        this.set({ loadingEarlier: false, error: this.describe(error) });
+        return "failed";
+      }
+    }
+  }
+
+  private mergeOlder(page: ConversationPage): void {
+    const held = new Set(this.state.items.map((item) => item.itemId));
+    const older = page.items.filter((item) => !held.has(item.itemId));
+    this.set({
+      items: [...older, ...this.state.items],
+      olderCursor: page.olderCursor,
+      truncated: this.state.truncated || page.truncated,
+      loadingEarlier: false,
+    });
+  }
+
+  private async readEarlier(): Promise<void> {
     const cursor = this.state.olderCursor;
     if (cursor === null || this.state.loadingEarlier || this.stopped) return;
     // A newest-page (re)load or a stop meanwhile makes this answer stale.
@@ -152,14 +221,7 @@ export class ConversationStore {
     try {
       const page = await this.deps.loadPage(cursor);
       if (stale()) return;
-      const held = new Set(this.state.items.map((item) => item.itemId));
-      const older = page.items.filter((item) => !held.has(item.itemId));
-      this.set({
-        items: [...older, ...this.state.items],
-        olderCursor: page.olderCursor,
-        truncated: this.state.truncated || page.truncated,
-        loadingEarlier: false,
-      });
+      this.mergeOlder(page);
     } catch (error) {
       if (stale()) return;
       this.set({ loadingEarlier: false, error: this.describe(error) });
