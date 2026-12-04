@@ -17,6 +17,8 @@ import type { Db } from "./db.ts";
 /** One session as the roster holds and stores it. Times are epoch ms. */
 export interface SessionRecord {
   sessionId: string;
+  /** `claude` or the id of a configured provider plugin; fixed at first sight (FB-15). */
+  provider: string;
   projectId: string;
   /** realpath of the first observed `cwd`; fixed like `projectId`. */
   cwd: string;
@@ -56,6 +58,7 @@ export interface SessionRecord {
 
 interface RawSessionRow {
   session_id: string;
+  provider: string;
   project_id: string;
   cwd: string;
   title: string | null;
@@ -88,6 +91,7 @@ interface RawSessionRow {
 function fromRaw(raw: RawSessionRow): SessionRecord {
   return {
     sessionId: raw.session_id,
+    provider: raw.provider,
     projectId: raw.project_id,
     cwd: raw.cwd,
     relativeCwd: relativeCwdOf(raw.root_path, raw.cwd),
@@ -130,6 +134,7 @@ export type StoredWireSession = Omit<
 export function toWireSession(record: SessionRecord): StoredWireSession {
   return {
     sessionId: record.sessionId,
+    provider: record.provider,
     projectId: record.projectId,
     title: record.title,
     cwd: record.cwd,
@@ -179,16 +184,28 @@ export function projectSessionCwds(db: Db, projectId: string): string[] {
 }
 
 /**
- * Inserts the session or updates every column but `session_id`, `project_id` and
+ * Restart rule (FB-15): a plugin has to report its sessions again, so every stored live
+ * session of another provider becomes asleep until it does.
+ */
+export function sleepProviderSessions(db: Db, now: number): void {
+  db.prepare(
+    `UPDATE sessions SET live = 0, state = 'asleep', activity_kind = 'sleeping',
+       current_tool = NULL, waiting_for = NULL, state_since = ?, activity_since = ?, updated_at = ?
+     WHERE provider <> 'claude' AND live = 1`,
+  ).run(now, now, now);
+}
+
+/**
+ * Inserts the session or updates every column but `session_id`, `provider`, `project_id` and
  * `first_seen_at`, which are fixed at first sight.
  */
 export function upsertSession(db: Db, r: SessionRecord): void {
   db.prepare(
-    `INSERT INTO sessions (session_id, project_id, cwd, title, origin, kind, state, state_since,
+    `INSERT INTO sessions (session_id, provider, project_id, cwd, title, origin, kind, state, state_since,
        waiting_for, activity_kind, activity_since, current_tool, live, pid, bg_id, bg_state,
        holder, end_reason, removed_at, first_seen_at, started_at, last_activity_at, last_hook_at,
        alert, alert_at, warning, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (session_id) DO UPDATE SET
        cwd = excluded.cwd, title = excluded.title, origin = excluded.origin, kind = excluded.kind,
        state = excluded.state, state_since = excluded.state_since,
@@ -202,6 +219,7 @@ export function upsertSession(db: Db, r: SessionRecord): void {
        updated_at = excluded.updated_at`,
   ).run(
     r.sessionId,
+    r.provider,
     r.projectId,
     r.cwd,
     r.title,

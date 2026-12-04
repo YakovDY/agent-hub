@@ -22,6 +22,7 @@ import {
   type ConversationOutlineEntry,
   type ConversationPage,
 } from "@agent-hub/contract";
+import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
 import {
   type ConversationReader,
   flatItems,
@@ -266,8 +267,10 @@ export class ConversationService {
    * outside every registered root) and `TranscriptUnavailable` (history list unreadable).
    */
   async locate(sessionId: string): Promise<LocatedSession> {
-    if (!isPlainId(sessionId)) throw new SessionNotFound();
     const record = this.options.session(sessionId);
+    // FB-15: a configured provider's sessions have no conversation (yet).
+    if (record && record.provider !== CLAUDE_PROVIDER) throw new TranscriptUnavailable();
+    if (!isPlainId(sessionId)) throw new SessionNotFound();
     if (record && this.options.project(record.projectId) !== null) {
       return { sessionId, projectId: record.projectId, dir: record.cwd, live: record.live };
     }

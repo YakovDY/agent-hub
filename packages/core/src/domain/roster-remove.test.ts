@@ -140,6 +140,7 @@ function stored(overrides: Partial<SessionRecord>): SessionRecord {
     live: false,
     pid: DEAD_PID,
     backgroundId: null,
+    provider: "claude",
     backgroundState: null,
     holder: "none",
     endReason: null,

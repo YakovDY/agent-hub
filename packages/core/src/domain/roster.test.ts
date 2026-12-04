@@ -136,6 +136,7 @@ describe("roster reducer: poll path", () => {
         live: true,
         pid: 100,
         backgroundId: null,
+        provider: "claude",
         backgroundState: null,
         startedAt: new Date(T0 - 60_000).toISOString(),
         lastActivityAt: new Date(T0 + 100).toISOString(),

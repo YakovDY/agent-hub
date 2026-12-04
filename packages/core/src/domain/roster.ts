@@ -21,9 +21,11 @@ import {
   SessionAlert,
   type SessionState,
   SessionWarning,
+  type SteerCapabilities,
   type SubagentCounts,
   toTime,
 } from "@agent-hub/contract";
+import { CLAUDE_PROVIDER, type ParsedReport } from "@agent-hub/contract/provider";
 import { type HostView, type PluginRoute, steerOf } from "../actuators/message-router.ts";
 import type { AgentRow } from "../adapters/agents-poller/row.ts";
 import type { HookEventName } from "../adapters/hook-ingress/meta.ts";
@@ -37,6 +39,8 @@ import type {
   HostSignal,
   PollSignal,
   ProbeSignal,
+  ProviderOffSignal,
+  ProviderSignal,
   RegistryRoute,
   RegistrySignal,
   Signal,
@@ -419,12 +423,15 @@ export class Roster {
           since: toTime(w.activitySince),
         },
       }),
-      steer: steerOf(
-        record,
-        this.hostViews.get(record.sessionId),
-        this.registrySessionIds.has(record.sessionId),
-        this.pluginRouteOf(record),
-      ),
+      steer:
+        record.provider !== CLAUDE_PROVIDER
+          ? WATCH_ONLY
+          : steerOf(
+              record,
+              this.hostViews.get(record.sessionId),
+              this.registrySessionIds.has(record.sessionId),
+              this.pluginRouteOf(record),
+            ),
       attentionCount: this.attentionCount(record.sessionId),
       artifactCount: this.artifactCount(record.sessionId),
       subagentCounts: this.subagentCounts(record.sessionId),
@@ -553,7 +560,7 @@ export class Roster {
 
   /** True when any live session is working or waiting (busy poll cadence). */
   anyBusy(): boolean {
-    for (const { record } of this.entries.values()) {
+    for (const { record } of this.claudeEntries()) {
       if (record.live && (record.state === "working" || record.state === "waiting")) return true;
       if (this.writerOverlay(record) !== null) return true;
     }
@@ -570,7 +577,7 @@ export class Roster {
   /** PIDs of live sessions and of HL6 second writers, for the process probe. */
   livePids(): number[] {
     const pids: number[] = [];
-    for (const { record } of this.entries.values()) {
+    for (const { record } of this.claudeEntries()) {
       if (record.live && record.pid !== null) pids.push(record.pid);
     }
     for (const view of this.hostViews.values()) {
@@ -659,6 +666,10 @@ export class Roster {
 
   apply(signal: Signal): Change[] {
     switch (signal.kind) {
+      case "provider":
+        return this.applyProvider(signal);
+      case "providerOff":
+        return this.applyProviderOff(signal);
       case "host":
         return this.applyHost(signal);
       case "poll":
@@ -675,6 +686,13 @@ export class Roster {
         return this.applySweep(signal);
       case "historyHealth":
         return this.applyHistoryHealth(signal);
+    }
+  }
+
+  /** Sessions of the built-in provider; the Claude signals never touch another provider's. */
+  private *claudeEntries(): IterableIterator<RosterEntry> {
+    for (const entry of this.entries.values()) {
+      if (entry.record.provider === CLAUDE_PROVIDER) yield entry;
     }
   }
 
@@ -720,7 +738,7 @@ export class Roster {
     }
 
     // X1: live sessions this successful poll did not list.
-    for (const entry of this.entries.values()) {
+    for (const entry of this.claudeEntries()) {
       const { record } = entry;
       if (!record.live || listed.has(record.sessionId)) continue;
       if (!(signal.startedAt.mono > entry.lastStateHookMono)) continue;
@@ -739,7 +757,7 @@ export class Roster {
     this.failedPolls += 1;
     if (this.failedPolls >= FAILED_POLLS_TO_FAIL && this.agentsPoll !== "failing") {
       this.agentsPoll = "failing";
-      for (const entry of this.entries.values()) entry.probeDeadCount = 0;
+      for (const entry of this.claudeEntries()) entry.probeDeadCount = 0;
       return [{ kind: "health", health: this.health }];
     }
     return [];
@@ -748,7 +766,7 @@ export class Roster {
   private applyProbe(signal: ProbeSignal): Change[] {
     const touched = new Map<string, Touched>();
     const now = signal.at.wall;
-    for (const entry of this.entries.values()) {
+    for (const entry of this.claudeEntries()) {
       const { record } = entry;
       if (!record.live || record.pid === null) continue;
       const alive = signal.alive.get(record.pid);
@@ -788,7 +806,7 @@ export class Roster {
     // `steer.continue` of a not-live session follows whether the registry lists it (AD-42),
     // and `steer` of a plugin-held session follows its route (story 2.5): touch those before
     // the sets change, so the wire diff sees it.
-    for (const entry of this.entries.values()) {
+    for (const entry of this.claudeEntries()) {
       const { sessionId, holder } = entry.record;
       if (
         holder === "plugin" ||
@@ -804,7 +822,7 @@ export class Roster {
       this.swttch = signal.swttch;
       changes.push({ kind: "health", health: this.health });
     }
-    for (const entry of this.entries.values()) {
+    for (const entry of this.claudeEntries()) {
       const { record } = entry;
       const holder = this.holderOf(record);
       if (record.holder === holder && record.origin === this.registryOrigin(record)) continue;
@@ -1175,6 +1193,7 @@ export class Roster {
    * alive only makes `steer` say `host_unreachable`.
    */
   private applyHost(signal: HostSignal): Change[] {
+    if (signal.sessionId.includes(":")) return [];
     const { sessionId, frame, at } = signal;
     const now = at.wall;
     const touched = new Map<string, Touched>();
@@ -1348,6 +1367,122 @@ export class Roster {
       live: true,
       pid: null,
       backgroundId: null,
+      provider: CLAUDE_PROVIDER,
+      backgroundState: null,
+      holder: "none",
+      endReason: null,
+      removedAt: null,
+      firstSeenAt: now,
+      startedAt: null,
+      lastActivityAt: now,
+      lastHookAt: null,
+      alert: null,
+      alertAt: null,
+      warning: null,
+      updatedAt: now,
+    };
+    const entry = newEntry(record);
+    this.entries.set(sessionId, entry);
+    return entry;
+  }
+
+  // --- provider plugins (FB-15) ------------------------------------------------------------
+
+  /**
+   * One report of a plugin. The session id gets the provider id as a prefix; a new session needs
+   * membership (anything else leaves no trace). A `session` report is the full picture: it sets
+   * `live`, `pid`, `title` and the state; an `ended` report of an unknown or not-live session is
+   * ignored. Project and `cwd` are fixed at first sight.
+   */
+  private applyProvider(signal: ProviderSignal): Change[] {
+    const { provider, report, at } = signal;
+    const now = at.wall;
+    const sessionId = `${provider}:${report.sessionId}`;
+    const touched = new Map<string, Touched>();
+    let entry = this.entries.get(sessionId);
+    if (entry && entry.record.provider !== provider) return [];
+    if (entry) {
+      this.touch(entry, touched, now);
+    } else {
+      if (report.type !== "session") return [];
+      const place = this.membership.admit(report.cwd, this.options.roots());
+      if (!place) return [];
+      entry = this.createFromProvider(sessionId, provider, place, now);
+      touched.set(sessionId, { entry, before: null, wireBefore: null, wasInRoster: false });
+    }
+    if (report.type === "ended") {
+      if (entry.record.live) this.providerGone(entry, report.state, now);
+    } else {
+      this.providerSession(entry, report, now);
+    }
+    return this.finish(touched, now);
+  }
+
+  /** The plugin is off: each of its live sessions goes asleep, like an `ended` report. */
+  private applyProviderOff(signal: ProviderOffSignal): Change[] {
+    const now = signal.at.wall;
+    const touched = new Map<string, Touched>();
+    for (const entry of this.entries.values()) {
+      if (entry.record.provider !== signal.provider || !entry.record.live) continue;
+      this.touch(entry, touched, now);
+      this.providerGone(entry, "asleep", now);
+    }
+    return this.finish(touched, now);
+  }
+
+  private providerGone(entry: RosterEntry, state: "asleep" | "ended", now: number): void {
+    const { record } = entry;
+    record.live = false;
+    this.setState(entry, state, null, now);
+  }
+
+  private providerSession(
+    entry: RosterEntry,
+    report: Extract<ParsedReport, { type: "session" }>,
+    now: number,
+  ): void {
+    const { record } = entry;
+    record.live = true;
+    record.pid = report.pid;
+    record.title = report.title;
+    record.endReason = null;
+    moveState(record, report.state, report.waitingFor, now);
+    if (report.state !== "waiting") entry.waitOwner = null;
+    const tool = report.tool;
+    const derived = activityKindOf(report.state, tool);
+    const kind = report.state === "working" && report.activity ? report.activity : derived.kind;
+    if (kind !== record.activityKind || derived.tool !== record.currentTool) {
+      record.activityKind = kind;
+      record.currentTool = derived.tool;
+      record.activitySince = now;
+      record.lastActivityAt = now;
+    }
+  }
+
+  private createFromProvider(
+    sessionId: string,
+    provider: string,
+    place: NonNullable<ReturnType<Membership["admit"]>>,
+    now: number,
+  ): RosterEntry {
+    const record: SessionRecord = {
+      sessionId,
+      provider,
+      projectId: place.projectId,
+      cwd: place.cwd,
+      relativeCwd: place.relativeCwd,
+      title: null,
+      origin: "unknown",
+      kind: null,
+      state: "idle",
+      stateSince: now,
+      waitingFor: null,
+      activityKind: "idle",
+      activitySince: now,
+      currentTool: null,
+      live: true,
+      pid: null,
+      backgroundId: null,
       backgroundState: null,
       holder: "none",
       endReason: null,
@@ -1374,6 +1509,7 @@ export class Roster {
    * `lastActivityAt`/`lastHookAt`/title → activity. Every admitted hook yields `hookSeen`.
    */
   private applyHook(signal: HookSignal): Change[] {
+    if (signal.meta.session_id.includes(":")) return [];
     const { meta, event, at } = signal;
     const now = at.wall;
     const touched = new Map<string, Touched>();
@@ -1591,6 +1727,7 @@ export class Roster {
       live: true,
       pid: signal.pid,
       backgroundId: null,
+      provider: CLAUDE_PROVIDER,
       backgroundState: null,
       holder: "none",
       endReason: null,
@@ -1654,6 +1791,7 @@ export class Roster {
     for (const row of rows) {
       const sessionId = row.sessionId;
       if (typeof sessionId !== "string" || sessionId.length === 0) continue;
+      if (sessionId.includes(":")) continue;
       const known = this.entries.has(sessionId);
       const place = known ? null : this.membership.admit(row.cwd, roots);
       if (!known && !place) continue;
@@ -1685,6 +1823,7 @@ export class Roster {
     const view = this.hostViews.get(sessionId);
     const record: SessionRecord = {
       sessionId,
+      provider: CLAUDE_PROVIDER,
       projectId: place.projectId,
       cwd: place.cwd,
       relativeCwd: place.relativeCwd,
@@ -1832,15 +1971,8 @@ export class Roster {
     waitingFor: string | null,
     now: number,
   ): void {
-    const { record } = entry;
-    if (RESTING_STATES.has(record.state) && WORKING_STATES.has(state)) record.removedAt = null;
-    if (record.state !== state) {
-      record.state = state;
-      record.stateSince = now;
-      record.lastActivityAt = now;
-    }
+    moveState(entry.record, state, waitingFor, now);
     if (state !== "waiting") entry.waitOwner = null;
-    record.waitingFor = state === "waiting" ? waitingFor : null;
     this.refreshActivity(entry, now);
   }
 
@@ -1914,6 +2046,35 @@ export class Roster {
     return changes;
   }
 }
+
+/**
+ * R1 and the state fields of `setState`: a move from idle, asleep or ended to working or
+ * waiting clears a removal; `stateSince` and `lastActivityAt` move on a change; `waitingFor`
+ * is kept only while waiting.
+ */
+export function moveState(
+  record: SessionRecord,
+  state: SessionState,
+  waitingFor: string | null,
+  now: number,
+): void {
+  if (RESTING_STATES.has(record.state) && WORKING_STATES.has(state)) record.removedAt = null;
+  if (record.state !== state) {
+    record.state = state;
+    record.stateSince = now;
+    record.lastActivityAt = now;
+  }
+  record.waitingFor = state === "waiting" ? waitingFor : null;
+}
+
+/** What the router says about a session of a configured provider plugin (FB-15). */
+export const WATCH_ONLY: SteerCapabilities = {
+  message: false,
+  interrupt: false,
+  continue: false,
+  stop: false,
+  reason: "watch_only",
+};
 
 /** A host view before HL1: nothing expected, held or linked. */
 function newHostView(): HostView {

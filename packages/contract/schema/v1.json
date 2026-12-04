@@ -4459,6 +4459,9 @@
         "sessionId": {
           "type": "string"
         },
+        "provider": {
+          "type": "string"
+        },
         "projectId": {
           "type": "string"
         },
@@ -4737,6 +4740,9 @@
           "type": "object",
           "properties": {
             "sessionId": {
+              "type": "string"
+            },
+            "provider": {
               "type": "string"
             },
             "projectId": {
@@ -5145,6 +5151,9 @@
             "sessionId": {
               "type": "string"
             },
+            "provider": {
+              "type": "string"
+            },
             "projectId": {
               "type": "string"
             },
@@ -5473,6 +5482,9 @@
               "type": "object",
               "properties": {
                 "sessionId": {
+                  "type": "string"
+                },
+                "provider": {
                   "type": "string"
                 },
                 "projectId": {
@@ -5874,6 +5886,9 @@
               "type": "object",
               "properties": {
                 "sessionId": {
+                  "type": "string"
+                },
+                "provider": {
                   "type": "string"
                 },
                 "projectId": {
@@ -6489,6 +6504,9 @@
             "type": "object",
             "properties": {
               "sessionId": {
+                "type": "string"
+              },
+              "provider": {
                 "type": "string"
               },
               "projectId": {
