@@ -16,19 +16,6 @@ import { HOST_PROTOCOL_VERSION } from "@agent-hub/contract/host";
 import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
 import type { FastifyInstance } from "fastify";
 import { ulid } from "ulid";
-import { ApprovalResponder } from "./providers/claude/control/approval-responder.ts";
-import { Launcher } from "./providers/claude/control/launcher.ts";
-import { MessageSender } from "./providers/claude/control/message-sender.ts";
-import { HostLinks } from "./providers/claude/host-link/link.ts";
-import { ensureHostToken } from "./providers/claude/host-link/token.ts";
-import { HostWatcher } from "./providers/claude/host-link/watch.ts";
-import {
-  createSdkConversationReader,
-  createSdkTranscriptReader,
-  createSubagentFiles,
-  sessionKeys,
-  UnrecognizedCensus,
-} from "./providers/claude/transcript/index.ts";
 import { buildAdmin } from "./api/admin.ts";
 import { type AuthState, createAuthState } from "./api/auth/state.ts";
 import { buildCensus } from "./api/census.ts";
@@ -39,7 +26,6 @@ import { buildApi } from "./api/server.ts";
 import { type Config, ConfigError, loadConfig } from "./config.ts";
 import { readCoreInfo } from "./core-info.ts";
 import { ArtifactService } from "./domain/artifacts.ts";
-import { AttentionDomain } from "./providers/claude/attention/domain.ts";
 import { stampOf, systemClock } from "./domain/clock.ts";
 import { ConversationService, SessionNotFound } from "./domain/conversation.ts";
 import { ConversationHub } from "./domain/conversation-hub.ts";
@@ -47,22 +33,37 @@ import { ProjectHistory } from "./domain/history.ts";
 import { FLUSH_INTERVAL_MS, Metrics } from "./domain/metrics/index.ts";
 import { Roster } from "./domain/roster.ts";
 import { commitChanges } from "./domain/roster-sink.ts";
-import { subagentKey, WatchdogDomain } from "./providers/claude/watchdog/domain.ts";
 import { EventBus } from "./events/bus.ts";
 import { ExitCode } from "./exit-codes.ts";
 import { CORE_PROCESS_TITLE, checkLock, type LockInfo, removeLock, writeLock } from "./lock.ts";
 import { createLogger, type Logger } from "./log.ts";
 import { AgentsPoller, runAgentsJson } from "./providers/claude/agents-poller/poller.ts";
+import { AttentionDomain } from "./providers/claude/attention/domain.ts";
+import { ApprovalResponder } from "./providers/claude/control/approval-responder.ts";
+import { Launcher } from "./providers/claude/control/launcher.ts";
+import { MessageSender } from "./providers/claude/control/message-sender.ts";
 import { HookCensus } from "./providers/claude/hook-ingress/census.ts";
 import { HeldHooks } from "./providers/claude/hook-ingress/held.ts";
 import { boundPort, startHookIngress } from "./providers/claude/hook-ingress/ingress.ts";
 import { createHookRecorder, type HookRecorder } from "./providers/claude/hook-ingress/record.ts";
 import { ensureHookToken } from "./providers/claude/hook-ingress/token.ts";
+import { HostLinks } from "./providers/claude/host-link/link.ts";
+import { ensureHostToken } from "./providers/claude/host-link/token.ts";
+import { HostWatcher } from "./providers/claude/host-link/watch.ts";
+import { type ClaudeProvider, claudeProvider } from "./providers/claude/index.ts";
 import { isAlive, ProcessProbe } from "./providers/claude/process-probe.ts";
 import { ClaudeSessions } from "./providers/claude/sessions.ts";
 import type { HookSignal, HostSignal } from "./providers/claude/signals.ts";
 import { applyAndCommit, type RosterSink } from "./providers/claude/sink.ts";
 import { SwttchRegistry } from "./providers/claude/swttch/registry.ts";
+import {
+  createSdkConversationReader,
+  createSdkTranscriptReader,
+  createSubagentFiles,
+  sessionKeys,
+  UnrecognizedCensus,
+} from "./providers/claude/transcript/index.ts";
+import { subagentKey, WatchdogDomain } from "./providers/claude/watchdog/domain.ts";
 import { ProviderPlugins } from "./providers/plugins.ts";
 import { Reconciler } from "./reconcile.ts";
 import { type HomePaths, homePaths, readSettings, SettingsError } from "./settings.ts";
@@ -102,9 +103,6 @@ interface Running {
   db: Db;
   lock: LockInfo;
   hookIngress: FastifyInstance;
-  /** Held `PermissionRequest` connections (E03): released before the ingress closes. */
-  held: HeldHooks;
-  attention: AttentionDomain;
   api: FastifyInstance;
   admin: FastifyInstance;
   auth: AuthState;
@@ -114,14 +112,11 @@ interface Running {
   metrics: Metrics;
   /** Upserts the freshness histograms every `FLUSH_INTERVAL_MS`. */
   flushTimer: NodeJS.Timeout;
-  poller: AgentsPoller;
-  probe: ProcessProbe;
-  registry: SwttchRegistry;
+  /** Claude's parts, started after the API binds and stopped first on shutdown. */
+  claudeAgent: ClaudeProvider;
   reconciler: Reconciler;
   wake: WakeDetector;
   conversationHub: ConversationHub;
-  links: HostLinks;
-  hostWatcher: HostWatcher;
   /** Provider plugins (FB-15); set right after `core_ready`. */
   plugins: ProviderPlugins | null;
   pushSender: PushSender;
@@ -679,16 +674,21 @@ async function boot(): Promise<Running> {
     onWake: () => void reconciler.run("wake"),
     log,
   });
+  const claudeAgent = claudeProvider({
+    registry,
+    poller: agentsPoller,
+    probe,
+    watchdog,
+    hostWatcher,
+    links,
+    attention,
+    held,
+  });
   const stopSources = () => {
     pushSender.stop();
     wake.stop();
-    watchdog.stop();
     reconciler.stop();
-    hostWatcher.stop();
-    links.closeAll();
-    agentsPoller.stop();
-    probe.stop();
-    registry.stop();
+    claudeAgent.stop();
   };
 
   // Step: reconcile(start), before the API binds: the first snapshot already reflects it.
@@ -894,8 +894,6 @@ async function boot(): Promise<Running> {
     db,
     lock,
     hookIngress,
-    held,
-    attention,
     api,
     admin,
     auth,
@@ -913,14 +911,10 @@ async function boot(): Promise<Running> {
     }, SWEEP_INTERVAL_MS),
     metrics,
     flushTimer: setInterval(() => metrics.flush(), FLUSH_INTERVAL_MS),
-    poller: agentsPoller,
-    probe,
-    registry,
+    claudeAgent,
     reconciler,
     wake,
     conversationHub: hub,
-    links,
-    hostWatcher,
     plugins: null,
     pushSender,
   };
@@ -932,11 +926,7 @@ async function boot(): Promise<Running> {
     wsClients: () => auth.sockets.count(),
   });
   scheduleRetention(running, config);
-  registry.start();
-  agentsPoller.start();
-  probe.start();
-  watchdog.start();
-  hostWatcher.start();
+  claudeAgent.start();
   wake.start();
 
   log.info("core_ready", { epoch, apiPort, hookPort, pid: process.pid });
@@ -988,20 +978,13 @@ async function shutdown(running: Running, signal: string): Promise<never> {
   running.wake.stop();
   running.reconciler.stop();
   // Stops scheduling and kills an in-flight `agents --json` child; no signal applies after.
-  running.poller.stop();
-  running.probe.stop();
-  running.registry.stop();
   running.conversationHub.stop();
-  // The watcher stops first, then links close without signals; the hosts and their agents
-  // keep running (AD-39).
-  running.hostWatcher.stop();
-  running.links.closeAll();
   // Reports stop applying now; the workers end after the listeners close.
   running.plugins?.mute();
   running.pushSender.stop();
-  // Every held hook gets 204 before any listener closes, so no shim lingers (AD-52).
-  running.attention.stop();
-  running.held.releaseAll();
+  // Stops the poller, probe, registry and watchdog, closes the host links (hosts keep running,
+  // AD-39) and gives every held hook 204 before any listener closes (AD-52).
+  running.claudeAgent.stop();
   let exitCode: ExitCode = ExitCode.ok;
   try {
     running.auth.sockets.closeAll(1001, "core stopping");

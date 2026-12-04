@@ -14,8 +14,8 @@
  * Nothing here logs or keeps the input, the suggestion or the message (AD-18, C9).
  */
 import { type AttentionChannel, DEFAULT_DENY_MESSAGE } from "@agent-hub/contract";
-import type { HostLink } from "../host-link/link.ts";
 import type { HeldHooks } from "../hook-ingress/held.ts";
+import type { HostLink } from "../host-link/link.ts";
 import type { PluginChannel } from "./message-sender.ts";
 
 /** What an answer is routed with (memory only). */

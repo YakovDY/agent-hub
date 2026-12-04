@@ -16,20 +16,16 @@ import {
 } from "@agent-hub/contract";
 import type { PermissionRequestFrame, ReadyFrame } from "@agent-hub/contract/host";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type {
-  ChannelOutcome,
-  Responder,
-  RoutedRequest,
-} from "../control/approval-responder.ts";
-import type { PluginRoute } from "../control/message-router.ts";
 import { EventBus } from "../../../events/bus.ts";
 import { createLogger } from "../../../log.ts";
+import { type Db, openStore } from "../../../store/db.ts";
+import type { ChannelOutcome, Responder, RoutedRequest } from "../control/approval-responder.ts";
+import type { PluginRoute } from "../control/message-router.ts";
 import { HeldHooks } from "../hook-ingress/held.ts";
 import type { PermissionContent } from "../hook-ingress/ingress.ts";
 import type { HookEventName, HookMeta } from "../hook-ingress/meta.ts";
 import type { ClaudeEntry as RosterEntry } from "../sessions.ts";
 import type { HookSignal, PollSignal, RegistrySignal } from "../signals.ts";
-import { type Db, openStore } from "../../../store/db.ts";
 import { type AnswerOutcome, AttentionDomain } from "./domain.ts";
 
 const S = "s1";

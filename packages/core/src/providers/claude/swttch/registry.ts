@@ -28,7 +28,6 @@ import { watch as fsWatch } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type Health, toTime } from "@agent-hub/contract";
-import { answerToolVersionOk } from "../attention/route-pin.ts";
 import {
   type Clock,
   type Stamp,
@@ -39,6 +38,7 @@ import {
 } from "../../../domain/clock.ts";
 import { Membership, type Root } from "../../../domain/membership.ts";
 import type { Logger } from "../../../log.ts";
+import { answerToolVersionOk } from "../attention/route-pin.ts";
 import { isAlive as processIsAlive } from "../process-probe.ts";
 import type { RegistryEntry, RegistryRoute, RegistrySignal } from "../signals.ts";
 import { CAPABILITIES_TIMEOUT_MS, callCapabilities, type FetchFn } from "./capabilities.ts";

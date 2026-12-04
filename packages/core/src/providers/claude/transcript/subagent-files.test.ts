@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createSubagentFiles, META_MAX_BYTES, parseSubagentMeta } from "./subagent-files.ts";
 
 const SESSION = "5b0f6f6e-0000-4000-8000-000000000001";
-const FIXTURE = new URL("../../../fixtures/claude-2.1.334/subagent-meta.json", import.meta.url);
+const FIXTURE = new URL("../../../../fixtures/claude-2.1.334/subagent-meta.json", import.meta.url);
 
 describe("SubagentFiles (Claude Code 2.1.334 layout)", () => {
   let dir: string;

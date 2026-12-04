@@ -46,13 +46,14 @@ import {
   toTime,
 } from "@agent-hub/contract";
 import { ulid } from "ulid";
-import type { SubagentFiles, SubagentMeta } from "../transcript/subagent-files.ts";
+import { activityKindOf } from "../../../domain/activity.ts";
+import { type Clock, systemClock, systemTimers, type Timers } from "../../../domain/clock.ts";
+import type { AskMetricsApi } from "../../../domain/metrics/asks.ts";
+import type { FalseAlarmMetricsApi } from "../../../domain/metrics/false-alarms.ts";
+import type { SilenceEpisodesApi, SilenceOrigin } from "../../../domain/metrics/silence.ts";
+import type { Roster } from "../../../domain/roster.ts";
 import type { EventBus } from "../../../events/bus.ts";
 import type { Logger } from "../../../log.ts";
-import { AGENT_TOOL_NAMES } from "../hook-ingress/meta.ts";
-import type { PsRow } from "../process-probe.ts";
-import type { Change } from "../sessions.ts";
-import type { HookSignal, Signal } from "../signals.ts";
 import { inTransaction } from "../../../store/commands.ts";
 import type { Db } from "../../../store/db.ts";
 import { loadSubagents, type SubagentRow, upsertSubagent } from "../../../store/subagents.ts";
@@ -64,12 +65,11 @@ import {
   type WatchdogEventKind,
   type WatchdogEventRow,
 } from "../../../store/watchdog-events.ts";
-import { activityKindOf } from "../../../domain/activity.ts";
-import { type Clock, systemClock, systemTimers, type Timers } from "../../../domain/clock.ts";
-import type { AskMetricsApi } from "../../../domain/metrics/asks.ts";
-import type { FalseAlarmMetricsApi } from "../../../domain/metrics/false-alarms.ts";
-import type { SilenceEpisodesApi, SilenceOrigin } from "../../../domain/metrics/silence.ts";
-import type { Roster } from "../../../domain/roster.ts";
+import { AGENT_TOOL_NAMES } from "../hook-ingress/meta.ts";
+import type { PsRow } from "../process-probe.ts";
+import type { Change } from "../sessions.ts";
+import type { HookSignal, Signal } from "../signals.ts";
+import type { SubagentFiles, SubagentMeta } from "../transcript/subagent-files.ts";
 import { CpuAttributor, type ToolRecord } from "./cpu.ts";
 import { toLogEntry } from "./log-entry.ts";
 import {
