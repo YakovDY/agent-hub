@@ -18,6 +18,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-12 | Tool → character-state mapping for the meadow (idea from pixel-office) | E05 Meadow view | When E05 is planned |
 | FB-14 | Meadow requirements from the user | E05 Meadow view | When E05 is planned |
 | FB-15 | Plugin interface for other kinds of agents, Claude moved behind it | Core: adapters and roster; brief in `_bmad-output/initiative-agent-hub-mvp/brief-agent-providers.md` | After 6.3 is merged |
+| FB-16 | Removing a session from the hub closes its open conversation | E01/E02 web client (sidebar remove, conversation panel), small fix | With the next story that touches the web client |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -68,9 +69,16 @@ From the user, for E05 planning:
 - Slimes are interactive. Clicking one selects it, draws it above the slimes covering it, and highlights and opens its session in the sidebar.
 - A slime can be picked up (left button held) and slammed on the ground, where it bounces, or shaken in the air. Either sends its session a prompt asking for its status, to wake a sleeping agent or restart a stuck one.
 - A light shadow shows height: it always follows the mouse on X; on Y it stays put until the slime is lifted past a set height, then follows it up, and it follows the slime down when the mouse goes below it.
+- Subagents are small slimes that come out of their agent's slime. They move 1.5 times faster than it and stay within a set radius of it, so it is clear whose they are.
+- Finished subagents disappear from the meadow. The sidebar may keep listing them.
+- A settings tab for the visible numbers of the interface, so the field can be tuned without code changes: slime sizes, movement speed, the subagents' radius, animation speed and the like. Only plain numeric values.
 
 How the art is made (the user, 2026-12-04): several variants of each element (slimes, subagent slimes, status effects) are shown side by side; the user picks one or sends screenshots with changes drawn on them; the corrected assets are shown again until accepted. The slime's shape is settled first, then all its animations.
 
 Status prompt rules, approved by the user on 2026-12-04: send it only to idle, sleeping and stuck agents (a working one just bounces; one waiting on the user opens its request); a 3 s "Cancel" bubble before sending; one prompt per agent per minute; a subagent's slime asks through its main session, as E04 story 4.3 does. It uses the existing send, continue and ask commands, so nothing meadow-only is added to the core.
 
 Proposed, not decided (the E05 architecture decides): the installed PWA as the window, with a Tauri shell only if a menu-bar icon (FB-10) or always-on-top is wanted; PixiJS 8 (MIT; its `pixi.js/unsafe-eval` entry works without `unsafe-eval` in the page policy) with one grey sprite sheet tinted per project; each animation holds for about 2 s, except calling the user and ending, which show at once. Smoothing is presentation only: the sidebar keeps the exact status.
+
+## FB-16 — Removing a session leaves its conversation open (2026-12-04)
+
+With a session open, removing it from the hub keeps its conversation on screen until "Close" is pressed. Expected: the conversation closes by itself when its session is removed. Cover both ways of removing (one session, "Remove all asleep") and check the phone view.
