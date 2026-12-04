@@ -2,6 +2,10 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-04 — Other kinds of agents connect through a provider plugin
+
+The core gets a provider interface, and Claude Code is moved behind it as the first provider (FB-15). Only the Claude provider is tested; whoever connects another agent tests their own plugin. Brief: `_bmad-output/initiative-agent-hub-mvp/brief-agent-providers.md`.
+
 ## 2026-12-04 — Slimes are interactive; rules for the status prompt
 
 Slamming or shaking a slime on the meadow (E05) asks its agent for its status: only idle, sleeping and stuck agents get the prompt, after a 3 s "Cancel" bubble, at most once a minute per agent; a subagent is asked through its main session. Details in `docs/backlog.md`, FB-14.
