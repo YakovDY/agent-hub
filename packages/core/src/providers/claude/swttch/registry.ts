@@ -28,21 +28,19 @@ import { watch as fsWatch } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type Health, toTime } from "@agent-hub/contract";
-import { answerToolVersionOk } from "../../domain/attention/route-pin.ts";
-import { Membership, type Root } from "../../domain/membership.ts";
+import { answerToolVersionOk } from "../../../domain/attention/route-pin.ts";
 import {
   type Clock,
-  type RegistryEntry,
-  type RegistryRoute,
-  type RegistrySignal,
   type Stamp,
   stampOf,
   systemClock,
   systemTimers,
   type Timers,
-} from "../../domain/signals.ts";
-import type { Logger } from "../../log.ts";
+} from "../../../domain/clock.ts";
+import { Membership, type Root } from "../../../domain/membership.ts";
+import type { Logger } from "../../../log.ts";
 import { isAlive as processIsAlive } from "../process-probe.ts";
+import type { RegistryEntry, RegistryRoute, RegistrySignal } from "../signals.ts";
 import { CAPABILITIES_TIMEOUT_MS, callCapabilities, type FetchFn } from "./capabilities.ts";
 import {
   backendVersionOf,

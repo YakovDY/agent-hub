@@ -14,14 +14,14 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createTestApi, pairedDevice, type TestApi } from "../../../test/support/api.ts";
 import { type DeviceClient, newCommandId } from "../../../test/support/device-client.ts";
 import { createSandbox, type Sandbox } from "../../../test/support/sandbox.ts";
-import type { HookEventName } from "../../adapters/hook-ingress/meta.ts";
 import type {
   SubagentFiles,
   SubagentMeta,
   SubagentRef,
 } from "../../adapters/transcript/subagent-files.ts";
+import type { HookEventName } from "../../providers/claude/hook-ingress/meta.ts";
+import type { HookSignal } from "../../providers/claude/signals.ts";
 import { loadSubagents, upsertSubagent } from "../../store/subagents.ts";
-import type { HookSignal } from "../signals.ts";
 import { WatchdogDomain } from "./domain.ts";
 
 const S1 = "11111111-1111-4111-8111-111111111111";

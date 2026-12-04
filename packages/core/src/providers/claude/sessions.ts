@@ -1,11 +1,14 @@
 /**
- * The roster reducer (AD-25): one synchronous `apply(signal) -> Change[]` that alone defines
- * session state. It implements the arch-epic transition table's poll rows (P1–P9, X1, X2),
- * hook rows H1–H15 (story 1.5; H15 `SessionEnd` and its tombstone, story 1.7), membership,
- * the activity table, the Swttch registry's `holder` / `origin` (story 1.8), row R1 and
- * removal, the roster window with its sweep (story 1.9; every 5 min since FB-13) and the `agentsPoll` /
- * `swttch` / `history` / `lastHookAt` health. E02 adds the session host rows HL1–HL5, P1′ and
- * (story 4) HL6 with the derived `warning` (`continued_in_hub`, `second_writer`).
+ * Claude Code's session rules (AD-25): one synchronous `apply(signal) -> Change[]` that alone
+ * defines the state of a Claude session. It implements the arch-epic transition table's poll
+ * rows (P1–P9, X1, X2), hook rows H1–H15 (story 1.5; H15 `SessionEnd` and its tombstone,
+ * story 1.7), membership, the activity table, the Swttch registry's `holder` / `origin`
+ * (story 1.8), row R1 and the `agentsPoll` / `swttch` / `history` / `lastHookAt` health. E02
+ * adds the session host rows HL1–HL5, P1′ and (story 4) HL6 with the derived `warning`
+ * (`continued_in_hub`, `second_writer`).
+ *
+ * The store every provider shares (the map of sessions, the roster window, removal, the sweep)
+ * is `domain/roster.ts`; this class sees only its own sessions through `OwnSessions` (FB-15).
  *
  * Rows and hooks whose `cwd` is under no registered root (and whose `sessionId` is unknown)
  * are dropped here in the same tick: they are never stored, logged, evented, counted or kept,
@@ -21,30 +24,33 @@ import {
   SessionAlert,
   type SessionState,
   SessionWarning,
-  type SteerCapabilities,
-  type SubagentCounts,
   toTime,
 } from "@agent-hub/contract";
-import { CLAUDE_PROVIDER, type ParsedReport } from "@agent-hub/contract/provider";
-import { type HostView, type PluginRoute, steerOf } from "../actuators/message-router.ts";
-import type { AgentRow } from "../adapters/agents-poller/row.ts";
-import type { HookEventName } from "../adapters/hook-ingress/meta.ts";
-import type { Logger } from "../log.ts";
-import { type SessionRecord, toWireSession } from "../store/sessions.ts";
-import { activityKindOf, deriveActivity } from "./activity.ts";
-import { Membership, type Root } from "./membership.ts";
+import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
+import { type HostView, type PluginRoute, steerOf } from "../../actuators/message-router.ts";
+import { activityKindOf, deriveActivity } from "../../domain/activity.ts";
+import type { Membership } from "../../domain/membership.ts";
+import {
+  moveState,
+  type OwnSessions,
+  type Roster,
+  type RosterEntry,
+  type Change as StoreChange,
+  type TouchedSessions,
+} from "../../domain/roster.ts";
+import type { Logger } from "../../log.ts";
+import type { SessionRecord } from "../../store/sessions.ts";
+import type { AgentRow } from "./agents-poller/row.ts";
+import type { HookEventName } from "./hook-ingress/meta.ts";
 import type {
   HistoryHealthSignal,
   HookSignal,
   HostSignal,
   PollSignal,
   ProbeSignal,
-  ProviderOffSignal,
-  ProviderSignal,
   RegistryRoute,
   RegistrySignal,
   Signal,
-  SweepSignal,
 } from "./signals.ts";
 
 /** Two failed polls in a row set `agentsPoll` to `failing`; one success sets `ok`. */
@@ -66,18 +72,7 @@ const TURN_ERROR = SessionAlert.turnError;
 
 /** `endReason` values that make a gone session `ended` rather than `asleep`. */
 const ENDED_REASONS: ReadonlySet<EndReason> = new Set(["clear", "logout", "prompt_input_exit"]);
-/** One session flagged by `removeAsleep`. */
-export interface RemoveAsleepEntry {
-  record: SessionRecord;
-  previousRemovedAt: number | null;
-  visible: boolean;
-}
 
-/** States a session may be removed in (AD-26); R1 clears `removed` on leaving them for work. */
-const RESTING_STATES: ReadonlySet<SessionState> = new Set(["idle", "asleep", "ended"]);
-const WORKING_STATES: ReadonlySet<SessionState> = new Set(["working", "waiting"]);
-/** `historyDays` default (arch-epic Config), as ms. */
-export const DEFAULT_HISTORY_MS = 90 * 24 * 3_600_000;
 const END_REASONS: ReadonlySet<string> = new Set<EndReason>([
   "clear",
   "resume",
@@ -127,9 +122,8 @@ export class RecentIds {
   }
 }
 
-/** Per-session reducer state: the stored record plus memory-only fields. */
-export interface RosterEntry {
-  record: SessionRecord;
+/** Per-session reducer state: the stored record plus Claude's memory-only fields. */
+export interface ClaudeEntry extends RosterEntry {
   /** Successful polls in a row that did not list the session (X1). */
   missCount: number;
   /** Probe ticks in a row with a dead PID while polls fail (X2). */
@@ -157,66 +151,24 @@ export interface RosterEntry {
   hubInterrupt: boolean;
 }
 
+/** The store's changes plus the two that only Claude's signals produce. */
 export type Change =
-  | {
-      kind: "session";
-      /** The record after the signal; written through by the sink. */
-      record: SessionRecord;
-      session: Session;
-      /** `added`: it entered the roster; `updated`: a wire field of a roster session changed. */
-      event: "added" | "updated" | "none";
-    }
-  | { kind: "health"; health: Health }
-  /** A roster session left the roster without a session change (the sweep's `aged_out`). */
-  | {
-      kind: "removed";
-      sessionId: string;
-      projectId: string;
-      reason: "user" | "aged_out";
-    }
+  | StoreChange
   /** H7 `AskUserQuestion`, H10, H11, H13: bring the next poll forward (debounced). */
   | { kind: "pollSoon" }
   /** An admitted hook (not dropped as outside): its top-level field names, for the census. */
   | { kind: "hookSeen"; event: HookEventName; fields: string[] };
 
-export interface RosterOptions {
-  /** Registered roots, read when a signal is applied (never cached across signals). */
-  roots: () => readonly Root[];
+export interface ClaudeSessionsOptions {
+  /** The shared store; Claude's sessions live in it under `CLAUDE_PROVIDER`. */
+  roster: Roster;
   isAlive: (pid: number) => boolean;
   hookGraceMs: number;
-  rosterWindowMs: number;
-  /** `historyDays` as ms: the sweep drops not-live sessions older than this from memory. */
-  historyMs?: number;
   /** H15 tombstone length (`endTombstoneMs`, default 10 000). */
   endTombstoneMs?: number;
-  membership?: Membership;
   log?: Logger;
   /** Row P5′ (AD-55): the session has an open `question` attention request (late-bound). */
   hasOpenQuestion?: (sessionId: string) => boolean;
-}
-
-/** What `remove` found: the session is unknown, busy, or now flagged removed. */
-export type RemoveResult =
-  | "not_found"
-  | "active"
-  | {
-      /** The record after removal (written through by the caller). */
-      record: SessionRecord;
-      /** It was in the roster at `now`, just before the call. */
-      wasInRoster: boolean;
-      /**
-       * `removedAt` before the call: null means this call set the flag, so
-       * `session.removed {user}` is sent; it also undoes a failed write.
-       */
-      previousRemovedAt: number | null;
-    };
-
-interface Touched {
-  entry: RosterEntry;
-  /** JSON of the record before the signal; null for a session created by it. */
-  before: string | null;
-  wireBefore: string | null;
-  wasInRoster: boolean;
 }
 
 /** `busy` → working, `waiting` → waiting, `idle` → idle; anything else is unknown (null). */
@@ -273,21 +225,15 @@ interface WriterState {
   lastStoppedPromptId: string | null;
 }
 
-export class Roster {
-  private readonly options: RosterOptions;
-  private readonly membership: Membership;
-  private readonly entries = new Map<string, RosterEntry>();
+export class ClaudeSessions {
+  private readonly options: ClaudeSessionsOptions;
+  private readonly own: OwnSessions<ClaudeEntry>;
   private agentsPoll: Health["agentsPoll"] = "ok";
   private failedPolls = 0;
   private lastPollAt: number | null = null;
   /** Receive time (wall) of the last admitted hook. */
   private lastHookAt: number | null = null;
   private history: Health["history"] = "ok";
-  /**
-   * Wall time of the previous sweep (or of `load`): a session in the roster then and outside
-   * it at the next sweep has aged out.
-   */
-  private lastSweepWall: number | null = null;
   private readonly unknownStatuses = new Set<string>();
   /** `health.swttch` as the last registry signal reported it. */
   private swttch: Health["swttch"] = DEFAULT_HEALTH.swttch;
@@ -301,23 +247,19 @@ export class Roster {
   private readonly hostViews = new Map<string, HostView>();
   /** FB-8: the second writer's state per session; shown on the wire while the host is idle. */
   private readonly writerStates = new Map<string, WriterState>();
-  private attentionCount: (sessionId: string) => number = () => 0;
-  private artifactCount: (sessionId: string) => number = () => 0;
-  private subagentCounts: (sessionId: string) => SubagentCounts = () => ({
-    running: 0,
-    silent: 0,
-    flagged: 0,
-  });
 
-  constructor(options: RosterOptions) {
+  constructor(options: ClaudeSessionsOptions) {
     this.options = options;
-    this.membership = options.membership ?? new Membership();
+    this.own = options.roster.provider<ClaudeEntry>(CLAUDE_PROVIDER, {
+      wire: (record) => this.wireOf(record),
+      warning: (record) => this.warningOf(record),
+    });
   }
 
   /**
-   * Loads stored sessions (boot). Memory-only fields start fresh. `now` starts the sweep's
-   * bookkeeping: a session already outside the window at load is not in the snapshot and
-   * gets no `aged_out` event.
+   * Loads stored Claude sessions (boot). Memory-only fields start fresh. `now` starts the
+   * store's sweep bookkeeping: a session already outside the window at load is not in the
+   * snapshot and gets no `aged_out` event.
    *
    * A live session stored with holder `host` whose `hosts` row is still open (`openHosts`)
    * keeps holder `host` with a held, unlinked host view (E02 story 3): `steer` says
@@ -339,12 +281,13 @@ export class Roster {
     }> = [],
   ): void {
     const open = new Map(openHosts.map((row) => [row.sessionId, row]));
+    const entries: ClaudeEntry[] = [];
     for (const record of records) {
       const row = open.get(record.sessionId);
       const held = record.holder === "host" && record.live && row !== undefined;
       const holder: Holder = record.holder === "host" && !held ? "none" : record.holder;
       const entry = newEntry({ ...record, holder });
-      this.entries.set(record.sessionId, entry);
+      entries.push(entry);
       if (held && row !== undefined) {
         this.hostViews.set(record.sessionId, {
           ...newHostView(),
@@ -357,7 +300,7 @@ export class Roster {
       }
       entry.record.warning = this.warningOf(entry.record);
     }
-    this.lastSweepWall = now;
+    this.options.roster.load(entries, now);
   }
 
   /**
@@ -366,54 +309,22 @@ export class Roster {
    * result frame can follow within milliseconds. No change is emitted.
    */
   expectInterrupt(sessionId: string): void {
-    const entry = this.entries.get(sessionId);
+    const entry = this.own.get(sessionId);
     if (entry) entry.hubInterrupt = true;
   }
 
   /** The entry of a session (tests seed the fields later stories set). */
-  entry(sessionId: string): RosterEntry | undefined {
-    return this.entries.get(sessionId);
+  entry(sessionId: string): ClaudeEntry | undefined {
+    return this.own.get(sessionId);
   }
 
   /**
-   * The attention domain's open-request count per session (E03); set once at boot, after the
-   * domain exists. Zero until then.
+   * What Claude adds to the wire form of its sessions: the router's `steer` (AD-40) and, while
+   * the second writer works or waits behind an idle host, its state (FB-8).
    */
-  setAttentionCounter(count: (sessionId: string) => number): void {
-    this.attentionCount = count;
-  }
-
-  /**
-   * The artifact index's count per session (E02 story 6); set once at boot, after the artifact
-   * service exists. Zero until then.
-   */
-  setArtifactCounter(count: (sessionId: string) => number): void {
-    this.artifactCount = count;
-  }
-
-  /**
-   * The watchdog domain's subagent counts per session (E04 AD-69); set once at boot, after the
-   * domain exists. Zeros until then.
-   */
-  setSubagentCounter(counts: (sessionId: string) => SubagentCounts): void {
-    this.subagentCounts = counts;
-  }
-
-  /** Whether a known session is in the roster window at `now` (removed ones never are). */
-  isInRoster(sessionId: string, now: number): boolean {
-    const entry = this.entries.get(sessionId);
-    return entry !== undefined && this.inRoster(entry.record, now);
-  }
-
-  /**
-   * The wire session: the stored fields (with the derived `warning`) plus the router's `steer`
-   * (AD-40), the attention domain's `attentionCount` (E03) and the artifact index's
-   * `artifactCount`.
-   */
-  wire(record: SessionRecord): Session {
+  private wireOf(record: SessionRecord): Pick<Session, "steer"> & Partial<Session> {
     const w = this.writerOverlay(record);
     return {
-      ...toWireSession(record),
       ...(w && {
         state: w.state,
         waitingFor: w.waitingFor,
@@ -423,18 +334,12 @@ export class Roster {
           since: toTime(w.activitySince),
         },
       }),
-      steer:
-        record.provider !== CLAUDE_PROVIDER
-          ? WATCH_ONLY
-          : steerOf(
-              record,
-              this.hostViews.get(record.sessionId),
-              this.registrySessionIds.has(record.sessionId),
-              this.pluginRouteOf(record),
-            ),
-      attentionCount: this.attentionCount(record.sessionId),
-      artifactCount: this.artifactCount(record.sessionId),
-      subagentCounts: this.subagentCounts(record.sessionId),
+      steer: steerOf(
+        record,
+        this.hostViews.get(record.sessionId),
+        this.registrySessionIds.has(record.sessionId),
+        this.pluginRouteOf(record),
+      ),
     };
   }
 
@@ -455,7 +360,7 @@ export class Roster {
    * holder and route never disagree. Undefined when not plugin-held or no route is known.
    */
   pluginRoute(sessionId: string): PluginRoute | undefined {
-    const entry = this.entries.get(sessionId);
+    const entry = this.own.get(sessionId);
     return entry ? this.pluginRouteOf(entry.record) : undefined;
   }
 
@@ -474,28 +379,11 @@ export class Roster {
     return this.registrySessionIds.has(sessionId);
   }
 
-  /**
-   * The wire form of a roster session after a change outside its record (its attention count),
-   * for a `session.updated`; null when the session is unknown or not in the roster at `now`
-   * (removed and aged-out sessions are never evented).
-   */
-  wireIfInRoster(sessionId: string, now: number): Session | null {
-    const entry = this.entries.get(sessionId);
-    if (!entry || !this.inRoster(entry.record, now)) return null;
-    return this.wire(entry.record);
-  }
-
-  /** The wire form of a known session, or null. */
-  wireSession(sessionId: string): Session | null {
-    const entry = this.entries.get(sessionId);
-    return entry ? this.wire(entry.record) : null;
-  }
-
   /** Session hosts holding a session now (HL1 seen, no HL4 yet), linked or not. */
   heldHostCount(): number {
     let count = 0;
     for (const [sessionId, view] of this.hostViews) {
-      if (view.held && this.entries.get(sessionId)?.record.live) count += 1;
+      if (view.held && this.own.get(sessionId)?.record.live) count += 1;
     }
     return count;
   }
@@ -533,10 +421,6 @@ export class Roster {
     else if (view) view.expected = false;
   }
 
-  get size(): number {
-    return this.entries.size;
-  }
-
   get health(): Health {
     return {
       ...DEFAULT_HEALTH,
@@ -560,24 +444,17 @@ export class Roster {
 
   /** True when any live session is working or waiting (busy poll cadence). */
   anyBusy(): boolean {
-    for (const { record } of this.claudeEntries()) {
+    for (const { record } of this.own.all()) {
       if (record.live && (record.state === "working" || record.state === "waiting")) return true;
       if (this.writerOverlay(record) !== null) return true;
     }
     return false;
   }
 
-  /** Live sessions (the load sampler's `live_sessions`). */
-  liveCount(): number {
-    let count = 0;
-    for (const { record } of this.entries.values()) if (record.live) count += 1;
-    return count;
-  }
-
   /** PIDs of live sessions and of HL6 second writers, for the process probe. */
   livePids(): number[] {
     const pids: number[] = [];
-    for (const { record } of this.claudeEntries()) {
+    for (const { record } of this.own.all()) {
       if (record.live && record.pid !== null) pids.push(record.pid);
     }
     for (const view of this.hostViews.values()) {
@@ -586,90 +463,8 @@ export class Roster {
     return pids;
   }
 
-  /** AD-26: not removed, and live or active within the roster window. */
-  inRoster(record: SessionRecord, now: number): boolean {
-    return (
-      record.removedAt === null &&
-      (record.live || record.lastActivityAt >= now - this.options.rosterWindowMs)
-    );
-  }
-
-  /** The roster at `now`, newest activity first. */
-  rosterSessions(now: number): Session[] {
-    return [...this.entries.values()]
-      .map((entry) => entry.record)
-      .filter((record) => this.inRoster(record, now))
-      .sort(
-        (a, b) =>
-          b.lastActivityAt - a.lastActivityAt ||
-          (a.sessionId < b.sessionId ? -1 : a.sessionId > b.sessionId ? 1 : 0),
-      )
-      .map((record) => this.wire(record));
-  }
-
-  /**
-   * Drops every session of a removed project from memory (its rows went with the project).
-   * Later polls see their `cwd` outside every root and drop them.
-   */
-  forgetProject(projectId: string): void {
-    for (const [sessionId, entry] of this.entries) {
-      if (entry.record.projectId === projectId) this.entries.delete(sessionId);
-    }
-  }
-
-  /**
-   * `sessions.remove` (AD-26): flags a resting session (idle, asleep or ended) as removed.
-   * A session that is already removed keeps its first `removedAt`. Only the hub's flag
-   * changes; nothing reaches the agent, its process or its files. Row R1 clears it.
-   */
-  remove(sessionId: string, now: number): RemoveResult {
-    const entry = this.entries.get(sessionId);
-    if (!entry) return "not_found";
-    const { record } = entry;
-    if (!RESTING_STATES.has(record.state)) return "active";
-    const wasInRoster = this.inRoster(record, now);
-    const previousRemovedAt = record.removedAt;
-    if (record.removedAt === null) {
-      record.removedAt = now;
-      record.updatedAt = now;
-    }
-    return { record: { ...record }, wasInRoster, previousRemovedAt };
-  }
-
-  /**
-   * `sessions.removeAsleep` (FB-13): flags every not-live asleep/ended session of the project
-   * as removed (in or out of the roster window). Returns only the newly flagged records;
-   * `visible` says whether clients could still hold the row (in the roster at `now` or at the
-   * last sweep), so `session.removed` goes out for those.
-   */
-  removeAsleep(projectId: string, now: number): RemoveAsleepEntry[] {
-    const flagged: RemoveAsleepEntry[] = [];
-    for (const { record } of this.entries.values()) {
-      if (record.projectId !== projectId || record.live) continue;
-      if (record.state !== "asleep" && record.state !== "ended") continue;
-      if (record.removedAt !== null) continue;
-      const visible =
-        this.inRoster(record, now) ||
-        (this.lastSweepWall !== null && this.inRoster(record, this.lastSweepWall));
-      record.removedAt = now;
-      record.updatedAt = now;
-      flagged.push({ record: { ...record }, previousRemovedAt: null, visible });
-    }
-    return flagged;
-  }
-
-  /** Undoes `remove` when its write-through failed (memory stays equal to the store). */
-  restoreRemovedAt(sessionId: string, removedAt: number | null): void {
-    const entry = this.entries.get(sessionId);
-    if (entry) entry.record.removedAt = removedAt;
-  }
-
   apply(signal: Signal): Change[] {
     switch (signal.kind) {
-      case "provider":
-        return this.applyProvider(signal);
-      case "providerOff":
-        return this.applyProviderOff(signal);
       case "host":
         return this.applyHost(signal);
       case "poll":
@@ -682,17 +477,8 @@ export class Roster {
         return this.applyHook(signal);
       case "registry":
         return this.applyRegistry(signal);
-      case "sweep":
-        return this.applySweep(signal);
       case "historyHealth":
         return this.applyHistoryHealth(signal);
-    }
-  }
-
-  /** Sessions of the built-in provider; the Claude signals never touch another provider's. */
-  private *claudeEntries(): IterableIterator<RosterEntry> {
-    for (const entry of this.entries.values()) {
-      if (entry.record.provider === CLAUDE_PROVIDER) yield entry;
     }
   }
 
@@ -708,7 +494,7 @@ export class Roster {
       changes.push({ kind: "health", health: this.health });
     }
 
-    const touched = new Map<string, Touched>();
+    const touched: TouchedSessions = new Map();
     // HL6 first, on the raw rows: another process's rows of a host-held session never reach
     // P9's dedupe or `followRow`; they only count as listing the session (X1).
     const writers = this.pollSecondWriters(signal, touched);
@@ -717,7 +503,7 @@ export class Roster {
 
     for (const { row, sessionId, place } of admitted) {
       listed.add(sessionId);
-      const entry = this.entries.get(sessionId);
+      const entry = this.own.get(sessionId);
       if (!entry) {
         if (!place) continue;
         this.discover(sessionId, row, place, now, touched);
@@ -732,23 +518,23 @@ export class Roster {
       ) {
         continue;
       }
-      this.touch(entry, touched, now);
+      this.own.touch(entry, touched, now);
       if (!entry.record.live) this.revive(entry, row, now);
       else this.refresh(entry, row, signal, now);
     }
 
     // X1: live sessions this successful poll did not list.
-    for (const entry of this.claudeEntries()) {
+    for (const entry of this.own.all()) {
       const { record } = entry;
       if (!record.live || listed.has(record.sessionId)) continue;
       if (!(signal.startedAt.mono > entry.lastStateHookMono)) continue;
-      this.touch(entry, touched, now);
+      this.own.touch(entry, touched, now);
       entry.missCount += 1;
       const dead = record.pid !== null && !this.options.isAlive(record.pid);
       if (entry.missCount >= MISSES_TO_GONE || dead) this.gone(entry, now);
     }
 
-    changes.push(...this.finish(touched, now));
+    changes.push(...this.own.finish(touched, now));
     return changes;
   }
 
@@ -757,16 +543,16 @@ export class Roster {
     this.failedPolls += 1;
     if (this.failedPolls >= FAILED_POLLS_TO_FAIL && this.agentsPoll !== "failing") {
       this.agentsPoll = "failing";
-      for (const entry of this.claudeEntries()) entry.probeDeadCount = 0;
+      for (const entry of this.own.all()) entry.probeDeadCount = 0;
       return [{ kind: "health", health: this.health }];
     }
     return [];
   }
 
   private applyProbe(signal: ProbeSignal): Change[] {
-    const touched = new Map<string, Touched>();
+    const touched: TouchedSessions = new Map();
     const now = signal.at.wall;
-    for (const entry of this.claudeEntries()) {
+    for (const entry of this.own.all()) {
       const { record } = entry;
       if (!record.live || record.pid === null) continue;
       const alive = signal.alive.get(record.pid);
@@ -778,7 +564,7 @@ export class Roster {
       // X2: polls fail, so absence comes from the probe alone.
       entry.probeDeadCount += 1;
       if (entry.probeDeadCount >= DEAD_PROBES_TO_GONE) {
-        this.touch(entry, touched, now);
+        this.own.touch(entry, touched, now);
         this.gone(entry, now);
       }
     }
@@ -786,11 +572,11 @@ export class Roster {
     for (const [sessionId, view] of this.hostViews) {
       if (view.secondWriterPid === null) continue;
       if (signal.alive.get(view.secondWriterPid) !== false) continue;
-      const entry = this.entries.get(sessionId);
-      if (entry) this.touch(entry, touched, now);
+      const entry = this.own.get(sessionId);
+      if (entry) this.own.touch(entry, touched, now);
       this.clearSecondWriter(sessionId, view, "probe");
     }
-    return this.finish(touched, now);
+    return this.own.finish(touched, now);
   }
 
   /**
@@ -801,18 +587,18 @@ export class Roster {
   private applyRegistry(signal: RegistrySignal): Change[] {
     const changes: Change[] = [];
     const now = signal.at.wall;
-    const touched = new Map<string, Touched>();
+    const touched: TouchedSessions = new Map();
     const sessionIds = new Set(signal.entries.map((entry) => entry.sessionId));
     // `steer.continue` of a not-live session follows whether the registry lists it (AD-42),
     // and `steer` of a plugin-held session follows its route (story 2.5): touch those before
     // the sets change, so the wire diff sees it.
-    for (const entry of this.claudeEntries()) {
+    for (const entry of this.own.all()) {
       const { sessionId, holder } = entry.record;
       if (
         holder === "plugin" ||
         this.registrySessionIds.has(sessionId) !== sessionIds.has(sessionId)
       ) {
-        this.touch(entry, touched, now);
+        this.own.touch(entry, touched, now);
       }
     }
     this.registryPids = new Set(signal.entries.map((entry) => entry.pid));
@@ -822,14 +608,14 @@ export class Roster {
       this.swttch = signal.swttch;
       changes.push({ kind: "health", health: this.health });
     }
-    for (const entry of this.claudeEntries()) {
+    for (const entry of this.own.all()) {
       const { record } = entry;
       const holder = this.holderOf(record);
       if (record.holder === holder && record.origin === this.registryOrigin(record)) continue;
-      this.touch(entry, touched, now);
+      this.own.touch(entry, touched, now);
       this.followRegistry(record);
     }
-    changes.push(...this.finish(touched, now));
+    changes.push(...this.own.finish(touched, now));
     return changes;
   }
 
@@ -1030,7 +816,7 @@ export class Roster {
    */
   private pollSecondWriters(
     signal: PollSignal,
-    touched: Map<string, Touched>,
+    touched: TouchedSessions,
   ): { rows: AgentRow[]; listed: Set<string> } {
     const now = signal.endedAt.wall;
     const rows: AgentRow[] = [];
@@ -1039,7 +825,7 @@ export class Roster {
     const foreignRows = new Map<string, AgentRow>();
     for (const row of signal.rows) {
       const sessionId = row.sessionId;
-      const entry = typeof sessionId === "string" ? this.entries.get(sessionId) : undefined;
+      const entry = typeof sessionId === "string" ? this.own.get(sessionId) : undefined;
       const reference = entry ? this.referencePid(entry.record) : null;
       if (
         entry === undefined ||
@@ -1060,24 +846,24 @@ export class Roster {
       foreign.set(id, pids);
     }
     for (const [sessionId, view] of this.hostViews) {
-      const entry = this.entries.get(sessionId);
+      const entry = this.own.get(sessionId);
       if (!entry || !this.hostHolds(entry.record)) continue;
       const pids = foreign.get(sessionId) ?? [];
       const current = view.secondWriterPid;
       if (current !== null && pids.includes(current)) {
-        this.touch(entry, touched, now);
+        this.own.touch(entry, touched, now);
         const row = foreignRows.get(`${sessionId}:${current}`);
         if (row) this.writerRow(sessionId, row, signal);
         continue;
       }
       const next = pids[0];
       if (next !== undefined) {
-        this.touch(entry, touched, now);
+        this.own.touch(entry, touched, now);
         this.setSecondWriter(sessionId, view, next, signal.startedAt.mono, now);
         const row = foreignRows.get(`${sessionId}:${next}`);
         if (row) this.writerRow(sessionId, row, signal);
       } else if (current !== null && signal.startedAt.mono > view.secondWriterAtMono) {
-        this.touch(entry, touched, now);
+        this.own.touch(entry, touched, now);
         this.clearSecondWriter(sessionId, view, "poll");
       }
     }
@@ -1092,7 +878,7 @@ export class Roster {
    * record follows the host); its main-agent hooks feed `writerStates`, which the wire shows
    * while the host is idle (FB-8). True when handled.
    */
-  private foreignHook(entry: RosterEntry, signal: HookSignal): boolean {
+  private foreignHook(entry: ClaudeEntry, signal: HookSignal): boolean {
     const { record } = entry;
     const reference = this.referencePid(record);
     if (reference === null || signal.pid === null || signal.pid === reference) return false;
@@ -1137,44 +923,6 @@ export class Roster {
     record.holder = this.holderOf(record);
   }
 
-  /**
-   * The roster sweep (AD-26; every 5 min since FB-13). A session in the roster at the previous sweep (or load) and
-   * outside it now gets `removed {aged_out}`; its row stays (history). Then memory drops
-   * not-live sessions whose `lastActivityAt` is older than `historyMs`, the rule retention
-   * applies to stored rows. Removed and live sessions never age out of the window here:
-   * removed ones already left it, live ones stay in it.
-   */
-  private applySweep(signal: SweepSignal): Change[] {
-    const at = signal.at.wall;
-    const since = this.lastSweepWall;
-    const changes: Change[] = [];
-    if (since !== null) {
-      for (const { record } of this.entries.values()) {
-        if (this.inRoster(record, since) && !this.inRoster(record, at)) {
-          changes.push({
-            kind: "removed",
-            sessionId: record.sessionId,
-            projectId: record.projectId,
-            reason: "aged_out",
-          });
-        }
-      }
-    }
-    const cutoff = at - (this.options.historyMs ?? DEFAULT_HISTORY_MS);
-    let pruned = 0;
-    for (const [sessionId, { record }] of this.entries) {
-      if (!record.live && record.lastActivityAt < cutoff) {
-        this.entries.delete(sessionId);
-        pruned += 1;
-      }
-    }
-    this.lastSweepWall = at;
-    if (changes.length > 0 || pruned > 0) {
-      this.options.log?.info("roster_swept", { agedOut: changes.length, pruned });
-    }
-    return changes;
-  }
-
   /** `health.history` follows the last history read; a change is published once per flip. */
   private applyHistoryHealth(signal: HistoryHealthSignal): Change[] {
     const next: Health["history"] = signal.ok ? "ok" : "failing";
@@ -1196,15 +944,15 @@ export class Roster {
     if (signal.sessionId.includes(":")) return [];
     const { sessionId, frame, at } = signal;
     const now = at.wall;
-    const touched = new Map<string, Touched>();
-    const entry = this.entries.get(sessionId);
+    const touched: TouchedSessions = new Map();
+    const entry = this.own.get(sessionId);
     switch (frame.t) {
       case "ready":
         this.hostReady(sessionId, frame, signal, touched);
         break;
       case "state": {
         if (!entry || !this.hostHolds(entry.record)) break;
-        this.touch(entry, touched, now);
+        this.own.touch(entry, touched, now);
         const state = frame.state === "starting" ? "idle" : frame.state;
         this.setState(entry, state, frame.waitingFor, now);
         if (state === "waiting") entry.waitOwner = MAIN_AGENT;
@@ -1214,7 +962,7 @@ export class Roster {
       }
       case "turn": {
         if (!entry || !this.hostHolds(entry.record)) break;
-        this.touch(entry, touched, now);
+        this.own.touch(entry, touched, now);
         if (frame.phase === "ended") {
           // HL3: an interrupted turn sends no Stop or PostToolUse; the host's result ends it.
           entry.openTools.clear();
@@ -1246,12 +994,12 @@ export class Roster {
         }
         const view = this.hostViews.get(sessionId);
         if (!view) break;
-        if (entry) this.touch(entry, touched, now);
+        if (entry) this.own.touch(entry, touched, now);
         view.linked = false;
         break;
       }
     }
-    return this.finish(touched, now);
+    return this.own.finish(touched, now);
   }
 
   /** HL1: the host said `ready` (on every new link). */
@@ -1259,16 +1007,16 @@ export class Roster {
     sessionId: string,
     frame: Extract<HostSignal["frame"], { t: "ready" }>,
     signal: HostSignal,
-    touched: Map<string, Touched>,
+    touched: TouchedSessions,
   ): void {
     const { at } = signal;
     const now = at.wall;
-    let entry = this.entries.get(sessionId);
+    let entry = this.own.get(sessionId);
     const isNew = entry === undefined;
     if (entry) {
-      this.touch(entry, touched, now);
+      this.own.touch(entry, touched, now);
     } else {
-      const place = this.membership.admit(frame.cwd, this.options.roots());
+      const place = this.options.roster.membership.admit(frame.cwd, this.options.roster.roots());
       if (!place) return;
       entry = this.createFromHost(sessionId, place, now);
       touched.set(sessionId, { entry, before: null, wireBefore: null, wasInRoster: false });
@@ -1319,11 +1067,11 @@ export class Roster {
   }
 
   /** HL4: the host is gone; the CLI with it (a later poll or hook may revive the session). */
-  private hostEnded(sessionId: string, signal: HostSignal, touched: Map<string, Touched>): void {
-    const entry = this.entries.get(sessionId);
+  private hostEnded(sessionId: string, signal: HostSignal, touched: TouchedSessions): void {
+    const entry = this.own.get(sessionId);
     const view = this.hostViews.get(sessionId);
     if (entry && (entry.record.holder === "host" || view?.held)) {
-      this.touch(entry, touched, signal.at.wall);
+      this.own.touch(entry, touched, signal.at.wall);
     }
     this.hostViews.delete(sessionId);
     this.writerStates.delete(sessionId);
@@ -1348,7 +1096,7 @@ export class Roster {
     sessionId: string,
     place: NonNullable<ReturnType<Membership["admit"]>>,
     now: number,
-  ): RosterEntry {
+  ): ClaudeEntry {
     const activity = deriveActivity("idle", null, null, now);
     const record: SessionRecord = {
       sessionId,
@@ -1382,122 +1130,7 @@ export class Roster {
       updatedAt: now,
     };
     const entry = newEntry(record);
-    this.entries.set(sessionId, entry);
-    return entry;
-  }
-
-  // --- provider plugins (FB-15) ------------------------------------------------------------
-
-  /**
-   * One report of a plugin. The session id gets the provider id as a prefix; a new session needs
-   * membership (anything else leaves no trace). A `session` report is the full picture: it sets
-   * `live`, `pid`, `title` and the state; an `ended` report of an unknown or not-live session is
-   * ignored. Project and `cwd` are fixed at first sight.
-   */
-  private applyProvider(signal: ProviderSignal): Change[] {
-    const { provider, report, at } = signal;
-    const now = at.wall;
-    const sessionId = `${provider}:${report.sessionId}`;
-    const touched = new Map<string, Touched>();
-    let entry = this.entries.get(sessionId);
-    if (entry && entry.record.provider !== provider) return [];
-    if (entry) {
-      this.touch(entry, touched, now);
-    } else {
-      if (report.type !== "session") return [];
-      const place = this.membership.admit(report.cwd, this.options.roots());
-      if (!place) return [];
-      entry = this.createFromProvider(sessionId, provider, place, now);
-      touched.set(sessionId, { entry, before: null, wireBefore: null, wasInRoster: false });
-    }
-    if (report.type === "ended") {
-      if (entry.record.live) this.providerGone(entry, report.state, now);
-    } else {
-      this.providerSession(entry, report, now);
-    }
-    return this.finish(touched, now);
-  }
-
-  /** The plugin is off: each of its live sessions goes asleep, like an `ended` report. */
-  private applyProviderOff(signal: ProviderOffSignal): Change[] {
-    const now = signal.at.wall;
-    const touched = new Map<string, Touched>();
-    for (const entry of this.entries.values()) {
-      if (entry.record.provider !== signal.provider || !entry.record.live) continue;
-      this.touch(entry, touched, now);
-      this.providerGone(entry, "asleep", now);
-    }
-    return this.finish(touched, now);
-  }
-
-  private providerGone(entry: RosterEntry, state: "asleep" | "ended", now: number): void {
-    const { record } = entry;
-    record.live = false;
-    this.setState(entry, state, null, now);
-  }
-
-  private providerSession(
-    entry: RosterEntry,
-    report: Extract<ParsedReport, { type: "session" }>,
-    now: number,
-  ): void {
-    const { record } = entry;
-    record.live = true;
-    record.pid = report.pid;
-    record.title = report.title;
-    record.endReason = null;
-    moveState(record, report.state, report.waitingFor, now);
-    if (report.state !== "waiting") entry.waitOwner = null;
-    const tool = report.tool;
-    const derived = activityKindOf(report.state, tool);
-    const kind = report.state === "working" && report.activity ? report.activity : derived.kind;
-    if (kind !== record.activityKind || derived.tool !== record.currentTool) {
-      record.activityKind = kind;
-      record.currentTool = derived.tool;
-      record.activitySince = now;
-      record.lastActivityAt = now;
-    }
-  }
-
-  private createFromProvider(
-    sessionId: string,
-    provider: string,
-    place: NonNullable<ReturnType<Membership["admit"]>>,
-    now: number,
-  ): RosterEntry {
-    const record: SessionRecord = {
-      sessionId,
-      provider,
-      projectId: place.projectId,
-      cwd: place.cwd,
-      relativeCwd: place.relativeCwd,
-      title: null,
-      origin: "unknown",
-      kind: null,
-      state: "idle",
-      stateSince: now,
-      waitingFor: null,
-      activityKind: "idle",
-      activitySince: now,
-      currentTool: null,
-      live: true,
-      pid: null,
-      backgroundId: null,
-      backgroundState: null,
-      holder: "none",
-      endReason: null,
-      removedAt: null,
-      firstSeenAt: now,
-      startedAt: null,
-      lastActivityAt: now,
-      lastHookAt: null,
-      alert: null,
-      alertAt: null,
-      warning: null,
-      updatedAt: now,
-    };
-    const entry = newEntry(record);
-    this.entries.set(sessionId, entry);
+    this.own.add(entry);
     return entry;
   }
 
@@ -1512,14 +1145,16 @@ export class Roster {
     if (signal.meta.session_id.includes(":")) return [];
     const { meta, event, at } = signal;
     const now = at.wall;
-    const touched = new Map<string, Touched>();
-    let entry = this.entries.get(meta.session_id);
+    const touched: TouchedSessions = new Map();
+    let entry = this.own.get(meta.session_id);
     let created = false;
     if (entry) {
-      this.touch(entry, touched, now);
+      this.own.touch(entry, touched, now);
     } else {
       const place =
-        meta.cwd === undefined ? null : this.membership.admit(meta.cwd, this.options.roots());
+        meta.cwd === undefined
+          ? null
+          : this.options.roster.membership.admit(meta.cwd, this.options.roster.roots());
       if (!place) return [];
       // H1 creates on `SessionStart`; H3 on any other hook but `SessionEnd` with a live PID.
       if (event === "SessionStart" || (event !== "SessionEnd" && this.pidAlive(signal.pid))) {
@@ -1530,14 +1165,14 @@ export class Roster {
     }
     this.lastHookAt = now;
     const pollSoon = entry ? this.hookRows(entry, signal, created) : false;
-    const changes = this.finish(touched, now);
+    const changes: Change[] = this.own.finish(touched, now);
     if (pollSoon) changes.push({ kind: "pollSoon" });
     changes.push({ kind: "hookSeen", event, fields: [...signal.fields] });
     return changes;
   }
 
   /** H1–H15 for a session the hub knows (or just created); true when a poll is due soon. */
-  private hookRows(entry: RosterEntry, signal: HookSignal, created: boolean): boolean {
+  private hookRows(entry: ClaudeEntry, signal: HookSignal, created: boolean): boolean {
     const { record } = entry;
     const { event, meta, at } = signal;
     const now = at.wall;
@@ -1582,7 +1217,7 @@ export class Roster {
   }
 
   /** H6–H15 on a live session; true when the row asks for a debounced poll. */
-  private hookRow(entry: RosterEntry, signal: HookSignal): boolean {
+  private hookRow(entry: ClaudeEntry, signal: HookSignal): boolean {
     const { record } = entry;
     const { meta, at } = signal;
     const now = at.wall;
@@ -1684,7 +1319,7 @@ export class Roster {
    * open tools and the wait go with it; the PID is tombstoned for `endTombstoneMs` (monotonic).
    * `holder` becomes `none` through `followRegistry` (not live is never held).
    */
-  private endProcess(entry: RosterEntry, signal: HookSignal): void {
+  private endProcess(entry: ClaudeEntry, signal: HookSignal): void {
     const { record } = entry;
     const reason = endReasonOf(signal.meta.reason);
     const pid = record.pid ?? signal.pid;
@@ -1707,7 +1342,7 @@ export class Roster {
     sessionId: string,
     place: NonNullable<ReturnType<Membership["admit"]>>,
     signal: HookSignal,
-  ): RosterEntry {
+  ): ClaudeEntry {
     const now = signal.at.wall;
     const activity = deriveActivity("idle", null, null, now);
     const record: SessionRecord = {
@@ -1742,7 +1377,7 @@ export class Roster {
       updatedAt: now,
     };
     const entry = newEntry(record);
-    this.entries.set(sessionId, entry);
+    this.own.add(entry);
     return entry;
   }
 
@@ -1750,7 +1385,7 @@ export class Roster {
    * H1 / H5: a new process runs the session: live, idle, the header PID, a clean slate. R1:
    * the session was resumed, so a removal clears (`finish` then sends `session.added`).
    */
-  private startProcess(entry: RosterEntry, pid: number | null, now: number): void {
+  private startProcess(entry: ClaudeEntry, pid: number | null, now: number): void {
     const { record } = entry;
     record.live = true;
     record.removedAt = null;
@@ -1782,7 +1417,7 @@ export class Roster {
     sessionId: string;
     place: ReturnType<Membership["admit"]>;
   }> {
-    const roots = this.options.roots();
+    const roots = this.options.roster.roots();
     const bySession = new Map<
       string,
       { row: AgentRow; sessionId: string; place: ReturnType<Membership["admit"]> }
@@ -1792,8 +1427,8 @@ export class Roster {
       const sessionId = row.sessionId;
       if (typeof sessionId !== "string" || sessionId.length === 0) continue;
       if (sessionId.includes(":")) continue;
-      const known = this.entries.has(sessionId);
-      const place = known ? null : this.membership.admit(row.cwd, roots);
+      const known = this.own.get(sessionId) !== undefined;
+      const place = known ? null : this.options.roster.membership.admit(row.cwd, roots);
       if (!known && !place) continue;
       const previous = bySession.get(sessionId);
       if (previous) {
@@ -1814,7 +1449,7 @@ export class Roster {
     row: AgentRow,
     place: NonNullable<ReturnType<Membership["admit"]>>,
     now: number,
-    touched: Map<string, Touched>,
+    touched: TouchedSessions,
   ): void {
     if (typeof row.pid === "number" && !this.options.isAlive(row.pid)) return;
     const mapped = this.mapRow(row) ?? { state: "idle" as const, waitingFor: null };
@@ -1854,12 +1489,12 @@ export class Roster {
     };
     this.followRegistry(record);
     const entry = newEntry(record);
-    this.entries.set(sessionId, entry);
+    this.own.add(entry);
     touched.set(sessionId, { entry, before: null, wireBefore: null, wasInRoster: false });
   }
 
   /** P3: a known session that is not live is listed again (R1 clears a removal). */
-  private revive(entry: RosterEntry, row: AgentRow, now: number): void {
+  private revive(entry: ClaudeEntry, row: AgentRow, now: number): void {
     const { record } = entry;
     const mapped = this.mapRow(row) ?? { state: "idle" as const, waitingFor: null };
     record.live = true;
@@ -1873,7 +1508,7 @@ export class Roster {
   }
 
   /** P4–P8: a known live session is listed. */
-  private refresh(entry: RosterEntry, row: AgentRow, signal: PollSignal, now: number): void {
+  private refresh(entry: ClaudeEntry, row: AgentRow, signal: PollSignal, now: number): void {
     const { record } = entry;
     entry.missCount = 0;
     this.followRow(record, row);
@@ -1948,7 +1583,7 @@ export class Roster {
    * X1 / X2: the process is gone; `ended` after a clear/logout/exit end, else `asleep`. Its
    * open tools and wait owner went with the process.
    */
-  private gone(entry: RosterEntry, now: number): void {
+  private gone(entry: ClaudeEntry, now: number): void {
     const { record } = entry;
     record.live = false;
     this.dropUnlinkedHostView(record.sessionId);
@@ -1966,7 +1601,7 @@ export class Roster {
    * waiting (by any row) clears a removal, since the session was taken up again.
    */
   private setState(
-    entry: RosterEntry,
+    entry: ClaudeEntry,
     state: SessionState,
     waitingFor: string | null,
     now: number,
@@ -1977,7 +1612,7 @@ export class Roster {
   }
 
   /** Activity from `state` and the most recently started open main-agent tool (AD-16). */
-  private refreshActivity(entry: RosterEntry, now: number): void {
+  private refreshActivity(entry: ClaudeEntry, now: number): void {
     const { record } = entry;
     let tool: OpenTool | null = null;
     for (const open of entry.openTools.values()) {
@@ -1996,85 +1631,13 @@ export class Roster {
   }
 
   /** Rows A1–A3 (AD-58): the session's mark, set with its time or cleared. */
-  private setAlert(entry: RosterEntry, alert: string | null, now: number): void {
+  private setAlert(entry: ClaudeEntry, alert: string | null, now: number): void {
     const { record } = entry;
     if (record.alert === alert) return;
     record.alert = alert;
     record.alertAt = alert === null ? null : now;
   }
-
-  // --- changes ---------------------------------------------------------------------------
-
-  private touch(entry: RosterEntry, touched: Map<string, Touched>, now: number): void {
-    const { sessionId } = entry.record;
-    if (touched.has(sessionId)) return;
-    touched.set(sessionId, {
-      entry,
-      before: JSON.stringify(entry.record),
-      wireBefore: JSON.stringify(this.wire(entry.record)),
-      wasInRoster: this.inRoster(entry.record, now),
-    });
-  }
-
-  /**
-   * One change per session whose record changed. Events only for roster sessions: entering
-   * the roster is `added` (discovered, un-removed by R1, or back inside the window), staying
-   * in it with another wire object is `updated`. Removed sessions are written but never
-   * evented until R1 clears the flag.
-   */
-  private finish(touched: Map<string, Touched>, now: number): Change[] {
-    const changes: Change[] = [];
-    for (const { entry, before, wireBefore, wasInRoster } of touched.values()) {
-      const { record } = entry;
-      record.warning = this.warningOf(record);
-      const session = this.wire(record);
-      // A change of `steer` alone (e.g. the host link dropped) is still a wire change.
-      if (
-        before !== null &&
-        JSON.stringify(record) === before &&
-        JSON.stringify(session) === wireBefore
-      ) {
-        continue;
-      }
-      record.updatedAt = now;
-      const isIn = this.inRoster(record, now);
-      let event: "added" | "updated" | "none" = "none";
-      if (isIn && !wasInRoster) event = "added";
-      else if (isIn && JSON.stringify(session) !== wireBefore) event = "updated";
-      changes.push({ kind: "session", record: { ...record }, session, event });
-    }
-    return changes;
-  }
 }
-
-/**
- * R1 and the state fields of `setState`: a move from idle, asleep or ended to working or
- * waiting clears a removal; `stateSince` and `lastActivityAt` move on a change; `waitingFor`
- * is kept only while waiting.
- */
-export function moveState(
-  record: SessionRecord,
-  state: SessionState,
-  waitingFor: string | null,
-  now: number,
-): void {
-  if (RESTING_STATES.has(record.state) && WORKING_STATES.has(state)) record.removedAt = null;
-  if (record.state !== state) {
-    record.state = state;
-    record.stateSince = now;
-    record.lastActivityAt = now;
-  }
-  record.waitingFor = state === "waiting" ? waitingFor : null;
-}
-
-/** What the router says about a session of a configured provider plugin (FB-15). */
-export const WATCH_ONLY: SteerCapabilities = {
-  message: false,
-  interrupt: false,
-  continue: false,
-  stop: false,
-  reason: "watch_only",
-};
 
 /** A host view before HL1: nothing expected, held or linked. */
 function newHostView(): HostView {
@@ -2092,7 +1655,7 @@ function newHostView(): HostView {
   };
 }
 
-function newEntry(record: SessionRecord): RosterEntry {
+function newEntry(record: SessionRecord): ClaudeEntry {
   return {
     record,
     missCount: 0,

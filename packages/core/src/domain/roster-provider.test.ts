@@ -6,11 +6,12 @@
 import { Session } from "@agent-hub/contract";
 import { type ParsedReport, ProviderReport } from "@agent-hub/contract/provider";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { AgentRow } from "../adapters/agents-poller/row.ts";
-import type { HookMeta } from "../adapters/hook-ingress/meta.ts";
+import type { AgentRow } from "../providers/claude/agents-poller/row.ts";
+import type { HookMeta } from "../providers/claude/hook-ingress/meta.ts";
+import { ClaudeSessions } from "../providers/claude/sessions.ts";
 import type { SessionRecord } from "../store/sessions.ts";
 import { Membership } from "./membership.ts";
-import { Roster } from "./roster.ts";
+import { Roster, type RosterEntry, WATCH_ONLY } from "./roster.ts";
 
 const T0 = Date.parse("2026-12-04T10:00:00.000Z");
 const ID = "demo:s1";
@@ -28,24 +29,27 @@ function report(extra: Record<string, unknown> = {}): ParsedReport {
 
 describe("provider reports in the roster", () => {
   let roster: Roster;
+  let claude: ClaudeSessions;
   let now: number;
   let alive: Set<number>;
   const at = () => {
     now += 10;
     return { wall: now, mono: now };
   };
-  const provider = (r: ParsedReport, name = "demo") =>
-    roster.apply({ kind: "provider", provider: name, report: r, at: at() });
+  const provider = (r: ParsedReport, name = "demo") => roster.report(name, r, at());
 
   beforeEach(() => {
     now = T0;
     alive = new Set();
     roster = new Roster({
       roots: () => [{ projectId: "prj_A", rootPath: "/w/a" }],
-      isAlive: (pid) => alive.has(pid),
-      hookGraceMs: 1000,
       rosterWindowMs: 48 * 3_600_000,
       membership: new Membership({ realpath: (path) => path }),
+    });
+    claude = new ClaudeSessions({
+      roster,
+      isAlive: (pid) => alive.has(pid),
+      hookGraceMs: 1000,
     });
   });
 
@@ -117,7 +121,7 @@ describe("provider reports in the roster", () => {
   it("providerOff puts every live session of that provider asleep", () => {
     provider(report());
     provider(report({ sessionId: "s2" }), "other");
-    const changes = roster.apply({ kind: "providerOff", provider: "demo", at: at() });
+    const changes = roster.providerOff("demo", at());
     expect(changes).toHaveLength(1);
     expect(wire()).toMatchObject({ live: false, state: "asleep" });
     expect(roster.wireSession("other:s2")?.live).toBe(true);
@@ -127,7 +131,7 @@ describe("provider reports in the roster", () => {
     provider(report());
     const stamp = at();
     for (let i = 0; i < 3; i += 1) {
-      roster.apply({
+      claude.apply({
         kind: "poll",
         rows: [],
         startedAt: at(),
@@ -135,28 +139,28 @@ describe("provider reports in the roster", () => {
         previousStartedAt: null,
       });
     }
-    roster.apply({
+    claude.apply({
       kind: "pollFailed",
       startedAt: stamp,
       endedAt: stamp,
       previousStartedAt: null,
       reason: "exit",
     });
-    roster.apply({ kind: "probe", alive: new Map([[4242, false]]), at: at() });
-    roster.apply({
+    claude.apply({ kind: "probe", alive: new Map([[4242, false]]), at: at() });
+    claude.apply({
       kind: "registry",
       entries: [{ pid: 4242, sessionId: "x", ownerPid: 1 }],
       swttch: "ok",
       at: at(),
     });
     expect(wire()).toMatchObject({ live: true, state: "idle", holder: "none", origin: "unknown" });
-    expect(roster.livePids()).toEqual([]);
-    expect(roster.anyBusy()).toBe(false);
+    expect(claude.livePids()).toEqual([]);
+    expect(claude.anyBusy()).toBe(false);
   });
 
   it("ignores hooks, host frames and poll rows with a colon in the session id", () => {
     expect(
-      roster.apply({
+      claude.apply({
         kind: "hook",
         event: "SessionStart",
         meta: { session_id: ID, cwd: "/w/a/sub" } as HookMeta,
@@ -166,7 +170,7 @@ describe("provider reports in the roster", () => {
       }),
     ).toEqual([]);
     expect(
-      roster.apply({
+      claude.apply({
         kind: "host",
         sessionId: ID,
         frame: { t: "link_lost", hostAlive: false },
@@ -174,7 +178,7 @@ describe("provider reports in the roster", () => {
       }),
     ).toEqual([]);
     alive.add(process.pid);
-    roster.apply({
+    claude.apply({
       kind: "poll",
       rows: [
         {
@@ -205,14 +209,32 @@ describe("provider reports in the roster", () => {
     };
     const fresh = new Roster({
       roots: () => [{ projectId: "prj_A", rootPath: "/w/a" }],
-      isAlive: () => false,
-      hookGraceMs: 1000,
       rosterWindowMs: 48 * 3_600_000,
       membership: new Membership({ realpath: (path) => path }),
     });
-    fresh.load([asleep], now);
+    fresh.load([{ record: asleep }], now);
     expect(fresh.wireSession(ID)).toMatchObject({ live: false, state: "asleep", provider: "demo" });
-    fresh.apply({ kind: "provider", provider: "demo", report: report(), at: at() });
+    fresh.report("demo", report(), at());
     expect(fresh.wireSession(ID)).toMatchObject({ live: true, state: "idle" });
+  });
+
+  it("Claude's sessions cannot see or change a plugin's session", () => {
+    provider(report());
+    expect(claude.entry(ID)).toBeUndefined();
+    const own = roster.provider<RosterEntry>("claude", {
+      wire: () => ({ steer: WATCH_ONLY }),
+      warning: () => null,
+    });
+    expect(own.get(ID)).toBeUndefined();
+    expect([...own.all()]).toEqual([]);
+    const demo = roster.provider<RosterEntry>("demo", {
+      wire: () => ({ steer: WATCH_ONLY }),
+      warning: () => null,
+    });
+    expect(demo.get(ID)?.record.sessionId).toBe(ID);
+    expect([...demo.all()]).toHaveLength(1);
+    const record = demo.get(ID)?.record;
+    if (!record) throw new Error("no record");
+    expect(() => own.add({ record })).toThrow();
   });
 });

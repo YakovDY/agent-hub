@@ -14,8 +14,9 @@
  */
 import { createHash, timingSafeEqual } from "node:crypto";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
-import { type Clock, type HookSignal, stampOf, systemClock } from "../../domain/signals.ts";
-import type { Logger } from "../../log.ts";
+import { type Clock, stampOf, systemClock } from "../../../domain/clock.ts";
+import type { Logger } from "../../../log.ts";
+import type { HookSignal } from "../signals.ts";
 import { HeldHooks, type Hold } from "./held.ts";
 import {
   fieldNamesOf,

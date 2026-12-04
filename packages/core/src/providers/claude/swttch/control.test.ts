@@ -4,7 +4,7 @@
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { answerToolVersionOk } from "../../domain/attention/route-pin.ts";
+import { answerToolVersionOk } from "../../../domain/attention/route-pin.ts";
 import type { FetchFn } from "./capabilities.ts";
 import { backendVersionOf, CONTROL_TIMEOUT_MS, callControl, controlBody } from "./control.ts";
 

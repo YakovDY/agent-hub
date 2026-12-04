@@ -15,7 +15,7 @@ import {
   SubscriptionFrame,
 } from "@agent-hub/contract";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { AgentRow } from "../../src/adapters/agents-poller/row.ts";
+import type { AgentRow } from "../../src/providers/claude/agents-poller/row.ts";
 import { createTestApi, pairedDevice, type TestApi } from "../support/api.ts";
 import { type DeviceClient, type HttpResult, newCommandId } from "../support/device-client.ts";
 import { createSandbox, type Sandbox } from "../support/sandbox.ts";
@@ -200,10 +200,9 @@ describe("conversation routes", () => {
 
   it("answers 503 for a session of a configured provider, without an SDK read", async () => {
     const at = { wall: api.clock.now, mono: api.clock.now };
-    api.apply({
-      kind: "provider",
-      provider: "demo",
-      report: {
+    api.roster.report(
+      "demo",
+      {
         type: "session",
         sessionId: "s1",
         cwd: root,
@@ -214,7 +213,7 @@ describe("conversation routes", () => {
         tool: null,
       },
       at,
-    });
+    );
     expectError(await conversation("demo:s1"), 503, "transcript_unavailable");
     expect(api.conversationSdk.calls).toEqual([]);
   });

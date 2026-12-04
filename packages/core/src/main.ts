@@ -13,22 +13,15 @@ import { chmodSync, lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } fr
 import { homedir } from "node:os";
 import { EventTypes, type Meta, toTime } from "@agent-hub/contract";
 import { HOST_PROTOCOL_VERSION } from "@agent-hub/contract/host";
+import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
 import type { FastifyInstance } from "fastify";
 import { ulid } from "ulid";
 import { ApprovalResponder } from "./actuators/approval-responder.ts";
 import { Launcher } from "./actuators/launcher.ts";
 import { MessageSender } from "./actuators/message-sender.ts";
-import { AgentsPoller, runAgentsJson } from "./adapters/agents-poller/poller.ts";
-import { HookCensus } from "./adapters/hook-ingress/census.ts";
-import { HeldHooks } from "./adapters/hook-ingress/held.ts";
-import { boundPort, startHookIngress } from "./adapters/hook-ingress/ingress.ts";
-import { createHookRecorder, type HookRecorder } from "./adapters/hook-ingress/record.ts";
-import { ensureHookToken } from "./adapters/hook-ingress/token.ts";
 import { HostLinks } from "./adapters/host-link/link.ts";
 import { ensureHostToken } from "./adapters/host-link/token.ts";
 import { HostWatcher } from "./adapters/host-link/watch.ts";
-import { isAlive, ProcessProbe } from "./adapters/process-probe.ts";
-import { SwttchRegistry } from "./adapters/swttch/registry.ts";
 import {
   createSdkConversationReader,
   createSdkTranscriptReader,
@@ -47,18 +40,29 @@ import { type Config, ConfigError, loadConfig } from "./config.ts";
 import { readCoreInfo } from "./core-info.ts";
 import { ArtifactService } from "./domain/artifacts.ts";
 import { AttentionDomain } from "./domain/attention/domain.ts";
+import { stampOf, systemClock } from "./domain/clock.ts";
 import { ConversationService, SessionNotFound } from "./domain/conversation.ts";
 import { ConversationHub } from "./domain/conversation-hub.ts";
 import { ProjectHistory } from "./domain/history.ts";
 import { FLUSH_INTERVAL_MS, Metrics } from "./domain/metrics/index.ts";
 import { Roster } from "./domain/roster.ts";
-import { applyAndCommit, type RosterSink } from "./domain/roster-sink.ts";
-import { type HookSignal, type HostSignal, stampOf, systemClock } from "./domain/signals.ts";
+import { commitChanges } from "./domain/roster-sink.ts";
 import { subagentKey, WatchdogDomain } from "./domain/watchdog/domain.ts";
 import { EventBus } from "./events/bus.ts";
 import { ExitCode } from "./exit-codes.ts";
 import { CORE_PROCESS_TITLE, checkLock, type LockInfo, removeLock, writeLock } from "./lock.ts";
 import { createLogger, type Logger } from "./log.ts";
+import { AgentsPoller, runAgentsJson } from "./providers/claude/agents-poller/poller.ts";
+import { HookCensus } from "./providers/claude/hook-ingress/census.ts";
+import { HeldHooks } from "./providers/claude/hook-ingress/held.ts";
+import { boundPort, startHookIngress } from "./providers/claude/hook-ingress/ingress.ts";
+import { createHookRecorder, type HookRecorder } from "./providers/claude/hook-ingress/record.ts";
+import { ensureHookToken } from "./providers/claude/hook-ingress/token.ts";
+import { isAlive, ProcessProbe } from "./providers/claude/process-probe.ts";
+import { ClaudeSessions } from "./providers/claude/sessions.ts";
+import type { HookSignal, HostSignal } from "./providers/claude/signals.ts";
+import { applyAndCommit, type RosterSink } from "./providers/claude/sink.ts";
+import { SwttchRegistry } from "./providers/claude/swttch/registry.ts";
 import { ProviderPlugins } from "./providers/plugins.ts";
 import { Reconciler } from "./reconcile.ts";
 import { type HomePaths, homePaths, readSettings, SettingsError } from "./settings.ts";
@@ -252,12 +256,11 @@ async function boot(): Promise<Running> {
   const historyMs = config.historyDays * 24 * HOUR_MS;
   const roots = () =>
     listProjects(db).map((row) => ({ projectId: row.id, rootPath: row.rootPath }));
-  const roster = new Roster({
-    roots,
+  const roster = new Roster({ roots, rosterWindowMs, historyMs, log });
+  const claude = new ClaudeSessions({
+    roster,
     isAlive,
     hookGraceMs: config.hookGraceMs,
-    rosterWindowMs,
-    historyMs,
     endTombstoneMs: config.endTombstoneMs,
     log,
     // The attention domain is created later (AD-55 row P5′).
@@ -267,7 +270,17 @@ async function boot(): Promise<Running> {
     // Open `hosts` rows keep their sessions held by a (not yet linked) host (E02 story 3).
     // FB-15: a plugin reports its sessions again after a restart; until then they sleep.
     sleepProviderSessions(db, Date.now());
-    roster.load(loadSessions(db), Date.now(), openHosts(db));
+    const now = Date.now();
+    const stored = loadSessions(db);
+    claude.load(
+      stored.filter((record) => record.provider === CLAUDE_PROVIDER),
+      now,
+      openHosts(db),
+    );
+    roster.load(
+      stored.filter((record) => record.provider !== CLAUDE_PROVIDER).map((record) => ({ record })),
+      now,
+    );
   } catch (error) {
     log.error("roster_load_failed", { code: errorCode(error) });
     db.close();
@@ -347,7 +360,7 @@ async function boot(): Promise<Running> {
       messageSender
         ? messageSender.send({ sessionId, text, origin: "watchdog" })
         : Promise.reject(new Error("message sender not ready")),
-    cliPid: (sessionId) => roster.cliPid(sessionId),
+    cliPid: (sessionId) => claude.cliPid(sessionId),
     openAgentWaits: () => {
       const waits = new Set<string>();
       for (const request of attentionRef?.openSummaries() ?? []) {
@@ -365,7 +378,7 @@ async function boot(): Promise<Running> {
   // Hook field census: fed by the sink, read by doctor's census route.
   const hookCensus = new HookCensus(db, log);
   const sink: RosterSink = {
-    roster,
+    roster: claude,
     db,
     bus,
     log,
@@ -449,7 +462,10 @@ async function boot(): Promise<Running> {
     db,
     bus,
     log,
-    roster,
+    roster: {
+      entry: (sessionId) => claude.entry(sessionId),
+      wireIfInRoster: (sessionId, now) => roster.wireIfInRoster(sessionId, now),
+    },
     responder: new ApprovalResponder({
       link: (sessionId) => hostLinks?.get(sessionId),
       timeoutMs: config.hostCommandTimeoutMs,
@@ -464,7 +480,7 @@ async function boot(): Promise<Running> {
         },
       },
     }),
-    routeOf: (sessionId) => roster.pluginRoute(sessionId),
+    routeOf: (sessionId) => claude.pluginRoute(sessionId),
     pluginAnswerFallback: config.pluginAnswerFallback,
     desk: () => pairedSockets() > 0,
     answers: metrics.answers,
@@ -578,7 +594,7 @@ async function boot(): Promise<Running> {
   hostLinks = links;
   const launcher = new Launcher({
     db,
-    roster,
+    roster: claude,
     links,
     log,
     config,
@@ -594,7 +610,7 @@ async function boot(): Promise<Running> {
     endHost: endHostRow,
     openHosts: () => openHosts(db),
     isLaunching: (sessionId) => launcher.isLaunching(sessionId),
-    known: (sessionId) => roster.entry(sessionId) !== undefined,
+    known: (sessionId) => claude.entry(sessionId) !== undefined,
     log,
   });
 
@@ -619,7 +635,7 @@ async function boot(): Promise<Running> {
     run: (timeoutMs) => runAgentsJson(config.claudeBin, timeoutMs),
     timeoutMs: config.pollTimeoutMs,
     hasProjects: () => roots().length > 0,
-    anyBusy: () => roster.anyBusy(),
+    anyBusy: () => claude.anyBusy(),
     busyMs: config.pollBusyMs,
     idleMs: config.pollIdleMs,
     debounceMs: config.pollDebounceMs,
@@ -630,7 +646,7 @@ async function boot(): Promise<Running> {
   });
   poller = agentsPoller;
   const probe = new ProcessProbe({
-    livePids: () => roster.livePids(),
+    livePids: () => claude.livePids(),
     onSignal: (signal) => applyAndCommit(sink, signal),
     onError: (error) =>
       log.error("probe_apply_failed", { name: error instanceof Error ? error.name : "unknown" }),
@@ -751,7 +767,12 @@ async function boot(): Promise<Running> {
     epoch,
     remoteOrigin: config.remoteOrigin,
   };
-  const sender = new MessageSender({ roster, links, plugin: registry, answers: metrics.answers });
+  const sender = new MessageSender({
+    roster: claude,
+    links,
+    plugin: registry,
+    answers: metrics.answers,
+  });
   messageSender = sender;
   let apiPort = config.apiPort;
   let api: FastifyInstance;
@@ -773,13 +794,19 @@ async function boot(): Promise<Running> {
         reconciledAt:
           reconciler.reconciledAt === null ? lock.startedAt : toTime(reconciler.reconciledAt),
       }),
-      health: () => roster.health,
+      health: () => claude.health,
       roster,
       history,
       conversation,
       conversationHub: hub,
       metrics,
-      steer: { launcher, links, plugin: registry, sender },
+      steer: {
+        launcher,
+        links,
+        plugin: registry,
+        sender,
+        expectInterrupt: (sessionId) => claude.expectInterrupt(sessionId),
+      },
       attention,
       watchdog,
       artifacts,
@@ -817,8 +844,8 @@ async function boot(): Promise<Running> {
         unrecognized: () => unrecognizedCensus.toJSON(),
         hostProtocol: HOST_PROTOCOL_VERSION,
         lastRowKeys: () => agentsPoller.lastRowKeys,
-        unknownStatuses: () => roster.unknownStatusCensus,
-        swttchHealth: () => roster.health.swttch,
+        unknownStatuses: () => claude.unknownStatusCensus,
+        swttchHealth: () => claude.health.swttch,
         subagentMetaKeys: () => watchdog.metaKeys(),
         swttchCapabilities: () => getMeta(db, "swttch_capabilities"),
         firstRoot: () => listProjects(db)[0]?.rootPath ?? null,
@@ -875,7 +902,8 @@ async function boot(): Promise<Running> {
     retentionTimer: setInterval(() => scheduleRetention(running, config), RETENTION_INTERVAL_MS),
     sweepTimer: setInterval(() => {
       try {
-        applyAndCommit(sink, { kind: "sweep", at: stampOf(systemClock) });
+        const at = stampOf(systemClock);
+        commitChanges(sink, { kind: "sweep", at }, roster.sweep(at));
       } catch (error) {
         log.error("roster_sweep_failed", {
           name: error instanceof Error ? error.name : "unknown",
@@ -915,10 +943,14 @@ async function boot(): Promise<Running> {
   const plugins = new ProviderPlugins({
     paths: config.providers,
     log,
-    onReport: (provider, report) =>
-      applyAndCommit(sink, { kind: "provider", provider, report, at: stampOf(systemClock) }),
-    onOff: (provider) =>
-      applyAndCommit(sink, { kind: "providerOff", provider, at: stampOf(systemClock) }),
+    onReport: (provider, report) => {
+      const at = stampOf(systemClock);
+      commitChanges(sink, { kind: "provider", at }, roster.report(provider, report, at));
+    },
+    onOff: (provider) => {
+      const at = stampOf(systemClock);
+      commitChanges(sink, { kind: "providerOff", at }, roster.providerOff(provider, at));
+    },
   });
   running.plugins = plugins;
   plugins.start();

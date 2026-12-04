@@ -6,24 +6,25 @@
 import { readFileSync } from "node:fs";
 import { Session } from "@agent-hub/contract";
 import { beforeEach, describe, expect, it } from "vitest";
+import { claudeRoster, type ClaudeRoster as Roster } from "../../../test/support/claude-roster.ts";
 import {
   endState,
   mulberry32,
   replayInOrder,
   replayShuffled,
   type TimedHook,
-} from "../../test/support/hook-replay.ts";
-import type { AgentRow } from "../adapters/agents-poller/row.ts";
+} from "../../../test/support/hook-replay.ts";
+import { Membership } from "../../domain/membership.ts";
+import { createLogger } from "../../log.ts";
+import type { AgentRow } from "./agents-poller/row.ts";
 import {
   HOOK_META_FIELDS,
   type HookEventName,
   type HookMeta,
   parseHookMeta,
   REDACTED,
-} from "../adapters/hook-ingress/meta.ts";
-import { createLogger } from "../log.ts";
-import { Membership } from "./membership.ts";
-import { type Change, CLOSED_TOOL_IDS_MAX, Roster } from "./roster.ts";
+} from "./hook-ingress/meta.ts";
+import { type Change, CLOSED_TOOL_IDS_MAX } from "./sessions.ts";
 
 const HOUR = 3_600_000;
 const T0 = Date.parse("2026-12-01T10:00:00.000Z");
@@ -58,7 +59,7 @@ function setup(): Harness {
   const dead = new Set<number>([DEAD_PID]);
   const logLines: string[] = [];
   const question = { open: false };
-  const roster = new Roster({
+  const roster = claudeRoster({
     roots: () => roots,
     isAlive: (pid) => !dead.has(pid),
     hookGraceMs: 1000,
@@ -790,7 +791,7 @@ function tightSequence(): TimedHook[] {
 }
 
 function freshRoster(): Roster {
-  return new Roster({
+  return claudeRoster({
     roots: () => [{ projectId: "prj_A", rootPath: "/w/a" }],
     isAlive: () => true,
     hookGraceMs: 1000,
@@ -865,10 +866,10 @@ interface HookFixture {
 }
 
 const FIXTURE = JSON.parse(
-  readFileSync(new URL("../../fixtures/claude-2.1.333/hooks.json", import.meta.url), "utf8"),
+  readFileSync(new URL("../../../fixtures/claude-2.1.333/hooks.json", import.meta.url), "utf8"),
 ) as HookFixture;
 const EVENTS = JSON.parse(
-  readFileSync(new URL("../../../hook-shim/events.json", import.meta.url), "utf8"),
+  readFileSync(new URL("../../../../hook-shim/events.json", import.meta.url), "utf8"),
 ) as { events: Array<{ event: string; requiredFields: string[] }> };
 const SANDBOX = "/sandbox-root";
 
@@ -882,7 +883,7 @@ function timedHooks(sequence: HookFixture["sequences"][number]): TimedHook[] {
 }
 
 function fixtureRoster(): Roster {
-  return new Roster({
+  return claudeRoster({
     roots: () => [{ projectId: "prj_R", rootPath: `${SANDBOX}/e2e/record` }],
     isAlive: () => true,
     hookGraceMs: 1000,

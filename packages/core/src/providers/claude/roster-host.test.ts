@@ -8,11 +8,12 @@ import { fileURLToPath } from "node:url";
 import { Session } from "@agent-hub/contract";
 import type { ReadyFrame } from "@agent-hub/contract/host";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { AgentRow } from "../adapters/agents-poller/row.ts";
-import type { HookEventName, HookMeta } from "../adapters/hook-ingress/meta.ts";
-import type { SessionRecord } from "../store/sessions.ts";
-import { Membership } from "./membership.ts";
-import { type Change, Roster } from "./roster.ts";
+import { claudeRoster } from "../../../test/support/claude-roster.ts";
+import { Membership } from "../../domain/membership.ts";
+import type { SessionRecord } from "../../store/sessions.ts";
+import type { AgentRow } from "./agents-poller/row.ts";
+import type { HookEventName, HookMeta } from "./hook-ingress/meta.ts";
+import type { Change } from "./sessions.ts";
 import type { HostSignalFrame, Signal } from "./signals.ts";
 
 const T0 = Date.parse("2026-12-01T10:00:00.000Z");
@@ -23,7 +24,7 @@ const ISO = new Date(T0).toISOString();
 
 function setup() {
   const dead = new Set<number>();
-  const roster = new Roster({
+  const roster = claudeRoster({
     roots: () => [{ projectId: "prj_A", rootPath: "/w/a" }],
     isAlive: (pid) => !dead.has(pid),
     hookGraceMs: 1000,
@@ -502,7 +503,10 @@ describe("roster: session host rows", () => {
 const INTERRUPT_FIXTURE = JSON.parse(
   readFileSync(
     fileURLToPath(
-      new URL("../../fixtures/claude-2.1.333/host/interrupt-while-pending.json", import.meta.url),
+      new URL(
+        "../../../fixtures/claude-2.1.333/host/interrupt-while-pending.json",
+        import.meta.url,
+      ),
     ),
     "utf8",
   ),

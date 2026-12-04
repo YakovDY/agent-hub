@@ -22,14 +22,14 @@ import type {
   RoutedRequest,
 } from "../../actuators/approval-responder.ts";
 import type { PluginRoute } from "../../actuators/message-router.ts";
-import { HeldHooks } from "../../adapters/hook-ingress/held.ts";
-import type { PermissionContent } from "../../adapters/hook-ingress/ingress.ts";
-import type { HookEventName, HookMeta } from "../../adapters/hook-ingress/meta.ts";
 import { EventBus } from "../../events/bus.ts";
 import { createLogger } from "../../log.ts";
+import { HeldHooks } from "../../providers/claude/hook-ingress/held.ts";
+import type { PermissionContent } from "../../providers/claude/hook-ingress/ingress.ts";
+import type { HookEventName, HookMeta } from "../../providers/claude/hook-ingress/meta.ts";
+import type { ClaudeEntry as RosterEntry } from "../../providers/claude/sessions.ts";
+import type { HookSignal, PollSignal, RegistrySignal } from "../../providers/claude/signals.ts";
 import { type Db, openStore } from "../../store/db.ts";
-import type { RosterEntry } from "../roster.ts";
-import type { HookSignal, PollSignal, RegistrySignal } from "../signals.ts";
 import { type AnswerOutcome, AttentionDomain } from "./domain.ts";
 
 const S = "s1";

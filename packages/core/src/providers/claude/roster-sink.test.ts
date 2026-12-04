@@ -3,16 +3,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { EventEnvelope } from "@agent-hub/contract";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { CENSUS_META_KEY, HookCensus } from "../adapters/hook-ingress/census.ts";
-import type { HookEventName } from "../adapters/hook-ingress/meta.ts";
-import { EventBus, type FreshnessSampleEvent } from "../events/bus.ts";
-import { createLogger } from "../log.ts";
-import { type Db, getMeta, openStore } from "../store/db.ts";
-import { insertProject } from "../store/projects.ts";
-import { Membership } from "./membership.ts";
-import { Metrics } from "./metrics/index.ts";
-import { Roster } from "./roster.ts";
-import { applyAndCommit, HOOK_HEALTH_EVERY_MS, type RosterSink } from "./roster-sink.ts";
+import { claudeRoster } from "../../../test/support/claude-roster.ts";
+import { Membership } from "../../domain/membership.ts";
+import { Metrics } from "../../domain/metrics/index.ts";
+import { EventBus, type FreshnessSampleEvent } from "../../events/bus.ts";
+import { createLogger } from "../../log.ts";
+import { type Db, getMeta, openStore } from "../../store/db.ts";
+import { insertProject } from "../../store/projects.ts";
+import { CENSUS_META_KEY, HookCensus } from "./hook-ingress/census.ts";
+import type { HookEventName } from "./hook-ingress/meta.ts";
+import { applyAndCommit, HOOK_HEALTH_EVERY_MS, type RosterSink } from "./sink.ts";
 
 const T0 = Date.parse("2026-12-01T10:00:00.000Z");
 const S1 = "11111111-1111-4111-8111-111111111111";
@@ -42,7 +42,7 @@ describe("roster sink: hook changes", () => {
     const log = createLogger({ dir: null });
     pollSoon = 0;
     sink = {
-      roster: new Roster({
+      roster: claudeRoster({
         roots: () => [{ projectId: "prj_A", rootPath: "/w/a" }],
         isAlive: () => true,
         hookGraceMs: 1000,
@@ -170,7 +170,7 @@ describe("roster sink: metrics (origins and waits)", () => {
     bus.subscribe(() => {});
     bus.onControl(() => {});
     sink = {
-      roster: new Roster({
+      roster: claudeRoster({
         roots: () => [{ projectId: "prj_A", rootPath: "/w/a" }],
         isAlive: () => true,
         hookGraceMs: 1000,
@@ -231,7 +231,7 @@ describe("roster sink: metrics (origins and waits)", () => {
       .all();
 
   it("a prompt hook of a session the roster does not know counts no answer", () => {
-    sink.roster = new Roster({
+    sink.roster = claudeRoster({
       roots: () => [{ projectId: "prj_A", rootPath: "/w/a" }],
       isAlive: () => false,
       hookGraceMs: 1000,

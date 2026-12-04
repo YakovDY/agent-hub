@@ -16,7 +16,7 @@ import {
   subagentFieldsOf,
 } from "./meta.ts";
 
-const EVENTS_JSON = new URL("../../../../hook-shim/events.json", import.meta.url);
+const EVENTS_JSON = new URL("../../../../../hook-shim/events.json", import.meta.url);
 
 describe("HookMeta whitelist", () => {
   it("lists exactly the events of packages/hook-shim/events.json", () => {

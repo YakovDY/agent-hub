@@ -1,7 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
-import type { ProbeSignal } from "../domain/signals.ts";
-import { createLogger } from "../log.ts";
+import { createLogger } from "../../log.ts";
 import {
   isAlive,
   ProcessProbe,
@@ -11,6 +10,7 @@ import {
   runPs,
   treeCpu,
 } from "./process-probe.ts";
+import type { ProbeSignal } from "./signals.ts";
 
 describe("process probe", () => {
   it("isAlive: this process is alive, an exited child is dead, PIDs ≤ 0 are refused", () => {

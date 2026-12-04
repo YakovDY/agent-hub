@@ -7,11 +7,8 @@ import type { FastifyInstance } from "fastify";
 import { ApprovalResponder } from "../../src/actuators/approval-responder.ts";
 import { Launcher, type LauncherOptions } from "../../src/actuators/launcher.ts";
 import { MessageSender } from "../../src/actuators/message-sender.ts";
-import { HeldHooks } from "../../src/adapters/hook-ingress/held.ts";
 import { HostLinks } from "../../src/adapters/host-link/link.ts";
 import { ensureHostToken } from "../../src/adapters/host-link/token.ts";
-import type { FetchFn } from "../../src/adapters/swttch/capabilities.ts";
-import { type RegistryFs, SwttchRegistry } from "../../src/adapters/swttch/registry.ts";
 import { createSdkConversationReader } from "../../src/adapters/transcript/index.ts";
 import {
   createSubagentFiles,
@@ -25,13 +22,11 @@ import { buildApi } from "../../src/api/server.ts";
 import type { PluginChannel } from "../../src/api/steer-commands.ts";
 import { ArtifactService } from "../../src/domain/artifacts.ts";
 import { AttentionDomain, type AttentionDomainOptions } from "../../src/domain/attention/domain.ts";
+import type { Clock } from "../../src/domain/clock.ts";
 import { ConversationService } from "../../src/domain/conversation.ts";
 import { ConversationHub, type ConversationHubOptions } from "../../src/domain/conversation-hub.ts";
 import { ProjectHistory } from "../../src/domain/history.ts";
 import { Metrics } from "../../src/domain/metrics/index.ts";
-import { type Change, Roster } from "../../src/domain/roster.ts";
-import { applyAndCommit, type RosterSink } from "../../src/domain/roster-sink.ts";
-import type { Clock, HookSignal, HostSignal, Signal } from "../../src/domain/signals.ts";
 import {
   type AskOutcome,
   DEFAULT_WATCHDOG_CONFIG,
@@ -41,6 +36,12 @@ import {
 } from "../../src/domain/watchdog/domain.ts";
 import { EventBus } from "../../src/events/bus.ts";
 import { createLogger, type Logger } from "../../src/log.ts";
+import { HeldHooks } from "../../src/providers/claude/hook-ingress/held.ts";
+import type { Change } from "../../src/providers/claude/sessions.ts";
+import type { HookSignal, HostSignal, Signal } from "../../src/providers/claude/signals.ts";
+import { applyAndCommit, type RosterSink } from "../../src/providers/claude/sink.ts";
+import type { FetchFn } from "../../src/providers/claude/swttch/capabilities.ts";
+import { type RegistryFs, SwttchRegistry } from "../../src/providers/claude/swttch/registry.ts";
 import { type Db, openStore } from "../../src/store/db.ts";
 import { getDevice, toWireDevice } from "../../src/store/devices.ts";
 import { endHost } from "../../src/store/hosts.ts";
@@ -53,6 +54,7 @@ import {
   recordPushOk,
 } from "../../src/store/push.ts";
 import { projectSessionCwds } from "../../src/store/sessions.ts";
+import { claudeRoster, type ClaudeRoster as Roster } from "./claude-roster.ts";
 import { type Http, injectHttp } from "./device-client.ts";
 import { FakeSend, FakeTimers } from "./push.ts";
 import { FakeConversationSdk, FakeTranscriptReader } from "./transcript.ts";
@@ -207,7 +209,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     ...(options.tokenTtlMs === undefined ? {} : { tokenTtlMs: options.tokenTtlMs }),
   });
   const deadPids = new Set<number>();
-  const roster = new Roster({
+  const roster = claudeRoster({
     roots: () => listProjects(db).map((row) => ({ projectId: row.id, rootPath: row.rootPath })),
     isAlive: (pid) => !deadPids.has(pid),
     hookGraceMs: 1000,
@@ -477,7 +479,13 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     conversation,
     conversationHub,
     metrics,
-    steer: { launcher, links, plugin, sender },
+    steer: {
+      launcher,
+      links,
+      plugin,
+      sender,
+      expectInterrupt: (sessionId) => roster.expectInterrupt(sessionId),
+    },
     attention,
     watchdog,
     artifacts,

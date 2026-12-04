@@ -9,7 +9,7 @@ import {
   ProjectsRegisterAccepted,
 } from "@agent-hub/contract";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { AgentRow } from "../../src/adapters/agents-poller/row.ts";
+import type { AgentRow } from "../../src/providers/claude/agents-poller/row.ts";
 import { createTestApi, pairedDevice, type TestApi } from "../support/api.ts";
 import { type DeviceClient, newCommandId } from "../support/device-client.ts";
 import { createSandbox, type Sandbox } from "../support/sandbox.ts";
