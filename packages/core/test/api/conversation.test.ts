@@ -198,6 +198,27 @@ describe("conversation routes", () => {
     expect(api.conversationSdk.calls).toEqual([]);
   });
 
+  it("answers 503 for a session of a configured provider, without an SDK read", async () => {
+    const at = { wall: api.clock.now, mono: api.clock.now };
+    api.apply({
+      kind: "provider",
+      provider: "demo",
+      report: {
+        type: "session",
+        sessionId: "s1",
+        cwd: root,
+        state: "idle",
+        title: null,
+        pid: null,
+        waitingFor: null,
+        tool: null,
+      },
+      at,
+    });
+    expectError(await conversation("demo:s1"), 503, "transcript_unavailable");
+    expect(api.conversationSdk.calls).toEqual([]);
+  });
+
   it("answers 503 when the transcript is gone or the SDK read fails; [] of a live session is empty", async () => {
     poll([
       { sessionId: LIVE, pid: 101 },

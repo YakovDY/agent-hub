@@ -98,6 +98,7 @@ describe("sessions store", () => {
       "alert",
       "alert_at",
       "warning",
+      "provider",
     ]);
     upsertSession(db, record());
     const raw = db.prepare("SELECT * FROM sessions").get() as Record<string, unknown>;

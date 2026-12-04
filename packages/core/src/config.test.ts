@@ -161,6 +161,15 @@ describe("watchdog config (E04 req 8)", () => {
     }
   });
 
+  it("FB-15: providers defaults to none, takes absolute paths and refuses relative ones", () => {
+    expect(parseConfig({}, 0).config.providers).toEqual([]);
+    expect(parseConfig({ providers: ["/opt/p/demo.mjs"] }, 0).config.providers).toEqual([
+      "/opt/p/demo.mjs",
+    ]);
+    expect(failingKey(() => parseConfig({ providers: ["demo.mjs"] }, 0))).toBe("providers.0");
+    expect(failingKey(() => parseConfig({ providers: ["~/demo.mjs"] }, 0))).toBe("providers.0");
+  });
+
   it("req 8: a slow flag is allowed with watchdogAllowSlowFlag", () => {
     expect(
       parseConfig({ watchdogFlagMs: 600000, watchdogAllowSlowFlag: true }, 0).config.watchdogFlagMs,
