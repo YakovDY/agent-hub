@@ -27,7 +27,7 @@ import {
   type ConversationReader,
   flatItems,
   type MappedMessage,
-} from "../adapters/transcript/index.ts";
+} from "./transcript.ts";
 import type { Logger } from "../log.ts";
 import type { SessionRecord } from "../store/sessions.ts";
 import { type HistoryProject, HistoryUnavailable, type ProjectHistory } from "./history.ts";

@@ -24,13 +24,13 @@
 import { createHash } from "node:crypto";
 import { isAbsolute } from "node:path";
 import { CONVERSATION_LIMITS, type ConversationItem } from "@agent-hub/contract";
+import {
+  type ConversationReader,
+  flatItems,
+  type MappedMessage,
+} from "../../domain/transcript.ts";
 
-/** One SDK message mapped: its uuid, its content block count and its items (one per block). */
-export interface MappedMessage {
-  uuid: string;
-  blocks: number;
-  items: ConversationItem[];
-}
+export { type ConversationReader, flatItems, type MappedMessage };
 
 export interface MapOptions {
   /** Set when mapping a subagent trace: every item carries it, user text is `agent`. */
@@ -341,11 +341,6 @@ export function mapMessages(
   return messages.map((message, index) => mapOne(message, index, results, options));
 }
 
-/** The items of mapped messages, in order. */
-export function flatItems(mapped: readonly MappedMessage[]): ConversationItem[] {
-  return mapped.flatMap((message) => message.items);
-}
-
 /** `subagent_link` items whose `agentId` is still unknown. */
 function unresolvedLinks(mapped: readonly MappedMessage[]): boolean {
   return mapped.some((message) =>
@@ -394,19 +389,6 @@ export interface ConversationReaderOptions {
   onHubOriginError?: (error: unknown) => void;
   /** Called once per unrecognized item of a read (doctor's `conversation.census`). */
   onUnrecognized?: (type: string, subtype: string | null) => void;
-}
-
-/** Reads one session's conversation (or one subagent's trace), mapped. Never stores content. */
-export interface ConversationReader {
-  /**
-   * The session's messages from `offset` (default 0), mapped. `[]` when the SDK finds no
-   * transcript (or nothing at that offset); throws when the SDK read fails.
-   */
-  read(sessionId: string, dir: string, options?: { offset?: number }): Promise<MappedMessage[]>;
-  /** The session's subagent ids. */
-  listSubagents(sessionId: string, dir: string): Promise<string[]>;
-  /** One subagent's trace, mapped with its `agentId`. */
-  readSubagent(sessionId: string, agentId: string, dir: string): Promise<MappedMessage[]>;
 }
 
 /** Loads the SDK on first use (one shared import). */

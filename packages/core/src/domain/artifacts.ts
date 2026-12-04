@@ -25,7 +25,6 @@ import { type Artifact, type ArtifactState, EventTypes, toTime } from "@agent-hu
 import { monotonicFactory } from "ulid";
 import type { EventBus } from "../events/bus.ts";
 import type { Logger } from "../log.ts";
-import type { HookSignal } from "../providers/claude/signals.ts";
 import {
   type ArtifactRow,
   countArtifacts,
@@ -263,6 +262,21 @@ export interface ArtifactServiceOptions {
   newId?: () => string;
 }
 
+/** The share fields of one `share_artifact` call (AD-45): metadata, never file content. */
+export interface ShareFields {
+  toolUseId: string;
+  path: string;
+  title: string;
+  note: string | null;
+}
+
+/** What `onHook` needs of a hook signal; the Claude hook signal fits it structurally. */
+export interface ShareSignal {
+  event: string;
+  meta: { session_id: string };
+  share?: ShareFields;
+}
+
 export class ArtifactService {
   private readonly options: ArtifactServiceOptions;
   private readonly now: () => number;
@@ -291,7 +305,7 @@ export class ArtifactService {
    * Records a share from an admitted `PostToolUse` of the share tool; any other hook is
    * ignored. Resolves when the share was recorded or refused (never throws).
    */
-  async onHook(signal: HookSignal): Promise<void> {
+  async onHook(signal: ShareSignal): Promise<void> {
     const share = signal.share;
     if (!share || signal.event !== "PostToolUse") return;
     const { db, log } = this.options;
