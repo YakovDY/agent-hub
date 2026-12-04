@@ -15,13 +15,13 @@ Last updated 2026-12-04 01:15. The run ended before its 09:00 deadline: every re
 
 | Item | State |
 |---|---|
-| E06 6.3 Phone alerts without session content | plan written, waiting for the user's approval (item 2 below); branch `epic-remote-interfaces-and-mobile-app-s3`, worktree `.claude/worktrees/agent-ab99d3dcf1666ffa4`. 3.6 ended up with no migration, so renumber its 0013 to 0012; build it after 3.6 is merged |
+| E06 6.3 Phone alerts without session content | plan approved by the user on 2026-12-04, build postponed until the user starts it in the evening; branch `epic-remote-interfaces-and-mobile-app-s3`, worktree `.claude/worktrees/agent-ab99d3dcf1666ffa4`. 3.6 ended up with no migration, so renumber its 0013 to 0012; build it after 3.6 is merged |
 | E03 3.6 Waits are measured and the E03 gate passes | code built and reviewed, plan status `blocked`, not merged: the auto-mode permission check denied `npm run e2e` to the agent, so the new E03 gate has never run (item 1). Branch `epic-attention-and-approvals-s6` at `9625e7a`, worktree `.claude/worktrees/agent-a4578d9b1283a4228`. `npm test` 1695 pass |
 
 ## Waiting on the user
 
-1. 3.6: allow the e2e runs, or run them yourself: `cd .claude/worktrees/agent-a4578d9b1283a4228 && AGENT_HUB_RECORD=1 npm run e2e`. Then: fix what the first run shows, commit the `can-use-tool.json` fixture it writes, run the gated vitest e2e, set the plan to `built`, merge.
-2. 6.3 plan: may Google see the hub's address (for example `https://desk.<tailnet>.ts.net`)? Chrome registers it with Google when alerts are turned on. Recommended: yes; if not, 6.3 is not built.
+1. 3.6: the user allowed the e2e runs on 2026-12-04; `AGENT_HUB_RECORD=1 npm run e2e` is running in its worktree. Then: fix what the first run shows, commit the `can-use-tool.json` fixture it writes, run the gated vitest e2e, set the plan to `built`, merge.
+2. 6.3: approved on 2026-12-04, including that Google may see the hub's address. Do not build it until the user says so (planned for the evening). Record the approval in the plan and `docs/decisions.md` when building starts.
 3. `node packages/cli/dist/main.js install`: `doctor` reports 2 FAIL, the installed `PermissionRequest` hook still has the old 30 s timeout instead of 24 h.
 4. 4.4 manual acceptance: 8 items in its plan, including a one-hour run with `watchdogAutoAsk`.
 5. 4.3: accept the three deviations in its plan (mainly: a parent counts as idle when its turn has ended); visual check of FB-9.
