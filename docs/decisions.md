@@ -2,6 +2,10 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-04 — Slimes are interactive; rules for the status prompt
+
+Slamming or shaking a slime on the meadow (E05) asks its agent for its status: only idle, sleeping and stuck agents get the prompt, after a 3 s "Cancel" bubble, at most once a minute per agent; a subagent is asked through its main session. Details in `docs/backlog.md`, FB-14.
+
 ## 2026-12-03 — FB-13 built: 24 h roster window, 5 min sweep, "Remove all asleep"
 
 Amends E01 AD-26 (roster window and sweep) and the sidebar rules. Built on branch `fb13-asleep-window`, plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-13-asleep-window.md`; FB-13 leaves the backlog.
