@@ -10,12 +10,12 @@
 import { createHash, randomUUID } from "node:crypto";
 import { ErrorCodes } from "@agent-hub/contract";
 import { ulid } from "ulid";
-import type { HostLinks } from "../adapters/host-link/link.ts";
-import type { AnswerLedger } from "../domain/metrics/answers.ts";
-import type { Roster } from "../domain/roster.ts";
-import type { ClaudeSessions } from "../providers/claude/sessions.ts";
-import type { ControlRequest } from "../providers/claude/swttch/control.ts";
-import type { PluginSendResult, PluginSendTarget } from "../providers/claude/swttch/registry.ts";
+import type { HostLinks } from "../host-link/link.ts";
+import type { AnswerLedger } from "../../../domain/metrics/answers.ts";
+import type { Roster } from "../../../domain/roster.ts";
+import type { ClaudeSessions } from "../sessions.ts";
+import type { ControlRequest } from "../swttch/control.ts";
+import type { PluginSendResult, PluginSendTarget } from "../swttch/registry.ts";
 import { type RouteCommand, route } from "./message-router.ts";
 
 /**

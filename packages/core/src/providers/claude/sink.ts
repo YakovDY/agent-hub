@@ -12,7 +12,7 @@
 import { EventTypes } from "@agent-hub/contract";
 import type { Metrics } from "../../domain/metrics/index.ts";
 import { commitChanges } from "../../domain/roster-sink.ts";
-import type { WatchdogDomain } from "../../domain/watchdog/domain.ts";
+import type { WatchdogDomain } from "./watchdog/domain.ts";
 import type { EventBus } from "../../events/bus.ts";
 import type { Logger } from "../../log.ts";
 import type { Db } from "../../store/db.ts";

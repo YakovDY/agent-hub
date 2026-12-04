@@ -4,16 +4,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventTypes, type Meta } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
-import { ApprovalResponder } from "../../src/actuators/approval-responder.ts";
-import { Launcher, type LauncherOptions } from "../../src/actuators/launcher.ts";
-import { MessageSender } from "../../src/actuators/message-sender.ts";
-import { HostLinks } from "../../src/adapters/host-link/link.ts";
-import { ensureHostToken } from "../../src/adapters/host-link/token.ts";
-import { createSdkConversationReader } from "../../src/adapters/transcript/index.ts";
+import { ApprovalResponder } from "../../src/providers/claude/control/approval-responder.ts";
+import { Launcher, type LauncherOptions } from "../../src/providers/claude/control/launcher.ts";
+import { MessageSender } from "../../src/providers/claude/control/message-sender.ts";
+import { HostLinks } from "../../src/providers/claude/host-link/link.ts";
+import { ensureHostToken } from "../../src/providers/claude/host-link/token.ts";
+import { createSdkConversationReader } from "../../src/providers/claude/transcript/index.ts";
 import {
   createSubagentFiles,
   type SubagentFiles,
-} from "../../src/adapters/transcript/subagent-files.ts";
+} from "../../src/providers/claude/transcript/subagent-files.ts";
 import { AuthState } from "../../src/api/auth/state.ts";
 import type { WsTimings } from "../../src/api/events-socket.ts";
 import { endpointProblem } from "../../src/api/push/endpoint.ts";
@@ -21,7 +21,7 @@ import { PushSender } from "../../src/api/push/sender.ts";
 import { buildApi } from "../../src/api/server.ts";
 import type { PluginChannel } from "../../src/api/steer-commands.ts";
 import { ArtifactService } from "../../src/domain/artifacts.ts";
-import { AttentionDomain, type AttentionDomainOptions } from "../../src/domain/attention/domain.ts";
+import { AttentionDomain, type AttentionDomainOptions } from "../../src/providers/claude/attention/domain.ts";
 import type { Clock } from "../../src/domain/clock.ts";
 import { ConversationService } from "../../src/domain/conversation.ts";
 import { ConversationHub, type ConversationHubOptions } from "../../src/domain/conversation-hub.ts";
@@ -33,7 +33,7 @@ import {
   subagentKey,
   type WatchdogConfig,
   WatchdogDomain,
-} from "../../src/domain/watchdog/domain.ts";
+} from "../../src/providers/claude/watchdog/domain.ts";
 import { EventBus } from "../../src/events/bus.ts";
 import { createLogger, type Logger } from "../../src/log.ts";
 import { HeldHooks } from "../../src/providers/claude/hook-ingress/held.ts";

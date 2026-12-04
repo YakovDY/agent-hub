@@ -1,4 +1,4 @@
-/** `adapters/transcript` (AD-7): the history part (E01) and the conversation part (E02). */
+/** `providers/claude/transcript` (AD-7): the history part (E01) and the conversation part (E02). */
 export {
   type ConversationReader,
   type ConversationReaderOptions,

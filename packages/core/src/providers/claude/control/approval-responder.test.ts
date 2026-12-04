@@ -2,9 +2,9 @@
 import { DEFAULT_DENY_MESSAGE } from "@agent-hub/contract";
 import type { AckFrame } from "@agent-hub/contract/host";
 import { describe, expect, it } from "vitest";
-import type { CommandResult, HostCommand } from "../adapters/host-link/link.ts";
-import type { ControlRequest } from "../providers/claude/swttch/control.ts";
-import type { PluginSendResult, PluginSendTarget } from "../providers/claude/swttch/registry.ts";
+import type { CommandResult, HostCommand } from "../host-link/link.ts";
+import type { ControlRequest } from "../swttch/control.ts";
+import type { PluginSendResult, PluginSendTarget } from "../swttch/registry.ts";
 import { ApprovalResponder, type RoutedRequest } from "./approval-responder.ts";
 
 const REQUEST: RoutedRequest = {

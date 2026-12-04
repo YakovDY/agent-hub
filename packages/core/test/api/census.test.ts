@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { AdminCensus, ErrorEnvelope } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { sessionKeys } from "../../src/adapters/transcript/index.ts";
+import { sessionKeys } from "../../src/providers/claude/transcript/index.ts";
 import { buildAdmin } from "../../src/api/admin.ts";
 import { buildCensus } from "../../src/api/census.ts";
 import type { AgentRow } from "../../src/providers/claude/agents-poller/row.ts";

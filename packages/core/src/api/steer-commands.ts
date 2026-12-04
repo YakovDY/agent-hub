@@ -16,9 +16,9 @@ import {
   SessionsStop,
 } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
-import type { Launcher } from "../actuators/launcher.ts";
-import type { MessageSender, PluginChannel, SendOutcome } from "../actuators/message-sender.ts";
-import type { HostLinks } from "../adapters/host-link/link.ts";
+import type { Launcher } from "../providers/claude/control/launcher.ts";
+import type { MessageSender, PluginChannel, SendOutcome } from "../providers/claude/control/message-sender.ts";
+import type { HostLinks } from "../providers/claude/host-link/link.ts";
 import { LARGE_BODY_LIMIT_BYTES } from "./body-limits.ts";
 import { accepted, type CommandOutcome, registerAsyncCommand, rejected } from "./commands.ts";
 import type { ApiContext } from "./server.ts";

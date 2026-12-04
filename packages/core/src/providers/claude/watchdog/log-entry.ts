@@ -3,7 +3,7 @@
  * (AD-67), shared by the log route and the `watchdog.logged` event.
  */
 import { toTime, type WatchdogLogEntry } from "@agent-hub/contract";
-import type { WatchdogEventRow } from "../../store/watchdog-events.ts";
+import type { WatchdogEventRow } from "../../../store/watchdog-events.ts";
 
 export function toLogEntry(row: WatchdogEventRow): WatchdogLogEntry {
   return {

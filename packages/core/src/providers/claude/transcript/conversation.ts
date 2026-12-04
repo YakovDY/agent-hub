@@ -1,5 +1,5 @@
 /**
- * The conversation part of `adapters/transcript` (AD-7, AD-38): a session's (or one
+ * The conversation part of `providers/claude/transcript` (AD-7, AD-38): a session's (or one
  * subagent's) messages read in-process through the Agent SDK's `getSessionMessages`,
  * `listSubagents` and `getSubagentMessages` (no CLI spawn, no JSONL parsing here), mapped to
  * the hub's own `ConversationItem` model. It is the only place the hub reads conversation
@@ -28,7 +28,7 @@ import {
   type ConversationReader,
   flatItems,
   type MappedMessage,
-} from "../../domain/transcript.ts";
+} from "../../../domain/transcript.ts";
 
 export { type ConversationReader, flatItems, type MappedMessage };
 

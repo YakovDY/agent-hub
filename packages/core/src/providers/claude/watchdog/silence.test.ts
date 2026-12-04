@@ -11,18 +11,18 @@ import {
 } from "@agent-hub/contract";
 import type { PermissionRequestFrame } from "@agent-hub/contract/host";
 import { afterEach, describe, expect, it } from "vitest";
-import { createTestApi, pairedDevice, type TestApi } from "../../../test/support/api.ts";
-import { newCommandId } from "../../../test/support/device-client.ts";
-import { createSandbox, type Sandbox } from "../../../test/support/sandbox.ts";
+import { createTestApi, pairedDevice, type TestApi } from "../../../../test/support/api.ts";
+import { newCommandId } from "../../../../test/support/device-client.ts";
+import { createSandbox, type Sandbox } from "../../../../test/support/sandbox.ts";
 import type {
   SubagentFiles,
   SubagentMeta,
   SubagentRef,
-} from "../../adapters/transcript/subagent-files.ts";
-import type { HookEventName } from "../../providers/claude/hook-ingress/meta.ts";
-import { ProcessProbe, type PsRow } from "../../providers/claude/process-probe.ts";
-import type { HookSignal } from "../../providers/claude/signals.ts";
-import { loadSessionEvents } from "../../store/watchdog-events.ts";
+} from "../transcript/subagent-files.ts";
+import type { HookEventName } from "../hook-ingress/meta.ts";
+import { ProcessProbe, type PsRow } from "../process-probe.ts";
+import type { HookSignal } from "../signals.ts";
+import { loadSessionEvents } from "../../../store/watchdog-events.ts";
 import { attribute } from "./cpu.ts";
 import { DEFAULT_WATCHDOG_CONFIG, type WatchdogConfig, WatchdogDomain } from "./domain.ts";
 
