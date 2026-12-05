@@ -113,6 +113,9 @@ export const ConversationScroll = forwardRef<
           (node) => node.dataset.itemId === itemId,
         );
         if (!target) return false;
+        // An item inside a closed "Actions" group: open it before measuring.
+        const group = target.closest("details");
+        if (group && !group.open) group.open = true;
         el.scrollTop = itemScrollTop(
           target.getBoundingClientRect().top,
           el.getBoundingClientRect().top,
