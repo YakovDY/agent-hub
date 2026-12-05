@@ -1,4 +1,10 @@
-import type { AttentionSummary, ConversationItem, Session } from "@agent-hub/contract";
+import {
+  type AttentionSummary,
+  COMPACTION_SUMMARY_PREFIX,
+  type ConversationItem,
+  injectedTag,
+  type Session,
+} from "@agent-hub/contract";
 import {
   type FormEvent,
   type ReactNode,
@@ -27,6 +33,7 @@ import { SessionWarning } from "../components/SessionWarning.tsx";
 import { WatchdogLog } from "../components/WatchdogLog.tsx";
 import { linkTo, sessionFilePath, sessionPath, subagentPath } from "../router.ts";
 import { type ConversationState, ConversationStore } from "../state/conversation.ts";
+import { groupItems } from "../state/conversation-groups.ts";
 import { ArtifactsPanel } from "./ArtifactPage.tsx";
 import { useCloseOnRemoval } from "./closeOnRemoval.ts";
 import { continueFailureText } from "./continueFailure.ts";
@@ -77,7 +84,17 @@ export function ConversationItemView({
 }) {
   const cut = item.cut ? <span className="tag">cut</span> : null;
   switch (item.kind) {
-    case "user_text":
+    case "user_text": {
+      const tag = injectedTag(item.text ?? "");
+      if (tag !== null || (item.text ?? "").trimStart().startsWith(COMPACTION_SUMMARY_PREFIX)) {
+        // A command echo or the compaction summary: an action, shown as inert text.
+        return (
+          <details className="item item-collapsed">
+            <summary>{tag !== null ? `Command · ${tag}` : "Compaction summary"}</summary>
+            <pre>{item.text}</pre>
+          </details>
+        );
+      }
       return (
         <div className="item item-user">
           <div className="item-head">
@@ -86,6 +103,7 @@ export function ConversationItemView({
           <Markdown text={item.text ?? ""} />
         </div>
       );
+    }
     case "assistant_text":
       return (
         <div className="item item-assistant">
@@ -244,11 +262,35 @@ export function ConversationItems({
         </button>
       )}
       <ol className="conversation">
-        {items.map((item) => (
-          <li key={item.itemId} data-item-id={item.itemId} data-kind={item.kind}>
-            <ConversationItemView item={item} sessionId={sessionId} results={results} />
-          </li>
-        ))}
+        {groupItems(items).map((group) =>
+          group.type === "item" ? (
+            <li
+              key={group.item.itemId}
+              data-item-id={group.item.itemId}
+              data-kind={group.item.kind}
+            >
+              <ConversationItemView item={group.item} sessionId={sessionId} results={results} />
+            </li>
+          ) : (
+            // Keyed by the first item so a group that grows while streaming keeps its open state.
+            <li
+              key={group.items[0]?.itemId}
+              data-group-id={group.items[0]?.itemId}
+              data-kind="actions"
+            >
+              <details className="item item-actions">
+                <summary>Actions ({group.items.length})</summary>
+                <ol>
+                  {group.items.map((item) => (
+                    <li key={item.itemId} data-item-id={item.itemId} data-kind={item.kind}>
+                      <ConversationItemView item={item} sessionId={sessionId} results={results} />
+                    </li>
+                  ))}
+                </ol>
+              </details>
+            </li>
+          ),
+        )}
       </ol>
     </>
   );
