@@ -77,6 +77,8 @@ From the user, for E05 planning:
 
 How the art is made (the user, 2026-12-04): several variants of each element (slimes, subagent slimes, status effects) are shown side by side; the user picks one or sends screenshots with changes drawn on them; the corrected assets are shown again until accepted. The slime's shape is settled first, then all its animations.
 
+Shapes chosen by the user on 2026-12-05 (`_bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/slime-shapes-2.html`): all four shapes (dome, drop, jelly cube, eared) stay selectable, like the project colour; the dome (1) is the default. Slimes are slightly translucent, 10% by default, as one of the meadow's numeric settings; outline and face stay opaque. The subagent slimes stay as drawn. Next: the animations of every status for the chosen shapes.
+
 Status prompt rules, approved by the user on 2026-12-04: send it only to idle, sleeping and stuck agents (a working one just bounces; one waiting on the user opens its request); a 3 s "Cancel" bubble before sending; one prompt per agent per minute; a subagent's slime asks through its main session, as E04 story 4.3 does. It uses the existing send, continue and ask commands, so nothing meadow-only is added to the core.
 
 Proposed, not decided (the E05 architecture decides): the installed PWA as the window, with a Tauri shell only if a menu-bar icon (FB-10) or always-on-top is wanted; PixiJS 8 (MIT; its `pixi.js/unsafe-eval` entry works without `unsafe-eval` in the page policy) with one grey sprite sheet tinted per project; each animation holds for about 2 s, except calling the user and ending, which show at once. Smoothing is presentation only: the sidebar keeps the exact status.

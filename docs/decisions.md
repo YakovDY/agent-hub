@@ -2,6 +2,10 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-05 — Slime shapes and translucency (FB-14)
+
+The meadow offers all four slime shapes, chosen per project like its colour, with the dome as the default; slimes are 10% translucent by default, a numeric meadow setting. Details in `docs/backlog.md`, FB-14.
+
 ## 2026-12-04 — Inactive projects send no notifications
 
 A project the user switches to "not active" (FB-18) is hidden but still recorded. Its requests send no notifications; the inactive tab shows how many are waiting, and they are answered in PhpStorm or the terminal.
