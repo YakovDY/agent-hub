@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="uk">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Прозорість слаймів</title>
+<style>
+/* VOICE everyday, playful
+   IDEA four slimes on numbered plots of one pixel meadow, then a crowd of the chosen one
+   PICTURE the live pixel slimes
+   COLOUR meadow greens, dark soil ink, the hub's 12 project colours
+   TYPE system rounded face, pixel digits on the signs
+   LAYOUT title + colour row, four plots, full-width field; two plots a row on a phone */
+:root{color-scheme:light;--bg:#7cbb5a;--ink:#1d2b1a;--sign:#f3dfae;--edge:#3f6b35}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:600 17px/1.45 ui-rounded,"SF Pro Rounded",system-ui,sans-serif}
+main{max-width:1240px;margin:auto;padding:24px max(4vw,16px) 40px}
+h1{font-size:clamp(28px,4vw,42px);line-height:1.05;margin:0 0 6px;letter-spacing:-.02em}
+p{margin:0 0 14px;max-width:68ch}
+.colors{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+.alpha{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:0 0 16px}
+.alpha input{width:min(320px,100%);accent-color:var(--ink)}
+.alpha output{min-width:3.5em;font-variant-numeric:tabular-nums}
+.colors button{width:36px;height:36px;border:3px solid transparent;background:var(--c);cursor:pointer}
+.colors button[aria-pressed=true]{border-color:var(--ink);outline:2px solid #fff}
+.plots{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.plot{padding:0;border:4px solid var(--edge);background:#93cd68;cursor:pointer;font:inherit;color:inherit;text-align:left;display:block}
+.plot[aria-pressed=true]{border-color:#fff;box-shadow:0 0 0 4px var(--ink)}
+.plot canvas{display:block;width:100%;aspect-ratio:1/1}
+.plot span{display:block;background:var(--sign);padding:8px 12px 10px}
+h2{font-size:22px;margin:28px 0 8px}
+#field{display:block;width:100%;height:min(56vh,460px);border:4px solid var(--edge)}
+button:focus-visible{outline:4px solid #fff;outline-offset:2px}
+@media(max-width:760px){.plots{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<main>
+<h1>Слайми напівпрозорі</h1>
+<p>Усі чотири форми лишаються на вибір, форма 1 — за замовчуванням. Прозорість налаштовується; тут стоїть 10%. Контур і обличчя лишаються непрозорими, щоб слайм читався на галявині.</p>
+<div class="colors" id="colors" role="group" aria-label="Колір проєкту"></div>
+<div class="alpha"><label for="alpha">Прозорість</label><input id="alpha" type="range" min="0" max="40" step="5" value="10"><output id="alphaOut" for="alpha">10%</output></div>
+<div class="plots" id="plots"></div>
+<h2 id="crowd"></h2>
+<canvas id="field" aria-label="Галявина зі 200 слаймами"></canvas>
+</main>
+<script>
+{
+const COLORS=["#E5484D","#F76B15","#FFC53D","#46A758","#12A594","#00A2C7","#0090FF","#3E63DD","#8E4EC6","#D6409F","#AD7F58","#8B8D98"];
+const SHAPES=[
+ {name:"Купол",tall:1.5,face:.4},
+ {name:"Крапля",tall:2.05,face:.3},
+ {name:"Желейний кубик",tall:1.5,face:.46},
+ {name:"Вухатий",tall:1.3,face:.42}];
+const FRAMES=8,DIGITS=["010110010010111","111001111100111","111001011001111","101101111001001"];
+const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+const mix=(a,b,k)=>{const x=rgb(a),y=rgb(b);return "#"+x.map((v,i)=>Math.round(v+(y[i]-v)*k).toString(16).padStart(2,"0")).join("")};
+const ramp=c=>({line:mix(c,"#170d2e",.66),low:mix(c,"#2a1850",.36),mid:c,high:mix(c,"#fff3c9",.36),shine:mix(c,"#ffffff",.86)});
+// Half-width (0..1) of each body at height h (0 ground, 1 top).
+const width=[
+ h=>Math.pow(Math.max(0,1-Math.pow(h,2.5)),.5)*(h<.14?.92+.08*h/.14:1),
+ h=>h<.3?.8+.2*Math.sin(h/.3*Math.PI/2):Math.pow(Math.cos((h-.3)/.7*Math.PI/2),1.35)+.03,
+ h=>.93*Math.pow(Math.max(0,1-Math.pow(Math.abs(2*h-1),5)),1/5),
+ h=>Math.pow(Math.max(0,1-Math.pow(h,2.1)),.5)*(h<.16?.93+.07*h/.16:1)];
+const cache=new Map();
+/** One pixel sprite: shape v, half-width R in pixels, frame f, project colour. */
+let clear=.1;
+function sprite(v,R,f,color,blink){
+ const key=[v,R,f,color,blink,clear].join();
+ if(cache.has(key))return cache.get(key);
+ const S=SHAPES[v],wave=Math.sin(f/FRAMES*2*Math.PI),lag=Math.sin((f-1.5)/FRAMES*2*Math.PI);
+ const hw=R*(1+.08*wave),ht=R*S.tall*(1-.1*wave)*(v===3?.98:1);
+ const W=Math.ceil(R*2.5)+4,H=Math.ceil(R*S.tall*1.14+(v===3?R*.55:0))+4,cx=(W-1)/2,base=H-2;
+ const lean=h=>v===1&&h>.45?lag*.16*Math.pow((h-.45)/.55,2):0;
+ const inside=(px,py)=>{
+  const x=(px-cx)/hw,h=(base-py-.5)/ht;
+  if(h<0)return false;
+  if(v===3)for(const s of[-1,1]){const ex=(x-s*(.5+.05*lag))/.21,ey=(h-.98+.05*lag)/.36;const k=ex-s*ey*.35;if(k*k+ey*ey<1)return true}
+  return h<=1&&Math.abs(x-lean(h))<=width[v](h)};
+ const c=document.createElement("canvas");c.width=W;c.height=H;
+ const g=c.getContext("2d"),P=ramp(color),dot=(x,y,col,w=1,hh=1)=>{g.fillStyle=col;g.fillRect(Math.round(x),Math.round(y),w,hh)};
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+  if(!inside(x,y))continue;
+  const edge=!inside(x-1,y)||!inside(x+1,y)||!inside(x,y-1)||!inside(x,y+1);
+  const nx=(x-cx)/hw,h=(base-y)/ht,l=.62*h-.5*nx-(nx*nx)*.12;
+  let col=l>.56?P.high:l<.06?P.low:P.mid;
+  if(v===2){const ix=Math.abs(nx),top=h>.8;col=top?P.high:ix>.66&&nx>0?P.low:h<.16?P.low:P.mid}
+  if(edge)col=l>.62?P.low:P.line;
+  // The body lets the grass show through; its outline stays solid.
+  g.globalAlpha=edge?1:1-clear;dot(x,y,col);g.globalAlpha=1}
+ const u=Math.max(1,Math.round(R/8)),at=h=>base-h*ht;
+ // Gloss on the upper left, and a bounce of light at the lower right.
+ const gx=[-.5,-.36,-.62,-.5][v],gy=[.7,.5,.66,.62][v];
+ if(R>6){dot(cx+gx*hw,at(gy),P.shine,u*2,u);dot(cx+gx*hw-u,at(gy)+u,P.shine,u,u*2)}
+ else dot(cx+gx*hw,at(gy),P.shine);
+ if(R>12){dot(cx+.42*hw,at(.14),P.mid,u*3,1);if(v===2)for(const[bx,by]of[[.4,.62],[.56,.36],[-.3,.2]])dot(cx+bx*hw,at(by+.05*wave),P.high,u,u)}
+ // Face.
+ const fy=at(S.face+.06),ex=Math.max(2,Math.round(hw*.34)),mid=Math.round(cx);
+ for(const s of[-1,1]){const x=s<0?mid-ex-u+1:mid+ex;
+  if(blink)dot(x-(u>1?1:0),fy+u,P.line,u+(u>1?2:0),u);
+  else{dot(x,fy,"#1b1030",u,u*2+(R>12?1:0));if(R>12)dot(x,fy,"#fff",1,1)}
+  if(R>12)dot(x+s*u*2-(s<0?0:0),fy+u*2+1,mix(color,"#ff6f8f",.5),u,u)}
+ if(R>12){dot(mid-u+1,fy+u*2,"#1b1030",u*2-1,1);dot(mid-u,fy+u*2-1,"#1b1030");dot(mid+u,fy+u*2-1,"#1b1030")}
+ cache.set(key,c);return c}
+let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+function grass(w,h){
+ const c=document.createElement("canvas");c.width=w;c.height=h;const g=c.getContext("2d");
+ g.fillStyle="#93cd68";g.fillRect(0,0,w,h);
+ for(let i=0;i<w*h/90;i++){const x=rnd()*w|0,y=rnd()*h|0;g.fillStyle=rnd()<.5?"#7fbd58":"#a6da79";g.fillRect(x,y,2,1);if(rnd()<.4){g.fillRect(x-1,y-1,1,1);g.fillRect(x+2,y-1,1,1)}}
+ for(let i=0;i<w*h/1500;i++){const x=rnd()*w|0,y=rnd()*h|0;g.fillStyle=rnd()<.5?"#fff":"#ffe27a";g.fillRect(x-1,y,3,1);g.fillRect(x,y-1,1,3);g.fillStyle="#e79a2c";g.fillRect(x,y,1,1)}
+ return c}
+function shadow(g,x,y,r,k=1){g.fillStyle="rgba(28,60,30,.28)";const w=Math.round(r*k);g.fillRect(x-w,y-1,w*2,2);g.fillRect(x-w+2,y-2,w*2-4,4)}
+function put(g,v,R,f,color,x,y,blink,lift=0){
+ const s=sprite(v,R,f,color,blink);shadow(g,Math.round(x),Math.round(y),R,1-lift/60);
+ g.drawImage(s,Math.round(x-s.width/2),Math.round(y-s.height+2-lift))}
+const $=id=>document.getElementById(id);
+let color=0,chosen=0;
+const pressed=(box,n)=>[...box.children].forEach((b,i)=>b.setAttribute("aria-pressed",i===n));
+COLORS.forEach((c,i)=>{const b=document.createElement("button");b.style.setProperty("--c",c);b.ariaLabel="Колір "+(i+1);b.onclick=()=>{color=i;pressed($("colors"),i)};$("colors").append(b)});
+SHAPES.forEach((s,i)=>{const b=document.createElement("button");b.className="plot";const t=document.createElement("span");t.textContent=`${i+1}. ${s.name}`;b.append(document.createElement("canvas"),t);b.onclick=()=>{choose(i)};$("plots").append(b)});
+function choose(i){chosen=i;pressed($("plots"),i);$("crowd").textContent=`Так виглядають 200 слаймів форми ${i+1}`}
+pressed($("colors"),0);choose(0);
+$("alpha").oninput=e=>{clear=e.target.value/100;$("alphaOut").textContent=e.target.value+"%";cache.clear()};
+/** Fits a canvas to its box in whole pixels: `units` art pixels across, or a fixed scale. */
+function fit(c,units,scale){
+ const d=devicePixelRatio||1,w=Math.round(c.clientWidth*d),h=Math.round(c.clientHeight*d),k=scale?Math.max(1,Math.round(scale*d)):Math.max(1,Math.round(w/units));
+ if(c.width!==w||c.height!==h||!c.ground){c.width=w;c.height=h;c.k=k;c.ground=grass(Math.ceil(w/k),Math.ceil(h/k))}
+ const g=c.getContext("2d");g.setTransform(k,0,0,k,0,0);g.imageSmoothingEnabled=false;g.drawImage(c.ground,0,0);
+ return[g,c.ground.width,c.ground.height]}
+const crowd=Array.from({length:200},(_,i)=>({x:rnd(),y:rnd(),tx:rnd(),ty:rnd(),c:COLORS[i*7%12],p:rnd()*8,small:i%4===3,rest:rnd()*60}));
+const still=matchMedia("(prefers-reduced-motion: reduce)").matches;
+let tick=0;
+function draw(){
+ const f=Math.floor(tick/2)%FRAMES,blink=tick%64>60;
+ [...$("plots").children].forEach((b,v)=>{
+  const[g,w,h]=fit(b.firstChild,96),x=w/2,y=h*.74,a=tick/26+v;
+  const minis=[0,2.4].map((o,i)=>({x:x+Math.cos(a+o)*w*.37,y:y+6+Math.sin(a+o)*h*.12,i}));
+  const all=[...minis.map(m=>({y:m.y,go:()=>put(g,v,8,(f*2+m.i*3)%FRAMES,COLORS[color],m.x,m.y,false,Math.max(0,Math.sin(tick/3+m.i*2))*4)})),{y,go:()=>put(g,v,19,f,COLORS[color],x,y,blink)}];
+  all.sort((p,q)=>p.y-q.y).forEach(o=>o.go());
+  g.fillStyle="#6b4a2b";g.fillRect(12,17,2,8);g.fillStyle="#3f2a17";g.fillRect(4,4,18,14);g.fillStyle="#f3dfae";g.fillRect(5,5,16,12);g.fillStyle="#3f2a17";
+  [...DIGITS[v]].forEach((d,i)=>{if(d==="1")g.fillRect(10+i%3*2,6+Math.floor(i/3)*2,2,2)})});
+ const[g,w,h]=fit($("field"),0,2);
+ for(const s of crowd){
+  if(still)continue;
+  if(s.rest>0){s.rest--;continue}
+  const dx=(s.tx-s.x)*w,dy=(s.ty-s.y)*h,d=Math.hypot(dx,dy);
+  if(d<3){s.rest=40+rnd()*120;s.tx=Math.min(1,Math.max(0,s.x+(rnd()-.5)*.25));s.ty=Math.min(1,Math.max(0,s.y+(rnd()-.5)*.3));continue}
+  const v=s.small?1.05:.7;s.x+=dx/d*v/w;s.y+=dy/d*v/h}
+ crowd.sort((a,b)=>a.y-b.y);
+ for(const s of crowd){const moving=s.rest<=0&&!still,R=s.small?5:9,phase=Math.floor(tick/(moving?1:2)+s.p)%FRAMES;
+  put(g,chosen,R,phase,s.c,12+s.x*(w-24),26+s.y*(h-32),false,moving?Math.max(0,-Math.sin(phase/FRAMES*2*Math.PI))*5:0)}
+}
+let last=0;
+(function loop(t){if(t-last>66){last=t;draw();if(!still)tick++}requestAnimationFrame(loop)})(100);
+}
+</script>
+</html>

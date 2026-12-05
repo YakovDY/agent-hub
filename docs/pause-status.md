@@ -4,24 +4,10 @@ Where work stopped and how the next session resumes. Delete this file once its i
 
 ## Where things are
 
-- **The finished work of this run is on branch `fb-15-agent-providers` and is not merged.** It is in the worktree `.claude/worktrees/agent-ab99d3dcf1666ffa4`. The session was confined to that worktree, so it could not merge into `epic-session-roster` or restart the user's core. The branch contains all of `epic-session-roster` and merges without conflicts. Nothing is pushed.
-- The user's hub still runs the previous build (schema 11).
+- Merged into `epic-session-roster` on 2026-12-05 and running in the user's core (schema 13, `doctor` 0 failures). The worktree and its branches are removed. Nothing is pushed.
 - Verification at the tip (2026-12-04 21:20): `npm test` 1814 pass, gated vitest e2e 83/83, `npm run e2e` 45/45 (E01-E04).
 - MVP: 32 of 33 stories are built. Left: 6.4.
-- `.idea/vcs.xml` is modified by PhpStorm in the main checkout; it is not ours to commit.
-
-## First step: merge and restart
-
-In the main checkout, after checking that no request is open in the hub:
-
-```
-git merge --no-ff fb-15-agent-providers
-npm ci && npm run build
-launchctl kickstart -k gui/$(id -u)/local.agent-hub.core
-node packages/cli/dist/main.js doctor
-```
-
-`npm ci` is needed: 6.3 adds `web-push`. The core migrates the database to schema 13 at start and saves copies as `~/.agent-hub/backup/hub-pre-0012.db` and `hub-pre-0013.db`. Remove the worktree and the merged branches afterwards.
+- `.idea/vcs.xml` is modified by PhpStorm; it is not ours to commit.
 
 ## Built in this run
 
@@ -34,21 +20,20 @@ node packages/cli/dist/main.js doctor
 
 ## Next work
 
-1. FB-14: the user picks one of the four slime shapes (or sends corrections); then its animations, one set per status.
+1. FB-14: shapes chosen (all four selectable per project, dome default, 10% translucent); next the animations of every status.
 2. FB-18 (inactive projects), before E05.
 3. E05 refinement: the rendering library (PixiJS proposed) is decided in its architecture, after research.
 4. 6.4, once Tailscale is installed.
 
 ## Waiting on the user
 
-1. The slime shape (1-4).
-2. 6.3: turn "Alerts" on in Chrome on the Mac and send a test alert. This is the first delivery through Google's real service.
-3. FB-16, FB-17: look at the new conversation view, also on the phone layout (`/m/`).
-4. 3.6 manual acceptance: items 4-8 of the checklist in its plan, including `answer_tool` with `pluginAnswerFallback` on. The sign-off table is still empty.
-5. 4.4 manual acceptance: 8 items in its plan, including a one-hour run with `watchdogAutoAsk`.
-6. 4.3: accept the three deviations in its plan; visual check of FB-9.
-7. FB-7: manual PhpStorm check (`cd spikes/fb7-probe && ../e02-probe/clean-env.sh node holder-shim.mjs manual`) and two approvals: writing into `~/.claude-code-gui/cli-registry`, and using `release` for "Continue in hub" (reverses AD-42).
-8. 6.4: needs the Tailscale install; the on-phone checks of 6.2 and 6.3 are part of it.
+1. 6.3: turn "Alerts" on in Chrome on the Mac and send a test alert. This is the first delivery through Google's real service.
+2. FB-16, FB-17: look at the new conversation view, also on the phone layout (`/m/`).
+3. 3.6 manual acceptance: items 4-8 of the checklist in its plan, including `answer_tool` with `pluginAnswerFallback` on. The sign-off table is still empty.
+4. 4.4 manual acceptance: 8 items in its plan, including a one-hour run with `watchdogAutoAsk`.
+5. 4.3: accept the three deviations in its plan; visual check of FB-9.
+6. FB-7: manual PhpStorm check (`cd spikes/fb7-probe && ../e02-probe/clean-env.sh node holder-shim.mjs manual`) and two approvals: writing into `~/.claude-code-gui/cli-registry`, and using `release` for "Continue in hub" (reverses AD-42).
+7. 6.4: needs the Tailscale install; the on-phone checks of 6.2 and 6.3 are part of it.
 
 ## Known open technical items
 
