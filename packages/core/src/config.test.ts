@@ -161,6 +161,15 @@ describe("watchdog config (E04 req 8)", () => {
     }
   });
 
+  it("FB-15: providers defaults to none, takes absolute paths and refuses relative ones", () => {
+    expect(parseConfig({}, 0).config.providers).toEqual([]);
+    expect(parseConfig({ providers: ["/opt/p/demo.mjs"] }, 0).config.providers).toEqual([
+      "/opt/p/demo.mjs",
+    ]);
+    expect(failingKey(() => parseConfig({ providers: ["demo.mjs"] }, 0))).toBe("providers.0");
+    expect(failingKey(() => parseConfig({ providers: ["~/demo.mjs"] }, 0))).toBe("providers.0");
+  });
+
   it("req 8: a slow flag is allowed with watchdogAllowSlowFlag", () => {
     expect(
       parseConfig({ watchdogFlagMs: 600000, watchdogAllowSlowFlag: true }, 0).config.watchdogFlagMs,
@@ -241,5 +250,31 @@ describe("remote origin keys (AD-71)", () => {
     expect(failingKey(() => parseConfig({ trustForwardedHost: "yes" }, 0))).toBe(
       "trustForwardedHost",
     );
+  });
+});
+
+describe("push config (E06 story 3)", () => {
+  it("defaults to the browser push services, a 3 s delay and a 1 h TTL", () => {
+    const { config } = parseConfig({}, 0);
+    expect(config).toMatchObject({ pushEnabled: true, pushTtlSec: 3600, pushDelayMs: 3000 });
+    expect(config.pushEndpointHosts).toEqual([
+      "fcm.googleapis.com",
+      "updates.push.services.mozilla.com",
+      "*.notify.windows.com",
+      "web.push.apple.com",
+    ]);
+  });
+
+  it("keeps the delay within 0..60000 ms and the TTL within 60..86400 s", () => {
+    expect(parseConfig({ pushDelayMs: 0 }, 0).config.pushDelayMs).toBe(0);
+    expect(parseConfig({ pushDelayMs: 60000 }, 0).config.pushDelayMs).toBe(60000);
+    expect(failingKey(() => parseConfig({ pushDelayMs: 60001 }, 0))).toBe("pushDelayMs");
+    expect(failingKey(() => parseConfig({ pushDelayMs: -1 }, 0))).toBe("pushDelayMs");
+    expect(failingKey(() => parseConfig({ pushTtlSec: 59 }, 0))).toBe("pushTtlSec");
+    expect(failingKey(() => parseConfig({ pushTtlSec: 86401 }, 0))).toBe("pushTtlSec");
+    expect(failingKey(() => parseConfig({ pushEndpointHosts: [""] }, 0))).toBe(
+      "pushEndpointHosts.0",
+    );
+    expect(failingKey(() => parseConfig({ pushEnabled: "no" }, 0))).toBe("pushEnabled");
   });
 });

@@ -54,3 +54,38 @@ export function deviceKindOf(origin: DeviceOrigin, formFactor: FormFactor): Devi
   if (formFactor === "phone") return "phone";
   return origin === "local" ? "desk" : "remote";
 }
+
+/** `GET /api/v1/push/key`: the hub's VAPID public key (base64url, uncompressed P-256 point). */
+export const PushKey = z.object({
+  vapidPublicKey: z.string(),
+});
+export type PushKey = z.infer<typeof PushKey>;
+
+/**
+ * A browser push subscription as `push.subscribe` receives it. `endpoint` is a plain string so
+ * a bad address reaches the core and is refused `push_endpoint_invalid` (AD-74); the core checks
+ * scheme, host and length.
+ */
+export const PushSubscriptionIn = z.object({
+  endpoint: z.string(),
+  keys: z.object({
+    p256dh: z.string(),
+    auth: z.string(),
+  }),
+});
+export type PushSubscriptionIn = z.infer<typeof PushSubscriptionIn>;
+
+/**
+ * Plaintext of a push before aes128gcm encryption, padded with trailing spaces to exactly 128
+ * bytes. Never carries a project name, session id, tool name or any text (AD-19).
+ */
+export const PushPayload = z.object({
+  v: z.literal(1),
+  t: z.enum(["attention", "test"]),
+  id: z.string(),
+});
+export type PushPayload = z.infer<typeof PushPayload>;
+
+/** Whether this device holds a push subscription at the core. */
+export const DevicePush = z.enum(["on", "off"]);
+export type DevicePush = z.infer<typeof DevicePush>;

@@ -1,4 +1,10 @@
-import { CONVERSATION_PAGE_LIMIT, type ConversationPage, ErrorCodes } from "@agent-hub/contract";
+import {
+  CONVERSATION_OUTLINE_LIMITS,
+  CONVERSATION_PAGE_LIMIT,
+  type ConversationOutline,
+  type ConversationPage,
+  ErrorCodes,
+} from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import {
@@ -34,6 +40,21 @@ function pageRequest(query: unknown): PageRequest {
   };
 }
 
+/** `?q`: absent, or 2–200 characters after trimming. */
+function outlineQuery(query: unknown): string | null {
+  const raw = (query as { q?: unknown } | null | undefined)?.q;
+  if (raw === undefined) return null;
+  const q = typeof raw === "string" ? raw.trim() : "";
+  const length = Array.from(q).length;
+  if (
+    length < CONVERSATION_OUTLINE_LIMITS.queryMin ||
+    length > CONVERSATION_OUTLINE_LIMITS.queryMax
+  ) {
+    throw new ApiError(400, ErrorCodes.badRequest, "Invalid search text (2 to 200 characters).");
+  }
+  return q;
+}
+
 /** Domain failures as the contract's errors. */
 function toApiError(error: unknown): unknown {
   if (error instanceof SessionNotFound) {
@@ -56,7 +77,8 @@ function toApiError(error: unknown): unknown {
 }
 
 /**
- * `GET /api/v1/sessions/:sessionId/conversation` and
+ * `GET /api/v1/sessions/:sessionId/conversation`, its `/outline[?q=]` (FB-17: user messages or
+ * text matches over the whole transcript, read-only, nothing kept) and
  * `GET /api/v1/sessions/:sessionId/subagents/:agentId/conversation` (R1, AD-38): one page of
  * the conversation, newest page first. 400 `bad_request`, 404 `session_not_found` /
  * `subagent_not_found`, 503 `transcript_unavailable`. Content is read on request and never
@@ -70,6 +92,19 @@ export function registerConversationRoutes(app: FastifyInstance, ctx: ApiContext
       const page = pageRequest(request.query);
       try {
         return await ctx.conversation.page(request.params.sessionId, page);
+      } catch (error) {
+        throw toApiError(error);
+      }
+    },
+  );
+
+  app.get<{ Params: { sessionId: string }; Querystring: Record<string, unknown> }>(
+    "/api/v1/sessions/:sessionId/conversation/outline",
+    { onRequest: requireToken(ctx.auth.tokens) },
+    async (request): Promise<ConversationOutline> => {
+      const q = outlineQuery(request.query);
+      try {
+        return await ctx.conversation.outline(request.params.sessionId, q);
       } catch (error) {
         throw toApiError(error);
       }

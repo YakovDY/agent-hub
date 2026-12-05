@@ -11,9 +11,9 @@
       "default": "./dist/main.js"
     },
     "./conversation-mapper": {
-      "development": "./src/adapters/transcript/conversation.ts",
-      "types": "./dist/adapters/transcript/conversation.d.ts",
-      "default": "./dist/adapters/transcript/conversation.js"
+      "development": "./src/providers/claude/transcript/conversation.ts",
+      "types": "./dist/providers/claude/transcript/conversation.d.ts",
+      "default": "./dist/providers/claude/transcript/conversation.js"
     }
   },
   "agentHub": {
@@ -26,6 +26,7 @@
     "@fastify/websocket": "11.3.8",
     "fastify": "5.12.8",
     "ulid": "3.0.2",
+    "web-push": "3.6.7",
     "zod": "4.6.7"
   }
 }

@@ -2,49 +2,64 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Meta } from "@agent-hub/contract";
+import { EventTypes, type Meta } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
-import { ApprovalResponder } from "../../src/actuators/approval-responder.ts";
-import { Launcher, type LauncherOptions } from "../../src/actuators/launcher.ts";
-import { MessageSender } from "../../src/actuators/message-sender.ts";
-import { HeldHooks } from "../../src/adapters/hook-ingress/held.ts";
-import { HostLinks } from "../../src/adapters/host-link/link.ts";
-import { ensureHostToken } from "../../src/adapters/host-link/token.ts";
-import type { FetchFn } from "../../src/adapters/swttch/capabilities.ts";
-import { type RegistryFs, SwttchRegistry } from "../../src/adapters/swttch/registry.ts";
-import { createSdkConversationReader } from "../../src/adapters/transcript/index.ts";
-import {
-  createSubagentFiles,
-  type SubagentFiles,
-} from "../../src/adapters/transcript/subagent-files.ts";
 import { AuthState } from "../../src/api/auth/state.ts";
 import type { WsTimings } from "../../src/api/events-socket.ts";
+import { endpointProblem } from "../../src/api/push/endpoint.ts";
+import { PushSender } from "../../src/api/push/sender.ts";
 import { buildApi } from "../../src/api/server.ts";
 import type { PluginChannel } from "../../src/api/steer-commands.ts";
 import { ArtifactService } from "../../src/domain/artifacts.ts";
-import { AttentionDomain, type AttentionDomainOptions } from "../../src/domain/attention/domain.ts";
+import type { Clock } from "../../src/domain/clock.ts";
 import { ConversationService } from "../../src/domain/conversation.ts";
 import { ConversationHub, type ConversationHubOptions } from "../../src/domain/conversation-hub.ts";
 import { ProjectHistory } from "../../src/domain/history.ts";
 import { Metrics } from "../../src/domain/metrics/index.ts";
-import { type Change, Roster } from "../../src/domain/roster.ts";
-import { applyAndCommit, type RosterSink } from "../../src/domain/roster-sink.ts";
-import type { Clock, HookSignal, HostSignal, Signal } from "../../src/domain/signals.ts";
+import { EventBus } from "../../src/events/bus.ts";
+import { createLogger, type Logger } from "../../src/log.ts";
+import {
+  AttentionDomain,
+  type AttentionDomainOptions,
+} from "../../src/providers/claude/attention/domain.ts";
+import { ApprovalResponder } from "../../src/providers/claude/control/approval-responder.ts";
+import { Launcher, type LauncherOptions } from "../../src/providers/claude/control/launcher.ts";
+import { MessageSender } from "../../src/providers/claude/control/message-sender.ts";
+import { HeldHooks } from "../../src/providers/claude/hook-ingress/held.ts";
+import { HostLinks } from "../../src/providers/claude/host-link/link.ts";
+import { ensureHostToken } from "../../src/providers/claude/host-link/token.ts";
+import type { Change } from "../../src/providers/claude/sessions.ts";
+import type { HookSignal, HostSignal, Signal } from "../../src/providers/claude/signals.ts";
+import { applyAndCommit, type RosterSink } from "../../src/providers/claude/sink.ts";
+import type { FetchFn } from "../../src/providers/claude/swttch/capabilities.ts";
+import { type RegistryFs, SwttchRegistry } from "../../src/providers/claude/swttch/registry.ts";
+import { createSdkConversationReader } from "../../src/providers/claude/transcript/index.ts";
+import {
+  createSubagentFiles,
+  type SubagentFiles,
+} from "../../src/providers/claude/transcript/subagent-files.ts";
 import {
   type AskOutcome,
   DEFAULT_WATCHDOG_CONFIG,
   subagentKey,
   type WatchdogConfig,
   WatchdogDomain,
-} from "../../src/domain/watchdog/domain.ts";
-import { EventBus } from "../../src/events/bus.ts";
-import { createLogger, type Logger } from "../../src/log.ts";
+} from "../../src/providers/claude/watchdog/domain.ts";
 import { type Db, openStore } from "../../src/store/db.ts";
-import { getDevice } from "../../src/store/devices.ts";
+import { getDevice, toWireDevice } from "../../src/store/devices.ts";
 import { endHost } from "../../src/store/hosts.ts";
 import { getProject, listProjects } from "../../src/store/projects.ts";
+import {
+  deletePush,
+  getPush,
+  listPush,
+  recordPushFailure,
+  recordPushOk,
+} from "../../src/store/push.ts";
 import { projectSessionCwds } from "../../src/store/sessions.ts";
+import { claudeRoster, type ClaudeRoster as Roster } from "./claude-roster.ts";
 import { type Http, injectHttp } from "./device-client.ts";
+import { FakeSend, FakeTimers } from "./push.ts";
 import { FakeConversationSdk, FakeTranscriptReader } from "./transcript.ts";
 
 export const TEST_EPOCH = "ep_01J9Z3K5V7X8Y9Z0A1B2C3D4E5";
@@ -98,6 +113,8 @@ export interface TestApi {
   watchdog: WatchdogDomain;
   /** Shared artifacts; `apply` hands it admitted share hooks like the core's ingress. */
   artifacts: ArtifactService;
+  /** Web Push (story 6.3): the sender with fake timers and a recording send. */
+  push: { sender: PushSender; send: FakeSend; timers: FakeTimers };
   /**
    * The real Swttch registry adapter when `swttch` was given (not started: tests call
    * `rescan`), else null.
@@ -152,6 +169,8 @@ export interface TestApiOptions {
   hostEnv?: NodeJS.ProcessEnv;
   /** `artifactMaxBytes` (default 20 MiB). */
   artifactMaxBytes?: number;
+  /** Web Push config over the defaults: `enabled`, `endpointHosts`, `delayMs`. */
+  push?: { enabled?: boolean; endpointHosts?: string[]; delayMs?: number };
   /**
    * A real Swttch registry adapter on a fake registry dir (E02 story 5): its signals are applied
    * like the core's and it is the plugin send path. Without it the send path is a stub no test
@@ -193,7 +212,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     ...(options.tokenTtlMs === undefined ? {} : { tokenTtlMs: options.tokenTtlMs }),
   });
   const deadPids = new Set<number>();
-  const roster = new Roster({
+  const roster = claudeRoster({
     roots: () => listProjects(db).map((row) => ({ projectId: row.id, rootPath: row.rootPath })),
     isAlive: (pid) => !deadPids.has(pid),
     hookGraceMs: 1000,
@@ -252,7 +271,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
       return row ? { projectId: row.id, rootPath: row.rootPath } : null;
     },
     knownCwds: (projectId) => projectSessionCwds(db, projectId),
-    session: (sessionId) => roster.entry(sessionId)?.record,
+    session: (sessionId) => roster.store.entry(sessionId)?.record,
     historyMs: options.historyMs ?? 90 * 24 * 3_600_000,
     onHealth: (ok) =>
       applyAndCommit(sink, { kind: "historyHealth", ok, at: { wall: now(), mono: now() } }),
@@ -270,7 +289,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     listProjects(db).map((row) => ({ projectId: row.id, rootPath: row.rootPath }));
   const conversation = new ConversationService({
     reader: conversationReader,
-    session: (sessionId) => roster.entry(sessionId)?.record,
+    session: (sessionId) => roster.store.entry(sessionId)?.record,
     project: (projectId) => {
       const row = getProject(db, projectId);
       return row ? { projectId: row.id, rootPath: row.rootPath } : null;
@@ -406,7 +425,40 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
   };
   const meta: Meta =
     options.remoteOrigin === undefined ? META : { ...META, remoteOrigin: options.remoteOrigin };
-  sender = new MessageSender({ roster, links, plugin, answers: metrics.answers });
+  sender = new MessageSender({
+    roster,
+    store: roster.store,
+    links,
+    plugin,
+    answers: metrics.answers,
+  });
+  const pushSend = new FakeSend();
+  const pushTimers = new FakeTimers();
+  const pushHosts = options.push?.endpointHosts ?? ["push.example.test"];
+  const pushSender = new PushSender({
+    openRequests: () =>
+      attention.openSummaries().map((summary) => ({
+        id: summary.id,
+        openedAt: Date.parse(summary.openedAt),
+      })),
+    store: {
+      list: () => listPush(db),
+      get: (deviceId) => getPush(db, deviceId),
+      ok: (deviceId, endpoint, at) => recordPushOk(db, deviceId, endpoint, at),
+      failed: (deviceId, endpoint, at) => recordPushFailure(db, deviceId, endpoint, at),
+      remove: (deviceId, endpoint) => deletePush(db, deviceId, endpoint),
+    },
+    send: pushSend.send,
+    endpointOk: (endpoint) => endpointProblem(endpoint, pushHosts) === null,
+    onRemoved: (deviceId) => {
+      const row = getDevice(db, deviceId);
+      if (row) bus.publish(EventTypes.deviceUpdated, { device: toWireDevice(row, false) });
+    },
+    timers: pushTimers,
+    now,
+    delayMs: options.push?.delayMs ?? 3000,
+    log: capture,
+  });
   let port = FAKE_API_PORT;
   const app = await buildApi({
     meta: () => meta,
@@ -436,10 +488,22 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     conversation,
     conversationHub,
     metrics,
-    steer: { launcher, links, plugin, sender },
+    steer: {
+      launcher,
+      links,
+      plugin,
+      sender,
+      expectInterrupt: (sessionId) => roster.expectInterrupt(sessionId),
+    },
     attention,
     watchdog,
     artifacts,
+    push: {
+      enabled: options.push?.enabled ?? true,
+      vapidPublicKey: "B".padEnd(87, "A"),
+      endpointHosts: pushHosts,
+      sender: pushSender,
+    },
   });
   if (options.listen) {
     await app.listen({ port: 0, host: "127.0.0.1" });
@@ -480,8 +544,10 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     held,
     watchdog,
     artifacts,
+    push: { sender: pushSender, send: pushSend, timers: pushTimers },
     registry,
     async close() {
+      pushSender.stop();
       attention.stop();
       held.releaseAll();
       registry?.stop();

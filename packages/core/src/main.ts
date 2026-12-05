@@ -11,60 +11,77 @@
  */
 import { chmodSync, lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { type Meta, toTime } from "@agent-hub/contract";
+import { EventTypes, type Meta, toTime } from "@agent-hub/contract";
 import { HOST_PROTOCOL_VERSION } from "@agent-hub/contract/host";
+import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
 import type { FastifyInstance } from "fastify";
 import { ulid } from "ulid";
-import { ApprovalResponder } from "./actuators/approval-responder.ts";
-import { Launcher } from "./actuators/launcher.ts";
-import { MessageSender } from "./actuators/message-sender.ts";
-import { AgentsPoller, runAgentsJson } from "./adapters/agents-poller/poller.ts";
-import { HookCensus } from "./adapters/hook-ingress/census.ts";
-import { HeldHooks } from "./adapters/hook-ingress/held.ts";
-import { boundPort, startHookIngress } from "./adapters/hook-ingress/ingress.ts";
-import { createHookRecorder, type HookRecorder } from "./adapters/hook-ingress/record.ts";
-import { ensureHookToken } from "./adapters/hook-ingress/token.ts";
-import { HostLinks } from "./adapters/host-link/link.ts";
-import { ensureHostToken } from "./adapters/host-link/token.ts";
-import { HostWatcher } from "./adapters/host-link/watch.ts";
-import { isAlive, ProcessProbe } from "./adapters/process-probe.ts";
-import { SwttchRegistry } from "./adapters/swttch/registry.ts";
+import { buildAdmin } from "./api/admin.ts";
+import { type AuthState, createAuthState } from "./api/auth/state.ts";
+import { buildCensus } from "./api/census.ts";
+import { endpointProblem } from "./api/push/endpoint.ts";
+import { PushSender, realTimers, webPushSend } from "./api/push/sender.ts";
+import { ensureVapid } from "./api/push/vapid.ts";
+import { buildApi } from "./api/server.ts";
+import { type Config, ConfigError, loadConfig } from "./config.ts";
+import { readCoreInfo } from "./core-info.ts";
+import { ArtifactService } from "./domain/artifacts.ts";
+import { stampOf, systemClock } from "./domain/clock.ts";
+import { ConversationService, SessionNotFound } from "./domain/conversation.ts";
+import { ConversationHub } from "./domain/conversation-hub.ts";
+import { ProjectHistory } from "./domain/history.ts";
+import { FLUSH_INTERVAL_MS, Metrics } from "./domain/metrics/index.ts";
+import { Roster } from "./domain/roster.ts";
+import { commitChanges } from "./domain/roster-sink.ts";
+import { EventBus } from "./events/bus.ts";
+import { ExitCode } from "./exit-codes.ts";
+import { CORE_PROCESS_TITLE, checkLock, type LockInfo, removeLock, writeLock } from "./lock.ts";
+import { createLogger, type Logger } from "./log.ts";
+import { AgentsPoller, runAgentsJson } from "./providers/claude/agents-poller/poller.ts";
+import { AttentionDomain } from "./providers/claude/attention/domain.ts";
+import { ApprovalResponder } from "./providers/claude/control/approval-responder.ts";
+import { Launcher } from "./providers/claude/control/launcher.ts";
+import { MessageSender } from "./providers/claude/control/message-sender.ts";
+import { HookCensus } from "./providers/claude/hook-ingress/census.ts";
+import { HeldHooks } from "./providers/claude/hook-ingress/held.ts";
+import { boundPort, startHookIngress } from "./providers/claude/hook-ingress/ingress.ts";
+import { createHookRecorder, type HookRecorder } from "./providers/claude/hook-ingress/record.ts";
+import { ensureHookToken } from "./providers/claude/hook-ingress/token.ts";
+import { HostLinks } from "./providers/claude/host-link/link.ts";
+import { ensureHostToken } from "./providers/claude/host-link/token.ts";
+import { HostWatcher } from "./providers/claude/host-link/watch.ts";
+import { type ClaudeProvider, claudeProvider } from "./providers/claude/index.ts";
+import { isAlive, ProcessProbe } from "./providers/claude/process-probe.ts";
+import { ClaudeSessions } from "./providers/claude/sessions.ts";
+import type { HookSignal, HostSignal } from "./providers/claude/signals.ts";
+import { applyAndCommit, type RosterSink } from "./providers/claude/sink.ts";
+import { SwttchRegistry } from "./providers/claude/swttch/registry.ts";
 import {
   createSdkConversationReader,
   createSdkTranscriptReader,
   createSubagentFiles,
   sessionKeys,
   UnrecognizedCensus,
-} from "./adapters/transcript/index.ts";
-import { buildAdmin } from "./api/admin.ts";
-import { type AuthState, createAuthState } from "./api/auth/state.ts";
-import { buildCensus } from "./api/census.ts";
-import { buildApi } from "./api/server.ts";
-import { type Config, ConfigError, loadConfig } from "./config.ts";
-import { readCoreInfo } from "./core-info.ts";
-import { ArtifactService } from "./domain/artifacts.ts";
-import { AttentionDomain } from "./domain/attention/domain.ts";
-import { ConversationService, SessionNotFound } from "./domain/conversation.ts";
-import { ConversationHub } from "./domain/conversation-hub.ts";
-import { ProjectHistory } from "./domain/history.ts";
-import { FLUSH_INTERVAL_MS, Metrics } from "./domain/metrics/index.ts";
-import { Roster } from "./domain/roster.ts";
-import { applyAndCommit, type RosterSink } from "./domain/roster-sink.ts";
-import { type HookSignal, type HostSignal, stampOf, systemClock } from "./domain/signals.ts";
-import { subagentKey, WatchdogDomain } from "./domain/watchdog/domain.ts";
-import { EventBus } from "./events/bus.ts";
-import { ExitCode } from "./exit-codes.ts";
-import { CORE_PROCESS_TITLE, checkLock, type LockInfo, removeLock, writeLock } from "./lock.ts";
-import { createLogger, type Logger } from "./log.ts";
+} from "./providers/claude/transcript/index.ts";
+import { subagentKey, WatchdogDomain } from "./providers/claude/watchdog/domain.ts";
+import { ProviderPlugins } from "./providers/plugins.ts";
 import { Reconciler } from "./reconcile.ts";
 import { type HomePaths, homePaths, readSettings, SettingsError } from "./settings.ts";
 import { type Db, getMeta, openStore, StoreTooNewError, setMeta } from "./store/db.ts";
-import { getDevice } from "./store/devices.ts";
+import { getDevice, toWireDevice } from "./store/devices.ts";
 import { endHost, openHosts } from "./store/hosts.ts";
 import { MigrationError } from "./store/migrate.ts";
 import { getProject, listProjects } from "./store/projects.ts";
+import {
+  deleteAllPush,
+  deletePush,
+  getPush,
+  listPush,
+  recordPushFailure,
+  recordPushOk,
+} from "./store/push.ts";
 import { RETENTION_INTERVAL_MS, runRetention } from "./store/retention.ts";
-import { loadSessions, projectSessionCwds } from "./store/sessions.ts";
+import { loadSessions, projectSessionCwds, sleepProviderSessions } from "./store/sessions.ts";
 import { WakeDetector } from "./wake.ts";
 
 const HOUR_MS = 3_600_000;
@@ -86,9 +103,6 @@ interface Running {
   db: Db;
   lock: LockInfo;
   hookIngress: FastifyInstance;
-  /** Held `PermissionRequest` connections (E03): released before the ingress closes. */
-  held: HeldHooks;
-  attention: AttentionDomain;
   api: FastifyInstance;
   admin: FastifyInstance;
   auth: AuthState;
@@ -98,14 +112,14 @@ interface Running {
   metrics: Metrics;
   /** Upserts the freshness histograms every `FLUSH_INTERVAL_MS`. */
   flushTimer: NodeJS.Timeout;
-  poller: AgentsPoller;
-  probe: ProcessProbe;
-  registry: SwttchRegistry;
+  /** Claude's parts, started after the API binds and stopped first on shutdown. */
+  claudeAgent: ClaudeProvider;
   reconciler: Reconciler;
   wake: WakeDetector;
   conversationHub: ConversationHub;
-  links: HostLinks;
-  hostWatcher: HostWatcher;
+  /** Provider plugins (FB-15); set right after `core_ready`. */
+  plugins: ProviderPlugins | null;
+  pushSender: PushSender;
 }
 
 function errorCode(error: unknown): string {
@@ -237,12 +251,11 @@ async function boot(): Promise<Running> {
   const historyMs = config.historyDays * 24 * HOUR_MS;
   const roots = () =>
     listProjects(db).map((row) => ({ projectId: row.id, rootPath: row.rootPath }));
-  const roster = new Roster({
-    roots,
+  const roster = new Roster({ roots, rosterWindowMs, historyMs, log });
+  const claude = new ClaudeSessions({
+    roster,
     isAlive,
     hookGraceMs: config.hookGraceMs,
-    rosterWindowMs,
-    historyMs,
     endTombstoneMs: config.endTombstoneMs,
     log,
     // The attention domain is created later (AD-55 row P5′).
@@ -250,7 +263,19 @@ async function boot(): Promise<Running> {
   });
   try {
     // Open `hosts` rows keep their sessions held by a (not yet linked) host (E02 story 3).
-    roster.load(loadSessions(db), Date.now(), openHosts(db));
+    // FB-15: a plugin reports its sessions again after a restart; until then they sleep.
+    sleepProviderSessions(db, Date.now());
+    const now = Date.now();
+    const stored = loadSessions(db);
+    claude.load(
+      stored.filter((record) => record.provider === CLAUDE_PROVIDER),
+      now,
+      openHosts(db),
+    );
+    roster.load(
+      stored.filter((record) => record.provider !== CLAUDE_PROVIDER).map((record) => ({ record })),
+      now,
+    );
   } catch (error) {
     log.error("roster_load_failed", { code: errorCode(error) });
     db.close();
@@ -330,7 +355,7 @@ async function boot(): Promise<Running> {
       messageSender
         ? messageSender.send({ sessionId, text, origin: "watchdog" })
         : Promise.reject(new Error("message sender not ready")),
-    cliPid: (sessionId) => roster.cliPid(sessionId),
+    cliPid: (sessionId) => claude.cliPid(sessionId),
     openAgentWaits: () => {
       const waits = new Set<string>();
       for (const request of attentionRef?.openSummaries() ?? []) {
@@ -348,7 +373,7 @@ async function boot(): Promise<Running> {
   // Hook field census: fed by the sink, read by doctor's census route.
   const hookCensus = new HookCensus(db, log);
   const sink: RosterSink = {
-    roster,
+    roster: claude,
     db,
     bus,
     log,
@@ -432,7 +457,10 @@ async function boot(): Promise<Running> {
     db,
     bus,
     log,
-    roster,
+    roster: {
+      entry: (sessionId) => claude.entry(sessionId),
+      wireIfInRoster: (sessionId, now) => roster.wireIfInRoster(sessionId, now),
+    },
     responder: new ApprovalResponder({
       link: (sessionId) => hostLinks?.get(sessionId),
       timeoutMs: config.hostCommandTimeoutMs,
@@ -447,7 +475,7 @@ async function boot(): Promise<Running> {
         },
       },
     }),
-    routeOf: (sessionId) => roster.pluginRoute(sessionId),
+    routeOf: (sessionId) => claude.pluginRoute(sessionId),
     pluginAnswerFallback: config.pluginAnswerFallback,
     desk: () => pairedSockets() > 0,
     answers: metrics.answers,
@@ -465,6 +493,63 @@ async function boot(): Promise<Running> {
   } catch (error) {
     log.error("attention_boot_failed", { code: errorCode(error) });
   }
+  // Web Push (E06 story 3, AD-74, AD-75). A new or unreadable key pair, or `pushEnabled: false`,
+  // drops every subscription (devices with alerts on subscribe again when next opened). The
+  // sender reads ids and opening times of open requests only, never their summaries.
+  let vapidPublicKey = "";
+  let pushEnabled = config.pushEnabled;
+  let vapidKeys: ReturnType<typeof ensureVapid>["keys"] | null = null;
+  if (pushEnabled) {
+    try {
+      const vapid = ensureVapid(paths.vapid);
+      vapidKeys = vapid.keys;
+      vapidPublicKey = vapid.keys.publicKey;
+      if (vapid.created) {
+        const dropped = deleteAllPush(db).length;
+        log.info("vapid_created", { subscriptionsDropped: dropped });
+      }
+    } catch (error) {
+      log.error("vapid_failed", { code: errorCode(error) });
+      pushEnabled = false;
+    }
+  }
+  if (!pushEnabled) {
+    try {
+      const dropped = deleteAllPush(db).length;
+      if (dropped > 0) log.info("push_subscriptions_dropped", { count: dropped });
+    } catch (error) {
+      log.error("push_drop_failed", { code: errorCode(error) });
+    }
+  }
+  const pushSender = new PushSender({
+    openRequests: () =>
+      pushEnabled
+        ? attention.openSummaries().map((summary) => ({
+            id: summary.id,
+            openedAt: Date.parse(summary.openedAt),
+          }))
+        : [],
+    store: {
+      list: () => listPush(db),
+      get: (deviceId) => getPush(db, deviceId),
+      ok: (deviceId, endpoint, at) => recordPushOk(db, deviceId, endpoint, at),
+      failed: (deviceId, endpoint, at) => recordPushFailure(db, deviceId, endpoint, at),
+      remove: (deviceId, endpoint) => deletePush(db, deviceId, endpoint),
+    },
+    send: vapidKeys
+      ? webPushSend(vapidKeys, config.pushTtlSec)
+      : async () => ({ ok: false, status: null, code: "no_keys" }),
+    endpointOk: (endpoint) => endpointProblem(endpoint, config.pushEndpointHosts) === null,
+    onRemoved: (deviceId) => {
+      const row = getDevice(db, deviceId);
+      if (row) bus.publish(EventTypes.deviceUpdated, { device: toWireDevice(row, false) });
+    },
+    timers: realTimers,
+    now: Date.now,
+    delayMs: config.pushDelayMs,
+    log,
+  });
+
   // Host frames reach the attention domain through the sink's `afterApply`.
   const hostSignal = (signal: HostSignal) => {
     applyAndCommit(sink, signal);
@@ -478,6 +563,7 @@ async function boot(): Promise<Running> {
     hostToken = ensureHostToken(paths.hostToken);
   } catch (error) {
     log.error("host_token_failed", { code: errorCode(error) });
+    pushSender.stop();
     await closeIngress(hookIngress);
     db.close();
     removeLock(paths.lock, lock);
@@ -503,7 +589,7 @@ async function boot(): Promise<Running> {
   hostLinks = links;
   const launcher = new Launcher({
     db,
-    roster,
+    roster: claude,
     links,
     log,
     config,
@@ -519,7 +605,7 @@ async function boot(): Promise<Running> {
     endHost: endHostRow,
     openHosts: () => openHosts(db),
     isLaunching: (sessionId) => launcher.isLaunching(sessionId),
-    known: (sessionId) => roster.entry(sessionId) !== undefined,
+    known: (sessionId) => claude.entry(sessionId) !== undefined,
     log,
   });
 
@@ -544,7 +630,7 @@ async function boot(): Promise<Running> {
     run: (timeoutMs) => runAgentsJson(config.claudeBin, timeoutMs),
     timeoutMs: config.pollTimeoutMs,
     hasProjects: () => roots().length > 0,
-    anyBusy: () => roster.anyBusy(),
+    anyBusy: () => claude.anyBusy(),
     busyMs: config.pollBusyMs,
     idleMs: config.pollIdleMs,
     debounceMs: config.pollDebounceMs,
@@ -555,7 +641,7 @@ async function boot(): Promise<Running> {
   });
   poller = agentsPoller;
   const probe = new ProcessProbe({
-    livePids: () => roster.livePids(),
+    livePids: () => claude.livePids(),
     onSignal: (signal) => applyAndCommit(sink, signal),
     onError: (error) =>
       log.error("probe_apply_failed", { name: error instanceof Error ? error.name : "unknown" }),
@@ -588,19 +674,29 @@ async function boot(): Promise<Running> {
     onWake: () => void reconciler.run("wake"),
     log,
   });
+  const claudeAgent = claudeProvider({
+    registry,
+    poller: agentsPoller,
+    probe,
+    watchdog,
+    hostWatcher,
+    links,
+    attention,
+    held,
+  });
   const stopSources = () => {
+    pushSender.stop();
     wake.stop();
-    watchdog.stop();
     reconciler.stop();
-    hostWatcher.stop();
-    links.closeAll();
-    agentsPoller.stop();
-    probe.stop();
-    registry.stop();
+    claudeAgent.stop();
   };
 
   // Step: reconcile(start), before the API binds: the first snapshot already reflects it.
+  const bootAt = Date.now();
   await reconciler.run("start");
+  // After the reconcile: requests answered while the core was down are settled by now.
+  pushSender.watch(bus);
+  pushSender.start(bootAt);
 
   // Step: auth state (memory only: codes, nonces, tokens, sockets).
   const auth = createAuthState({ db, bus, log });
@@ -671,7 +767,13 @@ async function boot(): Promise<Running> {
     epoch,
     remoteOrigin: config.remoteOrigin,
   };
-  const sender = new MessageSender({ roster, links, plugin: registry, answers: metrics.answers });
+  const sender = new MessageSender({
+    roster: claude,
+    store: roster,
+    links,
+    plugin: registry,
+    answers: metrics.answers,
+  });
   messageSender = sender;
   let apiPort = config.apiPort;
   let api: FastifyInstance;
@@ -693,16 +795,28 @@ async function boot(): Promise<Running> {
         reconciledAt:
           reconciler.reconciledAt === null ? lock.startedAt : toTime(reconciler.reconciledAt),
       }),
-      health: () => roster.health,
+      health: () => claude.health,
       roster,
       history,
       conversation,
       conversationHub: hub,
       metrics,
-      steer: { launcher, links, plugin: registry, sender },
+      steer: {
+        launcher,
+        links,
+        plugin: registry,
+        sender,
+        expectInterrupt: (sessionId) => claude.expectInterrupt(sessionId),
+      },
       attention,
       watchdog,
       artifacts,
+      push: {
+        enabled: pushEnabled,
+        vapidPublicKey,
+        endpointHosts: config.pushEndpointHosts,
+        sender: pushSender,
+      },
     });
   } catch (error) {
     log.error("api_bind_failed", { port: config.apiPort, code: errorCode(error) });
@@ -722,6 +836,7 @@ async function boot(): Promise<Running> {
     pid: process.pid,
     startedAt: lock.startedAt,
     dev: settings.dev,
+    push: { enabled: pushEnabled, now: Date.now },
     onClockJump: (ms) => wake.injectJump(ms),
     census: () =>
       buildCensus({
@@ -730,8 +845,8 @@ async function boot(): Promise<Running> {
         unrecognized: () => unrecognizedCensus.toJSON(),
         hostProtocol: HOST_PROTOCOL_VERSION,
         lastRowKeys: () => agentsPoller.lastRowKeys,
-        unknownStatuses: () => roster.unknownStatusCensus,
-        swttchHealth: () => roster.health.swttch,
+        unknownStatuses: () => claude.unknownStatusCensus,
+        swttchHealth: () => claude.health.swttch,
         subagentMetaKeys: () => watchdog.metaKeys(),
         swttchCapabilities: () => getMeta(db, "swttch_capabilities"),
         firstRoot: () => listProjects(db)[0]?.rootPath ?? null,
@@ -779,8 +894,6 @@ async function boot(): Promise<Running> {
     db,
     lock,
     hookIngress,
-    held,
-    attention,
     api,
     admin,
     auth,
@@ -788,7 +901,8 @@ async function boot(): Promise<Running> {
     retentionTimer: setInterval(() => scheduleRetention(running, config), RETENTION_INTERVAL_MS),
     sweepTimer: setInterval(() => {
       try {
-        applyAndCommit(sink, { kind: "sweep", at: stampOf(systemClock) });
+        const at = stampOf(systemClock);
+        commitChanges(sink, { kind: "sweep", at }, roster.sweep(at));
       } catch (error) {
         log.error("roster_sweep_failed", {
           name: error instanceof Error ? error.name : "unknown",
@@ -797,14 +911,12 @@ async function boot(): Promise<Running> {
     }, SWEEP_INTERVAL_MS),
     metrics,
     flushTimer: setInterval(() => metrics.flush(), FLUSH_INTERVAL_MS),
-    poller: agentsPoller,
-    probe,
-    registry,
+    claudeAgent,
     reconciler,
     wake,
     conversationHub: hub,
-    links,
-    hostWatcher,
+    plugins: null,
+    pushSender,
   };
   running.retentionTimer.unref();
   running.sweepTimer.unref();
@@ -814,14 +926,25 @@ async function boot(): Promise<Running> {
     wsClients: () => auth.sockets.count(),
   });
   scheduleRetention(running, config);
-  registry.start();
-  agentsPoller.start();
-  probe.start();
-  watchdog.start();
-  hostWatcher.start();
+  claudeAgent.start();
   wake.start();
 
   log.info("core_ready", { epoch, apiPort, hookPort, pid: process.pid });
+  // FB-15: plugins start after the API is up, so they never delay the core.
+  const plugins = new ProviderPlugins({
+    paths: config.providers,
+    log,
+    onReport: (provider, report) => {
+      const at = stampOf(systemClock);
+      commitChanges(sink, { kind: "provider", at }, roster.report(provider, report, at));
+    },
+    onOff: (provider) => {
+      const at = stampOf(systemClock);
+      commitChanges(sink, { kind: "providerOff", at }, roster.providerOff(provider, at));
+    },
+  });
+  running.plugins = plugins;
+  plugins.start();
   return running;
 }
 
@@ -855,22 +978,19 @@ async function shutdown(running: Running, signal: string): Promise<never> {
   running.wake.stop();
   running.reconciler.stop();
   // Stops scheduling and kills an in-flight `agents --json` child; no signal applies after.
-  running.poller.stop();
-  running.probe.stop();
-  running.registry.stop();
   running.conversationHub.stop();
-  // The watcher stops first, then links close without signals; the hosts and their agents
-  // keep running (AD-39).
-  running.hostWatcher.stop();
-  running.links.closeAll();
-  // Every held hook gets 204 before any listener closes, so no shim lingers (AD-52).
-  running.attention.stop();
-  running.held.releaseAll();
+  // Reports stop applying now; the workers end after the listeners close.
+  running.plugins?.mute();
+  running.pushSender.stop();
+  // Stops the poller, probe, registry and watchdog, closes the host links (hosts keep running,
+  // AD-39) and gives every held hook 204 before any listener closes (AD-52).
+  running.claudeAgent.stop();
   let exitCode: ExitCode = ExitCode.ok;
   try {
     running.auth.sockets.closeAll(1001, "core stopping");
     await Promise.all([running.admin.close(), running.api.close(), running.hookIngress.close()]);
     removeSocketFile(running.paths.adminSock);
+    await running.plugins?.stop();
     await running.retentionInFlight;
     // Freshness of the last minutes (store errors are logged inside, never thrown).
     running.metrics.flush();

@@ -19,6 +19,7 @@ import {
   hostProtocolCheck,
   installChecks,
   permissionPromptCheck,
+  pushDeliveryCheck,
   sdkVersionCheck,
   skipped,
   subagentTraceCheck,
@@ -110,6 +111,7 @@ async function fixtureReport(ctx: InstallContext, dir: string): Promise<DoctorRe
     conversationSdkCheck(fixture.conversation),
     skipped("conversation.census", "fixture mode"),
     skipped("host.protocol", "fixture mode"),
+    skipped("push.delivery", "fixture mode"),
     ...installChecks(
       "skip",
       fixture.settings === null ? null : holdProblems(fixture.settings, entries),
@@ -176,6 +178,7 @@ async function liveReport(ctx: InstallContext): Promise<DoctorReport> {
     );
     checks.push(conversationCensusCheck(census.census.conversation?.unrecognized));
     checks.push(hostProtocolCheck(census.census.hostProtocol));
+    checks.push(pushDeliveryCheck(status?.health));
   } else {
     const why = "core not reachable";
     checks.push(versionsCheck({ claude: version, swttch: null }, supported));
@@ -193,6 +196,7 @@ async function liveReport(ctx: InstallContext): Promise<DoctorReport> {
     );
     checks.push(skipped("conversation.census", why));
     checks.push(skipped("host.protocol", why));
+    checks.push(skipped("push.delivery", why));
   }
   checks.push(...installChecks(install));
   const tailscaleBin = findTailscale(ctx);

@@ -7,7 +7,7 @@
  * `injectJump(ms)` (the dev-only `POST /admin/v1/debug/clock-jump`) adds `ms` to a wall offset
  * only this detector reads, so the debug route drives the real detection path.
  */
-import { type Clock, systemClock, systemTimers, type Timers } from "./domain/signals.ts";
+import { type Clock, systemClock, systemTimers, type Timers } from "./domain/clock.ts";
 import type { Logger } from "./log.ts";
 
 export interface WakeDetectorOptions {

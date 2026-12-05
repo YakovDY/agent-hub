@@ -18,12 +18,12 @@ import {
   WeeklyMetrics,
 } from "@agent-hub/contract";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AgentRow } from "../../src/adapters/agents-poller/row.ts";
-import { buildHookIngress } from "../../src/adapters/hook-ingress/ingress.ts";
-import type { HookMeta } from "../../src/adapters/hook-ingress/meta.ts";
-import type { RegistryFs } from "../../src/adapters/swttch/registry.ts";
-import type { HistoryEntry } from "../../src/adapters/transcript/index.ts";
 import { createLogger } from "../../src/log.ts";
+import type { AgentRow } from "../../src/providers/claude/agents-poller/row.ts";
+import { buildHookIngress } from "../../src/providers/claude/hook-ingress/ingress.ts";
+import type { HookMeta } from "../../src/providers/claude/hook-ingress/meta.ts";
+import type { RegistryFs } from "../../src/providers/claude/swttch/registry.ts";
+import type { HistoryEntry } from "../../src/providers/claude/transcript/index.ts";
 import { createTestApi, pairedDevice, type TestApi } from "../support/api.ts";
 import { type DeviceClient, newCommandId } from "../support/device-client.ts";
 import { createSandbox, type Sandbox } from "../support/sandbox.ts";

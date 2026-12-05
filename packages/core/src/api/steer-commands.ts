@@ -16,9 +16,13 @@ import {
   SessionsStop,
 } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
-import type { Launcher } from "../actuators/launcher.ts";
-import type { MessageSender, PluginChannel, SendOutcome } from "../actuators/message-sender.ts";
-import type { HostLinks } from "../adapters/host-link/link.ts";
+import type { Launcher } from "../providers/claude/control/launcher.ts";
+import type {
+  MessageSender,
+  PluginChannel,
+  SendOutcome,
+} from "../providers/claude/control/message-sender.ts";
+import type { HostLinks } from "../providers/claude/host-link/link.ts";
 import { LARGE_BODY_LIMIT_BYTES } from "./body-limits.ts";
 import { accepted, type CommandOutcome, registerAsyncCommand, rejected } from "./commands.ts";
 import type { ApiContext } from "./server.ts";
@@ -30,6 +34,11 @@ export interface SteerContext {
   plugin: PluginChannel;
   /** The router-backed sender (also used by the watchdog's status ask). */
   sender: MessageSender;
+  /**
+   * The hub is about to send `interrupt` to the session's host: the turn end that follows is
+   * not an error (row A2 guard). Claude's sessions own the rule; no change is emitted.
+   */
+  expectInterrupt(sessionId: string): void;
 }
 
 export type { PluginChannel };
@@ -187,7 +196,7 @@ export function registerSteerCommands(
         return outcomeOf(body.commandId, outcome);
       }
       // Before the command: the turn's end can follow the interrupt within milliseconds (A2).
-      roster.expectInterrupt(body.sessionId);
+      steer.expectInterrupt(body.sessionId);
       const result = await target.link.command({ t: "interrupt" });
       if (result.kind === "failed") return channelFailed(body.commandId);
       if (!result.ack.ok) {
@@ -215,7 +224,7 @@ export function registerSteerCommands(
       // The router routes `stop` to a host only.
       if (target.channel !== "host") return channelError(body.commandId);
       const interrupt = body.interrupt ?? true;
-      if (interrupt) roster.expectInterrupt(body.sessionId); // A2, as for `sessions.interrupt`
+      if (interrupt) steer.expectInterrupt(body.sessionId); // A2, as for `sessions.interrupt`
       const result = await target.link.command({ t: "stop", interrupt });
       if (result.kind === "failed") return channelFailed(body.commandId);
       if (!result.ack.ok) return channelError(body.commandId);

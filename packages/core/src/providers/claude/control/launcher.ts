@@ -1,0 +1,709 @@
+/**
+ * The launcher (AD-41): starts one detached session host at a registered project's root with
+ * the user's first prompt. Accepted only after the host said `ready`, acked the first message
+ * and the first turn started, within `launchTimeoutMs`; otherwise `launch_failed {stage}` with
+ * the host's process group killed and its socket removed.
+ *
+ * Stages: `spawn` (no usable `claude`, a socket path over 103 bytes, the host could not be
+ * spawned), `init` (the host or its CLI ended, or refused, before the first turn started),
+ * `timeout` (no `ready` or no turn in time).
+ *
+ * Continue (AD-42, E02 story 4) runs the same path in `mode: continue` (SDK `resume`) in the
+ * session's recorded working directory, after a holder guard whose final check and the
+ * in-flight reservation are one synchronous step: nothing live, no registry entry, no live
+ * host socket, no launch or continue in flight.
+ */
+import { type ChildProcess, spawn } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { accessSync, constants, lstatSync, rmSync } from "node:fs";
+import { delimiter, isAbsolute, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { ErrorCodes, type PermissionMode } from "@agent-hub/contract";
+import { HOST_HELLO_TIMEOUT_MS, type HostSpec, hostSocketName } from "@agent-hub/contract/host";
+import { ulid } from "ulid";
+import { stampOf, systemClock } from "../../../domain/clock.ts";
+import { SessionNotFound } from "../../../domain/conversation.ts";
+import { isUnder } from "../../../domain/membership.ts";
+import type { AnswerLedger, PendingAnswer } from "../../../domain/metrics/answers.ts";
+import type { Logger } from "../../../log.ts";
+import type { Db } from "../../../store/db.ts";
+import { endHost, insertHost } from "../../../store/hosts.ts";
+import { getProject } from "../../../store/projects.ts";
+import { type HostLink, type HostLinks, LinkError, type LinkFrame } from "../host-link/link.ts";
+import { probeHostSocket } from "../host-link/probe.ts";
+import type { ClaudeSessions } from "../sessions.ts";
+import type { HostSignal } from "../signals.ts";
+
+/** macOS `sun_path` holds 104 bytes including the terminating NUL. */
+export const SOCKET_PATH_MAX_BYTES = 103;
+const CONNECT_RETRY_MS = 100;
+const KILL_GRACE_MS = 2_000;
+/** The continue guard waits this long at most for a registry rescan, then uses the last signal. */
+export const CONTINUE_RESCAN_MS = 1_000;
+/** `run` failed because another host answered on the session's socket (it holds it). */
+const SOCKET_HELD = "socket_held";
+/** A session id the continue guard accepts (anything else is `session_not_found`). */
+const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+
+/** The session host this checkout runs: its source in dev (`.ts` core), else the build. */
+export function defaultHostEntry(): string {
+  const fromSource = import.meta.url.endsWith(".ts");
+  return fileURLToPath(
+    new URL(
+      fromSource
+        ? "../../../../../session-host/src/main.ts"
+        : "../../../../../session-host/dist/main.js",
+      import.meta.url,
+    ),
+  );
+}
+
+/** Node flags for an entry: TypeScript sources resolve workspace packages to their sources. */
+export function hostExecArgv(entry: string): string[] {
+  return entry.endsWith(".ts") ? ["--conditions=development"] : [];
+}
+
+/**
+ * The host's environment (AD-39; Architect decision, E02 story 2): the core's env minus every
+ * `CLAUDE_*` variable, `CLAUDECODE` and every `AGENT_HUB_*` variable, `PWD` = the host's
+ * working directory (the project root for a launch, the session's recorded cwd for a continue).
+ */
+export function cleanHostEnv(env: NodeJS.ProcessEnv, cwd: string): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(env)) {
+    if (key.startsWith("CLAUDE_") || key === "CLAUDECODE" || key.startsWith("AGENT_HUB_")) {
+      continue;
+    }
+    out[key] = value;
+  }
+  out.PWD = cwd;
+  return out;
+}
+
+function executable(path: string): boolean {
+  try {
+    accessSync(path, constants.X_OK);
+    return lstatSync(path).isFile() || lstatSync(path).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+/** `claudeBin` is absolute and executable, or a bare name found on `PATH`. */
+export function claudeBinUsable(claudeBin: string, path = process.env.PATH ?? ""): boolean {
+  if (claudeBin.includes("/")) return isAbsolute(claudeBin) && executable(claudeBin);
+  return path
+    .split(delimiter)
+    .filter((dir) => dir.length > 0)
+    .some((dir) => executable(join(dir, claudeBin)));
+}
+
+/**
+ * The spec a launch hands its host on stdin. `devMcpServers` (config) is copied only for a dev
+ * core (`coreDev`), so a production core never hands MCP servers to its hosts (E02 story 6).
+ */
+export function launchSpecOf(args: {
+  sessionId: string;
+  projectRoot: string;
+  input: Pick<LaunchInput, "permissionMode" | "model">;
+  title: string | null;
+  config: Pick<LauncherOptions["config"], "claudeBin" | "hostIdleStopMin" | "devMcpServers">;
+  paths: LauncherOptions["paths"];
+  coreDev: boolean;
+}): HostSpec {
+  const { sessionId, projectRoot, input, title, config, paths, coreDev } = args;
+  return {
+    v: 1,
+    sessionId,
+    mode: "launch",
+    projectRoot,
+    cwd: projectRoot,
+    claudeBin: config.claudeBin,
+    hostsDir: paths.hosts,
+    tokenPath: paths.hostToken,
+    idleStopMin: config.hostIdleStopMin,
+    logDir: paths.logs,
+    coreDev,
+    ...(coreDev && config.devMcpServers ? { devMcpServers: config.devMcpServers } : {}),
+    ...(input.permissionMode ? { permissionMode: input.permissionMode } : {}),
+    ...(input.model ? { model: input.model } : {}),
+    ...(title ? { title } : {}),
+  };
+}
+
+export interface LaunchInput {
+  projectId: string;
+  prompt: string;
+  title?: string | undefined;
+  permissionMode?: PermissionMode | undefined;
+  model?: string | undefined;
+}
+
+/** The pending answer entry of an accepted launch; the caller commits or aborts it (AD-46). */
+export interface LaunchAnswer {
+  pending: PendingAnswer;
+  kind: "launch" | "continue";
+  sdkUuid: string | null;
+  projectId: string;
+}
+
+export type LaunchOutcome =
+  | { ok: true; sessionId: string; firstUuid: string | null; answer?: LaunchAnswer }
+  | { ok: false; status: number; code: string; message: string; details?: Record<string, unknown> };
+
+export interface ContinueInput {
+  sessionId: string;
+  /** The continued session's first message (the user's text only, AD-20). */
+  text: string;
+  permissionMode?: PermissionMode | undefined;
+}
+
+/**
+ * What the continue guard reads besides the roster (set once at boot, after these exist):
+ * where a session lives, the uncached transcript list of one directory, and a registry rescan.
+ */
+export interface ContinueSources {
+  /**
+   * The session's project and SDK `dir` (its recorded cwd): a roster session of a registered
+   * project, else the project history. Throws `SessionNotFound` when no registered project
+   * knows it, anything else when the history cannot be read.
+   */
+  locate(sessionId: string): Promise<{ projectId: string; dir: string }>;
+  /** Claude Code's session list of exactly `dir`, uncached (the transcript check). */
+  listSessions(dir: string): Promise<ReadonlyArray<{ sessionId: string }>>;
+  /** A best-effort Swttch registry rescan (its signal updates the roster). */
+  rescanRegistry?: () => Promise<unknown>;
+}
+
+/** How `run` starts a host: a new session at the root, or a resumed one in its cwd. */
+interface RunPlan {
+  mode: "launch" | "continue";
+  projectRoot: string;
+  cwd: string;
+  firstMessage: string;
+  permissionMode?: PermissionMode | undefined;
+  model?: string | undefined;
+  title: string | null;
+  /** The answer ledger entry of the first message (AD-46), set by `run` before it is sent. */
+  pending?: PendingAnswer;
+  /** The first message's ack uuid, set by `run`. */
+  firstUuid?: string | null;
+}
+
+export interface LauncherOptions {
+  db: Db;
+  roster: ClaudeSessions;
+  links: HostLinks;
+  log: Logger;
+  config: {
+    claudeBin: string;
+    maxHosts: number;
+    launchTimeoutMs: number;
+    allowBypassLaunch: boolean;
+    hostIdleStopMin: number;
+    sessionHostEntry?: string | undefined;
+    /** Dev only: copied into the host spec when `coreDev` (config `devMcpServers`). */
+    devMcpServers?: Record<string, unknown> | undefined;
+  };
+  paths: { hosts: string; hostToken: string; logs: string };
+  /** The core runs with `AGENT_HUB_DEV=1`. */
+  coreDev: boolean;
+  /** Applies a host signal (HL4 for a launch that failed after `ready`). */
+  onSignal: (signal: HostSignal) => void;
+  /** Records the first message as a hub launch or continue (AD-46). */
+  answers?: AnswerLedger;
+  env?: NodeJS.ProcessEnv;
+}
+
+type Stage = "spawn" | "init" | "timeout";
+
+class LaunchFailure extends Error {
+  readonly stage: Stage;
+  constructor(stage: Stage, why: string) {
+    super(why);
+    this.stage = stage;
+  }
+}
+
+export class Launcher {
+  private readonly options: LauncherOptions;
+  /** Launches and continues running now, by session id. */
+  private readonly inFlight = new Set<string>();
+  private sources: ContinueSources | null = null;
+
+  constructor(options: LauncherOptions) {
+    this.options = options;
+  }
+
+  /** Gives the continue guard its sources (boot: after history and the registry exist). */
+  setContinueSources(sources: ContinueSources): void {
+    this.sources = sources;
+  }
+
+  /** A launch or continue for `sessionId` runs now (the host watcher leaves its socket alone). */
+  isLaunching(sessionId: string): boolean {
+    return this.inFlight.has(sessionId);
+  }
+
+  /**
+   * Hosts counted against `maxHosts`, each session once: hosts that hold a session (HL1 seen,
+   * no HL4 yet; linked or not) plus launches in flight that are not holding one yet.
+   */
+  get hostCount(): number {
+    const { roster } = this.options;
+    let pending = 0;
+    for (const sessionId of this.inFlight) if (!roster.hostView(sessionId)?.held) pending += 1;
+    return roster.heldHostCount() + pending;
+  }
+
+  async launch(input: LaunchInput): Promise<LaunchOutcome> {
+    const { db } = this.options;
+    const project = getProject(db, input.projectId);
+    if (!project) {
+      return {
+        ok: false,
+        status: 404,
+        code: ErrorCodes.projectNotFound,
+        message: "Unknown project.",
+      };
+    }
+    const refused = this.admissionRefusal(input.permissionMode);
+    if (refused) return refused;
+    const sessionId = randomUUID();
+    const title = input.title?.trim() ? input.title.trim() : null;
+    this.inFlight.add(sessionId);
+    return this.start(sessionId, project.id, {
+      mode: "launch",
+      projectRoot: project.rootPath,
+      cwd: project.rootPath,
+      firstMessage: input.prompt,
+      permissionMode: input.permissionMode,
+      model: input.model,
+      title,
+    });
+  }
+
+  /**
+   * `sessions.continue` (AD-42): resumes a not-live session in a new host in its recorded cwd
+   * with `text` as the first message. Async pre-checks first (where it lives, still under its
+   * root, its transcript, a registry rescan, the host socket); then one synchronous step from
+   * the final holder check to the in-flight reservation, so two continues (or a continue and a
+   * launch or the host watcher) never start two hosts for one session.
+   */
+  async continue(input: ContinueInput): Promise<LaunchOutcome> {
+    const { db, paths } = this.options;
+    const { sessionId } = input;
+    const notFound: LaunchOutcome = {
+      ok: false,
+      status: 404,
+      code: ErrorCodes.sessionNotFound,
+      message: "Unknown session.",
+    };
+    if (!SESSION_ID_PATTERN.test(sessionId)) return notFound;
+    // Fast path: a session the roster already shows held needs no SDK read.
+    const early = this.holderRefusal(sessionId, "absent");
+    if (early) return this.refuse(sessionId, early);
+    const sources = this.sources;
+    const unavailable: LaunchOutcome = {
+      ok: false,
+      status: 404,
+      code: ErrorCodes.transcriptUnavailable,
+      message: "The session's transcript cannot be read.",
+    };
+    if (!sources) return unavailable;
+
+    let located: { projectId: string; dir: string };
+    try {
+      located = await sources.locate(sessionId);
+    } catch (error) {
+      return error instanceof SessionNotFound ? notFound : unavailable;
+    }
+    const project = getProject(db, located.projectId);
+    // The recorded cwd must still lie under its registered root (AD-42).
+    if (!project || !isUnder(located.dir, project.rootPath)) return notFound;
+    try {
+      const listed = await sources.listSessions(located.dir);
+      if (!listed.some((entry) => entry.sessionId === sessionId)) return unavailable;
+    } catch {
+      return unavailable;
+    }
+    if (sources.rescanRegistry) await this.rescanBounded(sources.rescanRegistry);
+    const socketPath = join(paths.hosts, hostSocketName(sessionId));
+    const probe = await probeHostSocket(socketPath);
+
+    // One step from here: no `await` until the session is reserved as in flight.
+    const held = this.holderRefusal(sessionId, probe);
+    if (held) return this.refuse(sessionId, held);
+    const refused = this.admissionRefusal(input.permissionMode);
+    if (refused) return refused;
+    this.inFlight.add(sessionId);
+    return this.start(sessionId, project.id, {
+      mode: "continue",
+      projectRoot: project.rootPath,
+      cwd: located.dir,
+      firstMessage: input.text,
+      permissionMode: input.permissionMode,
+      title: null,
+    });
+  }
+
+  /**
+   * The holder guard's synchronous part: `session_live` with the holder when the roster shows
+   * the session live, the registry lists it (`plugin`), or a host holds or is starting for it
+   * (`host`: in flight, linked, a held view, or its socket accepts connections).
+   */
+  private holderRefusal(
+    sessionId: string,
+    probe: "live" | "absent" | "stale",
+  ): { holder: string } | null {
+    const { roster, links } = this.options;
+    const record = roster.entry(sessionId)?.record;
+    if (record?.live) return { holder: record.holder };
+    if (roster.registryListed(sessionId)) return { holder: "plugin" };
+    if (
+      this.inFlight.has(sessionId) ||
+      links.get(sessionId) !== undefined ||
+      roster.hostView(sessionId)?.held === true ||
+      probe === "live"
+    ) {
+      return { holder: "host" };
+    }
+    return null;
+  }
+
+  private refuse(sessionId: string, held: { holder: string }): LaunchOutcome {
+    this.options.log.info("continue_refused", {
+      sessionId,
+      code: ErrorCodes.sessionLive,
+      holder: held.holder,
+    });
+    return {
+      ok: false,
+      status: 409,
+      code: ErrorCodes.sessionLive,
+      message: "Something live holds this session.",
+      details: { holder: held.holder },
+    };
+  }
+
+  /** `bypassPermissions` without `allowBypassLaunch` (400) or `maxHosts` reached (409). */
+  private admissionRefusal(permissionMode: PermissionMode | undefined): LaunchOutcome | null {
+    const { config } = this.options;
+    if (permissionMode === "bypassPermissions" && !config.allowBypassLaunch) {
+      return {
+        ok: false,
+        status: 400,
+        code: ErrorCodes.badRequest,
+        message: "bypassPermissions launches are off (config allowBypassLaunch).",
+      };
+    }
+    if (this.hostCount >= config.maxHosts) {
+      return {
+        ok: false,
+        status: 409,
+        code: ErrorCodes.hostLimitReached,
+        message: `At most ${config.maxHosts} hub agents run at once.`,
+        details: { maxHosts: config.maxHosts },
+      };
+    }
+    return null;
+  }
+
+  /** A registry rescan, waited for at most `CONTINUE_RESCAN_MS`; a failure keeps the last signal. */
+  private async rescanBounded(rescan: () => Promise<unknown>): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([
+        rescan().catch(() => undefined),
+        new Promise((resolve) => {
+          timer = setTimeout(resolve, CONTINUE_RESCAN_MS);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Starts the host for a session already reserved in `inFlight` and maps the result; the
+   * reservation and the roster's expectation end with it.
+   */
+  private async start(sessionId: string, projectId: string, plan: RunPlan): Promise<LaunchOutcome> {
+    const { log } = this.options;
+    const kind = plan.mode === "launch" ? "launch" : "continue";
+    const started = Date.now();
+    this.options.roster.expectHost(sessionId, { title: plan.title, projectId });
+    try {
+      await this.run(sessionId, plan);
+      log.info(`${kind}_accepted`, { sessionId, projectId, ms: Date.now() - started });
+      const firstUuid = plan.firstUuid ?? null;
+      const answer: LaunchAnswer | undefined = plan.pending
+        ? { pending: plan.pending, kind, sdkUuid: firstUuid, projectId }
+        : undefined;
+      return { ok: true, sessionId, firstUuid, ...(answer ? { answer } : {}) };
+    } catch (error) {
+      // A launch that failed records nothing: the pending hash goes (AD-46).
+      if (plan.pending) this.options.answers?.abort(plan.pending);
+      // Another host answered on the socket and holds the session: it is live, not a failure.
+      if (error instanceof LaunchFailure && error.message === SOCKET_HELD) {
+        return this.refuse(sessionId, { holder: "host" });
+      }
+      const stage = error instanceof LaunchFailure ? error.stage : "init";
+      log.warn(`${kind}_failed`, {
+        sessionId,
+        projectId,
+        stage,
+        why: error instanceof LaunchFailure ? error.message : "internal",
+        ms: Date.now() - started,
+      });
+      return {
+        ok: false,
+        status: 502,
+        code: ErrorCodes.launchFailed,
+        message: `The agent could not be started (${stage}).`,
+        details: { stage },
+      };
+    } finally {
+      this.inFlight.delete(sessionId);
+      this.options.roster.forgetExpected(sessionId);
+    }
+  }
+
+  private async run(sessionId: string, plan: RunPlan): Promise<void> {
+    const { config, paths, log } = this.options;
+    const deadline = Date.now() + config.launchTimeoutMs;
+    const socketPath = join(paths.hosts, hostSocketName(sessionId));
+    if (Buffer.byteLength(socketPath, "utf8") > SOCKET_PATH_MAX_BYTES) {
+      throw new LaunchFailure("spawn", "socket_path_too_long");
+    }
+    if (!claudeBinUsable(config.claudeBin)) throw new LaunchFailure("spawn", "claude_bin_missing");
+
+    // A continue passes neither `title` nor `model` (the session keeps its own); the host
+    // gives the SDK `resume` instead of `sessionId` for `mode: continue`.
+    const spec: HostSpec = {
+      v: 1,
+      sessionId,
+      mode: plan.mode,
+      projectRoot: plan.projectRoot,
+      cwd: plan.cwd,
+      claudeBin: config.claudeBin,
+      hostsDir: paths.hosts,
+      tokenPath: paths.hostToken,
+      idleStopMin: config.hostIdleStopMin,
+      logDir: paths.logs,
+      coreDev: this.options.coreDev,
+      ...(this.options.coreDev && config.devMcpServers
+        ? { devMcpServers: config.devMcpServers }
+        : {}),
+      ...(plan.permissionMode ? { permissionMode: plan.permissionMode } : {}),
+      ...(plan.model ? { model: plan.model } : {}),
+      ...(plan.title ? { title: plan.title } : {}),
+    };
+    const entry = config.sessionHostEntry ?? defaultHostEntry();
+    let child: ChildProcess;
+    try {
+      child = spawn(process.execPath, [...hostExecArgv(entry), entry], {
+        cwd: plan.cwd,
+        detached: true,
+        stdio: ["pipe", "ignore", "ignore"],
+        env: cleanHostEnv(this.options.env ?? process.env, plan.cwd),
+      });
+    } catch {
+      throw new LaunchFailure("spawn", "spawn_threw");
+    }
+    let spawnError = false;
+    let exited = false;
+    const exit = new Promise<void>((resolve) => {
+      child.once("exit", () => {
+        exited = true;
+        resolve();
+      });
+    });
+    child.once("error", () => {
+      spawnError = true;
+    });
+    child.stdin?.on("error", () => {});
+    child.stdin?.end(`${JSON.stringify(spec)}\n`);
+    child.unref();
+    log.info("host_spawned", { sessionId, hostPid: child.pid ?? null });
+
+    let link: HostLink | null = null;
+    let unsubscribe: (() => void) | null = null;
+    try {
+      if (child.pid === undefined) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        throw new LaunchFailure("spawn", "no_pid");
+      }
+      link = await this.connect(sessionId, socketPath, child.pid, deadline, () => {
+        if (spawnError) return "spawn";
+        if (exited) return "init";
+        return null;
+      });
+      // Another host answered on this socket (it held the lock first; ours exits 75): never
+      // take it for ours. `cleanup` leaves that host, its socket and its session alone.
+      if (link.hostPid !== child.pid) throw new LaunchFailure("init", SOCKET_HELD);
+      // HL1 was applied; without a roster session (the cwd left every registered root, e.g.
+      // the project was removed meanwhile) nothing could show or steer it: give up now.
+      if (!this.options.roster.entry(sessionId))
+        throw new LaunchFailure("init", "no_roster_session");
+      const readyAt = Date.now();
+      try {
+        insertHost(this.options.db, {
+          sessionId,
+          hostPid: child.pid,
+          claudePid: link.claudePid,
+          socketPath,
+          origin: plan.mode,
+          startedAt: readyAt,
+        });
+      } catch (error) {
+        log.error("host_row_failed", {
+          sessionId,
+          code: String((error as { code?: unknown }).code ?? "unknown"),
+        });
+      }
+
+      // Watch frames before the first message, so a quick `turn started` is not missed.
+      let turnStarted = false;
+      let ended = false;
+      const watcher = new Promise<void>((resolve) => {
+        const check = (frame: LinkFrame | null) => {
+          if (frame?.t === "turn" && frame.phase === "started") turnStarted = true;
+          if (frame?.t === "exiting") ended = true;
+          if (turnStarted || ended) resolve();
+        };
+        const established = link as HostLink;
+        unsubscribe = established.onFrame(check);
+        void exit.then(() => {
+          ended = true;
+          resolve();
+        });
+      });
+      // Registered before the send: the hook can beat the ack (AD-46).
+      if (this.options.answers) {
+        plan.pending = this.options.answers.begin(
+          sessionId,
+          createHash("sha256").update(plan.firstMessage, "utf8").digest("hex"),
+        );
+      }
+      // The first message's ack is bounded by the launch deadline too.
+      const result = await link.command(
+        { t: "message", text: plan.firstMessage, msgId: `msg_${ulid()}` },
+        Math.max(1, Math.min(this.options.links.options.commandTimeoutMs, deadline - Date.now())),
+      );
+      if (result.kind === "failed") {
+        throw new LaunchFailure(
+          result.why === "timeout" ? "timeout" : "init",
+          `first_message_${result.why}`,
+        );
+      }
+      if (!result.ack.ok) {
+        throw new LaunchFailure("init", `first_message_${result.ack.code ?? "refused"}`);
+      }
+      const ackedUuid = result.ack.detail?.uuid;
+      plan.firstUuid = typeof ackedUuid === "string" ? ackedUuid : null;
+      if (Date.now() >= deadline && !turnStarted) throw new LaunchFailure("timeout", "no_turn");
+      const remaining = deadline - Date.now();
+      if (!turnStarted && !ended) {
+        await Promise.race([
+          watcher,
+          new Promise((resolve) => setTimeout(resolve, Math.max(0, remaining))),
+        ]);
+      }
+      if (turnStarted && !link.closed) return;
+      if (ended || link.closed) throw new LaunchFailure("init", "ended_before_turn");
+      throw new LaunchFailure("timeout", "no_turn");
+    } catch (error) {
+      await this.cleanup(sessionId, socketPath, child, exit, link);
+      throw error;
+    } finally {
+      (unsubscribe as (() => void) | null)?.();
+    }
+  }
+
+  /** Connects with retries every 100 ms until the deadline. */
+  private async connect(
+    sessionId: string,
+    socketPath: string,
+    hostPid: number,
+    deadline: number,
+    gone: () => Stage | null,
+  ): Promise<HostLink> {
+    for (;;) {
+      const stage = gone();
+      if (stage !== null) throw new LaunchFailure(stage, "host_gone_before_ready");
+      if (Date.now() >= deadline) throw new LaunchFailure("timeout", "no_ready");
+      try {
+        // The hello wait never runs past the launch deadline.
+        const helloMs = Math.max(1, Math.min(HOST_HELLO_TIMEOUT_MS, deadline - Date.now()));
+        return await this.options.links.connect(sessionId, socketPath, hostPid, helloMs);
+      } catch (error) {
+        if (!(error instanceof LinkError)) throw error;
+        if (error.code === "unauthenticated" || error.code === "error") {
+          throw new LaunchFailure("init", `link_${error.code}`);
+        }
+        await new Promise((resolve) => setTimeout(resolve, CONNECT_RETRY_MS));
+      }
+    }
+  }
+
+  /**
+   * Kills the host's process group (SIGTERM, SIGKILL after 2 s) and removes its socket, but
+   * never another host's: the socket goes only when the linked host was our child or, with no
+   * link, when nothing accepts connections on it any more. A link to another host (it held the
+   * socket first) is closed without a signal: that host still holds its session.
+   */
+  private async cleanup(
+    sessionId: string,
+    socketPath: string,
+    child: ChildProcess,
+    exit: Promise<void>,
+    link: HostLink | null,
+  ): Promise<void> {
+    const ours = link !== null && link.hostPid === child.pid;
+    const foreign = link !== null && !ours;
+    // A link to another host stays open: HL1 made that host the session's holder, and the
+    // roster and `links` must agree on it.
+    if (!foreign) link?.close();
+    const pid = child.pid;
+    if (pid !== undefined) {
+      const kill = (signal: NodeJS.Signals) => {
+        try {
+          process.kill(-pid, signal);
+        } catch {
+          // the group is gone
+        }
+      };
+      if (child.exitCode === null && child.signalCode === null) {
+        kill("SIGTERM");
+        const done = await Promise.race([
+          exit.then(() => true),
+          new Promise<boolean>((resolve) => setTimeout(() => resolve(false), KILL_GRACE_MS)),
+        ]);
+        if (!done) kill("SIGKILL");
+      }
+      // The CLI shares the group; make sure nothing of it outlives the host.
+      kill("SIGKILL");
+    }
+    const removable = ours || (!foreign && (await probeHostSocket(socketPath)) !== "live");
+    try {
+      if (removable && lstatSync(socketPath).isSocket()) rmSync(socketPath);
+    } catch {
+      // never created, or already removed
+    }
+    if (ours) {
+      const at = stampOf(systemClock);
+      this.options.onSignal({
+        kind: "host",
+        sessionId,
+        frame: { t: "link_lost", hostAlive: false },
+        at,
+      });
+      try {
+        endHost(this.options.db, sessionId, at.wall, "launch_failed");
+      } catch {
+        // the row may not exist
+      }
+    }
+  }
+}

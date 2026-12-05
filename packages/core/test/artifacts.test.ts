@@ -29,8 +29,8 @@ import {
 } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildHookIngress } from "../src/adapters/hook-ingress/ingress.ts";
 import { mimeOf } from "../src/domain/artifacts.ts";
+import { buildHookIngress } from "../src/providers/claude/hook-ingress/ingress.ts";
 import { createTestApi, pairedDevice, type TestApi } from "./support/api.ts";
 import { type DeviceClient, newCommandId } from "./support/device-client.ts";
 import { createSandbox, type Sandbox } from "./support/sandbox.ts";

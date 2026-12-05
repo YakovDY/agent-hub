@@ -2,18 +2,25 @@ import type { AttentionSummary, ConversationItem, Session } from "@agent-hub/con
 import {
   type FormEvent,
   type ReactNode,
+  useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
-import { fetchConversation, fetchSubagentConversation } from "../api/conversation.ts";
+import { fetchConversation, fetchOutline, fetchSubagentConversation } from "../api/conversation.ts";
 import { continueSession, interruptSession, sendMessage, stopSession } from "../api/sessions.ts";
 import { getWatchdogLog } from "../api/watchdog.ts";
 import { events, useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { AttentionRequest } from "../components/AttentionRequest.tsx";
+import { ConversationNav } from "../components/ConversationNav.tsx";
+import {
+  ConversationScroll,
+  type ConversationScrollHandle,
+} from "../components/ConversationScroll.tsx";
 import { Markdown } from "../components/Markdown.tsx";
 import { sessionLabel } from "../components/SessionRow.tsx";
 import { SessionWarning } from "../components/SessionWarning.tsx";
@@ -21,6 +28,7 @@ import { WatchdogLog } from "../components/WatchdogLog.tsx";
 import { linkTo, sessionFilePath, sessionPath, subagentPath } from "../router.ts";
 import { type ConversationState, ConversationStore } from "../state/conversation.ts";
 import { ArtifactsPanel } from "./ArtifactPage.tsx";
+import { useCloseOnRemoval } from "./closeOnRemoval.ts";
 import { continueFailureText } from "./continueFailure.ts";
 
 /** What a failed conversation read means to the user; the core's code is always shown. */
@@ -184,12 +192,16 @@ export function ConversationItemView({
 export function ConversationStatus({
   state,
   onReload,
+  inline = false,
 }: {
   state: Pick<ConversationState, "live" | "stream" | "truncated">;
   onReload: () => void;
+  /** A `span` for a row of its own parent's, instead of a paragraph. */
+  inline?: boolean;
 }) {
+  const Tag = inline ? "span" : "p";
   return (
-    <p className="muted small">
+    <Tag className="muted small conversation-status">
       {state.live ? "live" : "not live"}
       {state.stream.status === "active" ? " · following" : ""}
       {state.stream.status === "refused"
@@ -200,7 +212,7 @@ export function ConversationStatus({
       <button type="button" className="link-button" onClick={onReload}>
         Reload
       </button>
-    </p>
+    </Tag>
   );
 }
 
@@ -479,11 +491,11 @@ export function useConversation(
       new ConversationStore({
         sessionId,
         agentId,
-        loadPage: (before) =>
+        loadPage: (before, limit) =>
           session.authed((token) =>
             agentId === null
-              ? fetchConversation(token, sessionId, { before })
-              : fetchSubagentConversation(token, sessionId, agentId, { before }),
+              ? fetchConversation(token, sessionId, { before, limit })
+              : fetchSubagentConversation(token, sessionId, agentId, { before, limit }),
           ),
         ...(agentId === null ? { socket: events } : {}),
         describeError: conversationFailureText,
@@ -496,6 +508,91 @@ export function useConversation(
   }, [store]);
   const state = useSyncExternalStore(store.subscribe, store.getState);
   return { store, state };
+}
+
+/**
+ * The conversation proper, shared by the desktop panel and the phone page: status line, the
+ * error, anchors and search (a session's own conversation only), and the scroll area with the
+ * items. The caller puts it in a column whose height is bounded; the area scrolls by itself.
+ */
+export function ConversationView({
+  store,
+  state,
+  sessionId,
+  agentId,
+  compact = false,
+  navExtra,
+}: {
+  store: ConversationStore;
+  state: ConversationState;
+  sessionId: string;
+  agentId: string | null;
+  /** The phone: status and navigation in one row, search and lists open from a button. */
+  compact?: boolean;
+  /** Compact only: shown in the opened navigation block. */
+  navExtra?: ReactNode;
+}) {
+  const scroll = useRef<ConversationScrollHandle>(null);
+  const jumps = useRef(0);
+  const jump = useCallback(
+    async (itemId: string) => {
+      const mine = ++jumps.current;
+      let result = await store.loadUntil(itemId);
+      if (result === "missing" && mine === jumps.current) {
+        // Not in any older page: it may be newer than the newest held (a lagging stream).
+        await store.reload();
+        result = await store.loadUntil(itemId);
+      }
+      if (result === "held" && mine === jumps.current) {
+        // After the commit that put the older items on top.
+        requestAnimationFrame(() => {
+          if (mine === jumps.current) scroll.current?.scrollToItem(itemId);
+        });
+      }
+      return result;
+    },
+    [store],
+  );
+  const status = (
+    <ConversationStatus state={state} onReload={() => void store.reload()} inline={compact} />
+  );
+  return (
+    <>
+      {!(compact && agentId === null) && status}
+      {state.error && (
+        <p className="error" role="alert">
+          {state.error}
+        </p>
+      )}
+      {agentId === null && (
+        <ConversationNav
+          compact={compact}
+          leading={status}
+          extra={navExtra}
+          disabled={state.phase !== "ready"}
+          loadOutline={(q) => session.authed((token) => fetchOutline(token, sessionId, q))}
+          onJump={jump}
+          getPositions={() => scroll.current?.userPositions() ?? null}
+          headItemId={state.items.at(-1)?.itemId ?? null}
+          headAt={state.items.at(-1)?.at ?? null}
+          describeError={conversationFailureText}
+        />
+      )}
+      <ConversationScroll ref={scroll} items={state.items}>
+        {state.phase === "loading" && <p className="muted">Loading…</p>}
+        {state.phase === "ready" && state.items.length === 0 && (
+          <p className="muted">Nothing in this conversation yet.</p>
+        )}
+        <ConversationItems
+          items={state.items}
+          sessionId={sessionId}
+          hasEarlier={state.olderCursor !== null}
+          loadingEarlier={state.loadingEarlier}
+          onLoadEarlier={() => void store.loadEarlier()}
+        />
+      </ConversationScroll>
+    </>
+  );
 }
 
 /**
@@ -522,6 +619,8 @@ export function ConversationPanel({
   const rosterSession = sessions.find((s) => s.sessionId === sessionId);
   const title = rosterSession ? sessionLabel(rosterSession) : sessionId.slice(0, 8);
   const controls = panelControls(agentId, rosterSession, state);
+  // FB-16: the conversation closes with its session (also from one of its subagent traces).
+  useCloseOnRemoval(sessionId, "/");
 
   return (
     <section className="conversation-panel" aria-label="Conversation">
@@ -557,49 +656,42 @@ export function ConversationPanel({
         </div>
       )}
       {agentId === null && tab === "watchdog" && (
-        <WatchdogLog
-          sessionId={sessionId}
-          loadPage={(before) =>
-            session.authed((token) => getWatchdogLog(token, sessionId, { before }))
-          }
-          socket={events}
-          agentTypes={agentTypes}
-          phase={rosterPhase}
-        />
+        <div className="panel-scroll">
+          <WatchdogLog
+            sessionId={sessionId}
+            loadPage={(before) =>
+              session.authed((token) => getWatchdogLog(token, sessionId, { before }))
+            }
+            socket={events}
+            agentTypes={agentTypes}
+            phase={rosterPhase}
+          />
+        </div>
+      )}
+      {agentId === null && tab === "conversation" && (
+        <details className="shared-files">
+          <summary>Shared files</summary>
+          <ArtifactsPanel sessionId={sessionId} />
+        </details>
       )}
       {(agentId !== null || tab === "conversation") && (
         <>
-          <ConversationStatus state={state} onReload={() => void store.reload()} />
-          {state.error && (
-            <p className="error" role="alert">
-              {state.error}
-            </p>
-          )}
-          {state.phase === "loading" && <p className="muted">Loading…</p>}
-          {state.phase === "ready" && state.items.length === 0 && (
-            <p className="muted">Nothing in this conversation yet.</p>
-          )}
-          <ConversationItems
-            items={state.items}
-            sessionId={sessionId}
-            hasEarlier={state.olderCursor !== null}
-            loadingEarlier={state.loadingEarlier}
-            onLoadEarlier={() => void store.loadEarlier()}
-          />
-          {agentId === null && <ArtifactsPanel sessionId={sessionId} />}
-          {controls.warning !== null && <SessionWarning warning={controls.warning} />}
-          {agentId === null && <PinnedRequests sessionId={sessionId} attention={attention} />}
-          {controls.composer !== null && (
-            <SteerControls
-              session={controls.composer}
-              onSend={(text) => session.authed((token) => sendMessage(token, sessionId, text))}
-              onInterrupt={() => session.authed((token) => interruptSession(token, sessionId))}
-              onStop={() => session.authed((token) => stopSession(token, sessionId))}
-              onContinue={(text) =>
-                session.authed((token) => continueSession(token, { sessionId, text }))
-              }
-            />
-          )}
+          <ConversationView store={store} state={state} sessionId={sessionId} agentId={agentId} />
+          <div className="panel-foot">
+            {controls.warning !== null && <SessionWarning warning={controls.warning} />}
+            {agentId === null && <PinnedRequests sessionId={sessionId} attention={attention} />}
+            {controls.composer !== null && (
+              <SteerControls
+                session={controls.composer}
+                onSend={(text) => session.authed((token) => sendMessage(token, sessionId, text))}
+                onInterrupt={() => session.authed((token) => interruptSession(token, sessionId))}
+                onStop={() => session.authed((token) => stopSession(token, sessionId))}
+                onContinue={(text) =>
+                  session.authed((token) => continueSession(token, { sessionId, text }))
+                }
+              />
+            )}
+          </div>
         </>
       )}
     </section>

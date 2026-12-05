@@ -94,6 +94,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: ApiContext): void 
         lastSeenAt: null,
         origin: request.originKind,
         formFactor: body.formFactor ?? "desktop",
+        push: false,
       };
       insertDevice(db, row);
       log.info("device_paired", { deviceId: row.id });
