@@ -15,12 +15,14 @@
  * only). Nothing read here is stored or logged: logs carry ids, counts and durations.
  */
 import {
+  COMPACTION_SUMMARY_PREFIX,
   CONVERSATION_OUTLINE_LIMITS,
   CONVERSATION_PAGE_LIMIT,
   type ConversationItem,
   type ConversationOutline,
   type ConversationOutlineEntry,
   type ConversationPage,
+  injectedTag,
 } from "@agent-hub/contract";
 import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
 import type { Logger } from "../log.ts";
@@ -140,29 +142,6 @@ export function pageItems(
   };
 }
 
-/**
- * Text Claude Code injects as a user message, not typed by the user: its own tags (task
- * notifications, system reminders, slash-command and local-command echoes, shell echoes, hook
- * output, agent messages) and the summary that opens a compacted session.
- */
-const INJECTED_TAGS = [
-  "task-notification",
-  "system-reminder",
-  "command-name",
-  "command-message",
-  "command-args",
-  "local-command-stdout",
-  "local-command-stderr",
-  "local-command-caveat",
-  "bash-input",
-  "bash-stdout",
-  "bash-stderr",
-  "user-prompt-submit-hook",
-  "agent-message",
-];
-const INJECTED_TEXT = new RegExp(`^<(?:${INJECTED_TAGS.join("|")})[\\s>/]`);
-const COMPACTION_SUMMARY = "This session is being continued from a previous conversation";
-
 /** True for what the user typed or the agent said to the user, in the main transcript. */
 export function isOutlineItem(item: ConversationItem): boolean {
   if (item.agentId !== null || item.parentToolUseId !== null) return false;
@@ -171,7 +150,7 @@ export function isOutlineItem(item: ConversationItem): boolean {
   if (item.origin === "agent") return false;
   const text = item.text.trimStart();
   if (text === "[image]" || text === "[document]") return false;
-  return !INJECTED_TEXT.test(text) && !text.startsWith(COMPACTION_SUMMARY);
+  return injectedTag(text) === null && !text.startsWith(COMPACTION_SUMMARY_PREFIX);
 }
 
 function clip(text: string): string {

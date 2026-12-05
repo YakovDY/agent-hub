@@ -216,6 +216,7 @@ export {
   SubagentsMarkFalseAlarmAccepted,
 } from "./commands.ts";
 export { CommandId, DeviceId, Time, toTime } from "./common.ts";
+export { COMPACTION_SUMMARY_PREFIX, INJECTED_TAGS, injectedTag } from "./conversation-text.ts";
 export {
   AuthChallengeRequest,
   AuthChallengeResponse,
