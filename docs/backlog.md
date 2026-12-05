@@ -6,7 +6,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 |---|---|---|---|
 | FB-1 | Ukrainian interface | All web client strings | Before E05 (meadow), or earlier as one sweep story once E03 is built |
 | FB-2 | Attention list stays empty for PhpStorm prompts | E03 stories 3.2 and 3.3 (already planned) | E03 story 3.2 is approved and built |
-| FB-3 | Group tool calls and results in the conversation | E02 conversation view (story 2.1 code), new small story | After E02 story 2.7, before E03 story 3.3 (questions in the conversation) |
+| FB-3 | Group tool calls and results in the conversation ("Actions"); hide injected messages | E02 conversation view (web) | Built on branch `fb-3-actions-group` (2026-12-05), awaiting the user's acceptance |
 | FB-4 | Full Markdown in the conversation (tables and the rest) | E02 renderer (AD-48) | Together with FB-3 |
 | FB-5 | Readable session titles | E01 roster titles (AD-25 title precedence), E02 history | With FB-1 (one UI polish pass) |
 | FB-6 | Hide HTML comments in rendered Markdown | E02 renderer (AD-48), artifact Markdown view | With FB-4 |
@@ -30,9 +30,11 @@ The hub has one user, so its interface is in Ukrainian: every visible string in 
 
 Observed in E01 manual acceptance: a PhpStorm session waited for a permission, the sidebar showed it as waiting, and the Attention list stayed empty. This is expected at this stage. The Attention list built so far (E03 story 3.1) holds only prompts of agents the hub launched. PhpStorm and terminal prompts enter it through the held `PermissionRequest` hook and the poll-only waits of E03 story 3.2, which waits for the user's plan approval. Their questions come with story 3.3. No new work: check it again in E03's manual acceptance.
 
-## FB-3 — Tool calls and results grouped as "Події" (2026-12-02)
+## FB-3 — Tool calls and results grouped as "Actions" (2026-12-02, built 2026-12-05)
 
-The conversation shows every `Tool · Bash`, `Tool · Read` and `Result` item on its own line, which buries the agent's text. Wanted: consecutive tool calls and their results between two text messages fold into one collapsed group, "Події (N)", that opens to the full list; user and assistant text stays in the main flow. A tool call that waits for the user (permission or question) stays visible outside the group. Plan: a pure grouping step over `ConversationItem`s in the web client (no core or contract change), with render tests.
+The conversation shows every `Tool · Bash`, `Tool · Read` and `Result` item on its own line, which buries the agent's text. Wanted: consecutive tool calls and their results between two text messages fold into one collapsed group, "Actions (N)", that opens to the full list; user and assistant text stays in the main flow. A tool call that waits for the user (permission or question) stays visible outside the group. Plan: a pure grouping step over `ConversationItem`s in the web client (no core or contract change), with render tests.
+
+2026-12-05: the user named the group "Actions" and asked to hide `<agent-message from="…">` texts, which other agents send into a session and the user never typed. Built: see `docs/decisions.md` (2026-12-05, FB-3) and `_bmad-output/initiative-agent-hub-mvp/plan-fb-3-actions-group.md`.
 
 ## FB-4 — Markdown like Claude's default (2026-12-02)
 

@@ -275,7 +275,7 @@ export function ConversationItems({
             // Keyed by the first item so a group that grows while streaming keeps its open state.
             <li
               key={group.items[0]?.itemId}
-              data-item-id={group.items[0]?.itemId}
+              data-group-id={group.items[0]?.itemId}
               data-kind="actions"
             >
               <details className="item item-actions">
