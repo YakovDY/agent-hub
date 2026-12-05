@@ -1,8 +1,8 @@
 import { SessionHistoryItem } from "@agent-hub/contract";
 import { beforeEach, describe, expect, it } from "vitest";
 import { FakeTranscriptReader, loadListSessionsFixture } from "../../test/support/transcript.ts";
-import { type HistoryEntry, toHistoryEntry } from "../adapters/transcript/index.ts";
 import { createLogger } from "../log.ts";
+import { type HistoryEntry, toHistoryEntry } from "../providers/claude/transcript/index.ts";
 import type { SessionRecord } from "../store/sessions.ts";
 import {
   BadCursor,
@@ -62,6 +62,7 @@ function record(sessionId: string, extra: Partial<SessionRecord> = {}): SessionR
     live: false,
     pid: null,
     backgroundId: null,
+    provider: "claude",
     backgroundState: null,
     holder: "none",
     endReason: null,

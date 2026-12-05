@@ -80,7 +80,7 @@ export function AttentionPage({ attentionId }: { attentionId: string | null }) {
           <AttentionList attention={attention} projects={projects} sessions={sessions} now={now} />
         </>
       ) : (
-        <AttentionRequest key={attentionId} attentionId={attentionId} />
+        <AttentionRequest key={attentionId} attentionId={attentionId} noteAlreadyAnswered />
       )}
     </section>
   );

@@ -56,6 +56,9 @@ export const ErrorCodes = {
   pathOutsideProject: "path_outside_project",
   // E06 additions (remote.ts).
   remoteOriginUnset: "remote_origin_unset",
+  pushEndpointInvalid: "push_endpoint_invalid",
+  pushNotSubscribed: "push_not_subscribed",
+  pushDisabled: "push_disabled",
   // E04 story 3 additions (watchdog.ts).
   askNotPossible: "ask_not_possible",
   // E04 story 4 additions (watchdog.ts).

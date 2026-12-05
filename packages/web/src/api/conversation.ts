@@ -1,4 +1,4 @@
-import { ConversationPage } from "@agent-hub/contract";
+import { ConversationOutline, ConversationPage } from "@agent-hub/contract";
 import { requestJson } from "./client.ts";
 
 export interface PageQuery {
@@ -36,5 +36,21 @@ export function fetchSubagentConversation(
   return requestJson(
     `/api/v1/sessions/${encodeURIComponent(sessionId)}/subagents/${encodeURIComponent(agentId)}/conversation${search(page)}`,
     { token, schema: ConversationPage },
+  );
+}
+
+/**
+ * `GET /api/v1/sessions/{sessionId}/conversation/outline[?q=]`: the user's messages, or the
+ * text matches of `q` (2–200 characters), over the whole transcript.
+ */
+export function fetchOutline(
+  token: string,
+  sessionId: string,
+  q?: string,
+): Promise<ConversationOutline> {
+  const query = q === undefined ? "" : `?q=${encodeURIComponent(q)}`;
+  return requestJson(
+    `/api/v1/sessions/${encodeURIComponent(sessionId)}/conversation/outline${query}`,
+    { token, schema: ConversationOutline },
   );
 }

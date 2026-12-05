@@ -479,21 +479,40 @@ button:disabled {
   background: color-mix(in srgb, var(--attention) 12%, transparent);
 }
 
-/* Conversation panel beside the sidebar (E02 story 1). */
+/* Conversation panel beside the sidebar (E02 story 1; FB-17 full-height layout): the page does
+   not scroll, the sidebar and the conversation each scroll on their own. */
 .shell-wide {
   max-width: none;
+  box-sizing: border-box;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .split {
+  flex: 1;
+  min-height: 0;
   display: grid;
   grid-template-columns: minmax(240px, 340px) minmax(0, 1fr);
   gap: 24px;
-  align-items: start;
+  align-items: stretch;
+}
+
+.split-sidebar {
+  min-height: 0;
+  overflow-y: auto;
 }
 
 @media (max-width: 720px) {
   .split {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Only the conversation shows; "Close" returns to the sidebar. */
+  .split-sidebar,
+  .shell-wide > h1 {
+    display: none;
   }
 }
 
@@ -507,6 +526,147 @@ a.session-title {
 
 .conversation-panel {
   min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.conversation-panel > * {
+  flex: none;
+}
+
+.conversation-panel > h2 {
+  margin: 0.25rem 0;
+}
+
+/* The one area that scrolls: opens at the end (FB-17). It keeps about a third of the panel;
+   whatever sits around it shrinks and scrolls on its own before it can squeeze it. */
+.conversation-scroll-wrap,
+.panel-scroll {
+  flex: 1 1 0;
+  min-height: 35%;
+}
+
+.conversation-scroll-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.conversation-scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.panel-scroll {
+  overflow-y: auto;
+}
+
+/* Warning, requests and composer: a shared maximum, the composer stays at its bottom edge. */
+.panel-foot,
+.shared-files,
+.conversation-nav {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.panel-foot {
+  max-height: 40%;
+  /* The composer (sticky at its bottom edge) always stays reachable. */
+  min-height: 96px;
+}
+
+.panel-foot:empty {
+  display: none;
+}
+
+.new-messages {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  box-shadow: 0 1px 6px color-mix(in srgb, var(--fg) 30%, transparent);
+}
+
+.item-marked {
+  outline: 2px solid var(--attention);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.shared-files {
+  max-height: 30vh;
+  margin: 4px 0;
+}
+
+.conversation-nav {
+  margin: 4px 0;
+}
+
+.conversation-nav-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.conversation-search {
+  flex: 1;
+  min-width: 140px;
+  margin: 0;
+}
+
+.conversation-search input {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--muted);
+  background: var(--bg);
+  color: var(--fg);
+}
+
+.outline-panel {
+  max-height: 30vh;
+  overflow-y: auto;
+  margin-top: 6px;
+  border: 1px solid color-mix(in srgb, var(--muted) 40%, transparent);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+
+.outline-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.outline-entry {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  text-align: left;
+  gap: 2px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  padding: 6px 2px;
+  cursor: pointer;
+}
+
+.outline-entry:hover {
+  background: color-mix(in srgb, var(--muted) 15%, transparent);
+}
+
+.outline-text {
+  overflow-wrap: anywhere;
 }
 
 .conversation {
@@ -750,6 +910,10 @@ select {
 .artifacts-panel h3 {
   font-size: 0.95rem;
   margin: 12px 0 4px;
+}
+
+.shared-files .artifacts-panel h3 {
+  display: none;
 }
 
 .artifact-list {

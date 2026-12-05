@@ -6,7 +6,12 @@ import {
 } from "@agent-hub/contract";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { pairDevice, requestChallenge, requestToken } from "../api/devices.ts";
-import { type DeviceRecord, type DeviceStore, indexedDbDeviceStore } from "./device-store.ts";
+import {
+  type AlertsLayout,
+  type DeviceRecord,
+  type DeviceStore,
+  indexedDbDeviceStore,
+} from "./device-store.ts";
 
 export type SessionState =
   | { status: "loading" }
@@ -207,11 +212,60 @@ export class Session {
    * The choice changes only when the save succeeds.
    */
   async setNotify(on: boolean): Promise<void> {
-    const record = this.record;
-    if (!record) throw new NotPairedError();
-    const next: DeviceRecord = { ...record, notify: on };
+    await this.patchStored((record) => ({ ...record, notify: on }));
+  }
+
+  /** Reads the stored record, changes it and saves it: never writes back a stale copy. */
+  private async patchStored(change: (record: DeviceRecord) => DeviceRecord): Promise<void> {
+    const stored = (await this.deps.store.load()) ?? this.record;
+    if (!stored) throw new NotPairedError();
+    const next = change(stored);
     await this.deps.store.save(next);
-    if (this.record === record) this.record = next;
+    this.record = next;
+  }
+
+  /** The alerts choice as stored now (another window may have changed it). */
+  async alertsStored(): Promise<AlertsLayout | null> {
+    return (await this.deps.store.load())?.alerts ?? null;
+  }
+
+  /** The layout this device turned push alerts on from; null when they are off (E06 AD-74). */
+  alertsLayout(): AlertsLayout | null {
+    return this.record?.alerts ?? null;
+  }
+
+  /**
+   * Keeps the push alerts choice in the device record (the service worker reads it to pick the
+   * layout a tap opens). The choice changes only when the save succeeds.
+   */
+  async setAlerts(layout: AlertsLayout | null): Promise<void> {
+    await this.patchStored((record) => {
+      const { alerts: _previous, ...rest } = record;
+      return layout === null ? rest : { ...rest, alerts: layout };
+    });
+  }
+
+  /**
+   * A `device.updated` event for this device (carries `current: false`): the signed-in device
+   * takes its new fields, e.g. `push`. Other devices' updates are ignored.
+   */
+  applyDeviceUpdate(device: Device): void {
+    const state = this.state;
+    if (state.status !== "ready" || state.device.deviceId !== device.deviceId) return;
+    this.setState({ status: "ready", device: { ...device, current: true } });
+  }
+
+  /** The core's view of this device's push subscription; null until signed in. */
+  corePush(): "on" | "off" | null {
+    const state = this.state;
+    return state.status === "ready" ? (state.device.push ?? "off") : null;
+  }
+
+  /** Records what the core just confirmed (`push.subscribe` or `push.unsubscribe` accepted). */
+  markPush(push: "on" | "off"): void {
+    const state = this.state;
+    if (state.status !== "ready" || state.device.push === push) return;
+    this.setState({ status: "ready", device: { ...state.device, push } });
   }
 
   /** Forget the token (the core refused it); the next `getToken` signs in again. */

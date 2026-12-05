@@ -57,6 +57,8 @@ export const SessionWarning = Object.freeze({
 /** A roster session (AD-3: the Claude Code `sessionId` is the identity). */
 export const Session = z.object({
   sessionId: z.string(),
+  /** The agent provider (FB-15); absent means `claude`. The core always sends it. */
+  provider: z.string().optional(),
   projectId: z.string(),
   title: z.string().max(200).nullable(),
   /** realpath of the session's working directory. */

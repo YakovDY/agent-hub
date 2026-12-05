@@ -142,19 +142,19 @@ flowchart LR
   UI <--> API
 ```
 
-Dependency direction: `api` and `actuators` call `domain`; `adapters` push events into `domain`; `domain` depends on nothing but its own ports and `store`. No adapter or actuator is reachable from the network; only `api` is.
+Dependency direction (amended, FB-15: adapters and actuators live in `providers/claude`, and `domain` must not import `providers`, tested): `api` and `providers/claude/control` call `domain`; adapters push events into `domain`; `domain` depends on nothing but its own ports and `store`. No adapter or actuator is reachable from the network; only `api` is.
 
 | Boundary | Owns | Never does |
 |---|---|---|
-| `adapters/hook-ingress` | Loopback hook listener, held `PermissionRequest` responses | Store hook payloads beyond the metadata the domain asks for |
-| `adapters/agents-poller` | Calls `claude agents --json`; liveness and `waitingFor` | Parse anything else from the CLI |
-| `adapters/swttch` | Registry watch, control-route client, version probe | Spawn or resume a CLI |
-| `adapters/transcript` | The only parser of Claude Code JSONL | Persist conversation content |
-| `adapters/process-probe` | `ps` liveness and CPU time for a session's process tree | Signal or kill processes |
-| `adapters/host-link` | Connections to session-host sockets; host events in, host commands out | Start or stop hosts (the launcher does) |
+| `providers/claude/hook-ingress` | Loopback hook listener, held `PermissionRequest` responses | Store hook payloads beyond the metadata the domain asks for |
+| `providers/claude/agents-poller` | Calls `claude agents --json`; liveness and `waitingFor` | Parse anything else from the CLI |
+| `providers/claude/swttch` | Registry watch, control-route client, version probe | Spawn or resume a CLI |
+| `providers/claude/transcript` | The only parser of Claude Code JSONL | Persist conversation content |
+| `providers/claude/process-probe` | `ps` liveness and CPU time for a session's process tree | Signal or kill processes |
+| `providers/claude/host-link` | Connections to session-host sockets; host events in, host commands out | Start or stop hosts (the launcher does) |
 | `session-host` (separate process) | One hub-launched agent through the Agent SDK; pending requests while the core is away | Hold hub logic, talk to interfaces, outlive its agent |
-| `domain/*` | State machines, rules, timestamps, derived activity | Talk to Claude Code directly |
-| `actuators/*` | Launch, send message, interrupt, answer approval | Act without a user command, except the watchdog status ask (AD-15) |
+| `domain/*` (not attention or watchdog, which are Claude's) | State machines, rules, timestamps, derived activity | Talk to Claude Code directly |
+| `providers/claude/control/*` | Launch, send message, interrupt, answer approval | Act without a user command, except the watchdog status ask (AD-15) |
 | `api` | Auth, pairing, commands, snapshot, events, artifact bytes, push | Contain hub logic beyond validation and mapping |
 | web client | Rendering, local key storage, layout per device | Decide anything the core decides |
 
@@ -200,6 +200,7 @@ The hub runs no model. The probabilistic parts are the Claude Code agents it obs
 - **Binds:** all
 - **Prevents:** duplicate rows when the plugin parks and resumes a session under a new PID; showing a parked session as ended.
 - **Rule:** The identity of a Session is Claude Code's `sessionId`; PID, plugin registry entry and background short id are attributes that change. A session whose process is gone is `asleep` unless its last `SessionEnd.reason` shows the user ended it (`clear`, `logout`, `prompt_input_exit`) — then `ended`. `removed` is a hub-only flag set by the user; a removed session reappears only if it becomes live again. Subagents are keyed by `(sessionId, agent_id)`.
+- **Amended 2026-12-04 (FB-15):** sessions of another provider (a configured plugin) carry the provider id as a prefix, `demo:s1`; Claude's ids stay unprefixed and never hold a `:`, so no Claude signal can reach another provider's session.
 
 ### AD-4 — Four sources, one precedence order
 - **Binds:** E01, E03, E04
@@ -419,9 +420,8 @@ agent-hub/
   packages/
     contract/        # API v1 types and validators (AD-11)
     core/
-      src/adapters/  # hook-ingress, agents-poller, swttch, transcript, process-probe
-      src/domain/    # roster, attention, watchdog, activity, artifacts, metrics
-      src/actuators/ # launcher, message-router, approval-responder
+      src/providers/claude/ # hook-ingress, agents-poller, swttch, transcript, process-probe, host-link, control (launcher, message-router, approval-responder), attention, watchdog  (amended, FB-15)
+      src/domain/    # roster, activity, artifacts, metrics, history, conversation (amended, FB-15)
       src/api/       # http, ws, auth, pairing, push
       src/store/
       migrations/
@@ -469,10 +469,10 @@ E01's contracts are designed in its arch-epic; the rest are planned.
 
 | Epic | Where it lives | Governing decisions |
 |---|---|---|
-| E01 Session roster | `contract`, `core/adapters/{hook-ingress,agents-poller,swttch,process-probe,transcript (history only)}`, `core/domain/{roster,activity,metrics}`, `core/api`, `core/store`, `web` sidebar, `hook-shim`, `cli` (install, pair, doctor) | AD-1, 3, 4, 5, 6, 7, 8, 11, 12, 16, 17, 18, 21, 22, 23 |
-| E02 Steer & launch | `session-host`, `core/adapters/{transcript,host-link}`, `core/actuators/{launcher,message-router}`, `core/domain/artifacts`, `mcp-share`, `web` conversation view | AD-2, 7, 9, 14, 20 |
-| E03 Attention & approvals | `core/domain/attention`, `core/actuators/approval-responder`, `hook-ingress` holding, `web` attention UI | AD-10, 19 |
-| E04 Subagent watchdog | `core/domain/watchdog`, `process-probe`, `transcript` trace growth, `web` subagent tree | AD-15, 9 |
+| E01 Session roster | `contract`, `core/providers/claude/{hook-ingress,agents-poller,swttch,process-probe,transcript (history only)}` (amended, FB-15), `core/domain/{roster,activity,metrics}`, `core/api`, `core/store`, `web` sidebar, `hook-shim`, `cli` (install, pair, doctor) | AD-1, 3, 4, 5, 6, 7, 8, 11, 12, 16, 17, 18, 21, 22, 23 |
+| E02 Steer & launch | `session-host`, `core/providers/claude/{transcript,host-link,control/{launcher,message-router}}` (amended, FB-15), `core/domain/artifacts`, `mcp-share`, `web` conversation view | AD-2, 7, 9, 14, 20 |
+| E03 Attention & approvals | `core/providers/claude/{attention,control/approval-responder}` (amended, FB-15), `hook-ingress` holding, `web` attention UI | AD-10, 19 |
+| E04 Subagent watchdog | `core/providers/claude/watchdog` (amended, FB-15), `process-probe`, `transcript` trace growth, `web` subagent tree | AD-15, 9 |
 | E05 Meadow view (later) | `web` second view over the same API | AD-16, 21 |
 | E06 Remote interfaces & mobile app | tunnel setup, `core/api/push`, `web` phone layout and PWA install | AD-12, 13, 19, 21 |
 

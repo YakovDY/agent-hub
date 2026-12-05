@@ -118,7 +118,7 @@ export function PhoneApp() {
   const tab =
     route.kind === "session" ? "sessions" : route.kind === "request" ? "attention" : route.kind;
   return (
-    <div className="phone">
+    <div className={route.kind === "session" ? "phone phone-fill" : "phone"}>
       {ready && link.banner && (
         <div className="banner phone-banner" role="status" data-link={link.live ? "live" : "down"}>
           {link.banner}

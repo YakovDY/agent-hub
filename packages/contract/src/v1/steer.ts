@@ -131,6 +131,39 @@ export const ConversationPage = z.object({
 });
 export type ConversationPage = z.infer<typeof ConversationPage>;
 
+/** Limits of the outline route (FB-17): `?q` in characters after trimming, entry text, entries. */
+export const CONVERSATION_OUTLINE_LIMITS = {
+  queryMin: 2,
+  queryMax: 200,
+  textChars: 160,
+  /** Entries without `q`: the latest this many user messages. */
+  userEntries: 1000,
+  /** Entries with `q`. */
+  matchEntries: 200,
+} as const;
+
+export const ConversationOutlineEntry = z.object({
+  itemId: z.string(),
+  kind: z.enum(["user_text", "assistant_text"]),
+  at: Time.nullable(),
+  /** Without `q`: the first line of the user's message; with `q`: a snippet around the first hit. */
+  text: z.string(),
+});
+export type ConversationOutlineEntry = z.infer<typeof ConversationOutlineEntry>;
+
+/**
+ * `GET /api/v1/sessions/{id}/conversation/outline[?q=]` (FB-17): over the whole transcript,
+ * the user's messages in order (no `q`), or the matches of `q` newest first. Only what the
+ * user typed and what the agent said to the user; never tool, thinking, notice, subagent or
+ * injected text. `more` is true when entries were left out of the limit.
+ */
+export const ConversationOutline = z.object({
+  sessionId: z.string(),
+  entries: z.array(ConversationOutlineEntry),
+  more: z.boolean(),
+});
+export type ConversationOutline = z.infer<typeof ConversationOutline>;
+
 /**
  * Client to core: live conversation items for one session (at most 4 per socket). The core
  * first sends every item after `after` (nothing when `after` is the head), then live ones.
@@ -195,7 +228,8 @@ export const SteerCapabilities = z.object({
   stop: z.boolean(),
   /**
    * Why `message`/`interrupt` are false (open enum): `not_live`, `terminal_session`,
-   * `background_session`, `plugin_route_missing`, `plugin_route_failing`, `host_unreachable`.
+   * `background_session`, `plugin_route_missing`, `plugin_route_failing`, `host_unreachable`,
+   * `watch_only` (a session of a configured provider plugin, FB-15).
    */
   reason: z.string().nullable(),
 });

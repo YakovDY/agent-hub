@@ -32,6 +32,8 @@ export interface HomePaths {
   hookUrl: string;
   /** `Authorization: Bearer <token>` header line for the shim (0600, AD-27). */
   hookToken: string;
+  /** The hub's VAPID key pair for Web Push (0600, AD-75). */
+  vapid: string;
   /** Local admin socket for the CLI (AD-29): HTTP over a Unix socket, mode 0600. */
   adminSock: string;
   db: string;
@@ -77,6 +79,7 @@ export function homePaths(home: string): HomePaths {
     lock: join(home, "core.lock"),
     hookUrl: join(home, "hook.url"),
     hookToken: join(home, "hook.token"),
+    vapid: join(home, "vapid.json"),
     adminSock: join(home, "admin.sock"),
     db: join(home, "hub.db"),
     logs: join(home, "logs"),

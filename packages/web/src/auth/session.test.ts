@@ -263,3 +263,48 @@ describe("session", () => {
     expect(session.notifyEnabled()).toBe(false);
   });
 });
+
+describe("push alerts state (E06 story 3)", () => {
+  async function ready() {
+    const t = setup();
+    await t.session.pair("K7QM-2XRT", "Mac sidebar");
+    return t;
+  }
+
+  it("keeps the alerts layout in the device record and removes it again", async () => {
+    const t = await ready();
+    expect(t.session.alertsLayout()).toBeNull();
+    await t.session.setAlerts("desktop");
+    expect(t.session.alertsLayout()).toBe("desktop");
+    expect(t.store.record?.alerts).toBe("desktop");
+    await t.session.setAlerts(null);
+    expect(t.store.record).not.toHaveProperty("alerts");
+    expect(t.session.alertsLayout()).toBeNull();
+  });
+
+  it("changes the stored record, not a stale copy, when another window saved meanwhile", async () => {
+    const t = await ready();
+    // Another window turned notifications on and alerts on in the shared store.
+    if (t.store.record) t.store.record = { ...t.store.record, notify: true, alerts: "desktop" };
+    await t.session.setAlerts(null);
+    expect(t.store.record?.notify).toBe(true);
+    expect(t.store.record).not.toHaveProperty("alerts");
+    expect(await t.session.alertsStored()).toBeNull();
+    await t.session.setNotify(false);
+    expect(t.store.record?.notify).toBe(false);
+  });
+
+  it("follows the core's push state from the token answer, markPush and device.updated", async () => {
+    const t = await ready();
+    expect(t.session.corePush()).toBe("off");
+    t.session.markPush("on");
+    expect(t.session.corePush()).toBe("on");
+    t.session.applyDeviceUpdate({ ...DEVICE, push: "off", current: false });
+    expect(t.session.corePush()).toBe("off");
+    const state = t.session.getState();
+    expect(state.status === "ready" && state.device.current).toBe(true);
+    // another device's update changes nothing
+    t.session.applyDeviceUpdate({ ...DEVICE, deviceId: "dev_other", push: "on", current: false });
+    expect(t.session.corePush()).toBe("off");
+  });
+});

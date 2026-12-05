@@ -14,15 +14,19 @@
  * base64url JSON `{b: itemId}` of the page's first item; `headItemId` on the newest page
  * only). Nothing read here is stored or logged: logs carry ids, counts and durations.
  */
-import { CONVERSATION_PAGE_LIMIT, type ConversationPage } from "@agent-hub/contract";
 import {
-  type ConversationReader,
-  flatItems,
-  type MappedMessage,
-} from "../adapters/transcript/index.ts";
+  CONVERSATION_OUTLINE_LIMITS,
+  CONVERSATION_PAGE_LIMIT,
+  type ConversationItem,
+  type ConversationOutline,
+  type ConversationOutlineEntry,
+  type ConversationPage,
+} from "@agent-hub/contract";
+import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
 import type { Logger } from "../log.ts";
 import type { SessionRecord } from "../store/sessions.ts";
 import { type HistoryProject, HistoryUnavailable, type ProjectHistory } from "./history.ts";
+import { type ConversationReader, flatItems, type MappedMessage } from "./transcript.ts";
 
 /** Unknown session, or one outside every registered root: 404 `session_not_found`. */
 export class SessionNotFound extends Error {
@@ -136,6 +140,117 @@ export function pageItems(
   };
 }
 
+/**
+ * Text Claude Code injects as a user message, not typed by the user: its own tags (task
+ * notifications, system reminders, slash-command and local-command echoes, shell echoes, hook
+ * output, agent messages) and the summary that opens a compacted session.
+ */
+const INJECTED_TAGS = [
+  "task-notification",
+  "system-reminder",
+  "command-name",
+  "command-message",
+  "command-args",
+  "local-command-stdout",
+  "local-command-stderr",
+  "local-command-caveat",
+  "bash-input",
+  "bash-stdout",
+  "bash-stderr",
+  "user-prompt-submit-hook",
+  "agent-message",
+];
+const INJECTED_TEXT = new RegExp(`^<(?:${INJECTED_TAGS.join("|")})[\\s>/]`);
+const COMPACTION_SUMMARY = "This session is being continued from a previous conversation";
+
+/** True for what the user typed or the agent said to the user, in the main transcript. */
+export function isOutlineItem(item: ConversationItem): boolean {
+  if (item.agentId !== null || item.parentToolUseId !== null) return false;
+  if (item.kind === "assistant_text") return typeof item.text === "string";
+  if (item.kind !== "user_text" || typeof item.text !== "string") return false;
+  if (item.origin === "agent") return false;
+  const text = item.text.trimStart();
+  if (text === "[image]" || text === "[document]") return false;
+  return !INJECTED_TEXT.test(text) && !text.startsWith(COMPACTION_SUMMARY);
+}
+
+function clip(text: string): string {
+  const chars = Array.from(text);
+  return chars.length <= CONVERSATION_OUTLINE_LIMITS.textChars
+    ? text
+    : `${chars.slice(0, CONVERSATION_OUTLINE_LIMITS.textChars - 1).join("")}…`;
+}
+
+/** The first non-empty line, clipped. */
+function firstLine(text: string): string {
+  const line = text.split(/\r?\n/).find((l) => l.trim() !== "") ?? "";
+  return clip(line.trim());
+}
+
+/**
+ * A snippet of at most 160 characters (ellipses included, cut at code points) around the first
+ * hit of `needle` (lowercase), whitespace collapsed.
+ */
+function snippet(text: string, needle: string): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  const chars = Array.from(flat);
+  if (chars.length <= CONVERSATION_OUTLINE_LIMITS.textChars) return flat;
+  const window = CONVERSATION_OUTLINE_LIMITS.textChars - 2;
+  const at = flat.toLowerCase().indexOf(needle.replace(/\s+/g, " "));
+  const hit = at < 0 ? 0 : Array.from(flat.slice(0, at)).length;
+  const length = Math.min(Array.from(needle).length, window);
+  let start = Math.max(0, hit - Math.floor((window - length) / 2));
+  let end = start + window;
+  if (end > chars.length) {
+    end = chars.length;
+    start = Math.max(0, end - window);
+  }
+  return `${start > 0 ? "…" : ""}${chars.slice(start, end).join("")}${end < chars.length ? "…" : ""}`;
+}
+
+/**
+ * The outline of a transcript (pure): without `query` the latest 1000 user messages in order
+ * (text = first line); with it the matches (case-insensitive) newest first, at most 200
+ * (text = a snippet around the first hit). `query` is already trimmed and length-checked.
+ */
+export function outlineItems(
+  items: readonly ConversationItem[],
+  sessionId: string,
+  query: string | null,
+): ConversationOutline {
+  const entry = (item: ConversationItem, text: string): ConversationOutlineEntry => ({
+    itemId: item.itemId,
+    kind: item.kind === "assistant_text" ? "assistant_text" : "user_text",
+    at: item.at,
+    text,
+  });
+  if (query === null) {
+    const users = items.filter((item) => item.kind === "user_text" && isOutlineItem(item));
+    const limit = CONVERSATION_OUTLINE_LIMITS.userEntries;
+    return {
+      sessionId,
+      entries: users.slice(-limit).map((item) => entry(item, firstLine(item.text ?? ""))),
+      more: users.length > limit,
+    };
+  }
+  const needle = query.toLowerCase();
+  const entries: ConversationOutlineEntry[] = [];
+  let more = false;
+  for (let i = items.length - 1; i >= 0; i -= 1) {
+    const item = items[i];
+    if (!item || !isOutlineItem(item)) continue;
+    const text = item.text ?? "";
+    const hit = text.toLowerCase().indexOf(needle);
+    if (hit < 0) continue;
+    if (entries.length >= CONVERSATION_OUTLINE_LIMITS.matchEntries) {
+      more = true;
+      break;
+    }
+    entries.push(entry(item, snippet(text, needle)));
+  }
+  return { sessionId, entries, more };
+}
+
 export class ConversationService {
   private readonly options: ConversationServiceOptions;
 
@@ -148,8 +263,10 @@ export class ConversationService {
    * outside every registered root) and `TranscriptUnavailable` (history list unreadable).
    */
   async locate(sessionId: string): Promise<LocatedSession> {
-    if (!isPlainId(sessionId)) throw new SessionNotFound();
     const record = this.options.session(sessionId);
+    // FB-15: a configured provider's sessions have no conversation (yet).
+    if (record && record.provider !== CLAUDE_PROVIDER) throw new TranscriptUnavailable();
+    if (!isPlainId(sessionId)) throw new SessionNotFound();
     if (record && this.options.project(record.projectId) !== null) {
       return { sessionId, projectId: record.projectId, dir: record.cwd, live: record.live };
     }
@@ -182,6 +299,14 @@ export class ConversationService {
       live: located.live,
       ...pageItems(flatItems(mapped), request),
     };
+  }
+
+  /** The outline (or the matches of `query`) over the whole transcript; nothing is kept. */
+  async outline(sessionId: string, query: string | null): Promise<ConversationOutline> {
+    const located = await this.locate(sessionId);
+    const mapped = await this.readAll(located);
+    if (mapped.length === 0 && !located.live) throw new TranscriptUnavailable();
+    return outlineItems(flatItems(mapped), sessionId, query);
   }
 
   /** One page of a subagent's trace (read on request only, not streamed). */

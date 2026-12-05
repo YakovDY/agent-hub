@@ -7,7 +7,7 @@
 import { ErrorCodes, type WatchdogLogPage } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { toLogEntry } from "../domain/watchdog/log-entry.ts";
+import { toLogEntry } from "../providers/claude/watchdog/log-entry.ts";
 import { pageSessionEvents } from "../store/watchdog-events.ts";
 import { ApiError } from "./errors.ts";
 import { requireToken } from "./request-auth.ts";

@@ -14,6 +14,11 @@
       "development": "./src/host/v1.ts",
       "types": "./dist/host/v1.d.ts",
       "default": "./dist/host/v1.js"
+    },
+    "./provider": {
+      "development": "./src/provider/v1.ts",
+      "types": "./dist/provider/v1.d.ts",
+      "default": "./dist/provider/v1.js"
     }
   },
   "files": [

@@ -6,15 +6,15 @@ import fastifyStatic from "@fastify/static";
 import fastifyWebsocket from "@fastify/websocket";
 import Fastify, { type FastifyInstance } from "fastify";
 import type { ArtifactService } from "../domain/artifacts.ts";
-import type { AttentionDomain } from "../domain/attention/domain.ts";
 import type { ConversationService } from "../domain/conversation.ts";
 import type { ConversationHub } from "../domain/conversation-hub.ts";
 import type { ProjectHistory } from "../domain/history.ts";
 import type { Metrics } from "../domain/metrics/index.ts";
 import type { Roster } from "../domain/roster.ts";
-import type { WatchdogDomain } from "../domain/watchdog/domain.ts";
 import type { EventBus } from "../events/bus.ts";
 import type { Logger } from "../log.ts";
+import type { AttentionDomain } from "../providers/claude/attention/domain.ts";
+import type { WatchdogDomain } from "../providers/claude/watchdog/domain.ts";
 import type { Db } from "../store/db.ts";
 import { registerArtifactRoutes } from "./artifact-routes.ts";
 import { registerAttentionCommands } from "./attention-commands.ts";
@@ -31,6 +31,8 @@ import { registerHistoryRoute } from "./history-route.ts";
 import { installHostGuard } from "./host-guard.ts";
 import { registerMetricsRoute } from "./metrics-route.ts";
 import { registerProjectCommands } from "./project-commands.ts";
+import type { PushSender } from "./push/sender.ts";
+import { registerPushRoutes } from "./push-routes.ts";
 import { registerSessionCommands } from "./session-commands.ts";
 import { registerSnapshotRoute } from "./snapshot-route.ts";
 import { registerSteerCommands, type SteerContext } from "./steer-commands.ts";
@@ -86,6 +88,19 @@ export interface ApiContext {
   watchdog: WatchdogDomain;
   /** Shared artifacts (E02 story 6): the index, content and mentioned-file routes. */
   artifacts: ArtifactService;
+  /** Web Push (E06 story 3, AD-74): the key, the subscription checks and the sender. */
+  push: PushContext;
+}
+
+export interface PushContext {
+  /** `config.pushEnabled`; false refuses `push.subscribe` and `push.test`. */
+  enabled: boolean;
+  /** The hub's VAPID public key (application server key), base64url. */
+  vapidPublicKey: string;
+  /** `config.pushEndpointHosts`. */
+  endpointHosts: readonly string[];
+  /** Sends `push.test`; the attention pushes go through the same sender. */
+  sender: PushSender;
 }
 
 /** AD-80: the client needs no inline script and no `eval`; styles may be inline attributes. */
@@ -93,7 +108,7 @@ export const CONTENT_SECURITY_POLICY =
   "default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
 /** Files that must be revalidated on every load so a new build is picked up. */
-const NO_CACHE_FILES = new Set(["index.html", "sw.js", "manifest.webmanifest"]);
+const NO_CACHE_FILES = new Set(["index.html", "sw.js", "sw-push.js", "manifest.webmanifest"]);
 
 /**
  * Watches an unconsumed request body and resolves true as soon as it passes the cap, false
@@ -179,6 +194,7 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   registerAuthRoutes(app, ctx);
   registerDeviceRoutes(app, ctx);
   registerDeviceCommands(app, ctx);
+  registerPushRoutes(app, ctx);
   registerSnapshotRoute(app, ctx);
   registerProjectCommands(app, ctx);
   registerSessionCommands(app, ctx);

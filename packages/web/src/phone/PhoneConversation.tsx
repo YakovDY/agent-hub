@@ -6,14 +6,14 @@ import { session as authSession } from "../auth/session.ts";
 import { sessionLabel } from "../components/SessionRow.tsx";
 import { SessionWarning } from "../components/SessionWarning.tsx";
 import {
-  ConversationItems,
-  ConversationStatus,
+  ConversationView,
   PinnedRequests,
   panelControls,
   SteerControls,
   steerFailureText,
   useConversation,
 } from "../pages/ConversationPage.tsx";
+import { useCloseOnRemoval } from "../pages/closeOnRemoval.ts";
 import { linkTo, sessionPath } from "../router.ts";
 import { useLink } from "./link-health.ts";
 import { LiveRequest } from "./PhoneAttention.tsx";
@@ -73,6 +73,8 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
   const rosterSession = sessions.find((s) => s.sessionId === sessionId);
   const title = rosterSession ? sessionLabel(rosterSession) : sessionId.slice(0, 8);
   const controls = panelControls(null, rosterSession, state);
+  // FB-16: the conversation closes with its session.
+  useCloseOnRemoval(sessionId, "/m/sessions");
   const interrupt = () => authSession.authed((token) => interruptSession(token, sessionId));
   return (
     <section className="conversation-panel" aria-label="Conversation">
@@ -83,42 +85,34 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
         <h2>{title}</h2>
         {rosterSession && <InterruptButton steer={rosterSession.steer} onInterrupt={interrupt} />}
       </header>
-      <ConversationStatus state={state} onReload={() => void store.reload()} />
-      {state.error && (
-        <p className="error" role="alert">
-          {state.error}
-        </p>
-      )}
-      {state.phase === "loading" && <p className="muted">Loading…</p>}
-      {state.phase === "ready" && state.items.length === 0 && (
-        <p className="muted">Nothing in this conversation yet.</p>
-      )}
-      <ConversationItems
-        items={state.items}
+      <ConversationView
+        store={store}
+        state={state}
         sessionId={sessionId}
-        hasEarlier={state.olderCursor !== null}
-        loadingEarlier={state.loadingEarlier}
-        onLoadEarlier={() => void store.loadEarlier()}
+        agentId={null}
+        compact
+        navExtra={<DesktopLink sessionId={sessionId} />}
       />
-      {controls.warning !== null && <SessionWarning warning={controls.warning} />}
-      <PinnedRequests
-        sessionId={sessionId}
-        attention={attention}
-        renderRequest={(id) => <LiveRequest attentionId={id} live={live} />}
-      />
-      {controls.composer !== null && (
-        <SteerControls
-          session={controls.composer}
-          showInterrupt={false}
-          onSend={(text) => authSession.authed((token) => sendMessage(token, sessionId, text))}
-          onInterrupt={interrupt}
-          onStop={() => authSession.authed((token) => stopSession(token, sessionId))}
-          onContinue={(text) =>
-            authSession.authed((token) => continueSession(token, { sessionId, text }))
-          }
+      <div className="panel-foot">
+        {controls.warning !== null && <SessionWarning warning={controls.warning} />}
+        <PinnedRequests
+          sessionId={sessionId}
+          attention={attention}
+          renderRequest={(id) => <LiveRequest attentionId={id} live={live} />}
         />
-      )}
-      <DesktopLink sessionId={sessionId} />
+        {controls.composer !== null && (
+          <SteerControls
+            session={controls.composer}
+            showInterrupt={false}
+            onSend={(text) => authSession.authed((token) => sendMessage(token, sessionId, text))}
+            onInterrupt={interrupt}
+            onStop={() => authSession.authed((token) => stopSession(token, sessionId))}
+            onContinue={(text) =>
+              authSession.authed((token) => continueSession(token, { sessionId, text }))
+            }
+          />
+        )}
+      </div>
     </section>
   );
 }

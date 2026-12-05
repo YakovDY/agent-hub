@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { RemoteOrigin } from "@agent-hub/contract";
 import { z } from "zod";
 import { expandHome } from "./settings.ts";
@@ -37,9 +37,24 @@ export const ConfigFile = z.object({
     registryDir: "~/.claude-code-gui/cli-registry",
   }),
   allowedHosts: z.array(z.string().min(1)).default([]),
+  // FB-15: provider plugins, absolute module paths only; no `~` expansion.
+  providers: z.array(z.string().refine(isAbsolute, "must be an absolute path")).default([]),
   // E06 story 1: the tunnel's HTTPS origin and the forwarded-host switch (AD-71).
   remoteOrigin: RemoteOrigin.nullable().default(null),
   trustForwardedHost: z.boolean().default(true),
+  // E06 story 3: content-free Web Push (AD-74).
+  pushEnabled: z.boolean().default(true),
+  pushTtlSec: z.number().int().min(60).max(86400).default(3600),
+  pushDelayMs: z.number().int().min(0).max(60000).default(3000),
+  /** Hosts a subscription endpoint may name: exact host or `*.suffix`. */
+  pushEndpointHosts: z
+    .array(z.string().min(1))
+    .default([
+      "fcm.googleapis.com",
+      "updates.push.services.mozilla.com",
+      "*.notify.windows.com",
+      "web.push.apple.com",
+    ]),
   // E02 story 2: session hosts (AD-39, AD-41).
   maxHosts: z.number().int().min(0).default(12),
   launchTimeoutMs: ms.default(20000),

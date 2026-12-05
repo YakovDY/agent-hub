@@ -35,7 +35,7 @@ export interface InstallContext {
   shimSource: string;
   /** `packages/hook-shim/events.json`. */
   eventsPath: string;
-  /** Doctor's version baseline: `packages/core/src/adapters/supported-versions.json`. */
+  /** Doctor's version baseline: `packages/core/src/providers/claude/supported-versions.json`. */
   supportedVersionsPath: string;
   /** The installed Agent SDK's `package.json` (doctor's `sdk.version`). */
   sdkPackagePath: string;
@@ -74,7 +74,8 @@ export function defaultInstallContext(): InstallContext {
       "packages",
       "core",
       "src",
-      "adapters",
+      "providers",
+      "claude",
       "supported-versions.json",
     ),
     sdkPackagePath: join(

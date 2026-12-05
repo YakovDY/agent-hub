@@ -17,8 +17,8 @@ import {
   Snapshot,
 } from "@agent-hub/contract";
 import { afterEach, describe, expect, it } from "vitest";
-import { Launcher } from "../../src/actuators/launcher.ts";
-import type { AgentRow } from "../../src/adapters/agents-poller/row.ts";
+import type { AgentRow } from "../../src/providers/claude/agents-poller/row.ts";
+import { Launcher } from "../../src/providers/claude/control/launcher.ts";
 import { getHost } from "../../src/store/hosts.ts";
 import { createTestApi, pairedDevice, type TestApi, type TestApiOptions } from "../support/api.ts";
 import { type DeviceClient, newCommandId } from "../support/device-client.ts";
@@ -429,6 +429,37 @@ describe("sessions.sendMessage / interrupt / stop", { timeout: 30_000 }, () => {
       ctx.api.roster.rosterSessions(Date.now()).map((s) => [s.sessionId, s.steer.reason]),
     );
     expect(steer).toEqual({ "term-1": "plugin_route_missing", "bg-1": "not_live" });
+  });
+
+  it("refuses a command to a watch-only provider session", async () => {
+    const ctx = await setup();
+    const now = { wall: ctx.api.clock.now, mono: ctx.api.clock.now };
+    ctx.api.roster.report(
+      "demo",
+      {
+        type: "session",
+        sessionId: "s1",
+        cwd: ctx.root,
+        state: "idle",
+        title: null,
+        pid: null,
+        waitingFor: null,
+        tool: null,
+      },
+      now,
+    );
+    expect(
+      rejection(
+        await ctx.client.command("sessions.sendMessage", {
+          commandId: newCommandId(),
+          sessionId: "demo:s1",
+          text: "hi",
+        }),
+      ),
+    ).toMatchObject({
+      status: 422,
+      details: { reason: "watch_only" },
+    });
   });
 
   it("interrupts a working host session; an idle one is session_not_working", async () => {

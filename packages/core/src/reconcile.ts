@@ -14,10 +14,11 @@
  *
  * Budget and retry delay use the monotonic clock; `reconciledAt` is wall time (display only).
  */
-import type { Clock, PollFailedSignal, PollSignal, Stamp } from "./domain/signals.ts";
-import { stampOf } from "./domain/signals.ts";
+import type { Clock, Stamp } from "./domain/clock.ts";
+import { stampOf } from "./domain/clock.ts";
 import type { EventBus } from "./events/bus.ts";
 import type { Logger } from "./log.ts";
+import type { PollFailedSignal, PollSignal } from "./providers/claude/signals.ts";
 
 export type ReconcileTrigger = "start" | "wake";
 export type ReconcilePoll = "ok" | "failed" | "skipped";
