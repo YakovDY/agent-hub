@@ -103,20 +103,8 @@ describe("conversation panel", () => {
   it("lists the items in the core's order", () => {
     const html = render();
     const order = [...html.matchAll(/data-item-id="([^"]+)"/g)].map((m) => m[1]);
-    // The thinking, call and result fold into one group keyed by its first item.
-    expect(order).toEqual([
-      "u:0",
-      "a:0",
-      "a:0",
-      "a:1",
-      "r:0",
-      "s:0",
-      "s:1",
-      "n:0",
-      "x:0",
-      "x:0",
-      "z:0",
-    ]);
+    // The thinking, call and result fold into one group; only the items carry an item id.
+    expect(order).toEqual(["u:0", "a:0", "a:1", "r:0", "s:0", "s:1", "n:0", "x:0", "z:0"]);
     expect(html).toContain("<strong>tests</strong>");
   });
 

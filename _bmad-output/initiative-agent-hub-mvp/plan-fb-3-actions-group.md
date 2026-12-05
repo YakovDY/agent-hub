@@ -3,14 +3,14 @@ title: 'Conversation view: consecutive actions fold into "Actions"; injected mes
 type: feature
 ticket: ''
 created: '2026-12-05'
-status: planned
+status: built
 baseline_revision: '7dc9ce7'
 route: oneshot
 route_source: auto
 risk: low
 review: quick
 review_source: pinned
-lenses_ran: []
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -20,6 +20,7 @@ context:
   - '{project-root}/packages/core/src/domain/conversation.ts'
 warnings: []
 deferred: []
+notes: 'Interrupted notices and subagent links split a run into two groups; the group li carries data-group-id, not data-item-id.'
 ---
 
 <intent-contract>

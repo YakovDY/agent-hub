@@ -2,6 +2,10 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-05 — Conversation: "Actions" groups; injected messages hidden (FB-3)
+
+Each run of consecutive tool calls, results, thinking and notices folds into one collapsed "Actions (N)" group between the messages; each action still opens on its own. Texts Claude Code injects into the user's turn that the user never wrote (`<agent-message>` replies from other agents, task notifications, system reminders, hook output) are not shown; slash-command and shell echoes and the compaction summary go into the Actions group. The injected-text rule lives in `@agent-hub/contract` (`injectedTag`), shared by the core's outline and search and the web view. Plan: `_bmad-output/initiative-agent-hub-mvp/plan-fb-3-actions-group.md`.
+
 ## 2026-12-05 — Slime shapes and translucency (FB-14)
 
 The meadow offers all four slime shapes, chosen per project like its colour, with the dome as the default; slimes are 10% translucent by default, a numeric meadow setting. Details in `docs/backlog.md`, FB-14.
