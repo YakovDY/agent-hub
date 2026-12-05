@@ -700,10 +700,17 @@ a.session-title {
   padding: 6px 10px;
 }
 
-.item-collapsed summary {
+.item-collapsed summary,
+.item-actions > summary {
   cursor: pointer;
   font-size: 0.85rem;
   color: var(--muted);
+}
+
+.item-actions > ol {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0 0 0 10px;
 }
 
 .item pre {

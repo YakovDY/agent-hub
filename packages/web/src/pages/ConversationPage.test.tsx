@@ -103,20 +103,96 @@ describe("conversation panel", () => {
   it("lists the items in the core's order", () => {
     const html = render();
     const order = [...html.matchAll(/data-item-id="([^"]+)"/g)].map((m) => m[1]);
-    expect(order).toEqual(ITEMS.map((i) => i.itemId));
+    // The thinking, call and result fold into one group keyed by its first item.
+    expect(order).toEqual([
+      "u:0",
+      "a:0",
+      "a:0",
+      "a:1",
+      "r:0",
+      "s:0",
+      "s:1",
+      "n:0",
+      "x:0",
+      "x:0",
+      "z:0",
+    ]);
     expect(html).toContain("<strong>tests</strong>");
   });
 
   it("collapses thinking, tool calls and results; thinking shows no text", () => {
     const html = render();
     const details = html.match(/<details[^>]*>/g) ?? [];
-    expect(details).toHaveLength(3);
+    expect(details).toHaveLength(5);
     expect(details.every((tag) => !/\sopen/.test(tag))).toBe(true);
     expect(html).toContain("Thinking · 42 chars");
     expect(html).toContain("Tool · Bash");
     expect(html).toContain("{&quot;command&quot;:&quot;npm test&quot;}");
     expect(html).toContain("Result · error");
     expect(html).toContain("/p/a.ts");
+  });
+
+  it("folds consecutive actions into one Actions group between the messages", () => {
+    const html = render([
+      item("u:0", { kind: "user_text", origin: "elsewhere", text: "go" }),
+      item("a:0", { kind: "thinking", thinking: { redacted: false, chars: 1 } }),
+      item("a:1", {
+        kind: "tool_call",
+        tool: { toolUseId: "t1", name: "Bash", inputPreview: "{}" },
+      }),
+      item("r:0", {
+        kind: "tool_result",
+        result: { toolUseId: "t1", isError: false, summary: "ok" },
+      }),
+      item("a:2", {
+        kind: "tool_call",
+        tool: { toolUseId: "t2", name: "Read", inputPreview: "{}" },
+      }),
+      item("z:0", { kind: "assistant_text", text: "done" }),
+    ]);
+    expect(html).toContain("Actions (4)");
+    expect(html.match(/data-kind="actions"/g)).toHaveLength(1);
+    expect(html).toContain("Tool · Bash");
+    expect(html).toContain("Result");
+    const order = [...html.matchAll(/data-kind="(\w+)"/g)].map((m) => m[1]);
+    expect(order).toEqual([
+      "user_text",
+      "actions",
+      "thinking",
+      "tool_call",
+      "tool_result",
+      "tool_call",
+      "assistant_text",
+    ]);
+  });
+
+  it("hides injected notes without splitting a group; folds command echoes and summaries", () => {
+    const html = render([
+      item("a:0", {
+        kind: "tool_call",
+        tool: { toolUseId: "t1", name: "Bash", inputPreview: "{}" },
+      }),
+      item("h:0", {
+        kind: "user_text",
+        text: '<agent-message from="a39abc">secret reply</agent-message>',
+      }),
+      item("h:1", { kind: "user_text", text: "<task-notification>done</task-notification>" }),
+      item("c:0", { kind: "user_text", text: "<command-name>/clear</command-name>" }),
+      item("c:1", {
+        kind: "user_text",
+        text: "This session is being continued from a previous conversation that ran out",
+      }),
+      item("n:0", { kind: "system_notice", notice: { subtype: "interrupted" }, text: "stopped" }),
+    ]);
+    expect(html).not.toContain("secret reply");
+    expect(html).not.toContain("task-notification");
+    expect(html).not.toContain('data-item-id="h:');
+    expect(html).toContain("Actions (3)");
+    expect(html).toContain("Command · command-name");
+    expect(html).toContain("Compaction summary");
+    expect(html).toContain("[interrupted] stopped");
+    const order = [...html.matchAll(/data-kind="(\w+)"/g)].map((m) => m[1]);
+    expect(order.at(-1)).toBe("system_notice");
   });
 
   it("links subagents to their trace route; an unknown agent is plain text", () => {
