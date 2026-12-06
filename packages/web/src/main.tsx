@@ -4,10 +4,16 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { session } from "./auth/session.ts";
 import { openPathOf } from "./notify/desktop.ts";
+import { deviceSignals, phonePairRedirect } from "./phone/device.ts";
 import { applyPhoneHead, isPhonePath } from "./phone/routes.ts";
 import { Root } from "./Root.tsx";
 import { navigate } from "./router.ts";
 import "./styles.css";
+
+// The shared pairing link (`/pair#code=…`, FB-19) opened on a phone goes to the phone app's
+// pairing page with its code, so the phone pairs as `phone` and lands in `/m/`.
+const phonePair = phonePairRedirect(window.location, deviceSignals());
+if (phonePair) window.history.replaceState(null, "", phonePair);
 
 // A deep link (`/m/s/…`) gets the root shell: point it at the phone manifest and title.
 if (isPhonePath(window.location.pathname)) applyPhoneHead(document);

@@ -42,11 +42,13 @@ describe("pair buttons", () => {
       <PairButtons remoteOrigin={null} onPair={() => {}} disabled={false} />,
     );
     expect(without).toContain("Pair a device");
-    expect(without).not.toContain("Pair a phone or another computer");
+    expect(without).not.toContain("Pair another device");
     const withRemote = renderToStaticMarkup(
       <PairButtons remoteOrigin="https://desk.ts.net" onPair={() => {}} disabled={false} />,
     );
     expect(withRemote).toContain("Pair a device");
-    expect(withRemote).toContain("Pair a phone or another computer");
+    expect(withRemote).toContain("Pair another device");
+    expect(withRemote).not.toContain("Phone");
+    expect(withRemote).not.toContain("Computer");
   });
 });
