@@ -46,8 +46,14 @@ export interface RosterSink {
 }
 
 export function applyAndCommit(sink: RosterSink, signal: Signal): Change[] {
+  const changes = sink.roster.apply(signal);
+  commitApplied(sink, signal, changes);
+  return changes;
+}
+
+/** Commits changes the roster already produced for `signal` (its own `apply`, or a narrow method). */
+export function commitApplied(sink: RosterSink, signal: Signal, changes: Change[]): void {
   const { roster, metrics } = sink;
-  const changes = roster.apply(signal);
   commitChanges(sink, signal, changes, () => {
     if (
       metrics &&
@@ -85,7 +91,6 @@ export function applyAndCommit(sink: RosterSink, signal: Signal): Change[] {
       });
     }
   });
-  return changes;
 }
 
 /** The census, the `lastHookAt` heartbeat and the poll request that follow the events. */

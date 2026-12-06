@@ -125,6 +125,7 @@ export function registerSteerCommands(
         sessionId: body.sessionId,
         text: body.text,
         permissionMode: body.permissionMode,
+        takeOver: body.takeOver,
       });
       if (!outcome.ok) {
         return rejected(

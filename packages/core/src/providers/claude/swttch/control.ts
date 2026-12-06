@@ -8,7 +8,9 @@
  * `capabilities` listed. The token and the text are never logged here (AD-18).
  *
  * A 2xx answer means the route took the message, not that a turn ran: the route's `activity`
- * lags (spike d), so the hub never asks it; state keeps following hooks and the poll.
+ * lags (spike d), so state keeps following hooks and the poll. FB-7 part 2 ("Continue in hub")
+ * asks `activity` once, right before `release {interrupt: false}`, and only on the pinned 0.39
+ * series; `release` has its own 30 s timeout (Swttch answers it after its turn boundary).
  */
 import type { FetchFn } from "./capabilities.ts";
 
@@ -17,6 +19,10 @@ export const CONTROL_TIMEOUT_MS = 5000;
 export type ControlRequest =
   | { action: "send_message"; text: string; messageUuid: string }
   | { action: "interrupt" }
+  // FB-7 part 2 ("Continue in hub"): `activity` reads the route's own idle/running/awaiting and
+  // `release` asks the holder to end its CLI at a turn boundary. The hub never sets `interrupt`.
+  | { action: "activity" }
+  | { action: "release"; interrupt: false }
   // E03 story 4 (AD-56): answers one held tool prompt. Allow carries the tool's own input (a
   // question's with `answers`); deny the reason. Called only for a paired device's answer.
   | {
@@ -35,7 +41,10 @@ export type ControlAction = ControlRequest["action"];
  */
 export type ControlFailure = "busy" | "not_holding" | "status" | "refused" | "timeout";
 
-export type ControlResult = { ok: true } | { ok: false; kind: ControlFailure; status?: number };
+/** `activity` is set for the `activity` action only: the route's reply, `null` if unreadable. */
+export type ControlResult =
+  | { ok: true; activity?: string | null }
+  | { ok: false; kind: ControlFailure; status?: number };
 
 export interface ControlTarget {
   port: number;
@@ -71,6 +80,10 @@ export function controlBody(sessionId: string, request: ControlRequest): string 
           },
     );
   }
+  if (request.action === "release") {
+    return JSON.stringify({ sessionId, action: "release", interrupt: false });
+  }
+  if (request.action === "activity") return JSON.stringify({ sessionId, action: "activity" });
   return JSON.stringify({ sessionId, action: "interrupt" });
 }
 
@@ -83,6 +96,16 @@ export function backendVersionOf(argv1: string | undefined): string | null {
   const match =
     argv1 === undefined ? null : /claude-code-gui\/(\d+\.\d+\.\d+)\/backend\//.exec(argv1);
   return match?.[1] ?? null;
+}
+
+/** The `activity` field of an `activity` reply (a string), else null. Nothing else is kept. */
+function activityOf(text: string): string | null {
+  try {
+    const value = (JSON.parse(text) as { activity?: unknown } | null)?.activity;
+    return typeof value === "string" ? value : null;
+  } catch {
+    return null;
+  }
 }
 
 function isTimeout(error: unknown): boolean {
@@ -110,15 +133,18 @@ export async function callControl(
   } catch (error) {
     return { ok: false, kind: isTimeout(error) ? "timeout" : "refused" };
   }
-  // The reply body says nothing the status does not (`{"ok":true}`); it is read only to free
-  // the connection, and a failure reading it does not change the outcome.
+  // The reply body says nothing the status does not (`{"ok":true}`) except for `activity`; it is
+  // read to free the connection, and a failure reading it does not change the outcome.
+  let text = "";
   try {
-    await response.text();
+    text = await response.text();
   } catch {
     // ignored
   }
   const { status } = response;
-  if (status >= 200 && status <= 299) return { ok: true };
+  if (status >= 200 && status <= 299) {
+    return request.action === "activity" ? { ok: true, activity: activityOf(text) } : { ok: true };
+  }
   if (status === 409) return { ok: false, kind: "busy", status };
   if (status === 404) return { ok: false, kind: "not_holding", status };
   return { ok: false, kind: "status", status };

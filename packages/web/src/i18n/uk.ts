@@ -250,6 +250,22 @@ export const messages = {
   "errors.continue.host_limit_reached": "Уже працює забагато агентів хаба; спершу зупиніть одного",
   "errors.continue.launch_failed": "Не вдалося продовжити сесію",
   "errors.continue.bad_request": "Ядро відхилило цей запит",
+  "errors.takeOver.turn_running": "У PhpStorm зараз іде хід; дочекайтеся його кінця",
+  "errors.takeOver.take_over_in_progress": "Передача цієї сесії вже триває",
+  "errors.takeOver.release_not_offered":
+    "Плагін IDE не пропонує передачі цієї сесії (потрібен Swttch 0.39.x з дією release)",
+  "errors.takeOver.release": "Плагін IDE не передав сесію; вона залишилась у PhpStorm",
+  "errors.takeOver.exit": "Процес плагіна не завершився вчасно; сесія залишилась у PhpStorm",
+  "takeOver.action": "Продовжити в хабі",
+  "takeOver.actionLabel": (p: { name: string }) => `Продовжити в хабі: ${p.name}`,
+  "takeOver.form": "Передати сесію з PhpStorm у хаб",
+  "takeOver.explain":
+    "PhpStorm віддасть цю сесію хабу, і далі її тримає хаб. Перший хід піде з вашого повідомлення.",
+  "takeOver.messageLabel": "Перше повідомлення в хабі",
+  "takeOver.placeholder": "Що агент має зробити далі…",
+  "takeOver.confirm": "Передати й продовжити",
+  "takeOver.cancel": "Скасувати",
+  "takeOver.progress": "Передаю сесію з PhpStorm…",
 
   "errors.launch.project_not_found": "Хаб більше не знає цього проєкту",
   "errors.launch.host_limit_reached": "Уже працює забагато агентів хаба; спершу зупиніть одного",

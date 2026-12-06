@@ -71,7 +71,12 @@ export interface ContinueRequest {
   /** The continued session's first message: exactly what the user typed. */
   text: string;
   permissionMode?: PermissionMode;
+  /** FB-7 part 2: release an idle PhpStorm-held session first ("Continue in hub"). */
+  takeOver?: boolean;
 }
+
+/** A take-over waits for the plugin's release (30 s), its exit (15 s) and the launch (30 s). */
+export const TAKE_OVER_TIMEOUT_MS = 90_000;
 
 /**
  * `sessions.continue`: an asleep or ended session continues in a new hub host with `text` as
@@ -87,7 +92,7 @@ export async function continueSession(
     {
       token,
       schema: SessionsContinueAccepted,
-      timeoutMs: LAUNCH_TIMEOUT_MS,
+      timeoutMs: request.takeOver === true ? TAKE_OVER_TIMEOUT_MS : LAUNCH_TIMEOUT_MS,
     },
   );
   return result;

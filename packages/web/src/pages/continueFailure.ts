@@ -39,3 +39,30 @@ export function continueFailureText(error: unknown): string {
   if (error instanceof NetworkError) return t("errors.networkDown");
   return t("errors.generic");
 }
+
+const TAKE_OVER_CODES = new Set(["channel_busy", "unsupported", "channel_failed"]);
+
+/**
+ * What a failed "Continue in hub" take-over means to the user (FB-7 part 2): the core's
+ * `channel_busy`, `unsupported` and `channel_failed` with their `reason` or `stage`, each with
+ * the code shown; every other failure reads as a failed continue.
+ */
+export function takeOverFailureText(error: unknown): string {
+  if (error instanceof ApiError && TAKE_OVER_CODES.has(error.code)) {
+    const detail = error.details?.reason ?? error.details?.stage;
+    const known: Record<string, PlainKey> = {
+      turn_running: "errors.takeOver.turn_running",
+      take_over_in_progress: "errors.takeOver.take_over_in_progress",
+      release_not_offered: "errors.takeOver.release_not_offered",
+      release: "errors.takeOver.release",
+      exit: "errors.takeOver.exit",
+    };
+    const stage = error.details?.stage;
+    // `channel_failed` with a stage names the stage, even when it also carries a reason.
+    const key = typeof stage === "string" ? stage : detail;
+    const text = typeof key === "string" && Object.hasOwn(known, key) ? known[key] : undefined;
+    const code = typeof detail === "string" ? `${error.code}: ${detail}` : error.code;
+    return t("errors.withCode", { text: t(text ?? "errors.coreRefused"), code });
+  }
+  return continueFailureText(error);
+}

@@ -403,8 +403,30 @@ export class ClaudeSessions {
       record.pid !== null ? route.pid === record.pid : route.sessionId === record.sessionId,
     );
     return found
-      ? { state: found.state, actions: found.actions, version: found.version ?? null }
+      ? {
+          state: found.state,
+          actions: found.actions,
+          version: found.version ?? null,
+          pinned: found.pinned === true,
+        }
       : undefined;
+  }
+
+  /**
+   * FB-7 part 2 (take-over fallback): ends a plugin-held session whose CLI process `pid` is
+   * dead, through the same path as a poll or probe finding it gone (X1/X2). Nothing happens
+   * unless the session is live, plugin-held, its PID is that one (or unknown) and the process
+   * is not alive: the hub never ends a session that still has a process.
+   */
+  endDeadPlugin(sessionId: string, pid: number, now: number): Change[] {
+    const entry = this.own.get(sessionId);
+    if (!entry?.record.live || entry.record.holder !== "plugin") return [];
+    if (entry.record.pid !== null && entry.record.pid !== pid) return [];
+    if (this.options.isAlive(pid)) return [];
+    const touched: TouchedSessions = new Map();
+    this.own.touch(entry, touched, now);
+    this.gone(entry, now);
+    return this.own.finish(touched, now);
   }
 
   /** The last Swttch registry signal lists the session's id (continue guard, AD-42). */

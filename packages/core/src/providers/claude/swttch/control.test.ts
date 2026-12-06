@@ -67,6 +67,37 @@ describe("swttch control route", () => {
     );
   });
 
+  it("builds the activity and release bodies byte for byte; release never interrupts (FB-7)", () => {
+    expect(controlBody(S1, { action: "activity" })).toBe(
+      `{"sessionId":"${S1}","action":"activity"}`,
+    );
+    expect(controlBody(S1, { action: "release", interrupt: false })).toBe(
+      `{"sessionId":"${S1}","action":"release","interrupt":false}`,
+    );
+  });
+
+  it("activity returns the reply's activity; release and others return nothing but ok", async () => {
+    const reply = (body: string) => async () => new Response(body, { status: 200 });
+    expect(
+      await callControl(reply(fixture("activity.json")), target, { action: "activity" }),
+    ).toEqual({ ok: true, activity: "idle" });
+    expect(
+      await callControl(reply(JSON.stringify({ ok: true, activity: "running" })), target, {
+        action: "activity",
+      }),
+    ).toEqual({ ok: true, activity: "running" });
+    expect(await callControl(reply("not json"), target, { action: "activity" })).toEqual({
+      ok: true,
+      activity: null,
+    });
+    expect(
+      await callControl(reply(fixture("activity.json")), target, {
+        action: "release",
+        interrupt: false,
+      }),
+    ).toEqual({ ok: true });
+  });
+
   it("reads the backend version from the entry's path and pins 0.39.x", () => {
     const path = (v: string) =>
       `/Users/u/Library/x/plugins/claude-code-gui/${v}/backend/backend.mjs`;

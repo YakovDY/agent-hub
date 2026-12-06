@@ -255,6 +255,7 @@ describe("roster: session host rows", () => {
         interrupt: false,
         continue: false,
         stop: false,
+        takeOver: false,
         reason: "host_unreachable",
       },
     });
@@ -492,7 +493,14 @@ describe("roster: session host rows", () => {
         title: "Launch",
         pid: CLAUDE_PID,
         tool: null,
-        steer: { message: true, interrupt: false, continue: false, stop: true, reason: null },
+        steer: {
+          message: true,
+          interrupt: false,
+          continue: false,
+          stop: true,
+          takeOver: false,
+          reason: null,
+        },
         openTools: 0,
       }),
     ]);

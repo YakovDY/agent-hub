@@ -145,6 +145,30 @@ describe("phone Attention and Sessions tabs", () => {
     ).toContain(t("phone.noSessions"));
   });
 
+  it("lists 'Продовжити в хабі' for a session only when its steer.takeOver is true (FB-7)", () => {
+    const steer = (takeOver: boolean) => ({
+      message: true,
+      interrupt: false,
+      continue: false,
+      stop: false,
+      takeOver,
+      reason: null,
+    });
+    const html = renderToStaticMarkup(
+      <PhoneSessionList
+        sessions={[
+          session("p1", "prj_1", { holder: "plugin", state: "idle", steer: steer(true) }),
+          session("p2", "prj_1", { holder: "plugin", state: "idle", steer: steer(false) }),
+        ]}
+        projects={PROJECTS}
+        now={NOW}
+      />,
+    );
+    expect(html.match(new RegExp(`>${t("takeOver.action")}</a>`, "g"))).toHaveLength(1);
+    expect(html).toContain('href="/m/s/p1?takeover=1"');
+    expect(html).not.toContain('href="/m/s/p2?takeover=1"');
+  });
+
   it("an untitled session shows the project name once (FB-5)", () => {
     const html = renderToStaticMarkup(
       <PhoneSessionList

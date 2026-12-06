@@ -30,6 +30,7 @@ import {
 import { Markdown } from "../components/Markdown.tsx";
 import { fallbackLabel, sessionLabel } from "../components/SessionRow.tsx";
 import { SessionWarning } from "../components/SessionWarning.tsx";
+import { TakeOverControl, useTakeOverRequest } from "../components/TakeOverControl.tsx";
 import { WatchdogLog } from "../components/WatchdogLog.tsx";
 import { formatTime } from "../i18n/format.ts";
 import { openLabel, type PlainKey, t } from "../i18n/uk.ts";
@@ -696,6 +697,7 @@ export function ConversationPanel({
     ? sessionLabel(rosterSession, projectName)
     : fallbackLabel(sessionId, projectName);
   const controls = panelControls(agentId, rosterSession, state);
+  const takeOverOpen = useTakeOverRequest(sessionPath(sessionId));
   // FB-16: the conversation closes with its session (also from one of its subagent traces).
   useCloseOnRemoval(sessionId, "/");
 
@@ -716,6 +718,15 @@ export function ConversationPanel({
         {title}
         {agentId !== null ? t("conversation.subagentHeading", { id: agentId.slice(0, 8) }) : ""}
       </h2>
+      {agentId === null && rosterSession && (
+        <TakeOverControl
+          session={rosterSession}
+          initialOpen={takeOverOpen}
+          onTakeOver={(text) =>
+            session.authed((token) => continueSession(token, { sessionId, text, takeOver: true }))
+          }
+        />
+      )}
       {agentId === null && (
         <div className="conversation-tabs" role="tablist" aria-label={t("conversation.viewsLabel")}>
           {(["conversation", "watchdog"] as const).map((name) => (
