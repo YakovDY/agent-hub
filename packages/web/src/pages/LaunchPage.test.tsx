@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { SessionRow, sessionGlyph } from "../components/SessionRow.tsx";
+import { t } from "../i18n/uk.ts";
 import { launchPath, parseLaunchPath } from "../router.ts";
 import { SteerControls, steerFailureText, steerReasonText } from "./ConversationPage.tsx";
 import { LaunchForm, launchFailureText, launchRequest } from "./LaunchPage.tsx";
@@ -72,11 +73,13 @@ describe("launch route and form", () => {
       <LaunchForm projectName="Shop" busy={false} error={null} onSubmit={() => {}} />,
     );
     expect(html).toContain("<textarea");
-    expect(html).toContain("Title (optional)");
-    expect(html).toContain("Model (optional)");
-    expect(html).toContain('<option value="" selected="">From your settings</option>');
+    expect(html).toContain(t("launch.title"));
+    expect(html).toContain(t("launch.model"));
+    expect(html).toContain(`<option value="" selected="">${t("launch.mode.settings")}</option>`);
     expect(html).not.toContain("bypassPermissions");
-    expect(html).toMatch(/<button type="submit" disabled="">Launch<\/button>/);
+    expect(html).toMatch(
+      new RegExp(`<button type="submit" disabled="">${t("launch.submit")}</button>`),
+    );
   });
 
   it("shows the failure with its code", () => {
@@ -90,14 +93,14 @@ describe("launch route and form", () => {
         onSubmit={() => {}}
       />,
     );
-    expect(html).toContain("The agent could not be started (launch_failed: timeout).");
+    expect(html).toContain("Не вдалося запустити агента (launch_failed: timeout).");
     expect(launchFailureText(new ApiError(502, "launch_failed", "x"))).toBe(
-      "The agent could not be started (launch_failed).",
+      "Не вдалося запустити агента (launch_failed).",
     );
     expect(launchFailureText(new ApiError(409, "host_limit_reached", "x"))).toContain(
       "(host_limit_reached).",
     );
-    expect(launchFailureText(new NetworkError("x"))).toBe("The core is not reachable.");
+    expect(launchFailureText(new NetworkError("x"))).toBe(t("errors.networkDown"));
   });
 
   it("leaves empty optional fields out of the request", () => {
@@ -128,8 +131,8 @@ describe("steer controls", () => {
   it("an idle hub session: composer and Stop enabled, Interrupt disabled", () => {
     const html = controls(session());
     expect(html).not.toMatch(/<textarea[^>]*disabled/);
-    expect(disabled(html, "Interrupt")).toBe(true);
-    expect(disabled(html, "Stop")).toBe(false);
+    expect(disabled(html, t("composer.interrupt"))).toBe(true);
+    expect(disabled(html, t("composer.stop"))).toBe(false);
     expect(html).not.toContain("steer-reason");
   });
 
@@ -140,15 +143,15 @@ describe("steer controls", () => {
         steer: { message: true, interrupt: true, continue: false, stop: true, reason: null },
       }),
     );
-    expect(disabled(html, "Interrupt")).toBe(false);
+    expect(disabled(html, t("composer.interrupt"))).toBe(false);
   });
 
   it.each([
-    ["terminal_session", "This session runs in a terminal"],
-    ["background_session", "This is a background session"],
-    ["not_live", "The session is not running"],
-    ["host_unreachable", "The hub cannot reach this session&#x27;s host"],
-    ["plugin_route_missing", "The IDE plugin does not offer messaging for this session"],
+    ["terminal_session", t("errors.steerReason.terminal_session")],
+    ["background_session", t("errors.steerReason.background_session")],
+    ["not_live", t("errors.steerReason.not_live")],
+    ["host_unreachable", t("errors.steerReason.host_unreachable")],
+    ["plugin_route_missing", t("errors.steerReason.plugin_route_missing")],
   ])("everything disabled shows steer.reason %s", (reason, text) => {
     const html = controls(
       session({
@@ -164,9 +167,9 @@ describe("steer controls", () => {
     );
     // Nothing can be sent: no composer, no Send, no controls that cannot act (story 2.5).
     expect(html).not.toContain("<textarea");
-    expect(html).not.toContain(">Send<");
-    expect(html).not.toContain(">Interrupt<");
-    expect(html).not.toContain(">Stop<");
+    expect(html).not.toContain(`>${t("composer.send")}<`);
+    expect(html).not.toContain(`>${t("composer.interrupt")}<`);
+    expect(html).not.toContain(`>${t("composer.stop")}<`);
     expect(html).toContain(text);
     expect(html).toContain(`(${reason})`);
   });
@@ -180,8 +183,8 @@ describe("steer controls", () => {
       }),
     );
     expect(html).toMatch(/<textarea(?![^>]*disabled)/);
-    expect(html).toContain(">Send<");
-    expect(disabled(html, "Interrupt")).toBe(true);
+    expect(html).toContain(`>${t("composer.send")}<`);
+    expect(disabled(html, t("composer.interrupt"))).toBe(true);
   });
 
   it("an interruptible plugin session without send_message keeps Interrupt and its reason", () => {
@@ -199,32 +202,32 @@ describe("steer controls", () => {
       }),
     );
     expect(html).not.toContain("<textarea");
-    expect(disabled(html, "Interrupt")).toBe(false);
-    expect(html).not.toContain(">Stop<");
+    expect(disabled(html, t("composer.interrupt"))).toBe(false);
+    expect(html).not.toContain(`>${t("composer.stop")}<`);
     expect(html).toContain("(plugin_route_missing)");
   });
 
   it("explains command failures with the core's code", () => {
     expect(steerFailureText(new ApiError(409, "session_not_working", "x"))).toBe(
-      "The session is not working (session_not_working).",
+      "Сесія не виконує завдання (session_not_working).",
     );
     expect(steerReasonText(null)).toBeNull();
     expect(steerReasonText("future_reason")).toBe(
-      "The hub cannot steer this session (future_reason).",
+      "Хаб не може керувати цією сесією (future_reason).",
     );
   });
 });
 
 describe("hub glyph", () => {
   it("shows ⌂ for holder host, else the origin's glyph", () => {
-    expect(sessionGlyph(session())).toEqual({ glyph: "⌂", label: "held by the hub" });
+    expect(sessionGlyph(session())).toEqual({ glyph: "⌂", label: t("session.heldByHub") });
     expect(sessionGlyph(session({ holder: "none", origin: "cli" })).glyph).toBe("›_");
     const html = renderToStaticMarkup(
       <ul>
         <SessionRow session={session()} color="#123456" now={Date.parse(T)} />
       </ul>,
     );
-    expect(html).toContain('aria-label="held by the hub"');
+    expect(html).toContain(`aria-label="${t("session.heldByHub")}"`);
     expect(html).toContain("⌂");
   });
 });

@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { answerAttention } from "../api/attention.ts";
 import { AttentionCard } from "../components/AttentionCard.tsx";
+import { t } from "../i18n/uk.ts";
 import { desktopDeviceName, PairPage, submitPairing } from "../pages/PairPage.tsx";
 import { sessionPath } from "../router.ts";
 import { PhoneTabs } from "./PhoneApp.tsx";
@@ -121,8 +122,8 @@ describe("phone Attention and Sessions tabs", () => {
     expect(html.indexOf("att_new")).toBeLessThan(html.indexOf("att_old"));
     expect(html).toContain("#3E63DD");
     expect(html).toContain("#E5484D");
-    expect(html).toContain("Question");
-    expect(html).toContain("Permission");
+    expect(html).toContain(t("attention.kind.question"));
+    expect(html).toContain(t("attention.kind.permission"));
     expect(html).toContain('href="/m/s/s1"');
     expect(html).not.toMatch(/split|shell-wide/);
   });
@@ -134,14 +135,14 @@ describe("phone Attention and Sessions tabs", () => {
     for (const id of ["s1", "s2", "s3"]) expect(html).toContain(`data-session-id="${id}"`);
     expect(html).toContain("state-waiting");
     expect(html).toContain("state-working");
-    expect(html).toContain("question");
-    expect(html).toContain("1 waiting for your answer");
+    expect(html).toContain(t("waitingFor.question"));
+    expect(html).toContain(t("session.waitingForAnswer", { n: 1 }));
     expect(html).toContain("--project-color:#E5484D");
     expect(html).toContain('href="/m/s/s3"');
     expect(html).not.toMatch(/split|shell-wide/);
     expect(
       renderToStaticMarkup(<PhoneSessionList sessions={[]} projects={[]} now={NOW} />),
-    ).toContain("No sessions yet.");
+    ).toContain(t("phone.noSessions"));
   });
 
   it("an untitled session shows the project name once (FB-5)", () => {
@@ -167,7 +168,7 @@ describe("phone Attention and Sessions tabs", () => {
       />,
     );
     expect(list).toContain("inactive-projects");
-    expect(list).toMatch(/Inactive projects \(\d+ waiting\)/);
+    expect(list).toContain(t("phone.inactiveWaiting", { n: 1 }));
     expect(list).toContain("data-card");
     const sessions = renderToStaticMarkup(
       <PhoneSessionList sessions={SESSIONS} projects={projects} now={NOW} />,
@@ -181,8 +182,8 @@ describe("phone Attention and Sessions tabs", () => {
 
   it("marks the current tab and counts the open requests", () => {
     const html = renderToStaticMarkup(<PhoneTabs current="sessions" attentionCount={2} />);
-    expect(html).toContain("Attention (2)");
-    expect(html).toMatch(/aria-current="page"[^>]*>Sessions/);
+    expect(html).toContain(`${t("phone.tab.attention")} (2)`);
+    expect(html).toMatch(new RegExp(`aria-current="page"[^>]*>${t("phone.tab.sessions")}`));
   });
 });
 
@@ -221,7 +222,7 @@ describe("the live request on the phone", () => {
         onAnswer={() => {}}
       />,
     );
-    expect(html).toMatch(/<button[^>]*disabled[^>]*>\s*Allow/);
+    expect(html).toMatch(new RegExp(`<button[^>]*disabled[^>]*>\\s*${t("attention.allow")}`));
   });
 });
 
@@ -304,12 +305,14 @@ describe("phone pairing", () => {
   });
 
   it("names a desktop browser after its platform", () => {
-    expect(desktopDeviceName({ userAgentData: { platform: "Windows" } })).toBe("Windows browser");
-    expect(desktopDeviceName({ platform: "Win32" })).toBe("Windows browser");
-    expect(desktopDeviceName({ userAgentData: { platform: "macOS" } })).toBe("Mac browser");
-    expect(desktopDeviceName({ platform: "MacIntel" })).toBe("Mac browser");
-    expect(desktopDeviceName({ platform: "Linux x86_64" })).toBe("Linux browser");
-    expect(desktopDeviceName({})).toBe("Browser");
+    expect(desktopDeviceName({ userAgentData: { platform: "Windows" } })).toBe(
+      t("pair.device.windows"),
+    );
+    expect(desktopDeviceName({ platform: "Win32" })).toBe(t("pair.device.windows"));
+    expect(desktopDeviceName({ userAgentData: { platform: "macOS" } })).toBe(t("pair.device.mac"));
+    expect(desktopDeviceName({ platform: "MacIntel" })).toBe(t("pair.device.mac"));
+    expect(desktopDeviceName({ platform: "Linux x86_64" })).toBe(t("pair.device.linux"));
+    expect(desktopDeviceName({})).toBe(t("pair.device.other"));
   });
 });
 

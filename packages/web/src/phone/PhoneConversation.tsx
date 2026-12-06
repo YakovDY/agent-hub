@@ -5,6 +5,7 @@ import { useRoster } from "../app-state.ts";
 import { session as authSession } from "../auth/session.ts";
 import { fallbackLabel, sessionLabel } from "../components/SessionRow.tsx";
 import { SessionWarning } from "../components/SessionWarning.tsx";
+import { t } from "../i18n/uk.ts";
 import {
   ConversationView,
   PinnedRequests,
@@ -42,7 +43,7 @@ export function InterruptButton({
   return (
     <>
       <button type="button" disabled={!steer.interrupt || busy} onClick={() => void press()}>
-        Interrupt
+        {t("composer.interrupt")}
       </button>
       {error && (
         <p className="error small" role="alert">
@@ -58,9 +59,9 @@ export function DesktopLink({ sessionId }: { sessionId: string }) {
   return (
     <p className="muted small">
       <a className="phone-link" href={sessionPath(sessionId)}>
-        Open in the desktop layout
-      </a>{" "}
-      for files and history.
+        {t("phone.desktopLink")}
+      </a>
+      {t("phone.desktopLinkAfter")}
     </p>
   );
 }
@@ -80,10 +81,10 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
   useCloseOnRemoval(sessionId, "/m/sessions");
   const interrupt = () => authSession.authed((token) => interruptSession(token, sessionId));
   return (
-    <section className="conversation-panel" aria-label="Conversation">
+    <section className="conversation-panel" aria-label={t("conversation.panelLabel")}>
       <header className="phone-conversation-head">
         <a className="phone-link" href="/m/sessions" onClick={linkTo("/m/sessions")}>
-          ← Sessions
+          {t("phone.sessionsBack")}
         </a>
         <h2>{title}</h2>
         {rosterSession && <InterruptButton steer={rosterSession.steer} onInterrupt={interrupt} />}

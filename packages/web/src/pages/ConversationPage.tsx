@@ -31,6 +31,8 @@ import { Markdown } from "../components/Markdown.tsx";
 import { fallbackLabel, sessionLabel } from "../components/SessionRow.tsx";
 import { SessionWarning } from "../components/SessionWarning.tsx";
 import { WatchdogLog } from "../components/WatchdogLog.tsx";
+import { formatTime } from "../i18n/format.ts";
+import { openLabel, type PlainKey, t } from "../i18n/uk.ts";
 import { linkTo, sessionFilePath, sessionPath, subagentPath } from "../router.ts";
 import { type ConversationState, ConversationStore } from "../state/conversation.ts";
 import { groupItems } from "../state/conversation-groups.ts";
@@ -42,34 +44,48 @@ import { continueFailureText } from "./continueFailure.ts";
 export function conversationFailureText(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.code === "session_not_found") {
-      return "The hub does not know this session, or it is outside every registered project (session_not_found).";
+      return t("errors.withCode", {
+        text: t("errors.conversation.session_not_found"),
+        code: error.code,
+      });
     }
     if (error.code === "subagent_not_found") {
-      return "This session has no such subagent trace (subagent_not_found).";
+      return t("errors.withCode", {
+        text: t("errors.conversation.subagent_not_found"),
+        code: error.code,
+      });
     }
     if (error.code === "transcript_unavailable") {
-      return "The session's transcript could not be read; it may have been deleted (transcript_unavailable).";
+      return t("errors.withCode", {
+        text: t("errors.conversation.transcript_unavailable"),
+        code: error.code,
+      });
     }
-    return `The core refused this (${error.code}).`;
+    return t("errors.withCode", { text: t("errors.coreRefused"), code: error.code });
   }
-  if (error instanceof NetworkError) return "The core is not reachable.";
-  return "Something went wrong.";
+  if (error instanceof NetworkError) return t("errors.networkDown");
+  return t("errors.generic");
 }
 
 function time(at: string | null) {
   if (at === null) return null;
   return (
     <time dateTime={at} className="item-time">
-      {new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}
+      {formatTime(at)}
     </time>
   );
 }
 
-const USER_LABEL: Record<string, string> = {
-  hub: "You (hub)",
-  elsewhere: "You",
-  agent: "Agent",
-};
+const USER_LABEL = {
+  hub: "conversation.user.hub",
+  elsewhere: "conversation.user.elsewhere",
+  agent: "conversation.user.agent",
+} as const satisfies Record<string, PlainKey>;
+
+function userLabel(origin: string | undefined): string {
+  const key = origin !== undefined && Object.hasOwn(USER_LABEL, origin) ? origin : "elsewhere";
+  return t(USER_LABEL[key as keyof typeof USER_LABEL]);
+}
 
 /** One item as the core sent it; agent content renders as text or safe Markdown only. */
 export function ConversationItemView({
@@ -82,7 +98,7 @@ export function ConversationItemView({
   /** `isError` of the held `tool_result` items by `toolUseId` (a link's later status). */
   results?: ReadonlyMap<string, boolean>;
 }) {
-  const cut = item.cut ? <span className="tag">cut</span> : null;
+  const cut = item.cut ? <span className="tag">{t("conversation.cut")}</span> : null;
   switch (item.kind) {
     case "user_text": {
       const tag = injectedTag(item.text ?? "");
@@ -90,7 +106,9 @@ export function ConversationItemView({
         // A command echo or the compaction summary: an action, shown as inert text.
         return (
           <details className="item item-collapsed">
-            <summary>{tag !== null ? `Command · ${tag}` : "Compaction summary"}</summary>
+            <summary>
+              {tag !== null ? t("conversation.command", { tag }) : t("conversation.compaction")}
+            </summary>
             <pre>{item.text}</pre>
           </details>
         );
@@ -98,7 +116,7 @@ export function ConversationItemView({
       return (
         <div className="item item-user">
           <div className="item-head">
-            <strong>{USER_LABEL[item.origin ?? "elsewhere"] ?? "You"}</strong> {time(item.at)} {cut}
+            <strong>{userLabel(item.origin ?? undefined)}</strong> {time(item.at)} {cut}
           </div>
           <Markdown text={item.text ?? ""} />
         </div>
@@ -108,7 +126,7 @@ export function ConversationItemView({
       return (
         <div className="item item-assistant">
           <div className="item-head">
-            <strong>Claude</strong> {time(item.at)} {cut}
+            <strong>{t("conversation.assistant")}</strong> {time(item.at)} {cut}
           </div>
           <Markdown text={item.text ?? ""} />
         </div>
@@ -117,17 +135,20 @@ export function ConversationItemView({
       return (
         <details className="item item-collapsed">
           <summary>
-            Thinking{item.thinking?.redacted ? " (redacted)" : ""}
-            {item.thinking && item.thinking.chars > 0 ? ` · ${item.thinking.chars} chars` : ""}
+            {t("conversation.thinking")}
+            {item.thinking?.redacted ? t("conversation.thinkingRedacted") : ""}
+            {item.thinking && item.thinking.chars > 0
+              ? t("conversation.thinkingChars", { n: item.thinking.chars })
+              : ""}
           </summary>
-          <p className="muted small">The hub does not show thinking text.</p>
+          <p className="muted small">{t("conversation.thinkingHidden")}</p>
         </details>
       );
     case "tool_call":
       return (
         <details className="item item-collapsed">
           <summary>
-            Tool · {item.tool?.name ?? "?"} {cut}
+            {t("conversation.tool")} · {item.tool?.name ?? "?"} {cut}
           </summary>
           <pre>{item.tool?.inputPreview ?? ""}</pre>
           {item.tool?.filePaths && item.tool.filePaths.length > 0 && (
@@ -151,14 +172,15 @@ export function ConversationItemView({
       return (
         <details className="item item-collapsed">
           <summary>
-            Result{item.result?.isError ? " · error" : ""} {cut}
+            {t("conversation.result")}
+            {item.result?.isError ? t("conversation.resultError") : ""} {cut}
           </summary>
           <pre>{item.result?.summary ?? ""}</pre>
         </details>
       );
     case "subagent_link": {
       const sub = item.subagent;
-      const label = sub?.description ?? sub?.agentType ?? "Subagent";
+      const label = sub?.description ?? sub?.agentType ?? t("conversation.subagent");
       // A link streamed while running is never re-sent: a later result held here ends it.
       const resultError = sub ? results?.get(sub.toolUseId) : undefined;
       const status =
@@ -169,18 +191,20 @@ export function ConversationItemView({
           : (sub?.status ?? "running");
       return (
         <div className="item item-subagent">
-          <span className={`state-chip subagent-${status}`}>{status}</span>{" "}
+          <span className={`state-chip subagent-${status}`}>
+            {openLabel("subagentLink", status)}
+          </span>{" "}
           {sub?.agentId ? (
             <a
               href={subagentPath(sessionId, sub.agentId)}
               onClick={linkTo(subagentPath(sessionId, sub.agentId))}
             >
-              Subagent · {label}
+              {t("conversation.subagentLabel", { label })}
             </a>
           ) : (
             <span>
-              Subagent · {label}{" "}
-              {status === "running" ? "(trace not available yet)" : "(reload to open its trace)"}
+              {t("conversation.subagentLabel", { label })}{" "}
+              {status === "running" ? t("conversation.traceNotYet") : t("conversation.traceReload")}
             </span>
           )}
           {sub?.agentType ? <span className="muted small"> · {sub.agentType}</span> : null}
@@ -190,14 +214,16 @@ export function ConversationItemView({
     case "system_notice":
       return (
         <div className="item item-notice muted small">
-          [{item.notice?.subtype ?? "notice"}]{item.text ? ` ${item.text}` : ""}
+          [{item.notice?.subtype ?? t("conversation.notice")}]{item.text ? ` ${item.text}` : ""}
         </div>
       );
     default:
       return (
         <div className="item item-notice muted small">
-          Unrecognized item ({item.raw?.type ?? "?"}
-          {item.raw?.subtype ? ` / ${item.raw.subtype}` : ""})
+          {t("conversation.unrecognized", {
+            type: item.raw?.type ?? "?",
+            sub: item.raw?.subtype ? item.raw.subtype : null,
+          })}
         </div>
       );
   }
@@ -220,15 +246,17 @@ export function ConversationStatus({
   const Tag = inline ? "span" : "p";
   return (
     <Tag className="muted small conversation-status">
-      {state.live ? "live" : "not live"}
-      {state.stream.status === "active" ? " · following" : ""}
+      {state.live ? t("conversation.live") : t("conversation.notLive")}
+      {state.stream.status === "active" ? t("conversation.following") : ""}
       {state.stream.status === "refused"
-        ? ` · live updates refused (${state.stream.reason ?? "unknown"})`
+        ? t("conversation.streamRefused", {
+            reason: state.stream.reason ?? t("conversation.unknownReason"),
+          })
         : ""}
-      {state.truncated ? " · some items were cut" : ""}
+      {state.truncated ? t("conversation.truncated") : ""}
       {" · "}
       <button type="button" className="link-button" onClick={onReload}>
-        Reload
+        {t("conversation.reload")}
       </button>
     </Tag>
   );
@@ -258,7 +286,7 @@ export function ConversationItems({
     <>
       {hasEarlier && (
         <button type="button" disabled={loadingEarlier} onClick={onLoadEarlier}>
-          {loadingEarlier ? "Loading…" : "Load earlier"}
+          {loadingEarlier ? t("common.loading") : t("conversation.loadEarlier")}
         </button>
       )}
       <ol className="conversation">
@@ -279,7 +307,7 @@ export function ConversationItems({
               data-kind="actions"
             >
               <details className="item item-actions">
-                <summary>Actions ({group.items.length})</summary>
+                <summary>{t("conversation.actions", { n: group.items.length })}</summary>
                 <ol>
                   {group.items.map((item) => (
                     <li key={item.itemId} data-item-id={item.itemId} data-kind={item.kind}>
@@ -296,37 +324,41 @@ export function ConversationItems({
   );
 }
 
-const STEER_REASON_TEXT: Record<string, string> = {
-  not_live: "The session is not running",
-  terminal_session: "This session runs in a terminal; the hub cannot type into it",
-  background_session: "This is a background session; the hub cannot type into it",
-  plugin_route_missing: "The IDE plugin does not offer messaging for this session",
-  plugin_route_failing: "The IDE plugin's control route does not answer",
-  host_unreachable: "The hub cannot reach this session's host",
+const STEER_REASON_TEXT: Record<string, PlainKey> = {
+  not_live: "errors.steerReason.not_live",
+  terminal_session: "errors.steerReason.terminal_session",
+  background_session: "errors.steerReason.background_session",
+  plugin_route_missing: "errors.steerReason.plugin_route_missing",
+  plugin_route_failing: "errors.steerReason.plugin_route_failing",
+  host_unreachable: "errors.steerReason.host_unreachable",
 };
 
 /** Why the controls are disabled, with the core's reason code. */
 export function steerReasonText(reason: string | null): string | null {
   if (reason === null) return null;
-  return `${STEER_REASON_TEXT[reason] ?? "The hub cannot steer this session"} (${reason}).`;
+  const key = Object.hasOwn(STEER_REASON_TEXT, reason) ? STEER_REASON_TEXT[reason] : undefined;
+  return t("errors.withCode", { text: t(key ?? "errors.steer.cannot"), code: reason });
 }
 
-const STEER_CODE_TEXT: Record<string, string> = {
-  session_not_live: "The session is not running",
-  session_not_working: "The session is not working",
-  channel_busy: "The session is not accepting input right now",
-  channel_failed: "The session's channel did not answer",
-  unsupported: "The hub cannot steer this session",
-  not_hub_held: "No hub host holds this session",
+const STEER_CODE_TEXT: Record<string, PlainKey> = {
+  session_not_live: "errors.steer.session_not_live",
+  session_not_working: "errors.steer.session_not_working",
+  channel_busy: "errors.steer.channel_busy",
+  channel_failed: "errors.steer.channel_failed",
+  unsupported: "errors.steer.cannot",
+  not_hub_held: "errors.steer.not_hub_held",
 };
 
 /** What a failed steer command means to the user; the core's code is always shown. */
 export function steerFailureText(error: unknown): string {
   if (error instanceof ApiError) {
-    return `${STEER_CODE_TEXT[error.code] ?? "The core refused this"} (${error.code}).`;
+    const key = Object.hasOwn(STEER_CODE_TEXT, error.code)
+      ? STEER_CODE_TEXT[error.code]
+      : undefined;
+    return t("errors.withCode", { text: t(key ?? "errors.coreRefused"), code: error.code });
   }
-  if (error instanceof NetworkError) return "The core is not reachable.";
-  return "Something went wrong.";
+  if (error instanceof NetworkError) return t("errors.networkDown");
+  return t("errors.generic");
 }
 
 /** `steer` of a session the conversation page shows but the roster does not (from history). */
@@ -446,14 +478,14 @@ export function SteerControls({
     <form
       className="composer"
       onSubmit={submit}
-      aria-label={continuing ? "Continue the session" : "Message the agent"}
+      aria-label={continuing ? t("composer.continueForm") : t("composer.messageForm")}
     >
       {writable && (
         <textarea
           rows={3}
           value={text}
           placeholder={
-            continuing ? "Continue this session in the hub with a message…" : "Message the agent…"
+            continuing ? t("composer.continuePlaceholder") : t("composer.messagePlaceholder")
           }
           onChange={(e) => setText(e.target.value)}
         />
@@ -461,17 +493,17 @@ export function SteerControls({
       <div className="composer-actions">
         {writable && (
           <button type="submit" disabled={busy || text.trim().length === 0}>
-            {continuing ? "Continue" : "Send"}
+            {continuing ? t("composer.continue") : t("composer.send")}
           </button>
         )}
         {showInterrupt && (steer.interrupt || writable) && (
           <button
             type="button"
             disabled={!steer.interrupt || busy}
-            title={steer.interrupt ? undefined : (reason ?? "The session is not working.")}
+            title={steer.interrupt ? undefined : (reason ?? t("composer.notWorking"))}
             onClick={() => void run(onInterrupt)}
           >
-            Interrupt
+            {t("composer.interrupt")}
           </button>
         )}
         {(steer.stop || writable) && (
@@ -481,7 +513,7 @@ export function SteerControls({
             title={steer.stop ? undefined : (reason ?? undefined)}
             onClick={() => void run(onStop)}
           >
-            Stop
+            {t("composer.stop")}
           </button>
         )}
       </div>
@@ -513,7 +545,7 @@ export function PinnedRequests({
   const mine = attention.filter((a) => a.sessionId === sessionId && a.state === "open");
   if (mine.length === 0) return null;
   return (
-    <section className="pinned-requests" aria-label="Waiting for your answer">
+    <section className="pinned-requests" aria-label={t("conversation.pinnedLabel")}>
       {mine.map((request) => (
         <div key={request.id} className="pinned-request" data-attention-id={request.id}>
           {renderRequest(request.id)}
@@ -621,9 +653,9 @@ export function ConversationView({
         />
       )}
       <ConversationScroll ref={scroll} items={state.items}>
-        {state.phase === "loading" && <p className="muted">Loading…</p>}
+        {state.phase === "loading" && <p className="muted">{t("common.loading")}</p>}
         {state.phase === "ready" && state.items.length === 0 && (
-          <p className="muted">Nothing in this conversation yet.</p>
+          <p className="muted">{t("conversation.empty")}</p>
         )}
         <ConversationItems
           items={state.items}
@@ -668,24 +700,24 @@ export function ConversationPanel({
   useCloseOnRemoval(sessionId, "/");
 
   return (
-    <section className="conversation-panel" aria-label="Conversation">
+    <section className="conversation-panel" aria-label={t("conversation.panelLabel")}>
       <p className="muted small">
         {agentId === null ? (
           <a href="/" onClick={linkTo("/")}>
-            ← Close
+            {t("conversation.close")}
           </a>
         ) : (
           <a href={sessionPath(sessionId)} onClick={linkTo(sessionPath(sessionId))}>
-            ← Back to the session
+            {t("conversation.backToSession")}
           </a>
         )}
       </p>
       <h2>
         {title}
-        {agentId !== null ? ` · subagent ${agentId.slice(0, 8)}` : ""}
+        {agentId !== null ? t("conversation.subagentHeading", { id: agentId.slice(0, 8) }) : ""}
       </h2>
       {agentId === null && (
-        <div className="conversation-tabs" role="tablist" aria-label="Session views">
+        <div className="conversation-tabs" role="tablist" aria-label={t("conversation.viewsLabel")}>
           {(["conversation", "watchdog"] as const).map((name) => (
             <button
               key={name}
@@ -695,7 +727,9 @@ export function ConversationPanel({
               className={tab === name ? "tab active" : "tab"}
               onClick={() => setTab(name)}
             >
-              {name === "conversation" ? "Conversation" : "Watchdog"}
+              {name === "conversation"
+                ? t("conversation.tabConversation")
+                : t("conversation.tabWatchdog")}
             </button>
           ))}
         </div>
@@ -715,7 +749,7 @@ export function ConversationPanel({
       )}
       {agentId === null && tab === "conversation" && (
         <details className="shared-files">
-          <summary>Shared files</summary>
+          <summary>{t("conversation.sharedFiles")}</summary>
           <ArtifactsPanel sessionId={sessionId} />
         </details>
       )}

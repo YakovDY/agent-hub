@@ -4,6 +4,7 @@ import { useRoster } from "../app-state.ts";
 import { kindLabel } from "../components/AttentionCard.tsx";
 import { AttentionRequest } from "../components/AttentionRequest.tsx";
 import { fallbackLabel, relativeSince, sessionLabel, useNow } from "../components/SessionRow.tsx";
+import { t } from "../i18n/uk.ts";
 import { attentionPath, linkTo } from "../router.ts";
 import { splitByProject } from "../state/inactive.ts";
 
@@ -26,7 +27,7 @@ export function AttentionList({
   const ordered = [...attention].sort(
     (a, b) => Date.parse(a.openedAt) - Date.parse(b.openedAt) || (a.id < b.id ? -1 : 1),
   );
-  if (ordered.length === 0) return <p className="muted">No agent is waiting for you.</p>;
+  if (ordered.length === 0) return <p className="muted">{t("attention.empty")}</p>;
   return (
     <ul className="attention-list">
       {ordered.map((item) => {
@@ -47,7 +48,7 @@ export function AttentionList({
             </a>
             <span className="small">
               {kindLabel(item.kind)} · {item.toolName}
-              {item.agentId !== null ? " · subagent" : ""} · waiting since{" "}
+              {item.agentId !== null ? t("attention.subagentMark") : ""} · {t("attention.waiting")}{" "}
               <time dateTime={item.openedAt}>{relativeSince(item.openedAt, now)}</time>
             </span>
           </li>
@@ -66,25 +67,25 @@ export function AttentionPage({ attentionId }: { attentionId: string | null }) {
     <section>
       <p className="muted small">
         <a href="/" onClick={linkTo("/")}>
-          Sessions
+          {t("attention.sessionsLink")}
         </a>
         {attentionId !== null && (
           <>
             {" "}
             ·{" "}
             <a href={attentionPath()} onClick={linkTo(attentionPath())}>
-              Attention ({active.length})
+              {t("attention.heading", { n: active.length })}
             </a>
           </>
         )}
       </p>
       {attentionId === null ? (
         <>
-          <h2>Attention ({active.length})</h2>
+          <h2>{t("attention.heading", { n: active.length })}</h2>
           <AttentionList attention={active} projects={projects} sessions={sessions} now={now} />
           {inactive.length > 0 && (
             <>
-              <h3>Inactive projects ({inactive.length})</h3>
+              <h3>{t("attention.inactive", { n: inactive.length })}</h3>
               <AttentionList
                 attention={inactive}
                 projects={projects}

@@ -6,8 +6,10 @@
 // notification when the request is answered. A tap opens the request through the hub (the page
 // signs in with the device key and fetches it over the tunnel).
 
-const ATTENTION_TITLE = "An agent needs attention";
-const TEST_TITLE = "Test alert from the hub";
+// These two titles mirror `sw.attentionTitle` and `sw.testTitle` of src/i18n/uk.ts; the service
+// worker cannot import it, and src/i18n/static-files.test.ts keeps the copies equal.
+const ATTENTION_TITLE = "Агенту потрібна увага";
+const TEST_TITLE = "Пробне сповіщення від хаба";
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 // Paths a click may open: a request in either layout, or a layout's start page.
 const OPENABLE = /^(?:\/attention\/[A-Za-z0-9_%-]+|\/m\/a\/[A-Za-z0-9_%-]+|\/|\/m\/)$/;

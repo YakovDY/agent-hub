@@ -4,6 +4,7 @@ import { listDevices, revokeDevice } from "../api/devices.ts";
 import { events, useSession } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { AlertsSwitch } from "../components/AlertsSwitch.tsx";
+import { t } from "../i18n/uk.ts";
 import { DevicesList } from "../pages/SettingsPage.tsx";
 import { useLink } from "./link-health.ts";
 
@@ -11,18 +12,18 @@ import { useLink } from "./link-health.ts";
 export function DesktopLinks() {
   return (
     <>
-      <h3>Desktop layout</h3>
+      <h3>{t("phone.desktopHeading")}</h3>
       <p>
         <a className="phone-link" href="/">
-          Open the desktop layout
-        </a>{" "}
-        for launch, history, artifacts and metrics.
+          {t("phone.openDesktop")}
+        </a>
+        {t("phone.openDesktopAfter")}
       </p>
       <p>
         <a className="phone-link" href="/settings">
-          Open desktop settings
-        </a>{" "}
-        for pairing and projects.
+          {t("phone.openDesktopSettings")}
+        </a>
+        {t("phone.openDesktopSettingsAfter")}
       </p>
     </>
   );
@@ -42,7 +43,7 @@ export function PhoneSettings() {
         setDevices(items);
         setError(null);
       })
-      .catch(() => setError("The devices could not be loaded."));
+      .catch(() => setError(t("phone.devicesFailed")));
   }, []);
 
   useEffect(() => {
@@ -59,8 +60,10 @@ export function PhoneSettings() {
   }, [reload]);
 
   async function revoke(device: Device) {
-    const self = device.current ? " This phone will need to pair again." : "";
-    if (!window.confirm(`Revoke "${device.name}"?${self}`)) return;
+    const confirmText = device.current
+      ? t("phone.revokeConfirm", { name: device.name })
+      : t("phone.revokeConfirmOther", { name: device.name });
+    if (!window.confirm(confirmText)) return;
     try {
       await session.authed((token) => revokeDevice(token, device.deviceId));
       if (device.current) {
@@ -69,24 +72,24 @@ export function PhoneSettings() {
       }
       reload();
     } catch {
-      setError("The device could not be revoked.");
+      setError(t("phone.revokeFailed"));
     }
   }
 
   return (
     <section>
-      <h2>Settings</h2>
+      <h2>{t("phone.settingsHeading")}</h2>
       <p>
-        This device:{" "}
-        <strong>{state.status === "ready" ? state.device.name : "not signed in"}</strong>
+        {t("phone.thisDevice")}
+        <strong>{state.status === "ready" ? state.device.name : t("phone.notSignedIn")}</strong>
       </p>
       <p className={link.live ? "muted" : "error"}>
-        {link.live ? "Link to the hub: live" : (link.banner ?? "Link to the hub: not live")}
+        {link.live ? t("phone.linkLive") : (link.banner ?? t("phone.linkDown"))}
       </p>
       <AlertsSwitch />
-      <h3>Devices</h3>
+      <h3>{t("settings.devices")}</h3>
       {error && <p className="error">{error}</p>}
-      {devices === null && !error && <p className="muted">Loading…</p>}
+      {devices === null && !error && <p className="muted">{t("common.loading")}</p>}
       {devices && <DevicesList devices={devices} onRevoke={revoke} />}
       <DesktopLinks />
     </section>

@@ -4,6 +4,8 @@
  * click handler itself (a user gesture); only `granted` turns it on.
  */
 
+import { t } from "../i18n/uk.ts";
+
 /** What the toggle shows. */
 export interface DesktopNotificationsView {
   /** The browser has the Notification API; without it the toggle is disabled. */
@@ -13,9 +15,9 @@ export interface DesktopNotificationsView {
   note: string | null;
 }
 
-export const BLOCKED_NOTE = "Blocked by the browser";
-export const UNSUPPORTED_NOTE = "This browser cannot show desktop notifications.";
-export const SAVE_FAILED_NOTE = "Saving the setting failed.";
+export const BLOCKED_NOTE = t("notify.blocked");
+export const UNSUPPORTED_NOTE = t("notify.desktop.unsupported");
+export const SAVE_FAILED_NOTE = t("notify.desktop.saveFailed");
 
 /** The part of the `Notification` API the toggle needs. */
 export interface NotificationPermissionApi {

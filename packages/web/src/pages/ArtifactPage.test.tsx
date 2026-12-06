@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { fetchContent, listArtifacts, sessionFileUrl } from "../api/artifacts.ts";
 import { ApiError } from "../api/client.ts";
 import { SessionRow } from "../components/SessionRow.tsx";
+import { t } from "../i18n/uk.ts";
 import { artifactPath, parseViewerPath, sessionFilePath } from "../router.ts";
 import {
   ArtifactListView,
@@ -114,8 +115,8 @@ describe("shared files: the interface (criterion 9)", () => {
         </ul>,
       );
     expect(html(3)).toContain('class="artifact-count"');
-    expect(html(3)).toContain("3 files");
-    expect(html(1)).toContain("1 file<");
+    expect(html(3)).toContain(t("session.files", { n: 3 }));
+    expect(html(1)).toContain(`${t("session.files", { n: 1 })}<`);
     expect(html(0)).not.toContain("artifact-count");
   });
 
@@ -134,11 +135,11 @@ describe("shared files: the interface (criterion 9)", () => {
     expect(html.indexOf("Middle")).toBeLessThan(html.indexOf("Oldest"));
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
     expect(html).not.toContain("<script");
-    expect(html).toContain("changed since shared");
-    expect(html).toContain("file missing");
+    expect(html).toContain(t("artifacts.state.changed"));
+    expect(html).toContain(t("artifacts.state.missing"));
     expect(html).toContain(`href="/artifacts/art_01J9Z3K5V7X8Y9Z0A1B2C3D4C3?session=${SESSION}"`);
     expect(renderToStaticMarkup(<ArtifactListView sessionId={SESSION} items={[]} />)).toContain(
-      "No shared files yet.",
+      t("artifacts.none"),
     );
   });
 
@@ -150,9 +151,9 @@ describe("shared files: the interface (criterion 9)", () => {
     expect(html).toContain("Look at &lt;b&gt;part 2&lt;/b&gt;");
     expect(html).toContain("docs/report.md");
     expect(html).toContain(`dateTime="${T}"`);
-    expect(html).toContain("changed since shared");
+    expect(html).toContain(t("artifacts.state.changed"));
     expect(html).toContain('href="blob:http://localhost/1234" download="report.md"');
-    expect(html).toContain(">Download<");
+    expect(html).toContain(`>${t("artifacts.download")}<`);
   });
 
   it("shows text and HTML as text in <pre>: no script runs", () => {
@@ -172,7 +173,7 @@ describe("shared files: the interface (criterion 9)", () => {
 
   it("offers other types as a download only", () => {
     const html = view({ kind: "download" });
-    expect(html).toContain("use Download");
+    expect(html).toContain(t("artifacts.noPreview"));
     expect(html).not.toContain("<img");
     expect(html).not.toContain("<iframe");
   });
@@ -181,9 +182,9 @@ describe("shared files: the interface (criterion 9)", () => {
     const html = view(null, {
       error: artifactFailureText(new ApiError(404, "artifact_missing", "x")),
     });
-    expect(html).toContain("The shared file is gone (artifact_missing).");
+    expect(html).toContain("Наданого файлу вже немає (artifact_missing).");
     expect(artifactFailureText(new ApiError(403, "path_outside_project", "x"))).toContain(
-      "outside the session's project",
+      "поза проєктом сесії",
     );
   });
 

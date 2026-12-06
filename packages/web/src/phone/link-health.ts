@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from "react";
 import type { EventSocket, SocketStatus } from "../api/events.ts";
 import { events, useRoster } from "../app-state.ts";
+import { formatTimeSeconds } from "../i18n/format.ts";
+import { t } from "../i18n/uk.ts";
 import type { RosterPhase } from "../state/roster.ts";
 
 /** What link health needs from the socket (a fake in tests). */
@@ -53,11 +55,11 @@ export function linkView(
 ): LinkView {
   const live = status === "live" && phase === "live";
   if (live) return { live, banner: null };
-  if (status === "live") return { live, banner: "Catching up with the hub…" };
-  if (lastFrameAt === null) return { live, banner: "Connecting to the hub…" };
+  if (status === "live") return { live, banner: t("link.catchingUp") };
+  if (lastFrameAt === null) return { live, banner: t("link.connecting") };
   return {
     live,
-    banner: `Hub unreachable — last update ${new Date(lastFrameAt).toLocaleTimeString()}`,
+    banner: t("link.unreachable", { time: formatTimeSeconds(lastFrameAt) }),
   };
 }
 

@@ -7,46 +7,38 @@ import {
 } from "@agent-hub/contract";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
+import { formatTimeSeconds } from "../i18n/format.ts";
+import { type PlainKey, t } from "../i18n/uk.ts";
 
 /** How each log kind reads in the tab (AD-67). Unknown kinds show as the code. */
-const KIND_TEXT: Record<string, string> = {
-  tracked: "tracked",
-  silence_start: "went quiet",
-  ask_sent: "status ask sent",
-  ask_skipped: "status ask skipped",
-  flagged: "flagged stuck",
-  cleared: "recovered",
-  reset: "reset",
-  long_running: "long-running",
-  finished: "finished",
-  reopened: "reopened",
-  false_alarm: "marked not stuck",
-  false_alarm_undone: "not-stuck mark undone",
-  ambiguous_cpu: "CPU credit unclear",
-};
+const KIND_TEXT = {
+  tracked: "watchdog.kind.tracked",
+  silence_start: "watchdog.kind.silence_start",
+  ask_sent: "watchdog.kind.ask_sent",
+  ask_skipped: "watchdog.kind.ask_skipped",
+  flagged: "watchdog.kind.flagged",
+  cleared: "watchdog.kind.cleared",
+  reset: "watchdog.kind.reset",
+  long_running: "watchdog.kind.long_running",
+  finished: "watchdog.kind.finished",
+  reopened: "watchdog.kind.reopened",
+  false_alarm: "watchdog.kind.false_alarm",
+  false_alarm_undone: "watchdog.kind.false_alarm_undone",
+  ambiguous_cpu: "watchdog.kind.ambiguous_cpu",
+} as const satisfies Record<string, PlainKey>;
 
 export function kindText(kind: string): string {
-  return KIND_TEXT[kind] ?? kind;
-}
-
-/** `HH:MM:SS` in the browser's local time. */
-function clock(time: string): string {
-  return new Date(time).toLocaleTimeString(undefined, {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  });
+  return Object.hasOwn(KIND_TEXT, kind) ? t(KIND_TEXT[kind as keyof typeof KIND_TEXT]) : kind;
 }
 
 function failureText(error: unknown): string {
   if (error instanceof ApiError) {
-    if (error.code === "session_not_found") {
-      return "The hub does not know this session (session_not_found).";
-    }
-    return `The core refused this (${error.code}).`;
+    const text =
+      error.code === "session_not_found" ? t("errors.sessionNotFound") : t("errors.coreRefused");
+    return t("errors.withCode", { text, code: error.code });
   }
-  if (error instanceof NetworkError) return "The core is not reachable.";
-  return "Something went wrong.";
+  if (error instanceof NetworkError) return t("errors.networkDown");
+  return t("errors.generic");
 }
 
 /**
@@ -181,16 +173,14 @@ export function WatchdogLog({
   }
 
   return (
-    <section className="watchdog-log" aria-label="Watchdog log">
-      {phase === "loading" && <p className="muted">Loading…</p>}
+    <section className="watchdog-log" aria-label={t("watchdog.label")}>
+      {phase === "loading" && <p className="muted">{t("common.loading")}</p>}
       {error && (
         <p className="error" role="alert">
           {error}
         </p>
       )}
-      {phase === "ready" && items.length === 0 && (
-        <p className="muted">The watchdog has logged nothing for this session yet.</p>
-      )}
+      {phase === "ready" && items.length === 0 && <p className="muted">{t("watchdog.empty")}</p>}
       {items.length > 0 && (
         <ol className="watchdog-rows">
           {items.map((entry) => {
@@ -199,7 +189,7 @@ export function WatchdogLog({
             return (
               <li key={entry.id} className="watchdog-row" data-kind={entry.kind}>
                 <time dateTime={entry.at} className="item-time">
-                  {clock(entry.at)}
+                  {formatTimeSeconds(entry.at)}
                 </time>{" "}
                 <span className="watchdog-agent">{who}</span>{" "}
                 <span className="watchdog-kind">{kindText(entry.kind)}</span>
@@ -230,7 +220,7 @@ export function WatchdogLog({
       )}
       {nextBefore !== null && (
         <button type="button" disabled={loadingOlder} onClick={() => void older()}>
-          Older
+          {t("watchdog.older")}
         </button>
       )}
     </section>

@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { t } from "../i18n/uk.ts";
 import { DesktopNotificationsToggle } from "../pages/SettingsPage.tsx";
 import {
   BLOCKED_NOTE,
@@ -125,7 +126,7 @@ describe("Desktop notifications setting (criteria 1, 4)", () => {
       on: false,
     });
     const html = renderToStaticMarkup(<DesktopNotificationsToggle deps={none} />);
-    expect(html).toContain("Desktop notifications");
+    expect(html).toContain(t("settings.desktopNotifications"));
     expect(html).toMatch(/<input[^>]*disabled=""/);
     expect(html).toContain(UNSUPPORTED_NOTE);
   });

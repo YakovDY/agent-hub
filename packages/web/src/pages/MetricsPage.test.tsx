@@ -2,6 +2,8 @@ import type { WeeklyMetrics } from "@agent-hub/contract";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ApiError, NetworkError } from "../api/client.ts";
+import { formatInteger } from "../i18n/format.ts";
+import { t } from "../i18n/uk.ts";
 import { MetricsView, metricsFailureText } from "./MetricsPage.tsx";
 
 const METRICS: WeeklyMetrics = {
@@ -107,23 +109,23 @@ describe("metrics view: approvals and questions (E03 story 6 req 3)", () => {
 
   it("shows count, medians, p90, desk, kinds and resolutions; waits as minutes:seconds", () => {
     const html = renderToStaticMarkup(<MetricsView metrics={METRICS} />);
-    expect(html).toContain("<h3>Approvals and questions</h3>");
+    expect(html).toContain(`<h3>${t("metrics.approvals")}</h3>`);
     expect(rows(html)).toEqual([
-      ["Answered requests", "6"],
-      ["Wait, median (m:ss)", "0:12"],
-      ["Wait, p90 (m:ss)", "1:15"],
-      ["Answered with the desk connected", "4"],
-      ["Desk wait, median (m:ss)", "0:09"],
-      ["Kind permission: answered, median (m:ss)", "4, 0:15"],
-      ["Kind question: answered, median (m:ss)", "2, —"],
-      ["Resolved in the hub", "5"],
-      ["Resolved elsewhere", "1"],
-      ["Gone before an answer", "2"],
-      ["Answers at the desk", "3"],
-      ["Answers from a remote desktop", "1"],
-      ["Answers from a phone", "2"],
-      ["Desk wait, median (m:ss)", "0:09"],
-      ["Away wait, median (m:ss)", "—"],
+      [t("metrics.answeredRequests"), "6"],
+      [t("metrics.waitMedian"), "0:12"],
+      [t("metrics.waitP90"), "1:15"],
+      [t("metrics.deskCount"), "4"],
+      [t("metrics.deskWaitMedian"), "0:09"],
+      [t("metrics.kindRow", { kind: t("notify.kind.permission") }), "4, 0:15"],
+      [t("metrics.kindRow", { kind: t("notify.kind.question") }), "2, —"],
+      [t("metrics.resolvedHub"), "5"],
+      [t("metrics.resolvedElsewhere"), "1"],
+      [t("metrics.goneBeforeAnswer"), "2"],
+      [t("metrics.answersDesk"), "3"],
+      [t("metrics.answersRemote"), "1"],
+      [t("metrics.answersPhone"), "2"],
+      [t("metrics.deskWaitMedian"), "0:09"],
+      [t("metrics.awayWaitMedian"), "—"],
     ]);
   });
 
@@ -135,7 +137,7 @@ describe("metrics view: approvals and questions (E03 story 6 req 3)", () => {
   it("lists approval and question in the answers table", () => {
     const html = renderToStaticMarkup(<MetricsView metrics={METRICS} />);
     expect(cells(html)).toEqual(
-      expect.arrayContaining(["approval", "3", "1", "question", "2", "0"]),
+      expect.arrayContaining(["схвалення", "3", "1", "питання", "2", "0"]),
     );
   });
 
@@ -159,8 +161,8 @@ describe("metrics view: approvals and questions (E03 story 6 req 3)", () => {
         }}
       />,
     );
-    expect(rows(html)[1]).toEqual(["Wait, median (m:ss)", "—"]);
-    expect(rows(html)[0]).toEqual(["Answered requests", "0"]);
+    expect(rows(html)[1]).toEqual([t("metrics.waitMedian"), "—"]);
+    expect(rows(html)[0]).toEqual([t("metrics.answeredRequests"), "0"]);
   });
 });
 
@@ -170,17 +172,17 @@ describe("metrics view: subagent watchdog (story 4.4 req 3)", () => {
 
   it("shows the block's numbers, latencies as minutes:seconds", () => {
     const html = renderToStaticMarkup(<MetricsView metrics={METRICS} />);
-    expect(html).toContain("<h3>Subagent watchdog</h3>");
+    expect(html).toContain(`<h3>${t("metrics.watchdog")}</h3>`);
     expect(rows(html)).toEqual([
-      ["Silence episodes", "4"],
-      ["Flags", "2"],
-      ["Flag latency, median (m:ss)", "9:01"],
-      ["Flag latency, p90 (m:ss)", "10:00"],
-      ["False alarms", "1"],
-      ["Working days", "3"],
-      ["False alarms per working day", "0.33"],
-      ["Status asks, automatic", "1"],
-      ["Status asks, manual", "2"],
+      [t("metrics.episodes"), "4"],
+      [t("metrics.flags"), "2"],
+      [t("metrics.flagLatencyMedian"), "9:01"],
+      [t("metrics.flagLatencyP90"), "10:00"],
+      [t("metrics.falseAlarms"), "1"],
+      [t("metrics.workingDays"), "3"],
+      [t("metrics.falseAlarmsPerDay"), "0,33"],
+      [t("metrics.asksAuto"), "1"],
+      [t("metrics.asksManual"), "2"],
     ]);
   });
 
@@ -204,9 +206,9 @@ describe("metrics view: subagent watchdog (story 4.4 req 3)", () => {
         .filter(([, value]) => value === "—")
         .map(([label]) => label),
     ).toEqual([
-      "Flag latency, median (m:ss)",
-      "Flag latency, p90 (m:ss)",
-      "False alarms per working day",
+      t("metrics.flagLatencyMedian"),
+      t("metrics.flagLatencyP90"),
+      t("metrics.falseAlarmsPerDay"),
     ]);
   });
 });
@@ -214,31 +216,50 @@ describe("metrics view: subagent watchdog (story 4.4 req 3)", () => {
 describe("metrics view", () => {
   it("renders every table with the core's numbers verbatim", () => {
     const html = renderToStaticMarkup(<MetricsView metrics={METRICS} />);
-    for (const heading of ["Answers", "Freshness", "Waits", "Load", "Reconciles"]) {
+    for (const heading of [
+      t("metrics.answers"),
+      t("metrics.freshness"),
+      t("metrics.waits"),
+      t("metrics.load"),
+      t("metrics.reconciles"),
+    ]) {
       expect(html).toContain(`<h3>${heading}</h3>`);
     }
     const values = cells(html);
     // Answers: the totals line and one row per kind.
-    expect(html).toContain("In the hub: 5; elsewhere: 1; hub share 83.3 %.");
+    expect(html).toContain(t("metrics.answersSummary", { hub: 5, elsewhere: 1, share: "83,3 %" }));
     expect(values).toEqual(
-      expect.arrayContaining(["message", "2", "1", "interrupt", "launch", "continue"]),
+      expect.arrayContaining(["повідомлення", "2", "1", "переривання", "запуск", "продовження"]),
     );
     // Freshness rows.
     expect(values).toEqual(
       expect.arrayContaining(["hook:PermissionRequest", "7", "100", "250", "233"]),
     );
-    expect(values).toEqual(expect.arrayContaining(["poll", "3000", "4321", "33.3"]));
+    expect(values).toEqual(expect.arrayContaining(["poll", "3000", "4321", "33,3"]));
     // Waits: overall, then per waitingFor; a null median is a dash.
-    expect(values).toEqual(expect.arrayContaining(["all", "4", "61234", "180001", "2"]));
-    expect(values).toEqual(expect.arrayContaining(["permission_prompt", "45000", "question", "—"]));
+    expect(values).toEqual(expect.arrayContaining([t("metrics.all"), "4", "61234", "180001", "2"]));
+    expect(values).toEqual(
+      expect.arrayContaining([
+        t("waitingFor.permission_prompt"),
+        "45000",
+        t("waitingFor.question"),
+        "—",
+      ]),
+    );
     // Load: CPU percentages as sent; bytes as MB with the exact value on hover.
-    expect(values).toEqual(expect.arrayContaining(["0.42", "2.97", "9.5"]));
-    expect(html).toContain('<span title="81234567 bytes">81.2 MB</span>');
-    expect(html).toContain("core CPU 0.42 %, core and polls 3.39 % of one core");
-    expect(html).toContain('<span title="90123456 bytes">90.1 MB</span>');
+    expect(values).toEqual(expect.arrayContaining(["0,42", "2,97", "9,5"]));
+    expect(html).toContain(
+      `<span title="${t("metrics.bytes", { bytes: formatInteger(81234567) })}">81,2 МБ</span>`,
+    );
+    expect(html).toContain(t("metrics.loadSummary", { self: "0,42", total: "3,39" }));
+    expect(html).toContain(
+      `<span title="${t("metrics.bytes", { bytes: formatInteger(90123456) })}">90,1 МБ</span>`,
+    );
     // Reconciles.
     expect(values).toEqual(expect.arrayContaining(["wake", "412"]));
-    expect(html).toContain("Week 2026-W49: 2026-11-30 to 2026-12-07");
+    expect(html).toContain(
+      t("metrics.weekRange", { week: "2026-W49", from: "2026-11-30", to: "2026-12-07" }),
+    );
   });
 
   it("says so when a week has no data", () => {
@@ -259,19 +280,28 @@ describe("metrics view", () => {
       },
     };
     const html = renderToStaticMarkup(<MetricsView metrics={empty} />);
-    expect(html).toContain("In the hub: 0; elsewhere: 0; hub share —.");
-    expect(html).toContain("No samples this week.");
-    expect(html).toContain("No load samples this week.");
-    expect(html).toContain("No reconciles this week.");
+    expect(html).toContain(t("metrics.answersSummary", { hub: 0, elsewhere: 0, share: "—" }));
+    expect(html).toContain(t("metrics.noSamples"));
+    expect(html).toContain(t("metrics.noLoad"));
+    expect(html).toContain(t("metrics.noReconciles"));
     const withoutAttention = html.replace(/<table class="attention-table"[^>]*>.*?<\/table>/gs, "");
-    expect(cells(withoutAttention)).toEqual(["message", "0", "0", "all", "0", "—", "—", "0"]);
+    expect(cells(withoutAttention)).toEqual([
+      "повідомлення",
+      "0",
+      "0",
+      t("metrics.all"),
+      "0",
+      "—",
+      "—",
+      "0",
+    ]);
   });
 
   it("explains failures by code", () => {
     expect(metricsFailureText(new ApiError(400, "bad_request", "m"))).toContain("(bad_request)");
     expect(metricsFailureText(new ApiError(401, "token_expired", "m"))).toBe(
-      "The core refused this (token_expired).",
+      "Ядро відхилило запит (token_expired).",
     );
-    expect(metricsFailureText(new NetworkError("x"))).toBe("The core is not reachable.");
+    expect(metricsFailureText(new NetworkError("x"))).toBe(t("errors.networkDown"));
   });
 });
