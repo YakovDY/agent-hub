@@ -81,3 +81,7 @@ Shim run `out/shim-manual.jsonl` (session `d66c93e0…`, sandbox `/tmp/fb7-sandb
 - `claude --bg --resume` on a held session (blocked by workspace trust in the sandbox).
 - Which branch `getSessionMessages` shows after a fork when the second writer wrote last.
 - The `inputMode` value Swttch expects in `activity` (it reuses it for the CLI it starts on take-over; the shim answers `default`, Swttch's own sessions report e.g. `auto`).
+
+## Built (2026-12-06)
+
+The host story is built from this shim: `packages/session-host/src/swttch-holder.ts` (route and entry), gate and pin in the core (`swttchHolder` in the host spec, `SwttchRegistry.holderPinned`). Decisions: `docs/decisions.md` "FB-7 holder built". Harness check: `e2e/src/swttch-holder.e2e.test.ts` acts as Swttch against a real host (`activity`, `send_message`, `await_turn_end`, `release`). Status: built, awaiting acceptance.

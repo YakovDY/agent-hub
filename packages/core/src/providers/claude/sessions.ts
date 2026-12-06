@@ -621,10 +621,11 @@ export class ClaudeSessions {
 
   /**
    * A live session is held by the plugin when a registry entry names its PID (or, while its
-   * PID is unknown, its `sessionId`). `background` and `hub` sessions never are.
+   * PID is unknown, its `sessionId`). `background` sessions never are; a `hub` session is once
+   * no host holds it (FB-7: PhpStorm took it over through the host's `release`).
    */
   private registryHolds(record: SessionRecord): boolean {
-    if (!record.live || record.origin === "background" || record.origin === "hub") return false;
+    if (!record.live || record.origin === "background") return false;
     if (this.hostHolds(record)) return false;
     return record.pid !== null
       ? this.registryPids.has(record.pid)

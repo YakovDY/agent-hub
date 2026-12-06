@@ -42,7 +42,11 @@ describe("config.json", () => {
       historyDays: 90,
       conversationReadDebounceMs: 300,
       conversationSafetyPollMs: 5000,
-      swttch: { enabled: true, registryDir: join(homedir(), ".claude-code-gui/cli-registry") },
+      swttch: {
+        enabled: true,
+        holder: true,
+        registryDir: join(homedir(), ".claude-code-gui/cli-registry"),
+      },
       allowedHosts: [],
       artifactMaxBytes: 20971520,
       pluginAnswerFallback: true,
@@ -67,6 +71,7 @@ describe("config.json", () => {
   it("names the failing key path", () => {
     expect(failingKey(() => parseConfig({ apiPort: "x" }, 0))).toBe("apiPort");
     expect(failingKey(() => parseConfig({ swttch: { enabled: "yes" } }, 0))).toBe("swttch.enabled");
+    expect(failingKey(() => parseConfig({ swttch: { holder: 1 } }, 0))).toBe("swttch.holder");
     expect(failingKey(() => parseConfig({ pollBusyMs: -1 }, 0))).toBe("pollBusyMs");
     expect(failingKey(() => parseConfig({ allowedHosts: [1] }, 0))).toBe("allowedHosts.0");
     expect(failingKey(() => parseConfig({ apiPort: 65535 }, 1))).toBe("apiPort");

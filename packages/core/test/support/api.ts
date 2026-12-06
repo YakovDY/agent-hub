@@ -163,6 +163,8 @@ export interface TestApiOptions {
   conversation?: Partial<Omit<ConversationHubOptions, "service" | "reader">>;
   /** Launcher config (defaults: the core's, `claudeBin` = `/bin/sh`). */
   launcher?: Partial<LauncherOptions["config"]>;
+  /** FB-7: the launcher's holder gate (default: none, hosts do not register). */
+  swttchHolder?: LauncherOptions["swttchHolder"];
   /** `hostCommandTimeoutMs` of the links (default 5000). */
   hostCommandTimeoutMs?: number;
   /** Env the launcher cleans for hosts (default: process.env). */
@@ -395,6 +397,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     onSignal: hostSignal,
     answers: metrics.answers,
     ...(options.hostEnv ? { env: options.hostEnv } : {}),
+    ...(options.swttchHolder ? { swttchHolder: options.swttchHolder } : {}),
   });
   // As the core: the continue guard reads the conversation locator and the (fake) transcript
   // list; tests feed registry signals with `apply` (no rescan unless a test sets one).
