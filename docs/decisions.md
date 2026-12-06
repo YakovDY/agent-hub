@@ -2,6 +2,12 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-06 — FB-18: inactive projects
+
+- **`Project.active`** (stored column, migration `0015-fb18-inactive.sql`, default active) and the command **`projects.setActive {projectId, active}`**; the switch is announced by the existing `project.updated` event (clients already upsert the full project on it), and a switch to the current value is a no-op without an event. API v1 grows additively.
+- **Recording is unchanged** (sessions, hooks, attention, metrics); only notifications and counts change. Push stays project-blind: the core turns the project flag into a boolean `quiet` per open request before the sender sees it; a request opened quiet is never scheduled, and one that turns quiet during the delay is not sent, so reactivation never pushes it later.
+- **Counts exclude inactive projects**: the Dock badge/title, "Attention (n)" and the phone tab count are notification surfaces (AD-57) and count active projects only; desktop notifications skip inactive projects. The inactive section carries its own "n waiting" count, and its requests stay answerable in the hub (desktop and `/m/`). The phone has no switch.
+
 ## 2026-12-06 — The meadow is the hub's main screen; the sidebar holds everything else
 
 Corrects FB-14's "own window": the meadow (E05) is the main screen of the hub's window, with the sidebar on its left listing projects and their working agents. Selecting a slime (on the meadow or in the sidebar) gives it a golden glow and opens that agent's or subagent's conversation in the sidebar, over the list; closing it brings the list back and clears the glow. Settings and metrics open in the sidebar too. Details in `docs/backlog.md`, FB-14.

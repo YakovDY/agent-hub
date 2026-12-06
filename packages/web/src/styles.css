@@ -1157,3 +1157,13 @@ select {
 .watchdog-list dd {
   margin: 0;
 }
+
+/* FB-18: closed section of inactive projects at the bottom of a list. */
+.inactive-projects {
+  margin-top: 1rem;
+  opacity: 0.8;
+}
+.inactive-projects > summary {
+  cursor: pointer;
+  color: var(--muted, inherit);
+}

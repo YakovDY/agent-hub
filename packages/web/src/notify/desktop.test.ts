@@ -172,6 +172,14 @@ describe("desktop notifications (E03 AD-57)", () => {
     expect(b.shown.map((n) => n.options.tag)).toEqual([ID2]);
   });
 
+  it("shows nothing for a request of an inactive project (FB-18)", async () => {
+    const b = fakeBrowser();
+    const notifier = new DesktopNotifier({ ...b.deps, projectActive: (id) => id !== "prj_1" });
+    await notifier.handle(opened(summary(ID)));
+    await notifier.handle(opened(summary(ID2, { projectId: "prj_2" })));
+    expect(b.shown.map((n) => n.options.tag)).toEqual([ID2]);
+  });
+
   it("names the kind (question, other kinds as request) and an unknown project", async () => {
     const b = fakeBrowser();
     await b.notifier.handle(opened(summary(ID, { kind: "question" })));

@@ -1,7 +1,12 @@
 import { PALETTE, type Project } from "@agent-hub/contract";
 import { type CSSProperties, type FormEvent, useEffect, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
-import { registerProject, removeProject, updateProject } from "../api/projects.ts";
+import {
+  registerProject,
+  removeProject,
+  setProjectActive,
+  updateProject,
+} from "../api/projects.ts";
 import { useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 
@@ -166,6 +171,15 @@ function ProjectItem({ project }: { project: Project }) {
     }
   }
 
+  async function switchActive(active: boolean) {
+    setError(null);
+    try {
+      await session.authed((token) => setProjectActive(token, project.projectId, active));
+    } catch (failure) {
+      setError(projectFailureText(failure));
+    }
+  }
+
   async function remove() {
     if (
       !window.confirm(
@@ -190,6 +204,14 @@ function ProjectItem({ project }: { project: Project }) {
           <strong className="project-name">{project.name}</strong>
           <div className="muted small path">{project.rootPath}</div>
         </div>
+        <label className="small">
+          <input
+            type="checkbox"
+            checked={project.active}
+            onChange={(e) => void switchActive(e.target.checked)}
+          />{" "}
+          Active
+        </label>
         <button type="button" onClick={toggleEditing} aria-expanded={editing}>
           {editing ? "Done" : "Edit"}
         </button>

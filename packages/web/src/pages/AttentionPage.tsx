@@ -5,6 +5,7 @@ import { kindLabel } from "../components/AttentionCard.tsx";
 import { AttentionRequest } from "../components/AttentionRequest.tsx";
 import { relativeSince, sessionLabel, useNow } from "../components/SessionRow.tsx";
 import { attentionPath, linkTo } from "../router.ts";
+import { splitByProject } from "../state/inactive.ts";
 
 /**
  * The attention list (`/attention`): open requests oldest first, each with its project colour,
@@ -58,6 +59,7 @@ export function AttentionList({
 export function AttentionPage({ attentionId }: { attentionId: string | null }) {
   const { attention, projects, sessions } = useRoster();
   const now = useNow(15_000);
+  const { active, inactive } = splitByProject(attention, projects);
   return (
     <section>
       <p className="muted small">
@@ -69,15 +71,26 @@ export function AttentionPage({ attentionId }: { attentionId: string | null }) {
             {" "}
             ·{" "}
             <a href={attentionPath()} onClick={linkTo(attentionPath())}>
-              Attention ({attention.length})
+              Attention ({active.length})
             </a>
           </>
         )}
       </p>
       {attentionId === null ? (
         <>
-          <h2>Attention ({attention.length})</h2>
-          <AttentionList attention={attention} projects={projects} sessions={sessions} now={now} />
+          <h2>Attention ({active.length})</h2>
+          <AttentionList attention={active} projects={projects} sessions={sessions} now={now} />
+          {inactive.length > 0 && (
+            <>
+              <h3>Inactive projects ({inactive.length})</h3>
+              <AttentionList
+                attention={inactive}
+                projects={projects}
+                sessions={sessions}
+                now={now}
+              />
+            </>
+          )}
         </>
       ) : (
         <AttentionRequest key={attentionId} attentionId={attentionId} noteAlreadyAnswered />

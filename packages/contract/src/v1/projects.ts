@@ -37,6 +37,8 @@ export const Project = z.object({
   name: z.string(),
   rootPath: z.string(),
   color: Color,
+  /** FB-18: an inactive project is still recorded, but sends no notifications. */
+  active: z.boolean(),
   createdAt: Time,
   updatedAt: Time,
 });

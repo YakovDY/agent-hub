@@ -9,8 +9,10 @@ import {
   ProjectRegisteredData,
   ProjectsRegisterAccepted,
   ProjectsRemoveAccepted,
+  ProjectsSetActiveAccepted,
   ProjectsUpdateAccepted,
   ProjectUpdatedData,
+  Snapshot,
 } from "@agent-hub/contract";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createTestApi, pairedDevice, type TestApi } from "../support/api.ts";
@@ -91,6 +93,7 @@ describe("project commands", () => {
       name: "shop",
       rootPath: dir,
       color: "#E5484D",
+      active: true,
       createdAt: new Date(api.clock.now).toISOString(),
       updatedAt: new Date(api.clock.now).toISOString(),
     });
@@ -232,6 +235,65 @@ describe("project commands", () => {
       afterRename,
       afterRecolour,
     ]);
+  });
+
+  it("switches a project inactive and back: event once, no-op on the same value", async () => {
+    sandbox.dir("home/shop");
+    const project = await register({ path: "~/shop" });
+    expect(project.active).toBe(true);
+    events.length = 0;
+    api.clock.now += 5_000;
+
+    const off = await client.command("projects.setActive", {
+      commandId: newCommandId(),
+      projectId: project.projectId,
+      active: false,
+    });
+    expect(off.status).toBe(200);
+    const inactive = ProjectsSetActiveAccepted.parse(off.body).result.project;
+    expect(inactive).toEqual({
+      ...project,
+      active: false,
+      updatedAt: new Date(api.clock.now).toISOString(),
+    });
+    expect(events.map((e) => e.type)).toEqual(["project.updated"]);
+    expect(ProjectUpdatedData.parse(events[0]?.data).project).toEqual(inactive);
+
+    api.clock.now += 5_000;
+    const again = await client.command("projects.setActive", {
+      commandId: newCommandId(),
+      projectId: project.projectId,
+      active: false,
+    });
+    expect(ProjectsSetActiveAccepted.parse(again.body).result.project).toEqual(inactive);
+    expect(events).toHaveLength(1);
+
+    const row = api.db.prepare("SELECT active FROM projects WHERE id = ?").get(project.projectId);
+    expect(row).toEqual({ active: 0 });
+    const snap = await client.http({
+      method: "GET",
+      url: "/api/v1/snapshot",
+      token: client.token ?? "",
+    });
+    expect(Snapshot.parse(snap.body).projects.map((p) => p.active)).toEqual([false]);
+
+    const on = await client.command("projects.setActive", {
+      commandId: newCommandId(),
+      projectId: project.projectId,
+      active: true,
+    });
+    expect(ProjectsSetActiveAccepted.parse(on.body).result.project.active).toBe(true);
+    expect(events).toHaveLength(2);
+  });
+
+  it("refuses to switch an unknown project", async () => {
+    const result = await client.command("projects.setActive", {
+      commandId: newCommandId(),
+      projectId: "prj_00000000000000000000000000",
+      active: false,
+    });
+    expectRejected(result, 404, "project_not_found");
+    expect(events).toEqual([]);
   });
 
   it("refuses updates of unknown projects, bad colours and empty bodies", async () => {
@@ -468,7 +530,12 @@ describe("project commands", () => {
   });
 
   it("requires a device token", async () => {
-    for (const name of ["projects.register", "projects.update", "projects.remove"]) {
+    for (const name of [
+      "projects.register",
+      "projects.update",
+      "projects.setActive",
+      "projects.remove",
+    ]) {
       const response = await client.command(name, { commandId: newCommandId() }, null);
       expect(response.status).toBe(401);
       expect(ErrorEnvelope.parse(response.body).error.code).toBe("unauthenticated");
@@ -482,6 +549,11 @@ describe("project commands", () => {
       commandId: newCommandId(),
       projectId: project.projectId,
       name: "Secret Renamed",
+    });
+    await client.command("projects.setActive", {
+      commandId: newCommandId(),
+      projectId: project.projectId,
+      active: false,
     });
     await client.command("projects.register", {
       commandId: newCommandId(),
