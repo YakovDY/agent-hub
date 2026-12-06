@@ -72,7 +72,7 @@ export function registerSteerCommands(
     name: CommandNames.sessionsLaunch,
     schema: SessionsLaunch,
     bodyLimit: LARGE_BODY_LIMIT_BYTES,
-    async run(body) {
+    async run(body, call) {
       const outcome = await launcher.launch({
         projectId: body.projectId,
         prompt: body.prompt,
@@ -109,6 +109,7 @@ export function registerSteerCommands(
           sdkUuid: outcome.answer.sdkUuid,
           projectId: outcome.answer.projectId,
           at: answers.now(),
+          deviceId: call.deviceId,
         });
       }
       return accepted(body.commandId, { sessionId: outcome.sessionId, session });
@@ -119,7 +120,7 @@ export function registerSteerCommands(
     name: CommandNames.sessionsContinue,
     schema: SessionsContinue,
     bodyLimit: LARGE_BODY_LIMIT_BYTES,
-    async run(body) {
+    async run(body, call) {
       const outcome = await launcher.continue({
         sessionId: body.sessionId,
         text: body.text,
@@ -152,6 +153,7 @@ export function registerSteerCommands(
           sdkUuid: outcome.answer.sdkUuid,
           projectId: outcome.answer.projectId,
           at: answers.now(),
+          deviceId: call.deviceId,
         });
       }
       return accepted(body.commandId, { sessionId: outcome.sessionId, session });
@@ -162,11 +164,12 @@ export function registerSteerCommands(
     name: CommandNames.sessionsSendMessage,
     schema: SessionsSendMessage,
     bodyLimit: LARGE_BODY_LIMIT_BYTES,
-    async run(body) {
+    async run(body, call) {
       const result = await sender.send({
         sessionId: body.sessionId,
         text: body.text,
         origin: "user",
+        deviceId: call.deviceId,
       });
       return outcomeOf(body.commandId, result);
     },
@@ -175,7 +178,7 @@ export function registerSteerCommands(
   registerAsyncCommand(app, ctx, {
     name: CommandNames.sessionsInterrupt,
     schema: SessionsInterrupt,
-    async run(body) {
+    async run(body, call) {
       const target = sender.channelFor("interrupt", body.sessionId);
       if (!target.ok) return outcomeOf(body.commandId, target);
       const recordInterrupt = (channel: "host" | "plugin") =>
@@ -184,6 +187,7 @@ export function registerSteerCommands(
           projectId: projectOf(body.sessionId),
           channel,
           at: answers.now(),
+          deviceId: call.deviceId,
         });
       if (target.channel === "plugin") {
         const outcome = await sender.viaPlugin(

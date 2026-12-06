@@ -40,6 +40,10 @@ const WEEKLY = {
     byKind: [],
     byResolution: { answered_in_hub: 0, answered_elsewhere: 0, gone: 0 },
   },
+  byDeviceKind: {
+    answers: { desk: 0, remote: 0, phone: 0 },
+    waitMedianMs: { desk: null, away: null },
+  },
 };
 
 function stubFetch(status: number, body: unknown) {

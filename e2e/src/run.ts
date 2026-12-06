@@ -3,7 +3,9 @@
  * harness (story 1.11), then E02's steps 1–10 plus a clean-up step on a core of their own
  * (`run-e02.ts`, story 7; not run when an E01 step failed), then E03's steps 1–11 on a third core
  * (`run-e03.ts`, E03 story 6; not run when an earlier step failed), then E04's steps 1–9 on a
- * fourth core (`run-e04.ts`, E04 story 4; not run when an earlier step failed). A dev core runs on a temp home and offset ports
+ * fourth core (`run-e04.ts`, E04 story 4; not run when an earlier step failed), then E06's steps 1–9
+ * on a fifth core behind local TLS proxies in Host variants A and B with a fake push service
+ * (`run-e06.ts`, E06 story 4; not run when an earlier step failed). A dev core runs on a temp home and offset ports
  * (`AGENT_HUB_PORT_OFFSET` when set and non-zero, else a claimed free one;
  * never 47800/47801). Harness sessions run only under
  * `<repo>/sandbox/e2e/` with hooks from a `--settings` file; `~/.claude/settings.json`,
@@ -12,7 +14,7 @@
  * Steps run in order; the first failure stops the rest ("not run"), step 14 is evaluated
  * anyway, and cleanup always runs (sessions closed, core stopped, temp dirs and the files the
  * turns made removed). Exit 0 only when every step passes; 2 unless `AGENT_HUB_E2E=1`.
- * About 6 short model turns in E01 (≤ 8), about 8 in E02 (≤ 10), 10 in E03 (≤ 10) and about 12 in E04.
+ * About 6 short model turns in E01 (≤ 8), about 8 in E02 (≤ 10), 10 in E03 (≤ 10), about 12 in E04 and 4 in E06 (≤ 6).
  */
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -61,6 +63,7 @@ import { HarnessSession, type PermissionAnswer, writeHarnessSettings } from "./h
 import { E02_MAX_TURNS, E02_STEP_COUNT, E02Run, e02Steps } from "./run-e02.ts";
 import { E03_MAX_TURNS, E03_STEP_COUNT, E03Run, e03Steps } from "./run-e03.ts";
 import { E04_MAX_TURNS, E04_STEP_COUNT, E04Run, e04Steps } from "./run-e04.ts";
+import { E06_MAX_TURNS, E06_STEP_COUNT, E06Run, e06Steps } from "./run-e06.ts";
 import { cli, envOffset } from "./support/cli.ts";
 import { type DevCore, startDevCore } from "./support/dev-core.ts";
 import { hookSettings } from "./support/hook-settings.ts";
@@ -842,17 +845,37 @@ async function main(): Promise<number> {
       show(result);
     }
   }
+  // E06 (story 6.4) runs on its own core behind local TLS proxies after E04's is gone; not run when an earlier step failed.
+  const e06 = new E06Run();
+  let e06Turns = 0;
+  const e06Steps_ = e06Steps(e06);
+  if (results.every((result) => result.status === "PASS")) {
+    try {
+      results.push(...(await runSteps(e06Steps_, show)));
+    } finally {
+      await e06.cleanup();
+    }
+    e06Turns = e06.turns;
+  } else {
+    for (const result of notRunResults(e06Steps_)) {
+      results.push(result);
+      show(result);
+    }
+  }
   process.stdout.write(
     [
       "",
       g.endedLine,
-      `model turns: ${g.totalSent} message(s) sent in E01 (≤ ${MAX_TURNS}), ${e02Turns} in E02 (≤ ${E02_MAX_TURNS}), ${e03Turns} in E03 (≤ ${E03_MAX_TURNS}), ${e04Turns} in E04 (≤ ${E04_MAX_TURNS})`,
+      `model turns: ${g.totalSent} message(s) sent in E01 (≤ ${MAX_TURNS}), ${e02Turns} in E02 (≤ ${E02_MAX_TURNS}), ${e03Turns} in E03 (≤ ${E03_MAX_TURNS}), ${e04Turns} in E04 (≤ ${E04_MAX_TURNS}), ${e06Turns} in E06 (≤ ${E06_MAX_TURNS})`,
       g.gapLine,
       `${formatTotals(results)} in ${Math.round((Date.now() - started) / 1000)} s`,
       "",
     ].join("\n"),
   );
-  return gateExitCode(results, 14 + E02_STEP_COUNT + E03_STEP_COUNT + E04_STEP_COUNT);
+  return gateExitCode(
+    results,
+    14 + E02_STEP_COUNT + E03_STEP_COUNT + E04_STEP_COUNT + E06_STEP_COUNT,
+  );
 }
 
 process.exitCode = await main();
