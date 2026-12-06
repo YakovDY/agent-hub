@@ -66,6 +66,14 @@ Run from this repo: `cd spikes/fb7-probe && ../e02-probe/clean-env.sh node holde
 3. Use "Take over" (or "Take over when it ends"). Expect: `route.call release` and `shutdown` in the log, the shim exits, PhpStorm continues the session in its own CLI with the full history.
 4. Note anything shown differently from a normal Swttch session (state badge, stop button, errors) and tell the orchestrator.
 
+## Manual check result (2026-12-06, user in PhpStorm)
+
+Shim run `out/shim-manual.jsonl` (session `d66c93e0…`, sandbox `/tmp/fb7-sandbox`):
+
+1. **Passed.** Swttch found the registry entry and showed the session as held by another backend; it polled `activity` about every 0.8 s while the session was open (387 calls in ~5 min).
+2. **Not applicable.** For a session held by another backend, Swttch shows no composer, only "Take over"; PhpStorm never called `send_message`. Typed messages therefore never reach a second writer: the user takes over first. `send_message` stays in the route for protocol parity but is unverified from the UI.
+3. **Passed.** "Take over" called `release`; the shim shut down and removed its entry; PhpStorm resumed the session in its own CLI (`claude -p … --resume d66c93e0…`), one CLI for the session, no fork.
+
 ## Not verified here
 
 - The PhpStorm side of option (b) (the manual checks above).
