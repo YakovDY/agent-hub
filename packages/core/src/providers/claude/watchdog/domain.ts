@@ -56,6 +56,7 @@ import type { EventBus } from "../../../events/bus.ts";
 import type { Logger } from "../../../log.ts";
 import { inTransaction } from "../../../store/commands.ts";
 import type { Db } from "../../../store/db.ts";
+import { RETENTION } from "../../../store/retention.ts";
 import { loadSubagents, type SubagentRow, upsertSubagent } from "../../../store/subagents.ts";
 import {
   episodeFlagState,
@@ -239,6 +240,9 @@ const NO_WAITS: ReadonlySet<string> = new Set();
 /** Queued log rows kept while the store fails. */
 const LOG_QUEUE_MAX = 1000;
 
+/** How often `tick()` prunes memory the store and the roster no longer hold (monotonic ms). */
+const PRUNE_EVERY_MS = 5 * 60_000;
+
 const keyOf = (sessionId: string, agentId: string): string => `${sessionId}\u0000${agentId}`;
 
 /** The key `openAgentWaits` returns for a subagent. */
@@ -271,6 +275,8 @@ export class WatchdogDomain {
   private capReserved = 0;
   private timer: unknown = null;
   private stopped = true;
+  /** Monotonic time of the last prune; null until the first tick. */
+  private lastPruneMono: number | null = null;
 
   constructor(options: WatchdogOptions) {
     this.options = options;
@@ -489,6 +495,10 @@ export class WatchdogDomain {
     const sessions = new Set<string>();
     const wall = this.clock.wall();
     const mono = this.clock.mono();
+    if (this.lastPruneMono === null || mono - this.lastPruneMono >= PRUNE_EVERY_MS) {
+      this.lastPruneMono = mono;
+      this.prune(wall);
+    }
     for (const t of this.tracked.values()) {
       if (t.row.state === "finished") continue;
       if (!t.confirmed) this.readMeta(t, wall, false);
@@ -1478,6 +1488,10 @@ export class WatchdogDomain {
     const { db, bus, log, roster } = this.options;
     for (const t of this.unwritten) dirty.add(t);
     this.unwritten.clear();
+    // A subagent pruned meanwhile (an ask was in flight) is gone from memory: never written again.
+    for (const t of dirty) {
+      if (this.tracked.get(keyOf(t.row.sessionId, t.row.agentId)) !== t) dirty.delete(t);
+    }
     if (dirty.size === 0 && sessions.size === 0 && this.logQueue.length === 0) return;
     const changed = [...dirty].filter(
       (t) =>
@@ -1568,6 +1582,70 @@ export class WatchdogDomain {
 
   private get(sessionId: string, agentId: string): Tracked | undefined {
     return this.tracked.get(keyOf(sessionId, agentId));
+  }
+
+  /**
+   * Drops memory the store and the roster no longer hold; never writes the store or publishes.
+   * A session the roster forgot loses every key; a finished subagent of a not-live session
+   * goes once it is past the store's retention cutoff (`RETENTION.subagentsMs`).
+   */
+  private prune(now: number): void {
+    const cutoff = now - RETENTION.subagentsMs;
+    const sessionIds = new Set<string>([
+      ...this.bySession.keys(),
+      ...this.publishedCounts.keys(),
+      ...this.pending.keys(),
+      ...this.openAgentCalls.keys(),
+      ...this.turnEnded.keys(),
+      ...this.tools.keys(),
+      ...this.waitingPermission.keys(),
+    ]);
+    let subagents = 0;
+    let sessions = 0;
+    for (const sessionId of sessionIds) {
+      const entry = this.options.roster.entry(sessionId);
+      const group = this.bySession.get(sessionId);
+      if (!entry) {
+        for (const t of group?.values() ?? []) {
+          this.forget(t);
+          subagents += 1;
+        }
+        this.dropSession(sessionId);
+        sessions += 1;
+        continue;
+      }
+      if (entry.record.live || !group) continue;
+      for (const t of [...group.values()]) {
+        if (t.row.state !== "finished" || t.row.lastSignAt >= cutoff) continue;
+        this.forget(t);
+        subagents += 1;
+      }
+      if (group.size === 0) {
+        this.dropSession(sessionId);
+        sessions += 1;
+      }
+    }
+    if (subagents > 0 || sessions > 0) {
+      this.options.log.info("watchdog_pruned", { subagents, sessions });
+    }
+  }
+
+  private forget(t: Tracked): void {
+    const key = keyOf(t.row.sessionId, t.row.agentId);
+    this.tracked.delete(key);
+    this.published.delete(key);
+    this.unwritten.delete(t);
+    this.bySession.get(t.row.sessionId)?.delete(t.row.agentId);
+  }
+
+  private dropSession(sessionId: string): void {
+    this.bySession.delete(sessionId);
+    this.publishedCounts.delete(sessionId);
+    this.pending.delete(sessionId);
+    this.openAgentCalls.delete(sessionId);
+    this.turnEnded.delete(sessionId);
+    this.tools.delete(sessionId);
+    this.waitingPermission.delete(sessionId);
   }
 
   private of(sessionId: string): Tracked[] {
