@@ -46,6 +46,10 @@ describe("agent-hub status", { timeout: 60_000 }, () => {
     expect(result.stdout).toContain(`api ${BASE_API + offset}, hook ${BASE_HOOK + offset}`);
     expect(result.stdout).toContain("devices 0, projects 0, sessions 0, sockets 0");
     expect(result.stdout).toContain("health   store ok");
+    expect(result.stdout).toMatch(
+      /push \(enabled (true|false), subscriptions 0, failingForDay 0\)/,
+    );
+    expect(result.stdout).not.toContain("[object Object]");
   });
 
   it("exits 1 when the core is not running: no socket, or a stale one", async () => {
