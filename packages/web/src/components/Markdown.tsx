@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 import ReactMarkdown, { type Components, type UrlTransform } from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { rehypeHighlightCode, remarkDropComments } from "./markdown-plugins.ts";
 
 /** URL schemes a link may keep (AD-48); everything else, relative URLs included, is dropped. */
 const SAFE_URL = /^(https?|mailto):/i;
@@ -33,12 +35,20 @@ const components: Components = {
 /**
  * The one Markdown renderer for agent content (AD-48): raw HTML shows as text, never as markup;
  * URL schemes limited to `http`, `https` and `mailto`; links open only on click with
- * `noopener noreferrer`; Markdown images are never fetched.
+ * `noopener noreferrer`; Markdown images are never fetched. GitHub-flavoured Markdown (tables,
+ * strikethrough, task lists, autolinks, footnotes), fenced code highlighted with lowlight
+ * (FB-4), and HTML comments dropped (FB-6).
  */
 export function Markdown({ text }: { text: string }): ReactNode {
   return (
     <div className="markdown">
-      <ReactMarkdown skipHtml={false} urlTransform={safeUrl} components={components}>
+      <ReactMarkdown
+        skipHtml={false}
+        remarkPlugins={[remarkGfm, remarkDropComments]}
+        rehypePlugins={[rehypeHighlightCode]}
+        urlTransform={safeUrl}
+        components={components}
+      >
         {text}
       </ReactMarkdown>
     </div>
