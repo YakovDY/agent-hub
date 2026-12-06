@@ -19,7 +19,7 @@ export async function statusCommand(io: Io, socketPath?: string): Promise<Exit> 
   }
   const { counts, ports } = status;
   const health = Object.entries(status.health)
-    .map(([key, value]) => `${key} ${String(value)}`)
+    .map(([key, value]) => `${key} ${healthValue(value)}`)
     .join(", ");
   io.out(
     [
@@ -33,4 +33,11 @@ export async function statusCommand(io: Io, socketPath?: string): Promise<Exit> 
     ].join("\n"),
   );
   return Exit.ok;
+}
+
+/** A health entry is a word (`store ok`) or a flat object such as `push`: `enabled true, subscriptions 2`. */
+function healthValue(value: unknown): string {
+  if (value === null || typeof value !== "object") return String(value);
+  const parts = Object.entries(value).map(([key, inner]) => `${key} ${String(inner)}`);
+  return `(${parts.join(", ")})`;
 }
