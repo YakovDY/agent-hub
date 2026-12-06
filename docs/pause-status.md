@@ -15,7 +15,7 @@ Where work stopped and how the next session resumes. Delete this file once its i
 - 2026-12-05: FB-16, FB-17 (conversation view).
 - 2026-12-06: 6.3 on the Mac (push alerts in Notification Center under Chrome's icon; a tap opens the request in the agent-hub app; the phone check stays with 6.4). FB-3 ("Actions" groups, hidden injected messages). 4.3 and its three deviations. 4.4 (all items, seen in everyday use). 3.6 (all items; item 7: metrics recorded, values not counted), so `pluginAnswerFallback` now defaults to on.
 - 2026-12-06: FB-7 design and both decisions approved (`docs/decisions.md`).
-- 2026-12-06: 6.4 manual acceptance passed (phone over mobile data, push with the app closed, Windows PC, revoke; 6.2 and 6.3 on the phone with it). U1–U6 in `spikes/e06-probe/README.md`. New feedback: FB-19.
+- 2026-12-06: 6.4 manual acceptance passed (phone over mobile data, push with the app closed, Windows PC, revoke; 6.2 and 6.3 on the phone with it). U1–U6 in `spikes/e06-probe/README.md`. New feedback: FB-19, built and accepted the same day.
 
 ## Next work, in order
 
