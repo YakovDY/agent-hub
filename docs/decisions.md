@@ -2,6 +2,14 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-06 — FB-7: the session host becomes a Swttch holder; "Continue in hub" uses `release`
+
+Approved by the user. The hub's session host writes its entry into `~/.claude-code-gui/cli-registry/` while it holds a session (removed on every exit path) and serves Swttch's control route on 127.0.0.1, so PhpStorm forwards typed messages to the hub's host instead of starting a second writer, and its "Take over" hands the session over at a turn boundary. "Continue in hub" for a plugin-held session uses the plugin route's `release`, then `sessions.continue`; this reverses AD-42's "`release` is not used in the MVP". The manual PhpStorm check of `spikes/fb7-probe` could not run (the shim failed on a missing `/tmp/fb7-sandbox`, fixed 2026-12-06), so the story repeats it as its first acceptance step. Design: `spikes/fb7-probe/README.md`, sections 4–5.
+
+## 2026-12-06 — E04 story 4.3 deviations accepted
+
+The user accepted the three deviations of story 4.3: a `working` parent whose turn ended counts as idle for the automatic status ask (2026-12-03 entry); a manual ask after the flag leaves the episode's `subagent.silence` row `not_asked`; FB-9 confirmed by eye instead of a reproduced cause.
+
 ## 2026-12-05 — Conversation: "Actions" groups; injected messages hidden (FB-3)
 
 Each run of consecutive tool calls, results, thinking and notices folds into one collapsed "Actions (N)" group between the messages; each action still opens on its own. Texts Claude Code injects into the user's turn that the user never wrote (`<agent-message>` replies from other agents, task notifications, system reminders, hook output) are not shown; slash-command and shell echoes and the compaction summary go into the Actions group. The injected-text rule lives in `@agent-hub/contract` (`injectedTag`), shared by the core's outline and search and the web view. Plan: `_bmad-output/initiative-agent-hub-mvp/plan-fb-3-actions-group.md`.

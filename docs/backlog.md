@@ -6,20 +6,20 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 |---|---|---|---|
 | FB-1 | Ukrainian interface | All web client strings | Before E05 (meadow), or earlier as one sweep story once E03 is built |
 | FB-2 | Attention list stays empty for PhpStorm prompts | E03 stories 3.2 and 3.3 (already planned) | E03 story 3.2 is approved and built |
-| FB-3 | Group tool calls and results in the conversation ("Actions"); hide injected messages | E02 conversation view (web) | Built on branch `fb-3-actions-group` (2026-12-05), awaiting the user's acceptance |
+| FB-3 | Group tool calls and results in the conversation ("Actions"); hide injected messages | E02 conversation view (web) | Accepted by the user 2026-12-06 |
 | FB-4 | Full Markdown in the conversation (tables and the rest) | E02 renderer (AD-48) | Together with FB-3 |
 | FB-5 | Readable session titles | E01 roster titles (AD-25 title precedence), E02 history | With FB-1 (one UI polish pass) |
 | FB-6 | Hide HTML comments in rendered Markdown | E02 renderer (AD-48), artifact Markdown view | With FB-4 |
-| FB-7 | A session answered in two places forks and PhpStorm stops showing it | E02 session host / plugin route (AD-37…AD-40); researched in `spikes/fb7-probe` | Manual PhpStorm check, then the story "Session host announces itself to Swttch" after the user approves |
+| FB-7 | A session answered in two places forks and PhpStorm stops showing it | E02 session host / plugin route (AD-37…AD-40); researched in `spikes/fb7-probe` | User approved the design and both decisions 2026-12-06 (`docs/decisions.md`); next: story "Session host announces itself to Swttch", which repeats the manual PhpStorm check first |
 | FB-8 | Missed state update: PhpStorm reply leaves the session `idle` in the hub | E01 roster (hooks H1–H17, poll) — a bug | Fix first, before the next stories merge |
-| FB-9 | Subagent status shown only for the selected session | E04 sidebar (story 4.1 web) | Done in E04 story 4.3 (pending acceptance) |
+| FB-9 | Subagent status shown only for the selected session | E04 sidebar (story 4.1 web) | Accepted by the user 2026-12-06 (E04 story 4.3) |
 | FB-10 | Menu-bar status icon (idea from pixel-office) | New desktop surface outside the PWA | After the MVP |
 | FB-11 | Author → reviewer pairing between sessions, diff only (idea from pixel-office) | New capability; never passes transcripts between sessions (AGENTS.md) | After the MVP |
 | FB-12 | Tool → character-state mapping for the meadow (idea from pixel-office) | E05 Meadow view | When E05 is planned |
 | FB-14 | Meadow requirements from the user | E05 Meadow view | When E05 is planned |
-| FB-15 | Plugin interface for other kinds of agents, Claude moved behind it | Core: adapters and roster; brief in `_bmad-output/initiative-agent-hub-mvp/brief-agent-providers.md` | Built on branch `fb-15-agent-providers` (3 parts, 2026-12-04), awaiting the user's acceptance |
-| FB-16 | Removing a session from the hub closes its open conversation | E01/E02 web client (sidebar remove, conversation panel), small fix | Built on branch `fb-16-17-conversation-view` (2026-12-04), awaiting the user's acceptance |
-| FB-17 | Conversation: own scrolling, opens at the latest message, anchors, search | E02 conversation view (web), search also in the core | Built on branch `fb-16-17-conversation-view` (2026-12-04), awaiting the user's acceptance |
+| FB-15 | Plugin interface for other kinds of agents, Claude moved behind it | Core: adapters and roster; brief in `_bmad-output/initiative-agent-hub-mvp/brief-agent-providers.md` | Merged 2026-12-05; awaiting the user's acceptance |
+| FB-16 | Removing a session from the hub closes its open conversation | E01/E02 web client (sidebar remove, conversation panel), small fix | Accepted by the user 2026-12-05 |
+| FB-17 | Conversation: own scrolling, opens at the latest message, anchors, search | E02 conversation view (web), search also in the core | Accepted by the user 2026-12-05 |
 | FB-18 | Inactive projects: a switch that moves a project out of the active list | E01 sidebar and project settings; also the meadow (E05) | Before E05, with the next sidebar story |
 
 ## FB-1 — Ukrainian interface (2026-12-02)

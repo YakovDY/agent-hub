@@ -22,6 +22,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const OUT = join(HERE, 'out');
 mkdirSync(OUT, { recursive: true });
 const SANDBOX = '/tmp/fb7-sandbox';
+mkdirSync(SANDBOX, { recursive: true }); // /tmp is cleared on reboot
 const CLAUDE = join(homedir(), '.local', 'bin', 'claude');
 const REGISTRY = join(homedir(), '.claude-code-gui', 'cli-registry');
 const logFile = join(OUT, `shim-${mode}.jsonl`);
