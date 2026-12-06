@@ -86,7 +86,28 @@ How the art is made (the user, 2026-12-04): several variants of each element (sl
 
 Shapes chosen by the user on 2026-12-05 (`_bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/slime-shapes-2.html`): all four shapes (dome, drop, jelly cube, eared) stay selectable, like the project colour; the dome (1) is the default. Slimes are slightly translucent, 10% by default, as one of the meadow's numeric settings; outline and face stay opaque. The subagent slimes stay as drawn. Next: the animations of every status for the chosen shapes.
 
-Animation round 1 (2026-12-06): `_bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/slime-animations-1.html` — three variants per state (thinking, writing, searching, running, calling the user, idle, asleep, stuck, ending, selected, lifted/shaken/slammed, subagent appear/work/done/failed), 5–8 frames each, waiting for the user's picks.
+Animation round 1 (2026-12-06): `_bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/slime-animations-1.html` — three variants per state (thinking, writing, searching, running, calling the user, idle, asleep, stuck, ending, selected, lifted/shaken/slammed, subagent appear/work/done/failed), 5–8 frames each, waiting for the user's picks. Picks, 2026-12-07 (variant numbers of `slime-animations-1.html`). Where the user picked several, the meadow plays one of them at random each time the state is entered, so the field looks alive:
+
+| State | Variants |
+|---|---|
+| Thinking | 1, 2 |
+| Writing | 1, 2 |
+| Searching | 1, 2 |
+| Running a command | 3 |
+| Calling the user | 1 |
+| Idle | 3, 1 |
+| Asleep | 1, 2 |
+| Stuck | 1, 2, 3 |
+| Ending | 1, 2, 3 |
+| Selected | 2 |
+| Lifted | 1 + 2 combined: lifting (1) and moving while held (2) are one continuous motion; the slime follows the pointer smoothly and never jumps up at once |
+| Shaken | 1 |
+| Slammed | 1 |
+| Subagent appears | 1, 2 |
+| Subagent works | 1, 3 |
+| Subagent done | 1, 2, 3 |
+| Subagent failed | 2, 3 |
+
 
 Status prompt rules, approved by the user on 2026-12-04: send it only to idle, sleeping and stuck agents (a working one just bounces; one waiting on the user opens its request); a 3 s "Cancel" bubble before sending; one prompt per agent per minute; a subagent's slime asks through its main session, as E04 story 4.3 does. It uses the existing send, continue and ask commands, so nothing meadow-only is added to the core.
 
