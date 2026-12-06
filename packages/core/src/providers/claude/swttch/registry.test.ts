@@ -20,6 +20,7 @@ import { parseEntry } from "./entry.ts";
 import {
   type BackendCapabilities,
   CAPABILITIES_RETRY_MS,
+  type HolderPin,
   REGISTRY_RESCAN_MS,
   type RegistryFs,
   SwttchRegistry,
@@ -145,12 +146,15 @@ function entryText(overrides: Record<string, unknown> = {}): string {
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
-function setup(options: { enabled?: boolean; roots?: string[] } = {}) {
+function setup(
+  options: { enabled?: boolean; roots?: string[]; initialPin?: HolderPin | null } = {},
+) {
   const fs = new FakeFs();
   const timers = new FakeTimers();
   const clock = { wall: () => 1_796_000_000_000 + timers.now, mono: () => timers.now };
   const signals: RegistrySignal[] = [];
   const stored: BackendCapabilities[][] = [];
+  const pins: HolderPin[] = [];
   const calls: Call[] = [];
   const logLines: string[] = [];
   const dead = new Set<number>();
@@ -167,6 +171,8 @@ function setup(options: { enabled?: boolean; roots?: string[] } = {}) {
     roots: () => roots,
     onSignal: (signal) => signals.push(signal),
     onCapabilities: (backends) => stored.push(backends),
+    onPin: (pin) => pins.push(pin),
+    initialPin: options.initialPin ?? null,
     log: createLogger({ dir: null, mirrorToStderr: true, stderr: (l) => logLines.push(l) }),
     fs,
     isAlive: (pid) => !dead.has(pid),
@@ -193,6 +199,7 @@ function setup(options: { enabled?: boolean; roots?: string[] } = {}) {
     timers,
     signals,
     stored,
+    pins,
     calls,
     logLines,
     dead,
@@ -890,5 +897,156 @@ describe("swttch registry: control route (E02 story 5)", () => {
       "interrupt",
       "send_message",
     ]);
+  });
+});
+
+describe("swttch registry: session hosts' own entries and the holder pin (FB-7)", () => {
+  const hostEntry = (pid: number, ownerPid = 777) =>
+    entryText({
+      pid,
+      sessionId: S2,
+      owner: { pid: ownerPid, argv1: "agent-hub-host 22222222" },
+      control: { port: 40000 + pid, token: "host-token" },
+    });
+  const backendPath = (v: string) => `/x/claude-code-gui/${v}/backend/backend.mjs`;
+
+  it("ignores its own hosts' entries: health stays absent, no call, no capabilities stored", async () => {
+    const h = setup();
+    h.fs.files.set("5001.json", hostEntry(5001));
+    h.fs.files.set("5002.json", hostEntry(5002, 778));
+    const signal = await h.registry.rescan();
+    await flush();
+    expect(signal).toMatchObject({ entries: [], routes: [], swttch: "absent" });
+    expect(h.calls).toEqual([]);
+    expect(h.stored.at(-1) ?? []).toEqual([]);
+    expect(h.pins).toEqual([]);
+    expect(h.registry.holderPinned()).toBe(false);
+  });
+
+  it("a real backend next to hosts' entries is admitted alone", async () => {
+    const h = setup();
+    h.fs.files.set("5001.json", hostEntry(5001));
+    h.fs.files.set("4242.json", entryText({ owner: { pid: OWNER, argv1: backendPath("0.39.4") } }));
+    const signal = await h.registry.rescan();
+    await flush();
+    expect(signal.entries.map((e) => e.pid)).toEqual([4242]);
+    expect(h.calls).toHaveLength(1);
+  });
+
+  it("pin: 0.39.x with every pinned action passes, and is reported once", async () => {
+    const h = setup();
+    h.fs.files.set("4242.json", entryText({ owner: { pid: OWNER, argv1: backendPath("0.39.4") } }));
+    await h.registry.rescan();
+    await flush();
+    expect(h.registry.holderPinned()).toBe(true);
+    expect(h.pins).toEqual([{ version: "0.39.4", actions: ACTIONS }]);
+    await h.registry.rescan();
+    await flush();
+    expect(h.pins).toHaveLength(1);
+    // A superset of the actions passes too.
+    const more = setup();
+    more.setReply({
+      status: 200,
+      body: JSON.stringify({ ok: true, actions: [...ACTIONS, "extra"] }),
+    });
+    more.fs.files.set(
+      "4242.json",
+      entryText({ owner: { pid: OWNER, argv1: backendPath("0.39.9") } }),
+    );
+    await more.registry.rescan();
+    await flush();
+    expect(more.registry.holderPinned()).toBe(true);
+  });
+
+  it("pin: 0.40, a missing action, an unnamed version and no backend with no persisted pin fail", async () => {
+    const newer = setup();
+    newer.fs.files.set(
+      "4242.json",
+      entryText({ owner: { pid: OWNER, argv1: backendPath("0.40.0") } }),
+    );
+    await newer.registry.rescan();
+    await flush();
+    expect(newer.registry.holderPinned()).toBe(false);
+
+    const missing = setup();
+    missing.setReply({
+      status: 200,
+      body: JSON.stringify({ ok: true, actions: ACTIONS.filter((a) => a !== "release") }),
+    });
+    missing.fs.files.set(
+      "4242.json",
+      entryText({ owner: { pid: OWNER, argv1: backendPath("0.39.2") } }),
+    );
+    await missing.registry.rescan();
+    await flush();
+    expect(missing.registry.holderPinned()).toBe(false);
+
+    const unnamed = setup();
+    unnamed.fs.files.set("4242.json", entryText());
+    await unnamed.registry.rescan();
+    await flush();
+    expect(unnamed.registry.holderPinned()).toBe(false);
+
+    const none = setup();
+    await none.registry.rescan();
+    expect(none.registry.holderPinned()).toBe(false);
+  });
+
+  it("the persisted pin holds while no backend runs; the last backend seen wins", async () => {
+    const h = setup({ initialPin: { version: "0.39.2", actions: ACTIONS } });
+    await h.registry.rescan();
+    expect(h.registry.holderPinned()).toBe(true);
+    // A newer Swttch seen later turns it off, and it stays off with no backend.
+    h.fs.files.set("4242.json", entryText({ owner: { pid: OWNER, argv1: backendPath("0.40.1") } }));
+    await h.registry.rescan();
+    await flush();
+    expect(h.registry.holderPinned()).toBe(false);
+    expect(h.pins.at(-1)).toMatchObject({ version: "0.40.1" });
+    h.fs.files.delete("4242.json");
+    await h.registry.rescan();
+    expect(h.registry.holderPinned()).toBe(false);
+  });
+
+  it("own entries outside every root, or next to a file that vanished, still leave health absent", async () => {
+    const outside = setup();
+    outside.fs.files.set(
+      "5001.json",
+      entryText({
+        pid: 5001,
+        workingDir: "/elsewhere/project",
+        owner: { pid: 777, argv1: "agent-hub-host 22222222" },
+      }),
+    );
+    expect(await outside.registry.rescan()).toMatchObject({ swttch: "absent" });
+
+    const gone = setup();
+    gone.fs.files.set("5001.json", hostEntry(5001));
+    gone.fs.readDir = async () => ["5001.json", "5002.json"];
+    expect(await gone.registry.rescan()).toMatchObject({ entries: [], swttch: "absent" });
+  });
+
+  it("holderPinned: with two current backends, one matching 0.39 is enough even if a 0.40 answered last", async () => {
+    const h = setup();
+    h.fs.files.set("4242.json", entryText({ owner: { pid: OWNER, argv1: backendPath("0.39.4") } }));
+    await h.registry.rescan();
+    await flush();
+    h.fs.files.set(
+      "4343.json",
+      entryText({
+        pid: 4343,
+        sessionId: S2,
+        owner: { pid: OWNER + 1, argv1: backendPath("0.40.0") },
+        control: { port: 51299, token: "other-token" },
+      }),
+    );
+    await h.registry.rescan();
+    await flush();
+    expect(h.pins.at(-1)).toMatchObject({ version: "0.40.0" });
+    expect(h.registry.holderPinned()).toBe(true);
+    // Once the 0.39 backend is gone only the 0.40 one is current: off.
+    h.fs.files.delete("4242.json");
+    await h.registry.rescan();
+    await flush();
+    expect(h.registry.holderPinned()).toBe(false);
   });
 });

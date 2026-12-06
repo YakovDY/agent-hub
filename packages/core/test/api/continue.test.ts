@@ -196,6 +196,30 @@ async function liveSocket(ctx: Ctx, sessionId: string): Promise<void> {
   );
 }
 
+describe("host spec swttchHolder gate (FB-7)", { timeout: 30_000 }, () => {
+  for (const [name, gate, expected] of [
+    ["on", () => ({ registryDir: "/r/cli-registry" }), { registryDir: "/r/cli-registry" }],
+    ["off", () => null, undefined],
+  ] as const) {
+    it(`gate ${name}: launch and continue specs ${expected ? "carry" : "lack"} swttchHolder`, async () => {
+      const ctx = await setup({ swttchHolder: gate });
+      const launched = await ctx.client.command("sessions.launch", {
+        commandId: newCommandId(),
+        projectId: ctx.projectId,
+        prompt: "hello",
+      });
+      const launchedId = SessionsLaunchAccepted.parse(launched.body).result.sessionId;
+      expect(startedWith(ctx, launchedId).spec.swttchHolder).toEqual(expected);
+
+      const id = "11111111-2222-4333-8444-555555555555";
+      asleepSession(ctx, id);
+      const answer = await continueSession(ctx, id);
+      expect(answer.status).toBe(200);
+      expect(startedWith(ctx, id).spec.swttchHolder).toEqual(expected);
+    });
+  }
+});
+
 describe("sessions.continue", { timeout: 30_000 }, () => {
   it("continues an asleep hub session: same id, holder host, origin hub, a continue host row", async () => {
     const ctx = await setup();

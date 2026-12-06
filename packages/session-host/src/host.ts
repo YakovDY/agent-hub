@@ -111,10 +111,19 @@ export interface SessionHostOptions {
   env?: Record<string, string | undefined>;
   /** Idle stop after this many ms (0 = never); overrides `spec.idleStopMin` (tests). */
   idleStopMs?: number;
+  /** Called once when the SDK is initialized and the CLI's pid is known (FB-7 holder). */
+  onReady?: (claudePid: number) => void;
 }
 
 /** Why the host stops through `runStop`. */
-type StopReason = Extract<ExitReason, "stop_command" | "idle_stop" | "signal">;
+type StopReason = Extract<ExitReason, "stop_command" | "idle_stop" | "signal" | "released">;
+
+/** What Swttch's `activity` reports (FB-7). */
+export interface HolderActivity {
+  activity: "idle" | "running" | "awaiting";
+  turnStartedAt: number | null;
+  inputMode: string;
+}
 
 function iso(ms: number): string {
   return new Date(ms).toISOString();
@@ -147,6 +156,19 @@ export class SessionHost {
   private consumer: Promise<void> | null = null;
   private idleTimer: NodeJS.Timeout | null = null;
   private readonly idleStopMs: number;
+  /** Turns ended since start (Swttch's `await_turn_end`). */
+  private turnEndCount = 0;
+  private turnEndWaiters = new Set<() => void>();
+  private idleWaiters = new Set<() => void>();
+  /** A message was pushed while idle and its turn has not shown yet (until the next result). */
+  private pushedAt: number | null = null;
+  private mode: string;
+  private readyCalled = false;
+  private resolveDone: () => void = () => {};
+  /** Settles when the host finished (after `exiting` was sent). */
+  private readonly done = new Promise<void>((resolve) => {
+    this.resolveDone = resolve;
+  });
 
   constructor(options: SessionHostOptions) {
     this.options = options;
@@ -155,6 +177,7 @@ export class SessionHost {
     this.now = options.now ?? Date.now;
     this.startedAt = this.now();
     this.idleStopMs = options.idleStopMs ?? options.spec.idleStopMin * 60_000;
+    this.mode = options.spec.permissionMode ?? "default";
   }
 
   /** Starts the query; the CLI is spawned at once. */
@@ -192,6 +215,14 @@ export class SessionHost {
         if (this.state === "starting" && !this.finished) {
           this.log.info("sdk_initialized", { claudePid: this.claudePid });
           this.setState("idle", null);
+        }
+        if (!this.readyCalled && !this.finished && this.claudePid !== null) {
+          this.readyCalled = true;
+          try {
+            this.options.onReady?.(this.claudePid);
+          } catch (error) {
+            this.log.warn("on_ready_failed", { name: errorName(error) });
+          }
         }
       },
       (error: unknown) => {
@@ -240,6 +271,98 @@ export class SessionHost {
     }
   }
 
+  // --- Swttch holder surface (FB-7) -------------------------------------------------------
+
+  get turnEnds(): number {
+    return this.turnEndCount;
+  }
+
+  /** Swttch's `activity`: starting counts as idle, a pushed message already as running. */
+  holderActivity(): HolderActivity {
+    const inputMode = this.mode;
+    if (this.state === "waiting") {
+      return { activity: "awaiting", turnStartedAt: this.turnStartMs(), inputMode };
+    }
+    if (this.state === "working") {
+      return { activity: "running", turnStartedAt: this.turnStartMs(), inputMode };
+    }
+    if (this.pushedAt !== null) {
+      return { activity: "running", turnStartedAt: this.pushedAt, inputMode };
+    }
+    return { activity: "idle", turnStartedAt: null, inputMode };
+  }
+
+  private turnStartMs(): number | null {
+    const at = this.lastTurn?.startedAt;
+    return at === undefined ? null : Date.parse(at);
+  }
+
+  /** Swttch's `send_message`: accepted only while idle with no turn about to start. */
+  holderSend(text: string): "ok" | "busy" | "stopping" {
+    if (this.stopping || this.finished || this.input.isClosed) return "stopping";
+    if (this.state === "working" || this.state === "waiting" || this.pushedAt !== null) {
+      return "busy";
+    }
+    const result = this.message(randomUUID(), text);
+    return result.ok ? "ok" : "stopping";
+  }
+
+  /** Swttch's `interrupt`: the host's interrupt path; a no-op while idle. */
+  async holderInterrupt(): Promise<void> {
+    if (this.state !== "working" && this.state !== "waiting") return;
+    await this.interrupt(randomUUID());
+  }
+
+  /** Waits at most `ms` for the turn-end count to exceed `after`. */
+  awaitTurnEnd(after: number, ms: number): Promise<{ ended: boolean; turnEnds: number }> {
+    if (this.turnEndCount > after || this.finished) {
+      return Promise.resolve({ ended: this.turnEndCount > after, turnEnds: this.turnEndCount });
+    }
+    return new Promise((resolve) => {
+      const finishWait = () => {
+        clearTimeout(timer);
+        this.turnEndWaiters.delete(check);
+        resolve({ ended: this.turnEndCount > after, turnEnds: this.turnEndCount });
+      };
+      const check = () => {
+        if (this.turnEndCount > after || this.finished) finishWait();
+      };
+      const timer = setTimeout(finishWait, ms);
+      this.turnEndWaiters.add(check);
+    });
+  }
+
+  /**
+   * Swttch's `release` (a take-over): without `interrupt` waits for the turn to end, then
+   * stops (`exiting` reason `released`); with it interrupts a running turn first. Resolves when
+   * the host finished (CLI stopped, `exiting` sent), also when it was already stopping.
+   */
+  async release(interrupt: boolean): Promise<void> {
+    if (!this.stopping && !this.finished) {
+      if (!interrupt) await this.untilIdleOrDone();
+      if (!this.stopping && !this.finished) void this.runStop(interrupt, "released");
+    }
+    await this.done;
+  }
+
+  private untilIdleOrDone(): Promise<void> {
+    // A message pushed while idle counts as a running turn until its result.
+    const settled = () =>
+      ((this.state === "idle" || this.state === "starting") && this.pushedAt === null) ||
+      this.stopping ||
+      this.finished;
+    if (settled()) return Promise.resolve();
+    return new Promise((resolve) => {
+      const check = () => {
+        if (settled()) {
+          this.idleWaiters.delete(check);
+          resolve();
+        }
+      };
+      this.idleWaiters.add(check);
+    });
+  }
+
   // --- commands -------------------------------------------------------------------------
 
   private message(id: string, text: string): AckFrame {
@@ -252,6 +375,7 @@ export class SessionHost {
       parent_tool_use_id: null,
       uuid,
     } as SDKUserMessage);
+    if (this.state === "idle") this.pushedAt = this.now();
     this.log.info("message_pushed", { id });
     // A message restarts the idle period (the turn it starts clears it).
     this.armIdle();
@@ -310,6 +434,7 @@ export class SessionHost {
     if (q === null || this.stopping) return ack(id, false, "not_accepting");
     try {
       await q.setPermissionMode(mode as Parameters<Query["setPermissionMode"]>[0]);
+      this.mode = mode;
       return ack(id, true, null);
     } catch (error) {
       this.log.warn("set_permission_mode_failed", { id, name: errorName(error) });
@@ -485,6 +610,8 @@ export class SessionHost {
       if (this.lastTurn !== null) {
         this.lastTurn = { ...this.lastTurn, endedAt: iso(at), resultSubtype: message.subtype };
       }
+      this.pushedAt = null;
+      this.turnEndCount += 1;
       this.log.info("turn_ended", { resultSubtype: message.subtype, isError: message.is_error });
       this.options.send({
         t: "turn",
@@ -495,6 +622,7 @@ export class SessionHost {
         numTurns: message.num_turns,
       });
       this.setState("idle", null);
+      for (const waiter of [...this.turnEndWaiters, ...this.idleWaiters]) waiter();
     }
   }
 
@@ -507,6 +635,7 @@ export class SessionHost {
     this.log.info("state", { state, waitingFor: this.waitingFor });
     this.options.send({ t: "state", state, waitingFor: this.waitingFor, at: iso(this.now()) });
     this.armIdle();
+    for (const waiter of [...this.idleWaiters]) waiter();
   }
 
   /** Whether the idle timer may run now: idle, nothing pending, not stopping, enabled. */
@@ -585,6 +714,8 @@ export class SessionHost {
     this.closeAll("cancelled", "signal");
     this.log.info("exiting", { reason, code });
     this.options.send({ t: "exiting", reason, code, at: iso(this.now()) });
+    this.resolveDone();
+    for (const waiter of [...this.turnEndWaiters, ...this.idleWaiters]) waiter();
     this.options.onFinish(reason, code);
   }
 }
