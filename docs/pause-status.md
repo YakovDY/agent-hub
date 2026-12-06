@@ -33,14 +33,28 @@ Where work stopped and how the next session resumes. Delete this file once its i
 3. **E05 Meadow**: FB-14 status animations (art loop with the user), then the epic's refinement and architecture (rendering library after research; PixiJS 8 proposed). The meadow is the hub's main screen with the sidebar beside it (decision 2026-12-06).
 4. **UI polish pass**: FB-1 Ukrainian interface, FB-4 GitHub-flavoured Markdown, FB-6 HTML comments hidden, FB-5 readable titles.
 
-## Waiting on the user
+## Waiting on the user (morning checklist, 2026-12-07)
 
-1. FB-15: acceptance of the provider interface (nothing visible changes; a look at `docs/providers.md` is enough).
-2. (none: FB-19 is scheduled right after FB-7, user 2026-12-06)
+Acceptance checks in the running hub (http://localhost:47800):
+
+1. **FB-7 holder** (PhpStorm): launch a session from the hub; in PhpStorm's Swttch the session shows as held (no composer, "Take over"). Press "Take over": the hub host stops at the turn boundary, PhpStorm continues the session, and the hub shows it held by PhpStorm with no "second writer" warning.
+2. **FB-7 part 2** (PhpStorm): with a session open and idle in PhpStorm, in the hub choose "Продовжити в хабі", type a message, confirm "Передати й продовжити". The hub shows "Передаю сесію з PhpStorm…", then continues the same session; PhpStorm shows "Take over". During a running turn the hub refuses with a Ukrainian error and the session stays in PhpStorm. After both pass: add Swttch 0.39.4 to `supported-versions.json`.
+3. **FB-4/FB-6**: a reply with a table, strikethrough, a task list and a link renders as such; code blocks are coloured in light and dark themes; an `AGENTS.md` artifact shows no HTML comment text.
+4. **FB-18**: switch a project inactive (project settings): it moves to "Inactive projects" at the bottom of the sidebar with its open-request count; requests there can still be answered (desktop and phone); switching back restores it.
+5. **FB-5**: sessions with no title show "<project> · <8 id chars>" everywhere, never a random poll name; a hub launch title survives a core restart.
+6. **FB-1**: the whole interface (desktop and `/m/`) is in Ukrainian with no overflow.
+7. **FB-15**: a look at `docs/providers.md` (nothing visible changed).
+
+Decisions:
+
+8. **E05 story 1 plan checkpoint** (`.claude/worktrees/e05-s1`, plan `story-the-meadow-shows-every-agent-plan.md`, Design Notes): approve the five decisions and the split into S1a "The meadow on the main screen" / S1b "Status animations without flicker"; then a night run builds it.
+9. **E05 open questions** (recommendations in `docs/decisions.md` 2026-12-07): OQ-E05-1 phone meadow (desktop only), OQ-E05-3 main-agent "stuck" (idle after `turn_error`), OQ-E05-4 status prompt text, OQ-E05-5 waking an asleep agent.
+10. **Animation round 2 picks** (shared in the hub as GIFs: appear, lift-and-carry, silent subagent).
+11. E01-E04 stories still in `review` in the ticket tree: accept them, or name what is missing.
 
 ## Known open technical items
 
-- Swttch 0.39.4 is not in `supported-versions.json` (not verified on this Mac); `doctor` rightly warns about it.
+- Swttch 0.39.4 is not in `supported-versions.json` until the user's FB-7 checks pass; `doctor` rightly warns about it.
 - E01 gate step 10 "Core down" once saw one hook notice; cause unknown, the failure message now lists notice subtypes and keys.
 - Provider plugins can only watch; the other parts come with the first real second agent.
 - Story 4.3: the automatic ask relies on hook order (a late async `Stop` could let an ask land at the next tool round).

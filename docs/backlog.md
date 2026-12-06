@@ -11,7 +11,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-5 | Readable session titles | E01 roster titles (AD-25 title precedence), E02 history | With FB-1 (one UI polish pass) |
 | FB-6 | Hide HTML comments in rendered Markdown | E02 renderer (AD-48), artifact Markdown view | Built 2026-12-06; awaiting the user's acceptance |
 | FB-7 | A session answered in two places forks and PhpStorm stops showing it | E02 session host / plugin route (AD-37…AD-40); researched in `spikes/fb7-probe` | User approved the design and both decisions 2026-12-06 (`docs/decisions.md`); manual PhpStorm check passed 2026-12-06; first story built, awaiting acceptance: the session host announces itself to Swttch as holder (`docs/decisions.md` 2026-12-06 "FB-7 holder built"); part 2 built 2026-12-07, awaiting acceptance: "Continue in hub" (`sessions.continue` with `takeOver`, `steer.takeOver`, Swttch `release`; `docs/decisions.md` 2026-12-07 "FB-7 part 2 built") |
-| FB-8 | Missed state update: PhpStorm reply leaves the session `idle` in the hub | E01 roster (hooks H1–H17, poll) — a bug | Fix first, before the next stories merge |
+| FB-8 | Missed state update: PhpStorm reply leaves the session `idle` in the hub | E01 roster (hooks H1–H17, poll) — a bug | Fixed 2026-12-03 (`docs/decisions.md`, "HL6 amended", FB-8) |
 | FB-9 | Subagent status shown only for the selected session | E04 sidebar (story 4.1 web) | Accepted by the user 2026-12-06 (E04 story 4.3) |
 | FB-10 | Menu-bar status icon (idea from pixel-office) | New desktop surface outside the PWA | After the MVP |
 | FB-11 | Author → reviewer pairing between sessions, diff only (idea from pixel-office) | New capability; never passes transcripts between sessions (AGENTS.md) | After the MVP |
