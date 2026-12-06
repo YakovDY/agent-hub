@@ -23,7 +23,6 @@ Where work stopped and how the next session resumes. Delete this file once its i
 - `maint-2137` (branch `maint-claude-2137-watchdog-prune`): Claude Code 2.1.337 fixtures and support, WatchdogDomain pruning.
 - `fb5-titles` (branch `fb5-readable-titles`): FB-5 readable titles.
 - Merged today and running in the core: 6.4, FB-19 (accepted), FB-4/FB-6 and FB-18 (awaiting acceptance). DB backup before migration 0015: `~/.agent-hub/backup/hub.db.before-0015-20261206`.
-- Small follow-ups queued (after `maint-2137` merges): doctor prints "swttch version unknown" although the version is known from the backend path (0.39.4); `e2e/src/run-e06.ts` leaves its `sandbox/e2e/proj-e06` session hosts running after `npm run e2e`.
 - After these: FB-1 (Ukrainian interface, after FB-5 to avoid string conflicts), then FB-14 animation variants for the user to choose from (user asked 2026-12-06: work on everything that does not need the user; animations at the end).
 
 ## Next work, in order
@@ -40,8 +39,8 @@ Where work stopped and how the next session resumes. Delete this file once its i
 
 ## Known open technical items
 
-- `WatchdogDomain` in-memory maps are never pruned (deferred from 4.1).
-- Claude Code 2.1.336/2.1.337 are not in `supported-versions.json`; `doctor` warns that no conversation is recorded for them (`conversation.sdk`).
+- Swttch 0.39.4 is not in `supported-versions.json` (not verified on this Mac); `doctor` rightly warns about it.
+- E01 gate step 10 "Core down" once saw one hook notice; cause unknown, the failure message now lists notice subtypes and keys.
 - Provider plugins can only watch; the other parts come with the first real second agent.
 - Story 4.3: the automatic ask relies on hook order (a late async `Stop` could let an ask land at the next tool round).
 

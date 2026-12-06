@@ -626,7 +626,13 @@ function steps(g: GateRun): StepDef[] {
             !quiet.has(String(m.subtype)) &&
             (m.subtype === "notification" || JSON.stringify(m).toLowerCase().includes("hook")),
         );
-        check(notices.length === 0, `${notices.length} hook notice(s) in the stream`);
+        const seen = notices.map(
+          (m) => `${String(m.subtype)} [${Object.keys(m).sort().join(",")}]`,
+        );
+        check(
+          notices.length === 0,
+          `${notices.length} hook notice(s) in the stream: ${seen.join("; ")}`,
+        );
         await g.restart();
       },
     },
