@@ -101,7 +101,7 @@ Prerequisites: the branch merged and built (`npm run build`), `agent-hub install
 
 | Date | Result | Signed off by |
 |---|---|---|
-|  |  |  |
+| 2026-12-06 | Accepted: the user saw items 1–8 in everyday use of the hub across projects, not as a scripted run. | the user |
 
 ## Implementation Notes
 
