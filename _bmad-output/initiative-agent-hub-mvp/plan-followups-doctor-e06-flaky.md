@@ -3,7 +3,7 @@ title: 'Follow-ups: doctor Swttch version, E06 gate host leak, flaky plugin test
 type: bugfix
 ticket: ''
 created: '2026-12-06'
-status: in-review
+status: built
 baseline_revision: '6fb9d3812f6724b5aeb39bccbda4ff51b6937e12'
 route: full
 route_source: auto
@@ -59,14 +59,14 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `packages/core/src/providers/claude/swttch/registry.ts` -- publish `version: backend.version ?? backend.pathVersion` -- doctor and census share the pin's derivation.
-- [ ] `packages/core/src/providers/claude/swttch/registry.test.ts` -- cover the three version rows of the matrix through `onCapabilities` -- regression.
-- [ ] `packages/cli` doctor tests -- add or extend a test that a census/capabilities backend `version: "0.39.4"` yields the versions line `swttch 0.39.4 is not in supported-versions.json (…)` and no "unknown" -- outer surface.
-- [ ] `packages/core/src/providers/plugins.ts` -- on `error`, only mark the plugin as errored; switch it off in the `exit` handler with reason `error` when marked, else `exit`. Keep `start_timeout`, `flood`, `id_taken`, `bad_hello` paths unchanged; `stop()` still terminates. Comment why (port ordering).
-- [ ] `packages/core/src/providers/plugins.test.ts` -- no timeout changes; the existing test must pass reliably.
-- [ ] `e2e/src/run-e06.ts` -- collect `host_spawned` host pids from `core.logs()` before the core stops (a `hostPids()` like run-e02), in step 9 send `sessions.stop` for each launched session before `g.core.stop()`, and in `cleanup()` SIGTERM every collected host process group (as run-e02/e04); step 9 reports any collected host pid still alive after the kill as a problem.
-- [ ] `e2e/src/run.ts` -- step 10's notice failure message lists each notice's `subtype` and sorted top-level keys (no values), so the next occurrence is diagnosable.
-- [ ] `docs/pause-status.md` -- drop the WatchdogDomain and 2.1.336/337 items and the "Small follow-ups queued" doctor/E06 line; add one line per item still open from this story (Swttch 0.39.4 not in `supported-versions.json`; E01 step 10 cause unknown, now logs subtypes).
+- [x] `packages/core/src/providers/claude/swttch/registry.ts` -- publish `version: backend.version ?? backend.pathVersion` -- doctor and census share the pin's derivation.
+- [x] `packages/core/src/providers/claude/swttch/registry.test.ts` -- cover the three version rows of the matrix through `onCapabilities` -- regression.
+- [x] `packages/cli` doctor tests -- add or extend a test that a census/capabilities backend `version: "0.39.4"` yields the versions line `swttch 0.39.4 is not in supported-versions.json (…)` and no "unknown" -- outer surface.
+- [x] `packages/core/src/providers/plugins.ts` -- on `error`, only mark the plugin as errored; switch it off in the `exit` handler with reason `error` when marked, else `exit`. Keep `start_timeout`, `flood`, `id_taken`, `bad_hello` paths unchanged; `stop()` still terminates. Comment why (port ordering).
+- [x] `packages/core/src/providers/plugins.test.ts` -- no timeout changes; the existing test must pass reliably.
+- [x] `e2e/src/run-e06.ts` -- collect `host_spawned` host pids from `core.logs()` before the core stops (a `hostPids()` like run-e02), in step 9 send `sessions.stop` for each launched session before `g.core.stop()`, and in `cleanup()` SIGTERM every collected host process group (as run-e02/e04); step 9 reports any collected host pid still alive after the kill as a problem.
+- [x] `e2e/src/run.ts` -- step 10's notice failure message lists each notice's `subtype` and sorted top-level keys (no values), so the next occurrence is diagnosable.
+- [x] `docs/pause-status.md` -- drop the WatchdogDomain and 2.1.336/337 items and the "Small follow-ups queued" doctor/E06 line; add one line per item still open from this story (Swttch 0.39.4 not in `supported-versions.json`; E01 step 10 cause unknown, now logs subtypes).
 
 **Acceptance Criteria:**
 - Given a core whose Swttch backend entry path names 0.39.4 and whose reply has no version, when `agent-hub doctor` runs, then its versions check names `swttch 0.39.4` and never says "swttch version unknown".
@@ -74,6 +74,13 @@ deferred: []
 - Given the fix, when `plugins.test.ts` runs 10 times alone and 18 times as 6 concurrent copies, then every run passes.
 
 ## Implementation Notes
+
+- Route full (6+ files, race fixes); code by a Sonnet implementer, orchestration and review on Opus.
+- Plugin flake cause: the worker's uncaught-error notice travels on Node's internal port, apart from `parentPort` messages, so under load `error` beat `hello` and the plugin was switched off with `provider: null`. Repro before the fix: 9 of 18 concurrent runs failed; after: 0 of 18 concurrent and 0 of 10 alone.
+- E06 leak cause: step 9 (`always`) stopped the core before `cleanup()`, whose `sessions.stop` then failed silently; it never killed host pids (run-e02/e04 do). Hosts outlive the core by design.
+- E01 step 10: no record of the notice's content exists and it did not reproduce (passed in both e2e runs here); the failure message now names each notice's subtype and keys. Left open in `docs/pause-status.md`.
+- 0.39.4 deliberately not added to `supported-versions.json`: doctor now warns "swttch 0.39.4 is not in supported-versions.json" instead of "unknown".
+- First e2e run was invalid: review fixes were edited into the tree mid-run and E01 step 14 (git status unchanged) failed, stopping the rest. Rerun on the committed tree passed 54/54.
 
 ## Plan Change Log
 
@@ -100,3 +107,13 @@ E06 clean-up: keep the run-e02 pattern (pids from the core log, process-group SI
 - `cd packages/core && for i in $(seq 10); do npx vitest run src/providers/plugins.test.ts || echo FAIL; done` -- expected: no FAIL
 - `cd packages/core && for i in 1 2 3 4 5 6; do (npx vitest run src/providers/plugins.test.ts >/dev/null 2>&1 || echo FAIL) & done; wait` (3 rounds) -- expected: no FAIL
 - `npm run e2e` (orchestrator runs it once) then `ps -axo pid,args | grep session-host` -- expected: gate green, no proj-e06 host
+
+## Auto Run Result
+
+Status: built
+
+- Summary: Swttch capabilities fall back to the backend path version (doctor/census name 0.39.4); the E06 gate stops and kills every session host it spawned and fails if one survives; the plugin host decides a worker error at `exit` (after `hello` is drained) and clears the start timer on error; E01 step 10 names the notices it sees; pause-status updated.
+- Files: `packages/core/src/providers/claude/swttch/registry.ts` (+test), `packages/core/src/providers/plugins.ts`, `packages/cli/test/doctor.test.ts`, `e2e/src/run-e06.ts`, `e2e/src/run.ts`, `docs/pause-status.md`.
+- Review: 3 findings, 3 patched (1 medium, 2 low), 0 deferred, 0 rejected. Follow-up review recommended: false (no high, one medium patched).
+- Verification: build, typecheck, biome (548 files), contract:check pass; `npm test` 1895 passed, 60 skipped; plugins.test.ts 10/10 alone and 18/18 as 6 concurrent copies; `npm run e2e` 54/54 (614 s); no session host left running afterwards.
+- Residual risks: E01 step 10 notice cause unknown; Swttch 0.39.4 unsupported until verified.
