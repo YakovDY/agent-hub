@@ -21,7 +21,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-16 | Removing a session from the hub closes its open conversation | E01/E02 web client (sidebar remove, conversation panel), small fix | Accepted by the user 2026-12-05 |
 | FB-17 | Conversation: own scrolling, opens at the latest message, anchors, search | E02 conversation view (web), search also in the core | Accepted by the user 2026-12-05 |
 | FB-18 | Inactive projects: a switch that moves a project out of the active list | E01 sidebar and project settings; also the meadow (E05) | Before E05, with the next sidebar story |
-| FB-19 | One "Pair another device" button instead of the Phone/Computer choice | E06 pairing (Settings, `/pair` page) | Built 2026-12-06, awaiting acceptance (`docs/decisions.md`, FB-19) |
+| FB-19 | One "Pair another device" button instead of the Phone/Computer choice | E06 pairing (Settings, `/pair` page) | Accepted by the user 2026-12-06 |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -122,5 +122,5 @@ What the choice does today: it only picks the link in the QR, `/m/pair` (the pho
 
 Proposed build: one button creates a `remote` code whose link is `/pair#code=…`; the `/pair` page, opened on a phone (`navigator.userAgentData.mobile`, else a coarse pointer on a narrow screen), moves to `/m/pair` with the same code, so the phone pairs as `phone` and lands in the phone app. The local "Pair this browser" button and `agent-hub pair --remote [--phone]` stay as they are.
 
-Built 2026-12-06, awaiting the user's acceptance: see `docs/decisions.md` (2026-12-06, FB-19) and `_bmad-output/initiative-agent-hub-mvp/plan-fb-19-pair-another-device.md`.
+Built and accepted by the user 2026-12-06: see `docs/decisions.md` (2026-12-06, FB-19) and `_bmad-output/initiative-agent-hub-mvp/plan-fb-19-pair-another-device.md`.
 
