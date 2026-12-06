@@ -193,3 +193,13 @@
   gap: 6px;
   margin-top: 6px;
 }
+
+/* FB-18: closed section of inactive projects below a list. */
+.phone .inactive-projects {
+  margin-top: 1rem;
+  opacity: 0.8;
+}
+.phone .inactive-projects > summary {
+  cursor: pointer;
+  padding: 0.5rem 0;
+}

@@ -5,6 +5,7 @@ import {
   PALETTE,
   ProjectsRegister,
   ProjectsRemove,
+  ProjectsSetActive,
   ProjectsUpdate,
 } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
@@ -26,6 +27,7 @@ import {
   type ProjectRow,
   paletteUsage,
   rosterSessionIds,
+  setProjectActive,
   toWireProject,
   updateProject,
 } from "../store/projects.ts";
@@ -51,7 +53,7 @@ const PATH_MESSAGE: Record<PathRejection, string> = {
 const COLOR_MESSAGE = "Colours are upper-case #RRGGBB.";
 
 /**
- * `projects.register`, `projects.update` and `projects.remove` (AD-34). Each runs inside the
+ * `projects.register`, `projects.update`, `projects.setActive` and `projects.remove` (AD-34). Each runs inside the
  * command transaction; events go out after commit, so a snapshot is consistent with `seq`.
  */
 export function registerProjectCommands(app: FastifyInstance, ctx: ApiContext): void {
@@ -131,6 +133,28 @@ export function registerProjectCommands(app: FastifyInstance, ctx: ApiContext): 
         updatedAt: auth.now(),
       };
       updateProject(db, row);
+      const project = toWireProject(row);
+      return {
+        ...accepted(body.commandId, { project }),
+        afterCommit: () => bus.publish(EventTypes.projectUpdated, { project }),
+      };
+    },
+  });
+
+  registerCommand(app, ctx, {
+    name: CommandNames.projectsSetActive,
+    schema: ProjectsSetActive,
+    persist: true,
+    run(body) {
+      const current = getProject(db, body.projectId);
+      if (!current) {
+        return rejected(body.commandId, 404, ErrorCodes.projectNotFound, "Unknown project.");
+      }
+      if ((current.active !== false) === body.active) {
+        return accepted(body.commandId, { project: toWireProject(current) });
+      }
+      const row: ProjectRow = { ...current, active: body.active, updatedAt: auth.now() };
+      setProjectActive(db, row.id, body.active, row.updatedAt);
       const project = toWireProject(row);
       return {
         ...accepted(body.commandId, { project }),

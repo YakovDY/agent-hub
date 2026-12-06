@@ -20,6 +20,7 @@ function project(n: number, extra: Partial<Project> = {}): Project {
     name: `p${n}`,
     rootPath: `/x/p${n}`,
     color: "#E5484D",
+    active: true,
     createdAt: T,
     updatedAt: T,
     ...extra,

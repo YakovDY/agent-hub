@@ -522,13 +522,20 @@ async function boot(): Promise<Running> {
     }
   }
   const pushSender = new PushSender({
-    openRequests: () =>
-      pushEnabled
-        ? attention.openSummaries().map((summary) => ({
-            id: summary.id,
-            openedAt: Date.parse(summary.openedAt),
-          }))
-        : [],
+    openRequests: () => {
+      if (!pushEnabled) return [];
+      // FB-18: only a boolean per request crosses to the sender, never the project.
+      const inactive = new Set(
+        listProjects(db)
+          .filter((project) => project.active === false)
+          .map((project) => project.id),
+      );
+      return attention.openSummaries().map((summary) => ({
+        id: summary.id,
+        openedAt: Date.parse(summary.openedAt),
+        quiet: inactive.has(summary.projectId),
+      }));
+    },
     store: {
       list: () => listPush(db),
       get: (deviceId) => getPush(db, deviceId),

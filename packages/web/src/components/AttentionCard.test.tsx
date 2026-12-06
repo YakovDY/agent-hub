@@ -27,6 +27,7 @@ function project(n: number, color: string): Project {
     name: `Project ${n}`,
     rootPath: `/x/p${n}`,
     color,
+    active: true,
     createdAt: T,
     updatedAt: T,
   };
