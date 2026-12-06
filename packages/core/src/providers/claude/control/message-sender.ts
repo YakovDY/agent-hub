@@ -167,6 +167,7 @@ export class MessageSender {
     sessionId: string;
     text: string;
     origin?: SendOrigin;
+    deviceId?: string | null;
   }): Promise<SendOutcome> {
     const { answers, roster } = this.deps;
     const { sessionId, text } = input;
@@ -187,6 +188,7 @@ export class MessageSender {
         sdkUuid,
         projectId: roster.entry(sessionId)?.record.projectId ?? null,
         at: answers.now(),
+        deviceId: input.deviceId,
       });
     try {
       if (target.channel === "plugin") {

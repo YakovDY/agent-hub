@@ -40,7 +40,8 @@ function Bytes({ value }: { value: number }) {
  * load with its summary, and reconciles. Every number is the core's (INV-1).
  */
 export function MetricsView({ metrics }: { metrics: WeeklyMetrics }) {
-  const { freshness, waits, load, reconciles, answers, watchdog, attention } = metrics;
+  const { freshness, waits, load, reconciles, answers, watchdog, attention, byDeviceKind } =
+    metrics;
   return (
     <div className="metrics">
       <p className="muted small">
@@ -114,6 +115,32 @@ export function MetricsView({ metrics }: { metrics: WeeklyMetrics }) {
           <tr>
             <th scope="row">Gone before an answer</th>
             <td>{attention.byResolution.gone}</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>By device</h3>
+      <table className="attention-table" data-testid="device-kind-table">
+        <tbody>
+          <tr>
+            <th scope="row">Answers at the desk</th>
+            <td>{byDeviceKind.answers.desk}</td>
+          </tr>
+          <tr>
+            <th scope="row">Answers from a remote desktop</th>
+            <td>{byDeviceKind.answers.remote}</td>
+          </tr>
+          <tr>
+            <th scope="row">Answers from a phone</th>
+            <td>{byDeviceKind.answers.phone}</td>
+          </tr>
+          <tr>
+            <th scope="row">Desk wait, median (m:ss)</th>
+            <td>{minutesSeconds(byDeviceKind.waitMedianMs.desk)}</td>
+          </tr>
+          <tr>
+            <th scope="row">Away wait, median (m:ss)</th>
+            <td>{minutesSeconds(byDeviceKind.waitMedianMs.away)}</td>
           </tr>
         </tbody>
       </table>

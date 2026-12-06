@@ -12,9 +12,10 @@
  * creates traffic.
  */
 import { randomUUID } from "node:crypto";
-import type { AnswersMetrics } from "@agent-hub/contract";
+import { type AnswersMetrics, type DeviceKind, deviceKindOf } from "@agent-hub/contract";
 import type { Logger } from "../../log.ts";
 import type { Db } from "../../store/db.ts";
+import { getDevice } from "../../store/devices.ts";
 
 export const ANSWER_PREFIX = "answer.";
 /** A hook matches a hub message sent at most this long before it. */
@@ -51,6 +52,8 @@ export interface CommitDetails {
   sdkUuid: string | null;
   projectId: string | null;
   at: number;
+  /** The paired device that sent it (AD-79); null for the admin socket, CLI or no device. */
+  deviceId?: string | null;
 }
 
 export type PromptVerdict = "hub" | "elsewhere" | "none";
@@ -135,6 +138,7 @@ export class AnswerLedger {
         entry.sessionId,
         details.projectId,
         details.at,
+        details.deviceId,
       );
     });
     this.prune(details.at);
@@ -146,6 +150,7 @@ export class AnswerLedger {
     projectId: string | null;
     channel: AnswerChannel;
     at: number;
+    deviceId?: string | null;
   }): void {
     this.guard("answers_interrupt_failed", () =>
       this.metric(
@@ -155,6 +160,7 @@ export class AnswerLedger {
         details.sessionId,
         details.projectId,
         details.at,
+        details.deviceId,
       ),
     );
   }
@@ -206,6 +212,7 @@ export class AnswerLedger {
     sessionId: string;
     projectId: string | null;
     at: number;
+    deviceId?: string | null;
   }): void {
     this.guard("answers_attention_failed", () =>
       this.metric(
@@ -215,8 +222,44 @@ export class AnswerLedger {
         details.sessionId,
         details.projectId,
         details.at,
+        details.deviceId,
       ),
     );
+  }
+
+  /**
+   * The wait of an answered attention request (AD-79): `attention.wait` from open to resolve,
+   * with the answering device's kind (null when answered elsewhere or no device).
+   */
+  attentionWait(details: {
+    sessionId: string;
+    projectId: string | null;
+    openedAt: number;
+    resolvedAt: number;
+    origin: "hub" | "elsewhere";
+    deviceId?: string | null;
+  }): void {
+    this.guard("answers_wait_failed", () => {
+      this.db
+        .prepare(
+          "INSERT INTO metric_events (name, session_id, project_id, started_at, ended_at, origin, detail, censored, device_kind) VALUES ('attention.wait', ?, ?, ?, ?, ?, NULL, 0, ?)",
+        )
+        .run(
+          details.sessionId,
+          details.projectId,
+          details.openedAt,
+          details.resolvedAt,
+          details.origin,
+          details.origin === "hub" ? this.kindOf(details.deviceId) : null,
+        );
+    });
+  }
+
+  /** The device's kind now (stored with the row, so it survives a revoke); null when unknown. */
+  private kindOf(deviceId: string | null | undefined): DeviceKind | null {
+    if (!deviceId) return null;
+    const device = getDevice(this.db, deviceId);
+    return device ? deviceKindOf(device.origin, device.formFactor) : null;
   }
 
   /** `sdk_uuid`s of the session's hub-sent messages (conversation origin). */
@@ -242,12 +285,15 @@ export class AnswerLedger {
     sessionId: string,
     projectId: string | null,
     at: number,
+    deviceId?: string | null,
   ): void {
+    // Only hub answers have a device; an elsewhere answer never does.
+    const deviceKind = origin === "hub" ? this.kindOf(deviceId) : null;
     this.db
       .prepare(
-        "INSERT INTO metric_events (name, session_id, project_id, started_at, ended_at, origin, detail, censored) VALUES (?, ?, ?, ?, ?, ?, ?, 0)",
+        "INSERT INTO metric_events (name, session_id, project_id, started_at, ended_at, origin, detail, censored, device_kind) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)",
       )
-      .run(`${ANSWER_PREFIX}${kind}`, sessionId, projectId, at, at, origin, detail);
+      .run(`${ANSWER_PREFIX}${kind}`, sessionId, projectId, at, at, origin, detail, deviceKind);
   }
 
   private drop(entry: PendingAnswer): void {

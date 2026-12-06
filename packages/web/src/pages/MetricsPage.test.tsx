@@ -89,6 +89,10 @@ const METRICS: WeeklyMetrics = {
     falseAlarmsPerWorkingDay: 0.33,
     asks: { auto: 1, manual: 2 },
   },
+  byDeviceKind: {
+    answers: { desk: 3, remote: 1, phone: 2 },
+    waitMedianMs: { desk: 9_000, away: null },
+  },
 };
 
 const cells = (html: string) => [...html.matchAll(/<td>([^<]*)<\/td>/g)].map((m) => m[1]);
@@ -115,7 +119,17 @@ describe("metrics view: approvals and questions (E03 story 6 req 3)", () => {
       ["Resolved in the hub", "5"],
       ["Resolved elsewhere", "1"],
       ["Gone before an answer", "2"],
+      ["Answers at the desk", "3"],
+      ["Answers from a remote desktop", "1"],
+      ["Answers from a phone", "2"],
+      ["Desk wait, median (m:ss)", "0:09"],
+      ["Away wait, median (m:ss)", "—"],
     ]);
+  });
+
+  it("renders the By device table", () => {
+    const html = renderToStaticMarkup(<MetricsView metrics={METRICS} />);
+    expect(html).toContain('data-testid="device-kind-table"');
   });
 
   it("lists approval and question in the answers table", () => {
@@ -249,7 +263,7 @@ describe("metrics view", () => {
     expect(html).toContain("No samples this week.");
     expect(html).toContain("No load samples this week.");
     expect(html).toContain("No reconciles this week.");
-    const withoutAttention = html.replace(/<table class="attention-table">.*?<\/table>/s, "");
+    const withoutAttention = html.replace(/<table class="attention-table"[^>]*>.*?<\/table>/gs, "");
     expect(cells(withoutAttention)).toEqual(["message", "0", "0", "all", "0", "—", "—", "0"]);
   });
 

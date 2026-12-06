@@ -382,6 +382,48 @@ function readAttention(db: Db, week: IsoWeek): WeeklyMetrics["attention"] {
   };
 }
 
+/**
+ * E06 (AD-79): hub `answer.*` rows per device kind and the `attention.wait` medians, bucketed by
+ * `started_at`. `desk` waits include answers given at the Mac outside the hub (origin
+ * `elsewhere`); `away` is `remote` plus `phone`.
+ */
+function readByDeviceKind(db: Db, week: IsoWeek): WeeklyMetrics["byDeviceKind"] {
+  const answers = { desk: 0, remote: 0, phone: 0 };
+  const counts = db
+    .prepare(
+      `SELECT device_kind AS kind, count(*) AS n FROM metric_events
+       WHERE name LIKE 'answer.%' AND origin = 'hub' AND device_kind IN ('desk', 'remote', 'phone')
+         AND started_at >= ? AND started_at < ? GROUP BY device_kind`,
+    )
+    .all(week.from, week.to) as Array<{ kind: keyof typeof answers; n: number }>;
+  for (const row of counts) answers[row.kind] = Number(row.n);
+  const waits = db
+    .prepare(
+      `SELECT origin, device_kind AS kind, started_at, ended_at FROM metric_events
+       WHERE name = 'attention.wait' AND started_at >= ? AND started_at < ?`,
+    )
+    .all(week.from, week.to) as Array<{
+    origin: string;
+    kind: string | null;
+    started_at: number;
+    ended_at: number;
+  }>;
+  const desk: number[] = [];
+  const away: number[] = [];
+  for (const row of waits) {
+    const wait = Math.max(0, row.ended_at - row.started_at);
+    if (row.kind === "desk" || row.origin === "elsewhere") desk.push(wait);
+    else if (row.kind === "remote" || row.kind === "phone") away.push(wait);
+  }
+  const ascending = (a: number, b: number) => a - b;
+  desk.sort(ascending);
+  away.sort(ascending);
+  return {
+    answers,
+    waitMedianMs: { desk: nearestRank(desk, 0.5), away: nearestRank(away, 0.5) },
+  };
+}
+
 /** The weekly read for `week` (already flushed histograms are all it sees). */
 export function readWeekly(db: Db, week: IsoWeek): WeeklyMetrics {
   return {
@@ -395,5 +437,6 @@ export function readWeekly(db: Db, week: IsoWeek): WeeklyMetrics {
     answers: readAnswers(db, week.from, week.to),
     watchdog: readWatchdog(db, week),
     attention: readAttention(db, week),
+    byDeviceKind: readByDeviceKind(db, week),
   };
 }

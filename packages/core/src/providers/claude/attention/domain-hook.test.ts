@@ -17,6 +17,7 @@ import { AnswerLedger } from "../../../domain/metrics/answers.ts";
 import { EventBus } from "../../../events/bus.ts";
 import { createLogger } from "../../../log.ts";
 import { type Db, openStore } from "../../../store/db.ts";
+import { insertDevice } from "../../../store/devices.ts";
 import { ApprovalResponder } from "../control/approval-responder.ts";
 import { HeldHooks } from "../hook-ingress/held.ts";
 import type { PermissionContent } from "../hook-ingress/ingress.ts";
@@ -877,6 +878,48 @@ describe("answer metrics (E03 story 6, requirement 1, AD-59)", () => {
     domain.signal(hook("SessionEnd", {}));
     expect(domain.openSummaries()).toHaveLength(0);
     expect(metrics()).toEqual([]);
+    expect(waits()).toEqual([]);
+  });
+
+  const waits = () =>
+    db
+      .prepare(
+        "SELECT origin, device_kind, started_at, ended_at FROM metric_events WHERE name = 'attention.wait'",
+      )
+      .all()
+      .map((row) => ({ ...row }));
+
+  it("AD-79: an elsewhere answer writes attention.wait with origin elsewhere and no device kind", () => {
+    domain.signal(poll("waiting", "permission prompt"));
+    rec.state = "working";
+    domain.signal(poll("busy"));
+    expect(waits()).toEqual([expect.objectContaining({ origin: "elsewhere", device_kind: null })]);
+  });
+
+  it("AD-79: a hub answer by a paired device writes attention.wait with its kind", async () => {
+    insertDevice(db, {
+      id: "dev_phone",
+      name: "phone",
+      publicKeyJwk: { kty: "EC", crv: "P-256", x: "x", y: "y" },
+      thumbprint: "t-phone",
+      createdAt: 1,
+      lastSeenAt: null,
+      origin: "remote",
+      formFactor: "phone",
+      push: false,
+    });
+    domain.signal(preToolUse("toolu_1"));
+    hold(permissionRequest());
+    const outcome = await domain.answer({
+      attentionId: openOne().id,
+      behavior: "allow",
+      deviceId: "dev_phone",
+    });
+    expect(outcome.ok).toBe(true);
+    expect(waits()).toEqual([expect.objectContaining({ origin: "hub", device_kind: "phone" })]);
+    expect(
+      db.prepare("SELECT device_kind FROM metric_events WHERE name = 'answer.approval'").get(),
+    ).toEqual({ device_kind: "phone" });
   });
 
   it("a failed metric write leaves the resolve standing", () => {

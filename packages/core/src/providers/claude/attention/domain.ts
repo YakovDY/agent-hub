@@ -178,7 +178,7 @@ export interface AttentionDomainOptions {
   /** The plugin control route of a plugin-held session, from the last registry signal. */
   routeOf?: (sessionId: string) => PluginRoute | undefined;
   /** The answer metrics' writer (AD-59); absent in tests that read none. */
-  answers?: Pick<AnswerLedger, "attention">;
+  answers?: Pick<AnswerLedger, "attention"> & Partial<Pick<AnswerLedger, "attentionWait">>;
   /** `pluginAnswerFallback`: released PhpStorm prompts may use route `answer_tool` (AD-56). */
   pluginAnswerFallback?: boolean;
 }
@@ -1322,6 +1322,15 @@ export class AttentionDomain {
         sessionId: row.sessionId,
         projectId: row.projectId,
         at: resolution.resolvedAt,
+        deviceId: resolution.deviceId,
+      });
+      this.options.answers?.attentionWait?.({
+        sessionId: row.sessionId,
+        projectId: row.projectId,
+        openedAt: row.openedAt,
+        resolvedAt: resolution.resolvedAt,
+        origin: resolution.state === "answered_in_hub" ? "hub" : "elsewhere",
+        deviceId: resolution.deviceId,
       });
     }
     const resolved: AttentionRow = { ...row, ...resolution };
