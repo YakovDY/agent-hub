@@ -4,7 +4,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 
 | # | Item | Where it belongs | Take up when |
 |---|---|---|---|
-| FB-1 | Ukrainian interface | All web client strings | Before E05 (meadow), or earlier as one sweep story once E03 is built |
+| FB-1 | Ukrainian interface | All web client strings | Built 2026-12-07; awaiting the user's acceptance |
 | FB-2 | Attention list stays empty for PhpStorm prompts | E03 stories 3.2 and 3.3 (already planned) | E03 story 3.2 is approved and built |
 | FB-3 | Group tool calls and results in the conversation ("Actions"); hide injected messages | E02 conversation view (web) | Accepted by the user 2026-12-06 |
 | FB-4 | Full Markdown in the conversation (tables and the rest) | E02 renderer (AD-48) | Built 2026-12-06; awaiting the user's acceptance |
@@ -26,6 +26,8 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 ## FB-1 — Ukrainian interface (2026-12-02)
 
 The hub has one user, so its interface is in Ukrainian: every visible string in the web client (sidebar, conversation, attention, metrics, settings, launch, pairing pages, errors shown to the user, notification titles). Code, identifiers, logs, API error `code`s, docs and commits stay in English (AGENTS.md). Plan: move the strings into one Ukrainian message file in `packages/web` with a single lookup function, so no component holds literal UI text; date, time and number formatting use `uk-UA`. Agent content (conversation text, tool names, file paths) is shown as the agent wrote it, never translated.
+
+**Status: Built 2026-12-07; awaiting the user's acceptance.** `packages/web/src/i18n/` (`uk.ts`, `format.ts`, tests); see `docs/decisions.md` (2026-12-07 Ukrainian interface) and `_bmad-output/initiative-agent-hub-mvp/plan-fb-1-ukrainian-interface.md`.
 
 ## FB-2 — Attention list empty while an agent waits (2026-12-02)
 

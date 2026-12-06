@@ -5,6 +5,7 @@
 import { describe, expect, it, vi } from "vitest";
 import swSource from "../../public/sw.js?raw";
 import pushSource from "../../public/sw-push.js?raw";
+import { t } from "../i18n/uk.ts";
 
 const ID = "att_01J9Z3K5V7X8Y9Z0A1B2C3D4E5";
 
@@ -125,7 +126,7 @@ describe("push (criterion 3)", () => {
     await sw.push(attention());
     expect(sw.shown).toEqual([
       {
-        title: "An agent needs attention",
+        title: t("sw.attentionTitle"),
         options: { data: { id: ID, t: "attention" }, requireInteraction: false, tag: ID },
       },
     ]);
@@ -135,7 +136,7 @@ describe("push (criterion 3)", () => {
   it("shows the test title for a test push", async () => {
     const sw = worker();
     await sw.push({ v: 1, t: "test", id: "tst_abc" });
-    expect(sw.shown[0]?.title).toBe("Test alert from the hub");
+    expect(sw.shown[0]?.title).toBe(t("sw.testTitle"));
     expect(sw.shown[0]?.options).not.toHaveProperty("body");
   });
 
@@ -144,7 +145,7 @@ describe("push (criterion 3)", () => {
       const sw = worker();
       await sw.push(data);
       expect(sw.shown, String(data)).toHaveLength(1);
-      expect(sw.shown[0]?.title).toBe("An agent needs attention");
+      expect(sw.shown[0]?.title).toBe(t("sw.attentionTitle"));
       expect(sw.shown[0]?.options).not.toHaveProperty("tag");
       expect(sw.shown[0]?.options).not.toHaveProperty("body");
     }

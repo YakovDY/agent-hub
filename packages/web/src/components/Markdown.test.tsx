@@ -32,8 +32,8 @@ describe("Markdown renderer", () => {
       "![logo](https://tracker.example/pixel.png) and ![](data:image/png;base64,AAAA)",
     );
     expect(html).not.toContain("<img");
-    expect(html).toContain("[image: logo]");
-    expect(html).toContain("[image]");
+    expect(html).toContain("[зображення: logo]");
+    expect(html).toContain("[зображення]");
   });
 
   it("keeps javascript:, data: and relative links inert", () => {

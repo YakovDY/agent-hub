@@ -4,10 +4,11 @@ import { answerAttention, fetchAttention } from "../api/attention.ts";
 import { newCommandId } from "../api/client.ts";
 import { useRoster } from "../app-state.ts";
 import { session as authSession } from "../auth/session.ts";
+import { t } from "../i18n/uk.ts";
 import { AttentionCard, attentionFailureText } from "./AttentionCard.tsx";
 import { useNow } from "./SessionRow.tsx";
 
-/** "Already answered" shows above the card of an alert's request that was answered before. */
+/** The already-answered note shows above the card of an alert's request that was answered before. */
 export function showsAlreadyAnswered(
   noteAlreadyAnswered: boolean,
   answeredBeforeOpen: boolean | null,
@@ -32,7 +33,7 @@ export function AttentionRequest({
   /** Runs the answer; the phone resends it across a dropped link with the same `commandId`. */
   send?: <T>(run: (commandId: string) => Promise<T>) => Promise<T>;
   /**
-   * A tapped alert for a request that was answered meanwhile says "Already answered" above its
+   * A tapped alert for a request that was answered meanwhile says it was already answered above its
    * card (E06 AD-74); set where the request is opened from an alert (`/m/a/:id`).
    */
   noteAlreadyAnswered?: boolean;
@@ -103,14 +104,14 @@ export function AttentionRequest({
         {loadError}
       </p>
     ) : (
-      <p className="muted">Loading…</p>
+      <p className="muted">{t("common.loading")}</p>
     );
   }
   return (
     <>
       {showsAlreadyAnswered(noteAlreadyAnswered, answeredBeforeOpen) && (
         <p className="attention-resolved" role="status">
-          Already answered
+          {t("attention.alreadyAnswered")}
         </p>
       )}
       <AttentionCard

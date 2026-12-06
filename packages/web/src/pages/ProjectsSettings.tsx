@@ -9,26 +9,27 @@ import {
 } from "../api/projects.ts";
 import { useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
+import { type PlainKey, t } from "../i18n/uk.ts";
 
 /** What the core's rejection codes mean to the user; the code itself is always shown. */
-const CODE_TEXT: Record<string, string> = {
-  path_not_found: "No such directory",
-  path_not_directory: "That path is not a directory",
-  path_forbidden: "The root folder and your home folder cannot be projects",
-  path_already_registered: "That directory is already a project",
-  path_overlaps: "That directory is inside or above a registered project",
-  color_invalid: "Colours are upper-case #RRGGBB",
-  project_not_found: "That project no longer exists",
-  bad_request: "The core could not accept this input",
+const CODE_TEXT: Record<string, PlainKey> = {
+  path_not_found: "errors.project.path_not_found",
+  path_not_directory: "errors.project.path_not_directory",
+  path_forbidden: "errors.project.path_forbidden",
+  path_already_registered: "errors.project.path_already_registered",
+  path_overlaps: "errors.project.path_overlaps",
+  color_invalid: "errors.project.color_invalid",
+  project_not_found: "errors.project.project_not_found",
+  bad_request: "errors.project.bad_request",
 };
 
 export function projectFailureText(error: unknown): string {
   if (error instanceof ApiError) {
-    const text = CODE_TEXT[error.code] ?? "The core refused this";
-    return `${text} (${error.code}).`;
+    const key = Object.hasOwn(CODE_TEXT, error.code) ? CODE_TEXT[error.code] : undefined;
+    return t("errors.withCode", { text: t(key ?? "errors.coreRefused"), code: error.code });
   }
-  if (error instanceof NetworkError) return "The core is not reachable.";
-  return "Something went wrong.";
+  if (error instanceof NetworkError) return t("errors.networkDown");
+  return t("errors.generic");
 }
 
 function swatchStyle(color: string): CSSProperties {
@@ -57,7 +58,7 @@ function PalettePicker({
           className="swatch auto"
           onClick={() => onChange(null)}
         >
-          Auto
+          {t("projects.auto")}
         </button>
       )}
       {PALETTE.map((color) => (
@@ -106,35 +107,35 @@ function RegisterForm() {
   }
 
   return (
-    <form className="form register" onSubmit={submit} aria-label="Register a project">
+    <form className="form register" onSubmit={submit} aria-label={t("projects.registerForm")}>
       <label>
-        Directory (absolute or ~/…)
+        {t("projects.directory")}
         <input
           name="path"
           value={path}
           onChange={(e) => setPath(e.target.value)}
-          placeholder="~/Projects/my-project"
+          placeholder={t("projects.pathPlaceholder")}
           autoComplete="off"
           spellCheck={false}
         />
       </label>
       <label>
-        Name (optional)
+        {t("projects.nameOptional")}
         <input
           name="name"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="Directory name"
+          placeholder={t("projects.namePlaceholder")}
         />
       </label>
-      <PalettePicker value={color} onChange={setColor} allowAuto label="Colour" />
+      <PalettePicker value={color} onChange={setColor} allowAuto label={t("projects.colour")} />
       {error && (
         <p className="error" role="alert">
           {error}
         </p>
       )}
       <button type="submit" disabled={busy}>
-        Register
+        {t("projects.register")}
       </button>
     </form>
   );
@@ -181,11 +182,7 @@ function ProjectItem({ project }: { project: Project }) {
   }
 
   async function remove() {
-    if (
-      !window.confirm(
-        `Remove "${project.name}" from the hub? Its directory and Claude Code's data are not touched.`,
-      )
-    ) {
+    if (!window.confirm(t("projects.removeConfirm", { name: project.name }))) {
       return;
     }
     setError(null);
@@ -210,13 +207,13 @@ function ProjectItem({ project }: { project: Project }) {
             checked={project.active}
             onChange={(e) => void switchActive(e.target.checked)}
           />{" "}
-          Active
+          {t("projects.active")}
         </label>
         <button type="button" onClick={toggleEditing} aria-expanded={editing}>
-          {editing ? "Done" : "Edit"}
+          {editing ? t("projects.done") : t("projects.edit")}
         </button>
         <button type="button" onClick={remove}>
-          Remove
+          {t("projects.remove")}
         </button>
       </div>
       {editing && (
@@ -229,12 +226,12 @@ function ProjectItem({ project }: { project: Project }) {
             }}
           >
             <input
-              aria-label="Name"
+              aria-label={t("projects.name")}
               name="rename"
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
-            <button type="submit">Rename</button>
+            <button type="submit">{t("projects.rename")}</button>
           </form>
           <PalettePicker
             value={project.color}
@@ -242,7 +239,7 @@ function ProjectItem({ project }: { project: Project }) {
               if (color !== null) void update({ color });
             }}
             allowAuto={false}
-            label={`Colour of ${project.name}`}
+            label={t("projects.colourOf", { name: project.name })}
           />
           <form
             className="inline"
@@ -252,13 +249,13 @@ function ProjectItem({ project }: { project: Project }) {
             }}
           >
             <input
-              aria-label="Hex colour"
+              aria-label={t("projects.hexColour")}
               name="hex"
               value={hex}
               onChange={(e) => setHex(e.target.value)}
               spellCheck={false}
             />
-            <button type="submit">Set colour</button>
+            <button type="submit">{t("projects.setColour")}</button>
           </form>
         </div>
       )}
@@ -276,17 +273,19 @@ export function ProjectsSettings() {
   const { projects, phase } = useRoster();
   return (
     <>
-      <h2>Projects</h2>
-      {phase === "loading" && projects.length === 0 && <p className="muted">Loading…</p>}
+      <h2>{t("projects.heading")}</h2>
+      {phase === "loading" && projects.length === 0 && (
+        <p className="muted">{t("common.loading")}</p>
+      )}
       {phase !== "loading" && projects.length === 0 && (
-        <p className="muted">No projects registered.</p>
+        <p className="muted">{t("projects.none")}</p>
       )}
       <ul className="projects">
         {projects.map((project) => (
           <ProjectItem key={project.projectId} project={project} />
         ))}
       </ul>
-      <h3>Register a project</h3>
+      <h3>{t("projects.registerHeading")}</h3>
       <RegisterForm />
     </>
   );

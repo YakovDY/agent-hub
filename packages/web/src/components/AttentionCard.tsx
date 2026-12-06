@@ -1,45 +1,54 @@
 import type { AttentionDetail, AttentionSummary, Project, Session } from "@agent-hub/contract";
 import { type CSSProperties, type FormEvent, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
+import { type PlainKey, t } from "../i18n/uk.ts";
 import { buildAnswers, type QuestionPick } from "./question-form.ts";
 import { fallbackLabel, relativeSince, sessionLabel } from "./SessionRow.tsx";
 
-const ATTENTION_CODE_TEXT: Record<string, string> = {
-  already_resolved: "This request was already answered or closed",
-  attention_not_found: "The hub does not know this request",
-  channel_failed: "The agent's host did not take the answer; try again",
-  not_answerable: "The hub cannot answer this request",
-  bad_request: "The hub refused this answer",
-  invalid_answers: "These answers do not fit the question",
+const ATTENTION_CODE_TEXT: Record<string, PlainKey> = {
+  already_resolved: "errors.attention.already_resolved",
+  attention_not_found: "errors.attention.attention_not_found",
+  channel_failed: "errors.attention.channel_failed",
+  not_answerable: "errors.attention.not_answerable",
+  bad_request: "errors.attention.bad_request",
+  invalid_answers: "errors.attention.invalid_answers",
 };
 
 /** What a failed answer means to the user; the core's code is always shown. */
 export function attentionFailureText(error: unknown): string {
   if (error instanceof ApiError) {
-    return `${ATTENTION_CODE_TEXT[error.code] ?? "The core refused this"} (${error.code}).`;
+    const key = Object.hasOwn(ATTENTION_CODE_TEXT, error.code)
+      ? ATTENTION_CODE_TEXT[error.code]
+      : undefined;
+    return t("errors.withCode", {
+      text: t(key ?? "errors.coreRefused"),
+      code: error.code,
+    });
   }
-  if (error instanceof NetworkError) return "The core is not reachable.";
-  return "Something went wrong.";
+  if (error instanceof NetworkError) return t("errors.networkDown");
+  return t("errors.generic");
 }
 
 /** Who answered a request that left `open` (the faded card's line). */
 export function resolvedText(summary: AttentionSummary): string {
   switch (summary.state) {
     case "answered_in_hub":
-      return `Answered in the hub on ${summary.deviceName ?? "a device no longer paired"}`;
+      return summary.deviceName === null
+        ? t("attention.resolved.answeredInHubUnpaired")
+        : t("attention.resolved.answeredInHub", { device: summary.deviceName });
     case "answered_elsewhere":
-      return "Answered elsewhere";
+      return t("attention.resolved.answeredElsewhere");
     case "gone":
-      return "No longer waiting";
+      return t("attention.resolved.gone");
     default:
-      return "Waiting";
+      return t("attention.resolved.waiting");
   }
 }
 
 /** `Permission` / `Question` (open enum: anything else as it is). */
 export function kindLabel(kind: string): string {
-  if (kind === "permission") return "Permission";
-  if (kind === "question") return "Question";
+  if (kind === "permission") return t("attention.kind.permission");
+  if (kind === "question") return t("attention.kind.question");
   return kind;
 }
 
@@ -60,12 +69,19 @@ export interface AttentionCardProps {
   onAnswer: (answers: Record<string, string>) => void;
 }
 
-const ANSWER_AT_TEXT: Record<string, string> = {
-  host: "in the agent's host",
-  phpstorm: "in PhpStorm",
-  terminal: "in the terminal",
-  background: "in the background session",
+const ANSWER_AT_TEXT: Record<string, PlainKey> = {
+  host: "attention.answerAt.host",
+  phpstorm: "attention.answerAt.phpstorm",
+  terminal: "attention.answerAt.terminal",
+  background: "attention.answerAt.background",
 };
+
+/** Where the user can answer a request the hub cannot (an open enum: unknown as it is). */
+function answerAtText(answerAt: string): string {
+  return Object.hasOwn(ANSWER_AT_TEXT, answerAt)
+    ? t(ANSWER_AT_TEXT[answerAt] as PlainKey)
+    : answerAt;
+}
 
 /**
  * The question form (AD-55): per question its header and text, radios or checkboxes with label
@@ -101,7 +117,11 @@ function QuestionForm({
   }
 
   return (
-    <form className="attention-question" onSubmit={submit} aria-label="Answer the question">
+    <form
+      className="attention-question"
+      onSubmit={submit}
+      aria-label={t("attention.question.formLabel")}
+    >
       {detail.questions.map((question, index) => {
         const name = `${id}-q${index}`;
         const pick = picks[question.question];
@@ -135,12 +155,12 @@ function QuestionForm({
               </label>
             ))}
             <label className="question-option">
-              <span className="muted small">Other:</span>{" "}
+              <span className="muted small">{t("attention.question.other")}</span>{" "}
               <input
                 type="text"
                 value={pick?.other ?? ""}
                 maxLength={4000}
-                aria-label={`Other answer for ${question.question}`}
+                aria-label={t("attention.question.otherLabel", { question: question.question })}
                 onChange={(e) =>
                   update(question.question, (p) => ({ ...p, other: e.target.value }))
                 }
@@ -151,10 +171,10 @@ function QuestionForm({
       })}
       <div className="attention-actions">
         <button type="submit" disabled={disabled || answers === null}>
-          Submit
+          {t("attention.question.submit")}
         </button>
         <button type="button" disabled={disabled} onClick={onDecline}>
-          Decline
+          {t("attention.question.decline")}
         </button>
       </div>
     </form>
@@ -213,9 +233,12 @@ export function AttentionCard({
       <p className="attention-meta small">
         <span className="attention-tool">{summary.toolName}</span>
         {summary.agentId !== null && (
-          <span className="attention-agent"> · subagent {summary.agentId}</span>
+          <span className="attention-agent">
+            {" "}
+            · {t("attention.subagent", { id: summary.agentId })}
+          </span>
         )}{" "}
-        · waiting since{" "}
+        · {t("attention.waiting")}{" "}
         <time dateTime={summary.openedAt}>{relativeSince(summary.openedAt, now)}</time>
       </p>
       {final ? (
@@ -223,7 +246,7 @@ export function AttentionCard({
           {resolvedText(final)}
         </p>
       ) : detail === null ? (
-        <p className="muted">Loading…</p>
+        <p className="muted">{t("common.loading")}</p>
       ) : (
         <>
           {detail.title !== null && <p className="attention-description">{detail.title}</p>}
@@ -234,8 +257,7 @@ export function AttentionCard({
             <>
               {!summary.answerable && summary.answerAt !== null && (
                 <p className="muted small attention-answer-at">
-                  The hub cannot answer this question; answer it{" "}
-                  {ANSWER_AT_TEXT[summary.answerAt] ?? summary.answerAt}.
+                  {t("attention.question.cannotAnswer", { where: answerAtText(summary.answerAt) })}
                 </p>
               )}
               <QuestionForm
@@ -250,15 +272,14 @@ export function AttentionCard({
             <>
               {!summary.answerable && summary.answerAt !== null && (
                 <p className="muted small attention-answer-at">
-                  The hub cannot answer this request; answer it{" "}
-                  {ANSWER_AT_TEXT[summary.answerAt] ?? summary.answerAt}.
+                  {t("attention.request.cannotAnswer", { where: answerAtText(summary.answerAt) })}
                 </p>
               )}
               <pre className="attention-input">{detail.inputText}</pre>
-              {detail.cut && <p className="muted small">The input is cut at 64 KiB.</p>}
+              {detail.cut && <p className="muted small">{t("attention.inputCut")}</p>}
               <div className="attention-actions">
                 <button type="button" disabled={disabled} onClick={() => onAllow()}>
-                  Allow
+                  {t("attention.allow")}
                 </button>
                 {/* The plugin route takes no session-scope suggestions (story 3.4). */}
                 {(summary.channel === "route" ? [] : detail.suggestions).map((suggestion) => (
@@ -273,17 +294,21 @@ export function AttentionCard({
                   </button>
                 ))}
               </div>
-              <form className="attention-deny" onSubmit={deny} aria-label="Deny with a message">
+              <form
+                className="attention-deny"
+                onSubmit={deny}
+                aria-label={t("attention.denyFormLabel")}
+              >
                 <input
                   type="text"
                   value={message}
                   maxLength={4000}
-                  placeholder="Message to the agent (optional)"
+                  placeholder={t("attention.denyPlaceholder")}
                   disabled={disabled}
                   onChange={(e) => setMessage(e.target.value)}
                 />
                 <button type="submit" disabled={disabled}>
-                  Deny
+                  {t("attention.deny")}
                 </button>
               </form>
             </>

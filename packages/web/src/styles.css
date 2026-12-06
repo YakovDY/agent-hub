@@ -124,7 +124,19 @@ button:disabled {
   border-bottom: 1px solid color-mix(in srgb, var(--muted) 30%, transparent);
 }
 
+.devices li > :not(button) {
+  min-width: 0;
+}
+
+/* FB-1: Ukrainian labels are longer; a button never breaks inside a word. */
+.devices li > button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .chip {
+  display: inline-block;
+  white-space: nowrap;
   margin-left: 8px;
   padding: 1px 6px;
   border-radius: 999px;
@@ -182,6 +194,7 @@ button:disabled {
 
 .group {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 6px 0;
@@ -197,7 +210,7 @@ button:disabled {
 }
 
 .group-name {
-  flex: 1;
+  flex: 1 1 8rem;
   min-width: 0;
   font-weight: 600;
   overflow: hidden;
@@ -940,6 +953,7 @@ select {
 
 .composer-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 

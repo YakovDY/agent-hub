@@ -7,6 +7,7 @@ import {
 } from "@agent-hub/contract";
 import { describe, expect, it, vi } from "vitest";
 import swSource from "../../public/sw-push.js?raw";
+import { t } from "../i18n/uk.ts";
 import { attentionPath } from "../router.ts";
 import { RosterStore } from "../state/roster.ts";
 import { tick } from "../testing/fake-socket.ts";
@@ -149,7 +150,7 @@ describe("desktop notifications (E03 AD-57)", () => {
       {
         title: NOTIFICATION_TITLE,
         options: {
-          body: "agent-hub · permission",
+          body: `agent-hub · ${t("notify.kind.permission")}`,
           tag: ID,
           data: { path: attentionPath(ID) },
           requireInteraction: false,
@@ -185,8 +186,8 @@ describe("desktop notifications (E03 AD-57)", () => {
     await b.notifier.handle(opened(summary(ID, { kind: "question" })));
     await b.notifier.handle(opened(summary(ID2, { projectId: "prj_gone" })));
     expect(b.shown.map((n) => n.options.body)).toEqual([
-      "agent-hub · question",
-      "A project · permission",
+      `agent-hub · ${t("notify.kind.question")}`,
+      `${t("notify.project")} · ${t("notify.kind.permission")}`,
     ]);
   });
 
@@ -284,7 +285,7 @@ describe("desktop notifications (E03 AD-57)", () => {
         {
           title: NOTIFICATION_TITLE,
           options: {
-            body: "agent-hub · permission",
+            body: `agent-hub · ${t("notify.kind.permission")}`,
             tag: ID,
             data: { path: attentionPath(ID) },
             requireInteraction: false,

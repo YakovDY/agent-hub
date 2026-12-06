@@ -1,6 +1,7 @@
 import { lazy, type ReactNode, Suspense, useEffect } from "react";
 import { events, roster, useRoster, useSession } from "../app-state.ts";
 import { session } from "../auth/session.ts";
+import { type PlainKey, t } from "../i18n/uk.ts";
 import { PairPage } from "../pages/PairPage.tsx";
 import { linkTo, navigate, usePath } from "../router.ts";
 import { splitByProject } from "../state/inactive.ts";
@@ -16,10 +17,10 @@ const PhoneConversation = lazy(() =>
 );
 
 const TABS = [
-  { kind: "attention", path: "/m/", label: "Attention" },
-  { kind: "sessions", path: "/m/sessions", label: "Sessions" },
-  { kind: "settings", path: "/m/settings", label: "Settings" },
-] as const;
+  { kind: "attention", path: "/m/", label: "phone.tab.attention" },
+  { kind: "sessions", path: "/m/sessions", label: "phone.tab.sessions" },
+  { kind: "settings", path: "/m/settings", label: "phone.tab.settings" },
+] as const satisfies ReadonlyArray<{ kind: string; path: string; label: PlainKey }>;
 
 /** Bottom tab bar: Attention (n) / Sessions / Settings. */
 export function PhoneTabs({
@@ -30,7 +31,7 @@ export function PhoneTabs({
   attentionCount: number;
 }) {
   return (
-    <nav className="phone-tabs" aria-label="Hub">
+    <nav className="phone-tabs" aria-label={t("phone.navLabel")}>
       {TABS.map((tab) => (
         <a
           key={tab.kind}
@@ -38,7 +39,7 @@ export function PhoneTabs({
           onClick={linkTo(tab.path)}
           aria-current={current === tab.kind ? "page" : undefined}
         >
-          {tab.kind === "attention" ? `${tab.label} (${attentionCount})` : tab.label}
+          {tab.kind === "attention" ? `${t(tab.label)} (${attentionCount})` : t(tab.label)}
         </a>
       ))}
     </nav>
@@ -73,32 +74,36 @@ export function PhoneApp() {
   ).active.length;
   let content: ReactNode;
   if (state.status === "loading") {
-    content = <p className="muted">Loading…</p>;
+    content = <p className="muted">{t("common.loading")}</p>;
   } else if (state.status === "unpaired") {
     content =
-      route.kind === "pair" ? <PairPage formFactor="phone" home="/m/" defaultName="Phone" /> : null;
+      route.kind === "pair" ? (
+        <PairPage formFactor="phone" home="/m/" defaultName={t("phone.defaultName")} />
+      ) : null;
   } else if (state.status === "signing-in") {
-    content = <p className="muted">Signing in as {state.deviceName}…</p>;
+    content = <p className="muted">{t("signin.progress", { name: state.deviceName })}</p>;
   } else if (state.status === "failed") {
     content = (
       <>
         <p className="error" role="alert">
-          {state.deviceName
-            ? `Signing in as ${state.deviceName} failed`
-            : "Loading this device failed"}{" "}
-          ({state.code}).
+          {t("signin.failedWithCode", {
+            text: state.deviceName
+              ? t("signin.failed", { name: state.deviceName })
+              : t("signin.loadFailed"),
+            code: state.code,
+          })}
         </p>
         <button type="button" onClick={() => session.start()}>
-          Retry
+          {t("common.retry")}
         </button>
       </>
     );
   } else if (state.status === "offline") {
     content = (
       <>
-        <p className="error">The core is not reachable.</p>
+        <p className="error">{t("errors.networkDown")}</p>
         <button type="button" onClick={() => session.start()}>
-          Retry
+          {t("common.retry")}
         </button>
       </>
     );
@@ -110,7 +115,7 @@ export function PhoneApp() {
     content = <PhoneRequestPage attentionId={route.attentionId} />;
   } else if (route.kind === "session") {
     content = (
-      <Suspense fallback={<p className="muted">Loading…</p>}>
+      <Suspense fallback={<p className="muted">{t("common.loading")}</p>}>
         <PhoneConversation key={route.sessionId} sessionId={route.sessionId} />
       </Suspense>
     );

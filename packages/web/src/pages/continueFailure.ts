@@ -1,12 +1,13 @@
 import { ApiError, NetworkError } from "../api/client.ts";
+import { type PlainKey, t } from "../i18n/uk.ts";
 
-const CONTINUE_CODE_TEXT: Record<string, string> = {
-  session_live: "Something live holds this session; it cannot be continued in the hub now",
-  session_not_found: "The hub cannot find this session under a registered project",
-  transcript_unavailable: "The session's transcript could not be read; it may have been deleted",
-  host_limit_reached: "Too many hub agents run already; stop one first",
-  launch_failed: "The session could not be continued",
-  bad_request: "The core refused this request",
+const CONTINUE_CODE_TEXT: Record<string, PlainKey> = {
+  session_live: "errors.continue.session_live",
+  session_not_found: "errors.continue.session_not_found",
+  transcript_unavailable: "errors.continue.transcript_unavailable",
+  host_limit_reached: "errors.continue.host_limit_reached",
+  launch_failed: "errors.continue.launch_failed",
+  bad_request: "errors.continue.bad_request",
 };
 
 /**
@@ -30,8 +31,11 @@ export function continueFailureText(error: unknown): string {
   if (error instanceof ApiError) {
     const detail = error.details?.holder ?? error.details?.stage;
     const code = typeof detail === "string" ? `${error.code}: ${detail}` : error.code;
-    return `${CONTINUE_CODE_TEXT[error.code] ?? "The core refused this"} (${code}).`;
+    const key = Object.hasOwn(CONTINUE_CODE_TEXT, error.code)
+      ? CONTINUE_CODE_TEXT[error.code]
+      : undefined;
+    return t("errors.withCode", { text: t(key ?? "errors.coreRefused"), code });
   }
-  if (error instanceof NetworkError) return "The core is not reachable.";
-  return "Something went wrong.";
+  if (error instanceof NetworkError) return t("errors.networkDown");
+  return t("errors.generic");
 }

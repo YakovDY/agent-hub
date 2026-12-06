@@ -6,15 +6,16 @@
  */
 import { ApiError } from "../api/client.ts";
 import type { AlertsLayout } from "../auth/device-store.ts";
+import { t } from "../i18n/uk.ts";
 
-export const UNSUPPORTED_NOTE = "This browser cannot receive push alerts here.";
-export const BLOCKED_NOTE = "Blocked by the browser";
-export const FAILED_NOTE = "Alerts could not be turned on.";
-export const OFF_FAILED_NOTE = "Alerts could not be turned off.";
-export const TEST_SENT_NOTE = "Test alert sent.";
-export const TEST_UNDELIVERED_NOTE = "The push service did not accept the test alert.";
-export const TEST_FAILED_NOTE = "The test alert could not be sent.";
-export const DISABLED_NOTE = "Push alerts are turned off on the hub.";
+export const UNSUPPORTED_NOTE = t("notify.push.unsupported");
+export const BLOCKED_NOTE = t("notify.blocked");
+export const FAILED_NOTE = t("notify.push.failed");
+export const OFF_FAILED_NOTE = t("notify.push.offFailed");
+export const TEST_SENT_NOTE = t("notify.push.testSent");
+export const TEST_UNDELIVERED_NOTE = t("notify.push.testUndelivered");
+export const TEST_FAILED_NOTE = t("notify.push.testFailed");
+export const DISABLED_NOTE = t("notify.push.disabled");
 
 /** The browser's push subscription as the page uses it. */
 export interface BrowserSubscription {

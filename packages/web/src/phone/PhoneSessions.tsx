@@ -2,6 +2,7 @@ import type { Project, Session } from "@agent-hub/contract";
 import type { CSSProperties } from "react";
 import { useRoster } from "../app-state.ts";
 import { orderSessions, relativeSince, sessionLabel, useNow } from "../components/SessionRow.tsx";
+import { openLabel, t } from "../i18n/uk.ts";
 import { linkTo } from "../router.ts";
 import { splitByProject } from "../state/inactive.ts";
 import { phoneSessionPath } from "./routes.ts";
@@ -16,19 +17,19 @@ export function PhoneSessionList({
   projects: readonly Project[];
   now: number;
 }) {
-  if (sessions.length === 0) return <p className="muted">No sessions yet.</p>;
+  if (sessions.length === 0) return <p className="muted">{t("phone.noSessions")}</p>;
   const { active, inactive } = splitByProject(sessions, projects);
   const waiting = inactive.reduce((sum, s) => sum + s.attentionCount, 0);
   return (
     <>
       {active.length === 0 ? (
-        <p className="muted">No active sessions.</p>
+        <p className="muted">{t("phone.noActiveSessions")}</p>
       ) : (
         <SessionItems sessions={active} projects={projects} now={now} />
       )}
       {inactive.length > 0 && (
         <details className="inactive-projects">
-          <summary>Inactive projects ({waiting} waiting)</summary>
+          <summary>{t("phone.inactiveWaiting", { n: waiting })}</summary>
           <SessionItems sessions={inactive} projects={projects} now={now} />
         </details>
       )}
@@ -66,10 +67,14 @@ function SessionItems({
               <span className="phone-row-main">
                 <strong>{sessionLabel(session, project?.name)}</strong>
                 <span className="muted small">
-                  {session.title !== null || !project ? `${project?.name ?? "project"} · ` : ""}
+                  {session.title !== null || !project
+                    ? `${project?.name ?? t("phone.projectFallback")} · `
+                    : ""}
                   <span className={`state-chip state-${session.state}`}>
-                    {session.state}
-                    {session.waitingFor ? ` · ${session.waitingFor.replaceAll("_", " ")}` : ""}
+                    {openLabel("state", session.state)}
+                    {session.waitingFor
+                      ? ` · ${openLabel("waitingFor", session.waitingFor).replaceAll("_", " ")}`
+                      : ""}
                   </span>{" "}
                   ·{" "}
                   <time dateTime={session.activity.since}>
@@ -81,7 +86,7 @@ function SessionItems({
                 <span
                   className="attention-mark"
                   role="img"
-                  aria-label={`${session.attentionCount} waiting for your answer`}
+                  aria-label={t("session.waitingForAnswer", { n: session.attentionCount })}
                 >
                   {session.waitingFor === "question" || session.waitingFor === "input_needed"
                     ? "?"
@@ -103,7 +108,7 @@ export function PhoneSessions() {
   const now = useNow(15_000);
   return (
     <section>
-      <h2>Sessions ({splitByProject(sessions, projects).active.length})</h2>
+      <h2>{t("phone.sessionsHeading", { n: splitByProject(sessions, projects).active.length })}</h2>
       <PhoneSessionList sessions={sessions} projects={projects} now={now} />
     </section>
   );

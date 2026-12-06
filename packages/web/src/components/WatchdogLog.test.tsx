@@ -1,6 +1,7 @@
 import { type EventEnvelope, EventTypes, type WatchdogLogEntry } from "@agent-hub/contract";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { t } from "../i18n/uk.ts";
 import { kindText, liveEntry, mergeLog, needsRefetch, WatchdogLog } from "./WatchdogLog.tsx";
 
 describe("WatchdogLog", () => {
@@ -8,16 +9,16 @@ describe("WatchdogLog", () => {
     const html = renderToStaticMarkup(
       <WatchdogLog sessionId="s1" loadPage={async () => ({ items: [], nextBefore: null })} />,
     );
-    expect(html).toContain("Loading…");
-    expect(html).toContain('aria-label="Watchdog log"');
-    expect(html).not.toContain("Older");
+    expect(html).toContain(t("common.loading"));
+    expect(html).toContain(`aria-label="${t("watchdog.label")}"`);
+    expect(html).not.toContain(t("watchdog.older"));
   });
 
   it("names every log kind in words and passes an unknown one through as its code", () => {
-    expect(kindText("silence_start")).toBe("went quiet");
-    expect(kindText("flagged")).toBe("flagged stuck");
-    expect(kindText("false_alarm")).toBe("marked not stuck");
-    expect(kindText("false_alarm_undone")).toBe("not-stuck mark undone");
+    expect(kindText("silence_start")).toBe(t("watchdog.kind.silence_start"));
+    expect(kindText("flagged")).toBe(t("watchdog.kind.flagged"));
+    expect(kindText("false_alarm")).toBe(t("watchdog.kind.false_alarm"));
+    expect(kindText("false_alarm_undone")).toBe(t("watchdog.kind.false_alarm_undone"));
     expect(kindText("future_kind")).toBe("future_kind");
   });
 });

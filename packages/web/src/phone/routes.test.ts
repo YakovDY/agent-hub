@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { t } from "../i18n/uk.ts";
 import {
   applyPhoneHead,
   isPhonePath,
@@ -55,7 +56,7 @@ describe("phone routes", () => {
           : null,
     };
     applyPhoneHead(doc);
-    expect(doc.title).toBe("agent-hub mobile");
+    expect(doc.title).toBe(t("app.titleMobile"));
     expect(attrs.href).toBe(PHONE_MANIFEST);
   });
 });

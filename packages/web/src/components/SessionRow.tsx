@@ -7,12 +7,14 @@ import {
 } from "@agent-hub/contract";
 import { type CSSProperties, useEffect, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
+import { formatElapsed } from "../i18n/format.ts";
+import { openLabel, type PlainKey, t } from "../i18n/uk.ts";
 import { attentionPath, linkTo, sessionPath } from "../router.ts";
 import { SubagentTree } from "./SubagentTree.tsx";
 
 const TURN_ERROR = SessionAlert.turnError;
 /** The weaker error mark (AD-58): a mark on the row, not a request. */
-export const TURN_ERROR_TEXT = "The last turn ended in an error";
+export const TURN_ERROR_TEXT = t("session.turnError");
 
 /** States the core accepts `sessions.remove` in (the contract's `session_active` rule). */
 const REMOVABLE: ReadonlySet<SessionState> = new Set(["idle", "asleep", "ended"]);
@@ -22,18 +24,21 @@ export function canRemove(state: SessionState): boolean {
   return REMOVABLE.has(state);
 }
 
-const REMOVE_CODE_TEXT: Record<string, string> = {
-  session_active: "It is working or waiting now; remove it when it is idle",
-  session_not_found: "The hub no longer knows this session",
+const REMOVE_CODE_TEXT: Record<string, PlainKey> = {
+  session_active: "errors.remove.session_active",
+  session_not_found: "errors.remove.session_not_found",
 };
 
 /** What a failed removal means to the user; the core's code is always shown. */
 export function removeFailureText(error: unknown): string {
   if (error instanceof ApiError) {
-    return `${REMOVE_CODE_TEXT[error.code] ?? "The core refused this"} (${error.code}).`;
+    const key = Object.hasOwn(REMOVE_CODE_TEXT, error.code)
+      ? REMOVE_CODE_TEXT[error.code]
+      : undefined;
+    return t("errors.withCode", { text: t(key ?? "errors.coreRefused"), code: error.code });
   }
-  if (error instanceof NetworkError) return "The core is not reachable.";
-  return "Something went wrong.";
+  if (error instanceof NetworkError) return t("errors.networkDown");
+  return t("errors.generic");
 }
 
 /** Sidebar order (arch-epic Web client): by state, then most recent activity first. */
@@ -75,13 +80,9 @@ export function sessionLabel(session: Session, projectName?: string): string {
   return titleLabel(session.title, session.sessionId, projectName);
 }
 
-/** `12s`, `5m`, `3h`, `2d` since `since` (ISO time) at `now` (epoch ms). */
+/** `12 с`, `5 хв`, `3 год`, `2 д` since `since` (ISO time) at `now` (epoch ms). */
 export function relativeSince(since: string, now: number): string {
-  const seconds = Math.max(0, Math.floor((now - Date.parse(since)) / 1000));
-  if (seconds < 60) return `${seconds}s`;
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
-  if (seconds < 86_400) return `${Math.floor(seconds / 3600)}h`;
-  return `${Math.floor(seconds / 86_400)}d`;
+  return formatElapsed((now - Date.parse(since)) / 1000);
 }
 
 const ORIGIN_GLYPH: Record<Origin, string> = {
@@ -92,12 +93,12 @@ const ORIGIN_GLYPH: Record<Origin, string> = {
   unknown: "?",
 };
 
-const ORIGIN_LABEL: Record<Origin, string> = {
-  plugin: "IDE plugin",
-  cli: "terminal",
-  background: "background",
-  hub: "hub",
-  unknown: "unknown origin",
+const ORIGIN_LABEL: Record<Origin, PlainKey> = {
+  plugin: "session.origin.plugin",
+  cli: "session.origin.cli",
+  background: "session.origin.background",
+  hub: "session.origin.hub",
+  unknown: "session.origin.unknown",
 };
 
 /** The row's glyph: the hub glyph while a hub session host holds it, else the origin's. */
@@ -105,8 +106,8 @@ export function sessionGlyph(session: Pick<Session, "holder" | "origin">): {
   glyph: string;
   label: string;
 } {
-  if (session.holder === "host") return { glyph: ORIGIN_GLYPH.hub, label: "held by the hub" };
-  return { glyph: ORIGIN_GLYPH[session.origin], label: ORIGIN_LABEL[session.origin] };
+  if (session.holder === "host") return { glyph: ORIGIN_GLYPH.hub, label: t("session.heldByHub") };
+  return { glyph: ORIGIN_GLYPH[session.origin], label: t(ORIGIN_LABEL[session.origin]) };
 }
 
 /** Current time, re-read every `intervalMs` (the "since" column ticks every 15 s). */
@@ -155,7 +156,7 @@ export function SessionRow({
   onMarkFalseAlarm?: (subagent: SubagentSummary, falseAlarm: boolean) => Promise<void>;
 }) {
   const { activity } = session;
-  const kind = activity.kind.replace("_", " ");
+  const kind = openLabel("activity", activity.kind);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const removable = onRemove !== undefined && canRemove(session.state);
@@ -198,8 +199,8 @@ export function SessionRow({
               className="attention-mark"
               href={attentionPath()}
               onClick={linkTo(attentionPath())}
-              title={`${session.attentionCount} waiting for your answer`}
-              aria-label={`${session.attentionCount} waiting for your answer`}
+              title={t("session.waitingForAnswer", { n: session.attentionCount })}
+              aria-label={t("session.waitingForAnswer", { n: session.attentionCount })}
             >
               {session.waitingFor === "question" || session.waitingFor === "input_needed"
                 ? "?"
@@ -210,9 +211,9 @@ export function SessionRow({
           {session.artifactCount > 0 && (
             <span
               className="artifact-count"
-              title={`${session.artifactCount} shared ${session.artifactCount === 1 ? "file" : "files"}`}
+              title={t("session.filesShared", { n: session.artifactCount })}
             >
-              {session.artifactCount} {session.artifactCount === 1 ? "file" : "files"}
+              {t("session.files", { n: session.artifactCount })}
             </span>
           )}{" "}
           {session.alert === TURN_ERROR && (
@@ -227,8 +228,8 @@ export function SessionRow({
             <span
               className="subagent-flag"
               role="img"
-              title={`${session.subagentCounts.flagged} subagent(s) flagged stuck`}
-              aria-label="subagent flagged stuck"
+              title={t("session.subagentFlagged", { n: session.subagentCounts.flagged })}
+              aria-label={t("session.subagentFlaggedLabel")}
             >
               ⚑
             </span>
@@ -237,13 +238,15 @@ export function SessionRow({
             <span
               className="subagent-quiet-dot"
               role="img"
-              title={`${session.subagentCounts.silent} subagent(s) quiet`}
-              aria-label="subagent quiet"
+              title={t("session.subagentQuiet", { n: session.subagentCounts.silent })}
+              aria-label={t("session.subagentQuietLabel")}
             />
           )}{" "}
           <span className={`state-chip state-${session.state}`}>
-            {session.state}
-            {session.waitingFor ? ` · ${session.waitingFor.replaceAll("_", " ")}` : ""}
+            {openLabel("state", session.state)}
+            {session.waitingFor
+              ? ` · ${openLabel("waitingFor", session.waitingFor).replaceAll("_", " ")}`
+              : ""}
           </span>{" "}
           <span className="activity">
             {kind}
@@ -263,10 +266,10 @@ export function SessionRow({
           className="row-action"
           disabled={busy}
           onClick={() => void remove()}
-          aria-label={`Remove ${sessionLabel(session, projectName)} from the sidebar`}
-          title="Remove from the sidebar (until it is resumed)"
+          aria-label={t("session.removeLabel", { name: sessionLabel(session, projectName) })}
+          title={t("session.removeTitle")}
         >
-          Remove
+          {t("session.remove")}
         </button>
       )}
       <span className="origin" role="img" title={glyph.label} aria-label={glyph.label}>
