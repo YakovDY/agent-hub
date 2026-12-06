@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { answerAttention } from "../api/attention.ts";
 import { AttentionCard } from "../components/AttentionCard.tsx";
-import { PairPage, submitPairing } from "../pages/PairPage.tsx";
+import { desktopDeviceName, PairPage, submitPairing } from "../pages/PairPage.tsx";
 import { sessionPath } from "../router.ts";
 import { PhoneTabs } from "./PhoneApp.tsx";
 import { LiveRequest, newestFirst, PhoneAttentionList } from "./PhoneAttention.tsx";
@@ -262,7 +262,18 @@ describe("phone pairing", () => {
     expect(
       renderToStaticMarkup(<PairPage formFactor="phone" defaultName="Phone" home="/m/" />),
     ).toContain('value="Phone"');
-    expect(renderToStaticMarkup(<PairPage />)).toContain('value="Mac sidebar"');
+    expect(renderToStaticMarkup(<PairPage defaultName="Office PC" />)).toContain(
+      'value="Office PC"',
+    );
+  });
+
+  it("names a desktop browser after its platform", () => {
+    expect(desktopDeviceName({ userAgentData: { platform: "Windows" } })).toBe("Windows browser");
+    expect(desktopDeviceName({ platform: "Win32" })).toBe("Windows browser");
+    expect(desktopDeviceName({ userAgentData: { platform: "macOS" } })).toBe("Mac browser");
+    expect(desktopDeviceName({ platform: "MacIntel" })).toBe("Mac browser");
+    expect(desktopDeviceName({ platform: "Linux x86_64" })).toBe("Linux browser");
+    expect(desktopDeviceName({})).toBe("Browser");
   });
 });
 
