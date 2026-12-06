@@ -3,6 +3,7 @@ import {
   type Project,
   ProjectsRegisterAccepted,
   ProjectsRemoveAccepted,
+  ProjectsSetActiveAccepted,
   ProjectsUpdateAccepted,
   Snapshot,
 } from "@agent-hub/contract";
@@ -37,6 +38,20 @@ export async function updateProject(
     token,
     schema: ProjectsUpdateAccepted,
   });
+  return result.project;
+}
+
+/** `projects.setActive` (FB-18): the project moves to or from the inactive section. */
+export async function setProjectActive(
+  token: string,
+  projectId: string,
+  active: boolean,
+): Promise<Project> {
+  const { result } = await sendCommand(
+    CommandNames.projectsSetActive,
+    { projectId, active },
+    { token, schema: ProjectsSetActiveAccepted },
+  );
   return result.project;
 }
 

@@ -7,6 +7,7 @@ const PROJECT = {
   name: "shop",
   rootPath: "/Users/me/Projects/shop",
   color: "#E5484D",
+  active: true,
   createdAt: T,
   updatedAt: T,
 };

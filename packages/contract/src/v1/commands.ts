@@ -39,6 +39,7 @@ export const CommandNames = {
   pushTest: "push.test",
   projectsRegister: "projects.register",
   projectsUpdate: "projects.update",
+  projectsSetActive: "projects.setActive",
   projectsRemove: "projects.remove",
   sessionsRemove: "sessions.remove",
   sessionsRemoveAsleep: "sessions.removeAsleep",
@@ -118,6 +119,15 @@ export const ProjectsUpdate = CommandBase.extend({
 export type ProjectsUpdate = z.infer<typeof ProjectsUpdate>;
 export const ProjectsUpdateAccepted = CommandAccepted(z.object({ project: Project }));
 export type ProjectsUpdateAccepted = z.infer<typeof ProjectsUpdateAccepted>;
+
+/** `projects.setActive` (FB-18): switch a project active or inactive; announced by `project.updated`. */
+export const ProjectsSetActive = CommandBase.extend({
+  projectId: z.string(),
+  active: z.boolean(),
+});
+export type ProjectsSetActive = z.infer<typeof ProjectsSetActive>;
+export const ProjectsSetActiveAccepted = CommandAccepted(z.object({ project: Project }));
+export type ProjectsSetActiveAccepted = z.infer<typeof ProjectsSetActiveAccepted>;
 
 /**
  * `projects.remove`: deletes the project and its session rows from the hub only; nothing in

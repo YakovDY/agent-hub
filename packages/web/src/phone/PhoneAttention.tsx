@@ -6,6 +6,7 @@ import { kindLabel } from "../components/AttentionCard.tsx";
 import { AttentionRequest } from "../components/AttentionRequest.tsx";
 import { sessionLabel } from "../components/SessionRow.tsx";
 import { linkTo } from "../router.ts";
+import { splitByProject } from "../state/inactive.ts";
 import { useLink, waitForAppLink } from "./link-health.ts";
 import { phoneSessionPath } from "./routes.ts";
 
@@ -83,11 +84,10 @@ export function PhoneAttentionList({
   sessions: readonly Session[];
   renderCard: (attentionId: string) => ReactNode;
 }) {
-  const open = newestFirst(attention);
-  if (open.length === 0) return <p className="muted">No agent is waiting for you.</p>;
-  return (
+  const { active, inactive } = splitByProject(newestFirst(attention), projects);
+  const list = (items: AttentionSummary[]) => (
     <ul className="phone-list">
-      {open.map((item) => (
+      {items.map((item) => (
         <PhoneRequest
           key={item.id}
           item={item}
@@ -98,6 +98,17 @@ export function PhoneAttentionList({
       ))}
     </ul>
   );
+  return (
+    <>
+      {active.length === 0 ? <p className="muted">No agent is waiting for you.</p> : list(active)}
+      {inactive.length > 0 && (
+        <details className="inactive-projects">
+          <summary>Inactive projects ({inactive.length} waiting)</summary>
+          {list(inactive)}
+        </details>
+      )}
+    </>
+  );
 }
 
 /** The Attention tab (`/m/`). */
@@ -106,7 +117,7 @@ export function PhoneAttention() {
   const { live } = useLink();
   return (
     <section>
-      <h2>Attention ({newestFirst(attention).length})</h2>
+      <h2>Attention ({splitByProject(newestFirst(attention), projects).active.length})</h2>
       <PhoneAttentionList
         attention={attention}
         projects={projects}

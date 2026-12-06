@@ -3,6 +3,7 @@ import { events, roster, useRoster, useSession } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { PairPage } from "../pages/PairPage.tsx";
 import { linkTo, navigate, usePath } from "../router.ts";
+import { splitByProject } from "../state/inactive.ts";
 import { useLink, watchLink } from "./link-health.ts";
 import { PhoneAttention, PhoneRequestPage } from "./PhoneAttention.tsx";
 import { PhoneSessions } from "./PhoneSessions.tsx";
@@ -47,7 +48,7 @@ export function PhoneTabs({
 /** The phone shell (`/m/…`): same session states as the desktop `App`, one column. */
 export function PhoneApp() {
   const state = useSession();
-  const { attention } = useRoster();
+  const { attention, projects } = useRoster();
   const link = useLink();
   const path = usePath();
   const route = parsePhonePath(path);
@@ -66,7 +67,10 @@ export function PhoneApp() {
 
   useEffect(() => watchLink({ socket: events }), []);
 
-  const open = attention.filter((a) => a.state === "open").length;
+  const open = splitByProject(
+    attention.filter((a) => a.state === "open"),
+    projects,
+  ).active.length;
   let content: ReactNode;
   if (state.status === "loading") {
     content = <p className="muted">Loading…</p>;

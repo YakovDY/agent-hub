@@ -131,6 +131,24 @@ describe("push sender", () => {
     expect(r.send.sent).toHaveLength(2);
   });
 
+  it("never pushes a request opened quiet, even if it stops being quiet later", async () => {
+    r.open.push({ id: "att_q", openedAt: r.timers.time, quiet: true });
+    r.bus.publish(EventTypes.attentionOpened, { attention: {} });
+    await advance(r, 1000);
+    r.open[0] = { id: "att_q", openedAt: r.timers.time - 1000 };
+    r.bus.publish(EventTypes.attentionOpened, { attention: {} });
+    await advance(r, 60_000);
+    expect(r.send.sent).toHaveLength(0);
+  });
+
+  it("sends nothing when the project went inactive during the delay", async () => {
+    opened(r, "att_1");
+    await advance(r, 1000);
+    r.open[0] = { id: "att_1", openedAt: r.open[0]?.openedAt ?? 0, quiet: true };
+    await advance(r, 60_000);
+    expect(r.send.sent).toHaveLength(0);
+  });
+
   it("sends nothing for a request answered before the delay", async () => {
     opened(r, "att_1");
     await advance(r, 1000);

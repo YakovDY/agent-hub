@@ -8,6 +8,8 @@ export interface ProjectRow {
   color: string;
   /** The colour's palette index, or null for a colour outside the palette. */
   paletteIndex: number | null;
+  /** FB-18; omitted on insert means active. */
+  active?: boolean;
   createdAt: number;
   updatedAt: number;
 }
@@ -18,6 +20,7 @@ interface RawProjectRow {
   name: string;
   color: string;
   palette_index: number | null;
+  active: number;
   created_at: number;
   updated_at: number;
 }
@@ -29,6 +32,7 @@ function fromRaw(raw: RawProjectRow): ProjectRow {
     name: raw.name,
     color: raw.color,
     paletteIndex: raw.palette_index,
+    active: raw.active !== 0,
     createdAt: raw.created_at,
     updatedAt: raw.updated_at,
   };
@@ -40,6 +44,7 @@ export function toWireProject(row: ProjectRow): Project {
     name: row.name,
     rootPath: row.rootPath,
     color: row.color,
+    active: row.active !== false,
     createdAt: toTime(row.createdAt),
     updatedAt: toTime(row.updatedAt),
   };
@@ -47,8 +52,17 @@ export function toWireProject(row: ProjectRow): Project {
 
 export function insertProject(db: Db, row: ProjectRow): void {
   db.prepare(
-    "INSERT INTO projects (id, root_path, name, color, palette_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-  ).run(row.id, row.rootPath, row.name, row.color, row.paletteIndex, row.createdAt, row.updatedAt);
+    "INSERT INTO projects (id, root_path, name, color, palette_index, active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+  ).run(
+    row.id,
+    row.rootPath,
+    row.name,
+    row.color,
+    row.paletteIndex,
+    row.active === false ? 0 : 1,
+    row.createdAt,
+    row.updatedAt,
+  );
 }
 
 export function getProject(db: Db, id: string): ProjectRow | null {
@@ -70,6 +84,15 @@ export function updateProject(db: Db, row: ProjectRow): void {
   db.prepare(
     "UPDATE projects SET name = ?, color = ?, palette_index = ?, updated_at = ? WHERE id = ?",
   ).run(row.name, row.color, row.paletteIndex, row.updatedAt, row.id);
+}
+
+/** Sets the FB-18 active flag and `updatedAt` of an existing project. */
+export function setProjectActive(db: Db, id: string, active: boolean, updatedAt: number): void {
+  db.prepare("UPDATE projects SET active = ?, updated_at = ? WHERE id = ?").run(
+    active ? 1 : 0,
+    updatedAt,
+    id,
+  );
 }
 
 /** Deletes the project; its `sessions` rows go with it (ON DELETE CASCADE). */

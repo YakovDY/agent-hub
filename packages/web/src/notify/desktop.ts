@@ -55,6 +55,8 @@ export interface DesktopNotifierDeps {
   pushCovered?: () => boolean;
   /** The project's name, null when the roster does not know it. */
   projectName: (projectId: string) => string | null;
+  /** FB-18: false for a known inactive project, whose requests raise no notification. */
+  projectActive?: (projectId: string) => boolean;
   /** The fallback constructor; null or absent without the API. */
   NotificationCtor?: NotificationCtor | null;
   /** A fallback notification was clicked: focus the window and open `path`. */
@@ -126,6 +128,7 @@ export class DesktopNotifier {
     if (!parsed.success) return;
     const { attention } = parsed.data;
     if (!this.remember(attention.id)) return;
+    if (this.deps.projectActive?.(attention.projectId) === false) return;
     if (!(await this.allowed())) return;
     const { title, options } = notificationFor({
       id: attention.id,
@@ -240,7 +243,10 @@ export function openPathOf(message: unknown): string | null {
 
 /** The notifier's browser dependencies other than the device opt-in and project names. */
 export function browserNotifierDeps(
-  deps: Pick<DesktopNotifierDeps, "enabled" | "projectName" | "open" | "pushCovered">,
+  deps: Pick<
+    DesktopNotifierDeps,
+    "enabled" | "projectName" | "projectActive" | "open" | "pushCovered"
+  >,
 ): DesktopNotifierDeps {
   const NotificationApi = typeof Notification === "undefined" ? null : Notification;
   return {

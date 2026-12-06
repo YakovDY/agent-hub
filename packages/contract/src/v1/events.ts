@@ -63,7 +63,7 @@ export const ProjectRegisteredData = z.object({
 });
 export type ProjectRegisteredData = z.infer<typeof ProjectRegisteredData>;
 
-/** `project.updated`: the full project after a rename or recolour. */
+/** `project.updated`: the full project after a rename, recolour or active switch. */
 export const ProjectUpdatedData = z.object({
   project: Project,
 });
