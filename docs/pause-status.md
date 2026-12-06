@@ -25,15 +25,19 @@ Where work stopped and how the next session resumes. Delete this file once its i
 3. E05 refinement: the rendering library (PixiJS proposed) is decided in its architecture, after research.
 4. 6.4, once Tailscale is installed.
 
+## Accepted by the user
+
+- 2026-12-05: FB-16, FB-17 (conversation view).
+- 2026-12-06: 6.3 on the Mac (Chrome 158, installed app): push alerts arrive in Notification Center under Chrome's icon, and a tap opens the request in the agent-hub app. The on-phone check stays with 6.4.
+
 ## Waiting on the user
 
-1. 6.3: turn "Alerts" on in Chrome on the Mac and send a test alert. This is the first delivery through Google's real service.
-2. FB-16, FB-17: look at the new conversation view, also on the phone layout (`/m/`).
-3. 3.6 manual acceptance: items 4-8 of the checklist in its plan, including `answer_tool` with `pluginAnswerFallback` on. The sign-off table is still empty.
-4. 4.4 manual acceptance: 8 items in its plan, including a one-hour run with `watchdogAutoAsk`.
-5. 4.3: accept the three deviations in its plan; visual check of FB-9.
-6. FB-7: manual PhpStorm check (`cd spikes/fb7-probe && ../e02-probe/clean-env.sh node holder-shim.mjs manual`) and two approvals: writing into `~/.claude-code-gui/cli-registry`, and using `release` for "Continue in hub" (reverses AD-42).
-7. 6.4: needs the Tailscale install; the on-phone checks of 6.2 and 6.3 are part of it.
+1. FB-3: look at the "Actions" groups and the hidden `<agent-message>` texts in the conversation (built 2026-12-05).
+2. 3.6 manual acceptance: items 4-8 of the checklist in its plan, including `answer_tool` with `pluginAnswerFallback` on. The sign-off table is still empty.
+3. 4.4 manual acceptance: 8 items in its plan, including a one-hour run with `watchdogAutoAsk`.
+4. 4.3: accept the three deviations in its plan; visual check of FB-9.
+5. FB-7: manual PhpStorm check (`cd spikes/fb7-probe && ../e02-probe/clean-env.sh node holder-shim.mjs manual`) and two approvals: writing into `~/.claude-code-gui/cli-registry`, and using `release` for "Continue in hub" (reverses AD-42).
+6. 6.4: needs the Tailscale install; the on-phone checks of 6.2 and 6.3 are part of it.
 
 ## Known open technical items
 
