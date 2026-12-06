@@ -651,3 +651,10 @@ Builder decisions; the contract addition is `ConversationOutline` / `Conversatio
 - **`attention.wait` is its own metric row.** Each attention request answered in the hub or elsewhere writes one `attention.wait` row (`started_at` = opened, `ended_at` = resolved, origin `hub` or `elsewhere`) next to the `answer.*` row. `answer.*` keeps `started_at = ended_at` (E02 semantics unchanged); the wait needs both times. Migration `0014` adds `metric_events.device_kind` (`desk|remote|phone`, NULL without a device); the kind is stored when the row is written, so it survives a revoke.
 - **Who counts as the desk.** `byDeviceKind.waitMedianMs.desk` takes `attention.wait` rows of kind `desk` plus origin `elsewhere` (answered at the Mac outside the hub); `away` is kind `remote` or `phone`. `byDeviceKind.answers` counts hub `answer.*` rows per kind; rows without a device (admin socket, CLI, watchdog, answers outside the hub) and pre-migration rows are counted nowhere.
 - **`run-e06.ts` is a gate module of `npm run e2e`** (the fifth, after E04), running AD-81 steps 1-8 and a clean-up step in both Host variants against one core with a per-run certificate and the fake push service. The vitest suites `remote.e2e.test.ts` and `push.e2e.test.ts` stay as the fine-grained checks beside it.
+
+## 2026-12-06 — E06 story 4: manual acceptance and `trustForwardedHost`
+
+- **Serve keeps `Host` (spike U1/U2).** With `trustForwardedHost: false` every request through `tailscale serve` is served, so the user's `~/.agent-hub/config.json` sets `trustForwardedHost: false`: the forwarded-host branch of AD-71 is off on this Mac. The code default stays `true`, because another private tunnel (AD-13) may rewrite `Host` and e2e variant B relies on it.
+- **Funnel stays off for the whole tailnet (OQ-E06-4).** The user removed the `funnel` node attribute from the tailnet policy; doctor's `remote.funnel` check stays as the guard on this machine.
+- **Machine name (OQ-E06-1)** chosen by the user, neutral; the random tailnet name is kept. **Mac Tailscale variant (OQ-E06-2):** the Standalone app.
+

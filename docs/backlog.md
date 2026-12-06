@@ -21,6 +21,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-16 | Removing a session from the hub closes its open conversation | E01/E02 web client (sidebar remove, conversation panel), small fix | Accepted by the user 2026-12-05 |
 | FB-17 | Conversation: own scrolling, opens at the latest message, anchors, search | E02 conversation view (web), search also in the core | Accepted by the user 2026-12-05 |
 | FB-18 | Inactive projects: a switch that moves a project out of the active list | E01 sidebar and project settings; also the meadow (E05) | Before E05, with the next sidebar story |
+| FB-19 | One "Pair another device" button instead of the Phone/Computer choice | E06 pairing (Settings, `/pair` page) | Waiting on the user: now as a small story or in the UI polish pass |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -112,3 +113,12 @@ Many projects can be registered while only some have active agents. The user can
 - Nothing happens to its sessions: a working agent keeps working and does not notice the switch. Switching back returns everything.
 
 Approved by the user on 2026-12-04: the core keeps recording the project in the background, so switching back shows the right state at once. Its requests send no notifications, but the inactive tab shows how many are waiting; they can still be answered in PhpStorm or the terminal.
+
+## FB-19 — One "Pair another device" button (2026-12-06)
+
+From the E06 manual acceptance: Settings offers "Phone" and "Computer" when pairing a remote device, but to the user both give the same result. Proposal: drop the choice and name the button "Pair another device".
+
+What the choice does today: it only picks the link in the QR, `/m/pair` (the phone app, device kind `phone`) or `/pair` (the desktop layout, kind `remote`). The kind feeds the desk/away split of OKR-1 and OKR-2 (AD-79), so it must still be right.
+
+Proposed build: one button creates a `remote` code whose link is `/pair#code=…`; the `/pair` page, opened on a phone (`navigator.userAgentData.mobile`, else a coarse pointer on a narrow screen), moves to `/m/pair` with the same code, so the phone pairs as `phone` and lands in the phone app. The local "Pair this browser" button and `agent-hub pair --remote [--phone]` stay as they are.
+
