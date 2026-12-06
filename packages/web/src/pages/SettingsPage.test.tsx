@@ -1,6 +1,7 @@
 import type { Device } from "@agent-hub/contract";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { t } from "../i18n/uk.ts";
 import { DevicesList, deviceKindLabel, PairButtons } from "./SettingsPage.tsx";
 
 const BASE: Device = {
@@ -13,10 +14,14 @@ const BASE: Device = {
 
 describe("device kinds", () => {
   it("labels desk, remote and phone, and treats a device without kind as desk", () => {
-    expect(deviceKindLabel(BASE)).toBe("desk");
-    expect(deviceKindLabel({ ...BASE, origin: "remote", formFactor: "desktop" })).toBe("remote");
-    expect(deviceKindLabel({ ...BASE, origin: "remote", formFactor: "phone" })).toBe("phone");
-    expect(deviceKindLabel({ ...BASE, kind: "phone" })).toBe("phone");
+    expect(deviceKindLabel(BASE)).toBe(t("settings.kind.desk"));
+    expect(deviceKindLabel({ ...BASE, origin: "remote", formFactor: "desktop" })).toBe(
+      t("settings.kind.remote"),
+    );
+    expect(deviceKindLabel({ ...BASE, origin: "remote", formFactor: "phone" })).toBe(
+      t("settings.kind.phone"),
+    );
+    expect(deviceKindLabel({ ...BASE, kind: "phone" })).toBe(t("settings.kind.phone"));
   });
 
   it("shows each device's kind in the list", () => {
@@ -32,7 +37,7 @@ describe("device kinds", () => {
     expect(html).toContain('data-kind="desk"');
     expect(html).toContain('data-kind="phone"');
     expect(html).toContain("Pixel");
-    expect(html).toContain("this device");
+    expect(html).toContain(t("settings.thisDevice"));
   });
 });
 
@@ -41,14 +46,14 @@ describe("pair buttons", () => {
     const without = renderToStaticMarkup(
       <PairButtons remoteOrigin={null} onPair={() => {}} disabled={false} />,
     );
-    expect(without).toContain("Pair a device");
-    expect(without).not.toContain("Pair another device");
+    expect(without).toContain(t("settings.pairDevice"));
+    expect(without).not.toContain(t("settings.pairAnother"));
     const withRemote = renderToStaticMarkup(
       <PairButtons remoteOrigin="https://desk.ts.net" onPair={() => {}} disabled={false} />,
     );
-    expect(withRemote).toContain("Pair a device");
-    expect(withRemote).toContain("Pair another device");
-    expect(withRemote).not.toContain("Phone");
-    expect(withRemote).not.toContain("Computer");
+    expect(withRemote).toContain(t("settings.pairDevice"));
+    expect(withRemote).toContain(t("settings.pairAnother"));
+    expect(withRemote).not.toContain("Телефон");
+    expect(withRemote).not.toContain("Комп’ютер");
   });
 });

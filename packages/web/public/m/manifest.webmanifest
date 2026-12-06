@@ -1,7 +1,9 @@
 {
   "id": "/m/",
-  "name": "agent-hub mobile",
-  "short_name": "Hub mobile",
+  "name": "agent-hub мобільний",
+  "short_name": "Хаб мобільний",
+  "description": "Телефонний клієнт хаба: запити агентів і розмови, коли вас немає за столом.",
+  "lang": "uk",
   "start_url": "/m/",
   "scope": "/m/",
   "display": "standalone",

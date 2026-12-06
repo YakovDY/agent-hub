@@ -3,6 +3,8 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from "react"
 import { ApiError, NetworkError } from "../api/client.ts";
 import { fetchWeeklyMetrics } from "../api/metrics.ts";
 import { session } from "../auth/session.ts";
+import { formatInteger, formatMegabytes, formatNumber } from "../i18n/format.ts";
+import { openLabel, t } from "../i18n/uk.ts";
 import { linkTo } from "../router.ts";
 import { absoluteTime } from "./HistoryPage.tsx";
 
@@ -10,17 +12,22 @@ import { absoluteTime } from "./HistoryPage.tsx";
 export function metricsFailureText(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.code === "bad_request") {
-      return "That is not a week the core knows; use YYYY-Www, e.g. 2026-W49 (bad_request).";
+      return t("errors.withCode", { text: t("errors.metrics.bad_request"), code: error.code });
     }
-    return `The core refused this (${error.code}).`;
+    return t("errors.withCode", { text: t("errors.coreRefused"), code: error.code });
   }
-  if (error instanceof NetworkError) return "The core is not reachable.";
-  return "Something went wrong.";
+  if (error instanceof NetworkError) return t("errors.networkDown");
+  return t("errors.generic");
+}
+
+/** A whole number as the core sent it, a fraction with the decimal comma. */
+function plain(value: number): string {
+  return Number.isInteger(value) ? String(value) : formatNumber(value);
 }
 
 /** A number as the core sent it; null (no data) as a dash. */
 function num(value: number | null): string {
-  return value === null ? "—" : String(value);
+  return value === null ? "—" : plain(value);
 }
 
 /** Milliseconds as `m:ss` (a flag latency); null as a dash. */
@@ -32,7 +39,11 @@ function minutesSeconds(ms: number | null): string {
 
 /** Bytes as MB for reading, with the core's exact value on hover. */
 function Bytes({ value }: { value: number }) {
-  return <span title={`${value} bytes`}>{(value / 1_000_000).toFixed(1)} MB</span>;
+  return (
+    <span title={t("metrics.bytes", { bytes: formatInteger(value) })}>
+      {formatMegabytes(value)}
+    </span>
+  );
 }
 
 /**
@@ -45,27 +56,33 @@ export function MetricsView({ metrics }: { metrics: WeeklyMetrics }) {
   return (
     <div className="metrics">
       <p className="muted small">
-        Week {metrics.week}: {metrics.from.slice(0, 10)} to {metrics.to.slice(0, 10)} (UTC, end
-        exclusive)
+        {t("metrics.weekRange", {
+          week: metrics.week,
+          from: metrics.from.slice(0, 10),
+          to: metrics.to.slice(0, 10),
+        })}
       </p>
 
-      <h3>Answers</h3>
+      <h3>{t("metrics.answers")}</h3>
       <p className="small">
-        In the hub: {answers.hub}; elsewhere: {answers.elsewhere}; hub share{" "}
-        {answers.hubSharePct === null ? "—" : `${answers.hubSharePct} %`}.
+        {t("metrics.answersSummary", {
+          hub: answers.hub,
+          elsewhere: answers.elsewhere,
+          share: answers.hubSharePct === null ? "—" : `${plain(answers.hubSharePct)} %`,
+        })}
       </p>
       <table className="answers-table">
         <thead>
           <tr>
-            <th>Kind</th>
-            <th>Hub</th>
-            <th>Elsewhere</th>
+            <th>{t("metrics.kind")}</th>
+            <th>{t("metrics.hub")}</th>
+            <th>{t("metrics.elsewhere")}</th>
           </tr>
         </thead>
         <tbody>
           {answers.byKind.map((row) => (
             <tr key={row.kind}>
-              <td>{row.kind}</td>
+              <td>{openLabel("metrics.answerKind", row.kind)}</td>
               <td>{row.hub}</td>
               <td>{row.elsewhere}</td>
             </tr>
@@ -73,133 +90,135 @@ export function MetricsView({ metrics }: { metrics: WeeklyMetrics }) {
         </tbody>
       </table>
 
-      <h3>Approvals and questions</h3>
+      <h3>{t("metrics.approvals")}</h3>
       <table className="attention-table">
         <tbody>
           <tr>
-            <th scope="row">Answered requests</th>
+            <th scope="row">{t("metrics.answeredRequests")}</th>
             <td>{attention.count}</td>
           </tr>
           <tr>
-            <th scope="row">Wait, median (m:ss)</th>
+            <th scope="row">{t("metrics.waitMedian")}</th>
             <td>{minutesSeconds(attention.medianMs)}</td>
           </tr>
           <tr>
-            <th scope="row">Wait, p90 (m:ss)</th>
+            <th scope="row">{t("metrics.waitP90")}</th>
             <td>{minutesSeconds(attention.p90Ms)}</td>
           </tr>
           <tr>
-            <th scope="row">Answered with the desk connected</th>
+            <th scope="row">{t("metrics.deskCount")}</th>
             <td>{attention.deskCount}</td>
           </tr>
           <tr>
-            <th scope="row">Desk wait, median (m:ss)</th>
+            <th scope="row">{t("metrics.deskWaitMedian")}</th>
             <td>{minutesSeconds(attention.deskMedianMs)}</td>
           </tr>
           {attention.byKind.map((row) => (
             <tr key={row.kind}>
-              <th scope="row">Kind {row.kind}: answered, median (m:ss)</th>
+              <th scope="row">
+                {t("metrics.kindRow", { kind: openLabel("notify.kind", row.kind) })}
+              </th>
               <td>
                 {row.count}, {minutesSeconds(row.medianMs)}
               </td>
             </tr>
           ))}
           <tr>
-            <th scope="row">Resolved in the hub</th>
+            <th scope="row">{t("metrics.resolvedHub")}</th>
             <td>{attention.byResolution.answered_in_hub}</td>
           </tr>
           <tr>
-            <th scope="row">Resolved elsewhere</th>
+            <th scope="row">{t("metrics.resolvedElsewhere")}</th>
             <td>{attention.byResolution.answered_elsewhere}</td>
           </tr>
           <tr>
-            <th scope="row">Gone before an answer</th>
+            <th scope="row">{t("metrics.goneBeforeAnswer")}</th>
             <td>{attention.byResolution.gone}</td>
           </tr>
         </tbody>
       </table>
 
-      <h3>By device</h3>
+      <h3>{t("metrics.byDevice")}</h3>
       <table className="attention-table" data-testid="device-kind-table">
         <tbody>
           <tr>
-            <th scope="row">Answers at the desk</th>
+            <th scope="row">{t("metrics.answersDesk")}</th>
             <td>{byDeviceKind.answers.desk}</td>
           </tr>
           <tr>
-            <th scope="row">Answers from a remote desktop</th>
+            <th scope="row">{t("metrics.answersRemote")}</th>
             <td>{byDeviceKind.answers.remote}</td>
           </tr>
           <tr>
-            <th scope="row">Answers from a phone</th>
+            <th scope="row">{t("metrics.answersPhone")}</th>
             <td>{byDeviceKind.answers.phone}</td>
           </tr>
           <tr>
-            <th scope="row">Desk wait, median (m:ss)</th>
+            <th scope="row">{t("metrics.deskWaitMedian")}</th>
             <td>{minutesSeconds(byDeviceKind.waitMedianMs.desk)}</td>
           </tr>
           <tr>
-            <th scope="row">Away wait, median (m:ss)</th>
+            <th scope="row">{t("metrics.awayWaitMedian")}</th>
             <td>{minutesSeconds(byDeviceKind.waitMedianMs.away)}</td>
           </tr>
         </tbody>
       </table>
 
-      <h3>Subagent watchdog</h3>
+      <h3>{t("metrics.watchdog")}</h3>
       <dl className="watchdog-list small">
         <div>
-          <dt>Silence episodes</dt>
+          <dt>{t("metrics.episodes")}</dt>
           <dd>{watchdog.episodes}</dd>
         </div>
         <div>
-          <dt>Flags</dt>
+          <dt>{t("metrics.flags")}</dt>
           <dd>{watchdog.flags}</dd>
         </div>
         <div>
-          <dt>Flag latency, median (m:ss)</dt>
+          <dt>{t("metrics.flagLatencyMedian")}</dt>
           <dd>{minutesSeconds(watchdog.flagLatencyMedianMs)}</dd>
         </div>
         <div>
-          <dt>Flag latency, p90 (m:ss)</dt>
+          <dt>{t("metrics.flagLatencyP90")}</dt>
           <dd>{minutesSeconds(watchdog.flagLatencyP90Ms)}</dd>
         </div>
         <div>
-          <dt>False alarms</dt>
+          <dt>{t("metrics.falseAlarms")}</dt>
           <dd>{watchdog.falseAlarms}</dd>
         </div>
         <div>
-          <dt>Working days</dt>
+          <dt>{t("metrics.workingDays")}</dt>
           <dd>{watchdog.workingDays}</dd>
         </div>
         <div>
-          <dt>False alarms per working day</dt>
+          <dt>{t("metrics.falseAlarmsPerDay")}</dt>
           <dd>{num(watchdog.falseAlarmsPerWorkingDay)}</dd>
         </div>
         <div>
-          <dt>Status asks, automatic</dt>
+          <dt>{t("metrics.asksAuto")}</dt>
           <dd>{watchdog.asks.auto}</dd>
         </div>
         <div>
-          <dt>Status asks, manual</dt>
+          <dt>{t("metrics.asksManual")}</dt>
           <dd>{watchdog.asks.manual}</dd>
         </div>
       </dl>
 
-      <h3>Freshness</h3>
+      <h3>{t("metrics.freshness")}</h3>
       {freshness.length === 0 ? (
-        <p className="muted">No samples this week.</p>
+        <p className="muted">{t("metrics.noSamples")}</p>
       ) : (
         <table className="freshness-table">
           <thead>
             <tr>
-              <th>Event</th>
-              <th>Source</th>
-              <th>Count</th>
-              <th>p50 ms</th>
-              <th>p95 ms</th>
-              <th>Max ms</th>
-              <th>≤2 s %</th>
-              <th>≤5 s %</th>
+              <th>{t("metrics.event")}</th>
+              <th>{t("metrics.source")}</th>
+              <th>{t("metrics.count")}</th>
+              <th>{t("metrics.p50")}</th>
+              <th>{t("metrics.p95")}</th>
+              <th>{t("metrics.max")}</th>
+              <th>{t("metrics.within2")}</th>
+              <th>{t("metrics.within5")}</th>
             </tr>
           </thead>
           <tbody>
@@ -211,28 +230,28 @@ export function MetricsView({ metrics }: { metrics: WeeklyMetrics }) {
                 <td>{row.p50Ms}</td>
                 <td>{row.p95Ms}</td>
                 <td>{row.maxMs}</td>
-                <td>{row.within2sPct}</td>
-                <td>{row.within5sPct}</td>
+                <td>{plain(row.within2sPct)}</td>
+                <td>{plain(row.within5sPct)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
 
-      <h3>Waits</h3>
+      <h3>{t("metrics.waits")}</h3>
       <table className="waits-table">
         <thead>
           <tr>
-            <th>Waiting for</th>
-            <th>Count</th>
-            <th>Median ms</th>
-            <th>p90 ms</th>
-            <th>Censored</th>
+            <th>{t("metrics.waitingFor")}</th>
+            <th>{t("metrics.count")}</th>
+            <th>{t("metrics.median")}</th>
+            <th>{t("metrics.p90")}</th>
+            <th>{t("metrics.censored")}</th>
           </tr>
         </thead>
         <tbody>
           <tr className="total">
-            <td>all</td>
+            <td>{t("metrics.all")}</td>
             <td>{waits.count}</td>
             <td>{num(waits.medianMs)}</td>
             <td>{num(waits.p90Ms)}</td>
@@ -240,7 +259,7 @@ export function MetricsView({ metrics }: { metrics: WeeklyMetrics }) {
           </tr>
           {waits.byWaitingFor.map((row) => (
             <tr key={row.waitingFor}>
-              <td>{row.waitingFor}</td>
+              <td>{openLabel("waitingFor", row.waitingFor)}</td>
               <td>{row.count}</td>
               <td>{num(row.medianMs)}</td>
               <td />
@@ -250,24 +269,26 @@ export function MetricsView({ metrics }: { metrics: WeeklyMetrics }) {
         </tbody>
       </table>
 
-      <h3>Load</h3>
+      <h3>{t("metrics.load")}</h3>
       <p className="small">
-        Busiest hour: core CPU {load.summary.cpuSelfPctMaxHour} %, core and polls{" "}
-        {load.summary.cpuTotalPctMaxHour} % of one core; RSS max{" "}
+        {t("metrics.loadSummary", {
+          self: plain(load.summary.cpuSelfPctMaxHour),
+          total: plain(load.summary.cpuTotalPctMaxHour),
+        })}
         <Bytes value={load.summary.rssMaxBytes} />.
       </p>
       {load.hourly.length === 0 ? (
-        <p className="muted">No load samples this week.</p>
+        <p className="muted">{t("metrics.noLoad")}</p>
       ) : (
         <table className="load-table">
           <thead>
             <tr>
-              <th>Hour</th>
-              <th>Core CPU %</th>
-              <th>Poll CPU %</th>
-              <th>RSS avg</th>
-              <th>RSS max</th>
-              <th>Live sessions</th>
+              <th>{t("metrics.hour")}</th>
+              <th>{t("metrics.coreCpu")}</th>
+              <th>{t("metrics.pollCpu")}</th>
+              <th>{t("metrics.rssAvg")}</th>
+              <th>{t("metrics.rssMax")}</th>
+              <th>{t("metrics.liveSessions")}</th>
             </tr>
           </thead>
           <tbody>
@@ -276,31 +297,31 @@ export function MetricsView({ metrics }: { metrics: WeeklyMetrics }) {
                 <td>
                   <time dateTime={hour.hourStart}>{absoluteTime(hour.hourStart)}</time>
                 </td>
-                <td>{hour.cpuSelfPct}</td>
-                <td>{hour.cpuPollPct}</td>
+                <td>{plain(hour.cpuSelfPct)}</td>
+                <td>{plain(hour.cpuPollPct)}</td>
                 <td>
                   <Bytes value={hour.rssAvgBytes} />
                 </td>
                 <td>
                   <Bytes value={hour.rssMaxBytes} />
                 </td>
-                <td>{hour.liveSessionsAvg}</td>
+                <td>{plain(hour.liveSessionsAvg)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
 
-      <h3>Reconciles</h3>
+      <h3>{t("metrics.reconciles")}</h3>
       {reconciles.length === 0 ? (
-        <p className="muted">No reconciles this week.</p>
+        <p className="muted">{t("metrics.noReconciles")}</p>
       ) : (
         <table className="reconciles-table">
           <thead>
             <tr>
-              <th>At</th>
-              <th>Trigger</th>
-              <th>Duration ms</th>
+              <th>{t("metrics.at")}</th>
+              <th>{t("metrics.trigger")}</th>
+              <th>{t("metrics.durationMs")}</th>
             </tr>
           </thead>
           <tbody>
@@ -360,23 +381,23 @@ export function MetricsPage() {
     <section>
       <p className="muted small">
         <a href="/" onClick={linkTo("/")}>
-          ← Sessions
+          {t("metrics.back")}
         </a>
       </p>
-      <h2>Metrics</h2>
+      <h2>{t("metrics.heading")}</h2>
       <form className="week-form" onSubmit={onSubmit}>
         <label>
-          Week{" "}
+          {t("metrics.week")}{" "}
           <input
             type="text"
             value={week}
-            placeholder="YYYY-Www"
+            placeholder={t("metrics.weekPlaceholder")}
             onChange={(event) => setWeek(event.target.value)}
-            aria-label="ISO week"
+            aria-label={t("metrics.weekLabel")}
           />
         </label>{" "}
         <button type="submit" disabled={loading}>
-          {loading ? "Loading…" : "Show"}
+          {loading ? t("common.loading") : t("metrics.show")}
         </button>
       </form>
       {error && (

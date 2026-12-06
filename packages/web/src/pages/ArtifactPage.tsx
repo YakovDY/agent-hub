@@ -11,43 +11,46 @@ import { ApiError, NetworkError } from "../api/client.ts";
 import { events } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { Markdown } from "../components/Markdown.tsx";
+import { formatDateTime } from "../i18n/format.ts";
+import { type PlainKey, t } from "../i18n/uk.ts";
 import { artifactPath, linkTo, sessionPath, type ViewerRoute } from "../router.ts";
 
-const STATE_TEXT: Record<string, string> = {
-  changed: "changed since shared",
-  missing: "file missing",
+const STATE_TEXT: Record<string, PlainKey> = {
+  changed: "artifacts.state.changed",
+  missing: "artifacts.state.missing",
 };
 
 /** The `changed` / `missing` badge; nothing for `ok` (open enum: unknown states show as is). */
 export function ArtifactBadge({ state }: { state: ArtifactState | string }) {
   if (state === "ok") return null;
-  return <span className={`tag artifact-${state}`}>{STATE_TEXT[state] ?? state}</span>;
+  return (
+    <span className={`tag artifact-${state}`}>
+      {Object.hasOwn(STATE_TEXT, state) ? t(STATE_TEXT[state] as PlainKey) : state}
+    </span>
+  );
 }
 
-const FAILURE_TEXT: Record<string, string> = {
-  artifact_not_found: "The hub does not know this artifact",
-  artifact_missing: "The shared file is gone",
-  artifact_too_large: "The file is larger than the hub serves",
-  file_not_found: "There is no such file",
-  path_outside_project: "The file is outside the session's project",
-  session_not_found: "The hub does not know this session",
+const FAILURE_TEXT: Record<string, PlainKey> = {
+  artifact_not_found: "errors.artifact.artifact_not_found",
+  artifact_missing: "errors.artifact.artifact_missing",
+  artifact_too_large: "errors.artifact.artifact_too_large",
+  file_not_found: "errors.artifact.file_not_found",
+  path_outside_project: "errors.artifact.path_outside_project",
+  session_not_found: "errors.artifact.session_not_found",
 };
 
 /** What a failed artifact or file read means to the user; the core's code is always shown. */
 export function artifactFailureText(error: unknown): string {
   if (error instanceof ApiError) {
-    return `${FAILURE_TEXT[error.code] ?? "The core refused this"} (${error.code}).`;
+    const key = Object.hasOwn(FAILURE_TEXT, error.code) ? FAILURE_TEXT[error.code] : undefined;
+    return t("errors.withCode", { text: t(key ?? "errors.coreRefused"), code: error.code });
   }
-  if (error instanceof NetworkError) return "The core is not reachable.";
-  return "Something went wrong.";
+  if (error instanceof NetworkError) return t("errors.networkDown");
+  return t("errors.generic");
 }
 
 function sharedTime(at: string) {
-  return (
-    <time dateTime={at}>
-      {new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
-    </time>
-  );
+  return <time dateTime={at}>{formatDateTime(at)}</time>;
 }
 
 /** The session's artifacts as the core listed them (newest first); title and note as text. */
@@ -58,7 +61,7 @@ export function ArtifactListView({
   items: readonly Artifact[];
   sessionId: string;
 }) {
-  if (items.length === 0) return <p className="muted small">No shared files yet.</p>;
+  if (items.length === 0) return <p className="muted small">{t("artifacts.none")}</p>;
   return (
     <ul className="artifact-list">
       {items.map((artifact) => {
@@ -107,14 +110,14 @@ export function ArtifactsPanel({ sessionId }: { sessionId: string }) {
     });
   }, [sessionId, load]);
   return (
-    <section className="artifacts-panel" aria-label="Shared files">
-      <h3>Shared files</h3>
+    <section className="artifacts-panel" aria-label={t("artifacts.panelLabel")}>
+      <h3>{t("artifacts.heading")}</h3>
       {error && (
         <p className="error small" role="alert">
           {error}
         </p>
       )}
-      {items === null && !error && <p className="muted small">Loading…</p>}
+      {items === null && !error && <p className="muted small">{t("common.loading")}</p>}
       {items !== null && <ArtifactListView items={items} sessionId={sessionId} />}
     </section>
   );
@@ -165,10 +168,10 @@ export function ArtifactView({
   error: string | null;
 }) {
   return (
-    <section className="artifact-viewer" aria-label="Shared file">
+    <section className="artifact-viewer" aria-label={t("artifacts.viewerLabel")}>
       <p className="muted small">
         <a href={backHref} onClick={linkTo(backHref)}>
-          ← Back
+          {t("common.back")}
         </a>
       </p>
       <h2>
@@ -177,12 +180,17 @@ export function ArtifactView({
       {meta.note !== null && meta.note !== "" && <p className="artifact-note">{meta.note}</p>}
       <p className="muted small">
         <span className="path">{meta.path}</span>
-        {meta.sharedAt !== null && <> · shared {sharedTime(meta.sharedAt)}</>}
+        {meta.sharedAt !== null && (
+          <>
+            {" · "}
+            {t("artifacts.shared")} {sharedTime(meta.sharedAt)}
+          </>
+        )}
         {downloadUrl !== null && (
           <>
             {" · "}
             <a href={downloadUrl} download={fileName} className="artifact-download">
-              Download
+              {t("artifacts.download")}
             </a>
           </>
         )}
@@ -192,7 +200,7 @@ export function ArtifactView({
           {error}
         </p>
       )}
-      {display === null && !error && <p className="muted">Loading…</p>}
+      {display === null && !error && <p className="muted">{t("common.loading")}</p>}
       {display?.kind === "markdown" && <Markdown text={display.text} />}
       {display?.kind === "text" && <pre className="artifact-text">{display.text}</pre>}
       {display?.kind === "image" && (
@@ -201,9 +209,7 @@ export function ArtifactView({
       {display?.kind === "pdf" && (
         <iframe className="artifact-pdf" sandbox="" src={display.url} title={meta.title} />
       )}
-      {display?.kind === "download" && (
-        <p className="muted">The hub does not show this type of file; use Download.</p>
-      )}
+      {display?.kind === "download" && <p className="muted">{t("artifacts.noPreview")}</p>}
     </section>
   );
 }
@@ -225,7 +231,7 @@ export function ArtifactPage({ route }: { route: ViewerRoute }) {
   const [meta, setMeta] = useState<ViewerMeta>(() =>
     filePath !== null
       ? { title: baseName(filePath), note: null, path: filePath, sharedAt: null, state: null }
-      : { title: "Shared file", note: null, path: "", sharedAt: null, state: null },
+      : { title: t("artifacts.defaultTitle"), note: null, path: "", sharedAt: null, state: null },
   );
   const [display, setDisplay] = useState<Display | null>(null);
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);

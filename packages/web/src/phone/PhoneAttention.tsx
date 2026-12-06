@@ -5,6 +5,7 @@ import { useRoster } from "../app-state.ts";
 import { kindLabel } from "../components/AttentionCard.tsx";
 import { AttentionRequest } from "../components/AttentionRequest.tsx";
 import { fallbackLabel, sessionLabel } from "../components/SessionRow.tsx";
+import { t } from "../i18n/uk.ts";
 import { linkTo } from "../router.ts";
 import { splitByProject } from "../state/inactive.ts";
 import { useLink, waitForAppLink } from "./link-health.ts";
@@ -102,10 +103,10 @@ export function PhoneAttentionList({
   );
   return (
     <>
-      {active.length === 0 ? <p className="muted">No agent is waiting for you.</p> : list(active)}
+      {active.length === 0 ? <p className="muted">{t("attention.empty")}</p> : list(active)}
       {inactive.length > 0 && (
         <details className="inactive-projects">
-          <summary>Inactive projects ({inactive.length} waiting)</summary>
+          <summary>{t("phone.inactiveWaiting", { n: inactive.length })}</summary>
           {list(inactive)}
         </details>
       )}
@@ -119,7 +120,11 @@ export function PhoneAttention() {
   const { live } = useLink();
   return (
     <section>
-      <h2>Attention ({splitByProject(newestFirst(attention), projects).active.length})</h2>
+      <h2>
+        {t("attention.heading", {
+          n: splitByProject(newestFirst(attention), projects).active.length,
+        })}
+      </h2>
       <PhoneAttentionList
         attention={attention}
         projects={projects}
@@ -137,7 +142,7 @@ export function PhoneRequestPage({ attentionId }: { attentionId: string }) {
     <section>
       <p>
         <a className="phone-link" href="/m/" onClick={linkTo("/m/")}>
-          ← Attention
+          {t("phone.attentionBack")}
         </a>
       </p>
       <LiveRequest key={attentionId} attentionId={attentionId} live={live} fromAlert />

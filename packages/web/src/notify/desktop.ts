@@ -1,4 +1,5 @@
 import { AttentionEventData, type EventEnvelope, EventTypes } from "@agent-hub/contract";
+import { t } from "../i18n/uk.ts";
 import { attentionPath, parseAttentionPath } from "../router.ts";
 
 /**
@@ -9,9 +10,9 @@ import { attentionPath, parseAttentionPath } from "../router.ts";
  * missing one costs only its feature.
  */
 
-export const NOTIFICATION_TITLE = "An agent needs you";
+export const NOTIFICATION_TITLE = t("notify.title");
 /** The document title without open requests. */
-export const APP_TITLE = "agent-hub";
+export const APP_TITLE = t("app.title");
 /** Request ids remembered so a replayed `attention.opened` shows no second notification. */
 export const SEEN_MAX = 500;
 
@@ -70,11 +71,15 @@ export function notificationFor(summary: {
   projectName: string | null;
 }): { title: string; options: NotificationOptions } {
   const kindText =
-    summary.kind === "permission" || summary.kind === "question" ? summary.kind : "request";
+    summary.kind === "permission"
+      ? t("notify.kind.permission")
+      : summary.kind === "question"
+        ? t("notify.kind.question")
+        : t("notify.kind.request");
   return {
     title: NOTIFICATION_TITLE,
     options: {
-      body: `${summary.projectName ?? "A project"} · ${kindText}`,
+      body: `${summary.projectName ?? t("notify.project")} · ${kindText}`,
       tag: summary.id,
       data: { path: attentionPath(summary.id) },
       requireInteraction: false,

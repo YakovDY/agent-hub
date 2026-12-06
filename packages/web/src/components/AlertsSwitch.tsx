@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { pushAlerts, useAlertsNote, useSession } from "../app-state.ts";
+import { t } from "../i18n/uk.ts";
 import type { AlertsView, PushAlerts } from "../notify/push.ts";
 
 /**
  * The "Alerts" switch (E06 AD-74): push alerts to this device, off until turned on. The alert
- * says only "An agent needs attention"; the request opens through the hub after the tap.
+ * says only that an agent needs attention; the request opens through the hub after the tap.
  */
 export function AlertsSwitchView({
   view,
@@ -24,7 +25,7 @@ export function AlertsSwitchView({
   const Heading = level === 2 ? "h2" : "h3";
   return (
     <>
-      <Heading>Alerts</Heading>
+      <Heading>{t("alerts.heading")}</Heading>
       <label className="notify-toggle">
         <input
           type="checkbox"
@@ -32,12 +33,12 @@ export function AlertsSwitchView({
           disabled={!view.supported || busy}
           onChange={(event) => onToggle(event.currentTarget.checked)}
         />
-        Alert this device when an agent needs attention, also with the app closed
+        {t("alerts.toggle")}
       </label>
       {view.on && (
         <p>
           <button type="button" onClick={onTest} disabled={busy}>
-            Send a test alert
+            {t("alerts.sendTest")}
           </button>
         </p>
       )}

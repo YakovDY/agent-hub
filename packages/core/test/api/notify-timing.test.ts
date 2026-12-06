@@ -13,6 +13,7 @@ import {
   SessionsLaunchAccepted,
 } from "@agent-hub/contract";
 import { afterEach, describe, expect, it } from "vitest";
+import { t } from "../../../web/src/i18n/uk.ts";
 import { DesktopNotifier, NOTIFICATION_TITLE } from "../../../web/src/notify/desktop.ts";
 import { createTestApi, type TestApi } from "../support/api.ts";
 import { newCommandId } from "../support/device-client.ts";
@@ -111,7 +112,7 @@ describe("desktop notification timing (E03 story 5, criterion 3)", { timeout: 30
     expect(notification.at - started).toBeLessThan(5000);
     // Content-free: the project name and the kind only.
     expect(notification.title).toBe(NOTIFICATION_TITLE);
-    expect(notification.options.body).toBe(`${project.name} · permission`);
+    expect(notification.options.body).toBe(`${project.name} · ${t("notify.kind.permission")}`);
     const text = JSON.stringify(notification);
     for (const secret of ["fake-perm.txt", "Bash", "touch", sessionId]) {
       expect(text).not.toContain(secret);

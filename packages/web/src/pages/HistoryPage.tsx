@@ -6,6 +6,8 @@ import { continueSession } from "../api/sessions.ts";
 import { useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { relativeSince, titleLabel, useNow } from "../components/SessionRow.tsx";
+import { formatDateTime } from "../i18n/format.ts";
+import { openLabel, t } from "../i18n/uk.ts";
 import { linkTo, navigate, sessionPath } from "../router.ts";
 import { continueAndOpen, continueFailureText } from "./continueFailure.ts";
 
@@ -26,20 +28,26 @@ export function parseHistoryPath(path: string): string | null {
 export function historyFailureText(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.code === "project_not_found") {
-      return "This project is not registered in the hub (project_not_found).";
+      return t("errors.withCode", {
+        text: t("errors.history.project_not_found"),
+        code: error.code,
+      });
     }
     if (error.code === "history_unavailable") {
-      return "Claude Code's session list could not be read right now (history_unavailable). Try again.";
+      return t("errors.withCode", {
+        text: t("errors.history.history_unavailable"),
+        code: error.code,
+      });
     }
-    return `The core refused this (${error.code}).`;
+    return t("errors.withCode", { text: t("errors.coreRefused"), code: error.code });
   }
-  if (error instanceof NetworkError) return "The core is not reachable.";
-  return "Something went wrong.";
+  if (error instanceof NetworkError) return t("errors.networkDown");
+  return t("errors.generic");
 }
 
-/** Local date and time, e.g. "1 Dec 2026, 10:00". */
+/** Local date and time, e.g. "1 груд. 2026 р., 10:00". */
 export function absoluteTime(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return formatDateTime(iso);
 }
 
 /**
@@ -78,20 +86,20 @@ export function HistoryContinue({
 
   return (
     <details className="history-continue">
-      <summary className="small" aria-label={`Continue ${label}`}>
-        Continue
+      <summary className="small" aria-label={t("history.continueLabel", { name: label })}>
+        {t("history.continue")}
       </summary>
       <form className="history-continue-form" onSubmit={(e) => void submit(e)}>
         <input
           type="text"
           value={text}
           maxLength={MESSAGE_TEXT_MAX}
-          placeholder="Your message to continue with…"
-          aria-label={`Message to continue ${label} with`}
+          placeholder={t("history.continuePlaceholder")}
+          aria-label={t("history.continueMessageLabel", { name: label })}
           onChange={(e) => setText(e.target.value)}
         />
         <button type="submit" disabled={busy || text.trim().length === 0}>
-          {busy ? "Continuing…" : "Continue"}
+          {busy ? t("history.continuing") : t("history.continue")}
         </button>
       </form>
       {error && (
@@ -144,22 +152,27 @@ export function HistoryList({
               className="small row-action"
               href={sessionPath(item.sessionId)}
               onClick={linkTo(sessionPath(item.sessionId))}
-              aria-label={`Open ${titleLabel(item.title, item.sessionId, projectName)}`}
+              aria-label={t("history.openLabel", {
+                name: titleLabel(item.title, item.sessionId, projectName),
+              })}
             >
-              Open
+              {t("history.open")}
             </a>
             {onContinue && (
               <HistoryContinue item={item} onContinue={onContinue} projectName={projectName} />
             )}
             <span className="session-meta">
-              <span className={`state-chip state-${item.state}`}>{item.state}</span>
-              {item.removed && <span className="tag removed">removed</span>}{" "}
+              <span className={`state-chip state-${item.state}`}>
+                {openLabel("state", item.state)}
+              </span>
+              {item.removed && <span className="tag removed">{t("history.removed")}</span>}{" "}
               <span className="path">{item.relativeCwd === "" ? "./" : item.relativeCwd}</span>
               {item.gitBranch ? ` · ${item.gitBranch}` : ""}
             </span>
             <span className="session-meta">
               <time dateTime={item.lastActivityAt}>
-                {relativeSince(item.lastActivityAt, now)} ago · {absoluteTime(item.lastActivityAt)}
+                {t("history.ago", { since: relativeSince(item.lastActivityAt, now) })} ·{" "}
+                {absoluteTime(item.lastActivityAt)}
               </time>
             </span>
           </li>
@@ -167,7 +180,7 @@ export function HistoryList({
       </ul>
       {hasMore && (
         <button type="button" disabled={loading} onClick={onLoadMore}>
-          {loading ? "Loading…" : "Load more"}
+          {loading ? t("common.loading") : t("history.loadMore")}
         </button>
       )}
     </>
@@ -230,17 +243,20 @@ export function HistoryPage({ projectId }: { projectId: string }) {
     <section>
       <p className="muted small">
         <a href="/" onClick={linkTo("/")}>
-          ← Sessions
+          {t("history.back")}
         </a>
       </p>
-      <h2>History{project ? ` · ${project.name}` : ""}</h2>
+      <h2>
+        {t("history.heading")}
+        {project ? ` · ${project.name}` : ""}
+      </h2>
       {state.error && (
         <p className="error" role="alert">
           {state.error}
         </p>
       )}
-      {!state.loaded && state.loading && <p className="muted">Loading…</p>}
-      {state.loaded && state.items.length === 0 && <p className="muted">No past sessions.</p>}
+      {!state.loaded && state.loading && <p className="muted">{t("common.loading")}</p>}
+      {state.loaded && state.items.length === 0 && <p className="muted">{t("history.empty")}</p>}
       <HistoryList
         items={state.items}
         projectName={project?.name}

@@ -1,5 +1,7 @@
 /** The phone entry (`/m/…`, AD-73): same client, own paths; the layout is chosen by path only. */
 
+import { t } from "../i18n/uk.ts";
+
 export type PhoneRoute =
   | { kind: "attention" }
   | { kind: "sessions" }
@@ -9,7 +11,7 @@ export type PhoneRoute =
   | { kind: "request"; attentionId: string };
 
 export const PHONE_MANIFEST = "/m/manifest.webmanifest";
-export const PHONE_TITLE = "agent-hub mobile";
+export const PHONE_TITLE = t("app.titleMobile");
 
 /** `/m` and everything below `/m/`. */
 export function isPhonePath(path: string): boolean {

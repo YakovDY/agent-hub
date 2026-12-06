@@ -2,6 +2,7 @@ import { lazy, type ReactNode, Suspense, useEffect } from "react";
 import { roster, useRoster, useSession } from "./app-state.ts";
 import { session } from "./auth/session.ts";
 import { Banner } from "./components/Banner.tsx";
+import { t } from "./i18n/uk.ts";
 import { browserBadgeDeps, syncBadge } from "./notify/desktop.ts";
 import { AttentionPage } from "./pages/AttentionPage.tsx";
 import { HistoryPage, parseHistoryPath } from "./pages/HistoryPage.tsx";
@@ -70,31 +71,33 @@ export function App() {
 
   let content: ReactNode;
   if (state.status === "loading") {
-    content = <p className="muted">Loading…</p>;
+    content = <p className="muted">{t("common.loading")}</p>;
   } else if (state.status === "unpaired") {
     content = path === "/pair" ? <PairPage /> : null;
   } else if (state.status === "signing-in") {
-    content = <p className="muted">Signing in as {state.deviceName}…</p>;
+    content = <p className="muted">{t("signin.progress", { name: state.deviceName })}</p>;
   } else if (state.status === "failed") {
     content = (
       <>
         <p className="error" role="alert">
-          {state.deviceName
-            ? `Signing in as ${state.deviceName} failed`
-            : "Loading this device failed"}{" "}
-          ({state.code}).
+          {t("signin.failedWithCode", {
+            text: state.deviceName
+              ? t("signin.failed", { name: state.deviceName })
+              : t("signin.loadFailed"),
+            code: state.code,
+          })}
         </p>
         <button type="button" onClick={() => session.start()}>
-          Retry
+          {t("common.retry")}
         </button>
       </>
     );
   } else if (state.status === "offline") {
     content = (
       <>
-        <p className="error">The core is not reachable.</p>
+        <p className="error">{t("errors.networkDown")}</p>
         <button type="button" onClick={() => session.start()}>
-          Retry
+          {t("common.retry")}
         </button>
       </>
     );
@@ -105,7 +108,7 @@ export function App() {
   } else if (viewer !== null) {
     // `/artifacts/:artifactId` and `/sessions/:sessionId/file?path=` (E02 story 6).
     content = (
-      <Suspense fallback={<p className="muted">Loading…</p>}>
+      <Suspense fallback={<p className="muted">{t("common.loading")}</p>}>
         <ArtifactPage key={`${path}${search}`} route={viewer} />
       </Suspense>
     );
@@ -124,7 +127,7 @@ export function App() {
         <div className="split-sidebar">
           <HomePage device={state.device} selectedSessionId={conversation.sessionId} />
         </div>
-        <Suspense fallback={<p className="muted">Loading…</p>}>
+        <Suspense fallback={<p className="muted">{t("common.loading")}</p>}>
           <ConversationPanel
             key={`${conversation.sessionId}/${conversation.agentId ?? ""}`}
             sessionId={conversation.sessionId}
@@ -139,7 +142,7 @@ export function App() {
 
   return (
     <main className={conversation !== null ? "shell shell-wide" : "shell"}>
-      <h1>agent-hub</h1>
+      <h1>{t("app.name")}</h1>
       {state.status === "ready" && <Banner banner={banner} />}
       {content}
     </main>

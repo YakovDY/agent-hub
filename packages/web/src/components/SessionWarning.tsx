@@ -1,14 +1,15 @@
 import { SessionWarning as WarningCodes } from "@agent-hub/contract";
+import { type PlainKey, t } from "../i18n/uk.ts";
 
-const WARNING_TEXT: Record<string, string> = {
-  [WarningCodes.continuedInHub]: "Do not continue this session in PhpStorm while the hub holds it.",
-  [WarningCodes.secondWriter]:
-    "Another process is also writing to this session. Its conversation may fork; the hub stops neither process.",
+const WARNING_TEXT: Record<string, PlainKey> = {
+  [WarningCodes.continuedInHub]: "warning.continuedInHub",
+  [WarningCodes.secondWriter]: "warning.secondWriter",
 };
 
 /** What a `Session.warning` code means to the user (an unknown code gets a generic text). */
 export function warningText(code: string): string {
-  return WARNING_TEXT[code] ?? `The hub flagged this session (${code}).`;
+  const key = Object.hasOwn(WARNING_TEXT, code) ? WARNING_TEXT[code] : undefined;
+  return key === undefined ? t("warning.unknown", { code }) : t(key);
 }
 
 /** The session's warning banner (AD-42, HL6); nothing when `warning` is null. */
