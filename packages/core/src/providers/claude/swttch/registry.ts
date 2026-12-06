@@ -624,7 +624,7 @@ export class SwttchRegistry {
       .map((backend) => ({
         ownerPid: backend.ownerPid,
         actions: [...backend.actions],
-        version: backend.version,
+        version: backend.version ?? backend.pathVersion,
         checkedAt: toTime(backend.checkedAt),
       }));
     const json = JSON.stringify(backends);

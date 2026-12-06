@@ -44,6 +44,8 @@ interface Plugin {
   windowCount: number;
   started: boolean;
   off: boolean;
+  /** An `error` event arrived; the exit handler decides, after messages are drained. */
+  errored: boolean;
   invalidLogged: boolean;
   timer: NodeJS.Timeout | null;
   exited: Promise<void>;
@@ -114,6 +116,7 @@ export class ProviderPlugins {
       windowCount: 0,
       started: false,
       off: false,
+      errored: false,
       invalidLogged: false,
       timer: null,
       exited: new Promise<void>((resolve) => worker.once("exit", () => resolve())),
@@ -124,8 +127,15 @@ export class ProviderPlugins {
       this.options.startMs ?? 10_000,
     );
     plugin.timer.unref();
-    worker.on("error", () => this.switchOff(plugin, "error"));
-    worker.on("exit", () => this.switchOff(plugin, "exit"));
+    // Node delivers the uncaught-error notice on the worker's internal port, apart from
+    // `parentPort` messages, so under load `error` can arrive before `hello`. Only mark it here;
+    // Node drains both ports before `exit`, so the id is known when the decision is made.
+    worker.on("error", () => {
+      plugin.errored = true;
+      if (plugin.timer) clearTimeout(plugin.timer);
+      plugin.timer = null;
+    });
+    worker.on("exit", () => this.switchOff(plugin, plugin.errored ? "error" : "exit"));
     worker.on("message", (message: unknown) => this.onMessage(plugin, message));
   }
 
