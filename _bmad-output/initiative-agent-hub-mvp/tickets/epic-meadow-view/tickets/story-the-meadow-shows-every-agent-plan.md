@@ -115,6 +115,12 @@ Order is a tracer first: tasks 1–6 bring one idle dome per session on screen u
 
 ## Plan Change Log
 
+- 2026-12-07, orchestrator (technical decisions, delegated to it by the user; the user still approves the plan at the checkpoint):
+  - **Running-a-command stand-in = variant 3** (terminal), the user's pick; every other stand-in (variant 1) is already among the user's picks.
+  - **`animSpeed` multiplier** (default 1, range 0.25–3) replaces `animFps`; each animation keeps the art's own fps. Update the AD-94 table in the arch-epic during the build.
+  - **Split accepted:** build as two stories in this order, one review pass each, both on this branch line: **S1a "The meadow on the main screen"** (layout, `MeadowRenderer` + PixiJS renderer, CSP allowlist AD-84 and runtime check, `npm run meadow:bench`, sprite port with the idle dome, scene diff, project regions) and **S1b "Status animations without flicker"** (effects port, the stand-in status animations with full goldens, status map, smoothing, wandering, canvas summary). S1a must leave the meadow usable (idle slimes for every session) behind the same acceptance gates for CSP and performance.
+  - Still the user's: OQ-E05-3 (main-agent "stuck" = idle after `turn_error`, recommended) and OQ-E05-1 (desktop only, recommended).
+
 ## Review Triage Log
 
 ## Design Notes
