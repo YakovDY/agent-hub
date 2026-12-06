@@ -4,7 +4,7 @@ import { sendAcrossDrops } from "../api/resend.ts";
 import { useRoster } from "../app-state.ts";
 import { kindLabel } from "../components/AttentionCard.tsx";
 import { AttentionRequest } from "../components/AttentionRequest.tsx";
-import { sessionLabel } from "../components/SessionRow.tsx";
+import { fallbackLabel, sessionLabel } from "../components/SessionRow.tsx";
 import { linkTo } from "../router.ts";
 import { splitByProject } from "../state/inactive.ts";
 import { useLink, waitForAppLink } from "./link-health.ts";
@@ -63,7 +63,9 @@ export function PhoneRequest({
           href={phoneSessionPath(item.sessionId)}
           onClick={linkTo(phoneSessionPath(item.sessionId))}
         >
-          {owner ? sessionLabel(owner) : item.sessionId.slice(0, 8)}
+          {owner
+            ? sessionLabel(owner, project?.name)
+            : fallbackLabel(item.sessionId, project?.name)}
         </a>
         <span className="chip">{kindLabel(item.kind)}</span>
       </header>

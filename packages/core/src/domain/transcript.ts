@@ -7,7 +7,12 @@ import type { ConversationItem } from "@agent-hub/contract";
 /** One session of a directory, as the hub may keep it. Times are epoch ms. */
 export interface HistoryEntry {
   sessionId: string;
+  /** `customTitle`, else `summary`; the history join reads `customTitle` and `summary` instead. */
   title: string | null;
+  /** SDK `customTitle` (FB-5): trimmed, cut to 200; never `firstPrompt`. */
+  customTitle: string | null;
+  /** SDK `summary` (FB-5): trimmed, cut to 200. */
+  summary: string | null;
   /** The transcript's last change. */
   lastModified: number;
   createdAt: number | null;

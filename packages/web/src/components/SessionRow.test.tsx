@@ -102,6 +102,9 @@ describe("SessionRow", () => {
   it("falls back to the first 8 characters of the session id", () => {
     expect(sessionLabel(session("abcdef0123456789"))).toBe("abcdef01");
     expect(sessionLabel(session("abcdef0123456789", { title: "Fix" }))).toBe("Fix");
+    // FB-5: no title → "<project> · <first 8 of the id>"; a title wins over the project name.
+    expect(sessionLabel(session("abcdef0123456789"), "shop")).toBe("shop · abcdef01");
+    expect(sessionLabel(session("abcdef0123456789", { title: "Fix" }), "shop")).toBe("Fix");
   });
 
   it("shows the project colour, state chip, activity with tool and since, and origin glyph", () => {

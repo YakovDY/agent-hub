@@ -35,6 +35,12 @@ function time(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+/** One title source: trimmed, empty → null, cut to 200 characters. */
+export function titleText(value: unknown): string | null {
+  const trimmed = text(value);
+  return trimmed === null ? null : trimmed.slice(0, HISTORY_TITLE_MAX);
+}
+
 /** `customTitle`, else `summary`; trimmed, empty → null, cut to 200 characters. */
 export function historyTitle(customTitle: unknown, summary: unknown): string | null {
   const title = text(customTitle) ?? text(summary);
@@ -54,6 +60,8 @@ export function toHistoryEntry(info: unknown): HistoryEntry | null {
   return {
     sessionId,
     title: historyTitle(source.customTitle, source.summary),
+    customTitle: titleText(source.customTitle),
+    summary: titleText(source.summary),
     lastModified,
     createdAt: time(source.createdAt),
     gitBranch: text(source.gitBranch),

@@ -287,7 +287,7 @@ describe("roster: session host rows", () => {
 
   it("E01 rows are unchanged for a session without a host", () => {
     h.poll([{ name: "terminal session", pid: 100 }]);
-    expect(h.wire()).toMatchObject({ origin: "cli", title: "terminal session", holder: "none" });
+    expect(h.wire()).toMatchObject({ origin: "cli", title: null, holder: "none" });
   });
 
   it("holder host survives hooks and a registry entry naming its PID", () => {

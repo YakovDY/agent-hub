@@ -186,6 +186,7 @@ function ProjectGroup({
               key={session.sessionId}
               session={session}
               color={project.color}
+              projectName={project.name}
               now={now}
               onRemove={removeFromSidebar}
               onAskStatus={askFromSidebar}

@@ -165,7 +165,7 @@ describe("GET /api/v1/snapshot", () => {
       projectId: shop.projectId,
       relativeCwd: "",
       state: "working",
-      title: "<script>x</script>",
+      title: null, // FB-5: the poll row name is never a title
       activity: { kind: "thinking", tool: null },
     });
     expect(byId["s-blog"]).toMatchObject({
