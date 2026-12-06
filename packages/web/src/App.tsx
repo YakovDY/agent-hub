@@ -10,6 +10,7 @@ import { LaunchPage } from "./pages/LaunchPage.tsx";
 import { MetricsPage } from "./pages/MetricsPage.tsx";
 import { PairPage } from "./pages/PairPage.tsx";
 import { SettingsPage } from "./pages/SettingsPage.tsx";
+import { deviceSignals, phonePairRedirect } from "./phone/device.ts";
 import {
   navigate,
   parseAttentionPath,
@@ -42,9 +43,14 @@ export function App() {
   const launchProjectId = parseLaunchPath(path);
   const attention = parseAttentionPath(path);
 
-  // Unpaired → the pairing screen; paired → off it. The socket runs only while signed in.
+  // Unpaired → the pairing screen (a phone's is `/m/pair`, FB-19); paired → off it.
   useEffect(() => {
-    if (state.status === "unpaired" && path !== "/pair") navigate("/pair", { replace: true });
+    if (state.status === "unpaired" && path !== "/pair") {
+      const phonePair = phonePairRedirect({ pathname: "/pair", hash: "" }, deviceSignals());
+      // A full load, so the entry applies the phone app's manifest and title.
+      if (phonePair) window.location.replace(phonePair);
+      else navigate("/pair", { replace: true });
+    }
     if (state.status === "ready" && path === "/pair") navigate("/", { replace: true });
   }, [state.status, path]);
 
