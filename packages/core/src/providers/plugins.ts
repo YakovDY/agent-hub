@@ -132,6 +132,8 @@ export class ProviderPlugins {
     // Node drains both ports before `exit`, so the id is known when the decision is made.
     worker.on("error", () => {
       plugin.errored = true;
+      if (plugin.timer) clearTimeout(plugin.timer);
+      plugin.timer = null;
     });
     worker.on("exit", () => this.switchOff(plugin, plugin.errored ? "error" : "exit"));
     worker.on("message", (message: unknown) => this.onMessage(plugin, message));

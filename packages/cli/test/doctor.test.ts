@@ -114,7 +114,7 @@ describe("doctor checks (pure)", () => {
     ]);
   });
 
-  it("versions: a census backend version of 0.39.4 is named, never reported unknown", () => {
+  it("versions: a swttch version of 0.39.4 is named, never reported unknown", () => {
     const check = versionsCheck({ claude: "2.1.333", swttch: "0.39.4" }, SUPPORTED);
     expect(check.status).toBe("warn");
     expect(check.details).toEqual([
@@ -721,6 +721,18 @@ describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
     expect(out).toBe(formatReport(report));
     expect(statusOf(report, "versions")).toBe("warn");
     expect(detailsOf(report, "agents.live")).toEqual(["unknown row key foo"]);
+  });
+
+  it("a census backend version of 0.39.4 is named in the versions line, never unknown", async () => {
+    writeConfig(t, { claudeBin: writeClaude(t, "2.1.333", [ROW]) });
+    body = census(ctx, {
+      swttch: { health: "ok", backends: [{ actions: ALL_ACTIONS, version: "0.39.4" }] },
+    });
+    await startAdmin();
+    const { report } = await doctorJson(ctx);
+    const details = detailsOf(report, "versions").join(" ");
+    expect(details).toContain("swttch 0.39.4");
+    expect(details).not.toContain("unknown");
   });
 
   it("drift in live sources exits 1 naming it; other versions and unknowns only warn", async () => {
