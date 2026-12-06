@@ -19,10 +19,11 @@ Where work stopped and how the next session resumes. Delete this file once its i
 
 ## In flight (2026-12-06 evening, parallel worktrees under `.claude/worktrees/`)
 
-- `fb7-holder` (branch `fb7-session-host-swttch-holder`): FB-7 holder; resumed after a Claude Code restart; needs `npm run e2e` before merge, then the user's PhpStorm check on a hub-launched session.
+- FB-7 holder merged 2026-12-06 (034051d), core restarted, Swttch pin 0.39.4 recorded; awaiting the user's PhpStorm check (steps in `_bmad-output/initiative-agent-hub-mvp/plan-fb-7-session-host-swttch-holder.md`). "Continue in hub" via `release` is still to do.
 - `maint-2137` (branch `maint-claude-2137-watchdog-prune`): Claude Code 2.1.337 fixtures and support, WatchdogDomain pruning.
 - `fb5-titles` (branch `fb5-readable-titles`): FB-5 readable titles.
 - Merged today and running in the core: 6.4, FB-19 (accepted), FB-4/FB-6 and FB-18 (awaiting acceptance). DB backup before migration 0015: `~/.agent-hub/backup/hub.db.before-0015-20261206`.
+- Small follow-ups queued (after `maint-2137` merges): doctor prints "swttch version unknown" although the version is known from the backend path (0.39.4); `e2e/src/run-e06.ts` leaves its `sandbox/e2e/proj-e06` session hosts running after `npm run e2e`.
 - After these: FB-1 (Ukrainian interface, after FB-5 to avoid string conflicts), then FB-14 animation variants for the user to choose from (user asked 2026-12-06: work on everything that does not need the user; animations at the end).
 
 ## Next work, in order
