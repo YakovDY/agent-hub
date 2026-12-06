@@ -17,6 +17,14 @@ Where work stopped and how the next session resumes. Delete this file once its i
 - 2026-12-06: FB-7 design and both decisions approved (`docs/decisions.md`).
 - 2026-12-06: 6.4 manual acceptance passed (phone over mobile data, push with the app closed, Windows PC, revoke; 6.2 and 6.3 on the phone with it). U1–U6 in `spikes/e06-probe/README.md`. New feedback: FB-19, built and accepted the same day.
 
+## In flight (2026-12-06 evening, parallel worktrees under `.claude/worktrees/`)
+
+- `fb7-holder` (branch `fb7-session-host-swttch-holder`): FB-7 holder; resumed after a Claude Code restart; needs `npm run e2e` before merge, then the user's PhpStorm check on a hub-launched session.
+- `maint-2137` (branch `maint-claude-2137-watchdog-prune`): Claude Code 2.1.337 fixtures and support, WatchdogDomain pruning.
+- `fb5-titles` (branch `fb5-readable-titles`): FB-5 readable titles.
+- Merged today and running in the core: 6.4, FB-19 (accepted), FB-4/FB-6 and FB-18 (awaiting acceptance). DB backup before migration 0015: `~/.agent-hub/backup/hub.db.before-0015-20261206`.
+- After these: FB-1 (Ukrainian interface, after FB-5 to avoid string conflicts), then FB-14 animation variants for the user to choose from (user asked 2026-12-06: work on everything that does not need the user; animations at the end).
+
 ## Next work, in order
 
 1. **FB-7 story "Session host announces itself to Swttch"** (`spikes/fb7-probe/README.md`, section 5). Its first acceptance step is the manual PhpStorm check (`cd spikes/fb7-probe && ../e02-probe/clean-env.sh node holder-shim.mjs manual`, run from the repo root; the shim now creates `/tmp/fb7-sandbox` itself).
