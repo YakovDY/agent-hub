@@ -7,9 +7,9 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-1 | Ukrainian interface | All web client strings | Before E05 (meadow), or earlier as one sweep story once E03 is built |
 | FB-2 | Attention list stays empty for PhpStorm prompts | E03 stories 3.2 and 3.3 (already planned) | E03 story 3.2 is approved and built |
 | FB-3 | Group tool calls and results in the conversation ("Actions"); hide injected messages | E02 conversation view (web) | Accepted by the user 2026-12-06 |
-| FB-4 | Full Markdown in the conversation (tables and the rest) | E02 renderer (AD-48) | Together with FB-3 |
+| FB-4 | Full Markdown in the conversation (tables and the rest) | E02 renderer (AD-48) | Built 2026-12-06; awaiting the user's acceptance |
 | FB-5 | Readable session titles | E01 roster titles (AD-25 title precedence), E02 history | With FB-1 (one UI polish pass) |
-| FB-6 | Hide HTML comments in rendered Markdown | E02 renderer (AD-48), artifact Markdown view | With FB-4 |
+| FB-6 | Hide HTML comments in rendered Markdown | E02 renderer (AD-48), artifact Markdown view | Built 2026-12-06; awaiting the user's acceptance |
 | FB-7 | A session answered in two places forks and PhpStorm stops showing it | E02 session host / plugin route (AD-37…AD-40); researched in `spikes/fb7-probe` | User approved the design and both decisions 2026-12-06 (`docs/decisions.md`); next: story "Session host announces itself to Swttch", which repeats the manual PhpStorm check first |
 | FB-8 | Missed state update: PhpStorm reply leaves the session `idle` in the hub | E01 roster (hooks H1–H17, poll) — a bug | Fix first, before the next stories merge |
 | FB-9 | Subagent status shown only for the selected session | E04 sidebar (story 4.1 web) | Accepted by the user 2026-12-06 (E04 story 4.3) |

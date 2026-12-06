@@ -5,6 +5,17 @@
   --muted: #64748b;
   --error: #e5484d;
   --attention: #d97706;
+  --border: #cbd5e1;
+  --code-bg: #f1f5f9;
+  --hl-keyword: #a626a4;
+  --hl-string: #0b6e2e;
+  --hl-comment: #5c6370;
+  --hl-number: #9a3b00;
+  --hl-title: #1d4ed8;
+  --hl-attr: #8a5a00;
+  --hl-meta: #0f6b7a;
+  --hl-deletion: #b91c1c;
+  --hl-addition: #166534;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
@@ -13,6 +24,17 @@
     --bg: #0f172a;
     --fg: #e2e8f0;
     --muted: #94a3b8;
+    --border: #334155;
+    --code-bg: #1e293b;
+    --hl-keyword: #d8a0f0;
+    --hl-string: #86d99b;
+    --hl-comment: #9aa5b8;
+    --hl-number: #f0a878;
+    --hl-title: #8fb8ff;
+    --hl-attr: #e6c07b;
+    --hl-meta: #6fd0e0;
+    --hl-deletion: #ff9b9b;
+    --hl-addition: #86d99b;
   }
 }
 
@@ -726,6 +748,117 @@ a.session-title {
 
 .markdown pre {
   white-space: pre-wrap;
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px;
+  overflow-x: auto;
+}
+
+.markdown :not(pre) > code {
+  background: var(--code-bg);
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+
+.markdown table {
+  border-collapse: collapse;
+  display: block;
+  overflow-x: auto;
+  margin: 6px 0;
+}
+
+.markdown th,
+.markdown td {
+  border: 1px solid var(--border);
+  padding: 4px 8px;
+  text-align: left;
+  overflow-wrap: normal;
+}
+
+.markdown th {
+  background: var(--code-bg);
+}
+
+.markdown del {
+  color: var(--muted);
+}
+
+.markdown .task-list-item {
+  list-style: none;
+}
+
+.markdown .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.hljs-keyword,
+.hljs-built_in,
+.hljs-literal,
+.hljs-selector-tag {
+  color: var(--hl-keyword);
+}
+
+.hljs-string,
+.hljs-regexp,
+.hljs-symbol {
+  color: var(--hl-string);
+}
+
+.hljs-comment,
+.hljs-quote {
+  color: var(--hl-comment);
+  font-style: italic;
+}
+
+.hljs-number {
+  color: var(--hl-number);
+}
+
+.hljs-title,
+.hljs-section,
+.hljs-selector-id,
+.hljs-selector-class {
+  color: var(--hl-title);
+}
+
+.hljs-attr,
+.hljs-attribute,
+.hljs-variable,
+.hljs-name,
+.hljs-type,
+.hljs-params {
+  color: var(--hl-attr);
+}
+
+.hljs-meta,
+.hljs-bullet,
+.hljs-link {
+  color: var(--hl-meta);
+}
+
+.hljs-deletion {
+  color: var(--hl-deletion);
+}
+
+.hljs-addition {
+  color: var(--hl-addition);
+}
+
+.hljs-emphasis {
+  font-style: italic;
+}
+
+.hljs-strong {
+  font-weight: bold;
 }
 
 .md-image,
