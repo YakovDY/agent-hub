@@ -5,6 +5,7 @@ import { useRoster } from "../app-state.ts";
 import { session as authSession } from "../auth/session.ts";
 import { fallbackLabel, sessionLabel } from "../components/SessionRow.tsx";
 import { SessionWarning } from "../components/SessionWarning.tsx";
+import { TakeOverControl, useTakeOverRequest } from "../components/TakeOverControl.tsx";
 import { t } from "../i18n/uk.ts";
 import {
   ConversationView,
@@ -18,6 +19,7 @@ import { useCloseOnRemoval } from "../pages/closeOnRemoval.ts";
 import { linkTo, sessionPath } from "../router.ts";
 import { useLink } from "./link-health.ts";
 import { LiveRequest } from "./PhoneAttention.tsx";
+import { phoneSessionPath } from "./routes.ts";
 
 /** Interrupt in the header, enabled only as the session's `steer` says. */
 export function InterruptButton({
@@ -77,6 +79,7 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
     ? sessionLabel(rosterSession, projectName)
     : fallbackLabel(sessionId, projectName);
   const controls = panelControls(null, rosterSession, state);
+  const takeOverOpen = useTakeOverRequest(phoneSessionPath(sessionId));
   // FB-16: the conversation closes with its session.
   useCloseOnRemoval(sessionId, "/m/sessions");
   const interrupt = () => authSession.authed((token) => interruptSession(token, sessionId));
@@ -88,6 +91,17 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
         </a>
         <h2>{title}</h2>
         {rosterSession && <InterruptButton steer={rosterSession.steer} onInterrupt={interrupt} />}
+        {rosterSession && (
+          <TakeOverControl
+            session={rosterSession}
+            initialOpen={takeOverOpen}
+            onTakeOver={(text) =>
+              authSession.authed((token) =>
+                continueSession(token, { sessionId, text, takeOver: true }),
+              )
+            }
+          />
+        )}
       </header>
       <ConversationView
         store={store}

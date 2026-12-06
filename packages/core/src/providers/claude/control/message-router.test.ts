@@ -28,7 +28,7 @@ function s(extra: Partial<Input>): Input {
   return { live: true, holder: "none", origin: "cli", state: "idle", ...extra };
 }
 
-const NONE = { message: false, interrupt: false, continue: false, stop: false };
+const NONE = { message: false, interrupt: false, continue: false, stop: false, takeOver: false };
 
 describe("message router: steer", () => {
   it.each([
@@ -36,19 +36,40 @@ describe("message router: steer", () => {
       "host, linked, idle",
       s({ holder: "host", origin: "hub" }),
       linked,
-      { message: true, interrupt: false, continue: false, stop: true, reason: null },
+      {
+        message: true,
+        interrupt: false,
+        continue: false,
+        stop: true,
+        takeOver: false,
+        reason: null,
+      },
     ],
     [
       "host, linked, working",
       s({ holder: "host", origin: "hub", state: "working" }),
       linked,
-      { message: true, interrupt: true, continue: false, stop: true, reason: null },
+      {
+        message: true,
+        interrupt: true,
+        continue: false,
+        stop: true,
+        takeOver: false,
+        reason: null,
+      },
     ],
     [
       "host, linked, waiting",
       s({ holder: "host", origin: "hub", state: "waiting" }),
       linked,
-      { message: true, interrupt: true, continue: false, stop: true, reason: null },
+      {
+        message: true,
+        interrupt: true,
+        continue: false,
+        stop: true,
+        takeOver: false,
+        reason: null,
+      },
     ],
     [
       "host, link lost, host alive",
@@ -196,19 +217,40 @@ describe("message router: plugin rows (E02 story 5)", () => {
       "listed, idle",
       plugin(),
       ok(),
-      { message: true, interrupt: false, continue: false, stop: false, reason: null },
+      {
+        message: true,
+        interrupt: false,
+        continue: false,
+        stop: false,
+        takeOver: false,
+        reason: null,
+      },
     ],
     [
       "listed, working",
       plugin("working"),
       ok(),
-      { message: true, interrupt: true, continue: false, stop: false, reason: null },
+      {
+        message: true,
+        interrupt: true,
+        continue: false,
+        stop: false,
+        takeOver: false,
+        reason: null,
+      },
     ],
     [
       "listed, waiting",
       plugin("waiting"),
       ok(),
-      { message: true, interrupt: true, continue: false, stop: false, reason: null },
+      {
+        message: true,
+        interrupt: true,
+        continue: false,
+        stop: false,
+        takeOver: false,
+        reason: null,
+      },
     ],
     [
       "interrupt only, working",
@@ -247,6 +289,28 @@ describe("message router: plugin rows (E02 story 5)", () => {
       expect(steerOf(record, undefined, true, plug)).toEqual(steer);
     },
   );
+
+  it("takeOver (FB-7 part 2): idle, release listed and a pinned route only; false elsewhere", () => {
+    const pinned = (actions: string[] = ALL): PluginRoute => ({ ...ok(actions), pinned: true });
+    expect(steerOf(plugin(), undefined, true, pinned()).takeOver).toBe(true);
+    expect(steerOf(plugin("working"), undefined, true, pinned()).takeOver).toBe(false);
+    expect(steerOf(plugin("waiting"), undefined, true, pinned()).takeOver).toBe(false);
+    // Not pinned (another series, or a missing pinned action), release not listed, no route.
+    expect(steerOf(plugin(), undefined, true, ok()).takeOver).toBe(false);
+    expect(steerOf(plugin(), undefined, true, pinned(["send_message"])).takeOver).toBe(false);
+    expect(
+      steerOf(plugin(), undefined, true, { state: "failing", actions: [], pinned: true }).takeOver,
+    ).toBe(false);
+    expect(steerOf(plugin(), undefined, true, undefined).takeOver).toBe(false);
+    // Other holders and not-live sessions never offer it.
+    expect(steerOf(s({}), undefined, false, pinned()).takeOver).toBe(false);
+    expect(steerOf(s({ holder: "host", origin: "hub" }), linked, false, pinned()).takeOver).toBe(
+      false,
+    );
+    expect(steerOf(s({ live: false, state: "asleep" }), undefined, false, pinned()).takeOver).toBe(
+      false,
+    );
+  });
 
   it("a route given for a session the plugin does not hold changes nothing", () => {
     expect(steerOf(s({}), undefined, false, ok())).toEqual({ ...NONE, reason: "terminal_session" });

@@ -206,3 +206,9 @@
   cursor: pointer;
   padding: 0.5rem 0;
 }
+
+/* FB-7 part 2: "Continue in hub" under a session row, a link to the confirm step. */
+.phone .phone-session .take-over {
+  padding-left: 18px;
+  font-size: 0.9rem;
+}
