@@ -19,10 +19,12 @@ Where work stopped and how the next session resumes. Delete this file once its i
 
 ## In flight (night of 2026-12-06 → 07; overnight guard: stop 09:00, floor 40%)
 
-- `fb1-uk` (branch `fb1-ukrainian-interface`): FB-1 Ukrainian interface, building.
-- Merged 2026-12-06 and running in the core (e2e 54/54 on the merged tree 4f049bb): 6.4, FB-19 (accepted), FB-4/FB-6, FB-18, FB-7 holder, FB-5, maintenance (Claude Code 2.1.337, watchdog prune), follow-ups (doctor Swttch version, run-e06 host clean-up, plugin worker race). DB backups: `~/.agent-hub/backup/hub.db.before-0015-20261206`, `hub.db.before-0016-20261207`.
-- Awaiting the user's acceptance: FB-7 in PhpStorm (steps in `_bmad-output/initiative-agent-hub-mvp/plan-fb-7-session-host-swttch-holder.md`), FB-4/FB-6, FB-18, FB-5 (steps in their plan files under `_bmad-output/initiative-agent-hub-mvp/plan-fb-*.md`), FB-14 animation round 1 (`ux-slimes/slime-animations-1.html`, user picks variants).
-- After the FB-7 check passes: add Swttch 0.39.4 to `supported-versions.json`. Still to do in FB-7: "Continue in hub" via `release`.
+- `fb7-continue` (branch `fb7-continue-in-hub`): FB-7 part 2 "Continue in hub" via `release`, building.
+- `e05-s1` (branch `epic-meadow-view-s1`): E05 story 1 refined and planned up to its plan checkpoint (no code); needs the user's plan approval.
+- Merged and running in the core: 6.4, FB-19 (accepted), FB-4/FB-6, FB-18, FB-7 holder, FB-5, FB-1, maintenance (Claude Code 2.1.337, watchdog prune), follow-ups (doctor Swttch version, run-e06 clean-up, plugin worker race). e2e 54/54 on the merged tree before FB-1 (FB-1 is web-only). DB backups: `~/.agent-hub/backup/hub.db.before-0015-20261206`, `hub.db.before-0016-20261207`.
+- E05 planned (epic, arch AD-82…AD-98, 5 stories); research `_bmad-output/research-meadow-rendering/`. Animation picks recorded (FB-14); round 2 (appear, lift-and-carry, silent subagent) shared in the hub, waiting for picks.
+- Awaiting the user's acceptance: FB-7 holder in PhpStorm, FB-4/FB-6, FB-18, FB-5, FB-1 (steps in `_bmad-output/initiative-agent-hub-mvp/plan-fb-*.md`). After the FB-7 check: add Swttch 0.39.4 to `supported-versions.json`. E01–E04 stories still in `review` in the ticket tree (E05 story 1 waits on that).
+- User questions for E05 (recommendations in `docs/decisions.md` 2026-12-07): OQ-E05-1 phone meadow, OQ-E05-3 "stuck" for a main agent, OQ-E05-4 status prompt text, OQ-E05-5 waking an asleep agent.
 
 ## Next work, in order
 
