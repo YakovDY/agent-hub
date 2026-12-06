@@ -20,7 +20,6 @@ Where work stopped and how the next session resumes. Delete this file once its i
 ## In flight (2026-12-06 evening, parallel worktrees under `.claude/worktrees/`)
 
 - FB-7 holder merged 2026-12-06 (034051d), core restarted, Swttch pin 0.39.4 recorded; awaiting the user's PhpStorm check (steps in `_bmad-output/initiative-agent-hub-mvp/plan-fb-7-session-host-swttch-holder.md`). "Continue in hub" via `release` is still to do.
-- `maint-2137` (branch `maint-claude-2137-watchdog-prune`): Claude Code 2.1.337 fixtures and support, WatchdogDomain pruning.
 - `fb5-titles` (branch `fb5-readable-titles`): FB-5 readable titles.
 - Merged today and running in the core: 6.4, FB-19 (accepted), FB-4/FB-6 and FB-18 (awaiting acceptance). DB backup before migration 0015: `~/.agent-hub/backup/hub.db.before-0015-20261206`.
 - After these: FB-1 (Ukrainian interface, after FB-5 to avoid string conflicts), then FB-14 animation variants for the user to choose from (user asked 2026-12-06: work on everything that does not need the user; animations at the end).
