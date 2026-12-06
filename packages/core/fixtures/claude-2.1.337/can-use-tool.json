@@ -1,0 +1,24 @@
+{
+  "claudeVersion": "2.1.337",
+  "recordedBy": "e2e/src/run-e03.ts (AGENT_HUB_RECORD=1)",
+  "requests": [
+    {
+      "blocked_path": "<redacted>",
+      "description": "<redacted>",
+      "display_name": "<redacted>",
+      "input": "<redacted>",
+      "permission_suggestions": "<redacted>",
+      "subtype": "<redacted>",
+      "tool_name": "<redacted>",
+      "tool_use_id": "<redacted>"
+    },
+    {
+      "display_name": "<redacted>",
+      "input": "<redacted>",
+      "requires_user_interaction": "<redacted>",
+      "subtype": "<redacted>",
+      "tool_name": "<redacted>",
+      "tool_use_id": "<redacted>"
+    }
+  ]
+}
