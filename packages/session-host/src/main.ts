@@ -6,6 +6,9 @@
  * failure or unusable spec, 70 uncaught error, 75 another host holds this session. The socket
  * file is removed on every exit but 75 (where it belongs to the other host).
  *
+ * FB-7: with `spec.swttchHolder` the host also registers as a Swttch holder (see
+ * `swttch-holder.ts`) and removes its entry on every exit path.
+ *
  * Signals (AD-39): SIGTERM and SIGINT end the input, take the CLI down within 10 s and exit
  * `signal` (0); a second signal is ignored. SIGHUP is logged and ignored.
  *
@@ -19,6 +22,7 @@ import { SessionHost } from "./host.ts";
 import { createHostLog, type HostLog } from "./log.ts";
 import { HostServer } from "./server.ts";
 import { parseSpec, readStdin } from "./spec.ts";
+import { SwttchHolder } from "./swttch-holder.ts";
 
 function errorCode(error: unknown): string {
   return String((error as NodeJS.ErrnoException | null)?.code ?? "unknown");
@@ -92,13 +96,32 @@ async function main(): Promise<void> {
   }
 
   const idleStopMs = idleStopOverride(process.env.AGENT_HUB_HOST_IDLE_STOP_MS);
+  // FB-7: the Swttch holder (entry + control route), only when the core's spec asks for it.
+  let holder: SwttchHolder | null = null;
+  process.on("exit", () => holder?.removeEntrySync());
   const running = new SessionHost({
     spec,
     log,
     ...(idleStopMs !== undefined ? { idleStopMs } : {}),
     send: (frame) => server.send(frame),
+    onReady: (claudePid) => {
+      if (spec.swttchHolder === undefined || host === null) return;
+      const created = new SwttchHolder({
+        registryDir: spec.swttchHolder.registryDir,
+        sessionId: spec.sessionId,
+        cwd: spec.cwd,
+        host,
+        log,
+      });
+      holder = created;
+      created.start(claudePid).catch(() => log.warn("swttch_holder_failed", {}));
+    },
     onFinish: (_reason, code) => {
-      void server.close().finally(() => process.exit(code));
+      const closing = holder?.close() ?? Promise.resolve();
+      void closing
+        .catch(() => {})
+        .then(() => server.close())
+        .finally(() => process.exit(code));
     },
   });
   host = running;
@@ -106,6 +129,7 @@ async function main(): Promise<void> {
   process.on("uncaughtException", (error) => {
     log.error("uncaught_exception", { name: error.name });
     void running.killCli().finally(() => {
+      holder?.removeEntrySync();
       server.removeSocket();
       process.exit(HostExitCodes.uncaught);
     });

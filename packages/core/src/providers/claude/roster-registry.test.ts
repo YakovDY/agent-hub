@@ -185,7 +185,7 @@ describe("roster: registry holder and origin", () => {
     expect(h.record().holder).toBe("none");
   });
 
-  it("background and hub sessions are left alone", () => {
+  it("background sessions are left alone; a hub session without a host follows the registry (FB-7)", () => {
     const h = setup();
     h.poll([h.row({ kind: "background", id: "bg1" })]);
     expect(h.record()).toMatchObject({ origin: "background", holder: "none" });
@@ -195,8 +195,9 @@ describe("roster: registry holder and origin", () => {
     const hub = setup();
     hub.poll([hub.row({ pid: PID2, sessionId: S2 })]);
     hub.record(S2).origin = "hub";
-    expect(sessionChanges(hub.registry([entryOf(PID2, S2)]))).toEqual([]);
-    expect(hub.record(S2)).toMatchObject({ origin: "hub", holder: "none" });
+    hub.registry([entryOf(PID2, S2)]);
+    // Taken over by PhpStorm: held by the plugin, origin stays `hub`.
+    expect(hub.record(S2)).toMatchObject({ origin: "hub", holder: "plugin" });
   });
 
   it("an entry whose PID differs from the session's does not hold it", () => {

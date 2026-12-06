@@ -28,6 +28,7 @@ import { watch as fsWatch } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type Health, toTime } from "@agent-hub/contract";
+import { SWTTCH_HOLDER_OWNER_PREFIX, SWTTCH_PINNED_ACTIONS } from "@agent-hub/contract/host";
 import {
   type Clock,
   type Stamp,
@@ -59,6 +60,19 @@ export const CAPABILITIES_RETRY_MS = 30_000;
 export const BAD_READS_TO_FAIL = 2;
 
 type Swttch = Health["swttch"];
+
+/** A backend's version and action names as last observed (FB-7 holder gate). */
+export interface HolderPin {
+  version: string | null;
+  actions: string[];
+}
+
+function pinMatches(pin: HolderPin): boolean {
+  return (
+    answerToolVersionOk(pin.version) &&
+    SWTTCH_PINNED_ACTIONS.every((action) => pin.actions.includes(action))
+  );
+}
 
 /** File-system seam (tests use a fake). */
 export interface RegistryFs {
@@ -95,6 +109,10 @@ export interface SwttchRegistryOptions {
   onSignal: (signal: RegistrySignal) => void;
   /** The successful `capabilities` of the current backends, whenever that list changes. */
   onCapabilities?: (backends: BackendCapabilities[]) => void;
+  /** FB-7: the last observed backend's `{version, actions}` (names only), when it changes. */
+  onPin?: (pin: HolderPin) => void;
+  /** FB-7: the persisted last pin, used while no backend is running. */
+  initialPin?: HolderPin | null;
   log: Logger;
   fs?: RegistryFs;
   isAlive?: (pid: number) => boolean;
@@ -186,6 +204,8 @@ export class SwttchRegistry {
   private lastPublished: string | null = null;
   /** The routes of the last signal emitted (JSON), to emit again when one changes. */
   private lastRoutes = "[]";
+  /** The last pin observed (or persisted): the newest backend seen wins. */
+  private pin: HolderPin | null;
 
   constructor(options: SwttchRegistryOptions) {
     this.options = options;
@@ -195,8 +215,17 @@ export class SwttchRegistry {
     this.membership = options.membership ?? new Membership();
     this.isAlive = options.isAlive ?? processIsAlive;
     this.fetch = options.fetch ?? ((url, init) => fetch(url, init));
+    this.pin = options.initialPin ?? null;
   }
 
+  /**
+   * FB-7: whether session hosts may register as Swttch holders: the last observed Swttch
+   * backend (a current one, else the persisted pin) is on the 0.39 series and lists every
+   * pinned action. False when none was ever seen.
+   */
+  holderPinned(): boolean {
+    return this.pin !== null && pinMatches(this.pin);
+  }
   /** Disabled: emits `disabled` once and never touches the dir. Else scans now and on schedule. */
   start(): void {
     if (this.started || this.stopped) return;
@@ -290,6 +319,7 @@ export class SwttchRegistry {
       if (!present.has(name)) this.badReads.delete(name);
     }
     let failing = false;
+    let ownEntries = 0;
     const admitted: RegistryEntryFile[] = [];
     for (const name of files) {
       let entry: RegistryEntryFile | null = null;
@@ -311,10 +341,18 @@ export class SwttchRegistry {
       this.badReads.delete(name);
       // AD-4: an entry outside every registered root leaves no trace.
       if (!this.membership.admit(entry.workingDir, roots)) continue;
+      // FB-7: a session host's own holder entry is not a Swttch backend: no signal, backend,
+      // health or capabilities call.
+      if (entry.owner.argv1?.startsWith(SWTTCH_HOLDER_OWNER_PREFIX)) {
+        ownEntries += 1;
+        continue;
+      }
       if (!this.isAlive(entry.pid) || !this.isAlive(entry.owner.pid)) continue;
       admitted.push(entry);
     }
     if (this.stopped) return this.signalOf(this.lastSwttch);
+    // Only the hub's own hosts' entries: the same as an empty dir.
+    if (ownEntries === files.length) return this.degrade("absent");
 
     const current = new Map<
       string,
@@ -386,6 +424,19 @@ export class SwttchRegistry {
     return this.emit();
   }
 
+  private observePin(backend: Backend): void {
+    const next: HolderPin = { version: backend.pathVersion, actions: [...backend.actions] };
+    if (this.pin && JSON.stringify(this.pin) === JSON.stringify(next)) return;
+    this.pin = next;
+    try {
+      this.options.onPin?.(next);
+    } catch (error) {
+      this.options.log.error("swttch_pin_store_failed", {
+        name: error instanceof Error ? error.name : "unknown",
+      });
+    }
+  }
+
   /** The dir is missing, empty or unreadable: no entries, no backends. */
   private degrade(base: "absent" | "failing"): RegistrySignal {
     this.base = base;
@@ -412,6 +463,7 @@ export class SwttchRegistry {
           backend.actions = result.actions;
           backend.version = result.version;
           backend.checkedAt = this.clock.wall();
+          this.observePin(backend);
         } else {
           backend.status = "failed";
           backend.failedMono = this.clock.mono();

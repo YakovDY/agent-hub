@@ -37,6 +37,26 @@ export const HostExitCodes = {
   locked: 75,
 } as const;
 
+/** FB-7: a registry entry whose `owner.argv1` starts with this was written by a session host. */
+export const SWTTCH_HOLDER_OWNER_PREFIX = "agent-hub-host ";
+
+/**
+ * The Swttch 0.39 control-route actions (read from its source): a backend that lists all of
+ * them, on a 0.39.x path, is the series the host's holder route was built against (FB-7).
+ */
+export const SWTTCH_PINNED_ACTIONS = [
+  "interrupt",
+  "send_message",
+  "answer_tool",
+  "activity",
+  "set_model",
+  "set_permission_mode",
+  "rename",
+  "start_session",
+  "await_turn_end",
+  "release",
+] as const;
+
 /** The socket file of a session's host. */
 export function hostSocketName(sessionId: string): string {
   return `${sessionId}.sock`;
@@ -74,6 +94,12 @@ export const HostSpec = z.object({
   coreDev: z.boolean().default(false),
   /** Dev and test only: passed to the SDK `mcpServers` option when `coreDev`. */
   devMcpServers: z.record(z.string(), z.unknown()).optional(),
+  /**
+   * FB-7: when set, the host announces itself to Swttch as the holder of its session, writing
+   * its registry entry into this directory (which must already exist) and serving Swttch's
+   * control route on 127.0.0.1. The core decides at spawn only.
+   */
+  swttchHolder: z.object({ registryDir: z.string().min(1) }).optional(),
 });
 export type HostSpec = z.infer<typeof HostSpec>;
 
@@ -180,6 +206,8 @@ export const ExitReason = z.enum([
   "agent_ended",
   "idle_stop",
   "stop_command",
+  /** FB-7: Swttch's `release` (a take-over) ended the host at a turn boundary. */
+  "released",
   "sdk_error",
   "claude_exit",
   "signal",

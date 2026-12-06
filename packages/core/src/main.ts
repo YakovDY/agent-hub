@@ -9,7 +9,15 @@
  * Exit codes: 0 clean shutdown, 1 fatal (config, migration, bind), 75 another core,
  * 78 store too new.
  */
-import { chmodSync, lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { EventTypes, type Meta, toTime } from "@agent-hub/contract";
 import { HOST_PROTOCOL_VERSION } from "@agent-hub/contract/host";
@@ -55,7 +63,7 @@ import { isAlive, ProcessProbe } from "./providers/claude/process-probe.ts";
 import { ClaudeSessions } from "./providers/claude/sessions.ts";
 import type { HookSignal, HostSignal } from "./providers/claude/signals.ts";
 import { applyAndCommit, type RosterSink } from "./providers/claude/sink.ts";
-import { SwttchRegistry } from "./providers/claude/swttch/registry.ts";
+import { type HolderPin, SwttchRegistry } from "./providers/claude/swttch/registry.ts";
 import {
   createSdkConversationReader,
   createSdkTranscriptReader,
@@ -120,6 +128,24 @@ interface Running {
   /** Provider plugins (FB-15); set right after `core_ready`. */
   plugins: ProviderPlugins | null;
   pushSender: PushSender;
+}
+
+/** The persisted `swttch_holder_pin` meta value, or null when absent or malformed. */
+function readHolderPin(raw: string | null | undefined): HolderPin | null {
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw) as { version?: unknown; actions?: unknown };
+    if (
+      (value.version === null || typeof value.version === "string") &&
+      Array.isArray(value.actions) &&
+      value.actions.every((action) => typeof action === "string")
+    ) {
+      return { version: value.version as string | null, actions: value.actions as string[] };
+    }
+  } catch {
+    // malformed: treated as no pin
+  }
+  return null;
 }
 
 function errorCode(error: unknown): string {
@@ -597,6 +623,15 @@ async function boot(): Promise<Running> {
     coreDev: settings.dev,
     onSignal: hostSignal,
     answers: metrics.answers,
+    // FB-7: hosts announce themselves to Swttch only with the switch on, the registry dir
+    // present and a Swttch of the pinned series seen (now or last time).
+    swttchHolder: () =>
+      config.swttch.enabled &&
+      config.swttch.holder &&
+      existsSync(config.swttch.registryDir) &&
+      registry.holderPinned()
+        ? { registryDir: config.swttch.registryDir }
+        : null,
   });
   const hostWatcher = new HostWatcher({
     hostsDir: paths.hosts,
@@ -623,6 +658,14 @@ async function boot(): Promise<Running> {
         log.error("swttch_capabilities_store_failed", { code: errorCode(error) });
       }
     },
+    onPin: (pin) => {
+      try {
+        setMeta(db, "swttch_holder_pin", JSON.stringify(pin));
+      } catch (error) {
+        log.error("swttch_pin_store_failed", { code: errorCode(error) });
+      }
+    },
+    initialPin: readHolderPin(getMeta(db, "swttch_holder_pin")),
     log,
   });
   attentionPlugin = registry;

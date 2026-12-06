@@ -110,6 +110,7 @@ export function launchSpecOf(args: {
   config: Pick<LauncherOptions["config"], "claudeBin" | "hostIdleStopMin" | "devMcpServers">;
   paths: LauncherOptions["paths"];
   coreDev: boolean;
+  swttchHolder?: { registryDir: string } | null;
 }): HostSpec {
   const { sessionId, projectRoot, input, title, config, paths, coreDev } = args;
   return {
@@ -125,6 +126,7 @@ export function launchSpecOf(args: {
     logDir: paths.logs,
     coreDev,
     ...(coreDev && config.devMcpServers ? { devMcpServers: config.devMcpServers } : {}),
+    ...(args.swttchHolder ? { swttchHolder: args.swttchHolder } : {}),
     ...(input.permissionMode ? { permissionMode: input.permissionMode } : {}),
     ...(input.model ? { model: input.model } : {}),
     ...(title ? { title } : {}),
@@ -208,6 +210,8 @@ export interface LauncherOptions {
   paths: { hosts: string; hostToken: string; logs: string };
   /** The core runs with `AGENT_HUB_DEV=1`. */
   coreDev: boolean;
+  /** FB-7: the holder gate, read at each spawn (null: the host does not announce itself). */
+  swttchHolder?: () => { registryDir: string } | null;
   /** Applies a host signal (HL4 for a launch that failed after `ready`). */
   onSignal: (signal: HostSignal) => void;
   /** Records the first message as a hub launch or continue (AD-46). */
@@ -480,6 +484,7 @@ export class Launcher {
 
     // A continue passes neither `title` nor `model` (the session keeps its own); the host
     // gives the SDK `resume` instead of `sessionId` for `mode: continue`.
+    const holderGate = this.options.swttchHolder?.() ?? null;
     const spec: HostSpec = {
       v: 1,
       sessionId,
@@ -495,6 +500,7 @@ export class Launcher {
       ...(this.options.coreDev && config.devMcpServers
         ? { devMcpServers: config.devMcpServers }
         : {}),
+      ...(holderGate ? { swttchHolder: holderGate } : {}),
       ...(plan.permissionMode ? { permissionMode: plan.permissionMode } : {}),
       ...(plan.model ? { model: plan.model } : {}),
       ...(plan.title ? { title: plan.title } : {}),
