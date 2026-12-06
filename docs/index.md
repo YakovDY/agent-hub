@@ -19,6 +19,7 @@ Research and planning artifacts (BMad output) live in `_bmad-output/`:
 - Agent providers brief (2026-12-04): `_bmad-output/initiative-agent-hub-mvp/brief-agent-providers.md` — read before connecting another kind of agent or moving the Claude adapters (FB-15).
 - Hub tools research (2026-12-01): `_bmad-output/research-claude-code-agent-hub-tools/research-claude-code-agent-hub-tools.md`
 - Architecture facts research (2026-12-01): `_bmad-output/research-agent-hub-architecture-facts/research-agent-hub-architecture-facts.md` — read before fixing the architecture (session control surfaces, hooks, SDK session reading, PWA/Web Push, Tailscale/WireGuard, Node runtime).
+- Meadow rendering research (2026-12-07): `_bmad-output/research-meadow-rendering/research-meadow-rendering.md` — read before designing or building E05 (PixiJS 8 vs Canvas 2D, CSP findings, baked per-colour atlases).
 
 Verified behaviour on this Mac (spikes) lives in `spikes/`:
 
