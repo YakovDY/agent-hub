@@ -109,6 +109,8 @@ describe("sessions.removeAsleep", () => {
       {
         sessionId: "a1",
         title: "a1",
+        customTitle: "a1",
+        summary: null,
         lastModified: at - HOUR,
         createdAt: at - 2 * HOUR,
         gitBranch: null,
@@ -117,6 +119,8 @@ describe("sessions.removeAsleep", () => {
       {
         sessionId: "old",
         title: "old",
+        customTitle: "old",
+        summary: null,
         lastModified: at - 30 * HOUR,
         createdAt: at - 31 * HOUR,
         gitBranch: null,

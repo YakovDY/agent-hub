@@ -125,7 +125,7 @@ describe("roster reducer: poll path", () => {
       expect(session).toEqual({
         sessionId: S1,
         projectId: "prj_A",
-        title: "Fix the build",
+        title: null,
         cwd: "/w/a",
         relativeCwd: "",
         origin: "cli",
@@ -201,9 +201,9 @@ describe("roster reducer: poll path", () => {
       });
     });
 
-    it("cuts a long name to 200 characters and keeps an empty name as null", () => {
+    it("never takes a title from the row name (FB-5)", () => {
       const change = only(h.poll([row({ name: "x".repeat(300) })]));
-      expect(change.session.title).toHaveLength(200);
+      expect(change.session.title).toBeNull();
       const other = only(h.poll([row({ sessionId: S2, name: "  " })]));
       expect(other.session.title).toBeNull();
     });
@@ -272,7 +272,7 @@ describe("roster reducer: poll path", () => {
       expect(JSON.parse(logged[0] ?? "{}")).toMatchObject({ status: "pondering", level: "warn" });
     });
 
-    it("P4/P5: pid, background fields follow the row, title only while null, waitingFor refined", () => {
+    it("P4/P5: pid, background fields follow the row, the name is no title, waitingFor refined", () => {
       h.poll([row({ status: "waiting", waitingFor: "permission prompt" })]);
       let change = only(h.poll([row({ status: "waiting", waitingFor: "input needed", pid: 101 })]));
       expect(change.event).toBe("updated");
@@ -282,11 +282,10 @@ describe("roster reducer: poll path", () => {
         waitingFor: "input_needed",
         title: null,
       });
-      change = only(h.poll([row({ status: "waiting", name: "First", pid: 101 })]));
-      expect(change.session).toMatchObject({ title: "First", waitingFor: "input_needed" });
+      expect(h.poll([row({ status: "waiting", name: "First", pid: 101 })])).toEqual([]);
       change = only(h.poll([row({ status: "waiting", name: "Second", id: "bg", state: "done" })]));
       expect(change.session).toMatchObject({
-        title: "First",
+        title: null,
         pid: 100,
         backgroundId: "bg",
         backgroundState: "done",

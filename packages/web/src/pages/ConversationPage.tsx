@@ -28,7 +28,7 @@ import {
   type ConversationScrollHandle,
 } from "../components/ConversationScroll.tsx";
 import { Markdown } from "../components/Markdown.tsx";
-import { sessionLabel } from "../components/SessionRow.tsx";
+import { fallbackLabel, sessionLabel } from "../components/SessionRow.tsx";
 import { SessionWarning } from "../components/SessionWarning.tsx";
 import { WatchdogLog } from "../components/WatchdogLog.tsx";
 import { linkTo, sessionFilePath, sessionPath, subagentPath } from "../router.ts";
@@ -648,7 +648,7 @@ export function ConversationPanel({
   sessionId: string;
   agentId: string | null;
 }) {
-  const { sessions, attention, subagents, phase: rosterPhase } = useRoster();
+  const { sessions, attention, subagents, projects, phase: rosterPhase } = useRoster();
   const [tab, setTab] = useState<"conversation" | "watchdog">("conversation");
   const agentTypes = useMemo(
     () =>
@@ -659,7 +659,10 @@ export function ConversationPanel({
   );
   const { store, state } = useConversation(sessionId, agentId);
   const rosterSession = sessions.find((s) => s.sessionId === sessionId);
-  const title = rosterSession ? sessionLabel(rosterSession) : sessionId.slice(0, 8);
+  const projectName = projects.find((p) => p.projectId === rosterSession?.projectId)?.name;
+  const title = rosterSession
+    ? sessionLabel(rosterSession, projectName)
+    : fallbackLabel(sessionId, projectName);
   const controls = panelControls(agentId, rosterSession, state);
   // FB-16: the conversation closes with its session (also from one of its subagent traces).
   useCloseOnRemoval(sessionId, "/");

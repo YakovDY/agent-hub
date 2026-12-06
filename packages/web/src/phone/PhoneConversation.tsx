@@ -3,7 +3,7 @@ import { useState } from "react";
 import { continueSession, interruptSession, sendMessage, stopSession } from "../api/sessions.ts";
 import { useRoster } from "../app-state.ts";
 import { session as authSession } from "../auth/session.ts";
-import { sessionLabel } from "../components/SessionRow.tsx";
+import { fallbackLabel, sessionLabel } from "../components/SessionRow.tsx";
 import { SessionWarning } from "../components/SessionWarning.tsx";
 import {
   ConversationView,
@@ -67,11 +67,14 @@ export function DesktopLink({ sessionId }: { sessionId: string }) {
 
 /** `/m/s/:id`: the conversation of a session in one column. */
 export function PhoneConversation({ sessionId }: { sessionId: string }) {
-  const { sessions, attention } = useRoster();
+  const { sessions, attention, projects } = useRoster();
   const { live } = useLink();
   const { store, state } = useConversation(sessionId, null);
   const rosterSession = sessions.find((s) => s.sessionId === sessionId);
-  const title = rosterSession ? sessionLabel(rosterSession) : sessionId.slice(0, 8);
+  const projectName = projects.find((p) => p.projectId === rosterSession?.projectId)?.name;
+  const title = rosterSession
+    ? sessionLabel(rosterSession, projectName)
+    : fallbackLabel(sessionId, projectName);
   const controls = panelControls(null, rosterSession, state);
   // FB-16: the conversation closes with its session.
   useCloseOnRemoval(sessionId, "/m/sessions");

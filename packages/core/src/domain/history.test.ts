@@ -33,9 +33,12 @@ const subEntries = fixtureEntries.get(SUB) ?? [];
 const NOW = Math.max(...[...rootEntries, ...subEntries].map((e) => e.lastModified)) + 60_000;
 
 function entry(sessionId: string, lastModified: number, extra: Partial<HistoryEntry> = {}) {
+  const title = extra.title === undefined ? `T ${sessionId}` : extra.title;
   return {
     sessionId,
-    title: `T ${sessionId}`,
+    title,
+    customTitle: title,
+    summary: null,
     lastModified,
     createdAt: lastModified - 1000,
     gitBranch: "main",
@@ -83,6 +86,7 @@ interface Harness {
   history: ProjectHistory;
   reader: FakeTranscriptReader;
   records: Map<string, SessionRecord>;
+  memory: Map<string, string>;
   cwds: string[];
   health: boolean[];
   logLines: string[];
@@ -97,6 +101,7 @@ interface Harness {
 function setup(): Harness {
   const reader = new FakeTranscriptReader();
   const records = new Map<string, SessionRecord>();
+  const memory = new Map<string, string>();
   const cwds: string[] = [];
   const health: boolean[] = [];
   const logLines: string[] = [];
@@ -106,6 +111,7 @@ function setup(): Harness {
     project: (projectId) => (projectId === "prj_A" ? { projectId, rootPath: ROOT } : null),
     knownCwds: () => cwds,
     session: (sessionId) => records.get(sessionId),
+    memoryTitle: (sessionId) => memory.get(sessionId) ?? null,
     historyMs: 90 * DAY,
     onHealth: (ok) => health.push(ok),
     log: createLogger({ dir: null, mirrorToStderr: true, stderr: (l) => logLines.push(l) }),
@@ -115,6 +121,7 @@ function setup(): Harness {
     history,
     reader,
     records,
+    memory,
     cwds,
     health,
     logLines,
@@ -139,6 +146,19 @@ describe("project history", () => {
   let h: Harness;
   beforeEach(() => {
     h = setup();
+  });
+
+  it("title order: customTitle, then hub memory title, then summary (FB-5)", async () => {
+    h.reader.set(ROOT, [
+      entry("a", NOW - 1000, { customTitle: "Mine", summary: "S", title: "Mine" }),
+      entry("b", NOW - 2000, { customTitle: null, summary: "S", title: "S" }),
+      entry("c", NOW - 3000, { customTitle: null, summary: null, title: null }),
+    ]);
+    h.memory.set("a", "H");
+    h.memory.set("b", "H");
+    const result = await page(h);
+    const titles = Object.fromEntries(result.items.map((i) => [i.sessionId, i.title]));
+    expect(titles).toEqual({ a: "Mine", b: "H", c: null });
   });
 
   it("reads the root and every known subfolder (fixture), merged; outside cwds are not read", async () => {

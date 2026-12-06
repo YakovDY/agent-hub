@@ -3,7 +3,7 @@ import type { CSSProperties } from "react";
 import { useRoster } from "../app-state.ts";
 import { kindLabel } from "../components/AttentionCard.tsx";
 import { AttentionRequest } from "../components/AttentionRequest.tsx";
-import { relativeSince, sessionLabel, useNow } from "../components/SessionRow.tsx";
+import { fallbackLabel, relativeSince, sessionLabel, useNow } from "../components/SessionRow.tsx";
 import { attentionPath, linkTo } from "../router.ts";
 import { splitByProject } from "../state/inactive.ts";
 
@@ -41,7 +41,9 @@ export function AttentionList({
           >
             <span className="color-bar" aria-hidden="true" />
             <a href={attentionPath(item.id)} onClick={linkTo(attentionPath(item.id))}>
-              {owner ? sessionLabel(owner) : item.sessionId.slice(0, 8)}
+              {owner
+                ? sessionLabel(owner, project?.name)
+                : fallbackLabel(item.sessionId, project?.name)}
             </a>
             <span className="small">
               {kindLabel(item.kind)} · {item.toolName}
