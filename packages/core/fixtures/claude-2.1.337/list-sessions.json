@@ -1,0 +1,44 @@
+{
+  "claudeVersion": "2.1.337",
+  "sdkVersion": "0.3.333",
+  "recordedWith": "e2e/src/record-fixtures.ts --only list-sessions (SDK listSessions per dir)",
+  "dirs": [
+    {
+      "dir": "$SANDBOX/e2e/record",
+      "sessions": [
+        {
+          "sessionId": "96be2344-6548-439e-985a-21b2f9f10bf3",
+          "summary": "Reply with the single word: ok. Do not use any tool.",
+          "lastModified": 1796589914097,
+          "fileSize": 269591,
+          "gitBranch": "maint-claude-2137-watchdog-prune",
+          "cwd": "$SANDBOX/e2e/record",
+          "createdAt": 1796589912235
+        },
+        {
+          "sessionId": "19f6cebd-99af-43d8-87c6-f81cada48a91",
+          "summary": "Use the AskUserQuestion tool once to ask me whether I prefer red or blue (two options), then reply with my answer in one word.",
+          "lastModified": 1796589908406,
+          "fileSize": 329815,
+          "gitBranch": "maint-claude-2137-watchdog-prune",
+          "cwd": "$SANDBOX/e2e/record",
+          "createdAt": 1796589820529
+        }
+      ]
+    },
+    {
+      "dir": "$SANDBOX/e2e/record/sub",
+      "sessions": [
+        {
+          "sessionId": "b18fe873-ff75-41f8-ab6c-f80fb598a6a3",
+          "summary": "Reply with the single word: ok. Do not use any tool.",
+          "lastModified": 1796589914094,
+          "fileSize": 269853,
+          "gitBranch": "maint-claude-2137-watchdog-prune",
+          "cwd": "$SANDBOX/e2e/record/sub",
+          "createdAt": 1796589912243
+        }
+      ]
+    }
+  ]
+}
