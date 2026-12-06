@@ -27,7 +27,7 @@ Where work stopped and how the next session resumes. Delete this file once its i
 ## Waiting on the user
 
 1. FB-15: acceptance of the provider interface (nothing visible changes; a look at `docs/providers.md` is enough).
-2. FB-19: build now as a small story, or with the UI polish pass.
+2. (none: FB-19 is scheduled right after FB-7, user 2026-12-06)
 
 ## Known open technical items
 
