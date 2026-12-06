@@ -315,8 +315,9 @@ export class SessionHost {
 
   /** Waits at most `ms` for the turn-end count to exceed `after`. */
   awaitTurnEnd(after: number, ms: number): Promise<{ ended: boolean; turnEnds: number }> {
-    if (this.turnEndCount > after)
-      return Promise.resolve({ ended: true, turnEnds: this.turnEndCount });
+    if (this.turnEndCount > after || this.finished) {
+      return Promise.resolve({ ended: this.turnEndCount > after, turnEnds: this.turnEndCount });
+    }
     return new Promise((resolve) => {
       const finishWait = () => {
         clearTimeout(timer);
@@ -345,12 +346,15 @@ export class SessionHost {
   }
 
   private untilIdleOrDone(): Promise<void> {
-    if (this.state === "idle" || this.state === "starting" || this.stopping || this.finished) {
-      return Promise.resolve();
-    }
+    // A message pushed while idle counts as a running turn until its result.
+    const settled = () =>
+      ((this.state === "idle" || this.state === "starting") && this.pushedAt === null) ||
+      this.stopping ||
+      this.finished;
+    if (settled()) return Promise.resolve();
     return new Promise((resolve) => {
       const check = () => {
-        if (this.state === "idle" || this.stopping || this.finished) {
+        if (settled()) {
           this.idleWaiters.delete(check);
           resolve();
         }
@@ -618,7 +622,7 @@ export class SessionHost {
         numTurns: message.num_turns,
       });
       this.setState("idle", null);
-      for (const waiter of [...this.turnEndWaiters]) waiter();
+      for (const waiter of [...this.turnEndWaiters, ...this.idleWaiters]) waiter();
     }
   }
 

@@ -127,14 +127,19 @@ describe("holder entry", { timeout: 30_000 }, () => {
     expect(logs).not.toContain(entry.control.token);
   });
 
-  it("is not written without the spec field", async () => {
-    const dir = registryDir();
+  it("does not announce itself without the spec field", async () => {
     const h = await startHost();
     hosts.push(h);
     const client = await connected(h);
-    await client.waitFor((f) => f.t === "state" && f.state === "idle").catch(() => {});
+    if (client.frames.find((f) => f.t === "ready")?.state !== "idle") {
+      await client.waitFor((f) => f.t === "state" && f.state === "idle");
+    }
     await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(entryFiles(dir)).toEqual([]);
+    const log = readdirSync(join(h.dir, "logs"))
+      .map((name) => readFileSync(join(h.dir, "logs", name), "utf8"))
+      .join("");
+    expect(log).toContain('"event":"sdk_initialized"');
+    expect(log).not.toContain("swttch_holder");
   });
 
   it("is skipped, without creating the dir, when the registry dir is missing", async () => {
@@ -393,15 +398,38 @@ describe("holder route", { timeout: 40_000 }, () => {
     expect(entryFiles(dir2)).toEqual([]);
   });
 
-  it("refuses send_message once stopping and answers a second release 200", async () => {
+  it("release right after send_message lets the turn finish before the host stops", async () => {
     const dir = registryDir();
     const h = await host(dir);
     const { entry } = await entryOf(h, dir);
-    const first = call(entry, { action: "release", interrupt: false });
-    const second = call(entry, { action: "release", interrupt: false }).catch(() => null);
+    const client = await connected(h);
+    expect((await call(entry, { action: "send_message", text: "[[slow]] hello" })).status).toBe(
+      200,
+    );
+    const reply = await call(entry, { action: "release", interrupt: false });
+    expect(reply.status).toBe(200);
+    const types = client.frames.map((f) => `${f.t}:${String(f.phase ?? f.reason ?? "")}`);
+    const ended = types.indexOf("turn:ended");
+    const exiting = types.indexOf("exiting:released");
+    expect(ended).toBeGreaterThanOrEqual(0);
+    expect(exiting).toBeGreaterThan(ended);
+    expect(await h.exit).toBe(0);
+  });
+
+  it("refuses send_message while stopping and answers a second release 200", async () => {
+    const dir = registryDir();
+    const h = await host(dir);
+    const { entry } = await entryOf(h, dir);
+    const client = await connected(h);
+    await call(entry, { action: "send_message", text: "[[long]]" });
+    await client.waitFor((f) => f.t === "state" && f.state === "working");
+    const first = call(entry, { action: "release", interrupt: true });
+    const refused = await call(entry, { action: "send_message", text: "late" });
+    expect(refused.status).toBe(409);
+    const second = await call(entry, { action: "release", interrupt: false });
+    expect(second).toEqual({ status: 200, body: { ok: true } });
     expect((await first).status).toBe(200);
-    await second;
-    await h.exit;
+    expect(await h.exit).toBe(0);
   });
 });
 
