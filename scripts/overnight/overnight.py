@@ -2,8 +2,10 @@
 """Overnight guard for unattended agent-hub build runs.
 
 Subcommands:
-  start DEADLINE   keep the Mac awake until DEADLINE (local "YYYY-MM-DD HH:MM")
-                   and run the watchdog loop in the background
+  start DEADLINE [FLOOR]
+                   keep the Mac awake until DEADLINE (local "YYYY-MM-DD HH:MM")
+                   and run the watchdog loop in the background; FLOOR is the
+                   share of the five-hour window kept for the user (default 0.30)
   usage            probe the account's usage windows and print them
   check            print CONTINUE, PAUSE or STOP with the reason (exit 0 / 4 / 3);
                    PAUSE: the five-hour window is spent but resets before
@@ -14,7 +16,7 @@ Subcommands:
 Stop rules (the user's instruction for the session of 2026-12-02):
   1. Hard stop at the deadline.
   2. Before the deadline, if the five-hour window resets after the deadline
-     and 30% or less of it remains, stop: that budget belongs to the user's
+     and FLOOR (30% by default, 40% on 2026-12-06) or less of it remains, stop: that budget belongs to the user's
      own working day.
 
 Usage is read from the `rate_limit_event` a one-turn headless Haiku run
@@ -122,8 +124,9 @@ def check(fresh=False):
         if resets > deadline:
             return "STOP", "five-hour limit exhausted; " + detail
         return "PAUSE", "five-hour limit exhausted until it resets; " + detail
-    if resets > deadline and remaining <= MIN_REMAINING:
-        return "STOP", "session budget at the 30% floor; " + detail
+    floor = cfg.get("floor", MIN_REMAINING)
+    if resets > deadline and remaining <= floor:
+        return "STOP", f"session budget at the {floor:.0%} floor; " + detail
     return "CONTINUE", detail
 
 
@@ -145,22 +148,22 @@ def watchdog():
         time.sleep(LOOP_SECONDS)
 
 
-def start(deadline_text):
+def start(deadline_text, floor=MIN_REMAINING):
     deadline = datetime.strptime(deadline_text, "%Y-%m-%d %H:%M").timestamp()
     os.makedirs(STATE_DIR, exist_ok=True)
     stop_procs()
     if os.path.exists(STOP_FLAG):
         os.remove(STOP_FLAG)
     secs = int(deadline - time.time()) + 15 * 60  # stay awake to save status
-    caf = subprocess.Popen(["caffeinate", "-dimsu", "-t", str(secs)],
+    caf = subprocess.Popen(["caffeinate", "-ims", "-t", str(secs)],
                            start_new_session=True)
     wd = subprocess.Popen([sys.executable, os.path.abspath(__file__), "_loop"],
                           start_new_session=True,
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    save(CONFIG, {"deadline": deadline, "caffeinate_pid": caf.pid,
+    save(CONFIG, {"deadline": deadline, "floor": floor, "caffeinate_pid": caf.pid,
                   "watchdog_pid": wd.pid, "started_at": time.time()})
-    log(f"started: deadline {fmt(deadline)}, caffeinate {caf.pid}, watchdog {wd.pid}")
-    print(f"deadline {fmt(deadline)}; caffeinate pid {caf.pid}; watchdog pid {wd.pid}")
+    log(f"started: deadline {fmt(deadline)}, floor {floor:.0%}, caffeinate {caf.pid}, watchdog {wd.pid}")
+    print(f"deadline {fmt(deadline)}; floor {floor:.0%}; caffeinate pid {caf.pid}; watchdog pid {wd.pid}")
 
 
 def stop_procs():
@@ -177,6 +180,7 @@ def stop_procs():
 def status():
     cfg = load(CONFIG) or {}
     print("deadline:", fmt(cfg.get("deadline")))
+    print("floor:", f"{cfg.get('floor', MIN_REMAINING):.0%}")
     print("usage:", json.dumps(load(USAGE), indent=2))
     print("stop flag:", open(STOP_FLAG).read().strip() if os.path.exists(STOP_FLAG) else "none")
 
@@ -184,7 +188,7 @@ def status():
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else "status"
     if cmd == "start":
-        start(sys.argv[2])
+        start(sys.argv[2], float(sys.argv[3]) if len(sys.argv) > 3 else MIN_REMAINING)
     elif cmd == "usage":
         print(json.dumps(usage(fresh=True), indent=2))
     elif cmd == "check":
