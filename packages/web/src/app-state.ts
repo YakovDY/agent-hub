@@ -9,6 +9,7 @@ import { browserNotifierDeps, DesktopNotifier } from "./notify/desktop.ts";
 import { browserPushApi, PushAlerts } from "./notify/push.ts";
 import { isPhonePath } from "./phone/routes.ts";
 import { navigate } from "./router.ts";
+import { isProjectActive } from "./state/inactive.ts";
 import { type RosterState, RosterStore } from "./state/roster.ts";
 
 /** The one event socket of the app; it resumes from the roster store's position. */
@@ -44,6 +45,7 @@ export const desktopNotifier = new DesktopNotifier(
     pushCovered: () => session.corePush() === "on",
     projectName: (projectId) =>
       roster.getState().projects.find((p) => p.projectId === projectId)?.name ?? null,
+    projectActive: (projectId) => isProjectActive(roster.getState().projects, projectId),
     open: (path) => {
       window.focus();
       navigate(path);

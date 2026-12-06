@@ -64,6 +64,8 @@ export const realTimers: Timers = {
 export interface OpenRequest {
   id: string;
   openedAt: number;
+  /** The request's project is inactive (FB-18): never pushed. Only a boolean crosses. */
+  quiet?: boolean;
 }
 
 export interface PushSenderOptions {
@@ -171,6 +173,8 @@ export class PushSender {
   }
 
   private schedule(request: OpenRequest): void {
+    // A quiet request is marked known but never timed, so reactivation cannot push it later.
+    if (request.quiet) return;
     const wait = Math.max(0, request.openedAt + this.options.delayMs - this.options.now());
     const handle = this.options.timers.set(() => {
       this.waiting.delete(request.id);
@@ -181,7 +185,9 @@ export class PushSender {
 
   private isOpen(id: string): boolean {
     try {
-      return this.options.openRequests().some((request) => request.id === id);
+      return this.options
+        .openRequests()
+        .some((request) => request.id === id && request.quiet !== true);
     } catch {
       return false;
     }

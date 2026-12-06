@@ -20,7 +20,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-15 | Plugin interface for other kinds of agents, Claude moved behind it | Core: adapters and roster; brief in `_bmad-output/initiative-agent-hub-mvp/brief-agent-providers.md` | Merged 2026-12-05; awaiting the user's acceptance |
 | FB-16 | Removing a session from the hub closes its open conversation | E01/E02 web client (sidebar remove, conversation panel), small fix | Accepted by the user 2026-12-05 |
 | FB-17 | Conversation: own scrolling, opens at the latest message, anchors, search | E02 conversation view (web), search also in the core | Accepted by the user 2026-12-05 |
-| FB-18 | Inactive projects: a switch that moves a project out of the active list | E01 sidebar and project settings; also the meadow (E05) | Before E05, with the next sidebar story |
+| FB-18 | Inactive projects: a switch that moves a project out of the active list | E01 sidebar and project settings; also the meadow (E05) | Built 2026-12-06, awaiting acceptance |
 | FB-19 | One "Pair another device" button instead of the Phone/Computer choice | E06 pairing (Settings, `/pair` page) | User chose 2026-12-06: build right after FB-7 |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
@@ -113,6 +113,8 @@ Many projects can be registered while only some have active agents. The user can
 - Nothing happens to its sessions: a working agent keeps working and does not notice the switch. Switching back returns everything.
 
 Approved by the user on 2026-12-04: the core keeps recording the project in the background, so switching back shows the right state at once. Its requests send no notifications, but the inactive tab shows how many are waiting; they can still be answered in PhpStorm or the terminal.
+
+Built 2026-12-06, awaiting acceptance: `Project.active`, `projects.setActive`, an "Inactive projects" section in the sidebar, Attention page and phone lists, an "Active" checkbox in Settings, no push or desktop notification for inactive projects. The meadow (E05) will read `Project.active` from the snapshot.
 
 ## FB-19 — One "Pair another device" button (2026-12-06)
 

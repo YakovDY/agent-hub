@@ -3,6 +3,7 @@ import type { CSSProperties } from "react";
 import { useRoster } from "../app-state.ts";
 import { orderSessions, relativeSince, sessionLabel, useNow } from "../components/SessionRow.tsx";
 import { linkTo } from "../router.ts";
+import { splitByProject } from "../state/inactive.ts";
 import { phoneSessionPath } from "./routes.ts";
 
 /** Every session, ordered like the sidebar; one row each with colour, status and waiting badge. */
@@ -16,6 +17,34 @@ export function PhoneSessionList({
   now: number;
 }) {
   if (sessions.length === 0) return <p className="muted">No sessions yet.</p>;
+  const { active, inactive } = splitByProject(sessions, projects);
+  const waiting = inactive.reduce((sum, s) => sum + s.attentionCount, 0);
+  return (
+    <>
+      {active.length === 0 ? (
+        <p className="muted">No active sessions.</p>
+      ) : (
+        <SessionItems sessions={active} projects={projects} now={now} />
+      )}
+      {inactive.length > 0 && (
+        <details className="inactive-projects">
+          <summary>Inactive projects ({waiting} waiting)</summary>
+          <SessionItems sessions={inactive} projects={projects} now={now} />
+        </details>
+      )}
+    </>
+  );
+}
+
+function SessionItems({
+  sessions,
+  projects,
+  now,
+}: {
+  sessions: readonly Session[];
+  projects: readonly Project[];
+  now: number;
+}) {
   return (
     <ul className="phone-list">
       {orderSessions(sessions).map((session) => {
@@ -74,7 +103,7 @@ export function PhoneSessions() {
   const now = useNow(15_000);
   return (
     <section>
-      <h2>Sessions ({sessions.length})</h2>
+      <h2>Sessions ({splitByProject(sessions, projects).active.length})</h2>
       <PhoneSessionList sessions={sessions} projects={projects} now={now} />
     </section>
   );

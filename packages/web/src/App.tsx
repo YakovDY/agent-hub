@@ -19,6 +19,7 @@ import {
   usePath,
   useSearch,
 } from "./router.ts";
+import { splitByProject } from "./state/inactive.ts";
 
 // The artifact viewer (Markdown renderer included) loads on first use, like the conversation.
 const ArtifactPage = lazy(() =>
@@ -33,7 +34,7 @@ const ConversationPanel = lazy(() =>
 /** App shell: routes and session; renders what the core reports, holds no hub logic (INV-1). */
 export function App() {
   const state = useSession();
-  const { banner, attention: openRequests } = useRoster();
+  const { banner, attention: openRequests, projects } = useRoster();
   const path = usePath();
   const search = useSearch();
   const viewer = parseViewerPath(path, search);
@@ -55,7 +56,8 @@ export function App() {
   }, [state.status]);
 
   // The Dock badge and the document title follow the open request count (E03 AD-57).
-  const openCount = state.status === "ready" ? openRequests.length : 0;
+  const openCount =
+    state.status === "ready" ? splitByProject(openRequests, projects).active.length : 0;
   useEffect(() => {
     syncBadge(openCount, browserBadgeDeps());
   }, [openCount]);

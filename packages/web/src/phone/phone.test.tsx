@@ -25,6 +25,7 @@ function project(n: number, color: string): Project {
     name: `Project ${n}`,
     rootPath: `/x/p${n}`,
     color,
+    active: true,
     createdAt: T,
     updatedAt: T,
   };
@@ -141,6 +142,29 @@ describe("phone Attention and Sessions tabs", () => {
     expect(
       renderToStaticMarkup(<PhoneSessionList sessions={[]} projects={[]} now={NOW} />),
     ).toContain("No sessions yet.");
+  });
+
+  it("moves inactive projects' requests and sessions into a closed section (FB-18)", () => {
+    const projects = PROJECTS.map((p, i) => (i === 0 ? { ...p, active: false } : p));
+    const list = renderToStaticMarkup(
+      <PhoneAttentionList
+        attention={ATTENTION}
+        projects={projects}
+        sessions={SESSIONS}
+        renderCard={(id) => <div data-card={id} />}
+      />,
+    );
+    expect(list).toContain("inactive-projects");
+    expect(list).toMatch(/Inactive projects \(\d+ waiting\)/);
+    expect(list).toContain("data-card");
+    const sessions = renderToStaticMarkup(
+      <PhoneSessionList sessions={SESSIONS} projects={projects} now={NOW} />,
+    );
+    expect(sessions).toContain("inactive-projects");
+    const none = renderToStaticMarkup(
+      <PhoneSessionList sessions={SESSIONS} projects={PROJECTS} now={NOW} />,
+    );
+    expect(none).not.toContain("inactive-projects");
   });
 
   it("marks the current tab and counts the open requests", () => {
