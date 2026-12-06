@@ -477,9 +477,10 @@ const GROUPS=[
 const $=id=>document.getElementById(id);
 const pressed=(box,n)=>[...box.children].forEach((b,i)=>b.setAttribute("aria-pressed",i===n));
 let color=0,shape=0,playing=true,speed=1,T=0,ver=0;
-const par=new URLSearchParams(location.search),fixed=par.has("f")?+par.get("f"):null;
+const par=new URLSearchParams(location.search),fixed=par.has("f")?+par.get("f"):null,fixedT=par.has("t")?+par.get("t"):null;
 // This page exists to review motion, so it plays even with "reduce motion" on; Pause stops it.
-if(fixed!==null){playing=false;$("play").textContent="Грати";$("play").setAttribute("aria-pressed","false")}
+if(fixedT!==null)T=fixedT;
+if(fixed!==null||fixedT!==null){playing=false;$("play").textContent="Грати";$("play").setAttribute("aria-pressed","false")}
 COLORS.forEach((c,i)=>{const b=document.createElement("button");b.style.setProperty("--c",c);b.ariaLabel="Колір "+(i+1);b.onclick=()=>{color=i;pressed($("colors"),i);ver++};$("colors").append(b)});
 SHAPES.forEach((s,i)=>{const b=document.createElement("button");b.className="btn";b.textContent=`${i+1}. ${s.name}`;b.onclick=()=>{shape=i;pressed($("shapes"),i);ver++};$("shapes").append(b)});
 pressed($("colors"),0);pressed($("shapes"),0);
