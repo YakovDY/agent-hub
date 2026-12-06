@@ -5,9 +5,9 @@ Where work stopped and how the next session resumes. Delete this file once its i
 ## Where things are
 
 - Branch `epic-session-roster`, running in the user's core (schema 13, `doctor` 0 failures). Nothing is pushed.
-- Verification at the tip (2026-12-05): `npm test` 1823 pass; gated vitest e2e 83/83 and `npm run e2e` 45/45 last ran on 2026-12-04 (FB-3 touched only the web view).
-- MVP: 32 of 33 stories are built. Left: 6.4.
-- Tailscale is installed on the Mac (2026-12-06); the phone side is not set up yet.
+- Verification at the tip (2026-12-06): `npm test` 1829 pass; `npm run e2e` 54/54 (with the new E06 gate module) on the 6.4 branch, which sat on the tip.
+- MVP: all 33 stories are built. 6.4 merged and accepted 2026-12-06.
+- Tailscale runs on the Mac, the Android phone and the Windows PC; `tailscale serve` maps the tailnet HTTPS name to 127.0.0.1:47800; `remoteOrigin` set, `trustForwardedHost: false`; doctor 0 failures.
 - `.idea/vcs.xml` is modified by PhpStorm; it is not ours to commit.
 
 ## Accepted by the user
@@ -15,19 +15,19 @@ Where work stopped and how the next session resumes. Delete this file once its i
 - 2026-12-05: FB-16, FB-17 (conversation view).
 - 2026-12-06: 6.3 on the Mac (push alerts in Notification Center under Chrome's icon; a tap opens the request in the agent-hub app; the phone check stays with 6.4). FB-3 ("Actions" groups, hidden injected messages). 4.3 and its three deviations. 4.4 (all items, seen in everyday use). 3.6 (all items; item 7: metrics recorded, values not counted), so `pluginAnswerFallback` now defaults to on.
 - 2026-12-06: FB-7 design and both decisions approved (`docs/decisions.md`).
+- 2026-12-06: 6.4 manual acceptance passed (phone over mobile data, push with the app closed, Windows PC, revoke; 6.2 and 6.3 on the phone with it). U1–U6 in `spikes/e06-probe/README.md`. New feedback: FB-19.
 
 ## Next work, in order
 
-1. **6.4 "Away-from-desk measures and the E06 gate pass"**, with the on-phone checks of 6.2 and 6.3. Tailscale is on the Mac; the user installs it on the Android phone when the story asks. Read the E06 technical design and `spikes/e06-probe/README.md` first.
-2. **FB-7 story "Session host announces itself to Swttch"** (`spikes/fb7-probe/README.md`, section 5). Its first acceptance step is the manual PhpStorm check (`cd spikes/fb7-probe && ../e02-probe/clean-env.sh node holder-shim.mjs manual`, run from the repo root; the shim now creates `/tmp/fb7-sandbox` itself).
-3. **FB-18** inactive projects, before E05.
-4. **E05 Meadow**: FB-14 status animations (art loop with the user), then the epic's refinement and architecture (rendering library after research; PixiJS 8 proposed). The meadow is the hub's main screen with the sidebar beside it (decision 2026-12-06).
-5. **UI polish pass**: FB-1 Ukrainian interface, FB-4 GitHub-flavoured Markdown, FB-6 HTML comments hidden, FB-5 readable titles.
+1. **FB-7 story "Session host announces itself to Swttch"** (`spikes/fb7-probe/README.md`, section 5). Its first acceptance step is the manual PhpStorm check (`cd spikes/fb7-probe && ../e02-probe/clean-env.sh node holder-shim.mjs manual`, run from the repo root; the shim now creates `/tmp/fb7-sandbox` itself).
+2. **FB-18** inactive projects, before E05.
+3. **E05 Meadow**: FB-14 status animations (art loop with the user), then the epic's refinement and architecture (rendering library after research; PixiJS 8 proposed). The meadow is the hub's main screen with the sidebar beside it (decision 2026-12-06).
+4. **UI polish pass**: FB-1 Ukrainian interface, FB-4 GitHub-flavoured Markdown, FB-6 HTML comments hidden, FB-5 readable titles.
 
 ## Waiting on the user
 
 1. FB-15: acceptance of the provider interface (nothing visible changes; a look at `docs/providers.md` is enough).
-2. 6.4: install Tailscale on the phone when the story reaches that step.
+2. FB-19: build now as a small story, or with the UI polish pass.
 
 ## Known open technical items
 

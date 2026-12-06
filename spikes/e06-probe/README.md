@@ -41,3 +41,18 @@ Script: `push-probe.cjs` (run from a folder where `web-push` is installed): gene
 | U4 | Web Push from FCM reaches the Android PWA with the app closed, and the tap opens `/attention/<id>` through the tailnet | If the phone's battery saver delays it: the user exempts Chrome from battery optimisation (documented in the setup guide). |
 | U5 | The Windows PC reaches the hub through the tailnet in Chrome or Edge and pairs | No design branch: same as the Mac. |
 | U6 | `tailscale serve status --json` and `tailscale funnel status` output shapes for doctor | Doctor parses only what it needs and reports unknown shapes as drift, as E01 doctor does. |
+
+## Checked in E06's manual acceptance (2026-12-06)
+
+Tailscale 1.106.4 (Standalone app) on the Mac, the Android phone and a Windows PC in one tailnet; machine name chosen by the user (neutral), random tailnet name kept, HTTPS turned on by the first `tailscale serve`, the tailnet policy's `funnel` node attribute removed (OQ-E06-4: the Mac's `CapMap` no longer lists `funnel`).
+
+| # | Result |
+|---|---|
+| U1 | Behind `tailscale serve --bg --https=443 http://127.0.0.1:47800` the core receives `Host: <name>.<tailnet>.ts.net` (no port): with `trustForwardedHost: false` every page, API call, WebSocket and pairing through the tailnet is served, so `Host` is in the remote set; browser `POST`s pass the `Origin` check, so `Origin` is `https://<name>.<tailnet>.ts.net`. |
+| U2 | Serve keeps the client's `Host`; it does not rewrite it to `127.0.0.1:47800`. The user's `config.json` now has `trustForwardedHost: false` (the code default stays `true` for other tunnels that rewrite `Host`, AD-13). |
+| U3 | Chrome on Android installs `/m/` as a separate Home Screen app ("agent-hub mobile"). |
+| U4 | With the app closed, an alert arrived through FCM and a tap opened the request over the tailnet; the phone approved over mobile data with Wi-Fi off. |
+| U5 | The Windows PC opened the hub through the tailnet, paired as `remote`/`desktop` and approved a permission; DevTools showed no CSP violation on `/` and `/m/`. |
+| U6 | `tailscale serve status --json` is `{"TCP":{"443":{"HTTPS":true}},"Web":{"<name>.<tailnet>.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:47800"}}}}}` (`{}` with no config); `tailscale funnel status --json` has the same shape. Doctor parsed both: `remote.*` all pass. |
+
+Revoking the phone from the Mac cut its access and alerts at once; it was then paired again.

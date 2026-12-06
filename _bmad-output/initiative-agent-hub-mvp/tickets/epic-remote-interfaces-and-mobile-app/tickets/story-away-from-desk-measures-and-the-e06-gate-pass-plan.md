@@ -88,7 +88,7 @@ deferred: []
 
 - Implemented by the Sonnet implementer as planned. `attention.wait` written for answered_in_hub and answered_elsewhere only; `call.deviceId` threaded through launch, continue, sendMessage and interrupt.
 - Deviation: in run-e06 step 1 the `POST /pair` Origin matrix and in step 3 the cross-origin pairing checks run on variant A only, because `POST /pair` shares one 10-per-minute rate-limit bucket (first full run failed step 3 with 429). Variant B still runs the Host/X-Forwarded-Host matrix, the WebSocket Origin checks and the remote pairing; `remote.e2e.test.ts` keeps the per-variant Origin and cross-origin checks.
-- Requirement 4 (manual acceptance with Tailscale, phone and the other device) not built here: pending with the user.
+- Requirement 4 (manual acceptance with Tailscale, phone and the other device) not built here: done by the user with the parent session and passed on 2026-12-06 (epic Notes; U1–U6 in `spikes/e06-probe/README.md`).
 
 ## Plan Change Log
 
