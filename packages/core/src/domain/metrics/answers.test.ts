@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createLogger } from "../../log.ts";
 import { type Db, openStore } from "../../store/db.ts";
+import { insertDevice } from "../../store/devices.ts";
 import { AnswerLedger, MATCH_WINDOW_MS, readAnswers } from "./answers.ts";
 
 const sha = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
@@ -128,6 +129,97 @@ describe("AnswerLedger", () => {
     expect(metrics()).toEqual([
       { name: "answer.approval", origin: "hub", detail: "host" },
       { name: "answer.question", origin: "elsewhere", detail: "poll" },
+    ]);
+  });
+
+  it("AD-79: records the device kind at write time; none for no, unknown or elsewhere devices", () => {
+    const add = (id: string, origin: "local" | "remote", formFactor: "desktop" | "phone") =>
+      insertDevice(db, {
+        id,
+        name: id,
+        publicKeyJwk: { kty: "EC", crv: "P-256", x: "x", y: "y" },
+        thumbprint: `t-${id}`,
+        createdAt: 1,
+        lastSeenAt: null,
+        origin,
+        formFactor,
+        push: false,
+      });
+    add("d_desk", "local", "desktop");
+    add("d_remote", "remote", "desktop");
+    add("d_phone", "remote", "phone");
+    const base = { sessionId: "s1", projectId: null, at: 7, kind: "permission" as const };
+    ledger.attention({ ...base, origin: "hub", channel: "host", deviceId: "d_phone" });
+    ledger.attention({ ...base, origin: "hub", channel: "host", deviceId: "d_gone" });
+    ledger.attention({ ...base, origin: "elsewhere", channel: "poll", deviceId: "d_phone" });
+    ledger.interrupt({
+      sessionId: "s1",
+      projectId: null,
+      channel: "host",
+      at: 8,
+      deviceId: "d_remote",
+    });
+    const entry = ledger.begin("s1", sha("hi"), 9);
+    ledger.commit(entry, {
+      kind: "message",
+      channel: "host",
+      sdkUuid: null,
+      projectId: null,
+      at: 9,
+      deviceId: "d_desk",
+    });
+    ledger.prompt("s1", null, sha("typed elsewhere"), 10, "plugin");
+    send("s1", "no device", 11);
+    const kinds = db
+      .prepare("SELECT name, origin, device_kind FROM metric_events ORDER BY id")
+      .all();
+    expect(kinds).toEqual([
+      { name: "answer.approval", origin: "hub", device_kind: "phone" },
+      { name: "answer.approval", origin: "hub", device_kind: null },
+      { name: "answer.approval", origin: "elsewhere", device_kind: null },
+      { name: "answer.interrupt", origin: "hub", device_kind: "remote" },
+      { name: "answer.message", origin: "hub", device_kind: "desk" },
+      { name: "answer.message", origin: "elsewhere", device_kind: null },
+      { name: "answer.message", origin: "hub", device_kind: null },
+    ]);
+  });
+
+  it("AD-79: attentionWait stores open and resolve times with the device kind", () => {
+    insertDevice(db, {
+      id: "d_phone",
+      name: "p",
+      publicKeyJwk: { kty: "EC", crv: "P-256", x: "x", y: "y" },
+      thumbprint: "t",
+      createdAt: 1,
+      lastSeenAt: null,
+      origin: "remote",
+      formFactor: "phone",
+      push: false,
+    });
+    const base = { sessionId: "s1", projectId: null, openedAt: 100, resolvedAt: 4100 };
+    ledger.attentionWait({ ...base, origin: "hub", deviceId: "d_phone" });
+    ledger.attentionWait({ ...base, origin: "elsewhere", deviceId: null });
+    expect(
+      db
+        .prepare(
+          "SELECT name, started_at, ended_at, origin, device_kind FROM metric_events ORDER BY id",
+        )
+        .all(),
+    ).toEqual([
+      {
+        name: "attention.wait",
+        started_at: 100,
+        ended_at: 4100,
+        origin: "hub",
+        device_kind: "phone",
+      },
+      {
+        name: "attention.wait",
+        started_at: 100,
+        ended_at: 4100,
+        origin: "elsewhere",
+        device_kind: null,
+      },
     ]);
   });
 

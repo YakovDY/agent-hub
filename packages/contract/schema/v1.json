@@ -9283,6 +9283,73 @@
             "byKind",
             "byResolution"
           ]
+        },
+        "byDeviceKind": {
+          "type": "object",
+          "properties": {
+            "answers": {
+              "type": "object",
+              "properties": {
+                "desk": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "remote": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "phone": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "desk",
+                "remote",
+                "phone"
+              ]
+            },
+            "waitMedianMs": {
+              "type": "object",
+              "properties": {
+                "desk": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "away": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "desk",
+                "away"
+              ]
+            }
+          },
+          "required": [
+            "answers",
+            "waitMedianMs"
+          ]
         }
       },
       "required": [
@@ -9295,7 +9362,8 @@
         "reconciles",
         "answers",
         "watchdog",
-        "attention"
+        "attention",
+        "byDeviceKind"
       ]
     }
   }

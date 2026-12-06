@@ -99,6 +99,22 @@ export const AttentionMetrics = z.object({
 });
 export type AttentionMetrics = z.infer<typeof AttentionMetrics>;
 
+/** OKR-1/OKR-2 split by the answering device's kind (E06, AD-79). */
+export const ByDeviceKindMetrics = z.object({
+  /** Hub `answer.*` rows per device kind (rows without a device are not counted). */
+  answers: z.object({
+    desk: z.number().int(),
+    remote: z.number().int(),
+    phone: z.number().int(),
+  }),
+  /** Median wait to answer: `desk` includes answers given at the Mac outside the hub; `away` is remote plus phone. */
+  waitMedianMs: z.object({
+    desk: z.number().int().nullable(),
+    away: z.number().int().nullable(),
+  }),
+});
+export type ByDeviceKindMetrics = z.infer<typeof ByDeviceKindMetrics>;
+
 /**
  * `GET /api/v1/metrics/weekly?week=YYYY-Www`: OKR-4 freshness, OKR-2 waits, hub load and
  * reconcile timings for one ISO week in UTC (`from` inclusive, `to` exclusive).
@@ -131,6 +147,8 @@ export const WeeklyMetrics = z.object({
   watchdog: WatchdogMetrics,
   /** OKR-2 approvals and questions (E03, AD-59). */
   attention: AttentionMetrics,
+  /** OKR-1/OKR-2 away from the desk (E06, AD-79). */
+  byDeviceKind: ByDeviceKindMetrics,
 });
 export type WeeklyMetrics = z.infer<typeof WeeklyMetrics>;
 
