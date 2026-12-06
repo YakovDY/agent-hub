@@ -138,6 +138,38 @@ describe("readWeekly", () => {
         falseAlarmsPerWorkingDay: null,
         asks: { auto: 0, manual: 0 },
       },
+      byDeviceKind: {
+        answers: { desk: 0, remote: 0, phone: 0 },
+        waitMedianMs: { desk: null, away: null },
+      },
+    });
+  });
+
+  it("AD-79: splits hub answers and waits by device kind, leaving old and device-less rows out", () => {
+    const insert = db.prepare(
+      "INSERT INTO metric_events (name, session_id, started_at, ended_at, origin, detail, censored, device_kind) VALUES (?, 's', ?, ?, ?, NULL, 0, ?)",
+    );
+    for (const [name, startedAt, endedAt, origin, kind] of [
+      ["answer.approval", MON + 1, MON + 1, "hub", "phone"],
+      ["answer.approval", MON + 2, MON + 2, "hub", "phone"],
+      ["answer.message", MON + 3, MON + 3, "hub", "desk"],
+      ["answer.interrupt", MON + 4, MON + 4, "hub", "remote"],
+      ["answer.message", MON + 5, MON + 5, "hub", null],
+      ["answer.message", MON + 6, MON + 6, "elsewhere", null],
+      ["answer.message", MON - 1, MON - 1, "hub", "desk"],
+      ["attention.wait", MON + 10, MON + 1010, "hub", "phone"],
+      ["attention.wait", MON + 10, MON + 3010, "hub", "phone"],
+      ["attention.wait", MON + 10, MON + 510, "hub", "desk"],
+      ["attention.wait", MON + 10, MON + 110, "elsewhere", null],
+      ["attention.wait", MON + 10, MON + 7010, "hub", null],
+    ] as const) {
+      insert.run(name, startedAt, endedAt, origin, kind);
+    }
+    const read = readWeekly(db, week);
+    expect(WeeklyMetrics.parse(read)).toEqual(read);
+    expect(read.byDeviceKind).toEqual({
+      answers: { desk: 1, remote: 1, phone: 2 },
+      waitMedianMs: { desk: 100, away: 1000 },
     });
   });
 
