@@ -308,7 +308,7 @@ The hub runs no model. The probabilistic parts are the Claude Code agents it obs
 ### AD-16 — Activity kind and project colour are core data
 - **Binds:** E01, E05
 - **Prevents:** each interface deriving activity differently; the meadow inventing colours.
-- **Rule:** The core derives `activity.kind` for every session and subagent: `thinking`, `writing` (Edit, Write, MultiEdit, NotebookEdit), `searching` (Read, Grep, Glob, WebSearch, WebFetch), `running` (Bash and other tools), `calling_user` (waiting for the user), `idle`, `sleeping` (asleep). It also sends `activity.since` and the current tool name. Mapping lives in one table in `domain/activity`. Each Project has `color` (sRGB hex) assigned at registration from a fixed 12-colour palette, editable by the user; sessions and subagents carry their project id, not a colour copy.
+- **Rule:** The core derives `activity.kind` for every session and subagent: `thinking`, `writing` (Edit, Write, MultiEdit, NotebookEdit), `searching` (Read, Grep, Glob, WebSearch, WebFetch), `running` (Bash and other tools), `calling_user` (waiting for the user), `idle`, `sleeping` (asleep). It also sends `activity.since` and the current tool name. Mapping lives in one table in `domain/activity`. Each Project has `color` (sRGB hex) assigned at registration from a fixed 12-colour palette, editable by the user; sessions and subagents carry their project id, not a colour copy. Each Project also has `shape` (`dome | drop | cube | eared`, default `dome`), editable by the user (E05 AD-93; amended 2026-12-07).
 
 ### AD-17 — Recovery re-reads, never resumes
 - **Binds:** E01, all
@@ -328,7 +328,7 @@ The hub runs no model. The probabilistic parts are the Claude Code agents it obs
 ### AD-20 — No content flows between sessions through the hub
 - **Binds:** all
 - **Prevents:** breaking isolation (INV-4).
-- **Rule:** No core command takes a source session and a target session. Every content read (conversation, artifact) is scoped to one session id. Messages sent to an agent contain only what the user typed. The hub does not use Claude Code's cross-session inbox in the MVP, and does not change cross-session messaging settings without the user's decision (see [Open questions](#open-questions)).
+- **Rule:** No core command takes a source session and a target session. Every content read (conversation, artifact) is scoped to one session id. Messages sent to an agent contain only what the user typed, or a fixed hub text the user triggers: the E04 status ask and the E05 meadow status prompt (E05 AD-92; amended 2026-12-07). The hub does not use Claude Code's cross-session inbox in the MVP, and does not change cross-session messaging settings without the user's decision (see [Open questions](#open-questions)).
 
 ### AD-21 — One web client for every device
 - **Binds:** E01, E05, E06
@@ -463,6 +463,7 @@ E01's contracts are designed in its arch-epic; the rest are planned.
 | Watchdog states and log | planned | E04 | `packages/contract/src/v1/watchdog.ts` |
 | Hook event list and shim protocol | planned | E01 (events added by E02–E04) | `packages/hook-shim/events.json` |
 | Push payload | planned | E06 | `packages/contract/src/v1/push.ts` |
+| Project `shape` (additive to the project type, commands and `PATCH`) | designed | E05 | [contract.yaml](../tickets/epic-meadow-view/arch-epic-meadow-view/contract.yaml) until `packages/contract/src/v1/roster.ts` carries it (registered 2026-12-07) |
 | Store schema | designed (E01 part) | E01, extended by each epic | `packages/core/migrations/`; E01 design in the [E01 arch-epic](../tickets/epic-session-roster/arch-epic-session-roster/arch-epic-session-roster.md) |
 
 ## Capability map
@@ -492,7 +493,7 @@ E01's contracts are designed in its arch-epic; the rest are planned.
 | Watchdog thresholds. Start values: status ask after 6 min of silence, stuck flag at 9 min if no sign of life (both within OKR-3 Passable); "long-running" mark at 60 min in one tool call; tuned in use | User (OQ-4), E04 | First week of E04 use |
 | Status ask wording, and whether a parent blocked inside a subagent call can be asked at all | E04 arch-epic (OQ-3) | Spike at E04 start |
 | ~~Push path for the phone (Web Push from a Home Screen app or other) and Mac notifications~~ Settled 2026-12-02 in E06 AD-74/AD-75: Web Push from the core with the hub's VAPID keys, content-free `{v,t,id}`; Mac push is the same per-device opt-in (OQ-E06-3) | E06 arch-epic (OQ-5), E03 for desktop | Settled |
-| Meadow rendering library and animation model | E05 arch-epic | When E05 starts |
+| ~~Meadow rendering library and animation model~~ Settled 2026-12-07 in E05 AD-83: PixiJS 8.23.0 behind a renderer interface in a lazy chunk, Canvas 2D fallback | E05 arch-epic | Settled |
 | ~~Tunnel setup details (names, ACLs, device enrolment)~~ Settled 2026-12-02 in E06 AD-71/AD-72/AD-78: the user runs `tailscale serve` from the hub's printed steps, the hub stores `remoteOrigin` and checks the setup read-only in doctor (Funnel fails it), devices pair per origin | E06 arch-epic | Settled |
 
 ## Open questions
