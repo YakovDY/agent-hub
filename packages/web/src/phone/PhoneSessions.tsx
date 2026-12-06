@@ -64,9 +64,9 @@ function SessionItems({
             >
               <span className="color-bar" aria-hidden="true" />
               <span className="phone-row-main">
-                <strong>{sessionLabel(session)}</strong>
+                <strong>{sessionLabel(session, project?.name)}</strong>
                 <span className="muted small">
-                  {project?.name ?? "project"} ·{" "}
+                  {session.title !== null || !project ? `${project?.name ?? "project"} · ` : ""}
                   <span className={`state-chip state-${session.state}`}>
                     {session.state}
                     {session.waitingFor ? ` · ${session.waitingFor.replaceAll("_", " ")}` : ""}

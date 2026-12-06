@@ -55,9 +55,24 @@ export function orderSessions(sessions: readonly Session[]): Session[] {
   );
 }
 
-/** The title, else the first 8 characters of the session id. */
-export function sessionLabel(session: Session): string {
-  return session.title ?? session.sessionId.slice(0, 8);
+/** `"<project name> · <first 8 of the id>"` for a session without a title, else the id prefix. */
+export function fallbackLabel(sessionId: string, projectName?: string): string {
+  const short = sessionId.slice(0, 8);
+  return projectName ? `${projectName} · ${short}` : short;
+}
+
+/** The title, else `"<project name> · <first 8 of the id>"` (FB-5), else the id prefix. */
+export function titleLabel(
+  title: string | null | undefined,
+  sessionId: string,
+  projectName?: string,
+): string {
+  return title ?? fallbackLabel(sessionId, projectName);
+}
+
+/** The session's title, else the fallback of `titleLabel`. */
+export function sessionLabel(session: Session, projectName?: string): string {
+  return titleLabel(session.title, session.sessionId, projectName);
 }
 
 /** `12s`, `5m`, `3h`, `2d` since `since` (ISO time) at `now` (epoch ms). */
@@ -116,6 +131,7 @@ export function useNow(intervalMs = 15_000): number {
 export function SessionRow({
   session,
   color,
+  projectName,
   now,
   onRemove,
   selected = false,
@@ -125,6 +141,8 @@ export function SessionRow({
 }: {
   session: Session;
   color: string;
+  /** For the title fallback `<project> · <short id>` (FB-5). */
+  projectName?: string;
   now: number;
   onRemove?: (session: Session) => Promise<void>;
   /** The row's conversation is open beside the sidebar. */
@@ -172,7 +190,7 @@ export function SessionRow({
           aria-current={selected ? "page" : undefined}
           title={session.relativeCwd === "" ? session.sessionId : session.relativeCwd}
         >
-          {sessionLabel(session)}
+          {sessionLabel(session, projectName)}
         </a>
         <span className="session-meta">
           {session.attentionCount > 0 && (
@@ -245,7 +263,7 @@ export function SessionRow({
           className="row-action"
           disabled={busy}
           onClick={() => void remove()}
-          aria-label={`Remove ${sessionLabel(session)} from the sidebar`}
+          aria-label={`Remove ${sessionLabel(session, projectName)} from the sidebar`}
           title="Remove from the sidebar (until it is resumed)"
         >
           Remove

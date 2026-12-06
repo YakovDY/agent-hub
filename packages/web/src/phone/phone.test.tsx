@@ -144,6 +144,18 @@ describe("phone Attention and Sessions tabs", () => {
     ).toContain("No sessions yet.");
   });
 
+  it("an untitled session shows the project name once (FB-5)", () => {
+    const html = renderToStaticMarkup(
+      <PhoneSessionList
+        sessions={[session("abcdef0123", "prj_1", { title: null })]}
+        projects={PROJECTS}
+        now={NOW}
+      />,
+    );
+    expect(html).toContain("Project 1 · abcdef01");
+    expect(html.match(/Project 1/g)).toHaveLength(1);
+  });
+
   it("moves inactive projects' requests and sessions into a closed section (FB-18)", () => {
     const projects = PROJECTS.map((p, i) => (i === 0 ? { ...p, active: false } : p));
     const list = renderToStaticMarkup(

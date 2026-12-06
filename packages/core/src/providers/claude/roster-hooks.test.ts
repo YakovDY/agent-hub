@@ -49,6 +49,7 @@ interface Harness {
   ): Change[];
   poll(rows: AgentRow[], options?: { startMono?: number }): Change[];
   record(): ReturnType<Roster["entry"]> extends infer E ? NonNullable<E>["record"] : never;
+  wire(): Session;
 }
 
 function setup(): Harness {
@@ -108,6 +109,11 @@ function setup(): Harness {
       const entry = roster.entry(S1);
       if (!entry) throw new Error("no session");
       return entry.record;
+    },
+    wire(): Session {
+      const session = roster.wireSession(S1);
+      if (!session) throw new Error("no session");
+      return Session.parse(session);
     },
   };
 }
@@ -230,7 +236,8 @@ describe("roster reducer: hook path", () => {
         { source: "compact", session_title: "New" },
         { pid: NEW_PID },
       );
-      expect(h.record()).toMatchObject({ state: "working", pid: NEW_PID, title: "New" });
+      expect(h.wire()).toMatchObject({ state: "working", pid: NEW_PID, title: "New" });
+      expect(h.record().title).toBeNull();
       expect(kinds(changes)).toEqual(["session:updated", "hookSeen"]);
       h.hook("SessionStart", {}, { pid: null });
       expect(h.record().pid).toBe(NEW_PID);
@@ -632,8 +639,9 @@ describe("roster reducer: hook path", () => {
       h.hook("UserPromptSubmit", { prompt_id: "p1", session_title: "Refactor" });
       h.advance(500);
       h.hook("SessionEnd", { reason: "prompt_input_exit", session_title: "Not a title" });
+      expect(h.record().title).toBeNull();
+      expect(h.wire().title).toBe("Refactor");
       expect(h.record()).toMatchObject({
-        title: "Refactor",
         live: false,
         state: "ended",
         lastActivityAt: h.clock.wall - 10,
@@ -641,13 +649,15 @@ describe("roster reducer: hook path", () => {
       });
     });
 
-    it("any non-empty session_title sets the title", () => {
+    it("any non-empty session_title sets the title in memory only, never in the stored record", () => {
       h.hook("UserPromptSubmit", { prompt_id: "p1", session_title: "Refactor" });
-      expect(h.record().title).toBe("Refactor");
+      expect(h.wire().title).toBe("Refactor");
+      expect(h.record().title).toBeNull();
       h.hook("PreToolUse", { tool_name: "Read", tool_use_id: "t", session_title: "   " });
-      expect(h.record().title).toBe("Refactor");
+      expect(h.wire().title).toBe("Refactor");
       h.hook("Stop", { prompt_id: "p1", session_title: "x".repeat(300) });
-      expect(h.record().title).toHaveLength(200);
+      expect(h.wire().title).toHaveLength(200);
+      expect(h.record().title).toBeNull();
     });
 
     it("keeps the most recently started open main tool through parallel calls", () => {

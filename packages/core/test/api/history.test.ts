@@ -56,9 +56,12 @@ describe("GET /api/v1/projects/:projectId/history", () => {
 
   function entry(sessionId: string, ageMs: number, extra: Partial<HistoryEntry> = {}) {
     const lastModified = api.clock.now - ageMs;
+    const title = extra.title === undefined ? `Title ${sessionId}` : extra.title;
     return {
       sessionId,
-      title: `Title ${sessionId}`,
+      title,
+      customTitle: title,
+      summary: null,
       lastModified,
       createdAt: lastModified - 60_000,
       gitBranch: "main",

@@ -28,6 +28,8 @@ describe("transcript adapter: history", () => {
     expect(entry).toEqual({
       sessionId: "s1",
       title: "Custom",
+      customTitle: "Custom",
+      summary: "Summary",
       lastModified: 2000,
       createdAt: 1000,
       gitBranch: "main",
@@ -50,6 +52,8 @@ describe("transcript adapter: history", () => {
     expect(toHistoryEntry({ sessionId: "s", lastModified: 5, summary: "" })).toEqual({
       sessionId: "s",
       title: null,
+      customTitle: null,
+      summary: null,
       lastModified: 5,
       createdAt: null,
       gitBranch: null,

@@ -11,6 +11,7 @@ import type { HostLinks } from "./host-link/link.ts";
 import type { HostWatcher } from "./host-link/watch.ts";
 import type { ProcessProbe } from "./process-probe.ts";
 import type { SwttchRegistry } from "./swttch/registry.ts";
+import type { TitleRefresher } from "./transcript/titles.ts";
 import type { WatchdogDomain } from "./watchdog/domain.ts";
 
 export interface ClaudeParts {
@@ -22,6 +23,8 @@ export interface ClaudeParts {
   links: HostLinks;
   attention: AttentionDomain;
   held: HeldHooks;
+  /** FB-5: the SDK title reader; optional so tests that build the provider need none. */
+  titles?: TitleRefresher;
 }
 
 /** The Claude provider; both calls are synchronous. */
@@ -38,8 +41,10 @@ export function claudeProvider(parts: ClaudeParts): ClaudeProvider {
       parts.probe.start();
       parts.watchdog.start();
       parts.hostWatcher.start();
+      parts.titles?.start();
     },
     stop() {
+      parts.titles?.stop();
       parts.poller.stop();
       parts.probe.stop();
       parts.registry.stop();
