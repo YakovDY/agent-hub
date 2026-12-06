@@ -226,6 +226,7 @@ The stale rule stays (60 s without a frame → `stale` + ping; 10 s more → rec
 - **Binds:** E06, all
 - **Prevents:** script injection or framing of a page now reachable from other devices.
 - **Rule:** Every response carries `Content-Security-Policy: default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`; `/sw.js` and manifests are `no-cache`; every `/api/` response is `Cache-Control: no-store`, so session content never lands in a phone's HTTP cache. A route that already sets a stricter CSP keeps it: the E02 artifact route's `sandbox; default-src 'none'` is never replaced or merged away (agent-written HTML must not run on the hub's origin). The built client needs no inline script and no `eval`, which a build-time scan of `dist/` proves. HSTS is left to the TLS terminator.
+- *2026-12-07: amended by E05 AD-84 (PixiJS `Function` allowlist in `meadow-pixi*` chunks only; `eval` still forbidden).*
 
 ### AD-81 — E06 end-to-end runs with a local TLS proxy and a fake push service
 - **Binds:** E06

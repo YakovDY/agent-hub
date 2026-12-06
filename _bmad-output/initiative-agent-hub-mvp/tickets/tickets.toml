@@ -42,7 +42,7 @@ after = [
 [[epic]]
 id = 5
 slug = "epic-meadow-view"
-title = "Meadow view (later)"
+title = "Meadow view"
 description = "The meadow visualisation shows every session and subagent state the sidebar shows, as another interface over the same core data." # PRD E05
 covers = ["R5"]
 after = [
