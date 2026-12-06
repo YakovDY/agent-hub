@@ -117,6 +117,16 @@ function buttons(html: string): string[] {
   return [...html.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1] ?? "");
 }
 
+describe("untitled session label (FB-5)", () => {
+  it("shows the project name exactly once", () => {
+    const html = card({ session: session("abcdef0123", "prj_1", null) });
+    expect(html.match(/Project 1/g)).toHaveLength(1);
+    expect(html).toContain("Project 1 · abcdef01");
+    expect(card()).toContain("Fix the build");
+    expect(card().match(/Project 1/g)).toHaveLength(1);
+  });
+});
+
 describe("attention routes", () => {
   it("parses /attention and /attention/:attentionId", () => {
     expect(attentionPath()).toBe("/attention");

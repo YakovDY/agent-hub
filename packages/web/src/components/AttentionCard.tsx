@@ -2,7 +2,7 @@ import type { AttentionDetail, AttentionSummary, Project, Session } from "@agent
 import { type CSSProperties, type FormEvent, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { buildAnswers, type QuestionPick } from "./question-form.ts";
-import { relativeSince, sessionLabel } from "./SessionRow.tsx";
+import { fallbackLabel, relativeSince, sessionLabel } from "./SessionRow.tsx";
 
 const ATTENTION_CODE_TEXT: Record<string, string> = {
   already_resolved: "This request was already answered or closed",
@@ -201,8 +201,12 @@ export function AttentionCard({
       <header className="attention-head">
         <span className="color-bar" aria-hidden="true" />
         <span className="attention-title">
-          <strong>{session ? sessionLabel(session) : summary.sessionId.slice(0, 8)}</strong>
-          {project && <span className="muted small"> · {project.name}</span>}
+          <strong>
+            {session
+              ? sessionLabel(session, project?.name)
+              : fallbackLabel(summary.sessionId, project?.name)}
+          </strong>
+          {project && session?.title && <span className="muted small"> · {project.name}</span>}
         </span>
         <span className="chip">{kindLabel(summary.kind)}</span>
       </header>

@@ -45,6 +45,8 @@ An agent's table came out as raw text. The E02 renderer (AD-48, `react-markdown`
 
 Sessions in the hub should carry readable names wherever possible, not ids or the random names `claude agents --json` gives. Pull the best title Claude Code already has, in this order: a title the user set (plugin rename, `customTitle`), the `session_title` Claude Code generates (hooks, SDK), the SDK `summary`; only then fall back to "project · short id". Constraints: the hub runs no model of its own (spine, AI boundaries), so it never generates titles itself; a title that may echo prompt text stays out of the store and logs, as decided for history titles (AD-18). Check which of these sources fill for plugin, terminal and hub-launched sessions before building.
 
+**Status: Built 2026-12-06; awaiting the user's acceptance.** See `docs/decisions.md` (2026-12-06 FB-5).
+
 ## FB-6 — HTML comments shown in rendered Markdown (2026-12-03)
 
 E02 manual acceptance: sharing `AGENTS.md` rendered it well, but `<!-- bmad:context -->`-style comments appeared as text. The renderer keeps raw HTML off (AD-48), so comments must be dropped from the Markdown tree, not rendered. Same for the conversation renderer.

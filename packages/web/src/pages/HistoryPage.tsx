@@ -5,7 +5,7 @@ import { fetchHistory } from "../api/history.ts";
 import { continueSession } from "../api/sessions.ts";
 import { useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
-import { relativeSince, useNow } from "../components/SessionRow.tsx";
+import { relativeSince, titleLabel, useNow } from "../components/SessionRow.tsx";
 import { linkTo, navigate, sessionPath } from "../router.ts";
 import { continueAndOpen, continueFailureText } from "./continueFailure.ts";
 
@@ -50,14 +50,16 @@ export function absoluteTime(iso: string): string {
 export function HistoryContinue({
   item,
   onContinue,
+  projectName,
 }: {
   item: SessionHistoryItem;
   onContinue: (sessionId: string, text: string) => Promise<unknown>;
+  projectName?: string;
 }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const label = item.title ?? item.sessionId.slice(0, 8);
+  const label = titleLabel(item.title, item.sessionId, projectName);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -114,6 +116,7 @@ export function HistoryList({
   loading,
   onLoadMore,
   onContinue,
+  projectName,
 }: {
   items: readonly SessionHistoryItem[];
   now: number;
@@ -121,6 +124,8 @@ export function HistoryList({
   loading: boolean;
   onLoadMore: () => void;
   onContinue?: (sessionId: string, text: string) => Promise<unknown>;
+  /** For the title fallback `<project> · <short id>` (FB-5). */
+  projectName?: string;
 }) {
   return (
     <>
@@ -132,16 +137,20 @@ export function HistoryList({
             data-session-id={item.sessionId}
             data-state={item.state}
           >
-            <span className="session-title">{item.title ?? item.sessionId.slice(0, 8)}</span>
+            <span className="session-title">
+              {titleLabel(item.title, item.sessionId, projectName)}
+            </span>
             <a
               className="small row-action"
               href={sessionPath(item.sessionId)}
               onClick={linkTo(sessionPath(item.sessionId))}
-              aria-label={`Open ${item.title ?? item.sessionId.slice(0, 8)}`}
+              aria-label={`Open ${titleLabel(item.title, item.sessionId, projectName)}`}
             >
               Open
             </a>
-            {onContinue && <HistoryContinue item={item} onContinue={onContinue} />}
+            {onContinue && (
+              <HistoryContinue item={item} onContinue={onContinue} projectName={projectName} />
+            )}
             <span className="session-meta">
               <span className={`state-chip state-${item.state}`}>{item.state}</span>
               {item.removed && <span className="tag removed">removed</span>}{" "}
@@ -234,6 +243,7 @@ export function HistoryPage({ projectId }: { projectId: string }) {
       {state.loaded && state.items.length === 0 && <p className="muted">No past sessions.</p>}
       <HistoryList
         items={state.items}
+        projectName={project?.name}
         now={now}
         hasMore={state.nextCursor !== null}
         loading={state.loading}

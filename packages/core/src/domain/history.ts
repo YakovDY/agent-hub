@@ -80,6 +80,8 @@ export interface ProjectHistoryOptions {
   knownCwds: (projectId: string) => string[];
   /** The hub's record of a session (the roster's memory), if it knows it. */
   session: (sessionId: string) => SessionRecord | undefined;
+  /** FB-5: the launch or hook title the hub holds in memory for a session, if any. */
+  memoryTitle?: (sessionId: string) => string | null;
   /** `historyDays` as ms. */
   historyMs: number;
   /** Reports each SDK read's outcome (`health.history`). */
@@ -275,7 +277,11 @@ export class ProjectHistory {
         item: {
           sessionId: entry.sessionId,
           projectId: project.projectId,
-          title: entry.title,
+          title:
+            entry.customTitle ??
+            this.options.memoryTitle?.(entry.sessionId) ??
+            record?.title ??
+            entry.summary,
           relativeCwd: record ? record.relativeCwd : relativeOf(project.rootPath, entry, dir),
           state: record?.state === "ended" ? "ended" : "asleep",
           removed: record ? record.removedAt !== null : false,

@@ -52,8 +52,8 @@ import { ensureHostToken } from "./providers/claude/host-link/token.ts";
 import { HostWatcher } from "./providers/claude/host-link/watch.ts";
 import { type ClaudeProvider, claudeProvider } from "./providers/claude/index.ts";
 import { isAlive, ProcessProbe } from "./providers/claude/process-probe.ts";
-import { ClaudeSessions } from "./providers/claude/sessions.ts";
-import type { HookSignal, HostSignal } from "./providers/claude/signals.ts";
+import { type Change, ClaudeSessions } from "./providers/claude/sessions.ts";
+import type { HookSignal, HostSignal, Signal } from "./providers/claude/signals.ts";
 import { applyAndCommit, type RosterSink } from "./providers/claude/sink.ts";
 import { SwttchRegistry } from "./providers/claude/swttch/registry.ts";
 import {
@@ -63,6 +63,7 @@ import {
   sessionKeys,
   UnrecognizedCensus,
 } from "./providers/claude/transcript/index.ts";
+import { TitleRefresher } from "./providers/claude/transcript/titles.ts";
 import { subagentKey, WatchdogDomain } from "./providers/claude/watchdog/domain.ts";
 import { ProviderPlugins } from "./providers/plugins.ts";
 import { Reconciler } from "./reconcile.ts";
@@ -382,7 +383,29 @@ async function boot(): Promise<Running> {
     metrics,
     watchdog,
     // Late-bound: the attention domain exists once the ingress is up (it needs `held`).
-    afterApply: (signal) => attentionRef?.signal(signal),
+    afterApply: (signal, changes) => {
+      attentionRef?.signal(signal);
+      wantTitles(signal, changes);
+    },
+  };
+  // FB-5: SDK title reads (memory only), late-bound like the attention domain.
+  let titlesRef: TitleRefresher | undefined;
+  const wantTitles = (signal: Signal, changes: readonly Change[]): void => {
+    if (!titlesRef) return;
+    if (signal.kind === "hook") {
+      const event = signal.meta.hook_event_name;
+      if (
+        (event === "SessionStart" || event === "UserPromptSubmit" || event === "Stop") &&
+        changes.some((change) => change.kind === "hookSeen")
+      ) {
+        titlesRef.want(signal.meta.session_id);
+      }
+    }
+    for (const change of changes) {
+      if (change.kind === "session" && change.event === "added") {
+        titlesRef.want(change.record.sessionId);
+      }
+    }
   };
 
   // The held `PermissionRequest` connections (E03 AD-52); every boot failure path and the
@@ -681,7 +704,15 @@ async function boot(): Promise<Running> {
     onWake: () => void reconciler.run("wake"),
     log,
   });
+  const titles = new TitleRefresher({
+    cwdOf: (sessionId) => claude.entry(sessionId)?.record.cwd ?? null,
+    liveIds: () => claude.sessionIds(true),
+    onSignal: (signal) => applyAndCommit(sink, signal),
+    log,
+  });
+  titlesRef = titles;
   const claudeAgent = claudeProvider({
+    titles,
     registry,
     poller: agentsPoller,
     probe,
@@ -701,6 +732,13 @@ async function boot(): Promise<Running> {
   // Step: reconcile(start), before the API binds: the first snapshot already reflects it.
   const bootAt = Date.now();
   await reconciler.run("start");
+  // FB-5: refill the titles dropped from the store (SDK reads, memory only), after the reconcile.
+  titles.boot(
+    roster
+      .rosterSessions(Date.now())
+      .map((session) => session.sessionId)
+      .filter((sessionId) => claude.entry(sessionId) !== undefined),
+  );
   // After the reconcile: requests answered while the core was down are settled by now.
   pushSender.watch(bus);
   pushSender.start(bootAt);
@@ -720,6 +758,7 @@ async function boot(): Promise<Running> {
     },
     knownCwds: (projectId) => projectSessionCwds(db, projectId),
     session: (sessionId) => roster.entry(sessionId)?.record,
+    memoryTitle: (sessionId) => claude.memoryTitle(sessionId),
     historyMs,
     onHealth: (ok) => applyAndCommit(sink, { kind: "historyHealth", ok, at: stampOf(systemClock) }),
     log,

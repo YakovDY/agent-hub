@@ -51,6 +51,7 @@ import type {
   RegistryRoute,
   RegistrySignal,
   Signal,
+  TitleSignal,
 } from "./signals.ts";
 
 /** Two failed polls in a row set `agentsPoll` to `failing`; one success sets `ok`. */
@@ -149,6 +150,27 @@ export interface ClaudeEntry extends RosterEntry {
    * error (row A2 guard).
    */
   hubInterrupt: boolean;
+  /** FB-5: title sources other than the stored launch title (memory only, never stored). */
+  titles: TitleSources;
+}
+
+/** FB-5: the memory-only title sources of one session; null = none seen. */
+export interface TitleSources {
+  /** Hook `session_title` (any hook but `SessionEnd`; Claude Code sends it on the first two). */
+  hook: string | null;
+  /** SDK `customTitle`: a rename or a title Claude Code generated. */
+  custom: string | null;
+}
+
+/**
+ * The best title: SDK `customTitle`, else the stored hub launch title (`record.title`), else the
+ * hook `session_title`; null when none (the client shows a fallback).
+ */
+export function resolveTitle(
+  record: Pick<SessionRecord, "title">,
+  titles: TitleSources,
+): string | null {
+  return titles.custom ?? record.title ?? titles.hook ?? null;
 }
 
 /** The store's changes plus the two that only Claude's signals produce. */
@@ -313,6 +335,15 @@ export class ClaudeSessions {
     if (entry) entry.hubInterrupt = true;
   }
 
+  /** Ids of the roster's Claude sessions; `liveOnly` keeps the live ones (FB-5 title reads). */
+  sessionIds(liveOnly = false): string[] {
+    const ids: string[] = [];
+    for (const { record } of this.own.all()) {
+      if (!liveOnly || record.live) ids.push(record.sessionId);
+    }
+    return ids;
+  }
+
   /** The entry of a session (tests seed the fields later stories set). */
   entry(sessionId: string): ClaudeEntry | undefined {
     return this.own.get(sessionId);
@@ -324,7 +355,9 @@ export class ClaudeSessions {
    */
   private wireOf(record: SessionRecord): Pick<Session, "steer"> & Partial<Session> {
     const w = this.writerOverlay(record);
+    const titles = this.own.get(record.sessionId)?.titles;
     return {
+      ...(titles && { title: resolveTitle(record, titles) }),
       ...(w && {
         state: w.state,
         waitingFor: w.waitingFor,
@@ -479,6 +512,8 @@ export class ClaudeSessions {
         return this.applyRegistry(signal);
       case "historyHealth":
         return this.applyHistoryHealth(signal);
+      case "title":
+        return this.applyTitle(signal);
     }
   }
 
@@ -923,6 +958,25 @@ export class ClaudeSessions {
     record.holder = this.holderOf(record);
   }
 
+  /** FB-5: SDK title sources of a known session; a changed resolved title events `updated`. */
+  private applyTitle(signal: TitleSignal): Change[] {
+    const entry = this.own.get(signal.sessionId);
+    if (!entry) return [];
+    const custom = titleOf(signal.customTitle);
+    if (entry.titles.custom === custom) return [];
+    const touched: TouchedSessions = new Map();
+    const now = signal.at.wall;
+    this.own.touch(entry, touched, now);
+    entry.titles.custom = custom;
+    return this.own.finish(touched, now);
+  }
+
+  /** The hub launch title or the hook title of a session, for history (never SDK sources). */
+  memoryTitle(sessionId: string): string | null {
+    const entry = this.own.get(sessionId);
+    return entry ? (entry.record.title ?? entry.titles.hook) : null;
+  }
+
   /** `health.history` follows the last history read; a change is published once per flip. */
   private applyHistoryHealth(signal: HistoryHealthSignal): Change[] {
     const next: Health["history"] = signal.ok ? "ok" : "failing";
@@ -1205,7 +1259,7 @@ export class ClaudeSessions {
     }
     // `SessionEnd` carries no title.
     const title = event === "SessionEnd" ? null : titleOf(meta.session_title);
-    if (title !== null) record.title = title;
+    if (title !== null) entry.titles.hook = title;
     record.lastActivityAt = now;
     record.lastHookAt = now;
     if (record.state !== stateBefore || record.waitingFor !== waitingForBefore) {
@@ -1462,7 +1516,7 @@ export class ClaudeSessions {
       projectId: place.projectId,
       cwd: place.cwd,
       relativeCwd: place.relativeCwd,
-      title: view ? view.title : titleOf(row.name),
+      title: view ? view.title : null,
       origin: view ? "unknown" : this.rowOrigin(row),
       kind: row.kind,
       state: mapped.state,
@@ -1552,7 +1606,6 @@ export class ClaudeSessions {
     // A hub session keeps them too after a core restart, when no host view exists yet.
     if (!this.hostViews.has(record.sessionId) && record.origin !== "hub") {
       if (record.origin === "unknown") record.origin = this.rowOrigin(row);
-      if (record.title === null) record.title = titleOf(row.name);
     }
     this.followRegistry(record);
   }
@@ -1657,6 +1710,7 @@ function newHostView(): HostView {
 
 function newEntry(record: SessionRecord): ClaudeEntry {
   return {
+    titles: { hook: null, custom: null },
     record,
     missCount: 0,
     probeDeadCount: 0,

@@ -143,7 +143,19 @@ export interface HostSignal {
   at: Stamp;
 }
 
+/**
+ * FB-5: the Agent SDK's `customTitle` for one session, read outside the reducer
+ * (memory only; null = the SDK has none).
+ */
+export interface TitleSignal {
+  kind: "title";
+  sessionId: string;
+  customTitle: string | null;
+  at: Stamp;
+}
+
 export type Signal =
+  | TitleSignal
   | HostSignal
   | PollSignal
   | PollFailedSignal
