@@ -92,8 +92,8 @@ export const ConfigFile = z.object({
   /** How long an unmatched `PermissionRequest` waits for its `PreToolUse`. */
   attentionMatchWaitMs: z.number().int().positive().default(500),
   // E03 story 4: released PhpStorm prompts may be answered through the plugin route's
-  // `answer_tool` (AD-56). Off until story 3.6's manual acceptance (D1 b, 2026-12-03).
-  pluginAnswerFallback: z.boolean().default(false),
+  // `answer_tool` (AD-56). On since story 3.6's manual acceptance passed (D1 b, 2026-12-06).
+  pluginAnswerFallback: z.boolean().default(true),
 });
 
 /** 580 s plus up to 20 s of detection lag stays inside the 10 min band (AD-65). */

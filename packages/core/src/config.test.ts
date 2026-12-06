@@ -45,14 +45,14 @@ describe("config.json", () => {
       swttch: { enabled: true, registryDir: join(homedir(), ".claude-code-gui/cli-registry") },
       allowedHosts: [],
       artifactMaxBytes: 20971520,
-      pluginAnswerFallback: false,
+      pluginAnswerFallback: true,
     });
     expect(config.devMcpServers).toBeUndefined();
     expect(config.claudeBin.length).toBeGreaterThan(0);
   });
 
-  it("reads pluginAnswerFallback (E03 story 4, default off)", () => {
-    expect(parseConfig({ pluginAnswerFallback: true }, 0).config.pluginAnswerFallback).toBe(true);
+  it("reads pluginAnswerFallback (E03 story 4, default on since 3.6)", () => {
+    expect(parseConfig({ pluginAnswerFallback: false }, 0).config.pluginAnswerFallback).toBe(false);
     expect(failingKey(() => parseConfig({ pluginAnswerFallback: "on" }, 0))).toBe(
       "pluginAnswerFallback",
     );

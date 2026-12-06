@@ -2,6 +2,14 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-06 — The meadow is the hub's main screen; the sidebar holds everything else
+
+Corrects FB-14's "own window": the meadow (E05) is the main screen of the hub's window, with the sidebar on its left listing projects and their working agents. Selecting a slime (on the meadow or in the sidebar) gives it a golden glow and opens that agent's or subagent's conversation in the sidebar, over the list; closing it brings the list back and clears the glow. Settings and metrics open in the sidebar too. Details in `docs/backlog.md`, FB-14.
+
+## 2026-12-06 — Plugin answers on by default
+
+Story 3.6's manual acceptance passed item 6 (a real `answer_tool` call through the PhpStorm plugin route after a hold was released), so `pluginAnswerFallback` now defaults to `true`, as decided for 3.4 D1 (b). Setting it to `false` in `~/.agent-hub/config.json` turns it off.
+
 ## 2026-12-06 — FB-7: the session host becomes a Swttch holder; "Continue in hub" uses `release`
 
 Approved by the user. The hub's session host writes its entry into `~/.claude-code-gui/cli-registry/` while it holds a session (removed on every exit path) and serves Swttch's control route on 127.0.0.1, so PhpStorm forwards typed messages to the hub's host instead of starting a second writer, and its "Take over" hands the session over at a turn boundary. "Continue in hub" for a plugin-held session uses the plugin route's `release`, then `sessions.continue`; this reverses AD-42's "`release` is not used in the MVP". The manual PhpStorm check of `spikes/fb7-probe` could not run (the shim failed on a missing `/tmp/fb7-sandbox`, fixed 2026-12-06), so the story repeats it as its first acceptance step. Design: `spikes/fb7-probe/README.md`, sections 4–5.
