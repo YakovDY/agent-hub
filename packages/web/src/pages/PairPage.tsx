@@ -42,7 +42,7 @@ export async function submitPairing(
 export function PairPage({
   formFactor,
   home = "/",
-  defaultName = "Mac sidebar",
+  defaultName = desktopDeviceName(),
 }: {
   formFactor?: FormFactor;
   home?: string;
@@ -100,4 +100,19 @@ export function PairPage({
       </form>
     </section>
   );
+}
+
+/** Default name for a desktop browser: its platform ("Windows browser", "Mac browser"), else "Browser". */
+export function desktopDeviceName(
+  nav:
+    | { userAgentData?: { platform?: string }; platform?: string }
+    | undefined = typeof navigator === "undefined"
+    ? undefined
+    : (navigator as Navigator & { userAgentData?: { platform?: string } }),
+): string {
+  const raw = (nav?.userAgentData?.platform || nav?.platform || "").toLowerCase();
+  if (raw.startsWith("mac")) return "Mac browser";
+  if (raw.startsWith("win")) return "Windows browser";
+  if (raw.includes("linux")) return "Linux browser";
+  return "Browser";
 }

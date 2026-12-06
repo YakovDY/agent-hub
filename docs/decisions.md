@@ -658,3 +658,9 @@ Builder decisions; the contract addition is `ConversationOutline` / `Conversatio
 - **Funnel stays off for the whole tailnet (OQ-E06-4).** The user removed the `funnel` node attribute from the tailnet policy; doctor's `remote.funnel` check stays as the guard on this machine.
 - **Machine name (OQ-E06-1)** chosen by the user, neutral; the random tailnet name is kept. **Mac Tailscale variant (OQ-E06-2):** the Standalone app.
 
+
+## 2026-12-06 — FB-19: one "Pair another device" button
+
+- **One remote button.** Settings shows "Pair a device" (local, unchanged) and, when the core has a `remoteOrigin`, "Pair another device" instead of "Pair a phone or another computer" with a Phone/Computer choice, which looked identical to the user. It creates a `remote` code without `formFactor`, so its link is `<remoteOrigin>/pair#code=…` (AD-72 otherwise unchanged).
+- **The phone is found on the device, not chosen in Settings.** Before the web client mounts, `/pair` opened on a phone is replaced in history by `/m/pair` with the same `#code=…`, so the phone pairs with `formFactor: phone` and lands in the phone app (AD-73: the layout still follows the path; only this one entry redirect reads the device). A phone is `navigator.userAgentData.mobile` when the browser has it, else a coarse pointer with the screen's shorter side ≤ 820 px (`packages/web/src/phone/device.ts`). A desktop stays on `/pair` and pairs as `desktop`. An unpaired phone that opens any other desktop path (such as `/`) is sent to `/m/pair` too, instead of `/pair`. A tablet with a short side up to 820 px and no `userAgentData` (iPad) counts as a phone.
+- **Unchanged:** the contract (`formFactor` stays optional, additive only), the core (`/m/pair` still chosen for `formFactor: phone`), and `agent-hub pair --remote [--phone]`.

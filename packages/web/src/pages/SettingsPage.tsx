@@ -81,7 +81,9 @@ export function DevicesList({
 
 /**
  * The pairing buttons: "Pair a device" for another browser on this Mac and, when the core has a
- * `remoteOrigin`, "Pair a phone or another computer" with a phone/computer choice (AD-72).
+ * `remoteOrigin`, "Pair another device" for a phone or another computer (AD-72, FB-19). The
+ * remote code carries no `formFactor`, so its link is `<remoteOrigin>/pair`; a phone that opens
+ * it is moved to `/m/pair` by the web entry.
  */
 export function PairButtons({
   remoteOrigin,
@@ -89,10 +91,9 @@ export function PairButtons({
   disabled,
 }: {
   remoteOrigin: string | null;
-  onPair: (options: { target: PairingTarget; formFactor: FormFactor }) => void;
+  onPair: (options: PairingRequest) => void;
   disabled: boolean;
 }) {
-  const [choosing, setChoosing] = useState(false);
   return (
     <div className="pair-buttons">
       <button
@@ -103,40 +104,16 @@ export function PairButtons({
         Pair a device
       </button>
       {remoteOrigin !== null && (
-        <>
-          <button type="button" onClick={() => setChoosing(true)} disabled={disabled}>
-            Pair a phone or another computer
-          </button>
-          {choosing && (
-            <fieldset className="pair-choice">
-              <legend className="visually-hidden">Device type</legend>
-              <button
-                type="button"
-                onClick={() => {
-                  setChoosing(false);
-                  onPair({ target: "remote", formFactor: "phone" });
-                }}
-                disabled={disabled}
-              >
-                Phone
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setChoosing(false);
-                  onPair({ target: "remote", formFactor: "desktop" });
-                }}
-                disabled={disabled}
-              >
-                Computer
-              </button>
-            </fieldset>
-          )}
-        </>
+        <button type="button" onClick={() => onPair({ target: "remote" })} disabled={disabled}>
+          Pair another device
+        </button>
       )}
     </div>
   );
 }
+
+/** What a pairing button asks for; a remote code leaves `formFactor` to the device (FB-19). */
+export type PairingRequest = { target: PairingTarget; formFactor?: FormFactor };
 
 function PairDialog({
   onClose,
@@ -145,7 +122,7 @@ function PairDialog({
 }: {
   onClose: () => void;
   target: PairingTarget;
-  formFactor: FormFactor;
+  formFactor?: FormFactor | undefined;
 }) {
   const [code, setCode] = useState<PairingCode | null>(null);
   const [qr, setQr] = useState<string | null>(null);
@@ -154,7 +131,7 @@ function PairDialog({
   useEffect(() => {
     let cancelled = false;
     session
-      .authed((token) => createPairingCode(token, { target, formFactor }))
+      .authed((token) => createPairingCode(token, formFactor ? { target, formFactor } : { target }))
       .then(async (created) => {
         if (cancelled) return;
         setCode(created);
@@ -229,10 +206,7 @@ export function SettingsPage() {
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [meta, setMeta] = useState<Meta | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [pairing, setPairing] = useState<{
-    target: PairingTarget;
-    formFactor: FormFactor;
-  } | null>(null);
+  const [pairing, setPairing] = useState<PairingRequest | null>(null);
 
   const reload = useCallback(() => {
     session
