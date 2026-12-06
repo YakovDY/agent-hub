@@ -1006,4 +1006,47 @@ describe("swttch registry: session hosts' own entries and the holder pin (FB-7)"
     await h.registry.rescan();
     expect(h.registry.holderPinned()).toBe(false);
   });
+
+  it("own entries outside every root, or next to a file that vanished, still leave health absent", async () => {
+    const outside = setup();
+    outside.fs.files.set(
+      "5001.json",
+      entryText({
+        pid: 5001,
+        workingDir: "/elsewhere/project",
+        owner: { pid: 777, argv1: "agent-hub-host 22222222" },
+      }),
+    );
+    expect(await outside.registry.rescan()).toMatchObject({ swttch: "absent" });
+
+    const gone = setup();
+    gone.fs.files.set("5001.json", hostEntry(5001));
+    gone.fs.readDir = async () => ["5001.json", "5002.json"];
+    expect(await gone.registry.rescan()).toMatchObject({ entries: [], swttch: "absent" });
+  });
+
+  it("holderPinned: with two current backends, one matching 0.39 is enough even if a 0.40 answered last", async () => {
+    const h = setup();
+    h.fs.files.set("4242.json", entryText({ owner: { pid: OWNER, argv1: backendPath("0.39.4") } }));
+    await h.registry.rescan();
+    await flush();
+    h.fs.files.set(
+      "4343.json",
+      entryText({
+        pid: 4343,
+        sessionId: S2,
+        owner: { pid: OWNER + 1, argv1: backendPath("0.40.0") },
+        control: { port: 51299, token: "other-token" },
+      }),
+    );
+    await h.registry.rescan();
+    await flush();
+    expect(h.pins.at(-1)).toMatchObject({ version: "0.40.0" });
+    expect(h.registry.holderPinned()).toBe(true);
+    // Once the 0.39 backend is gone only the 0.40 one is current: off.
+    h.fs.files.delete("4242.json");
+    await h.registry.rescan();
+    await flush();
+    expect(h.registry.holderPinned()).toBe(false);
+  });
 });

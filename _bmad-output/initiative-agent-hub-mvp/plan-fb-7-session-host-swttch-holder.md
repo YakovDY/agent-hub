@@ -3,14 +3,14 @@ title: 'FB-7: the session host announces itself to Swttch as the holder of its s
 type: feature
 ticket: ''
 created: '2026-12-06'
-status: in-progress
+status: built
 baseline_revision: '162f89c89327813b2d625a39bb1e3fc64a091cec'
 route: full
 route_source: auto
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -77,13 +77,13 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `packages/contract/src/host/v1.ts` -- spec field, `released`, constants -- one source of truth for host and core.
-- [ ] `packages/session-host/src/{host.ts,swttch-holder.ts,main.ts}` -- host hooks, route, entry lifecycle, exit paths -- matrix above.
-- [ ] `packages/core/src/{config.ts,main.ts}`, `swttch/registry.ts`, `control/launcher.ts`, exit-reason consumers -- gate, own-entry skip, pin.
-- [ ] `packages/session-host/test/swttch-holder.test.ts` -- route contract (every matrix row incl. 401/404/400/409/413), entry written after ready (shape, 0600, owner argv1 prefix), removed on stop, idle stop, SIGTERM, CLI crash (fake CLI exits) and release; stale dead-owner `agent-hub-host` entry swept, foreign/live entries untouched; missing dir → no entry; failed ps check → no entry. Real host + fake CLI from `support.ts`, temp registry dir.
-- [ ] `packages/core/.../registry.test.ts`, `launcher.test.ts`, `config.test.ts` -- own entries ignored (health stays `absent` with only own entries), pin matching (0.39.x + superset passes; 0.40, missing action, no backend and no persisted pin fail), spec has/lacks `swttchHolder` per gate.
-- [ ] `e2e/src/swttch-holder.e2e.test.ts` (gated `AGENT_HUB_E2E=1`) -- dev core with a temp registry dir holding a fake 0.39.4 backend entry (owner argv1 `<tmp>/claude-code-gui/0.39.4/backend/backend.mjs`, test-served route answering `capabilities` with the pinned list); hub launches a haiku session in a sandbox project; test acts as Swttch: finds the host's entry, `activity` idle, `send_message` ("Reply only OK.") → turn ends via `await_turn_end`, `release {interrupt:false}` 200, entry gone, host exited; then starts `HarnessSession` with `resume` (project hooks) and writes a plugin entry for its PID → session `live`, holder `plugin`, `warning` null, and no `second_writer` event since the release. Clean up every process and file.
-- [ ] `docs/decisions.md`, `docs/backlog.md`, `spikes/fb7-probe/README.md` -- record decisions (argv1 = title, pin rule, own-entry skip, `released`), FB-7 → "built, awaiting acceptance".
+- [x] `packages/contract/src/host/v1.ts` -- spec field, `released`, constants -- one source of truth for host and core.
+- [x] `packages/session-host/src/{host.ts,swttch-holder.ts,main.ts}` -- host hooks, route, entry lifecycle, exit paths -- matrix above.
+- [x] `packages/core/src/{config.ts,main.ts}`, `swttch/registry.ts`, `control/launcher.ts`, exit-reason consumers -- gate, own-entry skip, pin.
+- [x] `packages/session-host/test/swttch-holder.test.ts` -- route contract (every matrix row incl. 401/404/400/409/413), entry written after ready (shape, 0600, owner argv1 prefix), removed on stop, idle stop, SIGTERM, CLI crash (fake CLI exits) and release; stale dead-owner `agent-hub-host` entry swept, foreign/live entries untouched; missing dir → no entry; failed ps check → no entry. Real host + fake CLI from `support.ts`, temp registry dir.
+- [x] `packages/core/.../registry.test.ts`, `launcher.test.ts`, `config.test.ts` -- own entries ignored (health stays `absent` with only own entries), pin matching (0.39.x + superset passes; 0.40, missing action, no backend and no persisted pin fail), spec has/lacks `swttchHolder` per gate.
+- [x] `e2e/src/swttch-holder.e2e.test.ts` (gated `AGENT_HUB_E2E=1`) -- dev core with a temp registry dir holding a fake 0.39.4 backend entry (owner argv1 `<tmp>/claude-code-gui/0.39.4/backend/backend.mjs`, test-served route answering `capabilities` with the pinned list); hub launches a haiku session in a sandbox project; test acts as Swttch: finds the host's entry, `activity` idle, `send_message` ("Reply only OK.") → turn ends via `await_turn_end`, `release {interrupt:false}` 200, entry gone, host exited; then starts `HarnessSession` with `resume` (project hooks) and writes a plugin entry for its PID → session `live`, holder `plugin`, `warning` null, and no `second_writer` event since the release. Clean up every process and file.
+- [x] `docs/decisions.md`, `docs/backlog.md`, `spikes/fb7-probe/README.md` -- record decisions (argv1 = title, pin rule, own-entry skip, `released`), FB-7 → "built, awaiting acceptance".
 
 **Acceptance Criteria:**
 - Given a hub-launched session with the gate on, when Swttch reads the registry, then it finds one entry for the host's CLI PID that passes both its liveness checks and the route answers as in the matrix.
@@ -93,9 +93,26 @@ deferred: []
 
 ## Implementation Notes
 
+- Orchestrator fix after implementation: `sessions.ts` `registryHolds` excluded `hub`-origin sessions from plugin holding, so after a take-over the session showed holder `none` (steer `host_unreachable`), failing the second acceptance criterion. A `hub` session is now plugin-held once no host holds it (`background` still never); `roster-registry.test.ts` and the e2e assert holder `plugin`, origin `hub`. Recorded in `docs/decisions.md`.
+- Unit runs under a load average near 40 timed out three session-host tests (`lifecycle.test.ts` and others: frame waits of 12 s); rerun at normal load: 55/55 pass.
+
+- Review fixes (pass 1): pending-push counts as running for `release`; `awaitTurnEnd` returns at once after finish; own-entry check before the root rule and vanished files ignored; `holderPinned` = any current ok backend matches, else persisted pin; launcher gate tested through `Launcher.run` (`test/api/continue.test.ts`, `test/support/api.ts` option); two host tests tightened.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-06 — Review pass
+- verdicts: 8 findings — high 0, medium 3, low 5, false 0, maybe-false 0
+- findings:
+  - `[medium]` `[patch]` `release {interrupt:false}` right after a pushed message (state still idle, `pushedAt` set) stops the host and can SIGTERM the CLI mid-turn — fixed: `untilIdleOrDone` treats a pending push as not idle; test added.
+  - `[low]` `[patch]` registry "only own entries → absent" check misses own entries that vanished (ENOENT) or lie outside every root — fixed: owner prefix checked before membership, vanished files not counted; tests added.
+  - `[medium]` `[patch]` launcher gate tested only through `launchSpecOf`, which production does not call — fixed: tests through `Launcher.run` for launch and continue.
+  - `[low]` `[patch]` "not written without the spec field" test could not fail — fixed: asserts the host reached `sdk_initialized` and logged no `swttch_holder*` event.
+  - `[low]` `[patch]` stopping-path test sent no `send_message` and swallowed the second `release` — fixed: asserts 409 and 200.
+  - `[low]` `[patch]` no test of entry removal on the uncaught-error path — not added: the fake CLI cannot cheaply drive the host into `uncaughtException` (SDK/CLI failures take the stream-failure path); the sync removal in `process.on("exit")` stays untested (residual risk).
+  - `[low]` `[patch]` `awaitTurnEnd` after the host finished waits its full timeout — fixed: returns at once when finished.
+  - `[medium]` `[patch]` `holderPinned()` used only the last observed backend, not "some current backend matches, else persisted pin" as planned — fixed to the plan's rule.
 
 ## Design Notes
 
@@ -109,3 +126,17 @@ deferred: []
 - `npm run build && npm run typecheck && npx biome check . && npm run contract:check && npm test` -- expected: all pass.
 - `npm run e2e` -- expected: gate passes.
 - `AGENT_HUB_E2E=1 npx vitest run --no-file-parallelism e2e/src/swttch-holder.e2e.test.ts e2e/src/swttch.e2e.test.ts e2e/src/launch.e2e.test.ts e2e/src/continue.e2e.test.ts` -- expected: pass against real `claude` (haiku); afterwards no `agent-hub-host` of the test homes and nothing new under `~/.claude-code-gui/cli-registry`.
+
+## Auto Run Result
+
+Status: built
+
+**Summary.** The session host registers itself in Swttch's CLI registry once ready and serves Swttch's control route on 127.0.0.1 (`capabilities`, `activity`, `send_message`, `interrupt`, `await_turn_end`, `release`); `release` ends the host at the turn boundary (exit reason `released`). The core gates it per spawn (`swttch.holder`, registry dir, 0.39 pin persisted in meta `swttch_holder_pin`), ignores its hosts' own entries, and shows a hub session taken over by PhpStorm as holder `plugin` (origin `hub`) with no `second_writer`.
+
+**Files.** `packages/contract/src/host/v1.ts` (spec field, `released`, constants); `packages/session-host/src/{swttch-holder.ts,host.ts,main.ts}` (route, entry lifecycle, holder surface); `packages/core/src/{config.ts,main.ts}`, `swttch/registry.ts`, `control/launcher.ts`, `sessions.ts` (gate, pin, own-entry skip, hub-origin plugin holding); tests in `packages/session-host/test/swttch-holder.test.ts`, `registry.test.ts`, `launcher.test.ts`, `config.test.ts`, `roster-registry.test.ts`, `test/api/continue.test.ts`; gated `e2e/src/swttch-holder.e2e.test.ts`; docs `docs/decisions.md`, `docs/backlog.md`, `spikes/fb7-probe/README.md`.
+
+**Review.** One quick pass: 8 findings (medium 3, low 5); 7 patched, 1 (uncaught-path test) accepted as residual risk; none deferred, none rejected. Follow-up review recommended: false (no high patched, one pass only per AGENTS.md; patched: medium 3, low 4).
+
+**Verification.** `npm run build`, `npm run typecheck`, `npx biome check .` (536 files clean), `npm run contract:check` (schema unchanged) pass. `npm test`: 1858 passed, 1 failed, 60 skipped; the failure was `packages/core/src/providers/plugins.test.ts` (timing, untouched by this change) under parallel builds, rerun alone 7/7 pass. `npm run e2e`: 54 passed, 0 failed, 611 s. `AGENT_HUB_E2E=1 npx vitest run --no-file-parallelism e2e/src/swttch-holder.e2e.test.ts e2e/src/swttch.e2e.test.ts e2e/src/launch.e2e.test.ts e2e/src/continue.e2e.test.ts`: 4 files, 13 tests pass. `~/.claude-code-gui/cli-registry` unchanged. Two E06 gate hosts of this worktree (`sandbox/e2e/proj-e06`) were left running after `npm run e2e` and were stopped by hand.
+
+**Residual risks.** PhpStorm has not exercised the built code (only the spike shim); entry removal on the uncaught-error path untested; the `main.ts` gate closure is covered only by the e2e; Swttch's expected `inputMode` unverified (the host reports its current permission mode).

@@ -224,6 +224,12 @@ export class SwttchRegistry {
    * pinned action. False when none was ever seen.
    */
   holderPinned(): boolean {
+    const current = [...this.backends.values()].filter((backend) => backend.status === "ok");
+    if (current.length > 0) {
+      return current.some((backend) =>
+        pinMatches({ version: backend.pathVersion, actions: backend.actions }),
+      );
+    }
     return this.pin !== null && pinMatches(this.pin);
   }
   /** Disabled: emits `disabled` once and never touches the dir. Else scans now and on schedule. */
@@ -320,6 +326,7 @@ export class SwttchRegistry {
     }
     let failing = false;
     let ownEntries = 0;
+    let vanished = 0;
     const admitted: RegistryEntryFile[] = [];
     for (const name of files) {
       let entry: RegistryEntryFile | null = null;
@@ -329,6 +336,7 @@ export class SwttchRegistry {
         if (errorCode(error) === "ENOENT") {
           // Removed since the listing: not a bad read.
           this.badReads.delete(name);
+          vanished += 1;
           continue;
         }
       }
@@ -339,20 +347,20 @@ export class SwttchRegistry {
         continue;
       }
       this.badReads.delete(name);
-      // AD-4: an entry outside every registered root leaves no trace.
-      if (!this.membership.admit(entry.workingDir, roots)) continue;
       // FB-7: a session host's own holder entry is not a Swttch backend: no signal, backend,
-      // health or capabilities call.
+      // health or capabilities call (checked before the root rule, so it counts wherever it lies).
       if (entry.owner.argv1?.startsWith(SWTTCH_HOLDER_OWNER_PREFIX)) {
         ownEntries += 1;
         continue;
       }
+      // AD-4: an entry outside every registered root leaves no trace.
+      if (!this.membership.admit(entry.workingDir, roots)) continue;
       if (!this.isAlive(entry.pid) || !this.isAlive(entry.owner.pid)) continue;
       admitted.push(entry);
     }
     if (this.stopped) return this.signalOf(this.lastSwttch);
     // Only the hub's own hosts' entries: the same as an empty dir.
-    if (ownEntries === files.length) return this.degrade("absent");
+    if (ownEntries === files.length - vanished) return this.degrade("absent");
 
     const current = new Map<
       string,
