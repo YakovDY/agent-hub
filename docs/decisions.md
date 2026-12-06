@@ -658,3 +658,11 @@ Builder decisions; the contract addition is `ConversationOutline` / `Conversatio
 - **Funnel stays off for the whole tailnet (OQ-E06-4).** The user removed the `funnel` node attribute from the tailnet policy; doctor's `remote.funnel` check stays as the guard on this machine.
 - **Machine name (OQ-E06-1)** chosen by the user, neutral; the random tailnet name is kept. **Mac Tailscale variant (OQ-E06-2):** the Standalone app.
 
+## 2026-12-06 — FB-4/FB-6: GFM, code highlighting, HTML comments dropped
+
+- **Dependencies (exact, all older than two weeks).** `remark-gfm` 4.0.1, `lowlight` 3.3.0, `highlight.js` 11.11.2 (inside lowlight's `~11.11.0`, one copy in the lockfile). They run inside the one renderer `Markdown.tsx` (AD-48); raw HTML stays text, `safeUrl` and the `a`/`img` components apply to autolinks and footnote links too, and the CSP scan (AD-80) is clean.
+- **Why not `rehype-highlight`, Shiki or Prism.** `rehype-highlight` imports lowlight's 37-language `common` set unconditionally; Shiki and Prism are heavier and not needed. `markdown-plugins.ts` calls lowlight directly and only emits hast elements with `hljs-*` classes (no `dangerouslySetInnerHTML`, no `rehype-raw`).
+- **Registered languages.** bash, typescript, javascript, json, xml (html), css, yaml, markdown, diff, python, php, sql, go, rust, plaintext; aliases come from the definitions (`ts`, `js`, `sh`, `html`, `yml`, `md`, `py`). No auto-detection: a fence without a language or with an unknown one stays plain.
+- **Comments are dropped in mdast** (FB-6): `<!--...-->` is removed from every `html` node before rehype; a node left empty is deleted, otherwise the rest shows as text. Code and inline code are never touched.
+- **Task-list checkboxes stay disabled** (not interactive). Highlight colours are `--hl-*` tokens in `:root` with a dark override.
+- **Bundle delta** (against d590f5d): the Markdown code (GFM, lowlight, 15 grammars) sits in the shared lazy chunk named `ArtifactPage`, loaded on first open of a conversation or artifact, so the conversation and phone views load it too. The initial `main` chunk is unchanged. `ArtifactPage` 124.13 kB (gzip 37.79) to 248.50 kB (76.83): +124.37 kB raw / +39.04 kB gzip. CSS 14.21 kB (gzip 3.54) to 15.91 kB (4.08).
