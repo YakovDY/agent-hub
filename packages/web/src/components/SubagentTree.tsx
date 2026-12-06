@@ -1,65 +1,54 @@
 import type { AskReason, SubagentShape, SubagentSummary } from "@agent-hub/contract";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
+import { formatElapsed, formatElapsedMinutes, formatTime } from "../i18n/format.ts";
+import { openLabel, type PlainKey, t } from "../i18n/uk.ts";
 import { linkTo, subagentPath } from "../router.ts";
 
-const SHAPE_MARK: Record<SubagentShape, { mark: string; label: string }> = {
-  foreground: { mark: "fg", label: "foreground: the parent waits for it" },
-  background: { mark: "bg", label: "background: the parent went on" },
-  unknown: { mark: "?", label: "shape not known yet" },
+const SHAPE_MARK: Record<SubagentShape, { mark: PlainKey; label: PlainKey }> = {
+  foreground: { mark: "subagents.shape.foreground.mark", label: "subagents.shape.foreground" },
+  background: { mark: "subagents.shape.background.mark", label: "subagents.shape.background" },
+  unknown: { mark: "subagents.shape.unknown.mark", label: "subagents.shape.unknown" },
 };
 
-/** `12s`, `5m`, `3h`, `2d` since `since` (ISO time) at `now` (epoch ms). */
+/** Seconds, minutes, hours or days since `time` (ISO) at `now` (epoch ms). */
 function since(time: string, now: number): string {
-  const seconds = Math.max(0, Math.floor((now - Date.parse(time)) / 1000));
-  if (seconds < 60) return `${seconds}s`;
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
-  if (seconds < 86_400) return `${Math.floor(seconds / 3600)}h`;
-  return `${Math.floor(seconds / 86_400)}d`;
+  return formatElapsed((now - Date.parse(time)) / 1000);
 }
 
-/** Like `since`, but in minutes up to a day (`64m`): the marks show how long a call has been open. */
+/** Like `since`, but in minutes up to a day: the marks show how long a call has been open. */
 function sinceMinutes(time: string, now: number): string {
-  const seconds = Math.max(0, Math.floor((now - Date.parse(time)) / 1000));
-  if (seconds < 60) return `${seconds}s`;
-  if (seconds < 86_400) return `${Math.floor(seconds / 60)}m`;
-  return `${Math.floor(seconds / 86_400)}d`;
+  return formatElapsedMinutes((now - Date.parse(time)) / 1000);
 }
 
 /**
- * `2 subagents` (or `1 subagent`): every tracked subagent of the session, finished included;
- * `· 1 flagged` follows while any is flagged stuck and `· 1 quiet` while any is silent, so the
+ * the subagent count: every tracked subagent of the session, finished included;
+ * a flagged count follows while any is flagged stuck and a quiet count while any is silent, so the
  * status shows on the collapsed row of every session, selected or not (FB-9).
  */
 export function subagentCountText(count: number, flagged = 0, quiet = 0): string {
-  let text = `${count} ${count === 1 ? "subagent" : "subagents"}`;
-  if (flagged > 0) text += ` · ${flagged} flagged`;
-  if (quiet > 0) text += ` · ${quiet} quiet`;
+  let text = t("subagents.count", { n: count });
+  if (flagged > 0) text += t("subagents.countFlagged", { n: flagged });
+  if (quiet > 0) text += t("subagents.countQuiet", { n: quiet });
   return text;
 }
 
 /** Why an ask cannot go, as the row says it (the core's `AskReason`). */
-const ASK_REASON_TEXT: Record<AskReason, string> = {
-  parent_in_subagent_call: "the parent waits for it (foreground)",
-  parent_busy: "the parent is waiting for you or busy",
-  already_asked: "already asked",
-  session_not_live: "the session is not running",
-  no_message_channel: "no channel to this session",
-  daily_cap: "daily cap reached",
-  auto_ask_off: "automatic ask is off",
-  not_silent: "not silent",
-  after_restart: "the core just restarted",
-};
+const ASK_REASON_TEXT = {
+  parent_in_subagent_call: "subagents.askReason.parent_in_subagent_call",
+  parent_busy: "subagents.askReason.parent_busy",
+  already_asked: "subagents.askReason.already_asked",
+  session_not_live: "subagents.askReason.session_not_live",
+  no_message_channel: "subagents.askReason.no_message_channel",
+  daily_cap: "subagents.askReason.daily_cap",
+  auto_ask_off: "subagents.askReason.auto_ask_off",
+  not_silent: "subagents.askReason.not_silent",
+  after_restart: "subagents.askReason.after_restart",
+} as const satisfies Record<AskReason, PlainKey>;
 
 export function askReasonText(reason: string | null): string {
-  return (reason !== null && ASK_REASON_TEXT[reason as AskReason]) || (reason ?? "unknown");
-}
-
-/** `HH:MM` in the browser's local time. */
-function clockText(time: string): string {
-  const date = new Date(time);
-  const pad = (n: number): string => String(n).padStart(2, "0");
-  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  if (reason === null) return t("subagents.askReason.unknown");
+  return Object.hasOwn(ASK_REASON_TEXT, reason) ? t(ASK_REASON_TEXT[reason as AskReason]) : reason;
 }
 
 /** What a failed ask means to the user; the core's code is always shown. */
@@ -67,12 +56,12 @@ export function askFailureText(error: unknown): string {
   if (error instanceof ApiError) {
     const reason = error.details?.reason;
     if (error.code === "ask_not_possible" && typeof reason === "string") {
-      return `Not sent: ${askReasonText(reason)} (${reason}).`;
+      return t("errors.ask.notPossible", { reason: askReasonText(reason), code: reason });
     }
-    return `Not sent: the core refused this (${error.code}).`;
+    return t("errors.ask.refused", { code: error.code });
   }
-  if (error instanceof NetworkError) return "Not sent: the core is not reachable.";
-  return "Not sent: something went wrong.";
+  if (error instanceof NetworkError) return t("errors.ask.network");
+  return t("errors.ask.generic");
 }
 
 const ASKABLE: ReadonlySet<string> = new Set(["silent", "status_asked", "flagged_stuck"]);
@@ -85,9 +74,9 @@ function quietCount(subagents: readonly SubagentSummary[]): number {
 export type SubagentMarkKind = "silent" | "flagged" | "long";
 
 /**
- * The state mark of a running subagent (E04 AD-65), null when it has none: `quiet 7m` while
- * silent, `stuck? no output 9m` or `stuck? Bash open 41m, no CPU` when flagged, and
- * `long-running 64m` for a tool open for a long time (informational). Shown as the core decided.
+ * The state mark of a running subagent (E04 AD-65), null when it has none: "quiet 7 min" while
+ * silent, "stuck? no output 9 min" or "stuck? Bash open 41 min, no CPU" when flagged, and
+ * "long-running 64 min" for a tool open for a long time (informational). Shown as the core decided.
  */
 export function subagentMark(
   subagent: SubagentSummary,
@@ -99,24 +88,30 @@ export function subagentMark(
     if (subagent.episode?.flagReason === "tool_no_cpu" && subagent.inTool) {
       return {
         kind: "flagged",
-        text: `stuck? ${subagent.inTool.name} open ${sinceMinutes(subagent.inTool.since, now)}, no CPU`,
+        text: t("subagents.mark.stuckTool", {
+          tool: subagent.inTool.name,
+          for: sinceMinutes(subagent.inTool.since, now),
+        }),
       };
     }
-    return { kind: "flagged", text: `stuck? no output ${silentFor ?? ""}`.trim() };
+    return { kind: "flagged", text: t("subagents.mark.stuckSilent", { for: silentFor ?? "" }) };
   }
   if (subagent.state === "silent" || subagent.state === "status_asked") {
-    return { kind: "silent", text: `quiet ${silentFor ?? ""}`.trim() };
+    return { kind: "silent", text: t("subagents.mark.quiet", { for: silentFor ?? "" }) };
   }
   if (subagent.longRunning && subagent.inTool) {
-    return { kind: "long", text: `long-running ${sinceMinutes(subagent.inTool.since, now)}` };
+    return {
+      kind: "long",
+      text: t("subagents.mark.long", { for: sinceMinutes(subagent.inTool.since, now) }),
+    };
   }
   return null;
 }
 
-/** The activity of a running subagent: `running Bash 2m` (the AD-16 kind, the tool, since). */
+/** The activity of a running subagent: "running Bash 2 min" (the AD-16 kind, the tool, since). */
 export function subagentActivityText(subagent: SubagentSummary, now: number): string {
   const { activity } = subagent;
-  const kind = activity.kind.replace("_", " ");
+  const kind = openLabel("activity", activity.kind);
   return `${kind}${activity.tool ? ` ${activity.tool}` : ""} ${since(activity.since, now)}`;
 }
 
@@ -144,7 +139,7 @@ function AskControl({
     setResult(null);
     try {
       await onAsk(subagent);
-      setResult({ ok: true, text: "Asked: sent" });
+      setResult({ ok: true, text: t("subagents.askSent") });
     } catch (failure) {
       setResult({ ok: false, text: askFailureText(failure) });
     } finally {
@@ -157,8 +152,8 @@ function AskControl({
       {asked !== null && (
         <>
           {" "}
-          <span className="subagent-asked" title="The hub asked the session for status">
-            asked <time dateTime={asked}>{clockText(asked)}</time>
+          <span className="subagent-asked" title={t("subagents.askedTitle")}>
+            {t("subagents.asked")} <time dateTime={asked}>{formatTime(asked)}</time>
           </span>
         </>
       )}
@@ -166,7 +161,7 @@ function AskControl({
         <>
           {" "}
           <button type="button" className="row-action" disabled={busy} onClick={() => void press()}>
-            Ask for status
+            {t("subagents.askButton")}
           </button>
         </>
       )}
@@ -174,7 +169,7 @@ function AskControl({
         <>
           {" "}
           <span className="subagent-ask-reason small" data-reason={subagent.ask.reason ?? ""}>
-            can't ask: {askReasonText(subagent.ask.reason)}
+            {t("subagents.cannotAsk", { reason: askReasonText(subagent.ask.reason) })}
           </span>
         </>
       )}
@@ -197,12 +192,12 @@ function AskControl({
 export function markFailureText(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.code === "episode_not_flagged") {
-      return "Not marked: this episode was never flagged (episode_not_flagged).";
+      return t("errors.mark.notFlagged");
     }
-    return `Not marked: the core refused this (${error.code}).`;
+    return t("errors.mark.refused", { code: error.code });
   }
-  if (error instanceof NetworkError) return "Not marked: the core is not reachable.";
-  return "Not marked: something went wrong.";
+  if (error instanceof NetworkError) return t("errors.mark.network");
+  return t("errors.mark.generic");
 }
 
 /**
@@ -240,14 +235,14 @@ function NotStuckControl({
       {" "}
       {episode.falseAlarm ? (
         <span className="subagent-not-stuck small">
-          Marked not stuck ·{" "}
+          {t("subagents.markedNotStuck")}{" "}
           <button
             type="button"
             className="row-action"
             disabled={busy}
             onClick={() => void press(false)}
           >
-            Undo
+            {t("subagents.undo")}
           </button>
         </span>
       ) : (
@@ -257,7 +252,7 @@ function NotStuckControl({
           disabled={busy}
           onClick={() => void press(true)}
         >
-          Not stuck
+          {t("subagents.notStuck")}
         </button>
       )}
       {error && (
@@ -325,8 +320,8 @@ export function SubagentTree({
               data-agent-id={subagent.agentId}
               data-state={subagent.state}
             >
-              <span className="subagent-shape" title={shape.label}>
-                {shape.mark}
+              <span className="subagent-shape" title={t(shape.label)}>
+                {t(shape.mark)}
               </span>{" "}
               <a className="subagent-type" href={path} onClick={linkTo(path)}>
                 {subagent.agentType}
@@ -334,8 +329,10 @@ export function SubagentTree({
               <span className="subagent-state">
                 {finished && subagent.endedAt !== null ? (
                   <>
-                    finished{" "}
-                    <time dateTime={subagent.endedAt}>{since(subagent.endedAt, now)} ago</time>
+                    {t("subagents.finished")}{" "}
+                    <time dateTime={subagent.endedAt}>
+                      {t("subagents.finishedAgo", { since: since(subagent.endedAt, now) })}
+                    </time>
                   </>
                 ) : (
                   subagentActivityText(subagent, now)

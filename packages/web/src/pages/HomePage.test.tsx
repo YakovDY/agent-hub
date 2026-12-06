@@ -2,6 +2,7 @@
 import { DEFAULT_HEALTH, type Device, type Session } from "@agent-hub/contract";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { t } from "../i18n/uk.ts";
 import { HomePage, hasAsleep, removeAllAsleep } from "./HomePage.tsx";
 
 const T = "2026-12-01T10:00:00.000Z";
@@ -69,18 +70,18 @@ describe("sidebar inactive projects (FB-18)", () => {
     expect(before).not.toContain('data-project-id="prj_2"');
     expect(section).toContain('data-project-id="prj_2"');
     expect(section).toContain('data-project-id="prj_3"');
-    expect(section).toMatch(/Inactive projects \(2\)[^<]*2 waiting/);
+    expect(section).toContain(t("home.inactiveSummary", { n: 2, waiting: 2 }));
   });
 
   it("counts only active projects in Attention (n)", () => {
-    expect(render()).toContain("Attention (1)");
+    expect(render()).toContain(t("attention.heading", { n: 1 }));
   });
 
   it("offers Set inactive on active projects and Set active on inactive ones", () => {
     const [before, section] = render().split('<details class="inactive-projects">');
-    expect(before).toContain("Set inactive");
-    expect(before).not.toContain("Set active");
-    expect(section).toContain("Set active");
-    expect(section).not.toContain("Set inactive");
+    expect(before).toContain(t("home.setInactive"));
+    expect(before).not.toContain(t("home.setActive"));
+    expect(section).toContain(t("home.setActive"));
+    expect(section).not.toContain(t("home.setInactive"));
   });
 });

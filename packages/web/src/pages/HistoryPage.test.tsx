@@ -2,6 +2,7 @@ import type { SessionHistoryItem } from "@agent-hub/contract";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ApiError, NetworkError } from "../api/client.ts";
+import { t } from "../i18n/uk.ts";
 import { absoluteTime, HistoryList, historyFailureText, parseHistoryPath } from "./HistoryPage.tsx";
 
 const T = "2026-12-01T10:00:00.000Z";
@@ -46,24 +47,26 @@ describe("history view", () => {
     expect(html).toContain(">01234567<");
     expect(html).toContain(">pkg/a<");
     expect(html).toContain(">./<");
-    expect(html).toContain('class="state-chip state-ended">ended<');
+    expect(html).toContain(`class="state-chip state-ended">${t("state.ended")}<`);
     expect(html).toContain(" · main");
   });
 
   it("shows relative and absolute time together", () => {
     const html = render([item("s1")]);
-    expect(html).toContain(`<time dateTime="${T}">3h ago · ${absoluteTime(T)}</time>`);
+    expect(html).toContain(
+      `<time dateTime="${T}">${t("history.ago", { since: "3 год" })} · ${absoluteTime(T)}</time>`,
+    );
   });
 
   it("tags removed items", () => {
     expect(render([item("s1", { removed: true })])).toContain(
-      '<span class="tag removed">removed</span>',
+      `<span class="tag removed">${t("history.removed")}</span>`,
     );
-    expect(render([item("s1")])).not.toContain("removed</span>");
+    expect(render([item("s1")])).not.toContain(`${t("history.removed")}</span>`);
   });
 
   it("offers load more only while the core reports a next page", () => {
-    expect(render([item("s1")], true)).toContain(">Load more</button>");
+    expect(render([item("s1")], true)).toContain(`>${t("history.loadMore")}</button>`);
     expect(render([item("s1")], true, true)).toContain("disabled");
     expect(render([item("s1")], false)).not.toContain("<button");
   });
@@ -79,11 +82,11 @@ describe("history view", () => {
 
   it("explains 404 and 503 by code", () => {
     expect(historyFailureText(new ApiError(404, "project_not_found", "m"))).toContain(
-      "not registered",
+      "не зареєстровано",
     );
     expect(historyFailureText(new ApiError(503, "history_unavailable", "m"))).toContain(
       "(history_unavailable)",
     );
-    expect(historyFailureText(new NetworkError("x"))).toBe("The core is not reachable.");
+    expect(historyFailureText(new NetworkError("x"))).toBe(t("errors.networkDown"));
   });
 });

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import ReactMarkdown, { type Components, type UrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { t } from "../i18n/uk.ts";
 import { rehypeHighlightCode, remarkDropComments } from "./markdown-plugins.ts";
 
 /** URL schemes a link may keep (AD-48); everything else, relative URLs included, is dropped. */
@@ -23,7 +24,7 @@ const components: Components = {
   },
   /** Images are never fetched: their alt text and URL show as text. */
   img({ alt, src }) {
-    const label = alt ? `image: ${alt}` : "image";
+    const label = t("markdown.image", { alt: alt ?? "" });
     return (
       <span className="md-image" title={typeof src === "string" ? src : undefined}>
         [{label}]

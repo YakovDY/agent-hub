@@ -15,6 +15,7 @@ import { describe, expect, it } from "vitest";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { AttentionCard } from "../components/AttentionCard.tsx";
 import { SessionRow } from "../components/SessionRow.tsx";
+import { t } from "../i18n/uk.ts";
 import { parseConversationPath, sessionPath, subagentPath } from "../router.ts";
 import {
   ConversationItems,
@@ -113,10 +114,10 @@ describe("conversation panel", () => {
     const details = html.match(/<details[^>]*>/g) ?? [];
     expect(details).toHaveLength(5);
     expect(details.every((tag) => !/\sopen/.test(tag))).toBe(true);
-    expect(html).toContain("Thinking · 42 chars");
-    expect(html).toContain("Tool · Bash");
+    expect(html).toContain(`${t("conversation.thinking")} · 42 символи`);
+    expect(html).toContain(`${t("conversation.tool")} · Bash`);
     expect(html).toContain("{&quot;command&quot;:&quot;npm test&quot;}");
-    expect(html).toContain("Result · error");
+    expect(html).toContain(`${t("conversation.result")} · помилка`);
     expect(html).toContain("/p/a.ts");
   });
 
@@ -138,10 +139,10 @@ describe("conversation panel", () => {
       }),
       item("z:0", { kind: "assistant_text", text: "done" }),
     ]);
-    expect(html).toContain("Actions (4)");
+    expect(html).toContain(t("conversation.actions", { n: 4 }));
     expect(html.match(/data-kind="actions"/g)).toHaveLength(1);
-    expect(html).toContain("Tool · Bash");
-    expect(html).toContain("Result");
+    expect(html).toContain(`${t("conversation.tool")} · Bash`);
+    expect(html).toContain(t("conversation.result"));
     const order = [...html.matchAll(/data-kind="(\w+)"/g)].map((m) => m[1]);
     expect(order).toEqual([
       "user_text",
@@ -175,9 +176,9 @@ describe("conversation panel", () => {
     expect(html).not.toContain("secret reply");
     expect(html).not.toContain("task-notification");
     expect(html).not.toContain('data-item-id="h:');
-    expect(html).toContain("Actions (3)");
-    expect(html).toContain("Command · command-name");
-    expect(html).toContain("Compaction summary");
+    expect(html).toContain(t("conversation.actions", { n: 3 }));
+    expect(html).toContain(t("conversation.command", { tag: "command-name" }));
+    expect(html).toContain(t("conversation.compaction"));
     expect(html).toContain("[interrupted] stopped");
     const order = [...html.matchAll(/data-kind="(\w+)"/g)].map((m) => m[1]);
     expect(order.at(-1)).toBe("system_notice");
@@ -186,8 +187,10 @@ describe("conversation panel", () => {
   it("links subagents to their trace route; an unknown agent is plain text", () => {
     const html = render();
     expect(html).toContain(`href="${subagentPath(SESSION, "a02a5e30b924c258c")}"`);
-    expect(html).toContain("Subagent · Count files");
-    expect(html).toContain("Subagent · Later (trace not available yet)");
+    expect(html).toContain(t("conversation.subagentLabel", { label: "Count files" }));
+    expect(html).toContain(
+      `${t("conversation.subagentLabel", { label: "Later" })} ${t("conversation.traceNotYet")}`,
+    );
   });
 
   it("shows a link streamed while running as done or failed once its result is held", () => {
@@ -214,17 +217,21 @@ describe("conversation panel", () => {
       result("t-ok", false),
       result("t-bad", true),
     ]);
-    const chips = [...html.matchAll(/class="state-chip subagent-(\w+)">(\w+)</g)].map((m) => [
+    const chips = [...html.matchAll(/class="state-chip subagent-(\w+)">([^<]+)</g)].map((m) => [
       m[1],
       m[2],
     ]);
     expect(chips).toEqual([
-      ["done", "done"],
-      ["failed", "failed"],
-      ["running", "running"],
+      ["done", t("subagentLink.done")],
+      ["failed", t("subagentLink.failed")],
+      ["running", t("subagentLink.running")],
     ]);
-    expect(html).toContain("Subagent · Task t-ok (reload to open its trace)");
-    expect(html).toContain("Subagent · Task t-open (trace not available yet)");
+    expect(html).toContain(
+      `${t("conversation.subagentLabel", { label: "Task t-ok" })} ${t("conversation.traceReload")}`,
+    );
+    expect(html).toContain(
+      `${t("conversation.subagentLabel", { label: "Task t-open" })} ${t("conversation.traceNotYet")}`,
+    );
   });
 
   it("offers Reload in the session panel's status line", () => {
@@ -234,14 +241,16 @@ describe("conversation panel", () => {
         onReload={() => {}}
       />,
     );
-    expect(html).toContain("live · following");
-    expect(html).toContain('<button type="button" class="link-button">Reload</button>');
+    expect(html).toContain(`${t("conversation.live")}${t("conversation.following")}`);
+    expect(html).toContain(
+      `<button type="button" class="link-button">${t("conversation.reload")}</button>`,
+    );
   });
 
   it("shows notices and unrecognized items as text", () => {
     const html = render();
     expect(html).toContain("[interrupted] stopped");
-    expect(html).toContain("Unrecognized item (attachment)");
+    expect(html).toContain(t("conversation.unrecognized", { type: "attachment", sub: null }));
   });
 
   it("renders agent content inert: no script, no image, no javascript: link", () => {
@@ -253,8 +262,8 @@ describe("conversation panel", () => {
   });
 
   it("offers load earlier only while an older page exists", () => {
-    expect(render(ITEMS, true)).toContain(">Load earlier</button>");
-    expect(render(ITEMS, false)).not.toContain("Load earlier");
+    expect(render(ITEMS, true)).toContain(`>${t("conversation.loadEarlier")}</button>`);
+    expect(render(ITEMS, false)).not.toContain(t("conversation.loadEarlier"));
   });
 
   it("parses the session and subagent routes", () => {
@@ -278,7 +287,7 @@ describe("conversation panel", () => {
     expect(conversationFailureText(new ApiError(404, "session_not_found", "x"))).toContain(
       "(session_not_found)",
     );
-    expect(conversationFailureText(new NetworkError("x"))).toBe("The core is not reachable.");
+    expect(conversationFailureText(new NetworkError("x"))).toBe(t("errors.networkDown"));
   });
 
   it("opens a session from its sidebar row and from a history item", () => {
@@ -341,7 +350,9 @@ describe("conversation panel", () => {
         onLoadMore={() => {}}
       />,
     );
-    expect(list).toMatch(new RegExp(`href="${sessionPath(SESSION)}"[^>]*>Open</a>`));
+    expect(list).toMatch(
+      new RegExp(`href="${sessionPath(SESSION)}"[^>]*>${t("history.open")}</a>`),
+    );
   });
 });
 

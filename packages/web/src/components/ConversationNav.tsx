@@ -4,6 +4,8 @@ import {
   type ConversationOutlineEntry,
 } from "@agent-hub/contract";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { formatShortDateTime } from "../i18n/format.ts";
+import { t } from "../i18n/uk.ts";
 import { anchorPositions, neighbourAnchor, searchable } from "./conversation-scroll.ts";
 
 /** What a jump ended with (`LoadUntilResult` of the store, as far as the nav cares). */
@@ -24,12 +26,7 @@ const DEBOUNCE_MS = 300;
 
 function when(at: string | null): string {
   if (at === null) return "";
-  return new Date(at).toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatShortDateTime(at);
 }
 
 /** The entries of the "My messages" list or the search results, newest first. */
@@ -60,16 +57,14 @@ export function OutlineList({
               onClick={() => onPick(entry.itemId)}
             >
               <span className="outline-meta muted small">
-                {entry.kind === "user_text" ? "You" : "Claude"} {when(entry.at)}
+                {entry.kind === "user_text" ? t("nav.you") : t("nav.assistant")} {when(entry.at)}
               </span>
               <span className="outline-text">{entry.text}</span>
             </button>
           </li>
         ))}
       </ul>
-      {more && (
-        <p className="muted small">{moreText ?? "More matches exist; narrow the search."}</p>
-      )}
+      {more && <p className="muted small">{moreText ?? t("nav.moreMatches")}</p>}
     </>
   );
 }
@@ -91,7 +86,7 @@ export function ConversationNav({
   compact = false,
   leading,
   extra,
-  describeError = () => "The outline could not be read.",
+  describeError = () => t("nav.outlineError"),
 }: {
   loadOutline: (q?: string) => Promise<ConversationOutline>;
   onJump: (itemId: string) => Promise<JumpResult>;
@@ -177,7 +172,7 @@ export function ConversationNav({
   async function jump(itemId: string) {
     jumped.current = itemId;
     const result = await onJump(itemId);
-    if (result === "missing") setNotice("That message is no longer in the conversation.");
+    if (result === "missing") setNotice(t("nav.gone"));
   }
 
   async function pick(itemId: string) {
@@ -222,9 +217,7 @@ export function ConversationNav({
       jumped.current,
     );
     if (target === null) {
-      setNotice(
-        direction === "previous" ? "No earlier message of yours." : "No later message of yours.",
-      );
+      setNotice(direction === "previous" ? t("nav.noEarlier") : t("nav.noLater"));
       return;
     }
     await jump(target);
@@ -239,12 +232,12 @@ export function ConversationNav({
   }
 
   const search = (
-    <form className="conversation-search" aria-label="Search" onSubmit={submit}>
+    <form className="conversation-search" aria-label={t("nav.searchForm")} onSubmit={submit}>
       <input
         type="search"
         value={text}
-        placeholder="Search the conversation"
-        aria-label="Search the conversation"
+        placeholder={t("nav.searchPlaceholder")}
+        aria-label={t("nav.searchLabel")}
         maxLength={200}
         disabled={disabled}
         onChange={(event) => setText(event.target.value)}
@@ -258,12 +251,12 @@ export function ConversationNav({
       disabled={disabled}
       onClick={() => void togglePanel()}
     >
-      My messages
+      {t("nav.mine")}
     </button>
   );
   const results = panel !== null && view !== null && (
     <div className="outline-panel" aria-live="polite">
-      {view.status === "loading" && <p className="muted small">Loading…</p>}
+      {view.status === "loading" && <p className="muted small">{t("common.loading")}</p>}
       {view.status === "failed" && (
         <p className="error small" role="alert">
           {view.error}
@@ -273,11 +266,11 @@ export function ConversationNav({
         <OutlineList
           entries={view.entries}
           more={view.more}
-          emptyText={panel === "search" ? "Nothing found." : "No messages of yours yet."}
+          emptyText={panel === "search" ? t("nav.nothingFound") : t("nav.noneYet")}
           moreText={
             panel === "search"
               ? undefined
-              : `Only your latest ${CONVERSATION_OUTLINE_LIMITS.userEntries} messages are listed.`
+              : t("nav.onlyLatest", { n: CONVERSATION_OUTLINE_LIMITS.userEntries })
           }
           onPick={(itemId) => void pick(itemId)}
         />
@@ -293,17 +286,17 @@ export function ConversationNav({
           type="button"
           disabled={disabled}
           onClick={() => void step("previous")}
-          aria-label="Previous message of yours"
+          aria-label={t("nav.prevLabel")}
         >
-          ↑ Prev
+          {t("nav.prev")}
         </button>
         <button
           type="button"
           disabled={disabled}
           onClick={() => void step("next")}
-          aria-label="Next message of yours"
+          aria-label={t("nav.nextLabel")}
         >
-          ↓ Next
+          {t("nav.next")}
         </button>
         {compact ? (
           <button
@@ -314,7 +307,7 @@ export function ConversationNav({
               setOpened((now) => !now);
             }}
           >
-            Find
+            {t("nav.find")}
           </button>
         ) : (
           <>

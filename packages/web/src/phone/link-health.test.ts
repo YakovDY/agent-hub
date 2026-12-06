@@ -1,6 +1,8 @@
 /** Phone link health (AD-77): foreground/online ping, banner, wait for the link. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EventSocket } from "../api/events.ts";
+import { formatTimeSeconds } from "../i18n/format.ts";
+import { t } from "../i18n/uk.ts";
 import { FakeSocket, tick } from "../testing/fake-socket.ts";
 import { linkView, waitForLink, watchLink } from "./link-health.ts";
 
@@ -38,7 +40,7 @@ describe("linkView", () => {
     expect(linkView("live", "live", 1)).toEqual({ live: true, banner: null });
     expect(linkView("live", "resyncing", 1)).toEqual({
       live: false,
-      banner: "Catching up with the hub…",
+      banner: t("link.catchingUp"),
     });
     expect(linkView("stale", "live", 1).live).toBe(false);
   });
@@ -47,8 +49,8 @@ describe("linkView", () => {
     const at = Date.parse("2026-12-03T10:15:30");
     const view = linkView("stale", "live", at);
     expect(view.live).toBe(false);
-    expect(view.banner).toBe(`Hub unreachable — last update ${new Date(at).toLocaleTimeString()}`);
-    expect(linkView("connecting", "loading", null).banner).toBe("Connecting to the hub…");
+    expect(view.banner).toBe(t("link.unreachable", { time: formatTimeSeconds(at) }));
+    expect(linkView("connecting", "loading", null).banner).toBe(t("link.connecting"));
   });
 });
 
@@ -99,7 +101,7 @@ describe("silent link on a fake socket", () => {
     await new Promise((resolve) => setTimeout(resolve, 60));
     const view = linkView(socket.getStatus(), "live", socket.getLastFrameAt());
     expect(view.live).toBe(false);
-    expect(view.banner).toMatch(/^Hub unreachable — last update /);
+    expect(view.banner).toMatch(/^Хаб недоступний — останнє оновлення /);
 
     const doc = new Target();
     watchLink({ socket, doc, win: new Target() });

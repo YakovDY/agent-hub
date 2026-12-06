@@ -7,6 +7,7 @@ import { useRoster } from "../app-state.ts";
 import { session as authSession } from "../auth/session.ts";
 import { HealthBanner } from "../components/HealthBanner.tsx";
 import { orderSessions, SessionRow, useNow } from "../components/SessionRow.tsx";
+import { t } from "../i18n/uk.ts";
 import { attentionPath, launchPath, linkTo } from "../router.ts";
 import { splitByProject } from "../state/inactive.ts";
 import { projectFailureText } from "./ProjectsSettings.tsx";
@@ -25,7 +26,7 @@ export function AttentionLink({ count }: { count: number }) {
         onClick={linkTo(attentionPath())}
         className={count > 0 ? "attention-open" : undefined}
       >
-        Attention ({count})
+        {t("attention.heading", { n: count })}
       </a>
     </p>
   );
@@ -51,7 +52,7 @@ export async function removeAllAsleep(
   confirm: (message: string) => boolean,
   send: (projectId: string) => Promise<unknown>,
 ): Promise<boolean> {
-  const message = `Remove all asleep and ended sessions of ${projectName} from the sidebar, including older ones already only in History? Live sessions are not touched, and a removed session returns when it is resumed.`;
+  const message = t("home.removeAsleepConfirm", { project: projectName });
   if (!confirm(message)) return false;
   await send(projectId);
   return true;
@@ -75,13 +76,13 @@ function RemoveAsleepButton({
       (message) => window.confirm(message),
       (id) => authSession.authed((token) => removeAsleepSessions(token, id)),
     )
-      .catch(() => setError("Could not remove the asleep sessions. Try again."))
+      .catch(() => setError(t("home.removeAsleepFailed")))
       .finally(() => setBusy(false));
   };
   return (
     <>
       <button type="button" className="small" disabled={busy} onClick={onClick}>
-        Remove all asleep
+        {t("home.removeAsleep")}
       </button>
       {error !== null && (
         <span className="small" role="alert">
@@ -125,7 +126,7 @@ function ActiveSwitch({ project }: { project: Project }) {
   return (
     <>
       <button type="button" className="small" disabled={busy} onClick={onClick}>
-        {project.active !== false ? "Set inactive" : "Set active"}
+        {project.active !== false ? t("home.setInactive") : t("home.setActive")}
       </button>
       {error !== null && (
         <span className="small" role="alert">
@@ -162,20 +163,20 @@ function ProjectGroup({
           href={historyPath(project.projectId)}
           onClick={linkTo(historyPath(project.projectId))}
         >
-          History
+          {t("home.history")}
         </a>
         <a
           className="small"
           href={launchPath(project.projectId)}
           onClick={linkTo(launchPath(project.projectId))}
         >
-          Launch
+          {t("home.launch")}
         </a>
         {hasAsleep(own) && (
           <RemoveAsleepButton projectId={project.projectId} projectName={project.name} />
         )}
         <ActiveSwitch project={project} />
-        <span className="count" title={`${own.length} sessions`}>
+        <span className="count" title={t("roster.sessionCount", { n: own.length })}>
           {own.length}
         </span>
       </div>
@@ -235,21 +236,24 @@ export function HomePage({
       <HealthBanner health={health} sessions={sessions} coreStartedAt={coreStartedAt} now={now} />
       <AttentionLink count={waiting.active.length} />
       <p className="muted small">
-        Signed in as <strong>{device.name}</strong> ·{" "}
+        {t("home.signedInBefore")}
+        <strong>{device.name}</strong> ·{" "}
         <a href="/settings" onClick={linkTo("/settings")}>
-          Settings
+          {t("home.settings")}
         </a>{" "}
         ·{" "}
         <a href="/metrics" onClick={linkTo("/metrics")}>
-          Metrics
+          {t("home.metrics")}
         </a>
       </p>
-      {phase === "loading" && projects.length === 0 && <p className="muted">Loading…</p>}
+      {phase === "loading" && projects.length === 0 && (
+        <p className="muted">{t("common.loading")}</p>
+      )}
       {phase !== "loading" && projects.length === 0 && (
         <p className="muted">
-          No projects yet.{" "}
+          {t("home.noProjects")}{" "}
           <a href="/settings" onClick={linkTo("/settings")}>
-            Register one in Settings
+            {t("home.registerOne")}
           </a>
           .
         </p>
@@ -258,7 +262,10 @@ export function HomePage({
       {inactiveProjects.length > 0 && (
         <details className="inactive-projects">
           <summary>
-            Inactive projects ({inactiveProjects.length}) · {waiting.inactive.length} waiting
+            {t("home.inactiveSummary", {
+              n: inactiveProjects.length,
+              waiting: waiting.inactive.length,
+            })}
           </summary>
           <ul className="groups">{inactiveProjects.map(group)}</ul>
         </details>

@@ -4,13 +4,14 @@ import { ApiError, NetworkError } from "../api/client.ts";
 import { type LaunchRequest, launchSession } from "../api/sessions.ts";
 import { useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
+import { type PlainKey, t } from "../i18n/uk.ts";
 import { linkTo, navigate, sessionPath } from "../router.ts";
 
-const LAUNCH_CODE_TEXT: Record<string, string> = {
-  project_not_found: "The hub no longer knows this project",
-  host_limit_reached: "Too many hub agents run already; stop one first",
-  launch_failed: "The agent could not be started",
-  bad_request: "The core refused this request",
+const LAUNCH_CODE_TEXT: Record<string, PlainKey> = {
+  project_not_found: "errors.launch.project_not_found",
+  host_limit_reached: "errors.launch.host_limit_reached",
+  launch_failed: "errors.launch.launch_failed",
+  bad_request: "errors.launch.bad_request",
 };
 
 /** What a failed launch means to the user; the core's code (and stage) is always shown. */
@@ -18,19 +19,22 @@ export function launchFailureText(error: unknown): string {
   if (error instanceof ApiError) {
     const stage = error.details?.stage;
     const code = typeof stage === "string" ? `${error.code}: ${stage}` : error.code;
-    return `${LAUNCH_CODE_TEXT[error.code] ?? "The core refused this"} (${code}).`;
+    const key = Object.hasOwn(LAUNCH_CODE_TEXT, error.code)
+      ? LAUNCH_CODE_TEXT[error.code]
+      : undefined;
+    return t("errors.withCode", { text: t(key ?? "errors.coreRefused"), code });
   }
-  if (error instanceof NetworkError) return "The core is not reachable.";
-  return "Something went wrong.";
+  if (error instanceof NetworkError) return t("errors.networkDown");
+  return t("errors.generic");
 }
 
 /** Permission modes offered at launch; bypass is never offered here. */
 export const LAUNCH_MODES: ReadonlyArray<{ value: PermissionMode | ""; label: string }> = [
-  { value: "", label: "From your settings" },
-  { value: "default", label: "Ask before tools (default)" },
-  { value: "acceptEdits", label: "Accept edits" },
-  { value: "plan", label: "Plan only" },
-  { value: "auto", label: "Auto" },
+  { value: "", label: t("launch.mode.settings") },
+  { value: "default", label: t("launch.mode.default") },
+  { value: "acceptEdits", label: t("launch.mode.acceptEdits") },
+  { value: "plan", label: t("launch.mode.plan") },
+  { value: "auto", label: t("launch.mode.auto") },
 ];
 
 export interface LaunchFormValues {
@@ -77,10 +81,10 @@ export function LaunchForm({
     <form
       className="form launch"
       onSubmit={submit}
-      aria-label={`Launch an agent in ${projectName}`}
+      aria-label={t("launch.formLabel", { project: projectName })}
     >
       <label>
-        First message
+        {t("launch.prompt")}
         <textarea
           required
           rows={6}
@@ -89,7 +93,7 @@ export function LaunchForm({
         />
       </label>
       <label>
-        Title (optional)
+        {t("launch.title")}
         <input
           maxLength={200}
           value={values.title}
@@ -97,7 +101,7 @@ export function LaunchForm({
         />
       </label>
       <label>
-        Permission mode
+        {t("launch.mode")}
         <select
           value={values.permissionMode}
           onChange={(e) => set({ permissionMode: e.target.value as PermissionMode | "" })}
@@ -110,16 +114,16 @@ export function LaunchForm({
         </select>
       </label>
       <label>
-        Model (optional)
+        {t("launch.model")}
         <input
           maxLength={100}
-          placeholder="From your settings"
+          placeholder={t("launch.modelPlaceholder")}
           value={values.model}
           onChange={(e) => set({ model: e.target.value })}
         />
       </label>
       <button type="submit" disabled={busy || values.prompt.trim().length === 0}>
-        {busy ? "Starting…" : "Launch"}
+        {busy ? t("launch.starting") : t("launch.submit")}
       </button>
       {error && (
         <p className="error" role="alert">
@@ -156,14 +160,14 @@ export function LaunchPage({ projectId }: { projectId: string }) {
     <section>
       <p className="muted small">
         <a href="/" onClick={linkTo("/")}>
-          ← Back
+          {t("common.back")}
         </a>
       </p>
-      <h2>Launch an agent{project ? ` in ${project.name}` : ""}</h2>
+      <h2>{project ? t("launch.headingIn", { project: project.name }) : t("launch.heading")}</h2>
       {project ? (
         <>
           <p className="muted small" title={project.rootPath}>
-            Runs at {project.rootPath} with the project's own settings.
+            {t("launch.runsAt", { path: project.rootPath })}
           </p>
           <LaunchForm
             projectName={project.name}
@@ -173,7 +177,9 @@ export function LaunchPage({ projectId }: { projectId: string }) {
           />
         </>
       ) : (
-        <p className="muted">{phase === "loading" ? "Loading…" : "Unknown project."}</p>
+        <p className="muted">
+          {phase === "loading" ? t("common.loading") : t("launch.unknownProject")}
+        </p>
       )}
     </section>
   );

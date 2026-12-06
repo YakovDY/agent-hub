@@ -6,6 +6,7 @@ import type {
   ReadyFrame,
   ResyncFrame,
 } from "@agent-hub/contract";
+import { t } from "../i18n/uk.ts";
 
 /** What the store needs from the event socket (`EventSocket` implements it). */
 export interface ConversationSocket {
@@ -244,7 +245,7 @@ export class ConversationStore {
   }
 
   private describe(error: unknown): string {
-    return this.deps.describeError?.(error) ?? "The conversation could not be read.";
+    return this.deps.describeError?.(error) ?? t("conversation.readFailed");
   }
 
   private loadNewest(first: boolean): Promise<void> {

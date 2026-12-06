@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { t } from "../i18n/uk.ts";
 import {
   classifyChange,
   type ItemsSignature,
@@ -158,7 +159,7 @@ export const ConversationScroll = forwardRef<
       </div>
       {unseen && (
         <button type="button" className="new-messages" onClick={toEnd}>
-          New messages ↓
+          {t("nav.newMessages")}
         </button>
       )}
     </div>

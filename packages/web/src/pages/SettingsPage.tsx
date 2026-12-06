@@ -15,6 +15,8 @@ import { fetchMeta } from "../api/meta.ts";
 import { events } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { AlertsSwitch } from "../components/AlertsSwitch.tsx";
+import { formatDateTime, formatTimeSeconds } from "../i18n/format.ts";
+import { type PlainKey, t } from "../i18n/uk.ts";
 import {
   browserNotificationApi,
   type DesktopNotificationsView,
@@ -26,26 +28,31 @@ import { linkTo } from "../router.ts";
 import { ProjectsSettings } from "./ProjectsSettings.tsx";
 
 function failureText(error: unknown): string {
-  if (error instanceof ApiError) return `The core refused this (${error.code}).`;
-  if (error instanceof NetworkError) return "The core is not reachable.";
-  return "Something went wrong.";
+  if (error instanceof ApiError) {
+    return t("errors.withCode", { text: t("errors.coreRefused"), code: error.code });
+  }
+  if (error instanceof NetworkError) return t("errors.networkDown");
+  return t("errors.generic");
 }
 
-function formatTime(iso: string | null): string {
-  return iso === null ? "never" : new Date(iso).toLocaleString();
+function formatWhen(iso: string | null): string {
+  return iso === null ? t("common.never") : formatDateTime(iso);
 }
 
-const KIND_LABEL: Record<DeviceKind, string> = {
-  desk: "desk",
-  remote: "remote",
-  phone: "phone",
-};
+const KIND_LABEL = {
+  desk: "settings.kind.desk",
+  remote: "settings.kind.remote",
+  phone: "settings.kind.phone",
+} as const satisfies Record<DeviceKind, PlainKey>;
 
-/** The kind chip text of a device; devices from an older core (no `kind`) count as `desk`. */
+/** The kind of a device; devices from an older core (no `kind`) count as `desk`. */
+export function deviceKind(device: Device): DeviceKind {
+  return device.kind ?? deviceKindOf(device.origin ?? "local", device.formFactor ?? "desktop");
+}
+
+/** The kind chip text of a device. */
 export function deviceKindLabel(device: Device): string {
-  const kind =
-    device.kind ?? deviceKindOf(device.origin ?? "local", device.formFactor ?? "desktop");
-  return KIND_LABEL[kind];
+  return t(KIND_LABEL[deviceKind(device)]);
 }
 
 /** The paired devices, current marked, with their kind. */
@@ -62,16 +69,19 @@ export function DevicesList({
         <li key={device.deviceId} data-current={device.current}>
           <div>
             <strong>{device.name}</strong>
-            <span className="chip" data-kind={deviceKindLabel(device)}>
+            <span className="chip" data-kind={deviceKind(device)}>
               {deviceKindLabel(device)}
             </span>
-            {device.current && <span className="chip">this device</span>}
+            {device.current && <span className="chip">{t("settings.thisDevice")}</span>}
             <div className="muted small">
-              Paired {formatTime(device.createdAt)} · last seen {formatTime(device.lastSeenAt)}
+              {t("settings.pairedLastSeen", {
+                paired: formatWhen(device.createdAt),
+                seen: formatWhen(device.lastSeenAt),
+              })}
             </div>
           </div>
           <button type="button" onClick={() => onRevoke(device)}>
-            Revoke
+            {t("settings.revoke")}
           </button>
         </li>
       ))}
@@ -101,11 +111,11 @@ export function PairButtons({
         onClick={() => onPair({ target: "local", formFactor: "desktop" })}
         disabled={disabled}
       >
-        Pair a device
+        {t("settings.pairDevice")}
       </button>
       {remoteOrigin !== null && (
         <button type="button" onClick={() => onPair({ target: "remote" })} disabled={disabled}>
-          Pair another device
+          {t("settings.pairAnother")}
         </button>
       )}
     </div>
@@ -147,22 +157,22 @@ function PairDialog({
   }, [target, formFactor]);
 
   return (
-    <div className="dialog" role="dialog" aria-label="Pair a device">
-      <h3>Pair a device</h3>
+    <div className="dialog" role="dialog" aria-label={t("settings.pairDevice")}>
+      <h3>{t("settings.pairDevice")}</h3>
       {error && <p className="error">{error}</p>}
-      {!code && !error && <p className="muted">Creating a code…</p>}
+      {!code && !error && <p className="muted">{t("settings.pairCreating")}</p>}
       {code && (
         <>
           <p>
-            Code <strong className="code">{code.code}</strong>, valid until{" "}
-            {new Date(code.expiresAt).toLocaleTimeString()}.
+            {t("settings.pairCode")} <strong className="code">{code.code}</strong>
+            {t("settings.pairValidUntil", { time: formatTimeSeconds(code.expiresAt) })}
           </p>
           <p className="url">{code.url}</p>
-          {qr && <img className="qr" src={qr} alt={`QR code for ${code.url}`} />}
+          {qr && <img className="qr" src={qr} alt={t("settings.qrAlt", { url: code.url })} />}
         </>
       )}
       <button type="button" onClick={onClose}>
-        Close
+        {t("settings.close")}
       </button>
     </div>
   );
@@ -183,7 +193,7 @@ export function DesktopNotificationsToggle({ deps }: { deps: NotifySettingsDeps 
 
   return (
     <>
-      <h2>Desktop notifications</h2>
+      <h2>{t("settings.desktopNotifications")}</h2>
       <label className="notify-toggle">
         <input
           type="checkbox"
@@ -191,7 +201,7 @@ export function DesktopNotificationsToggle({ deps }: { deps: NotifySettingsDeps 
           disabled={!view.supported || busy}
           onChange={(event) => toggle(event.currentTarget.checked)}
         />
-        Desktop notifications on this device when an agent needs you
+        {t("settings.desktopNotificationsToggle")}
       </label>
       {view.note && <p className="muted small">{view.note}</p>}
     </>
@@ -235,8 +245,8 @@ export function SettingsPage() {
   }, [reload]);
 
   async function revoke(device: Device) {
-    const self = device.current ? " This browser will need to pair again." : "";
-    if (!window.confirm(`Revoke "${device.name}"?${self}`)) return;
+    if (!window.confirm(t("settings.revokeConfirm", { name: device.name, self: device.current })))
+      return;
     try {
       await session.authed((token) => revokeDevice(token, device.deviceId));
       if (device.current) {
@@ -253,13 +263,13 @@ export function SettingsPage() {
     <section>
       <p>
         <a href="/" onClick={linkTo("/")}>
-          ← Back
+          {t("common.back")}
         </a>
       </p>
       <ProjectsSettings />
-      <h2>Devices</h2>
+      <h2>{t("settings.devices")}</h2>
       {error && <p className="error">{error}</p>}
-      {devices === null && !error && <p className="muted">Loading…</p>}
+      {devices === null && !error && <p className="muted">{t("common.loading")}</p>}
       {devices && <DevicesList devices={devices} onRevoke={revoke} />}
       <PairButtons
         remoteOrigin={meta?.remoteOrigin ?? null}
@@ -275,9 +285,11 @@ export function SettingsPage() {
       )}
       <DesktopNotificationsToggle deps={{ session, notification: browserNotificationApi() }} />
       <AlertsSwitch level={2} />
-      <h2>Core</h2>
+      <h2>{t("settings.core")}</h2>
       <p className="muted">
-        {meta ? `core ${meta.coreVersion} · API v${meta.apiVersion}` : "Core version unavailable."}
+        {meta
+          ? t("settings.coreVersion", { core: meta.coreVersion, api: meta.apiVersion })
+          : t("settings.coreUnavailable")}
       </p>
     </section>
   );

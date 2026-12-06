@@ -1,4 +1,5 @@
 import type { Health, Session } from "@agent-hub/contract";
+import { t } from "../i18n/uk.ts";
 
 /** No hook for this long while sessions are live means the hooks are probably not installed. */
 export const NO_HOOK_MS = 10 * 60_000;
@@ -41,18 +42,21 @@ export function HealthBanner({ health, sessions, coreStartedAt, now }: HealthBan
     <>
       {pollFailing && (
         <div className="banner health" role="alert" data-banner="agents-poll-failing">
-          <strong>Session polling is failing</strong>{" "}
+          <strong>{t("banner.pollFailing.title")}</strong>{" "}
           <span className="muted">
-            The core cannot read <code>claude agents --json</code>; states may be out of date.
+            {t("banner.pollFailing.before")}
+            <code>claude agents --json</code>
+            {t("banner.pollFailing.after")}
           </span>
         </div>
       )}
       {silent && (
         <div className="banner health" role="alert" data-banner="no-hooks">
-          <strong>No hooks for 10 minutes</strong>{" "}
+          <strong>{t("banner.noHooks.title")}</strong>{" "}
           <span className="muted">
-            Sessions are live but the core has heard no hook; states come from polling only and may
-            lag. Check that <code>agent-hub install</code> set up the hooks.
+            {t("banner.noHooks.before")}
+            <code>agent-hub install</code>
+            {t("banner.noHooks.after")}
           </span>
         </div>
       )}

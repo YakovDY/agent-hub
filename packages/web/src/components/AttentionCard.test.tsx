@@ -7,6 +7,7 @@ import type { AttentionDetail, AttentionSummary, Project, Session } from "@agent
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ApiError, NetworkError } from "../api/client.ts";
+import { t } from "../i18n/uk.ts";
 import { AttentionList } from "../pages/AttentionPage.tsx";
 import { AttentionLink } from "../pages/HomePage.tsx";
 import { attentionPath, parseAttentionPath } from "../router.ts";
@@ -161,16 +162,18 @@ describe("attention list (criterion 7)", () => {
     expect(html.indexOf("Fix the build")).toBeLessThan(html.indexOf("Docs"));
     expect(html).toContain("--project-color:#E5484D");
     expect(html).toContain("--project-color:#46A758");
-    expect(html).toContain("Permission · Bash · waiting since");
-    expect(html).toContain("Permission · Write · waiting since");
-    expect(html).toContain(">3m</time>");
+    const permission = t("attention.kind.permission");
+    const waiting = t("attention.waiting");
+    expect(html).toContain(`${permission} · Bash · ${waiting}`);
+    expect(html).toContain(`${permission} · Write · ${waiting}`);
+    expect(html).toContain(">3 хв</time>");
     expect(html).toContain('href="/attention/att_01J9Z3K5V7X8Y9Z0A1B2C3D4E1"');
   });
 
   it("says so when nothing waits", () => {
     expect(
       renderToStaticMarkup(<AttentionList attention={[]} projects={[]} sessions={[]} now={NOW} />),
-    ).toContain("No agent is waiting for you.");
+    ).toContain(t("attention.empty"));
   });
 });
 
@@ -188,21 +191,31 @@ describe("request card (criteria 7, 9)", () => {
 
   it("offers Allow, one button per session suggestion, and Deny with an optional message", () => {
     const html = card();
-    expect(buttons(html)).toEqual(["Allow", "Allow all edits for this session", "Deny"]);
-    expect(html).toContain('placeholder="Message to the agent (optional)"');
+    expect(buttons(html)).toEqual([
+      t("attention.allow"),
+      "Allow all edits for this session",
+      t("attention.deny"),
+    ]);
+    expect(html).toContain(`placeholder="${t("attention.denyPlaceholder")}"`);
     // No suggestion offered: no suggestion button.
-    expect(buttons(card({ detail: { ...DETAIL, suggestions: [] } }))).toEqual(["Allow", "Deny"]);
+    expect(buttons(card({ detail: { ...DETAIL, suggestions: [] } }))).toEqual([
+      t("attention.allow"),
+      t("attention.deny"),
+    ]);
   });
 
   it("offers no session suggestions on the plugin route (story 3.4)", () => {
-    expect(buttons(card({ summary: summary({ channel: "route" }) }))).toEqual(["Allow", "Deny"]);
+    expect(buttons(card({ summary: summary({ channel: "route" }) }))).toEqual([
+      t("attention.allow"),
+      t("attention.deny"),
+    ]);
   });
 
   it("names the subagent that asked", () => {
     expect(card({ summary: summary({ agentId: "agent_sub_1" }) })).toContain(
-      "subagent agent_sub_1",
+      t("attention.subagent", { id: "agent_sub_1" }),
     );
-    expect(card()).not.toContain("subagent");
+    expect(card()).not.toContain("субагент");
   });
 
   it("fades with who answered when it resolves while shown", () => {
@@ -216,13 +229,15 @@ describe("request card (criteria 7, 9)", () => {
       }),
     });
     expect(answered).toContain('class="attention-card resolved"');
-    expect(answered).toContain("Answered in the hub on Phone");
+    expect(answered).toContain(t("attention.resolved.answeredInHub", { device: "Phone" }));
     expect(buttons(answered)).toEqual([]);
     expect(answered).not.toContain("&lt;script&gt;");
     expect(card({ resolved: summary({ state: "gone", resolvedBy: "interrupt" }) })).toContain(
-      "No longer waiting",
+      t("attention.resolved.gone"),
     );
-    expect(resolvedText(summary({ state: "answered_elsewhere" }))).toBe("Answered elsewhere");
+    expect(resolvedText(summary({ state: "answered_elsewhere" }))).toBe(
+      t("attention.resolved.answeredElsewhere"),
+    );
   });
 
   it("disables the buttons while an answer is in flight and shows the error per code", () => {
@@ -231,23 +246,25 @@ describe("request card (criteria 7, 9)", () => {
       error: attentionFailureText(new ApiError(409, "already_resolved", "x")),
     });
     expect(html.match(/<button[^>]*disabled=""/g)).toHaveLength(3);
-    expect(html).toContain("This request was already answered or closed (already_resolved).");
+    expect(html).toContain("На цей запит уже відповіли або його закрили (already_resolved).");
     expect(attentionFailureText(new ApiError(502, "channel_failed", "x"))).toBe(
-      "The agent's host did not take the answer; try again (channel_failed).",
+      "Хост агента не прийняв відповідь; спробуйте ще раз (channel_failed).",
     );
     expect(attentionFailureText(new ApiError(400, "bad_request", "x"))).toContain("(bad_request)");
-    expect(attentionFailureText(new NetworkError("x"))).toBe("The core is not reachable.");
+    expect(attentionFailureText(new NetworkError("x"))).toBe(t("errors.networkDown"));
   });
 });
 
 describe("sidebar attention (criterion 1)", () => {
   it("shows Attention (n) and the row mark while requests wait", () => {
-    expect(renderToStaticMarkup(<AttentionLink count={2} />)).toContain("Attention (2)");
+    expect(renderToStaticMarkup(<AttentionLink count={2} />)).toContain(
+      t("attention.heading", { n: 2 }),
+    );
     const marked = renderToStaticMarkup(
       <SessionRow session={session("s1", "prj_1", "Fix")} color="#E5484D" now={NOW} />,
     );
     expect(marked).toContain('class="attention-mark"');
-    expect(marked).toContain("1 waiting for your answer");
+    expect(marked).toContain(t("session.waitingForAnswer", { n: 1 }));
     const clear = renderToStaticMarkup(
       <SessionRow
         session={{ ...session("s1", "prj_1", "Fix"), attentionCount: 0 }}
@@ -314,11 +331,16 @@ describe("question card (E03 story 3)", () => {
     expect(html).toContain("warm &lt;script&gt;1&lt;/script&gt;");
     expect(html).toContain('type="radio"');
     expect(html).toContain('type="checkbox"');
-    expect(html).toContain("Other:");
-    expect(buttons(html)).toEqual(["Submit", "Decline"]);
-    expect(html).toMatch(/<button type="submit" disabled="">Submit/);
-    expect(html).not.toContain("Allow");
-    expect(html).not.toContain("Deny");
+    expect(html).toContain(t("attention.question.other"));
+    expect(buttons(html)).toEqual([
+      t("attention.question.submit"),
+      t("attention.question.decline"),
+    ]);
+    expect(html).toMatch(
+      new RegExp(`<button type="submit" disabled="">${t("attention.question.submit")}`),
+    );
+    expect(html).not.toContain(t("attention.allow"));
+    expect(html).not.toContain(t("attention.deny"));
   });
 
   it("disables the controls and says where to answer when the hub cannot", () => {
@@ -332,8 +354,14 @@ describe("question card (E03 story 3)", () => {
       }),
       detail: { ...QUESTION_DETAIL, questions: [] },
     });
-    expect(html).toContain("answer it in PhpStorm");
-    expect(html).toMatch(/<button type="submit" disabled="">Submit/);
-    expect(html).toMatch(/<button type="button" disabled="">Decline/);
+    expect(html).toContain(
+      t("attention.question.cannotAnswer", { where: t("attention.answerAt.phpstorm") }),
+    );
+    expect(html).toMatch(
+      new RegExp(`<button type="submit" disabled="">${t("attention.question.submit")}`),
+    );
+    expect(html).toMatch(
+      new RegExp(`<button type="button" disabled="">${t("attention.question.decline")}`),
+    );
   });
 });

@@ -2,15 +2,16 @@ import type { FormFactor } from "@agent-hub/contract";
 import { type FormEvent, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { session } from "../auth/session.ts";
+import { type PlainKey, t } from "../i18n/uk.ts";
 import { navigate } from "../router.ts";
 
-const ERROR_TEXT: Record<string, string> = {
-  pairing_code_invalid: "This code is not valid. Run `agent-hub pair` for a new one.",
-  pairing_code_expired: "This code has expired. Run `agent-hub pair` for a new one.",
-  pairing_locked: "Too many wrong tries. Run `agent-hub pair` for a new code.",
-  rate_limited: "Too many attempts. Wait a minute and try again.",
-  key_invalid: "The core refused this browser's key. Reload the page and try again.",
-  bad_request: "Check the code and the device name (1 to 64 characters).",
+const ERROR_TEXT: Record<string, PlainKey> = {
+  pairing_code_invalid: "errors.pair.pairing_code_invalid",
+  pairing_code_expired: "errors.pair.pairing_code_expired",
+  pairing_locked: "errors.pair.pairing_locked",
+  rate_limited: "errors.pair.rate_limited",
+  key_invalid: "errors.pair.key_invalid",
+  bad_request: "errors.pair.bad_request",
 };
 
 function codeFromHash(): string {
@@ -19,9 +20,13 @@ function codeFromHash(): string {
 }
 
 function errorText(error: unknown): string {
-  if (error instanceof ApiError) return ERROR_TEXT[error.code] ?? `Pairing failed (${error.code}).`;
-  if (error instanceof NetworkError) return "The core is not reachable.";
-  return "Pairing failed.";
+  if (error instanceof ApiError) {
+    return Object.hasOwn(ERROR_TEXT, error.code)
+      ? t(ERROR_TEXT[error.code] as PlainKey)
+      : t("errors.pair.failed", { code: error.code });
+  }
+  if (error instanceof NetworkError) return t("errors.networkDown");
+  return t("errors.pair.generic");
 }
 
 /** What the form sends: `formFactor` only when the page is not the desktop one. */
@@ -69,13 +74,15 @@ export function PairPage({
 
   return (
     <section>
-      <h2>Pair this browser</h2>
+      <h2>{t("pair.heading")}</h2>
       <p className="muted">
-        Run <code>agent-hub pair</code> in the Mac terminal and open its link, or type its code.
+        {t("pair.hintBefore")}
+        <code>agent-hub pair</code>
+        {t("pair.hintAfter")}
       </p>
       <form className="form" onSubmit={onSubmit}>
         <label>
-          Pairing code
+          {t("pair.code")}
           <input
             value={code}
             onChange={(e) => setCode(e.target.value)}
@@ -86,11 +93,11 @@ export function PairPage({
           />
         </label>
         <label>
-          Device name
+          {t("pair.deviceName")}
           <input value={name} onChange={(e) => setName(e.target.value)} maxLength={64} required />
         </label>
         <button type="submit" disabled={busy || code.trim() === "" || name.trim() === ""}>
-          {busy ? "Pairing…" : "Pair"}
+          {busy ? t("pair.pairing") : t("pair.submit")}
         </button>
         {error && (
           <p className="error" role="alert">
@@ -102,7 +109,7 @@ export function PairPage({
   );
 }
 
-/** Default name for a desktop browser: its platform ("Windows browser", "Mac browser"), else "Browser". */
+/** Default name for a desktop browser: its platform (Mac, Windows, Linux), else a plain "browser". */
 export function desktopDeviceName(
   nav:
     | { userAgentData?: { platform?: string }; platform?: string }
@@ -111,8 +118,8 @@ export function desktopDeviceName(
     : (navigator as Navigator & { userAgentData?: { platform?: string } }),
 ): string {
   const raw = (nav?.userAgentData?.platform || nav?.platform || "").toLowerCase();
-  if (raw.startsWith("mac")) return "Mac browser";
-  if (raw.startsWith("win")) return "Windows browser";
-  if (raw.includes("linux")) return "Linux browser";
-  return "Browser";
+  if (raw.startsWith("mac")) return t("pair.device.mac");
+  if (raw.startsWith("win")) return t("pair.device.windows");
+  if (raw.includes("linux")) return t("pair.device.linux");
+  return t("pair.device.other");
 }

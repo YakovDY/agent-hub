@@ -2,6 +2,7 @@ import type { Session } from "@agent-hub/contract";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ApiError, NetworkError } from "../api/client.ts";
+import { t } from "../i18n/uk.ts";
 import { HealthBanner, type HealthBannerProps, hooksSilent } from "./HealthBanner.tsx";
 import {
   canRemove,
@@ -122,18 +123,18 @@ describe("SessionRow", () => {
     );
     expect(html).toContain("--project-color:#123456");
     expect(html).toContain('data-state="waiting"');
-    expect(html).toContain("waiting · permission prompt");
-    expect(html).toContain("calling user · Bash · ");
-    expect(html).toContain(">1m</time>");
-    expect(html).toContain('aria-label="background"');
+    expect(html).toContain(`${t("state.waiting")} · ${t("waitingFor.permission_prompt")}`);
+    expect(html).toContain(`${t("activity.calling_user")} · Bash · `);
+    expect(html).toContain(">1 хв</time>");
+    expect(html).toContain(`aria-label="${t("session.origin.background")}"`);
   });
 
   it("formats since relative to now", () => {
-    expect(relativeSince(T, NOW + 15_000)).toBe("15s");
-    expect(relativeSince(T, NOW + 5 * 60_000)).toBe("5m");
-    expect(relativeSince(T, NOW + 3 * 3_600_000)).toBe("3h");
-    expect(relativeSince(T, NOW + 2 * 86_400_000)).toBe("2d");
-    expect(relativeSince(T, NOW - 5000)).toBe("0s");
+    expect(relativeSince(T, NOW + 15_000)).toBe("15 с");
+    expect(relativeSince(T, NOW + 5 * 60_000)).toBe("5 хв");
+    expect(relativeSince(T, NOW + 3 * 3_600_000)).toBe("3 год");
+    expect(relativeSince(T, NOW + 2 * 86_400_000)).toBe("2 д");
+    expect(relativeSince(T, NOW - 5000)).toBe("0 с");
   });
 
   it("orders waiting, working, idle, asleep, ended, then newest activity first", () => {
@@ -171,7 +172,7 @@ describe("SessionRow remove action", () => {
 
   it("is offered on idle, asleep and ended rows only", () => {
     for (const state of ["idle", "asleep", "ended"] as const) {
-      expect(render(state), state).toContain(">Remove</button>");
+      expect(render(state), state).toContain(`>${t("session.remove")}</button>`);
       expect(canRemove(state)).toBe(true);
     }
     for (const state of ["working", "waiting"] as const) {
@@ -183,7 +184,9 @@ describe("SessionRow remove action", () => {
   it("is absent without a handler; its label escapes the title", () => {
     expect(render("idle", false)).not.toContain("<button");
     const html = render("idle");
-    expect(html).toContain('aria-label="Remove &lt;b&gt;x&lt;/b&gt; from the sidebar"');
+    expect(html).toContain(
+      `aria-label="${t("session.removeLabel", { name: "&lt;b&gt;x&lt;/b&gt;" })}"`,
+    );
     expect(html).not.toContain("<b>x</b>");
   });
 
@@ -192,12 +195,12 @@ describe("SessionRow remove action", () => {
       "(session_active)",
     );
     expect(removeFailureText(new ApiError(404, "session_not_found", "m"))).toContain(
-      "no longer knows",
+      t("errors.remove.session_not_found"),
     );
     expect(removeFailureText(new ApiError(400, "weird", "m"))).toBe(
-      "The core refused this (weird).",
+      "Ядро відхилило запит (weird).",
     );
-    expect(removeFailureText(new NetworkError("x"))).toBe("The core is not reachable.");
+    expect(removeFailureText(new NetworkError("x"))).toBe(t("errors.networkDown"));
   });
 });
 

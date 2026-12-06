@@ -9,6 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { SessionWarning, warningText } from "../components/SessionWarning.tsx";
+import { t } from "../i18n/uk.ts";
 import {
   CONTINUE_ONLY,
   composerAction,
@@ -89,13 +90,17 @@ describe("history Continue", () => {
         onContinue={noop}
       />,
     );
-    expect(html.match(/<summary[^>]*>Continue<\/summary>/g)).toHaveLength(2);
-    expect(html).toContain('aria-label="Continue Old work"');
-    expect(html).toContain('aria-label="Message to continue Old work with"');
+    expect(
+      html.match(new RegExp(`<summary[^>]*>${t("history.continue")}</summary>`, "g")),
+    ).toHaveLength(2);
+    expect(html).toContain(`aria-label="${t("history.continueLabel", { name: "Old work" })}"`);
+    expect(html).toContain(
+      `aria-label="${t("history.continueMessageLabel", { name: "Old work" })}"`,
+    );
     // Nothing typed yet: the send button waits for text.
-    expect(button(html, "Continue")).toContain("disabled");
+    expect(button(html, t("history.continue"))).toContain("disabled");
     // "Open" stays.
-    expect(html).toContain(">Open</a>");
+    expect(html).toContain(`>${t("history.open")}</a>`);
   });
 
   it("shows no Continue without a handler", () => {
@@ -108,28 +113,26 @@ describe("history Continue", () => {
         onLoadMore={() => {}}
       />,
     );
-    expect(html).not.toContain("Continue");
+    expect(html).not.toContain(t("history.continue"));
   });
 
   it("explains a refused continue with the core's code, holder and stage", () => {
     expect(
       continueFailureText(new ApiError(409, "session_live", "x", "c", { holder: "plugin" })),
-    ).toBe(
-      "Something live holds this session; it cannot be continued in the hub now (session_live: plugin).",
-    );
+    ).toBe("Сесію щось тримає; зараз її не можна продовжити в хабі (session_live: plugin).");
     expect(continueFailureText(new ApiError(404, "transcript_unavailable", "x"))).toContain(
-      "may have been deleted (transcript_unavailable).",
+      "його могли видалити (transcript_unavailable).",
     );
     expect(continueFailureText(new ApiError(409, "host_limit_reached", "x"))).toContain(
       "(host_limit_reached).",
     );
     expect(
       continueFailureText(new ApiError(502, "launch_failed", "x", "c", { stage: "timeout" })),
-    ).toBe("The session could not be continued (launch_failed: timeout).");
+    ).toBe("Не вдалося продовжити сесію (launch_failed: timeout).");
     expect(continueFailureText(new ApiError(400, "future_code", "x"))).toBe(
-      "The core refused this (future_code).",
+      "Ядро відхилило запит (future_code).",
     );
-    expect(continueFailureText(new NetworkError("x"))).toBe("The core is not reachable.");
+    expect(continueFailureText(new NetworkError("x"))).toBe(t("errors.networkDown"));
   });
 });
 
@@ -145,12 +148,12 @@ describe("composer of an asleep session", () => {
       />,
     );
     expect(html).not.toMatch(/<textarea[^>]*disabled/);
-    expect(html).toContain('aria-label="Continue the session"');
-    expect(html).toContain("Continue this session in the hub with a message…");
-    expect(button(html, "Continue")).toContain("disabled"); // until text is typed
-    expect(html).not.toMatch(/<button[^>]*>Send<\/button>/);
-    expect(button(html, "Interrupt")).toContain("disabled");
-    expect(button(html, "Stop")).toContain("disabled");
+    expect(html).toContain(`aria-label="${t("composer.continueForm")}"`);
+    expect(html).toContain(t("composer.continuePlaceholder"));
+    expect(button(html, t("history.continue"))).toContain("disabled"); // until text is typed
+    expect(html).not.toMatch(new RegExp(`<button[^>]*>${t("composer.send")}</button>`));
+    expect(button(html, t("composer.interrupt"))).toContain("disabled");
+    expect(button(html, t("composer.stop"))).toContain("disabled");
   });
 
   it("sends sessions.continue with the text, never a message", async () => {
@@ -204,7 +207,7 @@ describe("composer of an asleep session", () => {
       />,
     );
     expect(html).not.toMatch(/<textarea[^>]*disabled/);
-    expect(button(html, "Continue")).toBeTruthy();
+    expect(button(html, t("history.continue"))).toBeTruthy();
   });
 });
 
@@ -264,12 +267,13 @@ describe("what the conversation panel shows", () => {
 describe("warning banner", () => {
   it("names continued_in_hub and second_writer, and anything else generically", () => {
     const continued = renderToStaticMarkup(<SessionWarning warning="continued_in_hub" />);
-    expect(continued).toContain("Do not continue this session in PhpStorm while the hub holds it");
+    expect(continued).toContain(t("warning.continuedInHub"));
     expect(continued).toContain('role="alert"');
     expect(renderToStaticMarkup(<SessionWarning warning="second_writer" />)).toContain(
-      "Another process is also writing to this session. Its conversation may fork; the hub stops neither process.",
+      t("warning.secondWriter"),
     );
-    expect(warningText("future_warning")).toBe("The hub flagged this session (future_warning).");
+    expect(warningText("future_warning")).toBe("Хаб позначив цю сесію (future_warning).");
+    expect(warningText("constructor")).toBe("Хаб позначив цю сесію (constructor).");
     expect(renderToStaticMarkup(<SessionWarning warning={null} />)).toBe("");
   });
 });
