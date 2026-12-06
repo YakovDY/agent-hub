@@ -147,6 +147,7 @@ describe("roster reducer: poll path", () => {
           interrupt: false,
           continue: false,
           stop: false,
+          takeOver: false,
           reason: "terminal_session",
         },
         warning: null,

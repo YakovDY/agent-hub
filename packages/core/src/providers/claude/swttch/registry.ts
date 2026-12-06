@@ -3,8 +3,9 @@
  * caller of the plugin's control route. E01 calls only its `capabilities` action; E02 story 5
  * adds `send_message` and `interrupt` through `send` (AD-40), each only while the backend's
  * last `capabilities` lists it; story 3.4 adds `answer_tool`, which also needs the entry's path
- * to name Swttch 0.39.x. `release`, `start_session`, `activity` and `await_turn_end` are never
- * called.
+ * to name Swttch 0.39.x. FB-7 part 2 adds `activity` and `release {interrupt: false}` (a take-over
+ * into the hub), which need the full pin (`pinMatches`). `start_session` and `await_turn_end`
+ * are never called.
  *
  * Each scan reads every `*.json` entry, keeps the valid ones whose `workingDir` is equal to or
  * under a registered root (the roster's membership rule) and whose CLI and owner PIDs are
@@ -54,6 +55,8 @@ import { parseEntry, type RegistryEntryFile } from "./entry.ts";
 
 export const REGISTRY_RESCAN_MS = 3000;
 export const REGISTRY_DEBOUNCE_MS = 100;
+/** FB-7 part 2: `release` waits for the holder's turn boundary and its CLI exit before answering. */
+export const RELEASE_TIMEOUT_MS = 30_000;
 /** A backend whose `capabilities` call failed is asked again after this long. */
 export const CAPABILITIES_RETRY_MS = 30_000;
 /** One bad read is ignored (the plugin writes entries non-atomically); this many in a row fail. */
@@ -126,6 +129,8 @@ export interface SwttchRegistryOptions {
   timeoutMs?: number;
   /** Timeout of a `send_message` / `interrupt` call (default 5 s). */
   controlTimeoutMs?: number;
+  /** Timeout of a `release` call (default `RELEASE_TIMEOUT_MS`). */
+  releaseTimeoutMs?: number;
 }
 
 /**
@@ -522,7 +527,10 @@ export class SwttchRegistry {
       backend.status !== "ok" ||
       !backend.actions.includes(request.action) ||
       // `answer_tool` is called only on the pinned Swttch series (OQ-E03-1).
-      (request.action === "answer_tool" && !answerToolVersionOk(backend.pathVersion))
+      (request.action === "answer_tool" && !answerToolVersionOk(backend.pathVersion)) ||
+      // `release` and `activity` (FB-7 part 2) need the full pin: 0.39.x and every pinned action.
+      ((request.action === "release" || request.action === "activity") &&
+        !pinMatches({ version: backend.pathVersion, actions: backend.actions }))
     ) {
       result = { ok: false, kind: "missing" };
     } else {
@@ -530,7 +538,9 @@ export class SwttchRegistry {
         this.fetch,
         { port: backend.port, token: backend.token, sessionId: entry.sessionId },
         request,
-        this.options.controlTimeoutMs ?? CONTROL_TIMEOUT_MS,
+        request.action === "release"
+          ? (this.options.releaseTimeoutMs ?? RELEASE_TIMEOUT_MS)
+          : (this.options.controlTimeoutMs ?? CONTROL_TIMEOUT_MS),
       );
       if (!result.ok && (result.kind === "refused" || result.kind === "timeout")) {
         await this.recheck(entry.key, backend);
@@ -544,6 +554,14 @@ export class SwttchRegistry {
         : {}),
     });
     return result;
+  }
+
+  /**
+   * FB-7 part 2: the CLI PID of the last scan's admitted entry for `sessionId`, or null when
+   * none is listed (the exit check of a take-over; memory only).
+   */
+  entryPid(sessionId: string): number | null {
+    return this.lastEntries.find((e) => e.sessionId === sessionId)?.pid ?? null;
   }
 
   /** Re-runs `capabilities` for a backend now (or waits for the call in flight). */
@@ -569,6 +587,12 @@ export class SwttchRegistry {
         state,
         actions: state === "ok" && backend ? [...backend.actions] : [],
         version: backend?.pathVersion ?? null,
+        // Present only when true, so a route that is not pinned keeps its earlier shape.
+        ...(state === "ok" &&
+        backend &&
+        pinMatches({ version: backend.pathVersion, actions: backend.actions })
+          ? { pinned: true }
+          : {}),
       };
     });
   }

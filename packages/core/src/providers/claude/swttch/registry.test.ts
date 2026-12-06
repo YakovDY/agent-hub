@@ -5,7 +5,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Timers } from "../../../domain/clock.ts";
 import { Membership } from "../../../domain/membership.ts";
 import { createLogger } from "../../../log.ts";
@@ -22,6 +22,7 @@ import {
   CAPABILITIES_RETRY_MS,
   type HolderPin,
   REGISTRY_RESCAN_MS,
+  RELEASE_TIMEOUT_MS,
   type RegistryFs,
   SwttchRegistry,
 } from "./registry.ts";
@@ -840,7 +841,7 @@ describe("swttch registry: control route (E02 story 5)", () => {
     await h.registry.rescan();
     await flush();
     expect(h.last().routes).toEqual([
-      { pid: 4242, sessionId: S1, state: "ok", actions: ACTIONS, version: "0.39.2" },
+      { pid: 4242, sessionId: S1, state: "ok", actions: ACTIONS, version: "0.39.2", pinned: true },
     ]);
     expect(await h.registry.send({ sessionId: S1, pid: 4242 }, answer)).toEqual({ ok: true });
     expect(controlCalls(h)).toEqual([
@@ -1067,5 +1068,119 @@ describe("swttch registry: session hosts' own entries and the holder pin (FB-7)"
     await h.registry.rescan();
     await flush();
     expect(h.registry.holderPinned()).toBe(false);
+  });
+});
+
+describe("swttch registry: activity and release (FB-7 part 2)", () => {
+  const backendPath = (v: string) => `/x/claude-code-gui/${v}/backend/backend.mjs`;
+  const release = { action: "release", interrupt: false } as const;
+  const controlCalls = (h: ReturnType<typeof setup>) =>
+    h.calls.filter((c) => JSON.parse(c.body).action !== "capabilities");
+
+  it("calls activity (reply kept) and release {interrupt:false} on a pinned 0.39.x backend", async () => {
+    const h = setup();
+    h.fs.files.set("4242.json", entryText({ owner: { pid: OWNER, argv1: backendPath("0.39.4") } }));
+    await h.registry.rescan();
+    await flush();
+    expect(h.last().routes).toEqual([
+      { pid: 4242, sessionId: S1, state: "ok", actions: ACTIONS, version: "0.39.4", pinned: true },
+    ]);
+    expect(h.registry.entryPid(S1)).toBe(4242);
+    expect(h.registry.entryPid(S2)).toBeNull();
+
+    h.setControlReply({ status: 200, body: JSON.stringify({ ok: true, activity: "idle" }) });
+    expect(await h.registry.send({ sessionId: S1, pid: 4242 }, { action: "activity" })).toEqual({
+      ok: true,
+      activity: "idle",
+    });
+    h.setControlReply({ status: 200, body: JSON.stringify({ ok: true }) });
+    expect(await h.registry.send({ sessionId: S1, pid: 4242 }, release)).toEqual({ ok: true });
+    expect(controlCalls(h).map((c) => c.body)).toEqual([
+      JSON.stringify({ sessionId: S1, action: "activity" }),
+      JSON.stringify({ sessionId: S1, action: "release", interrupt: false }),
+    ]);
+    expect(controlCalls(h).every((c) => c.token === TOKEN)).toBe(true);
+    // No token or text in the log (AD-18).
+    expect(h.logLines.join("\n")).not.toContain(TOKEN);
+  });
+
+  it("makes no call for another series, an unnamed version or a missing action", async () => {
+    for (const argv1 of [backendPath("0.40.0"), "<argv1>", undefined]) {
+      const h = setup();
+      h.fs.files.set("4242.json", entryText({ owner: { pid: OWNER, argv1 } }));
+      await h.registry.rescan();
+      await flush();
+      for (const request of [release, { action: "activity" } as const]) {
+        expect(await h.registry.send({ sessionId: S1, pid: 4242 }, request)).toEqual({
+          ok: false,
+          kind: "missing",
+        });
+      }
+      expect(controlCalls(h)).toEqual([]);
+      expect(h.last().routes?.[0]?.pinned).toBeUndefined();
+    }
+    const noRelease = setup();
+    noRelease.setReply({
+      status: 200,
+      body: JSON.stringify({ ok: true, actions: ACTIONS.filter((a) => a !== "release") }),
+    });
+    noRelease.fs.files.set(
+      "4242.json",
+      entryText({ owner: { pid: OWNER, argv1: backendPath("0.39.4") } }),
+    );
+    await noRelease.registry.rescan();
+    await flush();
+    expect(await noRelease.registry.send({ sessionId: S1, pid: 4242 }, release)).toEqual({
+      ok: false,
+      kind: "missing",
+    });
+  });
+
+  it("maps a refused release to busy / status and a timeout to timeout", async () => {
+    const h = setup();
+    h.fs.files.set("4242.json", entryText({ owner: { pid: OWNER, argv1: backendPath("0.39.4") } }));
+    await h.registry.rescan();
+    await flush();
+    h.setControlReply({ status: 409, body: "{}" });
+    expect(await h.registry.send({ sessionId: S1, pid: 4242 }, release)).toEqual({
+      ok: false,
+      kind: "busy",
+      status: 409,
+    });
+    h.setControlReply({ status: 500, body: "{}" });
+    expect(await h.registry.send({ sessionId: S1, pid: 4242 }, release)).toEqual({
+      ok: false,
+      kind: "status",
+      status: 500,
+    });
+    h.setControlReply("timeout");
+    expect(await h.registry.send({ sessionId: S1, pid: 4242 }, release)).toMatchObject({
+      ok: false,
+      kind: "timeout",
+    });
+  });
+
+  it("release uses its own 30 s timeout (injectable), other actions 5 s", async () => {
+    expect(RELEASE_TIMEOUT_MS).toBe(30_000);
+    const timeouts: number[] = [];
+    const spy = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      timeouts.push(ms);
+      return new AbortController().signal;
+    });
+    try {
+      const h = setup();
+      h.fs.files.set(
+        "4242.json",
+        entryText({ owner: { pid: OWNER, argv1: backendPath("0.39.4") } }),
+      );
+      await h.registry.rescan();
+      await flush();
+      timeouts.length = 0;
+      await h.registry.send({ sessionId: S1, pid: 4242 }, release);
+      await h.registry.send({ sessionId: S1, pid: 4242 }, { action: "activity" });
+      expect(timeouts).toEqual([30_000, 5_000]);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

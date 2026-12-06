@@ -47,6 +47,8 @@ export interface PluginRoute {
   actions: readonly string[];
   /** The Swttch version its entry's path names (the `answer_tool` pin); absent = unknown. */
   version?: string | null;
+  /** FB-7 part 2: the backend passes the full pin (0.39.x, every pinned action). */
+  pinned?: boolean;
 }
 
 const WORKING = new Set(["working", "waiting"]);
@@ -59,7 +61,13 @@ function noneReason(record: SteerInput): string {
   return "terminal_session";
 }
 
-const NOTHING = { message: false, interrupt: false, continue: false, stop: false } as const;
+const NOTHING = {
+  message: false,
+  interrupt: false,
+  continue: false,
+  stop: false,
+  takeOver: false,
+} as const;
 
 /** The route lists `action` (its last `capabilities` answered and named it). */
 function listed(plugin: PluginRoute | undefined, action: string): boolean {
@@ -92,6 +100,7 @@ export function steerOf(
         interrupt: WORKING.has(record.state),
         continue: false,
         stop: true,
+        takeOver: false,
         reason: null,
       };
     }
@@ -102,6 +111,8 @@ export function steerOf(
     const message = listed(plugin, "send_message");
     return {
       message,
+      // FB-7 part 2: "Continue in hub" is offered for an idle session on a pinned route only.
+      takeOver: record.state === "idle" && listed(plugin, "release") && plugin?.pinned === true,
       interrupt: listed(plugin, "interrupt") && WORKING.has(record.state),
       continue: false,
       stop: false,

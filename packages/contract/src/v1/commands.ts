@@ -239,11 +239,20 @@ export type SessionsStopAccepted = z.infer<typeof SessionsStopAccepted>;
  * `transcript_unavailable` 404, `session_live` 409 (`details.holder`: `none`, `plugin` or
  * `host`), `host_limit_reached` 409, `bad_request` 400 (`bypassPermissions` without config
  * `allowBypassLaunch`), `launch_failed` 502 with `details.stage`.
+ *
+ * `takeOver: true` (FB-7 part 2): for an idle session an IDE plugin (Swttch 0.39.x) holds, the
+ * core first asks the plugin to release it (route `release`, no interrupt), waits until its CLI
+ * is gone, then continues as above. On any other session it changes nothing. Extra rejections:
+ * `channel_busy` 409 (`details.reason`: `turn_running` or `take_over_in_progress`),
+ * `unsupported` 422 (`details.reason`: `release_not_offered`), `channel_failed` 502
+ * (`details.stage`: `release` with `status` or `reason` `timeout`/`refused`, or `exit`). The
+ * session stays with the plugin on each of them.
  */
 export const SessionsContinue = CommandBase.extend({
   sessionId: z.string(),
   text: z.string().min(1).max(MESSAGE_TEXT_MAX),
   permissionMode: PermissionMode.optional(),
+  takeOver: z.boolean().optional(),
 });
 export type SessionsContinue = z.infer<typeof SessionsContinue>;
 export const SessionsContinueAccepted = CommandAccepted(
