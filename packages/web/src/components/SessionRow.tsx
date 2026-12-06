@@ -11,6 +11,7 @@ import { formatElapsed } from "../i18n/format.ts";
 import { openLabel, type PlainKey, t } from "../i18n/uk.ts";
 import { attentionPath, linkTo, sessionPath } from "../router.ts";
 import { SubagentTree } from "./SubagentTree.tsx";
+import { canTakeOver, takeOverHref } from "./TakeOverControl.tsx";
 
 const TURN_ERROR = SessionAlert.turnError;
 /** The weaker error mark (AD-58): a mark on the row, not a request. */
@@ -271,6 +272,16 @@ export function SessionRow({
         >
           {t("session.remove")}
         </button>
+      )}
+      {canTakeOver(session) && (
+        <a
+          className="row-action take-over"
+          href={takeOverHref(sessionPath(session.sessionId))}
+          onClick={linkTo(takeOverHref(sessionPath(session.sessionId)))}
+          aria-label={t("takeOver.actionLabel", { name: sessionLabel(session, projectName) })}
+        >
+          {t("takeOver.action")}
+        </a>
       )}
       <span className="origin" role="img" title={glyph.label} aria-label={glyph.label}>
         {glyph.glyph}

@@ -33,6 +33,7 @@ import { type HostLink, type HostLinks, LinkError, type LinkFrame } from "../hos
 import { probeHostSocket } from "../host-link/probe.ts";
 import type { ClaudeSessions } from "../sessions.ts";
 import type { HostSignal } from "../signals.ts";
+import type { TakeOverOutcome } from "./take-over.ts";
 
 /** macOS `sun_path` holds 104 bytes including the terminating NUL. */
 export const SOCKET_PATH_MAX_BYTES = 103;
@@ -158,6 +159,8 @@ export interface ContinueInput {
   /** The continued session's first message (the user's text only, AD-20). */
   text: string;
   permissionMode?: PermissionMode | undefined;
+  /** FB-7 part 2: release an idle plugin-held session first (no-op for any other session). */
+  takeOver?: boolean | undefined;
 }
 
 /**
@@ -212,6 +215,11 @@ export interface LauncherOptions {
   coreDev: boolean;
   /** FB-7: the holder gate, read at each spawn (null: the host does not announce itself). */
   swttchHolder?: () => { registryDir: string } | null;
+  /** FB-7 part 2: the take-over phase of `continue` with `takeOver` (absent: not offered). */
+  takeOver?: {
+    run(sessionId: string): Promise<TakeOverOutcome>;
+    inProgress(sessionId: string): boolean;
+  };
   /** Applies a host signal (HL4 for a launch that failed after `ready`). */
   onSignal: (signal: HostSignal) => void;
   /** Records the first message as a hub launch or continue (AD-46). */
@@ -227,6 +235,16 @@ class LaunchFailure extends Error {
     super(why);
     this.stage = stage;
   }
+}
+
+function takeOverBusy(): LaunchOutcome {
+  return {
+    ok: false,
+    status: 409,
+    code: ErrorCodes.channelBusy,
+    message: "A take-over of this session is running.",
+    details: { reason: "take_over_in_progress" },
+  };
 }
 
 export class Launcher {
@@ -305,7 +323,25 @@ export class Launcher {
     };
     if (!SESSION_ID_PATTERN.test(sessionId)) return notFound;
     // Fast path: a session the roster already shows held needs no SDK read.
-    const early = this.holderRefusal(sessionId, "absent");
+    // A take-over of this session runs: no other continue may start a host meanwhile.
+    if (this.options.takeOver?.inProgress(sessionId)) return takeOverBusy();
+    let ownTakeOver = false;
+    let early = this.holderRefusal(sessionId, "absent");
+    if (early?.holder === "plugin" && input.takeOver === true) {
+      // FB-7 part 2: release the plugin's hold first; the unchanged guard below still decides.
+      const taken = this.options.takeOver
+        ? await this.options.takeOver.run(sessionId)
+        : ({
+            ok: false,
+            status: 422,
+            code: ErrorCodes.unsupported,
+            message: "The IDE plugin cannot hand this session over.",
+            details: { reason: "release_not_offered" },
+          } satisfies TakeOverOutcome);
+      if (!taken.ok) return taken;
+      ownTakeOver = true;
+      early = this.holderRefusal(sessionId, "absent");
+    }
     if (early) return this.refuse(sessionId, early);
     const sources = this.sources;
     const unavailable: LaunchOutcome = {
@@ -336,6 +372,8 @@ export class Launcher {
     const probe = await probeHostSocket(socketPath);
 
     // One step from here: no `await` until the session is reserved as in flight.
+    // The take-over's own call is `ownTakeOver`: it ended its hold, so it passes.
+    if (!ownTakeOver && this.options.takeOver?.inProgress(sessionId)) return takeOverBusy();
     const held = this.holderRefusal(sessionId, probe);
     if (held) return this.refuse(sessionId, held);
     const refused = this.admissionRefusal(input.permissionMode);

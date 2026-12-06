@@ -454,6 +454,14 @@ button:disabled {
   padding: 2px 8px;
 }
 
+/* FB-7 part 2: "Continue in hub" as a session row action (a link to the confirm step). */
+.session a.row-action.take-over {
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  text-decoration: none;
+  color: inherit;
+}
+
 .history {
   list-style: none;
   padding: 0;

@@ -4736,6 +4736,9 @@
             "stop": {
               "type": "boolean"
             },
+            "takeOver": {
+              "type": "boolean"
+            },
             "reason": {
               "type": [
                 "string",
@@ -5017,6 +5020,9 @@
                   "type": "boolean"
                 },
                 "stop": {
+                  "type": "boolean"
+                },
+                "takeOver": {
                   "type": "boolean"
                 },
                 "reason": {
@@ -5428,6 +5434,9 @@
                 "stop": {
                   "type": "boolean"
                 },
+                "takeOver": {
+                  "type": "boolean"
+                },
                 "reason": {
                   "type": [
                     "string",
@@ -5560,6 +5569,9 @@
             "auto",
             "bypassPermissions"
           ]
+        },
+        "takeOver": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -5759,6 +5771,9 @@
                       "type": "boolean"
                     },
                     "stop": {
+                      "type": "boolean"
+                    },
+                    "takeOver": {
                       "type": "boolean"
                     },
                     "reason": {
@@ -6163,6 +6178,9 @@
                       "type": "boolean"
                     },
                     "stop": {
+                      "type": "boolean"
+                    },
+                    "takeOver": {
                       "type": "boolean"
                     },
                     "reason": {
@@ -6787,6 +6805,9 @@
                   "stop": {
                     "type": "boolean"
                   },
+                  "takeOver": {
+                    "type": "boolean"
+                  },
                   "reason": {
                     "type": [
                       "string",
@@ -7390,6 +7411,9 @@
           "type": "boolean"
         },
         "stop": {
+          "type": "boolean"
+        },
+        "takeOver": {
           "type": "boolean"
         },
         "reason": {

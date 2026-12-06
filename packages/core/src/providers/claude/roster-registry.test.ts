@@ -255,12 +255,23 @@ describe("roster: plugin route steer (E02 story 5)", () => {
       interrupt: false,
       continue: false,
       stop: false,
+      takeOver: false,
       reason: "plugin_route_missing",
     });
 
     const ok = sessionChanges(h.registry([entryOf(PID, S1)], "ok", [route("ok")]));
     expect(ok.map((c) => [c.event, c.session.steer])).toEqual([
-      ["updated", { message: true, interrupt: false, continue: false, stop: false, reason: null }],
+      [
+        "updated",
+        {
+          message: true,
+          interrupt: false,
+          continue: false,
+          stop: false,
+          takeOver: false,
+          reason: null,
+        },
+      ],
     ]);
     // The same routes again change nothing.
     expect(h.registry([entryOf(PID, S1)], "ok", [route("ok")])).toEqual([]);
@@ -294,13 +305,22 @@ describe("roster: plugin route steer (E02 story 5)", () => {
     h.registry([entryOf(PID, S1)], "ok", [route("ok", PID2, S1), route("failing", PID, "x")]);
     h.poll([h.row()]);
     expect(h.record().holder).toBe("plugin");
-    expect(h.roster.pluginRoute(S1)).toEqual({ state: "failing", actions: [], version: null });
+    expect(h.roster.pluginRoute(S1)).toEqual({
+      state: "failing",
+      actions: [],
+      version: null,
+      pinned: false,
+    });
 
     const noPid = setup();
     noPid.hook("SessionStart", null, S2);
     noPid.registry([entryOf(PID2, S2)], "ok", [route("ok", PID2, S2)]);
     expect(noPid.record(S2)).toMatchObject({ pid: null, holder: "plugin" });
-    expect(noPid.roster.pluginRoute(S2)).toEqual({ state: "ok", actions: ACTIONS, version: null });
+    expect(noPid.roster.pluginRoute(S2)).toMatchObject({
+      state: "ok",
+      actions: ACTIONS,
+      version: null,
+    });
     expect(noPid.roster.wireSession(S2)?.steer.message).toBe(true);
   });
 
@@ -310,5 +330,54 @@ describe("roster: plugin route steer (E02 story 5)", () => {
     h.registry([entryOf(PID, S1)], "ok", [route("ok")]);
     expect(h.roster.pluginRoute(S1)).toBeUndefined();
     expect(h.roster.wireSession(S1)?.steer.reason).toBe("background_session");
+  });
+});
+
+describe("roster: take-over (FB-7 part 2)", () => {
+  const PINNED_ACTIONS = ["interrupt", "send_message", "activity", "release"];
+  const pinnedRoute = (): RegistryRoute => ({
+    pid: PID,
+    sessionId: S1,
+    state: "ok",
+    actions: PINNED_ACTIONS,
+    version: "0.39.4",
+    pinned: true,
+  });
+
+  it("steer.takeOver is true only while the plugin-held session is idle on a pinned route", () => {
+    const h = setup();
+    h.registry([entryOf(PID, S1)], "ok", [pinnedRoute()]);
+    h.poll([h.row()]);
+    expect(h.roster.wireSession(S1)?.steer.takeOver).toBe(true);
+    expect(h.roster.pluginRoute(S1)).toMatchObject({ pinned: true });
+    h.hook("UserPromptSubmit", PID);
+    expect(h.record().state).toBe("working");
+    expect(h.roster.wireSession(S1)?.steer.takeOver).toBe(false);
+    // An unpinned route (the signal carries no `pinned`) never offers it.
+    h.hook("Stop", PID);
+    h.registry([entryOf(PID, S1)], "ok", [{ ...pinnedRoute(), pinned: undefined }]);
+    expect(h.roster.wireSession(S1)?.steer.takeOver).toBe(false);
+  });
+
+  it("endDeadPlugin ends a plugin-held session only when its process is dead", () => {
+    const h = setup();
+    h.registry([entryOf(PID, S1)], "ok", [pinnedRoute()]);
+    h.poll([h.row()]);
+    expect(h.record()).toMatchObject({ live: true, holder: "plugin" });
+    // The process is alive: nothing happens.
+    expect(h.roster.endDeadPlugin(S1, PID, T0 + 5000)).toEqual([]);
+    // Another pid than the session's: nothing happens.
+    h.dead.add(PID2);
+    expect(h.roster.endDeadPlugin(S1, PID2, T0 + 5000)).toEqual([]);
+    expect(h.record().live).toBe(true);
+    // Dead: the roster's gone path (asleep, holder none).
+    h.dead.add(PID);
+    const changes = sessionChanges(h.roster.endDeadPlugin(S1, PID, T0 + 5000));
+    expect(changes).toHaveLength(1);
+    expect(h.record()).toMatchObject({ live: false, holder: "none", state: "asleep" });
+    // Again: not live, nothing.
+    expect(h.roster.endDeadPlugin(S1, PID, T0 + 6000)).toEqual([]);
+    // Unknown session.
+    expect(h.roster.endDeadPlugin(S2, PID, T0 + 6000)).toEqual([]);
   });
 });
