@@ -10,6 +10,8 @@ const ms = z.number().int().positive();
 
 const SwttchConfig = z.object({
   enabled: z.boolean().default(true),
+  /** FB-7: session hosts register as Swttch holders (needs `enabled` and a pinned Swttch). */
+  holder: z.boolean().default(true),
   registryDir: z.string().min(1).default("~/.claude-code-gui/cli-registry"),
 });
 
@@ -34,6 +36,7 @@ export const ConfigFile = z.object({
   conversationSafetyPollMs: ms.default(5000),
   swttch: SwttchConfig.default({
     enabled: true,
+    holder: true,
     registryDir: "~/.claude-code-gui/cli-registry",
   }),
   allowedHosts: z.array(z.string().min(1)).default([]),
