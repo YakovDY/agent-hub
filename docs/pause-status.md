@@ -17,12 +17,12 @@ Where work stopped and how the next session resumes. Delete this file once its i
 - 2026-12-06: FB-7 design and both decisions approved (`docs/decisions.md`).
 - 2026-12-06: 6.4 manual acceptance passed (phone over mobile data, push with the app closed, Windows PC, revoke; 6.2 and 6.3 on the phone with it). U1–U6 in `spikes/e06-probe/README.md`. New feedback: FB-19, built and accepted the same day.
 
-## In flight (2026-12-06 evening, parallel worktrees under `.claude/worktrees/`)
+## In flight (night of 2026-12-06 → 07; overnight guard: stop 09:00, floor 40%)
 
-- FB-7 holder merged 2026-12-06 (034051d), core restarted, Swttch pin 0.39.4 recorded; awaiting the user's PhpStorm check (steps in `_bmad-output/initiative-agent-hub-mvp/plan-fb-7-session-host-swttch-holder.md`). "Continue in hub" via `release` is still to do.
-- `fb5-titles` (branch `fb5-readable-titles`): FB-5 readable titles.
-- Merged today and running in the core: 6.4, FB-19 (accepted), FB-4/FB-6 and FB-18 (awaiting acceptance). DB backup before migration 0015: `~/.agent-hub/backup/hub.db.before-0015-20261206`.
-- After these: FB-1 (Ukrainian interface, after FB-5 to avoid string conflicts), then FB-14 animation variants for the user to choose from (user asked 2026-12-06: work on everything that does not need the user; animations at the end).
+- `fb1-uk` (branch `fb1-ukrainian-interface`): FB-1 Ukrainian interface, building.
+- Merged 2026-12-06 and running in the core (e2e 54/54 on the merged tree 4f049bb): 6.4, FB-19 (accepted), FB-4/FB-6, FB-18, FB-7 holder, FB-5, maintenance (Claude Code 2.1.337, watchdog prune), follow-ups (doctor Swttch version, run-e06 host clean-up, plugin worker race). DB backups: `~/.agent-hub/backup/hub.db.before-0015-20261206`, `hub.db.before-0016-20261207`.
+- Awaiting the user's acceptance: FB-7 in PhpStorm (steps in `_bmad-output/initiative-agent-hub-mvp/plan-fb-7-session-host-swttch-holder.md`), FB-4/FB-6, FB-18, FB-5 (steps in their plan files under `_bmad-output/initiative-agent-hub-mvp/plan-fb-*.md`), FB-14 animation round 1 (`ux-slimes/slime-animations-1.html`, user picks variants).
+- After the FB-7 check passes: add Swttch 0.39.4 to `supported-versions.json`. Still to do in FB-7: "Continue in hub" via `release`.
 
 ## Next work, in order
 
