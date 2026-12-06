@@ -133,6 +133,8 @@ export class E06Run {
   /** Model turns: each hub launch and each follow-up message. */
   turns = 0;
   sessions: string[] = [];
+  /** Session-host pids from the core log; kept after the core stops (hosts outlive it). */
+  private readonly hosts = new Set<number>();
 
   get liveCore(): DevCore {
     check(this.core, "no dev core");
@@ -205,6 +207,27 @@ export class E06Run {
     }
   }
 
+  /** Records and returns every `host_spawned` pid the core has logged so far. */
+  hostPids(): number[] {
+    for (const line of this.core?.logs() ?? []) {
+      if (line.event === "host_spawned" && typeof line.hostPid === "number") {
+        this.hosts.add(line.hostPid);
+      }
+    }
+    return [...this.hosts];
+  }
+
+  /** SIGTERMs each collected host's process group. */
+  killHosts(): void {
+    for (const pid of this.hostPids()) {
+      try {
+        process.kill(-pid, "SIGTERM");
+      } catch {
+        // gone
+      }
+    }
+  }
+
   async cleanup(): Promise<void> {
     for (const v of this.variants) {
       v.stream?.close();
@@ -216,6 +239,7 @@ export class E06Run {
       }
       if (this.sessions.length > 0) await sleep(1000);
     }
+    this.killHosts();
     for (const v of this.variants) await v.proxy.close().catch(() => undefined);
     await this.raw?.close().catch(() => undefined);
     await this.core?.dispose().catch(() => undefined);
@@ -243,6 +267,15 @@ const ALLOWED_HEADERS = [
   "urgency",
 ];
 const PROMPT_WORDS = ["touch", "e06-A.txt", "e06-B.txt", "reply with one word"];
+
+function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** Steps 1-9 (step 9 always runs). */
 export function e06Steps(g: E06Run): StepDef[] {
@@ -642,8 +675,20 @@ export function e06Steps(g: E06Run): StepDef[] {
       async run(step) {
         const problems: string[] = [];
         if (g.core) {
+          g.hostPids();
+          for (const sessionId of g.sessions) {
+            await g.hub.command("sessions.stop", { sessionId }).catch(() => {});
+          }
+          if (g.sessions.length > 0) await sleep(1000);
+          g.hostPids();
           const code = await g.core.stop();
           if (code !== 0) problems.push(`final core stop exited ${code}`);
+        }
+        // Hosts outlive the core by design: end every process group this gate spawned.
+        g.killHosts();
+        await sleep(1000);
+        for (const pid of g.hostPids()) {
+          if (pidAlive(pid)) problems.push(`session host ${pid} still alive after the kill`);
         }
         if (g.porcelainBefore === null) problems.push("no porcelain baseline (step 1 failed)");
         else {

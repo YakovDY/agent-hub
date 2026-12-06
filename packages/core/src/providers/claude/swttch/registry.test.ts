@@ -933,6 +933,25 @@ describe("swttch registry: session hosts' own entries and the holder pin (FB-7)"
     expect(h.calls).toHaveLength(1);
   });
 
+  it("capabilities version: the reply's wins, else the entry path's, else null", async () => {
+    const path = entryText({ owner: { pid: OWNER, argv1: backendPath("0.39.4") } });
+    const none = entryText({ owner: { pid: OWNER, argv1: "<argv1>" } });
+    const run = async (text: string, replyBody: Record<string, unknown>) => {
+      const h = setup();
+      h.setReply({
+        status: 200,
+        body: JSON.stringify({ ok: true, actions: ACTIONS, ...replyBody }),
+      });
+      h.fs.files.set("4242.json", text);
+      await h.registry.rescan();
+      await flush();
+      return h.stored.at(-1)?.[0]?.version;
+    };
+    expect(await run(path, {})).toBe("0.39.4");
+    expect(await run(path, { version: "0.40.0" })).toBe("0.40.0");
+    expect(await run(none, {})).toBeNull();
+  });
+
   it("pin: 0.39.x with every pinned action passes, and is reported once", async () => {
     const h = setup();
     h.fs.files.set("4242.json", entryText({ owner: { pid: OWNER, argv1: backendPath("0.39.4") } }));

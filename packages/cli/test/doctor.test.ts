@@ -114,6 +114,15 @@ describe("doctor checks (pure)", () => {
     ]);
   });
 
+  it("versions: a census backend version of 0.39.4 is named, never reported unknown", () => {
+    const check = versionsCheck({ claude: "2.1.333", swttch: "0.39.4" }, SUPPORTED);
+    expect(check.status).toBe("warn");
+    expect(check.details).toEqual([
+      "swttch 0.39.4 is not in supported-versions.json (0.39.1, 0.39.2)",
+    ]);
+    expect(check.details.join(" ")).not.toContain("unknown");
+  });
+
   it("agents rows: a missing required key fails naming it; unknown keys and values warn", () => {
     for (const key of ["cwd", "kind", "startedAt"]) {
       const { [key as keyof typeof ROW]: _gone, ...rest } = ROW;
