@@ -98,7 +98,7 @@ Prerequisites: the branch is merged and built (`npm run build`); `agent-hub inst
 
 | Date | Result | Signed off by |
 |---|---|---|
-| 2026-12-06 | Items 1–4 pass. Item 7: metrics are recorded; their values were not checked against a count. Item 8: no `/tmp/agent-hub-?` files were left. Items 5–6 open (5 needed the full `launchctl` commands; 6 follows 5). | the user |
+| 2026-12-06 | Items 1–6 and 8 pass; item 7: metrics are recorded, their values were not checked against a count. No `/tmp/agent-hub-?` files were left. `pluginAnswerFallback` now defaults to `true`. | the user |
 
 ## Implementation Notes
 
