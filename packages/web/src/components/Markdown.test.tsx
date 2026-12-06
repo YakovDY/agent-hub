@@ -75,4 +75,87 @@ describe("Markdown renderer", () => {
     expect(safeUrl("//evil.example", "href", node)).toBeNull();
     expect(safeUrl("#top", "href", node)).toBeNull();
   });
+
+  describe("GFM, highlighting and comments (FB-4, FB-6)", () => {
+    it("renders tables", () => {
+      const html = render("| a | b |\n|---|---|\n| 1 | 2 |");
+      expect(html).toContain("<table>");
+      expect(html).toContain("<th>a</th>");
+      expect(html).toContain("<td>1</td>");
+    });
+
+    it("renders strikethrough", () => {
+      expect(render("~~gone~~")).toContain("<del>gone</del>");
+    });
+
+    it("renders task lists as disabled checkboxes", () => {
+      const html = render("- [x] done\n- [ ] todo");
+      expect(html.match(/<input[^>]*type="checkbox"[^>]*disabled/g)).toHaveLength(2);
+      expect(html.match(/checked/g)).toHaveLength(1);
+    });
+
+    it("turns autolinks into click-only links", () => {
+      const html = render("see https://example.com/x and www.example.com");
+      expect(html).toContain('href="https://example.com/x"');
+      expect(html).toContain('target="_blank" rel="noopener noreferrer"');
+      expect(html).toContain("www.example.com");
+      expect(html.match(/<a /g)?.length).toBe(2);
+    });
+
+    it("highlights fenced code of a registered language", () => {
+      const html = render("```ts\nconst x = 1\n```");
+      expect(html).toMatch(/<code class="hljs language-ts">/);
+      expect(html).toContain('<span class="hljs-keyword">const</span>');
+    });
+
+    it("leaves unknown and missing languages plain", () => {
+      for (const fence of ["```foo\nconst x = 1\n```", "```\nconst x = 1\n```"]) {
+        const html = render(fence);
+        expect(html).toContain("const x = 1");
+        expect(html).not.toContain("hljs-");
+      }
+    });
+
+    it("drops block, inline and mixed comments", () => {
+      const block = render("<!-- bmad:context -->\n\n# Title");
+      expect(block).not.toContain("bmad:context");
+      expect(block).not.toContain("&lt;!--");
+      expect(block).toContain("<h1>Title</h1>");
+      const inline = render("a <!-- hidden-i --> b");
+      expect(inline).not.toContain("hidden-i");
+      expect(inline).not.toContain("&lt;!--");
+      expect(inline).toContain("<p>a  b</p>");
+      const mixed = render("<!-- hidden-c -->\n<div>x</div>");
+      expect(mixed).not.toContain("hidden-c");
+      expect(mixed).not.toContain("&lt;!--");
+      expect(mixed).toContain("&lt;div&gt;x&lt;/div&gt;");
+    });
+
+    it("drops CommonMark short comments", () => {
+      for (const c of ["<!-->", "<!--->"]) {
+        const html = render(`a ${c} b`);
+        expect(html).not.toContain("&lt;!--");
+        expect(html).toContain("<p>a  b</p>");
+      }
+    });
+
+    it("keeps comments inside code verbatim", () => {
+      const html = render("`<!-- k -->`\n\n```\n<!-- k -->\n```");
+      expect(html.match(/&lt;!-- k --&gt;/g)).toHaveLength(2);
+    });
+
+    it("keeps raw HTML as text next to GFM", () => {
+      const html = render("<script>alert(1)</script>\n\n<b>x</b>");
+      expect(html).not.toMatch(/<script|<b>/);
+      expect(html).toContain("&lt;b&gt;x&lt;/b&gt;");
+    });
+
+    it("keeps unsafe autolinks and footnote refs inert", () => {
+      const html = render("<javascript:alert(1)> and note[^1]\n\n[^1]: text");
+      expect(html).not.toMatch(/href="javascript:/);
+      expect(html.match(/md-link-inert/g)?.length).toBeGreaterThanOrEqual(3);
+      expect(html).not.toContain('href="#');
+      expect(html).toMatch(/<h2 class="sr-only"[^>]*>Footnotes<\/h2>/);
+    });
+  });
 });
