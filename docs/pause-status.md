@@ -19,6 +19,8 @@ Where work stopped and how the next session resumes. Delete this file once its i
 
 ## In flight (night of 2026-12-06 → 07; overnight guard: stop 09:00, floor 40%)
 
+- Night run ended at 02:00 with every unblocked item done; what remains waits on the user (checklist below). No agent is running. The overnight guard keeps the Mac awake until 09:00.
+
 - FB-7 part 2 "Continue in hub" via `release` merged (795b3ae); checks green (1999 unit tests; its branch ran e2e 54/54 and the gated Swttch suites); core restarted. AD-42 amended. Awaits the user's PhpStorm check with the FB-7 holder.
 - `e05-s1` (branch `epic-meadow-view-s1`): E05 story 1 refined and planned up to its plan checkpoint (no code); needs the user's plan approval.
 - Merged and running in the core: 6.4, FB-19 (accepted), FB-4/FB-6, FB-18, FB-7 holder, FB-5, FB-1, maintenance (Claude Code 2.1.337, watchdog prune), follow-ups (doctor Swttch version, run-e06 clean-up, plugin worker race). e2e 54/54 on the merged tree before FB-1 (FB-1 is web-only). DB backups: `~/.agent-hub/backup/hub.db.before-0015-20261206`, `hub.db.before-0016-20261207`.
