@@ -22,7 +22,7 @@ The weekly limit was 79% used on 2026-12-07 11:00 and resets on **Wednesday 2026
 
 ## Next work, in order (from the night of 2026-12-09)
 
-1. **UI compaction story: FB-20, FB-22, FB-23** from the UX spec `_bmad-output/initiative-agent-hub-mvp/ux-fb-20-22-23.md` (dropbutton for project and session actions, two-row conversation header with an "Інструменти" panel, compact permission card with "Дозволити / Відхилити / Пояснити…", session-wide approvals behind the caret; FB-23 adds `scope`/`subject` to approval suggestions, additive to API v1). One Sonnet build, one review pass.
+1. **UI compaction story: FB-20, FB-22, FB-23** from the UX spec `_bmad-output/initiative-agent-hub-mvp/ux-fb-20-22-23.md` (dropbutton for project and session actions, two-row conversation header with an "Інструменти" panel, compact permission card with "Дозволити / Дозволити (All) / Відхилити / Пояснити…" (UX questions answered 2026-12-07); FB-23 adds `scope`/`subject` to approval suggestions, additive to API v1). One Sonnet build, one review pass.
 2. **E05 S1a "The meadow on the main screen"**, then **S1b "Status animations without flicker"** (`.claude/worktrees/e05-s1`, branch `epic-meadow-view-s1`; plan approved; merge the tip into the branch first). Oversized: one story per night.
 3. **Animation round 3** (art, small): appear variant 1 reworked as a slime gathering from a puddle at ground level; appear variant 2 with a cloud that fades in and drops the slime. Share GIFs in the hub for picks.
 4. Then E05 stories 2–5 (refine and plan each; S5 wires the picked variants, the tool-error flash, the 2–4 min idle alternation, "selected = awake" and asleep 10–30 s after the conversation closes).
@@ -30,8 +30,7 @@ The weekly limit was 79% used on 2026-12-07 11:00 and resets on **Wednesday 2026
 ## Waiting on the user
 
 1. FB-21: a look at a multi-line message in the hub.
-2. UX spec questions (the spec assumes the recommendations): "Запустити" as the main project action (recommended, not "Історія"); reject with a message behind "Пояснити…" (recommended, saves height); session-wide approvals behind the "Дозволити" caret (recommended).
-3. The status prompt text adopted with a small addition (see `docs/decisions.md` 2026-12-07): the user may change it.
+2. The status prompt text adopted with a small addition (see `docs/decisions.md` 2026-12-07): the user may change it.
 
 ## Known open technical items
 
