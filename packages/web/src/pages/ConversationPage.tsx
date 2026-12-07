@@ -119,7 +119,7 @@ export function ConversationItemView({
           <div className="item-head">
             <strong>{userLabel(item.origin ?? undefined)}</strong> {time(item.at)} {cut}
           </div>
-          <Markdown text={item.text ?? ""} />
+          <Markdown text={item.text ?? ""} breaks />
         </div>
       );
     }
@@ -129,7 +129,7 @@ export function ConversationItemView({
           <div className="item-head">
             <strong>{t("conversation.assistant")}</strong> {time(item.at)} {cut}
           </div>
-          <Markdown text={item.text ?? ""} />
+          <Markdown text={item.text ?? ""} breaks />
         </div>
       );
     case "thinking":
