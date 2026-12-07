@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import ReactMarkdown, { type Components, type UrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { t } from "../i18n/uk.ts";
-import { rehypeHighlightCode, remarkDropComments } from "./markdown-plugins.ts";
+import { rehypeHighlightCode, remarkDropComments, remarkLineBreaks } from "./markdown-plugins.ts";
 
 /** URL schemes a link may keep (AD-48); everything else, relative URLs included, is dropped. */
 const SAFE_URL = /^(https?|mailto):/i;
@@ -40,12 +40,23 @@ const components: Components = {
  * strikethrough, task lists, autolinks, footnotes), fenced code highlighted with lowlight
  * (FB-4), and HTML comments dropped (FB-6).
  */
-export function Markdown({ text }: { text: string }): ReactNode {
+export function Markdown({
+  text,
+  breaks = false,
+}: {
+  text: string;
+  /** FB-21: render every single newline as a line break (conversation messages). */
+  breaks?: boolean;
+}): ReactNode {
   return (
     <div className="markdown">
       <ReactMarkdown
         skipHtml={false}
-        remarkPlugins={[remarkGfm, remarkDropComments]}
+        remarkPlugins={
+          breaks
+            ? [remarkGfm, remarkDropComments, remarkLineBreaks]
+            : [remarkGfm, remarkDropComments]
+        }
         rehypePlugins={[rehypeHighlightCode]}
         urlTransform={safeUrl}
         components={components}
