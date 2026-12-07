@@ -120,6 +120,9 @@ Order is a tracer first: tasks 1–6 bring one idle dome per session on screen u
   - **`animSpeed` multiplier** (default 1, range 0.25–3) replaces `animFps`; each animation keeps the art's own fps. Update the AD-94 table in the arch-epic during the build.
   - **Split accepted:** build as two stories in this order, one review pass each, both on this branch line: **S1a "The meadow on the main screen"** (layout, `MeadowRenderer` + PixiJS renderer, CSP allowlist AD-84 and runtime check, `npm run meadow:bench`, sprite port with the idle dome, scene diff, project regions) and **S1b "Status animations without flicker"** (effects port, the stand-in status animations with full goldens, status map, smoothing, wandering, canvas summary). S1a must leave the meadow usable (idle slimes for every session) behind the same acceptance gates for CSP and performance.
   - Still the user's: OQ-E05-3 (main-agent "stuck" = idle after `turn_error`, recommended) and OQ-E05-1 (desktop only, recommended).
+- 2026-12-07, the user approved the plan and the S1a/S1b split (`docs/decisions.md` 2026-12-07 "E05 answers"):
+  - **Checkpoint 1 answered "no":** a main slime never shows `stuck`; drop the `idle` + `alert === "turn_error"` → `stuck` rule from the status map (that session maps to `idle`). The short tool-error animation, idle variants alternating every 2–4 min, and "selected = awake, asleep 10–30 s after the conversation closes" belong to later stories (S2 selection, S5 variants), not to S1.
+  - Checkpoints 2–5 accepted as recommended (variant 3 for running, `animSpeed`, split S1a/S1b, desktop only).
 
 ## Review Triage Log
 
@@ -134,7 +137,7 @@ Order is a tracer first: tasks 1–6 bring one idle dome per session on screen u
 4. Size: ~4,000 changed lines. Recommended: keep one story (one review pass, one lane), built tracer-first. Alternative split: S1a "the meadow on the main screen" (layout, renderer, CSP allowlist, bench, sprite port with an idle dome, scene, regions) and S1b "status animations without flicker" (fx and kit port, nine stand-ins with full goldens, status map, smoothing, wander, summary).
 5. Phone (OQ-E05-1): recommended desktop only; this plan builds desktop only (AD-96).
 
-**Status map** (`status-map.ts`, first match): `ended`→`end`; `waiting` or kind `calling_user`→`call`; `asleep` or kind `sleeping`→`sleep`; `idle` + `alert === "turn_error"`→`stuck`; `idle`→`idle`; `working` + `thinking|writing|searching|running`→same name; `working` otherwise→`think`; anything else→`idle`.
+**Status map** (`status-map.ts`, first match): `ended`→`end`; `waiting` or kind `calling_user`→`call`; `asleep` or kind `sleeping`→`sleep`; `idle`→`idle` (also with `alert: turn_error`, user 2026-12-07); `working` + `thinking|writing|searching|running`→same name; `working` otherwise→`think`; anything else→`idle`.
 
 **Smoothing** (per slime `{shown, since, pending}`): `apply(raw, now)`: raw = shown → clear pending; raw ∈ {call, end} → show now, clear pending; `now − since ≥ holdMs` → show now; else pending = raw. `tick(now)` each frame shows pending when `since + holdMs` is reached. Animation frame = `floor((now − since)/1000 × fps × animSpeed) mod count`; `end` stops at its last frame and removes the slime.
 
