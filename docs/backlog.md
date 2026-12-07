@@ -175,6 +175,8 @@ Built and accepted by the user 2026-12-06: see `docs/decisions.md` (2026-12-06, 
 
 From the user: the project header in the sidebar shows "Історія", "Запустити", "Прибрати всі сплячі" and "Зробити неактивним" as separate links and buttons, which is visually heavy. Group them into one split button like Drupal's content operations (a primary action with a caret that opens the rest). Design by the UX designer (BMad `bmad-agent-ux-designer`), built with FB-22 and FB-23 as one UI compaction story.
 
+**UX design (2026-12-07):** `_bmad-output/initiative-agent-hub-mvp/ux-fb-20-22-23.md` covers FB-20, FB-22 and FB-23 (layouts, labels, ARIA, files, acceptance criteria).
+
 ## FB-21 — Single line breaks are lost (2026-12-07)
 
 From the user: in PhpStorm's Claude plugin they separate parts of a message with single newlines; the hub glues those lines into one paragraph. Cause: the conversation renders CommonMark, where a single newline is a soft break (a space). Fix: in the conversation (user and assistant messages) every newline is a line break, as in GitHub comments; artifact Markdown keeps CommonMark soft breaks because files are often hard-wrapped.
