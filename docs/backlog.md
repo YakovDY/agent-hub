@@ -28,6 +28,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-23 | Compact permission card that fits the visible area; shorter button labels | E03 approval card in the conversation | 2026-12-07: with FB-20 |
 | FB-24 | Skill and command autocomplete with short descriptions in the composer | E02 composer (web, desktop and `/m/`), core: the session's command list | 2026-12-07: planned after the UI compaction story (FB-20/22/23) |
 | FB-25 | Hub notices as dismissible toasts over the layout, not banners that push it | Web client shell (desktop and `/m/`): hook silence, reconnecting and other status notices | 2026-12-07: with the UI compaction story (FB-20/22/23) |
+| FB-26 | Unseen-update marker: a project-colour dot when an agent finishes and goes idle, cleared when viewed in the hub | Core (seen state per session, synced across devices) and web sidebar, `/m/` lists; meadow dot in E05 story 2 | 2026-12-07: planned after FB-24; meadow part folded into E05 story 2 |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -209,4 +210,15 @@ Design notes (decided by the orchestrator; the UX spec `_bmad-output/initiative-
 - In-page toasts in a fixed stack (top right on the desktop, top on `/m/`), above the content, never changing the layout; `role="status"` (`role="alert"` for errors), the × has an `aria-label` ("Закрити") and Esc closes the focused toast.
 - A notice tied to an ongoing condition (hooks silent, reconnecting, core unreachable) stays until it is closed or the condition ends; once closed it stays hidden while that condition lasts and shows again only when the condition comes back or gets worse. One-off notices fade after a few seconds.
 - They are not OS push notifications (those stay for agents' requests, E06); the existing notice texts and their sources are kept, only the presentation moves.
+
+## FB-26 — Unseen-update marker (2026-12-07)
+
+From the user: when an agent finishes its work and turns idle, show a dot in the project's colour before its status, so it is plain which agents have finished, posted their update and are waiting. Viewing the session in any hub interface (desktop or phone) clears it; viewing it in PhpStorm does not. On the meadow, an idle slime with an unseen update gets a blinking dot in the project's colour above it.
+
+Design notes (decided by the orchestrator, refined when planned):
+
+- **Set:** a turn of a main agent ends and the session becomes `idle` (not `waiting`: a request for the user already has its own attention marker). The marker stays through `asleep` until seen.
+- **Cleared:** the session's conversation is shown in a hub client while the page is visible (desktop sidebar or `/m/`), or the user sends it a message from the hub. A turn that ends while its conversation is open and visible sets no marker. PhpStorm views do not clear it (the hub cannot see them, and the user wants it so).
+- **Shared across devices:** the core keeps the seen state per session (the turn end the user last saw), a command marks it seen and an event updates every client, so seeing it on the phone clears it on the Mac. API v1 grows additively. Nothing of the conversation's content is involved.
+- **Meadow:** a blinking dot in the project's colour above the slime, built with E05 story 2 (selection); honours reduced motion with a steady dot.
 
