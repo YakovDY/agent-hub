@@ -26,6 +26,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-21 | Single line breaks in messages are lost | E02 conversation renderer (AD-48) | 2026-12-07: built at once (small fix) |
 | FB-22 | Compact conversation header; tools in a collapsible panel | E02 conversation view (FB-17 search and anchors, E04 watchdog tab, artifacts) | 2026-12-07: with FB-20 |
 | FB-23 | Compact permission card that fits the visible area; shorter button labels | E03 approval card in the conversation | 2026-12-07: with FB-20 |
+| FB-24 | Skill and command autocomplete with short descriptions in the composer | E02 composer (web, desktop and `/m/`), core: the session's command list | 2026-12-07: planned after the UI compaction story (FB-20/22/23) |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -188,4 +189,13 @@ From the user: above the conversation the title, the "Розмова/Сторо�
 ## FB-23 — Compact permission card (2026-12-07)
 
 From the user: the permission card in the conversation often has its own scrollbar and does not fit the visible area. Make it compact so the request and its buttons are visible at once, and shorten the button labels.
+
+## FB-24 — Skill autocomplete in the composer (2026-12-07)
+
+From the user: when typing a skill or command for a project (a message starting with `/`), show an autocomplete list of the matching skills with their short descriptions, as the PhpStorm Claude plugin (Swttch) does; it makes the needed skill easy to find.
+
+Constraints for the design:
+
+- The list must come from the session's own `claude` process, never from the hub reading the project's files (AGENTS.md: the hub does not read tracked files in other projects). For hub-hosted sessions the Agent SDK reports the session's commands with descriptions (`supportedCommands()` / the init message's slash commands and skills); to verify in a short spike before planning. PhpStorm-held sessions: check whether Swttch's control route exposes the list; otherwise use the last list the hub saw for that project's hosted sessions, or none.
+- Filter by prefix and substring, keyboard navigation (↑/↓, Enter/Tab to insert, Esc to close), the description on one line with an ellipsis; works in the desktop composer and `/m/`.
 
