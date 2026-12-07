@@ -27,6 +27,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-22 | Compact conversation header; tools in a collapsible panel | E02 conversation view (FB-17 search and anchors, E04 watchdog tab, artifacts) | 2026-12-07: with FB-20 |
 | FB-23 | Compact permission card that fits the visible area; shorter button labels | E03 approval card in the conversation | 2026-12-07: with FB-20 |
 | FB-24 | Skill and command autocomplete with short descriptions in the composer | E02 composer (web, desktop and `/m/`), core: the session's command list | 2026-12-07: planned after the UI compaction story (FB-20/22/23) |
+| FB-25 | Hub notices as dismissible toasts over the layout, not banners that push it | Web client shell (desktop and `/m/`): hook silence, reconnecting and other status notices | 2026-12-07: with the UI compaction story (FB-20/22/23) |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -198,4 +199,14 @@ Constraints for the design:
 
 - The list must come from the session's own `claude` process, never from the hub reading the project's files (AGENTS.md: the hub does not read tracked files in other projects). For hub-hosted sessions the Agent SDK reports the session's commands with descriptions (`supportedCommands()` / the init message's slash commands and skills); to verify in a short spike before planning. PhpStorm-held sessions: check whether Swttch's control route exposes the list; otherwise use the last list the hub saw for that project's hosted sessions, or none.
 - Filter by prefix and substring, keyboard navigation (↑/↓, Enter/Tab to insert, Esc to close), the description on one line with an ellipsis; works in the desktop composer and `/m/`.
+
+## FB-25 — Hub notices as dismissible toasts (2026-12-07)
+
+From the user: the notices that appear at the top of the hub (no hook events, reconnect attempts and the rest) push the whole layout down. Turn them into the hub's own pop-up notifications that float over the page, each with a close button (×).
+
+Design notes (decided by the orchestrator; the UX spec `_bmad-output/initiative-agent-hub-mvp/ux-fb-20-22-23.md` gains an FB-25 section before the build):
+
+- In-page toasts in a fixed stack (top right on the desktop, top on `/m/`), above the content, never changing the layout; `role="status"` (`role="alert"` for errors), the × has an `aria-label` ("Закрити") and Esc closes the focused toast.
+- A notice tied to an ongoing condition (hooks silent, reconnecting, core unreachable) stays until it is closed or the condition ends; once closed it stays hidden while that condition lasts and shows again only when the condition comes back or gets worse. One-off notices fade after a few seconds.
+- They are not OS push notifications (those stay for agents' requests, E06); the existing notice texts and their sources are kept, only the presentation moves.
 
