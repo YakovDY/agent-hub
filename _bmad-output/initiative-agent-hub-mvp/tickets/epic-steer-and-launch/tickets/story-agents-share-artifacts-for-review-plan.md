@@ -3,7 +3,7 @@ title: 'Agents share artifacts for review'
 type: feature
 ticket: '6'
 created: '2026-12-02'
-status: built
+status: done
 baseline_revision: 'fbbbec254242a86bf772ab67ff79283493dfea73'
 route: full
 route_source: auto

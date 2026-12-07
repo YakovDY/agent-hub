@@ -3,7 +3,7 @@ title: 'Launch an agent and talk to it from the hub (E02 story 2)'
 type: feature
 ticket: '2'
 created: '2026-12-01'
-status: built
+status: done
 baseline_revision: 'b5a9edf3c26915d353d8460a878ba4287f3a1cd3'
 route: full
 route_source: auto

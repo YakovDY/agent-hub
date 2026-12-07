@@ -2,6 +2,21 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-07 — E05 answers, story 1 approved, UI feedback FB-20…FB-23
+
+The user's answers to the E05 open questions (supersede the recommendations in "E05 Meadow view planned"):
+
+- **OQ-E05-1 phone meadow:** desktop only now (AD-96 stands); a phone design is to be found later.
+- **OQ-E05-3 "stuck" for a main agent:** no. Agents hit errors often, Bash above all, so a main slime never turns `stuck` for an idle session with `alert: turn_error`; that session is plain `idle`. A tool error plays a short, unemphasised error animation that goes through the normal smoothing (not urgent), then the slime moves on to the next action's animation, idle if it stays idle. `stuck` stays for subagents the watchdog flags silent.
+- **Idle variety:** while an agent stays idle its picked idle variants alternate at a random 2–4 minute interval.
+- **OQ-E05-4 status prompt text:** the user proposed "Який твій статус та твоїх субагентів? Чи всі зараз працюють? Чи є застряглі?" and allowed a better one. Adopted (orchestrator): "Перевірка статусу з хабу: який твій статус і статус твоїх субагентів? Чи всі зараз працюють? Чи є застряглі? Відповідай коротко." The prefix tells the agent the question comes from the hub, not a new task from the user; "answer briefly" keeps the turn short. The text is one constant, so the user can change it in one place.
+- **OQ-E05-5 waking an asleep agent:** selecting a slime, on the meadow or by opening its conversation in the sidebar, shows it awake (idle, waiting); 10–30 s (random) after its conversation closes it falls asleep again. This is presentation only: no prompt is sent by selecting. A prompt is sent only by the shake and slam gestures under the approved status prompt rules.
+- **Animation picks, round 2:** appear 2 and 3 (variant 2 gets a cloud that fades in and drops the slime; a reworked variant 1, the slime gathering from a puddle at ground level, goes to a round-3 sample), lift and carry all three, silent subagent 3 (`docs/backlog.md` FB-14).
+- **E05 story 1 plan approved** with its split into S1a "The meadow on the main screen" and S1b "Status animations without flicker"; checkpoint item 1 is answered "no" (above), so the status map has no `stuck` rule for main slimes.
+- **Acceptance:** the user accepted FB-1, FB-4/FB-6, FB-5, FB-7 (both stories), FB-15, FB-18 and every E01–E04 and E06 story; the ticket tree marks them done. Swttch 0.39.4 is added to `supported-versions.json` after the user's FB-7 checks passed on it.
+- **FB-21 line breaks:** in the conversation a single newline renders as a line break (user and assistant messages, like GitHub comments); artifact Markdown keeps CommonMark soft breaks.
+- **FB-20, FB-22, FB-23:** designed by the BMad UX designer and built as one UI compaction story (`docs/backlog.md`).
+
 ## 2026-12-06 — FB-18: inactive projects
 
 - **`Project.active`** (stored column, migration `0015-fb18-inactive.sql`, default active) and the command **`projects.setActive {projectId, active}`**; the switch is announced by the existing `project.updated` event (clients already upsert the full project on it), and a switch to the current value is a no-op without an event. API v1 grows additively.

@@ -3,7 +3,7 @@ title: "Silent subagents are flagged while long tools are left alone"
 type: feature
 ticket: '2'
 created: '2026-12-03'
-status: built
+status: done
 baseline_revision: '06c444da1ee1e07566f95931440da82629c2bcbd'
 route: full
 route_source: auto

@@ -3,7 +3,7 @@ title: 'Hooks make state and activity fast'
 type: feature
 ticket: '5'
 created: '2026-12-01'
-status: built
+status: done
 baseline_revision: '181b3bdbaff07625cc377cd8e7dad4e15b259b79'
 route: full
 route_source: auto
