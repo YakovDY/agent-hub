@@ -4,24 +4,28 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 
 | # | Item | Where it belongs | Take up when |
 |---|---|---|---|
-| FB-1 | Ukrainian interface | All web client strings | Built 2026-12-07; awaiting the user's acceptance |
+| FB-1 | Ukrainian interface | All web client strings | Accepted by the user 2026-12-07 |
 | FB-2 | Attention list stays empty for PhpStorm prompts | E03 stories 3.2 and 3.3 (already planned) | E03 story 3.2 is approved and built |
 | FB-3 | Group tool calls and results in the conversation ("Actions"); hide injected messages | E02 conversation view (web) | Accepted by the user 2026-12-06 |
-| FB-4 | Full Markdown in the conversation (tables and the rest) | E02 renderer (AD-48) | Built 2026-12-06; awaiting the user's acceptance |
-| FB-5 | Readable session titles | E01 roster titles (AD-25 title precedence), E02 history | With FB-1 (one UI polish pass) |
-| FB-6 | Hide HTML comments in rendered Markdown | E02 renderer (AD-48), artifact Markdown view | Built 2026-12-06; awaiting the user's acceptance |
-| FB-7 | A session answered in two places forks and PhpStorm stops showing it | E02 session host / plugin route (AD-37…AD-40); researched in `spikes/fb7-probe` | User approved the design and both decisions 2026-12-06 (`docs/decisions.md`); manual PhpStorm check passed 2026-12-06; first story built, awaiting acceptance: the session host announces itself to Swttch as holder (`docs/decisions.md` 2026-12-06 "FB-7 holder built"); part 2 built 2026-12-07, awaiting acceptance: "Continue in hub" (`sessions.continue` with `takeOver`, `steer.takeOver`, Swttch `release`; `docs/decisions.md` 2026-12-07 "FB-7 part 2 built") |
+| FB-4 | Full Markdown in the conversation (tables and the rest) | E02 renderer (AD-48) | Accepted by the user 2026-12-07 |
+| FB-5 | Readable session titles | E01 roster titles (AD-25 title precedence), E02 history | Built 2026-12-07; accepted by the user 2026-12-07 |
+| FB-6 | Hide HTML comments in rendered Markdown | E02 renderer (AD-48), artifact Markdown view | Accepted by the user 2026-12-07 |
+| FB-7 | A session answered in two places forks and PhpStorm stops showing it | E02 session host / plugin route (AD-37…AD-40); researched in `spikes/fb7-probe` | Both stories built and accepted by the user 2026-12-07 (holder; "Continue in hub" through Swttch `release`); Swttch 0.39.4 added to `supported-versions.json` |
 | FB-8 | Missed state update: PhpStorm reply leaves the session `idle` in the hub | E01 roster (hooks H1–H17, poll) — a bug | Fixed 2026-12-03 (`docs/decisions.md`, "HL6 amended", FB-8) |
 | FB-9 | Subagent status shown only for the selected session | E04 sidebar (story 4.1 web) | Accepted by the user 2026-12-06 (E04 story 4.3) |
 | FB-10 | Menu-bar status icon (idea from pixel-office) | New desktop surface outside the PWA | After the MVP |
 | FB-11 | Author → reviewer pairing between sessions, diff only (idea from pixel-office) | New capability; never passes transcripts between sessions (AGENTS.md) | After the MVP |
 | FB-12 | Tool → character-state mapping for the meadow (idea from pixel-office) | E05 Meadow view | When E05 is planned |
 | FB-14 | Meadow requirements from the user | E05 Meadow view | When E05 is planned |
-| FB-15 | Plugin interface for other kinds of agents, Claude moved behind it | Core: adapters and roster; brief in `_bmad-output/initiative-agent-hub-mvp/brief-agent-providers.md` | Merged 2026-12-05; awaiting the user's acceptance |
+| FB-15 | Plugin interface for other kinds of agents, Claude moved behind it | Core: adapters and roster; brief in `_bmad-output/initiative-agent-hub-mvp/brief-agent-providers.md` | Accepted by the user 2026-12-07 |
 | FB-16 | Removing a session from the hub closes its open conversation | E01/E02 web client (sidebar remove, conversation panel), small fix | Accepted by the user 2026-12-05 |
 | FB-17 | Conversation: own scrolling, opens at the latest message, anchors, search | E02 conversation view (web), search also in the core | Accepted by the user 2026-12-05 |
-| FB-18 | Inactive projects: a switch that moves a project out of the active list | E01 sidebar and project settings; also the meadow (E05) | Built 2026-12-06, awaiting acceptance |
+| FB-18 | Inactive projects: a switch that moves a project out of the active list | E01 sidebar and project settings; also the meadow (E05) | Accepted by the user 2026-12-07 |
 | FB-19 | One "Pair another device" button instead of the Phone/Computer choice | E06 pairing (Settings, `/pair` page) | Accepted by the user 2026-12-06 |
+| FB-20 | Project actions in one dropbutton (Drupal-style split button) | E01 sidebar project header | 2026-12-07: UX design, then one UI compaction story with FB-22 and FB-23 |
+| FB-21 | Single line breaks in messages are lost | E02 conversation renderer (AD-48) | 2026-12-07: built at once (small fix) |
+| FB-22 | Compact conversation header; tools in a collapsible panel | E02 conversation view (FB-17 search and anchors, E04 watchdog tab, artifacts) | 2026-12-07: with FB-20 |
+| FB-23 | Compact permission card that fits the visible area; shorter button labels | E03 approval card in the conversation | 2026-12-07: with FB-20 |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -110,6 +114,20 @@ Animation round 1 (2026-12-06): `_bmad-output/initiative-agent-hub-mvp/tickets/e
 | Subagent done | 1, 2, 3 |
 | Subagent failed | 2, 3 |
 
+Animation round 2 picks (2026-12-07, `slime-animations-2.html`):
+
+- **Appear:** variants 2 and 3. Variant 1 is liked too if the slime gathers itself from a puddle of liquid at ground level; a reworked sample is to be drawn (round 3), and the meadow uses 2 and 3 if it does not work out. Variant 2 (dropping from the air) needs a source: a small cloud fades in and the slime falls out of it.
+- **Lift and carry:** all three variants, picked at random.
+- **Silent subagent:** variant 3.
+
+E05 answers (2026-12-07, `docs/decisions.md`):
+
+- The meadow is desktop only for now; a phone design comes later.
+- No `stuck` for a main agent after a turn error: agents hit errors often (Bash especially). A tool error plays a short, unemphasised error animation, then the slime goes on to its next action's animation (idle if it stays idle).
+- Idle variants alternate every 2–4 minutes (random) while the agent stays idle.
+- Selecting a slime, or opening its conversation in the sidebar, shows it awake (idle, waiting for the user); 10–30 s after the conversation closes it falls asleep again (presentation only).
+- Status prompt text: see `docs/decisions.md` 2026-12-07 "E05 answers".
+
 
 Status prompt rules, approved by the user on 2026-12-04: send it only to idle, sleeping and stuck agents (a working one just bounces; one waiting on the user opens its request); a 3 s "Cancel" bubble before sending; one prompt per agent per minute; a subagent's slime asks through its main session, as E04 story 4.3 does. It uses the existing send, continue and ask commands, so nothing meadow-only is added to the core.
 
@@ -152,4 +170,20 @@ What the choice does today: it only picks the link in the QR, `/m/pair` (the pho
 Proposed build: one button creates a `remote` code whose link is `/pair#code=…`; the `/pair` page, opened on a phone (`navigator.userAgentData.mobile`, else a coarse pointer on a narrow screen), moves to `/m/pair` with the same code, so the phone pairs as `phone` and lands in the phone app. The local "Pair this browser" button and `agent-hub pair --remote [--phone]` stay as they are.
 
 Built and accepted by the user 2026-12-06: see `docs/decisions.md` (2026-12-06, FB-19) and `_bmad-output/initiative-agent-hub-mvp/plan-fb-19-pair-another-device.md`.
+
+## FB-20 — Project actions in one dropbutton (2026-12-07)
+
+From the user: the project header in the sidebar shows "Історія", "Запустити", "Прибрати всі сплячі" and "Зробити неактивним" as separate links and buttons, which is visually heavy. Group them into one split button like Drupal's content operations (a primary action with a caret that opens the rest). Design by the UX designer (BMad `bmad-agent-ux-designer`), built with FB-22 and FB-23 as one UI compaction story.
+
+## FB-21 — Single line breaks are lost (2026-12-07)
+
+From the user: in PhpStorm's Claude plugin they separate parts of a message with single newlines; the hub glues those lines into one paragraph. Cause: the conversation renders CommonMark, where a single newline is a soft break (a space). Fix: in the conversation (user and assistant messages) every newline is a line break, as in GitHub comments; artifact Markdown keeps CommonMark soft breaks because files are often hard-wrapped.
+
+## FB-22 — Compact conversation header (2026-12-07)
+
+From the user: above the conversation the title, the "Розмова/Сторож" tabs, "Надані файли", the status line and the navigation row ("Раніше", "Далі", "Мої повідомлення", search) take so much height that little is left for the messages and even less for an agent's request. Make them compact and put the tools in a collapsible area, like the "Filters" panel of mobile shop pages.
+
+## FB-23 — Compact permission card (2026-12-07)
+
+From the user: the permission card in the conversation often has its own scrollbar and does not fit the visible area. Make it compact so the request and its buttons are visible at once, and shorten the button labels.
 

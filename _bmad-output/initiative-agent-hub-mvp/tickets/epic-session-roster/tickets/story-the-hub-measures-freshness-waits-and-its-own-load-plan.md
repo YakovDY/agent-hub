@@ -3,7 +3,7 @@ title: 'The hub measures freshness, waits and its own load'
 type: feature
 ticket: '10'
 created: '2026-12-01'
-status: built
+status: done
 baseline_revision: '7b6095f43053ddd8a44e917a503e1ff572584cb5'
 route: full
 route_source: auto

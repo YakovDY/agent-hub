@@ -3,7 +3,7 @@ title: 'Projects in their colours on a live sidebar'
 type: feature
 ticket: '3'
 created: '2026-12-01'
-status: built
+status: done
 baseline_revision: 'e0047d94301644202b2a9fcbcc96ba4febf77d07'
 route: full
 route_source: auto

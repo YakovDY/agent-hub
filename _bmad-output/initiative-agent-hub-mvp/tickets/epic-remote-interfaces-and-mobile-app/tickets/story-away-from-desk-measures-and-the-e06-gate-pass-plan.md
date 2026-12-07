@@ -3,7 +3,7 @@ title: 'Away-from-desk measures and the E06 gate pass'
 type: feature
 ticket: '4'
 created: '2026-12-06'
-status: built
+status: done
 baseline_revision: '74262cdf49cd562d5965e050c90ff66ccf0526d8'
 route: full
 route_source: auto

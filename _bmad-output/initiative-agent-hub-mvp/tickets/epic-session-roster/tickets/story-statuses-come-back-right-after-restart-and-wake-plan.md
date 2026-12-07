@@ -3,7 +3,7 @@ title: 'Statuses come back right after restart and wake'
 type: feature
 ticket: '7'
 created: '2026-12-01'
-status: built
+status: done
 baseline_revision: 'f3643563b171c685bc372e18f94893c1cc537d4c'
 route: full
 route_source: auto
