@@ -158,4 +158,20 @@ describe("Markdown renderer", () => {
       expect(html).toMatch(/<h2 class="sr-only"[^>]*>Footnotes<\/h2>/);
     });
   });
+
+  describe("line breaks (FB-21)", () => {
+    const breaks = (text: string) => renderToStaticMarkup(<Markdown text={text} breaks />);
+
+    it("renders a single newline as <br> only with breaks", () => {
+      expect(breaks("one\ntwo")).toContain("one<br/>\ntwo");
+      expect(render("one\ntwo")).not.toContain("<br");
+    });
+
+    it("keeps fenced code newlines and lists intact", () => {
+      const html = breaks("```\na\nb\n```\n\n- x\n- y");
+      expect(html).toContain("<code>a\nb\n</code>");
+      expect(html).not.toContain("<br");
+      expect(html).toContain("<li>x</li>");
+    });
+  });
 });
