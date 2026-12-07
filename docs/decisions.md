@@ -15,7 +15,7 @@ The user's answers to the E05 open questions (supersede the recommendations in "
 - **E05 story 1 plan approved** with its split into S1a "The meadow on the main screen" and S1b "Status animations without flicker"; checkpoint item 1 is answered "no" (above), so the status map has no `stuck` rule for main slimes.
 - **Acceptance:** the user accepted FB-1, FB-4/FB-6, FB-5, FB-7 (both stories), FB-15, FB-18 and every E01–E04 and E06 story; the ticket tree marks them done. Swttch 0.39.4 is added to `supported-versions.json` after the user's FB-7 checks passed on it.
 - **FB-21 line breaks:** in the conversation a single newline renders as a line break (user and assistant messages, like GitHub comments); artifact Markdown keeps CommonMark soft breaks.
-- **FB-20, FB-22, FB-23:** designed by the BMad UX designer and built as one UI compaction story (`docs/backlog.md`).
+- **FB-20, FB-22, FB-23:** designed by the BMad UX designer (`_bmad-output/initiative-agent-hub-mvp/ux-fb-20-22-23.md`) and built as one UI compaction story. The user accepted "Запустити" as the project's primary action and rejecting with a message behind "Пояснити…"; session-scope approval stays a separate button labelled "Дозволити (All)" (the user's wording; with several suggestions it carries a caret for the others), not a menu behind "Дозволити".
 
 ## 2026-12-06 — FB-18: inactive projects
 
