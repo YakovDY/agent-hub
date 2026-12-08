@@ -1,0 +1,6 @@
+{
+  "TCP": { "47843": { "HTTPS": true } },
+  "Web": {
+    "desk.tail1234.ts.net:47843": { "Handlers": { "/": { "Proxy": "http://127.0.0.1:47900" } } }
+  }
+}
