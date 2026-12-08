@@ -56,3 +56,5 @@ Tailscale 1.106.4 (Standalone app) on the Mac, the Android phone and a Windows P
 | U6 | `tailscale serve status --json` is `{"TCP":{"443":{"HTTPS":true}},"Web":{"<name>.<tailnet>.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:47800"}}}}}` (`{}` with no config); `tailscale funnel status --json` has the same shape. Doctor parsed both: `remote.*` all pass. |
 
 Revoking the phone from the Mac cut its access and alerts at once; it was then paired again.
+
+Since 2026-12-08 the hub is served on HTTPS port 47843 instead of 443 (DDEV needs 443; `docs/decisions.md`). Checked the same day: `/` and `/m/` answer 200 and `/api/v1/snapshot` 401 through `https://<name>.<tailnet>.ts.net:47843`, so Serve passes `Host: <name>.<tailnet>.ts.net:47843` and the host guard accepts it from `remoteOrigin`; port 443 has no listener.

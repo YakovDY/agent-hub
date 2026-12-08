@@ -2,6 +2,12 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-08 — The hub's tailnet HTTPS port moves from 443 to 47843
+
+- **Decision (user):** Tailscale Serve no longer uses port 443, because DDEV environments use 443 by default and there are many of them, while the hub's Serve is set up once. The hub is served at `https://<name>.<tailnet>.ts.net:47843` (`tailscale serve --bg --https=47843 http://127.0.0.1:47800`; the 443 handler is off). 47843 was chosen by the orchestrator next to the hub's own ports 47800/47801 and away from common dev ports.
+- **What follows:** `remoteOrigin` carries the port; the core needed no change (its remote host set uses `URL.host`, so `Host: <name>:47843` matches). Web origins include the port, so every remote device is new to the hub: the phone app is reinstalled from the new address and paired again, push is turned on again, and the Windows PC pairs again; the old remote devices are revoked. `agent-hub doctor` and the `remote` setup text learn the port from `remoteOrigin` (default 443 when it has none).
+- Amends E06 AD-71/AD-72 (origin examples on 443) and `spikes/e06-probe/README.md` U1/U6, which describe the 443 setup as checked on 2026-12-06.
+
 ## 2026-12-07 — E05 answers, story 1 approved, UI feedback FB-20…FB-23
 
 The user's answers to the E05 open questions (supersede the recommendations in "E05 Meadow view planned"):
