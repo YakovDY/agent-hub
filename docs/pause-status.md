@@ -1,13 +1,13 @@
-# Pause status — handover of 2026-12-07 (temporary)
+# Pause status — handover of 2026-12-08 (temporary)
 
 Where work stopped and how the next session resumes. Delete this file once its items are picked up. The durable records stay in the ticket tree (`tickets.py status`), `docs/decisions.md` and `docs/backlog.md`.
 
 ## Where things are
 
-- Branch `epic-session-roster` (tip 533f1f9), running in the user's core; `doctor` 0 failures (Swttch 0.39.4 now supported). Nothing is pushed.
-- Verification at the tip (2026-12-07): build, typecheck, biome, contract check, `npm test` 2001 pass. Last full `npm run e2e` 54/54 on the FB-7 part 2 branch.
+- Branch `epic-session-roster` (tip e34b82c), running in the user's core; `doctor` 0 failures, 5 warnings, all from Claude Code 2.1.339 (auto-updated 2026-12-08 15:17, not yet in `supported-versions.json`). Nothing is pushed.
+- Verification at the tip (2026-12-08): build, typecheck, biome, contract check, `npm test` 2003 pass. Last full `npm run e2e` 54/54 on the FB-7 part 2 branch.
 - MVP: E01–E04 and E06 stories are done in the ticket tree (accepted 2026-12-07); E05 has 5 planned stories, story 1 plan approved.
-- Tailscale on the Mac, the Android phone and the Windows PC; `tailscale serve` maps the tailnet HTTPS name to 127.0.0.1:47800; `remoteOrigin` set, `trustForwardedHost: false`.
+- Tailscale on the Mac, the Android phone and the Windows PC. Since 2026-12-08 the hub is served on **HTTPS port 47843** (443 is left to DDEV): `remoteOrigin` = `https://dy-macbook-pro.tailecb56a.ts.net:47843`, `trustForwardedHost: false`; doctor's `remote.*` checks know the port (`docs/decisions.md` 2026-12-08).
 - `.idea/vcs.xml` is modified by PhpStorm; it is not ours to commit.
 
 ## Accepted by the user
@@ -18,7 +18,7 @@ Where work stopped and how the next session resumes. Delete this file once its i
 
 ## Budget hold (user, 2026-12-07)
 
-The weekly limit was 79% used on 2026-12-07 11:00 and resets on **Wednesday 2026-12-09 07:00**. The user chose to keep all further work planned, not built, until then ("Збережи все в запланованих діях"). Before Wednesday: answers and small bookkeeping only.
+The weekly limit was 79% used on 2026-12-07 11:00 and **99% on 2026-12-08 20:00**; it resets on **Wednesday 2026-12-09 07:00**. The user chose to keep all further work planned, not built, until then ("Збережи все в запланованих діях"). Before Wednesday: answers and small bookkeeping only.
 
 ## Next work, in order (from the night of 2026-12-09)
 
@@ -32,14 +32,21 @@ The weekly limit was 79% used on 2026-12-07 11:00 and resets on **Wednesday 2026
 
 ## Waiting on the user
 
-1. FB-21: a look at a multi-line message in the hub.
-2. The status prompt text adopted with a small addition (see `docs/decisions.md` 2026-12-07): the user may change it.
+1. Re-pair the phone (reinstall the app from `https://dy-macbook-pro.tailecb56a.ts.net:47843`, turn alerts on again) and the Windows PC at the new port; then the orchestrator revokes the old remote device records (their push would open the dead 443 address).
+2. FB-21: a look at a multi-line message in the hub.
+3. The status prompt text adopted with a small addition (see `docs/decisions.md` 2026-12-07): the user may change it.
 
 ## Known open technical items
 
 - E01 gate step 10 "Core down" once saw one hook notice; cause unknown, the failure message now lists notice subtypes and keys.
 - Provider plugins can only watch; the other parts come with the first real second agent.
 - Story 4.3: the automatic ask relies on hook order (a late async `Stop` could let an ask land at the next tool round).
+
+## Prompt for the next session
+
+Start a fresh session in `/Users/yakivzar/Projects/agent-hub` (main checkout) on or after 2026-12-09 07:00 with:
+
+> Продовж роботу над хабом за docs/pause-status.md (handover 2026-12-08). Спершу перевір тижневий ліміт (`overnight.py`, свіжий замір); якщо він оновився, бери «Next work» по порядку: FB-27 (хибне порожнє запитання для простійної сесії PhpStorm) разом із підтримкою Claude Code 2.1.339, далі історія компактного інтерфейсу FB-20/22/23/25, FB-24, FB-26, E05 S1a/S1b, третій раунд анімацій. Якщо я ще не під'єднав телефон і Windows на порт 47843, нагадай; після під'єднання відклич старі записи пристроїв. E2e на гілках дозволяю. Питання, які вирішую лише я, збирай разом із рекомендаціями.
 
 ## How to resume
 
