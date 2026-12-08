@@ -22,6 +22,7 @@ The weekly limit was 79% used on 2026-12-07 11:00 and resets on **Wednesday 2026
 
 ## Next work, in order (from the night of 2026-12-09)
 
+0. **FB-27 bug: false empty question for an idle PhpStorm session** (`docs/backlog.md` FB-27), small fix first. With it: support Claude Code 2.1.339 (installed 2026-12-08; record its fixtures, run the e2e).
 1. **UI compaction story: FB-20, FB-22, FB-23, FB-25** (FB-25: hub notices become dismissible toasts over the layout; add its section to the UX spec first) from the UX spec `_bmad-output/initiative-agent-hub-mvp/ux-fb-20-22-23.md` (dropbutton for project and session actions, two-row conversation header with an "Інструменти" panel, compact permission card with "Дозволити / Дозволити (All) / Відхилити / Пояснити…" (UX questions answered 2026-12-07); FB-23 adds `scope`/`subject` to approval suggestions, additive to API v1). One Sonnet build, one review pass.
 2. **FB-24 skill autocomplete in the composer** (`docs/backlog.md` FB-24): a short spike on where the session's command list with descriptions comes from (SDK for hosted sessions, Swttch for PhpStorm ones), then one story.
 3. **FB-26 unseen-update marker** (`docs/backlog.md` FB-26): core seen state per session synced across devices, project-colour dot in the sidebar and `/m/` lists; the meadow's blinking dot goes into E05 story 2.
