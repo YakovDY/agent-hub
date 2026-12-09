@@ -14,7 +14,8 @@ import {
 } from "../renderer.ts";
 
 interface AtlasEntry {
-  atlas: BakedAtlas;
+  /** The atlas's layout only: its pixels live in the texture's canvas, not held twice. */
+  atlas: Omit<BakedAtlas, "rgba">;
   texture: Texture;
   frames: Map<string, Texture>;
 }
@@ -70,7 +71,9 @@ export class PixiMeadowRenderer implements MeadowRenderer {
     this.dropAtlas(key);
     const texture = Texture.from(canvasOf(atlas.width, atlas.height, atlas.rgba));
     texture.source.scaleMode = "nearest";
-    this.#atlases.set(key, { atlas, texture, frames: new Map() });
+    // Keep the layout, not the RGBA: the canvas already holds a copy (2 to 3 MB per atlas).
+    const { rgba: _pixels, ...layout } = atlas;
+    this.#atlases.set(key, { atlas: layout, texture, frames: new Map() });
   }
 
   dropAtlas(key: AtlasKey): void {
