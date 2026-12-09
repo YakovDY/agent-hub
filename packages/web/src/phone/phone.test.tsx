@@ -11,7 +11,7 @@ import { AttentionCard } from "../components/AttentionCard.tsx";
 import { t } from "../i18n/uk.ts";
 import { desktopDeviceName, PairPage, submitPairing } from "../pages/PairPage.tsx";
 import { sessionPath } from "../router.ts";
-import { PhoneTabs } from "./PhoneApp.tsx";
+import { linkToast, PhoneTabs } from "./PhoneApp.tsx";
 import { LiveRequest, newestFirst, PhoneAttentionList } from "./PhoneAttention.tsx";
 import { DesktopLink, InterruptButton } from "./PhoneConversation.tsx";
 import { PhoneSessionList } from "./PhoneSessions.tsx";
@@ -357,15 +357,16 @@ describe("phone.css", () => {
     expect(css).toMatch(/\.phone pre,\s*\.phone code \{[^}]*overflow-x: auto/);
   });
 
-  it("keeps Interrupt reachable: sticky head stacked under an opaque sticky banner", () => {
+  it("keeps Interrupt reachable: sticky head at the top, notices float over it (FB-25)", () => {
     expect(css).toMatch(
       /\.phone-conversation-head \{[^}]*position: sticky;[^}]*top: 0;[^}]*z-index: 1;[^}]*background: var\(--bg\)/,
     );
-    expect(css).toMatch(/\.phone-banner ~ \.phone-main \.phone-conversation-head \{[^}]*top: 44px/);
-    expect(css).toMatch(/\.phone-banner \{[^}]*height: 44px/);
+    // Nothing reserves space for a banner any more.
+    expect(css).not.toContain(".phone-banner");
     expect(css).toMatch(
-      /\.phone-banner \{[^}]*background: color-mix\(in srgb, var\(--muted\) 12%, var\(--bg\)\)/,
+      /\.phone \.toast-stack \{[^}]*top: calc\(env\(safe-area-inset-top\) \+ 8px\);[^}]*right: 16px;[^}]*left: 16px/,
     );
+    expect(css).toMatch(/\.phone \.toast-close \{[^}]*min-height: 44px/);
   });
 
   it("has no fixed width above 358 px (390 px minus gutters)", () => {
@@ -373,5 +374,31 @@ describe("phone.css", () => {
       Number(m[1]),
     );
     for (const width of widths) expect(width).toBeLessThanOrEqual(358);
+  });
+});
+
+describe("phone link notice (FB-25)", () => {
+  it("is a sticky toast: an unreachable hub is an error, connecting is info", () => {
+    expect(linkToast("Хаб недоступний", true)).toMatchObject({
+      key: "link",
+      tone: "error",
+      sticky: true,
+      attrs: { "data-link": "down" },
+    });
+    expect(linkToast("Підключення до хаба…", false).tone).toBe("info");
+  });
+
+  it("passes the pinned variant to the live card", () => {
+    expect(
+      (
+        LiveRequest({ attentionId: "a", live: true, variant: "pinned" }) as {
+          props: { variant: string };
+        }
+      ).props.variant,
+    ).toBe("pinned");
+    expect(
+      (LiveRequest({ attentionId: "a", live: true }) as { props: { variant: string } }).props
+        .variant,
+    ).toBe("full");
   });
 });

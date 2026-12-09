@@ -1,7 +1,14 @@
-import type { AttentionDetail, AttentionSummary, Project, Session } from "@agent-hub/contract";
-import { type CSSProperties, type FormEvent, useState } from "react";
+import type {
+  AttentionDetail,
+  AttentionSuggestion,
+  AttentionSummary,
+  Project,
+  Session,
+} from "@agent-hub/contract";
+import { type CSSProperties, type FormEvent, useEffect, useRef, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { type PlainKey, t } from "../i18n/uk.ts";
+import { DropButton } from "./DropButton.tsx";
 import { buildAnswers, type QuestionPick } from "./question-form.ts";
 import { fallbackLabel, relativeSince, sessionLabel } from "./SessionRow.tsx";
 
@@ -52,6 +59,159 @@ export function kindLabel(kind: string): string {
   return kind;
 }
 
+/** The Ukrainian text of a session-scope suggestion, built from its `scope` and `subject`. */
+export function suggestionText(suggestion: AttentionSuggestion): string {
+  const subject = suggestion.subject ?? suggestion.label;
+  switch (suggestion.scope) {
+    case "edits":
+      return t("attention.forSession.edits");
+    case "rules":
+      return t("attention.forSession.rules", { subject });
+    case "dirs":
+      return t("attention.forSession.dirs", { subject });
+    default:
+      return t("attention.forSession.other", { subject });
+  }
+}
+
+/** The session-scope part of the buttons: none, one plain button, or a split button. */
+function SessionAllow({
+  suggestions,
+  disabled,
+  onAllow,
+}: {
+  suggestions: readonly AttentionSuggestion[];
+  disabled: boolean;
+  onAllow: (suggestionId: string) => void;
+}) {
+  const [first, ...rest] = suggestions;
+  if (first === undefined) return null;
+  const text = suggestionText(first);
+  const label = t("attention.allowSessionLabel", { text });
+  if (rest.length === 0) {
+    return (
+      <button
+        type="button"
+        className="attention-suggestion"
+        disabled={disabled}
+        title={label}
+        aria-label={label}
+        onClick={() => onAllow(first.suggestionId)}
+      >
+        {t("attention.allowSession")}
+      </button>
+    );
+  }
+  return (
+    <DropButton
+      className="attention-suggestion"
+      disabled={disabled}
+      menuLabel={t("attention.allowMore")}
+      primary={{
+        label: t("attention.allowSession"),
+        title: label,
+        ariaLabel: label,
+        onClick: () => onAllow(first.suggestionId),
+      }}
+      items={rest.map((suggestion) => ({
+        label: suggestionText(suggestion),
+        ariaLabel: t("attention.allowSessionLabel", { text: suggestionText(suggestion) }),
+        onClick: () => onAllow(suggestion.suggestionId),
+      }))}
+    />
+  );
+}
+
+/**
+ * Allow, Allow for the session, Deny at once, and "Explain…", which swaps the row for a message
+ * field with Deny and Cancel (FB-23); the message goes to the agent with the deny.
+ */
+export function PermissionActions({
+  suggestions,
+  disabled,
+  onAllow,
+  onDeny,
+  initialExplaining = false,
+}: {
+  suggestions: readonly AttentionSuggestion[];
+  disabled: boolean;
+  onAllow: (suggestionId?: string) => void;
+  onDeny: (message: string) => void;
+  /** Starts with the message field open (render tests of the second state). */
+  initialExplaining?: boolean;
+}) {
+  const [explaining, setExplaining] = useState(initialExplaining);
+  const [message, setMessage] = useState("");
+  const field = useRef<HTMLInputElement>(null);
+  const explain = useRef<HTMLButtonElement>(null);
+  const cancelled = useRef(false);
+
+  // Focus follows the swap: into the field when it opens, back to "Explain…" when it is cancelled.
+  useEffect(() => {
+    if (explaining) field.current?.focus();
+    else if (cancelled.current) {
+      cancelled.current = false;
+      explain.current?.focus();
+    }
+  }, [explaining]);
+
+  if (explaining) {
+    return (
+      <form
+        className="attention-deny"
+        aria-label={t("attention.denyFormLabel")}
+        onSubmit={(event: FormEvent) => {
+          event.preventDefault();
+          if (!disabled) onDeny(message);
+        }}
+      >
+        <input
+          ref={field}
+          type="text"
+          value={message}
+          maxLength={4000}
+          placeholder={t("attention.denyPlaceholder")}
+          aria-label={t("attention.denyPlaceholder")}
+          disabled={disabled}
+          onChange={(e) => setMessage(e.target.value)}
+        />
+        <button type="submit" disabled={disabled}>
+          {t("attention.deny")}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            cancelled.current = true;
+            setExplaining(false);
+          }}
+        >
+          {t("attention.cancel")}
+        </button>
+      </form>
+    );
+  }
+  return (
+    <div className="attention-actions">
+      <button type="button" disabled={disabled} onClick={() => onAllow()}>
+        {t("attention.allow")}
+      </button>
+      <SessionAllow suggestions={suggestions} disabled={disabled} onAllow={onAllow} />
+      <button type="button" disabled={disabled} onClick={() => onDeny("")}>
+        {t("attention.deny")}
+      </button>
+      <button
+        type="button"
+        ref={explain}
+        className="link-button"
+        disabled={disabled}
+        onClick={() => setExplaining(true)}
+      >
+        {t("attention.explain")}
+      </button>
+    </div>
+  );
+}
+
 export interface AttentionCardProps {
   summary: AttentionSummary;
   /** Null while it loads, and once the request left `open` (its text is dropped). */
@@ -67,6 +227,8 @@ export interface AttentionCardProps {
   onDeny: (message: string) => void;
   /** `kind` question: Submit, as allow with `answers` (AD-55). */
   onAnswer: (answers: Record<string, string>) => void;
+  /** `pinned`: the card above a conversation's composer, compact (FB-23); default `full`. */
+  variant?: "full" | "pinned";
 }
 
 const ANSWER_AT_TEXT: Record<string, PlainKey> = {
@@ -199,38 +361,36 @@ export function AttentionCard({
   onAllow,
   onDeny,
   onAnswer,
+  variant = "full",
 }: AttentionCardProps) {
-  const [message, setMessage] = useState("");
+  const pinned = variant === "pinned";
   const final = resolved ?? (summary.state === "open" ? null : summary);
   const answerable = final === null && summary.answerable;
   const disabled = !answerable || busy;
 
-  function deny(event: FormEvent) {
-    event.preventDefault();
-    if (disabled) return;
-    onDeny(message);
-  }
-
   return (
     <article
-      className={final ? "attention-card resolved" : "attention-card"}
+      className={`attention-card${pinned ? " pinned" : ""}${final ? " resolved" : ""}`}
       data-attention-id={summary.id}
       data-state={final?.state ?? summary.state}
       style={{ "--project-color": project?.color } as CSSProperties}
     >
-      <header className="attention-head">
-        <span className="color-bar" aria-hidden="true" />
-        <span className="attention-title">
-          <strong>
-            {session
-              ? sessionLabel(session, project?.name)
-              : fallbackLabel(summary.sessionId, project?.name)}
-          </strong>
-          {project && session?.title && <span className="muted small"> · {project.name}</span>}
-        </span>
-        <span className="chip">{kindLabel(summary.kind)}</span>
-      </header>
+      {!pinned && (
+        <header className="attention-head">
+          <span className="color-bar" aria-hidden="true" />
+          <span className="attention-title">
+            <strong>
+              {session
+                ? sessionLabel(session, project?.name)
+                : fallbackLabel(summary.sessionId, project?.name)}
+            </strong>
+            {project && session?.title && <span className="muted small"> · {project.name}</span>}
+          </span>
+          <span className="chip">{kindLabel(summary.kind)}</span>
+        </header>
+      )}
       <p className="attention-meta small">
+        {pinned && <span className="chip">{kindLabel(summary.kind)}</span>}{" "}
         <span className="attention-tool">{summary.toolName}</span>
         {summary.agentId !== null && (
           <span className="attention-agent">
@@ -249,9 +409,15 @@ export function AttentionCard({
         <p className="muted">{t("common.loading")}</p>
       ) : (
         <>
-          {detail.title !== null && <p className="attention-description">{detail.title}</p>}
+          {detail.title !== null && (
+            <p className="attention-description" title={pinned ? detail.title : undefined}>
+              {detail.title}
+            </p>
+          )}
           {detail.description !== null && (
-            <p className="attention-description">{detail.description}</p>
+            <p className="attention-description" title={pinned ? detail.description : undefined}>
+              {detail.description}
+            </p>
           )}
           {summary.kind === "question" ? (
             <>
@@ -275,42 +441,20 @@ export function AttentionCard({
                   {t("attention.request.cannotAnswer", { where: answerAtText(summary.answerAt) })}
                 </p>
               )}
-              <pre className="attention-input">{detail.inputText}</pre>
+              {/* The preview scrolls by itself, so it takes the keyboard and a name. */}
+              {/* biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable preview */}
+              {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: names the scrollable preview */}
+              <pre className="attention-input" tabIndex={0} aria-label={t("attention.inputLabel")}>
+                {detail.inputText}
+              </pre>
               {detail.cut && <p className="muted small">{t("attention.inputCut")}</p>}
-              <div className="attention-actions">
-                <button type="button" disabled={disabled} onClick={() => onAllow()}>
-                  {t("attention.allow")}
-                </button>
-                {/* The plugin route takes no session-scope suggestions (story 3.4). */}
-                {(summary.channel === "route" ? [] : detail.suggestions).map((suggestion) => (
-                  <button
-                    key={suggestion.suggestionId}
-                    type="button"
-                    className="attention-suggestion"
-                    disabled={disabled}
-                    onClick={() => onAllow(suggestion.suggestionId)}
-                  >
-                    {suggestion.label}
-                  </button>
-                ))}
-              </div>
-              <form
-                className="attention-deny"
-                onSubmit={deny}
-                aria-label={t("attention.denyFormLabel")}
-              >
-                <input
-                  type="text"
-                  value={message}
-                  maxLength={4000}
-                  placeholder={t("attention.denyPlaceholder")}
-                  disabled={disabled}
-                  onChange={(e) => setMessage(e.target.value)}
-                />
-                <button type="submit" disabled={disabled}>
-                  {t("attention.deny")}
-                </button>
-              </form>
+              <PermissionActions
+                // The plugin route takes no session-scope suggestions (story 3.4).
+                suggestions={summary.channel === "route" ? [] : detail.suggestions}
+                disabled={disabled}
+                onAllow={onAllow}
+                onDeny={onDeny}
+              />
             </>
           )}
         </>

@@ -10,6 +10,7 @@ import { ApiError, NetworkError } from "../api/client.ts";
 import { formatElapsed } from "../i18n/format.ts";
 import { openLabel, type PlainKey, t } from "../i18n/uk.ts";
 import { attentionPath, linkTo, sessionPath } from "../router.ts";
+import { DropButton } from "./DropButton.tsx";
 import { SubagentTree } from "./SubagentTree.tsx";
 import { canTakeOver, takeOverHref } from "./TakeOverControl.tsx";
 
@@ -261,27 +262,52 @@ export function SessionRow({
           </span>
         )}
       </span>
-      {removable && (
-        <button
-          type="button"
+      {removable && canTakeOver(session) ? (
+        // Two actions: the row's purpose first, the rest in the menu (FB-20).
+        <DropButton
           className="row-action"
-          disabled={busy}
-          onClick={() => void remove()}
-          aria-label={t("session.removeLabel", { name: sessionLabel(session, projectName) })}
-          title={t("session.removeTitle")}
-        >
-          {t("session.remove")}
-        </button>
-      )}
-      {canTakeOver(session) && (
-        <a
-          className="row-action take-over"
-          href={takeOverHref(sessionPath(session.sessionId))}
-          onClick={linkTo(takeOverHref(sessionPath(session.sessionId)))}
-          aria-label={t("takeOver.actionLabel", { name: sessionLabel(session, projectName) })}
-        >
-          {t("takeOver.action")}
-        </a>
+          primary={{
+            label: t("takeOver.action"),
+            href: takeOverHref(sessionPath(session.sessionId)),
+            onClick: linkTo(takeOverHref(sessionPath(session.sessionId))),
+            ariaLabel: t("takeOver.actionLabel", { name: sessionLabel(session, projectName) }),
+          }}
+          items={[
+            {
+              label: t("session.remove"),
+              disabled: busy,
+              ariaLabel: t("session.removeLabel", { name: sessionLabel(session, projectName) }),
+              title: t("session.removeTitle"),
+              onClick: () => void remove(),
+            },
+          ]}
+          menuLabel={t("session.moreActions", { name: sessionLabel(session, projectName) })}
+        />
+      ) : (
+        <>
+          {removable && (
+            <button
+              type="button"
+              className="row-action"
+              disabled={busy}
+              onClick={() => void remove()}
+              aria-label={t("session.removeLabel", { name: sessionLabel(session, projectName) })}
+              title={t("session.removeTitle")}
+            >
+              {t("session.remove")}
+            </button>
+          )}
+          {canTakeOver(session) && (
+            <a
+              className="row-action take-over"
+              href={takeOverHref(sessionPath(session.sessionId))}
+              onClick={linkTo(takeOverHref(sessionPath(session.sessionId)))}
+              aria-label={t("takeOver.actionLabel", { name: sessionLabel(session, projectName) })}
+            >
+              {t("takeOver.action")}
+            </a>
+          )}
+        </>
       )}
       <span className="origin" role="img" title={glyph.label} aria-label={glyph.label}>
         {glyph.glyph}

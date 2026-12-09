@@ -1,6 +1,8 @@
 import { lazy, type ReactNode, Suspense, useEffect } from "react";
 import { events, roster, useRoster, useSession } from "../app-state.ts";
 import { session } from "../auth/session.ts";
+import { restoredToast, useRestored } from "../components/Banner.tsx";
+import { type Toast, ToastStack } from "../components/ToastStack.tsx";
 import { type PlainKey, t } from "../i18n/uk.ts";
 import { PairPage } from "../pages/PairPage.tsx";
 import { linkTo, navigate, usePath } from "../router.ts";
@@ -44,6 +46,17 @@ export function PhoneTabs({
       ))}
     </nav>
   );
+}
+
+/** The phone's link notice as a toast: an unreachable hub is an error, connecting is not. */
+export function linkToast(text: string, unreachable: boolean): Toast {
+  return {
+    key: "link",
+    tone: unreachable ? "error" : "info",
+    title: text,
+    sticky: true,
+    attrs: { "data-link": "down" },
+  };
 }
 
 /** The phone shell (`/m/…`): same session states as the desktop `App`, one column. */
@@ -124,15 +137,16 @@ export function PhoneApp() {
   }
 
   const ready = state.status === "ready";
+  const troubled = link.banner !== null && link.banner !== t("link.connecting");
+  const restored = useRestored(link.banner !== null, troubled);
+  const toasts: Toast[] = [];
+  if (ready && link.banner !== null) toasts.push(linkToast(link.banner, troubled));
+  else if (ready && restored) toasts.push(restoredToast());
   const tab =
     route.kind === "session" ? "sessions" : route.kind === "request" ? "attention" : route.kind;
   return (
     <div className={route.kind === "session" ? "phone phone-fill" : "phone"}>
-      {ready && link.banner && (
-        <div className="banner phone-banner" role="status" data-link={link.live ? "live" : "down"}>
-          {link.banner}
-        </div>
-      )}
+      <ToastStack toasts={toasts} />
       <main className="phone-main">{content}</main>
       {ready && <PhoneTabs current={tab} attentionCount={open} />}
     </div>

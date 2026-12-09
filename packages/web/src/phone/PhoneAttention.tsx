@@ -23,17 +23,21 @@ export function LiveRequest({
   attentionId,
   live,
   fromAlert = false,
+  variant = "full",
 }: {
   attentionId: string;
   live: boolean;
   /** Opened from an alert (`/m/a/:id`): an answered request says "Already answered". */
   fromAlert?: boolean;
+  /** `pinned`: the compact card of the conversation page (FB-23). */
+  variant?: "full" | "pinned";
 }) {
   return (
     <AttentionRequest
       attentionId={attentionId}
       noteAlreadyAnswered={fromAlert}
       linkDown={!live}
+      variant={variant}
       send={(run) => sendAcrossDrops(run, waitForAppLink)}
     />
   );
