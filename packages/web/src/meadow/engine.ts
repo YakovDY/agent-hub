@@ -379,7 +379,8 @@ export class MeadowEngine {
         alpha,
       });
       drawn++;
-      if (dotOn && showsDot(slime)) {
+      // The dot is always drawn and blinks by alpha, so its sprite is not recreated each blink.
+      if (showsDot(slime)) {
         draws.push({
           id: `d:${slime.sessionId}`,
           atlas: plain,
@@ -393,7 +394,7 @@ export class MeadowEngine {
           lift: 0,
           glow: false,
           shadow: null,
-          alpha,
+          alpha: dotOn ? alpha : 0,
         });
       }
     }
