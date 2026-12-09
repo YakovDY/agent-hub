@@ -23,7 +23,8 @@ import {
 import { grass } from "../src/meadow/art/grass.ts";
 import { CELL } from "../src/meadow/art/kit.ts";
 import { PixelBuffer } from "../src/meadow/art/pixels.ts";
-import { clearSpriteCache } from "../src/meadow/art/sprite.ts";
+import { SHAPES } from "../src/meadow/art/shapes.ts";
+import { clearSpriteCache, sprite } from "../src/meadow/art/sprite.ts";
 import { SUB_ORDER, SUB_STAND_IN } from "../src/meadow/art/sub-frames.ts";
 import { sampleTc, WALK_ORDER, WALK_STAND_IN } from "../src/meadow/art/walk-frames.ts";
 
@@ -34,17 +35,45 @@ export const ART_PAGE = join(ROOT, ART_DIR, "slime-animations-1.html");
 export const ART_PAGE_2 = join(ROOT, ART_DIR, "slime-animations-2.html");
 /** Round 4: the half-size sleep Z (`SPR.z2`, `sleepFrame("z2")`) and the walk takes (`walkFrame`, `searchFrame`). */
 export const ART_PAGE_4 = join(ROOT, ART_DIR, "slime-animations-4.html");
+/** The accepted shapes page: its own rest sprite is hashed against the port's (story 4). */
+export const SHAPES_PAGE = join(ROOT, ART_DIR, "slime-shapes-2.html");
 export const GOLDEN_PATH = join(here, "../src/meadow/art/golden.json");
 export const TRANSLUCENCY = 10;
 
 export interface Goldens {
-  /** `<main|main-sel|sub|sub-sel>|<anim>|<colour>|<frame>` → sha256(rgba).slice(0, 16). */
+  /**
+   * `<shape>|<main|main-sel|sub|sub-sel>|<anim>|<colour>|<frame>` → sha256(rgba).slice(0, 16),
+   * for shape 0..3 (dome, drop, cube, eared); `rest|<shape>|<colour>` the resting sprite of the dome and the cube.
+   */
   frames: Record<string, string>;
   grass: string;
 }
 
 const hash = (data: Uint8ClampedArray): string =>
   createHash("sha256").update(data).digest("hex").slice(0, 16);
+
+/**
+ * Hash of a sprite's pixels cropped to its non-transparent box: the shapes page and the animation
+ * pages size their sprite canvases differently, so only the drawn pixels are comparable.
+ */
+function hashOpaque(b: PixelBuffer): string {
+  let x0 = b.width;
+  let y0 = b.height;
+  let x1 = -1;
+  let y1 = -1;
+  for (let y = 0; y < b.height; y++) {
+    for (let x = 0; x < b.width; x++) {
+      if ((b.data[(y * b.width + x) * 4 + 3] as number) === 0) continue;
+      x0 = Math.min(x0, x);
+      y0 = Math.min(y0, y);
+      x1 = Math.max(x1, x);
+      y1 = Math.max(y1, y);
+    }
+  }
+  const out = new PixelBuffer(x1 - x0 + 1, y1 - y0 + 1);
+  out.drawImage(b, -x0, -y0);
+  return hash(out.data);
+}
 
 // The page's kit is untyped code run in a vm.
 // biome-ignore lint/suspicious/noExplicitAny: page objects have no types
@@ -274,7 +303,34 @@ function roundFour(art: PageArt, id: AnimId): PageArt["GROUPS"][number]["variant
   };
 }
 
-/** Hashes of the page's own frames and of the port's, per atlas kind × animation × colour × frame. */
+/** The shapes page's `sprite(v, R, f, colour, blink)` and its colours, run in a vm (no page wiring). */
+function loadShapesPage(): {
+  COLORS: string[];
+  sprite(v: number, R: number, f: number, color: string, blink: boolean): PixelBuffer;
+} {
+  const html = readFileSync(SHAPES_PAGE, "utf8");
+  const script = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1];
+  if (script === undefined) throw new Error("no <script> in the shapes page");
+  const cut = script.indexOf("let seed=7");
+  if (cut < 0) throw new Error("shapes page: no 'let seed=7' marker after sprite()");
+  const code = `${script.slice(0, cut)}\nglobalThis.__shapes = {COLORS, sprite};\n}`;
+  const context = createContext({ document: createDocumentShim() });
+  runInContext(code, context);
+  return (context as unknown as { __shapes: ReturnType<typeof loadShapesPage> }).__shapes;
+}
+
+/**
+ * Shapes whose resting sprite is comparable with the shapes page's own. The page draws the
+ * drop's lean and the eared shape's ear wobble from its frame phase (`lag`, never 0 at a whole
+ * frame); the animation pages (the art source, AD-85) draw them as a pose instead, so those two
+ * differ by design (decisions 2026-12-09 "E05 story 4"). Dome and cube equal the page.
+ */
+export const REST_SHAPES: readonly number[] = [0, 2];
+
+/** The four shapes' indices (the art's `SHAPES` order). */
+const SHAPE_IDS = SHAPES.map((_, i) => i);
+
+/** Hashes of the page's own frames and of the port's, per shape × atlas kind × animation × colour × frame. */
 export function deriveGoldens(): { colors: string[]; page: Goldens; port: Goldens } {
   const pages = { 1: loadPage(ART_PAGE), 2: loadPage(ART_PAGE_2), 4: loadPage(ART_PAGE_4) };
   for (const art of Object.values(pages)) art.setClear(TRANSLUCENCY / 100);
@@ -306,53 +362,66 @@ export function deriveGoldens(): { colors: string[]; page: Goldens; port: Golden
       // The shadow draw always uses the plain atlas: the selected atlases have no shadow row.
       if (sel && row.id === "shadow") continue;
       const kind = sel ? `${row.kind}-sel` : row.kind;
-      for (const color of art.COLORS) {
-        for (let i = 0; i < row.count; i++) {
-          const canvas = new PixelBuffer(CELL.w, CELL.h);
-          Object.assign(art.A, {
-            g: canvas,
-            R: row.R,
-            sr: 5,
-            v: 0,
-            tall: 1.5,
-            cx: CELL.cx + row.dx,
-            gy: CELL.gy + row.dy,
-            color,
-          });
-          variant.draw(
-            wrapKit(art.A, { isolate: row.isolate, pin: row.pin, glow: sel, force: row.force }),
-            row.from + i,
-          );
-          if (sel) {
-            // The page's own sel variant 2, its slime stubbed out: only its sparks land.
-            Object.assign(pages[1].A, {
+      for (const shape of SHAPE_IDS) {
+        const tall = (SHAPES[shape] as (typeof SHAPES)[number]).tall;
+        for (const color of art.COLORS) {
+          for (let i = 0; i < row.count; i++) {
+            const canvas = new PixelBuffer(CELL.w, CELL.h);
+            Object.assign(art.A, {
               g: canvas,
-              R: row.kind === "sub" ? SUB_R : 9,
+              R: row.R,
               sr: 5,
-              v: 0,
-              tall: 1.5,
-              cx: CELL.cx,
-              gy: CELL.gy,
+              v: shape,
+              tall,
+              cx: CELL.cx + row.dx,
+              gy: CELL.gy + row.dy,
               color,
             });
-            sparks.draw(
-              wrapKit(pages[1].A, { isolate: false, pin: false, glow: false, none: true }),
-              i,
+            variant.draw(
+              wrapKit(art.A, { isolate: row.isolate, pin: row.pin, glow: sel, force: row.force }),
+              row.from + i,
+            );
+            if (sel) {
+              // The page's own sel variant 2, its slime stubbed out: only its sparks land.
+              Object.assign(pages[1].A, {
+                g: canvas,
+                R: row.kind === "sub" ? SUB_R : 9,
+                sr: 5,
+                v: shape,
+                tall,
+                cx: CELL.cx,
+                gy: CELL.gy,
+                color,
+              });
+              sparks.draw(
+                wrapKit(pages[1].A, { isolate: false, pin: false, glow: false, none: true }),
+                i,
+              );
+            }
+            const key = `${shape}|${kind}|${row.id}|${color}|${i}`;
+            page.frames[key] = hash(canvas.data);
+            port.frames[key] = hash(
+              bakeFrame(row.id, i, {
+                shape,
+                color,
+                translucency: TRANSLUCENCY,
+                size: row.kind,
+                sel,
+              }).data,
             );
           }
-          const key = `${kind}|${row.id}|${color}|${i}`;
-          page.frames[key] = hash(canvas.data);
-          port.frames[key] = hash(
-            bakeFrame(row.id, i, {
-              shape: 0,
-              color,
-              translucency: TRANSLUCENCY,
-              size: row.kind,
-              sel,
-            }).data,
-          );
         }
       }
+    }
+  }
+  // The shapes page's resting sprite against the port's, every shape in every colour.
+  const shapesPage = loadShapesPage();
+  shapesPage.sprite(0, 9, 0, "#E5484D", false);
+  for (const shape of REST_SHAPES) {
+    for (const color of shapesPage.COLORS) {
+      const key = `rest|${shape}|${color}`;
+      page.frames[key] = hashOpaque(shapesPage.sprite(shape, 9, 0, color, false));
+      port.frames[key] = hashOpaque(sprite(shape, 9, {}, color, TRANSLUCENCY));
     }
   }
   // The page's `grass(w, h)` draws with its global seed, 7 at load.

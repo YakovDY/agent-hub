@@ -107,7 +107,10 @@ async function main(): Promise<void> {
   gaps.length = 0;
   js.length = 0;
   seen = 0;
+  // One project changes shape a third of the way in: its atlases re-bake under load (story 4).
+  const reshape = setTimeout(() => roster.reshape(0, "eared"), MEASURE_MS / 3);
   const hands = await hand(engine, MEASURE_MS);
+  clearTimeout(reshape);
   roster.stop();
   let shot: string | undefined;
   if (params.get("shot") === "1") {

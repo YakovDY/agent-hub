@@ -469,6 +469,12 @@ export const messages = {
   "projects.heading": "Проєкти",
   "projects.none": "Проєктів не зареєстровано.",
   "projects.registerHeading": "Зареєструвати проєкт",
+  "projects.shape": "Форма",
+  "projects.shapeOf": (p: { name: string }) => `Форма проєкту «${p.name}»`,
+  "projects.shape.dome": "Купол",
+  "projects.shape.drop": "Крапля",
+  "projects.shape.cube": "Желейний кубик",
+  "projects.shape.eared": "Вухатий",
   "errors.metrics.bad_request":
     "Ядро не знає такого тижня; використовуйте формат РРРР-Wтт, наприклад 2026-W49",
   "metrics.weekRange": (p: { week: string; from: string; to: string }) =>
