@@ -155,27 +155,26 @@ describe("layout (AD-88)", () => {
     expect(chooseScale(0, 100, 100, 1)).toBe(1);
   });
 
-  it("gives every project a region inside the field, in name order, row by row", () => {
+  it("gives every project the whole field (FB-31), inside the insets", () => {
     const layout = computeLayout(counts(5, 5, 5, 5), 1600, 1000, 1);
     expect(layout.scale).toBe(1);
     expect(layout.regions.size).toBe(4);
+    const field = layout.regions.get("p0");
     for (const r of layout.regions.values()) {
-      expect(r.x).toBeGreaterThanOrEqual(INSET.x);
+      expect(r).toEqual(field);
+      expect(r.x).toBe(INSET.x);
+      expect(r.y).toBe(INSET.top);
       expect(r.x + r.w).toBeLessThanOrEqual(layout.width);
       expect(r.y + r.h).toBeLessThanOrEqual(layout.height);
     }
-    const p0 = layout.regions.get("p0");
-    const p1 = layout.regions.get("p1");
-    const p2 = layout.regions.get("p2");
-    expect(p0 && p1 && p2 && p1.x > p0.x && p2.y > p0.y).toBe(true);
     expect(computeLayout(counts(5, 5, 5, 5), 1600, 1000, 1)).toEqual(layout);
   });
 
-  it("makes a bigger project a bigger region and handles no projects", () => {
-    const layout = computeLayout(counts(1, 20), 1600, 1000, 1);
+  it("a big project does not shrink the others' room, and no projects gives no regions", () => {
+    const layout = computeLayout(counts(1, 40), 1600, 1000, 1);
     const small = layout.regions.get("p0");
     const big = layout.regions.get("p1");
-    expect(small && big && big.w * big.h > small.w * small.h).toBe(true);
+    expect(small).toEqual(big);
     expect(computeLayout([], 100, 100, 3).regions.size).toBe(0);
   });
 

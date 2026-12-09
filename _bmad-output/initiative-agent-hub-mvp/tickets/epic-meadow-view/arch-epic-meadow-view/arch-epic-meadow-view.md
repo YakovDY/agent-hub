@@ -322,6 +322,7 @@ flowchart LR
 ### AD-88 — Layout: project regions, seeded homes, auto integer scale, no pan or zoom
 - **Binds:** E05
 - **Prevents:** slimes jumping on every roster change; non-integer pixel scaling; an unreadable crowd at 500 agents.
+- **Amended (FB-31, user, 2026-12-09):** no project regions any more: every project shares the whole field (one rectangle inside the insets), because a project with many agents squeezed the others into thin strips and past the visible edge. Projects stay apart by colour and shape; homes are seeded by `sessionId` over the whole field; the carry leash, wandering and search hops use the whole field. `Layout.regions` keeps one entry per project, all the same rectangle. Where the rule below says "region", read "the field".
 - **Rule:** Active projects in name order are shelf-packed into regions sized by member count; each main slime's home is seeded by its `sessionId` inside its region; the integer scale is the largest `≤ slimeScale` with main-slime coverage ≤35%, never below 1; regions and coverage count main slimes only (amended 2026-12-09, E05 S2); regions change by walking, not jumping. Sprites are positioned on whole screen pixels, not whole art pixels (amended 2026-12-09, FB-30): `round(art px x scale)`, so a slime at 10 art px/s steps 1 screen px at a time; the sprite art keeps its own pixel grid and hit boxes use the drawn position. Inactive projects have no region. Pan and zoom are not built in E05.
 
 ### AD-89 — Motion and subagent orbit
