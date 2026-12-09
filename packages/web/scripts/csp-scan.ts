@@ -2,18 +2,20 @@
  * csp:scan (AD-80): the built client must run under `default-src 'self'` without
  * `'unsafe-inline'` scripts or `'unsafe-eval'`. Scans `dist/**` for an inline `<script>`, an
  * inline event-handler attribute, and `eval(` / `Function(` (with or without `new`) in scripts.
- * The one allowed hit is zod's `allowsEval` probe, which never runs because the client sets
- * zod's `jitless` before any schema is built (`src/zod-jitless.ts`).
+ * Two allowed hits: zod's `allowsEval` probe, which never runs because the client sets zod's
+ * `jitless` before any schema is built (`src/zod-jitless.ts`), and the pinned PixiJS 8.23.0
+ * `Function(` sites in `meadow-pixi*` chunks, which never run because the renderer imports
+ * `pixi.js/unsafe-eval` first (AD-84). The runtime check is `npm run meadow:bench`.
  *
  * Usage: node packages/web/scripts/csp-scan.ts [distDir]   (exit 1 on any finding)
  */
 import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export interface Finding {
   file: string;
-  rule: "inline-script" | "inline-handler" | "eval" | "new-function";
+  rule: "inline-script" | "inline-handler" | "eval" | "new-function" | "pixi-allowlist";
   /** A short excerpt around the hit (≤ 60 characters). */
   excerpt: string;
 }
@@ -26,6 +28,39 @@ const EVAL_CALL = /(?<![\w$.])eval\s*\(/;
 const FUNCTION_CALL = /(?<![\w$.])(?:new\s+)?Function\s*\(/g;
 /** zod 4's `allowsEval` probe as the bundler prints it; dead code under `jitless` (src/zod-jitless.ts). */
 const ZOD_EVAL_PROBE = /^Function\(``\),!0\}catch\{return!1\}/;
+
+/**
+ * The `Function(` sites of PixiJS 8.23.0 as the bundler prints them, read from the built chunk:
+ * the argument-name lists. Anything else, or the same text outside a `meadow-pixi*` file, is an
+ * ordinary finding.
+ */
+export const PIXI_FUNCTION_SITES: readonly RegExp[] = [
+  /^Function\(\s*[`"']param1[`"']\s*,\s*[`"']param2[`"']\s*,\s*[`"']param3[`"']/,
+  /^Function\(\s*[`"']uv[`"']\s*,\s*[`"']data[`"']\s*,\s*[`"']dataInt32[`"']\s*,\s*[`"']offset[`"']/,
+  /^Function\(\s*[`"']r[`"']\s*,\s*[`"']s[`"']\s*,\s*[`"']sD[`"']/,
+  /^Function\(\s*[`"']ud[`"']\s*,\s*[`"']uv[`"']\s*,\s*[`"']renderer[`"']\s*,\s*[`"']syncData[`"']/,
+  /^Function\(\s*[`"']ps[`"']\s*,\s*[`"']f32v[`"']\s*,\s*[`"']u32v[`"']/,
+];
+/** How many PixiJS sites the pinned build holds; a different count fails the scan. */
+export const PIXI_FUNCTION_SITE_COUNT = 5;
+
+const isPixiChunk = (file: string): boolean => basename(file).startsWith("meadow-pixi");
+
+/** The part of a hit from its `Function(` (without a leading `new `). */
+function siteText(text: string, hit: RegExpExecArray): string {
+  return text.slice(hit.index + hit[0].indexOf("Function"), hit.index + hit[0].length + 120);
+}
+
+/** Pinned PixiJS `Function(` sites in one `meadow-pixi*` file; 0 elsewhere. */
+export function countPixiSites(file: string, text: string): number {
+  if (!isPixiChunk(file)) return 0;
+  let count = 0;
+  for (const hit of text.matchAll(FUNCTION_CALL)) {
+    const at = siteText(text, hit);
+    if (PIXI_FUNCTION_SITES.some((site) => site.test(at))) count++;
+  }
+  return count;
+}
 
 function excerpt(text: string, index: number): string {
   return text.slice(Math.max(0, index - 15), index + 45).replace(/\s+/g, " ");
@@ -59,8 +94,10 @@ export function scanScript(file: string, text: string): Finding[] {
       text.slice(Math.max(0, fnHit.index - 11), fnHit.index) === "try{return " &&
       ZOD_EVAL_PROBE.test(text.slice(fnHit.index));
     if (isZodProbe) continue;
+    if (isPixiChunk(file) && PIXI_FUNCTION_SITES.some((site) => site.test(siteText(text, fnHit)))) {
+      continue;
+    }
     findings.push({ file, rule: "new-function", excerpt: excerpt(text, fnHit.index) });
-    break;
   }
   return findings;
 }
@@ -76,10 +113,26 @@ function* walk(dir: string): Generator<string> {
 /** Scans every `.html`, `.js` and `.mjs` file under `distDir`. */
 export function scanDist(distDir: string): Finding[] {
   const findings: Finding[] = [];
+  let pixiFiles = 0;
+  let pixiSites = 0;
   for (const path of walk(distDir)) {
     const name = relative(distDir, path);
     if (/\.html?$/i.test(path)) findings.push(...scanHtml(name, readFileSync(path, "utf8")));
-    else if (/\.m?js$/i.test(path)) findings.push(...scanScript(name, readFileSync(path, "utf8")));
+    else if (/\.m?js$/i.test(path)) {
+      const text = readFileSync(path, "utf8");
+      findings.push(...scanScript(name, text));
+      if (isPixiChunk(name)) {
+        pixiFiles++;
+        pixiSites += countPixiSites(name, text);
+      }
+    }
+  }
+  if (pixiFiles > 0 && pixiSites !== PIXI_FUNCTION_SITE_COUNT) {
+    findings.push({
+      file: "meadow-pixi*",
+      rule: "pixi-allowlist",
+      excerpt: `${pixiSites} pinned PixiJS Function( sites, expected ${PIXI_FUNCTION_SITE_COUNT}`,
+    });
   }
   return findings;
 }

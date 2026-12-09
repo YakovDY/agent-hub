@@ -10,6 +10,8 @@ import {
 import { healthToasts } from "./components/HealthBanner.tsx";
 import { useNow } from "./components/SessionRow.tsx";
 import { type Toast, ToastStack } from "./components/ToastStack.tsx";
+import { desktopRoute, type SidebarKind } from "./desktop-route.ts";
+import { HubLayout } from "./HubLayout.tsx";
 import { t } from "./i18n/uk.ts";
 import { browserBadgeDeps, syncBadge } from "./notify/desktop.ts";
 import { AttentionPage } from "./pages/AttentionPage.tsx";
@@ -29,7 +31,9 @@ import {
   usePath,
   useSearch,
 } from "./router.ts";
+import { DEFAULT_SIDEBAR_WIDTH } from "./sidebar-width.ts";
 import { splitByProject } from "./state/inactive.ts";
+import { useWideWindow } from "./wide.ts";
 
 // The artifact viewer (Markdown renderer included) loads on first use, like the conversation.
 const ArtifactPage = lazy(() =>
@@ -40,6 +44,9 @@ const ArtifactPage = lazy(() =>
 const ConversationPanel = lazy(() =>
   import("./pages/ConversationPage.tsx").then((module) => ({ default: module.ConversationPanel })),
 );
+
+// The meadow and PixiJS load on first use, in their own chunks; only the desktop hub mounts them.
+const Meadow = lazy(() => import("./meadow/Meadow.tsx"));
 
 /** App shell: routes and session; renders what the core reports, holds no hub logic (INV-1). */
 export function App() {
@@ -53,6 +60,7 @@ export function App() {
     coreStartedAt,
   } = useRoster();
   const now = useNow(15_000);
+  const wide = useWideWindow();
   const restored = useRestored(banner !== null, connectionTrouble(banner));
   const path = usePath();
   const search = useSearch();
@@ -86,6 +94,8 @@ export function App() {
     syncBadge(openCount, browserBadgeDeps());
   }, [openCount]);
 
+  const route = desktopRoute(path, search);
+  let hub: SidebarKind | null = null;
   let content: ReactNode;
   if (state.status === "loading") {
     content = <p className="muted">{t("common.loading")}</p>;
@@ -118,43 +128,54 @@ export function App() {
         </button>
       </>
     );
-  } else if (path === "/settings") {
-    content = <SettingsPage />;
-  } else if (path === "/metrics") {
-    content = <MetricsPage />;
-  } else if (viewer !== null) {
-    // `/artifacts/:artifactId` and `/sessions/:sessionId/file?path=` (E02 story 6).
-    content = (
-      <Suspense fallback={<p className="muted">{t("common.loading")}</p>}>
-        <ArtifactPage key={`${path}${search}`} route={viewer} />
-      </Suspense>
-    );
-  } else if (attention !== null) {
-    content = (
-      <AttentionPage key={attention.attentionId ?? ""} attentionId={attention.attentionId} />
-    );
-  } else if (launchProjectId !== null) {
-    content = <LaunchPage key={launchProjectId} projectId={launchProjectId} />;
-  } else if (historyProjectId !== null) {
-    content = <HistoryPage key={historyProjectId} projectId={historyProjectId} />;
-  } else if (conversation !== null) {
-    // The conversation panel beside the sidebar (arch-epic Web client additions).
-    content = (
-      <div className="split">
-        <div className="split-sidebar">
-          <HomePage device={state.device} selectedSessionId={conversation.sessionId} />
-        </div>
+  } else if (route.layout === "full") {
+    content =
+      viewer === null ? (
+        <PairPage />
+      ) : (
+        // `/artifacts/:artifactId` and `/sessions/:sessionId/file?path=` (E02 story 6).
         <Suspense fallback={<p className="muted">{t("common.loading")}</p>}>
-          <ConversationPanel
-            key={`${conversation.sessionId}/${conversation.agentId ?? ""}`}
-            sessionId={conversation.sessionId}
-            agentId={conversation.agentId}
-          />
+          <ArtifactPage key={`${path}${search}`} route={viewer} />
         </Suspense>
-      </div>
-    );
+      );
   } else {
-    content = <HomePage device={state.device} />;
+    hub = route.sidebar;
+    switch (route.sidebar) {
+      case "settings":
+        content = <SettingsPage />;
+        break;
+      case "metrics":
+        content = <MetricsPage />;
+        break;
+      case "attention":
+        content = (
+          <AttentionPage
+            key={attention?.attentionId ?? ""}
+            attentionId={attention?.attentionId ?? null}
+          />
+        );
+        break;
+      case "launch":
+        content = <LaunchPage key={launchProjectId} projectId={launchProjectId as string} />;
+        break;
+      case "history":
+        content = <HistoryPage key={historyProjectId} projectId={historyProjectId as string} />;
+        break;
+      case "conversation":
+        // The conversation panel in the sidebar, over the project list (R1).
+        content = conversation && (
+          <Suspense fallback={<p className="muted">{t("common.loading")}</p>}>
+            <ConversationPanel
+              key={`${conversation.sessionId}/${conversation.agentId ?? ""}`}
+              sessionId={conversation.sessionId}
+              agentId={conversation.agentId}
+            />
+          </Suspense>
+        );
+        break;
+      default:
+        content = <HomePage device={state.device} />;
+    }
   }
 
   // Page-level notices float above the page and never move it (FB-25).
@@ -166,8 +187,30 @@ export function App() {
     toasts.push(...healthToasts({ health, sessions, coreStartedAt, now }));
   }
 
+  if (hub !== null) {
+    return (
+      <HubLayout
+        sidebarWidth={DEFAULT_SIDEBAR_WIDTH}
+        wide={wide}
+        fixedHeight={hub === "conversation"}
+        title={
+          <>
+            <h1>{t("app.name")}</h1>
+            <ToastStack toasts={toasts} />
+          </>
+        }
+        sidebar={content}
+        meadow={
+          <Suspense fallback={null}>
+            <Meadow />
+          </Suspense>
+        }
+      />
+    );
+  }
+
   return (
-    <main className={conversation !== null ? "shell shell-wide" : "shell"}>
+    <main className="shell">
       <h1>{t("app.name")}</h1>
       <ToastStack toasts={toasts} />
       {content}

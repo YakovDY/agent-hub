@@ -12,6 +12,7 @@
     "@agent-hub/contract": "0.1.0",
     "highlight.js": "11.11.2",
     "lowlight": "3.3.0",
+    "pixi.js": "8.23.0",
     "qrcode": "1.5.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",
