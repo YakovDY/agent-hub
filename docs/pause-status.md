@@ -1,32 +1,29 @@
-# Pause status — handover of 2026-12-09, evening (temporary)
+# Pause status — handover of 2026-12-09, late evening (temporary)
 
 Where work stopped and how the next session resumes. Delete this file once its items are picked up. The durable records stay in the ticket tree (`tickets.py status`), `docs/decisions.md` and `docs/backlog.md`.
 
 ## Where things are
 
-- Branch `epic-session-roster` (tip 737097a + this file), running in the user's core (restarted 2026-12-09 ~18:00); `doctor` 0 failures. Nothing is pushed.
-- Verification at the tip: build, typecheck, biome, contract check, `npm test` 2270 pass, `meadow:golden --check` no drift, `meadow:bench` pass (500 + 500). Last real-`claude` e2e: `npm run e2e` 54/54 and vitest e2e 86/86 after FB-24 (later merges are web-only or tests).
-- Tailscale on the Mac, the Android phone and the Windows PC; hub on HTTPS port 47843. The phone still has no push subscription (alerts not turned on again).
-- `.idea/vcs.xml` is modified by PhpStorm; it is not ours to commit.
+- Branch `epic-session-roster` (tip 063f950 + this file), running in the user's core (restarted 2026-12-09 evening); `doctor` 0 failures. Nothing is pushed.
+- Verification at the tip: build, typecheck, biome, contract check, `npm test` 2352 pass, `meadow:golden --check` no drift, `npm run e2e` 54/54, vitest e2e 86/86. Never edit tracked files while an e2e runs (step E04 "git status unchanged" fails), and never run two e2e suites at once (E01 step 6 sees extra rows).
+- Tailscale on the Mac, the Android phone and the Windows PC; hub on HTTPS port 47843. The phone still has no push subscription.
+- `.idea/vcs.xml` may be modified by PhpStorm; it is not ours to commit.
 
 ## Built on 2026-12-09
 
-Accepted by the user 2026-12-09: E05 stories 2 and 3, FB-24/FB-28/FB-29 fixes, FB-30 part 1. Earlier: UI compaction FB-20/22/23/25 (accepted), FB-26 (accepted), FB-24 and FB-28 (worked; fixes built: FB-29 toggle, "Десктоп:" toggle in the title row, readable autocomplete list), E05 S1a (looked at). Awaiting a look: E05 story 3 (hold the left button to lift a slime; shake side to side or throw down to ask for status, 3 s to cancel, 60 s cooldown), FB-27, FB-29 and the FB-24/FB-28 fixes, E05 S1b, E05 story 2 (selection, subagents, unseen dot), FB-30 part 1 (smooth movement, half-size Z, which states move, end on removal), FB-21.
-
-Also built: Claude Code 2.1.339 support; FB-24 skill autocomplete (listing run allowed by the user); FB-28 layout switch; animation rounds 3 (appear from a puddle / from a cloud) and 4 (walk takes, half-size Z, search on the move), shared in the hub for picks; E05 story 3 refined and planned (plan checkpoint).
+- E05 meadow complete: S1a, S1b, stories 2–5, FB-30 parts 1–2 (smooth movement, half-size Z, which states move, end on removal, walk hop+creep), FB-31 (one shared field, no project regions), story 5 follow-ups, FB-33 (hover a slime → its sidebar row highlights and scrolls into view). Stories 2 and 3 accepted; story 4 and 5 and story 1 await the manual acceptance.
+- Earlier today: FB-27, 2.1.339 support, UI compaction FB-20/22/23/25, FB-26, FB-24, FB-28, FB-29 (all accepted except FB-27 not yet looked at), art rounds 3–5 with picks.
 
 ## Waiting on the user
 
-1. (Picked 2026-12-09: appear puddle 1 and cloud 3; walk hop and creep; search on the move accepted — `docs/decisions.md`.)
-2. (Answered 2026-12-09: E05 story 3 plan approved, mouse-only gestures, no S key; `docs/decisions.md`.)
-3. A look at the items above; turn alerts on again on the phone.
-4. Story 4 plan questions (recommendations in brackets): settings as a "Галявина" section on the Settings page [section, not a tab]; values apply live while typing, clamped on leaving the field [yes]; slime shape chosen in the project's edit panel and in the register form [both]; no on/off switches since all meadow settings are numbers [keep].
+1. **E05 manual acceptance** (20 steps): `_bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/tickets/story-chosen-animations-and-the-e05-gate-plan.md`, section "Manual acceptance". Setup: `mkdir -p /Users/yakivzar/Projects/agent-hub/sandbox/meadow-check`, register it in the hub as "meadow-check"; showcase: `cd /Users/yakivzar/Projects/agent-hub && npm run meadow:showcase`. On pass: record "E05 gate: manual acceptance" in `docs/decisions.md`, mark stories 1, 4 and 5 done, close the epic.
+2. A look at FB-27 and FB-21; turn alerts on again on the phone.
 
 ## Next work, in order
 
-0. **Do not start work until the user says so** (2026-12-09 evening: "поки роботу не починай").
-1. **FB-30 part 2:** the walk cycle (hop and creep, one per walk at random) for moving slimes (idle wander, search hops).
-2. **E05 story 4** "Meadow settings and project shapes": planned 2026-12-09 (no checkpoint; one Sonnet build + one Opus review; user questions below take the recommendations unless answered). Then **story 5** "Chosen animations and the E05 gate" (refine and plan each; story 5 wires the appear/lift picks, the tool-error flash, the 2–4 min idle alternation; its gate is a HITL checkpoint).
+1. Fixes from the E05 manual acceptance (each failure becomes an FB item or a fix).
+2. FB-32 atlas memory only if the user sees memory pressure.
+3. Then: merge `epic-session-roster` into `main` (after the user's go) and plan what comes after the MVP.
 
 ## Known open technical items
 
