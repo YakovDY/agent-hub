@@ -8,6 +8,9 @@
 # subagents.askStatus commands. At build time packages/contract/src/v1/projects.ts and
 # commands.ts become the source of truth and `contract:check` proves the change additive.
 #
+# E05 story 5 adds one more optional field, `Session.toolErrorAt` (below): the time of the main
+# agent's latest failed tool call. Additive, memory only, set by the core from the hook alone.
+#
 # Spine AD-16: a project's slime shape is project data like its colour, owned by the core; the
 # meadow never invents one. Clients that do not know the field ignore it (the phone layout does).
 
@@ -37,6 +40,19 @@ components:
       type: http
       scheme: bearer
   schemas:
+    Session:
+      description: E01 Session plus one optional field (E05 story 5).
+      type: object
+      properties:
+        toolErrorAt:
+          type: [string, "null"]
+          format: date-time
+          description: >-
+            When the main agent's latest failed tool call happened: a `PostToolUseFailure` that is
+            not an interrupt and not a subagent's. Memory only: null for a session without one and
+            after a core restart; `session.updated` carries the change. Absent from an older core
+            (no marker). The meadow plays one brief flinch when it moves forward on a live roster.
+            Carries nothing of the failure (no tool name, no message).
     SlimeShape:
       type: string
       enum: [dome, drop, cube, eared]

@@ -137,6 +137,8 @@ E05 answers (2026-12-07, `docs/decisions.md`):
 - Selecting a slime, or opening its conversation in the sidebar, shows it awake (idle, waiting for the user); 10–30 s after the conversation closes it falls asleep again (presentation only).
 - Status prompt text: see `docs/decisions.md` 2026-12-07 "E05 answers".
 
+Animation rounds 3 to 5 (2026-12-09): appear = round 3 puddle take 1 and cloud take 3 (replacing the round-2 appear variants 2 and 3); walk = round 4 hop and creep (built in FB-30 part 2); tool error = round 5 take 3 "Осідає". **Built in E05 story 5 (2026-12-09, awaiting the user's manual acceptance):** every state plays the variants picked above, drawn at random on each entry from the slime's seeded generator; idle turns every 2 to 4 minutes; the arrival and the flinch; the three lift variants. See `docs/decisions.md` "E05 story 5: chosen animations".
+
 
 Status prompt rules, approved by the user on 2026-12-04: send it only to idle, sleeping and stuck agents (a working one just bounces; one waiting on the user opens its request); a 3 s "Cancel" bubble before sending; one prompt per agent per minute; a subagent's slime asks through its main session, as E04 story 4.3 does. It uses the existing send, continue and ask commands, so nothing meadow-only is added to the core.
 
