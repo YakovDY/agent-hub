@@ -52,9 +52,17 @@ describe("session host command list (FB-24)", { timeout: 60_000 }, () => {
     ]);
     expect(frame.terminalOnly).toBeNull();
     await client.close();
-    const again = await h.connect();
-    clients.push(again);
-    await again.waitFor((f) => f.t === "ready" || f.t === "error", SLOW_MS);
+    // The host frees its single core slot only when it sees the old socket close; a connection
+    // made before that gets `error: busy` (and never `commands`), so retry until `ready`.
+    let again: HostClient | null = null;
+    for (let attempt = 0; again === null; attempt += 1) {
+      const next = await h.connect();
+      clients.push(next);
+      const first = await next.waitFor((f) => f.t === "ready" || f.t === "error", SLOW_MS);
+      if (first.t === "ready") again = next;
+      else if (attempt >= 50) throw new Error(`host stayed busy: ${JSON.stringify(first)}`);
+      else await new Promise((resolve) => setTimeout(resolve, 50));
+    }
     const replay = await again.waitFor((f) => f.t === "commands", SLOW_MS);
     expect((replay.commands as unknown[]).length).toBe(2);
   });
