@@ -30,7 +30,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-25 | Hub notices as dismissible toasts over the layout, not banners that push it | Web client shell (desktop and `/m/`): hook silence, reconnecting and other status notices | Built 2026-12-09; accepted by the user 2026-12-09 |
 | FB-26 | Unseen-update marker: a project-colour dot when an agent finishes and goes idle, cleared when viewed in the hub | Core (seen state per session, synced across devices) and web sidebar, `/m/` lists; meadow dot in E05 story 2 | 2026-12-09: built (meadow dot in E05 story 2); awaiting the user's look |
 | FB-27 | False empty question for an idle PhpStorm session (BMI) | E03 poll-only requests (decisions 2026-12-01/03), roster P6/P7 — a bug | 2026-12-09: built; awaiting the user's look |
-| FB-28 | Phone: a persistent quick switch between the phone layout and the desktop layout | Web client shell (`/m/` header and the desktop layout on a phone), no core change | 2026-12-09: small, after FB-24 |
+| FB-28 | Phone: a persistent quick switch between the phone layout and the desktop layout | Web client shell (`/m/` header and the desktop layout on a phone), no core change | Built 2026-12-09; awaiting the user's look |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -254,3 +254,5 @@ Design notes (orchestrator):
 - The preference is a per-device convenience kept in the browser (`localStorage`, read in try/catch, phone layout when unreadable); on start `/m/` redirects to the desktop layout when the preference says so, and back. The PWA's start URL stays `/m/`.
 - No core or API change; the existing "Відкрити десктопну версію" links in phone settings stay.
 
+
+**Status: Built 2026-12-09; awaiting the user's look.** See `docs/decisions.md` (2026-12-09 FB-28).

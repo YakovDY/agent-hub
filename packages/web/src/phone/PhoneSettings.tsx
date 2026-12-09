@@ -6,6 +6,7 @@ import { session } from "../auth/session.ts";
 import { AlertsSwitch } from "../components/AlertsSwitch.tsx";
 import { t } from "../i18n/uk.ts";
 import { DevicesList } from "../pages/SettingsPage.tsx";
+import { writeLayout } from "./layout.ts";
 import { useLink } from "./link-health.ts";
 
 /** Launch, history, artifacts, metrics, pairing and projects live in the desktop layout. */
@@ -14,13 +15,13 @@ export function DesktopLinks() {
     <>
       <h3>{t("phone.desktopHeading")}</h3>
       <p>
-        <a className="phone-link" href="/">
+        <a className="phone-link" href="/" onClick={() => writeLayout("desktop")}>
           {t("phone.openDesktop")}
         </a>
         {t("phone.openDesktopAfter")}
       </p>
       <p>
-        <a className="phone-link" href="/settings">
+        <a className="phone-link" href="/settings" onClick={() => writeLayout("desktop")}>
           {t("phone.openDesktopSettings")}
         </a>
         {t("phone.openDesktopSettingsAfter")}
