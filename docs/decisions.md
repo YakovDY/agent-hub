@@ -2,6 +2,14 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-09 — E05 story 3 plan approved (checkpoint answers)
+
+- **Mouse only (user):** the gestures are pure pointer tracking on the field: holding the left button lifts the slime and it follows the cursor; a shake is fast side-to-side movement of the mouse; a slam is a fast downward throw. No keyboard nudge (the plan's S key is dropped); keyboard users ask through the conversation or E04's "Запитати статус".
+- **Lift art (user):** round-1 stand-ins now; the round-2 picks come in story 5.
+- **Slam (user):** only a fast downward throw counts; lifting and letting go just lands and sends nothing.
+- **Drop place (user):** a carried slime stays where it was dropped (inside its project's area; a subagent within its radius) and carries on with its usual behaviour from there.
+- **One build** with the plan's stop rule (orchestrator).
+
 ## 2026-12-09 — FB-30 part 1: meadow polish
 
 Built on branch `fb-30-meadow-polish` (from `epic-session-roster` 810ab43). The walk cycle is not in this part: it waits for the user's pick among the art round 4 takes (`slime-animations-4.html`).

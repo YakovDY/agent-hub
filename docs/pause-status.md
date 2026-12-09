@@ -18,12 +18,12 @@ Also built: Claude Code 2.1.339 support; FB-24 skill autocomplete (listing run a
 ## Waiting on the user
 
 1. **Picks:** one take of each appear variant (round 3: puddle 1–3, cloud 1–3) and one walk take (round 4: hop, creep, bounce).
-2. **E05 story 3 plan checkpoint** (`_bmad-output/.../tickets/story-pick-up-shake-and-slam-to-ask-for-status-plan.md`), recommendations in brackets: S key as a keyboard nudge [yes]; round-1 lift stand-ins now, round-2 picks in story 5 [yes]; slam = fast downward throw only [yes]; a carried slime stays where dropped [yes]. One build with a stop rule (orchestrator).
+2. (Answered 2026-12-09: E05 story 3 plan approved, mouse-only gestures, no S key; `docs/decisions.md`.)
 3. A look at the items above; turn alerts on again on the phone.
 
 ## Next work, in order
 
-1. **E05 story 3** build after the checkpoint answers (Sonnet, one Opus review).
+1. **E05 story 3** build (plan approved 2026-12-09; Sonnet, one Opus review).
 2. **FB-30 part 2:** the picked walk cycle for moving slimes (idle wander, search hops), after the user's pick.
 3. **E05 story 4** "Meadow settings and project shapes" and **story 5** "Chosen animations and the E05 gate" (refine and plan each; story 5 wires the appear/lift picks, the tool-error flash, the 2–4 min idle alternation; its gate is a HITL checkpoint).
 
