@@ -11,5 +11,5 @@
     "declaration": false,
     "allowImportingTsExtensions": true
   },
-  "include": ["src", "scripts", "vite.config.ts"]
+  "include": ["src", "scripts", "vite.config.ts", "meadow-chunks.ts"]
 }
