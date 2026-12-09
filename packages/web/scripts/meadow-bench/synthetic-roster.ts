@@ -1,4 +1,4 @@
-import type { Project, Session } from "@agent-hub/contract";
+import type { Project } from "@agent-hub/contract";
 import type { RosterSource } from "../../src/meadow/engine.ts";
 
 const COLORS = [

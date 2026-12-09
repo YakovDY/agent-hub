@@ -116,7 +116,7 @@ Order is a tracer first: tasks 1–6 bring one idle dome per session on screen u
 **S1a "The meadow on the main screen" built 2026-12-09** (branch `epic-meadow-view-s1`, merged with `epic-session-roster` 201939c first; no conflicts). S1b "Status animations without flicker" is next. Details and deviations: `docs/decisions.md` 2026-12-09 "E05 S1a: the meadow on the main screen".
 
 - Built in S1a: the `.hub` layout on every desktop route (`desktop-route.ts`, `HubLayout.tsx`, `wide.ts`), PixiJS 8.23.0 behind `MeadowRenderer` in `meadow-pixi*` chunks, the AD-84 allowlist in `csp-scan` plus `npm run meadow:bench`, the art port (`pixels`, `palette`, `shapes`, `sprite`, `grass`, `kit`, idle stand-in, `bake`) with goldens, scene diff, project regions and seeded homes, the engine with idle-time atlas baking and the frame loop, the in-memory settings module.
-- Left for S1b: the other eight stand-in animations and the effects/kit port (`fx`, `ring`, `seg`, `PAL`, `SPR`), the status map, smoothing, the `end` animation for an observed end, wandering (`motion.ts`), the aria-label summary (AD-97), full goldens for all nine animations.
+**S1b "Status animations without flicker" built 2026-12-09** (same branch, merged with `epic-session-roster` b9df6d6 first). Built: the other eight stand-in animations with the effects/kit port, the status map, smoothing, the `end` animation for an observed end, wandering (`motion.ts`), the AD-97 aria-label summary, full goldens for all nine animations (768 hashes), the bench rerun with motion (all gates hold), and the two S1a review mediums (build-level eager-chunk guard in `csp-scan`, settings change relayout) plus two lows. Details, deviations (54x56 atlas cell, `INSET.top` 36) and numbers: `docs/decisions.md` 2026-12-09 "E05 S1b: status animations without flicker". Story 1 is built and awaits one review pass and the user's acceptance of the visuals.
 
 ## Plan Change Log
 
@@ -169,5 +169,5 @@ Order is a tracer first: tasks 1–6 bring one idle dome per session on screen u
 
 ## Auto Run Result
 
-Status: in-progress (S1a built, S1b next)
-S1a built 2026-12-09; the story is not done until S1b lands and the user accepts the visuals.
+Status: built, awaiting review (S1a and S1b built 2026-12-09)
+The story is not done until the review pass and the user's acceptance of the visuals.
