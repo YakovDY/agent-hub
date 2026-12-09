@@ -114,6 +114,8 @@ Order is a tracer: tasks 1–6 give click selection with the glow and the dot on
 
 ## Implementation Notes
 
+Built 2026-12-09 on `epic-meadow-view-s2`, tracer-first, tasks in plan order; all 13 tasks done and the stop rule (2,500 hand-written lines before task 7) was not reached, so there is no S2b. Commits: art and goldens; selection, subagents, orbit, dot and gesture; bench and tests; docs. Decisions taken as recommended (empty ground does nothing; the dot over idle and asleep; one build). Deviations, bench figures and the bundle delta are in `docs/decisions.md` "E05 story 2: subagents and selection". Short list: the dot reads `unseenTurnEndAt` by a field check in `model/scene.ts` instead of importing `hasUnseenUpdate`; `summarise` takes the subagent slimes as a second argument; the bench cycles the four live subagent states and finishes two per tick.
+
 ## Plan Change Log
 
 ## Review Triage Log
@@ -158,5 +160,5 @@ Order is a tracer: tasks 1–6 give click selection with the glow and the dot on
 
 ## Auto Run Result
 
-Status: ready-for-dev
-Refined and planned headless 2026-12-09; no plan checkpoint. Build after story 1's review fixes merge into its branch line, starting from that tip; the three user decisions above default to their recommendations.
+Status: built, awaiting review (not accepted)
+Built headless 2026-12-09 on `epic-meadow-view-s2` from `epic-session-roster` 62726bd. Checks green: build with csp:scan, typecheck, biome, contract:check, npm test, `meadow:golden --check` (2,640 hashes, page equals port), `meadow:bench` PASS (990 of 990 drawn, 853 fps, frame p95 2.3 ms, JS p95 2.20 ms, bake max 13.0 ms). The real-`claude` e2e suite was not run (no hook, session host or roster reducer change). One review pass is next; the user accepts the visuals.
