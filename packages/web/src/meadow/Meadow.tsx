@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { roster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
+import { hoverLink } from "../hover-link/store.ts";
 import { t } from "../i18n/uk.ts";
 import { meadowSettings as settings } from "../meadow-settings/store.ts";
 import {
@@ -142,7 +143,9 @@ export default function Meadow() {
       const p = point(e);
       engine.pointerMove(p.x, p.y, e.timeStamp);
       classes();
-      canvasEl.classList.toggle(HOVER_CLASS, !engine.lifting && engine.hit(p.x, p.y) !== null);
+      const over = engine.lifting ? null : engine.pick(p.x, p.y);
+      canvasEl.classList.toggle(HOVER_CLASS, over !== null);
+      hoverLink.set(over?.sessionId ?? null);
     };
     const onUp = (e: PointerEvent) => {
       if (!e.isPrimary) return;
@@ -157,7 +160,10 @@ export default function Meadow() {
       canvasEl.releasePointerCapture?.(e.pointerId);
       classes();
     };
-    const onLeave = () => canvasEl.classList.remove(HOVER_CLASS);
+    const onLeave = () => {
+      canvasEl.classList.remove(HOVER_CLASS);
+      hoverLink.set(null);
+    };
     // Esc puts a lifted slime down and cancels every pending send.
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
@@ -203,6 +209,7 @@ export default function Meadow() {
     observer.observe(hostEl);
     return () => {
       alive = false;
+      hoverLink.set(null);
       offQueue();
       queue.cancelAll();
       observer.disconnect();
