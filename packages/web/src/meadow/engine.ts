@@ -1,12 +1,13 @@
-import { type AtlasKind, type BakedAtlas, bakeAtlas } from "./art/bake.ts";
+import { type AnimId, type AtlasKind, type BakedAtlas, bakeAtlas } from "./art/bake.ts";
 import type { GestureAnim } from "./art/gesture-frames.ts";
 import { grass } from "./art/grass.ts";
-import { frameAt, playMs } from "./model/anim.ts";
+import { WALK_FRAMES, type WalkAnim } from "./art/walk-frames.ts";
+import { frameAt, playMs, type ShownAnim } from "./model/anim.ts";
 import { Carry, type Pt } from "./model/carry.ts";
 import { FrameLoop, type FrameLoopDeps, type LoopDocument } from "./model/frame-loop.ts";
 import { Gesture, type GestureEvent } from "./model/gesture.ts";
 import { computeLayout, type Layout } from "./model/layout.ts";
-import { Motion } from "./model/motion.ts";
+import { gaitOf, Motion, type WalkView } from "./model/motion.ts";
 import { Orbit, type OrbitParams } from "./model/orbit.ts";
 import { Scene, type SceneInput, type Slime, showsDot } from "./model/scene.ts";
 import { type Selection, selectedId, slimeId } from "./model/select.ts";
@@ -79,6 +80,10 @@ const HEADROOM = 20;
 
 export const atlasKey = (color: string, size: AtlasKind = "main", sel = false): AtlasKey =>
   `${SHAPE_DOME}|${color}|${size}${sel ? "|sel" : ""}`;
+
+/** The walk row for what a walking slime does (a left and a right row of each take). */
+const walkAnimOf = (w: WalkView): WalkAnim =>
+  `${w.search ? "search" : "walk"}-${w.kind}-${w.right ? "r" : "l"}` as WalkAnim;
 
 function defaultIdle(task: () => void): void {
   if (typeof requestIdleCallback === "function") requestIdleCallback(() => task());
@@ -636,12 +641,20 @@ export class MeadowEngine {
       const over = lifted ? lift : this.#overlays.get(slime.id);
       const z = pos.y + (slime.sessionId === group ? RAISE : 0) + (lifted ? LIFTED : 0);
       const alpha = Math.min(1, (now - slime.bornAt) / FADE_MS);
-      const anim = over?.anim ?? slime.anim;
+      // A moving idle or search slime shows a walk cycle by its phase; a held one never does.
+      const walk =
+        sub || over !== undefined || gaitOf(slime.anim) === "still"
+          ? null
+          : this.#motion.walk(slime.id);
+      const anim: AnimId = walk === null ? (over?.anim ?? slime.anim) : walkAnimOf(walk);
       draws.push({
         id: slime.id,
         atlas: key,
         anim,
-        frame: frameAt(anim, over?.since ?? slime.since, now, speed, sub),
+        frame:
+          walk === null
+            ? frameAt(anim as ShownAnim, over?.since ?? slime.since, now, speed, sub)
+            : Math.min(WALK_FRAMES - 1, Math.floor(walk.phase * WALK_FRAMES)),
         x: pos.x,
         y: pos.y,
         z,

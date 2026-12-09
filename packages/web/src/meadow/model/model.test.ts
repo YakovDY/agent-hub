@@ -547,8 +547,8 @@ describe("motion (AD-88)", () => {
       expect(p.x).toBeLessThanOrEqual(region.x + region.w);
       expect(p.y).toBeGreaterThanOrEqual(region.y);
       expect(p.y).toBeLessThanOrEqual(region.y + region.h);
-      // One fixed step never moves more than a hop.
-      expect(Math.hypot(p.x - last.x, p.y - last.y)).toBeLessThanOrEqual(10 / 60 + 1e-9);
+      // A hop moves only in the air: faster than the average, never more than a stride per step.
+      expect(Math.hypot(p.x - last.x, p.y - last.y)).toBeLessThanOrEqual(0.6);
       if (p.x === last.x && p.y === last.y) still++;
       else if (still > 0) {
         hops++;
@@ -558,6 +558,133 @@ describe("motion (AD-88)", () => {
     }
     // Looks of 1.5-3 s with 2 s hops: well over five hops in a minute, never a long walk.
     expect(hops).toBeGreaterThan(5);
+  });
+
+  /** Runs one slime and records, per step, its walk view and how far it moved. */
+  const record = (anim: MainAnim, seconds: number, speed = 10, id = "x") => {
+    const m = new Motion();
+    const layout = regionLayout(1200, 800);
+    const slimes = [slime(id, anim)];
+    m.sync(slimes, layout);
+    const steps: Array<{ walk: ReturnType<Motion["walk"]>; moved: number; x: number; y: number }> =
+      [];
+    let last = at(m, `s:${id}`);
+    for (let i = 0; i < 60 * seconds; i++) {
+      m.step(1 / 60, slimes, layout, speed);
+      const p = at(m, `s:${id}`);
+      steps.push({ walk: m.walk(`s:${id}`), moved: Math.hypot(p.x - last.x, p.y - last.y), ...p });
+      last = p;
+    }
+    return { m, steps, layout, slimes };
+  };
+
+  it("a hop moves only in the air, a creep moves through its stretch and pull (FB-30 part 2)", () => {
+    // Collect a walk of each gait from several sessions (the gait is seeded per walk).
+    const seen = { hop: 0, creep: 0 };
+    let creepSteps = 0;
+    let creepMoved = 0;
+    for (const id of ["a", "b", "c", "d", "e", "f"]) {
+      const { steps } = record("idle", 120, 10, id);
+      for (let i = 1; i < steps.length; i++) {
+        const w = steps[i]?.walk;
+        const prev = steps[i - 1]?.walk;
+        if (w === null || w === undefined) continue;
+        const moved = (steps[i]?.moved ?? 0) > 1e-9;
+        if (w.kind === "hop") {
+          seen.hop++;
+          // Squash (0-.18) and landing/pause (.62-1) stand still, give or take one step.
+          if (w.phase > 0.2 && w.phase < 0.6 && prev?.kind === "hop") expect(moved).toBe(true);
+          if ((w.phase < 0.16 || w.phase > 0.66) && prev !== null && prev?.phase !== undefined) {
+            if (prev.phase < 0.16 || prev.phase > 0.66) expect(moved).toBe(false);
+          }
+        } else {
+          seen.creep++;
+          // The inchworm keeps inching while the walk goes on.
+          if (prev?.kind === "creep" && w.phase > 0.02 && w.phase < 0.98) {
+            creepSteps++;
+            if (moved) creepMoved++;
+          }
+        }
+      }
+    }
+    expect(creepMoved / creepSteps).toBeGreaterThan(0.95);
+    expect(seen.hop).toBeGreaterThan(100);
+    expect(seen.creep).toBeGreaterThan(100);
+  });
+
+  it("each walk keeps one gait, and the gaits are the same on every run", () => {
+    const kinds = (id: string) => {
+      const out: string[] = [];
+      let current: string | null = null;
+      for (const s of record("idle", 300, 10, id).steps) {
+        if (s.walk === null) {
+          current = null;
+        } else if (current === null) {
+          current = s.walk.kind;
+          out.push(current);
+        } else expect(s.walk.kind).toBe(current);
+      }
+      return out;
+    };
+    const a = kinds("q");
+    expect(a.length).toBeGreaterThan(5);
+    expect(kinds("q")).toEqual(a);
+    expect(new Set(a).size).toBe(2);
+    expect(kinds("r")).not.toEqual(a);
+  });
+
+  it("walks at moveSpeed on average, facing the walking direction", () => {
+    const m = new Motion();
+    const layout = regionLayout(1200, 800);
+    const slimes = [slime("x")];
+    m.sync(slimes, layout);
+    let from: { x: number; y: number } | null = null;
+    let walked = 0;
+    let steps = 0;
+    let right = false;
+    let last = at(m, "s:x");
+    for (let i = 0; i < 60 * 120; i++) {
+      m.step(1 / 60, slimes, layout, 10);
+      const p = at(m, "s:x");
+      const w = m.walk("s:x");
+      if (w !== null) {
+        if (from === null) {
+          from = last;
+          right = w.right;
+          steps = 0;
+        }
+        steps++;
+      } else if (from !== null) {
+        // One whole walk: from where it started to where it stopped.
+        walked = Math.hypot(p.x - from.x, p.y - from.y);
+        expect(right).toBe(p.x >= from.x);
+        expect(walked / (steps / 60)).toBeGreaterThan(9);
+        expect(walked / (steps / 60)).toBeLessThan(11);
+        return;
+      }
+      last = p;
+    }
+    throw new Error("the slime never walked");
+  });
+
+  it("a search hop uses the hop walk (about 20 art px) and rests in between", () => {
+    const { steps } = record("search", 120);
+    const hopping = steps.filter((s) => s.walk !== null);
+    expect(hopping.length).toBeGreaterThan(60);
+    expect(hopping.every((s) => s.walk?.search === true && s.walk.kind === "hop")).toBe(true);
+    expect(steps.some((s) => s.walk === null)).toBe(true);
+  });
+
+  it("a held slime neither walks nor shows a walk", () => {
+    const { m, steps, layout, slimes } = record("idle", 30);
+    expect(steps.some((s) => s.walk !== null)).toBe(true);
+    m.hold(new Set(["s:x"]));
+    const stop = at(m, "s:x");
+    for (let i = 0; i < 60 * 60; i++) {
+      m.step(1 / 60, slimes, layout, 10);
+      expect(m.walk("s:x")).toBeNull();
+    }
+    expect(at(m, "s:x")).toEqual(stop);
   });
 
   it("a walk in progress stops where it is when the slime enters a still animation", () => {
