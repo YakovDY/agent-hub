@@ -185,7 +185,16 @@ The order is a tracer. Tasks 1–5 give lift, carry, shake, slam and the shadow 
 
 ## Implementation Notes
 
+Built 2026-12-09 on `epic-meadow-view-s3` in one build, tracer-first (checkpoint commit after tasks 1-5, then the prompt flow). The full list of deviations is in `docs/decisions.md` "E05 story 3: pick up, shake and slam". In short:
+
+- The user's checkpoint answers override the plan: no S key (the keyboard task, `aria-keyshortcuts`, the focus ring and `meadow.keyHint` are not built), round-1 stand-ins, a slam is speed only, a dropped slime stays where it landed.
+- Baseline 810ab43 is in the base; FB-30's motion changes (`gaitOf`, screen-pixel positions, still states) were adapted to: `Motion.place`/`Orbit.place` set the dropped walker and a still slime stays while an `idle` one wanders from the drop point.
+- The engine owns the gesture machine and the carry; the overlay for `slam`/`land` lives in the engine; the walkers take a held-id set; `draw.lift` is unscaled by `size`; the shadow row exists only in the plain atlases.
+- `command-text.ts` holds the moved steer and ask texts; `meadow/commands.ts` is the only caller of the three client commands.
+
 ## Plan Change Log
+
+- 2026-12-09 (build, user's checkpoint answers): task "keyboard nudge" and requirement 7's S key dropped; requirement 7 keeps the accessible bubbles (live region, cancel button that keeps focus). The AD-97 amendment says "no keyboard nudge" instead of adding the S key.
 
 ## Review Triage Log
 
@@ -256,3 +265,11 @@ The plan is written with each recommendation. The build waits for the user's ans
   - Tab to the meadow with a slime selected and press S.
 
 ## Auto Run Result
+
+Status: built, not accepted (awaiting review and the user's feel check in story 5).
+
+Checks on `epic-meadow-view-s3`: `npm run build` (with `csp:scan`), `npm run typecheck`, `npx biome check .`, `npm run contract:check` (schema unchanged), `npm test` (2269 passed, 62 skipped), `npm run meadow:golden -- --check` (no drift, 4,008 hashes, page equals port). The e2e was not run.
+
+`npm run meadow:bench` (500 + 500, a scripted hand lifts, shakes and slams `session-1` once a second): PASS, 0 violations, 849 fps, frame p95 2.3 ms, JS p95 2.20 ms, bake max 17.2 ms over 25 atlases, 5 lifts and 5 slams. Info: 6x CPU throttle 326 fps, frame p95 5.0 ms, JS p95 4.40 ms, bake max 90.3 ms (throttled); 1000 + 1000: 829 fps, JS p95 1.9 ms.
+
+Bundle: lazy `Meadow` chunk 36.04 kB to 50.66 kB (gzip 19.47); `meadow-pixi` and eager `main` unchanged.

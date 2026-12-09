@@ -208,16 +208,18 @@ stateDiagram-v2
   Pressed --> Idle: up within 250 ms and 4 px → click (select)
   Pressed --> Lifted: held 250 ms or moved 4 px
   Lifted --> Lifted: move → slime at pointer; shadow rule; shake detector
-  Lifted --> Shaken: ≥4 x reversals of ≥6 art px within 800 ms
-  Shaken --> Lifted: detector resets
-  Lifted --> Falling: pointerup / pointercancel
-  Falling --> Slammed: fall height ≥ liftHeight or down speed ≥ 300 art px/s
+  Lifted --> Shaken: ≥4 reversals of ≥18 CSS px on one axis within 800 ms
+  Shaken --> Lifted: 300 ms after the last reversal
+  Lifted --> Falling: pointerup / pointercancel / Esc / blur
+  Falling --> Slammed: released moving down ≥900 CSS px/s over the last 80 ms
   Falling --> Landed: otherwise
   Slammed --> Idle: bounce (2 hops), dust
   Landed --> Idle
 ```
 
-Shadow rule, screen y growing downward, `g` = shadow y, `y` = slime foot y: start `g` = ground; while lifted, `x_shadow = x_pointer`; if `y < g − liftHeight` then `g = y + liftHeight` (follows up); if `y > g` then `g = y` (follows down); otherwise `g` stays. On release the slime falls to `g`, which becomes its new ground, clamped into its region. Shake and slam each emit one `nudge` event per gesture (a shake that ends in a slam is one nudge). The model consumes recorded pointer traces in tests; the thresholds are constants in `gesture.ts` (only `liftHeight` is a setting).
+Shadow rule, screen y growing downward, `g` = shadow y, `y` = slime foot y: start `g` = ground; while lifted, `x_shadow = x_pointer`; if `y < g − liftHeight` then `g = y + liftHeight` (follows up); if `y > g` then `g = y` (follows down); otherwise `g` stays. On release the slime falls to `g`, which becomes its new ground. Shake and slam each emit one `nudge` event per gesture (a shake that ends in a slam is one nudge). The model consumes recorded pointer traces in tests; the thresholds are constants in `gesture.ts` (only `liftHeight` is a setting).
+
+As built in E05 S3 (amended 2026-12-09): the hand's thresholds are in CSS px, not art px, so a gesture feels the same at every auto scale (`SHAKE_TRAVEL` 18, `SLAM_SPEED` 900 CSS px/s, equal to 6 art px and 300 art px/s at scale 3); a reversal on the x or the y axis counts. A slam is speed only: a drop from full height without a throw lands gently (user, plan checkpoint), so carrying a slime never asks anything. The nudge comes on landing: at once for a slam (the `slam` row plays its own fall from about `liftHeight`), when the fall ends for a shaken slime released gently. The ground point is clamped as a leash on every carry step, not only on release (a main slime to its project's region, a subagent to `subagentRadius` around its parent, then the field), so the slime hangs above the clamped shadow and a drop never jumps. The slime follows the pointer by easing (a third of the remaining distance per 1/60 s step) from where it stood, so the first frame shows height 0. A carried slime stays where it was dropped (its walker is placed there) and carries on with its usual behaviour from there: a slime in a still state (FB-30's `gaitOf`) stays put, an `idle` one wanders on from the drop point. There is no keyboard nudge (user, plan checkpoint): keyboard users ask through the conversation, or for subagents through E04's "Запитати статус".
 
 ### Status prompt (AD-92)
 
@@ -309,7 +311,7 @@ flowchart LR
 ### AD-86 — One table maps status to animation; selected is an overlay
 - **Binds:** E05
 - **Prevents:** a status with no animation or two; the selection hiding the status; client-side activity derivation (AD-16).
-- **Rule:** `model/status-map.ts` holds the [status table](#status--animation-ad-86), keyed only on contract fields (`state`, `activity.kind`, `alert`, subagent `state`, `endReason`); first match wins; unknown values fall to `think` (working main), `idle` (other main) or `sub-work` (subagent). End animations (`end`, `sub-done`, `sub-err`) play only on a transition observed on a slime already shown; a session already ended or a subagent already finished in the first snapshot or a resync is never drawn. A unit test covers every contract enum value. `sel` and the glow overlay the status animation. A status maps to a *set* of variants; the variant is drawn from the slime's seeded RNG on each entry into the status (added 2026-12-07 with the user's picks). Removal from a live roster plays `end` too (amended 2026-12-09, FB-30); only a first snapshot or a resync removes at once.
+- **Rule:** `model/status-map.ts` holds the [status table](#status--animation-ad-86), keyed only on contract fields (`state`, `activity.kind`, `alert`, subagent `state`, `endReason`); first match wins; unknown values fall to `think` (working main), `idle` (other main) or `sub-work` (subagent). End animations (`end`, `sub-done`, `sub-err`) play only on a transition observed on a slime already shown; a session already ended or a subagent already finished in the first snapshot or a resync is never drawn. A unit test covers every contract enum value. `sel` and the glow overlay the status animation. A status maps to a *set* of variants; the variant is drawn from the slime's seeded RNG on each entry into the status (added 2026-12-07 with the user's picks). Removal from a live roster plays `end` too (amended 2026-12-09, FB-30); only a first snapshot or a resync removes at once. Gesture rows (amended 2026-12-09, E05 S3): every atlas kind also holds `lift-in`, `lift`, `shake`, `slam`, `land` (round-1 stand-ins: page 1 `lift` variants 1 and 2, `shake` 1, `slam` 1, drawn with the kit's `R` so one spec serves main and subagent size, the held rows with `dx`/`dy`/ground shadow forced off) and, in the plain atlases only, a `shadow` row (the page's `shadow()`). A gesture overlays the status animation of the lifted or landing slime without touching smoothing, and the shadow is a separate non-hittable draw `h:<slimeId>` under the slime.
 
 ### AD-87 — Smoothing is presentation only: hold, latest wins, urgent states at once
 - **Binds:** E05
@@ -334,7 +336,7 @@ flowchart LR
 ### AD-91 — Gestures and the shadow are a pure model fed by pointer events
 - **Binds:** E05
 - **Prevents:** gesture rules buried in renderer callbacks; untestable feel; double prompts from one gesture.
-- **Rule:** `model/gesture.ts` turns pointer events (with pointer capture) into `click | lift | move | shake | slam | land` and computes the shadow by the [shadow rule](#pick-up-shake-slam-ad-91); one shake-or-slam gesture emits exactly one `nudge`. Thresholds are constants except `liftHeight`.
+- **Rule:** `model/gesture.ts` turns pointer events (with pointer capture) into `click | lift | move | shake | slam | land` and computes the shadow by the [shadow rule](#pick-up-shake-slam-ad-91); one shake-or-slam gesture emits exactly one `nudge`. Thresholds are constants except `liftHeight`. Amended in E05 S3 (2026-12-09): thresholds in CSS px, a slam is speed only, the nudge comes on landing, the carry is leashed, a dropped slime stays where it landed (see the section above). `model/carry.ts` holds the shadow rule and the fall; the engine owns the gesture machine and calls `onClick` and `onNudge`, so the page only forwards pointer events.
 
 ### AD-92 — The status prompt reuses existing commands, after a 3 s cancel, once a minute per agent
 - **Binds:** E05, E04 (AD-66 manual ask)
@@ -365,7 +367,7 @@ flowchart LR
 ### AD-97 — Accessibility and strings
 - **Binds:** E05, FB-1
 - **Prevents:** an opaque canvas for assistive tech; literal UI text in meadow code.
-- **Rule:** The canvas has `role="img"` and an `aria-label` summarising counts by status, refreshed at most every 5 s; keyboard and screen-reader access to agents is the sidebar's (selection is shared); bubbles are DOM buttons. Every visible string (labels, bubbles, AskReason texts, settings labels, the summary) comes from the FB-1 message module; agent titles and tool names are shown as written. Project shape gives a second cue besides colour.
+- **Rule:** The canvas has `role="img"` and an `aria-label` summarising counts by status, refreshed at most every 5 s; keyboard and screen-reader access to agents is the sidebar's (selection is shared), and the meadow has no keyboard nudge (user, 2026-12-09); bubbles are DOM elements in an `aria-live="polite"` region, and the cancel control is a button that keeps focus where it was. Every visible string (labels, bubbles, AskReason texts, settings labels, the summary) comes from the FB-1 message module; agent titles and tool names are shown as written. Project shape gives a second cue besides colour.
 
 ### AD-98 — Tests: pure model in node, a benchmark in headless Chrome, no browser in the e2e
 - **Binds:** E05
