@@ -1,0 +1,43 @@
+/** `getSessionCommands` (FB-24): the route and the contract parse. */
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "./client.ts";
+import { getSessionCommands } from "./session-commands.ts";
+
+function stubFetch(status: number, body: unknown) {
+  const calls: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      calls.push(url);
+      return new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+    }),
+  );
+  return calls;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("getSessionCommands", () => {
+  it("reads the list of a session (id encoded)", async () => {
+    const body = {
+      source: "listing",
+      fetchedAt: "2026-12-09T10:00:00.000Z",
+      commands: [{ name: "synthetic", description: "d", kind: "project" }],
+    };
+    const calls = stubFetch(200, body);
+    expect(await getSessionCommands("tok", "s 1")).toEqual(body);
+    expect(calls).toEqual(["/api/v1/sessions/s%201/commands"]);
+  });
+
+  it("surfaces a refusal as an ApiError and rejects a malformed answer", async () => {
+    stubFetch(404, { error: { code: "session_not_found", message: "Unknown session." } });
+    await expect(getSessionCommands("tok", "x")).rejects.toBeInstanceOf(ApiError);
+    stubFetch(200, { source: "weird", fetchedAt: null, commands: [] });
+    await expect(getSessionCommands("tok", "x")).rejects.toBeDefined();
+  });
+});

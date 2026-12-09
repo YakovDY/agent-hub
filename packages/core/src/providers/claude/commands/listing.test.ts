@@ -5,6 +5,7 @@ import {
   LISTING_ID_RETAIN_MS,
   type ListingSdk,
   ListingSessions,
+  withoutListingRows,
 } from "./listing.ts";
 
 describe("ListingSessions", () => {
@@ -100,5 +101,16 @@ describe("createSdkListing", () => {
     const { sdk } = fakeSdk(undefined);
     const list = createSdkListing({ claudeBin: "claude", loadSdk: () => Promise.resolve(sdk) });
     expect(await list("/w", "id", new AbortController().signal)).toEqual([]);
+  });
+});
+
+describe("withoutListingRows", () => {
+  it("drops the rows of listing runs from a poll and leaves other signals alone", () => {
+    const sessions = new ListingSessions();
+    const id = sessions.register();
+    const poll = { kind: "poll", rows: [{ sessionId: id }, { sessionId: "real" }, {}] };
+    expect(withoutListingRows(poll, sessions).rows).toEqual([{ sessionId: "real" }, {}]);
+    const hook = { kind: "hook" };
+    expect(withoutListingRows(hook, sessions)).toBe(hook);
   });
 });
