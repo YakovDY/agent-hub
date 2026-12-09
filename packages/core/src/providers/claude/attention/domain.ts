@@ -1064,7 +1064,12 @@ export class AttentionDomain {
       inputText: text.text,
       cut: text.cut,
       questions: isQuestion ? parseQuestions(pending.input) : [],
-      suggestions: offered.map(({ suggestionId, label }) => ({ suggestionId, label })),
+      suggestions: offered.map(({ suggestionId, label, scope, subject }) => ({
+        suggestionId,
+        label,
+        scope,
+        subject,
+      })),
     };
     const row: AttentionRow = {
       id: pending.id,
@@ -1207,7 +1212,12 @@ export class AttentionDomain {
       inputText: text.text,
       cut: text.cut,
       questions: isQuestion ? parseQuestions(frame.input) : [],
-      suggestions: offered.map(({ suggestionId, label }) => ({ suggestionId, label })),
+      suggestions: offered.map(({ suggestionId, label, scope, subject }) => ({
+        suggestionId,
+        label,
+        scope,
+        subject,
+      })),
     };
     const at = this.now();
     const row: AttentionRow = {

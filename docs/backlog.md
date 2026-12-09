@@ -22,12 +22,12 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-17 | Conversation: own scrolling, opens at the latest message, anchors, search | E02 conversation view (web), search also in the core | Accepted by the user 2026-12-05 |
 | FB-18 | Inactive projects: a switch that moves a project out of the active list | E01 sidebar and project settings; also the meadow (E05) | Accepted by the user 2026-12-07 |
 | FB-19 | One "Pair another device" button instead of the Phone/Computer choice | E06 pairing (Settings, `/pair` page) | Accepted by the user 2026-12-06 |
-| FB-20 | Project actions in one dropbutton (Drupal-style split button) | E01 sidebar project header | 2026-12-07: UX design, then one UI compaction story with FB-22 and FB-23 |
+| FB-20 | Project actions in one dropbutton (Drupal-style split button) | E01 sidebar project header | Built 2026-12-09; awaiting the user's look |
 | FB-21 | Single line breaks in messages are lost | E02 conversation renderer (AD-48) | 2026-12-07: built at once (small fix) |
-| FB-22 | Compact conversation header; tools in a collapsible panel | E02 conversation view (FB-17 search and anchors, E04 watchdog tab, artifacts) | 2026-12-07: with FB-20 |
-| FB-23 | Compact permission card that fits the visible area; shorter button labels | E03 approval card in the conversation | 2026-12-07: with FB-20 |
+| FB-22 | Compact conversation header; tools in a collapsible panel | E02 conversation view (FB-17 search and anchors, E04 watchdog tab, artifacts) | Built 2026-12-09; awaiting the user's look |
+| FB-23 | Compact permission card that fits the visible area; shorter button labels | E03 approval card in the conversation | Built 2026-12-09; awaiting the user's look |
 | FB-24 | Skill and command autocomplete with short descriptions in the composer | E02 composer (web, desktop and `/m/`), core: the session's command list | 2026-12-07: planned after the UI compaction story (FB-20/22/23) |
-| FB-25 | Hub notices as dismissible toasts over the layout, not banners that push it | Web client shell (desktop and `/m/`): hook silence, reconnecting and other status notices | 2026-12-07: with the UI compaction story (FB-20/22/23) |
+| FB-25 | Hub notices as dismissible toasts over the layout, not banners that push it | Web client shell (desktop and `/m/`): hook silence, reconnecting and other status notices | Built 2026-12-09; awaiting the user's look |
 | FB-26 | Unseen-update marker: a project-colour dot when an agent finishes and goes idle, cleared when viewed in the hub | Core (seen state per session, synced across devices) and web sidebar, `/m/` lists; meadow dot in E05 story 2 | 2026-12-07: planned after FB-24; meadow part folded into E05 story 2 |
 | FB-27 | False empty question for an idle PhpStorm session (BMI) | E03 poll-only requests (decisions 2026-12-01/03), roster P6/P7 — a bug | 2026-12-09: built; awaiting the user's look |
 
@@ -181,6 +181,8 @@ From the user: the project header in the sidebar shows "Історія", "Зап
 
 **UX design (2026-12-07):** `_bmad-output/initiative-agent-hub-mvp/ux-fb-20-22-23.md` covers FB-20, FB-22 and FB-23 (layouts, labels, ARIA, files, acceptance criteria).
 
+**Status: Built 2026-12-09; awaiting the user's look.** See `docs/decisions.md` (2026-12-09, UI compaction: FB-20, FB-22, FB-23, FB-25).
+
 ## FB-21 — Single line breaks are lost (2026-12-07)
 
 From the user: in PhpStorm's Claude plugin they separate parts of a message with single newlines; the hub glues those lines into one paragraph. Cause: the conversation renders CommonMark, where a single newline is a soft break (a space). Fix: in the conversation (user and assistant messages) every newline is a line break, as in GitHub comments; artifact Markdown keeps CommonMark soft breaks because files are often hard-wrapped.
@@ -189,9 +191,13 @@ From the user: in PhpStorm's Claude plugin they separate parts of a message with
 
 From the user: above the conversation the title, the "Розмова/Сторож" tabs, "Надані файли", the status line and the navigation row ("Раніше", "Далі", "Мої повідомлення", search) take so much height that little is left for the messages and even less for an agent's request. Make them compact and put the tools in a collapsible area, like the "Filters" panel of mobile shop pages.
 
+**Status: Built 2026-12-09; awaiting the user's look.** See `docs/decisions.md` (2026-12-09, UI compaction: FB-20, FB-22, FB-23, FB-25).
+
 ## FB-23 — Compact permission card (2026-12-07)
 
 From the user: the permission card in the conversation often has its own scrollbar and does not fit the visible area. Make it compact so the request and its buttons are visible at once, and shorten the button labels.
+
+**Status: Built 2026-12-09; awaiting the user's look.** See `docs/decisions.md` (2026-12-09, UI compaction: FB-20, FB-22, FB-23, FB-25).
 
 ## FB-24 — Skill autocomplete in the composer (2026-12-07)
 
@@ -211,6 +217,8 @@ Design notes (decided by the orchestrator; built from the FB-25 section of the U
 - In-page toasts in a fixed stack (top right on the desktop, top on `/m/`), above the content, never changing the layout; `role="status"` (`role="alert"` for errors), the × has an `aria-label` ("Закрити") and Esc closes the focused toast.
 - A notice tied to an ongoing condition (hooks silent, reconnecting, core unreachable) stays until it is closed or the condition ends; once closed it stays hidden while that condition lasts and shows again only when the condition comes back or gets worse. One-off notices fade after a few seconds.
 - They are not OS push notifications (those stay for agents' requests, E06); the existing notice texts and their sources are kept, only the presentation moves.
+
+**Status: Built 2026-12-09; awaiting the user's look.** See `docs/decisions.md` (2026-12-09, UI compaction: FB-20, FB-22, FB-23, FB-25).
 
 ## FB-26 — Unseen-update marker (2026-12-07)
 

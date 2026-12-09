@@ -26,6 +26,7 @@ export function AttentionRequest({
   linkDown = false,
   send: sendVia = (run) => run(newCommandId()),
   noteAlreadyAnswered = false,
+  variant = "full",
 }: {
   attentionId: string;
   /** The phone's link is not live: the card's controls are disabled (AD-77). */
@@ -37,6 +38,8 @@ export function AttentionRequest({
    * card (E06 AD-74); set where the request is opened from an alert (`/m/a/:id`).
    */
   noteAlreadyAnswered?: boolean;
+  /** `pinned`: the compact card above a conversation's composer (FB-23). */
+  variant?: "full" | "pinned";
 }) {
   const { attention, resolvedAttention, projects, sessions, phase } = useRoster();
   const now = useNow(15_000);
@@ -121,6 +124,7 @@ export function AttentionRequest({
         session={sessions.find((s) => s.sessionId === summary.sessionId)}
         resolved={resolved}
         now={now}
+        variant={variant}
         busy={busy || linkDown}
         error={error}
         onAllow={(suggestionId) =>

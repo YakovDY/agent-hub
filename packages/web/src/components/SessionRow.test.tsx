@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { t } from "../i18n/uk.ts";
-import { HealthBanner, type HealthBannerProps, hooksSilent } from "./HealthBanner.tsx";
+import { type HealthBannerProps, healthToasts, hooksSilent } from "./HealthBanner.tsx";
 import {
   canRemove,
   orderSessions,
@@ -204,7 +204,7 @@ describe("SessionRow remove action", () => {
   });
 });
 
-describe("HealthBanner", () => {
+describe("healthToasts", () => {
   const health = {
     agentsPoll: "ok" as const,
     swttch: "absent" as const,
@@ -214,15 +214,15 @@ describe("HealthBanner", () => {
   };
   const MIN = 60_000;
   const at = (ms: number) => new Date(NOW + ms).toISOString();
-  const render = (props: Partial<HealthBannerProps> = {}) =>
-    renderToStaticMarkup(
-      <HealthBanner health={health} sessions={[]} coreStartedAt={T} now={NOW} {...props} />,
-    );
+  const render = (props: Partial<HealthBannerProps> = {}): string =>
+    healthToasts({ health, sessions: [], coreStartedAt: T, now: NOW, ...props })
+      .map((toast) => `${toast.attrs?.["data-banner"]}:${toast.tone}:${toast.sticky}`)
+      .join(",");
 
-  it("shows the poll banner while agentsPoll is failing", () => {
+  it("shows the poll notice while agentsPoll is failing, as a sticky error toast", () => {
     expect(render()).toBe("");
-    expect(render({ health: { ...health, agentsPoll: "failing" } })).toContain(
-      'data-banner="agents-poll-failing"',
+    expect(render({ health: { ...health, agentsPoll: "failing" } })).toBe(
+      "agents-poll-failing:error:true",
     );
   });
 
@@ -230,11 +230,13 @@ describe("HealthBanner", () => {
     const live = [session("a")];
     // Counted from the core's start while no hook has arrived yet.
     expect(render({ sessions: live, now: NOW + 10 * MIN })).toBe("");
-    expect(render({ sessions: live, now: NOW + 10 * MIN + 1 })).toContain('data-banner="no-hooks"');
+    expect(render({ sessions: live, now: NOW + 10 * MIN + 1 })).toBe("no-hooks:warn:true");
     // From the last hook when it is later than the start.
     const hooked = { ...health, lastHookAt: at(5 * MIN) };
     expect(render({ sessions: live, health: hooked, now: NOW + 14 * MIN })).toBe("");
-    expect(render({ sessions: live, health: hooked, now: NOW + 16 * MIN })).toContain("no-hooks");
+    expect(render({ sessions: live, health: hooked, now: NOW + 16 * MIN })).toBe(
+      "no-hooks:warn:true",
+    );
     // No live session: no banner however long the silence.
     expect(render({ sessions: [session("b", { live: false })], now: NOW + 60 * MIN })).toBe("");
     expect(render({ sessions: [], now: NOW + 60 * MIN })).toBe("");
@@ -247,5 +249,38 @@ describe("HealthBanner", () => {
     expect(hooksSilent({ ...health, lastHookAt: at(-30 * MIN) }, live, T, NOW + 9 * MIN)).toBe(
       false,
     );
+  });
+});
+
+describe("session row actions (FB-20)", () => {
+  const takeOver = {
+    message: false,
+    interrupt: false,
+    continue: false,
+    stop: false,
+    reason: null,
+    takeOver: true,
+  };
+  const row = (extra: Partial<Session>, onRemove = async () => {}) =>
+    renderToStaticMarkup(
+      <SessionRow session={session("s1", extra)} color="#E5484D" now={NOW} onRemove={onRemove} />,
+    );
+
+  it("shows Continue in hub with a caret whose menu holds Remove when both apply", () => {
+    const html = row({ state: "asleep", live: false, steer: takeOver as Session["steer"] });
+    expect(html).toContain('class="dropbutton row-action"');
+    expect(html).toContain(`>${t("takeOver.action")}</a>`);
+    expect(html).toContain('aria-haspopup="menu"');
+    // The menu is closed: Remove is not a visible button yet.
+    expect(html).not.toContain(`>${t("session.remove")}</button>`);
+  });
+
+  it("keeps one plain button when only one action applies", () => {
+    const removeOnly = row({ state: "asleep", live: false });
+    expect(removeOnly).toContain(`>${t("session.remove")}</button>`);
+    expect(removeOnly).not.toContain("dropbutton");
+    const takeOverOnly = row({ state: "working", live: true, steer: takeOver as Session["steer"] });
+    expect(takeOverOnly).toContain('class="row-action take-over"');
+    expect(takeOverOnly).not.toContain("dropbutton");
   });
 });

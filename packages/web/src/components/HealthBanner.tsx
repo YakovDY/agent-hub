@@ -1,5 +1,6 @@
 import type { Health, Session } from "@agent-hub/contract";
 import { t } from "../i18n/uk.ts";
+import type { Toast } from "./ToastStack.tsx";
 
 /** No hook for this long while sessions are live means the hooks are probably not installed. */
 export const NO_HOOK_MS = 10 * 60_000;
@@ -31,35 +32,42 @@ export function hooksSilent(
 }
 
 /**
- * The health banner: shown while the core's `claude agents --json` polls fail, or while
- * sessions are live and no hook has arrived for 10 minutes.
+ * The health notices as toasts (FB-25): shown while the core's `claude agents --json` polls
+ * fail, or while sessions are live and no hook has arrived for 10 minutes.
  */
-export function HealthBanner({ health, sessions, coreStartedAt, now }: HealthBannerProps) {
-  const pollFailing = health.agentsPoll === "failing";
-  const silent = hooksSilent(health, sessions, coreStartedAt, now);
-  if (!pollFailing && !silent) return null;
-  return (
-    <>
-      {pollFailing && (
-        <div className="banner health" role="alert" data-banner="agents-poll-failing">
-          <strong>{t("banner.pollFailing.title")}</strong>{" "}
-          <span className="muted">
-            {t("banner.pollFailing.before")}
-            <code>claude agents --json</code>
-            {t("banner.pollFailing.after")}
-          </span>
-        </div>
-      )}
-      {silent && (
-        <div className="banner health" role="alert" data-banner="no-hooks">
-          <strong>{t("banner.noHooks.title")}</strong>{" "}
-          <span className="muted">
-            {t("banner.noHooks.before")}
-            <code>agent-hub install</code>
-            {t("banner.noHooks.after")}
-          </span>
-        </div>
-      )}
-    </>
-  );
+export function healthToasts({ health, sessions, coreStartedAt, now }: HealthBannerProps): Toast[] {
+  const toasts: Toast[] = [];
+  if (health.agentsPoll === "failing") {
+    toasts.push({
+      key: "agents-poll-failing",
+      tone: "error",
+      title: t("banner.pollFailing.title"),
+      body: (
+        <>
+          {t("banner.pollFailing.before")}
+          <code>claude agents --json</code>
+          {t("banner.pollFailing.after")}
+        </>
+      ),
+      sticky: true,
+      attrs: { "data-banner": "agents-poll-failing" },
+    });
+  }
+  if (hooksSilent(health, sessions, coreStartedAt, now)) {
+    toasts.push({
+      key: "no-hooks",
+      tone: "warn",
+      title: t("banner.noHooks.title"),
+      body: (
+        <>
+          {t("banner.noHooks.before")}
+          <code>agent-hub install</code>
+          {t("banner.noHooks.after")}
+        </>
+      ),
+      sticky: true,
+      attrs: { "data-banner": "no-hooks" },
+    });
+  }
+  return toasts;
 }
