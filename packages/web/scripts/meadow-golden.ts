@@ -15,6 +15,11 @@ import { createContext, runInContext } from "node:vm";
 import { type AnimId, type AtlasKind, bakeFrame, SUB_R } from "../src/meadow/art/bake.ts";
 import { createDocumentShim } from "../src/meadow/art/canvas-shim.ts";
 import { ANIM_ORDER, STAND_IN } from "../src/meadow/art/frames.ts";
+import {
+  type ForceKeys,
+  GESTURE_ORDER,
+  GESTURE_STAND_IN,
+} from "../src/meadow/art/gesture-frames.ts";
 import { grass } from "../src/meadow/art/grass.ts";
 import { CELL } from "../src/meadow/art/kit.ts";
 import { PixelBuffer } from "../src/meadow/art/pixels.ts";
@@ -51,6 +56,8 @@ interface PageArt {
     variants: Array<{ n: number; fps: number; draw: (A: object, i: number) => void }>;
   }>;
   A: Page;
+  /** The page's ground shadow `shadow(g, x, y, r)`. */
+  shadow(g: PixelBuffer, x: number, y: number, r: number): void;
   /** Round-4 page only: `sleepFrame(zs)(t)` gives `{x, draw}` of the sleep animation at `t` seconds. */
   sleepFrame?: (zs: string) => (t: number) => { draw: () => void };
   grass(w: number, h: number): PixelBuffer;
@@ -64,7 +71,7 @@ function loadPage(file: string): PageArt {
   if (script === undefined) throw new Error("no <script> in the art page");
   const cut = script.indexOf("// ---- Page wiring");
   if (cut < 0) throw new Error("art page has no '// ---- Page wiring' marker");
-  const code = `${script.slice(0, cut)}\nglobalThis.__art = {COLORS, GROUPS, A, sleepFrame: typeof sleepFrame === "undefined" ? undefined : sleepFrame, grass: (w, h) => { seed = 7; return grass(w, h); }, setClear: (v) => { clear = v; cache.clear(); }};\n}`;
+  const code = `${script.slice(0, cut)}\nglobalThis.__art = {COLORS, GROUPS, A, shadow, sleepFrame: typeof sleepFrame === "undefined" ? undefined : sleepFrame, grass: (w, h) => { seed = 7; return grass(w, h); }, setClear: (v) => { clear = v; cache.clear(); }};\n}`;
   const context = createContext({ document: createDocumentShim() });
   runInContext(code, context);
   return (context as unknown as { __art: PageArt }).__art;
@@ -86,6 +93,9 @@ interface Row {
   isolate: boolean;
   /** `sub-work`: the page circles the subagent around the parent; the port stands it at the point. */
   pin: boolean;
+  /** Gesture rows: the page frame that frame 0 is, and the keys forced on every slime call. */
+  from: number;
+  force?: ForceKeys;
 }
 
 function rows(): Row[] {
@@ -105,6 +115,7 @@ function rows(): Row[] {
       dy: 0,
       isolate: false,
       pin: false,
+      from: 0,
     });
   }
   for (const id of SUB_ORDER) {
@@ -122,7 +133,29 @@ function rows(): Row[] {
       dy: d.anchor.dy,
       isolate: d.page.isolate,
       pin: id === "sub-work",
+      from: 0,
     });
+  }
+  for (const kind of ["main", "sub"] as const) {
+    for (const id of GESTURE_ORDER) {
+      const d = GESTURE_STAND_IN[id];
+      out.push({
+        kind,
+        id,
+        count: d.count,
+        fps: d.fps,
+        file: 1,
+        group: d.page.id,
+        variant: d.page.variant,
+        R: kind === "main" ? 9 : SUB_R,
+        dx: 0,
+        dy: 0,
+        isolate: false,
+        pin: false,
+        from: d.page.from,
+        force: d.force,
+      });
+    }
   }
   return out;
 }
@@ -134,7 +167,7 @@ function rows(): Row[] {
  */
 function wrapKit(
   real: Page,
-  o: { isolate: boolean; pin: boolean; glow: boolean; none?: boolean },
+  o: { isolate: boolean; pin: boolean; glow: boolean; none?: boolean; force?: ForceKeys },
 ): object {
   return new Proxy(real, {
     get(target, prop) {
@@ -156,6 +189,7 @@ function wrapKit(
             next.ax = real.cx;
             next.ay = real.gy;
           }
+          if (o.force) Object.assign(next, o.force);
           if (o.glow) next.glow = [1, 3];
           return real.slime(next);
         };
@@ -202,17 +236,28 @@ export function deriveGoldens(): { colors: string[]; page: Goldens; port: Golden
   for (const row of rows()) {
     const art = pages[row.file];
     const variant =
-      row.file === 4
-        ? roundFour(art, row.id)
-        : art.GROUPS.find((g) => g.id === row.group)?.variants[row.variant];
+      row.id === "shadow"
+        ? {
+            n: 1,
+            fps: 1,
+            draw: (kit: object) => {
+              const k = kit as Page;
+              art.shadow(k.g, k.cx, k.gy, k.R);
+            },
+          }
+        : row.file === 4
+          ? roundFour(art, row.id)
+          : art.GROUPS.find((g) => g.id === row.group)?.variants[row.variant];
     if (variant === undefined) throw new Error(`page has no ${row.group} variant ${row.variant}`);
-    if (variant.n !== row.count || variant.fps !== row.fps) {
+    if (row.from + row.count > variant.n || variant.fps !== row.fps) {
       throw new Error(`${row.id}: the port's frame count or fps differs from the page`);
     }
     for (const sel of [false, true]) {
+      // The shadow draw always uses the plain atlas: the selected atlases have no shadow row.
+      if (sel && row.id === "shadow") continue;
       const kind = sel ? `${row.kind}-sel` : row.kind;
       for (const color of art.COLORS) {
-        for (let i = 0; i < variant.n; i++) {
+        for (let i = 0; i < row.count; i++) {
           const canvas = new PixelBuffer(CELL.w, CELL.h);
           Object.assign(art.A, {
             g: canvas,
@@ -224,7 +269,10 @@ export function deriveGoldens(): { colors: string[]; page: Goldens; port: Golden
             gy: CELL.gy + row.dy,
             color,
           });
-          variant.draw(wrapKit(art.A, { isolate: row.isolate, pin: row.pin, glow: sel }), i);
+          variant.draw(
+            wrapKit(art.A, { isolate: row.isolate, pin: row.pin, glow: sel, force: row.force }),
+            row.from + i,
+          );
           if (sel) {
             // The page's own sel variant 2, its slime stubbed out: only its sparks land.
             Object.assign(pages[1].A, {
