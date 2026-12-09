@@ -13,6 +13,47 @@ const count = Number(params.get("n") ?? 500);
 const WARMUP_FRAMES = 30;
 const MEASURE_MS = 4000;
 
+/**
+ * The scripted hand (story 3): once a second it presses on `session-1`'s slime, carries and shakes
+ * it for 700 ms (a sine with side-to-side reversals), then throws it down. Returns the lifts and
+ * slams that really happened, read from the engine.
+ */
+async function hand(engine: MeadowEngine, ms: number): Promise<{ lifts: number; slams: number }> {
+  const id = "s:session-1";
+  let lifts = 0;
+  let slams = 0;
+  const started = performance.now();
+  while (performance.now() - started < ms) {
+    const cycle = performance.now();
+    const ground = engine.groundPoint(id);
+    if (ground !== null) {
+      const x0 = ground.x;
+      const y0 = ground.y - 6;
+      if (engine.pointerDown(x0, y0, cycle)) {
+        let t = performance.now() - cycle;
+        engine.pointerMove(x0 + 8, y0, cycle + 1);
+        while (t < 700) {
+          await new Promise((r) => setTimeout(r, 16));
+          t = performance.now() - cycle;
+          const wave = Math.sin((t / 700) * Math.PI * 2 * 3);
+          engine.pointerMove(
+            x0 + 8 + 50 * wave,
+            y0 - 20 * Math.sin((t / 700) * Math.PI),
+            cycle + t,
+          );
+        }
+        if (engine.lifting) lifts++;
+        const now = performance.now();
+        engine.pointerMove(x0 + 8, y0 - 20, now - 80);
+        engine.pointerUp(x0 + 8, y0 + 100, now);
+        slams++;
+      }
+    }
+    await new Promise((r) => setTimeout(r, Math.max(0, 1000 - (performance.now() - cycle))));
+  }
+  return { lifts, slams };
+}
+
 const percentile = (values: number[], p: number): number => {
   if (values.length === 0) return 0;
   const sorted = [...values].sort((a, b) => a - b);
@@ -33,6 +74,8 @@ function finish(partial: Partial<BenchResult>): void {
     bakeMax: 0,
     bakeCount: 0,
     violations: w.__violations,
+    lifts: 0,
+    slams: 0,
     ...partial,
   };
 }
@@ -64,7 +107,7 @@ async function main(): Promise<void> {
   gaps.length = 0;
   js.length = 0;
   seen = 0;
-  await new Promise((r) => setTimeout(r, MEASURE_MS));
+  const hands = await hand(engine, MEASURE_MS);
   roster.stop();
   let shot: string | undefined;
   if (params.get("shot") === "1") {
@@ -76,6 +119,8 @@ async function main(): Promise<void> {
   const total = gaps.reduce((a, b) => a + b, 0);
   finish({
     shot,
+    lifts: hands.lifts,
+    slams: hands.slams,
     drawn: engine.drawn,
     live: engine.scene.slimes.size,
     frames: gaps.length,

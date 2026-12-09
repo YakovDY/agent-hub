@@ -46,6 +46,22 @@ export class Orbit {
     return this.#orbiters.get(id);
   }
 
+  #held: ReadonlySet<string> = new Set();
+
+  /** Replaces the set of held slime ids; a held subagent stands where it is (story 3). */
+  hold(ids: ReadonlySet<string>): void {
+    this.#held = ids;
+  }
+
+  /** Puts a subagent at a ground point (a dropped subagent stays there, within its radius). */
+  place(id: string, x: number, y: number): void {
+    const o = this.#orbiters.get(id);
+    if (o === undefined) return;
+    o.x = x;
+    o.y = y;
+    o.target = null;
+  }
+
   /** Adds orbiters for new subagent slimes at their parent and drops the rest; every relayout. */
   sync(subs: Iterable<Slime>, p: OrbitParams): void {
     if (this.#scale !== null && this.#scale !== p.layout.scale) {
@@ -82,6 +98,12 @@ export class Orbit {
       const o = this.#orbiters.get(slime.id);
       const parent = p.parent(slimeId(slime.sessionId));
       if (o === undefined || parent === undefined) continue;
+      if (this.#held.has(slime.id)) {
+        // Held by a hand or a bubble: it stands, but a parent that walks off still pulls it along.
+        o.target = null;
+        this.#clamp(o, parent, p);
+        continue;
+      }
       if (slime.anim === "sub-in") {
         // Attached: it comes out of the parent and goes where the parent goes.
         o.x = parent.x + SUB_IN_OFFSET * p.size;

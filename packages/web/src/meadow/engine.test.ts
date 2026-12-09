@@ -1,7 +1,7 @@
 import type { Project, Session } from "@agent-hub/contract";
 import { describe, expect, it } from "vitest";
 import type { BakedAtlas } from "./art/bake.ts";
-import { atlasKey, MeadowEngine, type RosterSource } from "./engine.ts";
+import { atlasKey, type EngineDeps, MeadowEngine, type RosterSource } from "./engine.ts";
 import type { SubStatus } from "./model/scene.ts";
 import { createSettingsStore } from "./model/settings.ts";
 import type { SummaryCounts } from "./model/summary.ts";
@@ -41,6 +41,7 @@ class FakeRenderer implements MeadowRenderer {
 function setup(
   initial: { projects: Project[]; sessions: Session[]; subagents?: SubStatus[]; phase?: string },
   onSummary?: (c: SummaryCounts) => void,
+  hooks: Pick<EngineDeps, "onClick" | "onNudge"> = {},
 ) {
   let state = initial;
   const listeners = new Set<() => void>();
@@ -69,6 +70,7 @@ function setup(
     doc: { hidden: false, addEventListener() {}, removeEventListener() {} },
     idle: (task) => idle.push(task),
     onSummary,
+    ...hooks,
   });
   const set = (next: typeof state) => {
     state = next;
@@ -79,7 +81,16 @@ function setup(
     frameCb?.(t);
   };
   const runIdle = () => idle.shift()?.();
-  return { engine, renderer, set, frame, runIdle, settings, pendingIdle: () => idle.length };
+  return {
+    engine,
+    renderer,
+    set,
+    frame,
+    runIdle,
+    settings,
+    pendingIdle: () => idle.length,
+    now: () => clock,
+  };
 }
 
 const project = (id: string, color: string): Project =>
@@ -107,9 +118,7 @@ describe("MeadowEngine", () => {
     h.frame(48);
     const drawn = h.renderer.draws.at(-1) as SlimeDraw[];
     expect(drawn.map((d) => d.id).sort()).toEqual(["s:s1", "s:s2"]);
-    expect(
-      drawn.every((d) => d.anim === "idle" && !d.glow && d.shadow === null && d.lift === 0),
-    ).toBe(true);
+    expect(drawn.every((d) => d.anim === "idle" && !d.glow && d.lift === 0)).toBe(true);
     expect(h.engine.bakeMs).toHaveLength(2);
     expect(h.engine.drawn).toBe(2);
   });
@@ -384,5 +393,229 @@ describe("MeadowEngine", () => {
     });
     await expect(engine.start({} as HTMLCanvasElement, size)).rejects.toThrow("no webgl");
     expect(renderer.destroyed).toBe(true);
+  });
+});
+
+describe("lift, carry and drop (AD-91)", () => {
+  const projects = [project("a", "#E5484D")];
+
+  async function ready(hooks: Pick<EngineDeps, "onClick" | "onNudge"> = {}, sub = false) {
+    const subagents: SubStatus[] = sub
+      ? [{ sessionId: "s1", agentId: "g1", projectId: "a", state: "running" }]
+      : [];
+    const h = setup({ projects, sessions: [session("s1", "a")], subagents }, undefined, hooks);
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.runIdle();
+    h.runIdle();
+    h.runIdle();
+    h.frame(0);
+    h.frame(16);
+    let t = 16;
+    const run = (ms: number) => {
+      const end = t + ms;
+      while (t < end) {
+        t += 16;
+        h.frame(t);
+      }
+    };
+    const draw = (id: string) => h.renderer.draws.at(-1)?.find((d) => d.id === id);
+    const at = (id: string) => {
+      const d = draw(id) as SlimeDraw;
+      return { x: d.x * 3, y: d.y * 3 };
+    };
+    return { h, run, draw, at, time: () => t };
+  }
+
+  it("a click is reported and lifts nothing", async () => {
+    const clicks: unknown[] = [];
+    const { h, run, draw } = await ready({ onClick: (c) => clicks.push(c) });
+    h.renderer.hitId = "s:s1";
+    h.engine.pointerDown(100, 100, 100);
+    h.engine.pointerUp(100, 100, 200);
+    run(400);
+    expect(clicks).toEqual([{ sessionId: "s1", agentId: null }]);
+    expect(draw("h:s:s1")).toBeUndefined();
+    expect((draw("s:s1") as SlimeDraw).z).toBeLessThan(1e6);
+  });
+
+  it("holding lifts the slime above all others with a shadow, starting at height 0", async () => {
+    const { h, run, draw } = await ready();
+    h.renderer.hitId = "s:s1";
+    h.engine.pointerDown(100, 100, h.now());
+    run(200);
+    expect(h.engine.lifting).toBe(false);
+    run(100);
+    expect(h.engine.lifting).toBe(true);
+    const d = draw("s:s1") as SlimeDraw;
+    expect(d.z).toBeGreaterThan(2e6);
+    expect(d.anim).toBe("lift-in");
+    expect(d.lift).toBe(0);
+    const shadow = draw("h:s:s1") as SlimeDraw;
+    expect(shadow).toMatchObject({ anim: "shadow", hit: false, x: d.x, y: d.y });
+    expect(shadow.z).toBeLessThan(d.z);
+    run(1000);
+    expect((draw("s:s1") as SlimeDraw).anim).toBe("lift");
+  });
+
+  it("follows the pointer by easing, never beyond liftHeight, and the shadow keeps its x", async () => {
+    const { h, run, draw, at } = await ready();
+    const start = at("s:s1");
+    h.renderer.hitId = "s:s1";
+    h.engine.pointerDown(start.x, start.y - 20, h.now());
+    h.engine.pointerMove(start.x + 10, start.y - 60, h.now() + 20);
+    expect(h.engine.lifting).toBe(true);
+    h.engine.pointerMove(start.x + 90, start.y - 60, h.now() + 40);
+    let last = start.x / 3;
+    for (let i = 0; i < 30; i++) {
+      run(16);
+      const d = draw("s:s1") as SlimeDraw;
+      expect(d.lift).toBeLessThanOrEqual(12 + 1e-9);
+      expect((draw("h:s:s1") as SlimeDraw).x).toBe(d.x);
+      expect(d.x).toBeGreaterThanOrEqual(last);
+      last = d.x;
+    }
+    expect(last * 3).toBeGreaterThan(start.x + 50);
+  });
+
+  it("a gentle drop lands where it was dropped, plays land, and sends no nudge", async () => {
+    const nudges: unknown[] = [];
+    const { h, run, draw, at } = await ready({ onNudge: (n) => nudges.push(n) });
+    h.settings.set({ moveSpeed: 0 });
+    const start = at("s:s1");
+    h.renderer.hitId = "s:s1";
+    h.engine.pointerDown(start.x, start.y - 20, h.now());
+    h.engine.pointerMove(start.x + 10, start.y - 20, h.now() + 20);
+    h.engine.pointerMove(start.x + 40, start.y - 50, h.now() + 40);
+    run(600);
+    h.engine.pointerUp(start.x + 40, start.y - 50, h.now());
+    run(100);
+    expect((draw("s:s1") as SlimeDraw).anim).toBe("lift");
+    expect((draw("h:s:s1") as SlimeDraw).lift).toBe(0);
+    run(160);
+    expect((draw("s:s1") as SlimeDraw).anim).toBe("land");
+    expect(draw("h:s:s1")).toBeUndefined();
+    const dropped = at("s:s1");
+    run(2000);
+    expect((draw("s:s1") as SlimeDraw).anim).toBe("idle");
+    expect(at("s:s1")).toEqual(dropped);
+    expect(dropped.x).toBeGreaterThan(start.x);
+    expect(nudges).toEqual([]);
+  });
+
+  it("an idle slime wanders on from the drop point", async () => {
+    const { h, run, draw, at } = await ready();
+    const start = at("s:s1");
+    h.renderer.hitId = "s:s1";
+    h.engine.pointerDown(start.x, start.y - 20, h.now());
+    h.engine.pointerMove(start.x + 10, start.y - 20, h.now() + 20);
+    h.engine.pointerMove(start.x + 40, start.y - 20, h.now() + 40);
+    run(600);
+    h.engine.pointerUp(start.x + 40, start.y - 20, h.now());
+    run(300);
+    const dropped = at("s:s1");
+    run(16);
+    expect(Math.hypot(at("s:s1").x - dropped.x, at("s:s1").y - dropped.y)).toBeLessThan(2);
+    run(8000);
+    expect(draw("s:s1")).toBeDefined();
+    expect(Math.hypot(at("s:s1").x - dropped.x, at("s:s1").y - dropped.y)).toBeGreaterThan(5);
+  });
+
+  it("a slam plays slam at the shadow point and nudges once", async () => {
+    const nudges: unknown[] = [];
+    const { h, run, draw, at } = await ready({ onNudge: (n) => nudges.push(n) });
+    const start = at("s:s1");
+    h.renderer.hitId = "s:s1";
+    h.engine.pointerDown(start.x, start.y - 20, h.now());
+    h.engine.pointerMove(start.x, start.y - 60, h.now() + 20);
+    run(600);
+    const t = h.now();
+    h.engine.pointerMove(start.x, start.y - 60, t);
+    h.engine.pointerUp(start.x, start.y - 60 + 100, t + 80);
+    run(32);
+    expect(nudges).toEqual([{ sessionId: "s1", agentId: null }]);
+    const d = draw("s:s1") as SlimeDraw;
+    expect(d.anim).toBe("slam");
+    expect(d.lift).toBe(0);
+    expect(draw("h:s:s1")).toBeUndefined();
+    run(2000);
+    expect(nudges).toHaveLength(1);
+  });
+
+  it("a shake and a gentle release nudge once, when it lands", async () => {
+    const nudges: unknown[] = [];
+    const { h, run, draw, at } = await ready({ onNudge: (n) => nudges.push(n) });
+    const start = at("s:s1");
+    h.renderer.hitId = "s:s1";
+    h.engine.pointerDown(start.x, start.y - 20, h.now());
+    let x = start.x;
+    for (let i = 0; i < 8; i++) {
+      x += i % 2 === 0 ? 40 : -40;
+      run(48);
+      h.engine.pointerMove(x, start.y - 20, h.now());
+    }
+    expect((draw("s:s1") as SlimeDraw).anim).toBe("shake");
+    expect(nudges).toEqual([]);
+    h.engine.pointerUp(x, start.y - 20, h.now());
+    expect(nudges).toEqual([]);
+    run(400);
+    expect(nudges).toHaveLength(1);
+  });
+
+  it("Esc, pointercancel or a hidden page puts it down with no nudge", async () => {
+    const nudges: unknown[] = [];
+    const { h, run, draw, at } = await ready({ onNudge: (n) => nudges.push(n) });
+    const start = at("s:s1");
+    h.renderer.hitId = "s:s1";
+    h.engine.pointerDown(start.x, start.y - 20, h.now());
+    let x = start.x;
+    for (let i = 0; i < 8; i++) {
+      x += i % 2 === 0 ? 40 : -40;
+      run(48);
+      h.engine.pointerMove(x, start.y - 20, h.now());
+    }
+    h.engine.cancelGesture();
+    run(600);
+    expect(nudges).toEqual([]);
+    expect(h.engine.lifting).toBe(false);
+    expect((draw("s:s1") as SlimeDraw).z).toBeLessThan(1e6);
+  });
+
+  it("keeps the carried slime inside its project's region", async () => {
+    const { h, run, draw, at } = await ready();
+    const start = at("s:s1");
+    h.renderer.hitId = "s:s1";
+    h.engine.pointerDown(start.x, start.y - 20, h.now());
+    h.engine.pointerMove(start.x + 5, start.y - 25, h.now() + 20);
+    h.engine.pointerMove(5000, -5000, h.now() + 40);
+    run(1500);
+    const d = draw("s:s1") as SlimeDraw;
+    // Region of the only project: INSET x 12, top 36 in art px of a 266 x 200 field.
+    expect(d.x).toBeLessThanOrEqual(266 - 12 + 1e-6);
+    expect(d.y).toBeGreaterThanOrEqual(36 - 1e-6);
+  });
+
+  it("holds a lifted subagent within its radius of the parent", async () => {
+    const { h, run, draw, at } = await ready({}, true);
+    run(5000);
+    const parent = draw("s:s1") as SlimeDraw;
+    const sub = at("a:s1:g1");
+    h.renderer.hitId = "a:s1:g1";
+    h.engine.pointerDown(sub.x, sub.y - 10, h.now());
+    h.engine.pointerMove(sub.x + 5, sub.y - 10, h.now() + 20);
+    h.engine.pointerMove(5000, 5000, h.now() + 40);
+    run(1500);
+    const d = draw("a:s1:g1") as SlimeDraw;
+    const p = draw("s:s1") as SlimeDraw;
+    expect(Math.hypot(d.x - p.x, d.y - p.y)).toBeLessThanOrEqual(28 + 1e-6);
+    expect(parent).toBeDefined();
+  });
+
+  it("a held slime stands still", async () => {
+    const { h, run, draw } = await ready();
+    h.engine.setHeld(new Set(["s:s1"]));
+    const before = draw("s:s1") as SlimeDraw;
+    run(12000);
+    const after = draw("s:s1") as SlimeDraw;
+    expect([after.x, after.y]).toEqual([before.x, before.y]);
   });
 });

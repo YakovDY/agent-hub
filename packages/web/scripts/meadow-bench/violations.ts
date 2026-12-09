@@ -18,6 +18,9 @@ export interface BenchResult {
   bakeMax: number;
   bakeCount: number;
   violations: string[];
+  /** Lifts and slams the scripted hand made during the measurement (story 3). */
+  lifts: number;
+  slams: number;
   /** PNG data URL of the canvas, only with `?shot=1`. */
   shot?: string;
 }
