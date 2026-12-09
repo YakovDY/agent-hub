@@ -1,7 +1,7 @@
 import type { Project, Session } from "@agent-hub/contract";
 import { describe, expect, it } from "vitest";
 import { ANIM_ORDER, type MainAnim, STAND_IN } from "../art/frames.ts";
-import { endDurationMs, frameAt } from "./anim.ts";
+import { endDurationMs, frameAt, type SlimeAnim } from "./anim.ts";
 import { FrameLoop, type LoopDocument, MAX_STEPS, STEP } from "./frame-loop.ts";
 import { hitTest } from "./hit.ts";
 import { chooseScale, computeLayout, homeIn, INSET } from "./layout.ts";
@@ -328,7 +328,7 @@ describe("smoothing (R4, AD-87)", () => {
 
   it("shows at most one change per hold, the latest pending wins at the hold end", () => {
     const s = fresh();
-    const shown: Array<[number, MainAnim]> = [];
+    const shown: Array<[number, SlimeAnim]> = [];
     const seq: MainAnim[] = [
       "think",
       "write",
@@ -521,7 +521,15 @@ describe("motion (AD-88)", () => {
 describe("summary (AD-97)", () => {
   it("counts the slimes by status", () => {
     const counts = summarise(["think", "write", "call", "idle", "end", "sleep", "sleep", "stuck"]);
-    expect(counts).toEqual({ total: 8, working: 2, waiting: 1, idle: 2, asleep: 2, stuck: 1 });
+    expect(counts).toEqual({
+      total: 8,
+      working: 2,
+      waiting: 1,
+      idle: 2,
+      asleep: 2,
+      stuck: 1,
+      subagents: 0,
+    });
     expect(sameCounts(counts, { ...counts })).toBe(true);
     expect(sameCounts(counts, { ...counts, idle: 3 })).toBe(false);
   });

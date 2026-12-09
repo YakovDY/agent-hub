@@ -242,6 +242,8 @@ Design notes (decided by the orchestrator, refined when planned):
 
 Status: Built 2026-12-09 (meadow dot in E05 story 2); accepted by the user 2026-12-09. See `docs/decisions.md` (2026-12-09 FB-26).
 
+Meadow dot status (E05 story 2, built 2026-12-09 on `epic-meadow-view-s2`, awaiting review): a 5x5 dot in the project colour stands 3 px above an `idle` or `sleep` slime whose session has `unseenTurnEndAt` set (decided with the plan: over asleep slimes too, since the sidebar keeps the marker through `asleep`), blinking 600 ms on and 600 ms off, steady under `prefers-reduced-motion: reduce`; never a click target. See `docs/decisions.md` (2026-12-09 "E05 story 2: subagents and selection").
+
 ## FB-27 — False empty question for an idle session (2026-12-08)
 
 Seen by the user in project BMI: the hub listed a question for a PhpStorm (Swttch) session that had simply finished its turn.

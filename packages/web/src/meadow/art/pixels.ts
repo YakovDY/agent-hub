@@ -60,6 +60,33 @@ export class PixelBuffer {
     return this;
   }
 
+  /** Pixel access of the page's `glowOf` (run in node by the golden script). */
+  getImageData(x: number, y: number, w: number, h: number): { data: Uint8ClampedArray } {
+    const out = new Uint8ClampedArray(w * h * 4);
+    for (let j = 0; j < h; j++) {
+      const from = ((y + j) * this.#width + x) * 4;
+      out.set(this.data.subarray(from, from + w * 4), j * w * 4);
+    }
+    return { data: out };
+  }
+
+  createImageData(
+    w: number,
+    h: number,
+  ): { data: Uint8ClampedArray; width: number; height: number } {
+    return { data: new Uint8ClampedArray(w * h * 4), width: w, height: h };
+  }
+
+  putImageData(im: { data: Uint8ClampedArray; width: number }, x: number, y: number): void {
+    const h = im.data.length / 4 / im.width;
+    for (let j = 0; j < h; j++) {
+      this.data.set(
+        im.data.subarray(j * im.width * 4, (j + 1) * im.width * 4),
+        ((y + j) * this.#width + x) * 4,
+      );
+    }
+  }
+
   #blend(offset: number, r: number, g: number, b: number, sa: number): void {
     if (sa <= 0) return;
     const d = this.data;

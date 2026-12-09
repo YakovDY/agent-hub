@@ -3,6 +3,7 @@ import { PALETTE } from "@agent-hub/contract";
 import { describe, expect, it } from "vitest";
 import { deriveGoldens, GOLDEN_PATH, TRANSLUCENCY } from "../../../scripts/meadow-golden.ts";
 import { ANIM_ORDER, STAND_IN } from "./frames.ts";
+import { SUB_ORDER, SUB_STAND_IN } from "./sub-frames.ts";
 
 describe("art goldens (AD-85)", () => {
   const derived = deriveGoldens();
@@ -25,7 +26,10 @@ describe("art goldens (AD-85)", () => {
     expect(committed.frames).toEqual(derived.port.frames);
     expect(committed.grass).toBe(derived.port.grass);
     expect(Object.keys(committed.frames)).toHaveLength(
-      12 * ANIM_ORDER.reduce((n, id) => n + STAND_IN[id].count, 0),
+      12 *
+        2 *
+        (ANIM_ORDER.reduce((n, id) => n + STAND_IN[id].count, 0) +
+          SUB_ORDER.reduce((n, id) => n + SUB_STAND_IN[id].count, 0)),
     );
   });
 });

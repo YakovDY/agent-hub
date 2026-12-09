@@ -647,6 +647,10 @@ button:disabled {
   display: block;
 }
 
+.meadow-canvas-hover {
+  cursor: pointer;
+}
+
 .meadow-note {
   position: absolute;
   inset: 0 auto auto 0;
