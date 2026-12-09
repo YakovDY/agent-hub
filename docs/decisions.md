@@ -2,6 +2,17 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-09 — FB-30 part 1: meadow polish
+
+Built on branch `fb-30-meadow-polish` (from `epic-session-roster` 810ab43). The walk cycle is not in this part: it waits for the user's pick among the art round 4 takes (`slime-animations-4.html`).
+
+- **Smooth movement (AD-88):** `render/renderer.ts` `spritePosition` rounds the ground point to screen pixels (`round(x * scale)`), then takes the cell anchor and lift off in screen px; the Pixi renderer uses it for the sprite and its hit box, so hit boxes match the drawn position. Main slimes and subagents alike (a subagent's anchor is scaled by `size`, an integer number of screen px). Rounding is in CSS px, not device px. The sprite art stays on its own pixel grid.
+- **Sleep Z half size:** `SPR.z` in `art/fx.ts` is now 3x3 and 4x4 (round 4's `SPR.z2`). The golden script now loads `slime-animations-4.html` as a third page and runs its own `sleepFrame("z2")` for the sleep rows (main and selected looks; `STAND_IN.sleep.page` = `{id: "sleep", variant: 1, file: 4}`), by wrapping `A.slime` to force the glow. Page 1 stays untouched as the history of the round-1 look and still feeds every other row. 192 hashes changed (sleep only); `meadow:golden -- --check` is green.
+- **Which states move (AD-88/AD-89):** `model/motion.ts` `gaitOf`: `idle` wanders; `search` hops 20 art px (`HOP_PX`) in a seeded direction clamped to the region, after a look of 1.5-3 s; `think`, `write`, `run`, `call`, `sleep`, `end` stand still. A change of gait drops the target and restarts the rest, so a walking slime stops where it is. After a region change a still slime is put at the nearest point of its region instead of walking. Subagents already move only in `sub-work` (unchanged). A moving slime uses its current animation (no new art).
+- **End animation on removal (AD-86):** `Scene.apply` treats a main slime whose session is missing from a roster that was live in the previous apply and is live now as removed by a hub action: it plays `end` and leaves (covers a swept session, `session.removed`, project removal and project deactivation). A first snapshot or a resync is told apart by the roster phase: the store sets `resyncing` (reload after `resync` or a seq gap) and `loading` before the snapshot replaces the roster, so the scene's previous phase is not `live` and the slime is removed at once. A slime already playing `end` finishes it; subagents of a leaving parent leave at once.
+- **Amended in the arch-epic:** AD-86 (removal plays `end`), AD-88 (screen-pixel positioning), AD-89 (which states move), the smoothing note on leaving slimes. AD-87 is unchanged: smoothing is not touched.
+- **Checks:** build with csp:scan, typecheck, biome, `npm test` (2219 passed), `meadow:golden -- --check`. Bench (500 + 500): PASS, 857 fps, frame p95 2.2 ms, JS p95 2.10 ms, bake max 15.4 ms, 0 violations; 6x throttle 356 fps, JS p95 4.10 ms.
+
 ## 2026-12-09 — User answers on E05 story 2; FB-30 meadow polish
 
 - **Story 2 plan questions (user):** clicking empty ground on the meadow does nothing (the conversation closes with its own "Закрити"); the FB-26 unseen dot shows over the slime (idle and asleep) and in the sidebar list.

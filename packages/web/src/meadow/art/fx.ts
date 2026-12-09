@@ -43,10 +43,8 @@ const DG = DIGITS.map((s) =>
 /** Sprite row generators; the argument is a string or number as in the page (`+arg` parses it). */
 export const SPR: Record<string, (arg: string | number) => string[]> = {
   sweat: () => [".B.", "BbB", "BbB", ".B."],
-  z: (n) =>
-    +n
-      ? G(7, 7, (x, y) => (y === 0 || y === 6 || x + y === 6) && "w")
-      : G(5, 5, (x, y) => (y === 0 || y === 4 || x + y === 4) && "w"),
+  // Half size (art round 4, `SPR.z2`): 3x3 and 4x4 instead of 5x5 and 7x7.
+  z: (n) => (+n ? ["wwww", "..w.", ".w..", "wwww"] : ["www", ".w.", "www"]),
   bang: () => [
     "..yyyy..",
     ".yyrryy.",

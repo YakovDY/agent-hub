@@ -132,6 +132,10 @@ describe("scene subagents (R5)", () => {
     scene.apply(input([sess("s2")], [a, sub("s2", "b1")]), 200);
     expect(subIds(scene)).toEqual([subId("s2", "b1")]);
     scene.apply(input([sess("s2")], [sub("s2", "b1")], "live", [project("p", false)]), 300);
+    // The parent plays `end` (FB-30); its subagent leaves at once.
+    expect(subIds(scene)).toEqual([]);
+    expect(scene.slimes.get(slimeId("s2"))?.anim).toBe("end");
+    scene.tick(300 + 5000, 2000, 1);
     expect(scene.slimes.size).toBe(0);
     scene.apply(input([sess("s2")], [sub("s2", "b1")]), 400);
     expect(subIds(scene)).toEqual([subId("s2", "b1")]);

@@ -4,11 +4,21 @@ import { homeIn } from "./layout.ts";
 import { fnv1a, mulberry32 } from "./prng.ts";
 import type { Slime } from "./scene.ts";
 
-/** Animations during which a main slime stands still (AD-88). */
-const STILL: ReadonlySet<SlimeAnim> = new Set(["sleep", "call", "end"]);
-
 export const REST_MIN_S = 1;
 export const REST_MAX_S = 4;
+/** `search` looks around this long (seconds) between its short moves. */
+export const LOOK_MIN_S = 1.5;
+export const LOOK_MAX_S = 3;
+/** Length of one `search` hop, art px. */
+export const HOP_PX = 20;
+
+/**
+ * What a main slime does with its feet during an animation (AD-88, FB-30): `idle` wanders the
+ * region, `search` hops a little between looks, everything else stands where it is.
+ */
+export type Gait = "wander" | "hop" | "still";
+export const gaitOf = (anim: SlimeAnim): Gait =>
+  anim === "idle" ? "wander" : anim === "search" ? "hop" : "still";
 
 interface Walker {
   x: number;
@@ -17,6 +27,8 @@ interface Walker {
   target: { x: number; y: number } | null;
   /** Seconds of rest left (counts down only while it is allowed to move). */
   rest: number;
+  /** The gait the target and the rest belong to; a change starts over. */
+  gait: Gait;
   rnd: () => number;
 }
 
@@ -28,10 +40,27 @@ const pickIn = (r: Rect, rnd: () => number): { x: number; y: number } => ({
   y: r.y + rnd() * r.h,
 });
 
+const clampTo = (r: Rect, p: { x: number; y: number }): { x: number; y: number } => ({
+  x: Math.min(Math.max(p.x, r.x), r.x + r.w),
+  y: Math.min(Math.max(p.y, r.y), r.y + r.h),
+});
+
+/** A `search` hop: `HOP_PX` in a seeded direction from `from`, kept inside the region. */
+const hopFrom = (r: Rect, from: { x: number; y: number }, rnd: () => number) => {
+  const a = rnd() * Math.PI * 2;
+  return clampTo(r, { x: from.x + Math.cos(a) * HOP_PX, y: from.y + Math.sin(a) * HOP_PX });
+};
+
+const restFor = (gait: Gait, rnd: () => number): number =>
+  gait === "hop"
+    ? LOOK_MIN_S + rnd() * (LOOK_MAX_S - LOOK_MIN_S)
+    : REST_MIN_S + rnd() * (REST_MAX_S - REST_MIN_S);
+
 /**
- * Wandering of main slimes (AD-88): rest 1–4 s, then walk at `moveSpeed` (art px/s) toward a
- * seeded random point of the project's region; no movement while `sleep`, `call` or `end` or
- * when `moveSpeed` is 0. A region change re-picks the target inside the new region and the
+ * Wandering of main slimes (AD-88): while `idle`, rest 1–4 s, then walk at `moveSpeed` (art px/s)
+ * toward a seeded random point of the project's region; while `search`, look 1.5–3 s, then hop
+ * `HOP_PX` and look again; every other animation, and `moveSpeed` 0, stands still where the slime
+ * is (a walk in progress is dropped). A region change re-picks the target inside the new region and the
  * slime walks there. Seeded per session so the same roster moves the same way.
  */
 export class Motion {
@@ -69,6 +98,7 @@ export class Motion {
           y: home.y,
           target: null,
           rest: REST_MIN_S + rnd() * (REST_MAX_S - REST_MIN_S),
+          gait: gaitOf(slime.anim),
           rnd,
         };
         this.#walkers.set(slime.id, walker);
@@ -83,9 +113,15 @@ export class Motion {
         walker.y = Math.min(Math.max(walker.y, region.y), region.y + region.h);
         walker.target = null;
       } else if (!inside(region, walker.x, walker.y)) {
-        walker.target = pickIn(region, walker.rnd);
+        // Its region moved away: a mover walks back, a still slime is put at the nearest point.
+        if (gaitOf(slime.anim) === "still") {
+          const p = clampTo(region, walker);
+          walker.x = p.x;
+          walker.y = p.y;
+          walker.target = null;
+        } else walker.target = pickIn(region, walker.rnd);
       } else if (walker.target !== null && !inside(region, walker.target.x, walker.target.y)) {
-        walker.target = pickIn(region, walker.rnd);
+        walker.target = gaitOf(slime.anim) === "still" ? null : clampTo(region, walker.target);
       }
     }
     for (const id of [...this.#walkers.keys()]) if (!keep.has(id)) this.#walkers.delete(id);
@@ -97,10 +133,21 @@ export class Motion {
     for (const slime of slimes) {
       const walker = this.#walkers.get(slime.id);
       const region = layout.regions.get(slime.projectId);
-      if (walker === undefined || region === undefined || STILL.has(slime.anim)) continue;
+      if (walker === undefined || region === undefined) continue;
+      const gait = gaitOf(slime.anim);
+      if (gait !== walker.gait) {
+        // A new gait starts over: a walk in progress stops where it is (FB-30).
+        walker.gait = gait;
+        walker.target = null;
+        walker.rest = restFor(gait, walker.rnd);
+      }
+      if (gait === "still") continue;
       if (walker.target === null) {
         walker.rest -= dt;
-        if (walker.rest <= 0) walker.target = pickIn(region, walker.rnd);
+        if (walker.rest <= 0) {
+          walker.target =
+            gait === "hop" ? hopFrom(region, walker, walker.rnd) : pickIn(region, walker.rnd);
+        }
         continue;
       }
       const dx = walker.target.x - walker.x;
@@ -111,7 +158,7 @@ export class Motion {
         walker.x = walker.target.x;
         walker.y = walker.target.y;
         walker.target = null;
-        walker.rest = REST_MIN_S + walker.rnd() * (REST_MAX_S - REST_MIN_S);
+        walker.rest = restFor(gait, walker.rnd);
       } else {
         walker.x += (dx / d) * stride;
         walker.y += (dy / d) * stride;
