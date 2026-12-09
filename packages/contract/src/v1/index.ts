@@ -102,6 +102,13 @@ import { FreshnessRow, WeeklyMetrics } from "./metrics.ts";
 import { Color, Project, ProjectId } from "./projects.ts";
 import { PushKey, PushPayload, PushSubscriptionIn } from "./remote.ts";
 import {
+  SessionCommand,
+  SessionCommandKind,
+  SessionCommands,
+  SessionCommandsChangedEventData,
+  SessionCommandsSource,
+} from "./session-commands.ts";
+import {
   Activity,
   ActivityKind,
   EndReason,
@@ -290,6 +297,13 @@ export {
   remoteHostOf,
   remoteOriginProblem,
 } from "./remote.ts";
+export {
+  SessionCommand,
+  SessionCommandKind,
+  SessionCommands,
+  SessionCommandsChangedEventData,
+  SessionCommandsSource,
+} from "./session-commands.ts";
 export {
   Activity,
   ActivityKind,
@@ -495,4 +509,9 @@ export const v1Schemas = {
   WatchdogLogPage,
   WatchdogLoggedEventData,
   WatchdogMetrics,
+  SessionCommandKind,
+  SessionCommand,
+  SessionCommandsSource,
+  SessionCommands,
+  SessionCommandsChangedEventData,
 };

@@ -16,6 +16,10 @@
  * By model (argv): `fake-exit-before-init` exits 3 before
  * answering `initialize`. Anything else: a one-line reply.
  *
+ * FB-24: `FAKE_CLAUDE_COMMANDS` (JSON) is the command list of the initialize answer;
+ * `FAKE_CLAUDE_TERMINAL` (JSON) the init message's `terminal_slash_commands`; `[[cmds]]` makes
+ * the turn push `system/commands_changed` with that list plus `late-skill`.
+ *
  * When `FAKE_CLAUDE_RECORD` names a file, the fake writes its argv, env, pid and cwd there.
  * As a core's `claudeBin`, `agents --json` prints the file `FAKE_CLAUDE_AGENTS` names (the
  * test writes the rows), else `[]`.
@@ -128,6 +132,9 @@ function init() {
     model,
     permissionMode,
     slash_commands: [],
+    ...(process.env.FAKE_CLAUDE_TERMINAL
+      ? { terminal_slash_commands: JSON.parse(process.env.FAKE_CLAUDE_TERMINAL) }
+      : {}),
     apiKeySource: "none",
     claude_code_version: "fake",
     output_style: "default",
@@ -179,6 +186,20 @@ async function runTurn(text) {
       return;
     }
     init();
+    if (text.includes("[[cmds]]")) {
+      const listed = process.env.FAKE_CLAUDE_COMMANDS
+        ? JSON.parse(process.env.FAKE_CLAUDE_COMMANDS)
+        : [];
+      write({
+        type: "system",
+        subtype: "commands_changed",
+        commands: [
+          ...listed,
+          { name: "late-skill", description: "Late one (project)", argumentHint: "" },
+        ],
+        ...base(),
+      });
+    }
     if (text.includes("[[exit-mid-turn]]")) {
       await sleep(20);
       process.exit(1);
@@ -319,7 +340,9 @@ function onLine(line) {
         });
       }
       respond(message.request_id, {
-        commands: [],
+        commands: process.env.FAKE_CLAUDE_COMMANDS
+          ? JSON.parse(process.env.FAKE_CLAUDE_COMMANDS)
+          : [],
         agents: [],
         output_style: "default",
         available_output_styles: ["default"],

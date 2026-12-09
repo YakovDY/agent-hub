@@ -5211,6 +5211,145 @@
         "session"
       ]
     },
+    "SessionCommand": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string"
+        },
+        "argumentHint": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "builtin",
+            "user",
+            "project",
+            "plugin",
+            "mcp",
+            "other"
+          ]
+        },
+        "terminalOnly": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "kind"
+      ]
+    },
+    "SessionCommandKind": {
+      "type": "string",
+      "enum": [
+        "builtin",
+        "user",
+        "project",
+        "plugin",
+        "mcp",
+        "other"
+      ]
+    },
+    "SessionCommands": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "enum": [
+            "host",
+            "listing",
+            "cache",
+            "none"
+          ]
+        },
+        "fetchedAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "commands": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": {
+                "type": "string"
+              },
+              "argumentHint": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "builtin",
+                  "user",
+                  "project",
+                  "plugin",
+                  "mcp",
+                  "other"
+                ]
+              },
+              "terminalOnly": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "name",
+              "description",
+              "kind"
+            ]
+          }
+        }
+      },
+      "required": [
+        "source",
+        "fetchedAt",
+        "commands"
+      ]
+    },
+    "SessionCommandsChangedEventData": {
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        },
+        "fetchedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+        }
+      },
+      "required": [
+        "sessionId",
+        "fetchedAt"
+      ]
+    },
+    "SessionCommandsSource": {
+      "type": "string",
+      "enum": [
+        "host",
+        "listing",
+        "cache",
+        "none"
+      ]
+    },
     "SessionHistoryItem": {
       "type": "object",
       "properties": {
