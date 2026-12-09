@@ -94,8 +94,12 @@ risk = "medium"
 references = [
   "architecture — _bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/arch-epic-meadow-view/arch-epic-meadow-view.md (AD-85, AD-98)",
   "design — _bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/slime-animations-1.html",
+  "design — _bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/slime-animations-2.html",
+  "design — _bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/slime-animations-3.html",
+  "design — _bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/slime-animations-4.html",
   "design — _bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/slime-shapes-2.html",
 ]
-unknown = "Which variant of each animation does the user pick on slime-animations-1.html (OQ-E05-2), and is the round-2 art accepted?"
+notes = ["Refined and planned 2026-12-09 on epic-session-roster 6072c56: the picks are answered (FB-14 rounds 1 and 2, decisions 2026-12-07 and 2026-12-09 rounds 3 and 4); builds after story 4 and FB-30 part 2 (walk) are merged. Adds the additive memory-only Session.toolErrorAt for the tool-error flinch. Plan checkpoint: decision 1 (round-5 tool-error art, drawn by the orchestrator and picked by the user) must be answered before pickup; decisions 2-5 take the recommendations unless the user answers. The manual acceptance checklist is in the plan; the user's pass closes the story and the epic (done checkpoint)."]
 refine = true
+plan_checkpoint = true
 done_checkpoint = true
