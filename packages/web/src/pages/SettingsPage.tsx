@@ -15,6 +15,7 @@ import { fetchMeta } from "../api/meta.ts";
 import { events } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { AlertsSwitch } from "../components/AlertsSwitch.tsx";
+import { Toggle } from "../components/Toggle.tsx";
 import { formatDateTime, formatTimeSeconds } from "../i18n/format.ts";
 import { type PlainKey, t } from "../i18n/uk.ts";
 import {
@@ -194,15 +195,13 @@ export function DesktopNotificationsToggle({ deps }: { deps: NotifySettingsDeps 
   return (
     <>
       <h2>{t("settings.desktopNotifications")}</h2>
-      <label className="notify-toggle">
-        <input
-          type="checkbox"
-          checked={view.on}
-          disabled={!view.supported || busy}
-          onChange={(event) => toggle(event.currentTarget.checked)}
-        />
-        {t("settings.desktopNotificationsToggle")}
-      </label>
+      <Toggle
+        className="notify-toggle"
+        checked={view.on}
+        disabled={!view.supported || busy}
+        onChange={toggle}
+        label={t("settings.desktopNotificationsToggle")}
+      />
       {view.note && <p className="muted small">{view.note}</p>}
     </>
   );

@@ -101,12 +101,13 @@ describe("layout redirect", () => {
 });
 
 describe("layout switch", () => {
-  it("is a named button in each layout", () => {
+  it("is the 'Десктоп: ' toggle: off in the phone layout, on in the desktop one", () => {
     const fromPhone = renderToStaticMarkup(<LayoutSwitch from="phone" />);
-    expect(fromPhone).toContain(t("layout.toDesktop"));
-    expect(fromPhone).toContain(`aria-label="${t("layout.toDesktopLabel")}"`);
+    expect(fromPhone).toContain(t("layout.desktopToggle"));
+    expect(fromPhone).toContain('role="switch"');
+    expect(fromPhone).toContain('aria-checked="false"');
     const fromDesktop = renderToStaticMarkup(<LayoutSwitch from="desktop" />);
-    expect(fromDesktop).toContain(t("layout.toPhone"));
-    expect(fromDesktop).toContain(`aria-label="${t("layout.toPhoneLabel")}"`);
+    expect(fromDesktop).toContain(t("layout.desktopToggle"));
+    expect(fromDesktop).toContain('aria-checked="true"');
   });
 });

@@ -9,6 +9,7 @@ import {
 } from "../api/projects.ts";
 import { useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
+import { Toggle } from "../components/Toggle.tsx";
 import { type PlainKey, t } from "../i18n/uk.ts";
 
 /** What the core's rejection codes mean to the user; the code itself is always shown. */
@@ -201,14 +202,12 @@ function ProjectItem({ project }: { project: Project }) {
           <strong className="project-name">{project.name}</strong>
           <div className="muted small path">{project.rootPath}</div>
         </div>
-        <label className="small">
-          <input
-            type="checkbox"
-            checked={project.active}
-            onChange={(e) => void switchActive(e.target.checked)}
-          />{" "}
-          {t("projects.active")}
-        </label>
+        <Toggle
+          className="small"
+          checked={project.active}
+          onChange={(next) => void switchActive(next)}
+          label={t("projects.active")}
+        />
         <button type="button" onClick={toggleEditing} aria-expanded={editing}>
           {editing ? t("projects.done") : t("projects.edit")}
         </button>
