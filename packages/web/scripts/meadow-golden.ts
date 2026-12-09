@@ -279,8 +279,6 @@ function wrapKit(
           }
           if (o.force) Object.assign(next, o.force);
           if (o.glow) next.glow = [1, 3];
-          if (process.env.GOLDEN_DEBUG === "call")
-            console.error(JSON.stringify(next), real.g.width, real.g.height);
           return real.slime(next);
         };
       }
@@ -525,51 +523,6 @@ export function deriveGoldens(): { colors: string[]; page: Goldens; port: Golden
                 row.v,
               ).data,
             );
-            if (pageHash !== portHash && process.env.GOLDEN_DEBUG !== undefined) {
-              const mine = bakeFrame(
-                row.id,
-                i,
-                { shape, color, translucency: TRANSLUCENCY, size: row.kind, sel },
-                row.v,
-              ).data;
-              const bad: string[] = [];
-              for (let p = 0; p < canvas.data.length; p += 4) {
-                for (let c = 0; c < 4; c++) {
-                  if (canvas.data[p + c] !== mine[p + c]) {
-                    bad.push(
-                      `(${(p / 4) % CELL.w},${Math.floor(p / 4 / CELL.w)})c${c}:${canvas.data[p + c]}/${mine[p + c]}`,
-                    );
-                    break;
-                  }
-                }
-              }
-              console.error(key, bad.length, bad.slice(0, 12).join(" "));
-              if (process.env.GOLDEN_DEBUG === "grid") {
-                for (let y = 38; y < 56; y++) {
-                  let line = "";
-                  for (let x = 6; x < 40; x++) {
-                    const o = (y * CELL.w + x) * 4;
-                    const a = canvas.data.slice(o, o + 4).join();
-                    const b = mine.slice(o, o + 4).join();
-                    line +=
-                      a === b ? (canvas.data[o + 3] ? "#" : ".") : canvas.data[o + 3] ? "P" : "M";
-                  }
-                  let l1 = "";
-                  let l2 = "";
-                  for (let x = 6; x < 40; x++) {
-                    const o = (y * CELL.w + x) * 4;
-                    l1 +=
-                      (canvas.data[o + 3] as number) > 0
-                        ? canvas.data[o] === 255
-                          ? "G"
-                          : "x"
-                        : ".";
-                    l2 += (mine[o + 3] as number) > 0 ? (mine[o] === 255 ? "G" : "x") : ".";
-                  }
-                  console.error(y, line, l1, l2);
-                }
-              }
-            }
             page.frames[key] = pageHash;
             port.frames[key] = portHash;
             pageRows.set(rowKey, [...(pageRows.get(rowKey) ?? []), pageHash]);
