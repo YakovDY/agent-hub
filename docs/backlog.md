@@ -29,7 +29,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-24 | Skill and command autocomplete with short descriptions in the composer | E02 composer (web, desktop and `/m/`), core: the session's command list | 2026-12-07: planned after the UI compaction story (FB-20/22/23) |
 | FB-25 | Hub notices as dismissible toasts over the layout, not banners that push it | Web client shell (desktop and `/m/`): hook silence, reconnecting and other status notices | 2026-12-07: with the UI compaction story (FB-20/22/23) |
 | FB-26 | Unseen-update marker: a project-colour dot when an agent finishes and goes idle, cleared when viewed in the hub | Core (seen state per session, synced across devices) and web sidebar, `/m/` lists; meadow dot in E05 story 2 | 2026-12-07: planned after FB-24; meadow part folded into E05 story 2 |
-| FB-27 | False empty question for an idle PhpStorm session (BMI) | E03 poll-only requests (decisions 2026-12-01/03), roster P6/P7 — a bug | 2026-12-08: first fix in the queue |
+| FB-27 | False empty question for an idle PhpStorm session (BMI) | E03 poll-only requests (decisions 2026-12-01/03), roster P6/P7 — a bug | 2026-12-09: built; awaiting the user's look |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -230,4 +230,6 @@ Seen by the user in project BMI: the hub listed a question for a PhpStorm (Swttc
 Evidence (core log and store, 2026-12-08 15:16–15:30 EET): four `attention_opened` rows `kind: question`, `source: poll`, `channel: none`, empty input, each a few seconds after the session's `Stop` hook or prompt; the transcript shows no `AskUserQuestion`, both turns ended with a plain answer. The session's own CLI (2.1.337, `entrypoint: swttch-jetbrains`) left its status file at `status: waiting`, `waitingFor: "input needed"` from its first turn end (15:16:51) on, even through a later turn, so `claude agents --json` keeps reporting the wait; another Swttch session, started on 2.1.339, reported `idle` after its turn in the same minutes. Claude Code 2.1.339 was installed at 15:17 (not yet in `supported-versions.json`); the poll tool's version did not cause it (the stale field is written by the 2.1.337 process).
 
 Fix (orchestrator): a poll-only `input needed` wait opens a question only when the hooks do not contradict it. When the session has hook coverage and its last main-agent hook since the poll row's wait began is `Stop`/`StopFailure` (turn ended) or a `PostToolUse` with no open `AskUserQuestion` `PreToolUse`, the wait is the CLI's idle prompt: the roster shows `idle` and no request opens; an open poll-only question of that session resolves as `gone`. Sessions without hooks keep today's rule. Regression test from this trace; the gated e2e runs with the fix (roster reducer).
+
+Status: Built 2026-12-09; awaiting the user's look. As built: only `Stop`/`StopFailure` counts as the contradicting hook (a lone `PostToolUse` does not; see decisions 2026-12-09).
 
