@@ -46,7 +46,7 @@ describe("atlas art (AD-85)", () => {
         }
       }
     }
-  });
+  }, 30_000); // bakes every frame of every atlas kind in 12 colours: slow under full-suite load
 
   it("body alpha is 230 at 10%, glow and spark pixels are 255", () => {
     const f = bakeFrame("idle", 0, { shape: 0, color: "#46A758", translucency: 10, sel: true });
