@@ -908,6 +908,24 @@ describe("variants, the arrival and the bake slices (E05 story 5)", () => {
     expect(h.renderer.atlases.size).toBe(1);
     expect(h.engine.bakeMs.length).toBe(slots);
   });
+
+  it("drops a half-baked atlas at the next slot when nothing wants it any more", async () => {
+    let clock = 0;
+    const h = setup({ projects, sessions: [session("s1", "a")] }, undefined, {
+      perf: () => (clock += 5),
+    });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.runIdle();
+    expect(h.renderer.atlases.size).toBe(0);
+    h.set({ projects, sessions: [], subagents: [] });
+    // The session's `end` plays out, then its slime leaves and nothing wants the atlas.
+    h.frame(16);
+    h.frame(10_000);
+    h.runIdle();
+    expect(h.pendingIdle()).toBe(0);
+    expect(h.renderer.atlases.size).toBe(0);
+    expect(h.engine.bakeParts).toEqual({ base: 0, extra: 0 });
+  });
 });
 
 describe("lift variants (E05 story 5)", () => {

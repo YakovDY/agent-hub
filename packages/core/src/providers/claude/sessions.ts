@@ -837,6 +837,7 @@ export class ClaudeSessions {
         const own = this.own.get(sessionId);
         if (
           own &&
+          !stale &&
           meta.agent_id === undefined &&
           signal.event === "PostToolUseFailure" &&
           signal.subagent?.isInterrupt !== true
@@ -1376,6 +1377,7 @@ export class ClaudeSessions {
         // H9
         if (
           main &&
+          !stalePrompt &&
           signal.event === "PostToolUseFailure" &&
           signal.subagent?.isInterrupt !== true
         ) {

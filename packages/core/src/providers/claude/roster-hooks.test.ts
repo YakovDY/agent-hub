@@ -532,6 +532,17 @@ describe("roster reducer: hook path", () => {
       expect(fresh.wire().toolErrorAt).toBeNull();
     });
 
+    it("E05 S5: a late PostToolUseFailure after the turn's Stop leaves toolErrorAt alone", () => {
+      h.hook("UserPromptSubmit", { prompt_id: "pl" });
+      h.hook("Stop", { prompt_id: "pl" });
+      h.hook("PostToolUseFailure", { tool_name: "Bash", tool_use_id: "late", prompt_id: "pl" });
+      expect(h.wire().toolErrorAt).toBeNull();
+      // A new prompt's failure still counts.
+      h.hook("UserPromptSubmit", { prompt_id: "pm" });
+      h.hook("PostToolUseFailure", { tool_name: "Bash", tool_use_id: "now", prompt_id: "pm" });
+      expect(h.wire().toolErrorAt).not.toBeNull();
+    });
+
     it("H10: PermissionRequest from idle waits too, and asks for a poll", () => {
       const changes = h.hook("PermissionRequest", { tool_name: "Bash" });
       expect(kinds(changes)).toEqual(["session:updated", "pollSoon", "hookSeen"]);

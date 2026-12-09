@@ -166,7 +166,7 @@ describe("the arrival (appear)", () => {
     expect(get(scene, "late").anim).not.toBe("appear");
   });
 
-  it("returns with an appear when a project is made active again on a live roster", () => {
+  it("fades in, with no appear, when a project is made active again; a new session still appears", () => {
     const scene = new Scene();
     const withActive = (active: boolean, sessions: Session[]) =>
       ({
@@ -180,8 +180,9 @@ describe("the arrival (appear)", () => {
     scene.apply(withActive(false, all), 100);
     scene.tick(100 + 1500, 2000, 1);
     expect(scene.slimes.size).toBe(0);
-    scene.apply(withActive(true, all), 3000);
-    for (const id of ["a", "b"]) expect(get(scene, id).anim).toBe("appear");
+    scene.apply(withActive(true, [...all, sess("c")]), 3000);
+    for (const id of ["a", "b"]) expect(get(scene, id).anim).toBe("idle");
+    expect(get(scene, "c").anim).toBe("appear");
   });
 });
 
