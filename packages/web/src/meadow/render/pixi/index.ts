@@ -4,7 +4,14 @@ import "pixi.js/unsafe-eval";
 import { Application, Container, Rectangle, Sprite, Texture } from "pixi.js";
 import type { BakedAtlas } from "../../art/bake.ts";
 import { type HitBox, hitTest } from "../../model/hit.ts";
-import type { AtlasKey, CanvasSize, FieldDraw, MeadowRenderer, SlimeDraw } from "../renderer.ts";
+import {
+  type AtlasKey,
+  type CanvasSize,
+  type FieldDraw,
+  type MeadowRenderer,
+  type SlimeDraw,
+  spritePosition,
+} from "../renderer.ts";
 
 interface AtlasEntry {
   atlas: BakedAtlas;
@@ -129,8 +136,7 @@ export class PixiMeadowRenderer implements MeadowRenderer {
       sprite.texture = texture;
       sprite.visible = true;
       const { ax, ay } = entry.atlas.cell;
-      const x = Math.round(draw.x) - ax * draw.size;
-      const y = Math.round(draw.y) - ay * draw.size - draw.lift;
+      const { x, y } = spritePosition(draw, { ax, ay }, field.scale);
       sprite.scale.set(draw.size);
       sprite.position.set(x, y);
       sprite.zIndex = draw.z;

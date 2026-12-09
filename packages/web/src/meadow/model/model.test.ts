@@ -95,17 +95,23 @@ describe("scene (R2)", () => {
     expect(scene.tick(20 + 1300, 2000, 1)).toBe(false);
     expect(scene.tick(20 + 1334, 2000, 1)).toBe(true);
     expect(ids()).toEqual([slimeId("s4")]);
+    // Without a phase the roster counts as live: a removal is observed and plays `end` (FB-30).
     scene.apply({ projects, sessions: [] }, 30);
+    expect(scene.slimes.get(slimeId("s4"))).toMatchObject({ anim: "end", leaving: true });
+    expect(scene.tick(30 + 1334, 2000, 1)).toBe(true);
     expect(ids()).toEqual([]);
 
-    // Inactive then active again: leaves at once, returns when active.
+    // Inactive then active again: it plays `end` first, then leaves; returns when active.
     const live = [session("s5", "a"), session("s6", "b")];
+    scene.apply({ projects: [project("a", "#E5484D"), project("b", "#1")], sessions: live }, 35);
     scene.apply(
       { projects: [project("a", "#E5484D", false), project("b", "#1", true)], sessions: live },
       40,
     );
+    expect(scene.slimes.get(slimeId("s5"))?.anim).toBe("end");
+    expect(scene.tick(40 + 1334, 2000, 1)).toBe(true);
     expect(ids()).toEqual([slimeId("s6")]);
-    scene.apply({ projects: [project("a", "#E5484D"), project("b", "#1")], sessions: live }, 50);
+    scene.apply({ projects: [project("a", "#E5484D"), project("b", "#1")], sessions: live }, 2000);
     expect(ids()).toEqual([slimeId("s5"), slimeId("s6")]);
   });
 
@@ -420,11 +426,45 @@ describe("scene end handling (AD-86)", () => {
     expect(scene.tick(100 + endDurationMs(1), 2000, 1)).toBe(true);
     expect(scene.slimes.has(slimeId("s1"))).toBe(false);
     scene.apply(live([session("s1", "a", "ended")]), 400);
+    expect(scene.slimes.has(slimeId("s1"))).toBe(false);
+    // s2 left the roster: it plays end, then goes.
+    expect(scene.slimes.get(slimeId("s2"))?.anim).toBe("end");
+    scene.tick(400 + endDurationMs(1), 2000, 1);
     expect(scene.slimes.size).toBe(0);
-    // A removed session leaves at once even while playing end.
+    // A removed session that is already playing end keeps playing it.
     scene.apply(live([session("s3", "a")]), 500);
     scene.apply(live([session("s3", "a", "ended")]), 600);
     scene.apply(live([]), 650);
+    expect(scene.slimes.get(slimeId("s3"))).toMatchObject({ anim: "end", since: 600 });
+    expect(scene.tick(600 + endDurationMs(1), 2000, 1)).toBe(true);
+    expect(scene.slimes.size).toBe(0);
+  });
+
+  it("a session removed from a live roster plays end; a resync or first snapshot removes at once (FB-30)", () => {
+    const scene = new Scene();
+    // First snapshot, then a removal event (sweep): the slime ends before it leaves.
+    scene.apply(live([session("s1", "a"), session("s2", "a")], "loading"), 0);
+    scene.apply(live([session("s1", "a"), session("s2", "a")]), 10);
+    scene.apply(live([session("s2", "a")]), 100);
+    expect(scene.slimes.get(slimeId("s1"))).toMatchObject({
+      anim: "end",
+      leaving: true,
+      since: 100,
+    });
+    expect(scene.slimes.get(slimeId("s2"))?.leaving).toBe(false);
+    scene.apply(live([session("s2", "a")]), 200);
+    expect(scene.slimes.get(slimeId("s1"))?.since).toBe(100);
+    expect(scene.tick(100 + endDurationMs(1), 2000, 1)).toBe(true);
+    expect(scene.slimes.has(slimeId("s1"))).toBe(false);
+    // A resync: the snapshot drops s2 and the slime goes at once, no end.
+    scene.apply(live([session("s2", "a")], "resyncing"), 300);
+    scene.apply(live([], "live"), 310);
+    expect(scene.slimes.size).toBe(0);
+    // A removal while ending is still playing, then a resync: gone at once.
+    scene.apply(live([session("s3", "a")]), 400);
+    scene.apply(live([]), 410);
+    expect(scene.slimes.get(slimeId("s3"))?.leaving).toBe(true);
+    scene.apply(live([], "resyncing"), 420);
     expect(scene.slimes.size).toBe(0);
   });
 });
@@ -470,12 +510,16 @@ describe("motion (AD-88)", () => {
     expect(a.end.y).toBeLessThanOrEqual(region.y + region.h);
   });
 
-  it("stands still while asleep, calling or ending, and at moveSpeed 0", () => {
+  it("stands still in every animation but idle and search, and at moveSpeed 0 (FB-30)", () => {
     for (const [anim, speed] of [
       ["sleep", 10],
       ["call", 10],
       ["end", 10],
+      ["think", 10],
+      ["write", 10],
+      ["run", 10],
       ["idle", 0],
+      ["search", 0],
     ] as const) {
       const m = new Motion();
       const layout = regionLayout();
@@ -484,6 +528,56 @@ describe("motion (AD-88)", () => {
       const start = at(m, "s:x");
       for (let i = 0; i < 60 * 30; i++) m.step(1 / 60, slimes, layout, speed);
       expect(at(m, "s:x")).toEqual(start);
+    }
+  });
+
+  it("search hops about 20 art px between looks, and stays inside the region", () => {
+    const m = new Motion();
+    const layout = regionLayout(600, 400);
+    const slimes = [slime("x", "search")];
+    m.sync(slimes, layout);
+    const region = layout.regions.get("a") as { x: number; y: number; w: number; h: number };
+    let last = at(m, "s:x");
+    let hops = 0;
+    let still = 0;
+    for (let i = 0; i < 60 * 60; i++) {
+      m.step(1 / 60, slimes, layout, 10);
+      const p = at(m, "s:x");
+      expect(p.x).toBeGreaterThanOrEqual(region.x);
+      expect(p.x).toBeLessThanOrEqual(region.x + region.w);
+      expect(p.y).toBeGreaterThanOrEqual(region.y);
+      expect(p.y).toBeLessThanOrEqual(region.y + region.h);
+      // One fixed step never moves more than a hop.
+      expect(Math.hypot(p.x - last.x, p.y - last.y)).toBeLessThanOrEqual(10 / 60 + 1e-9);
+      if (p.x === last.x && p.y === last.y) still++;
+      else if (still > 0) {
+        hops++;
+        still = 0;
+      }
+      last = p;
+    }
+    // Looks of 1.5-3 s with 2 s hops: well over five hops in a minute, never a long walk.
+    expect(hops).toBeGreaterThan(5);
+  });
+
+  it("a walk in progress stops where it is when the slime enters a still animation", () => {
+    const m = new Motion();
+    const layout = regionLayout(600, 400);
+    const slimes = [slime("x", "idle")];
+    m.sync(slimes, layout);
+    let moving = false;
+    for (let i = 0; i < 60 * 20 && !moving; i++) {
+      const before = at(m, "s:x");
+      m.step(1 / 60, slimes, layout, 10);
+      const now = at(m, "s:x");
+      moving = now.x !== before.x || now.y !== before.y;
+    }
+    expect(moving).toBe(true);
+    const stop = at(m, "s:x");
+    for (const anim of ["think", "write", "run", "call", "sleep", "end"] as const) {
+      const still = [slime("x", anim)];
+      for (let i = 0; i < 60 * 10; i++) m.step(1 / 60, still, layout, 10);
+      expect(at(m, "s:x")).toEqual(stop);
     }
   });
 

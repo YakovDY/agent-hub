@@ -26,6 +26,8 @@ const ROOT = resolve(here, "../../..");
 const ART_DIR = "_bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes";
 export const ART_PAGE = join(ROOT, ART_DIR, "slime-animations-1.html");
 export const ART_PAGE_2 = join(ROOT, ART_DIR, "slime-animations-2.html");
+/** Round 4: the half-size sleep Z (`SPR.z2`, used by its `sleepFrame("z2")`). */
+export const ART_PAGE_4 = join(ROOT, ART_DIR, "slime-animations-4.html");
 export const GOLDEN_PATH = join(here, "../src/meadow/art/golden.json");
 export const TRANSLUCENCY = 10;
 
@@ -49,6 +51,8 @@ interface PageArt {
     variants: Array<{ n: number; fps: number; draw: (A: object, i: number) => void }>;
   }>;
   A: Page;
+  /** Round-4 page only: `sleepFrame(zs)(t)` gives `{x, draw}` of the sleep animation at `t` seconds. */
+  sleepFrame?: (zs: string) => (t: number) => { draw: () => void };
   grass(w: number, h: number): PixelBuffer;
   setClear(value: number): void;
 }
@@ -60,7 +64,7 @@ function loadPage(file: string): PageArt {
   if (script === undefined) throw new Error("no <script> in the art page");
   const cut = script.indexOf("// ---- Page wiring");
   if (cut < 0) throw new Error("art page has no '// ---- Page wiring' marker");
-  const code = `${script.slice(0, cut)}\nglobalThis.__art = {COLORS, GROUPS, A, grass: (w, h) => { seed = 7; return grass(w, h); }, setClear: (v) => { clear = v; cache.clear(); }};\n}`;
+  const code = `${script.slice(0, cut)}\nglobalThis.__art = {COLORS, GROUPS, A, sleepFrame: typeof sleepFrame === "undefined" ? undefined : sleepFrame, grass: (w, h) => { seed = 7; return grass(w, h); }, setClear: (v) => { clear = v; cache.clear(); }};\n}`;
   const context = createContext({ document: createDocumentShim() });
   runInContext(code, context);
   return (context as unknown as { __art: PageArt }).__art;
@@ -71,7 +75,7 @@ interface Row {
   id: AnimId;
   count: number;
   fps: number;
-  file: 1 | 2;
+  file: 1 | 2 | 4;
   group: string;
   variant: number;
   /** `A.R` and the shift of the kit's ground point the page variant is drawn with. */
@@ -93,7 +97,7 @@ function rows(): Row[] {
       id,
       count: d.count,
       fps: d.fps,
-      file: 1,
+      file: d.page.file ?? 1,
       group: d.page.id,
       variant: d.page.variant,
       R: 9,
@@ -156,17 +160,40 @@ function wrapKit(
           return real.slime(next);
         };
       }
+      if (prop === "__glow") return o.glow;
       if (prop === "ring" && o.isolate) return () => {};
       return target[prop as string];
     },
   });
 }
 
+/**
+ * A round-4 variant: the page keeps its sleep animation as `sleepFrame("z2")(t)` drawing through
+ * its own `A`, so the glow of the selected look is forced by wrapping `A.slime` for the call.
+ */
+function roundFour(art: PageArt, id: AnimId): PageArt["GROUPS"][number]["variants"][number] {
+  if (id !== "sleep" || art.sleepFrame === undefined) throw new Error(`round 4 has no ${id}`);
+  const frame = art.sleepFrame("z2");
+  return {
+    n: 8,
+    fps: 4,
+    draw: (kit, i) => {
+      const glow = (kit as Page).__glow === true;
+      const orig = art.A.slime;
+      art.A.slime = (call: Page = {}) => orig.call(art.A, glow ? { ...call, glow: [1, 3] } : call);
+      try {
+        frame((i + 0.01) / 4).draw();
+      } finally {
+        art.A.slime = orig;
+      }
+    },
+  };
+}
+
 /** Hashes of the page's own frames and of the port's, per atlas kind × animation × colour × frame. */
 export function deriveGoldens(): { colors: string[]; page: Goldens; port: Goldens } {
-  const pages = { 1: loadPage(ART_PAGE), 2: loadPage(ART_PAGE_2) };
-  pages[1].setClear(TRANSLUCENCY / 100);
-  pages[2].setClear(TRANSLUCENCY / 100);
+  const pages = { 1: loadPage(ART_PAGE), 2: loadPage(ART_PAGE_2), 4: loadPage(ART_PAGE_4) };
+  for (const art of Object.values(pages)) art.setClear(TRANSLUCENCY / 100);
   clearSpriteCache();
   const sparks = pages[1].GROUPS.find((g) => g.id === "sel")?.variants[1];
   if (sparks === undefined) throw new Error("page has no sel variant 2");
@@ -174,7 +201,10 @@ export function deriveGoldens(): { colors: string[]; page: Goldens; port: Golden
   const port: Goldens = { frames: {}, grass: "" };
   for (const row of rows()) {
     const art = pages[row.file];
-    const variant = art.GROUPS.find((g) => g.id === row.group)?.variants[row.variant];
+    const variant =
+      row.file === 4
+        ? roundFour(art, row.id)
+        : art.GROUPS.find((g) => g.id === row.group)?.variants[row.variant];
     if (variant === undefined) throw new Error(`page has no ${row.group} variant ${row.variant}`);
     if (variant.n !== row.count || variant.fps !== row.fps) {
       throw new Error(`${row.id}: the port's frame count or fps differs from the page`);

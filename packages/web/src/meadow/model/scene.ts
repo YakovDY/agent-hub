@@ -65,9 +65,10 @@ const AWAKE_SPAN_MS = 20_000;
  * The slime set: one per non-ended session of an active project, in its project's colour
  * (R2; AD-82), each showing the smoothed animation of its status (AD-86, AD-87), plus one small
  * slime per live subagent of a shown session. A session that becomes `ended` (or a subagent
- * `finished`) while the roster stays `live` plays its end once and then leaves; any other
- * disappearance (removal, inactive project, an end seen in a first snapshot or a resync) removes
- * the slime at once, and a session's subagents leave with it. Rebuilt only when the roster
+ * `finished`) while the roster stays `live` plays its end once and then leaves; so does a session
+ * that vanishes from a live roster (swept, project removed or deactivated; FB-30). A change that
+ * arrives with a first snapshot or a resync (the phase was not `live` just before) removes the
+ * slime at once, and a session's subagents leave with it. Rebuilt only when the roster
  * changes; `tick` runs per frame.
  */
 export class Scene {
@@ -146,10 +147,22 @@ export class Scene {
       }
     }
     for (const [id, slime] of [...this.slimes]) {
-      if (slime.kind === "main" && !wanted.has(id)) {
-        this.slimes.delete(id);
-        changed = true;
+      if (slime.kind !== "main" || wanted.has(id)) continue;
+      if (observed) {
+        // The session left the roster while it was live and observed: a hub action removed it
+        // (a swept asleep session, a removed or deactivated project). It plays `end` first; a
+        // slime already ending finishes it. Its subagents leave at once (below).
+        if (!slime.leaving) {
+          slime.leaving = true;
+          slime.anim = "end";
+          slime.since = now;
+          slime.pending = null;
+        }
+        continue;
       }
+      // A first snapshot or a resync: no event was seen, so it goes at once.
+      this.slimes.delete(id);
+      changed = true;
     }
     this.#applySubagents(input.subagents ?? [], observed, now, holdMs);
     return changed;
