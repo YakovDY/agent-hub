@@ -2,6 +2,7 @@ import { useState } from "react";
 import { pushAlerts, useAlertsNote, useSession } from "../app-state.ts";
 import { t } from "../i18n/uk.ts";
 import type { AlertsView, PushAlerts } from "../notify/push.ts";
+import { Toggle } from "./Toggle.tsx";
 
 /**
  * The "Alerts" switch (E06 AD-74): push alerts to this device, off until turned on. The alert
@@ -26,15 +27,13 @@ export function AlertsSwitchView({
   return (
     <>
       <Heading>{t("alerts.heading")}</Heading>
-      <label className="notify-toggle">
-        <input
-          type="checkbox"
-          checked={view.on}
-          disabled={!view.supported || busy}
-          onChange={(event) => onToggle(event.currentTarget.checked)}
-        />
-        {t("alerts.toggle")}
-      </label>
+      <Toggle
+        className="notify-toggle"
+        checked={view.on}
+        disabled={!view.supported || busy}
+        onChange={onToggle}
+        label={t("alerts.toggle")}
+      />
       {view.on && (
         <p>
           <button type="button" onClick={onTest} disabled={busy}>

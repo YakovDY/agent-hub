@@ -1,24 +1,27 @@
 import { useEffect, useState } from "react";
+import { Toggle } from "../components/Toggle.tsx";
 import { t } from "../i18n/uk.ts";
 import { navigate, usePath } from "../router.ts";
 import { type Layout, switchTarget, writeLayout } from "./layout.ts";
 
-/** The compact toggle between the layouts (FB-28): remembers the choice, keeps the context. */
+/**
+ * The toggle between the layouts (FB-28, FB-29): "Десктоп: " is on in the desktop layout. It
+ * remembers the choice and keeps the context.
+ */
 export function LayoutSwitch({ from }: { from: Layout }) {
   const path = usePath();
   const toPhone = from === "desktop";
   return (
-    <button
-      type="button"
+    <Toggle
       className="layout-switch"
-      aria-label={t(toPhone ? "layout.toPhoneLabel" : "layout.toDesktopLabel")}
-      onClick={() => {
+      labelFirst
+      label={t("layout.desktopToggle")}
+      checked={from === "desktop"}
+      onChange={() => {
         writeLayout(toPhone ? "phone" : "desktop");
         navigate(switchTarget(path, from));
       }}
-    >
-      {t(toPhone ? "layout.toPhone" : "layout.toDesktop")}
-    </button>
+    />
   );
 }
 

@@ -209,8 +209,10 @@ export function App() {
         fixedHeight={hub === "conversation"}
         title={
           <>
-            <h1>{t("app.name")}</h1>
-            {showSwitch && <LayoutSwitch from="desktop" />}
+            <div className="title-row">
+              <h1>{t("app.name")}</h1>
+              {showSwitch && <LayoutSwitch from="desktop" />}
+            </div>
             <ToastStack toasts={toasts} />
           </>
         }
@@ -226,8 +228,10 @@ export function App() {
 
   return (
     <main className="shell">
-      <h1>{t("app.name")}</h1>
-      {showSwitch && <LayoutSwitch from="desktop" />}
+      <div className="title-row">
+        <h1>{t("app.name")}</h1>
+        {showSwitch && <LayoutSwitch from="desktop" />}
+      </div>
       <ToastStack toasts={toasts} />
       {content}
     </main>
