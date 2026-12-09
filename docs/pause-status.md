@@ -24,13 +24,14 @@ Where work stopped and how the next session resumes. Delete this file once its i
 
 ## Waiting on the user
 
-1. **Confirmation to continue** (the run stopped at 55% of the five-hour window).
-2. A look at FB-24 (type `/` in a session's message field), FB-28 (phone), the meadow (desktop window wider than 720 px), FB-26 and FB-27; FB-21 (multi-line message) still awaits a look.
+1. **Confirmation to continue** (the run stopped at 55% of the five-hour window; at 12:24 the window was at 94% from other work, reset 14:40).
+2. User's look on 2026-12-09: FB-26 accepted; the meadow (S1a) shows slimes with the described idle animation; FB-24 and FB-28 work but need the fixes below. Still to look at: FB-27; FB-21 (multi-line message).
 3. Turn alerts on again in the phone app (no push subscription since the re-pair).
 4. The status prompt text adopted with a small addition (see `docs/decisions.md` 2026-12-07): the user may change it.
 
 ## Next work, in order
 
+0. **UI fixes, one small story (Sonnet build, one review pass), web only:** FB-29 shared `Toggle` switch (settings checkboxes, project active/inactive out of the dropbutton as a text-less toggle), FB-28 rework (the toggle with prefix "Десктоп: " in one row with the page title), FB-24 fix (autocomplete list readable: full composer width, 6–8 rows, opens upward when needed). Specs in `docs/backlog.md` FB-24, FB-28, FB-29. Check it in a real browser (screenshots) before handing over.
 1. **E05 S1b "Status animations without flicker"** (`.claude/worktrees/e05-s1`, branch `epic-meadow-view-s1`; merge the tip into it first; plan approved): the other 8 stand-in animations, the effects kit, status map and smoothing, `end`, wandering, the AD-97 summary label, full goldens; rerun `meadow:bench` with motion. S1a review mediums still open: a build-level guard that no entry chunk imports `meadow-pixi*`; relayout on a settings change.
 2. **Animation round 3** (art, small): appear variant 1 as a slime gathering from a puddle at ground level; appear variant 2 with a cloud that fades in and drops the slime. Share GIFs in the hub for picks.
 3. Then E05 stories 2–5 (refine and plan each; story 2 also carries the FB-26 meadow dot; S5 wires the picked variants, the tool-error flash, the 2–4 min idle alternation, "selected = awake" and asleep 10–30 s after the conversation closes).
