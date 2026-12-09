@@ -9,6 +9,8 @@ export interface BenchResult {
   error: string | null;
   count: number;
   drawn: number;
+  /** Slimes the scene holds (live plus ending); `drawn` must equal it. */
+  live: number;
   frames: number;
   fps: number;
   frameP95: number;

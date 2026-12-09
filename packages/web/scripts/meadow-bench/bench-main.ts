@@ -25,6 +25,7 @@ function finish(partial: Partial<BenchResult>): void {
     error: null,
     count,
     drawn: 0,
+    live: 0,
     frames: 0,
     fps: 0,
     frameP95: 0,
@@ -72,6 +73,7 @@ async function main(): Promise<void> {
   finish({
     shot,
     drawn: engine.drawn,
+    live: engine.scene.slimes.size,
     frames: gaps.length,
     fps: total > 0 ? (gaps.length * 1000) / total : 0,
     frameP95: percentile(gaps, 0.95),

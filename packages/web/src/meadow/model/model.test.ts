@@ -487,6 +487,21 @@ describe("motion (AD-88)", () => {
     }
   });
 
+  it("keeps screen positions when the integer scale changes (no jump)", () => {
+    const m = new Motion();
+    const slimes = [slime("x")];
+    const big = computeLayout([{ projectId: "a", name: "a", count: 2 }], 1200, 900, 3);
+    m.sync(slimes, big);
+    const before = at(m, "s:x");
+    // Same field, scale 3 to 2 (e.g. the slimeScale setting).
+    const small = computeLayout([{ projectId: "a", name: "a", count: 2 }], 1200, 900, 2);
+    expect(small.scale).toBe(2);
+    m.sync(slimes, small);
+    const after = at(m, "s:x");
+    expect(after.x * 2).toBeCloseTo(before.x * 3);
+    expect(after.y * 2).toBeCloseTo(before.y * 3);
+  });
+
   it("walks to a new region after a layout change, and drops slimes that left", () => {
     const m = new Motion();
     const slimes = [slime("x")];
