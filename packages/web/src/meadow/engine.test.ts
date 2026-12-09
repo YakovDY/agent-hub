@@ -145,7 +145,8 @@ describe("MeadowEngine", () => {
     h.runIdle();
     const before = h.renderer.atlases.get(atlasKey("#E5484D"));
     h.settings.set({ translucency: 40 });
-    expect(h.renderer.atlases.size).toBe(0);
+    // The old atlas stays until the new one is baked, then it is swapped in.
+    expect(h.renderer.atlases.get(atlasKey("#E5484D"))).toBe(before);
     h.runIdle();
     expect(h.renderer.atlases.get(atlasKey("#E5484D"))?.rgba).not.toEqual(before?.rgba);
   });

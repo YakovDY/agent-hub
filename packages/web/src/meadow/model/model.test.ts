@@ -1,11 +1,17 @@
 import type { Project, Session } from "@agent-hub/contract";
 import { describe, expect, it } from "vitest";
+import { ANIM_ORDER, type MainAnim, STAND_IN } from "../art/frames.ts";
+import { endDurationMs, frameAt } from "./anim.ts";
 import { FrameLoop, type LoopDocument, MAX_STEPS, STEP } from "./frame-loop.ts";
 import { hitTest } from "./hit.ts";
 import { chooseScale, computeLayout, homeIn, INSET } from "./layout.ts";
+import { Motion } from "./motion.ts";
 import { fnv1a, mulberry32 } from "./prng.ts";
 import { FALLBACK_COLOR, Scene, slimeId } from "./scene.ts";
 import { createSettingsStore, DEFAULT_SETTINGS, SETTING_FIELDS } from "./settings.ts";
+import { applyRaw, type Smooth, tickSmooth } from "./smoothing.ts";
+import { mapStatus } from "./status-map.ts";
+import { sameCounts, summarise } from "./summary.ts";
 
 const project = (id: string, color: string, active = true, name = id): Project =>
   ({ projectId: id, name, color, active }) as unknown as Project;
@@ -82,8 +88,12 @@ describe("scene (R2)", () => {
       scene.apply({ projects, sessions: [session("s1", "a", "waiting"), session("s4", "a")] }, 10),
     ).toBe(false);
 
-    // Observed end, removal: gone at once (the end animation arrives with S1b).
+    // Observed end: plays `end` once (8 frames at 6 fps), then leaves; removal is at once.
     scene.apply({ projects, sessions: [session("s1", "a", "ended"), session("s4", "a")] }, 20);
+    expect(ids()).toEqual([slimeId("s1"), slimeId("s4")]);
+    expect(scene.slimes.get(slimeId("s1"))?.anim).toBe("end");
+    expect(scene.tick(20 + 1300, 2000, 1)).toBe(false);
+    expect(scene.tick(20 + 1334, 2000, 1)).toBe(true);
     expect(ids()).toEqual([slimeId("s4")]);
     scene.apply({ projects, sessions: [] }, 30);
     expect(ids()).toEqual([]);
@@ -247,5 +257,257 @@ describe("frame loop (AD-95)", () => {
     expect(h.scheduled()).toBe(false);
     h.loop.stop();
     expect(h.listeners).toHaveLength(0);
+  });
+});
+
+const withState = (id: string, projectId: string, state: string, kind?: string, alert?: string) =>
+  ({
+    sessionId: id,
+    projectId,
+    state,
+    activity: kind ? { kind } : undefined,
+    alert: alert ?? null,
+  }) as unknown as Session;
+
+describe("status map (R3, AD-86)", () => {
+  const states = ["working", "waiting", "idle", "asleep", "ended"];
+  const kinds = [
+    undefined,
+    "thinking",
+    "writing",
+    "searching",
+    "running",
+    "calling_user",
+    "idle",
+    "sleeping",
+    "something-new",
+  ];
+
+  it("maps every state x kind x alert to exactly one of the nine animations, each >= 5 frames", () => {
+    for (const state of states) {
+      for (const kind of kinds) {
+        for (const alert of [undefined, "turn_error", "other"]) {
+          const anim = mapStatus(withState("s", "p", state, kind, alert));
+          expect(ANIM_ORDER).toContain(anim);
+          expect(STAND_IN[anim].count).toBeGreaterThanOrEqual(5);
+        }
+      }
+    }
+    expect(ANIM_ORDER).toHaveLength(9);
+  });
+
+  it("follows the first-match table", () => {
+    const m = (state: string, kind?: string, alert?: string) =>
+      mapStatus(withState("s", "p", state, kind, alert));
+    expect(m("ended", "thinking")).toBe("end");
+    expect(m("waiting")).toBe("call");
+    expect(m("working", "calling_user")).toBe("call");
+    expect(m("asleep")).toBe("sleep");
+    expect(m("working", "sleeping")).toBe("sleep");
+    expect(m("idle", "searching")).toBe("idle");
+    expect(m("working", "thinking")).toBe("think");
+    expect(m("working", "writing")).toBe("write");
+    expect(m("working", "searching")).toBe("search");
+    expect(m("working", "running")).toBe("run");
+    expect(m("working", "idle")).toBe("think");
+    expect(m("working")).toBe("think");
+    expect(m("something-new", "writing")).toBe("idle");
+  });
+
+  it("never shows stuck for a main slime, even after a turn error", () => {
+    expect(mapStatus(withState("s", "p", "idle", "idle", "turn_error"))).toBe("idle");
+    for (const state of states)
+      for (const kind of kinds) {
+        expect(mapStatus(withState("s", "p", state, kind, "turn_error"))).not.toBe("stuck");
+      }
+  });
+});
+
+describe("smoothing (R4, AD-87)", () => {
+  const fresh = (anim: MainAnim = "idle", since = 0): Smooth => ({ anim, since, pending: null });
+
+  it("shows at most one change per hold, the latest pending wins at the hold end", () => {
+    const s = fresh();
+    const shown: Array<[number, MainAnim]> = [];
+    const seq: MainAnim[] = [
+      "think",
+      "write",
+      "search",
+      "run",
+      "think",
+      "write",
+      "search",
+      "run",
+      "think",
+      "write",
+    ];
+    seq.forEach((raw, k) => {
+      const now = 100 + k * 100;
+      const before = s.anim;
+      applyRaw(s, raw, now, 2000);
+      if (s.anim !== before) shown.push([now, s.anim]);
+    });
+    expect(shown).toEqual([]);
+    expect(s.pending).toBe("write");
+    expect(tickSmooth(s, 1999, 2000)).toBe(false);
+    expect(tickSmooth(s, 2000, 2000)).toBe(true);
+    expect(s).toEqual({ anim: "write", since: 2000, pending: null });
+  });
+
+  it("shows call and end at once and clears the pending one", () => {
+    const s = fresh();
+    applyRaw(s, "think", 100, 2000);
+    expect(s.pending).toBe("think");
+    expect(applyRaw(s, "call", 200, 2000)).toBe(true);
+    expect(s).toEqual({ anim: "call", since: 200, pending: null });
+    applyRaw(s, "idle", 300, 2000);
+    expect(applyRaw(s, "end", 400, 2000)).toBe(true);
+    expect(s.anim).toBe("end");
+  });
+
+  it("a change back to the shown animation drops the pending one; hold 0 never waits", () => {
+    const s = fresh();
+    applyRaw(s, "think", 100, 2000);
+    applyRaw(s, "idle", 200, 2000);
+    expect(s.pending).toBeNull();
+    expect(applyRaw(s, "run", 300, 0)).toBe(true);
+  });
+
+  it("a scene smooths ten raw changes in one second while the roster holds each", () => {
+    const scene = new Scene();
+    const projects = [project("a", "#E5484D")];
+    const kinds = ["thinking", "writing", "searching", "running"];
+    scene.apply({ projects, sessions: [withState("s1", "a", "working", "thinking")] }, 0, 2000);
+    const shown = new Set<string>();
+    for (let k = 1; k <= 10; k++) {
+      const kind = kinds[k % 4] as string;
+      scene.apply({ projects, sessions: [withState("s1", "a", "working", kind)] }, k * 100, 2000);
+      scene.tick(k * 100, 2000, 1);
+      shown.add((scene.slimes.get(slimeId("s1")) as { anim: string }).anim);
+    }
+    expect([...shown]).toEqual(["think"]);
+    // The latest raw change (the tenth) wins when the hold ends.
+    scene.tick(2000, 2000, 1);
+    expect(scene.slimes.get(slimeId("s1"))?.anim).toBe("search");
+  });
+});
+
+describe("scene end handling (AD-86)", () => {
+  const projects = [project("a", "#E5484D")];
+  const live = (sessions: Session[], phase = "live") => ({ projects, sessions, phase });
+
+  it("an end seen in the first snapshot or across a resync is never drawn", () => {
+    const scene = new Scene();
+    scene.apply(live([session("s1", "a", "ended")]), 0);
+    expect(scene.slimes.size).toBe(0);
+    scene.apply(live([session("s2", "a")]), 10);
+    scene.apply(live([session("s2", "a")], "resyncing"), 20);
+    scene.apply(live([session("s2", "a", "ended")]), 30);
+    expect(scene.slimes.size).toBe(0);
+  });
+
+  it("an observed end keeps the slime playing end until it finishes; removal is at once", () => {
+    const scene = new Scene();
+    scene.apply(live([session("s1", "a"), session("s2", "a")]), 0);
+    scene.apply(live([session("s1", "a", "ended"), session("s2", "a")]), 100);
+    expect(scene.slimes.get(slimeId("s1"))).toMatchObject({
+      anim: "end",
+      leaving: true,
+      since: 100,
+    });
+    scene.apply(live([session("s1", "a", "ended"), session("s2", "a")]), 200);
+    expect(scene.slimes.get(slimeId("s1"))?.since).toBe(100);
+    expect(scene.tick(100 + endDurationMs(1), 2000, 1)).toBe(true);
+    expect(scene.slimes.has(slimeId("s1"))).toBe(false);
+    scene.apply(live([session("s1", "a", "ended")]), 400);
+    expect(scene.slimes.size).toBe(0);
+    // A removed session leaves at once even while playing end.
+    scene.apply(live([session("s3", "a")]), 500);
+    scene.apply(live([session("s3", "a", "ended")]), 600);
+    scene.apply(live([]), 650);
+    expect(scene.slimes.size).toBe(0);
+  });
+});
+
+describe("animation frames", () => {
+  it("loops with the animation's fps scaled by animSpeed; end holds its last frame", () => {
+    expect(frameAt("idle", 0, 1000, 1)).toBe(5);
+    expect(frameAt("idle", 0, 1000, 2)).toBe(10 % 8);
+    expect(frameAt("idle", 500, 100, 1)).toBe(0);
+    expect(frameAt("end", 0, 100000, 1)).toBe(7);
+    expect(endDurationMs(1)).toBeCloseTo((8 / 6) * 1000);
+  });
+});
+
+describe("motion (AD-88)", () => {
+  const at = (m: Motion, id: string) => {
+    const p = m.position(id) as { x: number; y: number };
+    return { x: p.x, y: p.y };
+  };
+  const regionLayout = (w = 400, h = 300) =>
+    computeLayout([{ projectId: "a", name: "a", count: 2 }], w, h, 1);
+  const slime = (id: string, anim: MainAnim = "idle") =>
+    ({ id: `s:${id}`, sessionId: id, projectId: "a", anim }) as never;
+
+  it("rests, then walks inside the region at moveSpeed, deterministically", () => {
+    const run = () => {
+      const m = new Motion();
+      const layout = regionLayout();
+      const slimes = [slime("x")];
+      m.sync(slimes, layout);
+      const start = at(m, "s:x");
+      for (let i = 0; i < 60 * 20; i++) m.step(1 / 60, slimes, layout, 10);
+      return { start, end: at(m, "s:x"), layout };
+    };
+    const a = run();
+    const b = run();
+    expect(a.end).toEqual(b.end);
+    expect(a.end).not.toEqual(a.start);
+    const region = a.layout.regions.get("a") as { x: number; y: number; w: number; h: number };
+    expect(a.end.x).toBeGreaterThanOrEqual(region.x);
+    expect(a.end.x).toBeLessThanOrEqual(region.x + region.w);
+    expect(a.end.y).toBeGreaterThanOrEqual(region.y);
+    expect(a.end.y).toBeLessThanOrEqual(region.y + region.h);
+  });
+
+  it("stands still while asleep, calling or ending, and at moveSpeed 0", () => {
+    for (const [anim, speed] of [
+      ["sleep", 10],
+      ["call", 10],
+      ["end", 10],
+      ["idle", 0],
+    ] as const) {
+      const m = new Motion();
+      const layout = regionLayout();
+      const slimes = [slime("x", anim)];
+      m.sync(slimes, layout);
+      const start = at(m, "s:x");
+      for (let i = 0; i < 60 * 30; i++) m.step(1 / 60, slimes, layout, speed);
+      expect(at(m, "s:x")).toEqual(start);
+    }
+  });
+
+  it("walks to a new region after a layout change, and drops slimes that left", () => {
+    const m = new Motion();
+    const slimes = [slime("x")];
+    m.sync(slimes, regionLayout(1600, 1000));
+    const far = at(m, "s:x");
+    const small = regionLayout(120, 100);
+    m.sync(slimes, small);
+    const region = small.regions.get("a") as { x: number; y: number; w: number; h: number };
+    const pos = m.position("s:x") as { x: number; y: number };
+    expect(pos.x).toBeLessThanOrEqual(region.x + region.w);
+    expect(far.x).toBeGreaterThan(0);
+    m.sync([], small);
+    expect(m.position("s:x")).toBeUndefined();
+  });
+});
+
+describe("summary (AD-97)", () => {
+  it("counts the slimes by status", () => {
+    const counts = summarise(["think", "write", "call", "idle", "end", "sleep", "sleep", "stuck"]);
+    expect(counts).toEqual({ total: 8, working: 2, waiting: 1, idle: 2, asleep: 2, stuck: 1 });
+    expect(sameCounts(counts, { ...counts })).toBe(true);
+    expect(sameCounts(counts, { ...counts, idle: 3 })).toBe(false);
   });
 });
