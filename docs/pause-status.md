@@ -4,14 +4,14 @@ Where work stopped and how the next session resumes. Delete this file once its i
 
 ## Where things are
 
-- Branch `epic-session-roster` (tip a9b2bc7 + this file), running in the user's core (restarted 2026-12-09 ~17:10); `doctor` 0 failures. Nothing is pushed.
-- Verification at the tip: build, typecheck, biome, contract check, `npm test` 2219 pass (twice), `meadow:golden --check` no drift, `meadow:bench` pass (500 + 500). Last real-`claude` e2e: `npm run e2e` 54/54 and vitest e2e 86/86 after FB-24 (later merges are web-only or tests).
+- Branch `epic-session-roster` (tip 737097a + this file), running in the user's core (restarted 2026-12-09 ~18:00); `doctor` 0 failures. Nothing is pushed.
+- Verification at the tip: build, typecheck, biome, contract check, `npm test` 2270 pass, `meadow:golden --check` no drift, `meadow:bench` pass (500 + 500). Last real-`claude` e2e: `npm run e2e` 54/54 and vitest e2e 86/86 after FB-24 (later merges are web-only or tests).
 - Tailscale on the Mac, the Android phone and the Windows PC; hub on HTTPS port 47843. The phone still has no push subscription (alerts not turned on again).
 - `.idea/vcs.xml` is modified by PhpStorm; it is not ours to commit.
 
 ## Built on 2026-12-09
 
-Accepted or looked at by the user: UI compaction FB-20/22/23/25 (accepted), FB-26 (accepted), FB-24 and FB-28 (worked; fixes built: FB-29 toggle, "Десктоп:" toggle in the title row, readable autocomplete list), E05 S1a (looked at). Awaiting a look: FB-27, FB-29 and the FB-24/FB-28 fixes, E05 S1b, E05 story 2 (selection, subagents, unseen dot), FB-30 part 1 (smooth movement, half-size Z, which states move, end on removal), FB-21.
+Accepted or looked at by the user: UI compaction FB-20/22/23/25 (accepted), FB-26 (accepted), FB-24 and FB-28 (worked; fixes built: FB-29 toggle, "Десктоп:" toggle in the title row, readable autocomplete list), E05 S1a (looked at). Awaiting a look: E05 story 3 (hold the left button to lift a slime; shake side to side or throw down to ask for status, 3 s to cancel, 60 s cooldown), FB-27, FB-29 and the FB-24/FB-28 fixes, E05 S1b, E05 story 2 (selection, subagents, unseen dot), FB-30 part 1 (smooth movement, half-size Z, which states move, end on removal), FB-21.
 
 Also built: Claude Code 2.1.339 support; FB-24 skill autocomplete (listing run allowed by the user); FB-28 layout switch; animation rounds 3 (appear from a puddle / from a cloud) and 4 (walk takes, half-size Z, search on the move), shared in the hub for picks; E05 story 3 refined and planned (plan checkpoint).
 
@@ -23,9 +23,8 @@ Also built: Claude Code 2.1.339 support; FB-24 skill autocomplete (listing run a
 
 ## Next work, in order
 
-1. **E05 story 3** build (plan approved 2026-12-09; Sonnet, one Opus review).
-2. **FB-30 part 2:** the picked walk cycle for moving slimes (idle wander, search hops), after the user's pick.
-3. **E05 story 4** "Meadow settings and project shapes" and **story 5** "Chosen animations and the E05 gate" (refine and plan each; story 5 wires the appear/lift picks, the tool-error flash, the 2–4 min idle alternation; its gate is a HITL checkpoint).
+1. **FB-30 part 2:** the picked walk cycle for moving slimes (idle wander, search hops), after the user's pick.
+2. **E05 story 4** "Meadow settings and project shapes" and **story 5** "Chosen animations and the E05 gate" (refine and plan each; story 5 wires the appear/lift picks, the tool-error flash, the 2–4 min idle alternation; its gate is a HITL checkpoint).
 
 ## Known open technical items
 
