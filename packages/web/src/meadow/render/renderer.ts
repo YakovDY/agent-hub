@@ -1,7 +1,6 @@
-import type { BakedAtlas } from "../art/bake.ts";
-import type { MainAnim } from "../art/frames.ts";
+import type { AnimId, BakedAtlas } from "../art/bake.ts";
 
-/** `${shape}|${color}|${size}`; size is `main` here (`sub` arrives with story 2). */
+/** `${shape}|${color}|${size}` (`main` or `sub`), plus `|sel` for the selected look. */
 export type AtlasKey = string;
 
 export interface CanvasSize {
@@ -12,18 +11,22 @@ export interface CanvasSize {
 }
 
 export interface SlimeDraw {
-  /** `s:<sessionId>`. */
+  /** `s:<sessionId>`, `a:<sessionId>:<agentId>` or `d:<sessionId>` (the unseen dot). */
   id: string;
   atlas: AtlasKey;
-  anim: MainAnim;
+  anim: AnimId;
   frame: number;
   /** Ground point, art px. */
   x: number;
   y: number;
   z: number;
-  /** Height above the ground, art px; always 0 in S1a. */
+  /** Sprite scale relative to the field scale: 1 for a main slime, `min(subagentScale, s) / s` for a subagent. */
+  size: number;
+  /** Whether a click can land on it (false for the dot). */
+  hit: boolean;
+  /** Height above the ground, art px; always 0 until story 3. */
   lift: number;
-  /** Always false in S1a (selection glow is story 2). */
+  /** Informational: the glow is baked into the `sel` atlas frames (AD-83), never a filter. */
   glow: boolean;
   /** Always null in S1a (the shadow rule is story 3). */
   shadow: { x: number; y: number } | null;

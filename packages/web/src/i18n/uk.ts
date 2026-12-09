@@ -35,10 +35,11 @@ export const messages = {
     idle: number;
     asleep: number;
     stuck: number;
+    subagents: number;
   }) =>
     p.total === 0
       ? "Галявина порожня"
-      : `Галявина: ${p.total} ${plural(p.total, { one: "агент", few: "агенти", many: "агентів" })}. Працюють: ${p.working}, чекають: ${p.waiting}, простоюють: ${p.idle}, сплять: ${p.asleep}${p.stuck > 0 ? `, застрягли: ${p.stuck}` : ""}`,
+      : `Галявина: ${p.total} ${plural(p.total, { one: "агент", few: "агенти", many: "агентів" })}${p.subagents > 0 ? ` і ${p.subagents} ${plural(p.subagents, { one: "субагент", few: "субагенти", many: "субагентів" })}` : ""}. Працюють: ${p.working}, чекають: ${p.waiting}, простоюють: ${p.idle}, сплять: ${p.asleep}${p.stuck > 0 ? `, застрягли: ${p.stuck}` : ""}`,
   "meadow.unavailable": "Галявина недоступна: не вдалося запустити відображення",
   "meadow.loading": "Галявина завантажується",
 

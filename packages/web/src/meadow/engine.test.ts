@@ -2,6 +2,7 @@ import type { Project, Session } from "@agent-hub/contract";
 import { describe, expect, it } from "vitest";
 import type { BakedAtlas } from "./art/bake.ts";
 import { atlasKey, MeadowEngine, type RosterSource } from "./engine.ts";
+import type { SubStatus } from "./model/scene.ts";
 import { createSettingsStore } from "./model/settings.ts";
 import type { SummaryCounts } from "./model/summary.ts";
 import type { FieldDraw, MeadowRenderer, SlimeDraw } from "./render/renderer.ts";
@@ -27,8 +28,9 @@ class FakeRenderer implements MeadowRenderer {
     this.draws.push([...frame]);
     this.fields.push(field);
   }
+  hitId: string | null = null;
   hit() {
-    return null;
+    return this.hitId;
   }
   resize() {}
   destroy() {
@@ -37,7 +39,7 @@ class FakeRenderer implements MeadowRenderer {
 }
 
 function setup(
-  initial: { projects: Project[]; sessions: Session[]; phase?: string },
+  initial: { projects: Project[]; sessions: Session[]; subagents?: SubStatus[]; phase?: string },
   onSummary?: (c: SummaryCounts) => void,
 ) {
   let state = initial;
@@ -210,6 +212,140 @@ describe("MeadowEngine", () => {
     expect(calls[1]).toMatchObject({ total: 2 });
     h.frame(11000);
     expect(calls).toHaveLength(2);
+  });
+
+  it("raises and glows the selected slime once its sel atlas is baked, and drops it after", async () => {
+    const projects = [project("a", "#E5484D")];
+    const h = setup({ projects, sessions: [session("s1", "a"), session("s2", "a")] });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.runIdle();
+    h.engine.select({ sessionId: "s1", agentId: null });
+    h.frame(0);
+    // Raised at once, without glow until the `sel` atlas is baked.
+    let draws = h.renderer.draws.at(-1) as SlimeDraw[];
+    const raised = draws.find((d) => d.id === "s:s1") as SlimeDraw;
+    expect(raised.z).toBeGreaterThan(1e5);
+    expect(raised.glow).toBe(false);
+    expect(draws.find((d) => d.id === "s:s2")?.z).toBeLessThan(1e5);
+    h.runIdle();
+    h.frame(16);
+    draws = h.renderer.draws.at(-1) as SlimeDraw[];
+    const glowing = draws.filter((d) => d.atlas.endsWith("|sel"));
+    expect(glowing.map((d) => d.id)).toEqual(["s:s1"]);
+    expect(glowing[0]?.glow).toBe(true);
+    expect(h.renderer.atlases.has(atlasKey("#E5484D", "main", true))).toBe(true);
+    // A missing id raises and glows nothing; the unused sel atlas is dropped.
+    h.engine.select({ sessionId: "nope", agentId: null });
+    h.frame(32);
+    draws = h.renderer.draws.at(-1) as SlimeDraw[];
+    expect(draws.every((d) => d.z < 1e5 && !d.glow)).toBe(true);
+    expect(h.renderer.dropped).toContain(atlasKey("#E5484D", "main", true));
+    h.engine.select(null);
+    h.frame(48);
+    expect((h.renderer.draws.at(-1) as SlimeDraw[]).every((d) => !d.glow)).toBe(true);
+  });
+
+  it("draws subagents small at min(subagentScale, scale) / scale from their own atlas, raised with the group", async () => {
+    const projects = [project("a", "#E5484D")];
+    const sub: SubStatus = { sessionId: "s1", agentId: "g1", projectId: "a", state: "running" };
+    const h = setup({
+      projects,
+      sessions: [session("s1", "a"), session("s2", "a")],
+      subagents: [sub],
+    });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.runIdle();
+    h.runIdle();
+    h.frame(0);
+    let draws = h.renderer.draws.at(-1) as SlimeDraw[];
+    const d = draws.find((x) => x.id === "a:s1:g1") as SlimeDraw;
+    expect(d.atlas).toBe(atlasKey("#E5484D", "sub"));
+    expect(d.anim).toBe("sub-in");
+    expect(d.size).toBeCloseTo(1);
+    h.settings.set({ subagentScale: 2 });
+    h.frame(1);
+    draws = h.renderer.draws.at(-1) as SlimeDraw[];
+    expect(draws.find((x) => x.id === "a:s1:g1")?.size).toBeCloseTo(2 / 3);
+    expect(draws.find((x) => x.id === "s:s1")?.size).toBe(1);
+    // Selecting the subagent raises its main slime and it, not the other session.
+    h.engine.select({ sessionId: "s1", agentId: "g1" });
+    h.frame(2);
+    draws = h.renderer.draws.at(-1) as SlimeDraw[];
+    expect(
+      draws
+        .filter((x) => x.z > 1e5)
+        .map((x) => x.id)
+        .sort(),
+    ).toEqual(["a:s1:g1", "s:s1"]);
+    expect(h.engine.drawn).toBe(3);
+    // The click target of a hit subagent slime is its conversation.
+    h.renderer.hitId = "a:s1:g1";
+    expect(h.engine.pick(5, 5)).toEqual({ sessionId: "s1", agentId: "g1" });
+    h.renderer.hitId = "s:s2";
+    expect(h.engine.pick(5, 5)).toEqual({ sessionId: "s2", agentId: null });
+    h.renderer.hitId = null;
+    expect(h.engine.pick(5, 5)).toBeNull();
+  });
+
+  it("blinks the unseen dot every 600 ms over idle and asleep slimes only, steady under reduced motion", async () => {
+    const mk = (id: string, state: string, unseen: string | null) =>
+      ({ sessionId: id, projectId: "a", state, unseenTurnEndAt: unseen }) as unknown as Session;
+    const projects = [project("a", "#E5484D")];
+    const h = setup({
+      projects,
+      sessions: [
+        mk("s1", "idle", "2026-12-09T10:00:00Z"),
+        mk("s2", "asleep", "2026-12-09T10:00:00Z"),
+        mk("s3", "working", "2026-12-09T10:00:00Z"),
+        mk("s4", "idle", null),
+      ],
+    });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.runIdle();
+    const dots = (t: number) => {
+      h.frame(t);
+      const draws = h.renderer.draws.at(-1) as SlimeDraw[];
+      return draws
+        .filter((d) => d.anim === "dot")
+        .map((d) => d.id)
+        .sort();
+    };
+    expect(dots(0)).toEqual(["d:s1", "d:s2"]);
+    expect(dots(599)).toEqual(["d:s1", "d:s2"]);
+    expect(dots(600)).toEqual([]);
+    expect(dots(1199)).toEqual([]);
+    expect(dots(1200)).toEqual(["d:s1", "d:s2"]);
+    const draws = h.renderer.draws.at(-1) as SlimeDraw[];
+    const dot = draws.find((d) => d.id === "d:s1") as SlimeDraw;
+    const owner = draws.find((d) => d.id === "s:s1") as SlimeDraw;
+    expect(dot.hit).toBe(false);
+    expect(owner.hit).toBe(true);
+    expect(dot.z).toBe(owner.z + 0.5);
+    expect(dot.atlas).toBe(atlasKey("#E5484D"));
+    h.engine.setReducedMotion(true);
+    expect(dots(600)).toEqual(["d:s1", "d:s2"]);
+    // Seen anywhere: the dot goes away.
+    h.set({ projects, sessions: [mk("s1", "idle", null)] });
+    expect(dots(1300)).toEqual([]);
+  });
+
+  it("counts subagents in the summary", async () => {
+    const calls: SummaryCounts[] = [];
+    const projects = [project("a", "#E5484D")];
+    const subs: SubStatus[] = [
+      { sessionId: "s1", agentId: "g1", projectId: "a", state: "running" },
+      { sessionId: "s1", agentId: "g2", projectId: "a", state: "flagged_stuck" },
+    ];
+    const h = setup({ projects, sessions: [session("s1", "a")], subagents: subs }, (c) =>
+      calls.push(c),
+    );
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.runIdle();
+    h.frame(0);
+    expect(calls[0]).toMatchObject({ total: 1, subagents: 2 });
+    h.frame(5000);
+    // `sub-in` is over: the flagged one now shows stuck and counts there.
+    expect(calls.at(-1)).toMatchObject({ total: 1, subagents: 2, stuck: 1 });
   });
 
   it("never touches the canvas when destroyed while the renderer loads", async () => {

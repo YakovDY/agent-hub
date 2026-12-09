@@ -110,7 +110,7 @@ One zod schema `MeadowSettings` in `model/settings.ts`; every field is a finite 
 | Key | Default | Range | Meaning |
 |---|---|---|---|
 | `slimeScale` | 3 | 1–6 | Largest integer scale of a main slime (auto-reduced to fit, AD-88) |
-| `subagentScale` | 2 | 1–6 | Integer scale of a subagent slime |
+| `subagentScale` | 3 | 1–6 | Integer scale of a subagent slime (default 3, amended 2026-12-09: subagents as drawn on the art page; the effective scale is `min(subagentScale, s)`) |
 | `moveSpeed` | 10 | 0–60 | Main slime wander speed, art px/s; 0 stops wandering |
 | `subagentSpeedFactor` | 1.5 | 0.5–4 | Subagent speed as a multiple of its parent's |
 | `subagentRadius` | 28 | 8–120 | Max distance of a subagent from its parent, art px |
@@ -165,10 +165,10 @@ flowchart LR
 | `working` + `thinking` / `writing` / `searching` / `running` | `think` / `write` / `search` / `run` | — |
 | `working` + any other or null kind | `think` | — |
 | Subagent `running` | — | `sub-work` |
-| Subagent `silent`, `status_asked` | — | `sub-silent` (round 2, OQ-E05-2); until then `sub-work` at half `animFps` |
+| Subagent `silent`, `status_asked` | — | `sub-silent` (art page 2 variant 3, the hourglass; built in E05 S2, amended 2026-12-09) |
 | Newly seen slime | (round 2, OQ-E05-2) — until then fades in with `idle` | `sub-in` once, then its state |
 
-`sel` (selected) is an overlay drawn with the glow over whichever status animation plays, so the status stays readable while selected. `lift`, `shake` and `slam` replace the status animation only while a gesture runs. A unit test walks every `SessionState` × `ActivityKind` × alert and every `SubagentState` and asserts exactly one animation each.
+`sel` (selected) is an overlay drawn with the glow over whichever status animation plays, so the status stays readable while selected. As built in E05 S2 (amended 2026-12-09) the overlay is baked, not composed at draw time: a separate `…|sel` atlas per (colour, size) holds every frame drawn with the glow `[1, 3]` behind each slime call plus the spark line of the "Selected" pick, baked on demand for the selected slime only. Subagent stand-ins (one page variant per state, the parent's slime and ring left out, each frame placed so the last one stands at the cell point): `sub-in` page 1 "Виповзає з тіла", `sub-work` page 1 "Кружляє" (the slime in place; the orbit moves it), `sub-silent` page 2 "Пісочний годинник", `stuck` the main `stuck` art at subagent size, `sub-done` page 1 "Зірочки", `sub-err` page 1 "Падає хворий". `lift`, `shake` and `slam` replace the status animation only while a gesture runs. A unit test walks every `SessionState` × `ActivityKind` × alert and every `SubagentState` and asserts exactly one animation each.
 
 ### Smoothing (AD-87)
 
@@ -187,8 +187,8 @@ Per slime, in `model/smoothing.ts`. The sidebar reads the roster directly and is
 
 ### Layout for hundreds (AD-88)
 
-- **Regions:** active projects sorted by name are shelf-packed into rectangles on the field, each with area proportional to its member count (main slimes plus subagent orbit area) and a margin. Each main slime's home is a point inside its project's region seeded by a hash of its `sessionId`, so homes are stable across reloads and other slimes joining. A region change (count, new project) moves homes; slimes walk to the new home rather than jump.
-- **Scale:** the integer scale is the largest `s ≤ slimeScale` at which all main slimes' cells cover ≤35% of the field; never below 1. Subagent scale is `min(subagentScale, s)`. At scale 1 a 1600×1000 field holds 500 slimes of 24×20 art px at about 15% coverage, so no pan or zoom is built in E05.
+- **Regions:** active projects sorted by name are shelf-packed into rectangles on the field, each with area proportional to its main-slime count and a margin (amended 2026-12-09: subagents are small and short-lived, and counting them would relayout and rescale the field on every subagent start). Each main slime's home is a point inside its project's region seeded by a hash of its `sessionId`, so homes are stable across reloads and other slimes joining. A region change (count, new project) moves homes; slimes walk to the new home rather than jump.
+- **Scale:** the integer scale is the largest `s ≤ slimeScale` at which all main slimes' cells cover ≤35% of the field (subagent slimes are not counted); never below 1. Subagent scale is `min(subagentScale, s)`. At scale 1 a 1600×1000 field holds 500 slimes of 24×20 art px at about 15% coverage, so no pan or zoom is built in E05.
 - **Z-order:** base `z` = ground y (lower on screen draws above); the selected slime and its subagents get `+1e6`; a lifted slime `+2e6`.
 
 ### Motion and subagents (AD-89)
@@ -319,7 +319,7 @@ flowchart LR
 ### AD-88 — Layout: project regions, seeded homes, auto integer scale, no pan or zoom
 - **Binds:** E05
 - **Prevents:** slimes jumping on every roster change; non-integer pixel scaling; an unreadable crowd at 500 agents.
-- **Rule:** Active projects in name order are shelf-packed into regions sized by member count; each main slime's home is seeded by its `sessionId` inside its region; the integer scale is the largest `≤ slimeScale` with main-slime coverage ≤35%, never below 1; regions change by walking, not jumping. Inactive projects have no region. Pan and zoom are not built in E05.
+- **Rule:** Active projects in name order are shelf-packed into regions sized by member count; each main slime's home is seeded by its `sessionId` inside its region; the integer scale is the largest `≤ slimeScale` with main-slime coverage ≤35%, never below 1; regions and coverage count main slimes only (amended 2026-12-09, E05 S2); regions change by walking, not jumping. Inactive projects have no region. Pan and zoom are not built in E05.
 
 ### AD-89 — Motion and subagent orbit
 - **Binds:** E05

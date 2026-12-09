@@ -1,10 +1,32 @@
 import type { MainAnim } from "../art/frames.ts";
+import type { SubAnim } from "../art/sub-frames.ts";
 
 /** What the status map reads of a session; the activity kind comes from the core (R3, AD-86). */
 export interface StatusInput {
   state: string;
   activity?: { kind: string } | null;
   alert?: string | null;
+}
+
+/** What the subagent map reads of a `SubagentSummary`. */
+export interface SubStatusInput {
+  state: string;
+  endReason?: string | null;
+}
+
+/**
+ * The animation of a subagent slime (AD-86), first match: `finished` → `sub-err` when the
+ * `endReason` is `interrupted` or `session_gone`, else `sub-done`; `flagged_stuck` → `stuck`;
+ * `silent` or `status_asked` → `sub-silent`; `running` and any other value (the enums are
+ * open) → `sub-work`.
+ */
+export function mapSubagent(s: SubStatusInput): SubAnim {
+  if (s.state === "finished") {
+    return s.endReason === "interrupted" || s.endReason === "session_gone" ? "sub-err" : "sub-done";
+  }
+  if (s.state === "flagged_stuck") return "stuck";
+  if (s.state === "silent" || s.state === "status_asked") return "sub-silent";
+  return "sub-work";
 }
 
 /**
