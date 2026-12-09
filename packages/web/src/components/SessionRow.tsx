@@ -5,8 +5,10 @@ import {
   type SessionState,
   type SubagentSummary,
 } from "@agent-hub/contract";
-import { type CSSProperties, useEffect, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
+import { DWELL_MS, scrollBox, shouldScroll } from "../hover-link/scroll.ts";
+import { useHoveredSession } from "../hover-link/store.ts";
 import { formatElapsed } from "../i18n/format.ts";
 import { openLabel, type PlainKey, t } from "../i18n/uk.ts";
 import { attentionPath, linkTo, sessionPath } from "../router.ts";
@@ -164,6 +166,24 @@ export function SessionRow({
   const [error, setError] = useState<string | null>(null);
   const removable = onRemove !== undefined && canRemove(session.state);
   const glyph = sessionGlyph(session);
+  const hovered = useHoveredSession() === session.sessionId;
+  const rowRef = useRef<HTMLLIElement>(null);
+
+  // FB-33: a slime hovered on the meadow for the dwell time scrolls its row into view. The
+  // meadow publishes nothing during a lift or carry, so this never fires then.
+  useEffect(() => {
+    const row = rowRef.current;
+    if (!hovered || !row) return;
+    const timer = setTimeout(() => {
+      const box = row.getBoundingClientRect();
+      if (!shouldScroll({ dwellMs: DWELL_MS, lifting: false, row: box, list: scrollBox(row) })) {
+        return;
+      }
+      const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+      row.scrollIntoView?.({ block: "nearest", behavior: reduced ? "auto" : "smooth" });
+    }, DWELL_MS);
+    return () => clearTimeout(timer);
+  }, [hovered]);
 
   async function remove() {
     if (!onRemove) return;
@@ -180,7 +200,8 @@ export function SessionRow({
 
   return (
     <li
-      className={selected ? "session selected" : "session"}
+      ref={rowRef}
+      className={`session${selected ? " selected" : ""}${hovered ? " hover-linked" : ""}`}
       data-session-id={session.sessionId}
       data-state={session.state}
       style={{ "--project-color": color } as CSSProperties}
