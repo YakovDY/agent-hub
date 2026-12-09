@@ -111,7 +111,15 @@ function main(): void {
     } catch {
       // Missing file counts as drift.
     }
-    if (committed.trim() !== next.trim()) {
+    // Compare parsed values: biome may reformat the committed file.
+    const same = (() => {
+      try {
+        return JSON.stringify(JSON.parse(committed)) === JSON.stringify(JSON.parse(next));
+      } catch {
+        return false;
+      }
+    })();
+    if (!same) {
       console.error("meadow:golden: drift against golden.json (run npm run meadow:golden)");
       process.exit(1);
     }
