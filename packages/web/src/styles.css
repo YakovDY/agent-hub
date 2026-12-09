@@ -1026,6 +1026,68 @@ select {
   resize: vertical;
 }
 
+/* FB-24: the command autocomplete opens upward from the composer's textarea. */
+.command-wrap {
+  position: relative;
+}
+
+.command-menu {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  margin: 0 0 4px;
+  padding: 4px 0;
+  list-style: none;
+  max-height: min(40vh, 18em);
+  overflow-y: auto;
+  border: 1px solid var(--muted);
+  border-radius: 6px;
+  background: var(--bg);
+}
+
+.command-option {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 10px;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.command-option.active {
+  background: color-mix(in srgb, var(--fg) 12%, var(--bg));
+}
+
+.command-name {
+  flex: none;
+  font-family: ui-monospace, monospace;
+}
+
+.command-hint {
+  flex: none;
+  color: var(--muted);
+  font-size: 0.85em;
+}
+
+.command-desc {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-size: 0.9em;
+}
+
+.command-status {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  margin: 0 0 4px;
+}
+
 .composer-actions {
   display: flex;
   flex-wrap: wrap;

@@ -588,6 +588,8 @@ export const messages = {
   "composer.interrupt": "Перервати",
   "composer.stop": "Зупинити",
   "composer.notWorking": "Сесія не виконує завдання.",
+  "composer.commands": "Команди та скіли",
+  "composer.commandsLoading": "Завантажую команди…",
   "conversation.pinnedLabel": "Чекають на вашу відповідь",
   "conversation.empty": "У цій розмові ще нічого немає.",
   "conversation.panelLabel": "Розмова",

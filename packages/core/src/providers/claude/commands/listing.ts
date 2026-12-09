@@ -59,6 +59,16 @@ export class ListingSessions {
   }
 }
 
+/** A poll signal without the rows of listing runs (a run's own process may show in a poll). */
+export function withoutListingRows<T extends { kind: string }>(
+  signal: T,
+  listing: ListingSessions,
+): T {
+  const poll = signal as unknown as { kind: string; rows?: Array<{ sessionId?: string | null }> };
+  if (poll.kind !== "poll" || poll.rows === undefined) return signal;
+  return { ...signal, rows: poll.rows.filter((row) => !listing.has(row.sessionId)) };
+}
+
 /** Reads the command list of a fresh `claude` at `cwd`; `sessionId` is the registered id. */
 export type ListCommands = (
   cwd: string,
@@ -93,9 +103,9 @@ export function createSdkListing(options: SdkListingOptions): ListCommands {
     });
     // No prompt: the input never yields, so no turn (and no model call) ever starts.
     const input: AsyncIterable<never> = {
-      async *[Symbol.asyncIterator]() {
-        await gate;
-      },
+      [Symbol.asyncIterator]: () => ({
+        next: () => gate.then(() => ({ done: true as const, value: undefined })),
+      }),
     };
     const q = sdk.query({
       prompt: input,

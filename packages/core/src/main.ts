@@ -47,7 +47,11 @@ import { CORE_PROCESS_TITLE, checkLock, type LockInfo, removeLock, writeLock } f
 import { createLogger, type Logger } from "./log.ts";
 import { AgentsPoller, runAgentsJson } from "./providers/claude/agents-poller/poller.ts";
 import { AttentionDomain } from "./providers/claude/attention/domain.ts";
-import { createSdkListing, ListingSessions } from "./providers/claude/commands/listing.ts";
+import {
+  createSdkListing,
+  ListingSessions,
+  withoutListingRows,
+} from "./providers/claude/commands/listing.ts";
 import { SessionCommandsService } from "./providers/claude/commands/service.ts";
 import { ApprovalResponder } from "./providers/claude/control/approval-responder.ts";
 import { Launcher } from "./providers/claude/control/launcher.ts";
@@ -751,13 +755,7 @@ async function boot(): Promise<Running> {
     debounceMs: config.pollDebounceMs,
     minGapMs: config.pollMinGapMs,
     // FB-24: a listing run's own session never becomes a roster row.
-    onSignal: (signal) =>
-      applyAndCommit(
-        sink,
-        signal.kind === "poll"
-          ? { ...signal, rows: signal.rows.filter((row) => !listingSessions.has(row.sessionId)) }
-          : signal,
-      ),
+    onSignal: (signal) => applyAndCommit(sink, withoutListingRows(signal, listingSessions)),
     onRun: (cpuMs) => metrics.pollRun(cpuMs),
     log,
   });
