@@ -11,20 +11,21 @@ Where work stopped and how the next session resumes. Delete this file once its i
 
 ## Built on 2026-12-09
 
-Accepted or looked at by the user: UI compaction FB-20/22/23/25 (accepted), FB-26 (accepted), FB-24 and FB-28 (worked; fixes built: FB-29 toggle, "Десктоп:" toggle in the title row, readable autocomplete list), E05 S1a (looked at). Awaiting a look: E05 story 3 (hold the left button to lift a slime; shake side to side or throw down to ask for status, 3 s to cancel, 60 s cooldown), FB-27, FB-29 and the FB-24/FB-28 fixes, E05 S1b, E05 story 2 (selection, subagents, unseen dot), FB-30 part 1 (smooth movement, half-size Z, which states move, end on removal), FB-21.
+Accepted by the user 2026-12-09: E05 stories 2 and 3, FB-24/FB-28/FB-29 fixes, FB-30 part 1. Earlier: UI compaction FB-20/22/23/25 (accepted), FB-26 (accepted), FB-24 and FB-28 (worked; fixes built: FB-29 toggle, "Десктоп:" toggle in the title row, readable autocomplete list), E05 S1a (looked at). Awaiting a look: E05 story 3 (hold the left button to lift a slime; shake side to side or throw down to ask for status, 3 s to cancel, 60 s cooldown), FB-27, FB-29 and the FB-24/FB-28 fixes, E05 S1b, E05 story 2 (selection, subagents, unseen dot), FB-30 part 1 (smooth movement, half-size Z, which states move, end on removal), FB-21.
 
 Also built: Claude Code 2.1.339 support; FB-24 skill autocomplete (listing run allowed by the user); FB-28 layout switch; animation rounds 3 (appear from a puddle / from a cloud) and 4 (walk takes, half-size Z, search on the move), shared in the hub for picks; E05 story 3 refined and planned (plan checkpoint).
 
 ## Waiting on the user
 
-1. **Picks:** one take of each appear variant (round 3: puddle 1–3, cloud 1–3) and one walk take (round 4: hop, creep, bounce).
+1. (Picked 2026-12-09: appear puddle 1 and cloud 3; walk hop and creep; search on the move accepted — `docs/decisions.md`.)
 2. (Answered 2026-12-09: E05 story 3 plan approved, mouse-only gestures, no S key; `docs/decisions.md`.)
 3. A look at the items above; turn alerts on again on the phone.
 4. Story 4 plan questions (recommendations in brackets): settings as a "Галявина" section on the Settings page [section, not a tab]; values apply live while typing, clamped on leaving the field [yes]; slime shape chosen in the project's edit panel and in the register form [both]; no on/off switches since all meadow settings are numbers [keep].
 
 ## Next work, in order
 
-1. **FB-30 part 2:** the picked walk cycle for moving slimes (idle wander, search hops), after the user's pick.
+0. **Do not start work until the user says so** (2026-12-09 evening: "поки роботу не починай").
+1. **FB-30 part 2:** the walk cycle (hop and creep, one per walk at random) for moving slimes (idle wander, search hops).
 2. **E05 story 4** "Meadow settings and project shapes": planned 2026-12-09 (no checkpoint; one Sonnet build + one Opus review; user questions below take the recommendations unless answered). Then **story 5** "Chosen animations and the E05 gate" (refine and plan each; story 5 wires the appear/lift picks, the tool-error flash, the 2–4 min idle alternation; its gate is a HITL checkpoint).
 
 ## Known open technical items

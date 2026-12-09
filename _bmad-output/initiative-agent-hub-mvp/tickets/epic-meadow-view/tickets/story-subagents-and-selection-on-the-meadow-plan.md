@@ -3,7 +3,7 @@ title: 'Subagents and selection on the meadow'
 type: feature
 ticket: '2'
 created: '2026-12-09'
-status: ready-for-dev
+status: done
 baseline_revision: 'e093a73cd0272219cc3289ea74d69294b34bf000'
 route: full
 route_source: auto
