@@ -70,7 +70,7 @@ describe("store and migration runner", () => {
   it("creates a fresh store at the latest user_version with every table STRICT, in WAL", async () => {
     const db = await openStore({ path: dbPath, backupDir });
     try {
-      expect(readUserVersion(db)).toBe(17);
+      expect(readUserVersion(db)).toBe(18);
       expect(tablesOf(db)).toEqual(E01_TABLES.map((name) => ({ name, strict: 1 })));
       expect(db.prepare("PRAGMA journal_mode").get()).toEqual({ journal_mode: "wal" });
       expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
@@ -101,6 +101,28 @@ describe("store and migration runner", () => {
           )
           .run(),
       ).toThrow();
+    } finally {
+      db.close();
+    }
+  });
+
+  it("0018 gives every existing project the dome (AD-93)", async () => {
+    const upTo17 = join(dir, "migrations-17");
+    mkdirSync(upTo17);
+    for (const m of listMigrations()) {
+      if (m.version <= 17) writeFileSync(join(upTo17, m.name), m.sql);
+    }
+    const old = await openStore({ path: dbPath, backupDir, migrationsDir: upTo17 });
+    old
+      .prepare(
+        "INSERT INTO projects (id, root_path, name, color, palette_index, created_at, updated_at) VALUES ('prj_a', '/a', 'a', '#E5484D', 0, 1, 1)",
+      )
+      .run();
+    old.close();
+    const db = await openStore({ path: dbPath, backupDir });
+    try {
+      expect(readUserVersion(db)).toBe(18);
+      expect(db.prepare("SELECT shape FROM projects").all()).toEqual([{ shape: "dome" }]);
     } finally {
       db.close();
     }
@@ -164,7 +186,7 @@ describe("store and migration runner", () => {
 
     const error = await openStore({ path: dbPath, backupDir }).catch((e) => e);
     expect(error).toBeInstanceOf(StoreTooNewError);
-    expect(error).toMatchObject({ code: "store_too_new", userVersion: 99, highestMigration: 17 });
+    expect(error).toMatchObject({ code: "store_too_new", userVersion: 99, highestMigration: 18 });
     expect(sha256(dbPath)).toBe(before);
     expect(existsSync(`${dbPath}-wal`)).toBe(false);
     expect(existsSync(join(backupDir, "hub-pre-0001.db"))).toBe(false);
@@ -172,7 +194,7 @@ describe("store and migration runner", () => {
 
   it("lists migrations in order and refuses gaps", () => {
     expect(listMigrations().map((m) => m.version)).toEqual([
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18,
     ]);
     const gap = migrationsDir({ "0003-gap.sql": "SELECT 1;" });
     expect(() => listMigrations(gap)).toThrow(/numbering/);

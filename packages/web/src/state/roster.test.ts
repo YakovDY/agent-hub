@@ -21,6 +21,7 @@ function project(n: number, extra: Partial<Project> = {}): Project {
     rootPath: `/x/p${n}`,
     color: "#E5484D",
     active: true,
+    shape: "dome",
     createdAt: T,
     updatedAt: T,
     ...extra,
