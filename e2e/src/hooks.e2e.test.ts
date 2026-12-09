@@ -248,7 +248,8 @@ describe.skipIf(!ENABLED)("hooks fast path (harness, real claude)", { timeout: 4
       }
     }
     // A hook problem shows as a `system/notification` (launch-probe spike, `http` hooks).
-    const quiet = new Set(["init", "hook_started", "hook_response"]);
+    // 2.1.339+: `commands_changed` is a stream-only command list; its commands include /hooks.
+    const quiet = new Set(["init", "hook_started", "hook_response", "commands_changed"]);
     const notices = messages.filter(
       (m) =>
         m.type === "system" &&
