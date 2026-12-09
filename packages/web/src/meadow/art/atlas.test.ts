@@ -3,23 +3,26 @@ import { describe, expect, it } from "vitest";
 import { type AnimId, type AtlasKind, bakeAtlas, bakeFrame } from "./bake.ts";
 import { DOT, drawDot } from "./dot.ts";
 import { ANIM_ORDER, STAND_IN } from "./frames.ts";
+import { GESTURE_ORDER, GESTURE_STAND_IN } from "./gesture-frames.ts";
 import { CELL } from "./kit.ts";
 import { PixelBuffer } from "./pixels.ts";
 import { sprite } from "./sprite.ts";
 import { SUB_ORDER, SUB_STAND_IN } from "./sub-frames.ts";
 
 const KINDS: Array<[AtlasKind, boolean, readonly AnimId[]]> = [
-  ["main", false, [...ANIM_ORDER, "dot"]],
-  ["main", true, ANIM_ORDER],
-  ["sub", false, SUB_ORDER],
-  ["sub", true, SUB_ORDER],
+  ["main", false, [...ANIM_ORDER, ...GESTURE_ORDER, "dot"]],
+  ["main", true, [...ANIM_ORDER, ...GESTURE_ORDER.filter((id) => id !== "shadow")]],
+  ["sub", false, [...SUB_ORDER, ...GESTURE_ORDER]],
+  ["sub", true, [...SUB_ORDER, ...GESTURE_ORDER.filter((id) => id !== "shadow")]],
 ];
 const count = (kind: AtlasKind, id: AnimId): number =>
   id === "dot"
     ? 1
-    : kind === "sub"
-      ? SUB_STAND_IN[id as keyof typeof SUB_STAND_IN].count
-      : STAND_IN[id as keyof typeof STAND_IN].count;
+    : id in GESTURE_STAND_IN
+      ? GESTURE_STAND_IN[id as keyof typeof GESTURE_STAND_IN].count
+      : kind === "sub"
+        ? SUB_STAND_IN[id as keyof typeof SUB_STAND_IN].count
+        : STAND_IN[id as keyof typeof STAND_IN].count;
 const px = (b: PixelBuffer, x: number, y: number): number[] => [
   ...b.data.slice((y * b.width + x) * 4, (y * b.width + x) * 4 + 4),
 ];
@@ -71,15 +74,18 @@ describe("atlas art (AD-85)", () => {
     expect(alphas.has(230)).toBe(false);
   });
 
-  it("the sub atlas is 6 rows of 8 cells; the selected main atlas has no dot row", () => {
+  it("the sub atlas is 12 rows of 8 cells; the selected main atlas has no dot or shadow row", () => {
     const sub = bakeAtlas({ shape: 0, color: "#0090FF", translucency: 10, size: "sub" });
-    expect([sub.width, sub.height]).toEqual([432, 336]);
-    expect(Object.keys(sub.anims)).toEqual([...SUB_ORDER]);
+    expect([sub.width, sub.height]).toEqual([432, 672]);
+    expect(Object.keys(sub.anims)).toEqual([...SUB_ORDER, ...GESTURE_ORDER]);
     const sel = bakeAtlas({ shape: 0, color: "#0090FF", translucency: 10, sel: true });
     expect(sel.anims.dot).toBeUndefined();
+    expect(sel.anims.shadow).toBeUndefined();
+    expect(sel.anims.slam?.count).toBe(8);
     const main = bakeAtlas({ shape: 0, color: "#0090FF", translucency: 10 });
     expect(main.anims.dot?.count).toBe(1);
-    expect(main.height).toBe((ANIM_ORDER.length + 1) * CELL.h);
+    expect(main.height).toBe((ANIM_ORDER.length + GESTURE_ORDER.length + 1) * CELL.h);
+    expect(main.height).toBe(896);
   });
 
   it("the body box is the rest sprite plus 1 px, well inside the cell", () => {

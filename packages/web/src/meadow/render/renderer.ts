@@ -11,7 +11,7 @@ export interface CanvasSize {
 }
 
 export interface SlimeDraw {
-  /** `s:<sessionId>`, `a:<sessionId>:<agentId>` or `d:<sessionId>` (the unseen dot). */
+  /** `s:<sessionId>`, `a:<sessionId>:<agentId>` or `d:<sessionId>` (the unseen dot) or `h:<slimeId>` (a lifted slime's shadow). */
   id: string;
   atlas: AtlasKey;
   anim: AnimId;
@@ -24,12 +24,10 @@ export interface SlimeDraw {
   size: number;
   /** Whether a click can land on it (false for the dot). */
   hit: boolean;
-  /** Height above the ground, art px; always 0 until story 3. */
+  /** Height above the ground, art px: a lifted slime's height over its shadow (story 3). */
   lift: number;
   /** Informational: the glow is baked into the `sel` atlas frames (AD-83), never a filter. */
   glow: boolean;
-  /** Always null in S1a (the shadow rule is story 3). */
-  shadow: { x: number; y: number } | null;
   alpha: number;
 }
 

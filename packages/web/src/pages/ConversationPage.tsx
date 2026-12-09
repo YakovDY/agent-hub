@@ -22,6 +22,7 @@ import { continueSession, interruptSession, sendMessage, stopSession } from "../
 import { getWatchdogLog } from "../api/watchdog.ts";
 import { events, useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
+import { steerFailureText, steerReasonText } from "../command-text.ts";
 import { kindLabel } from "../components/AttentionCard.tsx";
 import { AttentionRequest } from "../components/AttentionRequest.tsx";
 import { type CommandsSource, CommandTextarea } from "../components/CommandTextarea.tsx";
@@ -44,6 +45,8 @@ import { useMarkSeen } from "../state/seen.ts";
 import { ArtifactsPanel } from "./ArtifactPage.tsx";
 import { useCloseOnRemoval } from "./closeOnRemoval.ts";
 import { continueFailureText } from "./continueFailure.ts";
+
+export { steerFailureText, steerReasonText };
 
 /** What a failed conversation read means to the user; the core's code is always shown. */
 export function conversationFailureText(error: unknown): string {
@@ -361,43 +364,6 @@ export function ConversationItems({
       </ol>
     </>
   );
-}
-
-const STEER_REASON_TEXT: Record<string, PlainKey> = {
-  not_live: "errors.steerReason.not_live",
-  terminal_session: "errors.steerReason.terminal_session",
-  background_session: "errors.steerReason.background_session",
-  plugin_route_missing: "errors.steerReason.plugin_route_missing",
-  plugin_route_failing: "errors.steerReason.plugin_route_failing",
-  host_unreachable: "errors.steerReason.host_unreachable",
-};
-
-/** Why the controls are disabled, with the core's reason code. */
-export function steerReasonText(reason: string | null): string | null {
-  if (reason === null) return null;
-  const key = Object.hasOwn(STEER_REASON_TEXT, reason) ? STEER_REASON_TEXT[reason] : undefined;
-  return t("errors.withCode", { text: t(key ?? "errors.steer.cannot"), code: reason });
-}
-
-const STEER_CODE_TEXT: Record<string, PlainKey> = {
-  session_not_live: "errors.steer.session_not_live",
-  session_not_working: "errors.steer.session_not_working",
-  channel_busy: "errors.steer.channel_busy",
-  channel_failed: "errors.steer.channel_failed",
-  unsupported: "errors.steer.cannot",
-  not_hub_held: "errors.steer.not_hub_held",
-};
-
-/** What a failed steer command means to the user; the core's code is always shown. */
-export function steerFailureText(error: unknown): string {
-  if (error instanceof ApiError) {
-    const key = Object.hasOwn(STEER_CODE_TEXT, error.code)
-      ? STEER_CODE_TEXT[error.code]
-      : undefined;
-    return t("errors.withCode", { text: t(key ?? "errors.coreRefused"), code: error.code });
-  }
-  if (error instanceof NetworkError) return t("errors.networkDown");
-  return t("errors.generic");
 }
 
 /** `steer` of a session the conversation page shows but the roster does not (from history). */
