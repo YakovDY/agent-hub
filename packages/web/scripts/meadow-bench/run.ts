@@ -3,7 +3,7 @@
  * grouping, serves it with the exact core `CONTENT_SECURITY_POLICY`, drives the installed Google
  * Chrome headless over the DevTools protocol (Node's built-in WebSocket, no new dependency) and
  * gates: no policy violation, init succeeds, uncapped ≥120 fps, frame p95 ≤8 ms, JS p95 ≤4 ms,
- * atlas bake ≤30 ms at 500 main slimes. Also prints 500 × 6 CPU throttle and 1000 × 1 for
+ * atlas bake ≤30 ms at 500 main slimes plus 500 subagents, one selected session and unseen dots. Also prints 500 × 6 CPU throttle and 1000 × 1 for
  * information. Skips with a notice when Chrome is missing.
  */
 import { type ChildProcess, spawn } from "node:child_process";
@@ -31,9 +31,9 @@ interface Run {
 }
 
 const RUNS: Run[] = [
-  { label: "gate: 500 slimes", n: 500, throttle: 1, gate: true },
-  { label: "info: 500 slimes, 6x CPU throttle", n: 500, throttle: 6, gate: false },
-  { label: "info: 1000 slimes", n: 1000, throttle: 1, gate: false },
+  { label: "gate: 500 slimes + 500 subagents", n: 500, throttle: 1, gate: true },
+  { label: "info: 500 + 500, 6x CPU throttle", n: 500, throttle: 6, gate: false },
+  { label: "info: 1000 + 1000", n: 1000, throttle: 1, gate: false },
 ];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
