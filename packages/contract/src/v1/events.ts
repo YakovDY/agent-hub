@@ -38,6 +38,8 @@ export const EventTypes = {
   subagentUpdated: "subagent.updated",
   // E04 story 4: data `{entry: WatchdogLogEntry}` (WatchdogLoggedEventData), AD-67.
   watchdogLogged: "watchdog.logged",
+  // FB-24: data `{sessionId, fetchedAt}` (SessionCommandsChangedEventData); the list is never pushed.
+  sessionCommandsChanged: "session.commands.changed",
 } as const;
 export type EventType = (typeof EventTypes)[keyof typeof EventTypes];
 

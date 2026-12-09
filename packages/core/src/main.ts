@@ -47,6 +47,8 @@ import { CORE_PROCESS_TITLE, checkLock, type LockInfo, removeLock, writeLock } f
 import { createLogger, type Logger } from "./log.ts";
 import { AgentsPoller, runAgentsJson } from "./providers/claude/agents-poller/poller.ts";
 import { AttentionDomain } from "./providers/claude/attention/domain.ts";
+import { createSdkListing, ListingSessions } from "./providers/claude/commands/listing.ts";
+import { SessionCommandsService } from "./providers/claude/commands/service.ts";
 import { ApprovalResponder } from "./providers/claude/control/approval-responder.ts";
 import { Launcher } from "./providers/claude/control/launcher.ts";
 import { MessageSender } from "./providers/claude/control/message-sender.ts";
@@ -438,6 +440,8 @@ async function boot(): Promise<Running> {
   // The held `PermissionRequest` connections (E03 AD-52); every boot failure path and the
   // shutdown release them before the ingress closes, so no shim is left waiting.
   const held = new HeldHooks();
+  // FB-24: ids of the short command-listing runs; their hooks and poll rows are dropped.
+  const listingSessions = new ListingSessions();
   const closeIngress = async (ingress: FastifyInstance): Promise<void> => {
     held.releaseAll();
     await ingress.close();
@@ -467,6 +471,7 @@ async function boot(): Promise<Running> {
       port: config.hookPort,
       token: hookToken,
       onHook: applyHook,
+      ignoreSession: (sessionId) => listingSessions.has(sessionId),
       // E03: a `PermissionRequest` is applied here, then held when the attention domain says so.
       onPermissionRequest: (signal, content, hold) => {
         const admitted = applyHook(signal);
@@ -633,6 +638,7 @@ async function boot(): Promise<Running> {
       log.error("host_row_failed", { sessionId, code: errorCode(error) });
     }
   };
+  let commandsRef: SessionCommandsService | null = null;
   const links = new HostLinks({
     token: hostToken,
     coreEpoch: epoch,
@@ -641,9 +647,26 @@ async function boot(): Promise<Running> {
     onSignal: hostSignal,
     onPermission: (sessionId, frame) => attention.hostPermission(sessionId, frame),
     onActivity: (sessionId) => conversationHub?.notify(sessionId),
-    onEnded: endHostRow,
+    onCommands: (sessionId, frame) => commandsRef?.hostReported(sessionId, frame),
+    onEnded: (sessionId, reason, at) => {
+      commandsRef?.forget(sessionId);
+      endHostRow(sessionId, reason, at);
+    },
   });
   hostLinks = links;
+  const sessionCommands = new SessionCommandsService({
+    cwdOf: (sessionId) => claude.entry(sessionId)?.record.cwd ?? null,
+    hostAlive: (sessionId) => links.get(sessionId) !== undefined,
+    list: createSdkListing({ claudeBin: config.claudeBin }),
+    listing: listingSessions,
+    log,
+    onChanged: (sessionId, fetchedAt) =>
+      bus.publish(EventTypes.sessionCommandsChanged, {
+        sessionId,
+        fetchedAt: toTime(fetchedAt),
+      }),
+  });
+  commandsRef = sessionCommands;
   const launcher = new Launcher({
     db,
     roster: claude,
@@ -727,7 +750,14 @@ async function boot(): Promise<Running> {
     idleMs: config.pollIdleMs,
     debounceMs: config.pollDebounceMs,
     minGapMs: config.pollMinGapMs,
-    onSignal: (signal) => applyAndCommit(sink, signal),
+    // FB-24: a listing run's own session never becomes a roster row.
+    onSignal: (signal) =>
+      applyAndCommit(
+        sink,
+        signal.kind === "poll"
+          ? { ...signal, rows: signal.rows.filter((row) => !listingSessions.has(row.sessionId)) }
+          : signal,
+      ),
     onRun: (cpuMs) => metrics.pollRun(cpuMs),
     log,
   });
@@ -918,6 +948,7 @@ async function boot(): Promise<Running> {
       },
       attention,
       watchdog,
+      commands: sessionCommands,
       artifacts,
       push: {
         enabled: pushEnabled,
