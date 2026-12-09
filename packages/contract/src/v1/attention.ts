@@ -68,6 +68,13 @@ export const AttentionSuggestion = z.object({
   suggestionId: z.string(),
   /** Short text the core built from the suggestion (e.g. "Allow all edits for this session"). */
   label: z.string(),
+  /**
+   * What kind of change it is, so a client can word it in its own language. Additive to v1:
+   * details stored by an older core run lack it and read as `other`.
+   */
+  scope: z.enum(["edits", "rules", "dirs", "mode", "other"]).default("other"),
+  /** The rule, directories, mode or type it names; `null` for all edits or when unknown. */
+  subject: z.string().nullable().default(null),
 });
 export type AttentionSuggestion = z.infer<typeof AttentionSuggestion>;
 

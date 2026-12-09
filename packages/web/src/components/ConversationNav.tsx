@@ -3,7 +3,15 @@ import {
   type ConversationOutline,
   type ConversationOutlineEntry,
 } from "@agent-hub/contract";
-import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { formatShortDateTime } from "../i18n/format.ts";
 import { t } from "../i18n/uk.ts";
 import { anchorPositions, neighbourAnchor, searchable } from "./conversation-scroll.ts";
@@ -69,12 +77,34 @@ export function OutlineList({
   );
 }
 
+/** The key event of the `/` shortcut, as far as it matters (a DOM `KeyboardEvent` fits). */
+export interface ShortcutEvent {
+  key: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+  target: unknown;
+}
+
+function typesText(target: unknown): boolean {
+  if (typeof target !== "object" || target === null) return false;
+  const node = target as { tagName?: unknown; isContentEditable?: unknown };
+  if (node.isContentEditable === true) return true;
+  return node.tagName === "INPUT" || node.tagName === "TEXTAREA" || node.tagName === "SELECT";
+}
+
+/** `/` opens the tools panel unless a modifier is held or focus is in a text field. */
+export function isToolsShortcut(event: ShortcutEvent): boolean {
+  if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return false;
+  return !typesText(event.target);
+}
+
 /**
- * Anchors and search of one conversation (FB-17): previous / next user message, a "My messages"
- * list (read when opened) and a text search, all over the whole transcript through the outline
- * route, so they reach pages not loaded yet. Picking an entry calls `onJump`. `compact` (the
- * phone) keeps one row, `leading` + Prev + Next + Find, and opens search, the list and `extra`
- * from the Find button.
+ * Anchors and search of one conversation (FB-17, FB-22): row 2 of the conversation header holds
+ * `leading` (the short status), Previous / Next user message and the "Tools" toggle. The panel
+ * it opens holds the text search, the "My messages" list and `extra`, all over the whole
+ * transcript through the outline route, so they reach pages not loaded yet. Picking an entry
+ * calls `onJump` and closes the panel.
  */
 export function ConversationNav({
   loadOutline,
@@ -83,7 +113,6 @@ export function ConversationNav({
   headItemId,
   headAt = null,
   disabled = false,
-  compact = false,
   leading,
   extra,
   describeError = () => t("nav.outlineError"),
@@ -98,15 +127,18 @@ export function ConversationNav({
   headAt?: string | null;
   /** Nothing to navigate yet (the first page has not loaded). */
   disabled?: boolean;
-  compact?: boolean;
-  /** Compact only: shown at the start of the row (the status). */
+  /** Shown at the start of the row (the short status). */
   leading?: ReactNode;
-  /** Compact only: shown inside the opened block. */
+  /** Shown inside the opened panel, under the lists. */
   extra?: ReactNode;
   describeError?: (error: unknown) => string;
 }) {
   const [panel, setPanel] = useState<Panel>(null);
   const [opened, setOpened] = useState(false);
+  const panelId = `conv-tools-${useId()}`;
+  const root = useRef<HTMLDivElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
   const [view, setView] = useState<OutlineView | null>(null);
   const [text, setText] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
@@ -179,9 +211,40 @@ export function ConversationNav({
     cancelSearch();
     setNotice(null);
     setPanel(null);
-    if (compact) setOpened(false);
+    setOpened(false);
     await jump(itemId);
   }
+
+  /** Opens the tools panel and puts the cursor in the search field. */
+  function openTools() {
+    setOpened(true);
+    // After the panel is shown (it is hidden while closed).
+    requestAnimationFrame(() => searchInput.current?.focus());
+  }
+
+  function closeTools() {
+    cancelSearch();
+    setOpened(false);
+    toggle.current?.focus();
+  }
+
+  const latestOpen = useRef(openTools);
+  latestOpen.current = openTools;
+
+  // `/` in the conversation panel, outside a text field, opens the tools (not the browser's ⌘F).
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (!isToolsShortcut(event)) return;
+      const scope = root.current?.closest(".conversation-panel");
+      if (!scope || !(event.target instanceof Node)) return;
+      // Focus on <body> (after a click on text or a hidden result button) counts as in the panel.
+      if (event.target !== document.body && !scope.contains(event.target)) return;
+      event.preventDefault();
+      latestOpen.current();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
 
   async function togglePanel() {
     cancelSearch();
@@ -240,6 +303,7 @@ export function ConversationNav({
         aria-label={t("nav.searchLabel")}
         maxLength={200}
         disabled={disabled}
+        ref={searchInput}
         onChange={(event) => setText(event.target.value)}
       />
     </form>
@@ -279,53 +343,65 @@ export function ConversationNav({
   );
 
   return (
-    <div className={compact ? "conversation-nav conversation-nav-compact" : "conversation-nav"}>
+    <div className="conversation-nav conversation-nav-compact" ref={root}>
       <div className="conversation-nav-bar">
-        {compact && leading}
+        {leading}
         <button
           type="button"
+          className="nav-step"
           disabled={disabled}
           onClick={() => void step("previous")}
           aria-label={t("nav.prevLabel")}
+          title={t("nav.prevLabel")}
         >
           {t("nav.prev")}
         </button>
         <button
           type="button"
+          className="nav-step"
           disabled={disabled}
           onClick={() => void step("next")}
           aria-label={t("nav.nextLabel")}
+          title={t("nav.nextLabel")}
         >
           {t("nav.next")}
         </button>
-        {compact ? (
-          <button
-            type="button"
-            aria-expanded={opened}
-            onClick={() => {
+        <button
+          type="button"
+          ref={toggle}
+          className="nav-tools"
+          aria-expanded={opened}
+          aria-controls={panelId}
+          title={t("nav.toolsTitle")}
+          onClick={() => {
+            if (opened) closeTools();
+            else {
               cancelSearch();
-              setOpened((now) => !now);
-            }}
-          >
-            {t("nav.find")}
-          </button>
-        ) : (
-          <>
-            {mine}
-            {search}
-          </>
-        )}
+              openTools();
+            }
+          }}
+        >
+          {t("nav.tools")}
+          <span className="nav-tools-box" aria-hidden="true" />
+        </button>
       </div>
       {notice && <p className="muted small">{notice}</p>}
-      {compact && opened && (
-        <div className="conversation-nav-open">
-          {search}
-          {mine}
-          {results}
-          {extra}
-        </div>
-      )}
-      {!compact && results}
+      <section
+        id={panelId}
+        aria-label={t("nav.toolsRegion")}
+        className="conversation-nav-open"
+        hidden={!opened}
+        onKeyDown={(event: KeyboardEvent) => {
+          if (event.key !== "Escape") return;
+          event.preventDefault();
+          closeTools();
+        }}
+      >
+        {search}
+        {mine}
+        {results}
+        {extra}
+      </section>
     </div>
   );
 }

@@ -108,7 +108,6 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
         state={state}
         sessionId={sessionId}
         agentId={null}
-        compact
         navExtra={<DesktopLink sessionId={sessionId} />}
       />
       <div className="panel-foot">
@@ -116,7 +115,7 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
         <PinnedRequests
           sessionId={sessionId}
           attention={attention}
-          renderRequest={(id) => <LiveRequest attentionId={id} live={live} />}
+          renderRequest={(id) => <LiveRequest attentionId={id} live={live} variant="pinned" />}
         />
         {controls.composer !== null && (
           <SteerControls

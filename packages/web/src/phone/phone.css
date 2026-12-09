@@ -28,6 +28,9 @@
 .phone select,
 .phone .phone-tabs a,
 .phone .phone-row-link,
+.phone .dropbutton-primary,
+.phone .dropbutton-item,
+.phone .conversation-back,
 .phone .phone-link {
   min-height: 44px;
   min-width: 44px;
@@ -40,21 +43,17 @@
   font-size: 16px;
 }
 
-.phone-banner {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  box-sizing: border-box;
-  height: 44px;
-  margin: 0;
-  padding: 0 16px;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  /* Opaque: the tint is mixed into the page background so scrolling text never shows through. */
-  background: color-mix(in srgb, var(--muted) 12%, var(--bg));
+/* FB-25: the notice stack sits under the status bar, full width minus the gutters. */
+.phone .toast-stack {
+  top: calc(env(safe-area-inset-top) + 8px);
+  right: 16px;
+  left: 16px;
+  width: auto;
+}
+
+.phone .toast-close {
+  min-width: 44px;
+  min-height: 44px;
 }
 
 .phone-list {
@@ -103,11 +102,6 @@
 
 .phone-fill .phone-conversation-head {
   position: static;
-}
-
-/* Stack below the sticky banner (fixed 44 px) so the two never overlap. */
-.phone-banner ~ .phone-main .phone-conversation-head {
-  top: 44px;
 }
 
 .phone-conversation-head h2 {
@@ -192,9 +186,25 @@
 }
 
 .phone .conversation-nav-open {
-  display: grid;
   gap: 6px;
-  margin-top: 6px;
+}
+
+.phone .nav-step,
+.phone .nav-tools {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+/* FB-23: under 360 px the request buttons wrap onto two rows, each with a 44 px target. */
+.phone .attention-card .attention-actions > button,
+.phone .attention-card .attention-deny > button {
+  min-height: 44px;
+}
+
+.phone .pinned-collapsed > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
 }
 
 /* FB-18: closed section of inactive projects below a list. */

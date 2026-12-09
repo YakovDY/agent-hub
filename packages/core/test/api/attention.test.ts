@@ -217,7 +217,14 @@ describe("attention requests of hub-launched agents", { timeout: 30_000 }, () =>
       inputText: "touch fake-perm.txt",
       cut: false,
       questions: [],
-      suggestions: [{ suggestionId: "sug_0", label: "Allow all edits for this session" }],
+      suggestions: [
+        {
+          suggestionId: "sug_0",
+          label: "Allow all edits for this session",
+          scope: "edits",
+          subject: null,
+        },
+      ],
     });
 
     const list = await ctx.client.http({
@@ -412,7 +419,12 @@ describe("attention requests of hub-launched agents", { timeout: 30_000 }, () =>
     const offered = await openedFor(ctx, all);
     const allDetail = Attention.parse((await detail(ctx, offered.id)).body).detail;
     expect(allDetail?.suggestions).toEqual([
-      { suggestionId: "sug_0", label: "Allow all edits for this session" },
+      {
+        suggestionId: "sug_0",
+        label: "Allow all edits for this session",
+        scope: "edits",
+        subject: null,
+      },
     ]);
     const none = await launch(ctx, "[[perm-nosession]]");
     const notOffered = await openedFor(ctx, none);
