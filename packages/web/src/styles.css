@@ -655,6 +655,58 @@ button:disabled {
   cursor: grabbing;
 }
 
+.meadow-bubbles {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.meadow-bubble {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 260px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 0.85rem;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.2);
+  pointer-events: auto;
+  transform: translate(-50%, -100%);
+}
+
+.meadow-bubble-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.meadow-bubble-bar {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--focus-ring);
+  transform-origin: left;
+  animation: meadow-bubble-bar 3s linear forwards;
+}
+
+@keyframes meadow-bubble-bar {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .meadow-bubble-bar {
+    animation: none;
+  }
+}
+
 .meadow-note {
   position: absolute;
   inset: 0 auto auto 0;

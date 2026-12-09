@@ -42,6 +42,15 @@ export const messages = {
       : `Галявина: ${p.total} ${plural(p.total, { one: "агент", few: "агенти", many: "агентів" })}${p.subagents > 0 ? ` і ${p.subagents} ${plural(p.subagents, { one: "субагент", few: "субагенти", many: "субагентів" })}` : ""}. Працюють: ${p.working}, чекають: ${p.waiting}, простоюють: ${p.idle}, сплять: ${p.asleep}${p.stuck > 0 ? `, застрягли: ${p.stuck}` : ""}`,
   "meadow.unavailable": "Галявина недоступна: не вдалося запустити відображення",
   "meadow.loading": "Галявина завантажується",
+  "meadow.bubble.ask": "Запитати статус?",
+  "meadow.bubble.wake": (p: { title: string }) => `Розбудити «${p.title}»?`,
+  "meadow.bubble.cancel": "Скасувати",
+  "meadow.bubble.sending": "Надсилаю…",
+  "meadow.bubble.waking": "Буджу…",
+  "meadow.bubble.asked": "Запитано",
+  "meadow.bubble.changed": "Статус змінився, нічого не надіслано",
+  "meadow.bubble.cooldown": (p: { seconds: number }) => `Уже запитано, зачекайте ${p.seconds} с`,
+  "meadow.bubble.phpstorm": "Відкрийте сесію в PhpStorm",
 
   "alerts.heading": "Сповіщення",
   "alerts.toggle":
