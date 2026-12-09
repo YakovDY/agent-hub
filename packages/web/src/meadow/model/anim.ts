@@ -19,6 +19,10 @@ export type ShownAnim = SlimeAnim | GestureAnim;
 /** Animations that play once and hold their last frame. */
 const ONCE: ReadonlySet<ShownAnim> = new Set(["lift-in", "slam", "land", "appear", "oops"]);
 
+/** Whether an animation plays once and holds its last frame (every end, `sub-in` and the once-only ones). */
+export const holdsLast = (anim: ShownAnim): boolean =>
+  isEnd(anim as SlimeAnim) || anim === "sub-in" || ONCE.has(anim);
+
 /** The spec of the shown animation's variant (`variant` is 0-based; a missing one is the first). */
 const spec = (anim: ShownAnim, sub: boolean, variant: number): { count: number; fps: number } =>
   specOf(anim, sub, variant) as { count: number; fps: number };
@@ -37,9 +41,7 @@ export function frameAt(
 ): number {
   const def = spec(anim, sub, variant);
   const n = Math.floor((Math.max(0, now - since) / 1000) * def.fps * speed);
-  return isEnd(anim as SlimeAnim) || anim === "sub-in" || ONCE.has(anim)
-    ? Math.min(n, def.count - 1)
-    : n % def.count;
+  return holdsLast(anim) ? Math.min(n, def.count - 1) : n % def.count;
 }
 
 /** How long an animation plays once, ms: `end`, `sub-done`, `sub-err`, `sub-in`, `appear`, `oops`. */

@@ -9,6 +9,7 @@ import {
   type CanvasSize,
   type FieldDraw,
   type MeadowRenderer,
+  rowFrame,
   type SlimeDraw,
   spritePosition,
 } from "../renderer.ts";
@@ -107,7 +108,7 @@ export class PixiMeadowRenderer implements MeadowRenderer {
       row = base.atlas.anims[id];
     }
     if (row === undefined) return null;
-    const frame = draw.frame % row.count;
+    const frame = rowFrame(draw.anim, draw.frame, row.count);
     const cacheKey = `${id}|${frame}`;
     const cached = entry.frames.get(cacheKey);
     if (cached) return cached;

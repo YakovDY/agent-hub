@@ -455,6 +455,23 @@ describe("roster: FB-8 second writer state", () => {
     expect(h.roster.anyBusy()).toBe(false);
   });
 
+  it("a writer's main-agent tool failure sets toolErrorAt; a late one after Stop does not", () => {
+    h.hook("SessionStart", FOREIGN_PID);
+    h.hook("UserPromptSubmit", FOREIGN_PID, { prompt_id: "w1" });
+    h.hook("PreToolUse", FOREIGN_PID, { tool_name: "Bash", tool_use_id: "t1", prompt_id: "w1" });
+    expect(h.wire().toolErrorAt).toBeNull();
+    // A subagent's failure: no marker.
+    h.hook("PostToolUseFailure", FOREIGN_PID, { tool_use_id: "s", agent_id: "a1" });
+    expect(h.wire().toolErrorAt).toBeNull();
+    const at = h.clock.wall + 10;
+    h.hook("PostToolUseFailure", FOREIGN_PID, { tool_use_id: "t1", prompt_id: "w1" });
+    expect(h.wire().toolErrorAt).toBe(new Date(at).toISOString());
+    // After the turn's Stop, a late failure of the same prompt leaves it alone.
+    h.hook("Stop", FOREIGN_PID, { prompt_id: "w1" });
+    h.hook("PostToolUseFailure", FOREIGN_PID, { tool_use_id: "t2", prompt_id: "w1" });
+    expect(h.wire().toolErrorAt).toBe(new Date(at).toISOString());
+  });
+
   it("poll rows alone move the writer state, with grace", () => {
     const rows = (writer: string) => [
       { pid: CLAUDE_PID, status: "idle" },
