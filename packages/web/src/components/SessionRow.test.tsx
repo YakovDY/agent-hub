@@ -2,6 +2,7 @@ import type { Session } from "@agent-hub/contract";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ApiError, NetworkError } from "../api/client.ts";
+import { hoverLink } from "../hover-link/store.ts";
 import { t } from "../i18n/uk.ts";
 import { type HealthBannerProps, healthToasts, hooksSilent } from "./HealthBanner.tsx";
 import {
@@ -297,5 +298,22 @@ describe("session row actions (FB-20)", () => {
     const takeOverOnly = row({ state: "working", live: true, steer: takeOver as Session["steer"] });
     expect(takeOverOnly).toContain('class="row-action take-over"');
     expect(takeOverOnly).not.toContain("dropbutton");
+  });
+});
+
+describe("SessionRow hover link (FB-33)", () => {
+  const html = (id: string) =>
+    renderToStaticMarkup(<SessionRow session={session(id)} color="#E5484D" now={NOW} />);
+
+  it("adds the highlight class only to the row whose slime is hovered", () => {
+    expect(html("s1")).toContain('class="session"');
+    hoverLink.set("s1");
+    try {
+      expect(html("s1")).toContain('class="session hover-linked"');
+      expect(html("s2")).not.toContain("hover-linked");
+    } finally {
+      hoverLink.set(null);
+    }
+    expect(html("s1")).not.toContain("hover-linked");
   });
 });
