@@ -24,6 +24,12 @@ Built on branch `epic-meadow-view-s5` (from `epic-session-roster` 8283b62, which
 - **Stop rule:** the build passed 1,700 added production lines (about 1,880 with the golden script and formatting) at the first checkpoint, after the tracer, the appear, the lift variants and the flinch; tasks 10 to 13 were finished on the same branch as the second group of commits (S5b), as the plan allows.
 - **Amended in the arch-epic:** the Status → animation table (the stale `idle` + `turn_error` → `stuck` row now `idle`; newly seen → appear; a tool-error row → `oops`), the variant list replacing the stand-in paragraph, AD-85 (rows per variant, split, cell, golden form, pages 1 to 5), AD-87 (`oops` not urgent), AD-89 (`sub-in` offset, `sub-done.1` walk), the art baking figures, the AD-95 budget per slot, the manual acceptance checklist; `contract.yaml` `Session.toolErrorAt`; `docs/backlog.md` FB-14.
 - **Not built / for the review:** no DOM test of the renderer's extra-atlas fallback (the Pixi renderer has no DOM test environment; the lookup is a small pure path covered by the engine's draw tests and the bench); e2e not run here (the orchestrator runs it at the merge: hooks changed). The user's eyes: the carry loop of the lift (frames 10 to 18) has a visible seam only by the page's own motion; "Гусенята" shows one subagent trotting (not three); "Повертається в батька" walks the slime into the parent while it shrinks.
+- **Follow-up fixes (branch `e05-s5-followup`, after the review):**
+  - The renderer's fallback to variant 1 clamps a play-once animation (`end`, `appear`, `oops`, `sub-*`, `lift-in`, `slam`, `land`) to the fallback row's last frame (`rowFrame`) instead of wrapping; loops still wrap.
+  - A late `PostToolUseFailure` after the turn's `Stop` (same `prompt_id`) no longer sets `toolErrorAt`, in `hookRow` H9 and in `writerHook`; the second writer's `toolErrorAt` path now has a test.
+  - A bake job whose atlas no sync wants any more is dropped at the next idle slot, not run to its end.
+  - A session that was already in the roster and becomes visible again (its project made active) fades in; only a genuinely new session plays `appear`.
+  - Stale cell comment in `art/kit.ts` (56×66).
 
 ## 2026-12-09 — Tool-error animation picked (round 5); story 5 checkpoint
 

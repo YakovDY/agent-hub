@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { spritePosition } from "./renderer.ts";
+import type { AnimId } from "../art/bake.ts";
+import { rowFrame, spritePosition } from "./renderer.ts";
 
 const anchor = { ax: 24, ay: 47 };
 
@@ -29,5 +30,19 @@ describe("spritePosition (FB-30)", () => {
     const p = spritePosition({ x: 40, y: 30, size, lift: 3 }, anchor, 3);
     expect(p.x * 3).toBeCloseTo(120 - 24 * 2);
     expect(p.y * 3).toBeCloseTo(90 - (47 * size + 3) * 3);
+  });
+});
+
+describe("rowFrame (fallback row)", () => {
+  it("holds the last frame of a play-once animation instead of wrapping", () => {
+    for (const anim of ["end", "appear", "oops", "sub-done", "sub-err", "sub-in"] as AnimId[]) {
+      expect(rowFrame(anim, 11, 8)).toBe(7);
+      expect(rowFrame(anim, 3, 8)).toBe(3);
+    }
+  });
+
+  it("wraps a looping animation", () => {
+    expect(rowFrame("think", 11, 8)).toBe(3);
+    expect(rowFrame("idle", 5, 8)).toBe(5);
   });
 });
