@@ -107,7 +107,7 @@ describe("gesture: shake (AD-91)", () => {
     expect(enough.shaken).toBe(true);
   });
 
-  it("a vertical shake counts like a side-to-side one", () => {
+  it("a vertical shake is not a shake (side to side only)", () => {
     const g = lifted();
     let y = 100;
     let t = 10;
@@ -116,7 +116,7 @@ describe("gesture: shake (AD-91)", () => {
       t += 100;
       g.move(110, y, t);
     }
-    expect(g.shaken).toBe(true);
+    expect(g.shaken).toBe(false);
   });
 });
 

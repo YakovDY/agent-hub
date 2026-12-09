@@ -6,8 +6,9 @@ export const HOLD_MS = 250;
 /**
  * The hand's thresholds are in CSS px, not art px, so a gesture feels the same at every auto
  * scale (AD-91 amended; they equal the arch's 6 art px and 300 art px/s at the default scale 3).
- * A reversal counts after `SHAKE_TRAVEL` of travel the other way; `SHAKE_REVERSALS` of them inside
- * `SHAKE_WINDOW_MS` is a shake, which shows until `SHAKE_HOLD_MS` after the last reversal.
+ * A shake is side to side (user, 2026-12-09): only horizontal (x) reversals count. A reversal counts
+ * after `SHAKE_TRAVEL` of travel the other way; `SHAKE_REVERSALS` of them inside `SHAKE_WINDOW_MS`
+ * is a shake, which shows until `SHAKE_HOLD_MS` after the last reversal.
  */
 export const SHAKE_TRAVEL = 18;
 export const SHAKE_REVERSALS = 4;
@@ -28,7 +29,7 @@ export type GestureEvent =
   /** Cancel, Esc or blur while lifted: put down gently, no nudge. */
   | { kind: "cancel" };
 
-/** Direction reversals of one axis: counts a turn after at least `SHAKE_TRAVEL` of travel. */
+/** Direction reversals of the x axis: counts a turn after at least `SHAKE_TRAVEL` of travel. */
 class Axis {
   #dir = 0;
   #from = 0;
@@ -64,7 +65,7 @@ class Axis {
 /**
  * Pointer gesture state machine (AD-91): a press on a slime that is released within 250 ms and
  * 4 px is a click; held 250 ms, or moved past 4 px, it lifts the slime. A lifted slime can be
- * shaken (fast reversals) and released: a fast downward throw is a slam, any other release a
+ * shaken (fast side-to-side reversals) and released: a fast downward throw is a slam, any other release a
  * gentle landing. A shake and a slam are nudges, at most one per gesture. Inputs are CSS px with
  * timestamps in ms; there are no timers, so a test drives it with recorded traces.
  */
@@ -73,7 +74,7 @@ export class Gesture {
   #down: { x: number; y: number; t: number } | null = null;
   #last = { x: 0, y: 0 };
   #samples: Array<{ y: number; t: number }> = [];
-  readonly #axes = [new Axis(), new Axis()] as const;
+  readonly #axis = new Axis();
   #reversals: number[] = [];
   #shaken = false;
   #shakeUntil = Number.NEGATIVE_INFINITY;
@@ -160,8 +161,7 @@ export class Gesture {
     this.#reversals = [];
     this.#shaken = false;
     this.#shakeUntil = Number.NEGATIVE_INFINITY;
-    this.#axes[0].start(x);
-    this.#axes[1].start(y);
+    this.#axis.start(x);
     this.#sample(x, y, t);
     return { kind: "lift", x: d.x, y: d.y, px: x, py: y };
   }
@@ -174,8 +174,7 @@ export class Gesture {
     ) {
       this.#samples.shift();
     }
-    const turned = [this.#axes[0].feed(x), this.#axes[1].feed(y)];
-    if (!turned[0] && !turned[1]) return;
+    if (!this.#axis.feed(x)) return;
     this.#reversals.push(t);
     this.#reversals = this.#reversals.filter((r) => t - r <= SHAKE_WINDOW_MS);
     if (this.#reversals.length >= SHAKE_REVERSALS) {
