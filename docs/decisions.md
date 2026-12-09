@@ -2,6 +2,11 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-09 — Variants switch at random (user); FB-33 hover link from meadow to sidebar
+
+- **Variant choice (user):** the picked variants switch at random on each entry into a state (as built in story 5, `pickVariant` with the entry counter); no fixed per-agent "character".
+- **FB-33 (user proposal):** hovering a slime highlights its session in the sidebar, and scrolls the sidebar to it when the row is out of view. One direction only: hovering a sidebar row does not highlight the slime. See `docs/backlog.md` FB-33.
+
 ## 2026-12-09 — FB-31: one shared field on the meadow, no project regions
 
 - **Decision (user):** the meadow no longer zones slimes by project. With regions sized by member count, a project with many agents squeezed the others into thin strips, and their slimes nearly left the visible area. Every project now shares the whole field (one rectangle inside `INSET`); projects stay apart by colour and shape (story 4).
