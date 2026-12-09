@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CommandId } from "./common.ts";
+import { CommandId, Time } from "./common.ts";
 import { PairingCode } from "./devices.ts";
 import { ErrorBody } from "./errors.ts";
 import { Project, ProjectName } from "./projects.ts";
@@ -43,6 +43,7 @@ export const CommandNames = {
   projectsRemove: "projects.remove",
   sessionsRemove: "sessions.remove",
   sessionsRemoveAsleep: "sessions.removeAsleep",
+  sessionsMarkSeen: "sessions.markSeen",
   sessionsLaunch: "sessions.launch",
   sessionsSendMessage: "sessions.sendMessage",
   sessionsInterrupt: "sessions.interrupt",
@@ -151,6 +152,21 @@ export const SessionsRemove = CommandBase.extend({
 export type SessionsRemove = z.infer<typeof SessionsRemove>;
 export const SessionsRemoveAccepted = CommandAccepted(z.object({}));
 export type SessionsRemoveAccepted = z.infer<typeof SessionsRemoveAccepted>;
+
+/**
+ * `sessions.markSeen` (FB-26): a hub client shows the session's conversation while visible, so
+ * the update that ended at `turnEndAt` (the session's `unseenTurnEndAt`) has been seen. Idempotent
+ * and monotonic: the seen point never moves backwards, and a time later than the session's
+ * latest turn end counts as that turn end. An unknown session is 404 `session_not_found`. The
+ * change reaches every client as `session.updated`.
+ */
+export const SessionsMarkSeen = CommandBase.extend({
+  sessionId: z.string(),
+  turnEndAt: Time,
+});
+export type SessionsMarkSeen = z.infer<typeof SessionsMarkSeen>;
+export const SessionsMarkSeenAccepted = CommandAccepted(z.object({}));
+export type SessionsMarkSeenAccepted = z.infer<typeof SessionsMarkSeenAccepted>;
 
 /**
  * `sessions.removeAsleep` (FB-13): the `sessions.remove` flag on every not-live asleep or

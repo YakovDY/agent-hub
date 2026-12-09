@@ -13,6 +13,7 @@ import { attentionPath, linkTo, sessionPath } from "../router.ts";
 import { DropButton } from "./DropButton.tsx";
 import { SubagentTree } from "./SubagentTree.tsx";
 import { canTakeOver, takeOverHref } from "./TakeOverControl.tsx";
+import { UnseenDot } from "./UnseenDot.tsx";
 
 const TURN_ERROR = SessionAlert.turnError;
 /** The weaker error mark (AD-58): a mark on the row, not a request. */
@@ -244,6 +245,7 @@ export function SessionRow({
               aria-label={t("session.subagentQuietLabel")}
             />
           )}{" "}
+          <UnseenDot session={session} />
           <span className={`state-chip state-${session.state}`}>
             {openLabel("state", session.state)}
             {session.waitingFor

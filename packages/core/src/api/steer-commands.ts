@@ -26,6 +26,7 @@ import type { HostLinks } from "../providers/claude/host-link/link.ts";
 import { LARGE_BODY_LIMIT_BYTES } from "./body-limits.ts";
 import { accepted, type CommandOutcome, registerAsyncCommand, rejected } from "./commands.ts";
 import type { ApiContext } from "./server.ts";
+import { markSessionSeen } from "./session-commands.ts";
 
 /** What the steer commands need besides the API context. */
 export interface SteerContext {
@@ -172,6 +173,8 @@ export function registerSteerCommands(
         origin: "user",
         deviceId: call.deviceId,
       });
+      // FB-26: a message from the hub means the user has seen the session's last update.
+      if (result.ok) markSessionSeen(ctx, body.sessionId, null).announce();
       return outcomeOf(body.commandId, result);
     },
   });

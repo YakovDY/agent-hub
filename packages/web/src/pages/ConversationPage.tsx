@@ -38,6 +38,7 @@ import { openLabel, type PlainKey, t } from "../i18n/uk.ts";
 import { linkTo, sessionFilePath, sessionPath, subagentPath } from "../router.ts";
 import { type ConversationState, ConversationStore } from "../state/conversation.ts";
 import { groupItems } from "../state/conversation-groups.ts";
+import { useMarkSeen } from "../state/seen.ts";
 import { ArtifactsPanel } from "./ArtifactPage.tsx";
 import { useCloseOnRemoval } from "./closeOnRemoval.ts";
 import { continueFailureText } from "./continueFailure.ts";
@@ -759,6 +760,12 @@ export function ConversationPanel({
   }`;
   const controls = panelControls(agentId, rosterSession, state);
   const takeOverOpen = useTakeOverRequest(sessionPath(sessionId));
+  // FB-26: showing the main conversation on a visible page marks its update seen.
+  useMarkSeen(
+    sessionId,
+    rosterSession?.unseenTurnEndAt,
+    agentId === null && tab === "conversation",
+  );
   // FB-16: the conversation closes with its session (also from one of its subagent traces).
   useCloseOnRemoval(sessionId, "/");
 

@@ -28,7 +28,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-23 | Compact permission card that fits the visible area; shorter button labels | E03 approval card in the conversation | Built 2026-12-09; awaiting the user's look |
 | FB-24 | Skill and command autocomplete with short descriptions in the composer | E02 composer (web, desktop and `/m/`), core: the session's command list | 2026-12-07: planned after the UI compaction story (FB-20/22/23) |
 | FB-25 | Hub notices as dismissible toasts over the layout, not banners that push it | Web client shell (desktop and `/m/`): hook silence, reconnecting and other status notices | Built 2026-12-09; awaiting the user's look |
-| FB-26 | Unseen-update marker: a project-colour dot when an agent finishes and goes idle, cleared when viewed in the hub | Core (seen state per session, synced across devices) and web sidebar, `/m/` lists; meadow dot in E05 story 2 | 2026-12-07: planned after FB-24; meadow part folded into E05 story 2 |
+| FB-26 | Unseen-update marker: a project-colour dot when an agent finishes and goes idle, cleared when viewed in the hub | Core (seen state per session, synced across devices) and web sidebar, `/m/` lists; meadow dot in E05 story 2 | 2026-12-09: built (meadow dot in E05 story 2); awaiting the user's look |
 | FB-27 | False empty question for an idle PhpStorm session (BMI) | E03 poll-only requests (decisions 2026-12-01/03), roster P6/P7 — a bug | 2026-12-09: built; awaiting the user's look |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
@@ -230,6 +230,8 @@ Design notes (decided by the orchestrator, refined when planned):
 - **Cleared:** the session's conversation is shown in a hub client while the page is visible (desktop sidebar or `/m/`), or the user sends it a message from the hub. A turn that ends while its conversation is open and visible sets no marker. PhpStorm views do not clear it (the hub cannot see them, and the user wants it so).
 - **Shared across devices:** the core keeps the seen state per session (the turn end the user last saw), a command marks it seen and an event updates every client, so seeing it on the phone clears it on the Mac. API v1 grows additively. Nothing of the conversation's content is involved.
 - **Meadow:** a blinking dot in the project's colour above the slime, built with E05 story 2 (selection); honours reduced motion with a steady dot.
+
+Status: Built 2026-12-09 (meadow dot in E05 story 2); awaiting the user's look. See `docs/decisions.md` (2026-12-09 FB-26).
 
 ## FB-27 — False empty question for an idle session (2026-12-08)
 

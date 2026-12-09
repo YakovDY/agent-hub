@@ -156,6 +156,7 @@ describe("roster reducer: poll path", () => {
         subagentCounts: { running: 0, silent: 0, flagged: 0 },
         alert: null,
         alertAt: null,
+        unseenTurnEndAt: null,
       });
       expect(change.record).toMatchObject({ kind: "interactive", firstSeenAt: T0 + 100 });
     });
