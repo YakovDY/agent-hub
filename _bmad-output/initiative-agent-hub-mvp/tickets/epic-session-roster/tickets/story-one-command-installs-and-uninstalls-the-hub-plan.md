@@ -3,7 +3,7 @@ title: 'One command installs and uninstalls the hub'
 type: feature
 ticket: '6'
 created: '2026-12-01'
-status: built
+status: done
 baseline_revision: '0964d518d319a9c153b2f1e8625836b72d6f74c5'
 route: full
 route_source: auto

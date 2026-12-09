@@ -165,6 +165,8 @@ export interface TestApiOptions {
   launcher?: Partial<LauncherOptions["config"]>;
   /** FB-7: the launcher's holder gate (default: none, hosts do not register). */
   swttchHolder?: LauncherOptions["swttchHolder"];
+  /** FB-7 part 2: the launcher's take-over phase (default: none, `takeOver` is refused). */
+  takeOver?: LauncherOptions["takeOver"];
   /** `hostCommandTimeoutMs` of the links (default 5000). */
   hostCommandTimeoutMs?: number;
   /** Env the launcher cleans for hosts (default: process.env). */
@@ -398,6 +400,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     answers: metrics.answers,
     ...(options.hostEnv ? { env: options.hostEnv } : {}),
     ...(options.swttchHolder ? { swttchHolder: options.swttchHolder } : {}),
+    ...(options.takeOver ? { takeOver: options.takeOver } : {}),
   });
   // As the core: the continue guard reads the conversation locator and the (fake) transcript
   // list; tests feed registry signals with `apply` (no rescan unless a test sets one).

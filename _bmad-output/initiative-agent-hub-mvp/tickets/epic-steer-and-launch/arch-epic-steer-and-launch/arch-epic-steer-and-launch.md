@@ -457,7 +457,7 @@ New decisions start at AD-37 (spine AD-1…AD-23, E01 AD-24…AD-36). Each was c
 ### AD-42 — Continue only without a live holder
 - **Binds:** E02, E01 history
 - **Prevents:** two writers on one session (Swttch single-writer rule, AD-8); the hub resuming on its own.
-- **Rule:** `sessions.continue` checks, in one step: not live, no live registry entry, no live host socket; then starts a host with `resume`. `origin` is kept, `holder=host`, plugin-origin sessions get `warning: continued_in_hub`. The CLI does not refuse a second writer (spike e: the conversation forks silently), so the hub never creates one and flags one created elsewhere (HL6, `warning: second_writer`). The plugin route's `release` action is not used in the MVP.
+- **Rule:** `sessions.continue` checks, in one step: not live, no live registry entry, no live host socket; then starts a host with `resume`. `origin` is kept, `holder=host`, plugin-origin sessions get `warning: continued_in_hub`. The CLI does not refuse a second writer (spike e: the conversation forks silently), so the hub never creates one and flags one created elsewhere (HL6, `warning: second_writer`). The plugin route's `release` action is not used in the MVP. *Amended 2026-12-07 (FB-7 part 2, `docs/decisions.md`): "Continue in hub" on a session held by PhpStorm through Swttch calls `release` first (`sessions.continue` with `takeOver: true`), then resumes it in a host.*
 
 ### AD-43 — Host frames drive state for hub-held sessions
 - **Binds:** E02, E03, E04

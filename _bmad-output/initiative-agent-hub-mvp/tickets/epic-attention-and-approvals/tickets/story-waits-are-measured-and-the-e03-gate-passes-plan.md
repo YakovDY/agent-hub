@@ -3,7 +3,7 @@ title: 'Waits are measured and the E03 gate passes'
 type: feature
 ticket: '6'
 created: '2026-12-04'
-status: built
+status: done
 baseline_revision: 'fd85d95f515c7497654f31ec60ab7a473ba25bba'
 route: full
 route_source: auto

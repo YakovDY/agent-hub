@@ -6,11 +6,17 @@
  * The chosen entry is sent back exactly as Claude Code sent it.
  */
 
+export type SuggestionScope = "edits" | "rules" | "dirs" | "mode" | "other";
+
 /** A session-scope suggestion: its id, label, and the original object (memory only). */
 export interface OfferedSuggestion {
   /** `sug_<index in the original suggestions array>`. */
   suggestionId: string;
   label: string;
+  /** What kind of change it is, so clients can word it themselves (additive to API v1). */
+  scope: SuggestionScope;
+  /** The rule, directories, mode or type the suggestion names; `null` for all edits. */
+  subject: string | null;
   /** The suggestion exactly as received; never stored, never logged. */
   suggestion: unknown;
 }
@@ -40,24 +46,49 @@ function ruleText(rule: unknown): string | null {
   return content === null ? tool : `${tool}(${content})`;
 }
 
-/** The label of one session-scope suggestion (Design Notes of the story plan). */
+/** The English label of one session-scope suggestion (Design Notes of the story plan). */
 export function suggestionLabel(suggestion: Json): string {
+  return describeSuggestion(suggestion).label;
+}
+
+/** The label plus the structured `scope` and `subject` the web words in its own language. */
+export function describeSuggestion(suggestion: Json): {
+  label: string;
+  scope: SuggestionScope;
+  subject: string | null;
+} {
   const type = text(suggestion.type) ?? "unknown";
   if (type === "setMode") {
     const mode = text(suggestion.mode) ?? "unknown";
     return mode === "acceptEdits"
-      ? "Allow all edits for this session"
-      : cut(`Switch to ${mode} for this session`);
+      ? { label: "Allow all edits for this session", scope: "edits", subject: null }
+      : {
+          label: cut(`Switch to ${mode} for this session`),
+          scope: "mode",
+          subject: cut(mode),
+        };
   }
   if (type === "addRules" && suggestion.behavior === "allow" && Array.isArray(suggestion.rules)) {
     const rules = suggestion.rules.map(ruleText).filter((rule) => rule !== null);
-    if (rules.length > 0) return cut(`Allow ${rules.join(", ")} for this session`);
+    if (rules.length > 0) {
+      return {
+        label: cut(`Allow ${rules.join(", ")} for this session`),
+        scope: "rules",
+        subject: cut(rules.join(", ")),
+      };
+    }
   }
   if (type === "addDirectories" && Array.isArray(suggestion.directories)) {
     const dirs = suggestion.directories.map(text).filter((dir) => dir !== null);
-    if (dirs.length > 0) return cut(`Allow access to ${dirs.join(", ")} for this session`);
+    if (dirs.length > 0) {
+      return {
+        label: cut(`Allow access to ${dirs.join(", ")} for this session`),
+        scope: "dirs",
+        subject: cut(dirs.join(", ")),
+      };
+    }
   }
-  return cut(`Apply for this session: ${type}`);
+  return { label: cut(`Apply for this session: ${type}`), scope: "other", subject: cut(type) };
 }
 
 /** The session-scope entries of a `permission.request`'s `suggestions`, in their order. */
@@ -66,11 +97,7 @@ export function sessionSuggestions(suggestions: readonly unknown[] | null): Offe
   const offered: OfferedSuggestion[] = [];
   suggestions.forEach((suggestion, index) => {
     if (!isObject(suggestion) || suggestion.destination !== "session") return;
-    offered.push({
-      suggestionId: `sug_${index}`,
-      label: suggestionLabel(suggestion),
-      suggestion,
-    });
+    offered.push({ suggestionId: `sug_${index}`, ...describeSuggestion(suggestion), suggestion });
   });
   return offered;
 }

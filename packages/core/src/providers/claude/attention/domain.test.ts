@@ -197,7 +197,14 @@ describe("attention domain: opening", () => {
       inputText: "touch secret-file.txt",
       cut: false,
       questions: [],
-      suggestions: [{ suggestionId: "sug_0", label: "Allow all edits for this session" }],
+      suggestions: [
+        {
+          suggestionId: "sug_0",
+          label: "Allow all edits for this session",
+          scope: "edits",
+          subject: null,
+        },
+      ],
     });
     const row = db
       .prepare("SELECT state, desk, host_request_id, detail_json FROM attention_requests")
@@ -251,7 +258,12 @@ describe("attention domain: opening", () => {
       }),
     );
     expect(domain.get(opened().id)?.detail?.suggestions).toEqual([
-      { suggestionId: "sug_4", label: "Allow all edits for this session" },
+      {
+        suggestionId: "sug_4",
+        label: "Allow all edits for this session",
+        scope: "edits",
+        subject: null,
+      },
     ]);
   });
 });

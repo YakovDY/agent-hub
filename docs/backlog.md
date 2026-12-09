@@ -4,24 +4,32 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 
 | # | Item | Where it belongs | Take up when |
 |---|---|---|---|
-| FB-1 | Ukrainian interface | All web client strings | Built 2026-12-07; awaiting the user's acceptance |
+| FB-1 | Ukrainian interface | All web client strings | Accepted by the user 2026-12-07 |
 | FB-2 | Attention list stays empty for PhpStorm prompts | E03 stories 3.2 and 3.3 (already planned) | E03 story 3.2 is approved and built |
 | FB-3 | Group tool calls and results in the conversation ("Actions"); hide injected messages | E02 conversation view (web) | Accepted by the user 2026-12-06 |
-| FB-4 | Full Markdown in the conversation (tables and the rest) | E02 renderer (AD-48) | Built 2026-12-06; awaiting the user's acceptance |
-| FB-5 | Readable session titles | E01 roster titles (AD-25 title precedence), E02 history | With FB-1 (one UI polish pass) |
-| FB-6 | Hide HTML comments in rendered Markdown | E02 renderer (AD-48), artifact Markdown view | Built 2026-12-06; awaiting the user's acceptance |
-| FB-7 | A session answered in two places forks and PhpStorm stops showing it | E02 session host / plugin route (AD-37…AD-40); researched in `spikes/fb7-probe` | User approved the design and both decisions 2026-12-06 (`docs/decisions.md`); manual PhpStorm check passed 2026-12-06; first story built, awaiting acceptance: the session host announces itself to Swttch as holder (`docs/decisions.md` 2026-12-06 "FB-7 holder built"); "Continue in hub" via `release` is still to do |
-| FB-8 | Missed state update: PhpStorm reply leaves the session `idle` in the hub | E01 roster (hooks H1–H17, poll) — a bug | Fix first, before the next stories merge |
+| FB-4 | Full Markdown in the conversation (tables and the rest) | E02 renderer (AD-48) | Accepted by the user 2026-12-07 |
+| FB-5 | Readable session titles | E01 roster titles (AD-25 title precedence), E02 history | Built 2026-12-07; accepted by the user 2026-12-07 |
+| FB-6 | Hide HTML comments in rendered Markdown | E02 renderer (AD-48), artifact Markdown view | Accepted by the user 2026-12-07 |
+| FB-7 | A session answered in two places forks and PhpStorm stops showing it | E02 session host / plugin route (AD-37…AD-40); researched in `spikes/fb7-probe` | Both stories built and accepted by the user 2026-12-07 (holder; "Continue in hub" through Swttch `release`); Swttch 0.39.4 added to `supported-versions.json` |
+| FB-8 | Missed state update: PhpStorm reply leaves the session `idle` in the hub | E01 roster (hooks H1–H17, poll) — a bug | Fixed 2026-12-03 (`docs/decisions.md`, "HL6 amended", FB-8) |
 | FB-9 | Subagent status shown only for the selected session | E04 sidebar (story 4.1 web) | Accepted by the user 2026-12-06 (E04 story 4.3) |
 | FB-10 | Menu-bar status icon (idea from pixel-office) | New desktop surface outside the PWA | After the MVP |
 | FB-11 | Author → reviewer pairing between sessions, diff only (idea from pixel-office) | New capability; never passes transcripts between sessions (AGENTS.md) | After the MVP |
 | FB-12 | Tool → character-state mapping for the meadow (idea from pixel-office) | E05 Meadow view | When E05 is planned |
 | FB-14 | Meadow requirements from the user | E05 Meadow view | When E05 is planned |
-| FB-15 | Plugin interface for other kinds of agents, Claude moved behind it | Core: adapters and roster; brief in `_bmad-output/initiative-agent-hub-mvp/brief-agent-providers.md` | Merged 2026-12-05; awaiting the user's acceptance |
+| FB-15 | Plugin interface for other kinds of agents, Claude moved behind it | Core: adapters and roster; brief in `_bmad-output/initiative-agent-hub-mvp/brief-agent-providers.md` | Accepted by the user 2026-12-07 |
 | FB-16 | Removing a session from the hub closes its open conversation | E01/E02 web client (sidebar remove, conversation panel), small fix | Accepted by the user 2026-12-05 |
 | FB-17 | Conversation: own scrolling, opens at the latest message, anchors, search | E02 conversation view (web), search also in the core | Accepted by the user 2026-12-05 |
-| FB-18 | Inactive projects: a switch that moves a project out of the active list | E01 sidebar and project settings; also the meadow (E05) | Built 2026-12-06, awaiting acceptance |
+| FB-18 | Inactive projects: a switch that moves a project out of the active list | E01 sidebar and project settings; also the meadow (E05) | Accepted by the user 2026-12-07 |
 | FB-19 | One "Pair another device" button instead of the Phone/Computer choice | E06 pairing (Settings, `/pair` page) | Accepted by the user 2026-12-06 |
+| FB-20 | Project actions in one dropbutton (Drupal-style split button) | E01 sidebar project header | Built 2026-12-09; awaiting the user's look |
+| FB-21 | Single line breaks in messages are lost | E02 conversation renderer (AD-48) | 2026-12-07: built at once (small fix) |
+| FB-22 | Compact conversation header; tools in a collapsible panel | E02 conversation view (FB-17 search and anchors, E04 watchdog tab, artifacts) | Built 2026-12-09; awaiting the user's look |
+| FB-23 | Compact permission card that fits the visible area; shorter button labels | E03 approval card in the conversation | Built 2026-12-09; awaiting the user's look |
+| FB-24 | Skill and command autocomplete with short descriptions in the composer | E02 composer (web, desktop and `/m/`), core: the session's command list | 2026-12-07: planned after the UI compaction story (FB-20/22/23) |
+| FB-25 | Hub notices as dismissible toasts over the layout, not banners that push it | Web client shell (desktop and `/m/`): hook silence, reconnecting and other status notices | Built 2026-12-09; awaiting the user's look |
+| FB-26 | Unseen-update marker: a project-colour dot when an agent finishes and goes idle, cleared when viewed in the hub | Core (seen state per session, synced across devices) and web sidebar, `/m/` lists; meadow dot in E05 story 2 | 2026-12-09: built (meadow dot in E05 story 2); awaiting the user's look |
+| FB-27 | False empty question for an idle PhpStorm session (BMI) | E03 poll-only requests (decisions 2026-12-01/03), roster P6/P7 — a bug | 2026-12-09: built; awaiting the user's look |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -110,6 +118,20 @@ Animation round 1 (2026-12-06): `_bmad-output/initiative-agent-hub-mvp/tickets/e
 | Subagent done | 1, 2, 3 |
 | Subagent failed | 2, 3 |
 
+Animation round 2 picks (2026-12-07, `slime-animations-2.html`):
+
+- **Appear:** variants 2 and 3. Variant 1 is liked too if the slime gathers itself from a puddle of liquid at ground level; a reworked sample is to be drawn (round 3), and the meadow uses 2 and 3 if it does not work out. Variant 2 (dropping from the air) needs a source: a small cloud fades in and the slime falls out of it.
+- **Lift and carry:** all three variants, picked at random.
+- **Silent subagent:** variant 3.
+
+E05 answers (2026-12-07, `docs/decisions.md`):
+
+- The meadow is desktop only for now; a phone design comes later.
+- No `stuck` for a main agent after a turn error: agents hit errors often (Bash especially). A tool error plays a short, unemphasised error animation, then the slime goes on to its next action's animation (idle if it stays idle).
+- Idle variants alternate every 2–4 minutes (random) while the agent stays idle.
+- Selecting a slime, or opening its conversation in the sidebar, shows it awake (idle, waiting for the user); 10–30 s after the conversation closes it falls asleep again (presentation only).
+- Status prompt text: see `docs/decisions.md` 2026-12-07 "E05 answers".
+
 
 Status prompt rules, approved by the user on 2026-12-04: send it only to idle, sleeping and stuck agents (a working one just bounces; one waiting on the user opens its request); a 3 s "Cancel" bubble before sending; one prompt per agent per minute; a subagent's slime asks through its main session, as E04 story 4.3 does. It uses the existing send, continue and ask commands, so nothing meadow-only is added to the core.
 
@@ -152,4 +174,72 @@ What the choice does today: it only picks the link in the QR, `/m/pair` (the pho
 Proposed build: one button creates a `remote` code whose link is `/pair#code=…`; the `/pair` page, opened on a phone (`navigator.userAgentData.mobile`, else a coarse pointer on a narrow screen), moves to `/m/pair` with the same code, so the phone pairs as `phone` and lands in the phone app. The local "Pair this browser" button and `agent-hub pair --remote [--phone]` stay as they are.
 
 Built and accepted by the user 2026-12-06: see `docs/decisions.md` (2026-12-06, FB-19) and `_bmad-output/initiative-agent-hub-mvp/plan-fb-19-pair-another-device.md`.
+
+## FB-20 — Project actions in one dropbutton (2026-12-07)
+
+From the user: the project header in the sidebar shows "Історія", "Запустити", "Прибрати всі сплячі" and "Зробити неактивним" as separate links and buttons, which is visually heavy. Group them into one split button like Drupal's content operations (a primary action with a caret that opens the rest). Design by the UX designer (BMad `bmad-agent-ux-designer`), built with FB-22 and FB-23 as one UI compaction story.
+
+**UX design (2026-12-07):** `_bmad-output/initiative-agent-hub-mvp/ux-fb-20-22-23.md` covers FB-20, FB-22 and FB-23 (layouts, labels, ARIA, files, acceptance criteria).
+
+**Status: Built 2026-12-09; awaiting the user's look.** See `docs/decisions.md` (2026-12-09, UI compaction: FB-20, FB-22, FB-23, FB-25).
+
+## FB-21 — Single line breaks are lost (2026-12-07)
+
+From the user: in PhpStorm's Claude plugin they separate parts of a message with single newlines; the hub glues those lines into one paragraph. Cause: the conversation renders CommonMark, where a single newline is a soft break (a space). Fix: in the conversation (user and assistant messages) every newline is a line break, as in GitHub comments; artifact Markdown keeps CommonMark soft breaks because files are often hard-wrapped.
+
+## FB-22 — Compact conversation header (2026-12-07)
+
+From the user: above the conversation the title, the "Розмова/Сторож" tabs, "Надані файли", the status line and the navigation row ("Раніше", "Далі", "Мої повідомлення", search) take so much height that little is left for the messages and even less for an agent's request. Make them compact and put the tools in a collapsible area, like the "Filters" panel of mobile shop pages.
+
+**Status: Built 2026-12-09; awaiting the user's look.** See `docs/decisions.md` (2026-12-09, UI compaction: FB-20, FB-22, FB-23, FB-25).
+
+## FB-23 — Compact permission card (2026-12-07)
+
+From the user: the permission card in the conversation often has its own scrollbar and does not fit the visible area. Make it compact so the request and its buttons are visible at once, and shorten the button labels.
+
+**Status: Built 2026-12-09; awaiting the user's look.** See `docs/decisions.md` (2026-12-09, UI compaction: FB-20, FB-22, FB-23, FB-25).
+
+## FB-24 — Skill autocomplete in the composer (2026-12-07)
+
+From the user: when typing a skill or command for a project (a message starting with `/`), show an autocomplete list of the matching skills with their short descriptions, as the PhpStorm Claude plugin (Swttch) does; it makes the needed skill easy to find.
+
+Constraints for the design:
+
+- The list must come from the session's own `claude` process, never from the hub reading the project's files (AGENTS.md: the hub does not read tracked files in other projects). For hub-hosted sessions the Agent SDK reports the session's commands with descriptions (`supportedCommands()` / the init message's slash commands and skills); to verify in a short spike before planning. PhpStorm-held sessions: check whether Swttch's control route exposes the list; otherwise use the last list the hub saw for that project's hosted sessions, or none.
+- Filter by prefix and substring, keyboard navigation (↑/↓, Enter/Tab to insert, Esc to close), the description on one line with an ellipsis; works in the desktop composer and `/m/`.
+
+## FB-25 — Hub notices as dismissible toasts (2026-12-07)
+
+From the user: the notices that appear at the top of the hub (no hook events, reconnect attempts and the rest) push the whole layout down. Turn them into the hub's own pop-up notifications that float over the page, each with a close button (×).
+
+Design notes (decided by the orchestrator; built from the FB-25 section of the UX spec `_bmad-output/initiative-agent-hub-mvp/ux-fb-20-22-23.md`, added 2026-12-09):
+
+- In-page toasts in a fixed stack (top right on the desktop, top on `/m/`), above the content, never changing the layout; `role="status"` (`role="alert"` for errors), the × has an `aria-label` ("Закрити") and Esc closes the focused toast.
+- A notice tied to an ongoing condition (hooks silent, reconnecting, core unreachable) stays until it is closed or the condition ends; once closed it stays hidden while that condition lasts and shows again only when the condition comes back or gets worse. One-off notices fade after a few seconds.
+- They are not OS push notifications (those stay for agents' requests, E06); the existing notice texts and their sources are kept, only the presentation moves.
+
+**Status: Built 2026-12-09; awaiting the user's look.** See `docs/decisions.md` (2026-12-09, UI compaction: FB-20, FB-22, FB-23, FB-25).
+
+## FB-26 — Unseen-update marker (2026-12-07)
+
+From the user: when an agent finishes its work and turns idle, show a dot in the project's colour before its status, so it is plain which agents have finished, posted their update and are waiting. Viewing the session in any hub interface (desktop or phone) clears it; viewing it in PhpStorm does not. On the meadow, an idle slime with an unseen update gets a blinking dot in the project's colour above it.
+
+Design notes (decided by the orchestrator, refined when planned):
+
+- **Set:** a turn of a main agent ends and the session becomes `idle` (not `waiting`: a request for the user already has its own attention marker). The marker stays through `asleep` until seen.
+- **Cleared:** the session's conversation is shown in a hub client while the page is visible (desktop sidebar or `/m/`), or the user sends it a message from the hub. A turn that ends while its conversation is open and visible sets no marker. PhpStorm views do not clear it (the hub cannot see them, and the user wants it so).
+- **Shared across devices:** the core keeps the seen state per session (the turn end the user last saw), a command marks it seen and an event updates every client, so seeing it on the phone clears it on the Mac. API v1 grows additively. Nothing of the conversation's content is involved.
+- **Meadow:** a blinking dot in the project's colour above the slime, built with E05 story 2 (selection); honours reduced motion with a steady dot.
+
+Status: Built 2026-12-09 (meadow dot in E05 story 2); awaiting the user's look. See `docs/decisions.md` (2026-12-09 FB-26).
+
+## FB-27 — False empty question for an idle session (2026-12-08)
+
+Seen by the user in project BMI: the hub listed a question for a PhpStorm (Swttch) session that had simply finished its turn.
+
+Evidence (core log and store, 2026-12-08 15:16–15:30 EET): four `attention_opened` rows `kind: question`, `source: poll`, `channel: none`, empty input, each a few seconds after the session's `Stop` hook or prompt; the transcript shows no `AskUserQuestion`, both turns ended with a plain answer. The session's own CLI (2.1.337, `entrypoint: swttch-jetbrains`) left its status file at `status: waiting`, `waitingFor: "input needed"` from its first turn end (15:16:51) on, even through a later turn, so `claude agents --json` keeps reporting the wait; another Swttch session, started on 2.1.339, reported `idle` after its turn in the same minutes. Claude Code 2.1.339 was installed at 15:17 (not yet in `supported-versions.json`); the poll tool's version did not cause it (the stale field is written by the 2.1.337 process).
+
+Fix (orchestrator): a poll-only `input needed` wait opens a question only when the hooks do not contradict it. When the session has hook coverage and its last main-agent hook since the poll row's wait began is `Stop`/`StopFailure` (turn ended) or a `PostToolUse` with no open `AskUserQuestion` `PreToolUse`, the wait is the CLI's idle prompt: the roster shows `idle` and no request opens; an open poll-only question of that session resolves as `gone`. Sessions without hooks keep today's rule. Regression test from this trace; the gated e2e runs with the fix (roster reducer).
+
+Status: Built 2026-12-09; awaiting the user's look. As built: only `Stop`/`StopFailure` counts as the contradicting hook (a lone `PostToolUse` does not; see decisions 2026-12-09).
 

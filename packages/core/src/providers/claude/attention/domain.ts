@@ -947,6 +947,15 @@ export class AttentionDomain {
       const row = rows.get(live.row.sessionId);
       const mapped = row ? mapStatus(row.status, row.waitingFor) : null;
       if (!mapped) continue;
+      // FB-27: the hooks say the turn is over, so a poll-only `input needed` is the idle prompt.
+      if (
+        live.source === "poll" &&
+        live.row.kind === "question" &&
+        this.idlePrompt(live.row.sessionId, mapped)
+      ) {
+        this.resolveOrHold(live, { state: "gone", resolvedBy: "reconcile" });
+        continue;
+      }
       // A poll counts when it started after the connection closed (rule 4), after the grace
       // since the hook (rule 3), or strictly after the poll that opened a poll-only request.
       const since = live.closedMono ?? live.openedMono + (live.source === "poll" ? 0 : grace);
@@ -966,6 +975,7 @@ export class AttentionDomain {
             ? "question"
             : null;
       if (kind === null) continue;
+      if (kind === "question" && this.idlePrompt(sessionId, mapped)) continue;
       const entry = this.options.roster.entry(sessionId);
       if (!entry?.record.live || entry.record.holder === "host") continue;
       if (entry.record.state === "asleep" || entry.record.state === "ended") continue;
@@ -976,6 +986,16 @@ export class AttentionDomain {
       if (this.hasRequest(sessionId, kind)) continue;
       this.openPollOnly(sessionId, kind, started);
     }
+  }
+
+  /** FB-27: the poll's `input needed` while the session's last main-agent hook ended its turn. */
+  private idlePrompt(sessionId: string, mapped: { waitingFor: string | null }): boolean {
+    const entry = this.options.roster.entry(sessionId);
+    return (
+      mapped.waitingFor === "input_needed" &&
+      entry?.hookIdle === true &&
+      entry.record.holder !== "host"
+    );
   }
 
   /** Whether the poll's `waitingFor` is the wait this request stands for. */
@@ -1044,7 +1064,12 @@ export class AttentionDomain {
       inputText: text.text,
       cut: text.cut,
       questions: isQuestion ? parseQuestions(pending.input) : [],
-      suggestions: offered.map(({ suggestionId, label }) => ({ suggestionId, label })),
+      suggestions: offered.map(({ suggestionId, label, scope, subject }) => ({
+        suggestionId,
+        label,
+        scope,
+        subject,
+      })),
     };
     const row: AttentionRow = {
       id: pending.id,
@@ -1187,7 +1212,12 @@ export class AttentionDomain {
       inputText: text.text,
       cut: text.cut,
       questions: isQuestion ? parseQuestions(frame.input) : [],
-      suggestions: offered.map(({ suggestionId, label }) => ({ suggestionId, label })),
+      suggestions: offered.map(({ suggestionId, label, scope, subject }) => ({
+        suggestionId,
+        label,
+        scope,
+        subject,
+      })),
     };
     const at = this.now();
     const row: AttentionRow = {

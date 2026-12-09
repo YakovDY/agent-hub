@@ -15,7 +15,9 @@ import {
   AttentionCard,
   type AttentionCardProps,
   attentionFailureText,
+  PermissionActions,
   resolvedText,
+  suggestionText,
 } from "./AttentionCard.tsx";
 import { SessionRow } from "./SessionRow.tsx";
 
@@ -92,7 +94,14 @@ const DETAIL: AttentionDetail = {
   inputText: "echo '<script>alert(1)</script>' > out.html",
   cut: false,
   questions: [],
-  suggestions: [{ suggestionId: "sug_0", label: "Allow all edits for this session" }],
+  suggestions: [
+    {
+      suggestionId: "sug_0",
+      label: "Allow all edits for this session",
+      scope: "edits",
+      subject: null,
+    },
+  ],
 };
 
 function card(extra: Partial<AttentionCardProps> = {}): string {
@@ -184,23 +193,25 @@ describe("request card (criteria 7, 9)", () => {
     expect(html).not.toContain("<b>run</b>");
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
     expect(html).toContain("Claude wants to &lt;b&gt;run&lt;/b&gt; a command");
-    expect(html).toMatch(/<pre class="attention-input">echo /);
+    expect(html).toMatch(/<pre class="attention-input"[^>]*>echo /);
     expect(html).toContain("Fix the build");
     expect(html).toContain("--project-color:#E5484D");
   });
 
-  it("offers Allow, one button per session suggestion, and Deny with an optional message", () => {
+  it("offers Allow, Allow (All), Deny and Explain…, with no message field until asked", () => {
     const html = card();
     expect(buttons(html)).toEqual([
       t("attention.allow"),
-      "Allow all edits for this session",
+      t("attention.allowSession"),
       t("attention.deny"),
+      t("attention.explain"),
     ]);
-    expect(html).toContain(`placeholder="${t("attention.denyPlaceholder")}"`);
-    // No suggestion offered: no suggestion button.
+    expect(html).not.toContain(t("attention.denyPlaceholder"));
+    // No suggestion offered: no Allow (All).
     expect(buttons(card({ detail: { ...DETAIL, suggestions: [] } }))).toEqual([
       t("attention.allow"),
       t("attention.deny"),
+      t("attention.explain"),
     ]);
   });
 
@@ -208,6 +219,7 @@ describe("request card (criteria 7, 9)", () => {
     expect(buttons(card({ summary: summary({ channel: "route" }) }))).toEqual([
       t("attention.allow"),
       t("attention.deny"),
+      t("attention.explain"),
     ]);
   });
 
@@ -245,7 +257,7 @@ describe("request card (criteria 7, 9)", () => {
       busy: true,
       error: attentionFailureText(new ApiError(409, "already_resolved", "x")),
     });
-    expect(html.match(/<button[^>]*disabled=""/g)).toHaveLength(3);
+    expect(html.match(/<button[^>]*disabled=""/g)).toHaveLength(4);
     expect(html).toContain("На цей запит уже відповіли або його закрили (already_resolved).");
     expect(attentionFailureText(new ApiError(502, "channel_failed", "x"))).toBe(
       "Хост агента не прийняв відповідь; спробуйте ще раз (channel_failed).",
@@ -363,5 +375,101 @@ describe("question card (E03 story 3)", () => {
     expect(html).toMatch(
       new RegExp(`<button type="button" disabled="">${t("attention.question.decline")}`),
     );
+  });
+});
+
+describe("compact permission card (FB-23)", () => {
+  const rules = {
+    suggestionId: "sug_1",
+    label: "Allow Bash(npm test:*) for this session",
+    scope: "rules" as const,
+    subject: "Bash(npm test:*)",
+  };
+  const dirs = {
+    suggestionId: "sug_2",
+    label: "Allow access to /a for this session",
+    scope: "dirs" as const,
+    subject: "/a",
+  };
+
+  it("words a suggestion in Ukrainian from its scope and subject", () => {
+    const edits = DETAIL.suggestions[0];
+    if (edits === undefined) throw new Error("fixture");
+    expect(suggestionText(edits)).toBe("На сесію: всі правки");
+    expect(suggestionText(rules)).toBe("На сесію: Bash(npm test:*)");
+    expect(suggestionText(dirs)).toBe("На сесію: доступ до /a");
+    expect(suggestionText({ ...rules, scope: "mode", subject: "plan" })).toBe("На сесію: plan");
+    // An older core sends no subject: the English label stands in.
+    expect(suggestionText({ ...rules, subject: null })).toBe(`На сесію: ${rules.label}`);
+  });
+
+  it("pins without the session title: one meta line with kind, tool, subagent and wait", () => {
+    const html = card({ variant: "pinned", summary: summary({ agentId: "a1b2" }) });
+    expect(html).toContain('class="attention-card pinned"');
+    expect(html).not.toContain("Fix the build");
+    expect(html).not.toContain('class="attention-head"');
+    expect(html).toMatch(/attention-meta[^>]*><span class="chip">Дозвіл<\/span> <span/);
+    expect(html).toContain(t("attention.subagent", { id: "a1b2" }));
+    // The full card keeps its title row.
+    expect(card()).toContain("Fix the build");
+    expect(card()).not.toContain("attention-card pinned");
+  });
+
+  it("gives the input preview a name and the keyboard", () => {
+    const html = card({ variant: "pinned" });
+    expect(html).toMatch(
+      new RegExp(
+        `<pre class="attention-input" tabindex="0" aria-label="${t("attention.inputLabel")}"`,
+      ),
+    );
+  });
+
+  it("names what Allow (All) allows in its tooltip and accessible name", () => {
+    const html = card({ variant: "pinned" });
+    const label = t("attention.allowSessionLabel", { text: "На сесію: всі правки" });
+    expect(label).toBe("Дозволити На сесію: всі правки");
+    expect(html).toContain(`title="${label}" aria-label="${label}"`);
+  });
+
+  it("makes Allow (All) a split button when several suggestions are offered", () => {
+    const html = card({ detail: { ...DETAIL, suggestions: [...DETAIL.suggestions, rules, dirs] } });
+    expect(html).toContain('class="dropbutton attention-suggestion"');
+    expect(html).toContain(`aria-label="${t("attention.allowMore")}"`);
+    expect(html).toContain('aria-haspopup="menu"');
+    // The primary is the first suggestion; the menu (closed here) holds the rest.
+    expect(html).toContain(
+      'class="dropbutton-primary" aria-label="Дозволити На сесію: всі правки"',
+    );
+    expect(html).not.toContain('role="menuitem"');
+  });
+
+  it("opens the message field with Deny and Cancel, and drops Explain…", () => {
+    const html = renderToStaticMarkup(
+      <PermissionActions
+        suggestions={DETAIL.suggestions}
+        disabled={false}
+        onAllow={() => {}}
+        onDeny={() => {}}
+        initialExplaining
+      />,
+    );
+    expect(html).toContain(`placeholder="${t("attention.denyPlaceholder")}"`);
+    expect(html).toContain(t("attention.denyPlaceholder"));
+    expect(buttons(html)).toEqual([t("attention.deny"), t("attention.cancel")]);
+    expect(html).toMatch(new RegExp(`<button type="submit">${t("attention.deny")}`));
+    expect(html).not.toContain(t("attention.explain"));
+    expect(html).not.toContain(t("attention.allow"));
+  });
+
+  it("keeps the question card's labels", () => {
+    const html = card({
+      variant: "pinned",
+      summary: summary({ kind: "question", toolName: "AskUserQuestion" }),
+      detail: { ...DETAIL, questions: [], suggestions: [] },
+    });
+    expect(buttons(html)).toEqual([
+      t("attention.question.submit"),
+      t("attention.question.decline"),
+    ]);
   });
 });

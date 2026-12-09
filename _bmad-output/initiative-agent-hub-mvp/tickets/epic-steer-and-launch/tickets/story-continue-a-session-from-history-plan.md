@@ -3,7 +3,7 @@ title: 'Continue a session from history (E02 story 4)'
 type: feature
 ticket: '4'
 created: '2026-12-02'
-status: built
+status: done
 baseline_revision: 'fbbbec254242a86bf772ab67ff79283493dfea73'
 route: full
 route_source: auto

@@ -107,6 +107,15 @@ export const Session = z.object({
   alert: z.string().nullable(),
   /** When `alert` was set; null with it. */
   alertAt: Time.nullable(),
+  /**
+   * FB-26 unseen-update marker: when the latest turn of the main agent ended, while no hub
+   * client has shown the conversation since (the user never saw that update); null when it was
+   * seen, when no turn ended yet, or for a session from before the marker. The core keeps it
+   * across restarts and for every device: `sessions.markSeen` clears it and `session.updated`
+   * carries the change. Absent from an older core: no marker. Carries nothing of the
+   * conversation.
+   */
+  unseenTurnEndAt: Time.nullable().optional(),
 });
 export type Session = z.infer<typeof Session>;
 

@@ -3,7 +3,7 @@ title: 'Tunnel setup and doctor'
 type: feature
 ticket: '5'
 created: '2026-12-03'
-status: built
+status: done
 baseline_revision: '3dbf46916c223636986f328107954a4113d6a4c6'
 route: full
 route_source: auto

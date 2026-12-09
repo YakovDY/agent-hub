@@ -147,6 +147,7 @@ describe("roster reducer: poll path", () => {
           interrupt: false,
           continue: false,
           stop: false,
+          takeOver: false,
           reason: "terminal_session",
         },
         warning: null,
@@ -155,6 +156,7 @@ describe("roster reducer: poll path", () => {
         subagentCounts: { running: 0, silent: 0, flagged: 0 },
         alert: null,
         alertAt: null,
+        unseenTurnEndAt: null,
       });
       expect(change.record).toMatchObject({ kind: "interactive", firstSeenAt: T0 + 100 });
     });

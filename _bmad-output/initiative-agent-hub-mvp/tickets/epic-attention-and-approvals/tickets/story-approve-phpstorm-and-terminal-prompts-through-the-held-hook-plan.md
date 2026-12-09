@@ -3,7 +3,7 @@ title: 'Approve PhpStorm and terminal prompts through the held hook (E03 story 2
 type: feature
 ticket: '2'
 created: '2026-12-02'
-status: built
+status: done
 baseline_revision: '8961475c86c46e722ced0df2cde43d7692c47030'
 route: full
 route_source: auto

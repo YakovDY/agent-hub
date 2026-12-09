@@ -3,7 +3,7 @@ title: 'Waiting agents call the user on the desktop (E03 story 5)'
 type: feature
 ticket: '5'
 created: '2026-12-02'
-status: built
+status: done
 baseline_revision: '9b51577e00502c31bdc22e65a39c6ef3c2b68e36'
 route: full
 route_source: auto

@@ -220,6 +220,134 @@ describe("host spec swttchHolder gate (FB-7)", { timeout: 30_000 }, () => {
   }
 });
 
+describe("sessions.continue takeOver (FB-7 part 2)", { timeout: 30_000 }, () => {
+  const plugged = (ctx: Ctx, sessionId: string) => {
+    hook(ctx, "SessionStart", sessionId, ctx.root, process.pid);
+    registry(ctx, [{ pid: process.pid, sessionId }]);
+    ctx.api.reader.set(ctx.root, [historyEntry(sessionId, ctx.root)]);
+    expect(ctx.api.roster.wireSession(sessionId)).toMatchObject({ holder: "plugin", live: true });
+  };
+
+  it("releases first, then continues unchanged: holder host, same id, one host started", async () => {
+    const id = "44444444-0000-4000-8000-000000000001";
+    const calls: string[] = [];
+    let ctx!: Ctx;
+    ctx = await setup({
+      takeOver: {
+        inProgress: () => false,
+        async run(sessionId) {
+          calls.push(sessionId);
+          // The plugin's CLI ended and its entry went: the process of the harness ends.
+          hook(ctx, "SessionEnd", sessionId, ctx.root, process.pid, { reason: "other" });
+          registry(ctx, []);
+          return { ok: true };
+        },
+      },
+    });
+    plugged(ctx, id);
+    // Without the option the same session is refused as today.
+    expect(rejection(await continueSession(ctx, id))).toMatchObject({
+      status: 409,
+      code: "session_live",
+      details: { holder: "plugin" },
+    });
+    expect(calls).toEqual([]);
+    const answer = await continueSession(ctx, id, { takeOver: true });
+    expect(answer.status).toBe(200);
+    expect(SessionsContinueAccepted.parse(answer.body).result.session).toMatchObject({
+      sessionId: id,
+      holder: "host",
+    });
+    expect(calls).toEqual([id]);
+    expect(hostPids(ctx.api)).toHaveLength(1);
+  });
+
+  it("starts no host when the take-over is refused: its rejection is returned as is", async () => {
+    const id = "44444444-0000-4000-8000-000000000002";
+    const ctx = await setup({
+      takeOver: {
+        inProgress: () => false,
+        run: async () => ({
+          ok: false,
+          status: 409,
+          code: "channel_busy",
+          message: "A turn is running in the IDE.",
+          details: { reason: "turn_running" },
+        }),
+      },
+    });
+    plugged(ctx, id);
+    expect(rejection(await continueSession(ctx, id, { takeOver: true }))).toMatchObject({
+      status: 409,
+      code: "channel_busy",
+      details: { reason: "turn_running" },
+    });
+    expect(hostPids(ctx.api)).toEqual([]);
+    expect(ctx.api.roster.wireSession(id)).toMatchObject({ holder: "plugin", live: true });
+  });
+
+  it("refuses any continue of a session whose take-over runs: channel_busy take_over_in_progress", async () => {
+    const id = "44444444-0000-4000-8000-000000000007";
+    const ctx = await setup({
+      takeOver: { inProgress: (sessionId) => sessionId === id, run: async () => ({ ok: true }) },
+    });
+    asleepSession(ctx, id);
+    for (const body of [{}, { takeOver: true }]) {
+      expect(rejection(await continueSession(ctx, id, body))).toMatchObject({
+        status: 409,
+        code: "channel_busy",
+        details: { reason: "take_over_in_progress" },
+      });
+    }
+    expect(hostPids(ctx.api)).toEqual([]);
+  });
+
+  it("without a take-over phase the option is unsupported (release_not_offered)", async () => {
+    const id = "44444444-0000-4000-8000-000000000003";
+    const ctx = await setup();
+    plugged(ctx, id);
+    expect(rejection(await continueSession(ctx, id, { takeOver: true }))).toMatchObject({
+      status: 422,
+      code: "unsupported",
+      details: { reason: "release_not_offered" },
+    });
+    expect(hostPids(ctx.api)).toEqual([]);
+  });
+
+  it("is a no-op for sessions the plugin does not hold: asleep continues, host-held stays session_live", async () => {
+    const calls: string[] = [];
+    const ctx = await setup({
+      takeOver: {
+        inProgress: () => false,
+        run: async (sessionId) => {
+          calls.push(sessionId);
+          return { ok: true };
+        },
+      },
+    });
+    const asleep = "44444444-0000-4000-8000-000000000004";
+    asleepSession(ctx, asleep);
+    expect((await continueSession(ctx, asleep, { takeOver: true })).status).toBe(200);
+    const held = "44444444-0000-4000-8000-000000000005";
+    asleepSession(ctx, held);
+    await liveSocket(ctx, held);
+    expect(rejection(await continueSession(ctx, held, { takeOver: true }))).toMatchObject({
+      status: 409,
+      code: "session_live",
+      details: { holder: "host" },
+    });
+    const none = "44444444-0000-4000-8000-000000000006";
+    hook(ctx, "SessionStart", none, ctx.root, process.pid);
+    ctx.api.reader.set(ctx.root, [historyEntry(none, ctx.root)]);
+    expect(rejection(await continueSession(ctx, none, { takeOver: true }))).toMatchObject({
+      status: 409,
+      code: "session_live",
+      details: { holder: "none" },
+    });
+    expect(calls).toEqual([]);
+  });
+});
+
 describe("sessions.continue", { timeout: 30_000 }, () => {
   it("continues an asleep hub session: same id, holder host, origin hub, a continue host row", async () => {
     const ctx = await setup();

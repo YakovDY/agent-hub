@@ -98,6 +98,8 @@ export interface RegistryRoute {
   actions: string[];
   /** The Swttch version its `owner.argv1` path names (`answer_tool` pin), else null. */
   version: string | null;
+  /** FB-7 part 2: 0.39.x and every pinned action listed (the `release` / `activity` pin). */
+  pinned?: boolean;
 }
 
 /**

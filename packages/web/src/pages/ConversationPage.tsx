@@ -21,6 +21,7 @@ import { continueSession, interruptSession, sendMessage, stopSession } from "../
 import { getWatchdogLog } from "../api/watchdog.ts";
 import { events, useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
+import { kindLabel } from "../components/AttentionCard.tsx";
 import { AttentionRequest } from "../components/AttentionRequest.tsx";
 import { ConversationNav } from "../components/ConversationNav.tsx";
 import {
@@ -28,14 +29,16 @@ import {
   type ConversationScrollHandle,
 } from "../components/ConversationScroll.tsx";
 import { Markdown } from "../components/Markdown.tsx";
-import { fallbackLabel, sessionLabel } from "../components/SessionRow.tsx";
+import { fallbackLabel, relativeSince, sessionLabel, useNow } from "../components/SessionRow.tsx";
 import { SessionWarning } from "../components/SessionWarning.tsx";
+import { TakeOverControl, useTakeOverRequest } from "../components/TakeOverControl.tsx";
 import { WatchdogLog } from "../components/WatchdogLog.tsx";
 import { formatTime } from "../i18n/format.ts";
 import { openLabel, type PlainKey, t } from "../i18n/uk.ts";
 import { linkTo, sessionFilePath, sessionPath, subagentPath } from "../router.ts";
 import { type ConversationState, ConversationStore } from "../state/conversation.ts";
 import { groupItems } from "../state/conversation-groups.ts";
+import { useMarkSeen } from "../state/seen.ts";
 import { ArtifactsPanel } from "./ArtifactPage.tsx";
 import { useCloseOnRemoval } from "./closeOnRemoval.ts";
 import { continueFailureText } from "./continueFailure.ts";
@@ -118,7 +121,7 @@ export function ConversationItemView({
           <div className="item-head">
             <strong>{userLabel(item.origin ?? undefined)}</strong> {time(item.at)} {cut}
           </div>
-          <Markdown text={item.text ?? ""} />
+          <Markdown text={item.text ?? ""} breaks />
         </div>
       );
     }
@@ -128,7 +131,7 @@ export function ConversationItemView({
           <div className="item-head">
             <strong>{t("conversation.assistant")}</strong> {time(item.at)} {cut}
           </div>
-          <Markdown text={item.text ?? ""} />
+          <Markdown text={item.text ?? ""} breaks />
         </div>
       );
     case "thinking":
@@ -237,28 +240,62 @@ export function ConversationStatus({
   state,
   onReload,
   inline = false,
+  short = false,
 }: {
   state: Pick<ConversationState, "live" | "stream" | "truncated">;
   onReload: () => void;
   /** A `span` for a row of its own parent's, instead of a paragraph. */
   inline?: boolean;
+  /** Row 2 of the header: only whether the session is live and followed (FB-22). */
+  short?: boolean;
 }) {
   const Tag = inline ? "span" : "p";
+  const refused = state.stream.status === "refused";
   return (
     <Tag className="muted small conversation-status">
       {state.live ? t("conversation.live") : t("conversation.notLive")}
       {state.stream.status === "active" ? t("conversation.following") : ""}
-      {state.stream.status === "refused"
+      {!short && refused
         ? t("conversation.streamRefused", {
             reason: state.stream.reason ?? t("conversation.unknownReason"),
           })
         : ""}
-      {state.truncated ? t("conversation.truncated") : ""}
-      {" · "}
+      {!short && state.truncated ? t("conversation.truncated") : ""}
+      {!short && (
+        <>
+          {" · "}
+          <button type="button" className="link-button" onClick={onReload}>
+            {t("conversation.reload")}
+          </button>
+        </>
+      )}
+    </Tag>
+  );
+}
+
+/** What the stream refusal says; null when the stream is fine. */
+export function streamRefusedText(state: Pick<ConversationState, "stream">): string | null {
+  if (state.stream.status !== "refused") return null;
+  return t("conversation.streamRefused", {
+    reason: state.stream.reason ?? t("conversation.unknownReason"),
+  }).replace(/^ · /, "");
+}
+
+/** The long status details of the tools panel: what was cut, and Reload. */
+export function ConversationStatusDetails({
+  state,
+  onReload,
+}: {
+  state: Pick<ConversationState, "truncated">;
+  onReload: () => void;
+}) {
+  return (
+    <p className="muted small conversation-status-details">
+      {state.truncated && <span>{t("conversation.truncatedNote")} </span>}
       <button type="button" className="link-button" onClick={onReload}>
         {t("conversation.reload")}
       </button>
-    </Tag>
+    </p>
   );
 }
 
@@ -535,20 +572,32 @@ export function SteerControls({
 export function PinnedRequests({
   sessionId,
   attention,
-  renderRequest = (id) => <AttentionRequest attentionId={id} />,
+  renderRequest = (id) => <AttentionRequest attentionId={id} variant="pinned" />,
 }: {
   sessionId: string;
   attention: readonly AttentionSummary[];
   /** The card of one request (a test stand-in for the live `AttentionRequest`). */
   renderRequest?: (attentionId: string) => ReactNode;
 }) {
+  const now = useNow(15_000);
   const mine = attention.filter((a) => a.sessionId === sessionId && a.state === "open");
   if (mine.length === 0) return null;
   return (
     <section className="pinned-requests" aria-label={t("conversation.pinnedLabel")}>
-      {mine.map((request) => (
+      {mine.map((request, index) => (
         <div key={request.id} className="pinned-request" data-attention-id={request.id}>
-          {renderRequest(request.id)}
+          {index === 0 ? (
+            renderRequest(request.id)
+          ) : (
+            // The others wait collapsed to one line each and open in place.
+            <details className="pinned-collapsed">
+              <summary>
+                {kindLabel(request.kind)} · {request.toolName} · {t("attention.waiting")}{" "}
+                {relativeSince(request.openedAt, now)}
+              </summary>
+              {renderRequest(request.id)}
+            </details>
+          )}
         </div>
       ))}
     </section>
@@ -594,16 +643,13 @@ export function ConversationView({
   state,
   sessionId,
   agentId,
-  compact = false,
   navExtra,
 }: {
   store: ConversationStore;
   state: ConversationState;
   sessionId: string;
   agentId: string | null;
-  /** The phone: status and navigation in one row, search and lists open from a button. */
-  compact?: boolean;
-  /** Compact only: shown in the opened navigation block. */
+  /** Shown in the tools panel under the search and the lists (shared files, the desktop link). */
   navExtra?: ReactNode;
 }) {
   const scroll = useRef<ConversationScrollHandle>(null);
@@ -627,22 +673,21 @@ export function ConversationView({
     },
     [store],
   );
-  const status = (
-    <ConversationStatus state={state} onReload={() => void store.reload()} inline={compact} />
-  );
+  const reload = () => void store.reload();
+  const refused = streamRefusedText(state);
   return (
     <>
-      {!(compact && agentId === null) && status}
-      {state.error && (
-        <p className="error" role="alert">
-          {state.error}
-        </p>
-      )}
+      {/* A subagent trace has no navigation: its status line, with Reload, stands alone. */}
+      {agentId !== null && <ConversationStatus state={state} onReload={reload} />}
       {agentId === null && (
         <ConversationNav
-          compact={compact}
-          leading={status}
-          extra={navExtra}
+          leading={<ConversationStatus state={state} onReload={reload} inline short />}
+          extra={
+            <>
+              <ConversationStatusDetails state={state} onReload={reload} />
+              {navExtra}
+            </>
+          }
           disabled={state.phase !== "ready"}
           loadOutline={(q) => session.authed((token) => fetchOutline(token, sessionId, q))}
           onJump={jump}
@@ -651,6 +696,21 @@ export function ConversationView({
           headAt={state.items.at(-1)?.at ?? null}
           describeError={conversationFailureText}
         />
+      )}
+      {/* A refused stream and a read error never hide in the closed panel (FB-22). */}
+      {agentId === null && (state.error || refused !== null) && (
+        <p className="conversation-warning small" role="alert">
+          {state.error ? <span className="error">{state.error}</span> : refused}
+          {" · "}
+          <button type="button" className="link-button" onClick={reload}>
+            {t("conversation.reload")}
+          </button>
+        </p>
+      )}
+      {agentId !== null && state.error && (
+        <p className="error" role="alert">
+          {state.error}
+        </p>
       )}
       <ConversationScroll ref={scroll} items={state.items}>
         {state.phase === "loading" && <p className="muted">{t("common.loading")}</p>}
@@ -695,44 +755,76 @@ export function ConversationPanel({
   const title = rosterSession
     ? sessionLabel(rosterSession, projectName)
     : fallbackLabel(sessionId, projectName);
+  const fullTitle = `${title}${
+    agentId !== null ? t("conversation.subagentHeading", { id: agentId.slice(0, 8) }) : ""
+  }`;
   const controls = panelControls(agentId, rosterSession, state);
+  const takeOverOpen = useTakeOverRequest(sessionPath(sessionId));
+  // FB-26: showing the main conversation on a visible page marks its update seen.
+  useMarkSeen(
+    sessionId,
+    rosterSession?.unseenTurnEndAt,
+    agentId === null && tab === "conversation",
+  );
   // FB-16: the conversation closes with its session (also from one of its subagent traces).
   useCloseOnRemoval(sessionId, "/");
 
   return (
     <section className="conversation-panel" aria-label={t("conversation.panelLabel")}>
-      <p className="muted small">
+      <header className="conversation-head">
         {agentId === null ? (
-          <a href="/" onClick={linkTo("/")}>
+          <a
+            className="conversation-back"
+            href="/"
+            onClick={linkTo("/")}
+            aria-label={t("conversation.closeLabel")}
+            title={t("conversation.closeLabel")}
+          >
             {t("conversation.close")}
           </a>
         ) : (
-          <a href={sessionPath(sessionId)} onClick={linkTo(sessionPath(sessionId))}>
+          <a
+            className="conversation-back"
+            href={sessionPath(sessionId)}
+            onClick={linkTo(sessionPath(sessionId))}
+            aria-label={t("conversation.backToSessionLabel")}
+            title={t("conversation.backToSessionLabel")}
+          >
             {t("conversation.backToSession")}
           </a>
         )}
-      </p>
-      <h2>
-        {title}
-        {agentId !== null ? t("conversation.subagentHeading", { id: agentId.slice(0, 8) }) : ""}
-      </h2>
-      {agentId === null && (
-        <div className="conversation-tabs" role="tablist" aria-label={t("conversation.viewsLabel")}>
-          {(["conversation", "watchdog"] as const).map((name) => (
-            <button
-              key={name}
-              type="button"
-              role="tab"
-              aria-selected={tab === name}
-              className={tab === name ? "tab active" : "tab"}
-              onClick={() => setTab(name)}
-            >
-              {name === "conversation"
-                ? t("conversation.tabConversation")
-                : t("conversation.tabWatchdog")}
-            </button>
-          ))}
-        </div>
+        <h2 title={fullTitle}>{fullTitle}</h2>
+        {agentId === null && (
+          <div
+            className="conversation-tabs"
+            role="tablist"
+            aria-label={t("conversation.viewsLabel")}
+          >
+            {(["conversation", "watchdog"] as const).map((name) => (
+              <button
+                key={name}
+                type="button"
+                role="tab"
+                aria-selected={tab === name}
+                className={tab === name ? "tab active" : "tab"}
+                onClick={() => setTab(name)}
+              >
+                {name === "conversation"
+                  ? t("conversation.tabConversation")
+                  : t("conversation.tabWatchdog")}
+              </button>
+            ))}
+          </div>
+        )}
+      </header>
+      {agentId === null && rosterSession && (
+        <TakeOverControl
+          session={rosterSession}
+          initialOpen={takeOverOpen}
+          onTakeOver={(text) =>
+            session.authed((token) => continueSession(token, { sessionId, text, takeOver: true }))
+          }
+        />
       )}
       {agentId === null && tab === "watchdog" && (
         <div className="panel-scroll">
@@ -747,15 +839,26 @@ export function ConversationPanel({
           />
         </div>
       )}
-      {agentId === null && tab === "conversation" && (
-        <details className="shared-files">
-          <summary>{t("conversation.sharedFiles")}</summary>
-          <ArtifactsPanel sessionId={sessionId} />
-        </details>
-      )}
       {(agentId !== null || tab === "conversation") && (
         <>
-          <ConversationView store={store} state={state} sessionId={sessionId} agentId={agentId} />
+          <ConversationView
+            store={store}
+            state={state}
+            sessionId={sessionId}
+            agentId={agentId}
+            navExtra={
+              agentId === null ? (
+                <details className="shared-files">
+                  <summary>
+                    {rosterSession
+                      ? t("conversation.sharedFilesCount", { n: rosterSession.artifactCount })
+                      : t("conversation.sharedFiles")}
+                  </summary>
+                  <ArtifactsPanel sessionId={sessionId} />
+                </details>
+              ) : undefined
+            }
+          />
           <div className="panel-foot">
             {controls.warning !== null && <SessionWarning warning={controls.warning} />}
             {agentId === null && <PinnedRequests sessionId={sessionId} attention={attention} />}

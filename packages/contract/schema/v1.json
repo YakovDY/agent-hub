@@ -726,6 +726,24 @@
                       },
                       "label": {
                         "type": "string"
+                      },
+                      "scope": {
+                        "default": "other",
+                        "type": "string",
+                        "enum": [
+                          "edits",
+                          "rules",
+                          "dirs",
+                          "mode",
+                          "other"
+                        ]
+                      },
+                      "subject": {
+                        "default": null,
+                        "type": [
+                          "string",
+                          "null"
+                        ]
                       }
                     },
                     "required": [
@@ -1069,6 +1087,24 @@
               },
               "label": {
                 "type": "string"
+              },
+              "scope": {
+                "default": "other",
+                "type": "string",
+                "enum": [
+                  "edits",
+                  "rules",
+                  "dirs",
+                  "mode",
+                  "other"
+                ]
+              },
+              "subject": {
+                "default": null,
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -1470,6 +1506,24 @@
         },
         "label": {
           "type": "string"
+        },
+        "scope": {
+          "default": "other",
+          "type": "string",
+          "enum": [
+            "edits",
+            "rules",
+            "dirs",
+            "mode",
+            "other"
+          ]
+        },
+        "subject": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -4736,6 +4790,9 @@
             "stop": {
               "type": "boolean"
             },
+            "takeOver": {
+              "type": "boolean"
+            },
             "reason": {
               "type": [
                 "string",
@@ -4799,6 +4856,18 @@
           ]
         },
         "alertAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "unseenTurnEndAt": {
           "anyOf": [
             {
               "type": "string",
@@ -5019,6 +5088,9 @@
                 "stop": {
                   "type": "boolean"
                 },
+                "takeOver": {
+                  "type": "boolean"
+                },
                 "reason": {
                   "type": [
                     "string",
@@ -5082,6 +5154,18 @@
               ]
             },
             "alertAt": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "unseenTurnEndAt": {
               "anyOf": [
                 {
                   "type": "string",
@@ -5428,6 +5512,9 @@
                 "stop": {
                   "type": "boolean"
                 },
+                "takeOver": {
+                  "type": "boolean"
+                },
                 "reason": {
                   "type": [
                     "string",
@@ -5501,6 +5588,18 @@
                   "type": "null"
                 }
               ]
+            },
+            "unseenTurnEndAt": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
@@ -5560,6 +5659,9 @@
             "auto",
             "bypassPermissions"
           ]
+        },
+        "takeOver": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -5761,6 +5863,9 @@
                     "stop": {
                       "type": "boolean"
                     },
+                    "takeOver": {
+                      "type": "boolean"
+                    },
                     "reason": {
                       "type": [
                         "string",
@@ -5824,6 +5929,18 @@
                   ]
                 },
                 "alertAt": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "unseenTurnEndAt": {
                   "anyOf": [
                     {
                       "type": "string",
@@ -6165,6 +6282,9 @@
                     "stop": {
                       "type": "boolean"
                     },
+                    "takeOver": {
+                      "type": "boolean"
+                    },
                     "reason": {
                       "type": [
                         "string",
@@ -6238,6 +6358,18 @@
                       "type": "null"
                     }
                   ]
+                },
+                "unseenTurnEndAt": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -6273,6 +6405,49 @@
             "sessionId",
             "session"
           ]
+        }
+      },
+      "required": [
+        "commandId",
+        "status",
+        "result"
+      ]
+    },
+    "SessionsMarkSeen": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string",
+          "pattern": "^cmd_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "turnEndAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+        }
+      },
+      "required": [
+        "commandId",
+        "sessionId",
+        "turnEndAt"
+      ]
+    },
+    "SessionsMarkSeenAccepted": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "const": "accepted"
+        },
+        "result": {
+          "type": "object",
+          "properties": {}
         }
       },
       "required": [
@@ -6787,6 +6962,9 @@
                   "stop": {
                     "type": "boolean"
                   },
+                  "takeOver": {
+                    "type": "boolean"
+                  },
                   "reason": {
                     "type": [
                       "string",
@@ -6850,6 +7028,18 @@
                 ]
               },
               "alertAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unseenTurnEndAt": {
                 "anyOf": [
                   {
                     "type": "string",
@@ -7390,6 +7580,9 @@
           "type": "boolean"
         },
         "stop": {
+          "type": "boolean"
+        },
+        "takeOver": {
           "type": "boolean"
         },
         "reason": {

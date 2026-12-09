@@ -3,7 +3,7 @@ title: 'Phone alerts without session content'
 type: feature
 ticket: '3'
 created: '2026-12-04'
-status: built
+status: done
 baseline_revision: 'dac73a9e84237ac4d33e17202bfd00d92df4fa12'
 route: full
 route_source: auto

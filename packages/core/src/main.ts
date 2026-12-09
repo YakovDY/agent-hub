@@ -50,6 +50,7 @@ import { AttentionDomain } from "./providers/claude/attention/domain.ts";
 import { ApprovalResponder } from "./providers/claude/control/approval-responder.ts";
 import { Launcher } from "./providers/claude/control/launcher.ts";
 import { MessageSender } from "./providers/claude/control/message-sender.ts";
+import { TakeOver } from "./providers/claude/control/take-over.ts";
 import { HookCensus } from "./providers/claude/hook-ingress/census.ts";
 import { HeldHooks } from "./providers/claude/hook-ingress/held.ts";
 import { boundPort, startHookIngress } from "./providers/claude/hook-ingress/ingress.ts";
@@ -62,7 +63,7 @@ import { type ClaudeProvider, claudeProvider } from "./providers/claude/index.ts
 import { isAlive, ProcessProbe } from "./providers/claude/process-probe.ts";
 import { type Change, ClaudeSessions } from "./providers/claude/sessions.ts";
 import type { HookSignal, HostSignal, Signal } from "./providers/claude/signals.ts";
-import { applyAndCommit, type RosterSink } from "./providers/claude/sink.ts";
+import { applyAndCommit, commitApplied, type RosterSink } from "./providers/claude/sink.ts";
 import { type HolderPin, SwttchRegistry } from "./providers/claude/swttch/registry.ts";
 import {
   createSdkConversationReader,
@@ -662,6 +663,11 @@ async function boot(): Promise<Running> {
       registry.holderPinned()
         ? { registryDir: config.swttch.registryDir }
         : null,
+    // FB-7 part 2: "Continue in hub" releases a plugin-held session through Swttch's route.
+    takeOver: {
+      run: (sessionId) => takeOver.run(sessionId),
+      inProgress: (sessionId) => takeOver.inProgress(sessionId),
+    },
   });
   const hostWatcher = new HostWatcher({
     hostsDir: paths.hosts,
@@ -699,6 +705,19 @@ async function boot(): Promise<Running> {
     log,
   });
   attentionPlugin = registry;
+  const takeOver = new TakeOver({
+    send: (target, request) => registry.send(target, request),
+    entryPid: (sessionId) => registry.entryPid(sessionId),
+    isAlive,
+    rescan: () => registry.rescan(),
+    roster: claude,
+    endDead: (sessionId, pid) => {
+      const at = stampOf(systemClock);
+      const probeSignal = { kind: "probe", alive: new Map([[pid, false]]), at } as const;
+      commitApplied(sink, probeSignal, claude.endDeadPlugin(sessionId, pid, at.wall));
+    },
+    log,
+  });
   const agentsPoller = new AgentsPoller({
     run: (timeoutMs) => runAgentsJson(config.claudeBin, timeoutMs),
     timeoutMs: config.pollTimeoutMs,

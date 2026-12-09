@@ -203,6 +203,37 @@ describe("remote doctor checks (matrix)", () => {
     });
   });
 
+  it("origin with a port: passes when Serve maps that port, fails when only 443 is mapped", async () => {
+    const origin = "https://desk.tail1234.ts.net:47843";
+    const ok = await checks({ serve: fx("serve-47843.json") }, { remoteOrigin: origin });
+    expect(ok.byId["remote.serve"]?.status).toBe("pass");
+    expect(ok.byId["remote.origin"]).toMatchObject({
+      status: "pass",
+      details: [`remoteOrigin is ${origin}`],
+    });
+    const bad = await checks({}, { remoteOrigin: origin });
+    expect(bad.byId["remote.origin"]?.status).toBe("fail");
+    expect(bad.byId["remote.origin"]?.details.join()).toContain(
+      "remoteOrigin port 47843 is not a Serve HTTPS port that maps / to the API (found: 443)",
+    );
+    expect(bad.byId["remote.serve"]?.status).toBe("fail");
+    expect(bad.byId["remote.serve"]?.details.join()).toContain(
+      `no serve mapping of https://desk.tail1234.ts.net:47843 to 127.0.0.1:${API}`,
+    );
+  });
+
+  it("origin unset with Serve on 47843: warns and the hint names the port", async () => {
+    const { byId } = await checks({ serve: fx("serve-47843.json") }, { remoteOrigin: null });
+    expect(byId["remote.serve"]?.status).toBe("pass");
+    expect(byId["remote.serve"]?.details.join()).toContain(
+      "https://desk.tail1234.ts.net:47843 maps",
+    );
+    expect(byId["remote.origin"]).toMatchObject({
+      status: "warn",
+      details: ["run agent-hub remote set-origin https://desk.tail1234.ts.net:47843"],
+    });
+  });
+
   it("project name: warns without printing the name; short names are ignored", async () => {
     const hit = await checks({}, { projectNames: ["Desk"] });
     expect(hit.byId["remote.name"]?.status).toBe("warn");
@@ -248,7 +279,12 @@ describe("remote doctor parsers", () => {
     const opts = { apiPort: API, hookPort: HOOK, dnsName: "desk.tail1234.ts.net" };
     expect(parseServeStatus(JSON.parse(fx("serve-good.json")), opts)).toEqual({
       ok: true,
-      findings: { apiMapped: true, hookTargeted: false, funnelAllowed: false },
+      findings: {
+        apiMapped: true,
+        apiHttpsPorts: [443],
+        hookTargeted: false,
+        funnelAllowed: false,
+      },
     });
     expect(parseFunnelStatus(fx("funnel-off.txt"))).toBe("off");
     expect(parseFunnelStatus(fx("funnel-on.txt"))).toBe("on");
@@ -383,7 +419,9 @@ describe("remote doctor at the process boundary", { timeout: 60_000 }, () => {
     const io = fakeIo();
     expect(await run(["remote", "setup"], io.io, ctx)).toBe(0);
     const text = io.out.join("");
-    expect(text).toContain("tailscale serve --bg --https=443 http://127.0.0.1:47900");
+    expect(text).toContain("tailscale serve --bg --https=47843 http://127.0.0.1:47900");
+    expect(text).toContain("set-origin https://<name>.<tailnet>.ts.net:47843");
+    expect(text).toContain("443 stays free for local dev servers (DDEV)");
     expect(text).toContain("never map the hook port 47901");
     expect(text).toContain("agent-hub pair --remote");
     expect(text).toContain("launchctl kickstart -k");

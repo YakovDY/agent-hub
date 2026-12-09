@@ -3,7 +3,7 @@ title: 'Prompts survive restart, wake and hook expiry (E03 story 4)'
 type: feature
 ticket: '4'
 created: '2026-12-03'
-status: built
+status: done
 baseline_revision: 'a0bf5ac8034d7c82385b6ef9b555670f62306835'
 route: full
 route_source: auto

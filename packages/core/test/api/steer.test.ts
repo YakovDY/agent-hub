@@ -350,6 +350,24 @@ describe("sessions.sendMessage / interrupt / stop", { timeout: 30_000 }, () => {
     expect(ctx.api.logLines.join("")).not.toContain("Next please");
   });
 
+  it("FB-26: a message sent from the hub marks the session's last update seen (session.updated)", async () => {
+    const ctx = await setup();
+    const { sessionId } = await launched(ctx);
+    const record = ctx.api.roster.entry(sessionId)?.record;
+    if (!record) throw new Error("no session");
+    record.lastTurnEndAt = Date.now();
+    expect(ctx.api.roster.wireSession(sessionId)?.unseenTurnEndAt).not.toBeNull();
+    ctx.events.length = 0;
+    const sent = await ctx.client.command("sessions.sendMessage", {
+      commandId: newCommandId(),
+      sessionId,
+      text: "Looks good",
+    });
+    expect(sent.status).toBe(200);
+    expect(ctx.api.roster.wireSession(sessionId)?.unseenTurnEndAt).toBeNull();
+    expect(ctx.events.some((e) => e.type === "session.updated")).toBe(true);
+  });
+
   it("maps a refused message to channel_busy and an unanswered one to channel_failed", async () => {
     const ctx = await setup({ hostCommandTimeoutMs: 400 });
     const { sessionId } = await launched(ctx);

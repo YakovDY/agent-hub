@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sessionSuggestions, suggestionLabel } from "./suggestions.ts";
+import { describeSuggestion, sessionSuggestions, suggestionLabel } from "./suggestions.ts";
 
 describe("session-scope suggestions (AD-54)", () => {
   it("drops every destination but session and keeps the original index as the id", () => {
@@ -21,7 +21,13 @@ describe("session-scope suggestions (AD-54)", () => {
     ];
     const offered = sessionSuggestions(all);
     expect(offered).toEqual([
-      { suggestionId: "sug_4", label: "Allow all edits for this session", suggestion: session },
+      {
+        suggestionId: "sug_4",
+        label: "Allow all edits for this session",
+        scope: "edits",
+        subject: null,
+        suggestion: session,
+      },
     ]);
     // The chosen object goes back exactly as received.
     expect(offered[0]?.suggestion).toBe(session);
@@ -59,6 +65,31 @@ describe("session-scope suggestions (AD-54)", () => {
       "Apply for this session: removeDirectories",
     );
     expect(suggestionLabel({})).toBe("Apply for this session: unknown");
+  });
+
+  it("gives each suggestion a scope and a subject for the web to word itself", () => {
+    expect(describeSuggestion({ type: "setMode", mode: "acceptEdits" })).toMatchObject({
+      scope: "edits",
+      subject: null,
+    });
+    expect(describeSuggestion({ type: "setMode", mode: "plan" })).toMatchObject({
+      scope: "mode",
+      subject: "plan",
+    });
+    expect(
+      describeSuggestion({
+        type: "addRules",
+        behavior: "allow",
+        rules: [{ toolName: "Bash", ruleContent: "touch:*" }, { toolName: "Read" }],
+      }),
+    ).toMatchObject({ scope: "rules", subject: "Bash(touch:*), Read" });
+    expect(describeSuggestion({ type: "addDirectories", directories: ["/a", "/b"] })).toMatchObject(
+      { scope: "dirs", subject: "/a, /b" },
+    );
+    expect(describeSuggestion({ type: "removeDirectories" })).toMatchObject({
+      scope: "other",
+      subject: "removeDirectories",
+    });
   });
 
   it("cuts a long label", () => {

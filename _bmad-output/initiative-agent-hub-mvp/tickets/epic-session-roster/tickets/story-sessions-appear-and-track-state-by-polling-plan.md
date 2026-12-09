@@ -3,7 +3,7 @@ title: 'Sessions appear and track state by polling'
 type: feature
 ticket: '4'
 created: '2026-12-01'
-status: built
+status: done
 baseline_revision: '12a79341b2834a87a8b7bc0ae121011f0bf770b1'
 route: full
 route_source: auto
