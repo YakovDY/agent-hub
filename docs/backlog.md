@@ -206,7 +206,7 @@ Constraints for the design:
 
 From the user: the notices that appear at the top of the hub (no hook events, reconnect attempts and the rest) push the whole layout down. Turn them into the hub's own pop-up notifications that float over the page, each with a close button (×).
 
-Design notes (decided by the orchestrator; the UX spec `_bmad-output/initiative-agent-hub-mvp/ux-fb-20-22-23.md` gains an FB-25 section before the build):
+Design notes (decided by the orchestrator; built from the FB-25 section of the UX spec `_bmad-output/initiative-agent-hub-mvp/ux-fb-20-22-23.md`, added 2026-12-09):
 
 - In-page toasts in a fixed stack (top right on the desktop, top on `/m/`), above the content, never changing the layout; `role="status"` (`role="alert"` for errors), the × has an `aria-label` ("Закрити") and Esc closes the focused toast.
 - A notice tied to an ongoing condition (hooks silent, reconnecting, core unreachable) stays until it is closed or the condition ends; once closed it stays hidden while that condition lasts and shows again only when the condition comes back or gets worse. One-off notices fade after a few seconds.
