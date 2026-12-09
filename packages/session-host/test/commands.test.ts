@@ -34,10 +34,13 @@ async function open(env: Record<string, string>): Promise<{ h: TestHost; client:
   return { h, client };
 }
 
-describe("session host command list (FB-24)", { timeout: 30_000 }, () => {
+/** The full suite runs many fake hosts at once; the default 10 s wait flaked under that load. */
+const SLOW_MS = 25_000;
+
+describe("session host command list (FB-24)", { timeout: 60_000 }, () => {
   it("reports the list after init and replays it to a new connection", async () => {
     const { h, client } = await open({ FAKE_CLAUDE_COMMANDS: JSON.stringify(LIST) });
-    const frame = await client.waitFor((f) => f.t === "commands");
+    const frame = await client.waitFor((f) => f.t === "commands", SLOW_MS);
     expect(frame.commands).toEqual([
       {
         name: "synthetic-skill",
@@ -51,8 +54,8 @@ describe("session host command list (FB-24)", { timeout: 30_000 }, () => {
     await client.close();
     const again = await h.connect();
     clients.push(again);
-    await again.waitFor((f) => f.t === "ready" || f.t === "error");
-    const replay = await again.waitFor((f) => f.t === "commands");
+    await again.waitFor((f) => f.t === "ready" || f.t === "error", SLOW_MS);
+    const replay = await again.waitFor((f) => f.t === "commands", SLOW_MS);
     expect((replay.commands as unknown[]).length).toBe(2);
   });
 
@@ -61,7 +64,7 @@ describe("session host command list (FB-24)", { timeout: 30_000 }, () => {
       FAKE_CLAUDE_COMMANDS: JSON.stringify(LIST),
       FAKE_CLAUDE_TERMINAL: JSON.stringify(["synthetic-builtin"]),
     });
-    await client.waitFor((f) => f.t === "commands");
+    await client.waitFor((f) => f.t === "commands", SLOW_MS);
     const from = client.frames.length;
     await client.command({ t: "message", text: "go [[cmds]]", msgId: "msg_1" });
     const replaced = await client.waitFor(
@@ -81,7 +84,7 @@ describe("session host command list (FB-24)", { timeout: 30_000 }, () => {
 
   it("logs only the count, never a name or a description", async () => {
     const { h, client } = await open({ FAKE_CLAUDE_COMMANDS: JSON.stringify(LIST) });
-    await client.waitFor((f) => f.t === "commands");
+    await client.waitFor((f) => f.t === "commands", SLOW_MS);
     const dir = join(h.dir, "logs");
     const log = readdirSync(dir)
       .map((name) => readFileSync(join(dir, name), "utf8"))
