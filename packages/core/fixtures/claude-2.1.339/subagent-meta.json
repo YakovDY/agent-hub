@@ -1,0 +1,34 @@
+{
+  "claudeVersion": "2.1.339",
+  "recordedWith": "meta.json keys of the 2.1.339 subagents of the gated watchdog/subagents e2e (values redacted except booleans, depth, shape and agent type)",
+  "files": [
+    {
+      "agentType": "general-purpose",
+      "isBuiltIn": true,
+      "launchedWithDefaults": true,
+      "description": "<redacted>",
+      "toolUseId": "toolu_redacted",
+      "spawnDepth": 1,
+      "requestShape": "background",
+      "requestNonInteractive": true,
+      "model": "<redacted>",
+      "modelNotNamed": true,
+      "pickedEffortModel": "<redacted>",
+      "finished": true
+    },
+    {
+      "agentType": "general-purpose",
+      "isBuiltIn": true,
+      "description": "<redacted>",
+      "toolUseId": "toolu_redacted",
+      "spawnDepth": 1,
+      "requestShape": "foreground",
+      "requestNonInteractive": true,
+      "model": "<redacted>",
+      "modelNotNamed": true,
+      "pickedEffortModel": "<redacted>",
+      "finished": true
+    }
+  ],
+  "names": ["background", "foreground"]
+}
