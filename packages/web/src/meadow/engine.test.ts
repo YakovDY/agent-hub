@@ -828,3 +828,138 @@ describe("lift, carry and drop (AD-91)", () => {
     expect([after.x, after.y]).toEqual([before.x, before.y]);
   });
 });
+
+describe("variants, the arrival and the bake slices (E05 story 5)", () => {
+  const projects = [project("a", "#E5484D")];
+
+  async function ready(idleTurnMs?: [number, number]) {
+    const h = setup({ projects, sessions: [session("s1", "a")] }, undefined, { idleTurnMs });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    // The base atlas, then its extra (no subagents, no selection).
+    h.runIdle();
+    h.runIdle();
+    h.frame(0);
+    let t = 0;
+    const run = (ms: number) => {
+      const end = t + ms;
+      while (t < end) {
+        t += 16;
+        h.frame(t);
+      }
+    };
+    const draw = (id: string) => h.renderer.draws.at(-1)?.find((d) => d.id === id) as SlimeDraw;
+    return { h, run, draw };
+  }
+
+  it("bakes the base atlas first and the extra atlas after it, with the same cell", async () => {
+    const { h } = await ready();
+    const base = h.renderer.atlases.get(atlasKey(0, "#E5484D")) as BakedAtlas;
+    const extra = h.renderer.atlases.get(`${atlasKey(0, "#E5484D")}|x`) as BakedAtlas;
+    expect(base.anims["idle.1"]).toBeDefined();
+    expect(base.anims["idle.2"]).toBeUndefined();
+    expect(extra.anims["idle.2"]).toBeDefined();
+    expect(extra.anims["appear.1"]).toBeDefined();
+    expect(extra.cell).toEqual(base.cell);
+    expect(h.engine.bakeParts).toEqual({ base: 1, extra: 1 });
+  });
+
+  it("draws the slime's variant number and turns the idle variant at the seeded turn", async () => {
+    const { run, draw } = await ready([2000, 4000]);
+    run(100);
+    const first = draw("s:s1");
+    expect(first.anim).toBe("idle");
+    const variant = first.variant;
+    let turnedAt = -1;
+    for (let t = 0; t < 4100 && turnedAt < 0; t += 16) {
+      run(16);
+      if (draw("s:s1").variant !== variant) turnedAt = t;
+    }
+    expect(turnedAt).toBeGreaterThanOrEqual(1900);
+    expect([1, 2]).toContain(draw("s:s1").variant);
+  });
+
+  it("draws the arrival of a slime added on a live roster, opaque, when the extra atlas is ready", async () => {
+    const { h, run, draw } = await ready();
+    run(100);
+    h.set({ projects, sessions: [session("s1", "a"), session("s2", "a")], subagents: [] });
+    run(32);
+    const d = draw("s:s2");
+    expect(d.anim).toBe("appear");
+    expect(d.alpha).toBe(1);
+    run(3300);
+    expect(draw("s:s2").anim).toBe("idle");
+  });
+
+  it("spreads one atlas over several idle slots when a slot's time is used up", async () => {
+    let clock = 0;
+    const h = setup({ projects, sessions: [session("s1", "a")] }, undefined, {
+      // Every look at the clock costs 5 ms: a slot ends after a few rows.
+      perf: () => (clock += 5),
+    });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.runIdle();
+    expect(h.renderer.atlases.size).toBe(0);
+    let slots = 1;
+    while (h.renderer.atlases.size === 0 && slots < 200) {
+      h.runIdle();
+      slots++;
+    }
+    expect(slots).toBeGreaterThan(3);
+    expect(h.renderer.atlases.size).toBe(1);
+    expect(h.engine.bakeMs.length).toBe(slots);
+  });
+});
+
+describe("lift variants (E05 story 5)", () => {
+  it("one lift variant per gesture for lift-in, lift and land, and more than one over several", async () => {
+    const projects = [project("a", "#E5484D")];
+    const h = setup({ projects, sessions: [session("s1", "a")] });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.runIdle();
+    h.runIdle();
+    h.frame(0);
+    let t = 0;
+    const run = (ms: number) => {
+      const end = t + ms;
+      while (t < end) {
+        t += 16;
+        h.frame(t);
+      }
+    };
+    const draw = () => h.renderer.draws.at(-1)?.find((d) => d.id === "s:s1") as SlimeDraw;
+    h.settings.set({ moveSpeed: 0 });
+    h.renderer.hitId = "s:s1";
+    const chosen = new Set<number>();
+    for (let g = 0; g < 10; g++) {
+      const p = { x: draw().x * 3, y: draw().y * 3 - 20 };
+      h.engine.pointerDown(p.x, p.y, t);
+      h.engine.pointerMove(p.x + 10, p.y, t + 20);
+      h.engine.pointerMove(p.x + 40, p.y - 30, t + 40);
+      const seen: Record<string, Set<number>> = {};
+      const note = () => {
+        const d = draw();
+        const set = seen[d.anim] ?? new Set<number>();
+        set.add(d.variant);
+        seen[d.anim] = set;
+      };
+      for (let i = 0; i < 50; i++) {
+        run(16);
+        note();
+      }
+      h.engine.pointerUp(p.x + 40, p.y - 30, t);
+      for (let i = 0; i < 40; i++) {
+        run(16);
+        note();
+      }
+      for (const anim of ["lift-in", "lift", "land"]) {
+        expect(seen[anim]?.size, `${g} ${anim}`).toBe(1);
+      }
+      const v = [...(seen["lift-in"] as Set<number>)][0] as number;
+      expect([...(seen.lift as Set<number>)]).toEqual([v]);
+      expect([...(seen.land as Set<number>)]).toEqual([v]);
+      chosen.add(v);
+      run(1500);
+    }
+    expect(chosen.size).toBeGreaterThan(1);
+  });
+});
