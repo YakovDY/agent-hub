@@ -46,6 +46,25 @@ body {
 
 .shell {
   padding: 16px;
+  position: relative;
+}
+
+/* FB-28: the way back to the phone layout, top right of the desktop shell. */
+.shell > .layout-switch {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+@media (max-width: 720px) {
+  /* The conversation hides the title; keep the switch from covering its header. */
+  .shell-wide > .layout-switch {
+    position: static;
+    display: block;
+    margin: 0 0 8px auto;
+  }
 }
 
 .shell h1 {
@@ -1063,6 +1082,68 @@ select {
   width: 100%;
   box-sizing: border-box;
   resize: vertical;
+}
+
+/* FB-24: the command autocomplete opens upward from the composer's textarea. */
+.command-wrap {
+  position: relative;
+}
+
+.command-menu {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  margin: 0 0 4px;
+  padding: 4px 0;
+  list-style: none;
+  max-height: min(40vh, 18em);
+  overflow-y: auto;
+  border: 1px solid var(--muted);
+  border-radius: 6px;
+  background: var(--bg);
+}
+
+.command-option {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 10px;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.command-option.active {
+  background: color-mix(in srgb, var(--fg) 12%, var(--bg));
+}
+
+.command-name {
+  flex: none;
+  font-family: ui-monospace, monospace;
+}
+
+.command-hint {
+  flex: none;
+  color: var(--muted);
+  font-size: 0.85em;
+}
+
+.command-desc {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-size: 0.9em;
+}
+
+.command-status {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  margin: 0 0 4px;
 }
 
 .composer-actions {

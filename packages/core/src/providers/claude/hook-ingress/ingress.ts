@@ -68,6 +68,11 @@ export interface HookIngressOptions {
     content: PermissionContent,
     hold: { holdId: string | null },
   ) => PermissionVerdict;
+  /**
+   * FB-24: true for the session id of a hub listing run (`ListingSessions`). Its hooks are
+   * answered 204 like any other and then dropped: not applied, not counted, not recorded.
+   */
+  ignoreSession?: (sessionId: string) => boolean;
   /** The registry of held connections; the core keeps it to decide and release. */
   held?: HeldHooks;
   /** At most this many held at once (`attentionMaxHeld`); beyond it the verdict gets no hold id (the domain logs `hold_refused` when it would have held). */
@@ -162,6 +167,10 @@ export function buildHookIngress(options: HookIngressOptions): FastifyInstance {
     // The share tool's fields (AD-45) are taken while `body` is in scope; nothing else of
     // `tool_input` or `tool_response` leaves this handler (C9).
     const share = shareFieldsOf(body);
+    if (options.ignoreSession?.(meta.session_id)) {
+      log.debug("hook_ignored", { reason: "listing" });
+      return reply.code(204).send();
+    }
     const signal: HookSignal = {
       kind: "hook",
       event,

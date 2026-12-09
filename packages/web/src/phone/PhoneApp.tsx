@@ -7,6 +7,7 @@ import { type PlainKey, t } from "../i18n/uk.ts";
 import { PairPage } from "../pages/PairPage.tsx";
 import { linkTo, navigate, usePath } from "../router.ts";
 import { splitByProject } from "../state/inactive.ts";
+import { LayoutSwitch } from "./LayoutSwitch.tsx";
 import { useLink, watchLink } from "./link-health.ts";
 import { PhoneAttention, PhoneRequestPage } from "./PhoneAttention.tsx";
 import { PhoneSessions } from "./PhoneSessions.tsx";
@@ -150,6 +151,11 @@ export function PhoneApp() {
   return (
     <div className={route.kind === "session" ? "phone phone-fill" : "phone"}>
       <ToastStack toasts={toasts} />
+      {ready && (
+        <header className="phone-head">
+          <LayoutSwitch from="phone" />
+        </header>
+      )}
       <main className="phone-main">{content}</main>
       {ready && <PhoneTabs current={tab} attentionCount={open} />}
     </div>

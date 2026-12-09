@@ -22,14 +22,16 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-17 | Conversation: own scrolling, opens at the latest message, anchors, search | E02 conversation view (web), search also in the core | Accepted by the user 2026-12-05 |
 | FB-18 | Inactive projects: a switch that moves a project out of the active list | E01 sidebar and project settings; also the meadow (E05) | Accepted by the user 2026-12-07 |
 | FB-19 | One "Pair another device" button instead of the Phone/Computer choice | E06 pairing (Settings, `/pair` page) | Accepted by the user 2026-12-06 |
-| FB-20 | Project actions in one dropbutton (Drupal-style split button) | E01 sidebar project header | Built 2026-12-09; awaiting the user's look |
+| FB-20 | Project actions in one dropbutton (Drupal-style split button) | E01 sidebar project header | Built 2026-12-09; accepted by the user 2026-12-09 |
 | FB-21 | Single line breaks in messages are lost | E02 conversation renderer (AD-48) | 2026-12-07: built at once (small fix) |
-| FB-22 | Compact conversation header; tools in a collapsible panel | E02 conversation view (FB-17 search and anchors, E04 watchdog tab, artifacts) | Built 2026-12-09; awaiting the user's look |
-| FB-23 | Compact permission card that fits the visible area; shorter button labels | E03 approval card in the conversation | Built 2026-12-09; awaiting the user's look |
-| FB-24 | Skill and command autocomplete with short descriptions in the composer | E02 composer (web, desktop and `/m/`), core: the session's command list | 2026-12-07: planned after the UI compaction story (FB-20/22/23) |
-| FB-25 | Hub notices as dismissible toasts over the layout, not banners that push it | Web client shell (desktop and `/m/`): hook silence, reconnecting and other status notices | Built 2026-12-09; awaiting the user's look |
-| FB-26 | Unseen-update marker: a project-colour dot when an agent finishes and goes idle, cleared when viewed in the hub | Core (seen state per session, synced across devices) and web sidebar, `/m/` lists; meadow dot in E05 story 2 | 2026-12-09: built (meadow dot in E05 story 2); awaiting the user's look |
+| FB-22 | Compact conversation header; tools in a collapsible panel | E02 conversation view (FB-17 search and anchors, E04 watchdog tab, artifacts) | Built 2026-12-09; accepted by the user 2026-12-09 |
+| FB-23 | Compact permission card that fits the visible area; shorter button labels | E03 approval card in the conversation | Built 2026-12-09; accepted by the user 2026-12-09 |
+| FB-24 | Skill and command autocomplete with short descriptions in the composer | E02 composer (web, desktop and `/m/`), core: the session's command list | Built 2026-12-09; fix asked 2026-12-09: the suggestion list is too small to show even one entry |
+| FB-25 | Hub notices as dismissible toasts over the layout, not banners that push it | Web client shell (desktop and `/m/`): hook silence, reconnecting and other status notices | Built 2026-12-09; accepted by the user 2026-12-09 |
+| FB-26 | Unseen-update marker: a project-colour dot when an agent finishes and goes idle, cleared when viewed in the hub | Core (seen state per session, synced across devices) and web sidebar, `/m/` lists; meadow dot in E05 story 2 | Built 2026-12-09; accepted by the user 2026-12-09 (meadow dot in E05 story 2) |
 | FB-27 | False empty question for an idle PhpStorm session (BMI) | E03 poll-only requests (decisions 2026-12-01/03), roster P6/P7 — a bug | 2026-12-09: built; awaiting the user's look |
+| FB-28 | Phone: a persistent quick switch between the phone layout and the desktop layout | Web client shell (`/m/` header and the desktop layout on a phone), no core change | Built 2026-12-09; works as planned; rework asked 2026-12-09 (FB-29 toggle, one row with the page title) |
+| FB-29 | One on/off toggle switch for every boolean control (settings checkboxes, project active/inactive, the phone layout switch) | Web client: shared `Toggle` component, settings page, sidebar project header (FB-20 dropbutton), FB-28 switch | 2026-12-09: next small UI fix, with the FB-24 and FB-28 fixes |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -181,7 +183,7 @@ From the user: the project header in the sidebar shows "Історія", "Зап
 
 **UX design (2026-12-07):** `_bmad-output/initiative-agent-hub-mvp/ux-fb-20-22-23.md` covers FB-20, FB-22 and FB-23 (layouts, labels, ARIA, files, acceptance criteria).
 
-**Status: Built 2026-12-09; awaiting the user's look.** See `docs/decisions.md` (2026-12-09, UI compaction: FB-20, FB-22, FB-23, FB-25).
+**Status: Built 2026-12-09; accepted by the user 2026-12-09 ("виглядає значно краще").** See `docs/decisions.md` (2026-12-09, UI compaction: FB-20, FB-22, FB-23, FB-25).
 
 ## FB-21 — Single line breaks are lost (2026-12-07)
 
@@ -191,13 +193,13 @@ From the user: in PhpStorm's Claude plugin they separate parts of a message with
 
 From the user: above the conversation the title, the "Розмова/Сторож" tabs, "Надані файли", the status line and the navigation row ("Раніше", "Далі", "Мої повідомлення", search) take so much height that little is left for the messages and even less for an agent's request. Make them compact and put the tools in a collapsible area, like the "Filters" panel of mobile shop pages.
 
-**Status: Built 2026-12-09; awaiting the user's look.** See `docs/decisions.md` (2026-12-09, UI compaction: FB-20, FB-22, FB-23, FB-25).
+**Status: Built 2026-12-09; accepted by the user 2026-12-09 ("виглядає значно краще").** See `docs/decisions.md` (2026-12-09, UI compaction: FB-20, FB-22, FB-23, FB-25).
 
 ## FB-23 — Compact permission card (2026-12-07)
 
 From the user: the permission card in the conversation often has its own scrollbar and does not fit the visible area. Make it compact so the request and its buttons are visible at once, and shorten the button labels.
 
-**Status: Built 2026-12-09; awaiting the user's look.** See `docs/decisions.md` (2026-12-09, UI compaction: FB-20, FB-22, FB-23, FB-25).
+**Status: Built 2026-12-09; accepted by the user 2026-12-09 ("виглядає значно краще").** See `docs/decisions.md` (2026-12-09, UI compaction: FB-20, FB-22, FB-23, FB-25).
 
 ## FB-24 — Skill autocomplete in the composer (2026-12-07)
 
@@ -207,6 +209,10 @@ Constraints for the design:
 
 - The list must come from the session's own `claude` process, never from the hub reading the project's files (AGENTS.md: the hub does not read tracked files in other projects). For hub-hosted sessions the Agent SDK reports the session's commands with descriptions (`supportedCommands()` / the init message's slash commands and skills); to verify in a short spike before planning. PhpStorm-held sessions: check whether Swttch's control route exposes the list; otherwise use the last list the hub saw for that project's hosted sessions, or none.
 - Filter by prefix and substring, keyboard navigation (↑/↓, Enter/Tab to insert, Esc to close), the description on one line with an ellipsis; works in the desktop composer and `/m/`.
+
+**Status: Built 2026-12-09.** See `docs/decisions.md` (2026-12-09, FB-24: skill autocomplete). Spike: `spikes/fb24-probe/README.md`.
+
+**Fix asked by the user (2026-12-09):** the autocomplete list is there, but its box is so small that not even the first skill fits visibly. Make the list readable: anchored to the composer, opening upward when there is no room below, wide enough for the name and a one-line description (full composer width), several rows visible (about 6–8, its own scroll beyond that), on desktop and `/m/`.
 
 ## FB-25 — Hub notices as dismissible toasts (2026-12-07)
 
@@ -218,7 +224,7 @@ Design notes (decided by the orchestrator; built from the FB-25 section of the U
 - A notice tied to an ongoing condition (hooks silent, reconnecting, core unreachable) stays until it is closed or the condition ends; once closed it stays hidden while that condition lasts and shows again only when the condition comes back or gets worse. One-off notices fade after a few seconds.
 - They are not OS push notifications (those stay for agents' requests, E06); the existing notice texts and their sources are kept, only the presentation moves.
 
-**Status: Built 2026-12-09; awaiting the user's look.** See `docs/decisions.md` (2026-12-09, UI compaction: FB-20, FB-22, FB-23, FB-25).
+**Status: Built 2026-12-09; accepted by the user 2026-12-09 ("виглядає значно краще").** See `docs/decisions.md` (2026-12-09, UI compaction: FB-20, FB-22, FB-23, FB-25).
 
 ## FB-26 — Unseen-update marker (2026-12-07)
 
@@ -231,7 +237,7 @@ Design notes (decided by the orchestrator, refined when planned):
 - **Shared across devices:** the core keeps the seen state per session (the turn end the user last saw), a command marks it seen and an event updates every client, so seeing it on the phone clears it on the Mac. API v1 grows additively. Nothing of the conversation's content is involved.
 - **Meadow:** a blinking dot in the project's colour above the slime, built with E05 story 2 (selection); honours reduced motion with a steady dot.
 
-Status: Built 2026-12-09 (meadow dot in E05 story 2); awaiting the user's look. See `docs/decisions.md` (2026-12-09 FB-26).
+Status: Built 2026-12-09 (meadow dot in E05 story 2); accepted by the user 2026-12-09. See `docs/decisions.md` (2026-12-09 FB-26).
 
 ## FB-27 — False empty question for an idle session (2026-12-08)
 
@@ -242,4 +248,28 @@ Evidence (core log and store, 2026-12-08 15:16–15:30 EET): four `attention_ope
 Fix (orchestrator): a poll-only `input needed` wait opens a question only when the hooks do not contradict it. When the session has hook coverage and its last main-agent hook since the poll row's wait began is `Stop`/`StopFailure` (turn ended) or a `PostToolUse` with no open `AskUserQuestion` `PreToolUse`, the wait is the CLI's idle prompt: the roster shows `idle` and no request opens; an open poll-only question of that session resolves as `gone`. Sessions without hooks keep today's rule. Regression test from this trace; the gated e2e runs with the fix (roster reducer).
 
 Status: Built 2026-12-09; awaiting the user's look. As built: only `Stop`/`StopFailure` counts as the contradicting hook (a lone `PostToolUse` does not; see decisions 2026-12-09).
+
+## FB-28 — Quick switch between the phone and desktop layouts (2026-12-09)
+
+From the user: on the phone the desktop layout works well in practice. Keep the phone layout (`/m/`), it is handy for a quick look, but add a switch that is always at hand, so seeing the details of an agent's work does not mean going through the settings each time. The choice is persistent: the app opens in the layout chosen last on that device.
+
+Design notes (orchestrator):
+
+- A compact toggle in the phone header ("Десктоп") and, when the desktop layout runs on a phone-sized screen or on a device paired as a phone, a matching toggle back ("Мобільна") in the desktop header; switching keeps the context where there is one (the open session's conversation maps between `/m/…` and the desktop route).
+- The preference is a per-device convenience kept in the browser (`localStorage`, read in try/catch, phone layout when unreadable); on start `/m/` redirects to the desktop layout when the preference says so, and back. The PWA's start URL stays `/m/`.
+- No core or API change; the existing "Відкрити десктопну версію" links in phone settings stay.
+
+
+**Status: Built 2026-12-09; works as planned (user, 2026-12-09).** See `docs/decisions.md` (2026-12-09 FB-28).
+
+**Rework asked by the user (2026-12-09):** the switch takes too much room. It becomes the FB-29 toggle with the text prefix "Десктоп: " (on = desktop layout), and it moves into one row with the page title so it costs no extra height.
+
+## FB-29 — One toggle switch for every on/off control (2026-12-09)
+
+From the user (with a screenshot of a pill-shaped switch: a filled track with a round knob, on = coloured track and knob at the right, off = grey track and knob at the left, a focus ring around it): build one shared look for every control that only switches something on or off, with colours adjusted so the state reads at a glance.
+
+- A shared `Toggle` component in the web client: a native `<button role="switch" aria-checked>` (or a styled `<input type="checkbox" role="switch">`), keyboard Space/Enter, visible focus ring, disabled state, colours from the `:root` tokens in both themes (on = a clear accent with enough contrast, off = a neutral grey, knob light), hit target 32px on desktop and 44px under `.phone`, an accessible name always (visible label or `aria-label`).
+- **Project active/inactive:** "Зробити неактивним/активним" leaves the FB-20 project dropbutton and becomes this toggle alone, without text (accessible name "Проєкт активний"), in the project header.
+- **Settings:** every checkbox in the settings pages (desktop and `/m/`) becomes this toggle.
+- **Layout switch (FB-28):** the phone/desktop switch becomes this toggle with the visible prefix "Десктоп: ", placed in the same row as the page title on both layouts.
 

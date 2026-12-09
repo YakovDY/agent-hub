@@ -349,6 +349,7 @@ describe("hook ingress through the roster (whitelist end to end)", () => {
         admittedSignals.push(signal);
         return applyAndCommit(sink, signal).some((change) => change.kind === "hookSeen");
       },
+      ignoreSession: (sessionId) => api.listing.has(sessionId),
       log: api.log,
       dev: true,
       recorder: createHookRecorder(recordDir, api.log),
@@ -530,6 +531,37 @@ describe("hook ingress through the roster (whitelist end to end)", () => {
     expect(storeBytes()).not.toContain(OUTSIDE_ID);
     expect(readdirSync(recordDir)).toEqual([]);
     expect(JSON.stringify(await snapshot())).not.toContain(OUTSIDE_ID);
+  });
+
+  it("FB-24: ignores every hook of a command-listing run, even at a registered project cwd", async () => {
+    const listingId = api.listing.register();
+    const seqBefore = api.bus.seq;
+    for (const event of ["SessionStart", "UserPromptSubmit", "PreToolUse", "Stop", "SessionEnd"]) {
+      expect(
+        await hook({
+          hook_event_name: event,
+          session_id: listingId,
+          cwd: projectRoot,
+          tool_name: "Bash",
+          tool_use_id: "toolu_x",
+          source: "startup",
+        }),
+      ).toBe(204);
+    }
+    expect(admittedSignals).toEqual([]);
+    expect(api.bus.seq).toBe(seqBefore);
+    expect(events).toEqual([]);
+    expect(api.roster.entry(listingId)).toBeUndefined();
+    expect(api.roster.health.lastHookAt).toBeNull();
+    expect(getMeta(api.db, CENSUS_META_KEY)).toBeNull();
+    expect(storeBytes()).not.toContain(listingId);
+    expect(readdirSync(recordDir)).toEqual([]);
+    expect(JSON.stringify(await snapshot())).not.toContain(listingId);
+
+    // Once the id is dropped (retention over) a hook with it is an ordinary one again; a
+    // different id was never affected.
+    await hook({ hook_event_name: "SessionStart", session_id: S1, cwd: projectRoot });
+    expect(api.roster.entry(S1)).toBeDefined();
   });
 
   it("applies a hook of a known session whatever its cwd", async () => {
