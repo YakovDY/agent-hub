@@ -127,7 +127,9 @@ describe("Desktop notifications setting (criteria 1, 4)", () => {
     });
     const html = renderToStaticMarkup(<DesktopNotificationsToggle deps={none} />);
     expect(html).toContain(t("settings.desktopNotifications"));
-    expect(html).toMatch(/<input[^>]*disabled=""/);
+    expect(html).toMatch(
+      /<button[^>]*role="switch"[^>]*disabled=""|<button[^>]*disabled=""[^>]*role="switch"/,
+    );
     expect(html).toContain(UNSUPPORTED_NOTE);
   });
 
@@ -135,7 +137,7 @@ describe("Desktop notifications setting (criteria 1, 4)", () => {
     const { record, deps } = setup("granted", "granted");
     record.notify = true;
     const html = renderToStaticMarkup(<DesktopNotificationsToggle deps={deps} />);
-    expect(html).toMatch(/<input[^>]*checked=""/);
-    expect(html).not.toMatch(/<input[^>]*disabled=""/);
+    expect(html).toMatch(/<button[^>]*role="switch"[^>]*aria-checked="true"/);
+    expect(html).not.toMatch(/<button[^>]*disabled=""/);
   });
 });

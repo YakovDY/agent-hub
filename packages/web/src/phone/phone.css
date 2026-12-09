@@ -9,14 +9,21 @@
 /* FB-28: the layout switch is always at hand, top right. */
 .phone-head {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
   padding: 4px 16px 0;
 }
 
-.phone .layout-switch {
+.phone-title {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+/* FB-29: the hit area is 44 px under .phone; the track stays the same size. */
+.phone .toggle {
   min-width: 44px;
   min-height: 44px;
-  padding: 0 12px;
+  padding: 12px 4px;
 }
 
 .phone-main {
@@ -240,4 +247,9 @@
 .phone .command-option {
   min-height: 40px;
   align-items: center;
+}
+
+/* About six tap-sized rows, then its own scroll. */
+.phone .command-menu {
+  max-height: min(50vh, 19em);
 }
