@@ -207,6 +207,9 @@ export class MeadowEngine {
 
   /** A press at a canvas point (CSS px, `t` ms on the engine clock); true when it is on a slime. */
   pointerDown(x: number, y: number, t: number): boolean {
+    // A press while a slime is still in the hand (its release was lost: a second pointer, a
+    // pointerup outside the window) puts that slime down gently first, so nothing stays lifted.
+    if (this.lifting) this.cancelGesture();
     const id = this.hit(x, y);
     this.#pressId = id;
     this.#gesture.down(x, y, t, id !== null);
@@ -225,7 +228,11 @@ export class MeadowEngine {
 
   /** `pointercancel`, Esc, blur or a hidden page: a lifted slime is put down gently, no nudge. */
   cancelGesture(): void {
-    this.#handle(this.#gesture.cancel(), this.#now());
+    const now = this.#now();
+    this.#handle(this.#gesture.cancel(), now);
+    // The hand and the gesture can disagree (a lift refused or a press restarted the gesture):
+    // a slime still in the hand is put down all the same, with no nudge.
+    this.#endLift(false, false, now);
   }
 
   /** Slimes the page holds still while their bubble is open (story 3). */

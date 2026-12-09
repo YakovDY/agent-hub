@@ -580,6 +580,34 @@ describe("lift, carry and drop (AD-91)", () => {
     expect((draw("s:s1") as SlimeDraw).z).toBeLessThan(1e6);
   });
 
+  it("a press after a lost release puts the held slime down with no nudge (nothing stays lifted)", async () => {
+    const nudges: unknown[] = [];
+    const { h, run, at } = await ready({ onNudge: (n) => nudges.push(n) });
+    const start = at("s:s1");
+    h.renderer.hitId = "s:s1";
+    h.engine.pointerDown(start.x, start.y - 20, h.now());
+    let x = start.x;
+    for (let i = 0; i < 8; i++) {
+      x += i % 2 === 0 ? 40 : -40;
+      run(48);
+      h.engine.pointerMove(x, start.y - 20, h.now());
+    }
+    expect(h.engine.lifting).toBe(true);
+    // The pointerup never came; the next press lands on empty ground.
+    h.renderer.hitId = null;
+    expect(h.engine.pointerDown(10, 10, h.now())).toBe(false);
+    expect(h.engine.lifting).toBe(false);
+    h.engine.pointerUp(10, 10, h.now() + 50);
+    run(1000);
+    expect(nudges).toEqual([]);
+    // The hand is free again: the slime lifts on the next hold.
+    h.renderer.hitId = "s:s1";
+    const p = at("s:s1");
+    h.engine.pointerDown(p.x, p.y - 20, h.now());
+    run(300);
+    expect(h.engine.lifting).toBe(true);
+  });
+
   it("keeps the carried slime inside its project's region", async () => {
     const { h, run, draw, at } = await ready();
     const start = at("s:s1");

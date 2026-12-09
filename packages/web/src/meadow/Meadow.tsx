@@ -110,24 +110,28 @@ export default function Meadow() {
       canvasEl.classList.toggle(LIFT_CLASS, engine.lifting);
     };
     const onDown = (e: PointerEvent) => {
-      if (e.button !== 0) return;
+      // One hand: only the primary pointer's left button lifts (a second finger is ignored).
+      if (e.button !== 0 || !e.isPrimary) return;
       const p = point(e);
       // The pointer is captured on a slime, so a lift follows the cursor out of the canvas.
       if (engine.pointerDown(p.x, p.y, e.timeStamp)) canvasEl.setPointerCapture?.(e.pointerId);
     };
     const onMove = (e: PointerEvent) => {
+      if (!e.isPrimary) return;
       const p = point(e);
       engine.pointerMove(p.x, p.y, e.timeStamp);
       classes();
       canvasEl.classList.toggle(HOVER_CLASS, !engine.lifting && engine.hit(p.x, p.y) !== null);
     };
     const onUp = (e: PointerEvent) => {
+      if (!e.isPrimary) return;
       const p = point(e);
       engine.pointerUp(p.x, p.y, e.timeStamp);
       canvasEl.releasePointerCapture?.(e.pointerId);
       classes();
     };
     const onCancel = (e: PointerEvent) => {
+      if (!e.isPrimary) return;
       engine.cancelGesture();
       canvasEl.releasePointerCapture?.(e.pointerId);
       classes();
@@ -138,6 +142,11 @@ export default function Meadow() {
       if (e.key !== "Escape") return;
       engine.cancelGesture();
       queue.cancelAll();
+      classes();
+    };
+    // Window blur puts a lifted slime down (its pointerup may never come); pending sends stay.
+    const onBlur = () => {
+      engine.cancelGesture();
       classes();
     };
     const onHide = () => {
@@ -153,7 +162,7 @@ export default function Meadow() {
     canvasEl.addEventListener("pointerleave", onLeave);
     document.addEventListener("keydown", onKey);
     document.addEventListener("visibilitychange", onHide);
-    window.addEventListener("blur", onHide);
+    window.addEventListener("blur", onBlur);
 
     let alive = true;
     engine
@@ -184,7 +193,7 @@ export default function Meadow() {
       canvasEl.removeEventListener("pointerleave", onLeave);
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("visibilitychange", onHide);
-      window.removeEventListener("blur", onHide);
+      window.removeEventListener("blur", onBlur);
       engineRef.current = null;
       engine.destroy();
     };
