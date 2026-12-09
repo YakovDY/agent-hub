@@ -8,6 +8,14 @@ Newest first. Each entry: date, decision, reason. Supersede an entry by adding a
 - **Scope kept narrow:** a session with no hook seen (flag unset) and a host-held session keep today's rule; `permission_prompt` waits are untouched. A lone `PostToolUse` does not count as turn end (the existing API test opens a poll-only question after one), unlike the first FB-27 draft.
 - **Why:** a Swttch session on Claude Code 2.1.337 left its status file at `waiting` / `input needed` after every turn, producing empty `source: poll` questions seconds after `Stop`. Memory-only flag `ClaudeEntry.hookIdle`, read by the roster and the attention domain.
 
+## 2026-12-09 — Claude Code 2.1.339 supported
+
+Maintenance story, same procedure as 2.1.337.
+
+- **2.1.339 added to `supported-versions.json`** after recording `packages/core/fixtures/claude-2.1.339/`: `agents-json.json`, `hooks.json`, `list-sessions.json`, `conversation/session.json` (`e2e/src/record-fixtures.ts`, `ANTHROPIC_MODEL=haiku`), `can-use-tool.json` (`AGENT_HUB_RECORD=1 npm run e2e`, all 54 gate steps passed on 2.1.339) and `subagent-meta.json` (key names of the 2.1.339 sandbox subagents' `meta.json`, values redacted). `doctor --fixture` on it has no fail (the recorder provokes no subagent, so `hooks.fields` warns `SubagentStart`/`SubagentStop` not observed, as for 2.1.337). `packages/cli/test/doctor.test.ts` expectations list 2.1.339.
+- **Drift against 2.1.337, none breaking:** `agents --json` row keys, hook payload keys per event, `listSessions` item keys, SDK conversation message and block keys and `can_use_tool` key sets are unchanged. Background subagent `meta.json` shows no `stoppedByUser` here only because no subagent was stopped in these runs; `finished` and `launchedWithDefaults` are state-dependent keys already known from 2.1.337.
+- **New SDK system message `commands_changed`** (keys `commands, session_id, subtype, type, uuid, written_at`), stream-only: it is absent from the recorded transcript, and the session host acts only on `init` and `result`, so the hub is unaffected. The e2e "core down: no hook notice" check (`e2e/src/run.ts` E01 step 10 and `hooks.e2e.test.ts`) matched it because its `commands` list contains the `/hooks` command; `commands_changed` is now in that check's quiet set. It carries the session's command list, a candidate source for FB-24 skill autocomplete.
+
 ## 2026-12-08 — The hub's tailnet HTTPS port moves from 443 to 47843
 
 - **Decision (user):** Tailscale Serve no longer uses port 443, because DDEV environments use 443 by default and there are many of them, while the hub's Serve is set up once. The hub is served at `https://<name>.<tailnet>.ts.net:47843` (`tailscale serve --bg --https=47843 http://127.0.0.1:47800`; the 443 handler is off). 47843 was chosen by the orchestrator next to the hub's own ports 47800/47801 and away from common dev ports.
