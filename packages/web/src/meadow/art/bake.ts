@@ -165,7 +165,19 @@ export function bakeFrame(id: AnimId, i: number, spec: AtlasSpec, v = 1): PixelB
   return frame;
 }
 
+/** Bakes an atlas to the end (tests, the golden script, the gallery). */
 export function bakeAtlas(spec: AtlasSpec): BakedAtlas {
+  const steps = bakeSteps(spec);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/**
+ * Bakes an atlas one row at a time: a step yields after each row (a few milliseconds), so the
+ * engine can spread one atlas over several idle slots and no slot passes the bake budget (AD-95).
+ */
+export function* bakeSteps(spec: AtlasSpec): Generator<void, BakedAtlas, void> {
   const rows = rowsOf(spec);
   const lines = rows.reduce((n, r) => n + Math.ceil(r.count / COLUMNS), 0);
   const atlas = new PixelBuffer(COLUMNS * CELL.w, Math.max(1, lines) * CELL.h);
@@ -181,6 +193,7 @@ export function bakeAtlas(spec: AtlasSpec): BakedAtlas {
     }
     line += Math.ceil(count / COLUMNS);
     anims[rowId(id, v)] = { count, fps, cells };
+    yield;
   }
   // The body box: the rest sprite placed as `kit.slime` places it at the cell point.
   const s = sprite(

@@ -1,4 +1,4 @@
-import { type AnimId, type AtlasKind, type BakedAtlas, bakeAtlas } from "./art/bake.ts";
+import { type AnimId, type AtlasKind, type BakedAtlas, bakeSteps } from "./art/bake.ts";
 import type { GestureAnim } from "./art/gesture-frames.ts";
 import { grass } from "./art/grass.ts";
 import { WALK_FRAMES, type WalkAnim } from "./art/walk-frames.ts";
@@ -109,6 +109,16 @@ export class MeadowEngine {
   readonly scene: Scene;
   /** Bake time of every atlas so far, ms (the benchmark gates the maximum). */
   readonly bakeMs: number[] = [];
+  /** Atlases baked so far by part, and the bytes of the ones held now (the benchmark reports them). */
+  readonly bakeParts = { base: 0, extra: 0 };
+  readonly #atlasBytes = new Map<AtlasKey, number>();
+  /** RGBA megabytes of the atlases the renderer holds now. */
+  get atlasMB(): number {
+    let bytes = 0;
+    for (const n of this.#atlasBytes.values()) bytes += n;
+    return bytes / 1e6;
+  }
+
   /** Slimes (main and subagent, dots excluded) handed to the renderer in the last frame. */
   drawn = 0;
   readonly #deps: EngineDeps;
@@ -135,6 +145,13 @@ export class MeadowEngine {
   readonly #headroom = new Map<AtlasKey, number>();
   #bakedTranslucency: number | null = null;
   #baking = false;
+  /** The atlas being baked, a row at a time over several idle slots (AD-95). */
+  #job: {
+    key: AtlasKey;
+    extra: boolean;
+    translucency: number;
+    steps: Generator<void, BakedAtlas, void>;
+  } | null = null;
   #reducedMotion = false;
   #destroyed = false;
   readonly #gesture = new Gesture();
@@ -655,53 +672,79 @@ export class MeadowEngine {
     for (const key of [...this.#ready]) {
       if (!keep.has(key)) {
         renderer.dropAtlas(key);
+        this.#atlasBytes.delete(key);
         this.#ready.delete(key);
         this.#headroom.delete(key);
       }
     }
   }
 
+  /** One idle slot's share of a bake, ms: a slot stops after the row that passes it (AD-95: 30 ms). */
+  static readonly SLICE_MS = 12;
+
   #scheduleBake(): void {
-    if (this.#baking || this.#queued.size === 0 || this.#destroyed) return;
+    if (this.#baking || (this.#queued.size === 0 && this.#job === null) || this.#destroyed) return;
     this.#baking = true;
     (this.#deps.idle ?? defaultIdle)(() => {
       this.#baking = false;
       if (this.#destroyed || this.#renderer === null) return;
-      // Bases first: first paint never waits for an extra atlas.
-      const key = ([...this.#queued].find((k) => !k.endsWith("|x")) ??
-        this.#queued.values().next().value) as AtlasKey | undefined;
-      if (key !== undefined) {
-        this.#queued.delete(key);
-        const [shapeText, color, size, ...flags] = key.split("|") as [
-          string,
-          string,
-          AtlasKind,
-          ...string[],
-        ];
-        const extra = flags.includes("x");
-        const t0 = (this.#deps.perf ?? (() => performance.now()))();
-        try {
-          const atlas: BakedAtlas = bakeAtlas({
-            shape: Number(shapeText),
-            color,
-            translucency: this.#deps.settings.get().translucency,
-            size,
-            sel: flags.includes("sel"),
-            part: extra ? "extra" : "base",
-          });
-          this.bakeMs.push((this.#deps.perf ?? (() => performance.now()))() - t0);
-          this.#renderer.setAtlas(key, atlas);
-          this.#ready.add(key);
-          if (!extra) this.#headroom.set(key, atlas.cell.ay - atlas.body.y);
-          this.#promote();
-          if (!extra) this.#syncAtlases();
-        } catch (error) {
-          // The slime stays undrawn; the next roster change retries.
-          console.error("meadow: atlas bake failed", error);
-        }
-      }
+      this.#bakeSlot(this.#renderer);
       this.#scheduleBake();
     });
+  }
+
+  /** One idle slot: starts the next atlas (bases first, so first paint never waits for an extra) or continues one. */
+  #bakeSlot(renderer: MeadowRenderer): void {
+    const perf = this.#deps.perf ?? (() => performance.now());
+    if (this.#job === null) {
+      const key = ([...this.#queued].find((k) => !k.endsWith("|x")) ??
+        this.#queued.values().next().value) as AtlasKey | undefined;
+      if (key === undefined) return;
+      this.#queued.delete(key);
+      const [shapeText, color, size, ...flags] = key.split("|") as [
+        string,
+        string,
+        AtlasKind,
+        ...string[],
+      ];
+      const extra = flags.includes("x");
+      const { translucency } = this.#deps.settings.get();
+      this.#job = {
+        key,
+        extra,
+        translucency,
+        steps: bakeSteps({
+          shape: Number(shapeText),
+          color,
+          translucency,
+          size,
+          sel: flags.includes("sel"),
+          part: extra ? "extra" : "base",
+        }),
+      };
+    }
+    const job = this.#job;
+    const t0 = perf();
+    try {
+      let step = job.steps.next();
+      while (!step.done && perf() - t0 < MeadowEngine.SLICE_MS) step = job.steps.next();
+      this.bakeMs.push(perf() - t0);
+      if (!step.done) return;
+      this.#job = null;
+      const atlas = step.value;
+      renderer.setAtlas(job.key, atlas);
+      this.#atlasBytes.set(job.key, atlas.rgba.length);
+      this.bakeParts[job.extra ? "extra" : "base"]++;
+      this.#ready.add(job.key);
+      if (job.translucency !== this.#deps.settings.get().translucency) this.#queued.add(job.key);
+      if (!job.extra) this.#headroom.set(job.key, atlas.cell.ay - atlas.body.y);
+      this.#promote();
+      if (!job.extra) this.#syncAtlases();
+    } catch (error) {
+      // The slime stays undrawn; the next roster change retries.
+      this.#job = null;
+      console.error("meadow: atlas bake failed", error);
+    }
   }
 
   #render(): void {
