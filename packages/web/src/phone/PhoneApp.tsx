@@ -137,7 +137,10 @@ export function PhoneApp() {
   }
 
   const ready = state.status === "ready";
-  const troubled = link.banner !== null && link.banner !== t("link.connecting");
+  const troubled =
+    link.banner !== null &&
+    link.banner !== t("link.connecting") &&
+    link.banner !== t("link.catchingUp");
   const restored = useRestored(link.banner !== null, troubled);
   const toasts: Toast[] = [];
   if (ready && link.banner !== null) toasts.push(linkToast(link.banner, troubled));

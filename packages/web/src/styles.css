@@ -1360,6 +1360,13 @@ select {
   box-shadow: 0 4px 12px color-mix(in srgb, var(--fg) 20%, transparent);
 }
 
+.dropbutton-menu-up {
+  top: auto;
+  bottom: 100%;
+  margin-top: 0;
+  margin-bottom: 2px;
+}
+
 .dropbutton-item {
   display: block;
   width: 100%;

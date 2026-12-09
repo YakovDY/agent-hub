@@ -79,7 +79,10 @@ function SessionAllow({
   suggestions,
   disabled,
   onAllow,
+  pinned,
 }: {
+  /** The pinned card sits in a scrolling foot: its menu opens upward. */
+  pinned: boolean;
   suggestions: readonly AttentionSuggestion[];
   disabled: boolean;
   onAllow: (suggestionId: string) => void;
@@ -105,6 +108,7 @@ function SessionAllow({
   return (
     <DropButton
       className="attention-suggestion"
+      placement={pinned ? "up" : "down"}
       disabled={disabled}
       menuLabel={t("attention.allowMore")}
       primary={{
@@ -132,7 +136,9 @@ export function PermissionActions({
   onAllow,
   onDeny,
   initialExplaining = false,
+  pinned = false,
 }: {
+  pinned?: boolean;
   suggestions: readonly AttentionSuggestion[];
   disabled: boolean;
   onAllow: (suggestionId?: string) => void;
@@ -195,7 +201,12 @@ export function PermissionActions({
       <button type="button" disabled={disabled} onClick={() => onAllow()}>
         {t("attention.allow")}
       </button>
-      <SessionAllow suggestions={suggestions} disabled={disabled} onAllow={onAllow} />
+      <SessionAllow
+        suggestions={suggestions}
+        disabled={disabled}
+        onAllow={onAllow}
+        pinned={pinned}
+      />
       <button type="button" disabled={disabled} onClick={() => onDeny("")}>
         {t("attention.deny")}
       </button>
@@ -450,6 +461,7 @@ export function AttentionCard({
               {detail.cut && <p className="muted small">{t("attention.inputCut")}</p>}
               <PermissionActions
                 // The plugin route takes no session-scope suggestions (story 3.4).
+                pinned={pinned}
                 suggestions={summary.channel === "route" ? [] : detail.suggestions}
                 disabled={disabled}
                 onAllow={onAllow}

@@ -63,6 +63,8 @@ describe("conversation anchors and search", () => {
     expect(isToolsShortcut({ ...base, metaKey: true })).toBe(false);
     expect(isToolsShortcut({ ...base, ctrlKey: true })).toBe(false);
     expect(isToolsShortcut({ ...base, key: "f" })).toBe(false);
+    // Focus on <body> (after a click on the messages) still counts.
+    expect(isToolsShortcut({ ...base, target: { tagName: "BODY" } })).toBe(true);
   });
 
   it("lists entries with their text, or says nothing was found", () => {

@@ -59,6 +59,20 @@ describe("DropButton keys", () => {
     expect(menuKey("End", 0, 3)).toEqual({ kind: "focus", index: 2 });
   });
 
+  it("skips disabled items when moving and when opening", () => {
+    const enabled = [false, true, false, true];
+    expect(menuKey("Home", 0, 4, enabled)).toEqual({ kind: "focus", index: 1 });
+    expect(menuKey("End", 0, 4, enabled)).toEqual({ kind: "focus", index: 3 });
+    expect(menuKey("ArrowDown", 1, 4, enabled)).toEqual({ kind: "focus", index: 3 });
+    expect(menuKey("ArrowDown", 3, 4, enabled)).toEqual({ kind: "focus", index: 1 });
+    expect(menuKey("ArrowUp", 1, 4, enabled)).toEqual({ kind: "focus", index: 3 });
+    expect(menuKey("Home", 0, 2, [false, false])).toBeNull();
+  });
+
+  it("opens the menu upward on request", () => {
+    expect(render({ placement: "up" })).toBeTypeOf("string");
+  });
+
   it("closes on Escape and on Tab, and ignores other keys", () => {
     expect(menuKey("Escape", 1, 3)).toEqual({ kind: "close" });
     expect(menuKey("Tab", 1, 3)).toEqual({ kind: "close" });
