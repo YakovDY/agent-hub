@@ -18,6 +18,7 @@ import {
 import { useCloseOnRemoval } from "../pages/closeOnRemoval.ts";
 import { linkTo, sessionPath } from "../router.ts";
 import { useMarkSeen } from "../state/seen.ts";
+import { writeLayout } from "./layout.ts";
 import { useLink } from "./link-health.ts";
 import { LiveRequest } from "./PhoneAttention.tsx";
 import { phoneSessionPath } from "./routes.ts";
@@ -61,7 +62,11 @@ export function InterruptButton({
 export function DesktopLink({ sessionId }: { sessionId: string }) {
   return (
     <p className="muted small">
-      <a className="phone-link" href={sessionPath(sessionId)}>
+      <a
+        className="phone-link"
+        href={sessionPath(sessionId)}
+        onClick={() => writeLayout("desktop")}
+      >
         {t("phone.desktopLink")}
       </a>
       {t("phone.desktopLinkAfter")}
