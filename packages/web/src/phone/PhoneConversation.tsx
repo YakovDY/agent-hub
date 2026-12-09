@@ -1,7 +1,8 @@
 import type { Session } from "@agent-hub/contract";
 import { useState } from "react";
+import { getSessionCommands } from "../api/session-commands.ts";
 import { continueSession, interruptSession, sendMessage, stopSession } from "../api/sessions.ts";
-import { useRoster } from "../app-state.ts";
+import { events, useRoster } from "../app-state.ts";
 import { session as authSession } from "../auth/session.ts";
 import { fallbackLabel, sessionLabel } from "../components/SessionRow.tsx";
 import { SessionWarning } from "../components/SessionWarning.tsx";
@@ -129,6 +130,12 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
           <SteerControls
             session={controls.composer}
             showInterrupt={false}
+            hideTerminalOnly={true}
+            commands={{
+              sessionId,
+              load: () => authSession.authed((token) => getSessionCommands(token, sessionId)),
+              socket: events,
+            }}
             onSend={(text) => authSession.authed((token) => sendMessage(token, sessionId, text))}
             onInterrupt={interrupt}
             onStop={() => authSession.authed((token) => stopSession(token, sessionId))}

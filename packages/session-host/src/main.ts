@@ -79,6 +79,7 @@ async function main(): Promise<void> {
     token,
     log,
     ready: () => (host as SessionHost).readyFrame(),
+    afterReady: () => (host as SessionHost).commandsFrame(),
     onCommand: (frame) => (host as SessionHost).handle(frame),
   });
   process.on("exit", () => server.removeSocket());

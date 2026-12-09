@@ -18,8 +18,10 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import type {
   AckFrame,
+  CommandsFrame,
   ExitReason,
   HostCommandFrame,
+  HostSlashCommand,
   HostSpec,
   HostState,
   HostToCoreFrame,
@@ -28,7 +30,13 @@ import type {
   PermissionRequestFrame,
   ReadyFrame,
 } from "@agent-hub/contract/host";
-import { HOST_PROTOCOL_VERSION, HOST_STOP_GRACE_MS, previewJson } from "@agent-hub/contract/host";
+import {
+  HOST_PROTOCOL_VERSION,
+  HOST_STOP_GRACE_MS,
+  parseSlashCommands,
+  parseTerminalCommands,
+  previewJson,
+} from "@agent-hub/contract/host";
 import {
   type CanUseTool,
   type Options,
@@ -163,6 +171,9 @@ export class SessionHost {
   /** A message was pushed while idle and its turn has not shown yet (until the next result). */
   private pushedAt: number | null = null;
   private mode: string;
+  /** FB-24: the session's command list (memory only; replaced on `commands_changed`). */
+  private commandList: HostSlashCommand[] | null = null;
+  private terminalOnly: string[] | null = null;
   private readyCalled = false;
   private resolveDone: () => void = () => {};
   /** Settles when the host finished (after `exiting` was sent). */
@@ -211,7 +222,8 @@ export class SessionHost {
     const q = run({ prompt: this.input, options: sdkOptions });
     this.q = q;
     q.initializationResult().then(
-      () => {
+      (init) => {
+        this.setCommands((init as { commands?: unknown }).commands);
         if (this.state === "starting" && !this.finished) {
           this.log.info("sdk_initialized", { claudePid: this.claudePid });
           this.setState("idle", null);
@@ -253,6 +265,26 @@ export class SessionHost {
       pending: [...this.pending.values()].map((entry) => entry.frame),
       lastTurn: this.lastTurn,
     };
+  }
+
+  /** FB-24: the current command list as a frame (replayed to a new connection), or null. */
+  commandsFrame(): CommandsFrame | null {
+    if (this.commandList === null) return null;
+    return {
+      t: "commands",
+      commands: this.commandList,
+      terminalOnly: this.terminalOnly,
+      at: iso(this.now()),
+    };
+  }
+
+  /** Takes a new full list (replaces the old one) and sends it; logs the count only. */
+  private setCommands(raw: unknown): void {
+    if (this.finished || !Array.isArray(raw)) return;
+    this.commandList = parseSlashCommands(raw);
+    this.log.info("commands_reported", { count: this.commandList.length });
+    const frame = this.commandsFrame();
+    if (frame !== null) this.options.send(frame);
   }
 
   /** Runs one core command; resolves with its ack. */
@@ -590,6 +622,23 @@ export class SessionHost {
   }
 
   private onMessage(message: SDKMessage): void {
+    if (message.type === "system") {
+      const system = message as { subtype?: string; commands?: unknown };
+      if (system.subtype === "commands_changed") {
+        this.setCommands(system.commands);
+      } else if (system.subtype === "init") {
+        // Absent on a CLI without the field or with no terminal-bound command: none.
+        const terminal = parseTerminalCommands(
+          (message as { terminal_slash_commands?: unknown }).terminal_slash_commands,
+        );
+        const next = terminal ?? [];
+        if (JSON.stringify(next) !== JSON.stringify(this.terminalOnly)) {
+          this.terminalOnly = next;
+          const frame = this.commandsFrame();
+          if (frame !== null) this.options.send(frame);
+        }
+      }
+    }
     if (this.state === "idle" && startsTurn(message)) {
       const at = this.now();
       this.lastTurn = { startedAt: iso(at), endedAt: null, resultSubtype: null };

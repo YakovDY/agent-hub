@@ -26,7 +26,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-21 | Single line breaks in messages are lost | E02 conversation renderer (AD-48) | 2026-12-07: built at once (small fix) |
 | FB-22 | Compact conversation header; tools in a collapsible panel | E02 conversation view (FB-17 search and anchors, E04 watchdog tab, artifacts) | Built 2026-12-09; accepted by the user 2026-12-09 |
 | FB-23 | Compact permission card that fits the visible area; shorter button labels | E03 approval card in the conversation | Built 2026-12-09; accepted by the user 2026-12-09 |
-| FB-24 | Skill and command autocomplete with short descriptions in the composer | E02 composer (web, desktop and `/m/`), core: the session's command list | 2026-12-09: spike done (`spikes/fb24-probe`); listing process approved by the user; next to build |
+| FB-24 | Skill and command autocomplete with short descriptions in the composer | E02 composer (web, desktop and `/m/`), core: the session's command list | Built 2026-12-09; awaiting the user's look |
 | FB-25 | Hub notices as dismissible toasts over the layout, not banners that push it | Web client shell (desktop and `/m/`): hook silence, reconnecting and other status notices | Built 2026-12-09; accepted by the user 2026-12-09 |
 | FB-26 | Unseen-update marker: a project-colour dot when an agent finishes and goes idle, cleared when viewed in the hub | Core (seen state per session, synced across devices) and web sidebar, `/m/` lists; meadow dot in E05 story 2 | 2026-12-09: built (meadow dot in E05 story 2); awaiting the user's look |
 | FB-27 | False empty question for an idle PhpStorm session (BMI) | E03 poll-only requests (decisions 2026-12-01/03), roster P6/P7 — a bug | 2026-12-09: built; awaiting the user's look |
@@ -208,6 +208,8 @@ Constraints for the design:
 
 - The list must come from the session's own `claude` process, never from the hub reading the project's files (AGENTS.md: the hub does not read tracked files in other projects). For hub-hosted sessions the Agent SDK reports the session's commands with descriptions (`supportedCommands()` / the init message's slash commands and skills); to verify in a short spike before planning. PhpStorm-held sessions: check whether Swttch's control route exposes the list; otherwise use the last list the hub saw for that project's hosted sessions, or none.
 - Filter by prefix and substring, keyboard navigation (↑/↓, Enter/Tab to insert, Esc to close), the description on one line with an ellipsis; works in the desktop composer and `/m/`.
+
+**Status: Built 2026-12-09; awaiting the user's look.** See `docs/decisions.md` (2026-12-09, FB-24: skill autocomplete). Spike: `spikes/fb24-probe/README.md`.
 
 ## FB-25 — Hub notices as dismissible toasts (2026-12-07)
 
