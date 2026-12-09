@@ -36,6 +36,7 @@ const pickIn = (r: Rect, rnd: () => number): { x: number; y: number } => ({
  */
 export class Motion {
   readonly #walkers = new Map<string, Walker>();
+  #scale: number | null = null;
 
   position(id: string): { readonly x: number; readonly y: number } | undefined {
     return this.#walkers.get(id);
@@ -44,6 +45,17 @@ export class Motion {
   /** Adds walkers for new slimes at their homes and drops the rest; call on every relayout. */
   sync(slimes: Iterable<Slime>, layout: Layout): void {
     const keep = new Set<string>();
+    if (this.#scale !== null && this.#scale !== layout.scale) {
+      // Screen = art px x scale: rescale so slimes keep their screen positions (no jump).
+      const k = this.#scale / layout.scale;
+      for (const walker of this.#walkers.values()) {
+        walker.x *= k;
+        walker.y *= k;
+        if (walker.target !== null)
+          walker.target = { x: walker.target.x * k, y: walker.target.y * k };
+      }
+    }
+    this.#scale = layout.scale;
     for (const slime of slimes) {
       keep.add(slime.id);
       const region = layout.regions.get(slime.projectId);
