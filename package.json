@@ -29,6 +29,7 @@
     "load": "node --conditions=development e2e/src/load.ts",
     "doctor": "node packages/cli/dist/main.js doctor",
     "meadow:bench": "node packages/web/scripts/meadow-bench/run.ts",
+    "meadow:showcase": "node packages/web/scripts/meadow-showcase/run.ts",
     "meadow:golden": "node packages/web/scripts/meadow-golden.ts"
   },
   "devDependencies": {
