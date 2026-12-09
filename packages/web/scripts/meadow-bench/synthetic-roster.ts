@@ -29,6 +29,8 @@ type Row = {
   state: string;
   activity: { kind: string };
   unseenTurnEndAt: string | null;
+  /** Story 5: the last failed tool call (the meadow flinches when it moves forward). */
+  toolErrorAt?: string;
 };
 type SubRow = {
   sessionId: string;
@@ -47,7 +49,9 @@ const unseenFor = (index: number, state: string): string | null =>
  * cycle through every activity kind), and two sessions end every tick, so `end` plays, and are
  * replaced by new ones; 30% of the idle ones have an unseen update. Plus `n` subagents over the
  * sessions: 10% change state every tick, two finish (alternating `stopped` and `interrupted`, so
- * `sub-done` and `sub-err` play) and two start. No core.
+ * `sub-done` and `sub-err` play) and two start. The two new sessions per tick arrive on a live
+ * roster, so every tick has arrivals (`appear`). A working session reports a failed tool call
+ * about 5% of the seconds (`toolErrorAt` moves forward). No core.
  */
 export function syntheticRoster(
   n: number,
@@ -101,6 +105,13 @@ export function syntheticRoster(
           unseenTurnEndAt: unseenFor(i, st),
         };
       });
+    // About 5% of the working sessions per second: 1.25% per 250 ms tick.
+    const at = new Date().toISOString();
+    sessions = sessions.map((s, i) =>
+      s.state === "working" && !endedAt.has(s.sessionId) && (i * 13 + tick) % 80 === 0
+        ? { ...s, toolErrorAt: at }
+        : s,
+    );
     subs = subs
       .filter(
         (a) => !(finishedAt.has(a.agentId) && tick - (finishedAt.get(a.agentId) as number) >= 8),

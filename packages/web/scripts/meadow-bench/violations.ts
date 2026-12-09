@@ -17,6 +17,16 @@ export interface BenchResult {
   jsP95: number;
   bakeMax: number;
   bakeCount: number;
+  /** Base and extra atlases baked, and the megabytes held at the end (story 5). */
+  /** The slowest bake times in order, ms, for the report. */
+  bakeTop: number[];
+  baseCount: number;
+  extraCount: number;
+  atlasMB: number;
+  /** Distinct slimes seen playing `appear` and `oops`, and idle turns taken (story 5). */
+  appears: number;
+  flinches: number;
+  idleTurns: number;
   violations: string[];
   /** Lifts and slams the scripted hand made during the measurement (story 3). */
   lifts: number;

@@ -69,6 +69,8 @@ function setup(
     caf: () => {},
     doc: { hidden: false, addEventListener() {}, removeEventListener() {} },
     idle: (task) => idle.push(task),
+    // A frozen bake clock: one idle slot bakes a whole atlas (the slicing is the bench's concern).
+    perf: () => 0,
     onSummary,
     ...hooks,
   });
