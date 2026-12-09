@@ -27,7 +27,9 @@
     "dev": "node scripts/dev.ts",
     "e2e": "AGENT_HUB_E2E=1 node --conditions=development e2e/src/run.ts",
     "load": "node --conditions=development e2e/src/load.ts",
-    "doctor": "node packages/cli/dist/main.js doctor"
+    "doctor": "node packages/cli/dist/main.js doctor",
+    "meadow:bench": "node packages/web/scripts/meadow-bench/run.ts",
+    "meadow:golden": "node packages/web/scripts/meadow-golden.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
