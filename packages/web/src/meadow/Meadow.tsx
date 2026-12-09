@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { roster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { t } from "../i18n/uk.ts";
+import { meadowSettings as settings } from "../meadow-settings/store.ts";
 import {
   attentionPath,
   navigate,
@@ -14,10 +15,8 @@ import { Bubbles, type PlacedBubble } from "./Bubbles.tsx";
 import { createCommands } from "./commands.ts";
 import { MeadowEngine } from "./engine.ts";
 import { type PromptCommands, PromptQueue } from "./model/prompt.ts";
-import { createSettingsStore } from "./model/settings.ts";
 import type { MeadowRenderer } from "./render/renderer.ts";
 
-const settings = createSettingsStore();
 const HOVER_CLASS = "meadow-canvas-hover";
 const LIFT_CLASS = "meadow-canvas-lifting";
 
@@ -71,6 +70,7 @@ export default function Meadow() {
       h: Math.max(1, Math.floor(hostEl.clientHeight)),
       dpr: window.devicePixelRatio || 1,
     });
+    void settings.load();
     const queue = sharedQueue(createCommands((call) => session.authed(call)));
     cancelRef.current = (key) => queue.cancel(key);
     // The bubbles follow the queue; a slime stands still while its bubble is open.

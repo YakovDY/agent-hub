@@ -16,7 +16,8 @@
       "vitest.config.ts",
       "!**/dist",
       "!**/node_modules",
-      "!packages/contract/schema"
+      "!packages/contract/schema",
+      "!packages/web/src/meadow/art/golden.json"
     ]
   },
   "formatter": {

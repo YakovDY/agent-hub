@@ -3810,6 +3810,16 @@
         "active": {
           "type": "boolean"
         },
+        "shape": {
+          "default": "dome",
+          "type": "string",
+          "enum": [
+            "dome",
+            "drop",
+            "cube",
+            "eared"
+          ]
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -3963,6 +3973,16 @@
             "active": {
               "type": "boolean"
             },
+            "shape": {
+              "default": "dome",
+              "type": "string",
+              "enum": [
+                "dome",
+                "drop",
+                "cube",
+                "eared"
+              ]
+            },
             "createdAt": {
               "type": "string",
               "format": "date-time",
@@ -4023,6 +4043,16 @@
             "active": {
               "type": "boolean"
             },
+            "shape": {
+              "default": "dome",
+              "type": "string",
+              "enum": [
+                "dome",
+                "drop",
+                "cube",
+                "eared"
+              ]
+            },
             "createdAt": {
               "type": "string",
               "format": "date-time",
@@ -4067,6 +4097,15 @@
         },
         "color": {
           "type": "string"
+        },
+        "shape": {
+          "type": "string",
+          "enum": [
+            "dome",
+            "drop",
+            "cube",
+            "eared"
+          ]
         }
       },
       "required": [
@@ -4106,6 +4145,16 @@
                 },
                 "active": {
                   "type": "boolean"
+                },
+                "shape": {
+                  "default": "dome",
+                  "type": "string",
+                  "enum": [
+                    "dome",
+                    "drop",
+                    "cube",
+                    "eared"
+                  ]
                 },
                 "createdAt": {
                   "type": "string",
@@ -4230,6 +4279,16 @@
                 "active": {
                   "type": "boolean"
                 },
+                "shape": {
+                  "default": "dome",
+                  "type": "string",
+                  "enum": [
+                    "dome",
+                    "drop",
+                    "cube",
+                    "eared"
+                  ]
+                },
                 "createdAt": {
                   "type": "string",
                   "format": "date-time",
@@ -4280,6 +4339,15 @@
         },
         "color": {
           "type": "string"
+        },
+        "shape": {
+          "type": "string",
+          "enum": [
+            "dome",
+            "drop",
+            "cube",
+            "eared"
+          ]
         }
       },
       "required": [
@@ -4319,6 +4387,16 @@
                 },
                 "active": {
                   "type": "boolean"
+                },
+                "shape": {
+                  "default": "dome",
+                  "type": "string",
+                  "enum": [
+                    "dome",
+                    "drop",
+                    "cube",
+                    "eared"
+                  ]
                 },
                 "createdAt": {
                   "type": "string",
@@ -6779,6 +6857,15 @@
         "result"
       ]
     },
+    "SlimeShape": {
+      "type": "string",
+      "enum": [
+        "dome",
+        "drop",
+        "cube",
+        "eared"
+      ]
+    },
     "Snapshot": {
       "type": "object",
       "properties": {
@@ -6899,6 +6986,16 @@
               },
               "active": {
                 "type": "boolean"
+              },
+              "shape": {
+                "default": "dome",
+                "type": "string",
+                "enum": [
+                  "dome",
+                  "drop",
+                  "cube",
+                  "eared"
+                ]
               },
               "createdAt": {
                 "type": "string",

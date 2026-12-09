@@ -2,7 +2,7 @@ import { z } from "zod";
 import { CommandId, Time } from "./common.ts";
 import { PairingCode } from "./devices.ts";
 import { ErrorBody } from "./errors.ts";
-import { Project, ProjectName } from "./projects.ts";
+import { Project, ProjectName, SlimeShape } from "./projects.ts";
 import { FormFactor, PairingTarget, PushSubscriptionIn } from "./remote.ts";
 import { Session } from "./sessions.ts";
 import { MESSAGE_TEXT_MAX, PermissionMode, SendResult } from "./steer.ts";
@@ -104,19 +104,26 @@ export const ProjectsRegister = CommandBase.extend({
   path: z.string().regex(/^(?:\/|~$|~\/)/),
   name: ProjectName.optional(),
   color: z.string().optional(),
+  /** E05 (AD-93): the slime shape; omitted means `dome`. */
+  shape: SlimeShape.optional(),
 });
 export type ProjectsRegister = z.infer<typeof ProjectsRegister>;
 export const ProjectsRegisterAccepted = CommandAccepted(z.object({ project: Project }));
 export type ProjectsRegisterAccepted = z.infer<typeof ProjectsRegisterAccepted>;
 
-/** `projects.update`: rename and/or recolour (any upper-case `#RRGGBB`); at least one field. */
+/**
+ * `projects.update`: rename, recolour (any upper-case `#RRGGBB`) and/or reshape (E05, AD-93);
+ * at least one field.
+ */
 export const ProjectsUpdate = CommandBase.extend({
   projectId: z.string(),
   name: ProjectName.optional(),
   color: z.string().optional(),
-}).refine((body) => body.name !== undefined || body.color !== undefined, {
-  message: "name or color is required",
-});
+  shape: SlimeShape.optional(),
+}).refine(
+  (body) => body.name !== undefined || body.color !== undefined || body.shape !== undefined,
+  { message: "name, color or shape is required" },
+);
 export type ProjectsUpdate = z.infer<typeof ProjectsUpdate>;
 export const ProjectsUpdateAccepted = CommandAccepted(z.object({ project: Project }));
 export type ProjectsUpdateAccepted = z.infer<typeof ProjectsUpdateAccepted>;

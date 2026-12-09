@@ -424,6 +424,20 @@ export const messages = {
   "settings.coreVersion": (p: { core: string; api: number }) => `ядро ${p.core} · API v${p.api}`,
   "settings.coreUnavailable": "Версія ядра недоступна.",
 
+  "meadowSettings.heading": "Галявина",
+  "meadowSettings.slimeScale": "Розмір слайма, ×",
+  "meadowSettings.subagentScale": "Розмір субагента, ×",
+  "meadowSettings.moveSpeed": "Швидкість руху, пікс/с",
+  "meadowSettings.subagentSpeedFactor": "Швидкість субагента, ×",
+  "meadowSettings.subagentRadius": "Радіус субагентів, пікс",
+  "meadowSettings.animSpeed": "Швидкість анімації, ×",
+  "meadowSettings.holdMs": "Затримка зміни анімації, мс",
+  "meadowSettings.liftHeight": "Висота підйому, пікс",
+  "meadowSettings.translucency": "Прозорість тіла, %",
+  "meadowSettings.sidebarWidth": "Ширина бічної панелі, пікс",
+  "meadowSettings.reset": "Скинути до типових",
+  "meadowSettings.saveFailed": "Не вдалося зберегти на цьому пристрої",
+
   "errors.project.path_not_found": "Такого каталогу немає",
   "errors.project.path_not_directory": "Цей шлях не є каталогом",
   "errors.project.path_forbidden": "Кореневий і домашній каталоги не можуть бути проєктами",
@@ -455,6 +469,12 @@ export const messages = {
   "projects.heading": "Проєкти",
   "projects.none": "Проєктів не зареєстровано.",
   "projects.registerHeading": "Зареєструвати проєкт",
+  "projects.shape": "Форма",
+  "projects.shapeOf": (p: { name: string }) => `Форма проєкту «${p.name}»`,
+  "projects.shape.dome": "Купол",
+  "projects.shape.drop": "Крапля",
+  "projects.shape.cube": "Желейний кубик",
+  "projects.shape.eared": "Вухатий",
   "errors.metrics.bad_request":
     "Ядро не знає такого тижня; використовуйте формат РРРР-Wтт, наприклад 2026-W49",
   "metrics.weekRange": (p: { week: string; from: string; to: string }) =>

@@ -94,6 +94,7 @@ describe("project commands", () => {
       rootPath: dir,
       color: "#E5484D",
       active: true,
+      shape: "dome",
       createdAt: new Date(api.clock.now).toISOString(),
       updatedAt: new Date(api.clock.now).toISOString(),
     });
@@ -237,6 +238,80 @@ describe("project commands", () => {
     ]);
   });
 
+  it("gives a new project the dome, or the shape it was registered with (AD-93)", async () => {
+    sandbox.dir("home/a");
+    sandbox.dir("home/b");
+    expect((await register({ path: "~/a" })).shape).toBe("dome");
+    const eared = await register({ path: "~/b", shape: "eared" });
+    expect(eared.shape).toBe("eared");
+    expect(ProjectRegisteredData.parse(events.at(-1)?.data).project.shape).toBe("eared");
+    expectBadRequest(
+      await client.command("projects.register", {
+        commandId: newCommandId(),
+        path: "~/a",
+        shape: "blob",
+      }),
+    );
+  });
+
+  it("changes the shape: stored, accepted with the full project, one project.updated", async () => {
+    sandbox.dir("home/shop");
+    const project = await register({ path: "~/shop" });
+    for (const shape of ["drop", "cube", "eared", "dome"] as const) {
+      events.length = 0;
+      api.clock.now += 1_000;
+      const response = await client.command("projects.update", {
+        commandId: newCommandId(),
+        projectId: project.projectId,
+        shape,
+      });
+      expect(response.status, JSON.stringify(response.body)).toBe(200);
+      const accepted = ProjectsUpdateAccepted.parse(response.body).result.project;
+      expect(accepted).toEqual({
+        ...project,
+        shape,
+        updatedAt: new Date(api.clock.now).toISOString(),
+      });
+      expect(events.map((e) => e.type)).toEqual(["project.updated"]);
+      expect(ProjectUpdatedData.parse(events[0]?.data).project).toEqual(accepted);
+      const stored = api.db
+        .prepare("SELECT shape FROM projects WHERE id = ?")
+        .get(project.projectId) as { shape: string };
+      expect(stored.shape).toBe(shape);
+    }
+  });
+
+  it("refuses a shape outside the enum: 400, nothing stored or announced", async () => {
+    sandbox.dir("home/shop");
+    const project = await register({ path: "~/shop" });
+    events.length = 0;
+    expectBadRequest(
+      await client.command("projects.update", {
+        commandId: newCommandId(),
+        projectId: project.projectId,
+        shape: "blob",
+      }),
+    );
+    const stored = api.db
+      .prepare("SELECT shape FROM projects WHERE id = ?")
+      .get(project.projectId) as { shape: string };
+    expect(stored.shape).toBe("dome");
+    expect(events).toEqual([]);
+  });
+
+  it("reads a stored shape outside the enum as dome and carries the shape in the snapshot", async () => {
+    const snap = () =>
+      client.http({ method: "GET", url: "/api/v1/snapshot", token: client.token ?? "" });
+    sandbox.dir("home/shop");
+    const project = await register({ path: "~/shop" });
+    api.db.prepare("UPDATE projects SET shape = 'blob' WHERE id = ?").run(project.projectId);
+    const snapshot = Snapshot.parse((await snap()).body);
+    expect(snapshot.projects.find((p) => p.projectId === project.projectId)?.shape).toBe("dome");
+    api.db.prepare("UPDATE projects SET shape = 'drop' WHERE id = ?").run(project.projectId);
+    const again = Snapshot.parse((await snap()).body);
+    expect(again.projects.find((p) => p.projectId === project.projectId)?.shape).toBe("drop");
+  });
+
   it("switches a project inactive and back: event once, no-op on the same value", async () => {
     sandbox.dir("home/shop");
     const project = await register({ path: "~/shop" });
@@ -270,12 +345,12 @@ describe("project commands", () => {
 
     const row = api.db.prepare("SELECT active FROM projects WHERE id = ?").get(project.projectId);
     expect(row).toEqual({ active: 0 });
-    const snap = await client.http({
+    const snapRes = await client.http({
       method: "GET",
       url: "/api/v1/snapshot",
       token: client.token ?? "",
     });
-    expect(Snapshot.parse(snap.body).projects.map((p) => p.active)).toEqual([false]);
+    expect(Snapshot.parse(snapRes.body).projects.map((p) => p.active)).toEqual([false]);
 
     const on = await client.command("projects.setActive", {
       commandId: newCommandId(),

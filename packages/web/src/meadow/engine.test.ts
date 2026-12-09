@@ -93,8 +93,8 @@ function setup(
   };
 }
 
-const project = (id: string, color: string): Project =>
-  ({ projectId: id, name: id, color, active: true }) as unknown as Project;
+const project = (id: string, color: string, shape?: string): Project =>
+  ({ projectId: id, name: id, color, active: true, shape }) as unknown as Project;
 const session = (id: string, projectId: string): Session =>
   ({ sessionId: id, projectId, state: "idle" }) as unknown as Session;
 
@@ -146,10 +146,14 @@ describe("MeadowEngine", () => {
     h.frame(2);
     expect((h.renderer.draws.at(-1) as SlimeDraw[])[0]?.x).toBe(first[0]?.x);
     h.set({ projects: [project("a", "#0090FF")], sessions: [session("s1", "a")] });
-    expect(h.renderer.dropped).toContain(atlasKey("#E5484D"));
+    // The old colour's atlas stays drawn until the new one is baked, then it is dropped.
+    expect(h.renderer.dropped).not.toContain(atlasKey(0, "#E5484D"));
+    h.frame(2.5);
+    expect((h.renderer.draws.at(-1) as SlimeDraw[])[0]?.atlas).toBe(atlasKey(0, "#E5484D"));
     h.runIdle();
+    expect(h.renderer.dropped).toContain(atlasKey(0, "#E5484D"));
     h.frame(3);
-    expect((h.renderer.draws.at(-1) as SlimeDraw[])[0]?.atlas).toBe(atlasKey("#0090FF"));
+    expect((h.renderer.draws.at(-1) as SlimeDraw[])[0]?.atlas).toBe(atlasKey(0, "#0090FF"));
     h.set({ projects: [project("a", "#0090FF")], sessions: [] });
     // A removal from a live roster plays `end` before the slime leaves (FB-30).
     h.frame(4);
@@ -174,12 +178,104 @@ describe("MeadowEngine", () => {
     const h = setup({ projects: [project("a", "#E5484D")], sessions: [session("s1", "a")] });
     await h.engine.start({} as HTMLCanvasElement, size);
     h.runIdle();
-    const before = h.renderer.atlases.get(atlasKey("#E5484D"));
+    const before = h.renderer.atlases.get(atlasKey(0, "#E5484D"));
     h.settings.set({ translucency: 40 });
     // The old atlas stays until the new one is baked, then it is swapped in.
-    expect(h.renderer.atlases.get(atlasKey("#E5484D"))).toBe(before);
+    expect(h.renderer.atlases.get(atlasKey(0, "#E5484D"))).toBe(before);
     h.runIdle();
-    expect(h.renderer.atlases.get(atlasKey("#E5484D"))?.rgba).not.toEqual(before?.rgba);
+    expect(h.renderer.atlases.get(atlasKey(0, "#E5484D"))?.rgba).not.toEqual(before?.rgba);
+  });
+
+  it("draws each slime and its subagents in the project's shape (AD-93)", async () => {
+    const sub = {
+      sessionId: "s1",
+      agentId: "g1",
+      projectId: "a",
+      state: "working",
+    } as unknown as SubStatus;
+    const h = setup({
+      projects: [project("a", "#E5484D", "drop"), project("b", "#46A758", "eared")],
+      sessions: [session("s1", "a"), session("s2", "b"), session("s3", "c")],
+      subagents: [sub],
+    });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    for (let i = 0; i < 6; i++) h.runIdle();
+    h.frame(1000);
+    const drawn = new Map((h.renderer.draws.at(-1) as SlimeDraw[]).map((d) => [d.id, d.atlas]));
+    expect(drawn.get("s:s1")).toBe(atlasKey(1, "#E5484D"));
+    expect(drawn.get("a:s1:g1")).toBe(atlasKey(1, "#E5484D", "sub"));
+    expect(drawn.get("s:s2")).toBe(atlasKey(3, "#46A758"));
+    // A session of an unknown project draws as a dome in the fallback grey.
+    expect(drawn.get("s:s3")).toBe(atlasKey(0, "#8B8D98"));
+  });
+
+  it("an unknown or missing shape draws as a dome", async () => {
+    const h = setup({
+      projects: [project("a", "#E5484D", "blob"), project("b", "#46A758")],
+      sessions: [session("s1", "a"), session("s2", "b")],
+    });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    for (let i = 0; i < 4; i++) h.runIdle();
+    h.frame(1000);
+    const atlases = (h.renderer.draws.at(-1) as SlimeDraw[]).map((d) => d.atlas).sort();
+    expect(atlases).toEqual([atlasKey(0, "#46A758"), atlasKey(0, "#E5484D")].sort());
+  });
+
+  it("a shape change re-bakes that project's atlases without a slime disappearing", async () => {
+    const sub = {
+      sessionId: "s1",
+      agentId: "g1",
+      projectId: "a",
+      state: "working",
+    } as unknown as SubStatus;
+    const h = setup({
+      projects: [project("a", "#E5484D")],
+      sessions: [session("s1", "a")],
+      subagents: [sub],
+    });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    for (let i = 0; i < 4; i++) h.runIdle();
+    h.frame(1000);
+    expect(h.renderer.draws.at(-1)).toHaveLength(2);
+    h.set({
+      projects: [project("a", "#E5484D", "cube")],
+      sessions: [session("s1", "a")],
+      subagents: [sub],
+    });
+    // The new atlases are not baked yet: both slimes still draw, with the old ones.
+    h.frame(1016);
+    let now = h.renderer.draws.at(-1) as SlimeDraw[];
+    expect(now.map((d) => d.atlas).sort()).toEqual(
+      [atlasKey(0, "#E5484D"), atlasKey(0, "#E5484D", "sub")].sort(),
+    );
+    const seen: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      h.runIdle();
+      h.frame(1032 + i * 16);
+      seen.push((h.renderer.draws.at(-1) as SlimeDraw[]).length);
+    }
+    expect(seen.every((n) => n === 2)).toBe(true);
+    now = h.renderer.draws.at(-1) as SlimeDraw[];
+    expect(now.map((d) => d.atlas).sort()).toEqual(
+      [atlasKey(2, "#E5484D"), atlasKey(2, "#E5484D", "sub")].sort(),
+    );
+    expect(h.renderer.dropped).toContain(atlasKey(0, "#E5484D"));
+    expect(h.renderer.dropped).toContain(atlasKey(0, "#E5484D", "sub"));
+    expect(h.renderer.atlases.has(atlasKey(0, "#E5484D"))).toBe(false);
+  });
+
+  it("anchors a bubble over each shape's own head: a drop is taller than a dome", async () => {
+    const h = setup({
+      projects: [project("a", "#E5484D", "dome"), project("b", "#46A758", "drop")],
+      sessions: [session("s1", "a"), session("s2", "b")],
+    });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    for (let i = 0; i < 4; i++) h.runIdle();
+    const head = (id: string) => {
+      const ground = h.engine.groundPoint(id) as { y: number };
+      return ground.y - (h.engine.screenPoint(id) as { y: number }).y;
+    };
+    expect(head("s:s2")).toBeGreaterThan(head("s:s1"));
   });
 
   it("lays the field out again when a setting such as slimeScale changes", async () => {
@@ -257,13 +353,13 @@ describe("MeadowEngine", () => {
     const glowing = draws.filter((d) => d.atlas.endsWith("|sel"));
     expect(glowing.map((d) => d.id)).toEqual(["s:s1"]);
     expect(glowing[0]?.glow).toBe(true);
-    expect(h.renderer.atlases.has(atlasKey("#E5484D", "main", true))).toBe(true);
+    expect(h.renderer.atlases.has(atlasKey(0, "#E5484D", "main", true))).toBe(true);
     // A missing id raises and glows nothing; the unused sel atlas is dropped.
     h.engine.select({ sessionId: "nope", agentId: null });
     h.frame(32);
     draws = h.renderer.draws.at(-1) as SlimeDraw[];
     expect(draws.every((d) => d.z < 1e5 && !d.glow)).toBe(true);
-    expect(h.renderer.dropped).toContain(atlasKey("#E5484D", "main", true));
+    expect(h.renderer.dropped).toContain(atlasKey(0, "#E5484D", "main", true));
     h.engine.select(null);
     h.frame(48);
     expect((h.renderer.draws.at(-1) as SlimeDraw[]).every((d) => !d.glow)).toBe(true);
@@ -283,7 +379,7 @@ describe("MeadowEngine", () => {
     h.frame(0);
     let draws = h.renderer.draws.at(-1) as SlimeDraw[];
     const d = draws.find((x) => x.id === "a:s1:g1") as SlimeDraw;
-    expect(d.atlas).toBe(atlasKey("#E5484D", "sub"));
+    expect(d.atlas).toBe(atlasKey(0, "#E5484D", "sub"));
     expect(d.anim).toBe("sub-in");
     expect(d.size).toBeCloseTo(1);
     h.settings.set({ subagentScale: 2 });
@@ -345,7 +441,7 @@ describe("MeadowEngine", () => {
     expect(dot.hit).toBe(false);
     expect(owner.hit).toBe(true);
     expect(dot.z).toBe(owner.z + 0.5);
-    expect(dot.atlas).toBe(atlasKey("#E5484D"));
+    expect(dot.atlas).toBe(atlasKey(0, "#E5484D"));
     h.engine.setReducedMotion(true);
     expect(dots(600)).toEqual(["d:s1", "d:s2"]);
     // Seen anywhere: the dot goes away.
@@ -617,9 +713,9 @@ describe("lift, carry and drop (AD-91)", () => {
     h.engine.pointerMove(5000, -5000, h.now() + 40);
     run(1500);
     const d = draw("s:s1") as SlimeDraw;
-    // Region of the only project: INSET x 12, top 36 in art px of a 266 x 200 field.
+    // Region of the only project: INSET x 12, top 42 in art px of a 266 x 200 field.
     expect(d.x).toBeLessThanOrEqual(266 - 12 + 1e-6);
-    expect(d.y).toBeGreaterThanOrEqual(36 - 1e-6);
+    expect(d.y).toBeGreaterThanOrEqual(42 - 1e-6);
   });
 
   it("holds a lifted subagent within its radius of the parent", async () => {

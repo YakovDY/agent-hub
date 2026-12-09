@@ -1,5 +1,5 @@
-import { PALETTE, type Project } from "@agent-hub/contract";
-import { type CSSProperties, type FormEvent, useEffect, useState } from "react";
+import { PALETTE, type Project, SLIME_SHAPES, type SlimeShape } from "@agent-hub/contract";
+import { type ComponentType, type CSSProperties, type FormEvent, useEffect, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
 import {
   registerProject,
@@ -11,6 +11,7 @@ import { useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { Toggle } from "../components/Toggle.tsx";
 import { type PlainKey, t } from "../i18n/uk.ts";
+import { useMeadowSettings } from "../meadow-settings/store.ts";
 
 /** What the core's rejection codes mean to the user; the code itself is always shown. */
 const CODE_TEXT: Record<string, PlainKey> = {
@@ -78,10 +79,74 @@ function PalettePicker({
   );
 }
 
+const SHAPE_NAME = {
+  dome: "projects.shape.dome",
+  drop: "projects.shape.drop",
+  cube: "projects.shape.cube",
+  eared: "projects.shape.eared",
+} as const satisfies Record<SlimeShape, PlainKey>;
+
+type PreviewProps = { shape: SlimeShape; color: string; translucency: number };
+
+/**
+ * The meadow's own art code draws the previews. It loads on first use and never for the phone
+ * (AD-96): until it is there, or if it fails to load, the buttons show only the names.
+ */
+function usePreview(): ComponentType<PreviewProps> | null {
+  const [preview, setPreview] = useState<ComponentType<PreviewProps> | null>(null);
+  useEffect(() => {
+    let live = true;
+    import("../meadow/ShapePreview.tsx")
+      .then((module) => {
+        if (live) setPreview(() => module.default);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  return preview;
+}
+
+/** The four slime shapes (E05, AD-93), each a button with a pixel preview in the project's colour. */
+export function ShapePicker({
+  value,
+  onChange,
+  color,
+  label,
+}: {
+  value: SlimeShape;
+  onChange: (shape: SlimeShape) => void;
+  color: string;
+  label: string;
+}) {
+  const Preview = usePreview();
+  const { translucency } = useMeadowSettings();
+  return (
+    <fieldset className="shapes">
+      <legend>{label}</legend>
+      {SLIME_SHAPES.map((shape) => (
+        <button
+          key={shape}
+          type="button"
+          className="shape"
+          data-shape={shape}
+          aria-pressed={value === shape}
+          onClick={() => onChange(shape)}
+        >
+          {Preview !== null && <Preview shape={shape} color={color} translucency={translucency} />}
+          <span>{t(SHAPE_NAME[shape])}</span>
+        </button>
+      ))}
+    </fieldset>
+  );
+}
+
 function RegisterForm() {
   const [path, setPath] = useState("");
   const [name, setName] = useState("");
   const [color, setColor] = useState<string | null>(null);
+  const [shape, setShape] = useState<SlimeShape>("dome");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -95,11 +160,13 @@ function RegisterForm() {
           path,
           ...(name === "" ? {} : { name }),
           ...(color === null ? {} : { color }),
+          shape,
         }),
       );
       setPath("");
       setName("");
       setColor(null);
+      setShape("dome");
     } catch (failure) {
       setError(projectFailureText(failure));
     } finally {
@@ -130,6 +197,12 @@ function RegisterForm() {
         />
       </label>
       <PalettePicker value={color} onChange={setColor} allowAuto label={t("projects.colour")} />
+      <ShapePicker
+        value={shape}
+        onChange={setShape}
+        color={color ?? (PALETTE[11] as string)}
+        label={t("projects.shape")}
+      />
       {error && (
         <p className="error" role="alert">
           {error}
@@ -160,7 +233,7 @@ function ProjectItem({ project }: { project: Project }) {
     setEditing(!editing);
   }
 
-  async function update(change: { name?: string; color?: string }) {
+  async function update(change: { name?: string; color?: string; shape?: SlimeShape }) {
     setError(null);
     try {
       await session.authed((token) =>
@@ -239,6 +312,12 @@ function ProjectItem({ project }: { project: Project }) {
             }}
             allowAuto={false}
             label={t("projects.colourOf", { name: project.name })}
+          />
+          <ShapePicker
+            value={project.shape ?? "dome"}
+            onChange={(shape) => void update({ shape })}
+            color={project.color}
+            label={t("projects.shapeOf", { name: project.name })}
           />
           <form
             className="inline"

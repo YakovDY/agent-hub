@@ -99,7 +99,7 @@ import {
 } from "./events.ts";
 import { Meta } from "./meta.ts";
 import { FreshnessRow, WeeklyMetrics } from "./metrics.ts";
-import { Color, Project, ProjectId } from "./projects.ts";
+import { Color, Project, ProjectId, SlimeShape } from "./projects.ts";
 import { PushKey, PushPayload, PushSubscriptionIn } from "./remote.ts";
 import {
   SessionCommand,
@@ -282,7 +282,15 @@ export {
   WaitsByWaitingFor,
   WeeklyMetrics,
 } from "./metrics.ts";
-export { Color, PALETTE, Project, ProjectId, ProjectName } from "./projects.ts";
+export {
+  Color,
+  PALETTE,
+  Project,
+  ProjectId,
+  ProjectName,
+  SLIME_SHAPES,
+  SlimeShape,
+} from "./projects.ts";
 export {
   DeviceKind,
   DeviceOrigin,
@@ -409,6 +417,7 @@ export const v1Schemas = {
   ClientFrame,
   ControlFrame,
   Color,
+  SlimeShape,
   ProjectId,
   Project,
   SessionState,

@@ -1779,3 +1779,48 @@ select {
   background: var(--project-color, var(--muted));
   vertical-align: middle;
 }
+
+.meadow-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 7rem;
+  gap: 6px 12px;
+  align-items: center;
+  max-width: 28rem;
+}
+
+.meadow-settings input {
+  width: 100%;
+}
+
+.shapes {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.shapes legend {
+  padding: 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.shape {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 5.5rem;
+}
+
+.shape[aria-pressed="true"] {
+  outline: 2px solid var(--fg);
+  outline-offset: 1px;
+}
+
+.shape-preview {
+  image-rendering: pixelated;
+}

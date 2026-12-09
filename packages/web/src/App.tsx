@@ -13,6 +13,7 @@ import { type Toast, ToastStack } from "./components/ToastStack.tsx";
 import { desktopRoute, type SidebarKind } from "./desktop-route.ts";
 import { HubLayout } from "./HubLayout.tsx";
 import { t } from "./i18n/uk.ts";
+import { useMeadowSettings } from "./meadow-settings/store.ts";
 import { browserBadgeDeps, syncBadge } from "./notify/desktop.ts";
 import { AttentionPage } from "./pages/AttentionPage.tsx";
 import { HistoryPage, parseHistoryPath } from "./pages/HistoryPage.tsx";
@@ -32,7 +33,6 @@ import {
   usePath,
   useSearch,
 } from "./router.ts";
-import { DEFAULT_SIDEBAR_WIDTH } from "./sidebar-width.ts";
 import { splitByProject } from "./state/inactive.ts";
 import { useWideWindow } from "./wide.ts";
 
@@ -68,6 +68,7 @@ export function App() {
     health,
     coreStartedAt,
   } = useRoster();
+  const { sidebarWidth } = useMeadowSettings();
   const now = useNow(15_000);
   const narrow = useNarrowScreen();
   const wide = useWideWindow();
@@ -204,7 +205,7 @@ export function App() {
   if (hub !== null) {
     return (
       <HubLayout
-        sidebarWidth={DEFAULT_SIDEBAR_WIDTH}
+        sidebarWidth={sidebarWidth}
         wide={wide}
         fixedHeight={hub === "conversation"}
         title={

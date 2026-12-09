@@ -1,4 +1,4 @@
-import { PALETTE, type Project, toTime } from "@agent-hub/contract";
+import { PALETTE, type Project, SLIME_SHAPES, type SlimeShape, toTime } from "@agent-hub/contract";
 import type { Db } from "./db.ts";
 
 export interface ProjectRow {
@@ -10,6 +10,8 @@ export interface ProjectRow {
   paletteIndex: number | null;
   /** FB-18; omitted on insert means active. */
   active?: boolean;
+  /** E05 (AD-93); omitted on insert means `dome`. */
+  shape?: SlimeShape;
   createdAt: number;
   updatedAt: number;
 }
@@ -21,8 +23,14 @@ interface RawProjectRow {
   color: string;
   palette_index: number | null;
   active: number;
+  shape: string;
   created_at: number;
   updated_at: number;
+}
+
+/** A stored value outside the enum is read as `dome`. */
+function shapeOf(raw: string): SlimeShape {
+  return (SLIME_SHAPES as readonly string[]).includes(raw) ? (raw as SlimeShape) : "dome";
 }
 
 function fromRaw(raw: RawProjectRow): ProjectRow {
@@ -33,6 +41,7 @@ function fromRaw(raw: RawProjectRow): ProjectRow {
     color: raw.color,
     paletteIndex: raw.palette_index,
     active: raw.active !== 0,
+    shape: shapeOf(raw.shape),
     createdAt: raw.created_at,
     updatedAt: raw.updated_at,
   };
@@ -45,6 +54,7 @@ export function toWireProject(row: ProjectRow): Project {
     rootPath: row.rootPath,
     color: row.color,
     active: row.active !== false,
+    shape: row.shape ?? "dome",
     createdAt: toTime(row.createdAt),
     updatedAt: toTime(row.updatedAt),
   };
@@ -52,7 +62,7 @@ export function toWireProject(row: ProjectRow): Project {
 
 export function insertProject(db: Db, row: ProjectRow): void {
   db.prepare(
-    "INSERT INTO projects (id, root_path, name, color, palette_index, active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO projects (id, root_path, name, color, palette_index, active, shape, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
   ).run(
     row.id,
     row.rootPath,
@@ -60,6 +70,7 @@ export function insertProject(db: Db, row: ProjectRow): void {
     row.color,
     row.paletteIndex,
     row.active === false ? 0 : 1,
+    row.shape ?? "dome",
     row.createdAt,
     row.updatedAt,
   );
@@ -79,11 +90,11 @@ export function listProjects(db: Db): ProjectRow[] {
   ).map(fromRaw);
 }
 
-/** Writes name, colour, palette index and `updatedAt` of an existing project. */
+/** Writes name, colour, palette index, shape and `updatedAt` of an existing project. */
 export function updateProject(db: Db, row: ProjectRow): void {
   db.prepare(
-    "UPDATE projects SET name = ?, color = ?, palette_index = ?, updated_at = ? WHERE id = ?",
-  ).run(row.name, row.color, row.paletteIndex, row.updatedAt, row.id);
+    "UPDATE projects SET name = ?, color = ?, palette_index = ?, shape = ?, updated_at = ? WHERE id = ?",
+  ).run(row.name, row.color, row.paletteIndex, row.shape ?? "dome", row.updatedAt, row.id);
 }
 
 /** Sets the FB-18 active flag and `updatedAt` of an existing project. */
