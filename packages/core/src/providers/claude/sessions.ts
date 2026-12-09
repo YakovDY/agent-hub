@@ -1208,6 +1208,8 @@ export class ClaudeSessions {
       lastHookAt: null,
       alert: null,
       alertAt: null,
+      lastTurnEndAt: null,
+      seenTurnEndAt: null,
       warning: null,
       updatedAt: now,
     };
@@ -1476,6 +1478,8 @@ export class ClaudeSessions {
       lastHookAt: now,
       alert: null,
       alertAt: null,
+      lastTurnEndAt: null,
+      seenTurnEndAt: null,
       warning: null,
       updatedAt: now,
     };
@@ -1587,6 +1591,8 @@ export class ClaudeSessions {
       lastHookAt: null,
       alert: null,
       alertAt: null,
+      lastTurnEndAt: null,
+      seenTurnEndAt: null,
       warning: null,
       updatedAt: now,
     };

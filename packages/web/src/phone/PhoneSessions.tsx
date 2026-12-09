@@ -3,6 +3,7 @@ import type { CSSProperties } from "react";
 import { useRoster } from "../app-state.ts";
 import { orderSessions, relativeSince, sessionLabel, useNow } from "../components/SessionRow.tsx";
 import { canTakeOver, takeOverHref } from "../components/TakeOverControl.tsx";
+import { UnseenDot } from "../components/UnseenDot.tsx";
 import { openLabel, t } from "../i18n/uk.ts";
 import { linkTo } from "../router.ts";
 import { splitByProject } from "../state/inactive.ts";
@@ -71,6 +72,7 @@ function SessionItems({
                   {session.title !== null || !project
                     ? `${project?.name ?? t("phone.projectFallback")} · `
                     : ""}
+                  <UnseenDot session={session} />
                   <span className={`state-chip state-${session.state}`}>
                     {openLabel("state", session.state)}
                     {session.waitingFor
