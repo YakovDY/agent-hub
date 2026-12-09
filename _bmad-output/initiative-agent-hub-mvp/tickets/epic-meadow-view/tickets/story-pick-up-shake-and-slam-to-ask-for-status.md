@@ -33,7 +33,7 @@ It delivers the AD-91 gesture model (lift, carry, shake, slam, land) on the stor
 3. **Shake and slam are one nudge each** (R7; AD-91)
    **Given** pointer traces of a lifted slime
    **When** the model reads them
-   **Then** at least 4 reversals on one axis, each after a travel of at least 18 CSS px, within 800 ms is a shake: the slime plays `shake` until 300 ms after the last reversal. A release while the pointer moves down at least 900 CSS px/s (over the last 80 ms) is a slam: the slime falls, plays `slam` (bounces) and the dust shows. A release from height without that speed is a gentle landing (requirement 1). Each gesture that was shaken, slammed or both emits exactly one `nudge` on landing. A plain lift-and-drop, a slow drag or a click emits none. The thresholds are constants in `model/gesture.ts`. Only `liftHeight` is a setting.
+   **Then** at least 4 horizontal (side-to-side) reversals, each after a travel of at least 18 CSS px, within 800 ms is a shake: the slime plays `shake` until 300 ms after the last reversal. A release while the pointer moves down at least 900 CSS px/s (over the last 80 ms) is a slam: the slime falls, plays `slam` (bounces) and the dust shows. A release from height without that speed is a gentle landing (requirement 1). Each gesture that was shaken, slammed or both emits exactly one `nudge` on landing. A plain lift-and-drop, a slow drag or a click emits none. The thresholds are constants in `model/gesture.ts`. Only `liftHeight` is a setting.
 
 4. **Outcome per status** (R8; AD-92)
    **Given** a nudge on a slime and a fake command client, for each row of the outcome table read from the current roster (first match wins)
