@@ -15,6 +15,7 @@ import { bakeFrame } from "../src/meadow/art/bake.ts";
 import { createDocumentShim } from "../src/meadow/art/canvas-shim.ts";
 import { ANIM_ORDER, STAND_IN } from "../src/meadow/art/frames.ts";
 import { grass } from "../src/meadow/art/grass.ts";
+import { CELL } from "../src/meadow/art/kit.ts";
 import { PixelBuffer } from "../src/meadow/art/pixels.ts";
 import { clearSpriteCache } from "../src/meadow/art/sprite.ts";
 
@@ -76,8 +77,17 @@ export function deriveGoldens(): { colors: string[]; page: Goldens; port: Golden
     }
     for (const color of art.COLORS) {
       for (let i = 0; i < variant.n; i++) {
-        const canvas = new PixelBuffer(44, 44);
-        Object.assign(art.A, { g: canvas, R: 9, sr: 5, v: 0, tall: 1.5, cx: 22, gy: 35, color });
+        const canvas = new PixelBuffer(CELL.w, CELL.h);
+        Object.assign(art.A, {
+          g: canvas,
+          R: 9,
+          sr: 5,
+          v: 0,
+          tall: 1.5,
+          cx: CELL.cx,
+          gy: CELL.gy,
+          color,
+        });
         variant.draw(art.A, i);
         page.frames[`${id}|${color}|${i}`] = hash(canvas.data);
         port.frames[`${id}|${color}|${i}`] = hash(

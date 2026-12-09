@@ -29,7 +29,7 @@ export interface Layout {
 }
 
 /** Inset of the walkable area inside a region: x on each side, top, bottom (art px). */
-export const INSET = { x: 12, top: 24, bottom: 4 } as const;
+export const INSET = { x: 12, top: 36, bottom: 4 } as const;
 
 /** The largest integer `s ≤ slimeScale` at which `n` footprints cover ≤35% of the field; min 1. */
 export function chooseScale(n: number, cssW: number, cssH: number, slimeScale: number): number {
