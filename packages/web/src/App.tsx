@@ -19,7 +19,8 @@ import { LaunchPage } from "./pages/LaunchPage.tsx";
 import { MetricsPage } from "./pages/MetricsPage.tsx";
 import { PairPage } from "./pages/PairPage.tsx";
 import { SettingsPage } from "./pages/SettingsPage.tsx";
-import { deviceSignals, phonePairRedirect } from "./phone/device.ts";
+import { deviceSignals, isPhoneDevice, phonePairRedirect } from "./phone/device.ts";
+import { LayoutSwitch, useNarrowScreen } from "./phone/LayoutSwitch.tsx";
 import {
   navigate,
   parseAttentionPath,
@@ -53,6 +54,7 @@ export function App() {
     coreStartedAt,
   } = useRoster();
   const now = useNow(15_000);
+  const narrow = useNarrowScreen();
   const restored = useRestored(banner !== null, connectionTrouble(banner));
   const path = usePath();
   const search = useSearch();
@@ -166,9 +168,15 @@ export function App() {
     toasts.push(...healthToasts({ health, sessions, coreStartedAt, now }));
   }
 
+  // The way back to the phone layout shows on a phone-sized screen or a device paired as a phone.
+  const showSwitch =
+    state.status === "ready" &&
+    (narrow || state.device.formFactor === "phone" || isPhoneDevice(deviceSignals()));
+
   return (
     <main className={conversation !== null ? "shell shell-wide" : "shell"}>
       <h1>{t("app.name")}</h1>
+      {showSwitch && <LayoutSwitch from="desktop" />}
       <ToastStack toasts={toasts} />
       {content}
     </main>
