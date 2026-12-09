@@ -13,6 +13,7 @@ export default function Meadow() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [failed, setFailed] = useState(false);
   const [ready, setReady] = useState(false);
+  const [label, setLabel] = useState(t("meadow.label"));
 
   useEffect(() => {
     const hostEl = host.current;
@@ -26,6 +27,7 @@ export default function Meadow() {
     const engine = new MeadowEngine({
       roster,
       settings,
+      onSummary: (counts) => setLabel(t("meadow.summary", counts)),
       createRenderer: async (): Promise<MeadowRenderer> => {
         const module = await import("./render/pixi/index.ts");
         return module.createPixiRenderer();
@@ -57,7 +59,7 @@ export default function Meadow() {
         <p className="muted meadow-note">{t("meadow.unavailable")}</p>
       ) : (
         <>
-          <canvas ref={canvas} role="img" aria-label={t("meadow.label")} />
+          <canvas ref={canvas} role="img" aria-label={label} />
           {ready ? null : <p className="muted meadow-note">{t("meadow.loading")}</p>}
         </>
       )}

@@ -205,6 +205,7 @@ async function runOnce(cdp: Cdp, base: string, run: Run): Promise<BenchResult> {
       error: "timed out",
       count: run.n,
       drawn: 0,
+      live: 0,
       frames: 0,
       fps: 0,
       frameP95: 0,
@@ -269,7 +270,8 @@ async function main(): Promise<void> {
         const problems: string[] = [];
         if (r.violations.length > 0) problems.push("policy violations");
         if (r.error) problems.push("init error");
-        if (r.drawn !== r.count) problems.push(`drawn ${r.drawn} of ${r.count}`);
+        if (r.drawn !== r.live || r.live < r.count)
+          problems.push(`drawn ${r.drawn} of ${r.live} slimes in the scene (${r.count} sessions)`);
         if (r.fps < 120) problems.push(`fps ${r.fps.toFixed(0)} < 120`);
         if (r.frameP95 > 8) problems.push(`frame p95 ${r.frameP95.toFixed(1)} > 8 ms`);
         if (r.jsP95 > 4) problems.push(`js p95 ${r.jsP95.toFixed(2)} > 4 ms`);

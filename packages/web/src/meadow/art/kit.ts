@@ -1,10 +1,15 @@
+import { fxSprite } from "./fx.ts";
 import { mix } from "./palette.ts";
 import type { PixelBuffer } from "./pixels.ts";
 import { SHAPES } from "./shapes.ts";
 import { type Pose, sprite } from "./sprite.ts";
 
-/** Geometry of one 44×44 cell on the meadow: the page's crowd plot (`A.R=9`, `A.sr=5`). */
-export const CELL = { w: 44, h: 44, cx: 22, gy: 35 } as const;
+/**
+ * Geometry of one atlas cell: the page's crowd plot (`A.R=9`, `A.sr=5`) with the slime's ground
+ * point at (`cx`, `gy`). The page's plot is 44×44; the cell is 54×56 so the effects that reach
+ * past it (the pencil's last frames, the "!" bubble, rising Z) are not clipped (S1b deviation).
+ */
+export const CELL = { w: 54, h: 56, cx: 24, gy: 47 } as const;
 export const MAIN_R = 9;
 
 export interface SlimeOptions extends Pose {
@@ -25,6 +30,20 @@ export interface Kit {
   readonly tall: number;
   slime(o?: SlimeOptions): { x: number; y: number; top: number; topx: number };
   rect(x: number, y: number, w: number, h: number, col: string): void;
+  top(sh?: number, dy?: number): number;
+  fx(name: string, arg: string | number, x: number, y: number, s?: number): void;
+  seg(x0: number, y0: number, x1: number, y1: number, col: string): void;
+  ring(
+    cx: number,
+    cy: number,
+    rx: number,
+    ry: number,
+    col: string,
+    th?: number,
+    dither?: boolean,
+    dash?: number,
+    shift?: number,
+  ): void;
 }
 
 /** The soft ground shadow of `slime-animations-1.html`, drawn into the frame as the page does. */
@@ -84,6 +103,41 @@ export function createKit(
     rect(x, y, w, h, col) {
       g.fillStyle = col;
       g.fillRect(Math.round(x), Math.round(y), w, h);
+    },
+    top(sh = 1, dy = 0) {
+      return A.gy - dy * A.R - A.tall * A.R * sh;
+    },
+    fx(name, arg, x, y, s = 1) {
+      const c = fxSprite(name, arg);
+      g.drawImage(
+        c,
+        Math.round(x - (c.width * s) / 2),
+        Math.round(y - (c.height * s) / 2),
+        c.width * s,
+        c.height * s,
+      );
+    },
+    seg(x0, y0, x1, y1, col) {
+      g.fillStyle = col;
+      const n = Math.max(1, Math.round(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0))));
+      for (let j = 0; j <= n; j++) {
+        g.fillRect(
+          Math.round(x0 + ((x1 - x0) * j) / n),
+          Math.round(y0 + ((y1 - y0) * j) / n),
+          1,
+          1,
+        );
+      }
+    },
+    ring(cx, cy, rx, ry, col, th = 1, dither = false, dash = 0, shift = 0) {
+      const n = Math.max(16, Math.ceil((Math.PI * 2 * Math.max(rx, ry) * 1.5) / 8) * 8);
+      g.fillStyle = col;
+      for (let j = 0; j < n; j++) {
+        if (dither && j % 2) continue;
+        if (dash && (j + shift) % 8 < 4) continue;
+        const t = (j / n) * Math.PI * 2;
+        g.fillRect(Math.round(cx + rx * Math.cos(t)), Math.round(cy + ry * Math.sin(t)), th, th);
+      }
     },
   };
   return A;

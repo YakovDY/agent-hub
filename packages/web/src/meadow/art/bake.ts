@@ -27,7 +27,7 @@ export interface BakedAtlas {
 
 const COLUMNS = 8;
 
-/** One frame of one animation in its own 44×44 cell (the golden test hashes these). */
+/** One frame of one animation in its own cell (the golden test hashes these). */
 export function bakeFrame(id: MainAnim, i: number, spec: AtlasSpec): PixelBuffer {
   const frame = new PixelBuffer(CELL.w, CELL.h);
   STAND_IN[id].draw(createKit(frame, spec.shape, spec.color, spec.translucency), i);
