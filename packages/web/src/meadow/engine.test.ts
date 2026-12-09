@@ -549,7 +549,7 @@ describe("lift, carry and drop (AD-91)", () => {
     const shadow = draw("h:s:s1") as SlimeDraw;
     expect(shadow).toMatchObject({ anim: "shadow", hit: false, x: d.x, y: d.y });
     expect(shadow.z).toBeLessThan(d.z);
-    run(1000);
+    run(1200);
     expect((draw("s:s1") as SlimeDraw).anim).toBe("lift");
   });
 

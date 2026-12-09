@@ -30,6 +30,10 @@ export class PixelBuffer {
   #height: number;
   fillStyle = "#000000";
   globalAlpha = 1;
+  /** The clip rectangle (canvas `clip()`), or null; `save` and `restore` stack it. */
+  #clip: [number, number, number, number] | null = null;
+  #path: [number, number, number, number] | null = null;
+  #saved: Array<[number, number, number, number] | null> = [];
 
   constructor(width = 0, height = 0) {
     this.#width = width;
@@ -87,6 +91,47 @@ export class PixelBuffer {
     }
   }
 
+  save(): void {
+    this.#saved.push(this.#clip);
+  }
+
+  restore(): void {
+    this.#clip = this.#saved.pop() ?? null;
+  }
+
+  beginPath(): void {
+    this.#path = null;
+  }
+
+  /** A rectangle path (only one is kept: the art clips with a single rectangle). */
+  rect(x: number, y: number, w: number, h: number): void {
+    this.#path = [x, y, x + w, y + h];
+  }
+
+  /** Intersects the clip with the current path rectangle. */
+  clip(): void {
+    const p = this.#path;
+    if (p === null) return;
+    const c = this.#clip;
+    this.#clip =
+      c === null
+        ? p
+        : [Math.max(c[0], p[0]), Math.max(c[1], p[1]), Math.min(c[2], p[2]), Math.min(c[3], p[3])];
+  }
+
+  /** The drawable pixel window: the buffer, cut by the clip. */
+  #bounds(): [number, number, number, number] {
+    const c = this.#clip;
+    return c === null
+      ? [0, 0, this.#width, this.#height]
+      : [
+          Math.max(0, c[0]),
+          Math.max(0, c[1]),
+          Math.min(this.#width, c[2]),
+          Math.min(this.#height, c[3]),
+        ];
+  }
+
   #blend(offset: number, r: number, g: number, b: number, sa: number): void {
     if (sa <= 0) return;
     const d = this.data;
@@ -101,20 +146,22 @@ export class PixelBuffer {
   fillRect(x: number, y: number, w: number, h: number): void {
     const [r, g, b, alpha] = parseColor(this.fillStyle);
     const sa = alpha * this.globalAlpha;
-    const x0 = Math.max(0, Math.floor(x));
-    const y0 = Math.max(0, Math.floor(y));
-    const x1 = Math.min(this.#width, Math.floor(x + w));
-    const y1 = Math.min(this.#height, Math.floor(y + h));
+    const win = this.#bounds();
+    const x0 = Math.max(win[0], Math.floor(x));
+    const y0 = Math.max(win[1], Math.floor(y));
+    const x1 = Math.min(win[2], Math.floor(x + w));
+    const y1 = Math.min(win[3], Math.floor(y + h));
     for (let py = y0; py < y1; py++) {
       for (let px = x0; px < x1; px++) this.#blend((py * this.#width + px) * 4, r, g, b, sa);
     }
   }
 
   clearRect(x: number, y: number, w: number, h: number): void {
-    const x0 = Math.max(0, Math.floor(x));
-    const y0 = Math.max(0, Math.floor(y));
-    const x1 = Math.min(this.#width, Math.floor(x + w));
-    const y1 = Math.min(this.#height, Math.floor(y + h));
+    const win = this.#bounds();
+    const x0 = Math.max(win[0], Math.floor(x));
+    const y0 = Math.max(win[1], Math.floor(y));
+    const x1 = Math.min(win[2], Math.floor(x + w));
+    const y1 = Math.min(win[3], Math.floor(y + h));
     for (let py = y0; py < y1; py++) {
       const start = (py * this.#width + x0) * 4;
       this.data.fill(0, start, start + (x1 - x0) * 4);
@@ -151,14 +198,15 @@ export class PixelBuffer {
     }
     if (dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0) return;
     const sdata = src.data;
+    const win = this.#bounds();
     for (let j = 0; j < dh; j++) {
       const py = Math.floor(dy) + j;
-      if (py < 0 || py >= this.#height) continue;
+      if (py < win[1] || py >= win[3]) continue;
       const srcY = sy + Math.min(sh - 1, Math.floor(((j + 0.5) * sh) / dh));
       if (srcY < 0 || srcY >= src.height) continue;
       for (let i = 0; i < dw; i++) {
         const px = Math.floor(dx) + i;
-        if (px < 0 || px >= this.#width) continue;
+        if (px < win[0] || px >= win[2]) continue;
         const srcX = sx + Math.min(sw - 1, Math.floor(((i + 0.5) * sw) / dw));
         if (srcX < 0 || srcX >= src.width) continue;
         const so = (srcY * src.width + srcX) * 4;

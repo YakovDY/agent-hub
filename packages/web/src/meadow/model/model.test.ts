@@ -1,7 +1,8 @@
 import type { Project, Session } from "@agent-hub/contract";
 import { describe, expect, it } from "vitest";
-import { ANIM_ORDER, type MainAnim, STAND_IN } from "../art/frames.ts";
-import { endDurationMs, frameAt, type SlimeAnim } from "./anim.ts";
+import { ANIM_ORDER, type MainAnim } from "../art/frames.ts";
+import { VARIANTS } from "../art/variants.ts";
+import { endDurationMs, frameAt, playMs, type SlimeAnim } from "./anim.ts";
 import { FrameLoop, type LoopDocument, MAX_STEPS, STEP } from "./frame-loop.ts";
 import { hitTest } from "./hit.ts";
 import { chooseScale, computeLayout, homeIn, INSET } from "./layout.ts";
@@ -95,8 +96,10 @@ describe("scene (R2)", () => {
     scene.apply({ projects, sessions: [session("s1", "a", "ended"), session("s4", "a")] }, 20);
     expect(ids()).toEqual([slimeId("s1"), slimeId("s4")]);
     expect(scene.slimes.get(slimeId("s1"))?.anim).toBe("end");
-    expect(scene.tick(20 + 1300, 2000, 1)).toBe(false);
-    expect(scene.tick(20 + 1334, 2000, 1)).toBe(true);
+    // The end variant is drawn on entry (three variants of 1.14 to 1.33 s): leave at its own play.
+    const endMs = playMs("end", 1, false, scene.slimes.get(slimeId("s1"))?.variant);
+    expect(scene.tick(20 + endMs - 1, 2000, 1)).toBe(false);
+    expect(scene.tick(20 + endMs, 2000, 1)).toBe(true);
     expect(ids()).toEqual([slimeId("s4")]);
     // Without a phase the roster counts as live: a removal is observed and plays `end` (FB-30).
     scene.apply({ projects, sessions: [] }, 30);
@@ -292,17 +295,18 @@ describe("status map (R3, AD-86)", () => {
     "something-new",
   ];
 
-  it("maps every state x kind x alert to exactly one of the nine animations, each >= 5 frames", () => {
+  it("maps every state x kind x alert to exactly one of the eight animations, each >= 5 frames", () => {
     for (const state of states) {
       for (const kind of kinds) {
         for (const alert of [undefined, "turn_error", "other"]) {
           const anim = mapStatus(withState("s", "p", state, kind, alert));
           expect(ANIM_ORDER).toContain(anim);
-          expect(STAND_IN[anim].count).toBeGreaterThanOrEqual(5);
+          expect(VARIANTS[anim as keyof typeof VARIANTS][0]?.count).toBeGreaterThanOrEqual(5);
         }
       }
     }
-    expect(ANIM_ORDER).toHaveLength(9);
+    // A main slime is never `stuck` (the art stays for subagents only).
+    expect(ANIM_ORDER).toHaveLength(8);
   });
 
   it("follows the first-match table", () => {
@@ -426,20 +430,20 @@ describe("scene end handling (AD-86)", () => {
     });
     scene.apply(live([session("s1", "a", "ended"), session("s2", "a")]), 200);
     expect(scene.slimes.get(slimeId("s1"))?.since).toBe(100);
-    expect(scene.tick(100 + endDurationMs(1), 2000, 1)).toBe(true);
+    expect(scene.tick(100 + 1400, 2000, 1)).toBe(true);
     expect(scene.slimes.has(slimeId("s1"))).toBe(false);
     scene.apply(live([session("s1", "a", "ended")]), 400);
     expect(scene.slimes.has(slimeId("s1"))).toBe(false);
     // s2 left the roster: it plays end, then goes.
     expect(scene.slimes.get(slimeId("s2"))?.anim).toBe("end");
-    scene.tick(400 + endDurationMs(1), 2000, 1);
+    scene.tick(400 + 1400, 2000, 1);
     expect(scene.slimes.size).toBe(0);
     // A removed session that is already playing end keeps playing it.
     scene.apply(live([session("s3", "a")]), 500);
     scene.apply(live([session("s3", "a", "ended")]), 600);
     scene.apply(live([]), 650);
     expect(scene.slimes.get(slimeId("s3"))).toMatchObject({ anim: "end", since: 600 });
-    expect(scene.tick(600 + endDurationMs(1), 2000, 1)).toBe(true);
+    expect(scene.tick(600 + 1400, 2000, 1)).toBe(true);
     expect(scene.slimes.size).toBe(0);
   });
 
@@ -457,7 +461,7 @@ describe("scene end handling (AD-86)", () => {
     expect(scene.slimes.get(slimeId("s2"))?.leaving).toBe(false);
     scene.apply(live([session("s2", "a")]), 200);
     expect(scene.slimes.get(slimeId("s1"))?.since).toBe(100);
-    expect(scene.tick(100 + endDurationMs(1), 2000, 1)).toBe(true);
+    expect(scene.tick(100 + 1400, 2000, 1)).toBe(true);
     expect(scene.slimes.has(slimeId("s1"))).toBe(false);
     // A resync: the snapshot drops s2 and the slime goes at once, no end.
     scene.apply(live([session("s2", "a")], "resyncing"), 300);

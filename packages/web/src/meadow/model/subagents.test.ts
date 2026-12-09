@@ -1,7 +1,7 @@
 import type { Project } from "@agent-hub/contract";
 import { SubagentEndReason, SubagentState } from "@agent-hub/contract";
 import { describe, expect, it } from "vitest";
-import { SUB_STAND_IN } from "../art/sub-frames.ts";
+import { SUB_VARIANTS } from "../art/variants.ts";
 import { playMs } from "./anim.ts";
 import { hitTest } from "./hit.ts";
 import type { Layout } from "./layout.ts";
@@ -50,7 +50,7 @@ describe("mapSubagent (AD-86)", () => {
       for (const endReason of [...SubagentEndReason.options, null]) {
         const anim = mapSubagent({ state, endReason });
         expect(six.has(anim)).toBe(true);
-        expect(SUB_STAND_IN[anim].count).toBeGreaterThanOrEqual(5);
+        expect(SUB_VARIANTS[anim][0]?.count).toBeGreaterThanOrEqual(5);
       }
     }
     expect(mapSubagent({ state: "running" })).toBe("sub-work");
@@ -102,9 +102,11 @@ describe("scene subagents (R5)", () => {
     );
     expect(scene.slimes.get(subId("s1", "a1"))?.anim).toBe("sub-err");
     expect(scene.slimes.get(subId("s1", "a3"))?.anim).toBe("sub-done");
-    scene.tick(10000 + playMs("sub-done", 1, true) - 1, 2000, 1);
+    const done = playMs("sub-done", 1, true, scene.slimes.get(subId("s1", "a3"))?.variant);
+    const err = playMs("sub-err", 1, true, scene.slimes.get(subId("s1", "a1"))?.variant);
+    scene.tick(10000 + done - 1, 2000, 1);
     expect(scene.slimes.has(subId("s1", "a3"))).toBe(true);
-    scene.tick(10000 + playMs("sub-err", 1, true), 2000, 1);
+    scene.tick(10000 + Math.max(done, err), 2000, 1);
     expect(subIds(scene)).toEqual([]);
   });
 

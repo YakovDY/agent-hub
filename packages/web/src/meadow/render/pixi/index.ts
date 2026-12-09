@@ -2,7 +2,7 @@
 // code generators so the renderer runs under the hub's CSP (AD-83, AD-84).
 import "pixi.js/unsafe-eval";
 import { Application, Container, Rectangle, Sprite, Texture } from "pixi.js";
-import type { BakedAtlas } from "../../art/bake.ts";
+import { type BakedAtlas, rowId } from "../../art/bake.ts";
 import { type HitBox, hitTest } from "../../model/hit.ts";
 import {
   type AtlasKey,
@@ -84,12 +84,31 @@ export class PixiMeadowRenderer implements MeadowRenderer {
     this.#atlases.delete(key);
   }
 
-  #frameTexture(entry: AtlasEntry, draw: SlimeDraw): Texture | null {
-    const cacheKey = `${draw.anim}|${draw.frame}`;
+  /**
+   * The frame texture of a draw: its `<anim>.<variant>` row in the base atlas, or in the extra
+   * atlas (`<key>|x`) when the variant lives there; a variant not baked yet shows variant 1 of
+   * the base atlas, at the same moment of its loop (technical decision 2). Null when no row has it.
+   */
+  #frameTexture(base: AtlasEntry, draw: SlimeDraw): Texture | null {
+    const want = rowId(draw.anim, draw.variant);
+    let entry = base;
+    let id = want;
+    let row = base.atlas.anims[want];
+    if (row === undefined) {
+      const extra = this.#atlases.get(`${draw.atlas}|x`);
+      row = extra?.atlas.anims[want];
+      if (row !== undefined && extra !== undefined) entry = extra;
+    }
+    if (row === undefined) {
+      id = rowId(draw.anim, 1);
+      row = base.atlas.anims[id];
+    }
+    if (row === undefined) return null;
+    const frame = draw.frame % row.count;
+    const cacheKey = `${id}|${frame}`;
     const cached = entry.frames.get(cacheKey);
     if (cached) return cached;
-    const anim = entry.atlas.anims[draw.anim];
-    const cell = anim?.cells[draw.frame];
+    const cell = row.cells[frame];
     if (!cell) return null;
     const { w, h } = entry.atlas.cell;
     const texture = new Texture({

@@ -1,6 +1,9 @@
 import type { AnimId, BakedAtlas } from "../art/bake.ts";
 
-/** `${shape}|${color}|${size}` (`main` or `sub`), plus `|sel` for the selected look. */
+/**
+ * `${shape}|${color}|${size}` (`main` or `sub`), plus `|sel` for the selected look, plus `|x`
+ * for the extra atlas that holds the other variants and `appear` (a draw names the base key).
+ */
 export type AtlasKey = string;
 
 export interface CanvasSize {
@@ -15,6 +18,8 @@ export interface SlimeDraw {
   id: string;
   atlas: AtlasKey;
   anim: AnimId;
+  /** The variant number of the row, from 1 (`<anim>.<variant>`). */
+  variant: number;
   frame: number;
   /** Ground point, art px. */
   x: number;
