@@ -145,6 +145,11 @@ export interface ClaudeEntry extends RosterEntry {
   /** `prompt_id` of the last `Stop`/`StopFailure` (H6/H7 guard against late hooks). */
   lastStoppedPromptId: string | null;
   /**
+   * FB-27: the last main-agent hook says the turn is over (`Stop`/`StopFailure`); false when a later
+   * hook says otherwise (a `PostToolUse` mid-turn proves nothing: kept narrow) or none was seen. A poll-only `input needed` wait is then the CLI's idle prompt, not a question.
+   */
+  hookIdle: boolean;
+  /**
    * The hub sent `interrupt` (or `stop {interrupt}`) to the session's host since its last turn
    * started (memory only): an `error_during_execution` end is then the interrupt, not an
    * error (row A2 guard).
@@ -1279,6 +1284,7 @@ export class ClaudeSessions {
         this.startProcess(entry, signal.pid, now); // H5
       }
       pollSoon = this.hookRow(entry, signal);
+      this.trackHookIdle(entry, signal);
     }
     // `SessionEnd` carries no title.
     const title = event === "SessionEnd" ? null : titleOf(meta.session_title);
@@ -1291,6 +1297,26 @@ export class ClaudeSessions {
     this.refreshActivity(entry, now);
     this.followRegistry(record);
     return pollSoon;
+  }
+
+  /** FB-27: remembers whether the last main-agent hook says the turn is over. */
+  private trackHookIdle(entry: ClaudeEntry, signal: HookSignal): void {
+    if (signal.meta.agent_id !== undefined) return;
+    switch (signal.event) {
+      case "UserPromptSubmit":
+      case "PreToolUse":
+      case "PostToolUse":
+      case "PostToolUseFailure":
+      case "PermissionRequest":
+        entry.hookIdle = false;
+        break;
+      case "Stop":
+      case "StopFailure":
+        entry.hookIdle = true;
+        break;
+      default:
+        break;
+    }
   }
 
   /** H6–H15 on a live session; true when the row asks for a debounced poll. */
@@ -1593,12 +1619,19 @@ export class ClaudeSessions {
     if (!polled) return; // P8
     // P5′: the CLI reports an open AskUserQuestion as `input needed`; an open question request
     // keeps (or sets) `question`.
+    const staleWait =
+      polled.state === "waiting" &&
+      polled.waitingFor === "input_needed" &&
+      entry.hookIdle &&
+      record.holder !== "host";
     const mapped =
       polled.state === "waiting" &&
       polled.waitingFor === "input_needed" &&
       this.options.hasOpenQuestion?.(record.sessionId) === true
         ? { ...polled, waitingFor: "question" as const }
-        : polled;
+        : staleWait
+          ? { state: "idle" as const, waitingFor: null } // FB-27: the CLI's idle prompt
+          : polled;
     if (mapped.state === record.state) {
       // P5: the poll agrees; it may refine `waitingFor`.
       // `input_needed` is the CLI's coarser label for an open question; keep `question`.
@@ -1743,6 +1776,7 @@ function newEntry(record: SessionRecord): ClaudeEntry {
     closedToolIds: new RecentIds(),
     waitOwner: null,
     lastStoppedPromptId: null,
+    hookIdle: false,
     hubInterrupt: false,
   };
 }
