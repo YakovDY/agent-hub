@@ -1,10 +1,12 @@
 import { type BakedAtlas, bakeAtlas } from "./art/bake.ts";
-import { STAND_IN } from "./art/frames.ts";
 import { grass } from "./art/grass.ts";
+import { frameAt } from "./model/anim.ts";
 import { FrameLoop, type FrameLoopDeps, type LoopDocument } from "./model/frame-loop.ts";
-import { computeLayout, homeIn, type Layout } from "./model/layout.ts";
+import { computeLayout, type Layout } from "./model/layout.ts";
+import { Motion } from "./model/motion.ts";
 import { Scene, type SceneInput } from "./model/scene.ts";
 import type { SettingsStore } from "./model/settings.ts";
+import { SUMMARY_INTERVAL_MS, type SummaryCounts, sameCounts, summarise } from "./model/summary.ts";
 import type {
   AtlasKey,
   CanvasSize,
@@ -33,6 +35,8 @@ export interface EngineDeps {
   /** Benchmark hook: JS time per frame and the gap between frames. */
   onFrame?: FrameLoopDeps["onFrame"];
   perf?: () => number;
+  /** Called when the status counts for the canvas label change, at most every 5 s (AD-97). */
+  onSummary?: (counts: SummaryCounts) => void;
 }
 
 const FADE_MS = 300;
@@ -65,7 +69,9 @@ export class MeadowEngine {
   #layout: Layout = { scale: 1, width: 1, height: 1, regions: new Map() };
   #field: FieldDraw["grass"] | null = null;
   #grassVersion = 0;
-  #positions = new Map<string, { x: number; y: number }>();
+  readonly #motion = new Motion();
+  #summary: SummaryCounts | null = null;
+  #summaryAt = Number.NEGATIVE_INFINITY;
   #draws: SlimeDraw[] = [];
   readonly #ready = new Set<AtlasKey>();
   readonly #queued = new Set<AtlasKey>();
@@ -104,14 +110,18 @@ export class MeadowEngine {
     this.#bakedTranslucency = this.#deps.settings.get().translucency;
     this.#unsubscribe = [
       this.#deps.roster.subscribe(() => this.#refresh()),
-      this.#deps.settings.subscribe(() => this.#refresh()),
+      // A settings change (e.g. `slimeScale`) lays the field out again.
+      this.#deps.settings.subscribe(() => this.#refresh(true)),
     ];
     this.#refresh();
     this.#loop = new FrameLoop({
       raf: this.#deps.raf ?? ((cb) => requestAnimationFrame(cb)),
       caf: this.#deps.caf ?? ((h) => cancelAnimationFrame(h)),
       doc: this.#deps.doc ?? document,
-      step: () => {},
+      step: (dt) => {
+        const slimes = this.scene.slimes.values();
+        this.#motion.step(dt, slimes, this.#layout, this.#deps.settings.get().moveSpeed);
+      },
       render: () => this.#render(),
       onFrame: this.#deps.onFrame,
       perf: this.#deps.perf,
@@ -143,18 +153,17 @@ export class MeadowEngine {
     this.#renderer = null;
   }
 
-  #refresh(): void {
+  #refresh(settingsChanged = false): void {
     if (this.#renderer === null) return;
-    const changed = this.scene.apply(this.#deps.roster.getState(), this.#now());
-    const translucency = this.#deps.settings.get().translucency;
+    const { holdMs, translucency } = this.#deps.settings.get();
+    const changed = this.scene.apply(this.#deps.roster.getState(), this.#now(), holdMs);
     if (translucency !== this.#bakedTranslucency) {
-      // A translucency change re-bakes every atlas and swaps it in as it is ready (AD-85).
+      // A translucency change re-bakes every atlas; each new one replaces the old when it is
+      // ready, so slimes keep showing the old look meanwhile (AD-85).
       this.#bakedTranslucency = translucency;
-      for (const key of [...this.#ready]) this.#queued.add(key);
-      this.#ready.clear();
-      for (const key of this.#queued) this.#renderer.dropAtlas(key);
+      for (const key of this.#ready) this.#queued.add(key);
     }
-    if (changed) this.#relayout();
+    if (changed || settingsChanged) this.#relayout();
     this.#syncAtlases();
   }
 
@@ -188,13 +197,7 @@ export class MeadowEngine {
         rgba: g.data,
       };
     }
-    this.#positions.clear();
-    this.#draws = [];
-    for (const slime of this.scene.slimes.values()) {
-      const region = this.#layout.regions.get(slime.projectId);
-      if (region === undefined) continue;
-      this.#positions.set(slime.id, homeIn(region, slime.sessionId));
-    }
+    this.#motion.sync(this.scene.slimes.values(), this.#layout);
   }
 
   /** Queues a bake for every colour in use and drops atlases no slime uses. */
@@ -206,13 +209,15 @@ export class MeadowEngine {
     for (const key of used) {
       if (!this.#ready.has(key) && !this.#queued.has(key)) this.#queued.add(key);
     }
+    this.#queued.forEach((key) => {
+      if (!used.has(key)) this.#queued.delete(key);
+    });
     for (const key of [...this.#ready]) {
       if (!used.has(key)) {
         renderer.dropAtlas(key);
         this.#ready.delete(key);
       }
     }
-    for (const key of [...this.#queued]) if (!used.has(key)) this.#queued.delete(key);
     this.#scheduleBake();
   }
 
@@ -250,17 +255,21 @@ export class MeadowEngine {
     const field = this.#field;
     if (renderer === null || field === null) return;
     const now = this.#now();
-    const speed = this.#deps.settings.get().animSpeed;
+    const { animSpeed: speed, holdMs } = this.#deps.settings.get();
+    if (this.scene.tick(now, holdMs, speed)) {
+      // An `end` finished: the slime left, so the regions change.
+      this.#relayout();
+      this.#syncAtlases();
+    }
+    this.#publishSummary(now);
     const draws = this.#draws;
     draws.length = 0;
-    const def = STAND_IN.idle;
     for (const slime of this.scene.slimes.values()) {
       const key = atlasKey(slime.color);
       if (!this.#ready.has(key)) continue;
-      const pos = this.#positions.get(slime.id);
+      const pos = this.#motion.position(slime.id);
       if (pos === undefined) continue;
-      const frame =
-        Math.floor((Math.max(0, now - slime.since) / 1000) * def.fps * speed) % def.count;
+      const frame = frameAt(slime.anim, slime.since, now, speed);
       draws.push({
         id: slime.id,
         atlas: key,
@@ -277,5 +286,15 @@ export class MeadowEngine {
     }
     this.drawn = draws.length;
     renderer.draw(draws, { scale: this.#layout.scale, grass: field });
+  }
+
+  /** Hands the status counts to the canvas label when they changed, at most every 5 s. */
+  #publishSummary(now: number): void {
+    if (this.#deps.onSummary === undefined || now - this.#summaryAt < SUMMARY_INTERVAL_MS) return;
+    this.#summaryAt = now;
+    const counts = summarise([...this.scene.slimes.values()].map((slime) => slime.anim));
+    if (this.#summary !== null && sameCounts(this.#summary, counts)) return;
+    this.#summary = counts;
+    this.#deps.onSummary(counts);
   }
 }
