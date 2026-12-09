@@ -2,6 +2,11 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-09 — User answers on E05 story 2; FB-30 meadow polish
+
+- **Story 2 plan questions (user):** clicking empty ground on the meadow does nothing (the conversation closes with its own "Закрити"); the FB-26 unseen dot shows over the slime (idle and asleep) and in the sidebar list.
+- **FB-30 (user feedback on S1):** sleep "Z" half size; smoother movement; a walk animation and a rule for which states move; the end animation also when the hub removes a session. Details and the orchestrator's proposals in `docs/backlog.md` FB-30. Art round 4 (walk takes, small Z) goes to the user for picks; the engine changes follow E05 story 2.
+
 ## 2026-12-09 — FB-29 toggle switch; FB-28 and FB-24 fixes
 
 Web client only; no core or API change. Supersedes the FB-28 button styling below and the "active switch in the FB-20 menu" of the 2026-12-09 UI compaction entry.
