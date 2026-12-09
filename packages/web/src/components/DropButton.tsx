@@ -31,23 +31,39 @@ export interface DropButtonProps {
   menuLabel: string;
   disabled?: boolean;
   className?: string;
+  /** Which way the menu opens; `up` where the button sits in a clipping, scrolling area. */
+  placement?: "down" | "up";
 }
 
 /** What a key does in the open menu: focus an item, close it, or nothing (left to the browser). */
 export type MenuKeyResult = { kind: "focus"; index: number } | { kind: "close" } | null;
 
 /** WAI-ARIA menu keys for the open menu: arrows wrap, Home/End jump, Esc and Tab close. */
-export function menuKey(key: string, current: number, count: number): MenuKeyResult {
+export function menuKey(
+  key: string,
+  current: number,
+  count: number,
+  enabled: readonly boolean[] = [],
+): MenuKeyResult {
   if (count === 0) return null;
+  const ok = (index: number) => enabled[index] !== false;
+  /** The first enabled index from `from` going `step` (wrapping); null when all are disabled. */
+  const seek = (from: number, step: 1 | -1): MenuKeyResult => {
+    for (let n = 0; n < count; n++) {
+      const index = (((from + step * n) % count) + count) % count;
+      if (ok(index)) return { kind: "focus", index };
+    }
+    return null;
+  };
   switch (key) {
     case "ArrowDown":
-      return { kind: "focus", index: (current + 1) % count };
+      return seek(current + 1, 1);
     case "ArrowUp":
-      return { kind: "focus", index: (current - 1 + count) % count };
+      return seek(current - 1, -1);
     case "Home":
-      return { kind: "focus", index: 0 };
+      return seek(0, 1);
     case "End":
-      return { kind: "focus", index: count - 1 };
+      return seek(count - 1, -1);
     case "Escape":
     case "Tab":
       return { kind: "close" };
@@ -129,6 +145,7 @@ export function DropButton({
   menuLabel,
   disabled = false,
   className,
+  placement = "down",
 }: DropButtonProps) {
   const menuId = useId();
   const [open, setOpen] = useState(false);
@@ -165,8 +182,14 @@ export function DropButton({
   }
 
   function openAt(where: "first" | "last") {
+    const enabled = items.map((item) => item.disabled !== true);
+    const target =
+      where === "first"
+        ? menuKey("Home", 0, items.length, enabled)
+        : menuKey("End", 0, items.length, enabled);
+    if (target?.kind !== "focus") return;
     setOpen(true);
-    setFocusAt(where === "first" ? 0 : items.length - 1);
+    setFocusAt(target.index);
   }
 
   function close() {
@@ -184,7 +207,12 @@ export function DropButton({
       nodes.current[active]?.click();
       return;
     }
-    const result = menuKey(event.key, active, items.length);
+    const result = menuKey(
+      event.key,
+      active,
+      items.length,
+      items.map((item) => item.disabled !== true),
+    );
     if (result === null) return;
     if (result.kind === "focus") {
       event.preventDefault();
@@ -215,6 +243,11 @@ export function DropButton({
           } else openAt("first");
         }}
         onKeyDown={(event) => {
+          if (event.key === "Escape" && open) {
+            event.preventDefault();
+            close();
+            return;
+          }
           const where = caretKey(event.key);
           if (where === null) return;
           event.preventDefault();
@@ -228,11 +261,12 @@ export function DropButton({
           id={menuId}
           role="menu"
           aria-label={menuLabel}
-          className="dropbutton-menu"
+          className={`dropbutton-menu${placement === "up" ? " dropbutton-menu-up" : ""}`}
           onKeyDown={onMenuKeyDown}
         >
           {items.map((item, index) => (
-            <Fragment key={item.label}>
+            // biome-ignore lint/suspicious/noArrayIndexKey: labels may repeat; the list is static while open.
+            <Fragment key={`${index}:${item.label}`}>
               {item.separatorBefore === true && <hr className="dropbutton-separator" />}
               <Action
                 action={item}

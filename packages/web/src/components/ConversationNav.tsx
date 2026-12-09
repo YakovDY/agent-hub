@@ -236,7 +236,9 @@ export function ConversationNav({
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (!isToolsShortcut(event)) return;
       const scope = root.current?.closest(".conversation-panel");
-      if (!scope || !(event.target instanceof Node) || !scope.contains(event.target)) return;
+      if (!scope || !(event.target instanceof Node)) return;
+      // Focus on <body> (after a click on text or a hidden result button) counts as in the panel.
+      if (event.target !== document.body && !scope.contains(event.target)) return;
       event.preventDefault();
       latestOpen.current();
     };

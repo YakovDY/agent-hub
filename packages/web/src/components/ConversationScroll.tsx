@@ -149,6 +149,8 @@ export const ConversationScroll = forwardRef<
       <div
         className="conversation-scroll"
         ref={area}
+        // Focusable by a click, so the `/` shortcut still reaches the conversation panel.
+        tabIndex={-1}
         onScroll={(event) => {
           const near = isNearEnd(event.currentTarget);
           atEnd.current = near;
