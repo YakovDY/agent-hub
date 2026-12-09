@@ -52,3 +52,20 @@ export interface MeadowRenderer {
   resize(size: CanvasSize): void;
   destroy(): void;
 }
+
+/**
+ * Where a sprite's top-left corner goes, in art units, so it lands on a whole screen pixel
+ * (FB-30): the ground point is rounded in screen px (`art px x scale`), then the cell anchor
+ * and lift (art px, scaled by `size`) are taken off in screen px. The sprite art keeps its own
+ * pixel grid (it is scaled by the integer field scale); only its position steps one screen pixel.
+ */
+export function spritePosition(
+  draw: Pick<SlimeDraw, "x" | "y" | "size" | "lift">,
+  anchor: { ax: number; ay: number },
+  scale: number,
+): { x: number; y: number } {
+  return {
+    x: (Math.round(draw.x * scale) - anchor.ax * draw.size * scale) / scale,
+    y: (Math.round(draw.y * scale) - (anchor.ay * draw.size + draw.lift) * scale) / scale,
+  };
+}

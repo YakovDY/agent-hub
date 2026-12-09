@@ -142,7 +142,22 @@ describe("MeadowEngine", () => {
     h.frame(3);
     expect((h.renderer.draws.at(-1) as SlimeDraw[])[0]?.atlas).toBe(atlasKey("#0090FF"));
     h.set({ projects: [project("a", "#0090FF")], sessions: [] });
+    // A removal from a live roster plays `end` before the slime leaves (FB-30).
     h.frame(4);
+    expect((h.renderer.draws.at(-1) as SlimeDraw[])[0]?.anim).toBe("end");
+    h.frame(4 + 2000);
+    expect(h.renderer.draws.at(-1)).toEqual([]);
+  });
+
+  it("a resync removes a slime at once, without end", async () => {
+    const h = setup({ projects: [project("a", "#E5484D")], sessions: [session("s1", "a")] });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.runIdle();
+    h.frame(1);
+    expect(h.renderer.draws.at(-1)).toHaveLength(1);
+    h.set({ projects: [project("a", "#E5484D")], sessions: [], phase: "resyncing" });
+    h.set({ projects: [project("a", "#E5484D")], sessions: [], phase: "live" });
+    h.frame(2);
     expect(h.renderer.draws.at(-1)).toEqual([]);
   });
 
