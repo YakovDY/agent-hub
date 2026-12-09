@@ -1,7 +1,15 @@
 import { lazy, type ReactNode, Suspense, useEffect } from "react";
 import { roster, useRoster, useSession } from "./app-state.ts";
 import { session } from "./auth/session.ts";
-import { Banner } from "./components/Banner.tsx";
+import {
+  connectionToast,
+  connectionTrouble,
+  restoredToast,
+  useRestored,
+} from "./components/Banner.tsx";
+import { healthToasts } from "./components/HealthBanner.tsx";
+import { useNow } from "./components/SessionRow.tsx";
+import { type Toast, ToastStack } from "./components/ToastStack.tsx";
 import { t } from "./i18n/uk.ts";
 import { browserBadgeDeps, syncBadge } from "./notify/desktop.ts";
 import { AttentionPage } from "./pages/AttentionPage.tsx";
@@ -36,7 +44,16 @@ const ConversationPanel = lazy(() =>
 /** App shell: routes and session; renders what the core reports, holds no hub logic (INV-1). */
 export function App() {
   const state = useSession();
-  const { banner, attention: openRequests, projects } = useRoster();
+  const {
+    banner,
+    attention: openRequests,
+    projects,
+    sessions,
+    health,
+    coreStartedAt,
+  } = useRoster();
+  const now = useNow(15_000);
+  const restored = useRestored(banner !== null, connectionTrouble(banner));
   const path = usePath();
   const search = useSearch();
   const viewer = parseViewerPath(path, search);
@@ -140,10 +157,19 @@ export function App() {
     content = <HomePage device={state.device} />;
   }
 
+  // Page-level notices float above the page and never move it (FB-25).
+  const toasts: Toast[] = [];
+  if (state.status === "ready") {
+    const connection = connectionToast(banner);
+    if (connection !== null) toasts.push(connection);
+    else if (restored) toasts.push(restoredToast());
+    toasts.push(...healthToasts({ health, sessions, coreStartedAt, now }));
+  }
+
   return (
     <main className={conversation !== null ? "shell shell-wide" : "shell"}>
       <h1>{t("app.name")}</h1>
-      {state.status === "ready" && <Banner banner={banner} />}
+      <ToastStack toasts={toasts} />
       {content}
     </main>
   );

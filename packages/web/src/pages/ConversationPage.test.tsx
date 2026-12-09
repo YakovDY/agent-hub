@@ -20,8 +20,10 @@ import { parseConversationPath, sessionPath, subagentPath } from "../router.ts";
 import {
   ConversationItems,
   ConversationStatus,
+  ConversationStatusDetails,
   conversationFailureText,
   PinnedRequests,
+  streamRefusedText,
 } from "./ConversationPage.tsx";
 import { HistoryList } from "./HistoryPage.tsx";
 
@@ -247,6 +249,51 @@ describe("conversation panel", () => {
     );
   });
 
+  it("shortens the status for row 2: live and following only, no Reload", () => {
+    const html = renderToStaticMarkup(
+      <ConversationStatus
+        short
+        inline
+        state={{
+          live: true,
+          truncated: true,
+          stream: { status: "refused", reason: "boom" },
+        }}
+        onReload={() => {}}
+      />,
+    );
+    expect(html).toContain(t("conversation.live"));
+    expect(html).not.toContain(t("conversation.reload"));
+    expect(html).not.toContain(t("conversation.truncated"));
+    expect(html).not.toContain("boom");
+    expect(html).toMatch(/^<span /);
+    const following = renderToStaticMarkup(
+      <ConversationStatus
+        short
+        state={{ live: false, truncated: false, stream: { status: "active", reason: null } }}
+        onReload={() => {}}
+      />,
+    );
+    expect(following).toContain(`${t("conversation.notLive")}${t("conversation.following")}`);
+  });
+
+  it("moves truncation and Reload into the tools panel, and names a refused stream", () => {
+    const details = renderToStaticMarkup(
+      <ConversationStatusDetails state={{ truncated: true }} onReload={() => {}} />,
+    );
+    expect(details).toContain(t("conversation.truncatedNote"));
+    expect(details).toContain(t("conversation.reload"));
+    expect(
+      renderToStaticMarkup(
+        <ConversationStatusDetails state={{ truncated: false }} onReload={() => {}} />,
+      ),
+    ).not.toContain(t("conversation.truncatedNote"));
+    expect(streamRefusedText({ stream: { status: "active", reason: null } })).toBeNull();
+    expect(streamRefusedText({ stream: { status: "refused", reason: "boom" } })).toBe(
+      "живі оновлення відхилено (boom)",
+    );
+  });
+
   it("shows notices and unrecognized items as text", () => {
     const html = render();
     expect(html).toContain("[interrupted] stopped");
@@ -436,6 +483,23 @@ describe("pinned requests (E03 story 3, criterion 7)", () => {
     // Question text is text, never markup.
     expect(html).toContain("Which &lt;b&gt;colour&lt;/b&gt;?");
     expect(html).not.toContain("<b>colour</b>");
+  });
+
+  it("shows the first request in full and collapses the others to one line each", () => {
+    const attention = [request("att_1", SESSION), request("att_2", SESSION)];
+    const html = renderToStaticMarkup(
+      <PinnedRequests
+        sessionId={SESSION}
+        attention={attention}
+        renderRequest={stubCard(attention)}
+      />,
+    );
+    expect(html.match(/<details class="pinned-collapsed">/g)).toHaveLength(1);
+    // The first card sits outside the details; the second one's card sits inside.
+    const open = html.indexOf("<details");
+    expect(html.indexOf('data-attention-id="att_1"')).toBeLessThan(open);
+    expect(html.indexOf("</details>")).toBeGreaterThan(html.indexOf('data-attention-id="att_2"'));
+    expect(html).toMatch(/<summary>Питання · AskUserQuestion · чекає /);
   });
 
   it("renders nothing once the request left the open list", () => {
