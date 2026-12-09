@@ -1,0 +1,360 @@
+[
+ {
+  "t_ms": 168,
+  "k": "initializationResult",
+  "keys": [
+   "account",
+   "agents",
+   "analytics_disabled",
+   "available_output_styles",
+   "capabilities",
+   "claude_code_version",
+   "commands",
+   "current_permission_mode",
+   "fast_mode_disabled_reason",
+   "fast_mode_state",
+   "feedback_mode",
+   "hook_on_failure_supported",
+   "hooks_when_unanswered_kept",
+   "ide_rc_auto_enable_gate",
+   "models",
+   "other_hook_ask_outranks_host",
+   "output_style",
+   "pid",
+   "remote_control_auto_connect_default",
+   "remote_control_auto_enable",
+   "remote_control_auto_on_by_default",
+   "remote_control_available",
+   "sandbox_enabled",
+   "session_state",
+   "stored_login_organization_uuid",
+   "user_output_styles_dir"
+  ],
+  "n": 134,
+  "sample": [
+   {
+    "keys": [
+     "argumentHint",
+     "description",
+     "descriptionEnding",
+     "name"
+    ],
+    "name": "find-skills",
+    "description": "Helps users discover and install agent skills when they ask ",
+    "argumentHint": ""
+   },
+   {
+    "keys": [
+     "argumentHint",
+     "description",
+     "descriptionEnding",
+     "name"
+    ],
+    "name": "security-audit",
+    "description": "Security guidance and vulnerability review for codebases, AP",
+    "argumentHint": ""
+   }
+  ],
+  "custom": [
+   {
+    "keys": [
+     "argumentHint",
+     "description",
+     "descriptionEnding",
+     "name"
+    ],
+    "name": "probe-skill",
+    "description": "Probe skill one (sandbox) (project)",
+    "argumentHint": "<thing>"
+   },
+   {
+    "keys": [
+     "argumentHint",
+     "description",
+     "descriptionEnding",
+     "name"
+    ],
+    "name": "probe-cmd",
+    "description": "Probe command (sandbox) (project)",
+    "argumentHint": "[x]"
+   }
+  ]
+ },
+ {
+  "t_ms": 168,
+  "k": "supportedCommands",
+  "n": 134,
+  "builtinTrue": 56,
+  "builtinAbsent": 78,
+  "custom": [
+   {
+    "keys": [
+     "argumentHint",
+     "description",
+     "descriptionEnding",
+     "name"
+    ],
+    "name": "probe-skill",
+    "description": "Probe skill one (sandbox) (project)",
+    "argumentHint": "<thing>"
+   },
+   {
+    "keys": [
+     "argumentHint",
+     "description",
+     "descriptionEnding",
+     "name"
+    ],
+    "name": "probe-cmd",
+    "description": "Probe command (sandbox) (project)",
+    "argumentHint": "[x]"
+   }
+  ],
+  "endings": {
+   " (user)": 2,
+   " (project)": 47,
+   " (dynamic workflow)": 1,
+   "undefined": 72,
+   " (claude.ai sync)": 12
+  },
+  "builtinSample": [
+   {
+    "keys": [
+     "argumentHint",
+     "builtin",
+     "description",
+     "descriptionEnding",
+     "name"
+    ],
+    "name": "deep-research",
+    "description": "Deep research harness — fan-out web searches, fetch sources,",
+    "argumentHint": "",
+    "builtin": true,
+    "descriptionEnding": " (dynamic workflow)"
+   },
+   {
+    "keys": [
+     "argumentHint",
+     "builtin",
+     "description",
+     "name"
+    ],
+    "name": "design",
+    "description": "Grant or revoke Claude agent access to your Design projects",
+    "argumentHint": "consent | revoke",
+    "builtin": true
+   }
+  ],
+  "probeEndings": [
+   " (project)",
+   " (project)"
+  ],
+  "mcpOrPluginNames": [
+   "bmad-agent-analyst |  (project)",
+   "bmad-agent-dev |  (project)",
+   "bmad-agent-po |  (project)"
+  ],
+  "otherNonBuiltinCount": 76
+ },
+ {
+  "t_ms": 169,
+  "k": "system_other",
+  "subtype": "hook_started"
+ },
+ {
+  "t_ms": 179,
+  "k": "system_other",
+  "subtype": "hook_response"
+ },
+ {
+  "t_ms": 183,
+  "k": "init",
+  "keys": [
+   "additional_directories",
+   "agents",
+   "analytics_disabled",
+   "apiKeySource",
+   "capabilities",
+   "claude_code_version",
+   "cwd",
+   "fast_mode_disabled_reason",
+   "fast_mode_state",
+   "mcp_servers",
+   "memory_paths",
+   "messaging_socket_path",
+   "model",
+   "original_cwd",
+   "output_style",
+   "per_turn_effort_active",
+   "permissionMode",
+   "plugins",
+   "product_feedback_disabled",
+   "sandbox_enabled",
+   "served_by_anthropic",
+   "session_id",
+   "skills",
+   "slash_commands",
+   "subtype",
+   "terminal_slash_commands",
+   "tools",
+   "type",
+   "ultrathink_available",
+   "ultrathink_typed_raises",
+   "uuid",
+   "view_mode",
+   "written_at"
+  ],
+  "slash_commands_n": 134,
+  "skills_n": 97,
+  "skills_probe": [
+   "probe-skill"
+  ],
+  "slash_probe": [
+   "probe-skill",
+   "probe-cmd"
+  ],
+  "slash_sample": [
+   "find-skills",
+   "security-audit",
+   "probe-skill"
+  ],
+  "terminal_n": 4,
+  "itemType": "string"
+ },
+ {
+  "t_ms": 690,
+  "k": "commands_changed",
+  "keys": [
+   "commands",
+   "session_id",
+   "subtype",
+   "type",
+   "uuid",
+   "written_at"
+  ],
+  "n": 135,
+  "item_keys": [
+   "argumentHint",
+   "description",
+   "descriptionEnding",
+   "name"
+  ],
+  "added": [
+   "plugin:figma:figma:create_design_system_rules (MCP)"
+  ],
+  "removed": [],
+  "late": []
+ },
+ {
+  "t_ms": 1336,
+  "k": "system_other",
+  "subtype": "thinking_tokens"
+ },
+ {
+  "t_ms": 2345,
+  "k": "system_other",
+  "subtype": "thinking_tokens"
+ },
+ {
+  "t_ms": 2430,
+  "k": "system_other",
+  "subtype": "thinking_tokens"
+ },
+ {
+  "t_ms": 2447,
+  "k": "result",
+  "subtype": "success"
+ },
+ {
+  "t_ms": 4367,
+  "k": "commands_changed",
+  "keys": [
+   "commands",
+   "session_id",
+   "subtype",
+   "type",
+   "uuid",
+   "written_at"
+  ],
+  "n": 136,
+  "item_keys": [
+   "argumentHint",
+   "description",
+   "descriptionEnding",
+   "name"
+  ],
+  "added": [
+   "late-skill"
+  ],
+  "removed": [],
+  "late": [
+   {
+    "keys": [
+     "argumentHint",
+     "description",
+     "descriptionEnding",
+     "name"
+    ],
+    "name": "late-skill",
+    "description": "Late skill (sandbox) (project)",
+    "argumentHint": ""
+   }
+  ]
+ },
+ {
+  "t_ms": 5449,
+  "k": "after_add_no_reload",
+  "n": 136,
+  "late": [
+   {
+    "keys": [
+     "argumentHint",
+     "description",
+     "descriptionEnding",
+     "name"
+    ],
+    "name": "late-skill",
+    "description": "Late skill (sandbox) (project)",
+    "argumentHint": ""
+   }
+  ]
+ },
+ {
+  "t_ms": 5739,
+  "k": "reloadSkills",
+  "keys": [
+   "skills"
+  ],
+  "n": 94,
+  "late": [
+   {
+    "keys": [
+     "argumentHint",
+     "description",
+     "name"
+    ],
+    "name": "late-skill",
+    "description": "Late skill (sandbox) (project)",
+    "argumentHint": ""
+   }
+  ]
+ },
+ {
+  "t_ms": 5739,
+  "k": "after_reload",
+  "n": 136,
+  "late": [
+   {
+    "keys": [
+     "argumentHint",
+     "description",
+     "descriptionEnding",
+     "name"
+    ],
+    "name": "late-skill",
+    "description": "Late skill (sandbox) (project)",
+    "argumentHint": ""
+   }
+  ]
+ }
+]
