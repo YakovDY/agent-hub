@@ -174,7 +174,17 @@ export function registerSteerCommands(
         deviceId: call.deviceId,
       });
       // FB-26: a message from the hub means the user has seen the session's last update.
-      if (result.ok) markSessionSeen(ctx, body.sessionId, null).announce();
+      // Best effort: the message is already sent, so a failed write must not turn into a 500
+      // (a retry with the same commandId would send it twice).
+      if (result.ok) {
+        try {
+          markSessionSeen(ctx, body.sessionId, null).announce();
+        } catch (error) {
+          ctx.log.warn("mark_seen_failed", {
+            code: String((error as NodeJS.ErrnoException | null)?.code ?? "unknown"),
+          });
+        }
+      }
       return outcomeOf(body.commandId, result);
     },
   });
