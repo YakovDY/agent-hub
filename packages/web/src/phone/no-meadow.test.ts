@@ -34,7 +34,7 @@ function reachable(entry: string): Set<string> {
 }
 
 describe("the meadow stays out of the phone entry (AD-96)", () => {
-  const meadowDir = join(SRC, "meadow");
+  const meadowDir = `${join(SRC, "meadow")}/`;
 
   it("no module under src/meadow is reachable statically from PhoneApp or Root", () => {
     for (const entry of ["phone/PhoneApp.tsx", "Root.tsx"]) {
@@ -50,6 +50,16 @@ describe("the meadow stays out of the phone entry (AD-96)", () => {
     const text = readFileSync(join(SRC, "App.tsx"), "utf8");
     expect(text).toMatch(/import\(\s*"\.\/meadow\/Meadow\.tsx"\s*\)/);
     expect(staticImports(join(SRC, "App.tsx")).filter((m) => m.startsWith(meadowDir))).toEqual([]);
+  });
+
+  it("src/meadow-settings imports nothing from the meadow", () => {
+    for (const file of ["schema.ts", "store.ts"]) {
+      const specs = staticImports(join(SRC, "meadow-settings", file));
+      expect(
+        specs.filter((m) => m.startsWith(meadowDir)),
+        file,
+      ).toEqual([]);
+    }
   });
 
   it("PhoneApp does not mention the meadow", () => {

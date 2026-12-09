@@ -45,14 +45,17 @@ describe("settings (AD-94)", () => {
     expect(DEFAULT_SETTINGS).toMatchObject({ slimeScale: 3, translucency: 10, sidebarWidth: 440 });
   });
 
-  it("rejects out-of-range values and notifies listeners in memory", () => {
+  it("clamps out-of-range values and notifies listeners in memory", () => {
     const store = createSettingsStore();
     let calls = 0;
     const off = store.subscribe(() => calls++);
     store.set({ translucency: 20 });
     expect(store.get().translucency).toBe(20);
-    expect(() => store.set({ translucency: 99 })).toThrow();
-    expect(() => store.set({ slimeScale: Number.NaN })).toThrow();
+    store.set({ translucency: 99 });
+    expect(store.get().translucency).toBe(60);
+    store.set({ slimeScale: Number.NaN });
+    expect(store.get().slimeScale).toBe(3);
+    calls -= 2;
     off();
     store.set({ translucency: 30 });
     expect(calls).toBe(1);
