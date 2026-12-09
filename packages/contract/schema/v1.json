@@ -726,6 +726,24 @@
                       },
                       "label": {
                         "type": "string"
+                      },
+                      "scope": {
+                        "default": "other",
+                        "type": "string",
+                        "enum": [
+                          "edits",
+                          "rules",
+                          "dirs",
+                          "mode",
+                          "other"
+                        ]
+                      },
+                      "subject": {
+                        "default": null,
+                        "type": [
+                          "string",
+                          "null"
+                        ]
                       }
                     },
                     "required": [
@@ -1069,6 +1087,24 @@
               },
               "label": {
                 "type": "string"
+              },
+              "scope": {
+                "default": "other",
+                "type": "string",
+                "enum": [
+                  "edits",
+                  "rules",
+                  "dirs",
+                  "mode",
+                  "other"
+                ]
+              },
+              "subject": {
+                "default": null,
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -1470,6 +1506,24 @@
         },
         "label": {
           "type": "string"
+        },
+        "scope": {
+          "default": "other",
+          "type": "string",
+          "enum": [
+            "edits",
+            "rules",
+            "dirs",
+            "mode",
+            "other"
+          ]
+        },
+        "subject": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
