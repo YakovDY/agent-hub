@@ -2,6 +2,11 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-09 — FB-31: one shared field on the meadow, no project regions
+
+- **Decision (user):** the meadow no longer zones slimes by project. With regions sized by member count, a project with many agents squeezed the others into thin strips, and their slimes nearly left the visible area. Every project now shares the whole field (one rectangle inside `INSET`); projects stay apart by colour and shape (story 4).
+- **As built:** `computeLayout` returns the same field rectangle for every project, so homes (seeded by `sessionId`), wandering, search hops, the carry leash (story 3) and subagent orbits need no other change. Scale choice is unchanged (main-slime coverage ≤35%). AD-88 amended. Bench (500 + 500): PASS, 752 fps, frame p95 2.4 ms, JS p95 2.30 ms, bake max 25.0 ms.
+
 ## 2026-12-09 — Tool-error animation picked (round 5); story 5 checkpoint
 
 - **Tool error (user):** round 5 take 3 "Осідає" (sag): the body sags and widens, eyes look down, a small dusty-rose "×" blinks once, then it recovers to the rest pose; 8 frames at 10 fps (`ux-slimes/slime-animations-5.html`, row `oops`).
