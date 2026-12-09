@@ -1,4 +1,5 @@
 import { fxSprite } from "./fx.ts";
+import { glowOf } from "./glow.ts";
 import { mix } from "./palette.ts";
 import type { PixelBuffer } from "./pixels.ts";
 import { SHAPES } from "./shapes.ts";
@@ -21,9 +22,21 @@ export interface SlimeOptions extends Pose {
   ay?: number;
   tint?: readonly [string, number];
   noShadow?: boolean;
+  glow?: readonly [number, number];
+}
+
+export interface KitOptions {
+  /** The page's `A.sr`, the subagent half-width; default 5. */
+  sr?: number;
+  /** The slime's ground point inside the cell; default the cell point (a frame shifts by an integer). */
+  cx?: number;
+  gy?: number;
+  /** Glow forced on every slime call (the selected atlases, FB-14 "Selected" 2). */
+  glow?: readonly [number, number];
 }
 
 export interface Kit {
+  readonly sr: number;
   readonly cx: number;
   readonly gy: number;
   readonly R: number;
@@ -56,7 +69,7 @@ export function shadow(g: PixelBuffer, x: number, y: number, r: number): void {
 
 /**
  * The slice of the page's drawing kit `A` the main-slime stand-ins use. Ported verbatim from
- * `A.slime` and `A.rect` (glow and glitch belong to later stories: selection, subagents).
+ * `A.slime` (with its glow branch; the glitch branch is not used) and `A.rect`.
  */
 export function createKit(
   g: PixelBuffer,
@@ -64,11 +77,13 @@ export function createKit(
   color: string,
   translucency: number,
   R = MAIN_R,
+  opts: KitOptions = {},
 ): Kit {
   const tall = (SHAPES[shape] as (typeof SHAPES)[number]).tall;
   const A: Kit = {
-    cx: CELL.cx,
-    gy: CELL.gy,
+    sr: opts.sr ?? 5,
+    cx: opts.cx ?? CELL.cx,
+    gy: opts.gy ?? CELL.gy,
     R,
     tall,
     slime(o: SlimeOptions = {}) {
@@ -91,6 +106,8 @@ export function createKit(
       }
       const sx = Math.round(x - s.width / 2);
       const sy = y - s.height + 2;
+      const glow = opts.glow ?? o.glow;
+      if (glow) g.drawImage(glowOf(s, glow[0], glow[1]), sx - glow[1], sy - glow[1]);
       g.drawImage(s, sx, sy);
       const sh = o.sh ?? 1;
       return {
