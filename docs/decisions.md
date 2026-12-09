@@ -2,6 +2,12 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-09 — FB-27: hooks override a stale poll `input needed` wait
+
+- **Decision:** a poll's `waiting` / `input needed` is the CLI's idle prompt, not a question, when the session's last main-agent hook (no `agent_id`) is `Stop` or `StopFailure`. The roster then keeps the session `idle` (poll row P5′ maps the wait to `idle`), the attention domain opens no poll-only question, and an already-open poll-only question resolves `gone` (`reconcile`) at the next poll. Any later main-agent `UserPromptSubmit`, `PreToolUse`, `PostToolUse(Failure)` or `PermissionRequest` ends the override, so a genuine `AskUserQuestion` (its `PreToolUse`) still opens or keeps `question`.
+- **Scope kept narrow:** a session with no hook seen (flag unset) and a host-held session keep today's rule; `permission_prompt` waits are untouched. A lone `PostToolUse` does not count as turn end (the existing API test opens a poll-only question after one), unlike the first FB-27 draft.
+- **Why:** a Swttch session on Claude Code 2.1.337 left its status file at `waiting` / `input needed` after every turn, producing empty `source: poll` questions seconds after `Stop`. Memory-only flag `ClaudeEntry.hookIdle`, read by the roster and the attention domain.
+
 ## 2026-12-08 — The hub's tailnet HTTPS port moves from 443 to 47843
 
 - **Decision (user):** Tailscale Serve no longer uses port 443, because DDEV environments use 443 by default and there are many of them, while the hub's Serve is set up once. The hub is served at `https://<name>.<tailnet>.ts.net:47843` (`tailscale serve --bg --https=47843 http://127.0.0.1:47800`; the 443 handler is off). 47843 was chosen by the orchestrator next to the hub's own ports 47800/47801 and away from common dev ports.
