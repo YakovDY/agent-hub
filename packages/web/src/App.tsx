@@ -46,7 +46,15 @@ const ConversationPanel = lazy(() =>
 );
 
 // The meadow and PixiJS load on first use, in their own chunks; only the desktop hub mounts them.
-const Meadow = lazy(() => import("./meadow/Meadow.tsx"));
+// A chunk that fails to load (core restarted on a new build, offline) leaves the meadow empty
+// instead of throwing into the whole hub: the meadow mounts on every desktop route.
+const Meadow = lazy(
+  (): Promise<{ default: () => ReactNode }> =>
+    import("./meadow/Meadow.tsx").catch((error: unknown) => {
+      console.error("meadow: module failed to load", error);
+      return { default: () => null };
+    }),
+);
 
 /** App shell: routes and session; renders what the core reports, holds no hub logic (INV-1). */
 export function App() {
