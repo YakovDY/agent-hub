@@ -648,7 +648,11 @@ button:disabled {
 }
 
 .meadow-canvas-hover {
-  cursor: pointer;
+  cursor: grab;
+}
+
+.meadow-canvas-lifting {
+  cursor: grabbing;
 }
 
 .meadow-note {

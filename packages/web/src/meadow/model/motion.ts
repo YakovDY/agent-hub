@@ -71,6 +71,23 @@ export class Motion {
     return this.#walkers.get(id);
   }
 
+  /** Slimes a hand or a bubble holds: they stand where they are (story 3). */
+  #held: ReadonlySet<string> = new Set();
+
+  /** Replaces the set of held slime ids; a held slime neither wanders nor hops. */
+  hold(ids: ReadonlySet<string>): void {
+    this.#held = ids;
+  }
+
+  /** Puts a slime at a ground point (a dropped slime stays there; wandering resumes from it). */
+  place(id: string, x: number, y: number): void {
+    const walker = this.#walkers.get(id);
+    if (walker === undefined) return;
+    walker.x = x;
+    walker.y = y;
+    walker.target = null;
+  }
+
   /** Adds walkers for new slimes at their homes and drops the rest; call on every relayout. */
   sync(slimes: Iterable<Slime>, layout: Layout): void {
     const keep = new Set<string>();
@@ -133,7 +150,7 @@ export class Motion {
     for (const slime of slimes) {
       const walker = this.#walkers.get(slime.id);
       const region = layout.regions.get(slime.projectId);
-      if (walker === undefined || region === undefined) continue;
+      if (walker === undefined || region === undefined || this.#held.has(slime.id)) continue;
       const gait = gaitOf(slime.anim);
       if (gait !== walker.gait) {
         // A new gait starts over: a walk in progress stops where it is (FB-30).
