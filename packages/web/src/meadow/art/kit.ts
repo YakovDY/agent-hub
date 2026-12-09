@@ -4,8 +4,12 @@ import type { PixelBuffer } from "./pixels.ts";
 import { SHAPES } from "./shapes.ts";
 import { type Pose, sprite } from "./sprite.ts";
 
-/** Geometry of one 44×44 cell on the meadow: the page's crowd plot (`A.R=9`, `A.sr=5`). */
-export const CELL = { w: 44, h: 44, cx: 22, gy: 35 } as const;
+/**
+ * Geometry of one atlas cell: the page's crowd plot (`A.R=9`, `A.sr=5`) with the slime's ground
+ * point at (`cx`, `gy`). The page's plot is 44×44; the cell is 54×56 so the effects that reach
+ * past it (the pencil's last frames, the "!" bubble, rising Z) are not clipped (S1b deviation).
+ */
+export const CELL = { w: 54, h: 56, cx: 24, gy: 47 } as const;
 export const MAIN_R = 9;
 
 export interface SlimeOptions extends Pose {
