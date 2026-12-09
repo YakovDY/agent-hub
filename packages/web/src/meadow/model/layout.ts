@@ -41,9 +41,12 @@ export function chooseScale(n: number, cssW: number, cssH: number, slimeScale: n
 }
 
 /**
- * Project regions (AD-88): active projects with slimes sorted by name then id, `rows =
- * ceil(sqrt(P))`, filled row by row; row height ∝ Σ(count+1), cell width ∝ count+1 in the row.
- * Pure: the same input gives the same regions.
+ * The walkable field (AD-88 as amended by FB-31): every active project with slimes shares the
+ * whole field, so a project with many agents no longer squeezes the others into thin strips
+ * (or past the visible edge). Projects stay apart by colour and shape; each slime's home is
+ * seeded over the whole field. `regions` keeps one entry per project (all the same rectangle),
+ * so homes, wandering, search hops and the carry leash need no other change.
+ * Pure: the same input gives the same layout.
  */
 export function computeLayout(
   projects: readonly ProjectCount[],
@@ -56,36 +59,13 @@ export function computeLayout(
   const width = Math.max(1, Math.floor(cssW / scale));
   const height = Math.max(1, Math.floor(cssH / scale));
   const regions = new Map<string, Rect>();
-  const sorted = [...projects].sort(
-    (a, b) => a.name.localeCompare(b.name) || a.projectId.localeCompare(b.projectId),
-  );
-  const P = sorted.length;
-  if (P === 0) return { scale, width, height, regions };
-  const rows = Math.ceil(Math.sqrt(P));
-  const perRow = Math.ceil(P / rows);
-  const rowGroups: ProjectCount[][] = [];
-  for (let i = 0; i < P; i += perRow) rowGroups.push(sorted.slice(i, i + perRow));
-  const weight = (group: ProjectCount[]) => group.reduce((sum, p) => sum + p.count + 1, 0);
-  const totalWeight = rowGroups.reduce((sum, g) => sum + weight(g), 0);
-  let y = 0;
-  for (const group of rowGroups) {
-    const rowH = (height * weight(group)) / totalWeight;
-    const groupWeight = weight(group);
-    let x = 0;
-    for (const p of group) {
-      const cellW = (width * (p.count + 1)) / groupWeight;
-      const wx = x + INSET.x;
-      const wy = y + INSET.top;
-      regions.set(p.projectId, {
-        x: wx,
-        y: wy,
-        w: Math.max(1, cellW - 2 * INSET.x),
-        h: Math.max(1, rowH - INSET.top - INSET.bottom),
-      });
-      x += cellW;
-    }
-    y += rowH;
-  }
+  const field: Rect = {
+    x: INSET.x,
+    y: INSET.top,
+    w: Math.max(1, width - 2 * INSET.x),
+    h: Math.max(1, height - INSET.top - INSET.bottom),
+  };
+  for (const p of projects) regions.set(p.projectId, field);
   return { scale, width, height, regions };
 }
 

@@ -33,6 +33,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-28 | Phone: a persistent quick switch between the phone layout and the desktop layout | Web client shell (`/m/` header and the desktop layout on a phone), no core change | Built 2026-12-09; rework built and accepted by the user 2026-12-09 |
 | FB-29 | One on/off toggle switch for every boolean control (settings checkboxes, project active/inactive, the phone layout switch) | Web client: shared `Toggle` component, settings page, sidebar project header (FB-20 dropbutton), FB-28 switch | Built 2026-12-09; accepted by the user 2026-12-09 |
 | FB-30 | Meadow polish: sleep "Z" half size, smooth movement, a walk animation and which states may move, the end animation when the hub removes a session | E05 meadow (S1 engine and art); art round 4 for the walk | Part 1 built and accepted 2026-12-09; part 2 (walk cycle: hop and creep, search hops) built 2026-12-09; awaiting the user's look |
+| FB-31 | Meadow without project zoning: all projects share the whole field | E05 meadow layout (AD-88) | Built 2026-12-09; awaiting the user's look |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -294,4 +295,8 @@ From the user, looking at E05 S1 on the real field:
 4. **End animation on removal:** the user removed asleep sessions ("Прибрати всі сплячі") and the slimes vanished without the end animation. As built, `end` plays only when the hub observes a session end while live; a removal clears the slime at once. Decision (orchestrator, the user expected it): a session removed by a hub action (sweep of asleep sessions, project removal) plays `end` before it leaves; only a resync or a first snapshot still removes at once. The round-1 end animation was shared in the hub for a look (2026-12-09).
 
 **Status: Built 2026-12-09; awaiting the user's look.** Part 1 (items 1, 2, 4 and the which-states-move rule of item 3; branch `fb-30-meadow-polish`) was accepted; part 2, the walk cycle (round-4 takes hop and creep, random per walk, and the search hops with the magnifier ahead; branch `fb-30-walk`), is described in `docs/decisions.md` 2026-12-09 FB-30 part 2.
+
+## FB-31 — One shared field on the meadow (2026-12-09)
+
+From the user: remove the zoning by project from the meadow; when one project has many agents, the others are squeezed hard and practically fall out of the visible area. Built the same day: every project shares the whole field (`docs/decisions.md` 2026-12-09 FB-31).
 
