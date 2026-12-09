@@ -54,7 +54,7 @@ describe("meadow imports (AD-82, AD-83, AD-95)", () => {
     }
   });
 
-  it("imports no API module beyond the three user-triggered commands (none used yet)", () => {
+  it("imports no API module beyond the three user-triggered commands, and uses all three", () => {
     const allowed = new Set(["sendMessage", "continueSession", "askSubagentStatus"]);
     for (const f of meadow) {
       for (const i of importsOf(f.text)) {
@@ -68,5 +68,9 @@ describe("meadow imports (AD-82, AD-83, AD-95)", () => {
         }
       }
     }
+    const used = meadow
+      .flatMap((f) => [...f.text.matchAll(/\b(sendMessage|continueSession|askSubagentStatus)\(/g)])
+      .map((m) => m[1]);
+    expect(new Set(used)).toEqual(allowed);
   });
 });

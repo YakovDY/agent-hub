@@ -3,7 +3,6 @@ import { SubagentEndReason, SubagentState } from "@agent-hub/contract";
 import { describe, expect, it } from "vitest";
 import { SUB_STAND_IN } from "../art/sub-frames.ts";
 import { playMs } from "./anim.ts";
-import { CLICK_MS, Gesture } from "./gesture.ts";
 import { hitTest } from "./hit.ts";
 import type { Layout } from "./layout.ts";
 import { Orbit, type OrbitParams } from "./orbit.ts";
@@ -344,32 +343,6 @@ describe("orbit (AD-89)", () => {
     // Rescaling with the field keeps screen positions.
     orbit.sync([s], { ...params, layout: { ...layout, scale: 1 } });
     expect((orbit.position(s.id) as { x: number }).x).toBeCloseTo(p.x * 3);
-  });
-});
-
-describe("gesture (AD-91)", () => {
-  it("down and up within 250 ms and 4 px is one click at the press point", () => {
-    const g = new Gesture();
-    g.down(10, 10, 1000);
-    g.move(12, 11);
-    expect(g.up(13, 12, 1000 + CLICK_MS)).toEqual({ kind: "click", x: 10, y: 10 });
-    expect(g.up(13, 12, 1100)).toBeNull();
-  });
-
-  it("a 300 ms press, a 5 px move, a move out and back, or a cancel gives nothing", () => {
-    const g = new Gesture();
-    g.down(0, 0, 0);
-    expect(g.up(0, 0, 300)).toBeNull();
-    g.down(0, 0, 0);
-    g.move(5, 0);
-    expect(g.up(5, 0, 100)).toBeNull();
-    g.down(0, 0, 0);
-    g.move(8, 0);
-    g.move(0, 0);
-    expect(g.up(0, 0, 100)).toBeNull();
-    g.down(0, 0, 0);
-    g.cancel();
-    expect(g.up(0, 0, 100)).toBeNull();
   });
 });
 

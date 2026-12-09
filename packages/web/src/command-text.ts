@@ -1,0 +1,75 @@
+import type { AskReason } from "@agent-hub/contract";
+import { ApiError, NetworkError } from "./api/client.ts";
+import { type PlainKey, t } from "./i18n/uk.ts";
+
+// Texts for refused or failed steer and ask commands, shared by the conversation page, the
+// subagent rows and the meadow's bubbles (E05 story 3). They live here so the lazy meadow chunk
+// does not import a page.
+
+const STEER_REASON_TEXT: Record<string, PlainKey> = {
+  not_live: "errors.steerReason.not_live",
+  terminal_session: "errors.steerReason.terminal_session",
+  background_session: "errors.steerReason.background_session",
+  plugin_route_missing: "errors.steerReason.plugin_route_missing",
+  plugin_route_failing: "errors.steerReason.plugin_route_failing",
+  host_unreachable: "errors.steerReason.host_unreachable",
+};
+
+/** Why the controls are disabled, with the core's reason code. */
+export function steerReasonText(reason: string | null): string | null {
+  if (reason === null) return null;
+  const key = Object.hasOwn(STEER_REASON_TEXT, reason) ? STEER_REASON_TEXT[reason] : undefined;
+  return t("errors.withCode", { text: t(key ?? "errors.steer.cannot"), code: reason });
+}
+
+const STEER_CODE_TEXT: Record<string, PlainKey> = {
+  session_not_live: "errors.steer.session_not_live",
+  session_not_working: "errors.steer.session_not_working",
+  channel_busy: "errors.steer.channel_busy",
+  channel_failed: "errors.steer.channel_failed",
+  unsupported: "errors.steer.cannot",
+  not_hub_held: "errors.steer.not_hub_held",
+};
+
+/** What a failed steer command means to the user; the core's code is always shown. */
+export function steerFailureText(error: unknown): string {
+  if (error instanceof ApiError) {
+    const key = Object.hasOwn(STEER_CODE_TEXT, error.code)
+      ? STEER_CODE_TEXT[error.code]
+      : undefined;
+    return t("errors.withCode", { text: t(key ?? "errors.coreRefused"), code: error.code });
+  }
+  if (error instanceof NetworkError) return t("errors.networkDown");
+  return t("errors.generic");
+}
+
+/** Why an ask cannot go, as the row says it (the core's `AskReason`). */
+const ASK_REASON_TEXT = {
+  parent_in_subagent_call: "subagents.askReason.parent_in_subagent_call",
+  parent_busy: "subagents.askReason.parent_busy",
+  already_asked: "subagents.askReason.already_asked",
+  session_not_live: "subagents.askReason.session_not_live",
+  no_message_channel: "subagents.askReason.no_message_channel",
+  daily_cap: "subagents.askReason.daily_cap",
+  auto_ask_off: "subagents.askReason.auto_ask_off",
+  not_silent: "subagents.askReason.not_silent",
+  after_restart: "subagents.askReason.after_restart",
+} as const satisfies Record<AskReason, PlainKey>;
+
+export function askReasonText(reason: string | null): string {
+  if (reason === null) return t("subagents.askReason.unknown");
+  return Object.hasOwn(ASK_REASON_TEXT, reason) ? t(ASK_REASON_TEXT[reason as AskReason]) : reason;
+}
+
+/** What a failed ask means to the user; the core's code is always shown. */
+export function askFailureText(error: unknown): string {
+  if (error instanceof ApiError) {
+    const reason = error.details?.reason;
+    if (error.code === "ask_not_possible" && typeof reason === "string") {
+      return t("errors.ask.notPossible", { reason: askReasonText(reason), code: reason });
+    }
+    return t("errors.ask.refused", { code: error.code });
+  }
+  if (error instanceof NetworkError) return t("errors.ask.network");
+  return t("errors.ask.generic");
+}

@@ -1,12 +1,15 @@
 import { type AtlasKind, type BakedAtlas, bakeAtlas } from "./art/bake.ts";
+import type { GestureAnim } from "./art/gesture-frames.ts";
 import { grass } from "./art/grass.ts";
-import { frameAt } from "./model/anim.ts";
+import { frameAt, playMs } from "./model/anim.ts";
+import { Carry, type Pt } from "./model/carry.ts";
 import { FrameLoop, type FrameLoopDeps, type LoopDocument } from "./model/frame-loop.ts";
+import { Gesture, type GestureEvent } from "./model/gesture.ts";
 import { computeLayout, type Layout } from "./model/layout.ts";
 import { Motion } from "./model/motion.ts";
 import { Orbit, type OrbitParams } from "./model/orbit.ts";
 import { Scene, type SceneInput, type Slime, showsDot } from "./model/scene.ts";
-import { type Selection, selectedId } from "./model/select.ts";
+import { type Selection, selectedId, slimeId } from "./model/select.ts";
 import type { SettingsStore } from "./model/settings.ts";
 import { SUMMARY_INTERVAL_MS, type SummaryCounts, sameCounts, summarise } from "./model/summary.ts";
 import type {
@@ -39,6 +42,29 @@ export interface EngineDeps {
   perf?: () => number;
   /** Called when the status counts for the canvas label change, at most every 5 s (AD-97). */
   onSummary?: (counts: SummaryCounts) => void;
+  /** A click on a slime (a press released within 250 ms and 4 px): the page navigates (AD-90). */
+  onClick?: (target: SlimeTarget) => void;
+  /** A lifted slime landed after a shake or a slam: the page asks the prompt model (AD-91). */
+  onNudge?: (target: SlimeTarget) => void;
+  /** Called once per drawn frame with the engine clock: the prompt queue's timers (AD-92). */
+  onTick?: (now: number) => void;
+}
+
+/** The conversation a slime stands for: a session, or one of its subagents. */
+export interface SlimeTarget {
+  sessionId: string;
+  agentId: string | null;
+}
+
+/** A lifted slime: in the hand (`lifted`), or falling after a gentle release. */
+interface Lift {
+  id: string;
+  carry: Carry;
+  phase: "lifted" | "falling";
+  anim: GestureAnim;
+  since: number;
+  /** Whether the landing sends a nudge (a shake and then a gentle release). */
+  nudge: boolean;
 }
 
 const FADE_MS = 300;
@@ -46,6 +72,10 @@ const SHAPE_DOME = 0;
 /** Added to the z of the selected group so it stands above every other slime (AD-90). */
 const RAISE = 1e6;
 const DOT_BLINK_MS = 600;
+/** Added to the z of a lifted slime so it hangs above every other one (AD-91). */
+const LIFTED = 2e6;
+/** Art px from a slime's ground point to the top of its body, for bubbles (main, subagent at size 1). */
+const HEADROOM = 20;
 
 export const atlasKey = (color: string, size: AtlasKind = "main", sel = false): AtlasKey =>
   `${SHAPE_DOME}|${color}|${size}${sel ? "|sel" : ""}`;
@@ -89,6 +119,12 @@ export class MeadowEngine {
   #baking = false;
   #reducedMotion = false;
   #destroyed = false;
+  readonly #gesture = new Gesture();
+  #pressId: string | null = null;
+  #lift: Lift | null = null;
+  /** Slam and land animations playing after a release, by slime id. */
+  readonly #overlays = new Map<string, { anim: GestureAnim; since: number }>();
+  #heldByPage: ReadonlySet<string> = new Set();
 
   constructor(deps: EngineDeps) {
     this.#deps = deps;
@@ -129,11 +165,7 @@ export class MeadowEngine {
       raf: this.#deps.raf ?? ((cb) => requestAnimationFrame(cb)),
       caf: this.#deps.caf ?? ((h) => cancelAnimationFrame(h)),
       doc: this.#deps.doc ?? document,
-      step: (dt) => {
-        const { moveSpeed } = this.#deps.settings.get();
-        this.#motion.step(dt, this.#mains, this.#layout, moveSpeed);
-        this.#orbit.step(dt, this.#subs, this.#orbitParams());
-      },
+      step: (dt) => this.#step(dt),
       render: () => this.#render(),
       onFrame: this.#deps.onFrame,
       perf: this.#deps.perf,
@@ -168,6 +200,61 @@ export class MeadowEngine {
     };
   }
 
+  /** Whether a slime is in the hand (the page shows the grabbing cursor). */
+  get lifting(): boolean {
+    return this.#lift?.phase === "lifted";
+  }
+
+  /** A press at a canvas point (CSS px, `t` ms on the engine clock); true when it is on a slime. */
+  pointerDown(x: number, y: number, t: number): boolean {
+    // A press while a slime is still in the hand (its release was lost: a second pointer, a
+    // pointerup outside the window) puts that slime down gently first, so nothing stays lifted.
+    if (this.lifting) this.cancelGesture();
+    const id = this.hit(x, y);
+    this.#pressId = id;
+    this.#gesture.down(x, y, t, id !== null);
+    return id !== null;
+  }
+
+  pointerMove(x: number, y: number, t: number): void {
+    this.#handle(this.#gesture.move(x, y, t), t);
+    this.#point(x, y);
+  }
+
+  pointerUp(x: number, y: number, t: number): void {
+    this.#point(x, y);
+    this.#handle(this.#gesture.up(x, y, t), t);
+  }
+
+  /** `pointercancel`, Esc, blur or a hidden page: a lifted slime is put down gently, no nudge. */
+  cancelGesture(): void {
+    const now = this.#now();
+    this.#handle(this.#gesture.cancel(), now);
+    // The hand and the gesture can disagree (a lift refused or a press restarted the gesture):
+    // a slime still in the hand is put down all the same, with no nudge.
+    this.#endLift(false, false, now);
+  }
+
+  /** Slimes the page holds still while their bubble is open (story 3). */
+  setHeld(ids: ReadonlySet<string>): void {
+    this.#heldByPage = ids;
+  }
+
+  /** A slime's ground point, canvas CSS px; null when it is gone. */
+  groundPoint(id: string): { x: number; y: number } | null {
+    const pos = this.scene.slimes.has(id) ? this.#position(id) : undefined;
+    if (pos === undefined) return null;
+    return { x: pos.x * this.#layout.scale, y: pos.y * this.#layout.scale };
+  }
+
+  /** Where a bubble for a slime goes: above its head, canvas CSS px; null when it is gone. */
+  screenPoint(id: string): { x: number; y: number } | null {
+    const ground = this.groundPoint(id);
+    if (ground === null) return null;
+    const size = id.startsWith("a:") ? this.#subSize() : 1;
+    return { x: ground.x, y: ground.y - HEADROOM * size * this.#layout.scale };
+  }
+
   /** The route's selection (AD-90): glow, raised group and the awake rule follow it. */
   select(selection: Selection): void {
     if (!this.scene.select(selection, this.#now())) return;
@@ -186,6 +273,183 @@ export class MeadowEngine {
     this.#unsubscribe = [];
     this.#renderer?.destroy();
     this.#renderer = null;
+  }
+
+  #point(x: number, y: number): void {
+    const lift = this.#lift;
+    if (lift?.phase !== "lifted") return;
+    lift.carry.move(this.#art(x, y));
+  }
+
+  /** A canvas point (CSS px) in art px. */
+  #art(x: number, y: number): Pt {
+    return { x: x / this.#layout.scale, y: y / this.#layout.scale };
+  }
+
+  #position(id: string): { x: number; y: number } | undefined {
+    return (id.startsWith("a:") ? this.#orbit : this.#motion).position(id);
+  }
+
+  #target(id: string): SlimeTarget | null {
+    const slime = this.scene.slimes.get(id);
+    if (slime === undefined) return null;
+    return {
+      sessionId: slime.sessionId,
+      agentId: slime.kind === "sub" ? (slime.agentId ?? null) : null,
+    };
+  }
+
+  #handle(events: readonly GestureEvent[], now: number): void {
+    for (const event of events) {
+      if (event.kind === "click") {
+        const target = this.pick(event.x, event.y);
+        if (target !== null) this.#deps.onClick?.(target);
+      } else if (event.kind === "lift") {
+        this.#beginLift(event.px, event.py, now);
+      } else if (event.kind === "release") {
+        this.#endLift(event.slam, event.nudge, now);
+      } else this.#endLift(false, false, now);
+    }
+  }
+
+  /** The press turned into a lift: the slime hangs in the hand where it stood (height 0). */
+  #beginLift(px: number, py: number, now: number): void {
+    const id = this.#pressId;
+    const pos = id === null ? undefined : this.#position(id);
+    if (id === null || pos === undefined || this.#lift !== null) {
+      this.#gesture.cancel();
+      return;
+    }
+    const carry = new Carry();
+    carry.start({ x: pos.x, y: pos.y }, this.#art(px, py));
+    this.#overlays.delete(id);
+    this.#lift = { id, carry, phase: "lifted", anim: "lift-in", since: now, nudge: false };
+  }
+
+  /** Let go: a slam plays `slam` at the shadow point at once; anything else falls and lands. */
+  #endLift(slam: boolean, nudge: boolean, now: number): void {
+    const lift = this.#lift;
+    if (lift === null || lift.phase !== "lifted") return;
+    if (slam) {
+      this.#lift = null;
+      this.#overlays.set(lift.id, { anim: "slam", since: now });
+      this.#drop(lift);
+      this.#nudged(lift.id);
+      return;
+    }
+    lift.phase = "falling";
+    lift.anim = "lift";
+    lift.nudge = nudge;
+    lift.carry.release();
+  }
+
+  /** Puts the slime's walker at the shadow point: it stays there and carries on from it. */
+  #drop(lift: Lift): void {
+    const { x, y } = lift.carry.ground;
+    if (lift.id.startsWith("a:")) this.#orbit.place(lift.id, x, y);
+    else this.#motion.place(lift.id, x, y);
+  }
+
+  #nudged(id: string): void {
+    const target = this.#target(id);
+    if (target !== null) this.#deps.onNudge?.(target);
+  }
+
+  /** Where a carried ground point may be: the project's region, or the parent's radius. */
+  #clampFor(slime: Slime): (p: Pt) => Pt {
+    const { width, height } = this.#layout;
+    const field = (p: Pt): Pt => ({
+      x: Math.min(Math.max(p.x, 0), width),
+      y: Math.min(Math.max(p.y, 0), height),
+    });
+    if (slime.kind === "sub") {
+      const parent = this.#motion.position(slimeId(slime.sessionId));
+      const radius = this.#deps.settings.get().subagentRadius;
+      if (parent === undefined) return field;
+      return (p) => {
+        const dx = p.x - parent.x;
+        const dy = p.y - parent.y;
+        const d = Math.hypot(dx, dy);
+        const q =
+          d > radius ? { x: parent.x + (dx / d) * radius, y: parent.y + (dy / d) * radius } : p;
+        return field(q);
+      };
+    }
+    const r = this.#layout.regions.get(slime.projectId);
+    if (r === undefined) return field;
+    return (p) =>
+      field({
+        x: Math.min(Math.max(p.x, r.x), r.x + r.w),
+        y: Math.min(Math.max(p.y, r.y), r.y + r.h),
+      });
+  }
+
+  /** The slimes a hand, a landing animation or a bubble holds still. */
+  #held(): ReadonlySet<string> {
+    if (this.#lift === null && this.#overlays.size === 0) return this.#heldByPage;
+    const ids = new Set(this.#heldByPage);
+    if (this.#lift !== null) ids.add(this.#lift.id);
+    for (const id of this.#overlays.keys()) ids.add(id);
+    return ids;
+  }
+
+  /** One fixed model step: gesture timers, the carry, then the walkers. */
+  #step(dt: number): void {
+    const now = this.#now();
+    const { moveSpeed, liftHeight, animSpeed } = this.#deps.settings.get();
+    this.#handle(this.#gesture.tick(now), now);
+    for (const [id, o] of this.#overlays) {
+      const slime = this.scene.slimes.get(id);
+      if (slime === undefined || now - o.since >= playMs(o.anim, animSpeed, slime.kind === "sub")) {
+        this.#overlays.delete(id);
+      }
+    }
+    const lift = this.#lift;
+    if (lift !== null) {
+      const slime = this.scene.slimes.get(lift.id);
+      if (slime === undefined) {
+        // It left the roster: no nudge, nothing to put down.
+        this.#lift = null;
+        this.#gesture.cancel();
+      } else this.#stepLift(lift, slime, dt, now, liftHeight, animSpeed);
+    }
+    const held = this.#held();
+    this.#motion.hold(held);
+    this.#orbit.hold(held);
+    this.#motion.step(dt, this.#mains, this.#layout, moveSpeed);
+    this.#orbit.step(dt, this.#subs, this.#orbitParams());
+  }
+
+  #stepLift(
+    lift: Lift,
+    slime: Slime,
+    dt: number,
+    now: number,
+    liftHeight: number,
+    animSpeed: number,
+  ): void {
+    const set = (anim: GestureAnim) => {
+      lift.anim = anim;
+      lift.since = now;
+    };
+    if (lift.phase === "lifted") {
+      lift.carry.step(dt, liftHeight, this.#clampFor(slime));
+      this.#drop(lift);
+      if (this.#gesture.shaking(now)) {
+        if (lift.anim !== "shake") set("shake");
+      } else if (lift.anim === "shake") set("lift");
+      else if (
+        lift.anim === "lift-in" &&
+        now - lift.since >= playMs("lift-in", animSpeed, slime.kind === "sub")
+      ) {
+        set("lift");
+      }
+      return;
+    }
+    if (!lift.carry.fall(dt)) return;
+    this.#lift = null;
+    this.#overlays.set(lift.id, { anim: "land", since: now });
+    if (lift.nudge) this.#nudged(lift.id);
   }
 
   #refresh(settingsChanged = false): void {
@@ -254,6 +518,12 @@ export class MeadowEngine {
       this.#size.h,
       this.#deps.settings.get().slimeScale,
     );
+    if (this.#lift !== null && this.#layout.scale !== previous.scale) {
+      // The field was rescaled under the hand: leave the slime where it is (its walker is
+      // rescaled with the rest) and drop the gesture.
+      this.#lift = null;
+      this.#gesture.cancel();
+    }
     if (this.#layout.width !== previous.width || this.#layout.height !== previous.height) {
       const g = grass(this.#layout.width, this.#layout.height);
       this.#field = {
@@ -351,6 +621,7 @@ export class MeadowEngine {
       selId !== null && this.scene.slimes.has(selId) ? this.scene.selection?.sessionId : null;
     const dotOn = this.#reducedMotion || Math.floor(now / DOT_BLINK_MS) % 2 === 0;
     let drawn = 0;
+    const lift = this.#lift;
     for (const slime of this.scene.slimes.values()) {
       const sub = slime.kind === "sub";
       const plain = atlasKey(slime.color, slime.kind);
@@ -361,25 +632,44 @@ export class MeadowEngine {
       if (!this.#ready.has(key)) continue;
       const pos = sub ? this.#orbit.position(slime.id) : this.#motion.position(slime.id);
       if (pos === undefined) continue;
-      const z = pos.y + (slime.sessionId === group ? RAISE : 0);
+      const lifted = lift !== null && lift.id === slime.id;
+      const over = lifted ? lift : this.#overlays.get(slime.id);
+      const z = pos.y + (slime.sessionId === group ? RAISE : 0) + (lifted ? LIFTED : 0);
       const alpha = Math.min(1, (now - slime.bornAt) / FADE_MS);
+      const anim = over?.anim ?? slime.anim;
       draws.push({
         id: slime.id,
         atlas: key,
-        anim: slime.anim,
-        frame: frameAt(slime.anim, slime.since, now, speed, sub),
+        anim,
+        frame: frameAt(anim, over?.since ?? slime.since, now, speed, sub),
         x: pos.x,
         y: pos.y,
         z,
         size: sub ? subSize : 1,
         hit: true,
-        lift: 0,
+        lift: lifted ? lift.carry.height : 0,
         glow: key === selKey,
-        shadow: null,
         alpha,
       });
       drawn++;
-      if (dotOn && showsDot(slime)) {
+      if (lifted) {
+        // The light shadow marks the height by the FB-14 rule; it is no part of the hand's art.
+        draws.push({
+          id: `h:${slime.id}`,
+          atlas: plain,
+          anim: "shadow",
+          frame: 0,
+          x: pos.x,
+          y: pos.y,
+          z: pos.y - 0.5,
+          size: sub ? subSize : 1,
+          hit: false,
+          lift: 0,
+          glow: false,
+          alpha,
+        });
+      }
+      if (dotOn && !lifted && showsDot(slime)) {
         draws.push({
           id: `d:${slime.sessionId}`,
           atlas: plain,
@@ -392,12 +682,12 @@ export class MeadowEngine {
           hit: false,
           lift: 0,
           glow: false,
-          shadow: null,
           alpha,
         });
       }
     }
     this.drawn = drawn;
+    this.#deps.onTick?.(now);
     renderer.draw(draws, { scale: this.#layout.scale, grass: field });
   }
 

@@ -212,6 +212,8 @@ async function runOnce(cdp: Cdp, base: string, run: Run): Promise<BenchResult> {
       jsP95: 0,
       bakeMax: 0,
       bakeCount: 0,
+      lifts: 0,
+      slams: 0,
       violations: logged,
     };
   }
@@ -263,7 +265,7 @@ async function main(): Promise<void> {
     for (const run of RUNS) {
       const r = await runOnce(cdp, `http://127.0.0.1:${port}`, run);
       console.log(
-        `meadow:bench ${run.label}: ${r.error ? `ERROR ${r.error}` : ""} drawn ${r.drawn}/${r.count}, fps ${r.fps.toFixed(0)}, frame p95 ${r.frameP95.toFixed(1)} ms, js p95 ${r.jsP95.toFixed(2)} ms, bake max ${r.bakeMax.toFixed(1)} ms (${r.bakeCount} atlases), violations ${r.violations.length}`,
+        `meadow:bench ${run.label}: ${r.error ? `ERROR ${r.error}` : ""} drawn ${r.drawn}/${r.count}, fps ${r.fps.toFixed(0)}, frame p95 ${r.frameP95.toFixed(1)} ms, js p95 ${r.jsP95.toFixed(2)} ms, bake max ${r.bakeMax.toFixed(1)} ms (${r.bakeCount} atlases), violations ${r.violations.length}, lifts ${r.lifts}, slams ${r.slams}`,
       );
       for (const v of r.violations) console.log(`  violation: ${v}`);
       if (run.gate) {
@@ -272,6 +274,7 @@ async function main(): Promise<void> {
         if (r.error) problems.push("init error");
         if (r.drawn !== r.live || r.live < r.count)
           problems.push(`drawn ${r.drawn} of ${r.live} slimes in the scene (${r.count} sessions)`);
+        if (r.lifts < 1) problems.push("the scripted hand lifted nothing");
         if (r.fps < 120) problems.push(`fps ${r.fps.toFixed(0)} < 120`);
         if (r.frameP95 > 8) problems.push(`frame p95 ${r.frameP95.toFixed(1)} > 8 ms`);
         if (r.jsP95 > 4) problems.push(`js p95 ${r.jsP95.toFixed(2)} > 4 ms`);

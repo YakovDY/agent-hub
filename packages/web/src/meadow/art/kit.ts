@@ -33,6 +33,8 @@ export interface KitOptions {
   gy?: number;
   /** Glow forced on every slime call (the selected atlases, FB-14 "Selected" 2). */
   glow?: readonly [number, number];
+  /** Keys forced on every slime call (the held gesture rows: the pointer gives the pose's motion). */
+  force?: Pick<SlimeOptions, "dx" | "dy" | "noShadow">;
 }
 
 export interface Kit {
@@ -86,7 +88,8 @@ export function createKit(
     gy: opts.gy ?? CELL.gy,
     R,
     tall,
-    slime(o: SlimeOptions = {}) {
+    slime(call: SlimeOptions = {}) {
+      const o = opts.force ? { ...call, ...opts.force } : call;
       const rr = o.R || A.R;
       const S = SHAPES[shape] as (typeof SHAPES)[number];
       const bx = o.ax !== undefined ? o.ax : A.cx + (o.dx || 0) * A.R;
