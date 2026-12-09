@@ -20,11 +20,12 @@ Also built: Claude Code 2.1.339 support; FB-24 skill autocomplete (listing run a
 1. **Picks:** one take of each appear variant (round 3: puddle 1–3, cloud 1–3) and one walk take (round 4: hop, creep, bounce).
 2. (Answered 2026-12-09: E05 story 3 plan approved, mouse-only gestures, no S key; `docs/decisions.md`.)
 3. A look at the items above; turn alerts on again on the phone.
+4. Story 4 plan questions (recommendations in brackets): settings as a "Галявина" section on the Settings page [section, not a tab]; values apply live while typing, clamped on leaving the field [yes]; slime shape chosen in the project's edit panel and in the register form [both]; no on/off switches since all meadow settings are numbers [keep].
 
 ## Next work, in order
 
 1. **FB-30 part 2:** the picked walk cycle for moving slimes (idle wander, search hops), after the user's pick.
-2. **E05 story 4** "Meadow settings and project shapes" and **story 5** "Chosen animations and the E05 gate" (refine and plan each; story 5 wires the appear/lift picks, the tool-error flash, the 2–4 min idle alternation; its gate is a HITL checkpoint).
+2. **E05 story 4** "Meadow settings and project shapes": planned 2026-12-09 (no checkpoint; one Sonnet build + one Opus review; user questions below take the recommendations unless answered). Then **story 5** "Chosen animations and the E05 gate" (refine and plan each; story 5 wires the appear/lift picks, the tool-error flash, the 2–4 min idle alternation; its gate is a HITL checkpoint).
 
 ## Known open technical items
 
