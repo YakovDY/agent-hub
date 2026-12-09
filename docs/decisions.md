@@ -5,7 +5,7 @@ Newest first. Each entry: date, decision, reason. Supersede an entry by adding a
 ## 2026-12-09 — Tool-error animation picked (round 5); story 5 checkpoint
 
 - **Tool error (user):** round 5 take 3 "Осідає" (sag): the body sags and widens, eyes look down, a small dusty-rose "×" blinks once, then it recovers to the rest pose; 8 frames at 10 fps (`ux-slimes/slime-animations-5.html`, row `oops`).
-- **Story 5 plan checkpoint:** decision 1 answered by this pick. Decisions 2–4 take the plan's recommendations (the user was asked and did not object): an additive, memory-only `Session.toolErrorAt` set by a main-agent `PostToolUseFailure` that is not an interrupt; the appear animation plays only for slimes that arrive while the meadow is open; tool errors of main agents only. One build with the stop rule (orchestrator). Story 5 builds after story 4.
+- **Story 5 plan checkpoint:** decision 1 answered by this pick. Decisions 2–4 confirmed by the user ("так") as recommended: an additive, memory-only `Session.toolErrorAt` set by a main-agent `PostToolUseFailure` that is not an interrupt; the appear animation plays only for slimes that arrive while the meadow is open; tool errors of main agents only. One build with the stop rule (orchestrator). Story 5 builds after story 4.
 
 ## 2026-12-09 — FB-30 part 2: walk cycle
 
