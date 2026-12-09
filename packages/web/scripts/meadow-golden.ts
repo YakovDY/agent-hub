@@ -13,8 +13,9 @@ import { fileURLToPath } from "node:url";
 import { createContext, runInContext } from "node:vm";
 import { bakeFrame } from "../src/meadow/art/bake.ts";
 import { createDocumentShim } from "../src/meadow/art/canvas-shim.ts";
-import { ANIM_ORDER, type MainAnim, STAND_IN } from "../src/meadow/art/frames.ts";
+import { ANIM_ORDER, STAND_IN } from "../src/meadow/art/frames.ts";
 import { grass } from "../src/meadow/art/grass.ts";
+import { CELL } from "../src/meadow/art/kit.ts";
 import { PixelBuffer } from "../src/meadow/art/pixels.ts";
 import { clearSpriteCache } from "../src/meadow/art/sprite.ts";
 
@@ -26,11 +27,6 @@ export const ART_PAGE = join(
 );
 export const GOLDEN_PATH = join(here, "../src/meadow/art/golden.json");
 export const TRANSLUCENCY = 10;
-
-/** Which page group and variant each stand-in animation is (variant 1 per state, OQ-E05-2). */
-const PAGE_GROUP: Record<MainAnim, { id: string; variant: number }> = {
-  idle: { id: "idle", variant: 0 },
-};
 
 export interface Goldens {
   /** `<anim>|<colour>|<frame>` → sha256(rgba).slice(0, 16). */
@@ -73,7 +69,7 @@ export function deriveGoldens(): { colors: string[]; page: Goldens; port: Golden
   const page: Goldens = { frames: {}, grass: "" };
   const port: Goldens = { frames: {}, grass: "" };
   for (const id of ANIM_ORDER) {
-    const where = PAGE_GROUP[id];
+    const where = STAND_IN[id].page;
     const variant = art.GROUPS.find((g) => g.id === where.id)?.variants[where.variant];
     if (variant === undefined) throw new Error(`page has no ${where.id} variant ${where.variant}`);
     if (variant.n !== STAND_IN[id].count || variant.fps !== STAND_IN[id].fps) {
@@ -81,8 +77,17 @@ export function deriveGoldens(): { colors: string[]; page: Goldens; port: Golden
     }
     for (const color of art.COLORS) {
       for (let i = 0; i < variant.n; i++) {
-        const canvas = new PixelBuffer(44, 44);
-        Object.assign(art.A, { g: canvas, R: 9, sr: 5, v: 0, tall: 1.5, cx: 22, gy: 35, color });
+        const canvas = new PixelBuffer(CELL.w, CELL.h);
+        Object.assign(art.A, {
+          g: canvas,
+          R: 9,
+          sr: 5,
+          v: 0,
+          tall: 1.5,
+          cx: CELL.cx,
+          gy: CELL.gy,
+          color,
+        });
         variant.draw(art.A, i);
         page.frames[`${id}|${color}|${i}`] = hash(canvas.data);
         port.frames[`${id}|${color}|${i}`] = hash(

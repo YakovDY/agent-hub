@@ -28,6 +28,17 @@ export const messages = {
   "app.titleMobile": "agent-hub мобільний",
 
   "meadow.label": "Галявина зі слаймами агентів",
+  "meadow.summary": (p: {
+    total: number;
+    working: number;
+    waiting: number;
+    idle: number;
+    asleep: number;
+    stuck: number;
+  }) =>
+    p.total === 0
+      ? "Галявина порожня"
+      : `Галявина: ${p.total} ${plural(p.total, { one: "агент", few: "агенти", many: "агентів" })}. Працюють: ${p.working}, чекають: ${p.waiting}, простоюють: ${p.idle}, сплять: ${p.asleep}${p.stuck > 0 ? `, застрягли: ${p.stuck}` : ""}`,
   "meadow.unavailable": "Галявина недоступна: не вдалося запустити відображення",
   "meadow.loading": "Галявина завантажується",
 
