@@ -1,0 +1,133 @@
+import type { Layout } from "./layout.ts";
+import { fnv1a, mulberry32 } from "./prng.ts";
+import type { Slime } from "./scene.ts";
+import { slimeId } from "./select.ts";
+
+export const ORBIT_REST_MIN_S = 0.5;
+export const ORBIT_REST_MAX_S = 2;
+/** The `sub-in` end point, in cell px to the right of the parent (frame 0 stands at the parent). */
+export const SUB_IN_OFFSET = 14;
+
+interface Orbiter {
+  x: number;
+  y: number;
+  target: { x: number; y: number } | null;
+  rest: number;
+  rnd: () => number;
+}
+
+export interface OrbitParams {
+  /** Parent ground points by main slime id. */
+  parent: (id: string) => { readonly x: number; readonly y: number } | undefined;
+  layout: Layout;
+  /** Art px/s of a main slime; a subagent walks `moveSpeed × speedFactor`. */
+  moveSpeed: number;
+  speedFactor: number;
+  /** Largest distance from the parent, art px. */
+  radius: number;
+  /** Draw size of a subagent relative to the field scale (the `sub-in` offset scales with it). */
+  size: number;
+}
+
+const clamp = (v: number, lo: number, hi: number): number => Math.min(Math.max(v, lo), hi);
+
+/**
+ * Orbit of subagent slimes around their parent (AD-89): attached at `parent + (14, 0)` while
+ * `sub-in` plays, then rest 0.5-2 s and walk at `moveSpeed × subagentSpeedFactor` toward a seeded
+ * point in the disc of `subagentRadius` around the parent's current position, walking only while
+ * `sub-work`. After every step the position is clamped to the radius and into the field, so a
+ * parent that walks off pulls its subagents along. Seeded by `fnv1a(sessionId:agentId)`.
+ */
+export class Orbit {
+  readonly #orbiters = new Map<string, Orbiter>();
+  #scale: number | null = null;
+
+  position(id: string): { readonly x: number; readonly y: number } | undefined {
+    return this.#orbiters.get(id);
+  }
+
+  /** Adds orbiters for new subagent slimes at their parent and drops the rest; every relayout. */
+  sync(subs: Iterable<Slime>, p: OrbitParams): void {
+    if (this.#scale !== null && this.#scale !== p.layout.scale) {
+      // Screen = art px x scale: rescale with the walkers so nothing jumps.
+      const k = this.#scale / p.layout.scale;
+      for (const o of this.#orbiters.values()) {
+        o.x *= k;
+        o.y *= k;
+        if (o.target !== null) o.target = { x: o.target.x * k, y: o.target.y * k };
+      }
+    }
+    this.#scale = p.layout.scale;
+    const keep = new Set<string>();
+    for (const slime of subs) {
+      keep.add(slime.id);
+      if (this.#orbiters.has(slime.id)) continue;
+      const parent = p.parent(slimeId(slime.sessionId));
+      if (parent === undefined) continue;
+      const rnd = mulberry32(fnv1a(`${slime.sessionId}:${slime.agentId}`));
+      this.#orbiters.set(slime.id, {
+        x: parent.x + SUB_IN_OFFSET * p.size,
+        y: parent.y,
+        target: null,
+        rest: ORBIT_REST_MIN_S + rnd() * (ORBIT_REST_MAX_S - ORBIT_REST_MIN_S),
+        rnd,
+      });
+    }
+    for (const id of [...this.#orbiters.keys()]) if (!keep.has(id)) this.#orbiters.delete(id);
+  }
+
+  /** One fixed model step of `dt` seconds. */
+  step(dt: number, subs: Iterable<Slime>, p: OrbitParams): void {
+    for (const slime of subs) {
+      const o = this.#orbiters.get(slime.id);
+      const parent = p.parent(slimeId(slime.sessionId));
+      if (o === undefined || parent === undefined) continue;
+      if (slime.anim === "sub-in") {
+        // Attached: it comes out of the parent and goes where the parent goes.
+        o.x = parent.x + SUB_IN_OFFSET * p.size;
+        o.y = parent.y;
+        o.target = null;
+        continue;
+      }
+      if (slime.anim === "sub-work" && p.moveSpeed > 0) this.#wander(o, dt, parent, p);
+      else o.target = null;
+      this.#clamp(o, parent, p);
+    }
+  }
+
+  #wander(o: Orbiter, dt: number, parent: { x: number; y: number }, p: OrbitParams): void {
+    if (o.target === null) {
+      o.rest -= dt;
+      if (o.rest > 0) return;
+      const a = o.rnd() * Math.PI * 2;
+      const r = Math.sqrt(o.rnd()) * p.radius;
+      o.target = { x: parent.x + Math.cos(a) * r, y: parent.y + Math.sin(a) * r };
+    }
+    const dx = o.target.x - o.x;
+    const dy = o.target.y - o.y;
+    const d = Math.hypot(dx, dy);
+    const stride = p.moveSpeed * p.speedFactor * dt;
+    if (d <= stride) {
+      o.x = o.target.x;
+      o.y = o.target.y;
+      o.target = null;
+      o.rest = ORBIT_REST_MIN_S + o.rnd() * (ORBIT_REST_MAX_S - ORBIT_REST_MIN_S);
+    } else {
+      o.x += (dx / d) * stride;
+      o.y += (dy / d) * stride;
+    }
+  }
+
+  /** Keeps the subagent within `radius` of its parent, then inside the field. */
+  #clamp(o: Orbiter, parent: { x: number; y: number }, p: OrbitParams): void {
+    const dx = o.x - parent.x;
+    const dy = o.y - parent.y;
+    const d = Math.hypot(dx, dy);
+    if (d > p.radius) {
+      o.x = parent.x + (dx / d) * p.radius;
+      o.y = parent.y + (dy / d) * p.radius;
+    }
+    o.x = clamp(o.x, 0, p.layout.width);
+    o.y = clamp(o.y, 0, p.layout.height);
+  }
+}

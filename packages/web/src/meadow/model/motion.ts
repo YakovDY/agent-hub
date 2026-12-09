@@ -1,11 +1,11 @@
-import type { MainAnim } from "../art/frames.ts";
+import type { SlimeAnim } from "./anim.ts";
 import type { Layout, Rect } from "./layout.ts";
 import { homeIn } from "./layout.ts";
 import { fnv1a, mulberry32 } from "./prng.ts";
 import type { Slime } from "./scene.ts";
 
 /** Animations during which a main slime stands still (AD-88). */
-const STILL: ReadonlySet<MainAnim> = new Set(["sleep", "call", "end"]);
+const STILL: ReadonlySet<SlimeAnim> = new Set(["sleep", "call", "end"]);
 
 export const REST_MIN_S = 1;
 export const REST_MAX_S = 4;

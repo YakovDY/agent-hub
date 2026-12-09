@@ -9,7 +9,7 @@ import { DEFAULT_SIDEBAR_WIDTH } from "../../sidebar-width.ts";
  */
 export const SETTING_FIELDS = {
   slimeScale: { default: 3, min: 1, max: 6, step: 1 },
-  subagentScale: { default: 2, min: 1, max: 6, step: 1 },
+  subagentScale: { default: 3, min: 1, max: 6, step: 1 },
   moveSpeed: { default: 10, min: 0, max: 60, step: 1 },
   subagentSpeedFactor: { default: 1.5, min: 0.5, max: 4, step: 0.1 },
   subagentRadius: { default: 28, min: 8, max: 120, step: 1 },
