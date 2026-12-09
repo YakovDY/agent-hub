@@ -76,3 +76,21 @@ export const indexedDbDeviceStore: DeviceStore = {
     await run("readwrite", (store) => store.delete(KEY));
   },
 };
+
+/**
+ * Other per-device records beside `self` in the same store (same database, same version): the
+ * meadow settings (AD-94). `clear()` above deletes only `self`, so these survive unpairing.
+ */
+export interface DeviceKv {
+  get(key: string): Promise<unknown>;
+  put(key: string, value: unknown): Promise<void>;
+}
+
+export const deviceKv: DeviceKv = {
+  async get(key) {
+    return await run<unknown>("readonly", (store) => store.get(key));
+  },
+  async put(key, value) {
+    await run("readwrite", (store) => store.put(value, key));
+  },
+};

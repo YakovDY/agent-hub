@@ -1779,3 +1779,15 @@ select {
   background: var(--project-color, var(--muted));
   vertical-align: middle;
 }
+
+.meadow-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 7rem;
+  gap: 6px 12px;
+  align-items: center;
+  max-width: 28rem;
+}
+
+.meadow-settings input {
+  width: 100%;
+}
