@@ -1,7 +1,7 @@
 import { PALETTE } from "@agent-hub/contract";
 import { describe, expect, it } from "vitest";
 import { type AnimId, type AtlasKind, bakeAtlas, bakeFrame } from "./bake.ts";
-import { DOT, drawDot } from "./dot.ts";
+import { DOT, drawDot, restTop } from "./dot.ts";
 import { ANIM_ORDER, STAND_IN } from "./frames.ts";
 import { GESTURE_ORDER, GESTURE_STAND_IN } from "./gesture-frames.ts";
 import { CELL } from "./kit.ts";
@@ -31,25 +31,42 @@ const px = (b: PixelBuffer, x: number, y: number): number[] => [
 ];
 
 describe("atlas art (AD-85)", () => {
-  it("no frame of any atlas touches the cell's outer edge, in all 12 colours", () => {
-    for (const [kind, sel, ids] of KINDS) {
-      for (const color of PALETTE) {
+  it("no frame of any atlas touches the cell's outer edge, for every shape", () => {
+    for (const shape of [0, 1, 2, 3]) {
+      for (const [kind, sel, ids] of KINDS) {
         for (const id of ids) {
           for (let i = 0; i < count(kind, id); i++) {
-            const f = bakeFrame(id, i, { shape: 0, color, translucency: 10, size: kind, sel });
+            const f = bakeFrame(id, i, {
+              shape,
+              color: "#46A758",
+              translucency: 10,
+              size: kind,
+              sel,
+            });
             for (let x = 0; x < CELL.w; x++) {
-              expect(px(f, x, 0)[3], `${kind}${sel} ${id} ${i} top`).toBe(0);
-              expect(px(f, x, CELL.h - 1)[3], `${kind}${sel} ${id} ${i} bottom`).toBe(0);
+              expect(px(f, x, 0)[3], `${shape} ${kind}${sel} ${id} ${i} top`).toBe(0);
+              expect(px(f, x, CELL.h - 1)[3], `${shape} ${kind}${sel} ${id} ${i} bottom`).toBe(0);
             }
             for (let y = 0; y < CELL.h; y++) {
-              expect(px(f, 0, y)[3], `${kind}${sel} ${id} ${i} left`).toBe(0);
-              expect(px(f, CELL.w - 1, y)[3], `${kind}${sel} ${id} ${i} right`).toBe(0);
+              expect(px(f, 0, y)[3], `${shape} ${kind}${sel} ${id} ${i} left`).toBe(0);
+              expect(px(f, CELL.w - 1, y)[3], `${shape} ${kind}${sel} ${id} ${i} right`).toBe(0);
             }
           }
         }
       }
     }
-  }, 30_000); // bakes every frame of every atlas kind in 12 colours: slow under full-suite load
+  }, 60_000); // bakes every frame of every atlas kind for four shapes: slow under full-suite load
+
+  it("the alpha mask of a frame does not depend on the colour", () => {
+    const alphaOf = (color: string, shape: number) => {
+      const f = bakeFrame("walk-hop-r", 3, { shape, color, translucency: 10 });
+      return Array.from({ length: f.data.length / 4 }, (_, i) => f.data[i * 4 + 3]);
+    };
+    for (const shape of [0, 3]) {
+      const first = alphaOf(PALETTE[0], shape);
+      for (const color of PALETTE) expect(alphaOf(color, shape)).toEqual(first);
+    }
+  });
 
   it("body alpha is 230 at 10%, glow and spark pixels are 255", () => {
     const f = bakeFrame("idle", 0, { shape: 0, color: "#46A758", translucency: 10, sel: true });
@@ -79,7 +96,7 @@ describe("atlas art (AD-85)", () => {
 
   it("the sub atlas is 12 rows of 8 cells; the selected main atlas has no dot or shadow row", () => {
     const sub = bakeAtlas({ shape: 0, color: "#0090FF", translucency: 10, size: "sub" });
-    expect([sub.width, sub.height]).toEqual([432, 672]);
+    expect([sub.width, sub.height]).toEqual([432, 12 * CELL.h]);
     expect(Object.keys(sub.anims)).toEqual([...SUB_ORDER, ...GESTURE_ORDER]);
     const sel = bakeAtlas({ shape: 0, color: "#0090FF", translucency: 10, sel: true });
     expect(sel.anims.dot).toBeUndefined();
@@ -90,7 +107,8 @@ describe("atlas art (AD-85)", () => {
     expect(main.height).toBe(
       (ANIM_ORDER.length + GESTURE_ORDER.length + WALK_ORDER.length + 1) * CELL.h,
     );
-    expect(main.height).toBe(1232);
+    expect(main.height).toBe(22 * CELL.h);
+    expect(main.height).toBe(1364);
     expect(sel.anims["walk-hop-r"]?.count).toBe(8);
     expect(sub.anims["walk-hop-r"]).toBeUndefined();
   });
@@ -124,12 +142,41 @@ describe("atlas art (AD-85)", () => {
     const ys = lit.map(([, y]) => y);
     expect([Math.min(...xs), Math.max(...xs)]).toEqual([CELL.cx - 2, CELL.cx + 2]);
     const bottom = Math.max(...ys);
-    expect(bottom).toBe(CELL.gy - Math.round(1.5 * 9) - 3);
+    expect(bottom).toBe(restTop(0, 9) - 3);
     expect(Math.max(...ys) - Math.min(...ys)).toBe(4);
     const top = Math.min(...ys);
     expect(px(g, CELL.cx - 1, top + 1)).toEqual([255, 255, 255, 255]);
     expect(px(g, CELL.cx, top + 2)).toEqual([255, 0, 0, 255]);
     expect(px(g, CELL.cx, top)).toEqual([0x2b, 0x1b, 0x3d, 255]);
     expect(px(g, CELL.cx - 2, top)).toEqual([0, 0, 0, 0]);
+  });
+
+  it("the dot clears every shape's resting body by at least 1 px and stays in the cell", () => {
+    for (const shape of [0, 1, 2, 3]) {
+      const rest = bakeFrame("idle", 0, { shape, color: "#46A758", translucency: 10 });
+      let bodyTop: number = CELL.h;
+      for (let y = 0; y < CELL.h && bodyTop === CELL.h; y++) {
+        for (let x = 0; x < CELL.w; x++) {
+          if ((px(rest, x, y)[3] ?? 0) > 0) {
+            bodyTop = y;
+            break;
+          }
+        }
+      }
+      const g = new PixelBuffer(CELL.w, CELL.h);
+      drawDot(g, shape, "#FF0000", 9);
+      let dotBottom = -1;
+      let dotTop: number = CELL.h;
+      for (let y = 0; y < CELL.h; y++) {
+        for (let x = 0; x < CELL.w; x++) {
+          if ((px(g, x, y)[3] ?? 0) > 0) {
+            dotBottom = Math.max(dotBottom, y);
+            dotTop = Math.min(dotTop, y);
+          }
+        }
+      }
+      expect(bodyTop - dotBottom - 1, `shape ${shape} gap`).toBeGreaterThanOrEqual(1);
+      expect(dotTop, `shape ${shape} dot inside`).toBeGreaterThan(0);
+    }
   });
 });

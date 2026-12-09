@@ -26,6 +26,7 @@ import {
   setDesktopNotifications,
 } from "../notify/settings.ts";
 import { linkTo } from "../router.ts";
+import { MeadowSettings } from "./MeadowSettings.tsx";
 import { ProjectsSettings } from "./ProjectsSettings.tsx";
 
 function failureText(error: unknown): string {
@@ -266,6 +267,7 @@ export function SettingsPage() {
         </a>
       </p>
       <ProjectsSettings />
+      <MeadowSettings />
       <h2>{t("settings.devices")}</h2>
       {error && <p className="error">{error}</p>}
       {devices === null && !error && <p className="muted">{t("common.loading")}</p>}

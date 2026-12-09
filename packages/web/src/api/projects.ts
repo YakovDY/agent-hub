@@ -5,6 +5,7 @@ import {
   ProjectsRemoveAccepted,
   ProjectsSetActiveAccepted,
   ProjectsUpdateAccepted,
+  type SlimeShape,
   Snapshot,
 } from "@agent-hub/contract";
 import { requestJson, sendCommand } from "./client.ts";
@@ -20,7 +21,7 @@ export function fetchSnapshot(token: string): Promise<Snapshot> {
  */
 export async function registerProject(
   token: string,
-  input: { path: string; name?: string; color?: string },
+  input: { path: string; name?: string; color?: string; shape?: SlimeShape },
 ): Promise<Project> {
   const { result } = await sendCommand(CommandNames.projectsRegister, input, {
     token,
@@ -29,10 +30,10 @@ export async function registerProject(
   return result.project;
 }
 
-/** `projects.update`: rename and/or recolour. */
+/** `projects.update`: rename, recolour and/or reshape (E05). */
 export async function updateProject(
   token: string,
-  input: { projectId: string; name?: string; color?: string },
+  input: { projectId: string; name?: string; color?: string; shape?: SlimeShape },
 ): Promise<Project> {
   const { result } = await sendCommand(CommandNames.projectsUpdate, input, {
     token,

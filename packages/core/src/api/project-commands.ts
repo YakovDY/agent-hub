@@ -100,6 +100,7 @@ export function registerProjectCommands(app: FastifyInstance, ctx: ApiContext): 
         name: body.name ?? defaultProjectName(resolved.rootPath),
         color,
         paletteIndex,
+        shape: body.shape ?? "dome",
         createdAt: now,
         updatedAt: now,
       };
@@ -127,6 +128,7 @@ export function registerProjectCommands(app: FastifyInstance, ctx: ApiContext): 
       const row: ProjectRow = {
         ...current,
         name: body.name ?? current.name,
+        shape: body.shape ?? current.shape,
         ...(body.color === undefined
           ? {}
           : { color: body.color, paletteIndex: paletteIndexOf(body.color) }),

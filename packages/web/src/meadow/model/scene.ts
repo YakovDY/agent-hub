@@ -1,4 +1,9 @@
-import type { Project, Session, SubagentSummary } from "@agent-hub/contract";
+import {
+  type Project,
+  type Session,
+  SLIME_SHAPES,
+  type SubagentSummary,
+} from "@agent-hub/contract";
 import { isProjectActive } from "../../state/inactive.ts";
 import { endDurationMs, isEnd, playMs, type SlimeAnim } from "./anim.ts";
 import { fnv1a, mulberry32 } from "./prng.ts";
@@ -10,6 +15,12 @@ export { slimeId, subId };
 
 /** Colour of a session whose project is not in the roster (a palette grey). */
 export const FALLBACK_COLOR = "#8B8D98";
+
+/** The art's shape index of a project's `shape`; absent or unknown draws as a dome (AD-93). */
+export function shapeIndex(shape: string | undefined): number {
+  const i = (SLIME_SHAPES as readonly string[]).indexOf(shape ?? "dome");
+  return Math.max(i, 0);
+}
 
 /** What the scene reads of the roster store. */
 export interface SceneInput {
@@ -41,6 +52,8 @@ export interface Slime extends Smooth {
   agentId?: string;
   projectId: string;
   color: string;
+  /** The art's shape index (`shapeIndex` of the project's shape); a subagent takes its parent's. */
+  shape: number;
   /** When the slime appeared, for the fade-in (ms, the engine's clock). */
   bornAt: number;
   /** An end is playing; the slime leaves when it finishes. */
@@ -84,6 +97,7 @@ export class Scene {
     let changed = false;
     const wanted = new Set<string>();
     const colors = new Map(input.projects.map((p) => [p.projectId, p.color]));
+    const shapes = new Map(input.projects.map((p) => [p.projectId, shapeIndex(p.shape)]));
     for (const session of input.sessions) {
       if (!isProjectActive(input.projects, session.projectId)) continue;
       const id = slimeId(session.sessionId);
@@ -102,6 +116,7 @@ export class Scene {
       }
       wanted.add(id);
       const color = colors.get(session.projectId) ?? FALLBACK_COLOR;
+      const shape = shapes.get(session.projectId) ?? 0;
       const raw = mapStatus(session);
       const unseen = session.unseenTurnEndAt !== null && session.unseenTurnEndAt !== undefined;
       if (slime === undefined) {
@@ -111,6 +126,7 @@ export class Scene {
           sessionId: session.sessionId,
           projectId: session.projectId,
           color,
+          shape,
           anim: raw,
           bornAt: now,
           since: now,
@@ -140,8 +156,9 @@ export class Scene {
         if (slime.anim !== "idle") showNow(slime, "idle", now);
         else slime.pending = null;
       } else applyRaw(slime, raw, now, holdMs);
-      if (slime.color !== color || slime.projectId !== session.projectId) {
+      if (slime.color !== color || slime.shape !== shape || slime.projectId !== session.projectId) {
         slime.color = color;
+        slime.shape = shape;
         slime.projectId = session.projectId;
         changed = true;
       }
@@ -203,6 +220,7 @@ export class Scene {
           agentId: sub.agentId,
           projectId: parent.projectId,
           color: parent.color,
+          shape: parent.shape,
           anim: "sub-in",
           bornAt: now,
           since: now,
@@ -216,6 +234,7 @@ export class Scene {
         continue;
       }
       slime.color = parent.color;
+      slime.shape = parent.shape;
       slime.projectId = parent.projectId;
       slime.raw = raw;
       if (slime.leaving) {

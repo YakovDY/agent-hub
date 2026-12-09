@@ -27,6 +27,7 @@ function project(n: number, color: string): Project {
     rootPath: `/x/p${n}`,
     color,
     active: true,
+    shape: "dome",
     createdAt: T,
     updatedAt: T,
   };

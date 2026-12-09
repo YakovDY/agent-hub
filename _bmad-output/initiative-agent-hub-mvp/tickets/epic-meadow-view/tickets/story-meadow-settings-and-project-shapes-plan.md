@@ -125,6 +125,14 @@ Order is a tracer: tasks 1–5 give the settings section with persistence (a usa
 
 ## Implementation Notes
 
+Built 2026-12-09 on branch `epic-meadow-view-s4` from `epic-session-roster` 7fafe8b (not the plan's baseline f1dc34f): FB-30 parts 1 and 2 were already in, so every shape also has the walk rows, the goldens cover them (4 x 5,160 hashes plus 24 resting sprites), and the cell grew to 54x62 as planned. All tasks done. Details, bench figures and deviations: `docs/decisions.md` "E05 story 4: meadow settings and project shapes".
+
+- Deviation: the shapes page's resting sprite equals the port's for the dome and the cube only (the page draws the drop's lean and the eared shape's ear wobble from its frame phase); `REST_SHAPES = [0, 2]`. Port unchanged, as the plan said.
+- Deviation: the shape previews load through a dynamic `import()` in an effect (not `React.lazy`/`Suspense`), so a failed chunk leaves the names instead of throwing into the page.
+- Addition: a shape or colour change keeps each slime on its old atlas until the new one is baked (`#shown`/`#promote`); colour changes used to drop the old atlas at once.
+- Addition: `golden.json` (about 1 MB) is in the biome ignore list.
+- The base/extra atlas split was not needed: bake max 24.8 ms (budget 30) with atlases baked lazily per shape in use.
+
 ## Plan Change Log
 
 ## Review Triage Log

@@ -8,6 +8,7 @@ const PROJECT = {
   rootPath: "/Users/me/Projects/shop",
   color: "#E5484D",
   active: true,
+  shape: "dome",
   createdAt: T,
   updatedAt: T,
 };
@@ -76,6 +77,24 @@ describe("project API", () => {
     });
     await registerProject("tok", { path: "relative", name: "x", color: "#e5484d" });
     expect(sentBody(withAll)).toMatchObject({ path: "relative", name: "x", color: "#e5484d" });
+  });
+
+  it("sends the shape with register and update (E05) and reads it back", async () => {
+    const eared = { ...PROJECT, shape: "eared" };
+    const reg = stubFetch(200, {
+      commandId: "cmd_x",
+      status: "accepted",
+      result: { project: eared },
+    });
+    expect((await registerProject("tok", { path: "/x", shape: "eared" })).shape).toBe("eared");
+    expect(sentBody(reg)).toMatchObject({ path: "/x", shape: "eared" });
+    const upd = stubFetch(200, {
+      commandId: "cmd_x",
+      status: "accepted",
+      result: { project: eared },
+    });
+    await updateProject("tok", { projectId: PROJECT.projectId, shape: "eared" });
+    expect(sentBody(upd)).toMatchObject({ projectId: PROJECT.projectId, shape: "eared" });
   });
 
   it("surfaces every register rejection code", async () => {

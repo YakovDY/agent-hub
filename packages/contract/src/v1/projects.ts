@@ -31,6 +31,15 @@ export type ProjectId = z.infer<typeof ProjectId>;
 /** Project name: 1 to 64 characters. */
 export const ProjectName = z.string().min(1).max(64);
 
+/**
+ * The four accepted slime shapes (decisions 2026-12-05: dome, drop, jelly cube, eared), in the
+ * meadow art's index order (AD-93). A closed enum in requests; clients draw an unknown value
+ * as `dome`.
+ */
+export const SLIME_SHAPES = ["dome", "drop", "cube", "eared"] as const;
+export const SlimeShape = z.enum(SLIME_SHAPES);
+export type SlimeShape = z.infer<typeof SlimeShape>;
+
 /** A registered project directory (AD-34). `rootPath` is the realpath. */
 export const Project = z.object({
   projectId: ProjectId,
@@ -39,6 +48,12 @@ export const Project = z.object({
   color: Color,
   /** FB-18: an inactive project is still recorded, but sends no notifications. */
   active: z.boolean(),
+  /**
+   * E05 (AD-93): the project's slime shape on the meadow; `dome` for every existing project.
+   * Open on the wire (spine): a missing or unknown value (a newer core) reads as `dome`, so an
+   * older cached client still loads the roster.
+   */
+  shape: SlimeShape.default("dome").catch("dome"),
   createdAt: Time,
   updatedAt: Time,
 });

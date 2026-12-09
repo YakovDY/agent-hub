@@ -69,17 +69,21 @@ interface Lift {
 }
 
 const FADE_MS = 300;
-const SHAPE_DOME = 0;
 /** Added to the z of the selected group so it stands above every other slime (AD-90). */
 const RAISE = 1e6;
 const DOT_BLINK_MS = 600;
 /** Added to the z of a lifted slime so it hangs above every other one (AD-91). */
 const LIFTED = 2e6;
-/** Art px from a slime's ground point to the top of its body, for bubbles (main, subagent at size 1). */
+/** Art px from a slime's ground point to the top of its body until its atlas is baked (a dome). */
 const HEADROOM = 20;
 
-export const atlasKey = (color: string, size: AtlasKind = "main", sel = false): AtlasKey =>
-  `${SHAPE_DOME}|${color}|${size}${sel ? "|sel" : ""}`;
+/** `shape|colour|size[|sel]`: one atlas per shape, colour, size and look (AD-85, AD-93). */
+export const atlasKey = (
+  shape: number,
+  color: string,
+  size: AtlasKind = "main",
+  sel = false,
+): AtlasKey => `${shape}|${color}|${size}${sel ? "|sel" : ""}`;
 
 /** The walk row for what a walking slime does (a left and a right row of each take). */
 const walkAnimOf = (w: WalkView): WalkAnim =>
@@ -120,6 +124,10 @@ export class MeadowEngine {
   #draws: SlimeDraw[] = [];
   readonly #ready = new Set<AtlasKey>();
   readonly #queued = new Set<AtlasKey>();
+  /** Each slime's last drawn (ready) plain atlas: kept drawn until its new one is ready. */
+  readonly #shown = new Map<string, AtlasKey>();
+  /** Art px from the ground point to the top of the body box, per baked atlas (bubble anchor). */
+  readonly #headroom = new Map<AtlasKey, number>();
   #bakedTranslucency: number | null = null;
   #baking = false;
   #reducedMotion = false;
@@ -257,7 +265,12 @@ export class MeadowEngine {
     const ground = this.groundPoint(id);
     if (ground === null) return null;
     const size = id.startsWith("a:") ? this.#subSize() : 1;
-    return { x: ground.x, y: ground.y - HEADROOM * size * this.#layout.scale };
+    const slime = this.scene.slimes.get(id);
+    const shown = this.#shown.get(id);
+    const key =
+      slime === undefined ? undefined : (shown ?? atlasKey(slime.shape, slime.color, slime.kind));
+    const head = (key === undefined ? undefined : this.#headroom.get(key)) ?? HEADROOM;
+    return { x: ground.x, y: ground.y - head * size * this.#layout.scale };
   }
 
   /** The route's selection (AD-90): glow, raised group and the awake rule follow it. */
@@ -546,7 +559,7 @@ export class MeadowEngine {
   #selectedKey(): AtlasKey | null {
     const id = selectedId(this.scene.selection);
     const slime = id === null ? undefined : this.scene.slimes.get(id);
-    return slime === undefined ? null : atlasKey(slime.color, slime.kind, true);
+    return slime === undefined ? null : atlasKey(slime.shape, slime.color, slime.kind, true);
   }
 
   /** Queues a bake for every colour in use and for the selected slime; drops atlases no slime uses. */
@@ -554,7 +567,9 @@ export class MeadowEngine {
     const renderer = this.#renderer;
     if (renderer === null) return;
     const used = new Set<AtlasKey>();
-    for (const slime of this.scene.slimes.values()) used.add(atlasKey(slime.color, slime.kind));
+    for (const slime of this.scene.slimes.values()) {
+      used.add(atlasKey(slime.shape, slime.color, slime.kind));
+    }
     const selected = this.#selectedKey();
     if (selected !== null) used.add(selected);
     for (const key of used) {
@@ -563,13 +578,38 @@ export class MeadowEngine {
     this.#queued.forEach((key) => {
       if (!used.has(key)) this.#queued.delete(key);
     });
+    this.#promote();
+    this.#scheduleBake();
+  }
+
+  /**
+   * Each slime shows its wanted atlas as soon as it is ready; until then it keeps the one it
+   * showed (a changed colour, shape or translucency never blinks a slime out). Atlases no slime
+   * wants or still shows are dropped.
+   */
+  #promote(): void {
+    const renderer = this.#renderer;
+    if (renderer === null) return;
+    const keep = new Set<AtlasKey>();
+    const selected = this.#selectedKey();
+    if (selected !== null) keep.add(selected);
+    for (const [id, slime] of this.scene.slimes) {
+      const wanted = atlasKey(slime.shape, slime.color, slime.kind);
+      if (this.#ready.has(wanted)) this.#shown.set(id, wanted);
+      const shown = this.#shown.get(id);
+      keep.add(wanted);
+      if (shown !== undefined) keep.add(shown);
+    }
+    for (const id of [...this.#shown.keys()]) {
+      if (!this.scene.slimes.has(id)) this.#shown.delete(id);
+    }
     for (const key of [...this.#ready]) {
-      if (!used.has(key)) {
+      if (!keep.has(key)) {
         renderer.dropAtlas(key);
         this.#ready.delete(key);
+        this.#headroom.delete(key);
       }
     }
-    this.#scheduleBake();
   }
 
   #scheduleBake(): void {
@@ -581,11 +621,16 @@ export class MeadowEngine {
       const key = this.#queued.values().next().value as AtlasKey | undefined;
       if (key !== undefined) {
         this.#queued.delete(key);
-        const [, color, size, sel] = key.split("|") as [string, string, AtlasKind, string?];
+        const [shapeText, color, size, sel] = key.split("|") as [
+          string,
+          string,
+          AtlasKind,
+          string?,
+        ];
         const t0 = (this.#deps.perf ?? (() => performance.now()))();
         try {
           const atlas: BakedAtlas = bakeAtlas({
-            shape: SHAPE_DOME,
+            shape: Number(shapeText),
             color,
             translucency: this.#deps.settings.get().translucency,
             size,
@@ -594,6 +639,8 @@ export class MeadowEngine {
           this.bakeMs.push((this.#deps.perf ?? (() => performance.now()))() - t0);
           this.#renderer.setAtlas(key, atlas);
           this.#ready.add(key);
+          this.#headroom.set(key, atlas.cell.ay - atlas.body.y);
+          this.#promote();
         } catch (error) {
           // The slime stays undrawn; the next roster change retries.
           console.error("meadow: atlas bake failed", error);
@@ -629,9 +676,11 @@ export class MeadowEngine {
     const lift = this.#lift;
     for (const slime of this.scene.slimes.values()) {
       const sub = slime.kind === "sub";
-      const plain = atlasKey(slime.color, slime.kind);
+      // The atlas its project's shape and colour want, or the one it showed until that is baked.
+      const wanted = atlasKey(slime.shape, slime.color, slime.kind);
+      const plain = this.#ready.has(wanted) ? wanted : (this.#shown.get(slime.id) ?? wanted);
       const selected = slime.id === selId;
-      const selKey = selected ? atlasKey(slime.color, slime.kind, true) : null;
+      const selKey = selected ? atlasKey(slime.shape, slime.color, slime.kind, true) : null;
       // Until the `sel` atlas is baked the slime is raised without its glow.
       const key = selKey !== null && this.#ready.has(selKey) ? selKey : plain;
       if (!this.#ready.has(key)) continue;
