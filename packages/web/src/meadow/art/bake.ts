@@ -68,9 +68,10 @@ export function bakeFrame(id: AnimId, i: number, spec: AtlasSpec): PixelBuffer {
     return frame;
   }
   const sub = spec.size === "sub";
-  const def = sub ? SUB_STAND_IN[id as SubAnim] : STAND_IN[id as MainAnim];
-  const R = "R" in def ? def.R : MAIN_R;
-  const anchor = "anchor" in def ? def.anchor : { dx: 0, dy: 0 };
+  const subDef = sub ? SUB_STAND_IN[id as SubAnim] : null;
+  const def = subDef ?? STAND_IN[id as MainAnim];
+  const R = subDef?.R ?? MAIN_R;
+  const anchor = subDef?.anchor ?? { dx: 0, dy: 0 };
   const kit = createKit(frame, spec.shape, spec.color, spec.translucency, R, {
     sr: SUB_R,
     cx: CELL.cx + anchor.dx,
