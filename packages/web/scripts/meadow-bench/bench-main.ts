@@ -56,9 +56,11 @@ async function main(): Promise<void> {
       js.push(jsMs);
     },
   });
+  // One session is selected, so its glow atlas bakes too (AD-90).
+  engine.select({ sessionId: "session-0", agentId: null });
   await engine.start(canvas, { w: host.clientWidth, h: host.clientHeight, dpr: 1 });
-  // Let every colour's atlas bake (12), then measure.
-  while (engine.bakeMs.length < 12) await new Promise((r) => setTimeout(r, 50));
+  // Let every atlas bake (12 main, 12 subagent, 1 selected), then measure.
+  while (engine.bakeMs.length < 25) await new Promise((r) => setTimeout(r, 50));
   gaps.length = 0;
   js.length = 0;
   seen = 0;
@@ -66,6 +68,8 @@ async function main(): Promise<void> {
   roster.stop();
   let shot: string | undefined;
   if (params.get("shot") === "1") {
+    // Dots blink in sync; the capture shows them steady, as under reduced motion.
+    engine.setReducedMotion(true);
     engine.renderNow();
     shot = canvas.toDataURL("image/png");
   }
