@@ -139,6 +139,8 @@ export class MeadowEngine {
   #draws: SlimeDraw[] = [];
   readonly #ready = new Set<AtlasKey>();
   readonly #queued = new Set<AtlasKey>();
+  /** The atlas keys (with their `|x` parts) the last sync wanted; a running bake job outside it is dropped. */
+  readonly #wanted = new Set<AtlasKey>();
   /** Each slime's last drawn (ready) plain atlas: kept drawn until its new one is ready. */
   readonly #shown = new Map<string, AtlasKey>();
   /** Art px from the ground point to the top of the body box, per baked atlas (bubble anchor). */
@@ -639,6 +641,11 @@ export class MeadowEngine {
     this.#queued.forEach((key) => {
       if (!used.has(key)) this.#queued.delete(key);
     });
+    this.#wanted.clear();
+    for (const key of used) {
+      this.#wanted.add(key);
+      this.#wanted.add(`${key}|x`);
+    }
     this.#promote();
     this.#scheduleBake();
   }
@@ -696,6 +703,11 @@ export class MeadowEngine {
   /** One idle slot: starts the next atlas (bases first, so first paint never waits for an extra) or continues one. */
   #bakeSlot(renderer: MeadowRenderer): void {
     const perf = this.#deps.perf ?? (() => performance.now());
+    if (this.#job !== null && !this.#wanted.has(this.#job.key)) {
+      // Nothing wants this atlas any more: drop the job at the slot, not at its end.
+      this.#job.steps.return(undefined as never);
+      this.#job = null;
+    }
     if (this.#job === null) {
       const key = ([...this.#queued].find((k) => !k.endsWith("|x")) ??
         this.#queued.values().next().value) as AtlasKey | undefined;

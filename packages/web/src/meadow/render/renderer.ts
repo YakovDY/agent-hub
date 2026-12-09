@@ -1,4 +1,5 @@
 import type { AnimId, BakedAtlas } from "../art/bake.ts";
+import { holdsLast, type ShownAnim } from "../model/anim.ts";
 
 /**
  * `${shape}|${color}|${size}` (`main` or `sub`), plus `|sel` for the selected look, plus `|x`
@@ -71,4 +72,12 @@ export function spritePosition(
     x: (Math.round(draw.x * scale) - anchor.ax * draw.size * scale) / scale,
     y: (Math.round(draw.y * scale) - (anchor.ay * draw.size + draw.lift) * scale) / scale,
   };
+}
+
+/**
+ * The frame of a row with `count` frames for a draw frame counted on another row (a variant not
+ * baked yet falls back to variant 1): a play-once animation holds the row's last frame, a loop wraps.
+ */
+export function rowFrame(anim: AnimId, frame: number, count: number): number {
+  return holdsLast(anim as ShownAnim) ? Math.min(frame, count - 1) : frame % count;
 }

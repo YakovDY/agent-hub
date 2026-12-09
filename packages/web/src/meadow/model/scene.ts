@@ -154,6 +154,7 @@ export class Scene {
   readonly slimes = new Map<string, Slime>();
   selection: Selection = null;
   #prevPhase: string | null = null;
+  #known: ReadonlySet<string> = new Set();
   readonly #idleTurnMs: readonly [number, number];
   #speed = 1;
 
@@ -200,6 +201,10 @@ export class Scene {
     const phase = input.phase ?? "live";
     const observed = this.#prevPhase === "live" && phase === "live";
     this.#prevPhase = phase;
+    // Sessions the roster already held at the last apply: one that only becomes visible now
+    // (its project was made active again) fades in; only a genuinely new session appears.
+    const known = this.#known;
+    this.#known = new Set(input.sessions.map((s) => s.sessionId));
     let changed = false;
     const wanted = new Set<string>();
     const colors = new Map(input.projects.map((p) => [p.projectId, p.color]));
@@ -250,6 +255,7 @@ export class Scene {
         if (raw === "sleep" && this.#awake(slime, now)) slime.anim = "idle";
         else if (
           observed &&
+          !known.has(session.sessionId) &&
           raw !== "call" &&
           raw !== "sleep" &&
           (opts.canAppear?.(slime) ?? true)
