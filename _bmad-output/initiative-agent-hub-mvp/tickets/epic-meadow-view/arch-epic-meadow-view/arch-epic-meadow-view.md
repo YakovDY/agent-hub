@@ -81,7 +81,8 @@ All meadow code lives in `packages/web/src/meadow/`:
 | `model/` | `scene.ts` (roster → slime targets), `status-map.ts`, `smoothing.ts`, `layout.ts`, `motion.ts`, `gesture.ts`, `prompt.ts`, `settings.ts` | Pure TypeScript, no DOM, no PixiJS, a fake clock injected; unit-tested in node |
 | `art/` | `palette.ts` (`ramp`), `shapes.ts`, `frames/*.ts` (one drawing function per animation id), `bake.ts`, `pixels.ts` | Draws into a `PixelBuffer` (`Uint8ClampedArray` RGBA + `fillRect`), no DOM; unit-tested in node |
 | `render/` | `renderer.ts` (interface), `pixi/` (the only code importing `pixi.js`) | Loaded only through the lazy meadow chunk |
-| root | `Meadow.tsx` (owns the canvas, the frame loop and the DOM overlays), `MeadowSettingsTab.tsx` | Strings only through the FB-1 message module |
+| root | `Meadow.tsx` (owns the canvas, the frame loop and the DOM overlays), `ShapePreview.tsx` (the picker's pixel previews, imports only `art/`; amended E05 story 4) | Strings only through the FB-1 message module |
+| outside `meadow/` (amended E05 story 4) | `src/meadow-settings/{schema,store}.ts` (settings schema and the per-device store), `pages/MeadowSettings.tsx` (the "Галявина" section of the Settings page) | Reachable from the eager layout and the phone entry (sidebar width, `SettingsPage`), so nothing here may import `meadow/` (AD-96 test) |
 
 ### Renderer interface (AD-83)
 
@@ -105,7 +106,7 @@ interface MeadowRenderer {
 
 ### Meadow settings (AD-94)
 
-One zod schema `MeadowSettings` in `model/settings.ts`; every field is a finite number with `min`, `max`, `step` and a default, and the Settings tab renders one numeric input per field from the schema. Start set (tunable; the builder may add numbers, never non-numeric values):
+One zod schema `MeadowSettings` in `src/meadow-settings/schema.ts` (amended E05 story 4: it left `meadow/` so the eager layout and Settings can use it; `meadow/model/settings.ts` re-exports it); every field is a finite number with `min`, `max`, `step` and a default, and the "Галявина" section of the Settings page (a section with a heading, not a tab: the page has no tab bar) renders one numeric input per field from the schema. Start set (tunable; the builder may add numbers, never non-numeric values):
 
 | Key | Default | Range | Meaning |
 |---|---|---|---|
@@ -124,13 +125,13 @@ The 3 s cancel window and the one-prompt-per-minute limit are user-approved rule
 
 ### Project shape (AD-93)
 
-`Project.shape` (`dome | drop | cube | eared`, default `dome`); `projects.register` and `projects.update` accept optional `shape`; `project.updated` announces it. Canonical: [contract.yaml](contract.yaml). Settings → Projects shows a four-way shape picker beside the colour, with previews baked by the same art code.
+`Project.shape` (`dome | drop | cube | eared`, default `dome`); `projects.register` and `projects.update` accept optional `shape`; `project.updated` announces it. Canonical: [contract.yaml](contract.yaml). Settings → Projects shows a four-way shape picker beside the colour, in the edit panel and in the register form, with previews drawn by the same art code (`meadow/ShapePreview.tsx`, loaded with a dynamic `import()` so the phone and the eager bundle never load the art). The meadow keys atlases `shape|colour|size[|sel]`; a shape (or colour) change keeps each slime drawing its old atlas until the new one is baked, then drops it. The bubble anchor is the baked atlas's body top, per shape and size.
 
 ## Data schema and migrations
 
 | Story | Migration | Change |
 |---|---|---|
-| S4 | `NNNN-e05-project-shape.sql` (numbered at merge; 0017 today) | `ALTER TABLE projects ADD COLUMN shape TEXT NOT NULL DEFAULT 'dome'` |
+| S4 | `0018-e05-project-shape.sql` (built as 0018, amended E05 story 4) | `ALTER TABLE projects ADD COLUMN shape TEXT NOT NULL DEFAULT 'dome'` |
 
 The core validates the value against the enum on write; reading an unknown stored value maps to `dome`. Meadow settings are not in the database: they are one record per device in the existing IndexedDB `device` store (AD-94). No session content is stored anywhere new (AD-18).
 
@@ -306,7 +307,7 @@ flowchart LR
 ### AD-85 — The procedural art is the single source; atlases are baked at runtime per shape, colour and size
 - **Binds:** E05
 - **Prevents:** a tint that loses the approved purple-shadow/cream-highlight ramp; a PNG pipeline and image requests; translucency applied to the outline and face; drift between the art pages the user approved and the hub.
-- **Rule:** `meadow/art/` ports the drawing code of the accepted art pages to TypeScript drawing into a `PixelBuffer`; atlases are baked lazily per `(shape, colour, size)` in use, with body pixels at alpha `round(255 × (1 − translucency/100))` and outline, face and effect pixels at 255; textures are created from the baked canvas. Golden pixel hashes generated from the art pages' own code gate the port. New art (the user's picks) lands first on the art page, then in `art/` with regenerated goldens.
+- **Rule:** `meadow/art/` ports the drawing code of the accepted art pages to TypeScript drawing into a `PixelBuffer`; atlases are baked lazily per `(shape, colour, size)` in use, with body pixels at alpha `round(255 × (1 − translucency/100))` and outline, face and effect pixels at 255; textures are created from the baked canvas. Golden pixel hashes generated from the art pages' own code gate the port. Amended E05 story 4: the cell is 54×62 (ground point at row 53; the drop is 6 px taller than the dome), and the goldens cover every shape (4 × 5,160 hashes of every atlas kind, animation, colour and frame, walk rows included, keyed `<shape>|<kind>|<anim>|<colour>|<frame>`) plus the dome's and the cube's resting sprites against `slime-shapes-2.html` (`rest|<shape>|<colour>`); the drop's and the eared shape's differ from that page by design (it draws their lean and ear wobble from its frame phase, the animation pages as a pose). New art (the user's picks) lands first on the art page, then in `art/` with regenerated goldens.
 
 ### AD-86 — One table maps status to animation; selected is an overlay
 - **Binds:** E05
@@ -351,7 +352,7 @@ flowchart LR
 ### AD-94 — Meadow settings are per-device numbers in IndexedDB, applied live
 - **Binds:** E05
 - **Prevents:** non-numeric settings creeping in; settings that need a reload or a core round trip; a broken IndexedDB breaking the meadow.
-- **Rule:** One zod schema of bounded numbers (`MeadowSettings`) drives defaults, validation and the Settings → Meadow tab; values persist in the device's IndexedDB as one record under its own key in the existing `device` store of the `agent-hub` database, with no database version bump (`auth/device-store.ts` opens version 1, and a bump would break its open and sign-in), are clamped to bounds on read, fall back to defaults when unreadable, and apply live through a small store subscription. They are not sent to the core.
+- **Rule:** One zod schema of bounded numbers (`MeadowSettings`) drives defaults, validation and the Settings → Meadow tab; values persist in the device's IndexedDB as one record under the key `meadow-settings` in the existing `device` store of the `agent-hub` database, with no database version bump (`auth/device-store.ts` opens version 1, and a bump would break its open and sign-in), are clamped to bounds on read and on every set (amended E05 story 4: a stray value never throws into the frame loop), fall back to defaults when unreadable, and apply live through a small store subscription (saved after 300 ms of quiet; a failed save keeps the value in memory and shows a note). Unpairing leaves the record (`clear()` deletes only `self`). They are not sent to the core.
 - **Why:** desktop-only meadow (AD-96); a device-local view preference needs no API (C1, contract unchanged by settings).
 
 ### AD-95 — Performance budget and no added hub load
