@@ -41,7 +41,7 @@ class FakeRenderer implements MeadowRenderer {
 function setup(
   initial: { projects: Project[]; sessions: Session[]; subagents?: SubStatus[]; phase?: string },
   onSummary?: (c: SummaryCounts) => void,
-  hooks: Pick<EngineDeps, "onClick" | "onNudge"> = {},
+  hooks: Pick<EngineDeps, "onClick" | "onNudge" | "idleTurnMs" | "perf"> = {},
 ) {
   let state = initial;
   const listeners = new Set<() => void>();
