@@ -39,7 +39,7 @@ references = [
   "design — _bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/slime-shapes-2.html",
   "architecture — _bmad-output/initiative-agent-hub-mvp/tickets/epic-subagent-watchdog/arch-epic-subagent-watchdog/arch-epic-subagent-watchdog.md (AD-61…AD-70 subagent states)",
 ]
-notes = ["Its parts of shared requirements: R6 selection and glow (S5 confirms by the user); R11 adds 500 subagents to the benchmark."]
+notes = ["Its parts of shared requirements: R6 selection and glow (S5 confirms by the user); R11 adds 500 subagents to the benchmark.", "Folds in FB-26's meadow dot (docs/backlog.md): a blinking dot in the project colour above an idle slime with an unseen update, steady under reduced motion."]
 refine = true
 
 [[entry]]
