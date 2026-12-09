@@ -1,7 +1,12 @@
 import { readFileSync } from "node:fs";
 import { PALETTE } from "@agent-hub/contract";
 import { describe, expect, it } from "vitest";
-import { deriveGoldens, GOLDEN_PATH, TRANSLUCENCY } from "../../../scripts/meadow-golden.ts";
+import {
+  deriveGoldens,
+  GOLDEN_PATH,
+  REST_SHAPES,
+  TRANSLUCENCY,
+} from "../../../scripts/meadow-golden.ts";
 import { ANIM_ORDER, STAND_IN } from "./frames.ts";
 import { GESTURE_ORDER, GESTURE_STAND_IN } from "./gesture-frames.ts";
 import { SUB_ORDER, SUB_STAND_IN } from "./sub-frames.ts";
@@ -37,24 +42,54 @@ describe("art goldens (AD-85)", () => {
     );
     // Walk rows (round 4): main atlases only, plain and selected.
     const walking = WALK_ORDER.reduce((n, id) => n + WALK_STAND_IN[id].count, 0);
+    // Four shapes of every frame, plus the dome's and the cube's resting sprites from the shapes page.
     expect(Object.keys(committed.frames)).toHaveLength(
-      12 * (2 * status + 2 * 2 * animated + 2 + 2 * walking),
+      4 * 12 * (2 * status + 2 * 2 * animated + 2 + 2 * walking) + REST_SHAPES.length * 12,
     );
+  });
+
+  it("every shape has every atlas kind, walk rows included, and shapes differ from each other", () => {
+    const f = committed.frames;
+    for (const shape of [0, 1, 2, 3]) {
+      for (const key of [
+        `${shape}|main|idle|#E5484D|0`,
+        `${shape}|main-sel|idle|#E5484D|0`,
+        `${shape}|sub|sub-work|#E5484D|0`,
+        `${shape}|sub-sel|sub-work|#E5484D|0`,
+        `${shape}|main|walk-hop-r|#E5484D|0`,
+        `${shape}|main|walk-creep-l|#E5484D|0`,
+        `${shape}|main-sel|search-hop-r|#E5484D|0`,
+      ]) {
+        expect(f[key], key).toBeDefined();
+      }
+    }
+    for (const row of ["idle|#E5484D|0", "walk-hop-r|#E5484D|3", "walk-creep-l|#E5484D|3"]) {
+      const hashes = [0, 1, 2, 3].map((shape) => f[`${shape}|main|${row}`]);
+      expect(new Set(hashes).size, row).toBe(4);
+    }
+  });
+
+  it("the dome's and the cube's resting sprites equal the accepted shapes page in all 12 colours", () => {
+    const f = committed.frames;
+    for (const shape of REST_SHAPES) {
+      for (const color of PALETTE) expect(f[`rest|${shape}|${color}`]).toBeDefined();
+    }
+    expect(derived.page.frames).toEqual(derived.port.frames);
   });
 
   it("every walk row is hashed against the round-4 page, and left differs from right", () => {
     const f = committed.frames;
     for (const id of WALK_ORDER) {
       for (const look of ["main", "main-sel"]) {
-        expect(f[`${look}|${id}|#E5484D|0`], `${look} ${id}`).toBeDefined();
+        expect(f[`0|${look}|${id}|#E5484D|0`], `${look} ${id}`).toBeDefined();
       }
     }
     for (const take of ["walk-hop", "walk-creep", "search-hop"]) {
       for (let i = 0; i < 8; i++) {
-        expect(f[`main|${take}-r|#E5484D|${i}`]).not.toBe(f[`main|${take}-l|#E5484D|${i}`]);
+        expect(f[`0|main|${take}-r|#E5484D|${i}`]).not.toBe(f[`0|main|${take}-l|#E5484D|${i}`]);
       }
     }
     // The hop and the creep are different animations.
-    expect(f["main|walk-hop-r|#E5484D|3"]).not.toBe(f["main|walk-creep-r|#E5484D|3"]);
+    expect(f["0|main|walk-hop-r|#E5484D|3"]).not.toBe(f["0|main|walk-creep-r|#E5484D|3"]);
   });
 });

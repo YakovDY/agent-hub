@@ -52,6 +52,28 @@ describe("the meadow stays out of the phone entry (AD-96)", () => {
     expect(staticImports(join(SRC, "App.tsx")).filter((m) => m.startsWith(meadowDir))).toEqual([]);
   });
 
+  it("Settings reaches the meadow's art only through a dynamic import() (shape previews)", () => {
+    const text = readFileSync(join(SRC, "pages/ProjectsSettings.tsx"), "utf8");
+    expect(text).toMatch(/import\(\s*"\.\.\/meadow\/ShapePreview\.tsx"\s*\)/);
+    for (const file of ["pages/ProjectsSettings.tsx", "pages/SettingsPage.tsx"]) {
+      expect(
+        [...reachable(join(SRC, file))].filter((m) => m.startsWith(meadowDir)),
+        file,
+      ).toEqual([]);
+    }
+  });
+
+  it("ShapePreview reaches only the art, never the renderer or PixiJS", () => {
+    const modules = [...reachable(join(SRC, "meadow/ShapePreview.tsx"))];
+    for (const m of modules) {
+      if (!m.startsWith(meadowDir)) continue;
+      expect(m.startsWith(`${join(SRC, "meadow/art")}/`) || m.endsWith("ShapePreview.tsx"), m).toBe(
+        true,
+      );
+    }
+    expect(readFileSync(join(SRC, "meadow/ShapePreview.tsx"), "utf8")).not.toMatch(/pixi\.js/);
+  });
+
   it("src/meadow-settings imports nothing from the meadow", () => {
     for (const file of ["schema.ts", "store.ts"]) {
       const specs = staticImports(join(SRC, "meadow-settings", file));

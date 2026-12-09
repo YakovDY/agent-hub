@@ -15,6 +15,8 @@ const COLORS = [
   "#AD7F58",
   "#8B8D98",
 ];
+/** E05 story 4: the 12 projects are spread over the four shapes. */
+const SHAPES = ["dome", "drop", "cube", "eared"] as const;
 const STATES = ["working", "idle", "waiting", "asleep"] as const;
 const KINDS = ["thinking", "writing", "searching", "running"] as const;
 
@@ -47,12 +49,15 @@ const unseenFor = (index: number, state: string): string | null =>
  * sessions: 10% change state every tick, two finish (alternating `stopped` and `interrupted`, so
  * `sub-done` and `sub-err` play) and two start. No core.
  */
-export function syntheticRoster(n: number): RosterSource & { stop(): void } {
-  const projects = COLORS.map((color, i) => ({
+export function syntheticRoster(
+  n: number,
+): RosterSource & { stop(): void; reshape(projectIndex: number, shape: string): void } {
+  let projects = COLORS.map((color, i) => ({
     projectId: `p${i}`,
     name: `project ${String(i).padStart(2, "0")}`,
     color,
     active: true,
+    shape: SHAPES[i % SHAPES.length],
   })) as unknown as Project[];
   let next = n;
   let sessions: Row[] = Array.from({ length: n }, (_, i) => ({
@@ -143,5 +148,11 @@ export function syntheticRoster(n: number): RosterSource & { stop(): void } {
       return () => listeners.delete(l);
     },
     stop: () => clearInterval(timer),
+    /** A `project.updated` that changes one project's shape (a re-bake under load). */
+    reshape(projectIndex, shape) {
+      projects = projects.map((p, i) => (i === projectIndex ? { ...p, shape } : p)) as Project[];
+      state = snapshot();
+      for (const l of [...listeners]) l();
+    },
   };
 }
