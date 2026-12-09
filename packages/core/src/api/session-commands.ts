@@ -2,6 +2,7 @@ import {
   CommandNames,
   ErrorCodes,
   EventTypes,
+  SessionsMarkSeen,
   SessionsRemove,
   SessionsRemoveAsleep,
 } from "@agent-hub/contract";
@@ -59,6 +60,19 @@ export function registerSessionCommands(app: FastifyInstance, ctx: ApiContext): 
   });
 
   registerCommand(app, ctx, {
+    name: CommandNames.sessionsMarkSeen,
+    schema: SessionsMarkSeen,
+    persist: true,
+    run(body) {
+      const { found, announce } = markSessionSeen(ctx, body.sessionId, Date.parse(body.turnEndAt));
+      if (!found) {
+        return rejected(body.commandId, 404, ErrorCodes.sessionNotFound, "Unknown session.");
+      }
+      return { ...accepted(body.commandId, {}), afterCommit: announce };
+    },
+  });
+
+  registerCommand(app, ctx, {
     name: CommandNames.sessionsRemoveAsleep,
     schema: SessionsRemoveAsleep,
     persist: true,
@@ -96,4 +110,34 @@ export function registerSessionCommands(app: FastifyInstance, ctx: ApiContext): 
       };
     },
   });
+}
+
+/**
+ * FB-26: moves the session's seen turn end (`turnEndAt` epoch ms; null: to the latest turn
+ * end) and writes it through. Never moves back. `found` is false for an unknown session;
+ * `announce` sends `session.updated` when the seen point moved (call it after commit). A
+ * failed write puts memory back and throws.
+ */
+export function markSessionSeen(
+  ctx: Pick<ApiContext, "bus" | "db" | "roster" | "auth">,
+  sessionId: string,
+  turnEndAt: number | null,
+): { found: boolean; announce: () => void } {
+  const { auth, bus, db, roster } = ctx;
+  const result = roster.markSeen(sessionId, turnEndAt);
+  if (result === "not_found") return { found: false, announce: () => {} };
+  if (!result.changed) return { found: true, announce: () => {} };
+  try {
+    upsertSession(db, result.record);
+  } catch (error) {
+    roster.restoreSeen(sessionId, result.previous);
+    throw error;
+  }
+  return {
+    found: true,
+    announce: () => {
+      const session = roster.wireIfInRoster(sessionId, auth.now());
+      if (session) bus.publish(EventTypes.sessionUpdated, { session });
+    },
+  };
 }

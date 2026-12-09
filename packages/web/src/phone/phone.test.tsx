@@ -145,6 +145,19 @@ describe("phone Attention and Sessions tabs", () => {
     ).toContain(t("phone.noSessions"));
   });
 
+  it("FB-26: lists the unseen-update dot before the status of a session with an unseen update", () => {
+    const html = renderToStaticMarkup(
+      <PhoneSessionList
+        sessions={[session("s1", "prj_1", { unseenTurnEndAt: T }), session("s2", "prj_2")]}
+        projects={PROJECTS}
+        now={NOW}
+      />,
+    );
+    expect(html.match(/class="unseen-dot"/g)).toHaveLength(1);
+    expect(html).toContain(`aria-label="${t("session.unseenUpdate")}"`);
+    expect(html.indexOf("unseen-dot")).toBeLessThan(html.indexOf("state-chip"));
+  });
+
   it("lists 'Продовжити в хабі' for a session only when its steer.takeOver is true (FB-7)", () => {
     const steer = (takeOver: boolean) => ({
       message: true,

@@ -1504,3 +1504,14 @@ select {
   font-size: 1.2rem;
   line-height: 1;
 }
+
+/* FB-26: an update the user has not seen yet, in the project's colour (set on the row). */
+.unseen-dot {
+  display: inline-block;
+  width: 0.6em;
+  height: 0.6em;
+  margin-right: 0.3em;
+  border-radius: 50%;
+  background: var(--project-color, var(--muted));
+  vertical-align: middle;
+}

@@ -129,6 +129,21 @@ describe("SessionRow", () => {
     expect(html).toContain(`aria-label="${t("session.origin.background")}"`);
   });
 
+  it("FB-26: shows the unseen-update dot before the state chip, only while unseen", () => {
+    const render = (extra: Partial<Session>) =>
+      renderToStaticMarkup(<SessionRow session={session("s1", extra)} color="#123456" now={NOW} />);
+    const unseen = render({ unseenTurnEndAt: T });
+    expect(unseen).toContain('class="unseen-dot"');
+    expect(unseen).toContain(`aria-label="${t("session.unseenUpdate")}"`);
+    expect(unseen).toContain(`title="${t("session.unseenUpdateTitle")}"`);
+    expect(unseen.indexOf("unseen-dot")).toBeLessThan(unseen.indexOf("state-chip"));
+    // The dot takes the row's project colour; it has no inline style of its own.
+    expect(unseen).toContain("--project-color:#123456");
+    expect(unseen).not.toMatch(/unseen-dot"[^>]*style=/);
+    expect(render({ unseenTurnEndAt: null })).not.toContain("unseen-dot");
+    expect(render({})).not.toContain("unseen-dot");
+  });
+
   it("formats since relative to now", () => {
     expect(relativeSince(T, NOW + 15_000)).toBe("15 с");
     expect(relativeSince(T, NOW + 5 * 60_000)).toBe("5 хв");

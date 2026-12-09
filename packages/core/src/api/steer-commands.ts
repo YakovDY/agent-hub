@@ -26,6 +26,7 @@ import type { HostLinks } from "../providers/claude/host-link/link.ts";
 import { LARGE_BODY_LIMIT_BYTES } from "./body-limits.ts";
 import { accepted, type CommandOutcome, registerAsyncCommand, rejected } from "./commands.ts";
 import type { ApiContext } from "./server.ts";
+import { markSessionSeen } from "./session-commands.ts";
 
 /** What the steer commands need besides the API context. */
 export interface SteerContext {
@@ -172,6 +173,18 @@ export function registerSteerCommands(
         origin: "user",
         deviceId: call.deviceId,
       });
+      // FB-26: a message from the hub means the user has seen the session's last update.
+      // Best effort: the message is already sent, so a failed write must not turn into a 500
+      // (a retry with the same commandId would send it twice).
+      if (result.ok) {
+        try {
+          markSessionSeen(ctx, body.sessionId, null).announce();
+        } catch (error) {
+          ctx.log.warn("mark_seen_failed", {
+            code: String((error as NodeJS.ErrnoException | null)?.code ?? "unknown"),
+          });
+        }
+      }
       return outcomeOf(body.commandId, result);
     },
   });
