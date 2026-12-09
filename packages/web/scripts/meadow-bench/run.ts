@@ -212,6 +212,13 @@ async function runOnce(cdp: Cdp, base: string, run: Run): Promise<BenchResult> {
       jsP95: 0,
       bakeMax: 0,
       bakeCount: 0,
+      bakeTop: [],
+      baseCount: 0,
+      extraCount: 0,
+      atlasMB: 0,
+      appears: 0,
+      flinches: 0,
+      idleTurns: 0,
       lifts: 0,
       slams: 0,
       violations: logged,
@@ -265,7 +272,7 @@ async function main(): Promise<void> {
     for (const run of RUNS) {
       const r = await runOnce(cdp, `http://127.0.0.1:${port}`, run);
       console.log(
-        `meadow:bench ${run.label}: ${r.error ? `ERROR ${r.error}` : ""} drawn ${r.drawn}/${r.count}, fps ${r.fps.toFixed(0)}, frame p95 ${r.frameP95.toFixed(1)} ms, js p95 ${r.jsP95.toFixed(2)} ms, bake max ${r.bakeMax.toFixed(1)} ms (${r.bakeCount} atlases), violations ${r.violations.length}, lifts ${r.lifts}, slams ${r.slams}`,
+        `meadow:bench ${run.label}: ${r.error ? `ERROR ${r.error}` : ""} drawn ${r.drawn}/${r.count}, fps ${r.fps.toFixed(0)}, frame p95 ${r.frameP95.toFixed(1)} ms, js p95 ${r.jsP95.toFixed(2)} ms, bake max ${r.bakeMax.toFixed(1)} ms (top ${r.bakeTop.map((t) => t.toFixed(1)).join("/")}; ${r.bakeCount} slots: ${r.baseCount} base and ${r.extraCount} extra atlases, ${r.atlasMB.toFixed(0)} MB held), appears ${r.appears}, flinches ${r.flinches}, idle turns ${r.idleTurns}, violations ${r.violations.length}, lifts ${r.lifts}, slams ${r.slams}`,
       );
       for (const v of r.violations) console.log(`  violation: ${v}`);
       if (run.gate) {

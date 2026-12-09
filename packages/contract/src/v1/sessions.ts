@@ -116,6 +116,14 @@ export const Session = z.object({
    * conversation.
    */
   unseenTurnEndAt: Time.nullable().optional(),
+  /**
+   * E05 story 5: when the main agent's latest failed tool call happened (a `PostToolUseFailure`
+   * that is not an interrupt and not a subagent's). Memory only: null after a core restart and
+   * for a session without one; `session.updated` carries the change. Absent from an older core:
+   * no marker. The meadow flinches once when it moves forward on a live roster. Carries nothing
+   * of the failure (no tool name, no message).
+   */
+  toolErrorAt: Time.nullable().optional(),
 });
 export type Session = z.infer<typeof Session>;
 

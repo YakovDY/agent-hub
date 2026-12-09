@@ -18,6 +18,8 @@ export const PAL: Readonly<Record<string, string>> = {
   o: "#ff9a3c",
   l: "#e9f4ff",
   s: "#ffd3a8",
+  // Round 5 (`slime-animations-5.html`): the dusty-rose cross of the tool-error animation.
+  m: "#b98a86",
 };
 
 const DIGITS = ["010110010010111", "111001111100111", "111001011001111", "101101111001001"];
@@ -186,6 +188,19 @@ export const SPR: Record<string, (arg: string | number) => string[]> = {
     ),
   moon: () => G(7, 7, (x, y) => ci(x, y, 3, 3, 3.2) && !ci(x, y, 4.8, 2.4, 2.8) && "y"),
   glyph: (j) => DG[+j % 3] as string[],
+  // Round 5 sprite: the muted cross of the tool-error animation (`oops`).
+  xm: () => G(7, 7, (x, y) => (x === y || x + y === 6) && "m"),
+  // Round 3 sprite (`slime-animations-3.html`): a fluffy cloud without a tail, for the appear.
+  cl2: () =>
+    G(21, 11, (x, y) => {
+      const inn =
+        ci(x, y, 5, 6.5, 3.8) ||
+        ci(x, y, 10, 4.8, 4.7) ||
+        ci(x, y, 15.5, 6.5, 3.8) ||
+        (y >= 6 && y <= 8 && x >= 4 && x <= 16);
+      if (!inn) return "";
+      return y <= 4 ? "w" : y <= 6 ? "l" : "g";
+    }),
   // Round 2 sprite (`slime-animations-2.html`): the hourglass of the silent subagent.
   hglass: (n) => {
     const t = [3, 2, 1, 0][+n] as number;

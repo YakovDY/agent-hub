@@ -157,6 +157,7 @@ describe("roster reducer: poll path", () => {
         alert: null,
         alertAt: null,
         unseenTurnEndAt: null,
+        toolErrorAt: null,
       });
       expect(change.record).toMatchObject({ kind: "interactive", firstSeenAt: T0 + 100 });
     });
