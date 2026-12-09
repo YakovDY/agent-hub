@@ -78,7 +78,7 @@ references = [
   "design — _bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/slime-shapes-2.html",
   "design — _bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/slime-animations-1.html",
 ]
-notes = ["After story 2, not beside it: both would touch the scene model and the art baking. Its parts: R9 the other three shapes and the per-project choice; R10 the settings tab (S5: the user's live check)."]
+notes = ["After story 2, not beside it: both would touch the scene model and the art baking. Its parts: R9 the other three shapes and the per-project choice; R10 the settings tab (S5: the user's live check).", "Refined and planned 2026-12-09 on epic-session-roster f1dc34f: settings per device in IndexedDB as AD-94 fixes; a \"Галявина\" section on the Settings page; the cell grows to 54x62 for the drop. No plan checkpoint: four decisions for the user at the end of the plan, taken as recommended unless the user answers before pickup."]
 refine = true
 
 [[entry]]
