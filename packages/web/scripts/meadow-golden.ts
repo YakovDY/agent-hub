@@ -12,20 +12,22 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createContext, runInContext } from "node:vm";
-import { type AnimId, type AtlasKind, bakeFrame, SUB_R } from "../src/meadow/art/bake.ts";
+import { PLOT_H } from "../src/meadow/art/appear-frames.ts";
+import { type AnimId, type AtlasKind, bakeFrame, rowId, SUB_R } from "../src/meadow/art/bake.ts";
 import { createDocumentShim } from "../src/meadow/art/canvas-shim.ts";
-import { ANIM_ORDER, STAND_IN } from "../src/meadow/art/frames.ts";
+import { ANIM_ORDER } from "../src/meadow/art/frames.ts";
 import {
   type ForceKeys,
   GESTURE_ORDER,
-  GESTURE_STAND_IN,
+  GESTURE_VARIANTS,
 } from "../src/meadow/art/gesture-frames.ts";
 import { grass } from "../src/meadow/art/grass.ts";
 import { CELL } from "../src/meadow/art/kit.ts";
 import { PixelBuffer } from "../src/meadow/art/pixels.ts";
 import { SHAPES } from "../src/meadow/art/shapes.ts";
 import { clearSpriteCache, sprite } from "../src/meadow/art/sprite.ts";
-import { SUB_ORDER, SUB_STAND_IN } from "../src/meadow/art/sub-frames.ts";
+import { SUB_ORDER } from "../src/meadow/art/sub-frames.ts";
+import { SUB_VARIANTS, VARIANTS } from "../src/meadow/art/variants.ts";
 import { sampleTc, WALK_ORDER, WALK_STAND_IN } from "../src/meadow/art/walk-frames.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -33,6 +35,9 @@ const ROOT = resolve(here, "../../..");
 const ART_DIR = "_bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes";
 export const ART_PAGE = join(ROOT, ART_DIR, "slime-animations-1.html");
 export const ART_PAGE_2 = join(ROOT, ART_DIR, "slime-animations-2.html");
+/** Round 2 holds the lift variants, round 3 the appear takes, round 5 the tool-error takes. */
+export const ART_PAGE_3 = join(ROOT, ART_DIR, "slime-animations-3.html");
+export const ART_PAGE_5 = join(ROOT, ART_DIR, "slime-animations-5.html");
 /** Round 4: the half-size sleep Z (`SPR.z2`, `sleepFrame("z2")`) and the walk takes (`walkFrame`, `searchFrame`). */
 export const ART_PAGE_4 = join(ROOT, ART_DIR, "slime-animations-4.html");
 /** The accepted shapes page: its own rest sprite is hashed against the port's (story 4). */
@@ -42,14 +47,22 @@ export const TRANSLUCENCY = 10;
 
 export interface Goldens {
   /**
-   * `<shape>|<main|main-sel|sub|sub-sel>|<anim>|<colour>|<frame>` → sha256(rgba).slice(0, 16),
-   * for shape 0..3 (dome, drop, cube, eared); `rest|<shape>|<colour>` the resting sprite of the dome and the cube.
+   * `<shape>|<main|main-sel|sub|sub-sel>|<anim>.<variant>|<colour>|<frame>` → sha256(rgba).slice(0, 16),
+   * for shape 0..3 (dome, drop, cube, eared). Held in memory only: page equals port is checked
+   * for every one of them on every run.
    */
   frames: Record<string, string>;
+  /**
+   * The committed form (story 5, technical decision 4): one digest per `<shape>|<kind>|<row>`,
+   * over every colour and frame of the row in order.
+   */
+  rows: Record<string, string>;
+  /** `rest|<shape>|<colour>` → the resting sprite of the dome and the cube, as the shapes page draws it. */
+  rest: Record<string, string>;
   grass: string;
 }
 
-const hash = (data: Uint8ClampedArray): string =>
+const hash = (data: Uint8ClampedArray | string): string =>
   createHash("sha256").update(data).digest("hex").slice(0, 16);
 
 /**
@@ -116,7 +129,9 @@ interface Row {
   id: AnimId;
   count: number;
   fps: number;
-  file: 1 | 2 | 4;
+  file: 1 | 2 | 3 | 4 | 5;
+  /** The row's variant number (from 1); the row id is `<id>.<v>`. */
+  v: number;
   group: string;
   variant: number;
   /** `A.R` and the shift of the kit's ground point the page variant is drawn with. */
@@ -127,6 +142,8 @@ interface Row {
   isolate: boolean;
   /** `sub-work`: the page circles the subagent around the parent; the port stands it at the point. */
   pin: boolean;
+  /** `sub-work` 3: only the page's leader subagent is kept, and its effects shift with the pin. */
+  follow: boolean;
   /** Gesture rows: the page frame that frame 0 is, and the keys forced on every slime call. */
   from: number;
   force?: ForceKeys;
@@ -134,78 +151,75 @@ interface Row {
 
 function rows(): Row[] {
   const out: Row[] = [];
-  for (const id of ANIM_ORDER) {
-    const d = STAND_IN[id];
-    out.push({
-      kind: "main",
-      id,
-      count: d.count,
-      fps: d.fps,
-      file: d.page.file ?? 1,
-      group: d.page.id,
-      variant: d.page.variant,
-      R: 9,
-      dx: 0,
-      dy: 0,
-      isolate: false,
-      pin: false,
-      from: 0,
+  const base = { R: 9, dx: 0, dy: 0, isolate: false, pin: false, follow: false, from: 0 };
+  for (const id of [...ANIM_ORDER, "appear", "oops"] as const) {
+    VARIANTS[id].forEach((d, k) => {
+      out.push({
+        ...base,
+        kind: "main",
+        id,
+        v: k + 1,
+        count: d.count,
+        fps: d.fps,
+        file: d.page.file ?? 1,
+        group: d.page.id,
+        variant: d.page.variant,
+      });
     });
   }
   for (const id of SUB_ORDER) {
-    const d = SUB_STAND_IN[id];
-    out.push({
-      kind: "sub",
-      id,
-      count: d.count,
-      fps: d.fps,
-      file: d.page.file,
-      group: d.page.id,
-      variant: d.page.variant,
-      R: d.R,
-      dx: d.anchor.dx,
-      dy: d.anchor.dy,
-      isolate: d.page.isolate,
-      pin: id === "sub-work",
-      from: 0,
+    SUB_VARIANTS[id].forEach((d, k) => {
+      out.push({
+        ...base,
+        kind: "sub",
+        id,
+        v: k + 1,
+        count: d.count,
+        fps: d.fps,
+        file: d.page.file,
+        group: d.page.id,
+        variant: d.page.variant,
+        R: d.R,
+        dx: d.anchor.dx,
+        dy: d.anchor.dy,
+        isolate: d.page.isolate,
+        // The page circles the subagent around the parent; the port stands it at the point.
+        pin: id === "sub-work" || (id === "sub-done" && k === 0),
+        follow: id === "sub-work" && k === 1,
+      });
     });
   }
   for (const id of WALK_ORDER) {
     const d = WALK_STAND_IN[id];
     out.push({
+      ...base,
       kind: "main",
       id,
+      v: 1,
       count: d.count,
       fps: d.fps,
       file: 4,
       group: d.page.id,
       variant: d.page.variant,
-      R: 9,
-      dx: 0,
-      dy: 0,
-      isolate: false,
-      pin: false,
-      from: 0,
     });
   }
   for (const kind of ["main", "sub"] as const) {
     for (const id of GESTURE_ORDER) {
-      const d = GESTURE_STAND_IN[id];
-      out.push({
-        kind,
-        id,
-        count: d.count,
-        fps: d.fps,
-        file: 1,
-        group: d.page.id,
-        variant: d.page.variant,
-        R: kind === "main" ? 9 : SUB_R,
-        dx: 0,
-        dy: 0,
-        isolate: false,
-        pin: false,
-        from: d.page.from,
-        force: d.force,
+      GESTURE_VARIANTS[id].forEach((d, k) => {
+        out.push({
+          ...base,
+          kind,
+          id,
+          v: k + 1,
+          count: d.count,
+          fps: d.fps,
+          file: d.page.file ?? 1,
+          group: d.page.id,
+          variant: d.page.variant,
+          R: kind === "main" ? 9 : SUB_R,
+          from: d.page.from,
+          force: d.force,
+        });
       });
     }
   }
@@ -219,14 +233,36 @@ function rows(): Row[] {
  */
 function wrapKit(
   real: Page,
-  o: { isolate: boolean; pin: boolean; glow: boolean; none?: boolean; force?: ForceKeys },
+  o: {
+    isolate: boolean;
+    pin: boolean;
+    glow: boolean;
+    none?: boolean;
+    force?: ForceKeys;
+    /** Keep only the page's leader subagent of frame `frame`; effects shift with its pin. */
+    follow?: { frame: number };
+  },
 ): object {
+  const shift = { x: 0, y: 0 };
   return new Proxy(real, {
     get(target, prop) {
+      if (prop === "fx" && o.follow) {
+        return (name: string, arg: unknown, x: number, y: number, sc?: number) =>
+          real.fx(name, arg, x + shift.x, y + shift.y, sc);
+      }
       if (prop === "slime") {
         return (call: Page = {}) => {
           if (o.none) return { x: 0, y: 0, top: 0, topx: 0 };
           const isSub = call.R !== undefined;
+          if (o.follow && isSub) {
+            // The page's leader (k = 0) leans by -.12 sin a; the other subagents are dropped.
+            const a = (o.follow.frame / 8) * Math.PI * 2;
+            if (Math.abs((call.lean ?? 0) + 0.12 * Math.sin(a)) > 1e-9) {
+              return { x: 0, y: 0, top: 0, topx: 0 };
+            }
+            shift.x = real.cx - call.ax;
+            shift.y = real.gy - call.ay;
+          }
           if (o.isolate && !isSub) {
             const keep = real.g;
             real.g = new PixelBuffer(CELL.w, CELL.h);
@@ -303,6 +339,57 @@ function roundFour(art: PageArt, id: AnimId): PageArt["GROUPS"][number]["variant
   };
 }
 
+/**
+ * A round-3 variant (the appear takes): its draw functions use the page's global `A`, not the kit
+ * they are given, so the selected look's glow is forced by wrapping `A.slime` for the call.
+ */
+function viaGlobalKit(
+  art: PageArt,
+  variant: PageArt["GROUPS"][number]["variants"][number] | undefined,
+  force?: ForceKeys,
+): PageArt["GROUPS"][number]["variants"][number] | undefined {
+  if (variant === undefined) return undefined;
+  return {
+    ...variant,
+    draw: (kit, i) => {
+      const glow = (kit as Page).__glow === true;
+      const orig = art.A.slime;
+      art.A.slime = (call: Page = {}) =>
+        orig.call(art.A, { ...call, ...force, ...(glow ? { glow: [1, 3] } : {}) });
+      try {
+        variant.draw(kit, i);
+      } finally {
+        art.A.slime = orig;
+      }
+    },
+  };
+}
+
+/**
+ * A round-5 variant (`oops`), drawn by the page's own `frame(t)` through its `A`: the glow of the
+ * selected look is forced by wrapping `A.slime` for the call. The page plays 8 frames at 10 fps.
+ */
+function roundFive(art: PageArt, variant: number): PageArt["GROUPS"][number]["variants"][number] {
+  const page = art.GROUPS.find((g) => g.id === "oops")?.variants[variant] as unknown as
+    | { frame(t: number): { draw: () => void } }
+    | undefined;
+  if (page === undefined) throw new Error("round 5 has no oops variant");
+  return {
+    n: 8,
+    fps: 10,
+    draw: (kit, i) => {
+      const glow = (kit as Page).__glow === true;
+      const orig = art.A.slime;
+      art.A.slime = (call: Page = {}) => orig.call(art.A, glow ? { ...call, glow: [1, 3] } : call);
+      try {
+        page.frame((i + 0.01) / 10).draw();
+      } finally {
+        art.A.slime = orig;
+      }
+    },
+  };
+}
+
 /** The shapes page's `sprite(v, R, f, colour, blink)` and its colours, run in a vm (no page wiring). */
 function loadShapesPage(): {
   COLORS: string[];
@@ -332,14 +419,25 @@ const SHAPE_IDS = SHAPES.map((_, i) => i);
 
 /** Hashes of the page's own frames and of the port's, per shape × atlas kind × animation × colour × frame. */
 export function deriveGoldens(): { colors: string[]; page: Goldens; port: Goldens } {
-  const pages = { 1: loadPage(ART_PAGE), 2: loadPage(ART_PAGE_2), 4: loadPage(ART_PAGE_4) };
+  const pages = {
+    1: loadPage(ART_PAGE),
+    2: loadPage(ART_PAGE_2),
+    3: loadPage(ART_PAGE_3),
+    4: loadPage(ART_PAGE_4),
+    5: loadPage(ART_PAGE_5),
+  };
   for (const art of Object.values(pages)) art.setClear(TRANSLUCENCY / 100);
   clearSpriteCache();
   const sparks = pages[1].GROUPS.find((g) => g.id === "sel")?.variants[1];
   if (sparks === undefined) throw new Error("page has no sel variant 2");
-  const page: Goldens = { frames: {}, grass: "" };
-  const port: Goldens = { frames: {}, grass: "" };
+  const page: Goldens = { frames: {}, rows: {}, rest: {}, grass: "" };
+  const port: Goldens = { frames: {}, rows: {}, rest: {}, grass: "" };
+  const pageRows = new Map<string, string[]>();
+  const portRows = new Map<string, string[]>();
+  // `GOLDEN_ONLY=think.2,end.3` limits a run to those rows (a dev aid; the committed digests need all).
+  const only = process.env.GOLDEN_ONLY?.split(",");
   for (const row of rows()) {
+    if (only !== undefined && !only.includes(rowId(row.id, row.v))) continue;
     const art = pages[row.file];
     const variant =
       row.id === "shadow"
@@ -353,10 +451,18 @@ export function deriveGoldens(): { colors: string[]; page: Goldens; port: Golden
           }
         : row.file === 4
           ? roundFour(art, row.id)
-          : art.GROUPS.find((g) => g.id === row.group)?.variants[row.variant];
+          : row.file === 5
+            ? roundFive(art, row.variant)
+            : row.file === 3 || (row.file === 2 && row.group === "lift")
+              ? viaGlobalKit(
+                  art,
+                  art.GROUPS.find((g) => g.id === row.group)?.variants[row.variant],
+                  row.force,
+                )
+              : art.GROUPS.find((g) => g.id === row.group)?.variants[row.variant];
     if (variant === undefined) throw new Error(`page has no ${row.group} variant ${row.variant}`);
     if (row.from + row.count > variant.n || variant.fps !== row.fps) {
-      throw new Error(`${row.id}: the port's frame count or fps differs from the page`);
+      throw new Error(`${row.id}.${row.v}: the port's frame count or fps differs from the page`);
     }
     for (const sel of [false, true]) {
       // The shadow draw always uses the plain atlas: the selected atlases have no shadow row.
@@ -370,6 +476,8 @@ export function deriveGoldens(): { colors: string[]; page: Goldens; port: Golden
             Object.assign(art.A, {
               g: canvas,
               R: row.R,
+              W: CELL.w,
+              H: PLOT_H,
               sr: 5,
               v: shape,
               tall,
@@ -378,7 +486,13 @@ export function deriveGoldens(): { colors: string[]; page: Goldens; port: Golden
               color,
             });
             variant.draw(
-              wrapKit(art.A, { isolate: row.isolate, pin: row.pin, glow: sel, force: row.force }),
+              wrapKit(art.A, {
+                isolate: row.isolate,
+                pin: row.pin,
+                glow: sel,
+                force: row.force,
+                follow: row.follow ? { frame: row.from + i } : undefined,
+              }),
               row.from + i,
             );
             if (sel) {
@@ -398,17 +512,21 @@ export function deriveGoldens(): { colors: string[]; page: Goldens; port: Golden
                 i,
               );
             }
-            const key = `${shape}|${kind}|${row.id}|${color}|${i}`;
-            page.frames[key] = hash(canvas.data);
-            port.frames[key] = hash(
-              bakeFrame(row.id, i, {
-                shape,
-                color,
-                translucency: TRANSLUCENCY,
-                size: row.kind,
-                sel,
-              }).data,
+            const rowKey = `${shape}|${kind}|${rowId(row.id, row.v)}`;
+            const key = `${rowKey}|${color}|${i}`;
+            const pageHash = hash(canvas.data);
+            const portHash = hash(
+              bakeFrame(
+                row.id,
+                i,
+                { shape, color, translucency: TRANSLUCENCY, size: row.kind, sel },
+                row.v,
+              ).data,
             );
+            page.frames[key] = pageHash;
+            port.frames[key] = portHash;
+            pageRows.set(rowKey, [...(pageRows.get(rowKey) ?? []), pageHash]);
+            portRows.set(rowKey, [...(portRows.get(rowKey) ?? []), portHash]);
           }
         }
       }
@@ -420,47 +538,66 @@ export function deriveGoldens(): { colors: string[]; page: Goldens; port: Golden
   for (const shape of REST_SHAPES) {
     for (const color of shapesPage.COLORS) {
       const key = `rest|${shape}|${color}`;
-      page.frames[key] = hashOpaque(shapesPage.sprite(shape, 9, 0, color, false));
-      port.frames[key] = hashOpaque(sprite(shape, 9, {}, color, TRANSLUCENCY));
+      page.rest[key] = hashOpaque(shapesPage.sprite(shape, 9, 0, color, false));
+      port.rest[key] = hashOpaque(sprite(shape, 9, {}, color, TRANSLUCENCY));
     }
   }
+  for (const [key, list] of pageRows) page.rows[key] = hash(list.join(","));
+  for (const [key, list] of portRows) port.rows[key] = hash(list.join(","));
   // The page's `grass(w, h)` draws with its global seed, 7 at load.
   page.grass = hash(pages[1].grass(96, 64).data);
   port.grass = hash(grass(96, 64, 7).data);
   return { colors: pages[1].COLORS, page, port };
 }
 
+/** The first frame at which the port differs from the art pages' own drawing, for the report. */
+function firstDifference(page: Goldens, port: Goldens): string {
+  for (const key of Object.keys(page.frames)) {
+    if (page.frames[key] !== port.frames[key]) {
+      const [shape, kind, row, color, frame] = key.split("|");
+      return `shape ${shape}, ${kind}, ${row}, colour ${color}, frame ${frame}`;
+    }
+  }
+  return "a resting sprite or the grass";
+}
+
 function main(): void {
   const { page, port } = deriveGoldens();
-  const next = JSON.stringify({ translucency: TRANSLUCENCY, ...port }, null, 1);
+  const next = { translucency: TRANSLUCENCY, rows: port.rows, rest: port.rest, grass: port.grass };
   if (JSON.stringify(page) !== JSON.stringify(port)) {
-    console.error("meadow:golden: the port's frames differ from the art pages' own drawing");
+    console.error(
+      `meadow:golden: the port's frames differ from the art pages' own drawing (first: ${firstDifference(page, port)})`,
+    );
     process.exit(1);
   }
   if (process.argv.includes("--check")) {
-    let committed = "";
+    let committed: Record<string, unknown> | null = null;
     try {
-      committed = readFileSync(GOLDEN_PATH, "utf8");
+      committed = JSON.parse(readFileSync(GOLDEN_PATH, "utf8")) as Record<string, unknown>;
     } catch {
-      // Missing file counts as drift.
+      // Missing or unreadable file counts as drift.
     }
-    // Compare parsed values: biome may reformat the committed file.
-    const same = (() => {
-      try {
-        return JSON.stringify(JSON.parse(committed)) === JSON.stringify(JSON.parse(next));
-      } catch {
-        return false;
-      }
-    })();
+    const rowsNow = next.rows;
+    const rowsThen = (committed?.rows ?? {}) as Record<string, string>;
+    const drift = Object.keys({ ...rowsNow, ...rowsThen }).find((k) => rowsNow[k] !== rowsThen[k]);
+    const same =
+      committed !== null &&
+      drift === undefined &&
+      JSON.stringify(committed.rest) === JSON.stringify(next.rest) &&
+      committed.grass === next.grass;
     if (!same) {
-      console.error("meadow:golden: drift against golden.json (run npm run meadow:golden)");
+      console.error(
+        `meadow:golden: drift against golden.json${drift === undefined ? "" : ` (first row: ${drift})`} (run npm run meadow:golden)`,
+      );
       process.exit(1);
     }
     console.log("meadow:golden: no drift");
     return;
   }
-  writeFileSync(GOLDEN_PATH, `${next}\n`);
-  console.log(`meadow:golden: wrote ${Object.keys(port.frames).length} frame hashes`);
+  writeFileSync(GOLDEN_PATH, `${JSON.stringify(next, null, 1)}\n`);
+  console.log(
+    `meadow:golden: wrote ${Object.keys(port.rows).length} row digests over ${Object.keys(port.frames).length} frames`,
+  );
 }
 
 const isMain =

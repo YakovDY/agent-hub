@@ -1,61 +1,70 @@
 import { PALETTE } from "@agent-hub/contract";
 import { describe, expect, it } from "vitest";
-import { type AnimId, type AtlasKind, bakeAtlas, bakeFrame } from "./bake.ts";
+import {
+  type AtlasKind,
+  type AtlasSpec,
+  bakeAtlas,
+  bakeFrame,
+  isExtraRow,
+  rowId,
+  rowsOf,
+} from "./bake.ts";
 import { DOT, drawDot, restTop } from "./dot.ts";
-import { ANIM_ORDER, STAND_IN } from "./frames.ts";
-import { GESTURE_ORDER, GESTURE_STAND_IN } from "./gesture-frames.ts";
+import { GESTURE_ORDER } from "./gesture-frames.ts";
 import { CELL } from "./kit.ts";
 import { PixelBuffer } from "./pixels.ts";
 import { sprite } from "./sprite.ts";
-import { SUB_ORDER, SUB_STAND_IN } from "./sub-frames.ts";
-import { WALK_ORDER, WALK_STAND_IN } from "./walk-frames.ts";
+import { SUB_ORDER } from "./sub-frames.ts";
+import { variantCount } from "./variants.ts";
 
-const KINDS: Array<[AtlasKind, boolean, readonly AnimId[]]> = [
-  ["main", false, [...ANIM_ORDER, ...GESTURE_ORDER, ...WALK_ORDER, "dot"]],
-  ["main", true, [...ANIM_ORDER, ...GESTURE_ORDER.filter((id) => id !== "shadow"), ...WALK_ORDER]],
-  ["sub", false, [...SUB_ORDER, ...GESTURE_ORDER]],
-  ["sub", true, [...SUB_ORDER, ...GESTURE_ORDER.filter((id) => id !== "shadow")]],
+/** The four atlas kinds: size and look. */
+const KINDS: ReadonlyArray<[AtlasKind, boolean]> = [
+  ["main", false],
+  ["main", true],
+  ["sub", false],
+  ["sub", true],
 ];
-const count = (kind: AtlasKind, id: AnimId): number =>
-  id === "dot"
-    ? 1
-    : id in WALK_STAND_IN
-      ? WALK_STAND_IN[id as keyof typeof WALK_STAND_IN].count
-      : id in GESTURE_STAND_IN
-        ? GESTURE_STAND_IN[id as keyof typeof GESTURE_STAND_IN].count
-        : kind === "sub"
-          ? SUB_STAND_IN[id as keyof typeof SUB_STAND_IN].count
-          : STAND_IN[id as keyof typeof STAND_IN].count;
 const px = (b: PixelBuffer, x: number, y: number): number[] => [
   ...b.data.slice((y * b.width + x) * 4, (y * b.width + x) * 4 + 4),
 ];
 
 describe("atlas art (AD-85)", () => {
-  it("no frame of any atlas touches the cell's outer edge, for every shape", () => {
+  it("no frame of any row of any atlas touches the cell's outer edge, for every shape", () => {
     for (const shape of [0, 1, 2, 3]) {
-      for (const [kind, sel, ids] of KINDS) {
-        for (const id of ids) {
-          for (let i = 0; i < count(kind, id); i++) {
-            const f = bakeFrame(id, i, {
-              shape,
-              color: "#46A758",
-              translucency: 10,
-              size: kind,
-              sel,
-            });
+      for (const [kind, sel] of KINDS) {
+        const spec: AtlasSpec = { shape, color: "#46A758", translucency: 10, size: kind, sel };
+        for (const { id, v, count } of rowsOf(spec)) {
+          for (let i = 0; i < count; i++) {
+            const f = bakeFrame(id, i, spec, v);
+            const at = `${shape} ${kind}${sel} ${rowId(id, v)} ${i}`;
             for (let x = 0; x < CELL.w; x++) {
-              expect(px(f, x, 0)[3], `${shape} ${kind}${sel} ${id} ${i} top`).toBe(0);
-              expect(px(f, x, CELL.h - 1)[3], `${shape} ${kind}${sel} ${id} ${i} bottom`).toBe(0);
+              expect(px(f, x, 0)[3], `${at} top`).toBe(0);
+              expect(px(f, x, CELL.h - 1)[3], `${at} bottom`).toBe(0);
             }
             for (let y = 0; y < CELL.h; y++) {
-              expect(px(f, 0, y)[3], `${shape} ${kind}${sel} ${id} ${i} left`).toBe(0);
-              expect(px(f, CELL.w - 1, y)[3], `${shape} ${kind}${sel} ${id} ${i} right`).toBe(0);
+              expect(px(f, 0, y)[3], `${at} left`).toBe(0);
+              expect(px(f, CELL.w - 1, y)[3], `${at} right`).toBe(0);
             }
           }
         }
       }
     }
-  }, 60_000); // bakes every frame of every atlas kind for four shapes: slow under full-suite load
+  }, 180_000); // bakes every frame of every row for four shapes: slow under full-suite load
+
+  it("the alpha mask of every row does not depend on the colour (one shape, three colours)", () => {
+    const colors = [PALETTE[0], PALETTE[5], PALETTE[11]];
+    const spec = (color: string): AtlasSpec => ({ shape: 2, color, translucency: 10 });
+    for (const { id, v, count } of rowsOf(spec(PALETTE[0]))) {
+      for (let i = 0; i < count; i += 3) {
+        const alpha = (color: string) => {
+          const f = bakeFrame(id, i, spec(color), v);
+          return Array.from({ length: f.data.length / 4 }, (_, j) => f.data[j * 4 + 3]);
+        };
+        const first = alpha(colors[0] as string);
+        for (const color of colors) expect(alpha(color), `${rowId(id, v)} ${i}`).toEqual(first);
+      }
+    }
+  }, 120_000);
 
   it("the alpha mask of a frame does not depend on the colour", () => {
     const alphaOf = (color: string, shape: number) => {
@@ -94,23 +103,89 @@ describe("atlas art (AD-85)", () => {
     expect(alphas.has(230)).toBe(false);
   });
 
-  it("the sub atlas is 12 rows of 8 cells; the selected main atlas has no dot or shadow row", () => {
-    const sub = bakeAtlas({ shape: 0, color: "#0090FF", translucency: 10, size: "sub" });
-    expect([sub.width, sub.height]).toEqual([432, 12 * CELL.h]);
-    expect(Object.keys(sub.anims)).toEqual([...SUB_ORDER, ...GESTURE_ORDER]);
-    const sel = bakeAtlas({ shape: 0, color: "#0090FF", translucency: 10, sel: true });
-    expect(sel.anims.dot).toBeUndefined();
-    expect(sel.anims.shadow).toBeUndefined();
-    expect(sel.anims.slam?.count).toBe(8);
+  it("every row of the variant tables exists as <anim>.<n> in the atlas kinds that show it", () => {
     const main = bakeAtlas({ shape: 0, color: "#0090FF", translucency: 10 });
-    expect(main.anims.dot?.count).toBe(1);
-    expect(main.height).toBe(
-      (ANIM_ORDER.length + GESTURE_ORDER.length + WALK_ORDER.length + 1) * CELL.h,
-    );
-    expect(main.height).toBe(22 * CELL.h);
-    expect(main.height).toBe(1364);
-    expect(sel.anims["walk-hop-r"]?.count).toBe(8);
-    expect(sub.anims["walk-hop-r"]).toBeUndefined();
+    const sub = bakeAtlas({ shape: 0, color: "#0090FF", translucency: 10, size: "sub" });
+    const mainKeys = Object.keys(main.anims);
+    for (const [id, n] of [
+      ["think", 2],
+      ["write", 2],
+      ["search", 2],
+      ["run", 1],
+      ["call", 1],
+      ["idle", 2],
+      ["sleep", 2],
+      ["end", 3],
+      ["appear", 2],
+      ["oops", 1],
+      ["lift-in", 3],
+      ["lift", 3],
+      ["land", 3],
+      ["shake", 1],
+      ["slam", 1],
+    ] as const) {
+      expect(variantCount(id, false), id).toBe(n);
+      for (let v = 1; v <= n; v++) expect(mainKeys, `${id}.${v}`).toContain(rowId(id, v));
+    }
+    // A main slime is never `stuck`, and no page-1 lift stand-in is left: the lift rows are page 2's.
+    expect(mainKeys.some((k) => k.startsWith("stuck."))).toBe(false);
+    expect(main.anims["lift-in.1"]?.count).toBe(9);
+    expect(main.anims["lift.1"]?.count).toBe(9);
+    expect(main.anims["land.1"]?.count).toBe(4);
+    expect(main.anims["appear.1"]?.count).toBe(24);
+    expect(main.anims["appear.2"]?.count).toBe(16);
+    for (const [id, n] of [
+      ["sub-in", 2],
+      ["sub-work", 2],
+      ["sub-silent", 1],
+      ["stuck", 3],
+      ["sub-done", 3],
+      ["sub-err", 2],
+    ] as const) {
+      expect(variantCount(id, true), id).toBe(n);
+      for (let v = 1; v <= n; v++) {
+        expect(Object.keys(sub.anims), `${id}.${v}`).toContain(rowId(id, v));
+      }
+    }
+    expect(SUB_ORDER).toHaveLength(6);
+    expect(sub.anims["appear.1"]).toBeUndefined();
+    expect(sub.anims["walk-hop-r.1"]).toBeUndefined();
+  });
+
+  it("the base and the extra atlas together hold every row once, with one cell and anchor", () => {
+    for (const [size, sel] of KINDS) {
+      const spec: AtlasSpec = { shape: 1, color: "#0090FF", translucency: 10, size, sel };
+      const base = bakeAtlas({ ...spec, part: "base" });
+      const extra = bakeAtlas({ ...spec, part: "extra" });
+      const all = rowsOf(spec).map((r) => rowId(r.id, r.v));
+      expect([...Object.keys(base.anims), ...Object.keys(extra.anims)].sort()).toEqual(
+        [...all].sort(),
+      );
+      expect(base.cell).toEqual(extra.cell);
+      expect(base.body).toEqual(extra.body);
+      for (const r of rowsOf({ ...spec, part: "base" })) expect(isExtraRow(r.id, r.v)).toBe(false);
+      // Rows wrap past 8 frames: every cell lies inside the atlas.
+      for (const a of [base, extra]) {
+        for (const row of Object.values(a.anims)) {
+          for (const [x, y] of row?.cells ?? []) {
+            expect(x + a.cell.w).toBeLessThanOrEqual(a.width);
+            expect(y + a.cell.h).toBeLessThanOrEqual(a.height);
+          }
+        }
+      }
+    }
+  });
+
+  it("the selected main atlas has no dot or shadow row, the plain one has both", () => {
+    const sel = bakeAtlas({ shape: 0, color: "#0090FF", translucency: 10, sel: true });
+    expect(sel.anims["dot.1"]).toBeUndefined();
+    expect(sel.anims["shadow.1"]).toBeUndefined();
+    expect(sel.anims["slam.1"]?.count).toBe(8);
+    expect(sel.anims["walk-hop-r.1"]?.count).toBe(8);
+    const main = bakeAtlas({ shape: 0, color: "#0090FF", translucency: 10 });
+    expect(main.anims["dot.1"]?.count).toBe(1);
+    expect(main.anims["shadow.1"]?.count).toBe(1);
+    expect(GESTURE_ORDER).toHaveLength(6);
   });
 
   it("the body box is the rest sprite plus 1 px, well inside the cell", () => {

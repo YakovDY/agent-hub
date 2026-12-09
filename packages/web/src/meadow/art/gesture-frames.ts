@@ -16,8 +16,8 @@ export interface ForceKeys {
 }
 
 export interface GestureSpec extends Omit<FrameSpec, "page"> {
-  /** Page 1 group id, variant index and the page frame that frame 0 of this row is. */
-  page: { id: string; variant: number; from: number };
+  /** Page group id, variant index and the page frame that frame 0 of this row is (page 1 unless `file` says 2). */
+  page: { id: string; variant: number; from: number; file?: 2 };
   /** Keys forced on every slime call: the pointer gives the held pose its height and path. */
   force?: ForceKeys;
 }
@@ -29,26 +29,137 @@ const orbit = (i: number, n: number, k: number, rx: number, cyy: number, ry: num
 const hand = (A: Kit, s: { topx: number; top: number }, closed: boolean): void =>
   A.fx("hand", closed ? 1 : 0, s.topx, s.top - 4, 2);
 
-/** Page `lift` variant 1 "Висить за маківку" at page frame `p`. */
-function liftIn(A: Kit, p: number): void {
-  const L = [0, 0.35, 0.7, 1, 1, 0.7, 0.35, 0][p] as number;
-  const s = A.slime({
-    dy: L,
-    sh: 1 + 0.1 * L,
-    sw: 1 - 0.06 * L,
-    eye: L > 0 ? "wide" : "open",
-    mouth: L > 0 ? "o" : "smile",
-    sy: -Math.max(0, L - 0.5),
-  });
-  hand(A, s, L > 0);
+const cl = (x: number): number => Math.max(0, Math.min(1, x));
+const ss = (x: number): number => {
+  const t = cl(x);
+  return t * t * (3 - 2 * t);
+};
+
+/** The keys of one lift variant of page 2: height, stretch, lag lean, bounce, wobble, set-down squash. */
+interface LiftKeys {
+  H: number;
+  dx: number;
+  st: number;
+  ln: number;
+  bn: number;
+  wb: number;
+  wf: number;
+  bf: number;
+  sq: number;
+  eye: string;
+  mouth: string;
 }
 
-/** Page `lift` variant 2 "Тягнуть убік". */
-function lifted(A: Kit, p: number): void {
-  const dx = [-0.55, -0.3, 0, 0.3, 0.55, 0.3, 0, -0.3][p] as number;
-  const s = A.slime({ dx, dy: 0.45, lean: -dx * 0.3, sw: 0.94, sh: 1.06, eye: "wide", mouth: "o" });
-  hand(A, s, true);
+/**
+ * Page 2 `lift(i, n, k)` (`slime-animations-2.html`, picks of 2026-12-07): the hand arrives and
+ * grabs, the slime rises, is carried with a lag and a wobble, and is set down. Phases of `u`:
+ * grab below .08, rise to .36, carry .38 to .78, down .74 to .86, land .86 to .98.
+ */
+function lift(A: Kit, i: number, n: number, k: LiftKeys): void {
+  const u = i / n;
+  const xp = (v0: number): number => {
+    const v = (v0 + 1) % 1;
+    return k.dx * (ss((v - 0.38) / 0.17) - ss((v - 0.6) / 0.18));
+  };
+  const Lp = (v0: number): number => {
+    const v = (v0 + 1) % 1;
+    return k.H * (ss((v - 0.14) / 0.22) - ss((v - 0.74) / 0.12));
+  };
+  const L = Lp(u);
+  const x = xp(u);
+  const vr = (Lp(u + 0.02) - Lp(u - 0.02)) / 0.04;
+  const lag = xp(u - 0.05) - x;
+  const wob = k.wb * Math.sin(u * Math.PI * 2 * k.wf) * (u > 0.36 && u < 0.8 ? 1 : 0);
+  const air = cl((L - 0.05) / 0.2);
+  const bob =
+    k.bn * Math.abs(Math.sin(u * Math.PI * 2 * k.bf)) * air * (u > 0.38 && u < 0.78 ? 1 : 0);
+  const down = u > 0.86 && u < 0.98 ? Math.sin((Math.PI * (u - 0.86)) / 0.12) : 0;
+  const sh =
+    1 +
+    k.st * (L / k.H) * 0.6 +
+    k.st * Math.abs(vr) * 0.35 -
+    k.sq * 0.9 * down +
+    (k.wb ? 0.02 * wob * 5 : 0);
+  const sw = 1 / Math.sqrt(sh);
+  const grab = u > 0.08 && u < 0.9;
+  const carried = L > 0.02;
+  const s = A.slime({
+    dx: x,
+    dy: L + bob,
+    lean: lag * k.ln * 3 + wob * 0.08,
+    sh,
+    sw: Math.min(1.45, sw + k.sq * 0.5 * down),
+    eye: carried ? k.eye : u > 0.08 && u < 0.18 ? "wide" : "open",
+    mouth: carried ? k.mouth : "smile",
+    sy: -Math.max(0, L - 0.35),
+  });
+  const off = u < 0.08 ? -14 * (1 - ss(u / 0.08)) : u > 0.92 ? -18 * ss((u - 0.92) / 0.08) : 0;
+  if ((u < 0.9 && u > 0) || u >= 0.9)
+    A.fx("hand", grab && u < 0.9 ? 1 : 0, s.topx, s.top - 4 + off, 2);
+  if (down > 0.6) for (const sd of [-1, 1]) A.fx("puff", 1, s.x + sd * A.R * 1.15, A.gy - 2);
 }
+
+const LIFTS: readonly LiftKeys[] = [
+  // 1 "Важке желе"
+  {
+    H: 0.85,
+    dx: 1.1,
+    st: 0.3,
+    ln: 0.5,
+    bn: 0,
+    wb: 0.9,
+    wf: 3,
+    bf: 1,
+    sq: 0.4,
+    eye: "wide",
+    mouth: "o",
+  },
+  // 2 "Легкий і пружний"
+  {
+    H: 0.95,
+    dx: 1.15,
+    st: 0.1,
+    ln: 0.3,
+    bn: 0.25,
+    wb: 0.4,
+    wf: 5,
+    bf: 4,
+    sq: 0.2,
+    eye: "happy",
+    mouth: "open",
+  },
+  // 3 "Обережно"
+  {
+    H: 0.65,
+    dx: 0.8,
+    st: 0.06,
+    ln: 0.15,
+    bn: 0,
+    wb: 0.15,
+    wf: 2,
+    bf: 1,
+    sq: 0.1,
+    eye: "open",
+    mouth: "flat",
+  },
+];
+
+const HELD: ForceKeys = { dx: 0, dy: 0, noShadow: true };
+/** Frames of the 24-frame page loop each held row takes: grab and rise, carry (loops), set down. */
+const WINDOWS = {
+  "lift-in": { from: 0, count: 9 },
+  lift: { from: 10, count: 9 },
+  land: { from: 20, count: 4 },
+} as const;
+
+const liftRows = (id: keyof typeof WINDOWS): GestureSpec[] =>
+  LIFTS.map((k, variant) => ({
+    count: WINDOWS[id].count,
+    fps: 8,
+    page: { id: "lift", variant, from: WINDOWS[id].from, file: 2 },
+    force: HELD,
+    draw: (A, i) => lift(A, WINDOWS[id].from + i, 24, k),
+  }));
 
 /** Page `shake` variant 1 "Запаморочення". */
 function shaken(A: Kit, p: number): void {
@@ -79,48 +190,40 @@ function slammed(A: Kit, p: number): void {
   if (p === 2) A.fx("spark", 2, A.cx, A.gy - 3);
 }
 
-/** Round-1 stand-ins of FB-14's picks: "Lifted 1 + 2 combined", "Shaken 1", "Slammed 1". */
-export const GESTURE_STAND_IN: Record<GestureAnim, GestureSpec> = {
-  "lift-in": {
-    count: 3,
-    fps: 6,
-    page: { id: "lift", variant: 0, from: 1 },
-    force: { dx: 0, dy: 0, noShadow: true },
-    draw: (A, i) => liftIn(A, i + 1),
-  },
-  lift: {
-    count: 8,
-    fps: 6,
-    page: { id: "lift", variant: 1, from: 0 },
-    force: { dx: 0, dy: 0, noShadow: true },
-    draw: (A, i) => lifted(A, i),
-  },
-  shake: {
-    count: 6,
-    fps: 10,
-    page: { id: "shake", variant: 0, from: 0 },
-    force: { dy: 0, noShadow: true },
-    draw: (A, i) => shaken(A, i),
-  },
-  slam: {
-    count: 8,
-    fps: 8,
-    page: { id: "slam", variant: 0, from: 0 },
-    draw: (A, i) => slammed(A, i),
-  },
-  land: {
-    count: 3,
-    fps: 8,
-    page: { id: "slam", variant: 0, from: 5 },
-    draw: (A, i) => slammed(A, i + 5),
-  },
+/**
+ * The gesture rows: three lift variants of page 2 (the held `lift-in`, the looping `lift` and the
+ * set-down `land`, one set per gesture), and `shake` 1 and `slam` 1 of page 1 (FB-14 picks).
+ */
+export const GESTURE_VARIANTS: Record<GestureAnim, GestureSpec[]> = {
+  "lift-in": liftRows("lift-in"),
+  lift: liftRows("lift"),
+  shake: [
+    {
+      count: 6,
+      fps: 10,
+      page: { id: "shake", variant: 0, from: 0 },
+      force: { dy: 0, noShadow: true },
+      draw: (A, i) => shaken(A, i),
+    },
+  ],
+  slam: [
+    {
+      count: 8,
+      fps: 8,
+      page: { id: "slam", variant: 0, from: 0 },
+      draw: (A, i) => slammed(A, i),
+    },
+  ],
+  land: liftRows("land"),
   // The page's `shadow(g, x, y, r)` at the cell point, radius R: drawn by the bake, no variant.
-  shadow: {
-    count: 1,
-    fps: 1,
-    page: { id: "shadow", variant: 0, from: 0 },
-    draw: () => {},
-  },
+  shadow: [
+    {
+      count: 1,
+      fps: 1,
+      page: { id: "shadow", variant: 0, from: 0 },
+      draw: () => {},
+    },
+  ],
 };
 
 export const GESTURE_ORDER: readonly GestureAnim[] = [

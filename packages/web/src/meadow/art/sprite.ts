@@ -9,6 +9,8 @@ export interface Pose {
   eye?: string;
   mouth?: string;
   dis?: number;
+  /** No shine on the body (the round-3 puddle blob). */
+  noShine?: boolean;
 }
 
 const q = (x: number | undefined, n: number): number => Math.round((x || 0) * n) / n;
@@ -88,7 +90,7 @@ export function sprite(
   const eye = o.eye || "open";
   const mouth = o.mouth || "smile";
   const dis = q(o.dis, 8);
-  const key = [v, R, sw, sh, ln, eye, mouth, dis, color, clear].join();
+  const key = [v, R, sw, sh, ln, eye, mouth, dis, color, clear, o.noShine ? 1 : 0].join();
   const hit = cache.get(key);
   if (hit) return hit;
   const S = SHAPES[v] as (typeof SHAPES)[number];
@@ -144,7 +146,10 @@ export function sprite(
   const gx = ([-0.5, -0.36, -0.62, -0.5] as const)[v] as number;
   const gy = ([0.7, 0.5, 0.66, 0.62] as const)[v] as number;
   const gl = lean(gy) * hw;
-  if (R > 6) {
+  // The puddle's low blob (`sh` under .5 on the round-3 page) has no shine: a pose key, so round 1 keeps its own.
+  if (o.noShine) {
+    // no shine
+  } else if (R > 6) {
     dot(cx + gx * hw + gl, at(gy), P.shine, u * 2, u);
     dot(cx + gx * hw + gl - u, at(gy) + u, P.shine, u, u * 2);
   } else dot(cx + gx * hw + gl, at(gy), P.shine);
@@ -160,67 +165,69 @@ export function sprite(
       }
     }
   }
-  // Face.
-  const D = EYE;
-  const fy = Math.round(at(S.face + 0.06));
-  const ex = Math.max(2, Math.round(hw * 0.34));
-  const mid = Math.round(cx + lean(S.face) * hw);
-  const look = (
-    { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] } as Record<string, number[]>
-  )[eye] || [0, 0];
-  const lk = big ? 2 : 1;
-  const lx = (look[0] as number) * lk;
-  const ly = (look[1] as number) * lk;
-  for (const s of [-1, 1]) {
-    const x0 = s < 0 ? mid - ex - u + 1 : mid + ex;
-    const x = x0 + lx;
-    const y = fy + ly;
-    if (eye === "blink") dot(x - (u > 1 ? 1 : 0), fy + u, P.line, u + (u > 1 ? 2 : 0), u);
-    else if (eye === "wide") {
-      if (big) {
-        dot(x - 1, y - 2, D, u + 2, u * 2 + 4);
-        dot(x, y - 1, "#fff", 1, 1);
+  // Face (skipped for eye "none", used by the puddle).
+  if (eye !== "none") {
+    const D = EYE;
+    const fy = Math.round(at(S.face + 0.06));
+    const ex = Math.max(2, Math.round(hw * 0.34));
+    const mid = Math.round(cx + lean(S.face) * hw);
+    const look = (
+      { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] } as Record<string, number[]>
+    )[eye] || [0, 0];
+    const lk = big ? 2 : 1;
+    const lx = (look[0] as number) * lk;
+    const ly = (look[1] as number) * lk;
+    for (const s of [-1, 1]) {
+      const x0 = s < 0 ? mid - ex - u + 1 : mid + ex;
+      const x = x0 + lx;
+      const y = fy + ly;
+      if (eye === "blink") dot(x - (u > 1 ? 1 : 0), fy + u, P.line, u + (u > 1 ? 2 : 0), u);
+      else if (eye === "wide") {
+        if (big) {
+          dot(x - 1, y - 2, D, u + 2, u * 2 + 4);
+          dot(x, y - 1, "#fff", 1, 1);
+        } else {
+          dot(x, y - 1, D, 2, 4);
+          dot(x, y - 1, "#fff", 1, 1);
+        }
+      } else if (eye === "x") {
+        if (big) pat(g, X5, x - 1, y - 1, D);
+        else pat(g, X3, x - 1, y, D);
+      } else if (eye.startsWith("ring")) {
+        const k = +eye.slice(4);
+        if (big) pat(g, ring5(k), x - 1, y - 1, D);
+        else pat(g, ring3(k), x - 1, y, D);
+      } else if (eye === "happy") {
+        if (big) pat(g, ["01110", "10001"], x - 1, y, D);
+        else pat(g, ["010", "101"], x - 1, y, D);
       } else {
-        dot(x, y - 1, D, 2, 4);
-        dot(x, y - 1, "#fff", 1, 1);
+        dot(x, y, D, u, u * 2 + (big ? 1 : 0));
+        if (big) dot(x, y, "#fff", 1, 1);
       }
-    } else if (eye === "x") {
-      if (big) pat(g, X5, x - 1, y - 1, D);
-      else pat(g, X3, x - 1, y, D);
-    } else if (eye.startsWith("ring")) {
-      const k = +eye.slice(4);
-      if (big) pat(g, ring5(k), x - 1, y - 1, D);
-      else pat(g, ring3(k), x - 1, y, D);
-    } else if (eye === "happy") {
-      if (big) pat(g, ["01110", "10001"], x - 1, y, D);
-      else pat(g, ["010", "101"], x - 1, y, D);
-    } else {
-      dot(x, y, D, u, u * 2 + (big ? 1 : 0));
-      if (big) dot(x, y, "#fff", 1, 1);
+      if (big) dot(x0 + s * u * 2, fy + u * 2 + 1, mix(color, "#ff6f8f", 0.5), u, u);
     }
-    if (big) dot(x0 + s * u * 2, fy + u * 2 + 1, mix(color, "#ff6f8f", 0.5), u, u);
-  }
-  const my = fy + u * 2;
-  if (big) {
-    if (mouth === "smile") {
-      dot(mid - u + 1, my, D, u * 2 - 1, 1);
-      dot(mid - u, my - 1, D);
-      dot(mid + u, my - 1, D);
-    } else if (mouth === "o") dot(mid - 1, my - 1, D, 2, 3);
-    else if (mouth === "flat") dot(mid - u - 1, my, D, u * 2 + 2, 1);
+    const my = fy + u * 2;
+    if (big) {
+      if (mouth === "smile") {
+        dot(mid - u + 1, my, D, u * 2 - 1, 1);
+        dot(mid - u, my - 1, D);
+        dot(mid + u, my - 1, D);
+      } else if (mouth === "o") dot(mid - 1, my - 1, D, 2, 3);
+      else if (mouth === "flat") dot(mid - u - 1, my, D, u * 2 + 2, 1);
+      else if (mouth === "frown") {
+        dot(mid - u + 1, my - 1, D, u * 2 - 1, 1);
+        dot(mid - u, my, D);
+        dot(mid + u, my, D);
+      } else if (mouth === "open") {
+        dot(mid - 2, my - 1, D, 4, 3);
+        dot(mid - 1, my + 1, "#ff7a96", 2, 1);
+      }
+    } else if (mouth === "o" || mouth === "open") dot(mid, my, D, 1, 2);
+    else if (mouth === "flat") dot(mid - 1, my, D, 2, 1);
     else if (mouth === "frown") {
-      dot(mid - u + 1, my - 1, D, u * 2 - 1, 1);
-      dot(mid - u, my, D);
-      dot(mid + u, my, D);
-    } else if (mouth === "open") {
-      dot(mid - 2, my - 1, D, 4, 3);
-      dot(mid - 1, my + 1, "#ff7a96", 2, 1);
+      dot(mid - 1, my + 1, D, 1, 1);
+      dot(mid, my, D, 1, 1);
     }
-  } else if (mouth === "o" || mouth === "open") dot(mid, my, D, 1, 2);
-  else if (mouth === "flat") dot(mid - 1, my, D, 2, 1);
-  else if (mouth === "frown") {
-    dot(mid - 1, my + 1, D, 1, 1);
-    dot(mid, my, D, 1, 1);
   }
   if (dis > 0) {
     if (dis >= 1) g.clearRect(0, 0, W, H);

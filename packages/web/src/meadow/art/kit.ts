@@ -10,7 +10,7 @@ import { type Pose, sprite } from "./sprite.ts";
  * point at (`cx`, `gy`). The page's plot is 44×44; the cell is 54×62 (E05 story 4: the drop is 6 px taller than the dome) so the effects that reach
  * past it (the pencil's last frames, the "!" bubble, rising Z) are not clipped (S1b deviation).
  */
-export const CELL = { w: 54, h: 62, cx: 24, gy: 53 } as const;
+export const CELL = { w: 56, h: 66, cx: 26, gy: 53 } as const;
 export const MAIN_R = 9;
 
 export interface SlimeOptions extends Pose {
@@ -23,6 +23,8 @@ export interface SlimeOptions extends Pose {
   tint?: readonly [string, number];
   noShadow?: boolean;
   glow?: readonly [number, number];
+  /** Horizontal shift of each of four horizontal bands of the body (the page's glitch). */
+  glitch?: readonly number[];
 }
 
 export interface KitOptions {
@@ -38,6 +40,9 @@ export interface KitOptions {
 }
 
 export interface Kit {
+  /** The frame buffer and the project colour: the round-3 appear draws the puddle and drops itself. */
+  readonly g: PixelBuffer;
+  readonly color: string;
   readonly sr: number;
   readonly cx: number;
   readonly gy: number;
@@ -46,6 +51,8 @@ export interface Kit {
   slime(o?: SlimeOptions): { x: number; y: number; top: number; topx: number };
   rect(x: number, y: number, w: number, h: number, col: string): void;
   top(sh?: number, dy?: number): number;
+  /** Draws `draw` clipped to the rectangle (the page's `save`, `rect`, `clip`, `restore`). */
+  clip(x: number, y: number, w: number, h: number, draw: () => void): void;
   fx(name: string, arg: string | number, x: number, y: number, s?: number): void;
   seg(x0: number, y0: number, x1: number, y1: number, col: string): void;
   ring(
@@ -83,6 +90,8 @@ export function createKit(
 ): Kit {
   const tall = (SHAPES[shape] as (typeof SHAPES)[number]).tall;
   const A: Kit = {
+    g,
+    color,
     sr: opts.sr ?? 5,
     cx: opts.cx ?? CELL.cx,
     gy: opts.gy ?? CELL.gy,
@@ -111,7 +120,15 @@ export function createKit(
       const sy = y - s.height + 2;
       const glow = opts.glow ?? o.glow;
       if (glow) g.drawImage(glowOf(s, glow[0], glow[1]), sx - glow[1], sy - glow[1]);
-      g.drawImage(s, sx, sy);
+      if (o.glitch) {
+        const q4 = Math.ceil(s.height / 4);
+        for (let b = 0; b < 4; b++) {
+          const y0 = b * q4;
+          const hh = Math.min(q4, s.height - y0);
+          if (hh > 0)
+            g.drawImage(s, 0, y0, s.width, hh, sx + (o.glitch[b] || 0), sy + y0, s.width, hh);
+        }
+      } else g.drawImage(s, sx, sy);
       const sh = o.sh ?? 1;
       return {
         x,
@@ -123,6 +140,17 @@ export function createKit(
     rect(x, y, w, h, col) {
       g.fillStyle = col;
       g.fillRect(Math.round(x), Math.round(y), w, h);
+    },
+    clip(x, y, w, h, draw) {
+      g.save();
+      g.beginPath();
+      g.rect(x, y, w, h);
+      g.clip();
+      try {
+        draw();
+      } finally {
+        g.restore();
+      }
     },
     top(sh = 1, dy = 0) {
       return A.gy - dy * A.R - A.tall * A.R * sh;

@@ -19,12 +19,14 @@ const MEASURE_MS = 4000;
  * slams that really happened, read from the engine.
  */
 async function hand(engine: MeadowEngine, ms: number): Promise<{ lifts: number; slams: number }> {
-  const id = "s:session-1";
   let lifts = 0;
   let slams = 0;
+  let gesture = 0;
   const started = performance.now();
   while (performance.now() - started < ms) {
     const cycle = performance.now();
+    // Each gesture takes another session, so the three lift variants (a seeded draw per slime) show up.
+    const id = `s:session-${1 + (gesture++ % 6)}`;
     const ground = engine.groundPoint(id);
     if (ground !== null) {
       const x0 = ground.x;
@@ -73,6 +75,13 @@ function finish(partial: Partial<BenchResult>): void {
     jsP95: 0,
     bakeMax: 0,
     bakeCount: 0,
+    bakeTop: [],
+    baseCount: 0,
+    extraCount: 0,
+    atlasMB: 0,
+    appears: 0,
+    flinches: 0,
+    idleTurns: 0,
     violations: w.__violations,
     lifts: 0,
     slams: 0,
@@ -93,6 +102,8 @@ async function main(): Promise<void> {
     createRenderer: async () =>
       (await import("../../src/meadow/render/pixi/index.ts")).createPixiRenderer(),
     perf: () => performance.now(),
+    // Idle turns every 2 to 4 s instead of 2 to 4 min, so the benchmark exercises them (story 5).
+    idleTurnMs: [2000, 4000],
     onFrame: (jsMs, gapMs) => {
       if (++seen <= WARMUP_FRAMES || gapMs === 0) return;
       gaps.push(gapMs);
@@ -102,8 +113,19 @@ async function main(): Promise<void> {
   // One session is selected, so its glow atlas bakes too (AD-90).
   engine.select({ sessionId: "session-0", agentId: null });
   await engine.start(canvas, { w: host.clientWidth, h: host.clientHeight, dpr: 1 });
-  // Let every atlas bake (12 main, 12 subagent, 1 selected), then measure.
-  while (engine.bakeMs.length < 25) await new Promise((r) => setTimeout(r, 50));
+  // Let every atlas bake (12 main, 12 subagent, 1 selected, each with its extra part), then measure.
+  while (engine.bakeParts.base + engine.bakeParts.extra < 50) {
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  // What the scene played during the measurement: arrivals, flinches and idle turns.
+  const appeared = new Set<string>();
+  const flinched = new Set<string>();
+  const sampler = setInterval(() => {
+    for (const slime of engine.scene.slimes.values()) {
+      if (slime.anim === "appear") appeared.add(slime.id);
+      if (slime.anim === "oops") flinched.add(`${slime.id}@${slime.since}`);
+    }
+  }, 50);
   gaps.length = 0;
   js.length = 0;
   seen = 0;
@@ -111,7 +133,10 @@ async function main(): Promise<void> {
   const reshape = setTimeout(() => roster.reshape(0, "eared"), MEASURE_MS / 3);
   const hands = await hand(engine, MEASURE_MS);
   clearTimeout(reshape);
+  clearInterval(sampler);
   roster.stop();
+  let idleTurns = 0;
+  for (const slime of engine.scene.slimes.values()) idleTurns += slime.idleTurns;
   let shot: string | undefined;
   if (params.get("shot") === "1") {
     // Dots blink in sync; the capture shows them steady, as under reduced motion.
@@ -132,6 +157,13 @@ async function main(): Promise<void> {
     jsP95: percentile(js, 0.95),
     bakeMax: Math.max(0, ...engine.bakeMs),
     bakeCount: engine.bakeMs.length,
+    bakeTop: [...engine.bakeMs].sort((a, b) => b - a).slice(0, 5),
+    baseCount: engine.bakeParts.base,
+    extraCount: engine.bakeParts.extra,
+    atlasMB: engine.atlasMB,
+    appears: appeared.size,
+    flinches: flinched.size,
+    idleTurns,
   });
   // Keep the last frame on screen briefly so run.ts can capture a screenshot.
   await new Promise((r) => setTimeout(r, 1500));
