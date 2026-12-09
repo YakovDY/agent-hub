@@ -13,7 +13,7 @@ import {
 import { Bubbles, type PlacedBubble } from "./Bubbles.tsx";
 import { createCommands } from "./commands.ts";
 import { MeadowEngine } from "./engine.ts";
-import { PromptQueue } from "./model/prompt.ts";
+import { type PromptCommands, PromptQueue } from "./model/prompt.ts";
 import { createSettingsStore } from "./model/settings.ts";
 import type { MeadowRenderer } from "./render/renderer.ts";
 
@@ -27,6 +27,30 @@ const LIFT_CLASS = "meadow-canvas-lifting";
  * (AD-82, AD-90). Only a shake or a slam of a lifted slime can send, and only through the three
  * existing client commands behind a 3 s "Cancel" bubble (AD-91, AD-92).
  */
+/**
+ * One prompt queue per page, so its 60 s cooldowns and in-flight sends survive a remount of the
+ * meadow (a layout switch or a narrow window); a fresh queue per mount would allow a second status
+ * prompt within the cooldown. The latest mount's commands are used.
+ */
+const queueCommands: { current: PromptCommands | null } = { current: null };
+let pageQueue: PromptQueue | null = null;
+function commandsNow(): PromptCommands {
+  if (queueCommands.current === null) throw new Error("meadow commands not set");
+  return queueCommands.current;
+}
+function sharedQueue(commands: PromptCommands): PromptQueue {
+  queueCommands.current = commands;
+  pageQueue ??= new PromptQueue({
+    commands: {
+      message: (sessionId, text) => commandsNow().message(sessionId, text),
+      continue: (sessionId, text) => commandsNow().continue(sessionId, text),
+      ask: (sessionId, agentId) => commandsNow().ask(sessionId, agentId),
+    },
+    clock: () => performance.now(),
+  });
+  return pageQueue;
+}
+
 export default function Meadow() {
   const host = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -47,10 +71,7 @@ export default function Meadow() {
       h: Math.max(1, Math.floor(hostEl.clientHeight)),
       dpr: window.devicePixelRatio || 1,
     });
-    const queue = new PromptQueue({
-      commands: createCommands((call) => session.authed(call)),
-      clock: () => performance.now(),
-    });
+    const queue = sharedQueue(createCommands((call) => session.authed(call)));
     cancelRef.current = (key) => queue.cancel(key);
     // The bubbles follow the queue; a slime stands still while its bubble is open.
     const places = new Map<string, { x: number; y: number }>();
