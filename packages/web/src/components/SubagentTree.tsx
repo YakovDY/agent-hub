@@ -1,9 +1,12 @@
-import type { AskReason, SubagentShape, SubagentSummary } from "@agent-hub/contract";
+import type { SubagentShape, SubagentSummary } from "@agent-hub/contract";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
+import { askFailureText, askReasonText } from "../command-text.ts";
 import { formatElapsed, formatElapsedMinutes, formatTime } from "../i18n/format.ts";
 import { openLabel, type PlainKey, t } from "../i18n/uk.ts";
 import { linkTo, subagentPath } from "../router.ts";
+
+export { askFailureText, askReasonText };
 
 const SHAPE_MARK: Record<SubagentShape, { mark: PlainKey; label: PlainKey }> = {
   foreground: { mark: "subagents.shape.foreground.mark", label: "subagents.shape.foreground" },
@@ -31,37 +34,6 @@ export function subagentCountText(count: number, flagged = 0, quiet = 0): string
   if (flagged > 0) text += t("subagents.countFlagged", { n: flagged });
   if (quiet > 0) text += t("subagents.countQuiet", { n: quiet });
   return text;
-}
-
-/** Why an ask cannot go, as the row says it (the core's `AskReason`). */
-const ASK_REASON_TEXT = {
-  parent_in_subagent_call: "subagents.askReason.parent_in_subagent_call",
-  parent_busy: "subagents.askReason.parent_busy",
-  already_asked: "subagents.askReason.already_asked",
-  session_not_live: "subagents.askReason.session_not_live",
-  no_message_channel: "subagents.askReason.no_message_channel",
-  daily_cap: "subagents.askReason.daily_cap",
-  auto_ask_off: "subagents.askReason.auto_ask_off",
-  not_silent: "subagents.askReason.not_silent",
-  after_restart: "subagents.askReason.after_restart",
-} as const satisfies Record<AskReason, PlainKey>;
-
-export function askReasonText(reason: string | null): string {
-  if (reason === null) return t("subagents.askReason.unknown");
-  return Object.hasOwn(ASK_REASON_TEXT, reason) ? t(ASK_REASON_TEXT[reason as AskReason]) : reason;
-}
-
-/** What a failed ask means to the user; the core's code is always shown. */
-export function askFailureText(error: unknown): string {
-  if (error instanceof ApiError) {
-    const reason = error.details?.reason;
-    if (error.code === "ask_not_possible" && typeof reason === "string") {
-      return t("errors.ask.notPossible", { reason: askReasonText(reason), code: reason });
-    }
-    return t("errors.ask.refused", { code: error.code });
-  }
-  if (error instanceof NetworkError) return t("errors.ask.network");
-  return t("errors.ask.generic");
 }
 
 const ASKABLE: ReadonlySet<string> = new Set(["silent", "status_asked", "flagged_stuck"]);
