@@ -6,6 +6,19 @@
   overflow-wrap: anywhere;
 }
 
+/* FB-28: the layout switch is always at hand, top right. */
+.phone-head {
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px 16px 0;
+}
+
+.phone .layout-switch {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+}
+
 .phone-main {
   padding: 12px 16px calc(56px + 16px + env(safe-area-inset-bottom));
   max-width: 100%;

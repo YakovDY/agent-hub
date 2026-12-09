@@ -2,6 +2,14 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-09 — FB-28: phone/desktop layout switch
+
+- **Built (web client only, no core or API change):** `packages/web/src/phone/layout.ts` holds the pure helpers (preference read/write, route mapping, redirect decision); `LayoutSwitch.tsx` is the toggle. The phone layout has a header with "Десктоп"; the desktop layout shows "Мобільна" top right when the window is at most 720 px wide (the existing one-column breakpoint), the device looks like a phone (`isPhoneDevice`) or it is paired with `formFactor: "phone"`. Both buttons have an `aria-label`, 44 px hit targets under `.phone` and on a narrow screen.
+- **Preference:** `localStorage` key `agent-hub.layout` (`phone` | `desktop`), every access in try/catch, phone layout when unreadable. Per-device convenience only; never sent to the hub.
+- **Redirects (in `Root.tsx`, on every path change):** `/m/…` goes to the desktop route when the preference is `desktop`; a desktop route goes to `/m/…` only when the preference is `phone` AND the device is a phone, so a real desktop device is never sent to `/m/`. `/pair` and `/m/pair` are never redirected. The PWA start URL stays `/m/`.
+- **Context mapping:** `/m/s/:id` ↔ `/sessions/:id` (a subagent trace maps to its session), `/m/a/:id` ↔ `/attention/:id`, `/m/settings` ↔ `/settings`; anything else goes to the other layout's home (`/` or `/m/`).
+- **Existing "Відкрити в десктопній версії" links stay and now also set the preference to `desktop`**, otherwise on a phone the redirect would bounce them straight back to `/m/`.
+
 ## 2026-12-09 — User answers: UI compaction accepted, FB-24 listing process allowed, FB-28 added
 
 - **UI compaction accepted (user):** FB-20, FB-22, FB-23 and FB-25 as built ("тепер виглядає значно краще").
