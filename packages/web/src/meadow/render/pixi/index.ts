@@ -1,0 +1,166 @@
+// The unsafe-eval entry must come first: it replaces PixiJS's `new Function` shader and uniform
+// code generators so the renderer runs under the hub's CSP (AD-83, AD-84).
+import "pixi.js/unsafe-eval";
+import { Application, Container, Rectangle, Sprite, Texture } from "pixi.js";
+import type { BakedAtlas } from "../../art/bake.ts";
+import { type HitBox, hitTest } from "../../model/hit.ts";
+import type { AtlasKey, CanvasSize, FieldDraw, MeadowRenderer, SlimeDraw } from "../renderer.ts";
+
+interface AtlasEntry {
+  atlas: BakedAtlas;
+  texture: Texture;
+  frames: Map<string, Texture>;
+}
+
+function canvasOf(width: number, height: number, rgba: Uint8ClampedArray): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (ctx === null) throw new Error("2d context unavailable");
+  // Copy into a fresh buffer: ImageData wants an ArrayBuffer-backed array.
+  ctx.putImageData(new ImageData(new Uint8ClampedArray(rgba), width, height), 0, 0);
+  return canvas;
+}
+
+/** The PixiJS 8 implementation of the renderer seam (AD-83): plain sprites, no filters. */
+export class PixiMeadowRenderer implements MeadowRenderer {
+  #app: Application | null = null;
+  #world = new Container();
+  #grass: Sprite | null = null;
+  #grassVersion = -1;
+  #grassTexture: Texture | null = null;
+  readonly #atlases = new Map<AtlasKey, AtlasEntry>();
+  readonly #sprites = new Map<string, Sprite>();
+  #boxes: HitBox[] = [];
+  #scale = 1;
+
+  async mount(canvas: HTMLCanvasElement, size: CanvasSize): Promise<void> {
+    const app = new Application();
+    await app.init({
+      canvas,
+      width: size.w,
+      height: size.h,
+      resolution: size.dpr,
+      autoDensity: true,
+      preference: "webgl",
+      antialias: false,
+      roundPixels: true,
+      autoStart: false,
+    });
+    app.ticker.stop();
+    this.#world.sortableChildren = true;
+    app.stage.addChild(this.#world);
+    this.#app = app;
+  }
+
+  setAtlas(key: AtlasKey, atlas: BakedAtlas): void {
+    this.dropAtlas(key);
+    const texture = Texture.from(canvasOf(atlas.width, atlas.height, atlas.rgba));
+    texture.source.scaleMode = "nearest";
+    this.#atlases.set(key, { atlas, texture, frames: new Map() });
+  }
+
+  dropAtlas(key: AtlasKey): void {
+    const entry = this.#atlases.get(key);
+    if (entry === undefined) return;
+    for (const sprite of this.#sprites.values()) {
+      if (sprite.label === key) sprite.visible = false;
+    }
+    for (const frame of entry.frames.values()) frame.destroy(false);
+    entry.texture.destroy(true);
+    this.#atlases.delete(key);
+  }
+
+  #frameTexture(entry: AtlasEntry, draw: SlimeDraw): Texture | null {
+    const cacheKey = `${draw.anim}|${draw.frame}`;
+    const cached = entry.frames.get(cacheKey);
+    if (cached) return cached;
+    const anim = entry.atlas.anims[draw.anim];
+    const cell = anim?.cells[draw.frame];
+    if (!cell) return null;
+    const { w, h } = entry.atlas.cell;
+    const texture = new Texture({
+      source: entry.texture.source,
+      frame: new Rectangle(cell[0], cell[1], w, h),
+    });
+    entry.frames.set(cacheKey, texture);
+    return texture;
+  }
+
+  draw(frame: readonly SlimeDraw[], field: FieldDraw): void {
+    const app = this.#app;
+    if (app === null) return;
+    this.#scale = field.scale;
+    if (this.#grassVersion !== field.grass.version) {
+      this.#grassTexture?.destroy(true);
+      this.#grassTexture = Texture.from(
+        canvasOf(field.grass.width, field.grass.height, field.grass.rgba),
+      );
+      this.#grassTexture.source.scaleMode = "nearest";
+      if (this.#grass === null) {
+        this.#grass = new Sprite(this.#grassTexture);
+        app.stage.addChildAt(this.#grass, 0);
+      } else this.#grass.texture = this.#grassTexture;
+      this.#grassVersion = field.grass.version;
+    }
+    this.#grass?.scale.set(field.scale);
+    this.#world.scale.set(field.scale);
+
+    const seen = new Set<string>();
+    const boxes: HitBox[] = [];
+    for (const draw of frame) {
+      const entry = this.#atlases.get(draw.atlas);
+      if (entry === undefined) continue;
+      const texture = this.#frameTexture(entry, draw);
+      if (texture === null) continue;
+      let sprite = this.#sprites.get(draw.id);
+      if (sprite === undefined) {
+        sprite = new Sprite(texture);
+        this.#sprites.set(draw.id, sprite);
+        this.#world.addChild(sprite);
+      }
+      sprite.label = draw.atlas;
+      sprite.texture = texture;
+      sprite.visible = true;
+      const { ax, ay, w, h } = entry.atlas.cell;
+      const x = Math.round(draw.x) - ax;
+      const y = Math.round(draw.y) - ay - draw.lift;
+      sprite.position.set(x, y);
+      sprite.zIndex = draw.z;
+      sprite.alpha = draw.alpha;
+      seen.add(draw.id);
+      boxes.push({ id: draw.id, x, y, w, h, z: draw.z });
+    }
+    // Mark and sweep: sprites of slimes that were not drawn this frame leave.
+    for (const [id, sprite] of this.#sprites) {
+      if (seen.has(id)) continue;
+      this.#world.removeChild(sprite);
+      sprite.destroy();
+      this.#sprites.delete(id);
+    }
+    this.#boxes = boxes;
+    app.renderer.render({ container: app.stage });
+  }
+
+  hit(x: number, y: number): string | null {
+    return hitTest(this.#boxes, x / this.#scale, y / this.#scale);
+  }
+
+  resize(size: CanvasSize): void {
+    this.#app?.renderer.resize(size.w, size.h, size.dpr);
+  }
+
+  destroy(): void {
+    for (const key of [...this.#atlases.keys()]) this.dropAtlas(key);
+    this.#sprites.clear();
+    this.#grassTexture?.destroy(true);
+    this.#app?.destroy(false, { children: true });
+    this.#app = null;
+  }
+}
+
+/** Factory the lazy import resolves to. */
+export function createPixiRenderer(): MeadowRenderer {
+  return new PixiMeadowRenderer();
+}

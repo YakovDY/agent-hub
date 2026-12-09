@@ -27,6 +27,10 @@ export const messages = {
   "app.title": "agent-hub",
   "app.titleMobile": "agent-hub мобільний",
 
+  "meadow.label": "Галявина зі слаймами агентів",
+  "meadow.unavailable": "Галявина недоступна: не вдалося запустити відображення",
+  "meadow.loading": "Галявина завантажується",
+
   "alerts.heading": "Сповіщення",
   "alerts.toggle":
     "Сповіщати цей пристрій, коли агенту потрібна увага, навіть із закритим застосунком",

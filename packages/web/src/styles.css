@@ -528,39 +528,74 @@ button:disabled {
   background: color-mix(in srgb, var(--attention) 12%, transparent);
 }
 
-/* Conversation panel beside the sidebar (E02 story 1; FB-17 full-height layout): the page does
-   not scroll, the sidebar and the conversation each scroll on their own. */
-.shell-wide {
-  max-width: none;
-  box-sizing: border-box;
+/* The desktop hub (E05 R1): the sidebar shows the route's content, the meadow fills the rest.
+   The sidebar scrolls on its own; the conversation (FB-17) fills it and scrolls inside. */
+.hub {
   height: 100dvh;
+  display: grid;
+  grid-template-columns: minmax(0, var(--sidebar-width, 440px)) minmax(0, 1fr);
+}
+
+.hub-sidebar {
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  padding: 16px;
+  overflow-y: auto;
+  border-right: 1px solid var(--border, color-mix(in srgb, var(--fg) 15%, transparent));
+}
+
+.hub-sidebar > h1 {
+  font-size: 1.25rem;
+  margin: 0 0 8px;
+}
+
+.hub-sidebar-fixed {
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
 
-.split {
-  flex: 1;
+.hub-meadow {
+  min-width: 0;
   min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(240px, 340px) minmax(0, 1fr);
-  gap: 24px;
-  align-items: stretch;
+  position: relative;
 }
 
-.split-sidebar {
-  min-height: 0;
-  overflow-y: auto;
+.meadow {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.meadow canvas {
+  display: block;
+}
+
+.meadow-note {
+  position: absolute;
+  inset: 0 auto auto 0;
+  margin: 12px;
 }
 
 @media (max-width: 720px) {
-  .split {
-    grid-template-columns: minmax(0, 1fr);
+  .hub {
+    display: block;
+    height: auto;
   }
 
-  /* Only the conversation shows; "Close" returns to the sidebar. */
-  .split-sidebar,
-  .shell-wide > h1 {
+  .hub-sidebar {
+    overflow: visible;
+    border-right: 0;
+  }
+
+  /* Only the conversation shows; "Close" returns to the list. */
+  .hub-sidebar-fixed {
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  .hub-sidebar-fixed > h1 {
     display: none;
   }
 }
@@ -582,6 +617,10 @@ a.session-title {
 
 .conversation-panel > * {
   flex: none;
+}
+
+.hub-sidebar-fixed > .conversation-panel {
+  flex: 1;
 }
 
 /* FB-22: row 1 of the header: back, one-line title, tabs. */
