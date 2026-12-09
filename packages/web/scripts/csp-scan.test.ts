@@ -89,6 +89,16 @@ describe("csp:scan", () => {
       });
       afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
+      it("requires every pinned pattern exactly once, not just five sites", () => {
+        writeFileSync(
+          join(dir, "assets", "meadow-pixi-x.js"),
+          [...SITES.slice(0, 4), SITES[0]].map((site) => `x(${site})`).join(";"),
+        );
+        expect(scanDist(dir).map((f) => f.rule)).toEqual(["pixi-allowlist"]);
+        writeFileSync(join(dir, "assets", "meadow-pixi-x.js"), chunk);
+        expect(scanDist(dir)).toEqual([]);
+      });
+
       it("passes with the pinned count and fails on a changed count", () => {
         writeFileSync(join(dir, "assets", "meadow-pixi-x.js"), chunk);
         expect(scanDist(dir)).toEqual([]);
@@ -113,6 +123,58 @@ describe("csp:scan", () => {
         writeFileSync(join(dir, "assets", "meadow-pixi-x.js"), `${chunk};eval('1')`);
         expect(scanDist(dir).map((f) => f.rule)).toEqual(["eval"]);
       });
+    });
+  });
+
+  describe("eager PixiJS chunks (AD-83)", () => {
+    let dir: string;
+    beforeEach(() => {
+      dir = mkdtempSync(join(tmpdir(), "csp-scan-eager-"));
+      mkdirSync(join(dir, "assets"));
+      mkdirSync(join(dir, "m"));
+      writeFileSync(join(dir, "assets", "meadow-pixi-x.js"), "export const p = 1;");
+      writeFileSync(
+        join(dir, "assets", "pixi-y.js"),
+        'import{p}from"./meadow-pixi-x.js";export{p};',
+      );
+    });
+    afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+    it("passes when the entry reaches PixiJS only through a dynamic import", () => {
+      writeFileSync(
+        join(dir, "index.html"),
+        '<script type="module" src="/assets/main.js"></script>',
+      );
+      writeFileSync(
+        join(dir, "assets", "main.js"),
+        'import{a}from"./shared.js";const m=()=>import("./pixi-y.js");export{m,a};',
+      );
+      writeFileSync(join(dir, "assets", "shared.js"), "export const a = 1;");
+      expect(scanDist(dir).filter((f) => f.rule === "meadow-eager")).toEqual([]);
+    });
+
+    it("flags a static import, a transitive one, a script tag and a modulepreload", () => {
+      writeFileSync(
+        join(dir, "index.html"),
+        '<script type="module" src="/assets/main.js"></script>',
+      );
+      writeFileSync(join(dir, "assets", "main.js"), 'import"./shared.js";');
+      writeFileSync(join(dir, "assets", "shared.js"), 'export{p}from"./pixi-y.js";');
+      let eager = scanDist(dir).filter((f) => f.rule === "meadow-eager");
+      expect(eager.map((f) => f.file)).toEqual(["index.html"]);
+      expect(eager[0]?.excerpt).toContain("meadow-pixi-x.js");
+      writeFileSync(join(dir, "assets", "shared.js"), "export const a = 1;");
+      writeFileSync(
+        join(dir, "m", "index.html"),
+        '<script type="module" src="/assets/main.js"></script><script src="/assets/meadow-pixi-x.js"></script>',
+      );
+      eager = scanDist(dir).filter((f) => f.rule === "meadow-eager");
+      expect(eager.map((f) => f.file)).toEqual(["m/index.html"]);
+      writeFileSync(
+        join(dir, "m", "index.html"),
+        '<link rel="modulepreload" crossorigin href="/assets/meadow-pixi-x.js">',
+      );
+      expect(scanDist(dir).filter((f) => f.rule === "meadow-eager")).toHaveLength(1);
     });
   });
 

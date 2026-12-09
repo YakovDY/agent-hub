@@ -15,7 +15,13 @@ import { fileURLToPath } from "node:url";
 
 export interface Finding {
   file: string;
-  rule: "inline-script" | "inline-handler" | "eval" | "new-function" | "pixi-allowlist";
+  rule:
+    | "inline-script"
+    | "inline-handler"
+    | "eval"
+    | "new-function"
+    | "pixi-allowlist"
+    | "meadow-eager";
   /** A short excerpt around the hit (≤ 60 characters). */
   excerpt: string;
 }
@@ -51,15 +57,59 @@ function siteText(text: string, hit: RegExpExecArray): string {
   return text.slice(hit.index + hit[0].indexOf("Function"), hit.index + hit[0].length + 120);
 }
 
-/** Pinned PixiJS `Function(` sites in one `meadow-pixi*` file; 0 elsewhere. */
-export function countPixiSites(file: string, text: string): number {
-  if (!isPixiChunk(file)) return 0;
-  let count = 0;
+/** Hits of each pinned PixiJS pattern in one `meadow-pixi*` file (all 0 elsewhere). */
+export function countPixiSites(file: string, text: string): number[] {
+  const counts = PIXI_FUNCTION_SITES.map(() => 0);
+  if (!isPixiChunk(file)) return counts;
   for (const hit of text.matchAll(FUNCTION_CALL)) {
     const at = siteText(text, hit);
-    if (PIXI_FUNCTION_SITES.some((site) => site.test(at))) count++;
+    const index = PIXI_FUNCTION_SITES.findIndex((site) => site.test(at));
+    if (index >= 0) counts[index] = (counts[index] as number) + 1;
   }
-  return count;
+  return counts;
+}
+
+const SCRIPT_SRC = /<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi;
+const MODULE_PRELOAD =
+  /<link\b[^>]*\brel\s*=\s*["']modulepreload["'][^>]*\bhref\s*=\s*["']([^"']+)["']/gi;
+/** Static `import "x"`, `import … from "x"`, `export … from "x"`; a dynamic `import("x")` is not one. */
+const STATIC_IMPORT = /\b(?:import|export)\s*(?:[\w$*{}\s,]*?\bfrom\s*)?["']([^"']+\.m?js)["']/g;
+
+/**
+ * The PixiJS chunks a page loads eagerly: every `meadow-pixi*` file reachable from the page's
+ * `<script src>` and `modulepreload` links through static imports (AD-83). They must only be
+ * reached through the meadow's dynamic `import()`, so `/` and `/m/` stay light and the phone
+ * entry never loads PixiJS.
+ */
+export function eagerPixiChunks(distDir: string, htmlPath: string): string[] {
+  const html = readFileSync(htmlPath, "utf8");
+  const queue: string[] = [];
+  for (const re of [SCRIPT_SRC, MODULE_PRELOAD]) {
+    for (const match of html.matchAll(re)) {
+      const url = match[1] as string;
+      if (/^(?:[a-z]+:)?\/\//i.test(url)) continue;
+      queue.push(url.startsWith("/") ? join(distDir, url) : resolve(dirname(htmlPath), url));
+    }
+  }
+  const seen = new Set<string>();
+  const found: string[] = [];
+  while (queue.length > 0) {
+    const path = queue.pop() as string;
+    if (seen.has(path)) continue;
+    seen.add(path);
+    if (isPixiChunk(path)) found.push(relative(distDir, path));
+    let text: string;
+    try {
+      text = readFileSync(path, "utf8");
+    } catch {
+      continue;
+    }
+    for (const match of text.matchAll(STATIC_IMPORT)) {
+      const spec = match[1] as string;
+      queue.push(spec.startsWith("/") ? join(distDir, spec) : resolve(dirname(path), spec));
+    }
+  }
+  return found;
 }
 
 function excerpt(text: string, index: number): string {
@@ -114,24 +164,35 @@ function* walk(dir: string): Generator<string> {
 export function scanDist(distDir: string): Finding[] {
   const findings: Finding[] = [];
   let pixiFiles = 0;
-  let pixiSites = 0;
+  const pixiSites = PIXI_FUNCTION_SITES.map(() => 0);
   for (const path of walk(distDir)) {
     const name = relative(distDir, path);
-    if (/\.html?$/i.test(path)) findings.push(...scanHtml(name, readFileSync(path, "utf8")));
-    else if (/\.m?js$/i.test(path)) {
+    if (/\.html?$/i.test(path)) {
+      findings.push(...scanHtml(name, readFileSync(path, "utf8")));
+      for (const chunk of eagerPixiChunks(distDir, path)) {
+        findings.push({
+          file: name,
+          rule: "meadow-eager",
+          excerpt: `${chunk} is loaded eagerly (only the meadow's dynamic import may load it)`,
+        });
+      }
+    } else if (/\.m?js$/i.test(path)) {
       const text = readFileSync(path, "utf8");
       findings.push(...scanScript(name, text));
       if (isPixiChunk(name)) {
         pixiFiles++;
-        pixiSites += countPixiSites(name, text);
+        countPixiSites(name, text).forEach((n, i) => {
+          pixiSites[i] = (pixiSites[i] as number) + n;
+        });
       }
     }
   }
-  if (pixiFiles > 0 && pixiSites !== PIXI_FUNCTION_SITE_COUNT) {
+  // Each pinned pattern must appear exactly once (one site per pattern, not just five in all).
+  if (pixiFiles > 0 && pixiSites.some((n) => n !== 1)) {
     findings.push({
       file: "meadow-pixi*",
       rule: "pixi-allowlist",
-      excerpt: `${pixiSites} pinned PixiJS Function( sites, expected ${PIXI_FUNCTION_SITE_COUNT}`,
+      excerpt: `PixiJS Function( sites per pinned pattern ${pixiSites.join(",")}, expected ${PIXI_FUNCTION_SITE_COUNT} ones`,
     });
   }
   return findings;
