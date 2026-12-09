@@ -201,7 +201,8 @@ export function CommandTextarea({
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (!open) return;
+    // Not while an input method composes (its Enter confirms the text), nor Shift+Enter (newline).
+    if (!open || event.nativeEvent.isComposing || (event.key === "Enter" && event.shiftKey)) return;
     const action = menuKey({ count: matches.length, index }, event.key, event.shiftKey);
     if (action === null) return;
     event.preventDefault();

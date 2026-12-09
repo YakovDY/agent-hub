@@ -97,6 +97,8 @@ export function createSdkListing(options: SdkListingOptions): ListCommands {
   return async (cwd, sessionId, signal) => {
     if (signal.aborted) throw new Error("aborted");
     const sdk = await loadSdk();
+    // The timeout may fire while the SDK loads; from here to the abort listener runs synchronously.
+    if (signal.aborted) throw new Error("aborted");
     let release: () => void = () => {};
     const gate = new Promise<void>((resolve) => {
       release = resolve;
