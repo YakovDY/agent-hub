@@ -22,14 +22,15 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-17 | Conversation: own scrolling, opens at the latest message, anchors, search | E02 conversation view (web), search also in the core | Accepted by the user 2026-12-05 |
 | FB-18 | Inactive projects: a switch that moves a project out of the active list | E01 sidebar and project settings; also the meadow (E05) | Accepted by the user 2026-12-07 |
 | FB-19 | One "Pair another device" button instead of the Phone/Computer choice | E06 pairing (Settings, `/pair` page) | Accepted by the user 2026-12-06 |
-| FB-20 | Project actions in one dropbutton (Drupal-style split button) | E01 sidebar project header | Built 2026-12-09; awaiting the user's look |
+| FB-20 | Project actions in one dropbutton (Drupal-style split button) | E01 sidebar project header | Built 2026-12-09; accepted by the user 2026-12-09 |
 | FB-21 | Single line breaks in messages are lost | E02 conversation renderer (AD-48) | 2026-12-07: built at once (small fix) |
-| FB-22 | Compact conversation header; tools in a collapsible panel | E02 conversation view (FB-17 search and anchors, E04 watchdog tab, artifacts) | Built 2026-12-09; awaiting the user's look |
-| FB-23 | Compact permission card that fits the visible area; shorter button labels | E03 approval card in the conversation | Built 2026-12-09; awaiting the user's look |
-| FB-24 | Skill and command autocomplete with short descriptions in the composer | E02 composer (web, desktop and `/m/`), core: the session's command list | 2026-12-07: planned after the UI compaction story (FB-20/22/23) |
-| FB-25 | Hub notices as dismissible toasts over the layout, not banners that push it | Web client shell (desktop and `/m/`): hook silence, reconnecting and other status notices | Built 2026-12-09; awaiting the user's look |
+| FB-22 | Compact conversation header; tools in a collapsible panel | E02 conversation view (FB-17 search and anchors, E04 watchdog tab, artifacts) | Built 2026-12-09; accepted by the user 2026-12-09 |
+| FB-23 | Compact permission card that fits the visible area; shorter button labels | E03 approval card in the conversation | Built 2026-12-09; accepted by the user 2026-12-09 |
+| FB-24 | Skill and command autocomplete with short descriptions in the composer | E02 composer (web, desktop and `/m/`), core: the session's command list | 2026-12-09: spike done (`spikes/fb24-probe`); listing process approved by the user; next to build |
+| FB-25 | Hub notices as dismissible toasts over the layout, not banners that push it | Web client shell (desktop and `/m/`): hook silence, reconnecting and other status notices | Built 2026-12-09; accepted by the user 2026-12-09 |
 | FB-26 | Unseen-update marker: a project-colour dot when an agent finishes and goes idle, cleared when viewed in the hub | Core (seen state per session, synced across devices) and web sidebar, `/m/` lists; meadow dot in E05 story 2 | 2026-12-09: built (meadow dot in E05 story 2); awaiting the user's look |
 | FB-27 | False empty question for an idle PhpStorm session (BMI) | E03 poll-only requests (decisions 2026-12-01/03), roster P6/P7 — a bug | 2026-12-09: built; awaiting the user's look |
+| FB-28 | Phone: a persistent quick switch between the phone layout and the desktop layout | Web client shell (`/m/` header and the desktop layout on a phone), no core change | 2026-12-09: small, after FB-24 |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -181,7 +182,7 @@ From the user: the project header in the sidebar shows "Історія", "Зап
 
 **UX design (2026-12-07):** `_bmad-output/initiative-agent-hub-mvp/ux-fb-20-22-23.md` covers FB-20, FB-22 and FB-23 (layouts, labels, ARIA, files, acceptance criteria).
 
-**Status: Built 2026-12-09; awaiting the user's look.** See `docs/decisions.md` (2026-12-09, UI compaction: FB-20, FB-22, FB-23, FB-25).
+**Status: Built 2026-12-09; accepted by the user 2026-12-09 ("виглядає значно краще").** See `docs/decisions.md` (2026-12-09, UI compaction: FB-20, FB-22, FB-23, FB-25).
 
 ## FB-21 — Single line breaks are lost (2026-12-07)
 
@@ -191,13 +192,13 @@ From the user: in PhpStorm's Claude plugin they separate parts of a message with
 
 From the user: above the conversation the title, the "Розмова/Сторож" tabs, "Надані файли", the status line and the navigation row ("Раніше", "Далі", "Мої повідомлення", search) take so much height that little is left for the messages and even less for an agent's request. Make them compact and put the tools in a collapsible area, like the "Filters" panel of mobile shop pages.
 
-**Status: Built 2026-12-09; awaiting the user's look.** See `docs/decisions.md` (2026-12-09, UI compaction: FB-20, FB-22, FB-23, FB-25).
+**Status: Built 2026-12-09; accepted by the user 2026-12-09 ("виглядає значно краще").** See `docs/decisions.md` (2026-12-09, UI compaction: FB-20, FB-22, FB-23, FB-25).
 
 ## FB-23 — Compact permission card (2026-12-07)
 
 From the user: the permission card in the conversation often has its own scrollbar and does not fit the visible area. Make it compact so the request and its buttons are visible at once, and shorten the button labels.
 
-**Status: Built 2026-12-09; awaiting the user's look.** See `docs/decisions.md` (2026-12-09, UI compaction: FB-20, FB-22, FB-23, FB-25).
+**Status: Built 2026-12-09; accepted by the user 2026-12-09 ("виглядає значно краще").** See `docs/decisions.md` (2026-12-09, UI compaction: FB-20, FB-22, FB-23, FB-25).
 
 ## FB-24 — Skill autocomplete in the composer (2026-12-07)
 
@@ -218,7 +219,7 @@ Design notes (decided by the orchestrator; built from the FB-25 section of the U
 - A notice tied to an ongoing condition (hooks silent, reconnecting, core unreachable) stays until it is closed or the condition ends; once closed it stays hidden while that condition lasts and shows again only when the condition comes back or gets worse. One-off notices fade after a few seconds.
 - They are not OS push notifications (those stay for agents' requests, E06); the existing notice texts and their sources are kept, only the presentation moves.
 
-**Status: Built 2026-12-09; awaiting the user's look.** See `docs/decisions.md` (2026-12-09, UI compaction: FB-20, FB-22, FB-23, FB-25).
+**Status: Built 2026-12-09; accepted by the user 2026-12-09 ("виглядає значно краще").** See `docs/decisions.md` (2026-12-09, UI compaction: FB-20, FB-22, FB-23, FB-25).
 
 ## FB-26 — Unseen-update marker (2026-12-07)
 
@@ -242,4 +243,14 @@ Evidence (core log and store, 2026-12-08 15:16–15:30 EET): four `attention_ope
 Fix (orchestrator): a poll-only `input needed` wait opens a question only when the hooks do not contradict it. When the session has hook coverage and its last main-agent hook since the poll row's wait began is `Stop`/`StopFailure` (turn ended) or a `PostToolUse` with no open `AskUserQuestion` `PreToolUse`, the wait is the CLI's idle prompt: the roster shows `idle` and no request opens; an open poll-only question of that session resolves as `gone`. Sessions without hooks keep today's rule. Regression test from this trace; the gated e2e runs with the fix (roster reducer).
 
 Status: Built 2026-12-09; awaiting the user's look. As built: only `Stop`/`StopFailure` counts as the contradicting hook (a lone `PostToolUse` does not; see decisions 2026-12-09).
+
+## FB-28 — Quick switch between the phone and desktop layouts (2026-12-09)
+
+From the user: on the phone the desktop layout works well in practice. Keep the phone layout (`/m/`), it is handy for a quick look, but add a switch that is always at hand, so seeing the details of an agent's work does not mean going through the settings each time. The choice is persistent: the app opens in the layout chosen last on that device.
+
+Design notes (orchestrator):
+
+- A compact toggle in the phone header ("Десктоп") and, when the desktop layout runs on a phone-sized screen or on a device paired as a phone, a matching toggle back ("Мобільна") in the desktop header; switching keeps the context where there is one (the open session's conversation maps between `/m/…` and the desktop route).
+- The preference is a per-device convenience kept in the browser (`localStorage`, read in try/catch, phone layout when unreadable); on start `/m/` redirects to the desktop layout when the preference says so, and back. The PWA's start URL stays `/m/`.
+- No core or API change; the existing "Відкрити десктопну версію" links in phone settings stay.
 

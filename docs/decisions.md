@@ -2,6 +2,12 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-09 — User answers: UI compaction accepted, FB-24 listing process allowed, FB-28 added
+
+- **UI compaction accepted (user):** FB-20, FB-22, FB-23 and FB-25 as built ("тепер виглядає значно краще").
+- **FB-24 listing process allowed (user):** for sessions the hub does not host (PhpStorm, terminal), the hub may run a short no-prompt Agent SDK `query()` in the session's recorded working directory to read its command list (`initializationResult().commands`, about 0.2 s, no model call; `spikes/fb24-probe/README.md`). It fires that project's `SessionStart` hooks; hook ingress must ignore the listing run so it never appears in the roster. The run starts in the project's folder like any hub launch (AGENTS.md) and passes no other session's context. The command list is private like conversation content: memory only, never stored, logged, put in the census, doctor output or fixtures.
+- **FB-28 (user proposal):** a persistent quick switch between the phone and desktop layouts; see `docs/backlog.md` FB-28.
+
 ## 2026-12-09 — FB-26: unseen-update marker
 
 Built as specified in `docs/backlog.md` FB-26 (the meadow dot is E05 story 2).
