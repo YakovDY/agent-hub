@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="uk">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Анімації слаймів, раунд 3</title>
+<style>
+/* VOICE everyday, playful
+   IDEA every status of the slime on numbered plots, three variants each, so the user can name the one to keep
+   PICTURE the live pixel slimes, each at plot size and at true meadow size
+   COLOUR meadow greens, dark soil ink, the hub's 12 project colours
+   TYPE system rounded face
+   LAYOUT controls, one section per status with three plots, a crowd field at the end; two plots a row on a phone */
+:root{color-scheme:light;--bg:#7cbb5a;--ink:#1d2b1a;--sign:#f3dfae;--edge:#3f6b35}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:600 17px/1.45 ui-rounded,"SF Pro Rounded",system-ui,sans-serif}
+main{max-width:1240px;margin:auto;padding:24px max(4vw,16px) 40px}
+h1{font-size:clamp(28px,4vw,42px);line-height:1.05;margin:0 0 6px;letter-spacing:-.02em}
+h2{font-size:24px;margin:34px 0 4px}
+h3{font-size:19px;margin:22px 0 4px}
+p{margin:0 0 12px;max-width:72ch}
+p.note{font-weight:500;font-size:16px}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin:0 0 12px}
+.bar label{font-weight:700}
+.bar input[type=range]{width:min(220px,100%);accent-color:var(--ink)}
+.bar output{min-width:3.4em;font-variant-numeric:tabular-nums}
+.btn{font:inherit;color:var(--ink);background:var(--sign);border:3px solid var(--edge);padding:6px 14px;cursor:pointer}
+.btn[aria-pressed=true]{border-color:#fff;box-shadow:0 0 0 3px var(--ink)}
+.shapes{display:flex;flex-wrap:wrap;gap:8px}
+.colors{display:flex;flex-wrap:wrap;gap:6px}
+.colors button{width:36px;height:36px;border:3px solid transparent;background:var(--c);cursor:pointer}
+.colors button[aria-pressed=true]{border-color:var(--ink);outline:2px solid #fff}
+.plots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:0 0 6px}
+.plot{border:4px solid var(--edge);background:#93cd68;display:flex;flex-direction:column}
+.plot canvas.big{display:block;width:100%;aspect-ratio:1/1;image-rendering:pixelated}
+.sign{background:var(--sign);padding:8px 12px 10px;display:flex;flex-direction:column;gap:4px;flex:1}
+.sign b{font-size:18px}
+.sign span{font-weight:500;font-size:15px;line-height:1.3}
+.sign canvas.small{display:block;width:88px;height:88px;border:3px solid var(--edge);margin-top:4px;image-rendering:pixelated}
+#field{display:block;width:100%;height:min(60vh,520px);border:4px solid var(--edge);image-rendering:pixelated}
+button:focus-visible{outline:4px solid #fff;outline-offset:2px}
+@media(max-width:760px){.plots{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.sign{padding:6px 8px 8px}.sign canvas.small{width:80px;height:80px}.sign b{font-size:16px}.sign span{font-size:14px}}
+</style>
+<main>
+<h1>Анімації слаймів: раунд 3</h1>
+<p>Переробка двох варіантів появи, які ти обрав у раунді 2. Кажи за номером: «Калюжа 1», «Хмарка 3». Велика ділянка показує слайма великим, а маленьке віконце під підписом — у справжньому розмірі на галявині. Повільні версії мають 20–24 кадри, швидкі 16.</p>
+<div class="bar">
+ <button class="btn" id="play" aria-pressed="true">Пауза</button>
+ <label for="speed">Швидкість</label><input id="speed" type="range" min="25" max="200" step="25" value="100"><output id="speedOut" for="speed">1×</output>
+</div>
+<div class="bar"><span class="shapes" id="shapes" role="group" aria-label="Форма слайма"></span></div>
+<div class="bar"><div class="colors" id="colors" role="group" aria-label="Колір проєкту"></div></div>
+<div class="bar"><label for="alpha">Прозорість</label><input id="alpha" type="range" min="0" max="40" step="5" value="10"><output id="alphaOut" for="alpha">10%</output></div>
+<div id="sections"></div>
+</main>
+<script>
+{
+const COLORS=["#E5484D","#F76B15","#FFC53D","#46A758","#12A594","#00A2C7","#0090FF","#3E63DD","#8E4EC6","#D6409F","#AD7F58","#8B8D98"];
+const SHAPES=[
+ {name:"Купол",tall:1.5,face:.4},
+ {name:"Крапля",tall:2.05,face:.3},
+ {name:"Желейний кубик",tall:1.5,face:.46},
+ {name:"Вухатий",tall:1.3,face:.42}];
+const DIGITS=["010110010010111","111001111100111","111001011001111","101101111001001"];
+const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+const mix=(a,b,k)=>{const x=rgb(a),y=rgb(b);return "#"+x.map((v,i)=>Math.round(v+(y[i]-v)*k).toString(16).padStart(2,"0")).join("")};
+const ramp=c=>({line:mix(c,"#170d2e",.66),low:mix(c,"#2a1850",.36),mid:c,high:mix(c,"#fff3c9",.36),shine:mix(c,"#ffffff",.86)});
+// Half-width (0..1) of each body at height h (0 ground, 1 top).
+const width=[
+ h=>Math.pow(Math.max(0,1-Math.pow(h,2.5)),.5)*(h<.14?.92+.08*h/.14:1),
+ h=>h<.3?.8+.2*Math.sin(h/.3*Math.PI/2):Math.pow(Math.cos((h-.3)/.7*Math.PI/2),1.35)+.03,
+ h=>.93*Math.pow(Math.max(0,1-Math.pow(Math.abs(2*h-1),5)),1/5),
+ h=>Math.pow(Math.max(0,1-Math.pow(h,2.1)),.5)*(h<.16?.93+.07*h/.16:1)];
+const BAYER=[[0,8,2,10],[12,4,14,6],[3,11,1,9],[15,7,13,5]];
+const q=(x,n)=>Math.round((x||0)*n)/n;
+const cache=new Map();let uid=0,clear=.1;
+const pat=(g,arr,px,py,col)=>{g.fillStyle=col;arr.forEach((r,j)=>[...r].forEach((c,i)=>{if(c==="1")g.fillRect(px+i,py+j,1,1)}))};
+const X5=["10001","01010","00100","01010","10001"],X3=["101","010","101"];
+const ring5=k=>{const a=[];for(let j=0;j<5;j++){let r="";for(let i=0;i<5;i++){const m=Math.max(Math.abs(i-2),Math.abs(j-2));r+=(m==2&&!(Math.abs(i-2)==2&&Math.abs(j-2)==2))||(i==2&&j==2)?"1":"0"}a.push(r.split(""))}
+ const gap=[[2,0],[4,2],[2,4],[0,2]][k%4];a[gap[1]][gap[0]]="0";return a.map(r=>r.join(""))};
+const ring3=k=>{const a=[];for(let j=0;j<3;j++){let r="";for(let i=0;i<3;i++)r+=i==1&&j==1?"0":"1";a.push(r.split(""))}
+ const gap=[[1,0],[2,1],[1,2],[0,1]][k%4];a[gap[1]][gap[0]]="0";return a.map(r=>r.join(""))};
+/** One pixel sprite: shape v, half-width R in pixels, pose o (sw, sh, lean, eye, mouth, dis), project colour. */
+function sprite(v,R,o,color){
+ const sw=q(o.sw??1,20),sh=q(o.sh??1,20),ln=q(o.lean,25),eye=o.eye||"open",mouth=o.mouth||"smile",dis=q(o.dis,8);
+ const key=[v,R,sw,sh,ln,eye,mouth,dis,color,clear].join();
+ if(cache.has(key))return cache.get(key);
+ const S=SHAPES[v],hw=R*sw,ht=R*S.tall*sh;
+ const W=Math.ceil(2*hw*(1+Math.abs(ln))*1.05)+6,H=Math.ceil(ht*1.14+(v===3?R*.55:0))+4,cx=(W-1)/2,base=H-2;
+ const lean=h=>ln*Math.pow(Math.max(0,Math.min(1,h)),1.6);
+ const inside=(px,py)=>{
+  const x=(px-cx)/hw,h=(base-py-.5)/ht;
+  if(h<0)return false;
+  if(v===3)for(const s of[-1,1]){const ex=(x-ln-s*.5)/.21,ey=(h-.98)/.36;const k=ex-s*ey*.35;if(k*k+ey*ey<1)return true}
+  return h<=1&&Math.abs(x-lean(h))<=width[v](h)};
+ const c=document.createElement("canvas");c.width=W;c.height=H;c.id=++uid;
+ const g=c.getContext("2d"),P=ramp(color),dot=(x,y,col,w=1,hh=1)=>{g.fillStyle=col;g.fillRect(Math.round(x),Math.round(y),w,hh)};
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+  if(!inside(x,y))continue;
+  const edge=!inside(x-1,y)||!inside(x+1,y)||!inside(x,y-1)||!inside(x,y+1);
+  const nx=(x-cx)/hw,h=(base-y)/ht,l=.62*h-.5*nx-(nx*nx)*.12;
+  let col=l>.56?P.high:l<.06?P.low:P.mid;
+  if(v===2){const ix=Math.abs(nx),top=h>.8;col=top?P.high:ix>.66&&nx>0?P.low:h<.16?P.low:P.mid}
+  if(edge)col=l>.62?P.low:P.line;
+  g.globalAlpha=edge?1:1-clear;dot(x,y,col);g.globalAlpha=1}
+ const u=Math.max(1,Math.round(R/8)),at=h=>base-h*ht,big=R>12;
+ const gx=[-.5,-.36,-.62,-.5][v],gy=[.7,.5,.66,.62][v],gl=lean(gy)*hw;
+ if(sh<.5){}else if(R>6){dot(cx+gx*hw+gl,at(gy),P.shine,u*2,u);dot(cx+gx*hw+gl-u,at(gy)+u,P.shine,u,u*2)}
+ else dot(cx+gx*hw+gl,at(gy),P.shine);
+ if(R>12){dot(cx+.42*hw,at(.14),P.mid,u*3,1);if(v===2)for(const[bx,by]of[[.4,.62],[.56,.36],[-.3,.2]])dot(cx+bx*hw,at(by),P.high,u,u)}
+ // Face (skipped for eye "none", used by the puddle).
+ if(eye!=="none"){
+ const D="#1b1030",fy=Math.round(at(S.face+.06)),ex=Math.max(2,Math.round(hw*.34)),mid=Math.round(cx+lean(S.face)*hw);
+ const look={left:[-1,0],right:[1,0],up:[0,-1],down:[0,1]}[eye]||[0,0],lk=big?2:1,lx=look[0]*lk,ly=look[1]*lk;
+ for(const s of[-1,1]){
+  const x0=s<0?mid-ex-u+1:mid+ex,x=x0+lx,y=fy+ly;
+  if(eye==="blink")dot(x-(u>1?1:0),fy+u,P.line,u+(u>1?2:0),u);
+  else if(eye==="wide"){if(big){dot(x-1,y-2,D,u+2,u*2+4);dot(x,y-1,"#fff",1,1)}else{dot(x,y-1,D,2,4);dot(x,y-1,"#fff",1,1)}}
+  else if(eye==="x"){if(big)pat(g,X5,x-1,y-1,D);else pat(g,X3,x-1,y,D)}
+  else if(eye.startsWith("ring")){const k=+eye.slice(4);if(big)pat(g,ring5(k),x-1,y-1,D);else pat(g,ring3(k),x-1,y,D)}
+  else if(eye==="happy"){if(big)pat(g,["01110","10001"],x-1,y,D);else pat(g,["010","101"],x-1,y,D)}
+  else{dot(x,y,D,u,u*2+(big?1:0));if(big)dot(x,y,"#fff",1,1)}
+  if(big)dot(x0+s*u*2,fy+u*2+1,mix(color,"#ff6f8f",.5),u,u)}
+ const my=fy+u*2;
+ if(big){
+  if(mouth==="smile"){dot(mid-u+1,my,D,u*2-1,1);dot(mid-u,my-1,D);dot(mid+u,my-1,D)}
+  else if(mouth==="o")dot(mid-1,my-1,D,2,3);
+  else if(mouth==="flat")dot(mid-u-1,my,D,u*2+2,1);
+  else if(mouth==="frown"){dot(mid-u+1,my-1,D,u*2-1,1);dot(mid-u,my,D);dot(mid+u,my,D)}
+  else if(mouth==="open"){dot(mid-2,my-1,D,4,3);dot(mid-1,my+1,"#ff7a96",2,1)}}
+ else{
+  if(mouth==="o"||mouth==="open")dot(mid,my,D,1,2);
+  else if(mouth==="flat")dot(mid-1,my,D,2,1);
+  else if(mouth==="frown"){dot(mid-1,my+1,D,1,1);dot(mid,my,D,1,1)}}
+ }
+ if(dis>0){
+  if(dis>=1)g.clearRect(0,0,W,H);
+  else for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(BAYER[y&3][x&3]/16<dis)g.clearRect(x,y,1,1)}
+ cache.set(key,c);return c}
+// Gold glow: an inner solid halo and an outer dithered one, cached per sprite.
+const gcache=new Map();
+function glowOf(s,r1,r2){
+ const key=[s.id,r1,r2].join();if(gcache.has(key))return gcache.get(key);
+ const Pd=r2,W=s.width+2*Pd,H=s.height+2*Pd;
+ const union=r=>{const t=document.createElement("canvas");t.width=W;t.height=H;const tg=t.getContext("2d");
+  for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++)if(dx*dx+dy*dy<=r*r+r*.8)tg.drawImage(s,Pd+dx,Pd+dy);
+  return tg.getImageData(0,0,W,H).data};
+ const inner=r1>0?union(r1):null,outer=union(r2);
+ const c=document.createElement("canvas");c.width=W;c.height=H;const g=c.getContext("2d"),im=g.createImageData(W,H),d=im.data;
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=(y*W+x)*4+3;let col=null;
+  if(inner&&inner[i]>0)col=[255,233,138];else if(outer[i]>0&&(x+y)%2===0)col=[255,205,64];
+  if(col){d[i-3]=col[0];d[i-2]=col[1];d[i-1]=col[2];d[i]=255}}
+ g.putImageData(im,0,0);gcache.set(key,c);return c}
+// Small status effects, drawn in code from rows of palette letters (an outline is added).
+const PAL={k:"#2b1b3d",w:"#fff",y:"#ffd23f",r:"#e5484d",R:"#a52a30",b:"#8fd3ff",B:"#2f7fd1",g:"#c5ccd3",G:"#7d8791",D:"#39404a",p:"#ff8fb1",n:"#8a5a33",e:"#6bd66b",o:"#ff9a3c",l:"#e9f4ff",s:"#ffd3a8"};
+const G=(w,h,f)=>Array.from({length:h},(_,y)=>Array.from({length:w},(_,x)=>f(x,y)||".").join(""));
+const ci=(x,y,cx,cy,r)=>Math.hypot(x-cx,y-cy)<=r;
+const DG=DIGITS.map(s=>[0,1,2,3,4].map(r=>s.slice(r*3,r*3+3).replace(/1/g,"w").replace(/0/g,".")));
+const SPR={
+ sweat:()=>[".B.","BbB","BbB",".B."],
+ z:n=>+n?G(7,7,(x,y)=>(y==0||y==6||x+y==6)&&"w"):G(5,5,(x,y)=>(y==0||y==4||x+y==4)&&"w"),
+ bang:()=>["..yyyy..",".yyrryy.",".yyrryy.",".yyrryy.",".yyyyyy.",".yyrryy.",".yyyyyy.","..yyyy..","...yy..."],
+ bang2:()=>["rr","rr","rr","rr","..","rr"],
+ qm:()=>[".ooo.","o...o","....o","...o.","..o..",".....","..o.."],
+ gear:a=>{const ph=+a[0],c=a[1];return G(9,9,(x,y)=>{const d=Math.hypot(x-4,y-4);if(d<=1.2)return"";if(d<=3.3)return c;if(d<=4.6)return Math.cos(4*Math.atan2(y-4,x-4)+ph*Math.PI/8)>.3?c:"";return""})},
+ mag:()=>G(10,10,(x,y)=>{const d=Math.hypot(x-3.5,y-3.5);if(d<=2.6)return"l";if(d<=3.7)return"o";if(Math.abs(x-y)<=1&&x>=6&&y>=6)return"n";return""}),
+ pencil:()=>G(9,9,(x,y)=>{const s=x+y;if(s!=8&&s!=9)return"";if(x<=1)return"n";if(x>=7)return"p";return s==8?"y":"o"}),
+ spark:n=>+n==0?["y"]:+n==1?[".y.","yyy",".y."]:G(5,5,(x,y)=>(x==2||y==2)&&(x==2&&y==2?"w":"y")),
+ puff:r=>G(2*+r+1,2*+r+1,(x,y)=>ci(x,y,+r,+r,+r+.3)&&(y<+r?"g":"G")),
+ bulb:on=>G(7,9,(x,y)=>y<7?(ci(x,y,3,3,3.2)&&(+on?"y":"l")):y==7?(x>=2&&x<=4&&"G"):(x==3&&"G")),
+ kbd:hi=>G(15,6,(x,y)=>{if(y==5)return"G";if(y==2||x%3==2)return"g";return Math.floor(x/3)+(y>=3?5:0)==+hi?"y":"w"}),
+ paper:n=>G(11,13,(x,y)=>{if(y>=3&&y<=11&&y%2==1&&x>=2&&x<=8)return(y-3)/2<+n?"B":"g";return"w"}),
+ term:a=>{const[n,c]=String(a).split(",").map(Number);return G(15,11,(x,y)=>{if(y==0)return"g";if(y==8&&x>=2&&x<=12)return x-2<n?"e":"G";if((x==2&&y==3)||(x==3&&y==4)||(x==2&&y==5))return"e";if(c&&x>=5&&x<=6&&y>=4&&y<=5)return"e";return"D"})},
+ siren:on=>G(9,8,(x,y)=>y>=6?(x>=1&&x<=7&&"G"):(ci(x,y,4,5.5,5)&&(+on?"r":"R"))),
+ hand:c=>+c?["..wwww..","..wwww..",".ssssss.","ssssssss",".ssssss.","..ssss.."]:["..wwww..","..wwww..",".ssssss.","ssssssss",".ssssss.",".s.s.s.."],
+ cloud:n=>G(17,13,(x,y)=>{if(ci(x,y,5,6,3.6)||ci(x,y,9,4.5,4.3)||ci(x,y,13,6,3.6)||(y>=5&&y<=8&&x>=5&&x<=13)){const ds=[[5,6],[9,5],[13,6]];for(let j=0;j<+n;j++)if((x==ds[j][0]||x==ds[j][0]+1)&&(y==ds[j][1]||y==ds[j][1]+1))return"k";return"w"}
+  if(ci(x,y,3,10.5,1.4)||ci(x,y,1,12,.8))return"w";return""}),
+ xmark:()=>G(5,5,(x,y)=>(x==y||x+y==4)&&"r"),
+ check:()=>G(7,5,(x,y)=>[[0,2],[1,3],[2,4],[3,3],[4,2],[5,1],[6,0]].some(p=>p[0]==x&&p[1]==y)&&"e"),
+ warn:()=>G(9,8,(x,y)=>{const hw=.6+y*.55;if(Math.abs(x-4)>hw)return"";return x==4&&((y>=2&&y<=4)||y==6)?"r":"y"}),
+ bfly:f=>+f?[".....",".pnp.","ppnpp","p.n.p"]:["p.n.p","ppnpp",".pnp.","....."],
+ bub:r=>G(2*+r+1,2*+r+1,(x,y)=>ci(x,y,+r,+r,+r+.3)&&(x==Math.round(+r*.6)&&y==Math.round(+r*.6)?"w":"b")),
+ moon:()=>G(7,7,(x,y)=>ci(x,y,3,3,3.2)&&!ci(x,y,4.8,2.4,2.8)&&"y"),
+ glyph:j=>DG[+j%3]};
+const fxc=new Map();
+function fxSprite(name,arg){
+ const key=name+"|"+arg;if(fxc.has(key))return fxc.get(key);
+ const rows=SPR[name](arg),h=rows.length,w=rows[0].length;
+ const c=document.createElement("canvas");c.width=w+2;c.height=h+2;const g=c.getContext("2d");
+ g.fillStyle=PAL.k;
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(rows[y][x]!=="."){for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]])g.fillRect(x+1+dx,y+1+dy,1,1)}
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){const ch=rows[y][x];if(ch!=="."){g.fillStyle=PAL[ch];g.fillRect(x+1,y+1,1,1)}}
+ fxc.set(key,c);return c}
+let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+function grass(w,h){
+ const c=document.createElement("canvas");c.width=w;c.height=h;const g=c.getContext("2d");
+ g.fillStyle="#93cd68";g.fillRect(0,0,w,h);
+ for(let i=0;i<w*h/90;i++){const x=rnd()*w|0,y=rnd()*h|0;g.fillStyle=rnd()<.5?"#7fbd58":"#a6da79";g.fillRect(x,y,2,1);if(rnd()<.4){g.fillRect(x-1,y-1,1,1);g.fillRect(x+2,y-1,1,1)}}
+ for(let i=0;i<w*h/1500;i++){const x=rnd()*w|0,y=rnd()*h|0;g.fillStyle=rnd()<.5?"#fff":"#ffe27a";g.fillRect(x-1,y,3,1);g.fillRect(x,y-1,1,3);g.fillStyle="#e79a2c";g.fillRect(x,y,1,1)}
+ return c}
+function shadow(g,x,y,r){g.fillStyle="rgba(28,60,30,.28)";const w=Math.max(2,Math.round(r));g.fillRect(x-w,y-1,w*2,2);g.fillRect(x-w+2,y-2,w*2-4,4)}
+// The drawing kit every variant gets: A.slime, A.fx, A.ring, A.rect, A.seg and the geometry of the plot.
+const A={g:null,R:19,sr:8,cx:0,gy:0,W:0,H:0,v:0,color:COLORS[0],tall:1.5,
+ top(sh=1,dy=0){return A.gy-dy*A.R-A.tall*A.R*sh},
+ slime(o={}){
+  const g=A.g,R=o.R||A.R,S=SHAPES[A.v];
+  const bx=o.ax!==undefined?o.ax:A.cx+(o.dx||0)*A.R,gyy=o.ay!==undefined?o.ay:A.gy;
+  const x=Math.round(bx),y=Math.round(gyy-(o.dy||0)*R);
+  let col=A.color;if(o.tint)col=mix(col,o.tint[0],o.tint[1]);
+  const s=sprite(A.v,R,o,col);
+  if(!o.noShadow)shadow(g,x,Math.round(gyy+(o.sy||0)*A.R),R*(o.sw||1)*Math.max(.45,1-(o.dy||0)*.3));
+  const sx=Math.round(x-s.width/2),sy=y-s.height+2;
+  if(o.glow){const gl=glowOf(s,o.glow[0],o.glow[1]);g.drawImage(gl,sx-o.glow[1],sy-o.glow[1])}
+  if(o.glitch){const q4=Math.ceil(s.height/4);for(let b=0;b<4;b++){const y0=b*q4,hh=Math.min(q4,s.height-y0);if(hh>0)g.drawImage(s,0,y0,s.width,hh,sx+(o.glitch[b]||0),sy+y0,s.width,hh)}}
+  else g.drawImage(s,sx,sy);
+  const sh=o.sh??1;
+  return{x,y,top:Math.round(y-S.tall*R*sh),topx:Math.round(x+(o.lean||0)*R*(o.sw||1))}},
+ fx(name,arg,x,y,s=1){const c=fxSprite(name,arg);A.g.drawImage(c,Math.round(x-c.width*s/2),Math.round(y-c.height*s/2),c.width*s,c.height*s)},
+ rect(x,y,w,h,col){A.g.fillStyle=col;A.g.fillRect(Math.round(x),Math.round(y),w,h)},
+ seg(x0,y0,x1,y1,col){A.g.fillStyle=col;const n=Math.max(1,Math.round(Math.max(Math.abs(x1-x0),Math.abs(y1-y0))));for(let j=0;j<=n;j++)A.g.fillRect(Math.round(x0+(x1-x0)*j/n),Math.round(y0+(y1-y0)*j/n),1,1)},
+ ring(cx,cy,rx,ry,col,th=1,dither=false,dash=0,shift=0){
+  const n=Math.max(16,Math.ceil(Math.PI*2*Math.max(rx,ry)*1.5/8)*8);A.g.fillStyle=col;
+  for(let j=0;j<n;j++){if(dither&&j%2)continue;if(dash&&((j+shift)%8)<4)continue;const t=j/n*Math.PI*2;A.g.fillRect(Math.round(cx+rx*Math.cos(t)),Math.round(cy+ry*Math.sin(t)),th,th)}}};
+const w=(i,n,p=0)=>Math.sin((i/n+p)*Math.PI*2),co=(i,n,p=0)=>Math.cos((i/n+p)*Math.PI*2);
+const cl=x=>Math.max(0,Math.min(1,x));
+const V=(name,desc,n,fps,draw)=>({name,desc,n,fps,draw});
+const SLEEPY=["#3b4a6b",.3],COLD=["#9fd0ff",.3],SICK=["#7c8a5a",.45];
+// Dizzy stars orbiting the head.
+const orbit=(i,n,k,rx,cyy,ry,sp)=>{const a=(i/n+k/3)*Math.PI*2;return[A.cx+Math.cos(a)*rx,cyy+Math.sin(a)*ry,Math.sin(a)]};
+const hand=(s,closed)=>A.fx("hand",closed?1:0,s.topx,s.top-4,2);
+
+// ---- Round 3 sprites and helpers
+SPR.drop=()=>["..B..",".BbB.","BbbbB",".BBB."];
+// A fluffy cloud without a tail: white top, pale body, grey underside.
+SPR.cl2=()=>G(21,11,(x,y)=>{
+ const inn=ci(x,y,5,6.5,3.8)||ci(x,y,10,4.8,4.7)||ci(x,y,15.5,6.5,3.8)||(y>=6&&y<=8&&x>=4&&x<=16);
+ if(!inn)return"";
+ return y<=4?"w":y<=6?"l":"g"});
+const ss=x=>{x=cl(x);return x*x*(3-2*x)};
+const lerp=(a,b,t)=>a+(b-a)*t;
+const clamp01=cl;
+// A fx sprite dissolved through the Bayer matrix (dis 0 whole .. 1 gone), cached.
+const fcache=new Map();
+function fadeFx(name,arg,dis){
+ dis=Math.round(cl(dis)*8)/8;const key=name+"|"+arg+"|"+dis;if(fcache.has(key))return fcache.get(key);
+ const s=fxSprite(name,arg),c=document.createElement("canvas");c.width=s.width;c.height=s.height;const g=c.getContext("2d");g.drawImage(s,0,0);
+ if(dis>=1)g.clearRect(0,0,c.width,c.height);
+ else if(dis>0)for(let y=0;y<c.height;y++)for(let x=0;x<c.width;x++)if(BAYER[y&3][x&3]/16<dis)g.clearRect(x,y,1,1);
+ fcache.set(key,c);return c}
+A.cloud=(x,y,s,dis)=>{const c=fadeFx("cl2",0,dis);A.g.drawImage(c,Math.round(x-c.width*s/2),Math.round(y-c.height*s/2),c.width*s,c.height*s)};
+// A flat pixel puddle in the project colour: rx, ry radii in pixels, wob ripples the rim.
+function puddle(rx,ry,wob=0,ph=0){
+ if(rx<1.2)return;const g=A.g,P=ramp(A.color),cx=A.cx,cy=A.gy-1;ry=Math.max(1,ry);
+ const inn=(x,y)=>{const k=1+wob*.09*Math.sin(Math.atan2(y,x)*3+ph);return(x/(rx*k))**2+(y/(ry*k))**2<=1};
+ const X=Math.ceil(rx*1.2),Y=Math.ceil(ry*1.2)+1;
+ for(let y=-Y;y<=Y;y++)for(let x=-X;x<=X;x++){
+  if(!inn(x,y))continue;
+  const edge=!inn(x-1,y)||!inn(x+1,y)||!inn(x,y-1)||!inn(x,y+1);
+  let col=y<-ry*.25&&x<rx*.2?P.high:y>ry*.45?P.low:P.mid;if(edge)col=P.line;
+  g.fillStyle=col;g.fillRect(cx+x,cy+y,1,1)}
+ if(rx>6){g.fillStyle=P.shine;g.fillRect(Math.round(cx-rx*.42),Math.round(cy-ry*.38),Math.max(2,Math.round(rx*.2)),1)}}
+// A droplet of the project colour (fall or splash).
+function blob(x,y,big){const g=A.g,P=ramp(A.color),w=big?3:2,h=big?4:3;
+ g.fillStyle=P.line;g.fillRect(Math.round(x)-1,Math.round(y),w+2,h);g.fillRect(Math.round(x),Math.round(y)-1,w,h+2);
+ g.fillStyle=P.mid;g.fillRect(Math.round(x),Math.round(y),w,h);g.fillStyle=P.high;g.fillRect(Math.round(x),Math.round(y),1,1)}
+// Idle bob after the slime has settled.
+const settleBob=(i,n)=>1+.03*(i%2);
+
+/** Puddle appear: k.f end of the puddle forming (0..1), k.b start of the bulge, k.r end of the rise (full height), k.s end of the settle,
+ *  k.drops drops that hit the grass first, k.rip ripple rings, k.wob rim wobble, k.over overshoot of the stretch, k.spl splash flecks while rising. */
+function puddleAppear(i,n,k){
+ const u=i/n,R=A.R,F=ss(u/k.f),Bk=ss((u-k.b)/(k.r-k.b));
+ // Drops falling onto the grass before the puddle exists.
+ if(k.drops&&u<k.f*.55){const L=k.f*.55/k.drops;for(let d=0;d<k.drops;d++){const t=(u-d*L)/(L*.9);
+   if(t>0&&t<1)blob(A.cx+(d%2?1:-1)*R*.25*(d+1),A.gy-R*1.7*(1-t*t)-2,A.R>12)}}
+ const rx=R*k.rx*lerp(.18,1,F)*(u<.04?0:1)*(1-ss((u-(k.r-.04))/.1)),ry=rx*.33;
+ const pw=u>=k.b?1-Bk*.2:1;
+ if(u>.01)puddle(rx*pw,ry,k.wob*(1-Bk),i*1.3);
+ // Ripple rings spreading over the grass while the puddle forms.
+ for(let r=0;r<k.rip;r++){const t=(u-k.f*.2-r*.07)/(k.f*.7);if(t>0&&t<1)A.ring(A.cx,A.gy-1,R*k.rx*(1+.28*t),R*k.rx*.33*(1+.28*t),"#ffffff",1,true,0,i)}
+ // The dome: grows out of the puddle as a low blob, then rises to a full slime; the face comes last.
+ if(u>=k.b){
+  const rel=clamp01((u-k.r)/(k.s-k.r)),ovr=u>k.r?Math.sin(rel*Math.PI)*k.over:0;
+  let sh=lerp(.14,1,Bk),sw=lerp(1.5,1,Bk);
+  if(u>=k.r){const sq=Math.sin(rel*Math.PI*2)*(1-rel)*.5;sh=1+ovr*.9-sq*.1;sw=1-ovr*.35+sq*.1}
+  if(rel>=1&&u>=k.s){sh=settleBob(i,n);sw=1}
+  const face=u<k.r?"none":rel<.4?"none":rel<.7?"blink":"open";
+  A.slime({sh,sw,eye:face,mouth:face==="open"?"smile":"flat",noShadow:Bk<.6});
+  if(k.spl&&u<k.r+.12)for(let d=0;d<k.spl;d++){const a=(d-(k.spl-1)/2)/(k.spl/2),t=clamp01((u-k.b)/(k.r-k.b+.12));
+   blob(A.cx+a*R*(.5+1.7*t),A.gy-4-Math.sin(Math.PI*t)*R*(1.6-.7*Math.abs(a)+.35*(d%2)),false)}}
+}
+
+/** Cloud appear: cloud fades in (0..k.f), the slime drops out of it (k.d..k.l lands), settles; the cloud leaves after k.o.
+ *  k.rain: drops fall from the cloud before the slime; k.sh: ground shadow grows during the fall; k.sq landing squash; k.bn bounce. */
+function cloudAppear(i,n,k){
+ const u=i/n,big=A.R>12,s=big?2:1,gyb=A.gy;
+ A.gy=Math.round(A.H*.9);
+ const cy=Math.round(A.H*(big?.15:.17)),cx=A.cx,cb=cy+Math.round(5.5*s);
+ const fin=1-ss(u/k.f),out=u>k.o?ss((u-k.o)/k.ol):0,dis=Math.max(fin,out);
+ const wob=u>k.f&&u<k.d?Math.round(Math.sin(i*2.2)*.6):0;
+ const T=clamp01((u-k.d)/(k.l-k.d)),tall=A.tall*A.R;
+ let ay,sh=1,sw=1,eye="open",mouth="smile";
+ const hid=cb+5;
+ if(u<k.d){ay=hid;sh=1.12;sw=.88}
+ else if(u<k.l){ay=lerp(hid,A.gy,T*T);sh=1.14;sw=.88;eye="wide";mouth="o"}
+ else{const r=(u-k.l)/(k.s-k.l);ay=A.gy;
+   if(r<1){const sq=Math.sin(Math.min(1,r*1.6)*Math.PI*.5)*(1-r)**1.4;
+     sh=1-k.sq*sq;sw=1+k.sq*sq*.9;eye=r<.5?"blink":"open";mouth=r<.5?"open":"smile";
+     if(k.bn&&r>.35&&r<.75){ay=A.gy-Math.sin((r-.35)/.4*Math.PI)*k.bn*A.R;sh=1.06;sw=.96}}
+   else sh=settleBob(i,n)}
+ const vis=u>=k.d;
+ if(k.sh&&u>=k.f*.55){const p=u<k.d?.15:u<k.l?lerp(.15,1,T):1;shadow(A.g,A.cx,A.gy,A.R*p)}
+ else if(u>=k.l)shadow(A.g,A.cx,A.gy,A.R);
+ if(k.rain&&u>k.f*.6&&u<k.d)for(let d=0;d<k.rain;d++){const t=((u-k.f*.6)/(k.d-k.f*.6)*2.2+d/k.rain)%1;
+   A.fx("drop",0,cx+(d-(k.rain-1)/2)*A.R*.5,cb+t*(A.gy-cb-6))}
+ if(vis){A.g.save();A.g.beginPath();A.g.rect(0,cb-2,A.W,A.H);A.g.clip();
+  A.slime({ay:Math.round(ay),sh,sw,eye,mouth,noShadow:true});A.g.restore()}
+ if(dis<1)A.cloud(cx+wob,cy-(u>k.o?Math.round(out*(k.up||0)*A.R*.4):0),s,dis);
+ const r=(u-k.l)/(k.s-k.l);
+ if(r>=0&&r<.5)for(const sd of[-1,1])A.fx("puff",r<.25?2:1,A.cx+sd*A.R*(1.4+r),A.gy-3);
+ if(r>=.1&&r<.7)A.fx("spark",r<.3?1:0,A.cx+(i%2?1:-1)*A.R*1.1,A.gy-A.R*(1.9+r*.4));
+ A.gy=gyb}
+
+const GROUPS=[
+{id:"puddle",label:"Калюжа",title:"1. Поява: калюжа",note:"Переробка першого варіанта. На траві утворюється пласка калюжа кольору проєкту, вона набухає горбком, горбок піднімається в купол слайма, і лише наприкінці слайм розплющує очі. Три темпи й різні краплі.",variants:[
+ V("Повільна: калюжа розтікається","Дві краплі падають на траву, калюжа розтікається колами, повільно набухає горбком і виростає в слайма; очі відкриваються останніми.",24,8,(A,i)=>puddleAppear(i,24,{f:.3,b:.42,r:.7,s:.88,drops:2,rip:2,wob:.8,rx:1.55,over:.09,spl:0})),
+ V("Швидка з бризками","Калюжа з'являється одразу, миттєво б'є вгору з бризками, слайм витягується з перельотом і вирівнюється.",16,10,(A,i)=>puddleAppear(i,16,{f:.2,b:.28,r:.55,s:.85,drops:0,rip:1,wob:.5,rx:1.7,over:.2,spl:5})),
+ V("Булькає","Калюжа з рябою кромкою пульсує й булькає, потім горб гойдається й розправляється желейним слаймом, без бризок.",24,8,(A,i)=>puddleAppear(i,24,{f:.3,b:.45,r:.76,s:.92,drops:1,rip:3,wob:1.6,rx:1.4,over:.14,spl:0}))]},
+{id:"cloud",label:"Хмарка",title:"2. Поява: хмарка",note:"Переробка другого варіанта. Угорі проступає хмарка (розсипається з пікселів), із неї випадає слайм і приземляється з невеликим сплющенням, а хмарка розчиняється. Три варіанти: тиха, з дощиком і швидка з тінню.",variants:[
+ V("Тиха хмарка","Хмарка проступає, злегка тремтить, слайм випадає, сплющується на землі, хмарка тихо зникає.",20,8,(A,i)=>cloudAppear(i,20,{f:.22,d:.36,l:.6,s:.85,o:.7,ol:.2,sq:.28,bn:0,sh:0,rain:0})),
+ V("Хмарка з дощиком","Перед падінням з хмарки сиплються краплі, потім слайм; приземляється із пилом і маленьким відскоком, хмарка йде вгору.",24,8,(A,i)=>cloudAppear(i,24,{f:.2,d:.42,l:.64,s:.88,o:.72,ol:.2,sq:.3,bn:.25,sh:0,rain:3,up:1})),
+ V("Швидка з тінню","Швидка хмарка, на траві росте тінь, слайм падає й м'яко сплющується, відскакує, хмарка розчиняється ще у польоті.",16,10,(A,i)=>cloudAppear(i,16,{f:.16,d:.28,l:.5,s:.82,o:.5,ol:.2,sq:.22,bn:.3,sh:1,rain:0}))]}
+];
+// ---- Page wiring
+const $=id=>document.getElementById(id);
+const pressed=(box,n)=>[...box.children].forEach((b,i)=>b.setAttribute("aria-pressed",i===n));
+let color=0,shape=0,playing=true,speed=1,T=0,ver=0;
+const par=new URLSearchParams(location.search),fixed=par.has("f")?+par.get("f"):null,fixedT=par.has("t")?+par.get("t"):null;
+// This page exists to review motion, so it plays even with "reduce motion" on; Pause stops it.
+if(fixedT!==null)T=fixedT;
+if(fixed!==null||fixedT!==null){playing=false;$("play").textContent="Грати";$("play").setAttribute("aria-pressed","false")}
+COLORS.forEach((c,i)=>{const b=document.createElement("button");b.style.setProperty("--c",c);b.ariaLabel="Колір "+(i+1);b.onclick=()=>{color=i;pressed($("colors"),i);ver++};$("colors").append(b)});
+SHAPES.forEach((s,i)=>{const b=document.createElement("button");b.className="btn";b.textContent=`${i+1}. ${s.name}`;b.onclick=()=>{shape=i;pressed($("shapes"),i);ver++};$("shapes").append(b)});
+pressed($("colors"),0);pressed($("shapes"),0);
+$("alpha").oninput=e=>{clear=e.target.value/100;$("alphaOut").textContent=e.target.value+"%";cache.clear();gcache.clear();ver++};
+$("speed").oninput=e=>{speed=e.target.value/100;$("speedOut").textContent=speed.toString().replace(".",",")+"×"};
+$("play").onclick=()=>{playing=!playing;$("play").textContent=playing?"Пауза":"Грати";$("play").setAttribute("aria-pressed",playing)};
+const plots=[],io=new IntersectionObserver(es=>es.forEach(e=>{e.target.p.vis=e.isIntersecting}));
+const mk=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e};
+const root=$("sections");
+const only=par.get("g")?par.get("g").split(","):null;
+for(const gr of GROUPS){
+ if(only&&!only.includes(gr.id))continue;
+ if(gr.head){root.append(mk("h2","",gr.head));if(gr.headNote)root.append(mk("p","note",gr.headNote))}
+ root.append(mk(gr.head?"h3":"h2","",gr.title),mk("p","note",gr.note));
+ const row=mk("div","plots");
+ gr.variants.forEach((v,k)=>{
+  const box=mk("div","plot"),big=mk("canvas","big"),sign=mk("div","sign"),small=mk("canvas","small");
+  big.setAttribute("role","img");big.ariaLabel=`${gr.label} ${k+1}: ${v.desc}`;
+  const bold=mk("b","",`${gr.label} ${k+1}`);
+  sign.append(bold,mk("span","",v.desc),small);box.append(big,sign);row.append(box);
+  const p={big,small,v,i:-1,ver:-1,vis:true};big.p=p;plots.push(p);io.observe(big)});
+ root.append(row)}
+/** Fits a canvas to its box in whole pixels: `units` art pixels across, or a fixed scale. */
+function fit(c,units,scale){
+ const d=devicePixelRatio||1,w=Math.round(c.clientWidth*d),h=Math.round(c.clientHeight*d),k=scale?Math.max(1,Math.round(scale*d)):Math.max(1,Math.round(w/units));
+ if(c.width!==w||c.height!==h||!c.ground){c.width=w;c.height=h;c.k=k;c.ground=grass(Math.ceil(w/k),Math.ceil(h/k))}
+ const g=c.getContext("2d");g.setTransform(c.k,0,0,c.k,0,0);g.imageSmoothing=false;g.imageSmoothingEnabled=false;g.drawImage(c.ground,0,0);
+ return[g,c.ground.width,c.ground.height]}
+function setup(g,w,h,R,sr,gyk){A.g=g;A.W=w;A.H=h;A.R=R;A.sr=sr;A.v=shape;A.tall=SHAPES[shape].tall;A.cx=Math.round(w/2);A.gy=Math.round(h*gyk)}
+function renderPlot(p,i){
+ A.color=COLORS[color];
+ let r=fit(p.big,96);setup(r[0],r[1],r[2],19,8,.76);p.v.draw(A,i,p.v.n);
+ r=fit(p.small,0,2);setup(r[0],r[1],r[2],9,5,.8);p.v.draw(A,i,p.v.n)}
+let last=performance.now();
+(function loop(t){
+ const dt=Math.min(.1,(t-last)/1000);last=t;
+ if(playing)T+=dt*speed;
+ for(const p of plots){
+  if(!p.vis)continue;
+  const i=fixed!==null?fixed%p.v.n:Math.floor(T*p.v.fps)%p.v.n;
+  if(i!==p.i||p.ver!==ver){p.i=i;p.ver=ver;renderPlot(p,i)}}
+ requestAnimationFrame(loop)})(last);
+addEventListener("resize",()=>{ver++});
+}
+</script>
+</html>
