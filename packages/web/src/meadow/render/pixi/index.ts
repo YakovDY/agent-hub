@@ -24,6 +24,9 @@ function canvasOf(width: number, height: number, rgba: Uint8ClampedArray): HTMLC
 }
 
 /** The PixiJS 8 implementation of the renderer seam (AD-83): plain sprites, no filters. */
+/** How long an undrawn sprite is kept hidden before it is destroyed (longer than a dot blink). */
+const SPRITE_KEEP_MS = 2000;
+
 export class PixiMeadowRenderer implements MeadowRenderer {
   #app: Application | null = null;
   #world = new Container();
@@ -32,6 +35,8 @@ export class PixiMeadowRenderer implements MeadowRenderer {
   #grassTexture: Texture | null = null;
   readonly #atlases = new Map<AtlasKey, AtlasEntry>();
   readonly #sprites = new Map<string, Sprite>();
+  /** When each undrawn sprite was first missed (ms); kept hidden briefly so a blink reuses it. */
+  readonly #missedAt = new Map<string, number>();
   #boxes: HitBox[] = [];
   #scale = 1;
 
@@ -144,12 +149,25 @@ export class PixiMeadowRenderer implements MeadowRenderer {
         });
       }
     }
-    // Mark and sweep: sprites of slimes that were not drawn this frame leave.
+    // Mark and sweep: a sprite not drawn this frame is hidden, and destroyed only after
+    // SPRITE_KEEP_MS undrawn, so a blinking dot does not recreate its sprite every blink.
+    const at = performance.now();
     for (const [id, sprite] of this.#sprites) {
-      if (seen.has(id)) continue;
+      if (seen.has(id)) {
+        this.#missedAt.delete(id);
+        continue;
+      }
+      sprite.visible = false;
+      const missed = this.#missedAt.get(id);
+      if (missed === undefined) {
+        this.#missedAt.set(id, at);
+        continue;
+      }
+      if (at - missed < SPRITE_KEEP_MS) continue;
       this.#world.removeChild(sprite);
       sprite.destroy();
       this.#sprites.delete(id);
+      this.#missedAt.delete(id);
     }
     this.#boxes = boxes;
     app.renderer.render({ container: app.stage });
