@@ -6,11 +6,12 @@ import { PixelBuffer } from "./pixels.ts";
 import { selSparks } from "./sel.ts";
 import { sprite } from "./sprite.ts";
 import { SUB_ORDER, SUB_STAND_IN, type SubAnim } from "./sub-frames.ts";
+import { isWalkAnim, WALK_ORDER, WALK_STAND_IN, type WalkAnim } from "./walk-frames.ts";
 
 /** `main` = the agent's slime (R 9); `sub` = a subagent's (R 5, its own stand-ins). */
 export type AtlasKind = "main" | "sub";
 /** Every animation id an atlas can hold; `dot` is the FB-26 marker row of the plain main atlas. */
-export type AnimId = MainAnim | SubAnim | GestureAnim | "dot";
+export type AnimId = MainAnim | SubAnim | GestureAnim | WalkAnim | "dot";
 
 const isGesture = (id: AnimId): id is GestureAnim => Object.hasOwn(GESTURE_STAND_IN, id);
 
@@ -54,8 +55,8 @@ interface Plan {
 
 /**
  * The rows of an atlas in order: the status rows, then the six gesture rows (the shadow row only
- * in the plain atlases: the shadow draw never uses a selected one), then the dot row in the plain
- * main atlas.
+ * in the plain atlases: the shadow draw never uses a selected one), then the six walk rows of the
+ * main atlases (FB-30 part 2), then the dot row in the plain main atlas.
  */
 function rowsOf(spec: AtlasSpec): Plan[] {
   const gestures: Plan[] = GESTURE_ORDER.filter((id) => !(spec.sel && id === "shadow")).map(
@@ -64,7 +65,11 @@ function rowsOf(spec: AtlasSpec): Plan[] {
   if (spec.size === "sub") {
     return [...SUB_ORDER.map((id) => ({ id, ...pick(SUB_STAND_IN[id]) })), ...gestures];
   }
-  const rows: Plan[] = [...ANIM_ORDER.map((id) => ({ id, ...pick(STAND_IN[id]) })), ...gestures];
+  const rows: Plan[] = [
+    ...ANIM_ORDER.map((id) => ({ id, ...pick(STAND_IN[id]) })),
+    ...gestures,
+    ...WALK_ORDER.map((id) => ({ id, ...pick(WALK_STAND_IN[id]) })),
+  ];
   if (!spec.sel) rows.push({ id: "dot", count: 1, fps: 1 });
   return rows;
 }
@@ -93,8 +98,9 @@ export function bakeFrame(id: AnimId, i: number, spec: AtlasSpec): PixelBuffer {
     if (spec.sel) selSparks(createKit(frame, spec.shape, spec.color, spec.translucency, R), i);
     return frame;
   }
+  const walkDef = isWalkAnim(id) ? WALK_STAND_IN[id] : null;
   const subDef = sub ? SUB_STAND_IN[id as SubAnim] : null;
-  const def = subDef ?? STAND_IN[id as MainAnim];
+  const def = walkDef ?? subDef ?? STAND_IN[id as MainAnim];
   const R = subDef?.R ?? MAIN_R;
   const anchor = subDef?.anchor ?? { dx: 0, dy: 0 };
   const kit = createKit(frame, spec.shape, spec.color, spec.translucency, R, {
