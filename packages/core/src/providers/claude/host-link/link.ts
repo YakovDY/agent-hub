@@ -11,6 +11,7 @@
 import { connect, type Socket } from "node:net";
 import {
   type AckFrame,
+  type CommandsFrame,
   encodeFrame,
   HOST_HELLO_TIMEOUT_MS,
   HOST_PEER_TIMEOUT_MS,
@@ -67,6 +68,8 @@ export interface HostLinksOptions {
    * link's own `pending` map changed; `ready.pending` and HL4 reach it through `onSignal`.
    */
   onPermission?: (sessionId: string, frame: PermissionRequestFrame | PermissionClosedFrame) => void;
+  /** FB-24: the host reported its session's command list (memory only; never logged). */
+  onCommands?: (sessionId: string, frame: CommandsFrame) => void;
   /** The host ended: `exiting` arrived, or the link closed with the host process gone. */
   onEnded?: (sessionId: string, reason: string, at: number) => void;
   isAlive?: (pid: number) => boolean;
@@ -230,6 +233,9 @@ export class HostLink {
         this.pending.delete(frame.requestId);
         owner.permission(this.sessionId, frame);
         break;
+      case "commands":
+        owner.commands(this.sessionId, frame);
+        break;
       case "error":
         owner.log.warn("host_error_frame", { sessionId: this.sessionId, code: frame.code });
         break;
@@ -252,7 +258,7 @@ export class HostLink {
         owner.ended(this.sessionId, frame.reason, at.wall);
         break;
     }
-    if (frame.t !== "ping" && frame.t !== "pong" && frame.t !== "ack") {
+    if (frame.t !== "ping" && frame.t !== "pong" && frame.t !== "ack" && frame.t !== "commands") {
       owner.options.onActivity?.(this.sessionId);
     }
     for (const listener of [...this.listeners]) listener(frame);
@@ -388,6 +394,19 @@ export class HostLinks {
       this.options.onPermission?.(sessionId, frame);
     } catch (error) {
       this.log.error("host_permission_failed", {
+        sessionId,
+        name: error instanceof Error ? error.name : "unknown",
+      });
+    }
+  }
+
+  /** @internal A `commands` frame (FB-24). */
+  commands(sessionId: string, frame: CommandsFrame): void {
+    if (this.closed) return;
+    try {
+      this.options.onCommands?.(sessionId, frame);
+    } catch (error) {
+      this.log.error("host_commands_failed", {
         sessionId,
         name: error instanceof Error ? error.name : "unknown",
       });

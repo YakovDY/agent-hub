@@ -86,8 +86,10 @@ export class MeadowEngine {
       renderer.destroy();
       return;
     }
+    // A resize while the chunk loaded wins over the size captured when the effect ran.
+    const mounted = this.#size ?? size;
     try {
-      await renderer.mount(canvas, size);
+      await renderer.mount(canvas, mounted);
     } catch (error) {
       renderer.destroy();
       throw error;
@@ -97,7 +99,8 @@ export class MeadowEngine {
       return;
     }
     this.#renderer = renderer;
-    this.#size = size;
+    this.#size = this.#size ?? mounted;
+    if (this.#size !== mounted) renderer.resize(this.#size);
     this.#bakedTranslucency = this.#deps.settings.get().translucency;
     this.#unsubscribe = [
       this.#deps.roster.subscribe(() => this.#refresh()),

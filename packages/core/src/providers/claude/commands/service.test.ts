@@ -1,0 +1,171 @@
+/** FB-24: sources, cache, timeout, one run per cwd, fallback and privacy of the command lists. */
+import type { CommandsFrame } from "@agent-hub/contract/host";
+import { describe, expect, it } from "vitest";
+import { createLogger } from "../../../log.ts";
+import { ListingSessions } from "./listing.ts";
+import {
+  COMMANDS_CACHE_TTL_MS,
+  COMMANDS_FAILURE_BACKOFF_MS,
+  SessionCommandsService,
+} from "./service.ts";
+
+const SYNTH = [
+  {
+    name: "synthetic-skill",
+    description: "Does a synthetic thing (project)",
+    descriptionEnding: " (project)",
+  },
+  { name: "synthetic-builtin", description: "A built-in", builtin: true },
+];
+
+function frame(commands = SYNTH, terminalOnly: string[] | null = null): CommandsFrame {
+  return {
+    t: "commands",
+    commands: commands.map((c) => ({ description: "", ...c })),
+    terminalOnly,
+    at: "2026-12-09T10:00:00.000Z",
+  };
+}
+
+function setup(
+  options: {
+    list?: (cwd: string, id: string, signal: AbortSignal) => Promise<unknown[]>;
+    alive?: Set<string>;
+    timeoutMs?: number;
+  } = {},
+) {
+  const clock = { now: 1_000_000 };
+  const lines: string[] = [];
+  const calls: Array<{ cwd: string; id: string; signal: AbortSignal }> = [];
+  const changed: Array<{ sessionId: string; fetchedAt: number }> = [];
+  const listing = new ListingSessions(() => clock.now);
+  const cwds = new Map<string, string>([
+    ["s1", "/w/a"],
+    ["s2", "/w/a"],
+    ["s3", "/w/b"],
+  ]);
+  const alive = options.alive ?? new Set<string>();
+  const service = new SessionCommandsService({
+    cwdOf: (id) => cwds.get(id) ?? null,
+    hostAlive: (id) => alive.has(id),
+    list: (cwd, id, signal) => {
+      calls.push({ cwd, id, signal });
+      return options.list ? options.list(cwd, id, signal) : Promise.resolve(SYNTH);
+    },
+    listing,
+    log: createLogger({ dir: null, mirrorToStderr: true, stderr: (l) => lines.push(l) }),
+    onChanged: (sessionId, fetchedAt) => changed.push({ sessionId, fetchedAt }),
+    now: () => clock.now,
+    ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+  });
+  return { service, clock, lines, calls, changed, listing, alive };
+}
+
+describe("SessionCommandsService", () => {
+  it("answers null for a session the roster does not know", async () => {
+    expect(await setup().service.get("nope")).toBeNull();
+  });
+
+  it("serves a hosted session from its host list and announces a replacement", async () => {
+    const t = setup();
+    t.alive.add("s1");
+    t.service.hostReported("s1", frame(SYNTH, ["synthetic-builtin"]));
+    const answer = await t.service.get("s1");
+    expect(answer?.source).toBe("host");
+    expect(answer?.fetchedAt).toBe(new Date(1_000_000).toISOString());
+    expect(answer?.commands).toEqual([
+      { name: "synthetic-builtin", description: "A built-in", kind: "builtin", terminalOnly: true },
+      {
+        name: "synthetic-skill",
+        description: "Does a synthetic thing",
+        kind: "project",
+        terminalOnly: false,
+      },
+    ]);
+    expect(t.calls).toEqual([]);
+    t.clock.now += 5_000;
+    t.service.hostReported("s1", frame([{ name: "only-one", description: "x" }]));
+    expect((await t.service.get("s1"))?.commands.map((c) => c.name)).toEqual(["only-one"]);
+    expect(t.changed).toEqual([
+      { sessionId: "s1", fetchedAt: 1_000_000 },
+      { sessionId: "s1", fetchedAt: 1_005_000 },
+    ]);
+  });
+
+  it("lists a non-hosted session once per cwd and then serves the cache until the TTL ends", async () => {
+    const t = setup();
+    const first = await t.service.get("s1");
+    expect(first?.source).toBe("listing");
+    expect(first?.commands.map((c) => c.name)).toEqual(["synthetic-builtin", "synthetic-skill"]);
+    expect(t.calls).toHaveLength(1);
+    expect(t.calls[0]?.cwd).toBe("/w/a");
+    expect(t.listing.has(t.calls[0]?.id)).toBe(true);
+
+    // Another session at the same cwd shares the cached list.
+    const second = await t.service.get("s2");
+    expect(second?.source).toBe("cache");
+    expect(t.calls).toHaveLength(1);
+    // Another cwd is its own run.
+    expect((await t.service.get("s3"))?.source).toBe("listing");
+    expect(t.calls).toHaveLength(2);
+
+    t.clock.now += COMMANDS_CACHE_TTL_MS + 1;
+    expect((await t.service.get("s1"))?.source).toBe("listing");
+    expect(t.calls).toHaveLength(3);
+  });
+
+  it("runs one listing per cwd at a time: concurrent requests share it", async () => {
+    let release: (value: unknown[]) => void = () => {};
+    const t = setup({ list: () => new Promise<unknown[]>((resolve) => (release = resolve)) });
+    const a = t.service.get("s1");
+    const b = t.service.get("s2");
+    expect(t.calls).toHaveLength(1);
+    release(SYNTH);
+    const [first, second] = await Promise.all([a, b]);
+    expect(first?.commands).toHaveLength(2);
+    expect(second?.commands).toHaveLength(2);
+    expect(t.calls).toHaveLength(1);
+  });
+
+  it("times out after the limit, aborts the run and answers none; no retry within the back-off", async () => {
+    const t = setup({ list: () => new Promise<unknown[]>(() => {}), timeoutMs: 20 });
+    const answer = await t.service.get("s1");
+    expect(answer).toEqual({ source: "none", fetchedAt: null, commands: [] });
+    expect(t.calls[0]?.signal.aborted).toBe(true);
+    expect(t.lines.join("")).toContain("commands_listing_failed");
+    // The id stays registered a while after the run, so late hooks are still dropped.
+    expect(t.listing.has(t.calls[0]?.id)).toBe(true);
+
+    expect((await t.service.get("s1"))?.source).toBe("none");
+    expect(t.calls).toHaveLength(1);
+    t.clock.now += COMMANDS_FAILURE_BACKOFF_MS + 1;
+    await t.service.get("s1");
+    expect(t.calls).toHaveLength(2);
+  });
+
+  it("falls back to the last list a hosted session with the same cwd reported", async () => {
+    const t = setup({ list: () => Promise.reject(new Error("no claude")) });
+    t.alive.add("s2");
+    t.service.hostReported("s2", frame());
+    // s2's host ends; s1 (same cwd) is not hosted and listing fails.
+    t.alive.delete("s2");
+    t.service.forget("s2");
+    const answer = await t.service.get("s1");
+    expect(answer?.source).toBe("cache");
+    expect(answer?.commands).toHaveLength(2);
+    // A cwd with nothing seen answers none.
+    expect((await t.service.get("s3"))?.source).toBe("none");
+  });
+
+  it("logs only counts and sources, never a name or a description", async () => {
+    const t = setup();
+    t.alive.add("s2");
+    t.service.hostReported("s2", frame());
+    await t.service.get("s1");
+    const log = t.lines.join("");
+    expect(log).toContain("commands_listed");
+    expect(log).toContain("session_commands");
+    expect(log).not.toContain("synthetic");
+    expect(log).not.toContain("built-in");
+  });
+});
