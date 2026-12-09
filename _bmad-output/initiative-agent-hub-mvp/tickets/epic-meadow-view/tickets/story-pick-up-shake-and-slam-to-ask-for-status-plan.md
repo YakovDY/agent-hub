@@ -3,7 +3,7 @@ title: 'Pick up, shake and slam to ask for status'
 type: feature
 ticket: '3'
 created: '2026-12-09'
-status: ready-for-dev
+status: done
 baseline_revision: '810ab436c85f1386296bfa9e90ea00558958e774'
 route: full
 route_source: auto

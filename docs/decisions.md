@@ -2,6 +2,15 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-09 — Animation picks rounds 3 and 4; E05 stories 2 and 3 accepted
+
+- **Appear (round 3, user):** from a puddle take 1 "slow" (drops, a puddle spreads with ripples, swells and rises into the dome, eyes open last); from a cloud take 3 "fast with shadow" (a quick cloud, a shadow grows on the grass as the slime falls, squash and bounce). They replace the round-2 appear variants 2 and 3 with these takes; story 5 wires them (with the random choice between variants).
+- **Walk (round 4, user):** takes 1 "hop" and 2 "creep" both picked; the walk alternates between them like the idle variants (orchestrator: a slime keeps one gait per walk, picked at random per walk). FB-30 part 2 builds the walk cycle for the moving states (idle wander, search hops).
+- **Search on the move (user):** accepted as on the round-4 page (look with the magnifier, hop about 20 art px, look again); FB-30 part 2 gives the hops the walk art.
+- **Half-size Z:** built in FB-30 part 1; the user raised no objection.
+- **Accepted (user):** E05 story 2 (subagents and selection), E05 story 3 (pick up, shake and slam) and the fixes (FB-24 readable autocomplete, FB-28 "Десктоп:" toggle, FB-29 toggle switch, FB-30 part 1). The ticket tree marks stories 2 and 3 done and story 1 built (its acceptance comes with the E05 gate in story 5).
+- **Story 4 plan questions:** not answered yet; the build takes the plan's recommendations unless the user answers before it starts.
+
 ## 2026-12-09 — E05 story 3: pick up, shake and slam
 
 Built on branch `epic-meadow-view-s3` (from `epic-session-roster` fa21712, which holds S1a, S1b, story 2, FB-30 part 1 and the plan), tracer-first in one build: art and goldens, gesture machine, carry and engine wiring (checkpoint commit: lift, carry, shake, slam with no command), then the prompt model, bubbles and the three commands. Awaiting review and the user's feel check (story 5).
