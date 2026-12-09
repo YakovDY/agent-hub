@@ -532,9 +532,26 @@ describe("roster reducer: hook path", () => {
       expect(h.record()).toMatchObject({ state: "waiting", waitingFor: "question" });
     });
 
-    it("P5': without an open question the poll's `input needed` stands", () => {
+    it("FB-27: after a Stop hook the poll's stale `input needed` stays idle", () => {
       h.hook("UserPromptSubmit", { prompt_id: "p1" });
       h.hook("Stop", { prompt_id: "p1" });
+      h.advance(2000);
+      h.poll([row({ status: "waiting", waitingFor: "input needed" })]);
+      expect(h.record()).toMatchObject({ state: "idle", waitingFor: null });
+    });
+
+    it("FB-27: a genuine AskUserQuestion after a new prompt re-arms the question", () => {
+      h.hook("UserPromptSubmit", { prompt_id: "p1" });
+      h.hook("Stop", { prompt_id: "p1" });
+      h.hook("UserPromptSubmit", { prompt_id: "p2" });
+      h.hook("PreToolUse", { tool_name: "AskUserQuestion", tool_use_id: "q", prompt_id: "p2" });
+      h.advance(2000);
+      h.poll([row({ status: "waiting", waitingFor: "input needed" })]);
+      expect(h.record()).toMatchObject({ state: "waiting", waitingFor: "question" });
+    });
+
+    it("FB-27: a session without hooks keeps the poll's `input needed`", () => {
+      h.poll([row({ status: "idle" })]);
       h.advance(2000);
       h.poll([row({ status: "waiting", waitingFor: "input needed" })]);
       expect(h.record()).toMatchObject({ state: "waiting", waitingFor: "input_needed" });

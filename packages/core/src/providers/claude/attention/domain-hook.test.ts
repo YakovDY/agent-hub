@@ -49,6 +49,7 @@ let held: HeldHooks;
 let domain: AttentionDomain;
 let rec: Rec;
 let lastStateHookMono: number;
+let hookIdle: boolean;
 let clock: number;
 let pollSoon: ReturnType<typeof vi.fn>;
 let ids: number;
@@ -166,6 +167,7 @@ beforeEach(async () => {
   held = new HeldHooks();
   rec = { projectId: "prj_1", holder: "plugin", origin: "plugin", live: true, state: "waiting" };
   lastStateHookMono = Number.NEGATIVE_INFINITY;
+  hookIdle = false;
   clock = 1_000_000;
   ids = 0;
   pollSoon = vi.fn();
@@ -180,6 +182,9 @@ beforeEach(async () => {
               record: rec,
               get lastStateHookMono() {
                 return lastStateHookMono;
+              },
+              get hookIdle() {
+                return hookIdle;
               },
             } as unknown as RosterEntry)
           : undefined,
@@ -639,6 +644,28 @@ describe("poll-only requests (AD-50, AD-55)", () => {
     rec.holder = "host";
     domain.signal(poll("waiting", "permission prompt", 5000));
     expect(domain.openSummaries()).toHaveLength(0);
+  });
+
+  it("FB-27: hooks say the turn ended, so a poll-only input needed opens no question", () => {
+    rec.holder = "none";
+    rec.origin = "cli";
+    hookIdle = true;
+    domain.signal(poll("waiting", "input needed", 5000));
+    expect(domain.openSummaries()).toHaveLength(0);
+    // A permission wait is not the idle prompt.
+    domain.signal(poll("waiting", "permission prompt", 5000));
+    expect(openOne().kind).toBe("permission");
+  });
+
+  it("FB-27: an open poll-only question resolves gone once the hooks say the turn ended", () => {
+    rec.holder = "none";
+    rec.origin = "cli";
+    domain.signal(poll("waiting", "input needed", 5000));
+    expect(openOne().kind).toBe("question");
+    hookIdle = true;
+    domain.signal(poll("waiting", "input needed", 5000));
+    expect(domain.openSummaries()).toHaveLength(0);
+    expect(summaries("attention.resolved")[0]).toMatchObject({ state: "gone" });
   });
 
   it("an open hook request explains the wait: no second request", () => {
