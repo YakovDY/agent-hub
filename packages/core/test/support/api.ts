@@ -2,7 +2,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { EventTypes, type Meta } from "@agent-hub/contract";
+import { EventTypes, type Meta, toTime } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
 import { AuthState } from "../../src/api/auth/state.ts";
 import type { WsTimings } from "../../src/api/events-socket.ts";
@@ -22,6 +22,9 @@ import {
   AttentionDomain,
   type AttentionDomainOptions,
 } from "../../src/providers/claude/attention/domain.ts";
+import type { ListCommands } from "../../src/providers/claude/commands/listing.ts";
+import { ListingSessions } from "../../src/providers/claude/commands/listing.ts";
+import { SessionCommandsService } from "../../src/providers/claude/commands/service.ts";
 import { ApprovalResponder } from "../../src/providers/claude/control/approval-responder.ts";
 import { Launcher, type LauncherOptions } from "../../src/providers/claude/control/launcher.ts";
 import { MessageSender } from "../../src/providers/claude/control/message-sender.ts";
@@ -111,6 +114,10 @@ export interface TestApi {
   held: HeldHooks;
   /** Tracked subagents (E04); the sink hands it every signal like the core's. */
   watchdog: WatchdogDomain;
+  /** Session command lists (FB-24) with a fake listing run; `listCalls` counts its runs. */
+  commands: SessionCommandsService;
+  listing: ListingSessions;
+  listCalls: Array<{ cwd: string; sessionId: string }>;
   /** Shared artifacts; `apply` hands it admitted share hooks like the core's ingress. */
   artifacts: ArtifactService;
   /** Web Push (story 6.3): the sender with fake timers and a recording send. */
@@ -173,6 +180,8 @@ export interface TestApiOptions {
   hostEnv?: NodeJS.ProcessEnv;
   /** `artifactMaxBytes` (default 20 MiB). */
   artifactMaxBytes?: number;
+  /** FB-24: the fake listing run (default: a synthetic two-item list). */
+  listCommands?: ListCommands;
   /** Web Push config over the defaults: `enabled`, `endpointHosts`, `delayMs`. */
   push?: { enabled?: boolean; endpointHosts?: string[]; delayMs?: number };
   /**
@@ -371,6 +380,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
   const hostSignal = (signal: HostSignal) => {
     applyAndCommit(sink, signal);
   };
+  let commandsRef: SessionCommandsService | null = null;
   const links = new HostLinks({
     token: hostHome.token,
     coreEpoch: TEST_EPOCH,
@@ -379,6 +389,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     onSignal: hostSignal,
     onPermission: (sessionId, frame) => attention.hostPermission(sessionId, frame),
     onActivity: (sessionId) => conversationHub.notify(sessionId),
+    onCommands: (sessionId, frame) => commandsRef?.hostReported(sessionId, frame),
     onEnded: (sessionId, reason, at) => endHost(db, sessionId, at, reason),
   });
   const launcher = new Launcher({
@@ -465,6 +476,30 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     delayMs: options.push?.delayMs ?? 3000,
     log: capture,
   });
+  const listing = new ListingSessions();
+  const listCalls: Array<{ cwd: string; sessionId: string }> = [];
+  const commands = new SessionCommandsService({
+    cwdOf: (sessionId) => roster.store.entry(sessionId)?.record.cwd ?? null,
+    hostAlive: (sessionId) => links.get(sessionId) !== undefined,
+    list: async (cwd, sessionId, signal) => {
+      listCalls.push({ cwd, sessionId });
+      if (options.listCommands) return options.listCommands(cwd, sessionId, signal);
+      return [
+        {
+          name: "synthetic-skill",
+          description: "A synthetic skill (project)",
+          descriptionEnding: " (project)",
+        },
+        { name: "synthetic-builtin", description: "A built-in", builtin: true },
+      ];
+    },
+    listing,
+    log: capture,
+    onChanged: (sessionId, fetchedAt) =>
+      bus.publish(EventTypes.sessionCommandsChanged, { sessionId, fetchedAt: toTime(fetchedAt) }),
+    now,
+  });
+  commandsRef = commands;
   let port = FAKE_API_PORT;
   const app = await buildApi({
     meta: () => meta,
@@ -503,6 +538,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     },
     attention,
     watchdog,
+    commands,
     artifacts,
     push: {
       enabled: options.push?.enabled ?? true,
@@ -549,6 +585,9 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     attention,
     held,
     watchdog,
+    commands,
+    listing,
+    listCalls,
     artifacts,
     push: { sender: pushSender, send: pushSend, timers: pushTimers },
     registry,

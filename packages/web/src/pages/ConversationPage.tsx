@@ -17,12 +17,14 @@ import {
 } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { fetchConversation, fetchOutline, fetchSubagentConversation } from "../api/conversation.ts";
+import { getSessionCommands } from "../api/session-commands.ts";
 import { continueSession, interruptSession, sendMessage, stopSession } from "../api/sessions.ts";
 import { getWatchdogLog } from "../api/watchdog.ts";
 import { events, useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { kindLabel } from "../components/AttentionCard.tsx";
 import { AttentionRequest } from "../components/AttentionRequest.tsx";
+import { type CommandsSource, CommandTextarea } from "../components/CommandTextarea.tsx";
 import { ConversationNav } from "../components/ConversationNav.tsx";
 import {
   ConversationScroll,
@@ -469,6 +471,8 @@ export function SteerControls({
   onStop,
   onContinue,
   showInterrupt = true,
+  commands,
+  hideTerminalOnly = false,
 }: {
   session: Pick<Session, "steer">;
   onSend: (text: string) => Promise<unknown>;
@@ -477,6 +481,10 @@ export function SteerControls({
   onContinue?: (text: string) => Promise<unknown>;
   /** The phone header carries Interrupt, so the composer hides its own there. */
   showInterrupt?: boolean;
+  /** FB-24: the session's slash commands for the autocomplete menu (none: a plain textarea). */
+  commands?: CommandsSource;
+  /** The phone hides commands that need the terminal. */
+  hideTerminalOnly?: boolean;
 }) {
   const { steer } = target;
   const [text, setText] = useState("");
@@ -518,13 +526,14 @@ export function SteerControls({
       aria-label={continuing ? t("composer.continueForm") : t("composer.messageForm")}
     >
       {writable && (
-        <textarea
-          rows={3}
+        <CommandTextarea
           value={text}
           placeholder={
             continuing ? t("composer.continuePlaceholder") : t("composer.messagePlaceholder")
           }
-          onChange={(e) => setText(e.target.value)}
+          onChange={setText}
+          source={commands}
+          hideTerminalOnly={hideTerminalOnly}
         />
       )}
       <div className="composer-actions">
@@ -866,6 +875,11 @@ export function ConversationPanel({
               <SteerControls
                 session={controls.composer}
                 onSend={(text) => session.authed((token) => sendMessage(token, sessionId, text))}
+                commands={{
+                  sessionId,
+                  load: () => session.authed((token) => getSessionCommands(token, sessionId)),
+                  socket: events,
+                }}
                 onInterrupt={() => session.authed((token) => interruptSession(token, sessionId))}
                 onStop={() => session.authed((token) => stopSession(token, sessionId))}
                 onContinue={(text) =>

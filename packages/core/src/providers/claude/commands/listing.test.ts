@@ -1,0 +1,116 @@
+/** FB-24: the listing runner over an injected fake SDK, and the registry of listing ids. */
+import { describe, expect, it } from "vitest";
+import {
+  createSdkListing,
+  LISTING_ID_RETAIN_MS,
+  type ListingSdk,
+  ListingSessions,
+  withoutListingRows,
+} from "./listing.ts";
+
+describe("ListingSessions", () => {
+  it("knows an id while its run lasts and for the retention period after it", () => {
+    let now = 1_000;
+    const sessions = new ListingSessions(() => now);
+    const id = sessions.register();
+    expect(sessions.has(id)).toBe(true);
+    expect(sessions.has("other")).toBe(false);
+    expect(sessions.has(null)).toBe(false);
+    sessions.finish(id);
+    now += LISTING_ID_RETAIN_MS - 1;
+    expect(sessions.has(id)).toBe(true);
+    now += 2;
+    expect(sessions.has(id)).toBe(false);
+    expect(sessions.size).toBe(0);
+  });
+});
+
+interface Seen {
+  prompt: AsyncIterable<never>;
+  options: Record<string, unknown>;
+  closed: number;
+  promptPending: boolean | null;
+}
+
+function fakeSdk(commands: unknown, fail = false): { sdk: ListingSdk; seen: Seen[] } {
+  const seen: Seen[] = [];
+  const sdk: ListingSdk = {
+    query(params) {
+      const entry: Seen = { ...params, closed: 0, promptPending: null };
+      seen.push(entry);
+      return {
+        initializationResult: async () => {
+          const next = await Promise.race([
+            params.prompt[Symbol.asyncIterator]().next(),
+            new Promise((resolve) => setTimeout(() => resolve("pending"), 20)),
+          ]);
+          entry.promptPending = next === "pending";
+          if (fail) throw new Error("boom");
+          return { commands };
+        },
+        close: () => {
+          entry.closed += 1;
+        },
+      };
+    },
+  };
+  return { sdk, seen };
+}
+
+describe("createSdkListing", () => {
+  it("runs a no-prompt query at the cwd with the registered id, the clean env and no persistence", async () => {
+    const { sdk, seen } = fakeSdk([{ name: "synthetic" }]);
+    const list = createSdkListing({
+      claudeBin: "/usr/local/bin/claude",
+      env: { PATH: "/bin", CLAUDE_CODE_SESSION_ID: "x", AGENT_HUB_TOKEN: "y", KEEP: "1" },
+      loadSdk: () => Promise.resolve(sdk),
+    });
+    const result = await list("/work/project", "id-1", new AbortController().signal);
+    expect(result).toEqual([{ name: "synthetic" }]);
+    const run = seen[0];
+    expect(run?.options).toMatchObject({
+      cwd: "/work/project",
+      sessionId: "id-1",
+      persistSession: false,
+      settingSources: ["user", "project", "local"],
+      pathToClaudeCodeExecutable: "/usr/local/bin/claude",
+      env: { PATH: "/bin", KEEP: "1", PWD: "/work/project" },
+    });
+    expect(Object.keys(run?.options.env as object)).not.toContain("CLAUDE_CODE_SESSION_ID");
+    expect(Object.keys(run?.options.env as object)).not.toContain("AGENT_HUB_TOKEN");
+    // While the query was open its input had yielded nothing: no turn could start.
+    expect(run?.promptPending).toBe(true);
+    expect(run?.closed).toBe(1);
+  });
+
+  it("closes the query when initialization fails, and when aborted", async () => {
+    const failing = fakeSdk(undefined, true);
+    const list = createSdkListing({
+      claudeBin: "claude",
+      loadSdk: () => Promise.resolve(failing.sdk),
+    });
+    await expect(list("/w", "id", new AbortController().signal)).rejects.toThrow("boom");
+    expect(failing.seen[0]?.closed).toBe(1);
+
+    const controller = new AbortController();
+    controller.abort();
+    await expect(list("/w", "id", controller.signal)).rejects.toThrow("aborted");
+  });
+
+  it("returns an empty list when the SDK reports no list", async () => {
+    const { sdk } = fakeSdk(undefined);
+    const list = createSdkListing({ claudeBin: "claude", loadSdk: () => Promise.resolve(sdk) });
+    expect(await list("/w", "id", new AbortController().signal)).toEqual([]);
+  });
+});
+
+describe("withoutListingRows", () => {
+  it("drops the rows of listing runs from a poll and leaves other signals alone", () => {
+    const sessions = new ListingSessions();
+    const id = sessions.register();
+    const poll = { kind: "poll", rows: [{ sessionId: id }, { sessionId: "real" }, {}] };
+    expect(withoutListingRows(poll, sessions).rows).toEqual([{ sessionId: "real" }, {}]);
+    const hook = { kind: "hook" };
+    expect(withoutListingRows(hook, sessions)).toBe(hook);
+  });
+});

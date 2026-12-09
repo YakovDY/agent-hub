@@ -233,9 +233,76 @@ export type HostErrorFrame = z.infer<typeof HostErrorFrame>;
 export const PingFrame = z.object({ t: z.literal("ping") });
 export const PongFrame = z.object({ t: z.literal("pong") });
 
+/** One SDK `SlashCommand` as the host read it (FB-24); the core derives the API item from it. */
+export const HostSlashCommand = z.object({
+  name: z.string().min(1).max(256),
+  description: z.string().max(4096).default(""),
+  argumentHint: z.string().max(512).optional(),
+  /** The label the SDK appended to `description` (" (user)", " (project)", …). */
+  descriptionEnding: z.string().max(128).optional(),
+  builtin: z.boolean().optional(),
+});
+export type HostSlashCommand = z.infer<typeof HostSlashCommand>;
+
+/**
+ * FB-24 (additive to protocol v1; an older core drops it as a bad frame): the session's full
+ * command list, sent after the SDK is initialized, on every `commands_changed` (the list
+ * replaces the earlier one) and again after `ready` on every new connection. Memory only on
+ * both sides; never logged (private skill names and descriptions).
+ */
+export const CommandsFrame = z.object({
+  t: z.literal("commands"),
+  commands: z.array(HostSlashCommand).max(2000),
+  /** `terminal_slash_commands` of the init message, when seen; null before the first turn. */
+  terminalOnly: z.array(z.string().max(256)).max(2000).nullable(),
+  at: Time,
+});
+export type CommandsFrame = z.infer<typeof CommandsFrame>;
+
+/**
+ * The valid items of an SDK command list (`initializationResult().commands`, a
+ * `commands_changed` message): anything that is not an object with a name is dropped, texts
+ * are cut to the frame limits, at most 2000 items.
+ */
+export function parseSlashCommands(raw: unknown): HostSlashCommand[] {
+  if (!Array.isArray(raw)) return [];
+  const out: HostSlashCommand[] = [];
+  for (const item of raw) {
+    if (out.length >= 2000) break;
+    if (item === null || typeof item !== "object") continue;
+    const source = item as Record<string, unknown>;
+    if (typeof source.name !== "string" || source.name.length === 0) continue;
+    const parsed = HostSlashCommand.safeParse({
+      name: source.name.slice(0, 256),
+      description: typeof source.description === "string" ? source.description.slice(0, 4096) : "",
+      argumentHint:
+        typeof source.argumentHint === "string" && source.argumentHint.length > 0
+          ? source.argumentHint.slice(0, 512)
+          : undefined,
+      descriptionEnding:
+        typeof source.descriptionEnding === "string"
+          ? source.descriptionEnding.slice(0, 128)
+          : undefined,
+      builtin: source.builtin === true ? true : undefined,
+    });
+    if (parsed.success) out.push(parsed.data);
+  }
+  return out;
+}
+
+/** The string items of `terminal_slash_commands`, or null when it is not a list. */
+export function parseTerminalCommands(raw: unknown): string[] | null {
+  if (!Array.isArray(raw)) return null;
+  return raw
+    .filter((item): item is string => typeof item === "string" && item.length > 0)
+    .map((item) => item.slice(0, 256))
+    .slice(0, 2000);
+}
+
 export const HostToCoreFrame = z.discriminatedUnion("t", [
   ReadyFrame,
   StateFrame,
+  CommandsFrame,
   TurnFrame,
   PermissionRequestFrame,
   PermissionClosedFrame,

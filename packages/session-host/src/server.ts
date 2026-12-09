@@ -30,6 +30,8 @@ export interface HostServerOptions {
   log: HostLog;
   /** The `ready` frame for an authenticated connection. */
   ready: () => ReadyFrame;
+  /** FB-24: a frame sent right after `ready` (the current command list), when there is one. */
+  afterReady?: () => HostToCoreFrame | null;
   onCommand: (frame: HostCommandFrame) => Promise<AckFrame> | AckFrame;
   timings?: Partial<{ helloMs: number; pingMs: number; peerTimeoutMs: number }>;
 }
@@ -254,6 +256,9 @@ export class HostServer {
       connection.helloTimer = null;
       log.info("core_connected", { coreEpoch: hello.data.coreEpoch });
       connection.socket.write(encodeFrame(this.options.ready()));
+      // FB-24: a new connection gets the current command list right after `ready`.
+      const commands = this.options.afterReady?.() ?? null;
+      if (commands !== null) connection.socket.write(encodeFrame(commands));
       return;
     }
     const parsed = CoreToHostFrame.safeParse(raw);
