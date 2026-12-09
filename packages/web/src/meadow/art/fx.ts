@@ -188,6 +188,24 @@ export const SPR: Record<string, (arg: string | number) => string[]> = {
     ),
   moon: () => G(7, 7, (x, y) => ci(x, y, 3, 3, 3.2) && !ci(x, y, 4.8, 2.4, 2.8) && "y"),
   glyph: (j) => DG[+j % 3] as string[],
+  // Round 2 sprite (`slime-animations-2.html`): the hourglass of the silent subagent.
+  hglass: (n) => {
+    const t = [3, 2, 1, 0][+n] as number;
+    const b = 3 - t;
+    return G(7, 9, (x, y) => {
+      if (y === 0 || y === 8) return "n";
+      const h = y <= 4 ? 4 - y : y - 4;
+      const d = Math.abs(x - 3);
+      if (d === h) return "l";
+      if (d < h) {
+        if (y < 4 && y >= 4 - t) return "y";
+        if (y > 4 && y > 8 - b) return "y";
+        return "";
+      }
+      if (y === 4 && d === 0) return "y";
+      return "";
+    });
+  },
 };
 
 const fxCache = new Map<string, PixelBuffer>();

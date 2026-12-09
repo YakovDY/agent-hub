@@ -1,8 +1,9 @@
 /**
- * Golden pixel hashes for the meadow art (AD-85). Runs the art page's own drawing code
- * (`slime-animations-1.html`, cut at `// ---- Page wiring`) in `node:vm` against the shared
- * pixel buffer, draws the same frames with the ported art, and hashes both. The committed
- * `golden.json` must equal both; `--check` exits 1 on drift, no flag rewrites it.
+ * Golden pixel hashes for the meadow art (AD-85). Runs the art pages' own drawing code
+ * (`slime-animations-1.html`, and page 2 for the silent subagent, each cut at
+ * `// ---- Page wiring`) in `node:vm` against the shared pixel buffer, draws the same frames
+ * with the ported art, and hashes both. The committed `golden.json` must equal both; `--check`
+ * exits 1 on drift, no flag rewrites it.
  *
  * Usage: node packages/web/scripts/meadow-golden.ts [--check]
  */
@@ -11,25 +12,25 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createContext, runInContext } from "node:vm";
-import { bakeFrame } from "../src/meadow/art/bake.ts";
+import { type AnimId, type AtlasKind, bakeFrame, SUB_R } from "../src/meadow/art/bake.ts";
 import { createDocumentShim } from "../src/meadow/art/canvas-shim.ts";
 import { ANIM_ORDER, STAND_IN } from "../src/meadow/art/frames.ts";
 import { grass } from "../src/meadow/art/grass.ts";
 import { CELL } from "../src/meadow/art/kit.ts";
 import { PixelBuffer } from "../src/meadow/art/pixels.ts";
 import { clearSpriteCache } from "../src/meadow/art/sprite.ts";
+import { SUB_ORDER, SUB_STAND_IN } from "../src/meadow/art/sub-frames.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(here, "../../..");
-export const ART_PAGE = join(
-  ROOT,
-  "_bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/slime-animations-1.html",
-);
+const ART_DIR = "_bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes";
+export const ART_PAGE = join(ROOT, ART_DIR, "slime-animations-1.html");
+export const ART_PAGE_2 = join(ROOT, ART_DIR, "slime-animations-2.html");
 export const GOLDEN_PATH = join(here, "../src/meadow/art/golden.json");
 export const TRANSLUCENCY = 10;
 
 export interface Goldens {
-  /** `<anim>|<colour>|<frame>` → sha256(rgba).slice(0, 16). */
+  /** `<main|main-sel|sub|sub-sel>|<anim>|<colour>|<frame>` → sha256(rgba).slice(0, 16). */
   frames: Record<string, string>;
   grass: string;
 }
@@ -37,20 +38,24 @@ export interface Goldens {
 const hash = (data: Uint8ClampedArray): string =>
   createHash("sha256").update(data).digest("hex").slice(0, 16);
 
+// The page's kit is untyped code run in a vm.
+// biome-ignore lint/suspicious/noExplicitAny: page objects have no types
+type Page = Record<string, any>;
+
 interface PageArt {
   COLORS: string[];
   GROUPS: Array<{
     id: string;
     variants: Array<{ n: number; fps: number; draw: (A: object, i: number) => void }>;
   }>;
-  A: Record<string, unknown>;
+  A: Page;
   grass(w: number, h: number): PixelBuffer;
   setClear(value: number): void;
 }
 
-/** Loads the page's drawing code (everything before the page wiring) into a vm. */
-function loadPage(): PageArt {
-  const html = readFileSync(ART_PAGE, "utf8");
+/** Loads an art page's drawing code (everything before the page wiring) into a vm. */
+function loadPage(file: string): PageArt {
+  const html = readFileSync(file, "utf8");
   const script = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1];
   if (script === undefined) throw new Error("no <script> in the art page");
   const cut = script.indexOf("// ---- Page wiring");
@@ -61,52 +66,178 @@ function loadPage(): PageArt {
   return (context as unknown as { __art: PageArt }).__art;
 }
 
-/** Hashes of the page's own frames and of the port's, per stand-in × colour × frame. */
+interface Row {
+  kind: AtlasKind;
+  id: AnimId;
+  count: number;
+  fps: number;
+  file: 1 | 2;
+  group: string;
+  variant: number;
+  /** `A.R` and the shift of the kit's ground point the page variant is drawn with. */
+  R: number;
+  dx: number;
+  dy: number;
+  /** Subagent rows: drop the parent's slime and the ring from the page's own drawing. */
+  isolate: boolean;
+  /** `sub-work`: the page circles the subagent around the parent; the port stands it at the point. */
+  pin: boolean;
+}
+
+function rows(): Row[] {
+  const out: Row[] = [];
+  for (const id of ANIM_ORDER) {
+    const d = STAND_IN[id];
+    out.push({
+      kind: "main",
+      id,
+      count: d.count,
+      fps: d.fps,
+      file: 1,
+      group: d.page.id,
+      variant: d.page.variant,
+      R: 9,
+      dx: 0,
+      dy: 0,
+      isolate: false,
+      pin: false,
+    });
+  }
+  for (const id of SUB_ORDER) {
+    const d = SUB_STAND_IN[id];
+    out.push({
+      kind: "sub",
+      id,
+      count: d.count,
+      fps: d.fps,
+      file: d.page.file,
+      group: d.page.id,
+      variant: d.page.variant,
+      R: d.R,
+      dx: d.anchor.dx,
+      dy: d.anchor.dy,
+      isolate: d.page.isolate,
+      pin: id === "sub-work",
+    });
+  }
+  return out;
+}
+
+/**
+ * The page's kit `A` as a variant sees it: slime calls without `R` (the parent) draw into a
+ * throwaway buffer, `ring` is a no-op, `sub-work` stands the subagent at the point, `glow` is
+ * forced on every drawn slime call (the selected look), or no slime draws at all (sparks only).
+ */
+function wrapKit(
+  real: Page,
+  o: { isolate: boolean; pin: boolean; glow: boolean; none?: boolean },
+): object {
+  return new Proxy(real, {
+    get(target, prop) {
+      if (prop === "slime") {
+        return (call: Page = {}) => {
+          if (o.none) return { x: 0, y: 0, top: 0, topx: 0 };
+          const isSub = call.R !== undefined;
+          if (o.isolate && !isSub) {
+            const keep = real.g;
+            real.g = new PixelBuffer(CELL.w, CELL.h);
+            try {
+              return real.slime(call);
+            } finally {
+              real.g = keep;
+            }
+          }
+          const next: Page = { ...call };
+          if (o.pin && isSub) {
+            next.ax = real.cx;
+            next.ay = real.gy;
+          }
+          if (o.glow) next.glow = [1, 3];
+          return real.slime(next);
+        };
+      }
+      if (prop === "ring" && o.isolate) return () => {};
+      return target[prop as string];
+    },
+  });
+}
+
+/** Hashes of the page's own frames and of the port's, per atlas kind × animation × colour × frame. */
 export function deriveGoldens(): { colors: string[]; page: Goldens; port: Goldens } {
-  const art = loadPage();
-  art.setClear(TRANSLUCENCY / 100);
+  const pages = { 1: loadPage(ART_PAGE), 2: loadPage(ART_PAGE_2) };
+  pages[1].setClear(TRANSLUCENCY / 100);
+  pages[2].setClear(TRANSLUCENCY / 100);
   clearSpriteCache();
+  const sparks = pages[1].GROUPS.find((g) => g.id === "sel")?.variants[1];
+  if (sparks === undefined) throw new Error("page has no sel variant 2");
   const page: Goldens = { frames: {}, grass: "" };
   const port: Goldens = { frames: {}, grass: "" };
-  for (const id of ANIM_ORDER) {
-    const where = STAND_IN[id].page;
-    const variant = art.GROUPS.find((g) => g.id === where.id)?.variants[where.variant];
-    if (variant === undefined) throw new Error(`page has no ${where.id} variant ${where.variant}`);
-    if (variant.n !== STAND_IN[id].count || variant.fps !== STAND_IN[id].fps) {
-      throw new Error(`${id}: the port's frame count or fps differs from the page`);
+  for (const row of rows()) {
+    const art = pages[row.file];
+    const variant = art.GROUPS.find((g) => g.id === row.group)?.variants[row.variant];
+    if (variant === undefined) throw new Error(`page has no ${row.group} variant ${row.variant}`);
+    if (variant.n !== row.count || variant.fps !== row.fps) {
+      throw new Error(`${row.id}: the port's frame count or fps differs from the page`);
     }
-    for (const color of art.COLORS) {
-      for (let i = 0; i < variant.n; i++) {
-        const canvas = new PixelBuffer(CELL.w, CELL.h);
-        Object.assign(art.A, {
-          g: canvas,
-          R: 9,
-          sr: 5,
-          v: 0,
-          tall: 1.5,
-          cx: CELL.cx,
-          gy: CELL.gy,
-          color,
-        });
-        variant.draw(art.A, i);
-        page.frames[`${id}|${color}|${i}`] = hash(canvas.data);
-        port.frames[`${id}|${color}|${i}`] = hash(
-          bakeFrame(id, i, { shape: 0, color, translucency: TRANSLUCENCY }).data,
-        );
+    for (const sel of [false, true]) {
+      const kind = sel ? `${row.kind}-sel` : row.kind;
+      for (const color of art.COLORS) {
+        for (let i = 0; i < variant.n; i++) {
+          const canvas = new PixelBuffer(CELL.w, CELL.h);
+          Object.assign(art.A, {
+            g: canvas,
+            R: row.R,
+            sr: 5,
+            v: 0,
+            tall: 1.5,
+            cx: CELL.cx + row.dx,
+            gy: CELL.gy + row.dy,
+            color,
+          });
+          variant.draw(wrapKit(art.A, { isolate: row.isolate, pin: row.pin, glow: sel }), i);
+          if (sel) {
+            // The page's own sel variant 2, its slime stubbed out: only its sparks land.
+            Object.assign(pages[1].A, {
+              g: canvas,
+              R: row.kind === "sub" ? SUB_R : 9,
+              sr: 5,
+              v: 0,
+              tall: 1.5,
+              cx: CELL.cx,
+              gy: CELL.gy,
+              color,
+            });
+            sparks.draw(
+              wrapKit(pages[1].A, { isolate: false, pin: false, glow: false, none: true }),
+              i,
+            );
+          }
+          const key = `${kind}|${row.id}|${color}|${i}`;
+          page.frames[key] = hash(canvas.data);
+          port.frames[key] = hash(
+            bakeFrame(row.id, i, {
+              shape: 0,
+              color,
+              translucency: TRANSLUCENCY,
+              size: row.kind,
+              sel,
+            }).data,
+          );
+        }
       }
     }
   }
   // The page's `grass(w, h)` draws with its global seed, 7 at load.
-  page.grass = hash(art.grass(96, 64).data);
+  page.grass = hash(pages[1].grass(96, 64).data);
   port.grass = hash(grass(96, 64, 7).data);
-  return { colors: art.COLORS, page, port };
+  return { colors: pages[1].COLORS, page, port };
 }
 
 function main(): void {
   const { page, port } = deriveGoldens();
   const next = JSON.stringify({ translucency: TRANSLUCENCY, ...port }, null, 1);
   if (JSON.stringify(page) !== JSON.stringify(port)) {
-    console.error("meadow:golden: the port's frames differ from the art page's own drawing");
+    console.error("meadow:golden: the port's frames differ from the art pages' own drawing");
     process.exit(1);
   }
   if (process.argv.includes("--check")) {
