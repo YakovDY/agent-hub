@@ -3,7 +3,7 @@ title: 'The meadow shows every agent'
 type: feature
 ticket: '1'
 created: '2026-12-07'
-status: ready-for-dev
+status: in-progress
 baseline_revision: '1564b3df338a5456c5fb8bb2b1c87a405ab7e9e9'
 route: full
 route_source: auto
@@ -113,6 +113,11 @@ Order is a tracer first: tasks 1–6 bring one idle dome per session on screen u
 
 ## Implementation Notes
 
+**S1a "The meadow on the main screen" built 2026-12-09** (branch `epic-meadow-view-s1`, merged with `epic-session-roster` 201939c first; no conflicts). S1b "Status animations without flicker" is next. Details and deviations: `docs/decisions.md` 2026-12-09 "E05 S1a: the meadow on the main screen".
+
+- Built in S1a: the `.hub` layout on every desktop route (`desktop-route.ts`, `HubLayout.tsx`, `wide.ts`), PixiJS 8.23.0 behind `MeadowRenderer` in `meadow-pixi*` chunks, the AD-84 allowlist in `csp-scan` plus `npm run meadow:bench`, the art port (`pixels`, `palette`, `shapes`, `sprite`, `grass`, `kit`, idle stand-in, `bake`) with goldens, scene diff, project regions and seeded homes, the engine with idle-time atlas baking and the frame loop, the in-memory settings module.
+- Left for S1b: the other eight stand-in animations and the effects/kit port (`fx`, `ring`, `seg`, `PAL`, `SPR`), the status map, smoothing, the `end` animation for an observed end, wandering (`motion.ts`), the aria-label summary (AD-97), full goldens for all nine animations.
+
 ## Plan Change Log
 
 - 2026-12-07, orchestrator (technical decisions, delegated to it by the user; the user still approves the plan at the checkpoint):
@@ -164,5 +169,5 @@ Order is a tracer first: tasks 1–6 bring one idle dome per session on screen u
 
 ## Auto Run Result
 
-Status: ready-for-dev
-Halted at the plan checkpoint (`plan_checkpoint = true`): no implementation was dispatched. The user approves the five checkpoint decisions in Design Notes, then a fresh run picks this plan up at step 3.
+Status: in-progress (S1a built, S1b next)
+S1a built 2026-12-09; the story is not done until S1b lands and the user accepts the visuals.

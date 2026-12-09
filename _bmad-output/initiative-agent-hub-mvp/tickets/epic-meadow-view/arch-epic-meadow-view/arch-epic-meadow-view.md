@@ -114,7 +114,7 @@ One zod schema `MeadowSettings` in `model/settings.ts`; every field is a finite 
 | `moveSpeed` | 10 | 0–60 | Main slime wander speed, art px/s; 0 stops wandering |
 | `subagentSpeedFactor` | 1.5 | 0.5–4 | Subagent speed as a multiple of its parent's |
 | `subagentRadius` | 28 | 8–120 | Max distance of a subagent from its parent, art px |
-| `animFps` | 8 | 2–24 | Animation frames per second |
+| `animSpeed` | 1 | 0.25–3 | Multiplier on each animation's own frame rate (replaces `animFps`, plan checkpoint 3, 2026-12-07) |
 | `holdMs` | 2000 | 0–4000 | Smoothing hold (AD-87) |
 | `liftHeight` | 12 | 2–60 | Height, art px, after which the shadow follows the slime up (AD-91) |
 | `translucency` | 10 | 0–60 | Body translucency, % (outline and face stay opaque) |

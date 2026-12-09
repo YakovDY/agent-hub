@@ -54,6 +54,8 @@ export class MeadowEngine {
   readonly scene = new Scene();
   /** Bake time of every atlas so far, ms (the benchmark gates the maximum). */
   readonly bakeMs: number[] = [];
+  /** Slimes handed to the renderer in the last frame. */
+  drawn = 0;
   readonly #deps: EngineDeps;
   readonly #now: () => number;
   #renderer: MeadowRenderer | null = null;
@@ -118,6 +120,11 @@ export class MeadowEngine {
     this.#size = size;
     this.#renderer?.resize(size);
     this.#relayout();
+  }
+
+  /** Draws one frame now (tests, the bench's canvas capture). */
+  renderNow(): void {
+    this.#render();
   }
 
   hit(x: number, y: number): string | null {
@@ -265,6 +272,7 @@ export class MeadowEngine {
         alpha: Math.min(1, (now - slime.bornAt) / FADE_MS),
       });
     }
+    this.drawn = draws.length;
     renderer.draw(draws, { scale: this.#layout.scale, grass: field });
   }
 }

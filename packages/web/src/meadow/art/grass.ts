@@ -3,7 +3,10 @@ import { PixelBuffer } from "./pixels.ts";
 /** The meadow ground of `slime-animations-1.html`: same arithmetic and order, seed passed in (the page's was 7). */
 export function grass(w: number, h: number, seed = 7): PixelBuffer {
   let s = seed;
-  const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const rnd = () => {
+    s = (s * 16807) % 2147483647;
+    return s / 2147483647;
+  };
   const g = new PixelBuffer(w, h);
   g.fillStyle = "#93cd68";
   g.fillRect(0, 0, w, h);
