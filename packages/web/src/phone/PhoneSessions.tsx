@@ -2,6 +2,8 @@ import type { Project, Session } from "@agent-hub/contract";
 import type { CSSProperties } from "react";
 import { useRoster } from "../app-state.ts";
 import { orderSessions, relativeSince, sessionLabel, useNow } from "../components/SessionRow.tsx";
+import { canTakeOver, takeOverHref } from "../components/TakeOverControl.tsx";
+import { UnseenDot } from "../components/UnseenDot.tsx";
 import { openLabel, t } from "../i18n/uk.ts";
 import { linkTo } from "../router.ts";
 import { splitByProject } from "../state/inactive.ts";
@@ -70,6 +72,7 @@ function SessionItems({
                   {session.title !== null || !project
                     ? `${project?.name ?? t("phone.projectFallback")} · `
                     : ""}
+                  <UnseenDot session={session} />
                   <span className={`state-chip state-${session.state}`}>
                     {openLabel("state", session.state)}
                     {session.waitingFor
@@ -95,6 +98,18 @@ function SessionItems({
                 </span>
               )}
             </a>
+            {canTakeOver(session) && (
+              <a
+                className="phone-link take-over"
+                href={takeOverHref(phoneSessionPath(session.sessionId))}
+                onClick={linkTo(takeOverHref(phoneSessionPath(session.sessionId)))}
+                aria-label={t("takeOver.actionLabel", {
+                  name: sessionLabel(session, project?.name),
+                })}
+              >
+                {t("takeOver.action")}
+              </a>
+            )}
           </li>
         );
       })}

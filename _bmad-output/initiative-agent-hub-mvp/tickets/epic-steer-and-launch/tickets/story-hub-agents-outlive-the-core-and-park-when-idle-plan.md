@@ -3,7 +3,7 @@ title: 'Hub agents outlive the core and park when idle (E02 story 3)'
 type: feature
 ticket: '3'
 created: '2026-12-02'
-status: built
+status: done
 baseline_revision: 'f0bb28819c10cf21a4ed2cc2c7d4744a58034671'
 route: full
 route_source: auto

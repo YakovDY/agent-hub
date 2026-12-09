@@ -3,7 +3,7 @@ title: 'False alarms are counted and the E04 gate passes'
 type: feature
 ticket: '4'
 created: '2026-12-03'
-status: built
+status: done
 baseline_revision: 'a708629b463e64d32be6c0058f800441a0ae7c24'
 route: full
 route_source: auto

@@ -64,6 +64,32 @@ export function remarkDropComments() {
   };
 }
 
+function splitBreaks(parent: Parent): void {
+  const out = [];
+  for (const child of parent.children) {
+    if (child.type === "text" && child.value.includes("\n")) {
+      const parts = child.value.split(/[ \t]*\n[ \t]*/);
+      parts.forEach((part, i) => {
+        if (i > 0) out.push({ type: "break" as const });
+        if (part !== "") out.push({ type: "text" as const, value: part });
+      });
+      continue;
+    }
+    if ("children" in child && Array.isArray(child.children)) {
+      splitBreaks(child as Parent);
+    }
+    out.push(child);
+  }
+  parent.children = out as Parent["children"];
+}
+
+/** FB-21: every newline inside text becomes a line break; code and inline code are untouched. */
+export function remarkLineBreaks() {
+  return (tree: MdastRoot): void => {
+    splitBreaks(tree);
+  };
+}
+
 function textOf(nodes: ElementContent[]): string {
   let out = "";
   for (const n of nodes) {

@@ -3,7 +3,7 @@ title: "See each session's subagent tree"
 type: feature
 ticket: '1'
 created: '2026-12-02'
-status: built
+status: done
 baseline_revision: '5e23d0e7a5aff02cafdf6a93abfd63dbec2ac424'
 route: full
 route_source: auto

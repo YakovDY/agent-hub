@@ -3,7 +3,7 @@ title: 'Core boots alone and keeps its store'
 type: feature
 ticket: '1'
 created: '2026-12-01'
-status: built
+status: done
 baseline_revision: '2f0f76b142d7a1dabc5fa89e39de69195a618be3'
 route: full
 route_source: auto

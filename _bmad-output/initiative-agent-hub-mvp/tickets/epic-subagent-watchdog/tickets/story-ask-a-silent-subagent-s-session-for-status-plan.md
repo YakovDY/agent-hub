@@ -3,7 +3,7 @@ title: "Ask a silent subagent's session for status"
 type: feature
 ticket: '3'
 created: '2026-12-03'
-status: built
+status: done
 baseline_revision: 'bfcf8a3e932244ec20dd87adcecf10e1e417e465'
 route: full
 route_source: auto

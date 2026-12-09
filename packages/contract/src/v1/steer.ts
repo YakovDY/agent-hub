@@ -227,6 +227,11 @@ export const SteerCapabilities = z.object({
   /** True only for a session that a reachable hub session host holds. */
   stop: z.boolean(),
   /**
+   * True only for an idle plugin-held session whose pinned Swttch route offers `release`:
+   * `sessions.continue` with `takeOver: true` can then move it into the hub (FB-7). Absent = false.
+   */
+  takeOver: z.boolean().optional(),
+  /**
    * Why `message`/`interrupt` are false (open enum): `not_live`, `terminal_session`,
    * `background_session`, `plugin_route_missing`, `plugin_route_failing`, `host_unreachable`,
    * `watch_only` (a session of a configured provider plugin, FB-15).

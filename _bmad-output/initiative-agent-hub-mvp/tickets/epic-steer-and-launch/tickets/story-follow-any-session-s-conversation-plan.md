@@ -3,7 +3,7 @@ title: 'Follow any session''s conversation (E02 story 1)'
 type: feature
 ticket: '1'
 created: '2026-12-01'
-status: built
+status: done
 baseline_revision: '450cb37396af063628a7f07162c8c387f304fc5c'
 route: full
 route_source: auto

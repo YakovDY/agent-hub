@@ -78,9 +78,21 @@ describe("attention schemas", () => {
       inputText: "touch x",
       cut: false,
       questions: [],
-      suggestions: [{ suggestionId: "sug_0", label: "Allow all edits for this session" }],
+      suggestions: [
+        {
+          suggestionId: "sug_0",
+          label: "Allow all edits for this session",
+          scope: "edits",
+          subject: null,
+        },
+      ],
     };
     expect(AttentionDetail.parse(detail)).toEqual(detail);
+    // A detail stored by an older core run has no scope or subject: it reads as `other`.
+    const old = { ...detail, suggestions: [{ suggestionId: "sug_0", label: "Allow x" }] };
+    expect(AttentionDetail.parse(old).suggestions).toEqual([
+      { suggestionId: "sug_0", label: "Allow x", scope: "other", subject: null },
+    ]);
     expect(Attention.parse({ summary, detail: null }).detail).toBeNull();
     expect(Attention.parse({ summary, detail }).detail?.suggestions).toHaveLength(1);
   });

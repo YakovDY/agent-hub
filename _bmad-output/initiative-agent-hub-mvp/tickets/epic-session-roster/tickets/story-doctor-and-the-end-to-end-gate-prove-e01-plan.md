@@ -3,7 +3,7 @@ title: 'Doctor and the end-to-end gate prove E01'
 type: feature
 ticket: '11'
 created: '2026-12-02'
-status: built
+status: done
 baseline_revision: '0eea19f70211444cc857819b8c6cd5326b49a8c9'
 route: full
 route_source: auto

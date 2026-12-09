@@ -126,8 +126,10 @@ export function parseTailscaleStatus(text: string): TailscaleStatus {
 }
 
 export interface ServeFindings {
-  /** `https://<dnsName>` (port 443, path `/`) proxies to loopback `apiPort`. */
+  /** `https://<dnsName>[:port]` (path `/`) on the expected HTTPS port proxies to loopback `apiPort`. */
   apiMapped: boolean;
+  /** Every HTTPS port of `<dnsName>` whose `/` handler proxies to loopback `apiPort`, ascending. */
+  apiHttpsPorts: number[];
   /** Any `Proxy` or `TCPForward` (also under `Foreground`) targets `hookPort`. */
   hookTargeted: boolean;
   /** `AllowFunnel` holds a true entry. */
@@ -147,10 +149,22 @@ const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
 export function parseServeStatus(
   json: unknown,
-  opts: { apiPort: number; hookPort: number; dnsName: string | null },
+  opts: {
+    apiPort: number;
+    hookPort: number;
+    dnsName: string | null;
+    /** The HTTPS port the API must be mapped on (default 443); "any" accepts every port. */
+    httpsPort?: number | "any";
+  },
 ): ServeParse {
+  const expected = opts.httpsPort ?? 443;
   if (!isRecord(json)) return { ok: false, drift: "drift: serve status is not an object" };
-  const findings: ServeFindings = { apiMapped: false, hookTargeted: false, funnelAllowed: false };
+  const findings: ServeFindings = {
+    apiMapped: false,
+    apiHttpsPorts: [],
+    hookTargeted: false,
+    funnelAllowed: false,
+  };
   const configs: Record<string, unknown>[] = [json];
   if (json.Foreground !== undefined) {
     if (!isRecord(json.Foreground)) {
@@ -188,14 +202,17 @@ export function parseServeStatus(
           const target = targetOf(proxy);
           if (target === null) continue;
           if (target.port === opts.hookPort) findings.hookTargeted = true;
+          const site = targetOf(hostport);
           if (
             target.port === opts.apiPort &&
             LOOPBACK_HOSTS.has(target.host) &&
             opts.dnsName !== null &&
-            hostport.toLowerCase() === `${opts.dnsName.toLowerCase()}:443` &&
+            site !== null &&
+            site.host === opts.dnsName.toLowerCase() &&
             path === "/"
           ) {
-            findings.apiMapped = true;
+            if (!findings.apiHttpsPorts.includes(site.port)) findings.apiHttpsPorts.push(site.port);
+            if (expected === "any" || site.port === expected) findings.apiMapped = true;
           }
         }
       }
@@ -209,6 +226,7 @@ export function parseServeStatus(
       }
     }
   }
+  findings.apiHttpsPorts.sort((a, b) => a - b);
   return { ok: true, findings };
 }
 
@@ -285,6 +303,11 @@ const TAILSCALE_IDS = [
 /** Every remote check id, in report order. */
 export const REMOTE_IDS = [...TAILSCALE_IDS, "remote.listen"] as const;
 
+/** `:port` for a non-default HTTPS port; empty for 443 or none. */
+function portSuffix(port: number | null): string {
+  return port === null || port === 443 ? "" : `:${port}`;
+}
+
 function skipRest(why: string, from: number): Check[] {
   return TAILSCALE_IDS.slice(from).map((id) => skipped(id, why));
 }
@@ -301,6 +324,16 @@ async function tailscaleChecks(input: RemoteInput): Promise<Check[]> {
     originHost = input.remoteOrigin === null ? null : new URL(input.remoteOrigin).hostname;
   } catch {
     originHost = null;
+  }
+  // The HTTPS port the origin names: an origin without a port means 443; null when unset or unparseable.
+  let originPort: number | null = null;
+  try {
+    if (input.remoteOrigin !== null) {
+      const url = new URL(input.remoteOrigin);
+      originPort = url.port === "" ? 443 : Number(url.port);
+    }
+  } catch {
+    originPort = null;
   }
   const tsNetOrigin = originHost?.toLowerCase().endsWith(".ts.net") ?? false;
   const otherTunnel = originSet && !tsNetOrigin;
@@ -330,6 +363,7 @@ async function tailscaleChecks(input: RemoteInput): Promise<Check[]> {
 
   // remote.serve and remote.funnel
   let funnelAllowed = false;
+  let apiHttpsPorts: number[] | null = null;
   const serve = await input.exec("tailscale", ["serve", "status", "--json"]);
   if (serve.code !== 0) {
     checks.push(
@@ -346,6 +380,7 @@ async function tailscaleChecks(input: RemoteInput): Promise<Check[]> {
         apiPort: input.apiPort,
         hookPort: input.hookPort,
         dnsName,
+        httpsPort: originSet && originPort !== null ? originPort : "any",
       });
     } catch {
       serveResult = { ok: false, drift: "drift: serve status is not JSON" };
@@ -354,10 +389,12 @@ async function tailscaleChecks(input: RemoteInput): Promise<Check[]> {
       checks.push(checkFrom("remote.serve", T["remote.serve"], { fails: [serveResult.drift] }));
     } else {
       funnelAllowed = serveResult.findings.funnelAllowed;
+      apiHttpsPorts = serveResult.findings.apiHttpsPorts;
       const fails: string[] = [];
       const warns: string[] = [];
       if (serveResult.findings.hookTargeted) fails.push("a serve mapping targets the hook port");
-      const missing = `no serve mapping of https://${dnsName ?? "<name>"} to 127.0.0.1:${input.apiPort}`;
+      const wantPort = originSet && originPort !== null ? originPort : null;
+      const missing = `no serve mapping of https://${dnsName ?? "<name>"}${portSuffix(wantPort)} to 127.0.0.1:${input.apiPort}`;
       if (!serveResult.findings.apiMapped && !otherTunnel) {
         if (tsNetOrigin) fails.push(missing);
         else warns.push(`${missing} (remoteOrigin not set)`);
@@ -370,7 +407,9 @@ async function tailscaleChecks(input: RemoteInput): Promise<Check[]> {
           checkFrom("remote.serve", T["remote.serve"], {
             fails,
             warns,
-            passes: [`https://${dnsName} maps to 127.0.0.1:${input.apiPort}`],
+            passes: [
+              `https://${dnsName}${portSuffix(serveResult.findings.apiHttpsPorts[0] ?? null)} maps to 127.0.0.1:${input.apiPort}`,
+            ],
           }),
         );
       }
@@ -400,19 +439,37 @@ async function tailscaleChecks(input: RemoteInput): Promise<Check[]> {
   } else if (otherTunnel) {
     checks.push(skipped("remote.origin", "remoteOrigin is another tunnel"));
   } else if (input.remoteOrigin === null) {
+    // Hint with the port Serve maps (prefer 443, else the first found); nothing to name without one.
+    const found = apiHttpsPorts?.includes(443) ? 443 : (apiHttpsPorts?.[0] ?? null);
     checks.push(
       checkFrom("remote.origin", T["remote.origin"], {
-        warns: [`run agent-hub remote set-origin https://${dnsName}`],
+        warns: [`run agent-hub remote set-origin https://${dnsName}${portSuffix(found)}`],
       }),
     );
   } else {
+    const fails: string[] = [];
+    let url: URL | null = null;
+    try {
+      url = new URL(input.remoteOrigin);
+    } catch {
+      url = null;
+    }
+    if (url === null || url.protocol !== "https:" || url.hostname !== dnsName.toLowerCase()) {
+      fails.push(`remoteOrigin differs from https://${dnsName}`);
+    } else if (
+      apiHttpsPorts !== null &&
+      originPort !== null &&
+      !apiHttpsPorts.includes(originPort)
+    ) {
+      fails.push(
+        `remoteOrigin port ${originPort} is not a Serve HTTPS port that maps / to the API` +
+          ` (found: ${apiHttpsPorts.length === 0 ? "none" : apiHttpsPorts.join(", ")})`,
+      );
+    }
     checks.push(
       checkFrom("remote.origin", T["remote.origin"], {
-        fails:
-          input.remoteOrigin?.toLowerCase() === `https://${dnsName.toLowerCase()}`
-            ? []
-            : [`remoteOrigin differs from https://${dnsName}`],
-        passes: [`remoteOrigin is https://${dnsName}`],
+        fails,
+        passes: [`remoteOrigin is ${input.remoteOrigin.replace(/\/+$/, "")}`],
       }),
     );
   }

@@ -3,7 +3,7 @@ title: 'Only paired devices reach the core'
 type: feature
 ticket: '2'
 created: '2026-12-01'
-status: built
+status: done
 baseline_revision: 'c4c33fcdf8415745675ef7693ae899d9b216ecb6'
 route: full
 route_source: auto

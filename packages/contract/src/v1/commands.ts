@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CommandId } from "./common.ts";
+import { CommandId, Time } from "./common.ts";
 import { PairingCode } from "./devices.ts";
 import { ErrorBody } from "./errors.ts";
 import { Project, ProjectName } from "./projects.ts";
@@ -43,6 +43,7 @@ export const CommandNames = {
   projectsRemove: "projects.remove",
   sessionsRemove: "sessions.remove",
   sessionsRemoveAsleep: "sessions.removeAsleep",
+  sessionsMarkSeen: "sessions.markSeen",
   sessionsLaunch: "sessions.launch",
   sessionsSendMessage: "sessions.sendMessage",
   sessionsInterrupt: "sessions.interrupt",
@@ -153,6 +154,21 @@ export const SessionsRemoveAccepted = CommandAccepted(z.object({}));
 export type SessionsRemoveAccepted = z.infer<typeof SessionsRemoveAccepted>;
 
 /**
+ * `sessions.markSeen` (FB-26): a hub client shows the session's conversation while visible, so
+ * the update that ended at `turnEndAt` (the session's `unseenTurnEndAt`) has been seen. Idempotent
+ * and monotonic: the seen point never moves backwards, and a time later than the session's
+ * latest turn end counts as that turn end. An unknown session is 404 `session_not_found`. The
+ * change reaches every client as `session.updated`.
+ */
+export const SessionsMarkSeen = CommandBase.extend({
+  sessionId: z.string(),
+  turnEndAt: Time,
+});
+export type SessionsMarkSeen = z.infer<typeof SessionsMarkSeen>;
+export const SessionsMarkSeenAccepted = CommandAccepted(z.object({}));
+export type SessionsMarkSeenAccepted = z.infer<typeof SessionsMarkSeenAccepted>;
+
+/**
  * `sessions.removeAsleep` (FB-13): the `sessions.remove` flag on every not-live asleep or
  * ended session of one project. Live sessions are never touched. `removed` counts the
  * sessions newly flagged by this call.
@@ -239,11 +255,20 @@ export type SessionsStopAccepted = z.infer<typeof SessionsStopAccepted>;
  * `transcript_unavailable` 404, `session_live` 409 (`details.holder`: `none`, `plugin` or
  * `host`), `host_limit_reached` 409, `bad_request` 400 (`bypassPermissions` without config
  * `allowBypassLaunch`), `launch_failed` 502 with `details.stage`.
+ *
+ * `takeOver: true` (FB-7 part 2): for an idle session an IDE plugin (Swttch 0.39.x) holds, the
+ * core first asks the plugin to release it (route `release`, no interrupt), waits until its CLI
+ * is gone, then continues as above. On any other session it changes nothing. Extra rejections:
+ * `channel_busy` 409 (`details.reason`: `turn_running` or `take_over_in_progress`),
+ * `unsupported` 422 (`details.reason`: `release_not_offered`), `channel_failed` 502
+ * (`details.stage`: `release` with `status` or `reason` `timeout`/`refused`, or `exit`). The
+ * session stays with the plugin on each of them.
  */
 export const SessionsContinue = CommandBase.extend({
   sessionId: z.string(),
   text: z.string().min(1).max(MESSAGE_TEXT_MAX),
   permissionMode: PermissionMode.optional(),
+  takeOver: z.boolean().optional(),
 });
 export type SessionsContinue = z.infer<typeof SessionsContinue>;
 export const SessionsContinueAccepted = CommandAccepted(

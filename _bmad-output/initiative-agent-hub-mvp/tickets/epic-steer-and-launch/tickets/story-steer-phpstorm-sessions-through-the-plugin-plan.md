@@ -3,7 +3,7 @@ title: 'Steer PhpStorm sessions through the plugin (E02 story 5)'
 type: feature
 ticket: '5'
 created: '2026-12-02'
-status: built
+status: done
 baseline_revision: 'ece2ef05b359894817e8b5daafff4f60042b49e8'
 route: full
 route_source: auto

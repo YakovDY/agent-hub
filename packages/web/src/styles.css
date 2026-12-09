@@ -177,14 +177,6 @@ button:disabled {
   margin-bottom: 8px;
 }
 
-.banner {
-  margin: 0 0 12px;
-  padding: 6px 10px;
-  border-radius: 6px;
-  border: 1px solid var(--muted);
-  background: color-mix(in srgb, var(--muted) 12%, transparent);
-}
-
 .groups,
 .projects {
   list-style: none;
@@ -194,7 +186,6 @@ button:disabled {
 
 .group {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 6px 0;
@@ -210,7 +201,7 @@ button:disabled {
 }
 
 .group-name {
-  flex: 1 1 8rem;
+  flex: 1 1 0;
   min-width: 0;
   font-weight: 600;
   overflow: hidden;
@@ -218,15 +209,15 @@ button:disabled {
   white-space: nowrap;
 }
 
-.count {
+/* FB-20: the session count is plain muted text next to the name, no pill. */
+.group-count {
   flex: none;
-  min-width: 1.5em;
-  text-align: center;
   font-size: 0.8rem;
-  padding: 0 6px;
-  border-radius: 999px;
-  border: 1px solid var(--muted);
   color: var(--muted);
+}
+
+.group-error {
+  margin: 0 0 6px 12px;
 }
 
 .project {
@@ -301,10 +292,6 @@ button:disabled {
 .swatch[aria-pressed="true"] {
   outline: 2px solid var(--fg);
   outline-offset: 1px;
-}
-
-.banner.health {
-  border-color: var(--error);
 }
 
 .group-block {
@@ -454,6 +441,14 @@ button:disabled {
   padding: 2px 8px;
 }
 
+/* FB-7 part 2: "Continue in hub" as a session row action (a link to the confirm step). */
+.session a.row-action.take-over {
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  text-decoration: none;
+  color: inherit;
+}
+
 .history {
   list-style: none;
   padding: 0;
@@ -570,8 +565,32 @@ a.session-title {
   flex: none;
 }
 
-.conversation-panel > h2 {
+/* FB-22: row 1 of the header: back, one-line title, tabs. */
+.conversation-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 0.25rem 0;
+}
+
+.conversation-head h2 {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  font-size: 1rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation-back {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  min-height: 32px;
+  text-decoration: none;
 }
 
 /* The one area that scrolls: opens at the end (FB-17). It keeps about a third of the panel;
@@ -619,6 +638,11 @@ a.session-title {
   display: none;
 }
 
+/* FB-23: a compact request card plus the composer fit without scrolling the foot. */
+.panel-foot:has(.pinned-request) {
+  max-height: 60%;
+}
+
 .new-messages {
   position: absolute;
   bottom: 8px;
@@ -634,7 +658,6 @@ a.session-title {
 }
 
 .shared-files {
-  max-height: 30vh;
   margin: 4px 0;
 }
 
@@ -647,6 +670,58 @@ a.session-title {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+/* Row 2 of the header: the short status takes the free width, the toggle sits at the end. */
+.conversation-nav-bar .conversation-status {
+  flex: 1 1 auto;
+  margin: 0;
+}
+
+.nav-step {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 2px 8px;
+}
+
+.nav-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+
+.nav-tools-box::after {
+  content: "+";
+  display: inline-block;
+  width: 1em;
+  text-align: center;
+  font-weight: 700;
+}
+
+.nav-tools[aria-expanded="true"] .nav-tools-box::after {
+  content: "−";
+}
+
+.conversation-nav-open {
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+.conversation-nav-open[hidden] {
+  display: none;
+}
+
+.conversation-warning {
+  margin: 4px 0;
+  color: var(--attention);
+}
+
+.conversation-status-details {
+  margin: 0;
 }
 
 .conversation-search {
@@ -1042,13 +1117,54 @@ select {
 .attention-deny {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   margin-top: 8px;
+}
+
+/* FB-23: the pinned card is one header line, a short preview and buttons that never scroll away. */
+.attention-card.pinned {
+  padding: 8px 12px;
+  margin: 6px 0;
+}
+
+.attention-card.pinned .attention-meta {
+  margin: 0 0 4px;
+}
+
+.attention-card.pinned .attention-description {
+  margin: 0 0 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attention-card.pinned .attention-input {
+  max-height: 9em;
+  margin: 4px 0;
+}
+
+.attention-card.pinned .attention-actions,
+.attention-card.pinned .attention-deny {
+  margin-top: 4px;
+}
+
+.attention-card .attention-actions > button,
+.attention-card .attention-deny > button {
+  min-height: 32px;
+}
+
+.pinned-collapsed > summary {
+  cursor: pointer;
+  padding: 4px 0;
+  font-size: 0.85rem;
 }
 
 .attention-deny input {
   flex: 1;
   min-width: 12rem;
+  min-height: 32px;
+  box-sizing: border-box;
 }
 
 .attention-resolved {
@@ -1180,4 +1296,222 @@ select {
 .inactive-projects > summary {
   cursor: pointer;
   color: var(--muted, inherit);
+}
+
+/* FB-20: the Drupal-style split button: primary action, caret, menu of the rest. */
+.dropbutton {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: stretch;
+  border: 1px solid var(--muted);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+.dropbutton-primary,
+.dropbutton-caret {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  min-height: 32px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  font: inherit;
+  text-decoration: none;
+}
+
+.dropbutton-primary {
+  padding: 2px 10px;
+  border-radius: 5px 0 0 5px;
+}
+
+.dropbutton-single .dropbutton-primary {
+  border-radius: 5px;
+}
+
+.dropbutton-caret {
+  width: 28px;
+  padding: 0;
+  justify-content: center;
+  border-left: 1px solid var(--muted);
+  border-radius: 0 5px 5px 0;
+}
+
+.dropbutton-caret[aria-expanded="true"] span {
+  display: inline-block;
+  transform: rotate(180deg);
+}
+
+.dropbutton-menu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 20;
+  min-width: 12rem;
+  margin-top: 2px;
+  padding: 4px 0;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--fg) 20%, transparent);
+}
+
+.dropbutton-menu-up {
+  top: auto;
+  bottom: 100%;
+  margin-top: 0;
+  margin-bottom: 2px;
+}
+
+.dropbutton-item {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+}
+
+.dropbutton-item:hover,
+.dropbutton-item:focus-visible {
+  background: color-mix(in srgb, var(--muted) 18%, transparent);
+}
+
+.dropbutton-separator {
+  height: 0;
+  margin: 4px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+/* A row action as a split button stays small like the plain ones. */
+.dropbutton.row-action {
+  padding: 0;
+  font-size: 0.8rem;
+}
+
+.dropbutton.row-action .dropbutton-primary,
+.dropbutton.row-action .dropbutton-caret {
+  min-height: 24px;
+}
+
+.attention-suggestion.dropbutton {
+  padding: 0;
+}
+
+/* FB-22: the Conversation | Watchdog tabs as a small segmented pair in row 1. */
+.conversation-head .conversation-tabs {
+  flex: none;
+  gap: 0;
+  margin: 0;
+}
+
+.conversation-head .conversation-tabs .tab {
+  min-height: 32px;
+  padding: 2px 10px;
+  border-radius: 0;
+}
+
+.conversation-head .conversation-tabs .tab:first-child {
+  border-radius: 6px 0 0 6px;
+}
+
+.conversation-head .conversation-tabs .tab:last-child {
+  border-radius: 0 6px 6px 0;
+  border-left: 0;
+}
+
+.conversation-head .conversation-tabs .tab[aria-selected="true"] {
+  text-decoration: none;
+  background: color-mix(in srgb, var(--muted) 20%, var(--bg));
+}
+
+/* FB-25: notices float over the page and never move it. */
+.toast-stack {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(24rem, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+.toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  box-sizing: border-box;
+  padding: 8px 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--muted);
+  border-radius: 6px;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--fg) 20%, transparent);
+  opacity: 1;
+  transition: opacity 200ms ease;
+}
+
+.toast-warn,
+.toast-error {
+  border-left-color: var(--attention);
+}
+
+.toast-fading {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    transition: none;
+  }
+}
+
+.toast-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.toast-title::first-letter {
+  text-transform: uppercase;
+}
+
+.toast-body {
+  font-size: 0.85rem;
+}
+
+.toast-close {
+  flex: none;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 1.2rem;
+  line-height: 1;
+}
+
+/* FB-26: an update the user has not seen yet, in the project's colour (set on the row). */
+.unseen-dot {
+  display: inline-block;
+  width: 0.6em;
+  height: 0.6em;
+  margin-right: 0.3em;
+  border-radius: 50%;
+  background: var(--project-color, var(--muted));
+  vertical-align: middle;
 }
