@@ -54,6 +54,8 @@ function stored(extra: Partial<SessionRecord> = {}): SessionRecord {
     lastHookAt: null,
     alert: null,
     alertAt: null,
+    lastTurnEndAt: null,
+    seenTurnEndAt: null,
     warning: null,
     updatedAt: T0 - 60_000,
     ...extra,

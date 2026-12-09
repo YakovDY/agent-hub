@@ -6,6 +6,7 @@ import {
   SessionsContinueAccepted,
   SessionsInterruptAccepted,
   SessionsLaunchAccepted,
+  SessionsMarkSeenAccepted,
   SessionsRemoveAccepted,
   SessionsRemoveAsleepAccepted,
   SessionsSendMessageAccepted,
@@ -36,6 +37,18 @@ export async function removeAsleepSessions(token: string, projectId: string): Pr
     { token, schema: SessionsRemoveAsleepAccepted },
   );
   return result.removed;
+}
+
+/**
+ * `sessions.markSeen` (FB-26): this client shows the session's conversation, so the update
+ * that ended at `turnEndAt` has been seen; the core tells every client with `session.updated`.
+ */
+export async function markSeen(token: string, sessionId: string, turnEndAt: string): Promise<void> {
+  await sendCommand(
+    CommandNames.sessionsMarkSeen,
+    { sessionId, turnEndAt },
+    { token, schema: SessionsMarkSeenAccepted },
+  );
 }
 
 /** A launch waits for the host and the first turn (up to 20 s at the core); allow more. */

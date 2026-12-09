@@ -187,6 +187,8 @@ export const messages = {
   "watchdog.empty": "Сторож ще нічого не записав для цієї сесії.",
   "watchdog.older": "Раніше",
   "session.turnError": "Останній хід завершився помилкою",
+  "session.unseenUpdate": "Нове оновлення",
+  "session.unseenUpdateTitle": "Агент завершив роботу, оновлення ще не переглянуте",
   "errors.remove.session_active": "Сесія працює або чекає; приберіть її, коли вона простоює",
   "errors.remove.session_not_found": "Хаб більше не знає цієї сесії",
   "session.origin.plugin": "плагін IDE",

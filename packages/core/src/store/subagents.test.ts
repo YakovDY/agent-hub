@@ -80,6 +80,8 @@ describe("subagents store", () => {
       lastHookAt: null,
       alert: null,
       alertAt: null,
+      lastTurnEndAt: null,
+      seenTurnEndAt: null,
       warning: null,
       updatedAt: T,
     });

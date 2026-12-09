@@ -138,6 +138,8 @@ export function moveState(
   now: number,
 ): void {
   if (RESTING_STATES.has(record.state) && WORKING_STATES.has(state)) record.removedAt = null;
+  // FB-26: a main agent's turn ends when it goes from working to idle (not to waiting).
+  if (record.state === "working" && state === "idle") record.lastTurnEndAt = now;
   if (record.state !== state) {
     record.state = state;
     record.stateSince = now;
@@ -372,6 +374,36 @@ export class Roster {
     return flagged;
   }
 
+  /**
+   * `sessions.markSeen` and a hub message (FB-26): moves the seen turn end up to `turnEndAt`
+   * (null: to the latest turn end), never past the latest turn end and never back. Returns
+   * `not_found`, or the record after and the seen point before (for an undo), with `changed`
+   * false when the seen point did not move.
+   */
+  markSeen(
+    sessionId: string,
+    turnEndAt: number | null,
+  ): "not_found" | { record: SessionRecord; previous: number | null; changed: boolean } {
+    const entry = this.entries.get(sessionId);
+    if (!entry) return "not_found";
+    const { record } = entry;
+    const previous = record.seenTurnEndAt;
+    const latest = record.lastTurnEndAt;
+    if (latest === null) return { record: { ...record }, previous, changed: false };
+    const target = Math.min(turnEndAt ?? latest, latest);
+    if (previous !== null && previous >= target) {
+      return { record: { ...record }, previous, changed: false };
+    }
+    record.seenTurnEndAt = target;
+    return { record: { ...record }, previous, changed: true };
+  }
+
+  /** Undoes `markSeen` when its write-through failed (memory stays equal to the store). */
+  restoreSeen(sessionId: string, seenTurnEndAt: number | null): void {
+    const entry = this.entries.get(sessionId);
+    if (entry) entry.record.seenTurnEndAt = seenTurnEndAt;
+  }
+
   /** Undoes `remove` when its write-through failed (memory stays equal to the store). */
   restoreRemovedAt(sessionId: string, removedAt: number | null): void {
     const entry = this.entries.get(sessionId);
@@ -524,6 +556,8 @@ export class Roster {
       lastHookAt: null,
       alert: null,
       alertAt: null,
+      lastTurnEndAt: null,
+      seenTurnEndAt: null,
       warning: null,
       updatedAt: now,
     };

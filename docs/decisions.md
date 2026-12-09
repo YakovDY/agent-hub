@@ -2,6 +2,17 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-09 — FB-26: unseen-update marker
+
+Built as specified in `docs/backlog.md` FB-26 (the meadow dot is E05 story 2).
+
+- **Rule:** the roster sets `lastTurnEndAt` when a session goes from `working` to `idle` by any row (Stop/StopFailure hook, host turn end, poll). Going to `waiting` sets nothing (a request has its own mark); a subagent's Stop, discovery of an already idle session and sessions from before the migration have no marker. The marker stays through `asleep` and `ended`. A session is unseen while `seenTurnEndAt` is null or older than `lastTurnEndAt`. Only turn-end times are kept; nothing of the conversation (AD-18).
+- **Cleared by:** a hub client showing the main conversation (desktop `ConversationPanel`, tab "Розмова", or `/m/s/:id`) while `document.visibilityState === "visible"`. `useMarkSeen` sends `sessions.markSeen` for the `unseenTurnEndAt` it holds after a 400 ms debounce and again on `visibilitychange`, so a turn that ends while the conversation is open is marked seen at once; a hidden page marks nothing. A message sent from the hub (`sessions.sendMessage` accepted) marks the latest turn end seen in the core. PhpStorm views never clear it. A subagent trace does not.
+- **API v1, additive only (`contract:check` additive):** `Session.unseenTurnEndAt: Time | null`, optional (absent from an older core: no marker); it is the latest turn end while unseen, else null, and `session.updated` fires when it changes. Command `sessions.markSeen {sessionId, turnEndAt}` (`CommandNames.sessionsMarkSeen`; accepted `{}`; 404 `session_not_found`): idempotent, never moves the seen point back, a time later than the latest turn end counts as the latest turn end, so a stale client cannot hide a newer turn. It is a command rather than `POST /v1/sessions/:id/seen` because every v1 write is `POST /api/v1/commands/<name>` with `commandId`.
+- **Store:** migration `0017-fb26-unseen.sql` adds `sessions.last_turn_end_at` and `seen_turn_end_at` (epoch ms, nullable); both NULL for rows from before it. Written through with the session row; the roster undoes the in-memory change if the write fails.
+- **UI:** `UnseenDot` (`role="img"`, `aria-label` "Нове оновлення", `title`) in the project colour through the row's `--project-color` (no other inline style), before the state chip in the sidebar `SessionRow` and the `/m/` session list. No count on the project header (skipped).
+- **Uncertain:** an interrupted turn and an error turn also count as a turn end (they go to idle); a poll-only session (no hooks, no host) gets the marker on the poll that sees working then idle.
+
 ## 2026-12-09 — UI compaction: FB-20, FB-22, FB-23, FB-25
 
 Built from `_bmad-output/initiative-agent-hub-mvp/ux-fb-20-22-23.md` (the user's choices: primary project action "Запустити"; deny message behind "Пояснити…"; a separate "Дозволити (All)" button). Native elements and CSS only, no UI library; every string in `uk.ts`; no inline style beyond `--project-color`.

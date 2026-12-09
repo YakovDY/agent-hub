@@ -45,6 +45,8 @@ function record(extra: Partial<SessionRecord> = {}): SessionRecord {
     lastHookAt: null,
     alert: null,
     alertAt: null,
+    lastTurnEndAt: null,
+    seenTurnEndAt: null,
     warning: null,
     updatedAt: T + 3,
     ...extra,
@@ -106,6 +108,8 @@ describe("sessions store", () => {
       "alert_at",
       "warning",
       "provider",
+      "last_turn_end_at",
+      "seen_turn_end_at",
     ]);
     upsertSession(db, record());
     const raw = db.prepare("SELECT * FROM sessions").get() as Record<string, unknown>;
@@ -127,6 +131,25 @@ describe("sessions store", () => {
     expect(loadSessions(db)).toEqual([record({ alert: "turn_error", alertAt: T + 5 })]);
     upsertSession(db, record());
     expect(loadSessions(db)[0]).toMatchObject({ alert: null, alertAt: null });
+  });
+
+  it("round-trips the FB-26 turn-end columns; the wire marker is the latest unseen turn end", () => {
+    upsertSession(db, record({ lastTurnEndAt: T + 10, seenTurnEndAt: null }));
+    expect(db.prepare("SELECT last_turn_end_at, seen_turn_end_at FROM sessions").get()).toEqual({
+      last_turn_end_at: T + 10,
+      seen_turn_end_at: null,
+    });
+    expect(loadSessions(db)).toEqual([record({ lastTurnEndAt: T + 10, seenTurnEndAt: null })]);
+    expect(toWireSession(record({ lastTurnEndAt: T + 10 })).unseenTurnEndAt).toBe(
+      new Date(T + 10).toISOString(),
+    );
+    expect(toWireSession(record({ lastTurnEndAt: T + 10, seenTurnEndAt: T + 10 }))).toMatchObject({
+      unseenTurnEndAt: null,
+    });
+    // A session from before the migration (both NULL) has no marker.
+    expect(toWireSession(record()).unseenTurnEndAt).toBeNull();
+    upsertSession(db, record({ lastTurnEndAt: T + 10, seenTurnEndAt: T + 10 }));
+    expect(loadSessions(db)[0]).toMatchObject({ seenTurnEndAt: T + 10 });
   });
 
   it("round-trips the warning code (E02 story 4) and clears it", () => {
@@ -200,6 +223,7 @@ describe("sessions store", () => {
       title: "<b>title</b>",
       alert: null,
       alertAt: null,
+      unseenTurnEndAt: null,
     });
     expect(toWireSession(record({ alert: "turn_error", alertAt: T + 5 }))).toMatchObject({
       alert: "turn_error",
