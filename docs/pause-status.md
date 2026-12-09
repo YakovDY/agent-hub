@@ -1,40 +1,31 @@
-# Pause status — handover of 2026-12-09, midday (temporary)
+# Pause status — handover of 2026-12-09, evening (temporary)
 
 Where work stopped and how the next session resumes. Delete this file once its items are picked up. The durable records stay in the ticket tree (`tickets.py status`), `docs/decisions.md` and `docs/backlog.md`.
 
 ## Where things are
 
-- Branch `epic-session-roster` (tip fab6b49 + this file), running in the user's core (restarted 2026-12-09 ~12:20; store migration 0017 applied); `doctor` 0 failures, 2 usual warnings (`StopFailure` and subagent `finished` not observed). Nothing is pushed.
-- Verification at the tip fab6b49 (2026-12-09): build, typecheck, biome, contract check, `npm test` 2161 pass, `npm run e2e` 54/54, gated vitest e2e 86/86, `meadow:golden --check` no drift. Known flake under machine load: `agents-poller/poller.test.ts` "/usr/bin/time" can time out at 5 s; it passes alone.
-- MVP: E01–E04 and E06 stories are done in the ticket tree (accepted 2026-12-07); E05 story 1 is half built: **S1a merged** (meadow on the desktop main screen, idle stand-in only), S1b next on branch `epic-meadow-view-s1` (worktree `.claude/worktrees/e05-s1`).
-- Usage at the stop: five-hour window 55% (the user's cap for this run was 50%), weekly 7%.
-- Tailscale on the Mac, the Android phone and the Windows PC; hub on **HTTPS port 47843** (`docs/decisions.md` 2026-12-08). Both remote devices re-paired on 2026-12-08 17:30–17:33 at the new port; no older remote device records remain, so nothing to revoke. The phone has **no push subscription** yet (alerts not turned on again).
+- Branch `epic-session-roster` (tip a9b2bc7 + this file), running in the user's core (restarted 2026-12-09 ~17:10); `doctor` 0 failures. Nothing is pushed.
+- Verification at the tip: build, typecheck, biome, contract check, `npm test` 2219 pass (twice), `meadow:golden --check` no drift, `meadow:bench` pass (500 + 500). Last real-`claude` e2e: `npm run e2e` 54/54 and vitest e2e 86/86 after FB-24 (later merges are web-only or tests).
+- Tailscale on the Mac, the Android phone and the Windows PC; hub on HTTPS port 47843. The phone still has no push subscription (alerts not turned on again).
 - `.idea/vcs.xml` is modified by PhpStorm; it is not ours to commit.
 
-## Built on 2026-12-09 (awaiting the user's look)
+## Built on 2026-12-09
 
-- **FB-27** false empty question for an idle PhpStorm session: a main-agent `Stop`/`StopFailure` makes a later poll `input needed` the idle prompt (roster `idle`, no poll-only question, an open one resolves `gone`).
-- **Claude Code 2.1.339 supported**: fixtures recorded, e2e 54/54 on it; new stream-only `system/commands_changed` message (harness check excludes it).
-- **UI compaction FB-20, FB-22, FB-23, FB-25** (accepted by the user 2026-12-09): `DropButton` for project and session actions, two-row conversation header with an "Інструменти" panel, compact permission card ("Дозволити / Дозволити (All) / Відхилити / Пояснити…"; suggestions gain `scope`/`subject`, additive API v1), hub notices as dismissible toasts. One Opus review pass; its two medium findings fixed. Not checked in a real browser yet: the user's look is the check.
-- **FB-26** unseen-update marker: project-colour dot before the status in the sidebar and `/m/` lists; core seen state per session (migration 0017, command `sessions.markSeen`), cleared by viewing the conversation in a visible hub page or sending from the hub. The meadow dot stays in E05 story 2.
-- **FB-28** phone/desktop layout switch (user proposal today): "Десктоп" in the phone header, "Мобільна" in the desktop layout on a phone; per-device choice in `localStorage`; the open conversation maps between layouts.
-- **E05 S1a** the meadow on the main screen: PixiJS 8.23.0 in lazy chunks, CSP allowlist of its 5 `Function(` sites, `meadow:bench` and `meadow:golden` gates; conversation, settings and metrics open in the sidebar over the project list. One Opus review pass (its HIGH, a missing chunk-load guard, fixed; the stale-size medium fixed at merge).
-- **FB-24** skill autocomplete: hosted sessions report their command list over the host link; other sessions get a no-prompt listing run at their cwd (allowed by the user), kept out of the roster by a pre-registered session id; `GET /api/v1/sessions/:id/commands`, event `session.commands.changed`; memory only. Composer combobox on desktop and `/m/`. One Opus review pass; its medium fixed.
-- **FB-24 spike** (`spikes/fb24-probe/README.md`): hosted sessions get the command list with descriptions from the SDK (`supportedCommands()`, refreshed by `commands_changed`); Swttch exposes none; a no-prompt SDK `query()` at the session's cwd lists commands in ~0.2 s with no tokens.
+Accepted or looked at by the user: UI compaction FB-20/22/23/25 (accepted), FB-26 (accepted), FB-24 and FB-28 (worked; fixes built: FB-29 toggle, "Десктоп:" toggle in the title row, readable autocomplete list), E05 S1a (looked at). Awaiting a look: FB-27, FB-29 and the FB-24/FB-28 fixes, E05 S1b, E05 story 2 (selection, subagents, unseen dot), FB-30 part 1 (smooth movement, half-size Z, which states move, end on removal), FB-21.
+
+Also built: Claude Code 2.1.339 support; FB-24 skill autocomplete (listing run allowed by the user); FB-28 layout switch; animation rounds 3 (appear from a puddle / from a cloud) and 4 (walk takes, half-size Z, search on the move), shared in the hub for picks; E05 story 3 refined and planned (plan checkpoint).
 
 ## Waiting on the user
 
-1. **Confirmation to continue** (the run stopped at 55% of the five-hour window; at 12:24 the window was at 94% from other work, reset 14:40).
-2. User's look on 2026-12-09: FB-26 accepted; the meadow (S1a) shows slimes with the described idle animation; FB-24 and FB-28 work but need the fixes below. Still to look at: FB-27; FB-21 (multi-line message).
-3. Turn alerts on again in the phone app (no push subscription since the re-pair).
-4. The status prompt text adopted with a small addition (see `docs/decisions.md` 2026-12-07): the user may change it.
+1. **Picks:** one take of each appear variant (round 3: puddle 1–3, cloud 1–3) and one walk take (round 4: hop, creep, bounce).
+2. **E05 story 3 plan checkpoint** (`_bmad-output/.../tickets/story-pick-up-shake-and-slam-to-ask-for-status-plan.md`), recommendations in brackets: S key as a keyboard nudge [yes]; round-1 lift stand-ins now, round-2 picks in story 5 [yes]; slam = fast downward throw only [yes]; a carried slime stays where dropped [yes]. One build with a stop rule (orchestrator).
+3. A look at the items above; turn alerts on again on the phone.
 
 ## Next work, in order
 
-0. **UI fixes, one small story (Sonnet build, one review pass), web only:** FB-29 shared `Toggle` switch (settings checkboxes, project active/inactive out of the dropbutton as a text-less toggle), FB-28 rework (the toggle with prefix "Десктоп: " in one row with the page title), FB-24 fix (autocomplete list readable: full composer width, 6–8 rows, opens upward when needed). Specs in `docs/backlog.md` FB-24, FB-28, FB-29. Check it in a real browser (screenshots) before handing over.
-1. **E05 S1b "Status animations without flicker"** (`.claude/worktrees/e05-s1`, branch `epic-meadow-view-s1`; merge the tip into it first; plan approved): the other 8 stand-in animations, the effects kit, status map and smoothing, `end`, wandering, the AD-97 summary label, full goldens; rerun `meadow:bench` with motion. S1a review mediums still open: a build-level guard that no entry chunk imports `meadow-pixi*`; relayout on a settings change.
-2. **Animation round 3** (art, small): appear variant 1 as a slime gathering from a puddle at ground level; appear variant 2 with a cloud that fades in and drops the slime. Share GIFs in the hub for picks.
-3. Then E05 stories 2–5 (refine and plan each; story 2 also carries the FB-26 meadow dot; S5 wires the picked variants, the tool-error flash, the 2–4 min idle alternation, "selected = awake" and asleep 10–30 s after the conversation closes).
+1. **E05 story 3** build after the checkpoint answers (Sonnet, one Opus review).
+2. **FB-30 part 2:** the picked walk cycle for moving slimes (idle wander, search hops), after the user's pick.
+3. **E05 story 4** "Meadow settings and project shapes" and **story 5** "Chosen animations and the E05 gate" (refine and plan each; story 5 wires the appear/lift picks, the tool-error flash, the 2–4 min idle alternation; its gate is a HITL checkpoint).
 
 ## Known open technical items
 
