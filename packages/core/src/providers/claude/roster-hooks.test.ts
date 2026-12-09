@@ -45,7 +45,11 @@ interface Harness {
   hook(
     event: HookEventName,
     meta?: Partial<HookMeta>,
-    options?: { pid?: number | null; fields?: string[] },
+    options?: {
+      pid?: number | null;
+      fields?: string[];
+      subagent?: NonNullable<Parameters<Roster["apply"]>[0] & { kind: "hook" }>["subagent"];
+    },
   ): Change[];
   poll(rows: AgentRow[], options?: { startMono?: number }): Change[];
   record(): ReturnType<Roster["entry"]> extends infer E ? NonNullable<E>["record"] : never;
@@ -90,6 +94,7 @@ function setup(): Harness {
         fields: options.fields ?? Object.keys(full),
         pid: options.pid === undefined ? PID : options.pid,
         at: { wall: clock.wall, mono: clock.mono },
+        ...(options.subagent && { subagent: options.subagent }),
       });
       advance(10);
       return changes;
@@ -485,6 +490,46 @@ describe("roster reducer: hook path", () => {
         expect(activity(h)).toEqual(["thinking", null]);
         expect(h.roster.entry(S1)?.closedToolIds.has(`t-${event}`)).toBe(true);
       }
+    });
+
+    it("E05 S5: only a main-agent PostToolUseFailure that is not an interrupt sets toolErrorAt, once", () => {
+      const sessionUpdates = (changes: Change[]) =>
+        sessionChanges(changes).filter((c) => c.event === "updated").length;
+      h.hook("UserPromptSubmit", { prompt_id: "pe" });
+      expect(h.wire().toolErrorAt).toBeNull();
+      h.hook("PreToolUse", { tool_name: "Bash", tool_use_id: "ok", prompt_id: "pe" });
+      h.hook("PostToolUse", { tool_name: "Bash", tool_use_id: "ok", prompt_id: "pe" });
+      // A subagent's failure, an interrupt, a denial: no marker.
+      h.hook("PostToolUseFailure", { tool_name: "Bash", tool_use_id: "sub", agent_id: "a1" });
+      h.hook(
+        "PostToolUseFailure",
+        { tool_name: "Bash", tool_use_id: "int", prompt_id: "pe" },
+        { subagent: { isInterrupt: true } as never },
+      );
+      h.hook("PermissionDenied", { tool_name: "Bash", tool_use_id: "den", prompt_id: "pe" });
+      expect(h.wire().toolErrorAt).toBeNull();
+      // A failed tool call of the main agent: set, and one session.updated carries it.
+      h.hook("PreToolUse", { tool_name: "Bash", tool_use_id: "bad", prompt_id: "pe" });
+      const at = h.clock.wall;
+      const changes = h.hook("PostToolUseFailure", {
+        tool_name: "Bash",
+        tool_use_id: "bad",
+        prompt_id: "pe",
+      });
+      expect(sessionUpdates(changes)).toBe(1);
+      expect(h.wire().toolErrorAt).toBe(new Date(at).toISOString());
+      // A later success leaves it; a second failure moves it forward.
+      h.hook("PostToolUse", { tool_name: "Bash", tool_use_id: "ok2", prompt_id: "pe" });
+      expect(h.wire().toolErrorAt).toBe(new Date(at).toISOString());
+      h.advance(1000);
+      const later = h.clock.wall;
+      const again = h.hook("PostToolUseFailure", { tool_name: "Bash", tool_use_id: "bad2" });
+      expect(sessionUpdates(again)).toBe(1);
+      expect(h.wire().toolErrorAt).toBe(new Date(later).toISOString());
+      // Memory only: a restarted core (a fresh entry) has none.
+      const fresh = setup();
+      fresh.hook("UserPromptSubmit", { prompt_id: "px" });
+      expect(fresh.wire().toolErrorAt).toBeNull();
     });
 
     it("H10: PermissionRequest from idle waits too, and asks for a poll", () => {
