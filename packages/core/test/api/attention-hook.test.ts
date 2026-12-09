@@ -284,7 +284,14 @@ describe("held PermissionRequest through the API", { timeout: 30_000 }, () => {
     const read = await detail(ctx, summary.id);
     expect(read.detail).toMatchObject({
       inputText: INPUT.command,
-      suggestions: [{ suggestionId: "sug_0", label: "Allow all edits for this session" }],
+      suggestions: [
+        {
+          suggestionId: "sug_0",
+          label: "Allow all edits for this session",
+          scope: "edits",
+          subject: null,
+        },
+      ],
     });
     // Events carry no tool input (AD-51).
     expect(JSON.stringify(ctx.events)).not.toContain(MARKER);
