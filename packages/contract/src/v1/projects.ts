@@ -48,8 +48,12 @@ export const Project = z.object({
   color: Color,
   /** FB-18: an inactive project is still recorded, but sends no notifications. */
   active: z.boolean(),
-  /** E05 (AD-93): the project's slime shape on the meadow; `dome` for every existing project. */
-  shape: SlimeShape.default("dome"),
+  /**
+   * E05 (AD-93): the project's slime shape on the meadow; `dome` for every existing project.
+   * Open on the wire (spine): a missing or unknown value (a newer core) reads as `dome`, so an
+   * older cached client still loads the roster.
+   */
+  shape: SlimeShape.default("dome").catch("dome"),
   createdAt: Time,
   updatedAt: Time,
 });
