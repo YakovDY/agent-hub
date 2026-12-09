@@ -20,6 +20,8 @@
   --hl-meta: #0f6b7a;
   --hl-deletion: #b91c1c;
   --hl-addition: #166534;
+  --hover-link-bg: #e0ecff;
+  --hover-link-edge: #2563eb;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
@@ -43,6 +45,8 @@
     --hl-meta: #6fd0e0;
     --hl-deletion: #ff9b9b;
     --hl-addition: #86d99b;
+    --hover-link-bg: #1e3a5f;
+    --hover-link-edge: #8fb8ff;
   }
 }
 
@@ -737,6 +741,12 @@ button:disabled {
 
 .session.selected .session-title {
   font-weight: 600;
+}
+
+/* FB-33: the row of the slime the pointer is over on the meadow. */
+.session.hover-linked {
+  background: var(--hover-link-bg);
+  box-shadow: inset 3px 0 0 var(--hover-link-edge);
 }
 
 a.session-title {

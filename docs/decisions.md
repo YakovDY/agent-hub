@@ -2,6 +2,11 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-09 — FB-33: hover link from meadow to sidebar (as built)
+
+- **Decision:** while the pointer is over a slime, its session's row in the desktop sidebar is highlighted, and the list scrolls to it when it is out of view. One direction only: hovering a row does nothing on the meadow.
+- **As built:** the meadow's `pointermove` now calls `engine.pick()` (the same hit test; a subagent slime gives its parent `sessionId`) and publishes the id to `src/hover-link/store.ts`, a tiny store outside `meadow/` so the sidebar and eager bundle never import the meadow (AD-96; guard test unchanged and passing). The meadow publishes null on `pointerleave`, on unmount and while a slime is lifted or carried (story 3). `SessionRow` reads it with `useSyncExternalStore` and adds the class `hover-linked` (colours `--hover-link-bg` and `--hover-link-edge` in both `:root` themes, no inline style). After `DWELL_MS` (150 ms) of the same hovered id, `hover-link/scroll.ts` decides (`shouldScroll`, pure) and the row calls `scrollIntoView({ block: "nearest", behavior: reduced-motion ? "auto" : "smooth" })` only when it is not fully inside its scrolling ancestor. Leaving clears the highlight with no scroll back. A row that is not mounted (conversation shown instead of the list, collapsed or inactive project) simply does nothing.
+
 ## 2026-12-09 — FB-31: one shared field on the meadow, no project regions
 
 - **Decision (user):** the meadow no longer zones slimes by project. With regions sized by member count, a project with many agents squeezed the others into thin strips, and their slimes nearly left the visible area. Every project now shares the whole field (one rectangle inside `INSET`); projects stay apart by colour and shape (story 4).
