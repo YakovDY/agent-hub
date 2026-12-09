@@ -638,6 +638,89 @@ describe("lift, carry and drop (AD-91)", () => {
     expect(parent).toBeDefined();
   });
 
+  it("an idle slime plays a walk cycle while it moves and idle while it rests (FB-30 part 2)", async () => {
+    const { h, run, draw } = await ready();
+    h.settings.set({ moveSpeed: 20 });
+    const seen = new Set<string>();
+    let moved = 0;
+    let last = draw("s:s1") as SlimeDraw;
+    for (let i = 0; i < 1500; i++) {
+      run(16);
+      const d = draw("s:s1") as SlimeDraw;
+      seen.add(d.anim);
+      if (d.anim.startsWith("walk-")) {
+        expect(d.frame).toBeGreaterThanOrEqual(0);
+        expect(d.frame).toBeLessThan(8);
+      }
+      if (d.x !== last.x || d.y !== last.y) {
+        // It moves only while a walk plays.
+        expect(d.anim.startsWith("walk-")).toBe(true);
+        moved++;
+      }
+      last = d;
+    }
+    expect(moved).toBeGreaterThan(50);
+    expect(seen.has("idle")).toBe(true);
+    expect([...seen].some((a) => a.startsWith("walk-"))).toBe(true);
+    expect([...seen].every((a) => a === "idle" || /^walk-(hop|creep)-[lr]$/.test(a))).toBe(true);
+  });
+
+  it("a held slime never plays the walk", async () => {
+    const { h, run, draw } = await ready();
+    h.engine.setHeld(new Set(["s:s1"]));
+    for (let i = 0; i < 800; i++) {
+      run(16);
+      expect((draw("s:s1") as SlimeDraw).anim).toBe("idle");
+    }
+  });
+
+  it("a slime in a hand, falling or landing shows the gesture art, not the walk", async () => {
+    const { h, run, draw, at } = await ready();
+    run(5000);
+    const start = at("s:s1");
+    h.renderer.hitId = "s:s1";
+    h.engine.pointerDown(start.x, start.y - 20, h.now());
+    h.engine.pointerMove(start.x + 10, start.y - 20, h.now() + 20);
+    h.engine.pointerMove(start.x + 40, start.y - 50, h.now() + 40);
+    const gestures = new Set(["lift-in", "lift", "shake", "land", "slam"]);
+    for (let i = 0; i < 40; i++) {
+      run(16);
+      expect(gestures.has((draw("s:s1") as SlimeDraw).anim)).toBe(true);
+    }
+    h.engine.pointerUp(start.x + 40, start.y - 50, h.now());
+    for (let i = 0; i < 30; i++) {
+      run(16);
+      const a = (draw("s:s1") as SlimeDraw).anim;
+      if (a !== "idle") expect(gestures.has(a)).toBe(true);
+    }
+  });
+
+  it("a searching slime hops with the search-hop art between looks", async () => {
+    const working = {
+      sessionId: "s1",
+      projectId: "a",
+      state: "working",
+      activity: { kind: "searching" },
+    } as unknown as Session;
+    const h = setup({ projects: [project("a", "#E5484D")], sessions: [working], phase: "live" });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.runIdle();
+    h.runIdle();
+    h.runIdle();
+    const seen = new Set<string>();
+    let hopFrames = 0;
+    for (let t = 0; t < 60000; t += 16) {
+      h.frame(t);
+      const d = h.renderer.draws.at(-1)?.find((x) => x.id === "s:s1");
+      if (d === undefined) continue;
+      seen.add(d.anim);
+      if (d.anim.startsWith("search-hop-")) hopFrames++;
+    }
+    expect(hopFrames).toBeGreaterThan(100);
+    expect([...seen].every((a) => a === "search" || /^search-hop-[lr]$/.test(a))).toBe(true);
+    expect(seen.has("search")).toBe(true);
+  });
+
   it("a held slime stands still", async () => {
     const { h, run, draw } = await ready();
     h.engine.setHeld(new Set(["s:s1"]));

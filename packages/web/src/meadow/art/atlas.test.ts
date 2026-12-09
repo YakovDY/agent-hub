@@ -8,21 +8,24 @@ import { CELL } from "./kit.ts";
 import { PixelBuffer } from "./pixels.ts";
 import { sprite } from "./sprite.ts";
 import { SUB_ORDER, SUB_STAND_IN } from "./sub-frames.ts";
+import { WALK_ORDER, WALK_STAND_IN } from "./walk-frames.ts";
 
 const KINDS: Array<[AtlasKind, boolean, readonly AnimId[]]> = [
-  ["main", false, [...ANIM_ORDER, ...GESTURE_ORDER, "dot"]],
-  ["main", true, [...ANIM_ORDER, ...GESTURE_ORDER.filter((id) => id !== "shadow")]],
+  ["main", false, [...ANIM_ORDER, ...GESTURE_ORDER, ...WALK_ORDER, "dot"]],
+  ["main", true, [...ANIM_ORDER, ...GESTURE_ORDER.filter((id) => id !== "shadow"), ...WALK_ORDER]],
   ["sub", false, [...SUB_ORDER, ...GESTURE_ORDER]],
   ["sub", true, [...SUB_ORDER, ...GESTURE_ORDER.filter((id) => id !== "shadow")]],
 ];
 const count = (kind: AtlasKind, id: AnimId): number =>
   id === "dot"
     ? 1
-    : id in GESTURE_STAND_IN
-      ? GESTURE_STAND_IN[id as keyof typeof GESTURE_STAND_IN].count
-      : kind === "sub"
-        ? SUB_STAND_IN[id as keyof typeof SUB_STAND_IN].count
-        : STAND_IN[id as keyof typeof STAND_IN].count;
+    : id in WALK_STAND_IN
+      ? WALK_STAND_IN[id as keyof typeof WALK_STAND_IN].count
+      : id in GESTURE_STAND_IN
+        ? GESTURE_STAND_IN[id as keyof typeof GESTURE_STAND_IN].count
+        : kind === "sub"
+          ? SUB_STAND_IN[id as keyof typeof SUB_STAND_IN].count
+          : STAND_IN[id as keyof typeof STAND_IN].count;
 const px = (b: PixelBuffer, x: number, y: number): number[] => [
   ...b.data.slice((y * b.width + x) * 4, (y * b.width + x) * 4 + 4),
 ];
@@ -84,8 +87,12 @@ describe("atlas art (AD-85)", () => {
     expect(sel.anims.slam?.count).toBe(8);
     const main = bakeAtlas({ shape: 0, color: "#0090FF", translucency: 10 });
     expect(main.anims.dot?.count).toBe(1);
-    expect(main.height).toBe((ANIM_ORDER.length + GESTURE_ORDER.length + 1) * CELL.h);
-    expect(main.height).toBe(896);
+    expect(main.height).toBe(
+      (ANIM_ORDER.length + GESTURE_ORDER.length + WALK_ORDER.length + 1) * CELL.h,
+    );
+    expect(main.height).toBe(1232);
+    expect(sel.anims["walk-hop-r"]?.count).toBe(8);
+    expect(sub.anims["walk-hop-r"]).toBeUndefined();
   });
 
   it("the body box is the rest sprite plus 1 px, well inside the cell", () => {

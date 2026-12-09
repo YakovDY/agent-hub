@@ -25,13 +25,14 @@ import { CELL } from "../src/meadow/art/kit.ts";
 import { PixelBuffer } from "../src/meadow/art/pixels.ts";
 import { clearSpriteCache } from "../src/meadow/art/sprite.ts";
 import { SUB_ORDER, SUB_STAND_IN } from "../src/meadow/art/sub-frames.ts";
+import { sampleTc, WALK_ORDER, WALK_STAND_IN } from "../src/meadow/art/walk-frames.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(here, "../../..");
 const ART_DIR = "_bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes";
 export const ART_PAGE = join(ROOT, ART_DIR, "slime-animations-1.html");
 export const ART_PAGE_2 = join(ROOT, ART_DIR, "slime-animations-2.html");
-/** Round 4: the half-size sleep Z (`SPR.z2`, used by its `sleepFrame("z2")`). */
+/** Round 4: the half-size sleep Z (`SPR.z2`, `sleepFrame("z2")`) and the walk takes (`walkFrame`, `searchFrame`). */
 export const ART_PAGE_4 = join(ROOT, ART_DIR, "slime-animations-4.html");
 export const GOLDEN_PATH = join(here, "../src/meadow/art/golden.json");
 export const TRANSLUCENCY = 10;
@@ -60,6 +61,10 @@ interface PageArt {
   shadow(g: PixelBuffer, x: number, y: number, r: number): void;
   /** Round-4 page only: `sleepFrame(zs)(t)` gives `{x, draw}` of the sleep animation at `t` seconds. */
   sleepFrame?: (zs: string) => (t: number) => { draw: () => void };
+  /** Round-4 page only: `walkFrame(kind)(t)` and `searchFrame(t)` at `t` seconds, and its walk timings. */
+  walkFrame?: (kind: string) => (t: number) => { draw: () => void };
+  searchFrame?: (t: number) => { draw: () => void };
+  walkTimes?: { PAUSE: number; LEG: number };
   grass(w: number, h: number): PixelBuffer;
   setClear(value: number): void;
 }
@@ -71,7 +76,7 @@ function loadPage(file: string): PageArt {
   if (script === undefined) throw new Error("no <script> in the art page");
   const cut = script.indexOf("// ---- Page wiring");
   if (cut < 0) throw new Error("art page has no '// ---- Page wiring' marker");
-  const code = `${script.slice(0, cut)}\nglobalThis.__art = {COLORS, GROUPS, A, shadow, sleepFrame: typeof sleepFrame === "undefined" ? undefined : sleepFrame, grass: (w, h) => { seed = 7; return grass(w, h); }, setClear: (v) => { clear = v; cache.clear(); }};\n}`;
+  const code = `${script.slice(0, cut)}\nglobalThis.__art = {COLORS, GROUPS, A, shadow, sleepFrame: typeof sleepFrame === "undefined" ? undefined : sleepFrame, walkFrame: typeof walkFrame === "undefined" ? undefined : walkFrame, searchFrame: typeof searchFrame === "undefined" ? undefined : searchFrame, walkTimes: typeof PAUSE === "undefined" ? undefined : {PAUSE, LEG}, grass: (w, h) => { seed = 7; return grass(w, h); }, setClear: (v) => { clear = v; cache.clear(); }};\n}`;
   const context = createContext({ document: createDocumentShim() });
   runInContext(code, context);
   return (context as unknown as { __art: PageArt }).__art;
@@ -133,6 +138,24 @@ function rows(): Row[] {
       dy: d.anchor.dy,
       isolate: d.page.isolate,
       pin: id === "sub-work",
+      from: 0,
+    });
+  }
+  for (const id of WALK_ORDER) {
+    const d = WALK_STAND_IN[id];
+    out.push({
+      kind: "main",
+      id,
+      count: d.count,
+      fps: d.fps,
+      file: 4,
+      group: d.page.id,
+      variant: d.page.variant,
+      R: 9,
+      dx: 0,
+      dy: 0,
+      isolate: false,
+      pin: false,
       from: 0,
     });
   }
@@ -202,21 +225,48 @@ function wrapKit(
 }
 
 /**
- * A round-4 variant: the page keeps its sleep animation as `sleepFrame("z2")(t)` drawing through
- * its own `A`, so the glow of the selected look is forced by wrapping `A.slime` for the call.
+ * A round-4 variant, drawn by the page's own frame functions through its `A`: the glow of the
+ * selected look is forced by wrapping `A.slime` for the call. Sleep is `sleepFrame("z2")`; the
+ * walk rows are `walkFrame(kind)` (right leg, then left leg) and `searchFrame` (the first walk
+ * goes right, the last goes left) at the time the port's frame samples.
  */
 function roundFour(art: PageArt, id: AnimId): PageArt["GROUPS"][number]["variants"][number] {
-  if (id !== "sleep" || art.sleepFrame === undefined) throw new Error(`round 4 has no ${id}`);
-  const frame = art.sleepFrame("z2");
+  const frame = ((): { n: number; fps: number; at: (i: number) => { draw: () => void } } => {
+    if (id === "sleep" && art.sleepFrame !== undefined) {
+      const sleep = art.sleepFrame("z2");
+      return { n: 8, fps: 4, at: (i) => sleep((i + 0.01) / 4) };
+    }
+    const walk = WALK_STAND_IN[id as keyof typeof WALK_STAND_IN];
+    const times = art.walkTimes;
+    if (walk === undefined || times === undefined) throw new Error(`round 4 has no ${id}`);
+    const { PAUSE, LEG } = times;
+    const kind = walk.kind;
+    if (walk.mag) {
+      const search = art.searchFrame;
+      if (search === undefined) throw new Error("round 4 has no searchFrame");
+      return {
+        n: walk.count,
+        fps: walk.fps,
+        at: (i) => search((walk.right ? 8 / 6 : 8) + sampleTc(kind, i)),
+      };
+    }
+    const page = art.walkFrame?.(kind);
+    if (page === undefined) throw new Error("round 4 has no walkFrame");
+    return {
+      n: walk.count,
+      fps: walk.fps,
+      at: (i) => page((walk.right ? PAUSE : 2 * PAUSE + LEG) + sampleTc(kind, i)),
+    };
+  })();
   return {
-    n: 8,
-    fps: 4,
+    n: frame.n,
+    fps: frame.fps,
     draw: (kit, i) => {
       const glow = (kit as Page).__glow === true;
       const orig = art.A.slime;
       art.A.slime = (call: Page = {}) => orig.call(art.A, glow ? { ...call, glow: [1, 3] } : call);
       try {
-        frame((i + 0.01) / 4).draw();
+        frame.at(i).draw();
       } finally {
         art.A.slime = orig;
       }
