@@ -306,8 +306,7 @@ describe("MeadowEngine", () => {
       h.frame(t);
       const draws = h.renderer.draws.at(-1) as SlimeDraw[];
       return draws
-        // A dot that is off stays drawn at alpha 0 (its sprite is kept between blinks).
-        .filter((d) => d.anim === "dot" && d.alpha > 0)
+        .filter((d) => d.anim === "dot")
         .map((d) => d.id)
         .sort();
     };
