@@ -58,7 +58,7 @@ references = [
   "design — _bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/slime-animations-1.html",
   "design — _bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/slime-shapes-2.html",
 ]
-notes = ["Builds with the recommended answers to OQ-E05-4 (prompt text) and OQ-E05-5 (wake via sessions.continue) unless the user decides otherwise before the plan checkpoint.", "Its parts of R7/R8: the gesture and prompt models with tests; S5 holds the user's feel check and a real idle agent answering."]
+notes = ["OQ-E05-4 (prompt text) and OQ-E05-5 (wake via sessions.continue, never a PhpStorm session; a prompt only from shake and slam) answered by the user 2026-12-07 (docs/decisions.md \"E05 answers\").", "Its parts of R7/R8: the gesture and prompt models with tests; S5 holds the user's feel check, a real idle agent answering and the round-2 lift-and-carry variants.", "Plan checkpoint 2026-12-09: five decisions for the user at the end of the plan (keyboard nudge, lift art, slam rule, carry, one build)."]
 refine = true
 plan_checkpoint = true
 
