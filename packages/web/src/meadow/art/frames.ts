@@ -20,7 +20,7 @@ export interface FrameSpec {
   count: number;
   fps: number;
   /** The art page's group id and variant index this stand-in is ported from (golden source). */
-  page: { id: string; variant: number; file?: 1 | 4 };
+  page: { id: string; variant: number; file?: 1 | 3 | 4 | 5 };
   draw(A: Kit, i: number): void;
 }
 
@@ -29,11 +29,12 @@ const SLEEPY: readonly [string, number] = ["#3b4a6b", 0.3];
 const COLD: readonly [string, number] = ["#9fd0ff", 0.3];
 
 /**
- * Stand-in animations: variant 1 of `slime-animations-1.html` per state (OQ-E05-2), except
- * `run`, which is variant 3 "Термінал" (the user's pick, plan change log 2026-12-07). Ported
- * verbatim; story 5 swaps in the user's picks.
+ * The variants built before story 5, ported verbatim: variant 1 of `slime-animations-1.html` per
+ * state (OQ-E05-2), except `run`, which is variant 3 "Термінал" (the user's pick), and `sleep`
+ * with the half-size Z. `art/variants.ts` lists them with the other picks (`VARIANTS`); `stuck`
+ * is kept for the subagent slime only.
  */
-export const STAND_IN: Record<MainAnim, FrameSpec> = {
+export const BUILT: Record<MainAnim, FrameSpec> = {
   think: {
     count: 6,
     fps: 5,
@@ -169,8 +170,8 @@ export const STAND_IN: Record<MainAnim, FrameSpec> = {
   },
 };
 
-/** Row order of the atlas. */
-export const ANIM_ORDER: readonly MainAnim[] = [
+/** Row order of the main atlas (a main slime is never `stuck`: user, 2026-12-07). */
+export const ANIM_ORDER: readonly Exclude<MainAnim, "stuck">[] = [
   "think",
   "write",
   "search",
@@ -178,6 +179,5 @@ export const ANIM_ORDER: readonly MainAnim[] = [
   "call",
   "idle",
   "sleep",
-  "stuck",
   "end",
 ];

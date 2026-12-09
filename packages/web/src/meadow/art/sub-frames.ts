@@ -1,4 +1,4 @@
-import { type FrameSpec, STAND_IN } from "./frames.ts";
+import { BUILT, type FrameSpec } from "./frames.ts";
 
 /** Animation ids of a subagent slime (AD-86). */
 export type SubAnim = "sub-in" | "sub-work" | "sub-silent" | "stuck" | "sub-done" | "sub-err";
@@ -18,11 +18,10 @@ export interface SubSpec extends Omit<FrameSpec, "page"> {
 const SICK: readonly [string, number] = ["#7c8a5a", 0.45];
 
 /**
- * Stand-ins for the subagent slime, one page variant per state (the user's FB-14 picks, plan
- * 2026-12-09), each with the parent's `A.slime` and the parent-centred ring left out: the frame
+ * The subagent variants built before story 5 (the user's FB-14 picks, plan 2026-12-09), each with the parent's `A.slime` and the parent-centred ring left out: the frame
  * shows only the subagent, standing at the cell point at its last frame (AD-85, AD-86).
  */
-export const SUB_STAND_IN: Record<SubAnim, SubSpec> = {
+export const SUB_BUILT: Record<SubAnim, SubSpec> = {
   // Page 1, `sub-in` variant 1 "Виповзає з тіла": frame 0 stands at the parent (14 px left).
   "sub-in": {
     count: 8,
@@ -90,12 +89,12 @@ export const SUB_STAND_IN: Record<SubAnim, SubSpec> = {
   },
   // The main `stuck` art (page 1, variant 1) drawn at the subagent's size.
   stuck: {
-    count: STAND_IN.stuck.count,
-    fps: STAND_IN.stuck.fps,
+    count: BUILT.stuck.count,
+    fps: BUILT.stuck.fps,
     R: 5,
     anchor: { dx: 0, dy: 0 },
     page: { file: 1, id: "stuck", variant: 0, isolate: false },
-    draw: STAND_IN.stuck.draw,
+    draw: BUILT.stuck.draw,
   },
   // Page 1, `sub-done` variant 2 "Зірочки".
   "sub-done": {
@@ -155,7 +154,7 @@ export const SUB_STAND_IN: Record<SubAnim, SubSpec> = {
   },
 };
 
-/** Row order of the subagent atlas. */
+/** Row order of the subagent atlas (each row has the variants of `art/variants.ts`). */
 export const SUB_ORDER: readonly SubAnim[] = [
   "sub-in",
   "sub-work",

@@ -1,3 +1,5 @@
+import { SUB_VARIANTS } from "../art/variants.ts";
+import { playMs } from "./anim.ts";
 import type { Layout } from "./layout.ts";
 import { fnv1a, mulberry32 } from "./prng.ts";
 import type { Slime } from "./scene.ts";
@@ -5,8 +7,15 @@ import { slimeId } from "./select.ts";
 
 export const ORBIT_REST_MIN_S = 0.5;
 export const ORBIT_REST_MAX_S = 2;
-/** The `sub-in` end point, in cell px to the right of the parent (frame 0 stands at the parent). */
+/** The `sub-in` end point of variant 1, in cell px to the right of the parent (frame 0 stands at the parent). */
 export const SUB_IN_OFFSET = 14;
+
+/**
+ * Where a subagent's `sub-in` variant ends, cell px to the right of the parent: the shift of the
+ * variant's own anchor (variant 1 -14, variant 2 -15), so frame 0 of the art stands at the parent.
+ */
+export const subInOffset = (variant: number): number =>
+  -((SUB_VARIANTS["sub-in"][variant] ?? SUB_VARIANTS["sub-in"][0])?.anchor.dx ?? -SUB_IN_OFFSET);
 
 interface Orbiter {
   x: number;
@@ -14,6 +23,8 @@ interface Orbiter {
   target: { x: number; y: number } | null;
   rest: number;
   rnd: () => number;
+  /** `sub-done` variant 1: the walk into the parent, from where it started, seconds elapsed. */
+  home: { x: number; y: number; t: number } | null;
 }
 
 export interface OrbitParams {
@@ -27,6 +38,8 @@ export interface OrbitParams {
   radius: number;
   /** Draw size of a subagent relative to the field scale (the `sub-in` offset scales with it). */
   size: number;
+  /** The animation speed factor (the `sub-done` walk into the parent lasts as long as its play). */
+  animSpeed?: number;
 }
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(Math.max(v, lo), hi);
@@ -82,11 +95,12 @@ export class Orbit {
       if (parent === undefined) continue;
       const rnd = mulberry32(fnv1a(`${slime.sessionId}:${slime.agentId}`));
       this.#orbiters.set(slime.id, {
-        x: parent.x + SUB_IN_OFFSET * p.size,
+        x: parent.x + subInOffset(slime.variant) * p.size,
         y: parent.y,
         target: null,
         rest: ORBIT_REST_MIN_S + rnd() * (ORBIT_REST_MAX_S - ORBIT_REST_MIN_S),
         rnd,
+        home: null,
       });
     }
     for (const id of [...this.#orbiters.keys()]) if (!keep.has(id)) this.#orbiters.delete(id);
@@ -106,11 +120,24 @@ export class Orbit {
       }
       if (slime.anim === "sub-in") {
         // Attached: it comes out of the parent and goes where the parent goes.
-        o.x = parent.x + SUB_IN_OFFSET * p.size;
+        o.x = parent.x + subInOffset(slime.variant) * p.size;
         o.y = parent.y;
         o.target = null;
         continue;
       }
+      if (slime.leaving && slime.anim === "sub-done" && slime.variant === 0) {
+        // "Повертається в батька": the art stays in place and shrinks; the slime walks into the
+        // parent's centre during the play, then leaves.
+        o.target = null;
+        o.home ??= { x: o.x, y: o.y, t: 0 };
+        o.home.t += dt;
+        const u = Math.min(1, (o.home.t * 1000) / playMs("sub-done", p.animSpeed ?? 1, true, 0));
+        o.x = o.home.x + (parent.x - o.home.x) * u;
+        o.y = o.home.y + (parent.y - o.home.y) * u;
+        this.#clamp(o, parent, p);
+        continue;
+      }
+      o.home = null;
       if (slime.anim === "sub-work" && p.moveSpeed > 0) this.#wander(o, dt, parent, p);
       else o.target = null;
       this.#clamp(o, parent, p);

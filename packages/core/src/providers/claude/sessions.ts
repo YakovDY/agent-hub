@@ -155,6 +155,12 @@ export interface ClaudeEntry extends RosterEntry {
    * error (row A2 guard).
    */
   hubInterrupt: boolean;
+  /**
+   * E05 story 5: wall time of the last failed tool call of the main agent that was not an
+   * interrupt (a `PostToolUseFailure`); null before one and after a restart (memory only, shown
+   * on the wire as `toolErrorAt`).
+   */
+  toolErrorAt: number | null;
   /** FB-5: title sources other than the stored launch title (memory only, never stored). */
   titles: TitleSources;
 }
@@ -360,9 +366,11 @@ export class ClaudeSessions {
    */
   private wireOf(record: SessionRecord): Pick<Session, "steer"> & Partial<Session> {
     const w = this.writerOverlay(record);
-    const titles = this.own.get(record.sessionId)?.titles;
+    const own = this.own.get(record.sessionId);
+    const titles = own?.titles;
     return {
       ...(titles && { title: resolveTitle(record, titles) }),
+      toolErrorAt: own?.toolErrorAt == null ? null : toTime(own.toolErrorAt),
       ...(w && {
         state: w.state,
         waitingFor: w.waitingFor,
@@ -825,9 +833,19 @@ export class ClaudeSessions {
         break;
       case "PostToolUse":
       case "PostToolUseFailure":
-      case "PermissionDenied":
+      case "PermissionDenied": {
+        const own = this.own.get(sessionId);
+        if (
+          own &&
+          meta.agent_id === undefined &&
+          signal.event === "PostToolUseFailure" &&
+          signal.subagent?.isInterrupt !== true
+        ) {
+          own.toolErrorAt = now;
+        }
         set("working", null, null);
         break;
+      }
       case "PermissionRequest":
         set(
           "waiting",
@@ -1356,6 +1374,13 @@ export class ClaudeSessions {
       case "PostToolUseFailure":
       case "PermissionDenied": {
         // H9
+        if (
+          main &&
+          signal.event === "PostToolUseFailure" &&
+          signal.subagent?.isInterrupt !== true
+        ) {
+          entry.toolErrorAt = now; // E05 story 5: a failed tool call of the main agent
+        }
         const id = meta.tool_use_id;
         if (id !== undefined) {
           entry.openTools.delete(id);
@@ -1784,5 +1809,6 @@ function newEntry(record: SessionRecord): ClaudeEntry {
     lastStoppedPromptId: null,
     hookIdle: false,
     hubInterrupt: false,
+    toolErrorAt: null,
   };
 }
