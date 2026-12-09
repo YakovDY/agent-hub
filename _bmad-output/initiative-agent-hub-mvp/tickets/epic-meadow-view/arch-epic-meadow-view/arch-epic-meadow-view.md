@@ -183,7 +183,7 @@ stateDiagram-v2
   Pending --> Showing: raw in {call, end} → show now, clear pending
 ```
 
-Per slime, in `model/smoothing.ts`. The sidebar reads the roster directly and is never smoothed. A slime that leaves (ended, removed, project made inactive) is handled outside smoothing: removed and inactive leave at once; ended plays `end` once, only when the transition was observed (never on a first snapshot or resync).
+Per slime, in `model/smoothing.ts`. The sidebar reads the roster directly and is never smoothed. A slime that leaves (ended, removed, project made inactive) is handled outside smoothing: ended, removed (swept, project removed) and inactive (project deactivated) play `end` once, only when the transition was observed on a live roster (amended 2026-12-09, FB-30: removal and deactivation used to leave at once); a first snapshot or a resync (the roster phase was not `live` just before) removes at once, and the subagents of a leaving session leave at once.
 
 ### Layout for hundreds (AD-88)
 
@@ -193,7 +193,7 @@ Per slime, in `model/smoothing.ts`. The sidebar reads the roster directly and is
 
 ### Motion and subagents (AD-89)
 
-Main slimes wander inside their region at `moveSpeed` (random target points, pauses while `sleep`, `call` and `end` play). A subagent spawns at its parent's centre with `sub-in`, then wanders toward random points inside the disc of `subagentRadius` around its parent's current position at `moveSpeed × subagentSpeedFactor`; if the parent moves away it is pulled back so its distance never exceeds the radius (hard clamp after each step). Finished subagents play `sub-done`/`sub-err` once and leave; the sidebar keeps its own rules (E04). Motion uses a seeded PRNG per slime so model tests are deterministic. With `moveSpeed` 0 nothing wanders; status frames still play (the user's reduce-motion preference is not applied to status frames, Assumptions).
+Main slimes move only in two animations (amended 2026-12-09, FB-30): `idle` wanders inside its region at `moveSpeed` (rest 1-4 s, random target points) and `search` hops 20 art px in a seeded direction between looks of 1.5-3 s; `think`, `write`, `run`, `call`, `sleep` and `end` stand still, and a walk in progress stops where the slime is. Until the walk cycle is picked (art round 4) a moving slime plays its current animation. A subagent spawns at its parent's centre with `sub-in`, then wanders toward random points inside the disc of `subagentRadius` around its parent's current position at `moveSpeed × subagentSpeedFactor`; if the parent moves away it is pulled back so its distance never exceeds the radius (hard clamp after each step). Finished subagents play `sub-done`/`sub-err` once and leave; the sidebar keeps its own rules (E04). Motion uses a seeded PRNG per slime so model tests are deterministic. With `moveSpeed` 0 nothing wanders; status frames still play (the user's reduce-motion preference is not applied to status frames, Assumptions).
 
 ### Selection (AD-90)
 
@@ -309,7 +309,7 @@ flowchart LR
 ### AD-86 — One table maps status to animation; selected is an overlay
 - **Binds:** E05
 - **Prevents:** a status with no animation or two; the selection hiding the status; client-side activity derivation (AD-16).
-- **Rule:** `model/status-map.ts` holds the [status table](#status--animation-ad-86), keyed only on contract fields (`state`, `activity.kind`, `alert`, subagent `state`, `endReason`); first match wins; unknown values fall to `think` (working main), `idle` (other main) or `sub-work` (subagent). End animations (`end`, `sub-done`, `sub-err`) play only on a transition observed on a slime already shown; a session already ended or a subagent already finished in the first snapshot or a resync is never drawn. A unit test covers every contract enum value. `sel` and the glow overlay the status animation. A status maps to a *set* of variants; the variant is drawn from the slime's seeded RNG on each entry into the status (added 2026-12-07 with the user's picks).
+- **Rule:** `model/status-map.ts` holds the [status table](#status--animation-ad-86), keyed only on contract fields (`state`, `activity.kind`, `alert`, subagent `state`, `endReason`); first match wins; unknown values fall to `think` (working main), `idle` (other main) or `sub-work` (subagent). End animations (`end`, `sub-done`, `sub-err`) play only on a transition observed on a slime already shown; a session already ended or a subagent already finished in the first snapshot or a resync is never drawn. A unit test covers every contract enum value. `sel` and the glow overlay the status animation. A status maps to a *set* of variants; the variant is drawn from the slime's seeded RNG on each entry into the status (added 2026-12-07 with the user's picks). Removal from a live roster plays `end` too (amended 2026-12-09, FB-30); only a first snapshot or a resync removes at once.
 
 ### AD-87 — Smoothing is presentation only: hold, latest wins, urgent states at once
 - **Binds:** E05
@@ -319,7 +319,7 @@ flowchart LR
 ### AD-88 — Layout: project regions, seeded homes, auto integer scale, no pan or zoom
 - **Binds:** E05
 - **Prevents:** slimes jumping on every roster change; non-integer pixel scaling; an unreadable crowd at 500 agents.
-- **Rule:** Active projects in name order are shelf-packed into regions sized by member count; each main slime's home is seeded by its `sessionId` inside its region; the integer scale is the largest `≤ slimeScale` with main-slime coverage ≤35%, never below 1; regions and coverage count main slimes only (amended 2026-12-09, E05 S2); regions change by walking, not jumping. Inactive projects have no region. Pan and zoom are not built in E05.
+- **Rule:** Active projects in name order are shelf-packed into regions sized by member count; each main slime's home is seeded by its `sessionId` inside its region; the integer scale is the largest `≤ slimeScale` with main-slime coverage ≤35%, never below 1; regions and coverage count main slimes only (amended 2026-12-09, E05 S2); regions change by walking, not jumping. Sprites are positioned on whole screen pixels, not whole art pixels (amended 2026-12-09, FB-30): `round(art px x scale)`, so a slime at 10 art px/s steps 1 screen px at a time; the sprite art keeps its own pixel grid and hit boxes use the drawn position. Inactive projects have no region. Pan and zoom are not built in E05.
 
 ### AD-89 — Motion and subagent orbit
 - **Binds:** E05

@@ -20,7 +20,7 @@ export interface FrameSpec {
   count: number;
   fps: number;
   /** The art page's group id and variant index this stand-in is ported from (golden source). */
-  page: { id: string; variant: number };
+  page: { id: string; variant: number; file?: 1 | 4 };
   draw(A: Kit, i: number): void;
 }
 
@@ -119,7 +119,8 @@ export const STAND_IN: Record<MainAnim, FrameSpec> = {
   sleep: {
     count: 8,
     fps: 4,
-    page: { id: "sleep", variant: 0 },
+    // Round 4 (`slime-animations-4.html`): the same animation with the half-size Z.
+    page: { id: "sleep", variant: 1, file: 4 },
     draw: (A, i) => {
       const s = A.slime({ tint: SLEEPY, sh: 1 + 0.05 * w(i, 8), eye: "blink", mouth: "flat" });
       for (let k = 0; k < 3; k++) {
