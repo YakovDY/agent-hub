@@ -159,7 +159,8 @@ describe.skipIf(!ENABLED)(
         session.cancels.find((c) => c.requestId === prompt.requestId),
       );
       await session.waitForResult(TURN_MS);
-      expect(resultText(session)).toMatch(/blue/i);
+      // The agent may answer in the user's language (e.g. "Синій.").
+      expect(resultText(session)).toMatch(/blue|синій/i);
       await until("the held shim gone", 5000, () => heldShims(core.home).length === 0);
       await session.close();
     });
