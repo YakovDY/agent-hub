@@ -5,6 +5,7 @@ import { deriveGoldens, GOLDEN_PATH, TRANSLUCENCY } from "../../../scripts/meado
 import { ANIM_ORDER, STAND_IN } from "./frames.ts";
 import { GESTURE_ORDER, GESTURE_STAND_IN } from "./gesture-frames.ts";
 import { SUB_ORDER, SUB_STAND_IN } from "./sub-frames.ts";
+import { WALK_ORDER, WALK_STAND_IN } from "./walk-frames.ts";
 
 describe("art goldens (AD-85)", () => {
   const derived = deriveGoldens();
@@ -34,6 +35,26 @@ describe("art goldens (AD-85)", () => {
       (n, id) => n + GESTURE_STAND_IN[id].count,
       0,
     );
-    expect(Object.keys(committed.frames)).toHaveLength(12 * (2 * status + 2 * 2 * animated + 2));
+    // Walk rows (round 4): main atlases only, plain and selected.
+    const walking = WALK_ORDER.reduce((n, id) => n + WALK_STAND_IN[id].count, 0);
+    expect(Object.keys(committed.frames)).toHaveLength(
+      12 * (2 * status + 2 * 2 * animated + 2 + 2 * walking),
+    );
+  });
+
+  it("every walk row is hashed against the round-4 page, and left differs from right", () => {
+    const f = committed.frames;
+    for (const id of WALK_ORDER) {
+      for (const look of ["main", "main-sel"]) {
+        expect(f[`${look}|${id}|#E5484D|0`], `${look} ${id}`).toBeDefined();
+      }
+    }
+    for (const take of ["walk-hop", "walk-creep", "search-hop"]) {
+      for (let i = 0; i < 8; i++) {
+        expect(f[`main|${take}-r|#E5484D|${i}`]).not.toBe(f[`main|${take}-l|#E5484D|${i}`]);
+      }
+    }
+    // The hop and the creep are different animations.
+    expect(f["main|walk-hop-r|#E5484D|3"]).not.toBe(f["main|walk-creep-r|#E5484D|3"]);
   });
 });
