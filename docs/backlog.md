@@ -95,6 +95,8 @@ From the user, for E05 planning:
 - Finished subagents disappear from the meadow. The sidebar may keep listing them.
 - A settings tab for the visible numbers of the interface, so the field can be tuned without code changes: slime sizes, movement speed, the subagents' radius, animation speed and the like. Only plain numeric values.
 
+  Built in E05 story 4 (2026-12-09, awaiting the user's check): a "Галявина" section on the Settings page (not a tab) with one number field per setting, applied live and kept per device; the four shapes are chosen per project in Settings → Projects. See decisions "E05 story 4".
+
 How the art is made (the user, 2026-12-04): several variants of each element (slimes, subagent slimes, status effects) are shown side by side; the user picks one or sends screenshots with changes drawn on them; the corrected assets are shown again until accepted. The slime's shape is settled first, then all its animations.
 
 Shapes chosen by the user on 2026-12-05 (`_bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/slime-shapes-2.html`): all four shapes (dome, drop, jelly cube, eared) stay selectable, like the project colour; the dome (1) is the default. Slimes are slightly translucent, 10% by default, as one of the meadow's numeric settings; outline and face stay opaque. The subagent slimes stay as drawn. Next: the animations of every status for the chosen shapes.
