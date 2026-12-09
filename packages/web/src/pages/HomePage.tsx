@@ -7,6 +7,7 @@ import { useRoster } from "../app-state.ts";
 import { session as authSession } from "../auth/session.ts";
 import { DropButton, type DropItem } from "../components/DropButton.tsx";
 import { orderSessions, SessionRow, useNow } from "../components/SessionRow.tsx";
+import { Toggle } from "../components/Toggle.tsx";
 import { t } from "../i18n/uk.ts";
 import { attentionPath, launchPath, linkTo } from "../router.ts";
 import { splitByProject } from "../state/inactive.ts";
@@ -114,20 +115,15 @@ export function projectMenuItems(
         ),
     });
   }
-  items.push({
-    label: project.active !== false ? t("home.setInactive") : t("home.setActive"),
-    separatorBefore: true,
-    disabled: busy,
-    onClick: () =>
-      act(
-        () =>
-          authSession.authed((token) =>
-            setProjectActive(token, project.projectId, project.active === false),
-          ),
-        projectFailureText,
-      ),
-  });
   return items;
+}
+
+/** The project header's active switch (FB-29): the same call the menu item made before. */
+export function setProjectActiveFromSidebar(project: Project, active: boolean, act: Act): void {
+  act(
+    () => authSession.authed((token) => setProjectActive(token, project.projectId, active)),
+    projectFailureText,
+  );
 }
 
 function ProjectGroup({
@@ -168,6 +164,12 @@ function ProjectGroup({
         <span className="group-count" title={t("roster.sessionCount", { n: own.length })}>
           {own.length}
         </span>
+        <Toggle
+          ariaLabel={t("home.projectActive", { project: project.name })}
+          checked={project.active !== false}
+          disabled={busy}
+          onChange={(next) => setProjectActiveFromSidebar(project, next, act)}
+        />
         <DropButton
           primary={{
             label: t("home.launch"),

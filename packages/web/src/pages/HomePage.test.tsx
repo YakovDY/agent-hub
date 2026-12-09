@@ -3,7 +3,13 @@ import { DEFAULT_HEALTH, type Device, type Session } from "@agent-hub/contract";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { t } from "../i18n/uk.ts";
-import { HomePage, hasAsleep, projectMenuItems, removeAllAsleep } from "./HomePage.tsx";
+import {
+  HomePage,
+  hasAsleep,
+  projectMenuItems,
+  removeAllAsleep,
+  setProjectActiveFromSidebar,
+} from "./HomePage.tsx";
 
 const T = "2026-12-01T10:00:00.000Z";
 const rosterState = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
@@ -77,13 +83,16 @@ describe("sidebar inactive projects (FB-18)", () => {
     expect(render()).toContain(t("attention.heading", { n: 1 }));
   });
 
-  it("offers Set inactive on active projects and Set active on inactive ones, in the menu", () => {
-    const labels = (active: boolean) =>
-      projectMenuItems(project(1, active) as never, [], false, () => {}).map((i) => i.label);
-    expect(labels(true)).toContain(t("home.setInactive"));
-    expect(labels(true)).not.toContain(t("home.setActive"));
-    expect(labels(false)).toContain(t("home.setActive"));
-    expect(labels(false)).not.toContain(t("home.setInactive"));
+  it("puts the active switch in the header as a text-less toggle (FB-29)", () => {
+    const html = render();
+    const from = html.indexOf('<div class="group"');
+    const header = html.slice(from, html.indexOf("</div>", from));
+    expect(header).toContain('role="switch"');
+    expect(header).toContain('aria-checked="true"');
+    expect(header).toContain(`aria-label="${t("home.projectActive", { project: "Project 1" })}"`);
+    // The inactive projects' section shows the switch off.
+    const section = html.split('<details class="inactive-projects">')[1] ?? "";
+    expect(section).toContain('aria-checked="false"');
   });
 
   it("gives each header one row: name, count and one split button, Launch first", () => {
@@ -98,24 +107,19 @@ describe("sidebar inactive projects (FB-18)", () => {
       `<a href="/projects/prj_1/launch" class="dropbutton-primary" aria-label="${t("launch.formLabel", { project: "Project 1" })}">${t("home.launch")}</a>`,
     );
     expect(header).toContain(`aria-label="${t("home.moreActions", { project: "Project 1" })}"`);
-    // Nothing else in the header is a link or a button.
+    // Nothing else in the header is a link; the buttons are the switch and the caret.
     expect(header.match(/<a /g)).toHaveLength(1);
-    expect(header.match(/<button/g)).toHaveLength(1);
+    expect(header.match(/<button/g)).toHaveLength(2);
   });
 
-  it("orders the menu History, Remove all asleep, then the fenced-off active switch", () => {
+  it("orders the menu History, then Remove all asleep (no active switch in it, FB-29)", () => {
     const asleep = [{ state: "asleep", live: false }] as never;
     const items = projectMenuItems(project(1, true) as never, asleep, false, () => {});
-    expect(items.map((i) => i.label)).toEqual([
-      t("home.history"),
-      t("home.removeAsleep"),
-      t("home.setInactive"),
-    ]);
-    expect(items.map((i) => i.separatorBefore === true)).toEqual([false, false, true]);
+    expect(items.map((i) => i.label)).toEqual([t("home.history"), t("home.removeAsleep")]);
     expect(items[0]?.href).toBe("/projects/prj_1/history");
     // No asleep or ended session: no "Remove all asleep".
     const quiet = projectMenuItems(project(1, true) as never, [], false, () => {});
-    expect(quiet.map((i) => i.label)).toEqual([t("home.history"), t("home.setInactive")]);
+    expect(quiet.map((i) => i.label)).toEqual([t("home.history")]);
   });
 
   it("runs the removal and the switch through the shared busy and error path", () => {
@@ -126,7 +130,7 @@ describe("sidebar inactive projects (FB-18)", () => {
     const asleep = [{ state: "asleep", live: false }] as never;
     const items = projectMenuItems(project(1, true) as never, asleep, false, act);
     items[1]?.onClick?.({} as never);
-    items[2]?.onClick?.({} as never);
+    setProjectActiveFromSidebar(project(1, true) as never, false, act);
     expect(calls).toEqual(["function", "function", "function", "function"]);
     expect(
       projectMenuItems(project(1, true) as never, asleep, true, act).every(

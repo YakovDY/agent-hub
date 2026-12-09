@@ -7,6 +7,10 @@
   --attention: #d97706;
   --border: #cbd5e1;
   --code-bg: #f1f5f9;
+  --toggle-on: #15803d;
+  --toggle-off: #7b8794;
+  --toggle-knob: #ffffff;
+  --focus-ring: #2563eb;
   --hl-keyword: #a626a4;
   --hl-string: #0b6e2e;
   --hl-comment: #5c6370;
@@ -26,6 +30,10 @@
     --muted: #94a3b8;
     --border: #334155;
     --code-bg: #1e293b;
+    --toggle-on: #22c55e;
+    --toggle-off: #64748b;
+    --toggle-knob: #ffffff;
+    --focus-ring: #8fb8ff;
     --hl-keyword: #d8a0f0;
     --hl-string: #86d99b;
     --hl-comment: #9aa5b8;
@@ -49,27 +57,22 @@ body {
   position: relative;
 }
 
-/* FB-28: the way back to the phone layout, top right of the desktop shell. */
-.shell > .layout-switch {
-  position: absolute;
-  top: 12px;
-  right: 16px;
-  min-width: 44px;
-  min-height: 44px;
+/* FB-28: the title and the layout toggle share one row, so the toggle adds no height. */
+.title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 8px;
 }
 
-@media (max-width: 720px) {
-  /* The conversation hides the title; keep the switch from covering its header. */
-  .shell-wide > .layout-switch {
-    position: static;
-    display: block;
-    margin: 0 0 8px auto;
-  }
+.title-row > h1 {
+  margin: 0;
+  min-width: 0;
 }
 
 .shell h1 {
   font-size: 1.25rem;
-  margin: 0 0 8px;
 }
 
 .muted {
@@ -126,6 +129,79 @@ button {
 button:disabled {
   opacity: 0.6;
   cursor: default;
+}
+
+/* FB-29: the shared on/off switch. The hit area is the button's padding, not a bigger track. */
+.toggle-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.toggle-text {
+  cursor: default;
+}
+
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  flex: none;
+}
+
+.toggle:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.toggle-track {
+  position: relative;
+  display: block;
+  box-sizing: border-box;
+  width: 36px;
+  height: 20px;
+  border-radius: 10px;
+  background: var(--toggle-off);
+  transition: background-color 150ms ease;
+}
+
+.toggle-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--toggle-knob);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 35%);
+  transition: transform 150ms ease;
+}
+
+.toggle[aria-checked="true"] .toggle-track {
+  background: var(--toggle-on);
+}
+
+.toggle[aria-checked="true"] .toggle-knob {
+  transform: translateX(16px);
+}
+
+.toggle:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toggle-track,
+  .toggle-knob {
+    transition: none;
+  }
 }
 
 .devices {
@@ -545,9 +621,8 @@ button:disabled {
   border-right: 1px solid var(--border, color-mix(in srgb, var(--fg) 15%, transparent));
 }
 
-.hub-sidebar > h1 {
+.hub-sidebar h1 {
   font-size: 1.25rem;
-  margin: 0 0 8px;
 }
 
 .hub-sidebar-fixed {
@@ -595,7 +670,7 @@ button:disabled {
     overflow: hidden;
   }
 
-  .hub-sidebar-fixed > h1 {
+  .hub-sidebar-fixed > .title-row {
     display: none;
   }
 }
@@ -1089,17 +1164,28 @@ select {
   position: relative;
 }
 
+/*
+ * Root cause of the tiny list: the menu is absolutely positioned above the textarea, inside
+ * .panel-foot, which scrolls (overflow-y: auto) and is only a few rows tall. That clip cut the
+ * menu to a sliver. While a menu is open the foot lets it overflow upward over the conversation.
+ */
+.panel-foot:has(.command-menu),
+.panel-foot:has(.command-status) {
+  overflow: visible;
+}
+
 .command-menu {
   position: absolute;
   bottom: 100%;
   left: 0;
   right: 0;
-  z-index: 5;
+  z-index: 20;
   margin: 0 0 4px;
   padding: 4px 0;
   list-style: none;
-  max-height: min(40vh, 18em);
+  max-height: min(50vh, 14em);
   overflow-y: auto;
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--fg) 25%, transparent);
   border: 1px solid var(--muted);
   border-radius: 6px;
   background: var(--bg);
@@ -1179,8 +1265,6 @@ select {
 
 .notify-toggle {
   display: flex;
-  align-items: center;
-  gap: 8px;
 }
 
 .attention-list {

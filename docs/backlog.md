@@ -26,12 +26,12 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-21 | Single line breaks in messages are lost | E02 conversation renderer (AD-48) | 2026-12-07: built at once (small fix) |
 | FB-22 | Compact conversation header; tools in a collapsible panel | E02 conversation view (FB-17 search and anchors, E04 watchdog tab, artifacts) | Built 2026-12-09; accepted by the user 2026-12-09 |
 | FB-23 | Compact permission card that fits the visible area; shorter button labels | E03 approval card in the conversation | Built 2026-12-09; accepted by the user 2026-12-09 |
-| FB-24 | Skill and command autocomplete with short descriptions in the composer | E02 composer (web, desktop and `/m/`), core: the session's command list | Built 2026-12-09; fix asked 2026-12-09: the suggestion list is too small to show even one entry |
+| FB-24 | Skill and command autocomplete with short descriptions in the composer | E02 composer (web, desktop and `/m/`), core: the session's command list | Built 2026-12-09; fix built 2026-12-09, awaiting the user's look |
 | FB-25 | Hub notices as dismissible toasts over the layout, not banners that push it | Web client shell (desktop and `/m/`): hook silence, reconnecting and other status notices | Built 2026-12-09; accepted by the user 2026-12-09 |
 | FB-26 | Unseen-update marker: a project-colour dot when an agent finishes and goes idle, cleared when viewed in the hub | Core (seen state per session, synced across devices) and web sidebar, `/m/` lists; meadow dot in E05 story 2 | Built 2026-12-09; accepted by the user 2026-12-09 (meadow dot in E05 story 2) |
 | FB-27 | False empty question for an idle PhpStorm session (BMI) | E03 poll-only requests (decisions 2026-12-01/03), roster P6/P7 — a bug | 2026-12-09: built; awaiting the user's look |
-| FB-28 | Phone: a persistent quick switch between the phone layout and the desktop layout | Web client shell (`/m/` header and the desktop layout on a phone), no core change | Built 2026-12-09; works as planned; rework asked 2026-12-09 (FB-29 toggle, one row with the page title) |
-| FB-29 | One on/off toggle switch for every boolean control (settings checkboxes, project active/inactive, the phone layout switch) | Web client: shared `Toggle` component, settings page, sidebar project header (FB-20 dropbutton), FB-28 switch | 2026-12-09: next small UI fix, with the FB-24 and FB-28 fixes |
+| FB-28 | Phone: a persistent quick switch between the phone layout and the desktop layout | Web client shell (`/m/` header and the desktop layout on a phone), no core change | Built 2026-12-09; rework built 2026-12-09 (FB-29 toggle in the title row), awaiting the user's look |
+| FB-29 | One on/off toggle switch for every boolean control (settings checkboxes, project active/inactive, the phone layout switch) | Web client: shared `Toggle` component, settings page, sidebar project header (FB-20 dropbutton), FB-28 switch | Built 2026-12-09; awaiting the user's look |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -214,6 +214,8 @@ Constraints for the design:
 
 **Fix asked by the user (2026-12-09):** the autocomplete list is there, but its box is so small that not even the first skill fits visibly. Make the list readable: anchored to the composer, opening upward when there is no room below, wide enough for the name and a one-line description (full composer width), several rows visible (about 6–8, its own scroll beyond that), on desktop and `/m/`.
 
+**Fix built 2026-12-09; awaiting the user's look.** Root cause and change in `docs/decisions.md` (2026-12-09, FB-29 toggle switch; FB-28 and FB-24 fixes).
+
 ## FB-25 — Hub notices as dismissible toasts (2026-12-07)
 
 From the user: the notices that appear at the top of the hub (no hook events, reconnect attempts and the rest) push the whole layout down. Turn them into the hub's own pop-up notifications that float over the page, each with a close button (×).
@@ -264,6 +266,8 @@ Design notes (orchestrator):
 
 **Rework asked by the user (2026-12-09):** the switch takes too much room. It becomes the FB-29 toggle with the text prefix "Десктоп: " (on = desktop layout), and it moves into one row with the page title so it costs no extra height.
 
+**Rework built 2026-12-09; awaiting the user's look.** See `docs/decisions.md` (2026-12-09, FB-29 toggle switch; FB-28 and FB-24 fixes).
+
 ## FB-29 — One toggle switch for every on/off control (2026-12-09)
 
 From the user (with a screenshot of a pill-shaped switch: a filled track with a round knob, on = coloured track and knob at the right, off = grey track and knob at the left, a focus ring around it): build one shared look for every control that only switches something on or off, with colours adjusted so the state reads at a glance.
@@ -272,4 +276,6 @@ From the user (with a screenshot of a pill-shaped switch: a filled track with a 
 - **Project active/inactive:** "Зробити неактивним/активним" leaves the FB-20 project dropbutton and becomes this toggle alone, without text (accessible name "Проєкт активний"), in the project header.
 - **Settings:** every checkbox in the settings pages (desktop and `/m/`) becomes this toggle.
 - **Layout switch (FB-28):** the phone/desktop switch becomes this toggle with the visible prefix "Десктоп: ", placed in the same row as the page title on both layouts.
+
+**Status: Built 2026-12-09; awaiting the user's look.** See `docs/decisions.md` (2026-12-09, FB-29 toggle switch; FB-28 and FB-24 fixes).
 
