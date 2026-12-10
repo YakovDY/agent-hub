@@ -91,6 +91,32 @@ describe("conversation anchors and search", () => {
     ).toContain(t("nav.nothingFound"));
   });
 
+  it("marks the searched text in each snippet, case-insensitive, the current one strong (FB-42)", () => {
+    const entries = [
+      { itemId: "a", kind: "user_text" as const, at: null, text: "Find <Me> and me" },
+      { itemId: "b", kind: "assistant_text" as const, at: null, text: "no me here" },
+    ];
+    const html = renderToStaticMarkup(
+      <OutlineList
+        entries={entries}
+        more={false}
+        emptyText=""
+        onPick={() => {}}
+        query="me"
+        current="b"
+      />,
+    );
+    expect(html).toContain('<mark class="search-mark">Me</mark>');
+    expect(html).toContain('<mark class="search-mark">me</mark>');
+    expect(html).toContain('<mark class="search-mark search-mark-current">me</mark>');
+    expect(html).toContain("&lt;");
+    expect(html).not.toContain("<Me>");
+    const plain = renderToStaticMarkup(
+      <OutlineList entries={entries} more={false} emptyText="" onPick={() => {}} />,
+    );
+    expect(plain).not.toContain("<mark");
+  });
+
   it("renders the scroll area around its children, without the new-messages button", () => {
     const html = renderToStaticMarkup(
       <ConversationScroll items={[{ itemId: "a" }]}>

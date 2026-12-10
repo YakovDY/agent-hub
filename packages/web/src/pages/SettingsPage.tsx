@@ -20,6 +20,7 @@ import { SettingsCard } from "../components/SettingsCard.tsx";
 import { Toggle } from "../components/Toggle.tsx";
 import { formatDateTime, formatTimeSeconds } from "../i18n/format.ts";
 import { type PlainKey, t } from "../i18n/uk.ts";
+import { meadowSettings } from "../meadow-settings/store.ts";
 import {
   browserNotificationApi,
   type DesktopNotificationsView,
@@ -267,7 +268,7 @@ export function SettingsPage() {
           {t("common.back")}
         </a>
       </p>
-      <AppearanceSettings />
+      <AppearanceSettings sidebarStore={meadowSettings} />
       <ProjectsSettings />
       <MeadowSettings />
       <SettingsCard title={t("settings.devices")}>
