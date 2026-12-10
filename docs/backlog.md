@@ -47,6 +47,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-42 | Conversation search stays fixed while the results scroll; highlight the matches in the messages | Web conversation tools (FB-17/FB-22) | Built 2026-12-10; awaiting the user's look |
 | FB-43 | Interface themes for the sidebar (today it looks like an old console; elements merge, e.g. the conversation header's five controls read as one block) | Web client styles, UX design first | 2026-12-10: UX design with options for the user's pick |
 | FB-44 | Research a lighter client than Chrome for the hub UI (one Chrome window takes 400 MB–1 GB) on Android, Mac and Windows; estimate and demo for approval | Research (`bmad-deep-recon`), then a decision | 2026-12-10: research now; build only after approval |
+| FB-45 | Skill autocomplete also in the first message of a new chat (launch form) | Web launch form + FB-24 command list per project folder | 2026-12-10: UI fixes batch 2, with FB-40 |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -384,4 +385,8 @@ From the user: the sidebar (the chat with agents and the settings above all) loo
 ## FB-44 — A lighter client than Chrome (2026-12-10)
 
 From the user: one Chrome window with the hub takes 400 MB to over 1 GB of memory. Think about another way to show the hub on the user's devices: an own simple client that runs on Android, Mac and Windows. First research and estimate the options and the amount of work, then demonstrate them to the user for approval before any build.
+
+## FB-45 — Skill autocomplete in a new chat (2026-12-10)
+
+From the user: when starting a new chat, the message field has no skill autocomplete, and they often start a chat with a skill. Add the FB-24 autocomplete to the launch form's first message: the list comes from the project folder (the FB-24 listing run at the project's root, cached per cwd; no session exists yet), same keyboard and ARIA as the composer, desktop and `/m/` where launching exists.
 
