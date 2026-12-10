@@ -38,7 +38,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-33 | Hovering a slime highlights its session row in the sidebar and scrolls it into view (one direction only) | E05 meadow + web sidebar | Built; accepted by the user 2026-12-10 |
 | FB-34 | Sessions that ended without ever getting a prompt (IDE plugin ghosts) are hidden | core roster | Built 2026-12-10; awaiting the user's look |
 | FB-35 | Faster, cheaper test runs (haiku everywhere in e2e, suites mapped to changes, batched merges, parallel suites, narrow tests in builds) | Test infra: `e2e/`, harness, merge routine | Built 2026-12-10 (items 1, 2, 4, 7, 8 as code, see `docs/decisions.md`; 3, 5, 6 are routine in `AGENTS.md`) |
-| FB-36 | Tool-error flinch for failed shell commands (Bash non-zero exit arrives as `PostToolUse`, not `PostToolUseFailure`) | Core hook ingress (`toolErrorAt`), E05 | Probed 2026-12-10 (`spikes/fb36-probe`): a failing Bash already arrives as `PostToolUseFailure` and sets `toolErrorAt`; no new mapping built; cause of the missed flinch still open; awaiting the user's look |
+| FB-36 | Tool-error flinch for failed shell commands | Core hook ingress (`toolErrorAt`), E05 | Probed 2026-12-10 (`spikes/fb36-probe`): a failing Bash already arrives as `PostToolUseFailure` and sets `toolErrorAt`; no new mapping built; cause of the missed flinch still open; awaiting the user's look |
 | FB-37 | Shake: the dizzy stars and wobble linger 2–5 s after the shake (the slime comes to its senses) | E05 meadow art + gesture overlay | Built 2026-12-10 (with the in-air refinement); accepted by the user 2026-12-10 |
 | FB-38 | Think: dots in the cloud cycle 0,1,2,3,2,1 (today 1,2,3,2 and restarts) | E05 meadow art (think v1) | Built; accepted by the user 2026-12-10 |
 | FB-39 | Sidebar width by dragging its edge; sidebar side left or right in Settings | Web shell (`HubLayout`), meadow settings store | Built 2026-12-10; width accepted; fix built, awaiting the user's look (side choice now in Вигляд) |
@@ -51,6 +51,8 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-46 | Optimise the hub app's own resource use (meadow on/off per device, free the meadow while hidden, meadow memory diet, `npm run memory` check) | Web client, meadow (FB-32 superseded) | Future plan (user, 2026-12-10) |
 | FB-47 | Freeze the meadow while the sidebar is resized (and debounce window resizes): no relayout or redraw per pointer move | E05 meadow engine + `HubLayout` drag handle | Built; accepted by the user 2026-12-10 |
 | FB-48 | Phone conversation after the themes: horizontal scroll, the tools panel sits below the my-messages arrows; drop the card borders in the phone chat | Web `/m/` conversation (FB-43 styles) | Built; accepted by the user 2026-12-10 |
+| FB-49 | Full provider plugins: any agent (another LLM's CLI) plugs into the core and works like Claude does today; Claude itself moves out of the core into such a plugin | New epic: provider API v2, Claude as a plugin, reference plugin, docs, e2e | 2026-12-10: technical design first, on the user's go |
+| FB-50 | Per-project idle and noise settings: ignored subfolders, auto-sweep of asleep sessions after N, a collapsed "Сплячі (N)" group | Core roster/sweep + store + web Settings → Проєкти | 2026-12-10: next build |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -415,4 +417,22 @@ From the user: while the sidebar width changes, the meadow keeps relayouting and
 ## FB-48 — Phone conversation layout (2026-12-10)
 
 From the user, on the phone after FB-43: the chat does not look good — it scrolls horizontally, and the tools panel sits below the arrows that step through the user's own messages. Suggestion: in the phone chat, drop the borders (cards, insets) so the conversation uses the full width. Fix: no horizontal overflow at 320–430 px (long code lines, tables and paths scroll inside their own block, not the page), the header order on the phone is the title row, then the tools toggle and panel, then the arrows (or the arrows inside the toolbar), and the phone conversation drops the card borders and side insets of messages and panels.
+
+## FB-49 — Full provider plugins; Claude as a plugin too (2026-12-10)
+
+From the user: the plugin idea is not a gateway that understands every LLM by itself. It is an interface in the core to which anyone with this repository can connect a plugin they wrote (by hand or with AI) that brings another LLM agent into the hub and lets it work in full, exactly as Claude agents do today. And Claude itself must also move into such a plugin, not stay built into the core.
+
+Today (FB-15) a provider plugin is watch-only: it reports sessions and their state; Claude is built in. Scope of the new interface (each plugin declares its capabilities; the hub shows only what a plugin supports): sessions and status (working, waiting, idle, asleep, ended; subagents), conversation reading (items, attachments, shared files), steering (send a message, interrupt, continue, launch a new chat in a project), attention (permission requests and questions, answering them from the hub), the command/skill list for autocomplete, the status ask, and whatever the meadow needs (activity kinds, tool errors). Security and privacy rules stay (no third-party relays, nothing of the content in logs/store beyond what Claude's adapter keeps today).
+
+Plan: (1) technical design (provider API v2: operations, events, capabilities, lifecycle, isolation, versioning); (2) move Claude onto that API as the first plugin, so the core holds no Claude-specific code and the interface is proven complete; (3) a reference plugin and `docs/providers.md` so a self-written plugin follows a template; (4) e2e with a test plugin driving a fake agent through every capability. A separate epic, roughly 5–8 stories plus the design. Starts with the design on the user's go.
+
+## FB-50 — Per-project idle and noise settings (2026-12-10)
+
+From the user: asleep agents pile up (in agent-hub: 942 of 957 sessions in two days came from `sandbox/`, the e2e and spike runs, living about 39 s each) and have to be cleared by hand. Build all three, configurable per project, in an expandable area "Ігнорування та сон" in the project's row in Settings → Проєкти:
+
+1. **Ignored subfolders:** a list of subfolders of the project (empty by default); sessions whose working directory is inside one are not shown anywhere (sidebar, meadow, attention, push, metrics). Applied in the core where sessions are admitted (hooks, poll, plugins), so they never enter the roster.
+2. **Auto-sweep asleep sessions:** a session asleep longer than N is removed from the roster like "Прибрати всі сплячі" (it stays in "Історія" and can be continued); N = 2 h / 12 h / 24 h / never, default 24 h (orchestrator); a session with an unseen update (FB-26) or an open request is never swept.
+3. **Collapsed "Сплячі (N)" group:** the project's asleep sessions sit in one collapsed row at the bottom of its list (on by default), expandable in place.
+
+Settings are stored in the core per project (additive API v1 and a migration), so they apply on every device.
 
