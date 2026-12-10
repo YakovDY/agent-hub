@@ -9,6 +9,7 @@ import {
   type FormEvent,
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -34,6 +35,7 @@ import {
 import { Markdown } from "../components/Markdown.tsx";
 import { fallbackLabel, relativeSince, sessionLabel, useNow } from "../components/SessionRow.tsx";
 import { SessionWarning } from "../components/SessionWarning.tsx";
+import { NO_MARK, type SearchMark, SearchMarkContext } from "../components/search-mark.ts";
 import { TakeOverControl, useTakeOverRequest } from "../components/TakeOverControl.tsx";
 import { WatchdogLog } from "../components/WatchdogLog.tsx";
 import { formatTime } from "../i18n/format.ts";
@@ -107,6 +109,9 @@ export function ConversationItemView({
   results?: ReadonlyMap<string, boolean>;
 }) {
   const cut = item.cut ? <span className="tag">{t("conversation.cut")}</span> : null;
+  const found = useContext(SearchMarkContext);
+  const highlight =
+    found.query === null ? null : { query: found.query, strong: found.current === item.itemId };
   switch (item.kind) {
     case "user_text": {
       const tag = injectedTag(item.text ?? "");
@@ -126,7 +131,7 @@ export function ConversationItemView({
           <div className="item-head">
             <strong>{userLabel(item.origin ?? undefined)}</strong> {time(item.at)} {cut}
           </div>
-          <Markdown text={item.text ?? ""} breaks />
+          <Markdown text={item.text ?? ""} breaks highlight={highlight} />
         </div>
       );
     }
@@ -136,7 +141,7 @@ export function ConversationItemView({
           <div className="item-head">
             <strong>{t("conversation.assistant")}</strong> {time(item.at)} {cut}
           </div>
-          <Markdown text={item.text ?? ""} breaks />
+          <Markdown text={item.text ?? ""} breaks highlight={highlight} />
         </div>
       );
     case "thinking":
@@ -629,6 +634,7 @@ export function ConversationView({
 }) {
   const scroll = useRef<ConversationScrollHandle>(null);
   const jumps = useRef(0);
+  const [mark, setMark] = useState<SearchMark>(NO_MARK);
   const jump = useCallback(
     async (itemId: string) => {
       const mine = ++jumps.current;
@@ -666,6 +672,7 @@ export function ConversationView({
           disabled={state.phase !== "ready"}
           loadOutline={(q) => session.authed((token) => fetchOutline(token, sessionId, q))}
           onJump={jump}
+          onHighlight={setMark}
           getPositions={() => scroll.current?.userPositions() ?? null}
           headItemId={state.items.at(-1)?.itemId ?? null}
           headAt={state.items.at(-1)?.at ?? null}
@@ -687,19 +694,21 @@ export function ConversationView({
           {state.error}
         </p>
       )}
-      <ConversationScroll ref={scroll} items={state.items}>
-        {state.phase === "loading" && <p className="muted">{t("common.loading")}</p>}
-        {state.phase === "ready" && state.items.length === 0 && (
-          <p className="muted">{t("conversation.empty")}</p>
-        )}
-        <ConversationItems
-          items={state.items}
-          sessionId={sessionId}
-          hasEarlier={state.olderCursor !== null}
-          loadingEarlier={state.loadingEarlier}
-          onLoadEarlier={() => void store.loadEarlier()}
-        />
-      </ConversationScroll>
+      <SearchMarkContext.Provider value={mark}>
+        <ConversationScroll ref={scroll} items={state.items}>
+          {state.phase === "loading" && <p className="muted">{t("common.loading")}</p>}
+          {state.phase === "ready" && state.items.length === 0 && (
+            <p className="muted">{t("conversation.empty")}</p>
+          )}
+          <ConversationItems
+            items={state.items}
+            sessionId={sessionId}
+            hasEarlier={state.olderCursor !== null}
+            loadingEarlier={state.loadingEarlier}
+            onLoadEarlier={() => void store.loadEarlier()}
+          />
+        </ConversationScroll>
+      </SearchMarkContext.Provider>
     </>
   );
 }

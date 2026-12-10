@@ -240,6 +240,9 @@ export const messages = {
   "nav.moreMatches": "Є ще збіги; уточніть пошук.",
   "nav.onlyLatest": (p: { n: number }) =>
     `Показано лише ваші останні ${p.n} ${plural(p.n, { one: "повідомлення", few: "повідомлення", many: "повідомлень" })}.`,
+  "nav.prevMatch": "Попередній збіг",
+  "nav.nextMatch": "Наступний збіг",
+  "nav.matchCount": (p: { i: number; n: number }) => `${p.i} з ${p.n}`,
   "nav.gone": "Цього повідомлення вже немає в розмові.",
   "nav.noEarlier": "Раніших ваших повідомлень немає.",
   "nav.noLater": "Пізніших ваших повідомлень немає.",
@@ -435,6 +438,10 @@ export const messages = {
   "meadowSettings.liftHeight": "Висота підйому, пікс",
   "meadowSettings.translucency": "Прозорість тіла, %",
   "meadowSettings.sidebarWidth": "Ширина бічної панелі, пікс",
+  "meadowSettings.sidebarSide": "Бічна панель",
+  "meadowSettings.sidebarSide.left": "Ліворуч",
+  "meadowSettings.sidebarSide.right": "Праворуч",
+  "hub.sidebarHandle": "Ширина бічної панелі",
   "meadowSettings.reset": "Скинути до типових",
   "meadowSettings.saveFailed": "Не вдалося зберегти на цьому пристрої",
 
