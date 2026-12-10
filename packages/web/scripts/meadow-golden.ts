@@ -373,6 +373,7 @@ function roundFive(
   art: PageArt,
   group: string,
   variant: number,
+  force?: ForceKeys,
 ): PageArt["GROUPS"][number]["variants"][number] {
   const page = art.GROUPS.find((g) => g.id === group)?.variants[variant] as unknown as
     | { n?: number; fps?: number; frame(t: number): { draw: () => void } }
@@ -385,7 +386,8 @@ function roundFive(
     draw: (kit, i) => {
       const glow = (kit as Page).__glow === true;
       const orig = art.A.slime;
-      art.A.slime = (call: Page = {}) => orig.call(art.A, glow ? { ...call, glow: [1, 3] } : call);
+      art.A.slime = (call: Page = {}) =>
+        orig.call(art.A, { ...call, ...force, ...(glow ? { glow: [1, 3] } : {}) });
       try {
         page.frame((i + 0.01) / fps).draw();
       } finally {
@@ -457,7 +459,7 @@ export function deriveGoldens(): { colors: string[]; page: Goldens; port: Golden
         : row.file === 4
           ? roundFour(art, row.id)
           : row.file === 5
-            ? roundFive(art, row.group, row.variant)
+            ? roundFive(art, row.group, row.variant, row.force)
             : row.file === 3 || (row.file === 2 && row.group === "lift")
               ? viaGlobalKit(
                   art,
