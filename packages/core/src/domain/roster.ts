@@ -138,8 +138,13 @@ export function moveState(
   now: number,
 ): void {
   if (RESTING_STATES.has(record.state) && WORKING_STATES.has(state)) record.removedAt = null;
+  // FB-34: working or waiting means the session got a prompt.
+  if (WORKING_STATES.has(state)) record.prompted = true;
   // FB-26: a main agent's turn ends when it goes from working to idle (not to waiting).
-  if (record.state === "working" && state === "idle") record.lastTurnEndAt = now;
+  if (record.state === "working" && state === "idle") {
+    record.lastTurnEndAt = now;
+    record.prompted = true;
+  }
   if (record.state !== state) {
     record.state = state;
     record.stateSince = now;
@@ -558,6 +563,7 @@ export class Roster {
       alertAt: null,
       lastTurnEndAt: null,
       seenTurnEndAt: null,
+      prompted: true,
       warning: null,
       updatedAt: now,
     };
@@ -603,6 +609,21 @@ export class Roster {
       if (isIn && !wasInRoster) event = "added";
       else if (isIn && JSON.stringify(session) !== wireBefore) event = "updated";
       changes.push({ kind: "session", record: { ...record }, session, event });
+      // FB-34: a roster session that a signal flagged removed (a prompt-less ghost whose process
+      // ended) leaves the roster like a swept one.
+      if (
+        before !== null &&
+        wasInRoster &&
+        record.removedAt !== null &&
+        (JSON.parse(before) as { removedAt: number | null }).removedAt === null
+      ) {
+        changes.push({
+          kind: "removed",
+          sessionId: record.sessionId,
+          projectId: record.projectId,
+          reason: "aged_out",
+        });
+      }
     }
     return changes;
   }

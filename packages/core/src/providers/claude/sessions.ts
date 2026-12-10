@@ -1132,6 +1132,7 @@ export class ClaudeSessions {
     this.hostViews.set(sessionId, view);
 
     const { record } = entry;
+    record.prompted = true; // FB-34: a hub-hosted or continued session is never a ghost
     const wasLive = record.live;
     // A revived session's stored PID is its last, gone process: without the host's CLI PID
     // the first hook's PID is adopted (HL6 must not take the host's own CLI for a second one).
@@ -1229,6 +1230,7 @@ export class ClaudeSessions {
       alertAt: null,
       lastTurnEndAt: null,
       seenTurnEndAt: null,
+      prompted: true,
       warning: null,
       updatedAt: now,
     };
@@ -1293,6 +1295,8 @@ export class ClaudeSessions {
         record.pid = signal.pid;
         record.startedAt = null;
       }
+      // FB-34: a resumed or compacted session has a transcript, so it is not a prompt-less ghost.
+      if (meta.source === "resume" || meta.source === "compact") record.prompted = true;
     } else {
       if (!created && !record.live) {
         const tombstoned = entry.tombstone !== null && at.mono < entry.tombstone.untilMono;
@@ -1304,6 +1308,7 @@ export class ClaudeSessions {
         }
         this.startProcess(entry, signal.pid, now); // H5
       }
+      if (event !== "SessionEnd") record.prompted = true; // FB-34: any other hook means work
       pollSoon = this.hookRow(entry, signal);
       this.trackHookIdle(entry, signal);
     }
@@ -1456,6 +1461,7 @@ export class ClaudeSessions {
     const reason = endReasonOf(signal.meta.reason);
     const pid = record.pid ?? signal.pid;
     const now = signal.at.wall;
+    const hubOwned = this.hubOwned(record);
     record.live = false;
     this.dropUnlinkedHostView(record.sessionId);
     record.endReason = reason;
@@ -1467,6 +1473,25 @@ export class ClaudeSessions {
       pid,
       untilMono: signal.at.mono + (this.options.endTombstoneMs ?? END_TOMBSTONE_MS),
     };
+    this.dropGhost(record, hubOwned, now);
+  }
+
+  /** FB-34: the hub launched, hosts or expects the session (checked before its host view goes). */
+  private hubOwned(record: SessionRecord): boolean {
+    return (
+      record.origin === "hub" || record.holder === "host" || this.hostViews.has(record.sessionId)
+    );
+  }
+
+  /**
+   * FB-34: a process that ended on a hook-covered session that never got a prompt or a turn (the
+   * IDE plugin's short `claude` starts) leaves the roster like a removed session: `removedAt`
+   * is set and `finish` announces `session.removed`. Never for a hub-launched or hosted session.
+   */
+  private dropGhost(record: SessionRecord, hubOwned: boolean, now: number): void {
+    if (record.prompted !== false || record.lastTurnEndAt !== null || hubOwned) return;
+    if (record.live || record.removedAt !== null) return;
+    record.removedAt = now;
   }
 
   /** H1 / H3: a session first seen through a hook, live and idle, origin unknown until a row. */
@@ -1507,6 +1532,8 @@ export class ClaudeSessions {
       alertAt: null,
       lastTurnEndAt: null,
       seenTurnEndAt: null,
+      // FB-34: seen from its start; a hook other than `SessionStart` means it is not new.
+      prompted: signal.event !== "SessionStart",
       warning: null,
       updatedAt: now,
     };
@@ -1620,6 +1647,7 @@ export class ClaudeSessions {
       alertAt: null,
       lastTurnEndAt: null,
       seenTurnEndAt: null,
+      prompted: true,
       warning: null,
       updatedAt: now,
     };
@@ -1727,6 +1755,7 @@ export class ClaudeSessions {
    */
   private gone(entry: ClaudeEntry, now: number): void {
     const { record } = entry;
+    const hubOwned = this.hubOwned(record);
     record.live = false;
     this.dropUnlinkedHostView(record.sessionId);
     record.holder = "none";
@@ -1735,6 +1764,7 @@ export class ClaudeSessions {
     entry.openTools.clear();
     const ended = record.endReason !== null && ENDED_REASONS.has(record.endReason);
     this.setState(entry, ended ? "ended" : "asleep", null, now);
+    this.dropGhost(record, hubOwned, now);
   }
 
   /**

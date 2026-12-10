@@ -154,6 +154,7 @@ function stored(overrides: Partial<SessionRecord>): SessionRecord {
     alertAt: null,
     lastTurnEndAt: null,
     seenTurnEndAt: null,
+    prompted: true,
     warning: null,
     updatedAt: T0,
     ...overrides,

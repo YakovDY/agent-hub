@@ -36,6 +36,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-31 | Meadow without project zoning: all projects share the whole field | E05 meadow layout (AD-88) | Built 2026-12-09; awaiting the user's look |
 | FB-32 | Meadow atlas memory: ~34 MB page + ~34 MB GPU on a typical hub after the story 5 fix | E05 meadow renderer (AD-85, AD-95) | Later, if the user sees memory pressure; not scheduled |
 | FB-33 | Hovering a slime highlights its session row in the sidebar and scrolls it into view (one direction only) | E05 meadow + web sidebar | 2026-12-09: small, next |
+| FB-34 | Sessions that ended without ever getting a prompt (IDE plugin ghosts) are hidden | core roster | Built 2026-12-10; awaiting the user's look |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -314,3 +315,8 @@ From the user: while the pointer is over a slime, its chat in the sidebar is hig
 
 Design notes (orchestrator): the meadow's existing hover hit test (story 2) publishes the hovered session id (a subagent slime maps to its parent session) to a small shared store; the sidebar row with that id gets a highlight class (colour tokens, both themes, no inline style); when the hovered id changes and stays for about 150 ms (so passing over slimes does not jerk the list), the row is scrolled into view with `scrollIntoView({ block: "nearest" })` (smooth unless reduced motion). Leaving the slime clears the highlight but does not scroll back. Nothing happens while the sidebar shows a conversation instead of the list, or during a lift/carry gesture.
 
+## FB-34 — Ghost asleep sessions with no transcript (2026-12-10)
+
+Built 2026-12-10; awaiting the user's look.
+
+From the user (project BMI): rows in the sidebar that show "спить" with an empty conversation and no transcript. The PhpStorm Claude plugin starts short `claude` processes in the project folder (they connect to the IDE's MCP server); they live about 4 s, get no prompt, write no transcript and exit, but their `SessionStart`/`SessionEnd` hooks made the hub list them. Rule and persistence: `docs/decisions.md`, "FB-34: sessions that never got a prompt are hidden".
