@@ -11,6 +11,7 @@ Where work stopped and how the next session resumes. Delete this file once its i
 
 ## Built on 2026-12-09
 
+- FB-34 (2026-12-10): sessions that ended without ever getting a prompt (PhpStorm plugin probes, e2e sandbox runs) are hidden; migration 0019; 7 ghost rows removed at the restart.
 - E05 meadow complete: S1a, S1b, stories 2–5, FB-30 parts 1–2 (smooth movement, half-size Z, which states move, end on removal, walk hop+creep), FB-31 (one shared field, no project regions), story 5 follow-ups, FB-33 (hover a slime → its sidebar row highlights and scrolls into view). Stories 2 and 3 accepted; story 4 and 5 and story 1 await the manual acceptance.
 - Earlier today: FB-27, 2.1.339 support, UI compaction FB-20/22/23/25, FB-26, FB-24, FB-28, FB-29 (all accepted except FB-27 not yet looked at), art rounds 3–5 with picks.
 
@@ -22,8 +23,9 @@ Where work stopped and how the next session resumes. Delete this file once its i
 ## Next work, in order
 
 1. Fixes from the E05 manual acceptance (each failure becomes an FB item or a fix).
-2. FB-32 atlas memory only if the user sees memory pressure.
-3. Then: merge `epic-session-roster` into `main` (after the user's go) and plan what comes after the MVP.
+2. **FB-35 faster, cheaper test runs** (`docs/backlog.md`), after the acceptance fixes or earlier on the user's word.
+3. FB-32 atlas memory only if the user sees memory pressure.
+4. Then: merge `epic-session-roster` into `main` (after the user's go) and plan what comes after the MVP.
 
 ## Known open technical items
 
