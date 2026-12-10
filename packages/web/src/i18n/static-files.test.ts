@@ -37,8 +37,8 @@ describe("static files mirror the message module", () => {
   it("both entry pages are Ukrainian and carry the app title", () => {
     const desktop = read("index.html");
     const phone = read("m/index.html");
-    expect(desktop).toContain('<html lang="uk">');
-    expect(phone).toContain('<html lang="uk">');
+    expect(desktop).toContain('<html lang="uk" class="theme-clear">');
+    expect(phone).toContain('<html lang="uk" class="theme-clear">');
     expect(desktop).toContain(`<title>${t("app.title")}</title>`);
     expect(phone).toContain(`<title>${t("app.titleMobile")}</title>`);
   });
