@@ -344,7 +344,8 @@ Plan (orchestrator; one small infra story, Sonnet build, one Opus review):
 4. **Faster wall clock.** Give each suite its own sandbox dir and core ports so the vitest e2e files can run in parallel (today `--no-file-parallelism`); reuse one built core across suites.
 5. **Build agents test narrowly.** During a build: the touched package's tests only (`npx vitest run <paths>`); the full `npm test` once at the end; no e2e (already the rule).
 6. **Keep the repo quiet during e2e.** The orchestrator never edits tracked files while an e2e runs (the E04 "git status unchanged" step); docs edits wait until the run ends.
-7. **Measure.** Log tokens and minutes per run (the e2e already prints turns per step) and record before/after in `docs/decisions.md`.
+7. **Load-proof tests.** Tests that spawn processes time out at 5 s when another build runs (seen: `agents-poller` CPU, `session-host` host and stale socket, `cli` pair and status); give them explicit longer timeouts or make them independent of machine load.
+8. **Measure.** Log tokens and minutes per run (the e2e already prints turns per step) and record before/after in `docs/decisions.md`.
 
 Status: planned 2026-12-10, after the E05 manual acceptance fixes (or earlier if the user asks).
 
