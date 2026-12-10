@@ -279,13 +279,25 @@ const dizzy=i=>{
  for(let k=0;k<3;k++){
   const a=(i/DN+k/3)*Math.PI*2;
   A.fx("spark",Math.sin(a)>0?1:0,s.topx+Math.cos(a)*A.R*1.05,s.top-2+Math.sin(a)*A.R*.28)}};
+// ---- Round 7 (FB-37 refinement): dizzy in the air. A shake makes the slime dizzy at once, while it is still in the hand: the carry pose of
+// page 2's three lift variants (height H, stretch st, wobble wb) held at its height, spiral eyes, an "o" mouth, three stars circling the head.
+// The engine shows it from the first shake until the 2 to 5 s timer (which starts when the shaking stops) ends, then the plain carry pose returns.
+const DLIFTS=[{H:.85,st:.3,wb:.9},{H:.95,st:.1,wb:.4},{H:.65,st:.06,wb:.15}];
+const dizzyAir=(i,k)=>{
+ const wob=k.wb*w(i,DN),sh=1+k.st*.6+(k.wb?.1*wob:0);
+ const s=A.slime({lean:wob*.08,sh,sw:1/Math.sqrt(sh),eye:"ring"+(i%4),mouth:"o",sy:-Math.max(0,k.H-.35),noShadow:true});
+ A.fx("hand",1,s.topx,s.top-4,2);
+ for(let j=0;j<3;j++){
+  const a=(i/DN+j/3)*Math.PI*2;
+  A.fx("spark",Math.sin(a)>0?1:0,s.topx+Math.cos(a)*A.R*1.15,s.top+2+Math.sin(a)*A.R*.28)}};
 const GROUPS=[
 {id:"oops",label:"Помилка інструмента",title:"Помилка інструмента: три тихі варіанти",win:[54,56],note:"Слайм ловить помилку (найчастіше від Bash), коротко кривиться (0,8 с, 8 кадрів по 10 к/с) і повертається в стан спокою; далі грає наступна анімація. Без червоного, без тривоги. Кожен варіант крутиться в циклі: 0,8 с анімації і пауза в спокої. Обери один: «Помилка 1», «Помилка 2» або «Помилка 3».",variants:[
  W5("Помилка 1: Кривиться","Здригається вбік, очі заплющені, крапелька поту повзе вниз, потім випрямляється.",wince),
  W5("Помилка 2: Димок","Трохи осідає, очі втомлені (риски), з голови піднімаються сірі клубочки і з'являється «…».",puff),
  W5("Помилка 3: Осідає","Плечі опускаються, погляд униз, маленький блідий хрестик блимає один раз.",sag)]},
 {id:"dizzy",label:"Запаморочення",title:"Запаморочення після струшування (FB-37)",win:[54,56],note:"Після того як слайма потрусили й опустили, він ще 2–5 с «приходить до тями»: зірочки кружляють над головою, він злегка гойдається, очі крутяться спіралями. Це цикл (8 кадрів по 8 к/с = 1 с), у грі він грає випадковий час 2–5 с і слайм повертається до свого стану.",variants:[
- {name:"Зірочки",desc:"Легке гойдання, очі-спіралі, три зірочки кружляють над головою.",n:DN,fps:DFPS,frame:t=>{const i=Math.floor(t*DFPS+1e-6)%DN;return{x:CELLCX,draw:()=>dizzy(i)}}}]}
+ {name:"Зірочки",desc:"Легке гойдання, очі-спіралі, три зірочки кружляють над головою.",n:DN,fps:DFPS,frame:t=>{const i=Math.floor(t*DFPS+1e-6)%DN;return{x:CELLCX,draw:()=>dizzy(i)}}}]},
+{id:"dizzyair",label:"Запаморочення в повітрі",title:"Запаморочення в руці (FB-37, уточнення)",win:[54,56],note:"Запаморочення починається, щойно слайма почали трусити, ще в руці: поза перенесення (три варіанти підйому зі сторінки 2) зі спіральними очима й зірочками, що кружляють над головою. Таймер 2–5 с іде від кінця трусіння; коли він сплив, зірочки зникають і слайм далі просто висить у руці. Якщо відпустити раніше, він приземляється й дозапаморочується на землі (цикл «Зірочки»).",variants:DLIFTS.map((k,v)=>({name:["Важке желе","Легкий і пружний","Обережно"][v],desc:"Поза перенесення, очі-спіралі, три зірочки над головою.",n:DN,fps:DFPS,frame:t=>{const i=Math.floor(t*DFPS+1e-6)%DN;return{x:CELLCX,draw:()=>dizzyAir(i,k)}}}))}
 ];
 // ---- Page wiring
 const $=id=>document.getElementById(id);

@@ -2,7 +2,7 @@ import type { Project, Session } from "@agent-hub/contract";
 import { describe, expect, it } from "vitest";
 import type { BakedAtlas } from "./art/bake.ts";
 import { atlasKey, type EngineDeps, MeadowEngine, type RosterSource } from "./engine.ts";
-import { DIZZY_MAX_MS, DIZZY_MIN_MS, dizzyMs } from "./model/gesture.ts";
+import { DIZZY_MAX_MS, DIZZY_MIN_MS, dizzyMs, SHAKE_WINDOW_MS } from "./model/gesture.ts";
 import type { SubStatus } from "./model/scene.ts";
 import { createSettingsStore } from "./model/settings.ts";
 import type { SummaryCounts } from "./model/summary.ts";
@@ -674,9 +674,130 @@ describe("lift, carry and drop (AD-91)", () => {
       run(48);
       h.engine.pointerMove(x, start.y - 20, h.now());
     }
+    const shakeAt = h.now();
     h.engine.pointerUp(x, start.y - 20, h.now());
-    return { ...r, start, x };
+    return { ...r, start, x, shakeAt };
   }
+
+  /** Shakes the slime and keeps holding it; `shake(n)` shakes again. */
+  async function shakenHeld(hooks: Pick<EngineDeps, "onClick" | "onNudge"> = {}) {
+    const r = await ready(hooks);
+    const { h, run, at } = r;
+    h.settings.set({ moveSpeed: 0 });
+    const start = at("s:s1");
+    h.renderer.hitId = "s:s1";
+    h.engine.pointerDown(start.x, start.y - 20, h.now());
+    let x = start.x;
+    const shake = (): number => {
+      for (let i = 0; i < 8; i++) {
+        x += i % 2 === 0 ? 40 : -40;
+        run(48);
+        h.engine.pointerMove(x, start.y - 20, h.now());
+      }
+      return h.now();
+    };
+    const shakeAt = shake();
+    return {
+      ...r,
+      start,
+      shake,
+      shakeAt,
+      release: () => h.engine.pointerUp(x, start.y - 20, h.now()),
+    };
+  }
+
+  /** When the dizzy timer of gesture 0 ends, given the last shake reversal. */
+  const dizzyEnd = (shakeAt: number): number => shakeAt + SHAKE_WINDOW_MS + dizzyMs("s:s1", 0);
+
+  /** Steps in 16 ms until `until` (ms on the harness clock). */
+  const runTo = (run: (ms: number) => void, h: { now(): number }, until: number): void => {
+    while (h.now() < until) run(16);
+  };
+
+  const animOf = (draw: (id: string) => unknown): string | undefined =>
+    (draw("s:s1") as SlimeDraw | undefined)?.anim;
+
+  it("dizziness starts in the air as soon as the shake is seen, and the slime stays held", async () => {
+    const { h, run, draw, shakeAt } = await shakenHeld();
+    expect(animOf(draw)).toBe("shake");
+    run(400);
+    expect(h.now()).toBeGreaterThan(shakeAt);
+    const d = draw("s:s1") as SlimeDraw;
+    expect(d.anim).toBe("lift-dizzy");
+    expect(draw("h:s:s1")).toBeDefined();
+    expect(h.engine.lifting).toBe(true);
+  });
+
+  it("the timer starts when the shaking stops, and the dizzy air pose ends with it, still held", async () => {
+    const { h, run, draw, shakeAt } = await shakenHeld();
+    const end = dizzyEnd(shakeAt);
+    expect(end - shakeAt).toBeGreaterThanOrEqual(SHAKE_WINDOW_MS + DIZZY_MIN_MS);
+    expect(end - shakeAt).toBeLessThanOrEqual(SHAKE_WINDOW_MS + DIZZY_MAX_MS);
+    runTo(run, h, end - 100);
+    expect(animOf(draw)).toBe("lift-dizzy");
+    runTo(run, h, end + 100);
+    expect(animOf(draw)).toBe("lift");
+    expect(draw("h:s:s1")).toBeDefined();
+    expect(h.engine.lifting).toBe(true);
+  });
+
+  it("shaking again restarts the timer", async () => {
+    const { h, run, draw, shake, shakeAt } = await shakenHeld();
+    runTo(run, h, shakeAt + 1500);
+    const again = shake();
+    // The first timer would have ended by now or soon after; the second one has not started.
+    runTo(run, h, dizzyEnd(shakeAt) + 100);
+    expect(animOf(draw)).toBe("lift-dizzy");
+    runTo(run, h, dizzyEnd(again) - 100);
+    expect(animOf(draw)).toBe("lift-dizzy");
+    runTo(run, h, dizzyEnd(again) + 100);
+    expect(animOf(draw)).toBe("lift");
+  });
+
+  it("let go before the timer ends: it lands and stays dizzy on the ground for the rest of it", async () => {
+    const nudges: unknown[] = [];
+    const { h, run, draw, release, shakeAt } = await shakenHeld({ onNudge: (n) => nudges.push(n) });
+    runTo(run, h, shakeAt + 1000);
+    release();
+    run(32);
+    expect(["lift-dizzy", "lift", "land"]).toContain(animOf(draw));
+    runTo(run, h, shakeAt + 1900);
+    expect(["land", "dizzy"]).toContain(animOf(draw));
+    expect(nudges).toEqual([{ sessionId: "s1", agentId: null }]);
+    const end = dizzyEnd(shakeAt);
+    runTo(run, h, end - 100);
+    expect(animOf(draw)).toBe("dizzy");
+    expect((draw("s:s1") as SlimeDraw).lift).toBe(0);
+    runTo(run, h, end + 100);
+    expect(animOf(draw)).toBe("idle");
+    expect(nudges).toHaveLength(1);
+  });
+
+  it("let go after the timer ended: a plain landing, no dizzy, the send unchanged", async () => {
+    const nudges: unknown[] = [];
+    const { h, run, draw, release, shakeAt } = await shakenHeld({ onNudge: (n) => nudges.push(n) });
+    runTo(run, h, dizzyEnd(shakeAt) + 200);
+    expect(animOf(draw)).toBe("lift");
+    release();
+    for (let i = 0; i < 300; i++) {
+      run(16);
+      expect(animOf(draw)).not.toBe("dizzy");
+      expect(animOf(draw)).not.toBe("lift-dizzy");
+    }
+    expect(nudges).toEqual([{ sessionId: "s1", agentId: null }]);
+  });
+
+  it("dizziness in the air never delays the status send", async () => {
+    const nudges: unknown[] = [];
+    const { h, run, release, shakeAt } = await shakenHeld({ onNudge: (n) => nudges.push(n) });
+    runTo(run, h, shakeAt + 600);
+    expect(nudges).toEqual([]);
+    const up = h.now();
+    release();
+    run(600);
+    expect(nudges).toHaveLength(1);
+    expect(h.now() - up).toBeLessThanOrEqual(700);
+  });
 
   /** Runs until the slime shows `dizzy`; returns the dizzy window in ms (start to first frame without it). */
   function dizzyWindow(
@@ -699,29 +820,25 @@ describe("lift, carry and drop (AD-91)", () => {
     return ended - began;
   }
 
-  it("a slime that landed after a shake stays dizzy for 2 to 5 s, then settles to its state", async () => {
-    const { h, run, draw } = await shaken();
-    const ms = dizzyWindow(run, draw, h);
-    expect(ms).toBeGreaterThanOrEqual(DIZZY_MIN_MS - 16);
-    expect(ms).toBeLessThanOrEqual(DIZZY_MAX_MS + 32);
+  it("a slime that landed after a shake stays dizzy until the timer of the shake's end, then settles to its state", async () => {
+    const { h, run, draw, shakeAt } = await shaken();
+    dizzyWindow(run, draw, h); // lands, then dizzy on the ground until the timer ends
+    const end = dizzyEnd(shakeAt);
+    expect(Math.abs(h.now() - end)).toBeLessThan(48);
+    expect(end - shakeAt).toBeGreaterThanOrEqual(SHAKE_WINDOW_MS + DIZZY_MIN_MS);
+    expect(end - shakeAt).toBeLessThanOrEqual(SHAKE_WINDOW_MS + DIZZY_MAX_MS);
     expect((draw("s:s1") as SlimeDraw).anim).toBe("idle");
   });
 
-  it("the dizzy loop cycles its frames, and its time is the seeded one of the gesture", async () => {
-    const { h, run, draw } = await shaken();
+  it("the dizzy loop cycles its frames on the ground", async () => {
+    const { run, draw } = await shaken();
     const frames = new Set<number>();
-    let dizzyStart = -1;
     for (let i = 0; i < 400; i++) {
       run(16);
       const d = draw("s:s1") as SlimeDraw | undefined;
-      if (d?.anim === "dizzy") {
-        if (dizzyStart < 0) dizzyStart = h.now();
-        frames.add(d.frame);
-      } else if (dizzyStart >= 0) break;
+      if (d?.anim === "dizzy") frames.add(d.frame);
     }
     expect(frames.size).toBeGreaterThan(4);
-    // Gesture 0 of this slime: its seeded time is the window.
-    expect(Math.abs(h.now() - dizzyStart - dizzyMs("s:s1", 0))).toBeLessThan(80);
   });
 
   it("the status send goes out at the landing and the dizzy tail neither delays nor repeats it", async () => {
