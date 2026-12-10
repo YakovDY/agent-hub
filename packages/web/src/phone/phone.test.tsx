@@ -373,7 +373,7 @@ describe("phone.css", () => {
 
   it("keeps Interrupt reachable: sticky head at the top, notices float over it (FB-25)", () => {
     expect(css).toMatch(
-      /\.phone-conversation-head \{[^}]*position: sticky;[^}]*top: 0;[^}]*z-index: 1;[^}]*background: var\(--bg\)/,
+      /\.phone-conversation-head \{[^}]*position: sticky;[^}]*top: 0;[^}]*z-index: 1;[^}]*background: var\(--surface-2\)/,
     );
     // Nothing reserves space for a banner any more.
     expect(css).not.toContain(".phone-banner");

@@ -4,6 +4,8 @@ import { listDevices, revokeDevice } from "../api/devices.ts";
 import { events, useSession } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { AlertsSwitch } from "../components/AlertsSwitch.tsx";
+import { AppearanceSettings } from "../components/AppearanceSettings.tsx";
+import { SettingsCard } from "../components/SettingsCard.tsx";
 import { t } from "../i18n/uk.ts";
 import { DevicesList } from "../pages/SettingsPage.tsx";
 import { writeLayout } from "./layout.ts";
@@ -13,7 +15,6 @@ import { useLink } from "./link-health.ts";
 export function DesktopLinks() {
   return (
     <>
-      <h3>{t("phone.desktopHeading")}</h3>
       <p>
         <a className="phone-link" href="/" onClick={() => writeLayout("desktop")}>
           {t("phone.openDesktop")}
@@ -78,21 +79,26 @@ export function PhoneSettings() {
   }
 
   return (
-    <section>
-      <h2>{t("phone.settingsHeading")}</h2>
-      <p>
-        {t("phone.thisDevice")}
-        <strong>{state.status === "ready" ? state.device.name : t("phone.notSignedIn")}</strong>
-      </p>
-      <p className={link.live ? "muted" : "error"}>
-        {link.live ? t("phone.linkLive") : (link.banner ?? t("phone.linkDown"))}
-      </p>
-      <AlertsSwitch />
-      <h3>{t("settings.devices")}</h3>
-      {error && <p className="error">{error}</p>}
-      {devices === null && !error && <p className="muted">{t("common.loading")}</p>}
-      {devices && <DevicesList devices={devices} onRevoke={revoke} />}
-      <DesktopLinks />
+    <section className="settings-stack">
+      <AppearanceSettings />
+      <SettingsCard title={t("phone.settingsHeading")}>
+        <p>
+          {t("phone.thisDevice")}
+          <strong>{state.status === "ready" ? state.device.name : t("phone.notSignedIn")}</strong>
+        </p>
+        <p className={link.live ? "muted" : "error"}>
+          {link.live ? t("phone.linkLive") : (link.banner ?? t("phone.linkDown"))}
+        </p>
+        <AlertsSwitch />
+      </SettingsCard>
+      <SettingsCard title={t("settings.devices")}>
+        {error && <p className="error">{error}</p>}
+        {devices === null && !error && <p className="muted">{t("common.loading")}</p>}
+        {devices && <DevicesList devices={devices} onRevoke={revoke} />}
+      </SettingsCard>
+      <SettingsCard title={t("phone.desktopHeading")}>
+        <DesktopLinks />
+      </SettingsCard>
     </section>
   );
 }

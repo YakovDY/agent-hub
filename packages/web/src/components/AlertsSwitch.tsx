@@ -15,8 +15,11 @@ export function AlertsSwitchView({
   onToggle,
   onTest,
   level = 3,
+  heading = true,
 }: {
   level?: 2 | 3;
+  /** Show the section heading; false where a card already carries it. */
+  heading?: boolean;
   view: AlertsView;
   note: string | null;
   busy: boolean;
@@ -26,7 +29,7 @@ export function AlertsSwitchView({
   const Heading = level === 2 ? "h2" : "h3";
   return (
     <>
-      <Heading>{t("alerts.heading")}</Heading>
+      {heading && <Heading>{t("alerts.heading")}</Heading>}
       <Toggle
         className="notify-toggle"
         checked={view.on}
@@ -50,9 +53,11 @@ export function AlertsSwitchView({
 export function AlertsSwitch({
   alerts = pushAlerts,
   level,
+  heading,
 }: {
   alerts?: PushAlerts;
   level?: 2 | 3;
+  heading?: boolean;
 }) {
   useSession(); // re-render when the core's view of this device changes
   const note = useAlertsNote();
@@ -67,6 +72,7 @@ export function AlertsSwitch({
   return (
     <AlertsSwitchView
       {...(level === undefined ? {} : { level })}
+      {...(heading === undefined ? {} : { heading })}
       view={alerts.view()}
       note={note}
       busy={busy}

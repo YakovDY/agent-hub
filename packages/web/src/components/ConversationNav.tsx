@@ -402,26 +402,29 @@ export function ConversationNav({
     <div className="conversation-nav conversation-nav-compact" ref={root}>
       <div className="conversation-nav-bar">
         {leading}
-        <button
-          type="button"
-          className="nav-step"
-          disabled={disabled}
-          onClick={() => void step("previous")}
-          aria-label={t("nav.prevLabel")}
-          title={t("nav.prevLabel")}
-        >
-          {t("nav.prev")}
-        </button>
-        <button
-          type="button"
-          className="nav-step"
-          disabled={disabled}
-          onClick={() => void step("next")}
-          aria-label={t("nav.nextLabel")}
-          title={t("nav.nextLabel")}
-        >
-          {t("nav.next")}
-        </button>
+        {/* biome-ignore lint/a11y/useSemanticElements: a joined button pair, not a form fieldset */}
+        <span className="btn-group" role="group" aria-label={t("nav.stepGroup")}>
+          <button
+            type="button"
+            className="nav-step"
+            disabled={disabled}
+            onClick={() => void step("previous")}
+            aria-label={t("nav.prevLabel")}
+            title={t("nav.prevLabel")}
+          >
+            {t("nav.prev")}
+          </button>
+          <button
+            type="button"
+            className="nav-step"
+            disabled={disabled}
+            onClick={() => void step("next")}
+            aria-label={t("nav.nextLabel")}
+            title={t("nav.nextLabel")}
+          >
+            {t("nav.next")}
+          </button>
+        </span>
         <button
           type="button"
           ref={toggle}
