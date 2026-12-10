@@ -46,8 +46,9 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-41 | Project settings rows are cramped (path wraps per letter); give the row a readable layout | Web Settings → Projects | Built 2026-12-10; awaiting the user's look |
 | FB-42 | Conversation search stays fixed while the results scroll; highlight the matches in the messages | Web conversation tools (FB-17/FB-22) | Built 2026-12-10; awaiting the user's look |
 | FB-43 | Interface themes for the sidebar (today it looks like an old console; elements merge, e.g. the conversation header's five controls read as one block) | Web client styles, UX design first | 2026-12-10: user picked all three themes (Ясна default); build after FB-40/45 |
-| FB-44 | Research a lighter client than Chrome for the hub UI (one Chrome window takes 400 MB–1 GB) on Android, Mac and Windows; estimate and demo for approval | Research (`bmad-deep-recon`), then a decision | 2026-12-10: researched; awaiting the user's choice (recommended: meadow memory diet first) |
+| FB-44 | Research a lighter client than Chrome for the hub UI (one Chrome window takes 400 MB–1 GB) on Android, Mac and Windows; estimate and demo for approval | Research (`bmad-deep-recon`), then a decision | Researched; user: the cost is Chrome's own services → thin own shells per platform; estimate + demo next |
 | FB-45 | Skill autocomplete also in the first message of a new chat (launch form) | Web launch form + FB-24 command list per project folder | Built 2026-12-10; awaiting the user's look |
+| FB-46 | Optimise the hub app's own resource use (meadow on/off per device, free the meadow while hidden, meadow memory diet, `npm run memory` check) | Web client, meadow (FB-32 superseded) | Future plan (user, 2026-12-10) |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -391,7 +392,13 @@ From the user: one Chrome window with the hub takes 400 MB to over 1 GB of memor
 
 **Status: Researched 2026-12-10; awaiting the user's choice.** The meadow, not Chrome, is the largest share: a 4-colour meadow adds 200 to 360 MB in every host, while the hub UI alone takes 247 MB in a Chrome tab, 163 MB in a Chrome `--app` window, 199 MB in Safari and 111 MB in a WKWebView shell. Recommended: a meadow memory diet with a per-device switch and a memory gate (about 4 stories), then optionally a hub-owned macOS WKWebView shell (about 2 stories); no Tauri, Electron or native client. See `_bmad-output/research-fb44-lighter-client/research-fb44-lighter-client.md` and `spikes/fb44-probe/README.md`.
 
+**User's clarification (2026-12-10):** the problem is not the hub app's own memory but Chrome itself: launching the installed app brings up Google's own processes (background services, Gemini in the background) that eat memory. So the direction is a host without Chrome's services: an own thin shell per platform around the system web view (macOS WKWebView — the 40-line prototype in `spikes/fb44-probe/webview-shell/` measured 111 MB for the hub without the meadow; Windows WebView2; Android WebView), with a native notification bridge where web push does not work inside a web view. Next: an estimate per platform and a demo for the user's approval. Optimising the app itself (the research's phase 1: meadow switch, meadow memory diet, a memory check) is worth doing but goes to the future plan (FB-46).
+
 ## FB-45 — Skill autocomplete in a new chat (2026-12-10)
 
 From the user: when starting a new chat, the message field has no skill autocomplete, and they often start a chat with a skill. Add the FB-24 autocomplete to the launch form's first message: the list comes from the project folder (the FB-24 listing run at the project's root, cached per cwd; no session exists yet), same keyboard and ARIA as the composer, desktop and `/m/` where launching exists.
+
+## FB-46 — Optimise the app's own resource use (2026-12-10)
+
+From the FB-44 research (measured on this Mac): the meadow adds 200–360 MB in every host (Chrome keeps it in the GPU process, WebKit in the content process), 3–10 times FB-32's estimate. The user: worth doing, for the future plan. Scope (about 4 stories): a meadow on/off switch per device and freeing the meadow while the window is hidden; drop the second copy of the sprite images once they are on the GPU, bake extra variants only when needed, bake only the colours in use; `npm run memory` that fails above a set limit. Supersedes FB-32.
 
