@@ -2,6 +2,7 @@ import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from "reac
 import { t } from "./i18n/uk.ts";
 import { DEFAULT_SIDEBAR_WIDTH, SETTING_FIELDS } from "./meadow-settings/schema.ts";
 import { type SidebarSide, widthFromKey, widthFromPointer } from "./meadow-settings/sidebar.ts";
+import { resizeFreeze } from "./resize-freeze/store.ts";
 
 /**
  * The drag handle on the sidebar's inner edge (FB-39): a focusable vertical separator. Dragging
@@ -26,6 +27,7 @@ function SidebarHandle({
     const next = widthFromKey(event.key, width, side);
     if (next === null) return;
     event.preventDefault();
+    resizeFreeze.pulse();
     onWidth(next);
   };
   return (
@@ -42,11 +44,20 @@ function SidebarHandle({
       onPointerDown={(event) => {
         event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
+        resizeFreeze.begin();
       }}
       onPointerMove={move}
-      onPointerUp={(event) => event.currentTarget.releasePointerCapture(event.pointerId)}
+      onPointerUp={(event) => {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+        resizeFreeze.end();
+      }}
+      onPointerCancel={() => resizeFreeze.end()}
+      onLostPointerCapture={() => resizeFreeze.end()}
       onKeyDown={key}
-      onDoubleClick={() => onWidth(DEFAULT_SIDEBAR_WIDTH)}
+      onDoubleClick={() => {
+        resizeFreeze.pulse();
+        onWidth(DEFAULT_SIDEBAR_WIDTH);
+      }}
     />
   );
 }
