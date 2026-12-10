@@ -39,8 +39,8 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-34 | Sessions that ended without ever getting a prompt (IDE plugin ghosts) are hidden | core roster | Built 2026-12-10; awaiting the user's look |
 | FB-35 | Faster, cheaper test runs (haiku everywhere in e2e, suites mapped to changes, batched merges, parallel suites, narrow tests in builds) | Test infra: `e2e/`, harness, merge routine | 2026-12-10: planned after the E05 acceptance fixes |
 | FB-36 | Tool-error flinch for failed shell commands (Bash non-zero exit arrives as `PostToolUse`, not `PostToolUseFailure`) | Core hook ingress (`toolErrorAt`), E05 | 2026-12-10: short spike on the `PostToolUse` Bash payload, then a small fix |
-| FB-37 | Shake: the dizzy stars and wobble linger 2–5 s after the shake (the slime comes to its senses) | E05 meadow art + gesture overlay | 2026-12-10: next art fix |
-| FB-38 | Think: dots in the cloud cycle 0,1,2,3,2,1 (today 1,2,3,2 and restarts) | E05 meadow art (think v1) | 2026-12-10: next art fix |
+| FB-37 | Shake: the dizzy stars and wobble linger 2–5 s after the shake (the slime comes to its senses) | E05 meadow art + gesture overlay | Built 2026-12-10; awaiting the user's look |
+| FB-38 | Think: dots in the cloud cycle 0,1,2,3,2,1 (today 1,2,3,2 and restarts) | E05 meadow art (think v1) | Built 2026-12-10; awaiting the user's look |
 | FB-39 | Sidebar width by dragging its edge; sidebar side left or right in Settings | Web shell (`HubLayout`), meadow settings store | 2026-12-10: UI fixes batch |
 | FB-40 | Agent questions in a pop-up window over the session view (a long question no longer overflows the card) | Web attention card / conversation (E03) | 2026-12-10: UI fixes batch 2 |
 | FB-41 | Project settings rows are cramped (path wraps per letter); give the row a readable layout | Web Settings → Projects | 2026-12-10: UI fixes batch |
