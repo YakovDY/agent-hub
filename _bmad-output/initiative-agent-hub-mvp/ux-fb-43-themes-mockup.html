@@ -1,0 +1,824 @@
+<!doctype html>
+<html lang="uk" class="theme-clear">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>FB-43 теми: макет</title>
+<!--
+  FB-43 mock-up: three themes x light/dark on the sidebar list, the conversation and Settings.
+  Static, no external resources. Pick a theme with the bar on top, or open with
+  ?theme=clear|contrast|warm&mode=light|dark|system (also as #theme=…&mode=…).
+  The CSS below is written on the token system of ux-fb-43-themes.md so the build can lift it.
+-->
+<style>
+/* ---------- Theme-independent tokens ---------- */
+:root {
+  color-scheme: light dark;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-xl: 20px;
+  --leading: 1.45;
+  --control-h: 32px;
+  --control-h-sm: 26px;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+}
+.mode-light { color-scheme: light; }
+.mode-dark { color-scheme: dark; }
+
+/* ---------- Theme 1: Ясна (clear) ---------- */
+.theme-clear {
+  --font-ui: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --surface-0: light-dark(#eceff3, #0b0f16);
+  --surface-1: light-dark(#ffffff, #151b25);
+  --surface-2: light-dark(#f6f8fa, #1c2431);
+  --surface-sunken: light-dark(#f0f3f6, #0f141c);
+  --surface-overlay: light-dark(#ffffff, #222b39);
+  --input-bg: light-dark(#ffffff, #0f141c);
+  --text: light-dark(#111827, #e7ebf0);
+  --text-muted: light-dark(#4b5563, #a3adbb);
+  --border-subtle: light-dark(#e4e8ee, #252e3b);
+  --border: light-dark(#cfd6df, #344051);
+  --border-strong: light-dark(#7d8796, #75818f);
+  --control-bg: light-dark(#ffffff, #1f2835);
+  --control-bg-hover: light-dark(#f1f4f8, #283344);
+  --control-bg-active: light-dark(#e5eaf0, #313d50);
+  --accent: light-dark(#2563eb, #6ea8ff);
+  --accent-hover: light-dark(#1d4ed8, #8cbaff);
+  --accent-soft: light-dark(#e7efff, #1a2b47);
+  --accent-text: light-dark(#1d4ed8, #8cbaff);
+  --on-accent: light-dark(#ffffff, #0b0f16);
+  --focus-ring: light-dark(#2563eb, #8cbaff);
+  --ok: light-dark(#13773a, #4ade80);
+  --ok-soft: light-dark(#e6f5eb, #12291b);
+  --warn: light-dark(#b45309, #f5b14c);
+  --warn-soft: light-dark(#fff3e0, #2f2310);
+  --danger: light-dark(#c62828, #ff8282);
+  --danger-soft: light-dark(#fdecec, #3a1a1c);
+  --idle: light-dark(#4b5563, #a3adbb);
+  --idle-soft: light-dark(#eef0f3, #232b37);
+  --asleep: light-dark(#5b4fc4, #b3a9ff);
+  --asleep-soft: light-dark(#efedfc, #262342);
+  --toggle-off: light-dark(#7b8794, #66717f);
+  --shadow-color: light-dark(rgb(16 24 40 / 0.10), rgb(0 0 0 / 0.55));
+  --shadow-1: 0 1px 2px var(--shadow-color), 0 1px 3px var(--shadow-color);
+  --shadow-2: 0 10px 28px var(--shadow-color), 0 2px 6px var(--shadow-color);
+  --shadow-thumb: 0 1px 2px var(--shadow-color), 0 0 0 1px var(--border);
+  --radius-s: 6px;
+  --radius-m: 8px;
+  --radius-l: 12px;
+  --bw: 1px;
+  --bw-control: 1px;
+  --focus-w: 2px;
+}
+
+/* ---------- Theme 2: Контрастна (contrast) ---------- */
+.theme-contrast {
+  --font-ui: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --surface-0: light-dark(#e4e6e9, #000000);
+  --surface-1: light-dark(#ffffff, #0e0e0e);
+  --surface-2: light-dark(#f0f1f3, #1b1b1b);
+  --surface-sunken: light-dark(#f0f1f3, #000000);
+  --surface-overlay: light-dark(#ffffff, #141414);
+  --input-bg: light-dark(#ffffff, #000000);
+  --text: light-dark(#000000, #ffffff);
+  --text-muted: light-dark(#363b42, #d0d4da);
+  --border-subtle: light-dark(#8e959f, #6b7079);
+  --border: light-dark(#5a616b, #9aa0a8);
+  --border-strong: light-dark(#14171a, #f0f0f0);
+  --control-bg: light-dark(#ffffff, #0e0e0e);
+  --control-bg-hover: light-dark(#e6ecf7, #22262d);
+  --control-bg-active: light-dark(#cfdaf0, #303742);
+  --accent: light-dark(#0038b0, #8cc0ff);
+  --accent-hover: light-dark(#002a85, #b3d6ff);
+  --accent-soft: light-dark(#d9e4fb, #0f2c55);
+  --accent-text: light-dark(#0038b0, #a8d0ff);
+  --on-accent: light-dark(#ffffff, #000000);
+  --focus-ring: light-dark(#c2410c, #ffb347);
+  --ok: light-dark(#05612a, #6ff09a);
+  --ok-soft: light-dark(#d8f1e1, #08311a);
+  --warn: light-dark(#7a4100, #ffc85c);
+  --warn-soft: light-dark(#ffe9c7, #3a2700);
+  --danger: light-dark(#a3001b, #ff9a9a);
+  --danger-soft: light-dark(#fbdde1, #420c12);
+  --idle: light-dark(#363b42, #d0d4da);
+  --idle-soft: light-dark(#e4e6e9, #24272c);
+  --asleep: light-dark(#3a2fa0, #cfc8ff);
+  --asleep-soft: light-dark(#e3e0fa, #241f4f);
+  --toggle-off: light-dark(#4b525c, #a3a9b1);
+  --shadow-color: transparent;
+  --shadow-1: none;
+  --shadow-2: 0 0 0 2px var(--border-strong);
+  --shadow-thumb: 0 0 0 2px var(--border-strong);
+  --radius-s: 4px;
+  --radius-m: 4px;
+  --radius-l: 6px;
+  --bw: 1px;
+  --bw-control: 2px;
+  --focus-w: 3px;
+}
+
+/* ---------- Theme 3: Тепла (warm, soft) ---------- */
+.theme-warm {
+  --font-ui: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --surface-0: light-dark(#efe9df, #171310);
+  --surface-1: light-dark(#fffcf7, #221d18);
+  --surface-2: light-dark(#f7f1e7, #2b251f);
+  --surface-sunken: light-dark(#f2ebdf, #1b1713);
+  --surface-overlay: light-dark(#fffcf7, #312a23);
+  --input-bg: light-dark(#fffcf7, #1b1713);
+  --text: light-dark(#2a231d, #f3ebe0);
+  --text-muted: light-dark(#665a4d, #bdae9c);
+  --border-subtle: light-dark(#ebe2d4, #352e26);
+  --border: light-dark(#dccfbc, #463d33);
+  --border-strong: light-dark(#8c7a65, #8f806e);
+  --control-bg: light-dark(#fffcf7, #2d271f);
+  --control-bg-hover: light-dark(#f6ede0, #3a3229);
+  --control-bg-active: light-dark(#eee1cf, #463c31);
+  --accent: light-dark(#ad4b22, #f29a68);
+  --accent-hover: light-dark(#8f3b17, #f7b48c);
+  --accent-soft: light-dark(#f9e5d9, #46291b);
+  --accent-text: light-dark(#9c4119, #f5ab80);
+  --on-accent: light-dark(#ffffff, #1b1410);
+  --focus-ring: light-dark(#ad4b22, #f5ab80);
+  --ok: light-dark(#3b7a35, #93d68c);
+  --ok-soft: light-dark(#e8f2e2, #1f3320);
+  --warn: light-dark(#965400, #f3b85a);
+  --warn-soft: light-dark(#fcefd8, #3a2a12);
+  --danger: light-dark(#b1261c, #ff9585);
+  --danger-soft: light-dark(#fbe3df, #45201b);
+  --idle: light-dark(#665a4d, #bdae9c);
+  --idle-soft: light-dark(#f0e8dc, #2f2922);
+  --asleep: light-dark(#6c4fa3, #cdb6f2);
+  --asleep-soft: light-dark(#efe8f8, #30263f);
+  --toggle-off: light-dark(#8a7a68, #7d6f60);
+  --shadow-color: light-dark(rgb(90 60 30 / 0.10), rgb(0 0 0 / 0.5));
+  --shadow-1: 0 1px 2px var(--shadow-color), 0 2px 8px var(--shadow-color);
+  --shadow-2: 0 12px 32px var(--shadow-color), 0 2px 6px var(--shadow-color);
+  --shadow-thumb: 0 1px 3px var(--shadow-color), 0 0 0 1px var(--border);
+  --radius-s: 8px;
+  --radius-m: 10px;
+  --radius-l: 16px;
+  --bw: 1px;
+  --bw-control: 1px;
+  --focus-w: 2px;
+}
+
+/* ---------- Base ---------- */
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  line-height: var(--leading);
+  background: var(--surface-0);
+  color: var(--text);
+}
+h1, h2, h3, h4 { margin: 0; }
+a { color: var(--accent-text); }
+.muted { color: var(--text-muted); }
+.mono { font-family: var(--font-mono); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* ---------- Mock-up chrome (not part of the design) ---------- */
+.mock-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface-1);
+  border-bottom: var(--bw) solid var(--border);
+}
+.mock-bar strong { font-size: var(--text-lg); }
+.mock-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 440px);
+  gap: var(--space-5);
+  padding: var(--space-5);
+  align-items: start;
+}
+.mock-caption {
+  font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--text-muted); margin: 0 0 var(--space-2);
+}
+/* The sidebar frame: in the app this is .hub-sidebar next to the meadow. */
+.sidebar {
+  background: var(--surface-0);
+  border: var(--bw) solid var(--border);
+  border-radius: var(--radius-l);
+  padding: var(--space-4);
+  display: grid;
+  gap: var(--space-3);
+  align-content: start;
+  min-height: 300px;
+}
+
+/* ---------- Controls ---------- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
+  min-height: var(--control-h);
+  padding: 0 var(--space-3);
+  font: inherit; font-size: var(--text-md); line-height: 1;
+  color: var(--text);
+  background: var(--control-bg);
+  border: var(--bw-control) solid var(--border-strong);
+  border-radius: var(--radius-m);
+  white-space: nowrap;
+  cursor: pointer;
+  text-decoration: none;
+}
+.btn:hover, .btn.is-hover { background: var(--control-bg-hover); }
+.btn:active, .btn.is-active { background: var(--control-bg-active); }
+.btn:focus-visible, .btn.is-focus,
+.seg button:focus-visible, .input:focus-visible, .input.is-focus {
+  outline: var(--focus-w) solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.btn:disabled { color: var(--text-muted); border-style: dashed; cursor: not-allowed; background: transparent; }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.btn-danger { color: var(--danger); border-color: var(--danger); }
+.btn-danger:hover { background: var(--danger-soft); }
+.btn-ghost { background: transparent; border-color: transparent; color: var(--accent-text); text-decoration: underline; text-underline-offset: 3px; }
+.btn-ghost:hover { background: var(--control-bg-hover); }
+.btn-sm { min-height: var(--control-h-sm); padding: 0 var(--space-2); font-size: var(--text-sm); border-radius: var(--radius-s); }
+.btn-icon { width: var(--control-h); padding: 0; font-size: var(--text-lg); }
+/* Pressed toggle button (aria-expanded / aria-pressed = true). */
+.btn[aria-expanded="true"], .btn[aria-pressed="true"] {
+  background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); font-weight: 600;
+}
+.btn-primary[aria-expanded="true"] { background: var(--accent-hover); border-color: var(--accent-hover); color: var(--on-accent); }
+.chev { display: inline-block; width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-2px) rotate(45deg); }
+[aria-expanded="true"] > .chev { transform: translateY(2px) rotate(225deg); }
+
+/* Button group: joined buttons share one border with inner dividers. */
+.btn-group { display: inline-flex; }
+.btn-group > .btn { border-radius: 0; }
+.btn-group > .btn + .btn { margin-left: calc(var(--bw-control) * -1); }
+.btn-group > .btn:first-child { border-radius: var(--radius-m) 0 0 var(--radius-m); }
+.btn-group > .btn:last-child { border-radius: 0 var(--radius-m) var(--radius-m) 0; }
+
+/* DropButton (FB-20): one pill, primary + caret, divider between. */
+.dropbutton { display: inline-flex; }
+.dropbutton > .btn:first-child { border-radius: var(--radius-m) 0 0 var(--radius-m); }
+.dropbutton > .btn + .btn { margin-left: calc(var(--bw-control) * -1); width: 28px; padding: 0; border-radius: 0 var(--radius-m) var(--radius-m) 0; }
+.dropbutton > .btn-primary + .btn-primary { border-left: 1px solid color-mix(in srgb, var(--on-accent) 45%, var(--accent)); }
+.dropbutton.sm > .btn { min-height: var(--control-h-sm); font-size: var(--text-sm); }
+.dropbutton.sm > .btn:first-child { padding: 0 var(--space-2); border-radius: var(--radius-s) 0 0 var(--radius-s); }
+.dropbutton.sm > .btn + .btn { width: 24px; border-radius: 0 var(--radius-s) var(--radius-s) 0; }
+
+/* Segmented control: a sunken track; the selected segment is a raised thumb. */
+.seg {
+  display: inline-flex; gap: 2px; padding: 2px;
+  background: var(--surface-sunken);
+  border: var(--bw-control) solid var(--border-strong);
+  border-radius: var(--radius-m);
+}
+.seg button {
+  min-height: calc(var(--control-h) - 6px - var(--bw-control) * 2);
+  padding: 0 var(--space-3);
+  font: inherit; font-size: var(--text-sm);
+  color: var(--text-muted);
+  background: transparent; border: 0;
+  border-radius: calc(var(--radius-m) - 2px);
+  cursor: pointer;
+}
+.seg button:hover { color: var(--text); background: var(--control-bg-hover); }
+.seg button[aria-selected="true"], .seg button[aria-checked="true"] {
+  background: var(--surface-1); color: var(--text); font-weight: 600;
+  box-shadow: var(--shadow-thumb);
+}
+
+/* Inputs. */
+.input {
+  width: 100%; min-height: var(--control-h);
+  padding: 0 var(--space-3);
+  font: inherit; font-size: var(--text-md);
+  color: var(--text);
+  background: var(--input-bg);
+  border: var(--bw-control) solid var(--border-strong);
+  border-radius: var(--radius-m);
+}
+.input::placeholder { color: var(--text-muted); opacity: 1; }
+.input-num { width: 6.5rem; text-align: right; font-variant-numeric: tabular-nums; }
+.search { position: relative; flex: 1; min-width: 0; }
+.search::before { content: "⌕"; position: absolute; left: 10px; top: 50%; transform: translateY(-52%); color: var(--text-muted); font-size: 16px; pointer-events: none; }
+.search .input { padding-left: 30px; }
+textarea.input { min-height: 64px; padding: var(--space-2) var(--space-3); resize: none; line-height: var(--leading); }
+
+/* Toggle (FB-29), on theme tokens. */
+.toggle-field { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); }
+.toggle-track { position: relative; display: inline-block; width: 36px; height: 20px; border-radius: 10px; background: var(--toggle-off); }
+.toggle-knob { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.35); }
+.toggle-track.on { background: var(--ok); }
+.toggle-track.on .toggle-knob { transform: translateX(16px); }
+.theme-contrast .toggle-track { outline: 2px solid var(--border-strong); outline-offset: 0; }
+
+/* Chips: status, never a control (no border, no hover). */
+.chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 1px 8px; min-height: 20px;
+  font-size: var(--text-xs); font-weight: 600; line-height: 1.3;
+  border-radius: 999px;
+  color: var(--idle); background: var(--idle-soft);
+  white-space: nowrap;
+}
+.chip::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.chip.nodot::before { display: none; }
+.chip.working { color: var(--ok); background: var(--ok-soft); }
+.chip.waiting { color: var(--warn); background: var(--warn-soft); }
+.chip.asleep { color: var(--asleep); background: var(--asleep-soft); }
+.chip.accent { color: var(--accent-text); background: var(--accent-soft); }
+.theme-contrast .chip { box-shadow: inset 0 0 0 1px currentColor; }
+.count-badge {
+  min-width: 20px; padding: 0 6px; border-radius: 999px; text-align: center;
+  font-size: var(--text-xs); font-weight: 600; color: var(--text-muted);
+  background: var(--surface-sunken); border: var(--bw) solid var(--border);
+}
+.attn-badge {
+  display: inline-flex; align-items: center; gap: 2px; padding: 0 6px; border-radius: 999px;
+  font-size: var(--text-xs); font-weight: 700; color: var(--on-accent); background: var(--warn);
+  text-decoration: none;
+}
+.unseen-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--project-color); box-shadow: 0 0 0 2px var(--surface-1); flex: none; }
+
+/* ---------- Cards and sections ---------- */
+.card {
+  background: var(--surface-1);
+  border: var(--bw) solid var(--border);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-1);
+  overflow: hidden;
+}
+.card-head {
+  display: flex; align-items: center; gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-2);
+  border-bottom: var(--bw) solid var(--border-subtle);
+  min-height: 44px;
+}
+.card-body { padding: var(--space-3); display: grid; gap: var(--space-3); }
+.section-label {
+  font-size: var(--text-xs); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--text-muted);
+}
+.divider-v { width: 1px; align-self: stretch; margin: 4px 0; background: var(--border-subtle); }
+
+/* ---------- Sidebar: title, links, projects, sessions ---------- */
+.title-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.title-row h1 { font-size: var(--text-xl); }
+.top-links { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--text-sm); }
+.top-links .grow { flex: 1; }
+
+.project-card .card-head { padding-left: 0; gap: var(--space-2); }
+.color-bar { width: 4px; align-self: stretch; background: var(--project-color); border-radius: 0 2px 2px 0; flex: none; }
+.project-name { flex: 1; min-width: 0; font-weight: 700; font-size: var(--text-lg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.sessions { list-style: none; margin: 0; padding: var(--space-1); }
+.session {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--space-2);
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-3);
+  border-radius: var(--radius-m);
+  position: relative;
+}
+.session + .session { margin-top: 2px; }
+.session + .session::before {
+  content: ""; position: absolute; left: var(--space-3); right: var(--space-3); top: -2px;
+  border-top: var(--bw) solid var(--border-subtle);
+}
+.session:hover, .session.is-hover { background: var(--control-bg-hover); }
+.session.selected {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.session.selected::before, .session.selected + .session::before { display: none; }
+.session-title { font-weight: 600; color: var(--text); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: var(--space-2); }
+.session-title span { overflow: hidden; text-overflow: ellipsis; }
+.session-meta { grid-column: 1; display: flex; align-items: center; flex-wrap: wrap; gap: 4px var(--space-2); font-size: var(--text-sm); color: var(--text-muted); }
+.session-side { grid-column: 2; grid-row: 1 / span 2; display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between; gap: var(--space-1); }
+.origin {
+  display: inline-grid; place-items: center; min-width: 26px; height: 22px; padding: 0 4px;
+  font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-muted);
+  border-radius: var(--radius-s); background: var(--surface-sunken);
+}
+.subagents { grid-column: 1 / -1; font-size: var(--text-sm); color: var(--text-muted); padding-left: var(--space-3); border-left: 2px solid var(--border-subtle); margin-top: 2px; }
+.inactive { font-size: var(--text-sm); color: var(--text-muted); padding: var(--space-2) var(--space-1); }
+
+/* ---------- Conversation ---------- */
+.conv { display: flex; flex-direction: column; gap: 0; padding: 0; overflow: hidden; }
+.conv-head {
+  display: grid; gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--surface-2);
+  border-bottom: var(--bw) solid var(--border);
+}
+.conv-row { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.conv-row h2 { flex: 1; min-width: 0; font-size: var(--text-lg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.conv-row .grow { flex: 1; }
+.tools-panel {
+  display: grid; gap: var(--space-2);
+  margin: 0 var(--space-3) var(--space-3);
+  padding: var(--space-3);
+  background: var(--surface-sunken);
+  border: var(--bw) solid var(--border);
+  border-radius: 0 0 var(--radius-m) var(--radius-m);
+  border-top: 0;
+}
+.tools-wrap { background: var(--surface-2); border-bottom: var(--bw) solid var(--border); }
+.tools-wrap .conv-head { border-bottom: 0; }
+.disclosure {
+  display: flex; align-items: center; gap: var(--space-2);
+  min-height: var(--control-h); padding: 0 var(--space-3);
+  background: var(--control-bg); border: var(--bw) solid var(--border);
+  border-radius: var(--radius-m); font-size: var(--text-sm); cursor: pointer;
+}
+.disclosure::before { content: "▸"; color: var(--text-muted); }
+.disclosure .grow { flex: 1; }
+
+.messages { list-style: none; margin: 0; padding: var(--space-3); display: grid; gap: var(--space-3); background: var(--surface-1); }
+.msg-head { display: flex; align-items: baseline; gap: var(--space-2); font-size: var(--text-xs); color: var(--text-muted); margin-bottom: 4px; }
+.msg-head b { color: var(--text); font-size: var(--text-sm); }
+.msg-user {
+  margin-left: var(--space-6);
+  padding: var(--space-2) var(--space-3);
+  background: var(--accent-soft);
+  border: var(--bw) solid color-mix(in srgb, var(--accent) 35%, transparent);
+  border-radius: var(--radius-l) var(--radius-l) var(--radius-s) var(--radius-l);
+}
+.msg-assistant p { margin: 0 0 var(--space-2); }
+.msg-assistant code { font-family: var(--font-mono); font-size: 0.9em; padding: 1px 5px; border-radius: var(--radius-s); background: var(--surface-sunken); border: var(--bw) solid var(--border-subtle); }
+.tool-row {
+  display: flex; align-items: center; gap: var(--space-2);
+  padding: 6px var(--space-3); font-size: var(--text-sm); color: var(--text-muted);
+  background: var(--surface-sunken); border: var(--bw) solid var(--border-subtle); border-radius: var(--radius-m);
+}
+.tool-row::before { content: "▸"; }
+.tool-row .mono { color: var(--text); }
+
+.foot { padding: var(--space-3); background: var(--surface-2); border-top: var(--bw) solid var(--border); display: grid; gap: var(--space-3); }
+.perm {
+  background: var(--surface-1);
+  border: var(--bw) solid var(--warn);
+  border-left-width: 4px;
+  border-radius: var(--radius-m);
+  box-shadow: var(--shadow-1);
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  display: grid; gap: var(--space-2);
+}
+.perm-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); font-size: var(--text-sm); }
+.perm-head .chip { text-transform: none; }
+.perm-input {
+  margin: 0; max-height: 7.5em; overflow: auto;
+  padding: var(--space-2) var(--space-3);
+  font-family: var(--font-mono); font-size: var(--text-sm); white-space: pre-wrap;
+  background: var(--surface-sunken); border: var(--bw) solid var(--border); border-radius: var(--radius-s);
+}
+.perm-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.composer { display: grid; gap: var(--space-2); }
+.composer-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
+
+/* ---------- Settings ---------- */
+.settings-nav { display: flex; align-items: center; gap: var(--space-2); }
+.theme-picker { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); }
+.theme-card {
+  display: grid; gap: 6px; padding: var(--space-2);
+  background: var(--control-bg); color: var(--text);
+  border: var(--bw-control) solid var(--border);
+  border-radius: var(--radius-m); font: inherit; font-size: var(--text-sm); text-align: left; cursor: pointer;
+}
+.theme-card[aria-checked="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); font-weight: 600; }
+.theme-card[aria-checked="true"] .tc-name::after { content: " ✓"; color: var(--accent-text); }
+/* The preview re-scopes the tokens by carrying the theme class itself. */
+.tc-preview { display: grid; grid-template-columns: 1fr 1fr; height: 44px; border-radius: var(--radius-s); overflow: hidden; border: 1px solid var(--border); }
+.tc-half { background: var(--surface-0); padding: 5px; display: grid; gap: 3px; align-content: start; font-family: var(--font-ui); }
+.tc-half i { display: block; height: 8px; border-radius: 3px; background: var(--surface-1); border: 1px solid var(--border-strong); }
+.tc-half i:nth-child(2) { width: 60%; background: var(--accent); border-color: var(--accent); }
+.tc-half i:nth-child(3) { width: 80%; background: var(--surface-2); border-color: var(--border); }
+
+.form-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 36px; }
+.form-row + .form-row { border-top: var(--bw) solid var(--border-subtle); padding-top: var(--space-2); }
+.form-row label { flex: 1; min-width: 0; font-size: var(--text-sm); }
+.proj-list { list-style: none; margin: 0; padding: 0; }
+.proj { display: grid; grid-template-columns: 4px minmax(0, 1fr) auto; gap: var(--space-1) var(--space-3); padding: var(--space-3); align-items: center; }
+.proj + .proj { border-top: var(--bw) solid var(--border-subtle); }
+.proj .color-bar { grid-row: 1 / span 2; height: 100%; border-radius: 2px; }
+.proj-path { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proj-actions { grid-column: 3; grid-row: 1 / span 2; display: flex; align-items: center; gap: var(--space-2); }
+.proj-edit { grid-column: 2 / -1; display: grid; gap: var(--space-3); margin-top: var(--space-2); padding: var(--space-3); background: var(--surface-sunken); border: var(--bw) solid var(--border-subtle); border-radius: var(--radius-m); }
+.field { display: grid; gap: 4px; font-size: var(--text-sm); }
+.inline { display: flex; gap: var(--space-2); }
+.palette { display: flex; flex-wrap: wrap; gap: 6px; }
+.swatch { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--surface-1); box-shadow: 0 0 0 1px var(--border-strong); background: var(--sw); padding: 0; cursor: pointer; }
+.swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--surface-1), 0 0 0 4px var(--text); }
+.swatch.auto { width: auto; padding: 0 10px; border-radius: 999px; background: var(--control-bg); color: var(--text); font: inherit; font-size: var(--text-xs); box-shadow: 0 0 0 1px var(--border-strong); }
+.shapes { display: flex; gap: 6px; flex-wrap: wrap; }
+.shape { display: grid; justify-items: center; gap: 2px; min-width: 70px; padding: 6px; font: inherit; font-size: var(--text-xs); color: var(--text); background: var(--control-bg); border: var(--bw-control) solid var(--border); border-radius: var(--radius-m); cursor: pointer; }
+.shape b { width: 22px; height: 16px; border-radius: 11px 11px 4px 4px; background: var(--project-color); display: block; }
+.shape[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
+.card-foot { display: flex; justify-content: flex-end; padding: var(--space-2) var(--space-3); border-top: var(--bw) solid var(--border-subtle); background: var(--surface-2); }
+
+/* Menu (DropButton open) and toast, to show the overlay level. */
+.menu {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 5; min-width: 13rem;
+  list-style: none; margin: 0; padding: var(--space-1);
+  background: var(--surface-overlay); border: var(--bw) solid var(--border); border-radius: var(--radius-m);
+  box-shadow: var(--shadow-2);
+}
+.menu li { padding: 6px var(--space-3); border-radius: var(--radius-s); font-size: var(--text-sm); }
+.menu li.hl { background: var(--control-bg-hover); }
+.menu li.sep { padding: 0; margin: 4px 0; border-top: var(--bw) solid var(--border-subtle); border-radius: 0; }
+.rel { position: relative; }
+</style>
+</head>
+<body>
+<div class="mock-bar" role="group" aria-label="Перемикач макета">
+  <strong>FB-43 · Теми інтерфейсу</strong>
+  <div class="seg" role="radiogroup" aria-label="Тема" id="pick-theme">
+    <button role="radio" data-theme="clear" aria-checked="true">Ясна</button>
+    <button role="radio" data-theme="contrast" aria-checked="false">Контрастна</button>
+    <button role="radio" data-theme="warm" aria-checked="false">Тепла</button>
+  </div>
+  <div class="seg" role="radiogroup" aria-label="Режим" id="pick-mode">
+    <button role="radio" data-mode="system" aria-checked="false">Як у системі</button>
+    <button role="radio" data-mode="light" aria-checked="true">Світла</button>
+    <button role="radio" data-mode="dark" aria-checked="false">Темна</button>
+  </div>
+  <span class="muted" id="mock-label"></span>
+</div>
+
+<div class="mock-grid">
+
+  <!-- ============ Column 1: sidebar project list ============ -->
+  <section>
+    <p class="mock-caption">Бічна панель · проєкти й сесії</p>
+    <div class="sidebar">
+      <div class="title-row">
+        <h1>agent-hub</h1>
+        <span class="toggle-field">Десктоп: <span class="toggle-track on"><span class="toggle-knob"></span></span></span>
+      </div>
+      <div class="top-links">
+        <a class="btn btn-sm" href="#" style="--x:0">Увага <span class="attn-badge">1</span></a>
+        <span class="grow"></span>
+        <span class="muted">MacBook ·</span>
+        <a href="#">Налаштування</a>
+        <a href="#">Метрики</a>
+      </div>
+
+      <div class="card project-card" style="--project-color:#3b82f6">
+        <div class="card-head">
+          <span class="color-bar"></span>
+          <span class="project-name">agent-hub</span>
+          <span class="count-badge" title="3 сесії">3</span>
+          <span class="toggle-track on" title="Проєкт активний: agent-hub"><span class="toggle-knob"></span></span>
+          <span class="dropbutton"><a class="btn btn-primary" href="#">Запустити</a><button class="btn btn-primary" aria-label="Інші дії: agent-hub"><span class="chev"></span></button></span>
+        </div>
+        <ul class="sessions">
+          <li class="session selected" style="--project-color:#3b82f6">
+            <a class="session-title" href="#"><span>Виконання docs/pause-status.md і FB-43</span></a>
+            <span class="session-meta"><span class="chip working">працює</span><span>виконує · Bash · 2 хв</span></span>
+            <span class="session-side"><span class="origin" title="хаб">⌂</span></span>
+          </li>
+          <li class="session" style="--project-color:#3b82f6">
+            <a class="session-title" href="#"><span>Рев'ю теми FB-43 інтерфейсу</span></a>
+            <span class="session-meta"><a class="attn-badge" href="#">! 1</a><span class="chip waiting">чекає · дозвіл</span><span>Bash · 1 хв</span></span>
+            <span class="session-side"><span class="origin" title="термінал">›_</span></span>
+          </li>
+          <li class="session is-hover" style="--project-color:#3b82f6">
+            <a class="session-title" href="#"><span class="unseen-dot" title="Нове оновлення"></span><span>Дослідження легкого клієнта</span></a>
+            <span class="session-meta"><span class="chip">простоює</span><span>2 файли · 14 хв</span></span>
+            <span class="session-side"><span class="origin" title="плагін IDE">▣</span><span class="dropbutton sm"><a class="btn" href="#">Продовжити в хабі</a><button class="btn" aria-label="Інші дії"><span class="chev"></span></button></span></span>
+            <div class="subagents">▸ Субагенти: 2 · один мовчить</div>
+          </li>
+        </ul>
+      </div>
+
+      <div class="card project-card" style="--project-color:#f97316">
+        <div class="card-head">
+          <span class="color-bar"></span>
+          <span class="project-name">XSport</span>
+          <span class="count-badge">2</span>
+          <span class="toggle-track on"><span class="toggle-knob"></span></span>
+          <span class="dropbutton rel"><a class="btn btn-primary" href="#">Запустити</a><button class="btn btn-primary" aria-expanded="true" aria-label="Інші дії: XSport"><span class="chev"></span></button>
+            <ul class="menu" role="menu">
+              <li class="hl">Історія</li>
+              <li>Прибрати всі сплячі</li>
+            </ul>
+          </span>
+        </div>
+        <ul class="sessions">
+          <li class="session" style="--project-color:#f97316">
+            <a class="session-title" href="#"><span>Follow-up по DDEV порту 443</span></a>
+            <span class="session-meta"><span class="chip asleep">спить</span><span>3 год</span></span>
+            <span class="session-side"><span class="origin">▣</span><button class="btn btn-sm">Прибрати</button></span>
+          </li>
+          <li class="session" style="--project-color:#f97316">
+            <a class="session-title" href="#"><span>Міграція бази на PostgreSQL 17</span></a>
+            <span class="session-meta"><span class="chip working">працює</span><span>пише · 20 с</span></span>
+            <span class="session-side"><span class="origin">◐</span></span>
+          </li>
+        </ul>
+      </div>
+
+      <div class="inactive">▸ Неактивні проєкти (2)</div>
+    </div>
+  </section>
+
+  <!-- ============ Column 2: conversation ============ -->
+  <section>
+    <p class="mock-caption">Розмова · заголовок, інструменти, картка дозволу</p>
+    <div class="sidebar" style="padding:0;gap:0;overflow:hidden">
+      <div class="tools-wrap">
+        <div class="conv-head">
+          <div class="conv-row">
+            <a class="btn btn-icon" href="#" aria-label="Закрити розмову">←</a>
+            <h2 title="Виконання docs/pause-status.md і FB-43">Виконання docs/pause-status.md і FB-43</h2>
+            <div class="seg" role="tablist" aria-label="Вигляди сесії">
+              <button role="tab" aria-selected="true">Розмова</button>
+              <button role="tab" aria-selected="false">Сторож</button>
+            </div>
+          </div>
+          <div class="conv-row">
+            <span class="chip working">активна · стежимо</span>
+            <span class="grow"></span>
+            <span class="btn-group" role="group" aria-label="Ваші повідомлення">
+              <button class="btn btn-icon" aria-label="Попереднє ваше повідомлення">↑</button>
+              <button class="btn btn-icon" aria-label="Наступне ваше повідомлення">↓</button>
+            </span>
+            <button class="btn" aria-expanded="true" title="Інструменти (/ — пошук)">Інструменти <span class="chev"></span></button>
+          </div>
+        </div>
+        <div class="tools-panel" role="region" aria-label="Інструменти розмови">
+          <div class="conv-row">
+            <label class="search"><span class="sr">Шукати в розмові</span><input class="input is-focus" placeholder="Шукати в розмові" /></label>
+            <button class="btn" aria-pressed="false">Мої повідомлення</button>
+          </div>
+          <div class="disclosure"><span class="grow">Надані файли</span><span class="count-badge">3</span></div>
+          <div class="conv-row muted" style="font-size:var(--text-sm)">Деякі елементи обрізано. <button class="btn btn-ghost btn-sm">Перезавантажити</button></div>
+        </div>
+      </div>
+
+      <ol class="messages">
+        <li>
+          <div class="msg-head"><b>Ви (хаб)</b><span>14:02</span></div>
+          <div class="msg-user">Продовж FB-43: зроби три теми й макет, потім поділись ним у хабі.</div>
+        </li>
+        <li class="msg-assistant">
+          <div class="msg-head"><b>Claude</b><span>14:02</span></div>
+          <p>Читаю стилі <code>packages/web/src/styles.css</code> і токени <code>:root</code>, потім складу систему токенів.</p>
+          <div class="tool-row">Інструмент · <span class="mono">Read</span> · styles.css</div>
+        </li>
+        <li class="msg-assistant">
+          <div class="msg-head"><b>Claude</b><span>14:05</span></div>
+          <p>Готово: три теми у світлому й темному режимах. Запускаю перевірку контрасту.</p>
+        </li>
+      </ol>
+
+      <div class="foot">
+        <div class="perm" role="group" aria-label="Чекають на вашу відповідь">
+          <div class="perm-head"><span class="chip waiting nodot">Дозвіл</span><b class="mono">Bash</b><span class="muted">· субагент a1b2 · чекає 2 хв</span></div>
+          <pre class="perm-input" tabindex="0" aria-label="Вхідні дані запиту">node scripts/contrast.mjs --themes clear,contrast,warm</pre>
+          <div class="perm-actions">
+            <button class="btn btn-primary">Дозволити</button>
+            <span class="dropbutton"><button class="btn">Дозволити (All)</button><button class="btn" aria-label="Інші варіанти дозволу"><span class="chev"></span></button></span>
+            <button class="btn btn-danger">Відхилити</button>
+            <button class="btn btn-ghost">Пояснити…</button>
+          </div>
+        </div>
+        <div class="composer">
+          <textarea class="input" placeholder="Повідомлення агенту… (/ — команди)"></textarea>
+          <div class="composer-actions"><button class="btn">Перервати</button><button class="btn btn-primary">Надіслати</button></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ Column 3: Settings ============ -->
+  <section>
+    <p class="mock-caption">Налаштування · Вигляд, Проєкти, Галявина</p>
+    <div class="sidebar">
+      <div class="settings-nav"><a class="btn btn-sm" href="#">← Назад</a><h1 style="font-size:var(--text-xl)">Налаштування</h1></div>
+
+      <div class="card">
+        <div class="card-head"><h2 style="font-size:var(--text-lg)">Вигляд</h2><span class="muted" style="font-size:var(--text-xs);margin-left:auto">на цьому пристрої</span></div>
+        <div class="card-body">
+          <div class="theme-picker" role="radiogroup" aria-label="Тема" id="theme-cards">
+            <button class="theme-card" role="radio" data-theme="clear" aria-checked="true">
+              <span class="tc-preview"><span class="tc-half theme-clear mode-light"><i></i><i></i><i></i></span><span class="tc-half theme-clear mode-dark"><i></i><i></i><i></i></span></span>
+              <span class="tc-name">Ясна</span>
+            </button>
+            <button class="theme-card" role="radio" data-theme="contrast" aria-checked="false">
+              <span class="tc-preview"><span class="tc-half theme-contrast mode-light"><i></i><i></i><i></i></span><span class="tc-half theme-contrast mode-dark"><i></i><i></i><i></i></span></span>
+              <span class="tc-name">Контрастна</span>
+            </button>
+            <button class="theme-card" role="radio" data-theme="warm" aria-checked="false">
+              <span class="tc-preview"><span class="tc-half theme-warm mode-light"><i></i><i></i><i></i></span><span class="tc-half theme-warm mode-dark"><i></i><i></i><i></i></span></span>
+              <span class="tc-name">Тепла</span>
+            </button>
+          </div>
+          <div class="form-row">
+            <label>Режим</label>
+            <div class="seg" role="radiogroup" aria-label="Режим" id="mode-seg">
+              <button role="radio" data-mode="system" aria-checked="false">Як у системі</button>
+              <button role="radio" data-mode="light" aria-checked="true">Світла</button>
+              <button role="radio" data-mode="dark" aria-checked="false">Темна</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2 style="font-size:var(--text-lg)">Проєкти</h2></div>
+        <ul class="proj-list">
+          <li class="proj" style="--project-color:#3b82f6">
+            <span class="color-bar"></span>
+            <b>agent-hub</b>
+            <span class="proj-actions"><span class="toggle-field">Активний <span class="toggle-track on"><span class="toggle-knob"></span></span></span><button class="btn btn-sm" aria-expanded="true">Готово</button></span>
+            <span class="proj-path">~/Projects/agent-hub</span>
+            <div class="proj-edit">
+              <div class="field"><span>Назва</span><div class="inline"><input class="input" value="agent-hub" /><button class="btn">Перейменувати</button></div></div>
+              <div class="field"><span>Колір</span>
+                <div class="palette">
+                  <button class="swatch auto">Авто</button>
+                  <button class="swatch" style="--sw:#3b82f6" aria-pressed="true"></button>
+                  <button class="swatch" style="--sw:#f97316"></button>
+                  <button class="swatch" style="--sw:#22c55e"></button>
+                  <button class="swatch" style="--sw:#a855f7"></button>
+                  <button class="swatch" style="--sw:#ef4444"></button>
+                  <button class="swatch" style="--sw:#eab308"></button>
+                  <button class="swatch" style="--sw:#14b8a6"></button>
+                </div>
+              </div>
+              <div class="field"><span>Форма</span>
+                <div class="shapes">
+                  <button class="shape" aria-pressed="true"><b></b>Купол</button>
+                  <button class="shape"><b style="border-radius:50% 50% 50% 50% / 60% 60% 40% 40%"></b>Крапля</button>
+                  <button class="shape"><b style="border-radius:4px"></b>Желейний кубик</button>
+                </div>
+              </div>
+            </div>
+          </li>
+          <li class="proj" style="--project-color:#f97316">
+            <span class="color-bar"></span>
+            <b>XSport</b>
+            <span class="proj-actions"><span class="toggle-field">Активний <span class="toggle-track on"><span class="toggle-knob"></span></span></span><button class="btn btn-sm">Змінити</button></span>
+            <span class="proj-path">~/Projects/xsport</span>
+          </li>
+          <li class="proj" style="--project-color:#22c55e">
+            <span class="color-bar"></span>
+            <b class="muted">drupal-site</b>
+            <span class="proj-actions"><span class="toggle-field">Активний <span class="toggle-track"><span class="toggle-knob"></span></span></span><button class="btn btn-sm">Змінити</button></span>
+            <span class="proj-path">~/Projects/drupal-site</span>
+          </li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2 style="font-size:var(--text-lg)">Галявина</h2></div>
+        <div class="card-body" style="gap:var(--space-2)">
+          <div class="form-row"><label>Розмір слайма, ×</label><input class="input input-num" value="2" /></div>
+          <div class="form-row"><label>Швидкість руху, пікс/с</label><input class="input input-num" value="18" /></div>
+          <div class="form-row"><label>Затримка зміни анімації, мс</label><input class="input input-num" value="1200" /></div>
+          <div class="form-row"><label>Прозорість тіла, %</label><input class="input input-num" value="10" /></div>
+          <div class="form-row"><label>Ширина бічної панелі, пікс</label><input class="input input-num" value="440" /></div>
+        </div>
+        <div class="card-foot"><button class="btn" disabled>Скинути до типових</button></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+  (function () {
+    var root = document.documentElement;
+    var params = new URLSearchParams(location.search || location.hash.slice(1));
+    var state = { theme: params.get("theme") || "clear", mode: params.get("mode") || "light" };
+    var names = { clear: "Ясна", contrast: "Контрастна", warm: "Тепла" };
+    var modes = { system: "як у системі", light: "світла", dark: "темна" };
+    function apply() {
+      root.className = "theme-" + state.theme + (state.mode === "system" ? "" : " mode-" + state.mode);
+      document.querySelectorAll("[data-theme]").forEach(function (b) {
+        b.setAttribute("aria-checked", String(b.dataset.theme === state.theme));
+      });
+      document.querySelectorAll("[data-mode]").forEach(function (b) {
+        b.setAttribute("aria-checked", String(b.dataset.mode === state.mode));
+      });
+      document.getElementById("mock-label").textContent = names[state.theme] + " · " + modes[state.mode];
+    }
+    document.addEventListener("click", function (e) {
+      var t = e.target.closest("[data-theme],[data-mode]");
+      if (!t) return;
+      e.preventDefault();
+      if (t.dataset.theme) state.theme = t.dataset.theme;
+      if (t.dataset.mode) state.mode = t.dataset.mode;
+      apply();
+    });
+    apply();
+  })();
+</script>
+</body>
+</html>
