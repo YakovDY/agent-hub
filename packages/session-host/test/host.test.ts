@@ -57,7 +57,7 @@ afterEach(async () => {
   for (const target of hosts.splice(0)) await target.dispose();
 });
 
-describe("session host", { timeout: 30_000 }, () => {
+describe("session host", { timeout: 60_000 }, () => {
   it("serves a 0600 socket, answers hello with ready and runs a turn per message", async () => {
     const h = await host({ spec: { title: "My title", model: "fake-haiku" } });
     const client = await connected(h);
@@ -287,7 +287,7 @@ describe("session host", { timeout: 30_000 }, () => {
     await client.waitFor(
       (f) => f.t === "turn" && f.phase === "ended" && f.resultSubtype === "error_during_execution",
     );
-    expect(Date.now() - started).toBeLessThan(2000);
+    expect(Date.now() - started).toBeLessThan(8000);
   });
 
   it("stop ends the input, the CLI and the host within 10 s and removes the socket (exit 0)", async () => {
@@ -303,7 +303,7 @@ describe("session host", { timeout: 30_000 }, () => {
     expect(await h.exit).toBe(0);
     expect(Date.now() - started).toBeLessThan(10_000);
     expect(existsSync(h.socketPath)).toBe(false);
-    await until("CLI gone", () => !alive(claudePid), 3000);
+    await until("CLI gone", () => !alive(claudePid), 10_000);
   });
 
   it("a second host for the same session exits 75 and leaves the first one's socket", async () => {

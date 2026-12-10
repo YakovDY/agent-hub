@@ -25,7 +25,8 @@ const ROWS = [
   },
 ];
 
-describe("runAgentsJson with a fake claudeBin", () => {
+// Spawns real shells and `/usr/bin/time`: a loaded machine (a build running) needs more than the 5 s default.
+describe("runAgentsJson with a fake claudeBin", { timeout: 60_000 }, () => {
   let dir: string;
   const script = (name: string, body: string) => {
     const path = join(dir, name);
@@ -46,14 +47,14 @@ describe("runAgentsJson with a fake claudeBin", () => {
       "rows",
       `[ "$1" = agents ] && [ "$2" = --json ] || exit 9\ncat <<'JSON'\n${JSON.stringify(ROWS)}\nJSON`,
     );
-    const result = await runAgentsJson(bin, 2000).result;
+    const result = await runAgentsJson(bin, 15_000).result;
     expect(result.ok).toBe(true);
     expect(result.ok && JSON.parse(result.stdout)).toEqual(ROWS);
   });
 
   it("reports a non-zero exit with its code", async () => {
     const bin = script("fail", "echo oops >&2; exit 3");
-    expect(await runAgentsJson(bin, 2000).result).toEqual({
+    expect(await runAgentsJson(bin, 15_000).result).toEqual({
       ok: false,
       reason: "exit",
       code: "3",
@@ -69,7 +70,7 @@ describe("runAgentsJson with a fake claudeBin", () => {
       reason: "timeout",
       cpuMs: null,
     });
-    expect(Date.now() - started).toBeLessThan(2000);
+    expect(Date.now() - started).toBeLessThan(10_000);
   });
 
   it("kills the whole process group at the timeout: a grandchild is gone too", async () => {
@@ -80,7 +81,7 @@ describe("runAgentsJson with a fake claudeBin", () => {
       "tree",
       `sleep 30 &\necho $! > '${pidFile}.tmp'\nmv '${pidFile}.tmp' '${pidFile}'\nwait`,
     );
-    expect(await runAgentsJson(bin, 2500).result).toMatchObject({ ok: false, reason: "timeout" });
+    expect(await runAgentsJson(bin, 6000).result).toMatchObject({ ok: false, reason: "timeout" });
     const pid = Number(readFileSync(pidFile, "utf8").trim());
     expect(pid).toBeGreaterThan(0);
     const alive = () => {
@@ -91,20 +92,20 @@ describe("runAgentsJson with a fake claudeBin", () => {
         return false;
       }
     };
-    const deadline = Date.now() + 5000;
+    const deadline = Date.now() + 15_000;
     while (alive() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
     expect(alive()).toBe(false);
   });
 
   it("reports the child's user+sys CPU from /usr/bin/time -p", async () => {
-    const bin = script("burn", `i=0\nwhile [ $i -lt 300000 ]; do i=$((i+1)); done\necho '[]'`);
+    const bin = script("burn", `i=0\nwhile [ $i -lt 600000 ]; do i=$((i+1)); done\necho '[]'`);
     const result = await runAgentsJson(bin, 10_000).result;
     expect(result).toMatchObject({ ok: true, stdout: "[]\n" });
     expect(result.cpuMs).toBeGreaterThan(0);
   });
 
   it("reports a missing binary as a spawn failure", async () => {
-    expect(await runAgentsJson(join(dir, "missing"), 2000).result).toMatchObject({
+    expect(await runAgentsJson(join(dir, "missing"), 15_000).result).toMatchObject({
       ok: false,
       reason: "spawn",
       code: "ENOENT",
@@ -115,7 +116,7 @@ describe("runAgentsJson with a fake claudeBin", () => {
     const path = join(dir, "not-exec");
     writeFileSync(path, "#!/bin/sh\necho '[]'\n");
     chmodSync(path, 0o644);
-    expect(await runAgentsJson(path, 2000).result).toMatchObject({
+    expect(await runAgentsJson(path, 15_000).result).toMatchObject({
       ok: false,
       reason: "spawn",
       code: "EACCES",

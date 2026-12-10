@@ -2,7 +2,7 @@
  * Harness check for E02 story 2, criteria 1, 2, 4, 5, 6 and 7 (gated: `AGENT_HUB_E2E=1`, run
  * with `--no-file-parallelism`). A dev core started from this process's env (inside a Claude
  * Code session that env holds `CLAUDE_CODE_*`) on a `/tmp` home launches a real `claude`
- * (model haiku, harmless prompts) through the session host in `<repo>/sandbox/e2e/proj-a`,
+ * (model haiku, harmless prompts) through the session host in `<repo>/sandbox/e2e/launch-a`,
  * whose CLAUDE.md holds a codeword and whose `.claude/settings.local.json` holds the dev-shim
  * hooks. It also records OQ-E02-1 (what an interrupt does while `canUseTool` is pending) to
  * `packages/core/fixtures/claude-2.1.333/host/interrupt-while-pending.json` (ids, codes and
@@ -120,10 +120,10 @@ describe.skipIf(!ENABLED)(
     }
 
     beforeAll(async () => {
-      project = e2eDir("proj-a");
+      project = e2eDir("launch-a");
       writeFileSync(
         join(project, "CLAUDE.md"),
-        `# proj-a (agent-hub e2e sandbox)\n\nThe codeword is ${CODEWORD}.\n`,
+        `# launch-a (agent-hub e2e sandbox)\n\nThe codeword is ${CODEWORD}.\n`,
       );
       // A /tmp home: host socket paths stay under 103 bytes.
       const home = mkdtempSync("/tmp/ah-e2e-");
