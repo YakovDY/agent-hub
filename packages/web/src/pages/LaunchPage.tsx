@@ -1,9 +1,11 @@
 import type { PermissionMode } from "@agent-hub/contract";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useId, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
+import { getProjectCommands } from "../api/session-commands.ts";
 import { type LaunchRequest, launchSession } from "../api/sessions.ts";
 import { useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
+import { type CommandsSource, CommandTextarea } from "../components/CommandTextarea.tsx";
 import { type PlainKey, t } from "../i18n/uk.ts";
 import { linkTo, navigate, sessionPath } from "../router.ts";
 
@@ -59,7 +61,13 @@ export function LaunchForm({
   busy,
   error,
   onSubmit,
+  commands,
+  hideTerminalOnly = false,
 }: {
+  /** FB-45: the project folder's commands for the first message's autocomplete. */
+  commands?: CommandsSource;
+  /** Commands that need the terminal are left out (the phone). */
+  hideTerminalOnly?: boolean;
   projectName: string;
   busy: boolean;
   error: string | null;
@@ -71,6 +79,7 @@ export function LaunchForm({
     permissionMode: "",
     model: "",
   });
+  const promptId = useId();
   const set = (patch: Partial<LaunchFormValues>) => setValues((v) => ({ ...v, ...patch }));
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -83,13 +92,16 @@ export function LaunchForm({
       onSubmit={submit}
       aria-label={t("launch.formLabel", { project: projectName })}
     >
-      <label>
+      <label htmlFor={promptId}>
         {t("launch.prompt")}
-        <textarea
-          required
+        <CommandTextarea
+          id={promptId}
           rows={6}
           value={values.prompt}
-          onChange={(e) => set({ prompt: e.target.value })}
+          placeholder=""
+          onChange={(prompt) => set({ prompt })}
+          source={commands}
+          hideTerminalOnly={hideTerminalOnly}
         />
       </label>
       <label>
@@ -173,6 +185,11 @@ export function LaunchPage({ projectId }: { projectId: string }) {
             projectName={project.name}
             busy={busy}
             error={error}
+            commands={{
+              // The project id keys the list; no session exists yet (FB-45).
+              sessionId: projectId,
+              load: () => session.authed((token) => getProjectCommands(token, projectId)),
+            }}
             onSubmit={(values) => void launch(values)}
           />
         </>

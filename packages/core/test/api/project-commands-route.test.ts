@@ -1,0 +1,64 @@
+/**
+ * FB-45 over HTTP: `GET /api/v1/projects/:projectId/commands` (token, 404 for an unknown
+ * project, one listing at the project root, then the per-cwd cache, nothing logged).
+ * Synthetic command names only.
+ */
+import { ProjectsRegisterAccepted, SessionCommands } from "@agent-hub/contract";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createTestApi, pairedDevice, type TestApi } from "../support/api.ts";
+import type { DeviceClient } from "../support/device-client.ts";
+import { newCommandId } from "../support/device-client.ts";
+import { createSandbox, type Sandbox } from "../support/sandbox.ts";
+
+describe("project commands route (FB-45)", () => {
+  let api: TestApi;
+  let sandbox: Sandbox;
+  let client: DeviceClient;
+  let projectId: string;
+  let projectRoot: string;
+
+  beforeEach(async () => {
+    sandbox = createSandbox("project-commands");
+    api = await createTestApi({ homeDir: sandbox.dir("home") });
+    client = await pairedDevice(api);
+    sandbox.dir("home/shop/src");
+    const registered = await client.command("projects.register", {
+      commandId: newCommandId(),
+      path: "~/shop",
+    });
+    const project = ProjectsRegisterAccepted.parse(registered.body).result.project;
+    projectId = project.projectId;
+    projectRoot = project.rootPath;
+  });
+  afterEach(async () => {
+    await api.close();
+    sandbox.remove();
+  });
+
+  const get = (id: string, token: string | null = client.token) =>
+    client.http({
+      method: "GET",
+      url: `/api/v1/projects/${id}/commands`,
+      ...(token === null ? {} : { token }),
+    });
+
+  it("needs a token and a known project", async () => {
+    expect((await get(projectId, null)).status).toBe(401);
+    expect((await get("prj_unknown")).status).toBe(404);
+  });
+
+  it("lists once at the project root, then serves the cache", async () => {
+    const first = await get(projectId);
+    expect(first.status).toBe(200);
+    const body = SessionCommands.parse(first.body);
+    expect(body.source).toBe("listing");
+    expect(body.commands.map((c) => c.name)).toEqual(["synthetic-builtin", "synthetic-skill"]);
+    expect(api.listCalls).toHaveLength(1);
+    expect(api.listCalls[0]?.cwd).toBe(projectRoot);
+
+    const second = SessionCommands.parse((await get(projectId)).body);
+    expect(second.source).toBe("cache");
+    expect(api.listCalls).toHaveLength(1);
+    expect(api.logLines.join("")).not.toContain("synthetic");
+  });
+});

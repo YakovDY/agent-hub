@@ -5,6 +5,23 @@ import { requestJson } from "./client.ts";
 export const COMMANDS_TIMEOUT_MS = 8_000;
 
 /**
+ * `GET /api/v1/projects/{projectId}/commands` (FB-45): the commands and skills at a project's
+ * root, for the launch form where no session exists yet. Memory only, like the session list.
+ */
+export function getProjectCommands(
+  token: string,
+  projectId: string,
+  signal?: AbortSignal,
+): Promise<SessionCommands> {
+  return requestJson(`/api/v1/projects/${encodeURIComponent(projectId)}/commands`, {
+    token,
+    schema: SessionCommands,
+    timeoutMs: COMMANDS_TIMEOUT_MS,
+    ...(signal ? { signal } : {}),
+  });
+}
+
+/**
  * `GET /api/v1/sessions/{sessionId}/commands` (FB-24): the slash commands and skills the
  * session offers. Private like conversation content: the caller keeps it in memory only.
  */
