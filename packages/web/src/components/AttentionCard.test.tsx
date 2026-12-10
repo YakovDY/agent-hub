@@ -19,6 +19,7 @@ import {
   resolvedText,
   suggestionText,
 } from "./AttentionCard.tsx";
+import { claimAutoOpen, questionFirstLine } from "./question-form.ts";
 import { SessionRow } from "./SessionRow.tsx";
 
 const T = "2026-12-01T10:00:00.000Z";
@@ -468,9 +469,78 @@ describe("compact permission card (FB-23)", () => {
       summary: summary({ kind: "question", toolName: "AskUserQuestion" }),
       detail: { ...DETAIL, questions: [], suggestions: [] },
     });
+    // The pinned card is the compact line; Submit and Decline live in the dialog (FB-40).
     expect(buttons(html)).toEqual([
+      t("attention.question.open"),
       t("attention.question.submit"),
       t("attention.question.decline"),
     ]);
+  });
+});
+
+describe("question dialog (FB-40)", () => {
+  const LONG = `# Plan\n\nFirst **bold** line\n\n${"More text. ".repeat(200)}`;
+  const DETAIL_LONG: AttentionDetail = {
+    title: "A title the pinned card must not show",
+    description: null,
+    inputText: "",
+    cut: false,
+    questions: [
+      {
+        question: LONG,
+        header: "Plan",
+        multiSelect: false,
+        options: [{ label: "Go", description: null }],
+      },
+    ],
+    suggestions: [],
+  };
+  const pinned = (extra: Partial<AttentionCardProps> = {}) =>
+    card({
+      variant: "pinned",
+      summary: summary({ kind: "question", toolName: "AskUserQuestion" }),
+      detail: DETAIL_LONG,
+      ...extra,
+    });
+
+  it("shows one compact line with the first line and Open", () => {
+    const html = pinned();
+    expect(html).toContain(t("attention.question.compact", { line: "Plan" }));
+    expect(html).toContain(`>${t("attention.question.open")}</button>`);
+    expect(html).not.toContain("A title the pinned card must not show");
+  });
+
+  it("holds the full Markdown question in a dialog labelled by its title", () => {
+    const html = pinned();
+    const label = /<dialog[^>]*aria-labelledby="([^"]+)"/.exec(html)?.[1];
+    expect(label).toBeDefined();
+    expect(html).toContain(`<h2 id="${label}"`);
+    expect(html).toContain(t("attention.question.dialogTitle"));
+    expect(html).toContain("<strong>bold</strong>");
+    expect(html).toContain('type="radio"');
+    expect(html).toContain(t("attention.question.submit"));
+  });
+
+  it("keeps the full card's inline form without a dialog", () => {
+    const html = card({
+      summary: summary({ kind: "question", toolName: "AskUserQuestion" }),
+      detail: DETAIL_LONG,
+    });
+    expect(html).not.toContain("<dialog");
+    expect(html).not.toContain(t("attention.question.open"));
+  });
+
+  it("claims the automatic opening once per request", () => {
+    const seen = new Set<string>();
+    expect(claimAutoOpen(seen, "att_1")).toBe(true);
+    expect(claimAutoOpen(seen, "att_1")).toBe(false);
+    expect(claimAutoOpen(seen, "att_2")).toBe(true);
+  });
+
+  it("previews the first non-blank line without Markdown marks", () => {
+    const q = (question: string) => [{ question, header: null, multiSelect: false, options: [] }];
+    expect(questionFirstLine(q("\n\n## Heading\nbody"))).toBe("Heading");
+    expect(questionFirstLine(q("> **Quote** here"))).toBe("Quote here");
+    expect(questionFirstLine([])).toBe("");
   });
 });
