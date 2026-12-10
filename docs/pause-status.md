@@ -4,7 +4,7 @@ Where work stopped and how the next session resumes. Delete this file once its i
 
 ## Where things are
 
-- Branch `epic-session-roster` (tip 063f950 + this file), running in the user's core (restarted 2026-12-09 evening); `doctor` 0 failures. Nothing is pushed.
+- Branch `epic-session-roster` (latest tip + this file), running in the user's core (restarted 2026-12-09 evening); `doctor` 0 failures. Nothing is pushed.
 - Verification at the tip: build, typecheck, biome, contract check, `npm test` 2352 pass, `meadow:golden --check` no drift, `npm run e2e` 54/54, vitest e2e 86/86. Never edit tracked files while an e2e runs (step E04 "git status unchanged" fails), and never run two e2e suites at once (E01 step 6 sees extra rows).
 - Tailscale on the Mac, the Android phone and the Windows PC; hub on HTTPS port 47843. The phone still has no push subscription.
 - `.idea/vcs.xml` may be modified by PhpStorm; it is not ours to commit.
@@ -17,15 +17,16 @@ Where work stopped and how the next session resumes. Delete this file once its i
 
 ## Waiting on the user
 
-1. **E05 manual acceptance** (20 steps): `_bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/tickets/story-chosen-animations-and-the-e05-gate-plan.md`, section "Manual acceptance". Setup: `mkdir -p /Users/yakivzar/Projects/agent-hub/sandbox/meadow-check`, register it in the hub as "meadow-check"; showcase: `cd /Users/yakivzar/Projects/agent-hub && npm run meadow:showcase`. On pass: record "E05 gate: manual acceptance" in `docs/decisions.md`, mark stories 1, 4 and 5 done, close the epic.
-2. A look at FB-27 and FB-21; turn alerts on again on the phone.
+1. A look at the 2026-12-10 builds: FB-36 not yet; FB-38 think cycle, FB-39 sidebar drag and side, FB-40 question dialog, FB-41 project rows, FB-42 sticky search, FB-43 three themes (Settings → "Вигляд"), FB-45 launch-form autocomplete, FB-47 meadow freeze while resizing. FB-37 accepted.
+2. FB-27, FB-21 looks; phone alerts.
 
 ## Next work, in order
 
-1. Fixes from the E05 manual acceptance (each failure becomes an FB item or a fix).
-2. **FB-35 faster, cheaper test runs** (`docs/backlog.md`), after the acceptance fixes or earlier on the user's word.
-3. FB-32 atlas memory only if the user sees memory pressure.
-4. Then: merge `epic-session-roster` into `main` (after the user's go) and plan what comes after the MVP.
+1. **FB-35 faster, cheaper test runs** (haiku everywhere in e2e, suites mapped to changes, load-proof tests) — first, it cuts the cost of everything below.
+2. **Claude Code 2.1.341 support** (auto-updated 2026-12-10; record fixtures on haiku, e2e).
+3. **FB-36** tool-error flinch for failed Bash commands (spike on the `PostToolUse` payload, then the fix).
+4. **FB-46** app optimisation (future plan; meadow on/off, memory diet, memory check).
+5. Then: merge `epic-session-roster` into `main` (after the user's go) and plan what comes after the MVP.
 
 ## Known open technical items
 
