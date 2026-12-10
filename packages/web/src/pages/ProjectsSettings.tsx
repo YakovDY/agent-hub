@@ -215,7 +215,7 @@ function RegisterForm() {
   );
 }
 
-function ProjectItem({ project }: { project: Project }) {
+export function ProjectItem({ project }: { project: Project }) {
   const [name, setName] = useState(project.name);
   const [hex, setHex] = useState(project.color);
   const [editing, setEditing] = useState(false);
@@ -272,21 +272,29 @@ function ProjectItem({ project }: { project: Project }) {
       <div className="project-head">
         <span className="color-bar" aria-hidden="true" />
         <div className="project-text">
-          <strong className="project-name">{project.name}</strong>
-          <div className="muted small path">{project.rootPath}</div>
+          <div className="project-line">
+            <strong className="project-name" title={project.name}>
+              {project.name}
+            </strong>
+            <div className="project-actions">
+              <Toggle
+                className="small"
+                checked={project.active}
+                onChange={(next) => void switchActive(next)}
+                label={t("projects.active")}
+              />
+              <button type="button" onClick={toggleEditing} aria-expanded={editing}>
+                {editing ? t("projects.done") : t("projects.edit")}
+              </button>
+              <button type="button" onClick={remove}>
+                {t("projects.remove")}
+              </button>
+            </div>
+          </div>
+          <div className="muted small path" title={project.rootPath}>
+            {project.rootPath}
+          </div>
         </div>
-        <Toggle
-          className="small"
-          checked={project.active}
-          onChange={(next) => void switchActive(next)}
-          label={t("projects.active")}
-        />
-        <button type="button" onClick={toggleEditing} aria-expanded={editing}>
-          {editing ? t("projects.done") : t("projects.edit")}
-        </button>
-        <button type="button" onClick={remove}>
-          {t("projects.remove")}
-        </button>
       </div>
       {editing && (
         <div className="project-edit">

@@ -15,6 +15,7 @@ import {
 import { formatShortDateTime } from "../i18n/format.ts";
 import { t } from "../i18n/uk.ts";
 import { anchorPositions, neighbourAnchor, searchable } from "./conversation-scroll.ts";
+import { NO_MARK, type SearchMark } from "./search-mark.ts";
 
 /** What a jump ended with (`LoadUntilResult` of the store, as far as the nav cares). */
 export type JumpResult = "held" | "missing" | "failed" | "stale";
@@ -116,6 +117,7 @@ export function ConversationNav({
   leading,
   extra,
   describeError = () => t("nav.outlineError"),
+  onHighlight,
 }: {
   loadOutline: (q?: string) => Promise<ConversationOutline>;
   onJump: (itemId: string) => Promise<JumpResult>;
@@ -132,6 +134,8 @@ export function ConversationNav({
   /** Shown inside the opened panel, under the lists. */
   extra?: ReactNode;
   describeError?: (error: unknown) => string;
+  /** FB-42: the text to mark in the messages and the match jumped to; `NO_MARK` when the search is closed. */
+  onHighlight?: (mark: SearchMark) => void;
 }) {
   const [panel, setPanel] = useState<Panel>(null);
   const [opened, setOpened] = useState(false);
@@ -142,6 +146,8 @@ export function ConversationNav({
   const [view, setView] = useState<OutlineView | null>(null);
   const [text, setText] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
+  /** The search match last jumped to (its marks are the strong ones). */
+  const [current, setCurrent] = useState<string | null>(null);
   const seq = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** The user-message outline and the head it was read at, for previous / next. */
@@ -160,6 +166,7 @@ export function ConversationNav({
   /** Reads the outline into the panel: the user's messages (`null`) or the matches of a text. */
   async function read(query: string | null): Promise<void> {
     const mine = ++seq.current;
+    if (query !== null) setCurrent(null);
     setView({ query, status: "loading", entries: [], more: false, error: null });
     try {
       const outline = await loadOutline(query ?? undefined);
@@ -210,10 +217,31 @@ export function ConversationNav({
   async function pick(itemId: string) {
     cancelSearch();
     setNotice(null);
-    setPanel(null);
-    setOpened(false);
+    if (panel === "search") {
+      // The panel stays open so the matches stay marked and Previous / Next match keep working.
+      setCurrent(itemId);
+    } else {
+      setPanel(null);
+      setOpened(false);
+    }
     await jump(itemId);
   }
+
+  const matches = panel === "search" && view?.status === "ready" ? view.entries : [];
+  const matchIndex = current === null ? -1 : matches.findIndex((e) => e.itemId === current);
+
+  async function stepMatch(direction: 1 | -1) {
+    const at = matchIndex < 0 ? (direction === 1 ? 0 : matches.length - 1) : matchIndex + direction;
+    const entry = matches[at];
+    if (entry !== undefined) await pick(entry.itemId);
+  }
+
+  const marked = opened && panel === "search" && view?.status === "ready" ? view.query : null;
+  const latestHighlight = useRef(onHighlight);
+  latestHighlight.current = onHighlight;
+  useEffect(() => {
+    latestHighlight.current?.(marked === null ? NO_MARK : { query: marked, current });
+  }, [marked, current]);
 
   /** Opens the tools panel and puts the cursor in the search field. */
   function openTools() {
@@ -225,6 +253,7 @@ export function ConversationNav({
   function closeTools() {
     cancelSearch();
     setOpened(false);
+    setCurrent(null);
     toggle.current?.focus();
   }
 
@@ -307,6 +336,33 @@ export function ConversationNav({
         onChange={(event) => setText(event.target.value)}
       />
     </form>
+  );
+  const matchNav = matches.length > 0 && (
+    <span className="match-nav">
+      <button
+        type="button"
+        className="nav-step"
+        onClick={() => void stepMatch(-1)}
+        disabled={matchIndex <= 0 && matchIndex !== -1}
+        aria-label={t("nav.prevMatch")}
+        title={t("nav.prevMatch")}
+      >
+        {t("nav.prev")}
+      </button>
+      <button
+        type="button"
+        className="nav-step"
+        onClick={() => void stepMatch(1)}
+        disabled={matchIndex === matches.length - 1}
+        aria-label={t("nav.nextMatch")}
+        title={t("nav.nextMatch")}
+      >
+        {t("nav.next")}
+      </button>
+      <span className="muted small" aria-live="polite">
+        {t("nav.matchCount", { i: matchIndex + 1, n: matches.length })}
+      </span>
+    </span>
   );
   const mine = (
     <button
@@ -397,8 +453,11 @@ export function ConversationNav({
           closeTools();
         }}
       >
-        {search}
-        {mine}
+        <div className="conversation-search-bar">
+          {search}
+          {matchNav}
+          {mine}
+        </div>
         {results}
         {extra}
       </section>

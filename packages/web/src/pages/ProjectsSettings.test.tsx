@@ -2,7 +2,47 @@ import { SLIME_SHAPES } from "@agent-hub/contract";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { t } from "../i18n/uk.ts";
-import { ShapePicker } from "./ProjectsSettings.tsx";
+import { ProjectItem, ShapePicker } from "./ProjectsSettings.tsx";
+
+describe("project row (FB-41)", () => {
+  const path = "/Users/someone/Projects/a-very-long-client-project-name/packages/web";
+  const html = renderToStaticMarkup(
+    <ProjectItem
+      project={{
+        projectId: "prj_01HZZZZZZZZZZZZZZZZZZZZZZZ",
+        name: "Client site",
+        rootPath: path,
+        color: "#0090FF",
+        active: true,
+        shape: "dome",
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      }}
+    />,
+  );
+
+  it("puts the name and the actions on the first line and the full path on the second", () => {
+    const line = html.indexOf('class="project-line"');
+    const pathAt = html.indexOf('class="muted small path"');
+    expect(line).toBeGreaterThan(-1);
+    expect(pathAt).toBeGreaterThan(line);
+    for (const text of [
+      "Client site",
+      t("projects.active"),
+      t("projects.edit"),
+      t("projects.remove"),
+    ]) {
+      const at = html.indexOf(text);
+      expect(at, text).toBeGreaterThan(line);
+      expect(at, text).toBeLessThan(pathAt);
+    }
+  });
+
+  it("keeps the whole path in the title for the ellipsis", () => {
+    expect(html).toContain(`title="${path}"`);
+    expect(html).toContain(`>${path}</div>`);
+  });
+});
 
 describe("shape picker (E05, AD-93)", () => {
   const html = renderToStaticMarkup(

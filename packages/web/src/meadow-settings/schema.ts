@@ -17,6 +17,8 @@ export const SETTING_FIELDS = {
   liftHeight: { default: 12, min: 2, max: 60, step: 1 },
   translucency: { default: 10, min: 0, max: 60, step: 1 },
   sidebarWidth: { default: 440, min: 320, max: 720, step: 10 },
+  /** FB-39: 0 = sidebar on the left (default), 1 = on the right. Additive: old records read as 0. */
+  sidebarSide: { default: 0, min: 0, max: 1, step: 1 },
 } as const;
 
 export type SettingKey = keyof typeof SETTING_FIELDS;
