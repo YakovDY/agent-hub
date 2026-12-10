@@ -17,8 +17,10 @@ export const SHAKE_REVERSALS = 4;
 export const SHAKE_WINDOW_MS = 800;
 export const SHAKE_HOLD_MS = 300;
 /**
- * How long a slime stays dizzy after a shake lands (FB-37), ms: a random 2 to 5 s, seeded by the
- * slime and its gesture count so a replay (and a test) draws the same time. Presentation only.
+ * How long a slime stays dizzy once its shake is over (FB-37), ms: a random 2 to 5 s, seeded by the
+ * slime and its gesture count so a replay (and a test) draws the same time. The timer starts
+ * `SHAKE_WINDOW_MS` after the last reversal and a new shake restarts it; the dizziness runs from
+ * the first shake (in the air or on the ground) until it ends. Presentation only.
  */
 export const DIZZY_MIN_MS = 2000;
 export const DIZZY_MAX_MS = 5000;
@@ -37,8 +39,11 @@ export type GestureEvent =
   | { kind: "click"; x: number; y: number }
   /** The slime is picked up; `x`, `y` is the press point, `px`, `py` the pointer now. */
   | { kind: "lift"; x: number; y: number; px: number; py: number }
-  /** The pointer was let go while lifted; `nudge` when it was shaken or slammed. */
-  | { kind: "release"; slam: boolean; nudge: boolean }
+  /**
+   * The pointer was let go while lifted; `nudge` when it was shaken or slammed; `shakeAt` is the
+   * time of the last shake reversal when the gesture was shaken (FB-37 dizzy timer), else null.
+   */
+  | { kind: "release"; slam: boolean; nudge: boolean; shakeAt: number | null }
   /** Cancel, Esc or blur while lifted: put down gently, no nudge. */
   | { kind: "cancel" };
 
@@ -91,6 +96,7 @@ export class Gesture {
   #reversals: number[] = [];
   #shaken = false;
   #shakeUntil = Number.NEGATIVE_INFINITY;
+  #lastShake: number | null = null;
 
   get lifted(): boolean {
     return this.#state === "lifted";
@@ -103,6 +109,14 @@ export class Gesture {
   /** Whether the lifted slime has been shaken in this gesture. */
   get shaken(): boolean {
     return this.#shaken;
+  }
+
+  /**
+   * The time of the last direction reversal of a shake in this gesture, null before the first
+   * shake. The shake is over `SHAKE_WINDOW_MS` after it (FB-37: the dizzy timer starts then).
+   */
+  get lastShakeAt(): number | null {
+    return this.#state === "lifted" ? this.#lastShake : null;
   }
 
   /** True while a shake shows: from the fourth reversal to 300 ms after the last one. */
@@ -155,8 +169,9 @@ export class Gesture {
     this.#sample(x, y, t);
     const slam = this.#slamSpeed(t) >= SLAM_SPEED;
     const nudge = this.#shaken || slam;
+    const shakeAt = this.#shaken ? this.#lastShake : null;
     this.#reset();
-    events.push({ kind: "release", slam, nudge });
+    events.push({ kind: "release", slam, nudge, shakeAt });
     return events;
   }
 
@@ -174,6 +189,7 @@ export class Gesture {
     this.#reversals = [];
     this.#shaken = false;
     this.#shakeUntil = Number.NEGATIVE_INFINITY;
+    this.#lastShake = null;
     this.#axis.start(x);
     this.#sample(x, y, t);
     return { kind: "lift", x: d.x, y: d.y, px: x, py: y };
@@ -193,6 +209,7 @@ export class Gesture {
     if (this.#reversals.length >= SHAKE_REVERSALS) {
       this.#shaken = true;
       this.#shakeUntil = t + SHAKE_HOLD_MS;
+      this.#lastShake = t;
     }
   }
 
@@ -218,5 +235,6 @@ export class Gesture {
     this.#reversals = [];
     this.#shaken = false;
     this.#shakeUntil = Number.NEGATIVE_INFINITY;
+    this.#lastShake = null;
   }
 }

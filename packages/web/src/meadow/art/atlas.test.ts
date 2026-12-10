@@ -124,6 +124,7 @@ describe("atlas art (AD-85)", () => {
       ["shake", 1],
       ["slam", 1],
       ["dizzy", 1],
+      ["lift-dizzy", 3],
     ] as const) {
       expect(variantCount(id, false), id).toBe(n);
       for (let v = 1; v <= n; v++) expect(mainKeys, `${id}.${v}`).toContain(rowId(id, v));
@@ -186,7 +187,7 @@ describe("atlas art (AD-85)", () => {
     const main = bakeAtlas({ shape: 0, color: "#0090FF", translucency: 10 });
     expect(main.anims["dot.1"]?.count).toBe(1);
     expect(main.anims["shadow.1"]?.count).toBe(1);
-    expect(GESTURE_ORDER).toHaveLength(7);
+    expect(GESTURE_ORDER).toHaveLength(8);
   });
 
   it("the body box is the rest sprite plus 1 px, well inside the cell", () => {

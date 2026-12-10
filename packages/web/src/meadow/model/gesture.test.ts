@@ -54,7 +54,9 @@ describe("gesture: click, lift, cancel (AD-91)", () => {
     expect(g.tick(249)).toEqual([]);
     expect(g.tick(250)).toEqual([{ kind: "lift", x: 5, y: 5, px: 5, py: 5 }]);
     expect(g.tick(400)).toEqual([]);
-    expect(g.up(5, 5, 500)).toEqual([{ kind: "release", slam: false, nudge: false }]);
+    expect(g.up(5, 5, 500)).toEqual([
+      { kind: "release", slam: false, nudge: false, shakeAt: null },
+    ]);
   });
 
   it("moving more than 4 px lifts exactly once, and a plain drop sends nothing", () => {
@@ -63,7 +65,9 @@ describe("gesture: click, lift, cancel (AD-91)", () => {
     expect(g.move(4, 0, 10)).toEqual([]);
     expect(kinds(g.move(5, 0, 20))).toEqual(["lift"]);
     expect(g.move(80, 40, 400)).toEqual([]);
-    expect(g.up(80, 40, 800)).toEqual([{ kind: "release", slam: false, nudge: false }]);
+    expect(g.up(80, 40, 800)).toEqual([
+      { kind: "release", slam: false, nudge: false, shakeAt: null },
+    ]);
   });
 
   it("a press held past 250 ms and released without a tick is a lift and a landing", () => {
@@ -98,6 +102,16 @@ describe("gesture: shake (AD-91)", () => {
     expect(g.shaken).toBe(true);
     expect(g.shaking(last + 299)).toBe(true);
     expect(g.shaking(last + 300)).toBe(false);
+  });
+
+  it("the last shake reversal is reported while held and on the release (the dizzy timer, FB-37)", () => {
+    const g = lifted();
+    expect(g.lastShakeAt).toBeNull();
+    const last = shake(g, 5, 30, 150);
+    expect(g.lastShakeAt).toBe(last);
+    const events = g.up(140, 100, last + 400);
+    expect(events).toEqual([{ kind: "release", slam: false, nudge: true, shakeAt: last }]);
+    expect(g.lastShakeAt).toBeNull();
   });
 
   it("four reversals spread over 900 ms are not a shake", () => {
@@ -137,22 +151,26 @@ describe("gesture: slam and the one nudge (AD-91)", () => {
   }
 
   it("900 px/s down is a slam and one nudge; 850 px/s is a gentle landing", () => {
-    expect(drop(900)).toEqual([{ kind: "release", slam: true, nudge: true }]);
-    expect(drop(850)).toEqual([{ kind: "release", slam: false, nudge: false }]);
+    expect(drop(900)).toEqual([{ kind: "release", slam: true, nudge: true, shakeAt: null }]);
+    expect(drop(850)).toEqual([{ kind: "release", slam: false, nudge: false, shakeAt: null }]);
   });
 
   it("a fast upward release is not a slam", () => {
-    expect(drop(-1500)).toEqual([{ kind: "release", slam: false, nudge: false }]);
+    expect(drop(-1500)).toEqual([{ kind: "release", slam: false, nudge: false, shakeAt: null }]);
   });
 
   it("a shake followed by a slam gives one nudge; a shake and a gentle drop gives one too", () => {
     const g = lifted();
     const t = shake(g, 6, 30, 100);
     g.move(110, 100, t + 100);
-    expect(g.up(110, 172, t + 180)).toEqual([{ kind: "release", slam: true, nudge: true }]);
+    expect(g.up(110, 172, t + 180)).toEqual([
+      expect.objectContaining({ kind: "release", slam: true, nudge: true }),
+    ]);
     const h = lifted();
     const u = shake(h, 6, 30, 100);
-    expect(h.up(140, 100, u + 400)).toEqual([{ kind: "release", slam: false, nudge: true }]);
+    expect(h.up(140, 100, u + 400)).toEqual([
+      expect.objectContaining({ kind: "release", slam: false, nudge: true }),
+    ]);
   });
 
   it("a new press starts a clean gesture", () => {
@@ -162,7 +180,9 @@ describe("gesture: slam and the one nudge (AD-91)", () => {
     g.down(0, 0, 3000);
     g.tick(3300);
     expect(g.shaken).toBe(false);
-    expect(g.up(0, 0, 3400)).toEqual([{ kind: "release", slam: false, nudge: false }]);
+    expect(g.up(0, 0, 3400)).toEqual([
+      { kind: "release", slam: false, nudge: false, shakeAt: null },
+    ]);
   });
 });
 
