@@ -24,6 +24,7 @@ const LABEL = {
   liftHeight: "meadowSettings.liftHeight",
   translucency: "meadowSettings.translucency",
   sidebarWidth: "meadowSettings.sidebarWidth",
+  sidebarSide: "meadowSettings.sidebarSide",
 } as const satisfies Record<SettingKey, PlainKey>;
 
 /** The number a field's text stands for, or null when it is empty or not a number. */
@@ -90,6 +91,25 @@ function Field({ name, store }: { name: SettingKey; store: PersistentSettingsSto
   );
 }
 
+/** FB-39: the sidebar side, a left / right choice stored as the 0 / 1 setting `sidebarSide`. */
+function SideField({ store }: { store: PersistentSettingsStore }) {
+  const value = useMeadowSettings(store).sidebarSide;
+  const id = "meadow-setting-sidebarSide";
+  return (
+    <>
+      <label htmlFor={id}>{t("meadowSettings.sidebarSide")}</label>
+      <select
+        id={id}
+        value={String(value)}
+        onChange={(event) => store.set({ sidebarSide: Number(event.target.value) })}
+      >
+        <option value="0">{t("meadowSettings.sidebarSide.left")}</option>
+        <option value="1">{t("meadowSettings.sidebarSide.right")}</option>
+      </select>
+    </>
+  );
+}
+
 /** The "Галявина" section of the Settings page (R10; AD-94): one number field per setting. */
 export function MeadowSettings({ store = meadowSettings }: { store?: PersistentSettingsStore }) {
   const saveFailed = useSettingsSaveError(store);
@@ -97,9 +117,10 @@ export function MeadowSettings({ store = meadowSettings }: { store?: PersistentS
     <>
       <h2>{t("meadowSettings.heading")}</h2>
       <div className="meadow-settings">
-        {SETTING_KEYS.map((name) => (
+        {SETTING_KEYS.filter((name) => name !== "sidebarSide").map((name) => (
           <Field key={name} name={name} store={store} />
         ))}
+        <SideField store={store} />
       </div>
       <p>
         <button type="button" onClick={() => store.reset()}>

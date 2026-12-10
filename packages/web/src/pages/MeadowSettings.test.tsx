@@ -9,8 +9,8 @@ describe("Meadow settings section (R10)", () => {
 
   it("shows the heading and one labelled number input per setting with its bounds", () => {
     expect(html).toContain(`<h2>${t("meadowSettings.heading")}</h2>`);
-    expect(html.match(/type="number"/g)).toHaveLength(SETTING_KEYS.length);
-    for (const key of SETTING_KEYS) {
+    expect(html.match(/type="number"/g)).toHaveLength(SETTING_KEYS.length - 1);
+    for (const key of SETTING_KEYS.filter((k) => k !== "sidebarSide")) {
       const f = SETTING_FIELDS[key];
       const input = new RegExp(`<input[^>]*id="meadow-setting-${key}"[^>]*>`).exec(html)?.[0];
       expect(input, key).toBeDefined();
@@ -21,6 +21,17 @@ describe("Meadow settings section (R10)", () => {
       expect(html).toContain(`for="meadow-setting-${key}"`);
     }
     expect(html).toContain(t("meadowSettings.reset"));
+  });
+
+  it("offers the sidebar side as a left / right choice, left by default (FB-39)", () => {
+    const select = /<select[^>]*id="meadow-setting-sidebarSide"[^>]*>[\s\S]*?<\/select>/.exec(
+      html,
+    )?.[0];
+    expect(select).toBeDefined();
+    expect(select).toContain('value="0"');
+    expect(select).toContain(t("meadowSettings.sidebarSide.left"));
+    expect(select).toContain(t("meadowSettings.sidebarSide.right"));
+    expect(html).toContain(`>${t("meadowSettings.sidebarSide")}</label>`);
   });
 
   it("labels carry their unit", () => {
