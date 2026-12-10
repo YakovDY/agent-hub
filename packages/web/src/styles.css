@@ -210,6 +210,15 @@ button[type="submit"]:disabled {
   font-weight: 400;
 }
 
+/* Disabled submits keep the muted look also where a form overrides the primary style. */
+.inline button[type="submit"]:disabled,
+.history-continue-form button[type="submit"]:disabled,
+.attention-deny button[type="submit"]:disabled {
+  background: transparent;
+  border-color: var(--border-strong);
+  color: var(--text-muted);
+}
+
 .attention-deny button[type="submit"]:hover:not(:disabled) {
   background: var(--danger-soft);
   border-color: var(--danger);
