@@ -224,6 +224,18 @@ describe("E04 subagent extractors (AD-70)", () => {
     expect(isInterruptOf({ hook_event_name: "PostToolUse", is_interrupt: true })).toBeNull();
   });
 
+  it("a failing Bash command (2.1.341 shape, spikes/fb36-probe) is not an interrupt", () => {
+    const failing = {
+      hook_event_name: "PostToolUseFailure",
+      tool_name: "Bash",
+      error: "x",
+      is_interrupt: false,
+      duration_ms: 30,
+    };
+    expect(isInterruptOf(failing)).toBe(false);
+    expect(subagentFieldsOf(failing)).toEqual({ isInterrupt: false });
+  });
+
   it("subagentFieldsOf is null when no extractor applies", () => {
     expect(subagentFieldsOf({ hook_event_name: "Notification" })).toBeNull();
     expect(subagentFieldsOf({ hook_event_name: "Stop" })).toEqual({ backgroundTasks: null });

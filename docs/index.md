@@ -32,6 +32,7 @@ Verified behaviour on this Mac (spikes) lives in `spikes/`:
 - Subagent hook events, trace growth, tool CPU and where a status ask can reach (2026-12-02): `spikes/e04-probe/README.md` — read before building or changing the subagent watchdog.
 - Remote origin, PWA and Web Push without a tunnel, and what still needs the user's Tailscale install (2026-12-02): `spikes/e06-probe/README.md` — read before building or changing remote access, the phone app or push.
 - One session in the hub and PhpStorm: second writer on 2.1.335, Swttch's holder protocol (registry + control route, Take over), handoff at a turn boundary (2026-12-03): `spikes/fb7-probe/README.md` — read before changing the session host, second-writer handling or anything that shares a session with PhpStorm.
+- How a failing shell command reaches the hooks: failing Bash is `PostToolUseFailure`, `PostToolUse` has no failure key (2026-12-10): `spikes/fb36-probe/README.md` — read before changing the tool-error flinch (`toolErrorAt`) or mapping `PostToolUse` payloads.
 - Command and skill list for the composer: SDK `supportedCommands()`, `init`, `commands_changed`; Swttch exposes none; a no-turn listing process as fallback (2026-12-09): `spikes/fb24-probe/README.md` — read before building FB-24 composer autocomplete.
 - Hub memory per host and the meadow's share (Chrome tab, `--app`, Safari, a WKWebView shell), measured with `footprint`; the WKWebView shell PoC (2026-12-10): `spikes/fb44-probe/README.md` — read before changing the meadow's atlases or wrapping the client in a native window.
 

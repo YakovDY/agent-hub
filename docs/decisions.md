@@ -340,6 +340,12 @@ Built from `_bmad-output/initiative-agent-hub-mvp/ux-fb-20-22-23.md` (the user's
 - **Scope kept narrow:** a session with no hook seen (flag unset) and a host-held session keep today's rule; `permission_prompt` waits are untouched. A lone `PostToolUse` does not count as turn end (the existing API test opens a poll-only question after one), unlike the first FB-27 draft.
 - **Why:** a Swttch session on Claude Code 2.1.337 left its status file at `waiting` / `input needed` after every turn, producing empty `source: poll` questions seconds after `Stop`. Memory-only flag `ClaudeEntry.hookIdle`, read by the roster and the attention domain.
 
+## 2026-12-10 — FB-36: failing Bash already arrives as PostToolUseFailure; no new mapping
+
+- **Probe (`spikes/fb36-probe/README.md`, real `claude` 2.1.341, haiku, key structure only):** a Bash command with a real error exit (`ls /no-such-dir`, `false`, `exit 3`, `exit 130`) arrives as `PostToolUseFailure` (`error`, `is_interrupt: false`), in plain `-p` and stream-json modes alike. `PostToolUse` has no failure key (`tool_response`: `stdout`, `stderr`, `interrupted`, `isImage`, `noOutputExpected`; plus `returnCodeInterpretation` for benign exit 1 of grep/diff/test, plus `backgroundTaskId`/`backgroundOutputPath` for background launches). This corrects the premise in "E05 gate: manual acceptance" (story 5's cause was inferred; earlier fixtures recorded `Read`, not Bash, as the failing tool).
+- **Decision:** `toolErrorAt` stays set only by a main-agent `PostToolUseFailure` that is not an interrupt (H9, `writerHook`); a Bash `PostToolUse` is never a flinch, since no key reports a failure and the benign-exit class is not an error by Claude Code's own table. Tests pin both: a failing-Bash `PostToolUseFailure` sets it, a Bash `PostToolUse` (main or subagent) does not, late after `Stop` does not (existing story 5 test). Privacy unchanged.
+- **Open:** why the acceptance run showed no flinch is not explained by the hook mapping; it needs a live look (the session's `toolErrorAt` on the API while a failing command runs, and the slime's state at that moment).
+
 ## 2026-12-10 — Claude Code 2.1.341 supported
 
 Maintenance story, same procedure as 2.1.339.

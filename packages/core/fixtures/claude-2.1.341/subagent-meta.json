@@ -30,8 +30,5 @@
       "finished": true
     }
   ],
-  "names": [
-    "background",
-    "foreground"
-  ]
+  "names": ["background", "foreground"]
 }
