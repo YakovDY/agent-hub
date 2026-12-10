@@ -1,0 +1,42 @@
+{
+  "name": "agent-hub",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/contract",
+    "packages/core",
+    "packages/cli",
+    "packages/session-host",
+    "packages/mcp-share",
+    "packages/hook-shim",
+    "packages/web",
+    "e2e"
+  ],
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "build": "tsc -b packages/contract packages/core packages/cli packages/session-host packages/mcp-share && npm run build -w @agent-hub/web && npm run csp:scan",
+    "typecheck": "tsc -b packages/contract packages/core packages/cli packages/session-host packages/mcp-share e2e && tsc -p packages/web",
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "test": "vitest run",
+    "csp:scan": "node packages/web/scripts/csp-scan.ts",
+    "contract:check": "node --conditions=development packages/contract/scripts/contract-check.ts",
+    "dev": "node scripts/dev.ts",
+    "e2e": "AGENT_HUB_E2E=1 node --conditions=development e2e/src/run.ts",
+    "e2e:changed": "node --conditions=development e2e/src/select.ts",
+    "load": "node --conditions=development e2e/src/load.ts",
+    "doctor": "node packages/cli/dist/main.js doctor",
+    "meadow:bench": "node packages/web/scripts/meadow-bench/run.ts",
+    "meadow:showcase": "node packages/web/scripts/meadow-showcase/run.ts",
+    "meadow:golden": "node packages/web/scripts/meadow-golden.ts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9",
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

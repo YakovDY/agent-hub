@@ -1,0 +1,2 @@
+{"sessionId":"d4c24027-5587-4eea-88a5-adef83c127a9","total_cost":0.008879915}
+host exiting naturally at 2852 ms

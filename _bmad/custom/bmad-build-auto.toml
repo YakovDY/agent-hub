@@ -1,0 +1,34 @@
+# agent-hub model routing (AGENTS.md "Model routing"): implementation on Sonnet,
+# review on Opus, both at medium effort. Lists and tables merge per BMad rules;
+# strings and same-id lens entries replace the defaults.
+
+[workflow]
+
+implementation_handoff = """
+Launch a subagent with model `sonnet` and effort `medium` (pass both on the Agent call), with no prior conversation context, with this prompt:
+
+> Read {plan_file} fully and implement it — the plan is the sole source of truth. Load every file listed in its frontmatter `context:` before you start.
+>
+> Implement this plan yourself. Do not invoke `bmad-build`, `bmad-build-auto`, or `bmad-agent-dev`, and do not delegate the plan itself to another subagent. You may delegate only bounded subtasks with explicit deliverables (use model `haiku`, effort `low` for searches and reruns); integrate their results and verify the complete implementation yourself.
+>
+> When done, report what you changed, how you verified it, and anything left incomplete or risky.
+>
+> Your final message is your report. Before sending it:
+>
+> - wait for any checks or tests that you started to finish
+> - stop a check that has shown no sign of progress for a long while, and report it as stuck
+> - terminate any server or watcher.
+"""
+
+[[workflow.quick_lenses]]
+id = "quick"
+name = "Quick"
+instruction = """
+Launch a context-free subagent with model `opus` and effort `medium` (pass both on the Agent call), with this prompt:
+
+Read `{plan_file}` — the plan holding the acceptance criteria and intent — and the files its frontmatter `context:` lists. Read the agent instruction files (`AGENTS.md`, `CLAUDE.md`, or equivalents) at the repository root and in the directories the diff touches; those are the rules. Then read the unified diff at `{diff_file}` — it is the change under review.
+
+Report unmet acceptance criteria, broken rules, and bugs. Each finding: the location, what goes wrong, and evidence checked against the surrounding code. Output a Markdown list of findings only — no severity, priority, or ranking.
+
+Review by inspection only. Do not modify code, run builds or tests, or invoke quality gates. Do not invoke any skill, and do not spawn subagents of your own — you are the reviewer. Return your findings as text in your final message; do not route them through any findings-reporting tool the host may offer.
+"""

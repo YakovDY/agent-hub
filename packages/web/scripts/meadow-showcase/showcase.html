@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>meadow showcase</title>
+    <link rel="stylesheet" href="./showcase.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Meadow showcase</h1>
+      <p>
+        A manual acceptance aid for E05 story 5: every atlas row played at its own speed, and the
+        real meadow over a scripted roster. No core, no network.
+      </p>
+    </header>
+    <section>
+      <h2>Gallery</h2>
+      <div class="controls">
+        <label>Shape <select id="shape"></select></label>
+        <label>Colour <select id="color"></select></label>
+        <label>Look
+          <select id="look">
+            <option value="plain">plain</option>
+            <option value="sel">selected</option>
+          </select>
+        </label>
+        <label>Scale <select id="scale"><option>2</option><option selected>3</option><option>4</option></select></label>
+      </div>
+      <h3>Main slime</h3>
+      <div id="gallery-main" class="grid"></div>
+      <h3>Subagent slime</h3>
+      <div id="gallery-sub" class="grid"></div>
+    </section>
+    <section>
+      <h2>Scripted meadow</h2>
+      <p>
+        Four projects, one per shape. Every status, arrivals every few seconds, a tool error every
+        few seconds, idle turns every 10 to 20 s, subagents in every state. Click to select,
+        hold to lift.
+      </p>
+      <div id="host"><canvas id="meadow"></canvas></div>
+    </section>
+    <script type="module" src="./showcase-main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,37 @@
+{
+  "claudeVersion": "2.1.333",
+  "sdkVersion": "0.3.333",
+  "recordedWith": "e2e/src/record-fixtures.ts --only list-sessions (SDK listSessions per dir)",
+  "dirs": [
+    {
+      "dir": "$SANDBOX/e2e/record",
+      "sessions": [
+        {
+          "sessionId": "421aa6ed-8d7e-49a4-a40d-a316d7f16753",
+          "summary": "Відповідь «ok» без інструментів",
+          "lastModified": 1796154700188,
+          "fileSize": 367861,
+          "customTitle": "Відповідь «ok» без інструментів",
+          "gitBranch": "epic-session-roster-s9",
+          "cwd": "$SANDBOX/e2e/record",
+          "createdAt": 1796154698589
+        }
+      ]
+    },
+    {
+      "dir": "$SANDBOX/e2e/record/sub",
+      "sessions": [
+        {
+          "sessionId": "654aafa0-a6c6-4c3c-b0f1-b6a82ddd4b0a",
+          "summary": "Відповідь «ok» без інструментів",
+          "lastModified": 1796154700168,
+          "fileSize": 368161,
+          "customTitle": "Відповідь «ok» без інструментів",
+          "gitBranch": "epic-session-roster-s9",
+          "cwd": "$SANDBOX/e2e/record/sub",
+          "createdAt": 1796154698601
+        }
+      ]
+    }
+  ]
+}

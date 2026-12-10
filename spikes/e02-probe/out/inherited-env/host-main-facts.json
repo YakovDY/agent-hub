@@ -1,0 +1,98 @@
+{
+  "mode": "main",
+  "model": "haiku",
+  "host_pid": 81344,
+  "init_ms": 16522,
+  "init_session_id": "23e51d9c-748f-4790-b048-72d60907bdac",
+  "codeword_ok": true,
+  "session_id": "23e51d9c-748f-4790-b048-72d60907bdac",
+  "claude_pid": 81346,
+  "claude_env": {
+    "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "true",
+    "CLAUDE_CODE_ARTIFACT": "1",
+    "CLAUDE_CODE_ENTRYPOINT": "swttch-jetbrains",
+    "CLAUDE_CODE_MESSAGING_SOCKET": "/tmp/cc-socks/90359.sock",
+    "CLAUDE_CODE_MESSAGING_TOKEN": "<redacted>",
+    "CLAUDE_CODE_EXECPATH": "/Users/yakivzar/.local/share/claude/versions/2.1.333",
+    "CLAUDECODE": "1",
+    "CLAUDE_CODE_SESSION_ID": "d578ccc5-e41d-4564-ab21-ee2c10208788",
+    "CLAUDE_CODE_CHILD_SESSION": "1",
+    "CLAUDE_CODE_SESSION_ATTENDED": "0",
+    "CLAUDE_PID": "90359",
+    "CLAUDE_CODE_CHILD_NOTES_DIR": "/private/tmp/claude-501/-Users-yakivzar-Projects-agent-hub/d578ccc5-e41d-4564-ab21-ee2c10208788/started",
+    "CLAUDE_EFFORT": "high",
+    "CLAUDE_AGENT_SDK_VERSION": "0.3.333",
+    "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1"
+  },
+  "allowed_file_exists": true,
+  "turn2_same_session": true,
+  "denied_file_exists": false,
+  "ask_reply": "You picked Blue.",
+  "interrupt": {
+    "call_ms": 9,
+    "receipt": {
+      "still_queued": []
+    },
+    "result_after_ms": 16,
+    "result": {
+      "subtype": "error_during_execution",
+      "is_error": true,
+      "stop_reason": "tool_use",
+      "errors": [
+        "[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=tool_use"
+      ]
+    }
+  },
+  "after_interrupt_reply": "AFTER",
+  "subagent_reply": "OK",
+  "close_ms": 399,
+  "claude_after_close": {
+    "gone": true
+  },
+  "results": [
+    {
+      "subtype": "success",
+      "cost": 0.0020466200000000003,
+      "duration_ms": 1048,
+      "num_turns": 1
+    },
+    {
+      "subtype": "success",
+      "cost": 0.00514633,
+      "duration_ms": 7142,
+      "num_turns": 2
+    },
+    {
+      "subtype": "success",
+      "cost": 0.00605883,
+      "duration_ms": 1638,
+      "num_turns": 2
+    },
+    {
+      "subtype": "success",
+      "cost": 0.0070107500000000005,
+      "duration_ms": 1661,
+      "num_turns": 2
+    },
+    {
+      "subtype": "error_during_execution",
+      "cost": 0.007483150000000001,
+      "duration_ms": 3884,
+      "num_turns": 3
+    },
+    {
+      "subtype": "success",
+      "cost": 0.00796577,
+      "duration_ms": 647,
+      "num_turns": 1
+    },
+    {
+      "subtype": "success",
+      "cost": 0.012630865000000002,
+      "duration_ms": 2567,
+      "num_turns": 2
+    }
+  ],
+  "total_cost": 0.04834231500000001,
+  "stderr": []
+}

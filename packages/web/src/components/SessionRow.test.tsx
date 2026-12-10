@@ -1,0 +1,319 @@
+import type { Session } from "@agent-hub/contract";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { ApiError, NetworkError } from "../api/client.ts";
+import { hoverLink } from "../hover-link/store.ts";
+import { t } from "../i18n/uk.ts";
+import { type HealthBannerProps, healthToasts, hooksSilent } from "./HealthBanner.tsx";
+import {
+  canRemove,
+  orderSessions,
+  relativeSince,
+  removeFailureText,
+  SessionRow,
+  sessionLabel,
+  TURN_ERROR_TEXT,
+} from "./SessionRow.tsx";
+
+const T = "2026-12-01T10:00:00.000Z";
+const NOW = Date.parse(T);
+
+function session(sessionId: string, extra: Partial<Session> = {}): Session {
+  return {
+    sessionId,
+    projectId: "prj_1",
+    title: null,
+    cwd: "/x",
+    relativeCwd: "",
+    origin: "cli",
+    holder: "none",
+    state: "idle",
+    stateSince: T,
+    waitingFor: null,
+    activity: { kind: "idle", since: T, tool: null },
+    live: true,
+    pid: 1,
+    backgroundId: null,
+    backgroundState: null,
+    startedAt: T,
+    lastActivityAt: T,
+    endReason: null,
+    steer: {
+      message: false,
+      interrupt: false,
+      continue: false,
+      stop: false,
+      reason: "terminal_session",
+    },
+    warning: null,
+    attentionCount: 0,
+    artifactCount: 0,
+    subagentCounts: { running: 0, silent: 0, flagged: 0 },
+    alert: null,
+    alertAt: null,
+    ...extra,
+  };
+}
+
+describe("SessionRow", () => {
+  it("shows the weaker error mark for alert turn_error only, before the state chip (AD-58)", () => {
+    const marked = renderToStaticMarkup(
+      <SessionRow
+        session={session("s1", { alert: "turn_error", alertAt: T })}
+        color="#E5484D"
+        now={NOW}
+      />,
+    );
+    expect(marked).toContain('class="alert-dot"');
+    expect(marked).toContain(`title="${TURN_ERROR_TEXT}"`);
+    expect(marked.indexOf("alert-dot")).toBeLessThan(marked.indexOf("state-chip"));
+    expect(marked).not.toContain("attention-mark");
+    for (const alert of [null, "some_future_alert"]) {
+      const html = renderToStaticMarkup(
+        <SessionRow session={session("s1", { alert })} color="#E5484D" now={NOW} />,
+      );
+      expect(html).not.toContain("alert-dot");
+    }
+  });
+
+  it("orders sessions the same with or without an alert (E01 order unchanged)", () => {
+    const rows = [
+      session("a", { state: "idle", lastActivityAt: "2026-12-01T09:00:00.000Z" }),
+      session("b", { state: "idle", alert: "turn_error", alertAt: T }),
+      session("c", { state: "working" }),
+    ];
+    const plain = rows.map((s) => ({ ...s, alert: null, alertAt: null }));
+    expect(orderSessions(rows).map((s) => s.sessionId)).toEqual(
+      orderSessions(plain).map((s) => s.sessionId),
+    );
+    expect(orderSessions(rows).map((s) => s.sessionId)).toEqual(["c", "b", "a"]);
+  });
+
+  it("renders an HTML-looking title as literal text", () => {
+    const html = renderToStaticMarkup(
+      <SessionRow
+        session={session("abcdef0123456789", { title: '<img src=x onerror="alert(1)">' })}
+        color="#E5484D"
+        now={NOW}
+      />,
+    );
+    expect(html).not.toContain("<img");
+    expect(html).toContain("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;");
+  });
+
+  it("falls back to the first 8 characters of the session id", () => {
+    expect(sessionLabel(session("abcdef0123456789"))).toBe("abcdef01");
+    expect(sessionLabel(session("abcdef0123456789", { title: "Fix" }))).toBe("Fix");
+    // FB-5: no title → "<project> · <first 8 of the id>"; a title wins over the project name.
+    expect(sessionLabel(session("abcdef0123456789"), "shop")).toBe("shop · abcdef01");
+    expect(sessionLabel(session("abcdef0123456789", { title: "Fix" }), "shop")).toBe("Fix");
+  });
+
+  it("shows the project colour, state chip, activity with tool and since, and origin glyph", () => {
+    const html = renderToStaticMarkup(
+      <SessionRow
+        session={session("s1", {
+          state: "waiting",
+          waitingFor: "permission_prompt",
+          origin: "background",
+          activity: { kind: "calling_user", since: "2026-12-01T09:58:30.000Z", tool: "Bash" },
+        })}
+        color="#123456"
+        now={NOW}
+      />,
+    );
+    expect(html).toContain("--project-color:#123456");
+    expect(html).toContain('data-state="waiting"');
+    expect(html).toContain(`${t("state.waiting")} · ${t("waitingFor.permission_prompt")}`);
+    expect(html).toContain(`${t("activity.calling_user")} · Bash · `);
+    expect(html).toContain(">1 хв</time>");
+    expect(html).toContain(`aria-label="${t("session.origin.background")}"`);
+  });
+
+  it("FB-26: shows the unseen-update dot before the state chip, only while unseen", () => {
+    const render = (extra: Partial<Session>) =>
+      renderToStaticMarkup(<SessionRow session={session("s1", extra)} color="#123456" now={NOW} />);
+    const unseen = render({ unseenTurnEndAt: T });
+    expect(unseen).toContain('class="unseen-dot"');
+    expect(unseen).toContain(`aria-label="${t("session.unseenUpdate")}"`);
+    expect(unseen).toContain(`title="${t("session.unseenUpdateTitle")}"`);
+    expect(unseen.indexOf("unseen-dot")).toBeLessThan(unseen.indexOf("state-chip"));
+    // The dot takes the row's project colour; it has no inline style of its own.
+    expect(unseen).toContain("--project-color:#123456");
+    expect(unseen).not.toMatch(/unseen-dot"[^>]*style=/);
+    expect(render({ unseenTurnEndAt: null })).not.toContain("unseen-dot");
+    expect(render({})).not.toContain("unseen-dot");
+  });
+
+  it("formats since relative to now", () => {
+    expect(relativeSince(T, NOW + 15_000)).toBe("15 с");
+    expect(relativeSince(T, NOW + 5 * 60_000)).toBe("5 хв");
+    expect(relativeSince(T, NOW + 3 * 3_600_000)).toBe("3 год");
+    expect(relativeSince(T, NOW + 2 * 86_400_000)).toBe("2 д");
+    expect(relativeSince(T, NOW - 5000)).toBe("0 с");
+  });
+
+  it("orders waiting, working, idle, asleep, ended, then newest activity first", () => {
+    const at = (minutes: number) => new Date(NOW + minutes * 60_000).toISOString();
+    const ordered = orderSessions([
+      session("ended", { state: "ended", lastActivityAt: at(9) }),
+      session("idle-old", { state: "idle", lastActivityAt: at(1) }),
+      session("asleep", { state: "asleep", lastActivityAt: at(8) }),
+      session("idle-new", { state: "idle", lastActivityAt: at(5) }),
+      session("working", { state: "working", lastActivityAt: at(0) }),
+      session("waiting", { state: "waiting", lastActivityAt: at(0) }),
+    ]);
+    expect(ordered.map((s) => s.sessionId)).toEqual([
+      "waiting",
+      "working",
+      "idle-new",
+      "idle-old",
+      "asleep",
+      "ended",
+    ]);
+  });
+});
+
+describe("SessionRow remove action", () => {
+  const onRemove = async () => {};
+  const render = (state: Session["state"], withHandler = true) =>
+    renderToStaticMarkup(
+      <SessionRow
+        session={session("abcdef0123456789", { state, title: "<b>x</b>" })}
+        color="#E5484D"
+        now={NOW}
+        {...(withHandler ? { onRemove } : {})}
+      />,
+    );
+
+  it("is offered on idle, asleep and ended rows only", () => {
+    for (const state of ["idle", "asleep", "ended"] as const) {
+      expect(render(state), state).toContain(`>${t("session.remove")}</button>`);
+      expect(canRemove(state)).toBe(true);
+    }
+    for (const state of ["working", "waiting"] as const) {
+      expect(render(state), state).not.toContain("<button");
+      expect(canRemove(state)).toBe(false);
+    }
+  });
+
+  it("is absent without a handler; its label escapes the title", () => {
+    expect(render("idle", false)).not.toContain("<button");
+    const html = render("idle");
+    expect(html).toContain(
+      `aria-label="${t("session.removeLabel", { name: "&lt;b&gt;x&lt;/b&gt;" })}"`,
+    );
+    expect(html).not.toContain("<b>x</b>");
+  });
+
+  it("explains refusals by code", () => {
+    expect(removeFailureText(new ApiError(409, "session_active", "m"))).toContain(
+      "(session_active)",
+    );
+    expect(removeFailureText(new ApiError(404, "session_not_found", "m"))).toContain(
+      t("errors.remove.session_not_found"),
+    );
+    expect(removeFailureText(new ApiError(400, "weird", "m"))).toBe(
+      "Ядро відхилило запит (weird).",
+    );
+    expect(removeFailureText(new NetworkError("x"))).toBe(t("errors.networkDown"));
+  });
+});
+
+describe("healthToasts", () => {
+  const health = {
+    agentsPoll: "ok" as const,
+    swttch: "absent" as const,
+    history: "ok" as const,
+    lastPollAt: null,
+    lastHookAt: null,
+  };
+  const MIN = 60_000;
+  const at = (ms: number) => new Date(NOW + ms).toISOString();
+  const render = (props: Partial<HealthBannerProps> = {}): string =>
+    healthToasts({ health, sessions: [], coreStartedAt: T, now: NOW, ...props })
+      .map((toast) => `${toast.attrs?.["data-banner"]}:${toast.tone}:${toast.sticky}`)
+      .join(",");
+
+  it("shows the poll notice while agentsPoll is failing, as a sticky error toast", () => {
+    expect(render()).toBe("");
+    expect(render({ health: { ...health, agentsPoll: "failing" } })).toBe(
+      "agents-poll-failing:error:true",
+    );
+  });
+
+  it("shows the no-hook banner when sessions are live and no hook came for 10 minutes", () => {
+    const live = [session("a")];
+    // Counted from the core's start while no hook has arrived yet.
+    expect(render({ sessions: live, now: NOW + 10 * MIN })).toBe("");
+    expect(render({ sessions: live, now: NOW + 10 * MIN + 1 })).toBe("no-hooks:warn:true");
+    // From the last hook when it is later than the start.
+    const hooked = { ...health, lastHookAt: at(5 * MIN) };
+    expect(render({ sessions: live, health: hooked, now: NOW + 14 * MIN })).toBe("");
+    expect(render({ sessions: live, health: hooked, now: NOW + 16 * MIN })).toBe(
+      "no-hooks:warn:true",
+    );
+    // No live session: no banner however long the silence.
+    expect(render({ sessions: [session("b", { live: false })], now: NOW + 60 * MIN })).toBe("");
+    expect(render({ sessions: [], now: NOW + 60 * MIN })).toBe("");
+  });
+
+  it("hooksSilent compares only the times the core sent", () => {
+    const live = [session("a")];
+    expect(hooksSilent(health, live, null, NOW + 60 * MIN)).toBe(false);
+    expect(hooksSilent(health, live, T, NOW + 11 * MIN)).toBe(true);
+    expect(hooksSilent({ ...health, lastHookAt: at(-30 * MIN) }, live, T, NOW + 9 * MIN)).toBe(
+      false,
+    );
+  });
+});
+
+describe("session row actions (FB-20)", () => {
+  const takeOver = {
+    message: false,
+    interrupt: false,
+    continue: false,
+    stop: false,
+    reason: null,
+    takeOver: true,
+  };
+  const row = (extra: Partial<Session>, onRemove = async () => {}) =>
+    renderToStaticMarkup(
+      <SessionRow session={session("s1", extra)} color="#E5484D" now={NOW} onRemove={onRemove} />,
+    );
+
+  it("shows Continue in hub with a caret whose menu holds Remove when both apply", () => {
+    const html = row({ state: "asleep", live: false, steer: takeOver as Session["steer"] });
+    expect(html).toContain('class="dropbutton row-action"');
+    expect(html).toContain(`>${t("takeOver.action")}</a>`);
+    expect(html).toContain('aria-haspopup="menu"');
+    // The menu is closed: Remove is not a visible button yet.
+    expect(html).not.toContain(`>${t("session.remove")}</button>`);
+  });
+
+  it("keeps one plain button when only one action applies", () => {
+    const removeOnly = row({ state: "asleep", live: false });
+    expect(removeOnly).toContain(`>${t("session.remove")}</button>`);
+    expect(removeOnly).not.toContain("dropbutton");
+    const takeOverOnly = row({ state: "working", live: true, steer: takeOver as Session["steer"] });
+    expect(takeOverOnly).toContain('class="row-action take-over"');
+    expect(takeOverOnly).not.toContain("dropbutton");
+  });
+});
+
+describe("SessionRow hover link (FB-33)", () => {
+  const html = (id: string) =>
+    renderToStaticMarkup(<SessionRow session={session(id)} color="#E5484D" now={NOW} />);
+
+  it("adds the highlight class only to the row whose slime is hovered", () => {
+    expect(html("s1")).toContain('class="session"');
+    hoverLink.set("s1");
+    try {
+      expect(html("s1")).toContain('class="session hover-linked"');
+      expect(html("s2")).not.toContain("hover-linked");
+    } finally {
+      hoverLink.set(null);
+    }
+    expect(html("s1")).not.toContain("hover-linked");
+  });
+});

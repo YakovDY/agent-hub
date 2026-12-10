@@ -1,0 +1,87 @@
+{
+  "mode": "main",
+  "model": "haiku",
+  "host_pid": 83007,
+  "init_ms": 640,
+  "init_count": 7,
+  "init_session_id": "d4c24027-5587-4eea-88a5-adef83c127a9",
+  "codeword_ok": true,
+  "session_id": "d4c24027-5587-4eea-88a5-adef83c127a9",
+  "claude_pid": 83009,
+  "claude_env": {
+    "CLAUDE_AGENT_SDK_VERSION": "0.3.333",
+    "CLAUDE_CODE_ENTRYPOINT": "sdk-ts",
+    "CLAUDE_CODE_SDK_READS_SESSION_STATE": "1"
+  },
+  "allowed_file_exists": true,
+  "turn2_same_session": true,
+  "denied_file_exists": false,
+  "ask_reply": "You picked Blue.",
+  "interrupt": {
+    "call_ms": 16,
+    "receipt": {
+      "still_queued": []
+    },
+    "result_after_ms": 26,
+    "result": {
+      "subtype": "error_during_execution",
+      "is_error": true,
+      "stop_reason": "tool_use",
+      "errors": [
+        "[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=tool_use"
+      ]
+    }
+  },
+  "after_interrupt_reply": "AFTER",
+  "subagent_reply": "OK",
+  "close_ms": 455,
+  "claude_after_close": {
+    "gone": true
+  },
+  "results": [
+    {
+      "subtype": "success",
+      "cost": 0.0025863,
+      "duration_ms": 1667,
+      "num_turns": 1
+    },
+    {
+      "subtype": "success",
+      "cost": 0.0036440200000000004,
+      "duration_ms": 6891,
+      "num_turns": 2
+    },
+    {
+      "subtype": "success",
+      "cost": 0.00428388,
+      "duration_ms": 1624,
+      "num_turns": 2
+    },
+    {
+      "subtype": "success",
+      "cost": 0.00496395,
+      "duration_ms": 1650,
+      "num_turns": 2
+    },
+    {
+      "subtype": "error_during_execution",
+      "cost": 0.00530007,
+      "duration_ms": 3879,
+      "num_turns": 3
+    },
+    {
+      "subtype": "success",
+      "cost": 0.005646109999999999,
+      "duration_ms": 657,
+      "num_turns": 1
+    },
+    {
+      "subtype": "success",
+      "cost": 0.008457665,
+      "duration_ms": 2905,
+      "num_turns": 2
+    }
+  ],
+  "total_cost": 0.034881995,
+  "stderr": []
+}

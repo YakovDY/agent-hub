@@ -1,0 +1,618 @@
+/** Builds the interface API on a temp store for `inject` and listened-server tests. */
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { EventTypes, type Meta, toTime } from "@agent-hub/contract";
+import type { FastifyInstance } from "fastify";
+import { AuthState } from "../../src/api/auth/state.ts";
+import type { WsTimings } from "../../src/api/events-socket.ts";
+import { endpointProblem } from "../../src/api/push/endpoint.ts";
+import { PushSender } from "../../src/api/push/sender.ts";
+import { buildApi } from "../../src/api/server.ts";
+import type { PluginChannel } from "../../src/api/steer-commands.ts";
+import { ArtifactService } from "../../src/domain/artifacts.ts";
+import type { Clock } from "../../src/domain/clock.ts";
+import { ConversationService } from "../../src/domain/conversation.ts";
+import { ConversationHub, type ConversationHubOptions } from "../../src/domain/conversation-hub.ts";
+import { ProjectHistory } from "../../src/domain/history.ts";
+import { Metrics } from "../../src/domain/metrics/index.ts";
+import { EventBus } from "../../src/events/bus.ts";
+import { createLogger, type Logger } from "../../src/log.ts";
+import {
+  AttentionDomain,
+  type AttentionDomainOptions,
+} from "../../src/providers/claude/attention/domain.ts";
+import type { ListCommands } from "../../src/providers/claude/commands/listing.ts";
+import { ListingSessions } from "../../src/providers/claude/commands/listing.ts";
+import { SessionCommandsService } from "../../src/providers/claude/commands/service.ts";
+import { ApprovalResponder } from "../../src/providers/claude/control/approval-responder.ts";
+import { Launcher, type LauncherOptions } from "../../src/providers/claude/control/launcher.ts";
+import { MessageSender } from "../../src/providers/claude/control/message-sender.ts";
+import { HeldHooks } from "../../src/providers/claude/hook-ingress/held.ts";
+import { HostLinks } from "../../src/providers/claude/host-link/link.ts";
+import { ensureHostToken } from "../../src/providers/claude/host-link/token.ts";
+import type { Change } from "../../src/providers/claude/sessions.ts";
+import type { HookSignal, HostSignal, Signal } from "../../src/providers/claude/signals.ts";
+import { applyAndCommit, type RosterSink } from "../../src/providers/claude/sink.ts";
+import type { FetchFn } from "../../src/providers/claude/swttch/capabilities.ts";
+import { type RegistryFs, SwttchRegistry } from "../../src/providers/claude/swttch/registry.ts";
+import { createSdkConversationReader } from "../../src/providers/claude/transcript/index.ts";
+import {
+  createSubagentFiles,
+  type SubagentFiles,
+} from "../../src/providers/claude/transcript/subagent-files.ts";
+import {
+  type AskOutcome,
+  DEFAULT_WATCHDOG_CONFIG,
+  subagentKey,
+  type WatchdogConfig,
+  WatchdogDomain,
+} from "../../src/providers/claude/watchdog/domain.ts";
+import { type Db, openStore } from "../../src/store/db.ts";
+import { getDevice, toWireDevice } from "../../src/store/devices.ts";
+import { endHost } from "../../src/store/hosts.ts";
+import { getProject, listProjects } from "../../src/store/projects.ts";
+import {
+  deletePush,
+  getPush,
+  listPush,
+  recordPushFailure,
+  recordPushOk,
+} from "../../src/store/push.ts";
+import { projectSessionCwds } from "../../src/store/sessions.ts";
+import { claudeRoster, type ClaudeRoster as Roster } from "./claude-roster.ts";
+import { type Http, injectHttp } from "./device-client.ts";
+import { FakeSend, FakeTimers } from "./push.ts";
+import { FakeConversationSdk, FakeTranscriptReader } from "./transcript.ts";
+
+export const TEST_EPOCH = "ep_01J9Z3K5V7X8Y9Z0A1B2C3D4E5";
+/** A fake API port for `inject` tests; nothing binds it. */
+export const FAKE_API_PORT = 48977;
+
+export const META: Meta = {
+  apiVersion: 1,
+  minClientVersion: "0.1.0",
+  coreVersion: "0.1.0",
+  epoch: TEST_EPOCH,
+};
+
+export interface TestApi {
+  app: FastifyInstance;
+  db: Db;
+  bus: EventBus;
+  auth: AuthState;
+  log: Logger;
+  logLines: string[];
+  dir: string;
+  /** `Host` the guard accepts. */
+  host: string;
+  http: Http;
+  clock: { now: number };
+  /** The roster (no poller runs): feed it with `apply`. */
+  roster: Roster;
+  /** PIDs the roster's `isAlive` reports as alive (default: every PID). */
+  deadPids: Set<number>;
+  /** Applies a signal and commits it like the core's sink. */
+  apply(signal: Signal): Change[];
+  /** The fake transcript reader behind the history route. */
+  reader: FakeTranscriptReader;
+  history: ProjectHistory;
+  /** The fake SDK session functions behind the real conversation reader. */
+  conversationSdk: FakeConversationSdk;
+  conversation: ConversationService;
+  conversationHub: ConversationHub;
+  /** Metrics on the test store (freshness from the bus, waits from the sink). */
+  metrics: Metrics;
+  port: () => number;
+  /** Session hosts: links, launcher and a short home under /tmp (socket paths ≤103 bytes). */
+  links: HostLinks;
+  launcher: Launcher;
+  hostHome: { dir: string; hosts: string; hostToken: string; logs: string; token: string };
+  /** Attention requests, fed by the links like the core's. */
+  attention: AttentionDomain;
+  /** The held `PermissionRequest` connections (story 3.2). */
+  held: HeldHooks;
+  /** Tracked subagents (E04); the sink hands it every signal like the core's. */
+  watchdog: WatchdogDomain;
+  /** Session command lists (FB-24) with a fake listing run; `listCalls` counts its runs. */
+  commands: SessionCommandsService;
+  listing: ListingSessions;
+  listCalls: Array<{ cwd: string; sessionId: string }>;
+  /** Shared artifacts; `apply` hands it admitted share hooks like the core's ingress. */
+  artifacts: ArtifactService;
+  /** Web Push (story 6.3): the sender with fake timers and a recording send. */
+  push: { sender: PushSender; send: FakeSend; timers: FakeTimers };
+  /**
+   * The real Swttch registry adapter when `swttch` was given (not started: tests call
+   * `rescan`), else null.
+   */
+  registry: SwttchRegistry | null;
+  /**
+   * Applies a hook like the core's ingress (roster first, then the artifact service when it was
+   * admitted) and resolves once a share was recorded or refused.
+   */
+  hook(signal: HookSignal): Promise<Change[]>;
+  close(): Promise<void>;
+}
+
+export interface TestApiOptions {
+  /** The subagent trace files (E04); default: the real adapter over the filesystem. */
+  subagentFiles?: SubagentFiles;
+  /** Attention domain options over the test defaults (story 3.2: `matchWaitMs`, `pollSoon`, …). */
+  attention?: Partial<
+    Pick<
+      AttentionDomainOptions,
+      "matchWaitMs" | "hookGraceMs" | "pollSoon" | "mono" | "holdTerminal" | "pluginAnswerFallback"
+    >
+  >;
+  /** Watchdog thresholds over the defaults (E04 story 2). */
+  watchdog?: Partial<WatchdogConfig>;
+  /** The watchdog's clock for ticks, samples and reconciles (default: the system clock). */
+  watchdogClock?: Clock;
+  /** Replaces the watchdog's send path (default: the real router-backed sender). */
+  watchdogSend?: (sessionId: string, text: string) => Promise<AskOutcome>;
+  webDist?: string;
+  allowedHosts?: string[];
+  /** The tunnel origin (AD-71); shows in `meta` and joins the guard's remote set. */
+  remoteOrigin?: string;
+  trustForwardedHost?: boolean;
+  tokenTtlMs?: number;
+  wsTimings?: Partial<WsTimings>;
+  /** Use a controllable clock (starts at real now). */
+  fakeClock?: boolean;
+  /** Listen on 127.0.0.1:0 (for WebSocket tests). */
+  listen?: boolean;
+  /** `$HOME` for the project rules (default: a dir that is never registered). */
+  homeDir?: string;
+  rosterWindowMs?: number;
+  historyMs?: number;
+  /** Conversation hub timings and hooks (defaults: the core's). */
+  conversation?: Partial<Omit<ConversationHubOptions, "service" | "reader">>;
+  /** Launcher config (defaults: the core's, `claudeBin` = `/bin/sh`). */
+  launcher?: Partial<LauncherOptions["config"]>;
+  /** FB-7: the launcher's holder gate (default: none, hosts do not register). */
+  swttchHolder?: LauncherOptions["swttchHolder"];
+  /** FB-7 part 2: the launcher's take-over phase (default: none, `takeOver` is refused). */
+  takeOver?: LauncherOptions["takeOver"];
+  /** `hostCommandTimeoutMs` of the links (default 5000). */
+  hostCommandTimeoutMs?: number;
+  /** Env the launcher cleans for hosts (default: process.env). */
+  hostEnv?: NodeJS.ProcessEnv;
+  /** `artifactMaxBytes` (default 20 MiB). */
+  artifactMaxBytes?: number;
+  /** FB-24: the fake listing run (default: a synthetic two-item list). */
+  listCommands?: ListCommands;
+  /** Web Push config over the defaults: `enabled`, `endpointHosts`, `delayMs`. */
+  push?: { enabled?: boolean; endpointHosts?: string[]; delayMs?: number };
+  /**
+   * A real Swttch registry adapter on a fake registry dir (E02 story 5): its signals are applied
+   * like the core's and it is the plugin send path. Without it the send path is a stub no test
+   * reaches (the router answers first).
+   */
+  swttch?: {
+    fs: RegistryFs;
+    /** The registry dir the fake fs serves (default `/reg`). */
+    dir?: string;
+    isAlive?: (pid: number) => boolean;
+    fetch?: FetchFn;
+    controlTimeoutMs?: number;
+    timeoutMs?: number;
+  };
+}
+
+/** `Snapshot.core` the test API reports. */
+export const TEST_CORE_STARTED_AT = "2026-12-01T10:00:00.000Z";
+
+export async function createTestApi(options: TestApiOptions = {}): Promise<TestApi> {
+  const dir = mkdtempSync(join(tmpdir(), "ah-api-"));
+  const logLines: string[] = [];
+  // Every level goes to `logLines` (mirrored), so tests can search the log for secrets.
+  const capture: Logger = createLogger({
+    dir: null,
+    mirrorToStderr: true,
+    stderr: (line) => logLines.push(line),
+  });
+  const db = await openStore({ path: join(dir, "hub.db"), backupDir: dir });
+  const clock = { now: Date.now() };
+  const now = options.fakeClock ? () => clock.now : Date.now;
+  const metrics = new Metrics({ db, log: capture, now });
+  const bus = new EventBus({ epoch: TEST_EPOCH, now, onSample: metrics.onSample });
+  const auth = new AuthState({
+    db,
+    bus,
+    log: capture,
+    now,
+    ...(options.tokenTtlMs === undefined ? {} : { tokenTtlMs: options.tokenTtlMs }),
+  });
+  const deadPids = new Set<number>();
+  const roster = claudeRoster({
+    roots: () => listProjects(db).map((row) => ({ projectId: row.id, rootPath: row.rootPath })),
+    isAlive: (pid) => !deadPids.has(pid),
+    hookGraceMs: 1000,
+    rosterWindowMs: options.rosterWindowMs ?? 48 * 3_600_000,
+    historyMs: options.historyMs ?? 90 * 24 * 3_600_000,
+    log: capture,
+    hasOpenQuestion: (sessionId) => attentionRef?.hasOpenQuestion(sessionId) ?? false,
+  });
+  // Open E03 requests carrying an `agentId` pause that subagent's silence clock (AD-64); the
+  // attention domain is created below, so the read is late-bound.
+  let attentionRef: AttentionDomain | null = null;
+  let sender: MessageSender | null = null;
+  const watchdog = new WatchdogDomain({
+    db,
+    bus,
+    log: capture,
+    roster,
+    files: options.subagentFiles ?? createSubagentFiles(),
+    silence: metrics.silence,
+    asks: metrics.asks,
+    falseAlarms: metrics.falseAlarms,
+    send:
+      options.watchdogSend ??
+      ((sessionId, text) =>
+        sender
+          ? sender.send({ sessionId, text, origin: "watchdog" })
+          : Promise.reject(new Error("message sender not ready"))),
+    cliPid: (sessionId) => roster.cliPid(sessionId),
+    openAgentWaits: () => {
+      const waits = new Set<string>();
+      for (const request of attentionRef?.openSummaries() ?? []) {
+        if (request.agentId) waits.add(subagentKey(request.sessionId, request.agentId));
+      }
+      return waits;
+    },
+    ...(options.watchdog ? { config: { ...DEFAULT_WATCHDOG_CONFIG, ...options.watchdog } } : {}),
+    ...(options.watchdogClock ? { clock: options.watchdogClock } : {}),
+  });
+  roster.setSubagentCounter((sessionId) => watchdog.counts(sessionId));
+  watchdog.boot();
+  const sink: RosterSink = {
+    roster,
+    db,
+    bus,
+    log: capture,
+    metrics,
+    watchdog,
+    // As the core: the attention domain sees every signal after the roster and the watchdog.
+    afterApply: (signal) => attentionRef?.signal(signal),
+  };
+  const reader = new FakeTranscriptReader();
+  const history = new ProjectHistory({
+    reader,
+    project: (projectId) => {
+      const row = getProject(db, projectId);
+      return row ? { projectId: row.id, rootPath: row.rootPath } : null;
+    },
+    knownCwds: (projectId) => projectSessionCwds(db, projectId),
+    session: (sessionId) => roster.store.entry(sessionId)?.record,
+    historyMs: options.historyMs ?? 90 * 24 * 3_600_000,
+    onHealth: (ok) =>
+      applyAndCommit(sink, { kind: "historyHealth", ok, at: { wall: now(), mono: now() } }),
+    log: capture,
+    clock: now,
+  });
+  const conversationSdk = new FakeConversationSdk();
+  const conversationReader = createSdkConversationReader(conversationSdk, {
+    hubOrigin: (sessionId) => ({
+      uuids: metrics.answers.hubUuids(sessionId),
+      hashes: metrics.answers.hubHashes(sessionId),
+    }),
+  });
+  const registered = () =>
+    listProjects(db).map((row) => ({ projectId: row.id, rootPath: row.rootPath }));
+  const conversation = new ConversationService({
+    reader: conversationReader,
+    session: (sessionId) => roster.store.entry(sessionId)?.record,
+    project: (projectId) => {
+      const row = getProject(db, projectId);
+      return row ? { projectId: row.id, rootPath: row.rootPath } : null;
+    },
+    projects: registered,
+    history,
+    log: capture,
+  });
+  const conversationHub = new ConversationHub({
+    service: conversation,
+    reader: conversationReader,
+    projectRegistered: (projectId) => getProject(db, projectId) !== null,
+    log: capture,
+    // Never the real `~/.claude/projects`; tests that watch pass their own root.
+    transcriptRoot: join(dir, "claude-projects"),
+    watchFile: () => ({ closed: false, close() {} }),
+    ...options.conversation,
+  });
+  const hostDir = realpathSync(mkdtempSync("/tmp/ah-s-"));
+  const hostHome = {
+    dir: hostDir,
+    hosts: join(hostDir, "hosts"),
+    hostToken: join(hostDir, "host.token"),
+    logs: join(hostDir, "logs"),
+    token: "",
+  };
+  mkdirSync(hostHome.hosts, { recursive: true, mode: 0o700 });
+  mkdirSync(hostHome.logs, { recursive: true });
+  hostHome.token = ensureHostToken(hostHome.hostToken);
+  const held = new HeldHooks();
+  // The Swttch registry (if the test has one) is created below the attention domain.
+  let attentionPlugin: PluginChannel | null = null;
+  const attention = new AttentionDomain({
+    db,
+    bus,
+    log: capture,
+    roster,
+    responder: new ApprovalResponder({
+      link: (sessionId) => links.get(sessionId),
+      timeoutMs: options.hostCommandTimeoutMs ?? 5000,
+      held,
+      plugin: {
+        send: async (target, request) =>
+          attentionPlugin
+            ? attentionPlugin.send(target, request)
+            : { ok: false, kind: "missing" as const },
+        rescan: async () => {
+          await attentionPlugin?.rescan();
+        },
+      },
+    }),
+    routeOf: (sessionId) => roster.pluginRoute(sessionId),
+    desk: () => auth.sockets.count() > 0,
+    answers: metrics.answers,
+    deviceName: (deviceId) => getDevice(db, deviceId)?.name ?? null,
+    now,
+    held,
+    hookGraceMs: 1000,
+    ...(options.attention ?? {}),
+  });
+  attentionRef = attention;
+  roster.setAttentionCounter((sessionId) => attention.count(sessionId));
+  attention.boot();
+  const artifacts = new ArtifactService({
+    db,
+    bus,
+    log: capture,
+    roster,
+    projectRoot: (projectId) => getProject(db, projectId)?.rootPath ?? null,
+    locate: (sessionId) => conversation.locate(sessionId),
+    maxBytes: options.artifactMaxBytes ?? 20 * 1024 * 1024,
+    now,
+  });
+  roster.setArtifactCounter((sessionId) => artifacts.count(sessionId));
+  const hostSignal = (signal: HostSignal) => {
+    applyAndCommit(sink, signal);
+  };
+  let commandsRef: SessionCommandsService | null = null;
+  const links = new HostLinks({
+    token: hostHome.token,
+    coreEpoch: TEST_EPOCH,
+    commandTimeoutMs: options.hostCommandTimeoutMs ?? 5000,
+    log: capture,
+    onSignal: hostSignal,
+    onPermission: (sessionId, frame) => attention.hostPermission(sessionId, frame),
+    onActivity: (sessionId) => conversationHub.notify(sessionId),
+    onCommands: (sessionId, frame) => commandsRef?.hostReported(sessionId, frame),
+    onEnded: (sessionId, reason, at) => endHost(db, sessionId, at, reason),
+  });
+  const launcher = new Launcher({
+    db,
+    roster,
+    links,
+    log: capture,
+    config: {
+      claudeBin: "/bin/sh",
+      maxHosts: 12,
+      launchTimeoutMs: 20_000,
+      allowBypassLaunch: false,
+      hostIdleStopMin: 60,
+      ...options.launcher,
+    },
+    paths: { hosts: hostHome.hosts, hostToken: hostHome.hostToken, logs: hostHome.logs },
+    coreDev: false,
+    onSignal: hostSignal,
+    answers: metrics.answers,
+    ...(options.hostEnv ? { env: options.hostEnv } : {}),
+    ...(options.swttchHolder ? { swttchHolder: options.swttchHolder } : {}),
+    ...(options.takeOver ? { takeOver: options.takeOver } : {}),
+  });
+  // As the core: the continue guard reads the conversation locator and the (fake) transcript
+  // list; tests feed registry signals with `apply` (no rescan unless a test sets one).
+  launcher.setContinueSources({
+    locate: (sessionId) => conversation.locate(sessionId),
+    listSessions: (dir) => reader.listSessions(dir),
+  });
+  const registry = options.swttch
+    ? new SwttchRegistry({
+        enabled: true,
+        dir: options.swttch.dir ?? "/reg",
+        roots: registered,
+        onSignal: (signal) => applyAndCommit(sink, signal),
+        log: capture,
+        fs: options.swttch.fs,
+        ...(options.swttch.isAlive ? { isAlive: options.swttch.isAlive } : {}),
+        ...(options.swttch.fetch ? { fetch: options.swttch.fetch } : {}),
+        ...(options.swttch.controlTimeoutMs === undefined
+          ? {}
+          : { controlTimeoutMs: options.swttch.controlTimeoutMs }),
+        ...(options.swttch.timeoutMs === undefined ? {} : { timeoutMs: options.swttch.timeoutMs }),
+      })
+    : null;
+  attentionPlugin = registry;
+  const plugin: PluginChannel = registry ?? {
+    send: () => Promise.reject(new Error("no Swttch registry in this test API")),
+    rescan: () => Promise.reject(new Error("no Swttch registry in this test API")),
+  };
+  const meta: Meta =
+    options.remoteOrigin === undefined ? META : { ...META, remoteOrigin: options.remoteOrigin };
+  sender = new MessageSender({
+    roster,
+    store: roster.store,
+    links,
+    plugin,
+    answers: metrics.answers,
+  });
+  const pushSend = new FakeSend();
+  const pushTimers = new FakeTimers();
+  const pushHosts = options.push?.endpointHosts ?? ["push.example.test"];
+  const pushSender = new PushSender({
+    openRequests: () =>
+      attention.openSummaries().map((summary) => ({
+        id: summary.id,
+        openedAt: Date.parse(summary.openedAt),
+      })),
+    store: {
+      list: () => listPush(db),
+      get: (deviceId) => getPush(db, deviceId),
+      ok: (deviceId, endpoint, at) => recordPushOk(db, deviceId, endpoint, at),
+      failed: (deviceId, endpoint, at) => recordPushFailure(db, deviceId, endpoint, at),
+      remove: (deviceId, endpoint) => deletePush(db, deviceId, endpoint),
+    },
+    send: pushSend.send,
+    endpointOk: (endpoint) => endpointProblem(endpoint, pushHosts) === null,
+    onRemoved: (deviceId) => {
+      const row = getDevice(db, deviceId);
+      if (row) bus.publish(EventTypes.deviceUpdated, { device: toWireDevice(row, false) });
+    },
+    timers: pushTimers,
+    now,
+    delayMs: options.push?.delayMs ?? 3000,
+    log: capture,
+  });
+  const listing = new ListingSessions();
+  const listCalls: Array<{ cwd: string; sessionId: string }> = [];
+  const commands = new SessionCommandsService({
+    cwdOf: (sessionId) => roster.store.entry(sessionId)?.record.cwd ?? null,
+    hostAlive: (sessionId) => links.get(sessionId) !== undefined,
+    list: async (cwd, sessionId, signal) => {
+      listCalls.push({ cwd, sessionId });
+      if (options.listCommands) return options.listCommands(cwd, sessionId, signal);
+      return [
+        {
+          name: "synthetic-skill",
+          description: "A synthetic skill (project)",
+          descriptionEnding: " (project)",
+        },
+        { name: "synthetic-builtin", description: "A built-in", builtin: true },
+      ];
+    },
+    listing,
+    log: capture,
+    onChanged: (sessionId, fetchedAt) =>
+      bus.publish(EventTypes.sessionCommandsChanged, { sessionId, fetchedAt: toTime(fetchedAt) }),
+    now,
+  });
+  commandsRef = commands;
+  let port = FAKE_API_PORT;
+  const app = await buildApi({
+    meta: () => meta,
+    log: capture,
+    webDist: options.webDist ?? join(dir, "no-web"),
+    db,
+    bus,
+    auth,
+    apiPort: () => port,
+    allowedHosts: options.allowedHosts ?? [],
+    ...(options.trustForwardedHost === undefined
+      ? {}
+      : { trustForwardedHost: options.trustForwardedHost }),
+    ...(options.wsTimings ? { wsTimings: options.wsTimings } : {}),
+    projects: {
+      homeDir: options.homeDir ?? join(dir, "home"),
+      rosterWindowMs: options.rosterWindowMs ?? 48 * 3_600_000,
+    },
+    snapshotCore: () => ({
+      version: META.coreVersion,
+      startedAt: TEST_CORE_STARTED_AT,
+      reconciledAt: TEST_CORE_STARTED_AT,
+    }),
+    health: () => roster.health,
+    roster,
+    history,
+    conversation,
+    conversationHub,
+    metrics,
+    steer: {
+      launcher,
+      links,
+      plugin,
+      sender,
+      expectInterrupt: (sessionId) => roster.expectInterrupt(sessionId),
+    },
+    attention,
+    watchdog,
+    commands,
+    artifacts,
+    push: {
+      enabled: options.push?.enabled ?? true,
+      vapidPublicKey: "B".padEnd(87, "A"),
+      endpointHosts: pushHosts,
+      sender: pushSender,
+    },
+  });
+  if (options.listen) {
+    await app.listen({ port: 0, host: "127.0.0.1" });
+    const address = app.server.address();
+    port = typeof address === "object" && address ? address.port : 0;
+  }
+  const host = `localhost:${port}`;
+  return {
+    app,
+    db,
+    bus,
+    auth,
+    log: capture,
+    logLines,
+    dir,
+    host,
+    http: injectHttp(app, host),
+    clock,
+    roster,
+    deadPids,
+    apply: (signal) => applyAndCommit(sink, signal),
+    hook: async (signal) => {
+      const changes = applyAndCommit(sink, signal);
+      if (changes.some((change) => change.kind === "hookSeen")) await artifacts.onHook(signal);
+      return changes;
+    },
+    reader,
+    history,
+    conversationSdk,
+    conversation,
+    conversationHub,
+    metrics,
+    port: () => port,
+    links,
+    launcher,
+    hostHome,
+    attention,
+    held,
+    watchdog,
+    commands,
+    listing,
+    listCalls,
+    artifacts,
+    push: { sender: pushSender, send: pushSend, timers: pushTimers },
+    registry,
+    async close() {
+      pushSender.stop();
+      attention.stop();
+      held.releaseAll();
+      registry?.stop();
+      links.closeAll();
+      rmSync(hostDir, { recursive: true, force: true });
+      conversationHub.stop();
+      auth.sockets.closeAll(1001, "test end");
+      await app.close();
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+/** A paired and signed-in device through the admin path (`auth.createPairingCode`). */
+export async function pairedDevice(api: TestApi, name = "Test device") {
+  const { DeviceClient } = await import("./device-client.ts");
+  const client = await DeviceClient.create(api.http);
+  const code = api.auth.createPairingCode(api.port());
+  await client.pair(code.code, name);
+  await client.signIn();
+  return client;
+}

@@ -1,0 +1,32 @@
+{
+  "id": "/m/",
+  "name": "agent-hub мобільний",
+  "short_name": "Хаб мобільний",
+  "description": "Телефонний клієнт хаба: запити агентів і розмови, коли вас немає за столом.",
+  "lang": "uk",
+  "start_url": "/m/",
+  "scope": "/m/",
+  "display": "standalone",
+  "theme_color": "#0F172A",
+  "background_color": "#0F172A",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

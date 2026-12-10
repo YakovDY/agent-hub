@@ -1,0 +1,267 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { ErrorCodes, type Health, type Meta, type Snapshot } from "@agent-hub/contract";
+import fastifyStatic from "@fastify/static";
+import fastifyWebsocket from "@fastify/websocket";
+import Fastify, { type FastifyInstance } from "fastify";
+import type { ArtifactService } from "../domain/artifacts.ts";
+import type { ConversationService } from "../domain/conversation.ts";
+import type { ConversationHub } from "../domain/conversation-hub.ts";
+import type { ProjectHistory } from "../domain/history.ts";
+import type { Metrics } from "../domain/metrics/index.ts";
+import type { Roster } from "../domain/roster.ts";
+import type { EventBus } from "../events/bus.ts";
+import type { Logger } from "../log.ts";
+import type { AttentionDomain } from "../providers/claude/attention/domain.ts";
+import type { SessionCommandsService } from "../providers/claude/commands/service.ts";
+import type { WatchdogDomain } from "../providers/claude/watchdog/domain.ts";
+import type { Db } from "../store/db.ts";
+import { registerArtifactRoutes } from "./artifact-routes.ts";
+import { registerAttentionCommands } from "./attention-commands.ts";
+import { registerAttentionRoutes } from "./attention-routes.ts";
+import type { AuthState } from "./auth/state.ts";
+import { registerAuthRoutes } from "./auth-routes.ts";
+import { BODY_LIMIT_BYTES, bodyLimitOf } from "./body-limits.ts";
+import { registerDeviceCommands } from "./commands.ts";
+import { registerConversationRoutes } from "./conversation-routes.ts";
+import { registerDeviceRoutes } from "./devices-routes.ts";
+import { ApiError, installErrorHandling, isApiPath } from "./errors.ts";
+import { registerEventsSocket, WS_MAX_PAYLOAD_BYTES, type WsTimings } from "./events-socket.ts";
+import { registerHistoryRoute } from "./history-route.ts";
+import { installHostGuard } from "./host-guard.ts";
+import { registerMetricsRoute } from "./metrics-route.ts";
+import { registerProjectCommands } from "./project-commands.ts";
+import { registerProjectCommandsRoute } from "./project-commands-route.ts";
+import type { PushSender } from "./push/sender.ts";
+import { registerPushRoutes } from "./push-routes.ts";
+import { registerSessionCommands } from "./session-commands.ts";
+import { registerSessionCommandsRoute } from "./session-commands-route.ts";
+import { registerSnapshotRoute } from "./snapshot-route.ts";
+import { registerSteerCommands, type SteerContext } from "./steer-commands.ts";
+import { registerWatchdogCommands } from "./watchdog-commands.ts";
+import { registerWatchdogRoutes } from "./watchdog-routes.ts";
+
+export { BODY_LIMIT_BYTES } from "./body-limits.ts";
+
+/** `packages/web/dist/`, from both `src/api/` and `dist/api/`. */
+export const DEFAULT_WEB_DIST = fileURLToPath(new URL("../../../web/dist/", import.meta.url));
+
+export interface ApiContext {
+  /** `remoteOrigin` (AD-71) is the one source of the tunnel origin; null leaves it to `allowedHosts`. */
+  meta: () => Meta;
+  log: Logger;
+  /** Built web client; when it has no `index.html`, non-`/api` paths answer 503. */
+  webDist?: string;
+  db: Db;
+  bus: EventBus;
+  /** Codes, nonces, tokens, rate buckets, sockets and revocation (one object, AD-30). */
+  auth: AuthState;
+  /** The bound API port (a getter: tests listen on port 0). */
+  apiPort: () => number;
+  /** `config.allowedHosts`, added to `localhost:<apiPort>` and `127.0.0.1:<apiPort>`. */
+  allowedHosts: readonly string[];
+  /** `config.trustForwardedHost` (default true). */
+  trustForwardedHost?: boolean;
+  wsTimings?: Partial<WsTimings>;
+  /** Project rules: `$HOME` for `~` and the forbidden-root check; roster window for removal. */
+  projects: { homeDir: string; rosterWindowMs: number };
+  /** `Snapshot.core`: version, start time and last reconcile (= start until story 1.7). */
+  snapshotCore: () => Snapshot["core"];
+  /** Current `Health` (the roster's `agentsPoll`; other sources arrive in later stories). */
+  health: () => Health;
+  /** The roster reducer: snapshot sessions, removal, forgetting a removed project's sessions. */
+  roster: Roster;
+  /** Project history (read on request, cached 30 s per project). */
+  history: ProjectHistory;
+  /** Conversation pages (read on request through the transcript adapter, never stored). */
+  conversation: ConversationService;
+  /** Live conversation subscriptions of event sockets (unsequenced frames, AD-38). */
+  conversationHub: ConversationHub;
+  /** OKR metrics: the weekly read, and censoring a removed project's waits. */
+  metrics: Metrics;
+  /**
+   * Launcher, host links and the Swttch send path behind the E02 steer commands (launch,
+   * message, interrupt, stop).
+   */
+  steer: SteerContext;
+  /** Attention requests (E03): snapshot field, routes and `attention.answer`. */
+  attention: AttentionDomain;
+  /** Tracked subagents (E04): snapshot field, `Session.subagentCounts`, `subagent.updated`. */
+  watchdog: WatchdogDomain;
+  /** Session command lists for the composer's autocomplete (FB-24); memory only. */
+  commands: SessionCommandsService;
+  /** Shared artifacts (E02 story 6): the index, content and mentioned-file routes. */
+  artifacts: ArtifactService;
+  /** Web Push (E06 story 3, AD-74): the key, the subscription checks and the sender. */
+  push: PushContext;
+}
+
+export interface PushContext {
+  /** `config.pushEnabled`; false refuses `push.subscribe` and `push.test`. */
+  enabled: boolean;
+  /** The hub's VAPID public key (application server key), base64url. */
+  vapidPublicKey: string;
+  /** `config.pushEndpointHosts`. */
+  endpointHosts: readonly string[];
+  /** Sends `push.test`; the attention pushes go through the same sender. */
+  sender: PushSender;
+}
+
+import { CONTENT_SECURITY_POLICY } from "./csp.ts";
+
+export { CONTENT_SECURITY_POLICY };
+
+/** Files that must be revalidated on every load so a new build is picked up. */
+const NO_CACHE_FILES = new Set(["index.html", "sw.js", "sw-push.js", "manifest.webmanifest"]);
+
+/**
+ * Watches an unconsumed request body and resolves true as soon as it passes the cap, false
+ * when it ends (or fails) under it. Listeners are removed once decided; the stream keeps
+ * flowing, so Node discards whatever else arrives.
+ */
+function bodyExceedsLimit(
+  raw: NodeJS.ReadableStream & { readableEnded?: boolean },
+): Promise<boolean> {
+  if (raw.readableEnded) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    let total = 0;
+    const decide = (over: boolean) => {
+      raw.off("data", onData);
+      raw.off("end", onEnd);
+      raw.off("error", onEnd);
+      resolve(over);
+    };
+    const onData = (chunk: Buffer | string) => {
+      total += chunk.length;
+      if (total > BODY_LIMIT_BYTES) decide(true);
+    };
+    const onEnd = () => decide(false);
+    raw.on("data", onData);
+    raw.on("end", onEnd);
+    raw.on("error", onEnd);
+  });
+}
+
+/** Last path segment has a file extension (`/assets/x.js`), unlike client routes. */
+function looksLikeFile(url: string): boolean {
+  const path = url.split("?", 1)[0] ?? "";
+  return /\.[A-Za-z0-9]+$/.test(path.split("/").at(-1) ?? "");
+}
+
+/** The interface API on the API port: `/api/meta`, the error envelope and the web client. */
+export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
+  // `return503OnClosing` would answer with Fastify's own body, outside the error envelope;
+  // requests that still arrive while closing are served normally instead.
+  const app = Fastify({ logger: false, bodyLimit: BODY_LIMIT_BYTES, return503OnClosing: false });
+  installErrorHandling(app, ctx.log);
+  app.decorateRequest("deviceId", null);
+
+  // The plugin's own `onRequest` only marks upgrade requests (so a refused upgrade's socket is
+  // destroyed after the error answer); it must run before any check that can refuse one.
+  await app.register(fastifyWebsocket, { options: { maxPayload: WS_MAX_PAYLOAD_BYTES } });
+
+  // First check of all: the Host check (and the 127.0.0.1 HTML redirect) for every request.
+  installHostGuard(app, {
+    apiPort: ctx.apiPort,
+    allowedHosts: ctx.allowedHosts,
+    remoteOrigin: ctx.meta().remoteOrigin ?? null,
+    trustForwardedHost: ctx.trustForwardedHost ?? true,
+  });
+
+  // AD-80 on every response (errors, static files and the shell included). A route that set
+  // its own value keeps it: the artifact route's `sandbox; default-src 'none'` is never replaced.
+  app.addHook("onSend", async (request, reply, payload) => {
+    if (!reply.hasHeader("content-security-policy")) {
+      reply.header("content-security-policy", CONTENT_SECURITY_POLICY);
+    }
+    if (!reply.hasHeader("x-content-type-options")) {
+      reply.header("x-content-type-options", "nosniff");
+    }
+    if (!reply.hasHeader("referrer-policy")) reply.header("referrer-policy", "no-referrer");
+    if (isApiPath(request.url) && !reply.hasHeader("cache-control")) {
+      reply.header("cache-control", "no-store");
+    }
+    return payload;
+  });
+
+  // A declared length is refused before any routing, for every method and path.
+  app.addHook("onRequest", async (request) => {
+    const declared = Number(request.headers["content-length"] ?? 0);
+    const limit = bodyLimitOf(request.url);
+    if (declared > limit) {
+      throw new ApiError(400, ErrorCodes.badRequest, `Request body exceeds ${limit / 1024} KiB.`);
+    }
+  });
+
+  app.get("/api/meta", async () => ctx.meta());
+
+  registerAuthRoutes(app, ctx);
+  registerDeviceRoutes(app, ctx);
+  registerDeviceCommands(app, ctx);
+  registerPushRoutes(app, ctx);
+  registerSnapshotRoute(app, ctx);
+  registerProjectCommands(app, ctx);
+  registerSessionCommands(app, ctx);
+  registerSteerCommands(app, ctx, ctx.steer);
+  registerWatchdogCommands(app, ctx);
+  registerWatchdogRoutes(app, ctx);
+  registerSessionCommandsRoute(app, ctx);
+  registerProjectCommandsRoute(app, ctx);
+  registerHistoryRoute(app, ctx);
+  registerConversationRoutes(app, ctx);
+  registerMetricsRoute(app, ctx);
+  registerAttentionRoutes(app, ctx);
+  registerAttentionCommands(app, ctx);
+  registerArtifactRoutes(app, ctx);
+  registerEventsSocket(app, ctx);
+
+  const webDist = ctx.webDist ?? DEFAULT_WEB_DIST;
+  const webBuilt = existsSync(join(webDist, "index.html"));
+  if (webBuilt) {
+    await app.register(fastifyStatic, {
+      root: webDist,
+      prefix: "/",
+      // Files are looked up per request, so a rebuild while the core runs serves the new
+      // index.html with its new hashed assets; missing files fall through to the handler below.
+      wildcard: true,
+      index: ["index.html"],
+      setHeaders(reply, path) {
+        const name = path.split("/").at(-1) ?? "";
+        if (NO_CACHE_FILES.has(name)) reply.header("cache-control", "no-cache");
+      },
+    });
+  } else {
+    ctx.log.warn("web_not_built", {});
+  }
+
+  app.setNotFoundHandler(async (request, reply) => {
+    // Unrouted requests skip body parsing, so a streamed body (no declared length) is
+    // measured here: over the cap it is 400 `bad_request` on every path, like a declared one.
+    // An upgrade request has no body stream to wait for.
+    if (request.raw.headers.upgrade === undefined && (await bodyExceedsLimit(request.raw))) {
+      throw new ApiError(400, ErrorCodes.badRequest, "Request body exceeds 64 KiB.");
+    }
+    if (isApiPath(request.url)) {
+      throw new ApiError(404, ErrorCodes.notFound, "Unknown API path.");
+    }
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      throw new ApiError(404, ErrorCodes.notFound, "Not found.");
+    }
+    // A missing file (old hashed asset, typo'd icon) must not get the shell: the service
+    // worker would cache that HTML under the asset URL.
+    if (looksLikeFile(request.url)) {
+      throw new ApiError(404, ErrorCodes.notFound, "Not found.");
+    }
+    if (!webBuilt) {
+      return reply
+        .code(503)
+        .type("text/plain; charset=utf-8")
+        .send("agent-hub web client is not built. Run `npm run build`.\n");
+    }
+    // Client-side routes: every extension-less non-/api path gets the shell.
+    return reply.header("cache-control", "no-cache").sendFile("index.html");
+  });
+
+  return app;
+}

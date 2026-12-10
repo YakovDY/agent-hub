@@ -1,0 +1,505 @@
+# agent-hub interface API v1 — E02 (Steer & launch) additions.
+#
+# Design-time contract for E02 (arch-epic-steer-and-launch.md, AD-37…AD-49). It is purely
+# additive to the E01 baseline (../../epic-session-roster/arch-epic-session-roster/contract.yaml):
+# new paths, new schemas, new enum values (Holder `host`), new event types, new client and
+# control frames. Nothing in the E01 baseline changes shape. At build time the zod schemas in
+# packages/contract/src/v1/steer.ts (plus additions to sessions.ts, events.ts, commands.ts and
+# metrics) become the source of truth and `contract:check` proves the change additive.
+#
+# The session-host socket protocol (core <-> host, never exposed to interfaces) is described in
+# x-session-host-protocol at the end; its zod schemas live in packages/contract/src/host/v1.ts.
+#
+# Conventions as in E01: camelCase fields, UTC ISO 8601 times with ms, hub ids are ULIDs with a
+# type prefix (new prefixes: art_ artifact, msg_ hub-sent message), Claude ids kept as given,
+# errors {error: {code, message, details?}}, every command carries commandId (results kept 24 h).
+
+openapi: 3.1.0
+info:
+  title: agent-hub interface API — E02 additions
+  version: "1"
+  x-status: final  # E02 arch-epic, 2026-12-01
+  x-extends: ../../epic-session-roster/arch-epic-session-roster/contract.yaml
+  description: >-
+    Every path below requires `Authorization: Bearer <token>` from a paired device (AD-12,
+    AD-30) and inherits E01's common responses (400 bad_request, 401 unauthenticated or
+    token_expired, 421 host_not_allowed, 429 rate_limited, 500 internal, 409 command_id_reused
+    on commands). Content reads are scoped to exactly one session (spine AD-20).
+servers:
+  - url: http://localhost:47800
+security:
+  - deviceToken: []
+
+paths:
+  /api/v1/sessions/{sessionId}/conversation:
+    get:
+      operationId: getConversation
+      description: >-
+        One page of a session's conversation, newest page first, read through the transcript
+        adapter (AD-7, AD-38). Works for roster and history sessions of registered projects.
+        Content is never stored by the core (AD-18). For live updates the client subscribes on
+        the event socket ({op: "subscribe"}) with `after` = the page's `headItemId`.
+      parameters:
+        - { name: sessionId, in: path, required: true, schema: { type: string } }
+        - { name: before, in: query, schema: { type: string }, description: "Opaque cursor from olderCursor; omitted = newest page." }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 200 }, description: "Items, not SDK messages." }
+      responses:
+        "200":
+          description: A page of items in chronological order.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConversationPage" }
+        "404": { $ref: "#/components/responses/Error" }   # session_not_found (unknown, or outside every registered root)
+        "503": { $ref: "#/components/responses/Error" }   # transcript_unavailable (SDK read failed or transcript deleted)
+
+  /api/v1/sessions/{sessionId}/subagents/{agentId}/conversation:
+    get:
+      operationId: getSubagentConversation
+      description: >-
+        The trace of one subagent of the session (SDK getSubagentMessages), same paging and item
+        model. Opened from a `subagent_link` item. Not streamed live in E02: the client re-reads
+        while the parent's `subagent_link` is still `running`.
+      parameters:
+        - { name: sessionId, in: path, required: true, schema: { type: string } }
+        - { name: agentId, in: path, required: true, schema: { type: string } }
+        - { name: before, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 200 } }
+      responses:
+        "200":
+          description: A page of the subagent's items.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConversationPage" }
+        "404": { $ref: "#/components/responses/Error" }   # session_not_found, subagent_not_found
+        "503": { $ref: "#/components/responses/Error" }   # transcript_unavailable
+
+  /api/v1/sessions/{sessionId}/artifacts:
+    get:
+      operationId: listSessionArtifacts
+      description: Artifacts the session shared through share_artifact, newest first (AD-14, AD-45).
+      parameters:
+        - { name: sessionId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The session's artifact index.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Artifact" } }
+        "404": { $ref: "#/components/responses/Error" }   # session_not_found
+
+  /api/v1/artifacts/{artifactId}/content:
+    get:
+      operationId: getArtifactContent
+      description: >-
+        The file's current bytes, read on demand from where the agent wrote it (AD-45). The core
+        re-checks the realpath against the session's project root on every read. Response headers:
+        Content-Type from the extension table (AD-45), `X-Content-Type-Options: nosniff`,
+        `Content-Security-Policy: sandbox; default-src 'none'`, `Cache-Control: no-store`,
+        `X-Agent-Hub-Changed: 0|1` (sha256 differs from share time), and
+        `Content-Disposition: attachment` unless the type is in the inline list or `?download=0`
+        is refused for it.
+      parameters:
+        - { name: artifactId, in: path, required: true, schema: { type: string, pattern: "^art_[0-9A-HJKMNP-TV-Z]{26}$" } }
+        - { name: download, in: query, schema: { type: integer, enum: [0, 1], default: 0 } }
+      responses:
+        "200":
+          description: File bytes.
+          content:
+            "*/*": { schema: { type: string, format: binary } }
+        "404": { $ref: "#/components/responses/Error" }   # artifact_not_found, artifact_missing (file gone)
+        "403": { $ref: "#/components/responses/Error" }   # path_outside_project (moved or symlinked out since share)
+        "413": { $ref: "#/components/responses/Error" }   # artifact_too_large (> artifactMaxBytes, 20 MiB)
+
+  /api/v1/sessions/{sessionId}/file:
+    get:
+      operationId: getSessionFile
+      description: >-
+        Opens a file a conversation mentions (spine AD-14 last sentence). Same confinement and
+        headers as artifact content; `path` is absolute or relative to the session cwd. Nothing is
+        recorded in the artifact index.
+      parameters:
+        - { name: sessionId, in: path, required: true, schema: { type: string } }
+        - { name: path, in: query, required: true, schema: { type: string, maxLength: 4096 } }
+        - { name: download, in: query, schema: { type: integer, enum: [0, 1], default: 0 } }
+      responses:
+        "200":
+          description: File bytes.
+          content:
+            "*/*": { schema: { type: string, format: binary } }
+        "404": { $ref: "#/components/responses/Error" }   # session_not_found, file_not_found
+        "403": { $ref: "#/components/responses/Error" }   # path_outside_project
+        "413": { $ref: "#/components/responses/Error" }   # artifact_too_large
+
+  /api/v1/commands/sessions.sendMessage:
+    post:
+      operationId: sessionsSendMessage
+      description: >-
+        Routed by holder (AD-9, AD-40): host -> host socket `message`; plugin -> route
+        send_message when `capabilities` lists it. Accepted means the channel took the message,
+        not that a turn finished. The text is exactly what the user typed (AD-20).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../epic-session-roster/arch-epic-session-roster/contract.yaml#/components/schemas/CommandBase"
+                - type: object
+                  required: [sessionId, text]
+                  properties:
+                    sessionId: { type: string }
+                    text: { type: string, minLength: 1, maxLength: 100000 }
+      responses:
+        "200": { $ref: "#/components/responses/CommandAccepted" }   # result: SendResult
+        "404": { $ref: "#/components/responses/CommandRejected" }   # session_not_found
+        "409": { $ref: "#/components/responses/CommandRejected" }   # session_not_live (use sessions.continue), channel_busy (plugin 409 / host not accepting), command_id_reused
+        "422": { $ref: "#/components/responses/CommandRejected" }   # unsupported (no channel for this holder; details.reason)
+        "502": { $ref: "#/components/responses/CommandRejected" }   # channel_failed (socket or route error)
+
+  /api/v1/commands/sessions.interrupt:
+    post:
+      operationId: sessionsInterrupt
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../epic-session-roster/arch-epic-session-roster/contract.yaml#/components/schemas/CommandBase"
+                - type: object
+                  required: [sessionId]
+                  properties:
+                    sessionId: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/CommandAccepted" }   # result: SendResult (messageId null)
+        "404": { $ref: "#/components/responses/CommandRejected" }   # session_not_found
+        "409": { $ref: "#/components/responses/CommandRejected" }   # session_not_live, session_not_working, command_id_reused
+        "422": { $ref: "#/components/responses/CommandRejected" }   # unsupported
+        "502": { $ref: "#/components/responses/CommandRejected" }   # channel_failed
+
+  /api/v1/commands/sessions.launch:
+    post:
+      operationId: sessionsLaunch
+      description: >-
+        Starts a session host at the project root (AD-2, AD-41). Accepted once the host said
+        `ready` and acked the first message, at most launchTimeoutMs (20 s) after the request; `session.added`
+        with origin hub / holder host follows on the event stream. Never issued by the core itself.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../epic-session-roster/arch-epic-session-roster/contract.yaml#/components/schemas/CommandBase"
+                - type: object
+                  required: [projectId, prompt]
+                  properties:
+                    projectId: { type: string }
+                    prompt: { type: string, minLength: 1, maxLength: 100000 }
+                    title: { type: string, maxLength: 200, description: "Optional custom title, written through the CLI's own rename." }
+                    permissionMode: { $ref: "#/components/schemas/PermissionMode" }
+                    model: { type: string, maxLength: 100, description: "Optional model alias or id; default = the user's settings." }
+      responses:
+        "200": { $ref: "#/components/responses/CommandAccepted" }   # result: {sessionId, session}
+        "404": { $ref: "#/components/responses/CommandRejected" }   # project_not_found
+        "409": { $ref: "#/components/responses/CommandRejected" }   # host_limit_reached (maxHosts, default 12), command_id_reused
+        "502": { $ref: "#/components/responses/CommandRejected" }   # launch_failed (details.stage: spawn|init|timeout, details.stderrTail redacted to 0 bytes in logs)
+
+  /api/v1/commands/sessions.continue:
+    post:
+      operationId: sessionsContinue
+      description: >-
+        Continues an asleep or ended session in a new session host with SDK `resume` (AD-2,
+        AD-42), only when nothing live holds it: no live process in the roster, no live Swttch
+        registry entry, no host socket. `text` is the first message of the continued session.
+        A plugin-origin session continued here is marked holder host and `warning: continued_in_hub`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../epic-session-roster/arch-epic-session-roster/contract.yaml#/components/schemas/CommandBase"
+                - type: object
+                  required: [sessionId, text]
+                  properties:
+                    sessionId: { type: string }
+                    text: { type: string, minLength: 1, maxLength: 100000 }
+                    permissionMode: { $ref: "#/components/schemas/PermissionMode" }
+      responses:
+        "200": { $ref: "#/components/responses/CommandAccepted" }   # result: {sessionId, session}
+        "404": { $ref: "#/components/responses/CommandRejected" }   # session_not_found, transcript_unavailable
+        "409": { $ref: "#/components/responses/CommandRejected" }   # session_live (details.holder), host_limit_reached, command_id_reused
+        "502": { $ref: "#/components/responses/CommandRejected" }   # launch_failed
+
+  /api/v1/commands/sessions.stop:
+    post:
+      operationId: sessionsStop
+      description: >-
+        Ends a hub-held session's host (closes the SDK input, then the host exits); the session
+        becomes asleep and can be continued later. Only for holder host; never kills other processes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../epic-session-roster/arch-epic-session-roster/contract.yaml#/components/schemas/CommandBase"
+                - type: object
+                  required: [sessionId]
+                  properties:
+                    sessionId: { type: string }
+                    interrupt: { type: boolean, default: true, description: "Interrupt a running turn first." }
+      responses:
+        "200": { $ref: "#/components/responses/CommandAccepted" }   # result: {}
+        "404": { $ref: "#/components/responses/CommandRejected" }   # session_not_found
+        "409": { $ref: "#/components/responses/CommandRejected" }   # not_hub_held, command_id_reused
+        "502": { $ref: "#/components/responses/CommandRejected" }   # channel_failed (the host is unreachable or failed the stop; E02 story 2)
+
+components:
+  securitySchemes:
+    deviceToken: { type: http, scheme: bearer }
+
+  responses:
+    Error:
+      description: Error envelope (E01 ErrorEnvelope).
+      content:
+        application/json:
+          schema: { $ref: "../../epic-session-roster/arch-epic-session-roster/contract.yaml#/components/schemas/ErrorEnvelope" }
+    CommandAccepted:
+      $ref: "../../epic-session-roster/arch-epic-session-roster/contract.yaml#/components/responses/CommandAccepted"
+    CommandRejected:
+      $ref: "../../epic-session-roster/arch-epic-session-roster/contract.yaml#/components/responses/CommandRejected"
+
+  schemas:
+    Holder:
+      type: string
+      enum: [plugin, host, none]
+      description: "E02 adds `host`: a hub session host holds the session (AD-40). Additive to E01 Holder."
+
+    SessionAdditions:
+      description: >-
+        Fields E02 adds to the E01 Session object (all required on the wire from E02 on; older
+        clients ignore them).
+      type: object
+      required: [steer, warning]
+      properties:
+        steer: { $ref: "#/components/schemas/SteerCapabilities" }
+        warning:
+          type: [string, "null"]
+          description: "continued_in_hub when a plugin-origin session is held by a host (do not continue it in PhpStorm at the same time, AD-9); second_writer while another live process also runs the session (HL6: the CLI does not refuse it and the conversation forks). Open enum."
+
+    SteerCapabilities:
+      description: What the router can do for this session right now (AD-40). Interfaces enable buttons from it, never from holder logic of their own.
+      type: object
+      required: [message, interrupt, continue, stop, reason]
+      properties:
+        message: { type: boolean }
+        interrupt: { type: boolean }
+        continue: { type: boolean, description: "True only when not live and nothing holds it." }
+        stop: { type: boolean, description: "True only for holder host." }
+        reason:
+          type: [string, "null"]
+          description: "Why message/interrupt are false: not_live | terminal_session | background_session | plugin_route_missing | plugin_route_failing | host_unreachable (open enum)."
+
+    PermissionMode:
+      type: string
+      enum: [default, acceptEdits, plan, auto, bypassPermissions]
+      description: "Omitted = the user's settings decide (currently auto). bypassPermissions is refused with bad_request unless config allowBypassLaunch=true [ASSUMPTION]."
+
+    SendResult:
+      type: object
+      required: [delivery, messageId]
+      properties:
+        delivery: { type: string, enum: [host, plugin] }
+        messageId: { type: [string, "null"], description: "msg_<ULID> for sendMessage; null for interrupt." }
+
+    ConversationPage:
+      type: object
+      required: [sessionId, agentId, items, olderCursor, headItemId, live, truncated]
+      properties:
+        sessionId: { type: string }
+        agentId: { type: [string, "null"], description: "Set for a subagent trace." }
+        items: { type: array, items: { $ref: "#/components/schemas/ConversationItem" } }
+        olderCursor: { type: [string, "null"], description: "Pass as `before` to read further back; null at the start." }
+        headItemId: { type: [string, "null"], description: "Last item of the conversation at read time (newest page only)." }
+        live: { type: boolean }
+        truncated: { type: boolean, description: "Some item text was cut to the item limits (AD-38)." }
+
+    ConversationItem:
+      description: >-
+        The hub's own model of one transcript unit (spine AD-7). One SDK message yields one item
+        per content block. Unknown shapes become `unrecognized`, never an error. Field limits:
+        text 64 KiB, tool input preview 2 KiB, tool result summary 2 KiB (cut items set `cut: true`).
+      type: object
+      required: [itemId, kind, at, agentId, parentToolUseId, cut]
+      properties:
+        itemId: { type: string, description: "<message uuid>:<block index>; stable across reads." }
+        kind:
+          type: string
+          enum: [user_text, assistant_text, thinking, tool_call, tool_result, subagent_link, system_notice, unrecognized]
+        at: { type: [string, "null"], format: date-time, description: "Message timestamp when the transcript has one." }
+        agentId: { type: [string, "null"], description: "Subagent that produced it (subagent traces only)." }
+        parentToolUseId: { type: [string, "null"] }
+        cut: { type: boolean }
+        origin: { type: [string, "null"], enum: [hub, elsewhere, agent, null], description: "user_text only: hub when the core sent it (matched by msg id), elsewhere otherwise; agent for tool-generated user turns." }
+        text: { type: string, description: "user_text, assistant_text, system_notice; Markdown source, rendered without raw HTML (spine AI boundaries)." }
+        thinking: { type: object, properties: { redacted: { type: boolean }, chars: { type: integer } }, description: "thinking: a marker only; thinking text is not sent (C9 keeps exposure minimal) [ASSUMPTION]." }
+        tool:
+          type: object
+          required: [toolUseId, name, inputPreview]
+          properties:
+            toolUseId: { type: string }
+            name: { type: string }
+            inputPreview: { type: string, description: "JSON of the input, cut to 2 KiB." }
+            filePaths: { type: array, items: { type: string }, description: "Paths found in the input (file_path, path, notebook_path) for opening via /file." }
+        result:
+          type: object
+          required: [toolUseId, isError, summary]
+          properties:
+            toolUseId: { type: string }
+            isError: { type: boolean }
+            summary: { type: string, description: "Text content cut to 2 KiB; images and documents as [image]/[document] markers." }
+        subagent:
+          type: object
+          required: [toolUseId, agentId, agentType, description, status]
+          properties:
+            toolUseId: { type: string }
+            agentId: { type: [string, "null"], description: "Known once the trace exists (listSubagents) or a hook named it." }
+            agentType: { type: [string, "null"] }
+            description: { type: [string, "null"] }
+            status: { type: string, enum: [running, done, failed] }
+        notice:
+          type: object
+          properties:
+            subtype: { type: string, description: "e.g. compact_boundary, interrupted, api_error, hook (open)." }
+        raw:
+          type: object
+          properties:
+            type: { type: string }
+            subtype: { type: [string, "null"] }
+          description: "unrecognized only: the SDK message type/subtype, for doctor's census."
+
+    Artifact:
+      type: object
+      required: [artifactId, sessionId, projectId, path, relativePath, title, note, mime, size, sha256, sharedAt, toolUseId, state]
+      properties:
+        artifactId: { type: string, description: "art_<ULID>" }
+        sessionId: { type: string }
+        projectId: { type: string }
+        path: { type: string, description: "realpath at share time" }
+        relativePath: { type: string, description: "relative to the project root" }
+        title: { type: string, maxLength: 200 }
+        note: { type: [string, "null"], maxLength: 2000 }
+        mime: { type: string }
+        size: { type: integer }
+        sha256: { type: string, description: "hex, at share time" }
+        sharedAt: { type: string, format: date-time }
+        toolUseId: { type: string }
+        state: { type: string, enum: [ok, changed, missing], description: "Re-checked on list and open (stat + hash only when mtime/size changed). Open enum." }
+
+    AnswersMetrics:
+      description: Added to WeeklyMetrics as `answers` (OKR-1, AD-46).
+      type: object
+      required: [hub, elsewhere, hubSharePct, byKind]
+      properties:
+        hub: { type: integer }
+        elsewhere: { type: integer }
+        hubSharePct: { type: [number, "null"] }
+        byKind:
+          type: array
+          items:
+            type: object
+            required: [kind, hub, elsewhere]
+            properties:
+              kind: { type: string, description: "message | interrupt | launch | continue (E03 adds approval, question)." }
+              hub: { type: integer }
+              elsewhere: { type: integer }
+
+    # -------------------------------------------------------------------------------------
+    # Event stream additions (WebSocket /api/v1/events).
+    # -------------------------------------------------------------------------------------
+    EventTypesE02:
+      description: >-
+        Sequenced event types added by E02 (metadata only, AD-18):
+        artifact.shared {artifact}; artifact.updated {artifact} (state changed on re-check);
+        session.updated now also fires when holder, steer or warning change.
+        Launches and continues show as session.added / session.updated.
+      type: string
+      enum: [artifact.shared, artifact.updated]
+
+    ClientFrameE02:
+      description: >-
+        New client frames (additive to E01 ClientFrame): {op: "subscribe", sessionId,
+        after?: itemId} starts live conversation items for one session (at most 4 per socket);
+        the core first sends every item after `after` (or nothing if `after` is the head), then
+        live ones. {op: "unsubscribe", sessionId}. A resubscribe after reconnect passes the last
+        itemId the client holds.
+      type: object
+      required: [op]
+      properties:
+        op: { type: string, enum: [subscribe, unsubscribe] }
+        sessionId: { type: string }
+        after: { type: [string, "null"] }
+
+    ConversationFrame:
+      description: >-
+        Core to client, unsequenced (it carries content, which the ring buffer must not hold,
+        AD-38): {op: "conversation", sessionId, items: ConversationItem[], headItemId,
+        reset: boolean}. `reset: true` means the client must reload the page (the transcript was
+        rewritten, e.g. after a compact or the `after` item is unknown). {op: "subscription",
+        sessionId, status: active|ended|refused, reason?} acknowledges subscribe/unsubscribe;
+        refused reasons: session_not_found, too_many_subscriptions.
+      type: object
+      required: [op, sessionId]
+      properties:
+        op: { type: string, enum: [conversation, subscription] }
+        sessionId: { type: string }
+        items: { type: array, items: { $ref: "#/components/schemas/ConversationItem" } }
+        headItemId: { type: [string, "null"] }
+        reset: { type: boolean }
+        status: { type: string, enum: [active, ended, refused] }
+        reason: { type: string }
+
+    ErrorCodesE02:
+      description: >-
+        Error codes added by E02 (closed list per endpoint, open on the wire): transcript_unavailable,
+        subagent_not_found, artifact_not_found, artifact_missing, artifact_too_large,
+        file_not_found, path_outside_project, session_not_live, session_not_working, session_live,
+        channel_busy, channel_failed, unsupported, launch_failed, host_limit_reached, not_hub_held.
+      type: string
+
+x-session-host-protocol:
+  version: 1
+  transport: >-
+    Unix stream socket ~/.agent-hub/hosts/<sessionId>.sock (dir 0700, socket 0600), created by
+    the host, which is the server (spine AD-2). Frames are newline-delimited JSON, UTF-8, at most
+    4 MiB per line. One core connection at a time: a second connection gets
+    {t:"error", code:"busy"} and is closed. The first core frame must arrive within 5 s.
+  auth: >-
+    First core frame {t:"hello", v:1, token, coreEpoch}. `token` is the content of
+    ~/.agent-hub/host.token (0600, 32 random bytes base64url, created by the core). Wrong token:
+    {t:"error", code:"unauthenticated"} and close. Same residual risk as E01 AD-30: a same-user
+    process that reads the token file can drive the host.
+  host_to_core:
+    - "ready {t, v:1, hostVersion, sessionId, pid, claudePid|null, projectRoot, cwd, origin: launch|continue, startedAt, state: starting|working|idle|waiting, waitingFor|null, permissionMode|null, model|null, pending: PermissionRequest[], lastTurn: {startedAt, endedAt|null, resultSubtype|null}}  — answer to hello; also re-sent after every reconnect"
+    - "state {t, state, waitingFor|null, at}  — working on turn start, idle on result, waiting while a canUseTool request is pending"
+    - "turn {t, phase: started|ended, at, resultSubtype|null, isError|null, numTurns|null}  — resultSubtype from SDK result (success, error_during_execution, error_max_turns, interrupted)"
+    - "permission.request {t, requestId, toolUseId, toolName, agentId|null, inputPreview (2 KiB), input (full, kept in host and core memory only), suggestions|null, decisionReason|null, at}"
+    - "permission.closed {t, requestId, reason: answered|cancelled|interrupted, by: core|signal}"
+    - "ack {t, id, ok, code|null, detail|null}  — answers every core command frame by its id"
+    - "exiting {t, reason: agent_ended|idle_stop|stop_command|sdk_error|claude_exit|signal, code|null, at}"
+    - "pong {t}"
+  core_to_host:
+    - "hello (above)"
+    - "message {t, id, text, msgId}  — pushed into the SDK input stream as one SDKUserMessage with a fresh uuid, which the ack returns as detail.uuid so the core can mark that user_text item origin hub"
+    - "interrupt {t, id}  — Query.interrupt(); pending permission requests are closed with reason interrupted"
+    - "permission.answer {t, id, requestId, behavior: allow|deny, updatedInput|null, updatedPermissions?|null, message|null, interrupt|false}  — E03 uses it; E02 builds and tests it; updatedPermissions (optional, session-scope suggestions only, passed to canUseTool unchanged) added 2026-12-01 for E03 story 1"
+    - "set_permission_mode {t, id, mode}"
+    - "stop {t, id, interrupt: bool}  — end the input stream; host exits after the SDK closes (max 10 s, then SIGTERM to its claude child)"
+    - "ping {t}"
+  ack_codes: [ok, not_accepting, no_such_request, already_closed, bad_frame, sdk_error]

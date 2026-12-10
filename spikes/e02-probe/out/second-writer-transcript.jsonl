@@ -1,0 +1,6 @@
+{"type":"user","uuid":"a3c97f74","text":"Reply with the single word ONE. Do not use tools."}
+{"type":"assistant","uuid":"80aca939","text":"[thinking]"}
+{"type":"assistant","uuid":"5bf1e5eb","text":"ОДИН"}
+{"type":"user","uuid":"811538ae","text":"List the single-word replies you gave in this conversation, "}
+{"type":"assistant","uuid":"0012fa0c","text":"[thinking]"}
+{"type":"assistant","uuid":"be45df90","text":"ОДИН"}

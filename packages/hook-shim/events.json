@@ -1,0 +1,144 @@
+{
+  "version": 1,
+  "events": [
+    {
+      "event": "SessionStart",
+      "async": true,
+      "timeoutSec": 10,
+      "maxTimeSec": 3,
+      "epic": "E01",
+      "requiredFields": ["hook_event_name", "session_id", "cwd", "transcript_path"]
+    },
+    {
+      "event": "SessionEnd",
+      "async": true,
+      "timeoutSec": 10,
+      "maxTimeSec": 3,
+      "epic": "E01",
+      "requiredFields": ["hook_event_name", "session_id", "cwd", "transcript_path", "reason"]
+    },
+    {
+      "event": "UserPromptSubmit",
+      "async": true,
+      "timeoutSec": 10,
+      "maxTimeSec": 3,
+      "epic": "E01",
+      "requiredFields": ["hook_event_name", "session_id", "cwd", "transcript_path", "prompt_id"]
+    },
+    {
+      "event": "PreToolUse",
+      "async": true,
+      "timeoutSec": 10,
+      "maxTimeSec": 3,
+      "epic": "E01",
+      "requiredFields": [
+        "hook_event_name",
+        "session_id",
+        "cwd",
+        "transcript_path",
+        "prompt_id",
+        "tool_name",
+        "tool_use_id"
+      ]
+    },
+    {
+      "event": "PostToolUse",
+      "async": true,
+      "timeoutSec": 10,
+      "maxTimeSec": 3,
+      "epic": "E01",
+      "requiredFields": ["hook_event_name", "session_id", "cwd", "transcript_path", "tool_use_id"]
+    },
+    {
+      "event": "PostToolUseFailure",
+      "async": true,
+      "timeoutSec": 10,
+      "maxTimeSec": 3,
+      "epic": "E01",
+      "requiredFields": ["hook_event_name", "session_id", "cwd", "transcript_path", "tool_use_id"]
+    },
+    {
+      "event": "PermissionDenied",
+      "async": true,
+      "timeoutSec": 10,
+      "maxTimeSec": 3,
+      "epic": "E01",
+      "requiredFields": ["hook_event_name", "session_id", "cwd", "transcript_path", "tool_use_id"]
+    },
+    {
+      "event": "PermissionRequest",
+      "async": false,
+      "timeoutSec": 86400,
+      "maxTimeSec": 86400,
+      "epic": "E03",
+      "requiredFields": [
+        "hook_event_name",
+        "session_id",
+        "cwd",
+        "transcript_path",
+        "prompt_id",
+        "tool_name",
+        "tool_input"
+      ]
+    },
+    {
+      "event": "Notification",
+      "async": true,
+      "timeoutSec": 10,
+      "maxTimeSec": 3,
+      "epic": "E01",
+      "requiredFields": [
+        "hook_event_name",
+        "session_id",
+        "cwd",
+        "transcript_path",
+        "notification_type"
+      ]
+    },
+    {
+      "event": "Stop",
+      "async": true,
+      "timeoutSec": 10,
+      "maxTimeSec": 3,
+      "epic": "E01",
+      "requiredFields": ["hook_event_name", "session_id", "cwd", "transcript_path", "prompt_id"]
+    },
+    {
+      "event": "StopFailure",
+      "async": true,
+      "timeoutSec": 10,
+      "maxTimeSec": 3,
+      "epic": "E01",
+      "requiredFields": ["hook_event_name", "session_id", "cwd", "transcript_path", "prompt_id"]
+    },
+    {
+      "event": "SubagentStart",
+      "async": true,
+      "timeoutSec": 10,
+      "maxTimeSec": 3,
+      "epic": "E04",
+      "requiredFields": [
+        "hook_event_name",
+        "session_id",
+        "agent_id",
+        "agent_type",
+        "transcript_path"
+      ]
+    },
+    {
+      "event": "SubagentStop",
+      "async": true,
+      "timeoutSec": 10,
+      "maxTimeSec": 3,
+      "epic": "E04",
+      "requiredFields": [
+        "hook_event_name",
+        "session_id",
+        "agent_id",
+        "agent_type",
+        "transcript_path",
+        "agent_transcript_path"
+      ]
+    }
+  ]
+}

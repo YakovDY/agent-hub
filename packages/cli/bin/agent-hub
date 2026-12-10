@@ -1,0 +1,13 @@
+#!/bin/sh
+# agent-hub CLI launcher: runs the built CLI (packages/cli/dist/main.js) with the node on PATH.
+# Resolves symlinks first, so a link such as ~/.local/bin/agent-hub finds this checkout.
+self="$0"
+while [ -L "$self" ]; do
+  target=$(readlink "$self")
+  case "$target" in
+    /*) self="$target" ;;
+    *) self="$(dirname "$self")/$target" ;;
+  esac
+done
+dir=$(cd "$(dirname "$self")" && pwd)
+exec node "$dir/../dist/main.js" "$@"

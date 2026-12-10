@@ -1,0 +1,105 @@
+# Stories of E05 Meadow view, sliced 2026-12-07 from the arch-epic's suggested slicing (S1–S5).
+# Table order is build order; `id` is permanent and never reused. Full criteria live in each story file
+# once refined. "epic-<slug>" names a finished prerequisite epic. Story 1 also waits for FB-1's message
+# module to merge (not a ticket in this tree; see the epic's Notes).
+
+[[entry]]
+id = 1
+type = "story"
+title = "The meadow shows every agent"
+description = "The hub window shows the meadow beside the sidebar, with one slime per running session of every active project in its project's colour, animated by its status without flicker, while conversations, settings and metrics open in the sidebar over the list."
+verify = "Render tests show the meadow beside the sidebar on every desktop route and the conversation, Settings and Metrics in the sidebar; scene tests over scripted rosters show one slime per non-ended session of an active project after every event (inactive, removed and ended handled); the status-map test covers every contract enum value; a burst of 10 changes in 1 s changes the shown animation at most once per hold while calling-the-user and ending show at once; the art goldens match the accepted dome page pixel for pixel with 10% body translucency; csp-scan passes with the pinned PixiJS allowlist and rejects an extra Function site; the sidebar still shows every raw change during the burst; the frame loop stops while the page is hidden; an import test shows the meadow uses no API call beyond the three commands; meadow:bench shows no CSP violation and at least 60 fps displayed at 500 slimes."
+covers = ["R1", "R2", "R3", "R4", "R9", "R11"]
+after = ["epic-session-roster", "epic-steer-and-launch", "epic-attention-and-approvals"]
+hitl = false
+risk = "high"
+references = [
+  "architecture — _bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/arch-epic-meadow-view/arch-epic-meadow-view.md (AD-82, AD-83, AD-84, AD-85, AD-86, AD-87, AD-88, AD-95, AD-96, AD-97, AD-98)",
+  "design — _bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/slime-shapes-2.html",
+  "design — _bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/slime-animations-1.html",
+  "research — _bmad-output/research-meadow-rendering/research-meadow-rendering.md",
+]
+notes = ["Starts after FB-1 (Ukrainian interface) merges: every meadow string goes through its message module.", "Delivers to later stories: the scene model, the art port and baking, the renderer, the settings-defaults module and Meadow.tsx. Its parts of shared requirements: R9 dome art with goldens and translucency (S4 adds the other shapes, S5 the picked animations); R2/R3 with stand-in animations (S5 swaps in the picks); R11 at 500 main slimes (S2 adds subagents).", "Main-slime stuck uses the recommended answer to OQ-E05-3 (turn_error) unless the user decides otherwise before the plan checkpoint."]
+refine = true
+plan_checkpoint = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Subagents and selection on the meadow"
+description = "Running subagents come out of their agent's slime as small slimes that circle it and leave when they finish, and clicking a slime (or a session in the sidebar) gives it a golden glow, raises it above the crowd and opens its conversation in the sidebar."
+verify = "Scene tests show a scripted subagent's start, flag and finish as appear, stuck and done/failed then removal; a 10-minute motion simulation keeps every subagent within the radius at 1.5x its parent's speed; a click trace navigates to the slime's session or subagent route and the glow follows the route from either side; closing the conversation clears it; the selected slime and its subagents draw above the rest; meadow:bench holds 60 fps at 500 agents plus 500 subagents."
+covers = ["R5", "R6", "R11"]
+after = [1, "epic-subagent-watchdog"]
+hitl = false
+risk = "medium"
+references = [
+  "architecture — _bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/arch-epic-meadow-view/arch-epic-meadow-view.md (AD-86, AD-89, AD-90, AD-95)",
+  "design — _bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/slime-animations-1.html",
+  "design — _bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/slime-shapes-2.html",
+  "architecture — _bmad-output/initiative-agent-hub-mvp/tickets/epic-subagent-watchdog/arch-epic-subagent-watchdog/arch-epic-subagent-watchdog.md (AD-61…AD-70 subagent states)",
+]
+notes = ["Its parts of shared requirements: R6 selection and glow (S5 confirms by the user); R11 adds 500 subagents to the benchmark.", "Folds in FB-26's meadow dot (docs/backlog.md): a blinking dot in the project colour above an idle slime with an unseen update, steady under reduced motion."]
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Pick up, shake and slam to ask for status"
+description = "The user lifts a slime with the mouse, shakes it or slams it so it bounces, with a shadow marking its height; an idle, asleep or stuck agent is then asked for its status after a 3 s Cancel bubble, at most once a minute, through the existing commands."
+verify = "Gesture tests from recorded pointer traces recognise click, lift, shake and slam once each and move the shadow by the FB-14 rule; prompt-flow tests with a fake command client give, per status, bounce only (working), open request (waiting), one sessions.sendMessage (idle), one sessions.continue (asleep, not from PhpStorm), bounce with a reason (no message channel, or an asleep PhpStorm session), one subagents.askStatus (silent or flagged subagent with ask possible); Cancel or Esc within 3 s sends nothing; a second nudge within 60 s sends nothing; a status change during the bubble drops the send."
+covers = ["R7", "R8"]
+after = [2]
+hitl = false
+risk = "medium"
+references = [
+  "architecture — _bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/arch-epic-meadow-view/arch-epic-meadow-view.md (AD-91, AD-92, AD-97)",
+  "architecture — _bmad-output/initiative-agent-hub-mvp/tickets/epic-subagent-watchdog/arch-epic-subagent-watchdog/arch-epic-subagent-watchdog.md (AD-66 manual ask)",
+  "design — _bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/slime-animations-1.html",
+  "design — _bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/slime-shapes-2.html",
+]
+notes = ["OQ-E05-4 (prompt text) and OQ-E05-5 (wake via sessions.continue, never a PhpStorm session; a prompt only from shake and slam) answered by the user 2026-12-07 (docs/decisions.md \"E05 answers\").", "Its parts of R7/R8: the gesture and prompt models with tests; S5 holds the user's feel check, a real idle agent answering and the round-2 lift-and-carry variants.", "Plan checkpoint 2026-12-09: five decisions for the user at the end of the plan (keyboard nudge, lift art, slam rule, carry, one build)."]
+refine = true
+plan_checkpoint = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Meadow settings and project shapes"
+description = "A Meadow tab in Settings tunes the meadow's numbers live and keeps them across reloads, and each project gets one of the four slime shapes, dome by default, chosen beside its colour."
+verify = "Render tests show one numeric field per MeadowSettings key; values outside bounds are clamped; a changed value reaches the scene without a reload and survives one; an unreadable store falls back to defaults; projects.update with shape changes the stored column and emits project.updated, an unknown shape is a 400, the migration defaults existing projects to dome, contract:check stays additive; goldens cover all four shapes."
+covers = ["R9", "R10"]
+after = [2]
+hitl = false
+risk = "low"
+references = [
+  "architecture — _bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/arch-epic-meadow-view/arch-epic-meadow-view.md (AD-85, AD-93, AD-94)",
+  "architecture — _bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/arch-epic-meadow-view/contract.yaml",
+  "design — _bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/slime-shapes-2.html",
+  "design — _bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/slime-animations-1.html",
+]
+notes = ["After story 2, not beside it: both would touch the scene model and the art baking. Its parts: R9 the other three shapes and the per-project choice; R10 the settings tab (S5: the user's live check).", "Refined and planned 2026-12-09 on epic-session-roster f1dc34f: settings per device in IndexedDB as AD-94 fixes; a \"Галявина\" section on the Settings page; the cell grows to 54x62 for the drop. No plan checkpoint: four decisions for the user at the end of the plan, taken as recommended unless the user answers before pickup."]
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "Chosen animations and the E05 gate"
+description = "The animations the user picks from the art rounds replace the stand-ins and the user accepts the meadow on the Mac; a person picks one variant per state (plus the round-2 art for a main slime appearing) and runs the manual acceptance."
+verify = "The art page records the user's picks; the goldens are regenerated from it and match; meadow:bench passes at 500 agents plus 500 subagents with no CSP violation; the user's manual acceptance passes: selection from both sides with glow, conversation in the sidebar, pick up, shake, slam an idle sandbox agent that answers, cancel, waking an asleep agent, an inactive project leaving and returning, live settings, shapes per project."
+covers = ["R2", "R3", "R6", "R7", "R8", "R9", "R10", "R11"]
+after = [3, 4]
+hitl = true
+risk = "medium"
+references = [
+  "architecture — _bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/arch-epic-meadow-view/arch-epic-meadow-view.md (AD-85, AD-98)",
+  "design — _bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/slime-animations-1.html",
+  "design — _bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/slime-animations-2.html",
+  "design — _bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/slime-animations-3.html",
+  "design — _bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/slime-animations-4.html",
+  "design — _bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/slime-shapes-2.html",
+]
+notes = ["Refined and planned 2026-12-09 on epic-session-roster 6072c56: the picks are answered (FB-14 rounds 1 and 2, decisions 2026-12-07 and 2026-12-09 rounds 3 and 4); builds after story 4 and FB-30 part 2 (walk) are merged. Adds the additive memory-only Session.toolErrorAt for the tool-error flinch. Plan checkpoint: decision 1 (round-5 tool-error art, drawn by the orchestrator and picked by the user) must be answered before pickup; decisions 2-5 take the recommendations unless the user answers. The manual acceptance checklist is in the plan; the user's pass closes the story and the epic (done checkpoint)."]
+refine = true
+plan_checkpoint = true
+done_checkpoint = true

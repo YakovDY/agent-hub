@@ -1,0 +1,145 @@
+import {
+  CommandNames,
+  type PermissionMode,
+  type SendResult,
+  type Session,
+  SessionsContinueAccepted,
+  SessionsInterruptAccepted,
+  SessionsLaunchAccepted,
+  SessionsMarkSeenAccepted,
+  SessionsRemoveAccepted,
+  SessionsRemoveAsleepAccepted,
+  SessionsSendMessageAccepted,
+  SessionsStopAccepted,
+} from "@agent-hub/contract";
+import { sendCommand } from "./client.ts";
+
+/**
+ * `sessions.remove`: the hub hides the session until it is resumed; the agent, its process
+ * and its files are not touched. The row leaves the sidebar when `session.removed` arrives.
+ */
+export async function removeSession(token: string, sessionId: string): Promise<void> {
+  await sendCommand(
+    CommandNames.sessionsRemove,
+    { sessionId },
+    { token, schema: SessionsRemoveAccepted },
+  );
+}
+
+/**
+ * `sessions.removeAsleep` (FB-13): the hub hides every not-live asleep or ended session of the
+ * project; live sessions are untouched. Resolves with the number newly hidden.
+ */
+export async function removeAsleepSessions(token: string, projectId: string): Promise<number> {
+  const { result } = await sendCommand(
+    CommandNames.sessionsRemoveAsleep,
+    { projectId },
+    { token, schema: SessionsRemoveAsleepAccepted },
+  );
+  return result.removed;
+}
+
+/**
+ * `sessions.markSeen` (FB-26): this client shows the session's conversation, so the update
+ * that ended at `turnEndAt` has been seen; the core tells every client with `session.updated`.
+ */
+export async function markSeen(token: string, sessionId: string, turnEndAt: string): Promise<void> {
+  await sendCommand(
+    CommandNames.sessionsMarkSeen,
+    { sessionId, turnEndAt },
+    { token, schema: SessionsMarkSeenAccepted },
+  );
+}
+
+/** A launch waits for the host and the first turn (up to 20 s at the core); allow more. */
+export const LAUNCH_TIMEOUT_MS = 30_000;
+
+export interface LaunchRequest {
+  projectId: string;
+  prompt: string;
+  title?: string;
+  permissionMode?: PermissionMode;
+  model?: string;
+}
+
+/** `sessions.launch`: an agent at the project's root with `prompt` as its first message. */
+export async function launchSession(
+  token: string,
+  request: LaunchRequest,
+): Promise<{ sessionId: string; session: Session }> {
+  const { result } = await sendCommand(
+    CommandNames.sessionsLaunch,
+    { ...request },
+    {
+      token,
+      schema: SessionsLaunchAccepted,
+      timeoutMs: LAUNCH_TIMEOUT_MS,
+    },
+  );
+  return result;
+}
+
+export interface ContinueRequest {
+  sessionId: string;
+  /** The continued session's first message: exactly what the user typed. */
+  text: string;
+  permissionMode?: PermissionMode;
+  /** FB-7 part 2: release an idle PhpStorm-held session first ("Continue in hub"). */
+  takeOver?: boolean;
+}
+
+/** A take-over waits for the plugin's release (30 s), its exit (15 s) and the launch (30 s). */
+export const TAKE_OVER_TIMEOUT_MS = 90_000;
+
+/**
+ * `sessions.continue`: an asleep or ended session continues in a new hub host with `text` as
+ * its first message (only when the user pressed Continue; never automatic). Waits like a launch.
+ */
+export async function continueSession(
+  token: string,
+  request: ContinueRequest,
+): Promise<{ sessionId: string; session: Session }> {
+  const { result } = await sendCommand(
+    CommandNames.sessionsContinue,
+    { ...request },
+    {
+      token,
+      schema: SessionsContinueAccepted,
+      timeoutMs: request.takeOver === true ? TAKE_OVER_TIMEOUT_MS : LAUNCH_TIMEOUT_MS,
+    },
+  );
+  return result;
+}
+
+/** `sessions.sendMessage`: exactly the text the user typed. */
+export async function sendMessage(
+  token: string,
+  sessionId: string,
+  text: string,
+): Promise<SendResult> {
+  const { result } = await sendCommand(
+    CommandNames.sessionsSendMessage,
+    { sessionId, text },
+    { token, schema: SessionsSendMessageAccepted },
+  );
+  return result;
+}
+
+/** `sessions.interrupt`: stops the running turn. */
+export async function interruptSession(token: string, sessionId: string): Promise<SendResult> {
+  const { result } = await sendCommand(
+    CommandNames.sessionsInterrupt,
+    { sessionId },
+    { token, schema: SessionsInterruptAccepted },
+  );
+  return result;
+}
+
+/** `sessions.stop`: ends the hub-held session's host; the session becomes asleep. */
+export async function stopSession(token: string, sessionId: string): Promise<void> {
+  await sendCommand(
+    CommandNames.sessionsStop,
+    { sessionId },
+    { token, schema: SessionsStopAccepted },
+  );
+}

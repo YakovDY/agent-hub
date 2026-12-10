@@ -1,0 +1,438 @@
+# Backlog: user feedback to schedule
+
+Feedback the user gave on the running hub. Each item is planned, not built: it is taken up only when the user says to continue and the trigger below is reached. When an item is built, move it to the story that delivered it and delete it here.
+
+| # | Item | Where it belongs | Take up when |
+|---|---|---|---|
+| FB-1 | Ukrainian interface | All web client strings | Accepted by the user 2026-12-07 |
+| FB-2 | Attention list stays empty for PhpStorm prompts | E03 stories 3.2 and 3.3 (already planned) | E03 story 3.2 is approved and built |
+| FB-3 | Group tool calls and results in the conversation ("Actions"); hide injected messages | E02 conversation view (web) | Accepted by the user 2026-12-06 |
+| FB-4 | Full Markdown in the conversation (tables and the rest) | E02 renderer (AD-48) | Accepted by the user 2026-12-07 |
+| FB-5 | Readable session titles | E01 roster titles (AD-25 title precedence), E02 history | Built 2026-12-07; accepted by the user 2026-12-07 |
+| FB-6 | Hide HTML comments in rendered Markdown | E02 renderer (AD-48), artifact Markdown view | Accepted by the user 2026-12-07 |
+| FB-7 | A session answered in two places forks and PhpStorm stops showing it | E02 session host / plugin route (AD-37…AD-40); researched in `spikes/fb7-probe` | Both stories built and accepted by the user 2026-12-07 (holder; "Continue in hub" through Swttch `release`); Swttch 0.39.4 added to `supported-versions.json` |
+| FB-8 | Missed state update: PhpStorm reply leaves the session `idle` in the hub | E01 roster (hooks H1–H17, poll) — a bug | Fixed 2026-12-03 (`docs/decisions.md`, "HL6 amended", FB-8) |
+| FB-9 | Subagent status shown only for the selected session | E04 sidebar (story 4.1 web) | Accepted by the user 2026-12-06 (E04 story 4.3) |
+| FB-10 | Menu-bar status icon (idea from pixel-office) | New desktop surface outside the PWA | After the MVP |
+| FB-11 | Author → reviewer pairing between sessions, diff only (idea from pixel-office) | New capability; never passes transcripts between sessions (AGENTS.md) | After the MVP |
+| FB-12 | Tool → character-state mapping for the meadow (idea from pixel-office) | E05 Meadow view | Done in E05 (status → animation map, AD-86); epic accepted 2026-12-10 |
+| FB-14 | Meadow requirements from the user | E05 Meadow view | Done in E05 (all picks wired, story 5); epic accepted 2026-12-10 |
+| FB-15 | Plugin interface for other kinds of agents, Claude moved behind it | Core: adapters and roster; brief in `_bmad-output/initiative-agent-hub-mvp/brief-agent-providers.md` | Accepted by the user 2026-12-07 |
+| FB-16 | Removing a session from the hub closes its open conversation | E01/E02 web client (sidebar remove, conversation panel), small fix | Accepted by the user 2026-12-05 |
+| FB-17 | Conversation: own scrolling, opens at the latest message, anchors, search | E02 conversation view (web), search also in the core | Accepted by the user 2026-12-05 |
+| FB-18 | Inactive projects: a switch that moves a project out of the active list | E01 sidebar and project settings; also the meadow (E05) | Accepted by the user 2026-12-07 |
+| FB-19 | One "Pair another device" button instead of the Phone/Computer choice | E06 pairing (Settings, `/pair` page) | Accepted by the user 2026-12-06 |
+| FB-20 | Project actions in one dropbutton (Drupal-style split button) | E01 sidebar project header | Built 2026-12-09; accepted by the user 2026-12-09 |
+| FB-21 | Single line breaks in messages are lost | E02 conversation renderer (AD-48) | Built; accepted by the user 2026-12-10 |
+| FB-22 | Compact conversation header; tools in a collapsible panel | E02 conversation view (FB-17 search and anchors, E04 watchdog tab, artifacts) | Built 2026-12-09; accepted by the user 2026-12-09 |
+| FB-23 | Compact permission card that fits the visible area; shorter button labels | E03 approval card in the conversation | Built 2026-12-09; accepted by the user 2026-12-09 |
+| FB-24 | Skill and command autocomplete with short descriptions in the composer | E02 composer (web, desktop and `/m/`), core: the session's command list | Built 2026-12-09; fix built and accepted by the user 2026-12-09 |
+| FB-25 | Hub notices as dismissible toasts over the layout, not banners that push it | Web client shell (desktop and `/m/`): hook silence, reconnecting and other status notices | Built 2026-12-09; accepted by the user 2026-12-09 |
+| FB-26 | Unseen-update marker: a project-colour dot when an agent finishes and goes idle, cleared when viewed in the hub | Core (seen state per session, synced across devices) and web sidebar, `/m/` lists; meadow dot in E05 story 2 | Built 2026-12-09; accepted by the user 2026-12-09 (meadow dot in E05 story 2) |
+| FB-27 | False empty question for an idle PhpStorm session (BMI) | E03 poll-only requests (decisions 2026-12-01/03), roster P6/P7 — a bug | Built; accepted by the user 2026-12-10 |
+| FB-28 | Phone: a persistent quick switch between the phone layout and the desktop layout | Web client shell (`/m/` header and the desktop layout on a phone), no core change | Built 2026-12-09; rework built and accepted by the user 2026-12-09 |
+| FB-29 | One on/off toggle switch for every boolean control (settings checkboxes, project active/inactive, the phone layout switch) | Web client: shared `Toggle` component, settings page, sidebar project header (FB-20 dropbutton), FB-28 switch | Built 2026-12-09; accepted by the user 2026-12-09 |
+| FB-30 | Meadow polish: sleep "Z" half size, smooth movement, a walk animation and which states may move, the end animation when the hub removes a session | E05 meadow (S1 engine and art); art round 4 for the walk | Built; accepted by the user 2026-12-10 |
+| FB-31 | Meadow without project zoning: all projects share the whole field | E05 meadow layout (AD-88) | Built; accepted by the user 2026-12-10 |
+| FB-32 | Meadow atlas memory: ~34 MB page + ~34 MB GPU on a typical hub after the story 5 fix | E05 meadow renderer (AD-85, AD-95) | Superseded by FB-46 (2026-12-10) |
+| FB-33 | Hovering a slime highlights its session row in the sidebar and scrolls it into view (one direction only) | E05 meadow + web sidebar | Built; accepted by the user 2026-12-10 |
+| FB-34 | Sessions that ended without ever getting a prompt (IDE plugin ghosts) are hidden | core roster | Built 2026-12-10; awaiting the user's look |
+| FB-35 | Faster, cheaper test runs (haiku everywhere in e2e, suites mapped to changes, batched merges, parallel suites, narrow tests in builds) | Test infra: `e2e/`, harness, merge routine | Built 2026-12-10 (items 1, 2, 4, 7, 8 as code, see `docs/decisions.md`; 3, 5, 6 are routine in `AGENTS.md`) |
+| FB-36 | Tool-error flinch for failed shell commands | Core hook ingress (`toolErrorAt`), E05 | Probed 2026-12-10 (`spikes/fb36-probe`): a failing Bash already arrives as `PostToolUseFailure` and sets `toolErrorAt`; no new mapping built; cause of the missed flinch still open; awaiting the user's look |
+| FB-37 | Shake: the dizzy stars and wobble linger 2–5 s after the shake (the slime comes to its senses) | E05 meadow art + gesture overlay | Built 2026-12-10 (with the in-air refinement); accepted by the user 2026-12-10 |
+| FB-38 | Think: dots in the cloud cycle 0,1,2,3,2,1 (today 1,2,3,2 and restarts) | E05 meadow art (think v1) | Built; accepted by the user 2026-12-10 |
+| FB-39 | Sidebar width by dragging its edge; sidebar side left or right in Settings | Web shell (`HubLayout`), meadow settings store | Built 2026-12-10; width accepted; fix built, awaiting the user's look (side choice now in Вигляд) |
+| FB-40 | Agent questions in a pop-up window over the session view (a long question no longer overflows the card) | Web attention card / conversation (E03) | Built 2026-12-10; awaiting the user's look |
+| FB-41 | Project settings rows are cramped (path wraps per letter); give the row a readable layout | Web Settings → Projects | Built; accepted by the user 2026-12-10 |
+| FB-42 | Conversation search stays fixed while the results scroll; highlight the matches in the messages | Web conversation tools (FB-17/FB-22) | Built 2026-12-10; fix built, awaiting the user's look (marks in the results list) |
+| FB-43 | Interface themes for the sidebar (today it looks like an old console; elements merge, e.g. the conversation header's five controls read as one block) | Web client styles, UX design first | Built; accepted by the user 2026-12-10 |
+| FB-44 | Research a lighter client than Chrome for the hub UI (one Chrome window takes 400 MB–1 GB) on Android, Mac and Windows; estimate and demo for approval | Research (`bmad-deep-recon`), then a decision | Closed 2026-12-10: the user stays on Chrome; no own shells; app optimisation is FB-46 |
+| FB-45 | Skill autocomplete also in the first message of a new chat (launch form) | Web launch form + FB-24 command list per project folder | Built; accepted by the user 2026-12-10 |
+| FB-46 | Optimise the hub app's own resource use (meadow on/off per device, free the meadow while hidden, meadow memory diet, `npm run memory` check) | Web client, meadow (FB-32 superseded) | Future plan (user, 2026-12-10) |
+| FB-47 | Freeze the meadow while the sidebar is resized (and debounce window resizes): no relayout or redraw per pointer move | E05 meadow engine + `HubLayout` drag handle | Built; accepted by the user 2026-12-10 |
+| FB-48 | Phone conversation after the themes: horizontal scroll, the tools panel sits below the my-messages arrows; drop the card borders in the phone chat | Web `/m/` conversation (FB-43 styles) | Built; accepted by the user 2026-12-10 |
+| FB-49 | Full provider plugins: any agent (another LLM's CLI) plugs into the core and works like Claude does today; Claude itself moves out of the core into such a plugin | New epic: provider API v2, Claude as a plugin, reference plugin, docs, e2e | 2026-12-10: technical design first, on the user's go |
+| FB-50 | Per-project idle and noise settings: ignored subfolders, auto-sweep of asleep sessions after N, a collapsed "Сплячі (N)" group | Core roster/sweep + store + web Settings → Проєкти | 2026-12-10: next build |
+
+## FB-1 — Ukrainian interface (2026-12-02)
+
+The hub has one user, so its interface is in Ukrainian: every visible string in the web client (sidebar, conversation, attention, metrics, settings, launch, pairing pages, errors shown to the user, notification titles). Code, identifiers, logs, API error `code`s, docs and commits stay in English (AGENTS.md). Plan: move the strings into one Ukrainian message file in `packages/web` with a single lookup function, so no component holds literal UI text; date, time and number formatting use `uk-UA`. Agent content (conversation text, tool names, file paths) is shown as the agent wrote it, never translated.
+
+**Status: Built 2026-12-07; awaiting the user's acceptance.** `packages/web/src/i18n/` (`uk.ts`, `format.ts`, tests); see `docs/decisions.md` (2026-12-07 Ukrainian interface) and `_bmad-output/initiative-agent-hub-mvp/plan-fb-1-ukrainian-interface.md`.
+
+## FB-2 — Attention list empty while an agent waits (2026-12-02)
+
+Observed in E01 manual acceptance: a PhpStorm session waited for a permission, the sidebar showed it as waiting, and the Attention list stayed empty. This is expected at this stage. The Attention list built so far (E03 story 3.1) holds only prompts of agents the hub launched. PhpStorm and terminal prompts enter it through the held `PermissionRequest` hook and the poll-only waits of E03 story 3.2, which waits for the user's plan approval. Their questions come with story 3.3. No new work: check it again in E03's manual acceptance.
+
+## FB-3 — Tool calls and results grouped as "Actions" (2026-12-02, built 2026-12-05)
+
+The conversation shows every `Tool · Bash`, `Tool · Read` and `Result` item on its own line, which buries the agent's text. Wanted: consecutive tool calls and their results between two text messages fold into one collapsed group, "Actions (N)", that opens to the full list; user and assistant text stays in the main flow. A tool call that waits for the user (permission or question) stays visible outside the group. Plan: a pure grouping step over `ConversationItem`s in the web client (no core or contract change), with render tests.
+
+2026-12-05: the user named the group "Actions" and asked to hide `<agent-message from="…">` texts, which other agents send into a session and the user never typed. Built: see `docs/decisions.md` (2026-12-05, FB-3) and `_bmad-output/initiative-agent-hub-mvp/plan-fb-3-actions-group.md`.
+
+## FB-4 — Markdown like Claude's default (2026-12-02)
+
+An agent's table came out as raw text. The E02 renderer (AD-48, `react-markdown` 10.1.0) has no GitHub-flavoured Markdown. Wanted: the formatting Claude shows by default — tables, strikethrough, task lists, autolinks, fenced code with syntax highlighting, headings and lists — while keeping AD-48's rules (raw HTML off, links not auto-followed, file paths only through `/file`). Plan: add `remark-gfm` and a code-highlighting plugin that needs no raw HTML, pinned in the lockfile, with render tests for a table and a code block.
+
+## FB-5 — Readable session titles (2026-12-02)
+
+Sessions in the hub should carry readable names wherever possible, not ids or the random names `claude agents --json` gives. Pull the best title Claude Code already has, in this order: a title the user set (plugin rename, `customTitle`), the `session_title` Claude Code generates (hooks, SDK), the SDK `summary`; only then fall back to "project · short id". Constraints: the hub runs no model of its own (spine, AI boundaries), so it never generates titles itself; a title that may echo prompt text stays out of the store and logs, as decided for history titles (AD-18). Check which of these sources fill for plugin, terminal and hub-launched sessions before building.
+
+**Status: Built 2026-12-06; awaiting the user's acceptance.** See `docs/decisions.md` (2026-12-06 FB-5).
+
+## FB-6 — HTML comments shown in rendered Markdown (2026-12-03)
+
+E02 manual acceptance: sharing `AGENTS.md` rendered it well, but `<!-- bmad:context -->`-style comments appeared as text. The renderer keeps raw HTML off (AD-48), so comments must be dropped from the Markdown tree, not rendered. Same for the conversation renderer.
+
+## FB-7 — Second writer: hub-launched session answered in PhpStorm (2026-12-03)
+
+E02 manual acceptance: a session the hub launched (the hub's session host holds it) was answered from PhpStorm. The hub then showed "Another process is also writing to this session. Its conversation may fork; the hub stops neither process.", and PhpStorm stopped showing new messages. The user wants one session viewable and answerable everywhere. Known from `spikes/e02-probe` (second writer): two `claude` processes on one session id fork its transcript. Research first: is the stop in PhpStorm the plugin's own behaviour, can the plugin attach to a hub-hosted session (or the hub hand the session over to the plugin, or route PhpStorm input through the host), and what Claude Code allows. Then a design decision.
+
+**Finding (2026-12-03, `spikes/fb7-probe/README.md`).** PhpStorm resumed the session in a second `claude -p --resume <id>` (Swttch forwards to another holder only when that holder is in its CLI registry; the hub's host is not, and the CLI 2.1.335 still accepts a second writer). The transcript forked. PhpStorm then stopped showing new messages because Swttch ignores transcript growth for a session whose CLI it holds, and the hub's turns went on the host's branch. Claude Code has no multi-client attach for a stream-json/SDK session; sharing works only through one holder plus routing, or a handoff at a turn boundary (verified: linear chain, no fork). Swttch already has that holder protocol between its own backends (registry entry + `/internal/session-control`: forwards messages and stops, refuses a second writer, offers "Take over" via `release`). Recommendation: the hub's session host registers as a Swttch holder and serves `capabilities`, `activity`, `send_message`, `interrupt`, `await_turn_end`, `release` on 127.0.0.1 (prototype `holder-shim.mjs` passed its hub-side selftest). User decisions: run the manual PhpStorm check in the README; approve writing into `~/.claude-code-gui/cli-registry` and using the plugin route's `release` for "Continue in hub" (reverses AD-42's MVP exclusion).
+
+## FB-9 — Subagent status only for the selected session (2026-12-03)
+
+E04 check: subagents appear under a session row, but their status shows only while that session is selected. Show the counts/flag glyph on every session row and the status in the tree whether or not the session is selected.
+
+## FB-10…FB-12 — Ideas from pixel-office (2026-12-03)
+
+Reviewed `_bmad-output/pixel-office.zip` (Go TUI/menu-bar launcher; no licence, so ideas only, no code): a menu-bar icon with one tiny desk per agent showing its state (FB-10); an author → reviewer loop where a second session reads only the diff and answers `VERDICT: APPROVED|CHANGES_REQUESTED`, three rounds then the user decides (FB-11); a tool → activity mapping (Read/Grep → reading, Edit/Write → typing, Bash → running, else thinking; done/error) with a one-line bubble, for the meadow (FB-12).
+
+## FB-14 — Meadow requirements (2026-12-04)
+
+From the user, for E05 planning:
+
+- The meadow is the hub's main screen, inside the hub's own window (corrected by the user on 2026-12-06; not a separate window). The sidebar stays on its left with the projects and their working agents.
+- Selecting a slime, on the meadow or in the sidebar, gives it a golden glow and opens that agent's or subagent's session in the sidebar: the conversation covers the projects-and-agents list. Closing the conversation brings the list back, and the glow goes.
+- Settings and metrics also open in the sidebar, over the list, and the meadow stays in view.
+- It must cope with hundreds of agents (the hub once showed 500), not about 20.
+- Pixel style for the slimes and the field. Every status has an animation of at least 5 frames; perfect smoothness is not needed. Random extra animations per status may come later.
+- Statuses change several times a second while an agent works, so the meadow smooths them over time and animations do not flicker.
+- Slimes are interactive. Clicking one selects it (golden glow, above) and draws it above the slimes covering it.
+- A slime can be picked up (left button held) and slammed on the ground, where it bounces, or shaken in the air. Either sends its session a prompt asking for its status, to wake a sleeping agent or restart a stuck one.
+- A light shadow shows height: it always follows the mouse on X; on Y it stays put until the slime is lifted past a set height, then follows it up, and it follows the slime down when the mouse goes below it.
+- Subagents are small slimes that come out of their agent's slime. They move 1.5 times faster than it and stay within a set radius of it, so it is clear whose they are.
+- Finished subagents disappear from the meadow. The sidebar may keep listing them.
+- A settings tab for the visible numbers of the interface, so the field can be tuned without code changes: slime sizes, movement speed, the subagents' radius, animation speed and the like. Only plain numeric values.
+
+  Built in E05 story 4 (2026-12-09, awaiting the user's check): a "Галявина" section on the Settings page (not a tab) with one number field per setting, applied live and kept per device; the four shapes are chosen per project in Settings → Projects. See decisions "E05 story 4".
+
+How the art is made (the user, 2026-12-04): several variants of each element (slimes, subagent slimes, status effects) are shown side by side; the user picks one or sends screenshots with changes drawn on them; the corrected assets are shown again until accepted. The slime's shape is settled first, then all its animations.
+
+Shapes chosen by the user on 2026-12-05 (`_bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/slime-shapes-2.html`): all four shapes (dome, drop, jelly cube, eared) stay selectable, like the project colour; the dome (1) is the default. Slimes are slightly translucent, 10% by default, as one of the meadow's numeric settings; outline and face stay opaque. The subagent slimes stay as drawn. Next: the animations of every status for the chosen shapes.
+
+Animation round 1 (2026-12-06): `_bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/slime-animations-1.html` — three variants per state (thinking, writing, searching, running, calling the user, idle, asleep, stuck, ending, selected, lifted/shaken/slammed, subagent appear/work/done/failed), 5–8 frames each, waiting for the user's picks. Picks, 2026-12-07 (variant numbers of `slime-animations-1.html`). Where the user picked several, the meadow plays one of them at random each time the state is entered, so the field looks alive:
+
+| State | Variants |
+|---|---|
+| Thinking | 1, 2 |
+| Writing | 1, 2 |
+| Searching | 1, 2 |
+| Running a command | 3 |
+| Calling the user | 1 |
+| Idle | 3, 1 |
+| Asleep | 1, 2 |
+| Stuck | 1, 2, 3 |
+| Ending | 1, 2, 3 |
+| Selected | 2 |
+| Lifted | 1 + 2 combined: lifting (1) and moving while held (2) are one continuous motion; the slime follows the pointer smoothly and never jumps up at once |
+| Shaken | 1 |
+| Slammed | 1 |
+| Subagent appears | 1, 2 |
+| Subagent works | 1, 3 |
+| Subagent done | 1, 2, 3 |
+| Subagent failed | 2, 3 |
+
+Animation round 2 picks (2026-12-07, `slime-animations-2.html`):
+
+- **Appear:** variants 2 and 3. Variant 1 is liked too if the slime gathers itself from a puddle of liquid at ground level; a reworked sample is to be drawn (round 3), and the meadow uses 2 and 3 if it does not work out. Variant 2 (dropping from the air) needs a source: a small cloud fades in and the slime falls out of it.
+- **Lift and carry:** all three variants, picked at random.
+- **Silent subagent:** variant 3.
+
+E05 answers (2026-12-07, `docs/decisions.md`):
+
+- The meadow is desktop only for now; a phone design comes later.
+- No `stuck` for a main agent after a turn error: agents hit errors often (Bash especially). A tool error plays a short, unemphasised error animation, then the slime goes on to its next action's animation (idle if it stays idle).
+- Idle variants alternate every 2–4 minutes (random) while the agent stays idle.
+- Selecting a slime, or opening its conversation in the sidebar, shows it awake (idle, waiting for the user); 10–30 s after the conversation closes it falls asleep again (presentation only).
+- Status prompt text: see `docs/decisions.md` 2026-12-07 "E05 answers".
+
+Animation rounds 3 to 5 (2026-12-09): appear = round 3 puddle take 1 and cloud take 3 (replacing the round-2 appear variants 2 and 3); walk = round 4 hop and creep (built in FB-30 part 2); tool error = round 5 take 3 "Осідає". **Built in E05 story 5 (2026-12-09, awaiting the user's manual acceptance):** every state plays the variants picked above, drawn at random on each entry from the slime's seeded generator; idle turns every 2 to 4 minutes; the arrival and the flinch; the three lift variants. See `docs/decisions.md` "E05 story 5: chosen animations".
+
+
+Status prompt rules, approved by the user on 2026-12-04: send it only to idle, sleeping and stuck agents (a working one just bounces; one waiting on the user opens its request); a 3 s "Cancel" bubble before sending; one prompt per agent per minute; a subagent's slime asks through its main session, as E04 story 4.3 does. It uses the existing send, continue and ask commands, so nothing meadow-only is added to the core.
+
+Proposed, not decided (the E05 architecture decides): the hub's installed PWA window (Tauri shell only if a menu-bar icon (FB-10) or always-on-top is wanted); PixiJS 8 (MIT; its `pixi.js/unsafe-eval` entry works without `unsafe-eval` in the page policy) with one grey sprite sheet tinted per project; each animation holds for about 2 s, except calling the user and ending, which show at once. Smoothing is presentation only: the sidebar keeps the exact status.
+
+## FB-16 — Removing a session leaves its conversation open (2026-12-04)
+
+With a session open, removing it from the hub keeps its conversation on screen until "Close" is pressed. Expected: the conversation closes by itself when its session is removed. Cover both ways of removing (one session, "Remove all asleep") and check the phone view.
+
+**Built (2026-12-04):** `useCloseOnRemoval` on the desktop panel and the phone page; see `docs/decisions.md`.
+
+## FB-17 — Conversation view (2026-12-04)
+
+- The conversation scrolls on its own. Today a long one scrolls the whole page, and the projects' sessions in the sidebar go out of sight.
+- Opening a conversation shows the latest messages. Today it opens at the first one, and a long session takes long scrolling to reach the end.
+- Anchors tied to the user's messages, to jump quickly between the points where answers begin.
+- A simple text search in the conversation. It covers only what the user typed and what the agent said to the user, not tool calls or their results.
+
+For the builder: older messages load in pages, so the anchors and the search must also cover pages not loaded yet. Check the phone view too.
+
+**Built (2026-12-04):** own scroll area, previous/next message, "My messages" and search over the whole transcript through `GET …/conversation/outline`; see `docs/decisions.md`.
+
+## FB-18 — Inactive projects (2026-12-04)
+
+Many projects can be registered while only some have active agents. The user can switch a project to "not active":
+
+- It leaves the active list and moves to a tab of inactive projects at the bottom of the sidebar. Its agents also disappear from the meadow.
+- Nothing happens to its sessions: a working agent keeps working and does not notice the switch. Switching back returns everything.
+
+Approved by the user on 2026-12-04: the core keeps recording the project in the background, so switching back shows the right state at once. Its requests send no notifications, but the inactive tab shows how many are waiting; they can still be answered in PhpStorm or the terminal.
+
+Built 2026-12-06, awaiting acceptance: `Project.active`, `projects.setActive`, an "Inactive projects" section in the sidebar, Attention page and phone lists, an "Active" checkbox in Settings, no push or desktop notification for inactive projects. The meadow (E05) will read `Project.active` from the snapshot.
+
+## FB-19 — One "Pair another device" button (2026-12-06, built 2026-12-06)
+
+From the E06 manual acceptance: Settings offers "Phone" and "Computer" when pairing a remote device, but to the user both give the same result. Proposal: drop the choice and name the button "Pair another device".
+
+What the choice does today: it only picks the link in the QR, `/m/pair` (the phone app, device kind `phone`) or `/pair` (the desktop layout, kind `remote`). The kind feeds the desk/away split of OKR-1 and OKR-2 (AD-79), so it must still be right.
+
+Proposed build: one button creates a `remote` code whose link is `/pair#code=…`; the `/pair` page, opened on a phone (`navigator.userAgentData.mobile`, else a coarse pointer on a narrow screen), moves to `/m/pair` with the same code, so the phone pairs as `phone` and lands in the phone app. The local "Pair this browser" button and `agent-hub pair --remote [--phone]` stay as they are.
+
+Built and accepted by the user 2026-12-06: see `docs/decisions.md` (2026-12-06, FB-19) and `_bmad-output/initiative-agent-hub-mvp/plan-fb-19-pair-another-device.md`.
+
+## FB-20 — Project actions in one dropbutton (2026-12-07)
+
+From the user: the project header in the sidebar shows "Історія", "Запустити", "Прибрати всі сплячі" and "Зробити неактивним" as separate links and buttons, which is visually heavy. Group them into one split button like Drupal's content operations (a primary action with a caret that opens the rest). Design by the UX designer (BMad `bmad-agent-ux-designer`), built with FB-22 and FB-23 as one UI compaction story.
+
+**UX design (2026-12-07):** `_bmad-output/initiative-agent-hub-mvp/ux-fb-20-22-23.md` covers FB-20, FB-22 and FB-23 (layouts, labels, ARIA, files, acceptance criteria).
+
+**Status: Built 2026-12-09; accepted by the user 2026-12-09 ("виглядає значно краще").** See `docs/decisions.md` (2026-12-09, UI compaction: FB-20, FB-22, FB-23, FB-25).
+
+## FB-21 — Single line breaks are lost (2026-12-07)
+
+From the user: in PhpStorm's Claude plugin they separate parts of a message with single newlines; the hub glues those lines into one paragraph. Cause: the conversation renders CommonMark, where a single newline is a soft break (a space). Fix: in the conversation (user and assistant messages) every newline is a line break, as in GitHub comments; artifact Markdown keeps CommonMark soft breaks because files are often hard-wrapped.
+
+## FB-22 — Compact conversation header (2026-12-07)
+
+From the user: above the conversation the title, the "Розмова/Сторож" tabs, "Надані файли", the status line and the navigation row ("Раніше", "Далі", "Мої повідомлення", search) take so much height that little is left for the messages and even less for an agent's request. Make them compact and put the tools in a collapsible area, like the "Filters" panel of mobile shop pages.
+
+**Status: Built 2026-12-09; accepted by the user 2026-12-09 ("виглядає значно краще").** See `docs/decisions.md` (2026-12-09, UI compaction: FB-20, FB-22, FB-23, FB-25).
+
+## FB-23 — Compact permission card (2026-12-07)
+
+From the user: the permission card in the conversation often has its own scrollbar and does not fit the visible area. Make it compact so the request and its buttons are visible at once, and shorten the button labels.
+
+**Status: Built 2026-12-09; accepted by the user 2026-12-09 ("виглядає значно краще").** See `docs/decisions.md` (2026-12-09, UI compaction: FB-20, FB-22, FB-23, FB-25).
+
+## FB-24 — Skill autocomplete in the composer (2026-12-07)
+
+From the user: when typing a skill or command for a project (a message starting with `/`), show an autocomplete list of the matching skills with their short descriptions, as the PhpStorm Claude plugin (Swttch) does; it makes the needed skill easy to find.
+
+Constraints for the design:
+
+- The list must come from the session's own `claude` process, never from the hub reading the project's files (AGENTS.md: the hub does not read tracked files in other projects). For hub-hosted sessions the Agent SDK reports the session's commands with descriptions (`supportedCommands()` / the init message's slash commands and skills); to verify in a short spike before planning. PhpStorm-held sessions: check whether Swttch's control route exposes the list; otherwise use the last list the hub saw for that project's hosted sessions, or none.
+- Filter by prefix and substring, keyboard navigation (↑/↓, Enter/Tab to insert, Esc to close), the description on one line with an ellipsis; works in the desktop composer and `/m/`.
+
+**Status: Built 2026-12-09.** See `docs/decisions.md` (2026-12-09, FB-24: skill autocomplete). Spike: `spikes/fb24-probe/README.md`.
+
+**Fix asked by the user (2026-12-09):** the autocomplete list is there, but its box is so small that not even the first skill fits visibly. Make the list readable: anchored to the composer, opening upward when there is no room below, wide enough for the name and a one-line description (full composer width), several rows visible (about 6–8, its own scroll beyond that), on desktop and `/m/`.
+
+**Fix built 2026-12-09; awaiting the user's look.** Root cause and change in `docs/decisions.md` (2026-12-09, FB-29 toggle switch; FB-28 and FB-24 fixes).
+
+## FB-25 — Hub notices as dismissible toasts (2026-12-07)
+
+From the user: the notices that appear at the top of the hub (no hook events, reconnect attempts and the rest) push the whole layout down. Turn them into the hub's own pop-up notifications that float over the page, each with a close button (×).
+
+Design notes (decided by the orchestrator; built from the FB-25 section of the UX spec `_bmad-output/initiative-agent-hub-mvp/ux-fb-20-22-23.md`, added 2026-12-09):
+
+- In-page toasts in a fixed stack (top right on the desktop, top on `/m/`), above the content, never changing the layout; `role="status"` (`role="alert"` for errors), the × has an `aria-label` ("Закрити") and Esc closes the focused toast.
+- A notice tied to an ongoing condition (hooks silent, reconnecting, core unreachable) stays until it is closed or the condition ends; once closed it stays hidden while that condition lasts and shows again only when the condition comes back or gets worse. One-off notices fade after a few seconds.
+- They are not OS push notifications (those stay for agents' requests, E06); the existing notice texts and their sources are kept, only the presentation moves.
+
+**Status: Built 2026-12-09; accepted by the user 2026-12-09 ("виглядає значно краще").** See `docs/decisions.md` (2026-12-09, UI compaction: FB-20, FB-22, FB-23, FB-25).
+
+## FB-26 — Unseen-update marker (2026-12-07)
+
+From the user: when an agent finishes its work and turns idle, show a dot in the project's colour before its status, so it is plain which agents have finished, posted their update and are waiting. Viewing the session in any hub interface (desktop or phone) clears it; viewing it in PhpStorm does not. On the meadow, an idle slime with an unseen update gets a blinking dot in the project's colour above it.
+
+Design notes (decided by the orchestrator, refined when planned):
+
+- **Set:** a turn of a main agent ends and the session becomes `idle` (not `waiting`: a request for the user already has its own attention marker). The marker stays through `asleep` until seen.
+- **Cleared:** the session's conversation is shown in a hub client while the page is visible (desktop sidebar or `/m/`), or the user sends it a message from the hub. A turn that ends while its conversation is open and visible sets no marker. PhpStorm views do not clear it (the hub cannot see them, and the user wants it so).
+- **Shared across devices:** the core keeps the seen state per session (the turn end the user last saw), a command marks it seen and an event updates every client, so seeing it on the phone clears it on the Mac. API v1 grows additively. Nothing of the conversation's content is involved.
+- **Meadow:** a blinking dot in the project's colour above the slime, built with E05 story 2 (selection); honours reduced motion with a steady dot.
+
+Status: Built 2026-12-09 (meadow dot in E05 story 2); accepted by the user 2026-12-09. See `docs/decisions.md` (2026-12-09 FB-26).
+
+Meadow dot status (E05 story 2, built 2026-12-09 on `epic-meadow-view-s2`, awaiting review): a 5x5 dot in the project colour stands 3 px above an `idle` or `sleep` slime whose session has `unseenTurnEndAt` set (decided with the plan: over asleep slimes too, since the sidebar keeps the marker through `asleep`), blinking 600 ms on and 600 ms off, steady under `prefers-reduced-motion: reduce`; never a click target. See `docs/decisions.md` (2026-12-09 "E05 story 2: subagents and selection").
+
+## FB-27 — False empty question for an idle session (2026-12-08)
+
+Seen by the user in project BMI: the hub listed a question for a PhpStorm (Swttch) session that had simply finished its turn.
+
+Evidence (core log and store, 2026-12-08 15:16–15:30 EET): four `attention_opened` rows `kind: question`, `source: poll`, `channel: none`, empty input, each a few seconds after the session's `Stop` hook or prompt; the transcript shows no `AskUserQuestion`, both turns ended with a plain answer. The session's own CLI (2.1.337, `entrypoint: swttch-jetbrains`) left its status file at `status: waiting`, `waitingFor: "input needed"` from its first turn end (15:16:51) on, even through a later turn, so `claude agents --json` keeps reporting the wait; another Swttch session, started on 2.1.339, reported `idle` after its turn in the same minutes. Claude Code 2.1.339 was installed at 15:17 (not yet in `supported-versions.json`); the poll tool's version did not cause it (the stale field is written by the 2.1.337 process).
+
+Fix (orchestrator): a poll-only `input needed` wait opens a question only when the hooks do not contradict it. When the session has hook coverage and its last main-agent hook since the poll row's wait began is `Stop`/`StopFailure` (turn ended) or a `PostToolUse` with no open `AskUserQuestion` `PreToolUse`, the wait is the CLI's idle prompt: the roster shows `idle` and no request opens; an open poll-only question of that session resolves as `gone`. Sessions without hooks keep today's rule. Regression test from this trace; the gated e2e runs with the fix (roster reducer).
+
+Status: Built 2026-12-09; awaiting the user's look. As built: only `Stop`/`StopFailure` counts as the contradicting hook (a lone `PostToolUse` does not; see decisions 2026-12-09).
+
+## FB-28 — Quick switch between the phone and desktop layouts (2026-12-09)
+
+From the user: on the phone the desktop layout works well in practice. Keep the phone layout (`/m/`), it is handy for a quick look, but add a switch that is always at hand, so seeing the details of an agent's work does not mean going through the settings each time. The choice is persistent: the app opens in the layout chosen last on that device.
+
+Design notes (orchestrator):
+
+- A compact toggle in the phone header ("Десктоп") and, when the desktop layout runs on a phone-sized screen or on a device paired as a phone, a matching toggle back ("Мобільна") in the desktop header; switching keeps the context where there is one (the open session's conversation maps between `/m/…` and the desktop route).
+- The preference is a per-device convenience kept in the browser (`localStorage`, read in try/catch, phone layout when unreadable); on start `/m/` redirects to the desktop layout when the preference says so, and back. The PWA's start URL stays `/m/`.
+- No core or API change; the existing "Відкрити десктопну версію" links in phone settings stay.
+
+
+**Status: Built 2026-12-09; works as planned (user, 2026-12-09).** See `docs/decisions.md` (2026-12-09 FB-28).
+
+**Rework asked by the user (2026-12-09):** the switch takes too much room. It becomes the FB-29 toggle with the text prefix "Десктоп: " (on = desktop layout), and it moves into one row with the page title so it costs no extra height.
+
+**Rework built 2026-12-09; awaiting the user's look.** See `docs/decisions.md` (2026-12-09, FB-29 toggle switch; FB-28 and FB-24 fixes).
+
+## FB-29 — One toggle switch for every on/off control (2026-12-09)
+
+From the user (with a screenshot of a pill-shaped switch: a filled track with a round knob, on = coloured track and knob at the right, off = grey track and knob at the left, a focus ring around it): build one shared look for every control that only switches something on or off, with colours adjusted so the state reads at a glance.
+
+- A shared `Toggle` component in the web client: a native `<button role="switch" aria-checked>` (or a styled `<input type="checkbox" role="switch">`), keyboard Space/Enter, visible focus ring, disabled state, colours from the `:root` tokens in both themes (on = a clear accent with enough contrast, off = a neutral grey, knob light), hit target 32px on desktop and 44px under `.phone`, an accessible name always (visible label or `aria-label`).
+- **Project active/inactive:** "Зробити неактивним/активним" leaves the FB-20 project dropbutton and becomes this toggle alone, without text (accessible name "Проєкт активний"), in the project header.
+- **Settings:** every checkbox in the settings pages (desktop and `/m/`) becomes this toggle.
+- **Layout switch (FB-28):** the phone/desktop switch becomes this toggle with the visible prefix "Десктоп: ", placed in the same row as the page title on both layouts.
+
+**Status: Built 2026-12-09; awaiting the user's look.** See `docs/decisions.md` (2026-12-09, FB-29 toggle switch; FB-28 and FB-24 fixes).
+
+## FB-30 — Meadow polish after the first look (2026-12-09)
+
+From the user, looking at E05 S1 on the real field:
+
+1. **Sleep "Z" half size:** the Z's of the sleep animation are too big; make them two times smaller.
+2. **Smooth movement:** wandering looks jerky. Cause (orchestrator): the renderer rounds positions to whole art pixels and the world is scaled by the integer scale (3 by default), so at 10 art px/s a slime jumps 3 screen px ten times a second. Fix: round to screen pixels (art px × scale), not art pixels, so motion steps 1 screen px at a time; the sprite art itself stays on its pixel grid.
+3. **A walk animation and which states move** (the user asked to think it over): moving with a still sprite reads as sliding. Proposal for art round 4: a walk cycle in 2–3 takes (a hop: squash, jump, land; a creep: the body stretches forward and pulls the back in; a bounce), and a rule for which animations may move. Recommended: only `idle` wanders (with the walk cycle) and `search` may move a little (looking around); `think`, `write`, `run`, `call`, `sleep` and `end` stay in place; subagents move only in `sub-work`, near their parent.
+4. **End animation on removal:** the user removed asleep sessions ("Прибрати всі сплячі") and the slimes vanished without the end animation. As built, `end` plays only when the hub observes a session end while live; a removal clears the slime at once. Decision (orchestrator, the user expected it): a session removed by a hub action (sweep of asleep sessions, project removal) plays `end` before it leaves; only a resync or a first snapshot still removes at once. The round-1 end animation was shared in the hub for a look (2026-12-09).
+
+**Status: Built 2026-12-09; awaiting the user's look.** Part 1 (items 1, 2, 4 and the which-states-move rule of item 3; branch `fb-30-meadow-polish`) was accepted; part 2, the walk cycle (round-4 takes hop and creep, random per walk, and the search hops with the magnifier ahead; branch `fb-30-walk`), is described in `docs/decisions.md` 2026-12-09 FB-30 part 2.
+
+## FB-31 — One shared field on the meadow (2026-12-09)
+
+From the user: remove the zoning by project from the meadow; when one project has many agents, the others are squeezed hard and practically fall out of the visible area. Built the same day: every project shares the whole field (`docs/decisions.md` 2026-12-09 FB-31).
+
+## FB-32 — Meadow atlas memory (2026-12-09, orchestrator)
+
+From the story 5 review: a typical hub (4 projects, 2 with subagents, one selection) holds about 34 MB of baked RGBA atlases in the page plus the same on the GPU, after the review fix that stopped keeping a third copy. Options, none small: pack rows tighter (about 20% of each atlas is empty cells), upload from a buffer and release the canvas copy (needs a visual check of alpha handling), or bake the extra variants per state on demand. Not scheduled; take it up if the user sees memory pressure.
+
+## FB-33 — Hover a slime, find its session in the sidebar (2026-12-09)
+
+From the user: while the pointer is over a slime, its chat in the sidebar is highlighted; if the row is out of view (the list scrolls and the row is outside the visible part), the sidebar scrolls to it. Not the other way round: hovering a sidebar row does not highlight the slime.
+
+Design notes (orchestrator): the meadow's existing hover hit test (story 2) publishes the hovered session id (a subagent slime maps to its parent session) to a small shared store; the sidebar row with that id gets a highlight class (colour tokens, both themes, no inline style); when the hovered id changes and stays for about 150 ms (so passing over slimes does not jerk the list), the row is scrolled into view with `scrollIntoView({ block: "nearest" })` (smooth unless reduced motion). Leaving the slime clears the highlight but does not scroll back. Nothing happens while the sidebar shows a conversation instead of the list, or during a lift/carry gesture.
+
+## FB-34 — Ghost asleep sessions with no transcript (2026-12-10)
+
+Built 2026-12-10; awaiting the user's look.
+
+From the user (project BMI): rows in the sidebar that show "спить" with an empty conversation and no transcript. The PhpStorm Claude plugin starts short `claude` processes in the project folder (they connect to the IDE's MCP server); they live about 4 s, get no prompt, write no transcript and exit, but their `SessionStart`/`SessionEnd` hooks made the hub list them. Rule and persistence: `docs/decisions.md`, "FB-34: sessions that never got a prompt are hidden".
+
+## FB-35 — Faster, cheaper test runs (2026-12-10)
+
+From the user: testing takes long and spends a lot of the token budget; optimise it. Observed on 2026-12-09/10: a merge round with the real-`claude` suites takes about 25 minutes (`npm run e2e` about 10 min, gated vitest e2e about 12 min, unit suite and golden about 3 min), ran about eight times in two days, and build agents ran the full `npm test` several times per story.
+
+Plan (orchestrator; one small infra story, Sonnet build, one Opus review):
+
+1. **Cheapest model everywhere in e2e.** Only some suites pass `--model haiku`; the gate runner (`e2e/src/run*.ts`) and the other suites use the default model. Force haiku through the harness for every real `claude` session (one place: the harness env/args), with an explicit opt-out only where a test needs a stronger model. Cap turns (`--max-turns`) and keep prompts minimal.
+2. **Run only what a change can break.** A script maps changed paths to suites (hooks/ingress → hooks, held-hook, attention; session host → launch, continue, conversation; roster reducer → roster, gate E01; web/meadow-only → no real-`claude` suite at all). Merges run the mapped suites; the full gate runs once per epic gate or before merging into `main`.
+3. **Batch merges.** Merge several ready branches, then run the mapped suites once for the batch instead of once per branch; never two real-`claude` runs at the same time (they share sandbox projects; E01 step 6 failed that way).
+4. **Faster wall clock.** Give each suite its own sandbox dir and core ports so the vitest e2e files can run in parallel (today `--no-file-parallelism`); reuse one built core across suites.
+5. **Build agents test narrowly.** During a build: the touched package's tests only (`npx vitest run <paths>`); the full `npm test` once at the end; no e2e (already the rule).
+6. **Keep the repo quiet during e2e.** The orchestrator never edits tracked files while an e2e runs (the E04 "git status unchanged" step); docs edits wait until the run ends.
+7. **Load-proof tests.** Tests that spawn processes time out at 5 s when another build runs (seen: `agents-poller` CPU, `session-host` host and stale socket, `cli` pair and status); give them explicit longer timeouts or make them independent of machine load.
+8. **Measure.** Log tokens and minutes per run (the e2e already prints turns per step) and record before/after in `docs/decisions.md`.
+
+Status: Built 2026-12-10. Before/after numbers and what stays serial: `docs/decisions.md` (2026-12-10, FB-35). Items 3, 5 and 6 are routine, not code: merge in batches, build agents test narrowly, and the orchestrator leaves tracked files alone while an e2e runs (`AGENTS.md`).
+
+## FB-36 — Tool-error flinch for failed shell commands (2026-12-10)
+
+E05 acceptance step 6: the agent ran `ls /no-such-dir` and no flinch played. A Bash command with a non-zero exit is a successful tool call, so Claude Code sends `PostToolUse` (the tool ran), not `PostToolUseFailure` (the tool itself failed, e.g. Read of a missing file). **Result (2026-12-10):** the cause above was wrong. The probe (`spikes/fb36-probe/README.md`) shows a failing Bash command already arrives as `PostToolUseFailure` on 2.1.341 and sets `toolErrorAt`; `PostToolUse` carries no failure key. No new mapping was built; why the acceptance run showed no flinch is open and needs a live look. Original plan: a short spike records the `PostToolUse` payload of a failing Bash command on 2.1.339 (which `tool_response` keys carry the exit code or error flag, without reading content), then `toolErrorAt` is also set for a main-agent Bash `PostToolUse` that reports a failure. Privacy as before: only the timestamp goes on the wire.
+
+## FB-37 — Shake: dizziness lingers (2026-12-10)
+
+From the user: after shaking, one expects the slime to stay dizzy for at least 2–5 s, coming to its senses. Extend the shake: after the gesture ends (landing), play a dizzy-recovery loop (stars circling, a slight wobble, eyes spiralling, then settling) for a random 2–5 s before the slime returns to its state animation. Presentation only; it never delays a status send.
+
+**Refined by the user (2026-12-10, after the first build):** the dizziness belongs to the shake, not to the landing. Shaking starts the dizziness; when the shaking stops, a 2–5 s timer starts; while the timer runs the slime stays dizzy in the air (still held, the lift pose with the circling stars and spiral eyes) and, if released, on the ground; when the timer ends the dizziness stops wherever the slime is, in the air or on the ground. Shaking again restarts it.
+
+## FB-38 — Think: full dot cycle (2026-12-10)
+
+From the user: the think animation feels cut: dots appear 1, 2, 3, 2 and it restarts. Wanted: 0, 1, 2, 3, 2, 1, then repeat. Change the think v1 frames on the art page and in the port (goldens regenerated).
+
+## FB-39 — Sidebar width and side (2026-12-10)
+
+From the user: adjust the sidebar width (today a number in Settings → "Галявина"; add a drag handle on the sidebar edge that writes the same setting) and choose the sidebar side, left or right, in Settings (per device, with the meadow settings).
+
+## FB-40 — Agent questions in a pop-up window (2026-12-10)
+
+From the user: a long question from an agent does not fit the card's frame. Show the question and its options in a full pop-up window (modal dialog) over the session view, opened from the pinned card; accessible (focus trap, Esc closes without answering, the answer buttons as today). Phone: a full-screen sheet.
+
+## FB-41 — Cramped project settings (2026-12-10)
+
+From the user's screenshot: in Settings → Projects each row squeezes the name, a path that wraps letter by letter, the toggle with "Активний", "Змінити" and "Прибрати" into one line. Give the row a two-line layout (name and actions on top, the full path below in one line with an ellipsis and a title tooltip), or a compact action menu.
+
+## FB-42 — Conversation search (2026-12-10)
+
+From the user: with many search results, scrolling down also scrolls the search field away. Keep the search field (and its result navigation) fixed at the top of the tools area while results scroll; highlight the matched text in the messages (the current match stronger than the others).
+
+**User's look (2026-12-10), FB-39 and FB-42:** FB-39: the width works; the side choice could not be found (it sits as a select in Settings → Галявина) — move it to the Вигляд card as a segmented control (Бічна панель: Ліворуч / Праворуч), desktop only. FB-42: the highlight shows in the main chat, but the user meant the search results list (the drop-down of matching message snippets): highlight the searched text there too.
+
+## FB-43 — Interface themes with clear element boundaries (2026-12-10)
+
+From the user: the sidebar (the chat with agents and the settings above all) looks like an old console; many elements merge, so it is hard to see where an element begins and ends (screenshot: the conversation header looks like one block but holds five separate controls). Wanted: additional themes for the interface. Plan: the UX designer proposes 2–3 themes (tokens for surfaces, borders, elevation, spacing, control states) with mock-ups of the sidebar list, the conversation header and Settings, for the user's pick; then one build that moves the client onto theme tokens with a theme switch in Settings.
+
+**Status: Built 2026-12-10; awaiting the user's look.** The user picked all three themes (decisions 2026-12-10); built on branch `fb-43-themes`, see "FB-43: three themes (as built)" in `decisions.md`. UX design: `_bmad-output/initiative-agent-hub-mvp/ux-fb-43-themes.md` (diagnosis, token system, three themes Ясна / Контрастна / Тепла in light and dark, grouping rules, Settings → "Вигляд" per device, build plan) and the mock-up `ux-fb-43-themes-mockup.html`.
+
+## FB-44 — A lighter client than Chrome (2026-12-10)
+
+From the user: one Chrome window with the hub takes 400 MB to over 1 GB of memory. Think about another way to show the hub on the user's devices: an own simple client that runs on Android, Mac and Windows. First research and estimate the options and the amount of work, then demonstrate them to the user for approval before any build.
+
+**Status: Researched 2026-12-10; awaiting the user's choice.** The meadow, not Chrome, is the largest share: a 4-colour meadow adds 200 to 360 MB in every host, while the hub UI alone takes 247 MB in a Chrome tab, 163 MB in a Chrome `--app` window, 199 MB in Safari and 111 MB in a WKWebView shell. Recommended: a meadow memory diet with a per-device switch and a memory gate (about 4 stories), then optionally a hub-owned macOS WKWebView shell (about 2 stories); no Tauri, Electron or native client. See `_bmad-output/research-fb44-lighter-client/research-fb44-lighter-client.md` and `spikes/fb44-probe/README.md`.
+
+**User's clarification (2026-12-10):** the problem is not the hub app's own memory but Chrome itself: launching the installed app brings up Google's own processes (background services, Gemini in the background) that eat memory. So the direction is a host without Chrome's services: an own thin shell per platform around the system web view (macOS WKWebView — the 40-line prototype in `spikes/fb44-probe/webview-shell/` measured 111 MB for the hub without the meadow; Windows WebView2; Android WebView), with a native notification bridge where web push does not work inside a web view. Next: an estimate per platform and a demo for the user's approval. Optimising the app itself (the research's phase 1: meadow switch, meadow memory diet, a memory check) is worth doing but goes to the future plan (FB-46).
+
+**Decision (user, 2026-12-10):** stay on Chrome for now (anyone who uses it will not have much trouble with its memory); no own shells. Plan only the optimisation of the obvious rendering costs and the like (FB-46).
+
+## FB-45 — Skill autocomplete in a new chat (2026-12-10)
+
+From the user: when starting a new chat, the message field has no skill autocomplete, and they often start a chat with a skill. Add the FB-24 autocomplete to the launch form's first message: the list comes from the project folder (the FB-24 listing run at the project's root, cached per cwd; no session exists yet), same keyboard and ARIA as the composer, desktop and `/m/` where launching exists.
+
+## FB-46 — Optimise the app's own resource use (2026-12-10)
+
+From the FB-44 research (measured on this Mac): the meadow adds 200–360 MB in every host (Chrome keeps it in the GPU process, WebKit in the content process), 3–10 times FB-32's estimate. The user: worth doing, for the future plan. Scope (about 4 stories): a meadow on/off switch per device and freeing the meadow while the window is hidden; drop the second copy of the sprite images once they are on the GPU, bake extra variants only when needed, bake only the colours in use; `npm run memory` that fails above a set limit. Supersedes FB-32.
+
+## FB-47 — Freeze the meadow while resizing (2026-12-10)
+
+From the user: while the sidebar width changes, the meadow keeps relayouting and redrawing, which blinks and makes the resize heavy. Wanted: the meadow freezes its state during the resize. Plan: while the FB-39 handle is dragged, the meadow stops its frame loop and ignores size changes (the canvas keeps its last frame, stretched or clipped by CSS); on release it relayouts once. Window resizes are debounced the same way (relayout once the size has been still for about 150 ms).
+
+## FB-48 — Phone conversation layout (2026-12-10)
+
+From the user, on the phone after FB-43: the chat does not look good — it scrolls horizontally, and the tools panel sits below the arrows that step through the user's own messages. Suggestion: in the phone chat, drop the borders (cards, insets) so the conversation uses the full width. Fix: no horizontal overflow at 320–430 px (long code lines, tables and paths scroll inside their own block, not the page), the header order on the phone is the title row, then the tools toggle and panel, then the arrows (or the arrows inside the toolbar), and the phone conversation drops the card borders and side insets of messages and panels.
+
+## FB-49 — Full provider plugins; Claude as a plugin too (2026-12-10)
+
+From the user: the plugin idea is not a gateway that understands every LLM by itself. It is an interface in the core to which anyone with this repository can connect a plugin they wrote (by hand or with AI) that brings another LLM agent into the hub and lets it work in full, exactly as Claude agents do today. And Claude itself must also move into such a plugin, not stay built into the core.
+
+Today (FB-15) a provider plugin is watch-only: it reports sessions and their state; Claude is built in. Scope of the new interface (each plugin declares its capabilities; the hub shows only what a plugin supports): sessions and status (working, waiting, idle, asleep, ended; subagents), conversation reading (items, attachments, shared files), steering (send a message, interrupt, continue, launch a new chat in a project), attention (permission requests and questions, answering them from the hub), the command/skill list for autocomplete, the status ask, and whatever the meadow needs (activity kinds, tool errors). Security and privacy rules stay (no third-party relays, nothing of the content in logs/store beyond what Claude's adapter keeps today).
+
+Plan: (1) technical design (provider API v2: operations, events, capabilities, lifecycle, isolation, versioning); (2) move Claude onto that API as the first plugin, so the core holds no Claude-specific code and the interface is proven complete; (3) a reference plugin and `docs/providers.md` so a self-written plugin follows a template; (4) e2e with a test plugin driving a fake agent through every capability. A separate epic, roughly 5–8 stories plus the design. Starts with the design on the user's go.
+
+## FB-50 — Per-project idle and noise settings (2026-12-10)
+
+From the user: asleep agents pile up (in agent-hub: 942 of 957 sessions in two days came from `sandbox/`, the e2e and spike runs, living about 39 s each) and have to be cleared by hand. Build all three, configurable per project, in an expandable area "Ігнорування та сон" in the project's row in Settings → Проєкти:
+
+1. **Ignored subfolders:** a list of subfolders of the project (empty by default); sessions whose working directory is inside one are not shown anywhere (sidebar, meadow, attention, push, metrics). Applied in the core where sessions are admitted (hooks, poll, plugins), so they never enter the roster.
+2. **Auto-sweep asleep sessions:** a session asleep longer than N is removed from the roster like "Прибрати всі сплячі" (it stays in "Історія" and can be continued); N = 2 h / 12 h / 24 h / never, default 24 h (orchestrator); a session with an unseen update (FB-26) or an open request is never swept.
+3. **Collapsed "Сплячі (N)" group:** the project's asleep sessions sit in one collapsed row at the bottom of its list (on by default), expandable in place.
+
+Settings are stored in the core per project (additive API v1 and a migration), so they apply on every device.
+

@@ -8,12 +8,37 @@ Read the file that matches your task before acting on it. Keep this index curren
 | [requirements.md](requirements.md) | You design, evaluate or build any hub capability (discovery, monitoring, control, launch, remote access) |
 | [decisions.md](decisions.md) | You are about to choose a tool, transport, integration mechanism or touch a client project |
 | [environment.md](environment.md) | You run, install or integrate anything on this Mac (Claude Code version, IDE plugin, toolchain) |
+| [providers.md](providers.md) | You write or configure a provider plugin for another kind of agent (FB-15) |
+| [backlog.md](backlog.md) | You plan the next stories or touch the web client: user feedback waiting to be scheduled (FB-n) |
+| [pause-status.md](pause-status.md) | Temporary: work is paused; read first to see where it stopped and how to resume (delete once resumed) |
 
 Research and planning artifacts (BMad output) live in `_bmad-output/`:
 
 - MVP initiative PRD (final, 2026-12-01): `_bmad-output/initiative-agent-hub-mvp/prd-agent-hub-mvp/prd-agent-hub-mvp.md` — read before planning or building any epic.
+- MVP architecture spine (2026-12-01): `_bmad-output/initiative-agent-hub-mvp/arch-spine-agent-hub-mvp/arch-spine-agent-hub-mvp.md` — read before designing or building any epic; its AD-n rules bind every epic.
+- Agent providers brief (2026-12-04): `_bmad-output/initiative-agent-hub-mvp/brief-agent-providers.md` — read before connecting another kind of agent or moving the Claude adapters (FB-15).
+- FB-43 interface themes UX (2026-12-10): `_bmad-output/initiative-agent-hub-mvp/ux-fb-43-themes.md` and its mock-up `ux-fb-43-themes-mockup.html` — read before changing web client styles, tokens or themes.
 - Hub tools research (2026-12-01): `_bmad-output/research-claude-code-agent-hub-tools/research-claude-code-agent-hub-tools.md`
+- Architecture facts research (2026-12-01): `_bmad-output/research-agent-hub-architecture-facts/research-agent-hub-architecture-facts.md` — read before fixing the architecture (session control surfaces, hooks, SDK session reading, PWA/Web Push, Tailscale/WireGuard, Node runtime).
+- Meadow rendering research (2026-12-07): `_bmad-output/research-meadow-rendering/research-meadow-rendering.md` — read before designing or building E05 (PixiJS 8 vs Canvas 2D, CSP findings, baked per-colour atlases).
+- Lighter client research, FB-44 (2026-12-10): `_bmad-output/research-fb44-lighter-client/research-fb44-lighter-client.md` — read before choosing or building another client for the hub UI (Tauri, native, a macOS shell) or changing the meadow's memory use.
 
 Verified behaviour on this Mac (spikes) lives in `spikes/`:
 
 - Hooks, approvals and status for plugin sessions (2026-12-01): `spikes/hook-probe/README.md` — read before designing discovery, approvals or the subagent watchdog.
+- Hook behaviour when the hub is down, `--bg` launch and messaging (2026-12-01): `spikes/launch-probe/README.md`.
+- Agent SDK session host, SDK session reading, MCP share attribution, plugin route `send_message` and the second writer (2026-12-01): `spikes/e02-probe/README.md` — read before building or changing the session host, conversation reading, artifacts or message routing.
+- Held `PermissionRequest` hook racing the session's own host, hold length and expiry, `AskUserQuestion` through the hook, hub death mid-hold (2026-12-01): `spikes/e03-probe/README.md` — read before building or changing approvals, questions or the hook hold.
+- Subagent hook events, trace growth, tool CPU and where a status ask can reach (2026-12-02): `spikes/e04-probe/README.md` — read before building or changing the subagent watchdog.
+- Remote origin, PWA and Web Push without a tunnel, and what still needs the user's Tailscale install (2026-12-02): `spikes/e06-probe/README.md` — read before building or changing remote access, the phone app or push.
+- One session in the hub and PhpStorm: second writer on 2.1.335, Swttch's holder protocol (registry + control route, Take over), handoff at a turn boundary (2026-12-03): `spikes/fb7-probe/README.md` — read before changing the session host, second-writer handling or anything that shares a session with PhpStorm.
+- How a failing shell command reaches the hooks: failing Bash is `PostToolUseFailure`, `PostToolUse` has no failure key (2026-12-10): `spikes/fb36-probe/README.md` — read before changing the tool-error flinch (`toolErrorAt`) or mapping `PostToolUse` payloads.
+- Command and skill list for the composer: SDK `supportedCommands()`, `init`, `commands_changed`; Swttch exposes none; a no-turn listing process as fallback (2026-12-09): `spikes/fb24-probe/README.md` — read before building FB-24 composer autocomplete.
+- Hub memory per host and the meadow's share (Chrome tab, `--app`, Safari, a WKWebView shell), measured with `footprint`; the WKWebView shell PoC (2026-12-10): `spikes/fb44-probe/README.md` — read before changing the meadow's atlases or wrapping the client in a native window.
+
+E02 Steer & launch technical design (AD-37…AD-49): `_bmad-output/initiative-agent-hub-mvp/tickets/epic-steer-and-launch/arch-epic-steer-and-launch/arch-epic-steer-and-launch.md` — read before building any E02 story.
+E03 Attention & approvals technical design (AD-50…AD-60): `_bmad-output/initiative-agent-hub-mvp/tickets/epic-attention-and-approvals/arch-epic-attention-and-approvals/arch-epic-attention-and-approvals.md` — read before building any E03 story.
+E04 Subagent watchdog technical design (AD-61…AD-70): `_bmad-output/initiative-agent-hub-mvp/tickets/epic-subagent-watchdog/arch-epic-subagent-watchdog/arch-epic-subagent-watchdog.md` — read before building any E04 story.
+E06 Remote interfaces & mobile app technical design (AD-71…AD-81): `_bmad-output/initiative-agent-hub-mvp/tickets/epic-remote-interfaces-and-mobile-app/arch-epic-remote-interfaces-and-mobile-app/arch-epic-remote-interfaces-and-mobile-app.md` — read before building any E06 story or touching remote access.
+E05 Meadow view technical design (AD-82…AD-98): `_bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/arch-epic-meadow-view/arch-epic-meadow-view.md` — read before building any E05 story or touching the meadow.
+- Hook failure behaviour, background launch and messaging (2026-12-01): `spikes/launch-probe/README.md` — read before touching hooks, launching or messaging agents.

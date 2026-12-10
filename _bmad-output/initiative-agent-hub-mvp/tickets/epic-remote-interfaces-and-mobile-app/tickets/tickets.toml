@@ -1,0 +1,66 @@
+# Stories of E06 Remote interfaces & mobile app, sliced 2026-12-02 from the arch-epic's suggested slicing (S1–S4).
+# Table order is build order; `id` is permanent and never reused. Full criteria live in each story file.
+# "1.<n>" names story <n> of E01 (epic-session-roster); "2.<n>" of E02 (epic-steer-and-launch);
+# "3.<n>" of E03 (epic-attention-and-approvals); "4.<n>" of E04 (epic-subagent-watchdog).
+
+[[entry]]
+id = 1
+type = "story"
+title = "Remote origin, guard, pairing and headers"
+description = "A browser on another device reaches the hub through the tunnel's HTTPS name, pairs from a link the Mac shows and then does everything the Mac interface does, while unknown hosts and unpaired requests are refused. Split 2026-12-03: setup and doctor moved to story 5."
+verify = "Through a local TLS proxy standing in for tailscale serve (Host kept, and Host rewritten with X-Forwarded-Host): an unknown Host, a loopback Host with a foreign X-Forwarded-Host and a mismatched Origin get 421, an unpaired request 401; a remote pairing code's link names remoteOrigin, is redeemable only through the remote origin, and the paired device is stored origin remote; snapshot, events and an approval work through the proxy; revoke closes the device's socket within 5 s; every response carries the CSP and nosniff headers; set-origin refuses non-https, path, IP literal and localhost origins."
+covers = ["R1", "R4"]
+after = ["1.2", "1.11", "3.1"]
+hitl = false
+risk = "high"
+refine = true
+plan_checkpoint = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "Tunnel setup and doctor"
+description = "The hub prints the Tailscale steps without running any, and doctor checks read-only that tailscale serve maps the HTTPS name to the API port, Funnel is off and the core listens on loopback only."
+verify = "remote setup runs no command; doctor passes the good serve/funnel/lsof fixtures, fails a missing mapping, a mapping to hookPort, Funnel on and a non-loopback listener, reports drift on an unknown shape and 'not set up' without the tailscale CLI; a recording stub sees no mutating tailscale call."
+covers = ["R6"]
+after = [1]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Use the hub from the phone"
+description = "The phone opens its own entry of the hub, installable as a separate app, and from it the user sees every session and open request, follows a conversation, answers, approves, sends a message and interrupts; a dropped link shows as unreachable and recovers on its own."
+verify = "Render tests at 390x844: the /m/ attention, sessions, conversation and settings views show the snapshot, AttentionCard approve and answer, the composer and interrupt; /m/manifest.webmanifest has id, scope and start_url /m/; a stale link greys the actions and shows the banner within 70 s, a visibilitychange to visible pings at once, a retried approve reuses its commandId and acts once; a device paired from /m/pair is stored formFactor phone."
+covers = ["R2", "R5"]
+after = [1, "2.1", "3.3"]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Phone alerts without session content"
+description = "A device that turns alerts on gets a push when an agent waits for the user, even with the app closed; the push carries only an opaque id and a fixed title, opening it shows the request fetched through the tunnel, and a revoked device gets no more alerts."
+verify = "e2e with a fake push service: a sandbox permission request open past pushDelayMs sends exactly one push per subscribed device, whose headers and body hold no project name, path, tool or session id and which decrypts to {v:1,t:attention,id}; the core's own sender posts to an HTTPS fake service allowed by pushEndpointHosts, and an endpoint outside that list is refused; a request answered within the delay sends none; a 410 deletes the subscription; revoke deletes it and the next request sends none; the service worker shows the fixed title with tag id and opens /m/a/<id>; a device with a push subscription gets no in-page alert for the same request."
+covers = ["R3", "R4"]
+after = [2, "3.5"]
+hitl = false
+risk = "high"
+refine = true
+plan_checkpoint = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Away-from-desk measures and the E06 gate pass"
+description = "Answers from the phone and the other device are counted by device kind in the weekly read, the scripted end-to-end run passes without a tunnel, and the user installs Tailscale and proves the epic from the phone over mobile data and from the other device."
+verify = "`npm run e2e` passes the E06 steps 1-8 in both Host variants; the weekly read shows the phone approval under byDeviceKind.answers.phone and the desk/away wait medians; the user, after installing Tailscale and running the printed serve command, passes doctor, installs the /m/ app on the Android phone, approves a permission over mobile data, receives an alert with the app closed, uses the hub from the other device, and records U1-U6 in the spike and the result in the epic Notes."
+covers = ["R1", "R2", "R3", "R6", "R7"]
+after = [3, 5, "1.10", "2.7", "4.4"]
+hitl = true
+risk = "medium"
+refine = true

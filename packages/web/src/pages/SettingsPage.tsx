@@ -1,0 +1,306 @@
+import type {
+  Device,
+  DeviceKind,
+  FormFactor,
+  Meta,
+  PairingCode,
+  PairingTarget,
+} from "@agent-hub/contract";
+import { deviceKindOf } from "@agent-hub/contract";
+import QRCode from "qrcode";
+import { useCallback, useEffect, useState } from "react";
+import { ApiError, NetworkError } from "../api/client.ts";
+import { createPairingCode, listDevices, revokeDevice } from "../api/devices.ts";
+import { fetchMeta } from "../api/meta.ts";
+import { events } from "../app-state.ts";
+import { session } from "../auth/session.ts";
+import { AlertsSwitch } from "../components/AlertsSwitch.tsx";
+import { AppearanceSettings } from "../components/AppearanceSettings.tsx";
+import { SettingsCard } from "../components/SettingsCard.tsx";
+import { Toggle } from "../components/Toggle.tsx";
+import { formatDateTime, formatTimeSeconds } from "../i18n/format.ts";
+import { type PlainKey, t } from "../i18n/uk.ts";
+import { meadowSettings } from "../meadow-settings/store.ts";
+import {
+  browserNotificationApi,
+  type DesktopNotificationsView,
+  desktopNotificationsView,
+  type NotifySettingsDeps,
+  setDesktopNotifications,
+} from "../notify/settings.ts";
+import { linkTo } from "../router.ts";
+import { MeadowSettings } from "./MeadowSettings.tsx";
+import { ProjectsSettings } from "./ProjectsSettings.tsx";
+
+function failureText(error: unknown): string {
+  if (error instanceof ApiError) {
+    return t("errors.withCode", { text: t("errors.coreRefused"), code: error.code });
+  }
+  if (error instanceof NetworkError) return t("errors.networkDown");
+  return t("errors.generic");
+}
+
+function formatWhen(iso: string | null): string {
+  return iso === null ? t("common.never") : formatDateTime(iso);
+}
+
+const KIND_LABEL = {
+  desk: "settings.kind.desk",
+  remote: "settings.kind.remote",
+  phone: "settings.kind.phone",
+} as const satisfies Record<DeviceKind, PlainKey>;
+
+/** The kind of a device; devices from an older core (no `kind`) count as `desk`. */
+export function deviceKind(device: Device): DeviceKind {
+  return device.kind ?? deviceKindOf(device.origin ?? "local", device.formFactor ?? "desktop");
+}
+
+/** The kind chip text of a device. */
+export function deviceKindLabel(device: Device): string {
+  return t(KIND_LABEL[deviceKind(device)]);
+}
+
+/** The paired devices, current marked, with their kind. */
+export function DevicesList({
+  devices,
+  onRevoke,
+}: {
+  devices: readonly Device[];
+  onRevoke: (device: Device) => void;
+}) {
+  return (
+    <ul className="devices">
+      {devices.map((device) => (
+        <li key={device.deviceId} data-current={device.current}>
+          <div>
+            <strong>{device.name}</strong>
+            <span className="chip" data-kind={deviceKind(device)}>
+              {deviceKindLabel(device)}
+            </span>
+            {device.current && <span className="chip">{t("settings.thisDevice")}</span>}
+            <div className="muted small">
+              {t("settings.pairedLastSeen", {
+                paired: formatWhen(device.createdAt),
+                seen: formatWhen(device.lastSeenAt),
+              })}
+            </div>
+          </div>
+          <button type="button" onClick={() => onRevoke(device)}>
+            {t("settings.revoke")}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * The pairing buttons: "Pair a device" for another browser on this Mac and, when the core has a
+ * `remoteOrigin`, "Pair another device" for a phone or another computer (AD-72, FB-19). The
+ * remote code carries no `formFactor`, so its link is `<remoteOrigin>/pair`; a phone that opens
+ * it is moved to `/m/pair` by the web entry.
+ */
+export function PairButtons({
+  remoteOrigin,
+  onPair,
+  disabled,
+}: {
+  remoteOrigin: string | null;
+  onPair: (options: PairingRequest) => void;
+  disabled: boolean;
+}) {
+  return (
+    <div className="pair-buttons">
+      <button
+        type="button"
+        onClick={() => onPair({ target: "local", formFactor: "desktop" })}
+        disabled={disabled}
+      >
+        {t("settings.pairDevice")}
+      </button>
+      {remoteOrigin !== null && (
+        <button type="button" onClick={() => onPair({ target: "remote" })} disabled={disabled}>
+          {t("settings.pairAnother")}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** What a pairing button asks for; a remote code leaves `formFactor` to the device (FB-19). */
+export type PairingRequest = { target: PairingTarget; formFactor?: FormFactor };
+
+function PairDialog({
+  onClose,
+  target,
+  formFactor,
+}: {
+  onClose: () => void;
+  target: PairingTarget;
+  formFactor?: FormFactor | undefined;
+}) {
+  const [code, setCode] = useState<PairingCode | null>(null);
+  const [qr, setQr] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    session
+      .authed((token) => createPairingCode(token, formFactor ? { target, formFactor } : { target }))
+      .then(async (created) => {
+        if (cancelled) return;
+        setCode(created);
+        const svg = await QRCode.toString(created.url, { type: "svg", margin: 1 });
+        if (!cancelled) setQr(`data:image/svg+xml;utf8,${encodeURIComponent(svg)}`);
+      })
+      .catch((failure) => {
+        if (!cancelled) setError(failureText(failure));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [target, formFactor]);
+
+  return (
+    <div className="dialog" role="dialog" aria-label={t("settings.pairDevice")}>
+      <h3>{t("settings.pairDevice")}</h3>
+      {error && <p className="error">{error}</p>}
+      {!code && !error && <p className="muted">{t("settings.pairCreating")}</p>}
+      {code && (
+        <>
+          <p>
+            {t("settings.pairCode")} <strong className="code">{code.code}</strong>
+            {t("settings.pairValidUntil", { time: formatTimeSeconds(code.expiresAt) })}
+          </p>
+          <p className="url">{code.url}</p>
+          {qr && <img className="qr" src={qr} alt={t("settings.qrAlt", { url: code.url })} />}
+        </>
+      )}
+      <button type="button" onClick={onClose}>
+        {t("settings.close")}
+      </button>
+    </div>
+  );
+}
+
+/** The "Desktop notifications" toggle of this device (E03 AD-57). */
+export function DesktopNotificationsToggle({ deps }: { deps: NotifySettingsDeps }) {
+  const [view, setView] = useState<DesktopNotificationsView>(() => desktopNotificationsView(deps));
+  const [busy, setBusy] = useState(false);
+
+  function toggle(on: boolean) {
+    setBusy(true);
+    // Called in the click handler: the permission request needs the user's click.
+    void setDesktopNotifications(on, deps)
+      .then(setView)
+      .finally(() => setBusy(false));
+  }
+
+  return (
+    <>
+      <Toggle
+        className="notify-toggle"
+        checked={view.on}
+        disabled={!view.supported || busy}
+        onChange={toggle}
+        label={t("settings.desktopNotificationsToggle")}
+      />
+      {view.note && <p className="muted small">{view.note}</p>}
+    </>
+  );
+}
+
+/**
+ * `/settings`: projects (register, rename, recolour, remove), paired devices (current
+ * marked), "Pair a device", revoke, this device's desktop notifications, core versions.
+ */
+export function SettingsPage() {
+  const [devices, setDevices] = useState<Device[] | null>(null);
+  const [meta, setMeta] = useState<Meta | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pairing, setPairing] = useState<PairingRequest | null>(null);
+
+  const reload = useCallback(() => {
+    session
+      .authed((token) => listDevices(token))
+      .then((items) => {
+        setDevices(items);
+        setError(null);
+      })
+      .catch((failure) => setError(failureText(failure)));
+  }, []);
+
+  useEffect(() => {
+    reload();
+    fetchMeta()
+      .then(setMeta)
+      .catch(() => setMeta(null));
+    return events.onEvent((event) => {
+      if (
+        event.type === "device.paired" ||
+        event.type === "device.revoked" ||
+        event.type === "device.updated"
+      ) {
+        reload();
+      }
+    });
+  }, [reload]);
+
+  async function revoke(device: Device) {
+    if (!window.confirm(t("settings.revokeConfirm", { name: device.name, self: device.current })))
+      return;
+    try {
+      await session.authed((token) => revokeDevice(token, device.deviceId));
+      if (device.current) {
+        await session.forget();
+        return;
+      }
+      reload();
+    } catch (failure) {
+      setError(failureText(failure));
+    }
+  }
+
+  return (
+    <section className="settings-stack">
+      <p className="settings-nav">
+        <a className="btn btn-sm" href="/" onClick={linkTo("/")}>
+          {t("common.back")}
+        </a>
+      </p>
+      <AppearanceSettings sidebarStore={meadowSettings} />
+      <ProjectsSettings />
+      <MeadowSettings />
+      <SettingsCard title={t("settings.devices")}>
+        {error && <p className="error">{error}</p>}
+        {devices === null && !error && <p className="muted">{t("common.loading")}</p>}
+        {devices && <DevicesList devices={devices} onRevoke={revoke} />}
+        <PairButtons
+          remoteOrigin={meta?.remoteOrigin ?? null}
+          onPair={setPairing}
+          disabled={pairing !== null}
+        />
+        {pairing && (
+          <PairDialog
+            target={pairing.target}
+            formFactor={pairing.formFactor}
+            onClose={() => setPairing(null)}
+          />
+        )}
+      </SettingsCard>
+      <SettingsCard title={t("settings.desktopNotifications")}>
+        <DesktopNotificationsToggle deps={{ session, notification: browserNotificationApi() }} />
+      </SettingsCard>
+      <SettingsCard title={t("alerts.heading")}>
+        <AlertsSwitch heading={false} />
+      </SettingsCard>
+      <SettingsCard title={t("settings.core")}>
+        <p className="muted">
+          {meta
+            ? t("settings.coreVersion", { core: meta.coreVersion, api: meta.apiVersion })
+            : t("settings.coreUnavailable")}
+        </p>
+      </SettingsCard>
+    </section>
+  );
+}

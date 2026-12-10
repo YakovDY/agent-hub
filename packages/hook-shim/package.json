@@ -1,0 +1,11 @@
+{
+  "name": "@agent-hub/hook-shim",
+  "version": "0.1.0",
+  "private": true,
+  "description": "agent-hub-hook POSIX sh shim and events.json (AD-5, AD-27); no TS build.",
+  "type": "module",
+  "files": [
+    "agent-hub-hook",
+    "events.json"
+  ]
+}

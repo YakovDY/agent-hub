@@ -4,8 +4,42 @@ Observed on this Mac on 2026-12-01. Re-check versions before relying on them.
 
 - macOS, Claude Code CLI 2.1.333 at `~/.local/bin/claude`, Claude Max subscription.
 - Toolchain available: git, uv, node (via nvm), docker, tmux.
-- PhpStorm 2026.3 with the "Claude Code with GUI" plugin (`claude-code-gui` 0.39.1). Its Node backend spawns one headless CLI process per chat: `claude -p --output-format stream-json --input-format stream-json --verbose --include-partial-messages --permission-prompt-tool stdio --session-id <uuid>`. Permission prompts are answered by the plugin over stdio.
+- PhpStorm 2026.3 with the "Claude Code with GUI" plugin (`claude-code-gui` 0.39.2; 0.39.1 also supported). Its Node backend spawns one headless CLI process per chat: `claude -p --output-format stream-json --input-format stream-json --verbose --include-partial-messages --permission-prompt-tool stdio --session-id <uuid>`. Permission prompts are answered by the plugin over stdio.
 - The plugin is third-party (JetBrains Marketplace 30313, renamed **Swttch**, source github.com/Swttch/swttch), not Anthropic's "Claude Code [Beta]". It writes one registry file per live CLI at `~/.claude-code-gui/cli-registry/<pid>.json` (`pid`, `sessionId`, `workingDir`, `startedAt`, `owner.pid`, `control.port`, `control.token`) and serves an undocumented localhost control route `POST /internal/session-control` (header `x-ccg-token`). Never start a second `claude --resume` on a session the plugin holds — only its owning backend may write to the CLI's stdin.
 - Never enable the plugin's remote access: it uses a Cloudflare quick tunnel (`*.trycloudflare.com`), which violates G2 in `docs/requirements.md`.
 - Those plugin sessions appear in `claude agents --json` as `kind: "interactive"` with `status` busy/idle, and each has a `~/.claude/sessions/<pid>.json` file.
 - PhpStorm also runs JetBrains' `air-plugin`, which can start its own `claude --resume <id> --settings <generated hooks file>` processes.
+- Sessions the plugin spawns run with `CLAUDE_CODE_ENTRYPOINT=swttch-jetbrains`, `TERM=dumb`, `CI=true`, and an inbox socket at `/tmp/cc-socks/<pid>.sock`.
+- `claude agents --json` (2.1.333) rows: `cwd`, `kind`, `name`, `pid`, `sessionId`, `startedAt`, `status`, `waitingFor`; background rows add `id` and `state`. One call costs ~0.13 s CPU.
+- `claude --bg` hands the session to a pre-warmed `claude bg-spare` daemon process, which ignores `--settings`.
+- Tailscale 1.106.4 (Standalone app) runs on the Mac, the Android phone and a Windows PC (2026-12-06). The hub is shared in the tailnet only, on HTTPS port **47843**: `tailscale serve --bg --https=47843 http://127.0.0.1:47800`, `remoteOrigin` = `https://<name>.<tailnet>.ts.net:47843`. Port 443 stays free for DDEV and other local dev servers (2026-12-08). Funnel is off (tailnet policy has no `funnel` attribute). WireGuard is not installed.
+- The Claude Code auto-mode classifier refuses agent edits to `~/.claude/settings.json`; the user runs or approves those steps. It refused a plugin-route `send_message` in the launch probe, but allowed one to agent-hub's own PhpStorm session in the e02-probe after the user's approval (UQ-4).
+- Sessions the Agent SDK starts (`query()`) run the installed CLI as `claude --output-format stream-json --input-format stream-json --permission-prompt-tool=stdio …` with `CLAUDE_CODE_ENTRYPOINT=sdk-ts`, appear in `claude agents --json` as `kind: interactive` with a random per-process `name`, and inherit the parent's `CLAUDE_CODE_*` variables unless the host strips them (`spikes/e02-probe/README.md`).
+- Unattended overnight runs: `python3 scripts/overnight/overnight.py start "YYYY-MM-DD HH:MM"` keeps the Mac awake (`caffeinate -ims`: the system, not the display, so `pmset displaysleepnow` works) until the deadline and runs a watchdog that writes `~/Library/Logs/agent-hub-overnight/STOP` at the deadline, or earlier when the five-hour usage window resets after the deadline with the floor or less left. An optional second argument sets the floor (default 0.30, e.g. `start "2026-12-07 09:00" 0.40`). `check` prints CONTINUE/STOP; `stop` ends both processes. Usage comes from the `rate_limit_event` of a one-turn headless Haiku run (reading the OAuth credentials directly is refused by the auto-mode classifier).
+
+## Running the real-`claude` e2e suites (FB-35, 2026-12-10)
+
+Needs `npm run build` first (the dev core serves the built web client and the session host from `dist/`), and `AGENT_HUB_E2E=1` (the npm scripts set it). Never two real-`claude` runs at once (check `pgrep -fl "e2e/src/run|vitest run e2e"`), and never edit tracked files while one runs (the gate checks `git status` is unchanged).
+
+- **Model.** Every `claude` the e2e starts runs on haiku: `cleanClaudeEnv()` (`e2e/src/support/paths.ts`) sets `ANTHROPIC_MODEL` for the harness, the gate runner and every dev core (which passes it on to the agents it launches and continues). `AGENT_HUB_E2E_MODEL=<model>` changes it for a whole run; a test that needs another model passes `--model` itself (none does today). The harness also passes `--max-turns 30` as a runaway guard (`HarnessOptions.maxTurns`; `0` for no cap).
+- **Whole gate** (`npm run e2e`): E01 14 steps, E02 11, E03 11, E04 9, E06 9, each group on its own core. `npm run e2e -- --only E01,E04` (or `AGENT_HUB_E2E_ONLY`) runs only those groups, in gate order.
+- **Vitest e2e** (`AGENT_HUB_E2E=1 npx vitest run e2e/src`): every file has its own `sandbox/e2e/<name>` folder, core home (`mkdtemp`), claimed ports and harness settings name, so files run in parallel; see `docs/decisions.md` (2026-12-10, FB-35) for what stays serial.
+- **By change** (`npm run e2e:changed`): maps the changed paths (merge-base with `main` to the working tree; `HEAD~1` on `main`; `--since <rev>`; `--dry-run` prints the plan only; `--paths a,b` plans for given paths) to the gate groups and vitest files that can notice them, runs the gate groups first, then the files. The map lives in `e2e/src/select-map.ts` (first matching rule wins; an unmapped path or a shared building block selects everything):
+
+| Changed path | Gate groups | Vitest e2e files |
+|---|---|---|
+| `packages/web/`, `packages/cli/`, `docs/`, `spikes/`, `_bmad*`, `*.md`, unit-test files, fixtures | none | none |
+| hook shim, `providers/claude/hook-ingress/`, `e2e/src/support/hook-settings.ts` | E01, E03 | hooks, held-hook, attention, question, restart-attention, recovery, metrics, subagents, tty-hold |
+| `providers/claude/attention/`, `control/approval-responder`, `api/attention-*` | E03 | attention, held-hook, question, restart-attention, tty-hold |
+| `providers/claude/watchdog/`, `api/watchdog-*` | E04 | watchdog, subagents |
+| `packages/session-host/`, `host-link/`, `control/`, `swttch/`, session and steer commands | E02 | launch, continue, continue-in-hub, outlive, conversation, swttch, swttch-holder, attention |
+| `providers/claude/transcript/`, conversation and history domain and routes | E02 | conversation, history, subagents |
+| roster reducer, `sessions`, `sink`, `signals`, `process-probe`, `agents-poller/`, membership, projects | E01, E04 | roster, history, recovery, metrics, swttch |
+| `providers/claude/commands/` | none | commands-listing |
+| `packages/mcp-share/`, artifact routes, domain and store | none | share |
+| auth, devices, host guard, push routes and service, `store/devices`, TLS proxy and fake push | E06 | remote, push |
+| metrics domain and route | none | metrics |
+| a changed `e2e/src/<name>.e2e.test.ts`, `run-eNN.ts`, `run.ts` or `gate/` | the group it belongs to | that file |
+| anything else (contract, core wiring, store, `package.json`, harness) | all | all |
+
+Token and turn numbers: `AGENT_HUB_E2E_USAGE_FILE=<file>` makes the harness append one JSON line per `result` message (tokens, cost, turns); `node e2e/src/support/usage.ts <file>` sums them, and the gate prints the sum when the variable is set. Sessions a hub core launches report only to the core; for those, sum the `usage` of the sandbox transcripts under `~/.claude/projects/`.

@@ -1,0 +1,316 @@
+import { z } from "zod";
+import { CommandId, Time } from "./common.ts";
+import { PairingCode } from "./devices.ts";
+import { ErrorBody } from "./errors.ts";
+import { Project, ProjectName, SlimeShape } from "./projects.ts";
+import { FormFactor, PairingTarget, PushSubscriptionIn } from "./remote.ts";
+import { Session } from "./sessions.ts";
+import { MESSAGE_TEXT_MAX, PermissionMode, SendResult } from "./steer.ts";
+
+/** Every command body carries a client-generated `commandId`. */
+export const CommandBase = z.object({
+  commandId: CommandId,
+});
+export type CommandBase = z.infer<typeof CommandBase>;
+
+/** HTTP 200 for an accepted command; a repeat with the same id and body returns it again. */
+export function CommandAccepted<T extends z.ZodType>(result: T) {
+  return z.object({
+    commandId: z.string(),
+    status: z.literal("accepted"),
+    result,
+  });
+}
+
+/** 4xx for a command rejected with a closed-list reason code. */
+export const CommandRejected = z.object({
+  commandId: z.string(),
+  status: z.literal("rejected"),
+  error: ErrorBody,
+});
+export type CommandRejected = z.infer<typeof CommandRejected>;
+
+/** Command names served under `POST /api/v1/commands/<name>`. */
+export const CommandNames = {
+  devicesCreatePairingCode: "devices.createPairingCode",
+  devicesRevoke: "devices.revoke",
+  pushSubscribe: "push.subscribe",
+  pushUnsubscribe: "push.unsubscribe",
+  pushTest: "push.test",
+  projectsRegister: "projects.register",
+  projectsUpdate: "projects.update",
+  projectsSetActive: "projects.setActive",
+  projectsRemove: "projects.remove",
+  sessionsRemove: "sessions.remove",
+  sessionsRemoveAsleep: "sessions.removeAsleep",
+  sessionsMarkSeen: "sessions.markSeen",
+  sessionsLaunch: "sessions.launch",
+  sessionsSendMessage: "sessions.sendMessage",
+  sessionsInterrupt: "sessions.interrupt",
+  sessionsStop: "sessions.stop",
+  sessionsContinue: "sessions.continue",
+  attentionAnswer: "attention.answer",
+  subagentsAskStatus: "subagents.askStatus",
+  subagentsMarkFalseAlarm: "subagents.markFalseAlarm",
+} as const;
+export type CommandName = (typeof CommandNames)[keyof typeof CommandNames];
+
+/** `devices.createPairingCode`: never persisted; a repeat within 5 min returns the same code. */
+export const DevicesCreatePairingCode = CommandBase.extend({
+  /** E06: `remote` makes a code for the tunnel origin (needs `remoteOrigin`). Default `local`. */
+  target: PairingTarget.optional(),
+  /** E06: `phone` picks `/m/pair` in the link. Default `desktop`. */
+  formFactor: FormFactor.optional(),
+});
+export type DevicesCreatePairingCode = z.infer<typeof DevicesCreatePairingCode>;
+export const DevicesCreatePairingCodeAccepted = CommandAccepted(PairingCode);
+export type DevicesCreatePairingCodeAccepted = z.infer<typeof DevicesCreatePairingCodeAccepted>;
+
+/** `devices.revoke`: any device may revoke any device, itself included. */
+export const DevicesRevoke = CommandBase.extend({
+  deviceId: z.string(),
+});
+export type DevicesRevoke = z.infer<typeof DevicesRevoke>;
+export const DevicesRevokeAccepted = CommandAccepted(z.object({}));
+export type DevicesRevokeAccepted = z.infer<typeof DevicesRevokeAccepted>;
+
+/** `push.subscribe`: stores this device's subscription, replacing any previous one (AD-75). */
+export const PushSubscribe = CommandBase.extend({
+  subscription: PushSubscriptionIn,
+});
+export type PushSubscribe = z.infer<typeof PushSubscribe>;
+export const PushSubscribeAccepted = CommandAccepted(z.object({}));
+export type PushSubscribeAccepted = z.infer<typeof PushSubscribeAccepted>;
+
+/** `push.unsubscribe`: deletes this device's subscription. */
+export const PushUnsubscribe = CommandBase;
+export type PushUnsubscribe = z.infer<typeof PushUnsubscribe>;
+export const PushUnsubscribeAccepted = CommandAccepted(z.object({}));
+export type PushUnsubscribeAccepted = z.infer<typeof PushUnsubscribeAccepted>;
+
+/** `push.test`: one `t: test` push to the calling device; one attempt, no retry. */
+export const PushTest = CommandBase;
+export type PushTest = z.infer<typeof PushTest>;
+export const PushTestAccepted = CommandAccepted(z.object({ delivered: z.boolean() }));
+export type PushTestAccepted = z.infer<typeof PushTestAccepted>;
+
+/**
+ * `projects.register`. `path` is absolute or `~`-prefixed (any other shape is 400
+ * `bad_request`); the core stores its realpath. `name` defaults to the realpath's basename.
+ * `color` is a plain string here so a malformed value reaches the core and is rejected with
+ * `color_invalid`; without it the core picks the palette colour (AD-34).
+ */
+export const ProjectsRegister = CommandBase.extend({
+  path: z.string().regex(/^(?:\/|~$|~\/)/),
+  name: ProjectName.optional(),
+  color: z.string().optional(),
+  /** E05 (AD-93): the slime shape; omitted means `dome`. */
+  shape: SlimeShape.optional(),
+});
+export type ProjectsRegister = z.infer<typeof ProjectsRegister>;
+export const ProjectsRegisterAccepted = CommandAccepted(z.object({ project: Project }));
+export type ProjectsRegisterAccepted = z.infer<typeof ProjectsRegisterAccepted>;
+
+/**
+ * `projects.update`: rename, recolour (any upper-case `#RRGGBB`) and/or reshape (E05, AD-93);
+ * at least one field.
+ */
+export const ProjectsUpdate = CommandBase.extend({
+  projectId: z.string(),
+  name: ProjectName.optional(),
+  color: z.string().optional(),
+  shape: SlimeShape.optional(),
+}).refine(
+  (body) => body.name !== undefined || body.color !== undefined || body.shape !== undefined,
+  { message: "name, color or shape is required" },
+);
+export type ProjectsUpdate = z.infer<typeof ProjectsUpdate>;
+export const ProjectsUpdateAccepted = CommandAccepted(z.object({ project: Project }));
+export type ProjectsUpdateAccepted = z.infer<typeof ProjectsUpdateAccepted>;
+
+/** `projects.setActive` (FB-18): switch a project active or inactive; announced by `project.updated`. */
+export const ProjectsSetActive = CommandBase.extend({
+  projectId: z.string(),
+  active: z.boolean(),
+});
+export type ProjectsSetActive = z.infer<typeof ProjectsSetActive>;
+export const ProjectsSetActiveAccepted = CommandAccepted(z.object({ project: Project }));
+export type ProjectsSetActiveAccepted = z.infer<typeof ProjectsSetActiveAccepted>;
+
+/**
+ * `projects.remove`: deletes the project and its session rows from the hub only; nothing in
+ * the directory or in Claude Code's data changes. Re-registering starts fresh.
+ */
+export const ProjectsRemove = CommandBase.extend({
+  projectId: z.string(),
+});
+export type ProjectsRemove = z.infer<typeof ProjectsRemove>;
+export const ProjectsRemoveAccepted = CommandAccepted(z.object({}));
+export type ProjectsRemoveAccepted = z.infer<typeof ProjectsRemoveAccepted>;
+
+/**
+ * `sessions.remove`: a hub-only flag (AD-26), allowed when the session is idle, asleep or
+ * ended. Nothing is sent to the agent, its process or its files; the flag clears when the
+ * session is resumed (row R1).
+ */
+export const SessionsRemove = CommandBase.extend({
+  sessionId: z.string(),
+});
+export type SessionsRemove = z.infer<typeof SessionsRemove>;
+export const SessionsRemoveAccepted = CommandAccepted(z.object({}));
+export type SessionsRemoveAccepted = z.infer<typeof SessionsRemoveAccepted>;
+
+/**
+ * `sessions.markSeen` (FB-26): a hub client shows the session's conversation while visible, so
+ * the update that ended at `turnEndAt` (the session's `unseenTurnEndAt`) has been seen. Idempotent
+ * and monotonic: the seen point never moves backwards, and a time later than the session's
+ * latest turn end counts as that turn end. An unknown session is 404 `session_not_found`. The
+ * change reaches every client as `session.updated`.
+ */
+export const SessionsMarkSeen = CommandBase.extend({
+  sessionId: z.string(),
+  turnEndAt: Time,
+});
+export type SessionsMarkSeen = z.infer<typeof SessionsMarkSeen>;
+export const SessionsMarkSeenAccepted = CommandAccepted(z.object({}));
+export type SessionsMarkSeenAccepted = z.infer<typeof SessionsMarkSeenAccepted>;
+
+/**
+ * `sessions.removeAsleep` (FB-13): the `sessions.remove` flag on every not-live asleep or
+ * ended session of one project. Live sessions are never touched. `removed` counts the
+ * sessions newly flagged by this call.
+ */
+export const SessionsRemoveAsleep = CommandBase.extend({
+  projectId: z.string(),
+});
+export type SessionsRemoveAsleep = z.infer<typeof SessionsRemoveAsleep>;
+export const SessionsRemoveAsleepAccepted = CommandAccepted(
+  z.object({ removed: z.number().int().min(0) }),
+);
+export type SessionsRemoveAsleepAccepted = z.infer<typeof SessionsRemoveAsleepAccepted>;
+
+/**
+ * `sessions.launch` (AD-41): starts a session host at the registered project's root with
+ * `prompt` as the first message. Accepted once the host is ready, took the first message and
+ * the first turn started (at most `launchTimeoutMs`); `session.added` (origin hub, holder host)
+ * follows on the event stream. Rejections: `project_not_found` 404, `bad_request` 400
+ * (`bypassPermissions` without config `allowBypassLaunch`), `host_limit_reached` 409,
+ * `launch_failed` 502 with `details.stage` (`spawn`, `init` or `timeout`).
+ */
+export const SessionsLaunch = CommandBase.extend({
+  projectId: z.string(),
+  prompt: z.string().min(1).max(MESSAGE_TEXT_MAX),
+  /** Custom session title, given to the CLI at start; the hub keeps it. */
+  title: z.string().max(200).optional(),
+  permissionMode: PermissionMode.optional(),
+  /** Model alias or id; default = the user's settings. */
+  model: z.string().max(100).optional(),
+});
+export type SessionsLaunch = z.infer<typeof SessionsLaunch>;
+export const SessionsLaunchAccepted = CommandAccepted(
+  z.object({ sessionId: z.string(), session: Session }),
+);
+export type SessionsLaunchAccepted = z.infer<typeof SessionsLaunchAccepted>;
+
+/**
+ * `sessions.sendMessage` (AD-40): routed by holder. Accepted means the channel took the text
+ * (exactly what the user typed), not that a turn finished. Rejections: `session_not_found`
+ * 404, `session_not_live` and `channel_busy` 409, `unsupported` 422 (`details.reason`),
+ * `channel_failed` 502.
+ */
+export const SessionsSendMessage = CommandBase.extend({
+  sessionId: z.string(),
+  text: z.string().min(1).max(MESSAGE_TEXT_MAX),
+});
+export type SessionsSendMessage = z.infer<typeof SessionsSendMessage>;
+export const SessionsSendMessageAccepted = CommandAccepted(SendResult);
+export type SessionsSendMessageAccepted = z.infer<typeof SessionsSendMessageAccepted>;
+
+/**
+ * `sessions.interrupt`: stops the running turn. Rejections as `sendMessage`, plus
+ * `session_not_working` 409 when the session is neither working nor waiting.
+ */
+export const SessionsInterrupt = CommandBase.extend({
+  sessionId: z.string(),
+});
+export type SessionsInterrupt = z.infer<typeof SessionsInterrupt>;
+export const SessionsInterruptAccepted = CommandAccepted(SendResult);
+export type SessionsInterruptAccepted = z.infer<typeof SessionsInterruptAccepted>;
+
+/**
+ * `sessions.stop`: ends a hub-held session's host (it closes the agent's input and exits); the
+ * session becomes asleep. Only for holder host (`not_hub_held` 409 otherwise); never kills
+ * other processes. `interrupt` (default true) interrupts a running turn first. 502
+ * `channel_failed`: the host is unreachable (its link is down) or failed the stop.
+ */
+export const SessionsStop = CommandBase.extend({
+  sessionId: z.string(),
+  interrupt: z.boolean().optional(),
+});
+export type SessionsStop = z.infer<typeof SessionsStop>;
+export const SessionsStopAccepted = CommandAccepted(z.object({}));
+export type SessionsStopAccepted = z.infer<typeof SessionsStopAccepted>;
+
+/**
+ * `sessions.continue` (AD-42): continues an asleep or ended session in a new session host with
+ * the SDK `resume`, in the session's recorded working directory, with `text` as the first
+ * message. Only when nothing live holds it (checked in one step): no live process in the
+ * roster, no Swttch registry entry, no live host socket and no launch or continue in flight.
+ * The session keeps its id and origin; holder becomes `host`. Accepted as a launch is (ready,
+ * first message taken, turn started, within `launchTimeoutMs`). Rejections:
+ * `session_not_found` 404 (unknown id, or its cwd no longer under a registered root),
+ * `transcript_unavailable` 404, `session_live` 409 (`details.holder`: `none`, `plugin` or
+ * `host`), `host_limit_reached` 409, `bad_request` 400 (`bypassPermissions` without config
+ * `allowBypassLaunch`), `launch_failed` 502 with `details.stage`.
+ *
+ * `takeOver: true` (FB-7 part 2): for an idle session an IDE plugin (Swttch 0.39.x) holds, the
+ * core first asks the plugin to release it (route `release`, no interrupt), waits until its CLI
+ * is gone, then continues as above. On any other session it changes nothing. Extra rejections:
+ * `channel_busy` 409 (`details.reason`: `turn_running` or `take_over_in_progress`),
+ * `unsupported` 422 (`details.reason`: `release_not_offered`), `channel_failed` 502
+ * (`details.stage`: `release` with `status` or `reason` `timeout`/`refused`, or `exit`). The
+ * session stays with the plugin on each of them.
+ */
+export const SessionsContinue = CommandBase.extend({
+  sessionId: z.string(),
+  text: z.string().min(1).max(MESSAGE_TEXT_MAX),
+  permissionMode: PermissionMode.optional(),
+  takeOver: z.boolean().optional(),
+});
+export type SessionsContinue = z.infer<typeof SessionsContinue>;
+export const SessionsContinueAccepted = CommandAccepted(
+  z.object({ sessionId: z.string(), session: Session }),
+);
+export type SessionsContinueAccepted = z.infer<typeof SessionsContinueAccepted>;
+
+/**
+ * `subagents.askStatus` (E04 AD-66): sends the fixed watchdog text to the parent session of a
+ * silent or flagged background subagent. Accepted result as `sessions.sendMessage`. Rejections:
+ * `subagent_not_found` 404, `session_not_live` and `channel_busy` 409, `ask_not_possible` 422
+ * (`details.reason` an `AskReason`, with `no_message_channel` also `details.steerReason`),
+ * `channel_failed` 502.
+ */
+export const SubagentsAskStatus = CommandBase.extend({
+  sessionId: z.string(),
+  agentId: z.string(),
+});
+export type SubagentsAskStatus = z.infer<typeof SubagentsAskStatus>;
+export const SubagentsAskStatusAccepted = CommandAccepted(SendResult);
+export type SubagentsAskStatusAccepted = z.infer<typeof SubagentsAskStatusAccepted>;
+
+/**
+ * `subagents.markFalseAlarm` (E04 AD-67): marks a flagged silence episode a false alarm, or
+ * undoes the mark. Idempotent per episode and value. Accepted result `{episodeId, falseAlarm}`.
+ * Rejections: `subagent_not_found` 404, `episode_not_flagged` 409.
+ */
+export const SubagentsMarkFalseAlarm = CommandBase.extend({
+  sessionId: z.string(),
+  agentId: z.string(),
+  episodeId: z.string().regex(/^epi_[0-9A-HJKMNP-TV-Z]{26}$/),
+  falseAlarm: z.boolean(),
+});
+export type SubagentsMarkFalseAlarm = z.infer<typeof SubagentsMarkFalseAlarm>;
+export const SubagentsMarkFalseAlarmAccepted = CommandAccepted(
+  z.object({ episodeId: z.string(), falseAlarm: z.boolean() }),
+);
+export type SubagentsMarkFalseAlarmAccepted = z.infer<typeof SubagentsMarkFalseAlarmAccepted>;

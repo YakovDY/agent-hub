@@ -1,0 +1,68 @@
+/**
+ * The user-scope `agent-hub` MCP server (E02 AD-47, story 6): added and removed only through
+ * `claude mcp get|add|remove`, run with the installer's environment (so `HOME` is the one the
+ * paths come from). Claude Code owns `~/.claude.json`; the installer never edits it.
+ */
+import { execFile } from "node:child_process";
+import type { InstallContext } from "./context.ts";
+
+export const MCP_SERVER_NAME = "agent-hub";
+/** The allow rule for the share tool in `~/.claude/settings.json` `permissions.allow`. */
+export const SHARE_ALLOW_RULE = "mcp__agent-hub__share_artifact";
+const CLAUDE_TIMEOUT_MS = 30_000;
+
+export interface ClaudeResult {
+  ok: boolean;
+  /** Exit code, or the spawn error code. */
+  code: string;
+  stdout: string;
+  stderr: string;
+}
+
+/** Runs `claudeBin args…` with `ctx.env`; never throws. */
+export function runClaude(
+  ctx: InstallContext,
+  claudeBin: string,
+  args: readonly string[],
+): Promise<ClaudeResult> {
+  return new Promise((done) => {
+    execFile(
+      claudeBin,
+      [...args],
+      { env: ctx.env, timeout: CLAUDE_TIMEOUT_MS, maxBuffer: 1024 * 1024 },
+      (error, stdout, stderr) => {
+        done({
+          ok: !error,
+          code: error ? String((error as NodeJS.ErrnoException).code ?? "error") : "0",
+          stdout: String(stdout),
+          stderr: String(stderr).trim(),
+        });
+      },
+    );
+  });
+}
+
+/**
+ * What `claude mcp get agent-hub` shows: `absent` (it fails: no such server), `ours` (its
+ * output names this checkout's share server) or `foreign` (another server holds the name).
+ */
+export type McpState = "absent" | "ours" | "foreign";
+
+export async function mcpGet(ctx: InstallContext, claudeBin: string): Promise<McpState> {
+  const result = await runClaude(ctx, claudeBin, ["mcp", "get", MCP_SERVER_NAME]);
+  if (!result.ok) return "absent";
+  return result.stdout.includes(ctx.mcpShareMain) ? "ours" : "foreign";
+}
+
+/** The `claude mcp add` argv: user scope, stdio, this node and this checkout's built server. */
+export function mcpAddArgs(ctx: InstallContext): string[] {
+  return ["mcp", "add", "--scope", "user", MCP_SERVER_NAME, "--", ctx.nodePath, ctx.mcpShareMain];
+}
+
+export function mcpAdd(ctx: InstallContext, claudeBin: string): Promise<ClaudeResult> {
+  return runClaude(ctx, claudeBin, mcpAddArgs(ctx));
+}
+
+export function mcpRemove(ctx: InstallContext, claudeBin: string): Promise<ClaudeResult> {
+  return runClaude(ctx, claudeBin, ["mcp", "remove", "--scope", "user", MCP_SERVER_NAME]);
+}

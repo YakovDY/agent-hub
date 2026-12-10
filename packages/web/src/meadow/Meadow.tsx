@@ -1,0 +1,270 @@
+import { useEffect, useRef, useState } from "react";
+import { roster } from "../app-state.ts";
+import { session } from "../auth/session.ts";
+import { hoverLink } from "../hover-link/store.ts";
+import { t } from "../i18n/uk.ts";
+import { meadowSettings as settings } from "../meadow-settings/store.ts";
+import { resizeFreeze } from "../resize-freeze/store.ts";
+import {
+  attentionPath,
+  navigate,
+  parseConversationPath,
+  sessionPath,
+  subagentPath,
+  usePath,
+} from "../router.ts";
+import { Bubbles, type PlacedBubble } from "./Bubbles.tsx";
+import { createCommands } from "./commands.ts";
+import { MeadowEngine } from "./engine.ts";
+import { type PromptCommands, PromptQueue } from "./model/prompt.ts";
+import { Settle } from "./model/settle.ts";
+import type { MeadowRenderer } from "./render/renderer.ts";
+
+const HOVER_CLASS = "meadow-canvas-hover";
+const LIFT_CLASS = "meadow-canvas-lifting";
+
+/**
+ * The meadow canvas beside the sidebar (R1). Lazy: this module and PixiJS load on first use.
+ * It reads the route as the selection; a click navigates to the same URLs the sidebar uses
+ * (AD-82, AD-90). Only a shake or a slam of a lifted slime can send, and only through the three
+ * existing client commands behind a 3 s "Cancel" bubble (AD-91, AD-92).
+ */
+/**
+ * One prompt queue per page, so its 60 s cooldowns and in-flight sends survive a remount of the
+ * meadow (a layout switch or a narrow window); a fresh queue per mount would allow a second status
+ * prompt within the cooldown. The latest mount's commands are used.
+ */
+const queueCommands: { current: PromptCommands | null } = { current: null };
+let pageQueue: PromptQueue | null = null;
+function commandsNow(): PromptCommands {
+  if (queueCommands.current === null) throw new Error("meadow commands not set");
+  return queueCommands.current;
+}
+function sharedQueue(commands: PromptCommands): PromptQueue {
+  queueCommands.current = commands;
+  pageQueue ??= new PromptQueue({
+    commands: {
+      message: (sessionId, text) => commandsNow().message(sessionId, text),
+      continue: (sessionId, text) => commandsNow().continue(sessionId, text),
+      ask: (sessionId, agentId) => commandsNow().ask(sessionId, agentId),
+    },
+    clock: () => performance.now(),
+  });
+  return pageQueue;
+}
+
+export default function Meadow() {
+  const host = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const engineRef = useRef<MeadowEngine | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [label, setLabel] = useState(t("meadow.label"));
+  const [bubbles, setBubbles] = useState<PlacedBubble[]>([]);
+  const cancelRef = useRef<(key: string) => void>(() => {});
+  const path = usePath();
+
+  useEffect(() => {
+    const hostEl = host.current;
+    const canvasEl = canvas.current;
+    if (hostEl === null || canvasEl === null) return;
+    const size = () => ({
+      w: Math.max(1, Math.floor(hostEl.clientWidth)),
+      h: Math.max(1, Math.floor(hostEl.clientHeight)),
+      dpr: window.devicePixelRatio || 1,
+    });
+    void settings.load();
+    const queue = sharedQueue(createCommands((call) => session.authed(call)));
+    cancelRef.current = (key) => queue.cancel(key);
+    // The bubbles follow the queue; a slime stands still while its bubble is open.
+    const places = new Map<string, { x: number; y: number }>();
+    const syncBubbles = () => {
+      const views = queue.view();
+      engineRef.current?.setHeld(new Set(views.map((v) => v.key)));
+      const placed: PlacedBubble[] = [];
+      for (const view of views) {
+        const at = engineRef.current?.screenPoint(view.key) ?? places.get(view.key);
+        if (at === undefined) continue;
+        places.set(view.key, at);
+        placed.push({ view, x: at.x, y: at.y });
+      }
+      for (const key of [...places.keys()])
+        if (!views.some((v) => v.key === key)) places.delete(key);
+      setBubbles(placed);
+    };
+    const offQueue = queue.subscribe(syncBubbles);
+    const engine = new MeadowEngine({
+      roster,
+      settings,
+      onTick: (now) => queue.tick(now, roster.getState()),
+      onNudge: (target) => {
+        const result = queue.nudge(target, roster.getState(), performance.now());
+        if (result.kind === "open") {
+          navigate(
+            result.attentionId === null
+              ? sessionPath(target.sessionId)
+              : attentionPath(result.attentionId),
+          );
+        }
+      },
+      onSummary: (counts) => setLabel(t("meadow.summary", counts)),
+      onClick: (target) =>
+        navigate(
+          target.agentId === null
+            ? sessionPath(target.sessionId)
+            : subagentPath(target.sessionId, target.agentId),
+        ),
+      createRenderer: async (): Promise<MeadowRenderer> => {
+        const module = await import("./render/pixi/index.ts");
+        return module.createPixiRenderer();
+      },
+    });
+    engineRef.current = engine;
+    engine.select(parseConversationPath(window.location.pathname));
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const onReduced = () => engine.setReducedMotion(reduced.matches);
+    onReduced();
+    reduced.addEventListener("change", onReduced);
+
+    const point = (e: PointerEvent) => {
+      const rect = canvasEl.getBoundingClientRect();
+      return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    };
+    const classes = () => {
+      canvasEl.classList.toggle(LIFT_CLASS, engine.lifting);
+    };
+    const onDown = (e: PointerEvent) => {
+      // One hand: only the primary pointer's left button lifts (a second finger is ignored).
+      if (e.button !== 0 || !e.isPrimary) return;
+      const p = point(e);
+      // The pointer is captured on a slime, so a lift follows the cursor out of the canvas.
+      if (engine.pointerDown(p.x, p.y, e.timeStamp)) canvasEl.setPointerCapture?.(e.pointerId);
+    };
+    const onMove = (e: PointerEvent) => {
+      if (!e.isPrimary) return;
+      const p = point(e);
+      engine.pointerMove(p.x, p.y, e.timeStamp);
+      classes();
+      const over = engine.lifting ? null : engine.pick(p.x, p.y);
+      canvasEl.classList.toggle(HOVER_CLASS, over !== null);
+      hoverLink.set(over?.sessionId ?? null);
+    };
+    const onUp = (e: PointerEvent) => {
+      if (!e.isPrimary) return;
+      const p = point(e);
+      engine.pointerUp(p.x, p.y, e.timeStamp);
+      canvasEl.releasePointerCapture?.(e.pointerId);
+      classes();
+    };
+    const onCancel = (e: PointerEvent) => {
+      if (!e.isPrimary) return;
+      engine.cancelGesture();
+      canvasEl.releasePointerCapture?.(e.pointerId);
+      classes();
+    };
+    const onLeave = () => {
+      canvasEl.classList.remove(HOVER_CLASS);
+      hoverLink.set(null);
+    };
+    // Esc puts a lifted slime down and cancels every pending send.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      engine.cancelGesture();
+      queue.cancelAll();
+      classes();
+    };
+    // Window blur puts a lifted slime down (its pointerup may never come); pending sends stay.
+    const onBlur = () => {
+      engine.cancelGesture();
+      classes();
+    };
+    const onHide = () => {
+      if (document.visibilityState !== "hidden") return;
+      engine.cancelGesture();
+      queue.cancelAll();
+      classes();
+    };
+    canvasEl.addEventListener("pointerdown", onDown);
+    canvasEl.addEventListener("pointermove", onMove);
+    canvasEl.addEventListener("pointerup", onUp);
+    canvasEl.addEventListener("pointercancel", onCancel);
+    canvasEl.addEventListener("pointerleave", onLeave);
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("blur", onBlur);
+
+    let alive = true;
+    engine
+      .start(canvasEl, size())
+      .then(() => {
+        if (alive) setReady(true);
+      })
+      .catch((error: unknown) => {
+        console.error("meadow: renderer failed to start", error);
+        engine.destroy();
+        if (alive) setFailed(true);
+      });
+    // A window drag fires per frame: the size is applied once it has been still (FB-47). While the
+    // sidebar handle is used the engine is frozen and the final size is applied on thaw.
+    const settle = new Settle<void>(() => {
+      engine.resize(size());
+      syncBubbles();
+    });
+    const observer = new ResizeObserver(() => {
+      if (!resizeFreeze.get()) settle.push();
+    });
+    observer.observe(hostEl);
+    const syncFreeze = () => {
+      if (resizeFreeze.get()) {
+        settle.cancel();
+        engine.setFrozen(true);
+        classes();
+        return;
+      }
+      engine.resize(size());
+      engine.setFrozen(false);
+      syncBubbles();
+    };
+    const offFreeze = resizeFreeze.subscribe(syncFreeze);
+    if (resizeFreeze.get()) syncFreeze();
+    return () => {
+      alive = false;
+      offFreeze();
+      settle.cancel();
+      hoverLink.set(null);
+      offQueue();
+      queue.cancelAll();
+      observer.disconnect();
+      reduced.removeEventListener("change", onReduced);
+      canvasEl.removeEventListener("pointerdown", onDown);
+      canvasEl.removeEventListener("pointermove", onMove);
+      canvasEl.removeEventListener("pointerup", onUp);
+      canvasEl.removeEventListener("pointercancel", onCancel);
+      canvasEl.removeEventListener("pointerleave", onLeave);
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("blur", onBlur);
+      engineRef.current = null;
+      engine.destroy();
+    };
+  }, []);
+
+  // The route is the selection (AD-90): opening a conversation anywhere glows its slime.
+  useEffect(() => {
+    engineRef.current?.select(parseConversationPath(path));
+  }, [path]);
+
+  return (
+    <div className="meadow" ref={host}>
+      {failed ? (
+        <p className="muted meadow-note">{t("meadow.unavailable")}</p>
+      ) : (
+        <>
+          <canvas ref={canvas} role="img" aria-label={label} />
+          {ready ? null : <p className="muted meadow-note">{t("meadow.loading")}</p>}
+          <Bubbles bubbles={bubbles} onCancel={(key) => cancelRef.current(key)} />
+        </>
+      )}
+    </div>
+  );
+}

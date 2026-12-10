@@ -1,0 +1,308 @@
+# agent-hub interface API v1 — E04 (Subagent watchdog) additions.
+#
+# Design-time contract for E04 (arch-epic-subagent-watchdog.md, AD-61…AD-70). Purely additive to
+# the E01 baseline (../../epic-session-roster/arch-epic-session-roster/contract.yaml), the E02
+# additions (../../epic-steer-and-launch/arch-epic-steer-and-launch/contract.yaml) and the E03
+# additions (../../epic-attention-and-approvals/arch-epic-attention-and-approvals/contract.yaml):
+# a new path, two new commands, new schemas, new fields on Snapshot, Session and WeeklyMetrics,
+# new event types and error codes. Nothing existing changes shape. At build time the zod schemas
+# in packages/contract/src/v1/watchdog.ts (plus additions to snapshot.ts, sessions.ts, events.ts,
+# commands.ts, errors.ts and metrics.ts) become the source of truth and `contract:check` proves the
+# change additive.
+#
+# One internal addition is described at the end and is never exposed to interfaces:
+# x-hook-additions (the two new hook events and whitelist fields).
+#
+# Conventions as in E01: camelCase fields, UTC ISO 8601 times with ms, hub ids are ULIDs with a
+# type prefix (new prefixes: wdg_ watchdog log entry, epi_ silence episode), Claude ids kept as
+# given, errors {error: {code, message, details?}}, every command carries commandId (results kept
+# 24 h). Content rule (spine AD-18): no trace text, tool input, agent description or reply to an
+# ask appears anywhere here.
+
+openapi: 3.1.0
+info:
+  title: agent-hub interface API — E04 additions
+  version: "1"
+  x-status: final  # E04 arch-epic, 2026-12-02
+  x-extends:
+    - ../../epic-session-roster/arch-epic-session-roster/contract.yaml
+    - ../../epic-steer-and-launch/arch-epic-steer-and-launch/contract.yaml
+    - ../../epic-attention-and-approvals/arch-epic-attention-and-approvals/contract.yaml
+  description: >-
+    Every path requires `Authorization: Bearer <token>` from a paired device (AD-12, AD-30) and
+    inherits E01's common responses (400 bad_request, 401 unauthenticated or token_expired,
+    421 host_not_allowed, 429 rate_limited, 500 internal, 409 command_id_reused on commands).
+servers:
+  - url: http://localhost:47800
+security:
+  - deviceToken: []
+
+paths:
+  /api/v1/sessions/{sessionId}/watchdog:
+    get:
+      operationId: getSessionWatchdogLog
+      description: "The session's watchdog log, newest first (AD-67). Metadata only."
+      parameters:
+        - { name: sessionId, in: path, required: true, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+        - { name: before, in: query, schema: { type: string, description: "wdg_ id cursor" } }
+      responses:
+        "200":
+          description: Log entries.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextBefore]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/WatchdogLogEntry" } }
+                  nextBefore: { type: [string, "null"] }
+        "404": { $ref: "#/components/responses/Error" }   # session_not_found
+
+  /api/v1/commands/subagents.askStatus:
+    post:
+      operationId: subagentsAskStatus
+      description: >-
+        Manual status ask (AD-66): sends the fixed watchdog text to the subagent's parent session
+        through the message router with origin watchdog. Allowed only for a silent or flagged_stuck
+        background subagent with no ask yet in its silence episode, whose parent is live, not asleep,
+        has steer.message, is not waiting for the user and is not inside a foreground Agent call;
+        not limited by the daily cap. A sent ask moves a silent subagent to status_asked. The reply
+        is never read by the core and is not a sign of life.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../epic-session-roster/arch-epic-session-roster/contract.yaml#/components/schemas/CommandBase"
+                - type: object
+                  required: [sessionId, agentId]
+                  properties:
+                    sessionId: { type: string }
+                    agentId: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/CommandAccepted" }   # result: {delivery, messageId} as E02 sessions.sendMessage
+        "404": { $ref: "#/components/responses/CommandRejected" }   # subagent_not_found
+        "409": { $ref: "#/components/responses/CommandRejected" }   # session_not_live, channel_busy, command_id_reused
+        "422": { $ref: "#/components/responses/CommandRejected" }   # ask_not_possible (details.reason: AskReason)
+        "502": { $ref: "#/components/responses/CommandRejected" }   # channel_failed
+
+  /api/v1/commands/subagents.markFalseAlarm:
+    post:
+      operationId: subagentsMarkFalseAlarm
+      description: >-
+        Marks a flagged silence episode as a false alarm, or undoes the mark (AD-67, AD-68).
+        Idempotent per episode and value.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../epic-session-roster/arch-epic-session-roster/contract.yaml#/components/schemas/CommandBase"
+                - type: object
+                  required: [sessionId, agentId, episodeId, falseAlarm]
+                  properties:
+                    sessionId: { type: string }
+                    agentId: { type: string }
+                    episodeId: { type: string, pattern: "^epi_[0-9A-HJKMNP-TV-Z]{26}$" }
+                    falseAlarm: { type: boolean }
+      responses:
+        "200": { $ref: "#/components/responses/CommandAccepted" }   # result: {episodeId, falseAlarm}
+        "404": { $ref: "#/components/responses/CommandRejected" }   # subagent_not_found
+        "409": { $ref: "#/components/responses/CommandRejected" }   # episode_not_flagged, command_id_reused
+
+components:
+  securitySchemes:
+    deviceToken: { type: http, scheme: bearer }
+
+  responses:
+    Error:
+      description: Error envelope (E01 ErrorEnvelope).
+      content:
+        application/json:
+          schema: { $ref: "../../epic-session-roster/arch-epic-session-roster/contract.yaml#/components/schemas/ErrorEnvelope" }
+    CommandAccepted:
+      $ref: "../../epic-session-roster/arch-epic-session-roster/contract.yaml#/components/responses/CommandAccepted"
+    CommandRejected:
+      $ref: "../../epic-session-roster/arch-epic-session-roster/contract.yaml#/components/responses/CommandRejected"
+
+  schemas:
+    SubagentState:
+      type: string
+      enum: [running, silent, status_asked, flagged_stuck, finished]
+      description: "Spine AD-15 states (AD-65). Open enum."
+
+    SubagentShape:
+      type: string
+      enum: [foreground, background, unknown]
+      description: "From the parent's Agent call (run_in_background) and meta.json requestShape (AD-61)."
+
+    SubagentEndReason:
+      type: string
+      enum: [stopped, parent_returned, interrupted, session_gone, reconciled]
+      description: "AD-62. Open enum."
+
+    FlagReason:
+      type: string
+      enum: [no_output, tool_no_cpu]
+
+    AskReason:
+      type: string
+      enum: [parent_in_subagent_call, parent_busy, already_asked, session_not_live, no_message_channel, daily_cap, auto_ask_off, not_silent]
+      description: "Why an ask cannot go (manual: ask.reason and ask_not_possible details.reason, with details.steerReason for no_message_channel; automatic: the logged ask_skipped reason). AD-66. Open enum."
+
+    SubagentSummary:
+      type: object
+      required: [sessionId, agentId, projectId, agentType, shape, parentToolUseId, state, activity, inTool, longRunning, startedAt, endedAt, endReason, lastSignAt, silentSince, episode, ask]
+      properties:
+        sessionId: { type: string }
+        agentId: { type: string }
+        projectId: { type: string }
+        agentType: { type: string, maxLength: 128, description: "Shown as text." }
+        shape: { $ref: "#/components/schemas/SubagentShape" }
+        parentToolUseId: { type: [string, "null"] }
+        state: { $ref: "#/components/schemas/SubagentState" }
+        activity:
+          type: object
+          required: [kind, since, tool]
+          properties:
+            kind: { type: string, description: "E01 activity kinds (spine AD-16): thinking, writing, searching, running, calling_user." }
+            since: { type: string, format: date-time }
+            tool: { type: [string, "null"] }
+        inTool:
+          type: [object, "null"]
+          required: [name, since, cpuActive]
+          properties:
+            name: { type: string }
+            since: { type: string, format: date-time }
+            cpuActive: { type: boolean, description: "Tool CPU grew in the last probe tick (AD-63)." }
+        longRunning: { type: boolean }
+        startedAt: { type: string, format: date-time }
+        endedAt: { type: [string, "null"], format: date-time }
+        endReason: { oneOf: [{ $ref: "#/components/schemas/SubagentEndReason" }, { type: "null" }] }
+        lastSignAt: { type: string, format: date-time }
+        silentSince: { type: [string, "null"], format: date-time }
+        episode:
+          type: [object, "null"]
+          description: "The open silence episode, else the last one, else null."
+          required: [episodeId, silentSince, askedAt, askSkipped, flaggedAt, flagReason, falseAlarm, endedAt, outcome]
+          properties:
+            episodeId: { type: string }
+            silentSince: { type: string, format: date-time }
+            askedAt: { type: [string, "null"], format: date-time }
+            askSkipped: { oneOf: [{ $ref: "#/components/schemas/AskReason" }, { type: "null" }] }
+            flaggedAt: { type: [string, "null"], format: date-time }
+            flagReason: { oneOf: [{ $ref: "#/components/schemas/FlagReason" }, { type: "null" }] }
+            falseAlarm: { type: boolean }
+            endedAt: { type: [string, "null"], format: date-time }
+            outcome: { type: [string, "null"], enum: [flagged, recovered, finished, reset, null] }
+        ask:
+          type: object
+          required: [possible, reason]
+          description: "Whether subagents.askStatus would be accepted now (AD-66)."
+          properties:
+            possible: { type: boolean }
+            reason: { oneOf: [{ $ref: "#/components/schemas/AskReason" }, { type: "null" }] }
+
+    WatchdogLogEntry:
+      type: object
+      required: [id, sessionId, agentId, episodeId, at, kind, fromState, toState, reason, detail]
+      properties:
+        id: { type: string, pattern: "^wdg_[0-9A-HJKMNP-TV-Z]{26}$" }
+        sessionId: { type: string }
+        agentId: { type: string }
+        episodeId: { type: [string, "null"] }
+        at: { type: string, format: date-time }
+        kind:
+          type: string
+          enum: [tracked, silence_start, ask_sent, ask_skipped, flagged, cleared, reset, long_running, finished, reopened, false_alarm, false_alarm_undone, ambiguous_cpu]
+        fromState: { oneOf: [{ $ref: "#/components/schemas/SubagentState" }, { type: "null" }] }
+        toState: { oneOf: [{ $ref: "#/components/schemas/SubagentState" }, { type: "null" }] }
+        reason: { type: [string, "null"], description: "FlagReason, AskReason, SubagentEndReason or null." }
+        detail:
+          type: object
+          description: "Codes only."
+          properties:
+            tool: { type: string }
+            cpuActive: { type: boolean }
+            channel: { type: string, enum: [host, route] }
+            origin: { type: string, enum: [auto, manual] }
+
+    SnapshotAdditionsE04:
+      description: "Field E04 adds to the E01 Snapshot."
+      type: object
+      required: [subagents]
+      properties:
+        subagents: { type: array, items: { $ref: "#/components/schemas/SubagentSummary" }, description: "Every tracked subagent of sessions in the roster window." }
+
+    SessionAdditionsE04:
+      description: "Field E04 adds to the Session object; session.updated fires when it changes."
+      type: object
+      required: [subagentCounts]
+      properties:
+        subagentCounts:
+          type: object
+          required: [running, silent, flagged]
+          properties:
+            running: { type: integer, minimum: 0, description: "Not finished (running, silent, status_asked, flagged_stuck)." }
+            silent: { type: integer, minimum: 0, description: "silent or status_asked." }
+            flagged: { type: integer, minimum: 0 }
+
+    WatchdogMetrics:
+      description: "Added to WeeklyMetrics as `watchdog` (OKR-3 and its counter-metric, AD-68)."
+      type: object
+      required: [episodes, flags, flagLatencyMedianMs, flagLatencyP90Ms, falseAlarms, workingDays, falseAlarmsPerWorkingDay, asks]
+      properties:
+        episodes: { type: integer }
+        flags: { type: integer }
+        flagLatencyMedianMs: { type: [integer, "null"], description: "Silence start to flag, flagged episodes." }
+        flagLatencyP90Ms: { type: [integer, "null"] }
+        falseAlarms: { type: integer }
+        workingDays: { type: integer, description: "Local days with at least one live registered session." }
+        falseAlarmsPerWorkingDay: { type: [number, "null"] }
+        asks:
+          type: object
+          required: [auto, manual]
+          properties:
+            auto: { type: integer }
+            manual: { type: integer }
+
+    EventTypesE04:
+      description: >-
+        Sequenced event types added by E04: subagent.updated {subagent: SubagentSummary} (any
+        change, including tracked and finished), watchdog.logged {entry: WatchdogLogEntry}.
+        session.updated also fires when subagentCounts change.
+      type: string
+      enum: [subagent.updated, watchdog.logged]
+
+    SendMessageOriginE04:
+      description: "Internal router field (E02 AD-40): origin of a sendMessage, user (default) or watchdog. Not on the wire of sessions.sendMessage."
+      type: string
+      enum: [user, watchdog]
+
+    ErrorCodesE04:
+      description: "Error codes added by E04: ask_not_possible, episode_not_flagged (subagent_not_found, session_not_live, channel_busy, channel_failed reused)."
+      type: string
+
+x-hook-additions:
+  description: >-
+    E04 additions to the E01 hook shim and ingress (AD-70). Loopback only, hook token as in E01
+    AD-27. Both events are async: the shim never blocks a session.
+  install: >-
+    events.json entries {event: SubagentStart, async: true, timeoutSec: 10, maxTimeSec: 3, epic: E04,
+    requiredFields: [hook_event_name, session_id, agent_id, agent_type, transcript_path]} and
+    {event: SubagentStop, async: true, timeoutSec: 10, maxTimeSec: 3, epic: E04, requiredFields:
+    [hook_event_name, session_id, agent_id, agent_type, transcript_path, agent_transcript_path]}.
+    The installer re-writes the agent-hub block as a unit (E01 AD-28).
+  extractors: >-
+    parseHookMeta keeps only top-level strings, so dedicated extractors sit beside it (as
+    E02's shareFieldsOf): agentCallOf (PreToolUse with tool_name Agent or Task ->
+    {runInBackground: boolean | null} from tool_input.run_in_background; nothing else of the input),
+    backgroundTasksOf (Stop, SubagentStop -> [{id, status}] of background_tasks entries with
+    type subagent; description dropped, AD-18), isInterruptOf (PostToolUseFailure -> boolean).
+  trace_layout: >-
+    Read only by adapters/transcript: <dirname(transcript_path)>/<session_id>/subagents/agent-<agent_id>.jsonl
+    (stat only) and agent-<agent_id>.meta.json (keys used: toolUseId, requestShape, finished).
+    Verified on Claude Code 2.1.334 (spikes/e04-probe).

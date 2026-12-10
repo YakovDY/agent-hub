@@ -1,0 +1,1 @@
+Error: That session is running in the background (b266df35). Run `claude attach b266df35` to open it, or `claude stop b266df35` first to resume it here. Add --fork-session to branch off a copy instead.

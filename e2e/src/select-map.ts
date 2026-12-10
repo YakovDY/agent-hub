@@ -1,0 +1,237 @@
+/**
+ * Which real-`claude` suites a change can break (FB-35). Pure: changed repo-relative paths in, a
+ * plan out. `e2e/src/select.ts` (`npm run e2e:changed`) feeds it a git range and runs the plan;
+ * the same table is documented in `docs/environment.md`.
+ *
+ * The rules are conservative in one direction only: a path no rule knows, and every shared
+ * building block (contract, core wiring, store, harness), selects the whole set. Web, docs,
+ * art, spikes and unit-test files select nothing.
+ */
+import { GATE_GROUPS, type GateGroup } from "./gate/groups.ts";
+
+/** Every vitest e2e file, by name without `.e2e.test.ts`. */
+export const E2E_FILES = [
+  "attention",
+  "commands-listing",
+  "continue-in-hub",
+  "continue",
+  "conversation",
+  "held-hook",
+  "history",
+  "hooks",
+  "launch",
+  "metrics",
+  "outlive",
+  "push",
+  "question",
+  "recovery",
+  "remote",
+  "restart-attention",
+  "roster",
+  "share",
+  "subagents",
+  "swttch-holder",
+  "swttch",
+  "tty-hold",
+  "watchdog",
+] as const;
+export type E2eFile = (typeof E2E_FILES)[number];
+
+export interface Selection {
+  gate: GateGroup[];
+  files: E2eFile[];
+}
+
+export interface Rule {
+  name: string;
+  /** Tested against the repo-relative path with `/` separators. */
+  match: RegExp;
+  gate: readonly GateGroup[];
+  files: readonly E2eFile[];
+}
+
+const NONE: Rule["gate"] = [];
+const CORE = "packages/core/src/";
+const CLAUDE = `${CORE}providers/claude/`;
+
+/** First match wins; order matters (specific before general). */
+export const RULES: readonly Rule[] = [
+  // Nothing a real `claude` can notice.
+  {
+    name: "unit tests only",
+    match: /(?<!\.e2e)\.test\.tsx?$|^packages\/[^/]+\/test\/|\.snap$|\/fixtures\//,
+    gate: NONE,
+    files: [],
+  },
+  {
+    name: "web client, docs, art, spikes, planning, tooling",
+    match:
+      /^(packages\/web\/|docs\/|spikes\/|_bmad|\.claude\/|\.github\/|scripts\/|skills-lock\.json$|biome\.json$|[^/]+\.md$|packages\/cli\/)/,
+    gate: NONE,
+    files: [],
+  },
+  // Hooks and ingress.
+  {
+    name: "hooks and ingress",
+    match: new RegExp(
+      `^(packages/hook-shim/|${CLAUDE}hook-ingress/|e2e/src/support/hook-settings\\.ts$)`,
+    ),
+    gate: ["E01", "E03"],
+    files: [
+      "hooks",
+      "held-hook",
+      "attention",
+      "question",
+      "restart-attention",
+      "recovery",
+      "metrics",
+      "subagents",
+      "tty-hold",
+    ],
+  },
+  // Approvals, questions, attention.
+  {
+    name: "attention and approvals",
+    match: new RegExp(
+      `^(${CLAUDE}attention/|${CLAUDE}control/approval-responder|${CORE}api/attention-|${CORE}store/attention)`,
+    ),
+    gate: ["E03"],
+    files: ["attention", "held-hook", "question", "restart-attention", "tty-hold"],
+  },
+  // Subagent watchdog.
+  {
+    name: "subagent watchdog",
+    match: new RegExp(`^(${CLAUDE}watchdog/|${CORE}api/watchdog-)`),
+    gate: ["E04"],
+    files: ["watchdog", "subagents"],
+  },
+  // Session host, launch, continue, messaging, Swttch.
+  {
+    name: "session host and control",
+    match: new RegExp(
+      `^(packages/session-host/|${CLAUDE}host-link/|${CLAUDE}control/|${CLAUDE}swttch/|${CORE}api/(session|steer)-commands)`,
+    ),
+    gate: ["E02"],
+    files: [
+      "launch",
+      "continue",
+      "continue-in-hub",
+      "outlive",
+      "conversation",
+      "swttch",
+      "swttch-holder",
+      "attention",
+    ],
+  },
+  // Conversation and history reading.
+  {
+    name: "conversation and history reading",
+    match: new RegExp(
+      `^(${CLAUDE}transcript/|${CORE}domain/(conversation|history|transcript)|${CORE}api/(conversation|history)-)`,
+    ),
+    gate: ["E02"],
+    files: ["conversation", "history", "subagents"],
+  },
+  // Roster reducer, sessions, polling.
+  {
+    name: "roster reducer and sessions",
+    match: new RegExp(
+      `^(${CLAUDE}(roster|sessions|sink|signals|process-probe|agents-poller/|index)|${CORE}domain/(roster|membership|projects|activity)|${CORE}api/(snapshot-route|census))`,
+    ),
+    gate: ["E01", "E04"],
+    files: ["roster", "history", "recovery", "metrics", "swttch"],
+  },
+  // Skill and command listing.
+  {
+    name: "command listing",
+    match: new RegExp(`^${CLAUDE}commands/`),
+    gate: NONE,
+    files: ["commands-listing"],
+  },
+  // Artifacts and sharing.
+  {
+    name: "artifacts and sharing",
+    match: new RegExp(
+      `^(packages/mcp-share/|${CORE}api/artifact-routes|${CORE}domain/artifacts|${CORE}store/artifacts)`,
+    ),
+    gate: NONE,
+    files: ["share"],
+  },
+  // Remote access, pairing, push.
+  {
+    name: "remote access, auth and push",
+    match: new RegExp(
+      `^(${CORE}api/(auth|devices-routes|request-auth|host-guard|push)|${CORE}store/devices|e2e/src/support/(tls-proxy|fake-push))`,
+    ),
+    gate: ["E06"],
+    files: ["remote", "push"],
+  },
+  // Metrics.
+  {
+    name: "metrics",
+    match: new RegExp(`^(${CORE}domain/metrics/|${CORE}api/metrics-route)`),
+    gate: NONE,
+    files: ["metrics"],
+  },
+  // A gate runner or a single e2e file changed: just that one.
+  ...E2E_FILES.map(
+    (file): Rule => ({
+      name: `e2e test ${file}`,
+      match: new RegExp(`^e2e/src/${file}\\.e2e\\.test\\.ts$`),
+      gate: NONE,
+      files: [file],
+    }),
+  ),
+  ...(["02", "03", "04", "06"] as const).map(
+    (n): Rule => ({
+      name: `gate runner E${n}`,
+      match: new RegExp(`^e2e/src/run-e${n}\\.ts$`),
+      gate: [`E${n}` as GateGroup],
+      files: [],
+    }),
+  ),
+  {
+    name: "gate runner E01",
+    match: /^e2e\/src\/(run\.ts|gate\/)/,
+    gate: ["E01"],
+    files: [],
+  },
+];
+
+/** Paths that select everything: shared wiring and the harness itself. */
+export const EVERYTHING = "shared building block or unmapped path";
+
+export interface Plan extends Selection {
+  /** `path -> rule name` for the report; `EVERYTHING` for the conservative fallback. */
+  reasons: { path: string; rule: string }[];
+  all: boolean;
+}
+
+/** Maps repo-relative changed paths to the suites that can be affected. */
+export function planFor(paths: readonly string[]): Plan {
+  const gate = new Set<GateGroup>();
+  const files = new Set<E2eFile>();
+  const reasons: Plan["reasons"] = [];
+  let all = false;
+  for (const raw of paths) {
+    const path = raw.replaceAll("\\", "/");
+    const rule = RULES.find((r) => r.match.test(path));
+    if (!rule) {
+      all = true;
+      reasons.push({ path, rule: EVERYTHING });
+      continue;
+    }
+    reasons.push({ path, rule: rule.name });
+    for (const group of rule.gate) gate.add(group);
+    for (const file of rule.files) files.add(file);
+  }
+  if (all) {
+    return { gate: [...GATE_GROUPS], files: [...E2E_FILES], reasons, all };
+  }
+  return {
+    gate: GATE_GROUPS.filter((group) => gate.has(group)),
+    files: E2E_FILES.filter((file) => files.has(file)),
+    reasons,
+    all,
+  };
+}

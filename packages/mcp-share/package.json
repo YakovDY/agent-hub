@@ -1,0 +1,21 @@
+{
+  "name": "@agent-hub/mcp-share",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The stdio MCP server `agent-hub` with `share_artifact`: validates a share and answers; the core records it from the PostToolUse hook (AD-45).",
+  "type": "module",
+  "exports": {
+    ".": {
+      "development": "./src/server.ts",
+      "types": "./dist/server.d.ts",
+      "default": "./dist/server.js"
+    }
+  },
+  "bin": {
+    "agent-hub-mcp-share": "dist/main.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "zod": "4.6.7"
+  }
+}
