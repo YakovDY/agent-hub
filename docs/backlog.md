@@ -50,6 +50,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-45 | Skill autocomplete also in the first message of a new chat (launch form) | Web launch form + FB-24 command list per project folder | Built 2026-12-10; awaiting the user's look |
 | FB-46 | Optimise the hub app's own resource use (meadow on/off per device, free the meadow while hidden, meadow memory diet, `npm run memory` check) | Web client, meadow (FB-32 superseded) | Future plan (user, 2026-12-10) |
 | FB-47 | Freeze the meadow while the sidebar is resized (and debounce window resizes): no relayout or redraw per pointer move | E05 meadow engine + `HubLayout` drag handle | Built 2026-12-10; awaiting the user's look |
+| FB-48 | Phone conversation after the themes: horizontal scroll, the tools panel sits below the my-messages arrows; drop the card borders in the phone chat | Web `/m/` conversation (FB-43 styles) | 2026-12-10: in progress |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -408,4 +409,8 @@ From the FB-44 research (measured on this Mac): the meadow adds 200–360 MB in 
 ## FB-47 — Freeze the meadow while resizing (2026-12-10)
 
 From the user: while the sidebar width changes, the meadow keeps relayouting and redrawing, which blinks and makes the resize heavy. Wanted: the meadow freezes its state during the resize. Plan: while the FB-39 handle is dragged, the meadow stops its frame loop and ignores size changes (the canvas keeps its last frame, stretched or clipped by CSS); on release it relayouts once. Window resizes are debounced the same way (relayout once the size has been still for about 150 ms).
+
+## FB-48 — Phone conversation layout (2026-12-10)
+
+From the user, on the phone after FB-43: the chat does not look good — it scrolls horizontally, and the tools panel sits below the arrows that step through the user's own messages. Suggestion: in the phone chat, drop the borders (cards, insets) so the conversation uses the full width. Fix: no horizontal overflow at 320–430 px (long code lines, tables and paths scroll inside their own block, not the page), the header order on the phone is the title row, then the tools toggle and panel, then the arrows (or the arrows inside the toolbar), and the phone conversation drops the card borders and side insets of messages and panels.
 
