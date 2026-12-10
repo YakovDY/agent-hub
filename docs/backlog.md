@@ -45,7 +45,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-40 | Agent questions in a pop-up window over the session view (a long question no longer overflows the card) | Web attention card / conversation (E03) | 2026-12-10: UI fixes batch 2 |
 | FB-41 | Project settings rows are cramped (path wraps per letter); give the row a readable layout | Web Settings → Projects | Built 2026-12-10; awaiting the user's look |
 | FB-42 | Conversation search stays fixed while the results scroll; highlight the matches in the messages | Web conversation tools (FB-17/FB-22) | Built 2026-12-10; awaiting the user's look |
-| FB-43 | Interface themes for the sidebar (today it looks like an old console; elements merge, e.g. the conversation header's five controls read as one block) | Web client styles, UX design first | 2026-12-10: UX design with options for the user's pick |
+| FB-43 | Interface themes for the sidebar (today it looks like an old console; elements merge, e.g. the conversation header's five controls read as one block) | Web client styles, UX design first | 2026-12-10: user picked all three themes (Ясна default); build after FB-40/45 |
 | FB-44 | Research a lighter client than Chrome for the hub UI (one Chrome window takes 400 MB–1 GB) on Android, Mac and Windows; estimate and demo for approval | Research (`bmad-deep-recon`), then a decision | 2026-12-10: research now; build only after approval |
 | FB-45 | Skill autocomplete also in the first message of a new chat (launch form) | Web launch form + FB-24 command list per project folder | 2026-12-10: UI fixes batch 2, with FB-40 |
 

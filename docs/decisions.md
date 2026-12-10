@@ -2,6 +2,12 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-10 — FB-43 themes: user's pick
+
+- **Themes (user):** build all three from `_bmad-output/initiative-agent-hub-mvp/ux-fb-43-themes.md`: Ясна (default), Контрастна, Тепла.
+- **As recommended (user: "решта за рекомендаціями"):** default mode follows the system (Як у системі / Світла / Темна); sidebar body text 14px (titles 16px, secondary 13px; phone inputs stay 16px); the choice is kept per device (`localStorage`), not synced through the core.
+- **Order (orchestrator):** the theme build starts after the FB-40/FB-45 batch merges, since both touch the web styles.
+
 ## 2026-12-10 — FB-37/FB-38: dizzy after shake, full think cycle
 
 Built on branch `fb-37-38-anim` (from `epic-session-roster` 3eece76); awaiting the user's look (backlog rows FB-37, FB-38).
