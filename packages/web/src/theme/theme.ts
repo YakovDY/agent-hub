@@ -82,7 +82,10 @@ export function themeClassName(choice: ThemeChoice): string {
  * the page colour the theme resolved to (the browser UI around a standalone app follows it).
  */
 export function applyTheme(choice: ThemeChoice, doc: Document = document): void {
-  doc.documentElement.className = themeClassName(choice);
+  // Only the theme and mode classes change; any other class on <html> stays.
+  const root = doc.documentElement;
+  const others = root.className.split(/\s+/).filter((c) => c !== "" && !/^(theme|mode)-/.test(c));
+  root.className = [themeClassName(choice), ...others].join(" ");
   const meta = doc.querySelector('meta[name="theme-color"]');
   const body = doc.body;
   const view = doc.defaultView;

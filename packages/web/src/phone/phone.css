@@ -279,3 +279,8 @@
 .phone .settings-card .card-body p {
   overflow-wrap: anywhere;
 }
+
+/* FB-43 review: segmented controls (the "Вигляд" mode switch) keep the 44px phone target. */
+.phone .seg button {
+  min-height: 44px;
+}

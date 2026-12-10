@@ -110,6 +110,13 @@ describe("themeClassName and applyTheme", () => {
     expect(root.className).toBe("theme-clear");
   });
 
+  it("keeps other classes on <html>", () => {
+    const { doc, root } = fakeDocument("rgb(1, 1, 1)");
+    root.className = "theme-clear resizing";
+    applyTheme({ theme: "contrast", mode: "light" }, doc);
+    expect(root.className).toBe("theme-contrast mode-light resizing");
+  });
+
   it("leaves theme-color alone when no colour resolved", () => {
     const { doc, meta } = fakeDocument("");
     applyTheme(DEFAULT_CHOICE, doc);
