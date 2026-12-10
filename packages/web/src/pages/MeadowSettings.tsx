@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { SettingsCard } from "../components/SettingsCard.tsx";
 import { type PlainKey, t } from "../i18n/uk.ts";
 import {
   clampValue,
@@ -114,24 +115,25 @@ function SideField({ store }: { store: PersistentSettingsStore }) {
 export function MeadowSettings({ store = meadowSettings }: { store?: PersistentSettingsStore }) {
   const saveFailed = useSettingsSaveError(store);
   return (
-    <>
-      <h2>{t("meadowSettings.heading")}</h2>
+    <SettingsCard
+      title={t("meadowSettings.heading")}
+      foot={
+        <button type="button" onClick={() => store.reset()}>
+          {t("meadowSettings.reset")}
+        </button>
+      }
+    >
       <div className="meadow-settings">
         {SETTING_KEYS.filter((name) => name !== "sidebarSide").map((name) => (
           <Field key={name} name={name} store={store} />
         ))}
         <SideField store={store} />
       </div>
-      <p>
-        <button type="button" onClick={() => store.reset()}>
-          {t("meadowSettings.reset")}
-        </button>
-      </p>
       {saveFailed && (
         <p className="muted" role="status">
           {t("meadowSettings.saveFailed")}
         </p>
       )}
-    </>
+    </SettingsCard>
   );
 }

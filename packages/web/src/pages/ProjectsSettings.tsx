@@ -9,6 +9,7 @@ import {
 } from "../api/projects.ts";
 import { useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
+import { SettingsCard } from "../components/SettingsCard.tsx";
 import { Toggle } from "../components/Toggle.tsx";
 import { type PlainKey, t } from "../i18n/uk.ts";
 import { useMeadowSettings } from "../meadow-settings/store.ts";
@@ -358,21 +359,22 @@ export function ProjectItem({ project }: { project: Project }) {
 export function ProjectsSettings() {
   const { projects, phase } = useRoster();
   return (
-    <>
-      <h2>{t("projects.heading")}</h2>
+    <SettingsCard title={t("projects.heading")} flush>
       {phase === "loading" && projects.length === 0 && (
-        <p className="muted">{t("common.loading")}</p>
+        <p className="muted settings-pad">{t("common.loading")}</p>
       )}
       {phase !== "loading" && projects.length === 0 && (
-        <p className="muted">{t("projects.none")}</p>
+        <p className="muted settings-pad">{t("projects.none")}</p>
       )}
       <ul className="projects">
         {projects.map((project) => (
           <ProjectItem key={project.projectId} project={project} />
         ))}
       </ul>
-      <h3>{t("projects.registerHeading")}</h3>
-      <RegisterForm />
-    </>
+      <div className="card-body">
+        <h3>{t("projects.registerHeading")}</h3>
+        <RegisterForm />
+      </div>
+    </SettingsCard>
   );
 }
