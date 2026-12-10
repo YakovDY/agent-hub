@@ -97,7 +97,12 @@ import {
   recordPushOk,
 } from "./store/push.ts";
 import { RETENTION_INTERVAL_MS, runRetention } from "./store/retention.ts";
-import { loadSessions, projectSessionCwds, sleepProviderSessions } from "./store/sessions.ts";
+import {
+  loadSessions,
+  projectSessionCwds,
+  removePromptlessGhosts,
+  sleepProviderSessions,
+} from "./store/sessions.ts";
 import { WakeDetector } from "./wake.ts";
 
 const HOUR_MS = 3_600_000;
@@ -300,6 +305,9 @@ async function boot(): Promise<Running> {
     // FB-15: a plugin reports its sessions again after a restart; until then they sleep.
     sleepProviderSessions(db, Date.now());
     const now = Date.now();
+    // FB-34: prompt-less ghosts of earlier runs leave the roster before it loads.
+    const ghosts = removePromptlessGhosts(db, now);
+    if (ghosts > 0) log.info("promptless_sessions_removed", { count: ghosts });
     const stored = loadSessions(db);
     claude.load(
       stored.filter((record) => record.provider === CLAUDE_PROVIDER),
