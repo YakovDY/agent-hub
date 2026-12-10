@@ -33,7 +33,10 @@ class FakeRenderer implements MeadowRenderer {
   hit() {
     return this.hitId;
   }
-  resize() {}
+  resizes: unknown[] = [];
+  resize(size: unknown) {
+    this.resizes.push(size);
+  }
   destroy() {
     this.destroyed = true;
   }
@@ -290,6 +293,63 @@ describe("MeadowEngine", () => {
     h.settings.set({ slimeScale: 1 });
     h.frame(2);
     expect(h.renderer.fields.at(-1)?.scale).toBe(1);
+  });
+
+  describe("frozen while the sidebar is resized (FB-47)", () => {
+    it("draws nothing and ignores size changes, then lays out once on thaw", async () => {
+      const h = setup({ projects: [project("a", "#E5484D")], sessions: [session("s1", "a")] });
+      await h.engine.start({} as HTMLCanvasElement, size);
+      h.runIdle();
+      h.frame(1);
+      const drawn = h.renderer.draws.length;
+      const version = h.renderer.fields.at(-1)?.grass.version ?? 0;
+      expect(h.renderer.resizes).toHaveLength(0);
+      h.engine.setFrozen(true);
+      h.engine.resize({ w: 700, h: 600, dpr: 1 });
+      h.engine.resize({ w: 650, h: 600, dpr: 1 });
+      h.frame(17);
+      h.frame(33);
+      expect(h.renderer.resizes).toHaveLength(0);
+      expect(h.renderer.draws).toHaveLength(drawn);
+      h.engine.setFrozen(false);
+      expect(h.renderer.resizes).toEqual([{ w: 650, h: 600, dpr: 1 }]);
+      h.frame(50);
+      expect(h.renderer.draws.length).toBeGreaterThan(drawn);
+      // One grass regeneration for the whole freeze, not one per size.
+      expect(h.renderer.fields.at(-1)?.grass.version).toBe(version + 1);
+    });
+
+    it("does not resize on thaw when nothing changed", async () => {
+      const h = setup({ projects: [project("a", "#E5484D")], sessions: [session("s1", "a")] });
+      await h.engine.start({} as HTMLCanvasElement, size);
+      h.engine.setFrozen(true);
+      h.engine.setFrozen(false);
+      expect(h.renderer.resizes).toHaveLength(0);
+    });
+
+    it("holds back a settings relayout until thaw", async () => {
+      const h = setup({ projects: [project("a", "#E5484D")], sessions: [session("s1", "a")] });
+      await h.engine.start({} as HTMLCanvasElement, size);
+      h.runIdle();
+      h.frame(1);
+      h.engine.setFrozen(true);
+      h.settings.set({ sidebarWidth: 500, slimeScale: 1 });
+      h.frame(2);
+      expect(h.renderer.fields.at(-1)?.scale).toBe(3);
+      h.engine.setFrozen(false);
+      h.frame(3);
+      expect(h.renderer.fields.at(-1)?.scale).toBe(1);
+    });
+
+    it("puts a lifted slime down gently when the freeze starts", async () => {
+      const h = setup({ projects: [project("a", "#E5484D")], sessions: [session("s1", "a")] });
+      await h.engine.start({} as HTMLCanvasElement, size);
+      h.runIdle();
+      h.frame(1);
+      h.engine.setFrozen(true);
+      expect(h.engine.lifting).toBe(false);
+      expect(h.engine.frozen).toBe(true);
+    });
   });
 
   it("shows the status animation, holds quick changes and plays end once for an observed end", async () => {
