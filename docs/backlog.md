@@ -45,7 +45,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-40 | Agent questions in a pop-up window over the session view (a long question no longer overflows the card) | Web attention card / conversation (E03) | Built 2026-12-10; awaiting the user's look |
 | FB-41 | Project settings rows are cramped (path wraps per letter); give the row a readable layout | Web Settings → Projects | Built 2026-12-10; awaiting the user's look |
 | FB-42 | Conversation search stays fixed while the results scroll; highlight the matches in the messages | Web conversation tools (FB-17/FB-22) | Built 2026-12-10; awaiting the user's look |
-| FB-43 | Interface themes for the sidebar (today it looks like an old console; elements merge, e.g. the conversation header's five controls read as one block) | Web client styles, UX design first | 2026-12-10: user picked all three themes (Ясна default); build after FB-40/45 |
+| FB-43 | Interface themes for the sidebar (today it looks like an old console; elements merge, e.g. the conversation header's five controls read as one block) | Web client styles, UX design first | Built 2026-12-10; awaiting the user's look |
 | FB-44 | Research a lighter client than Chrome for the hub UI (one Chrome window takes 400 MB–1 GB) on Android, Mac and Windows; estimate and demo for approval | Research (`bmad-deep-recon`), then a decision | Closed 2026-12-10: the user stays on Chrome; no own shells; app optimisation is FB-46 |
 | FB-45 | Skill autocomplete also in the first message of a new chat (launch form) | Web launch form + FB-24 command list per project folder | Built 2026-12-10; awaiting the user's look |
 | FB-46 | Optimise the hub app's own resource use (meadow on/off per device, free the meadow while hidden, meadow memory diet, `npm run memory` check) | Web client, meadow (FB-32 superseded) | Future plan (user, 2026-12-10) |
@@ -385,7 +385,7 @@ From the user: with many search results, scrolling down also scrolls the search 
 
 From the user: the sidebar (the chat with agents and the settings above all) looks like an old console; many elements merge, so it is hard to see where an element begins and ends (screenshot: the conversation header looks like one block but holds five separate controls). Wanted: additional themes for the interface. Plan: the UX designer proposes 2–3 themes (tokens for surfaces, borders, elevation, spacing, control states) with mock-ups of the sidebar list, the conversation header and Settings, for the user's pick; then one build that moves the client onto theme tokens with a theme switch in Settings.
 
-**Status: UX designed 2026-12-10; awaiting the user's pick.** `_bmad-output/initiative-agent-hub-mvp/ux-fb-43-themes.md` (diagnosis, token system, three themes Ясна / Контрастна / Тепла in light and dark, grouping rules, Settings → "Вигляд" per device, build plan) and the mock-up `ux-fb-43-themes-mockup.html`.
+**Status: Built 2026-12-10; awaiting the user's look.** The user picked all three themes (decisions 2026-12-10); built on branch `fb-43-themes`, see "FB-43: three themes (as built)" in `decisions.md`. UX design: `_bmad-output/initiative-agent-hub-mvp/ux-fb-43-themes.md` (diagnosis, token system, three themes Ясна / Контрастна / Тепла in light and dark, grouping rules, Settings → "Вигляд" per device, build plan) and the mock-up `ux-fb-43-themes-mockup.html`.
 
 ## FB-44 — A lighter client than Chrome (2026-12-10)
 

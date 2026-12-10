@@ -254,7 +254,7 @@ export function DropButton({
           openAt(where);
         }}
       >
-        <span aria-hidden="true">▾</span>
+        <span className="chev" aria-hidden="true" />
       </button>
       {open && (
         <div

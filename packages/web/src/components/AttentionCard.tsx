@@ -204,7 +204,7 @@ export function PermissionActions({
   }
   return (
     <div className="attention-actions">
-      <button type="button" disabled={disabled} onClick={() => onAllow()}>
+      <button type="button" className="btn-primary" disabled={disabled} onClick={() => onAllow()}>
         {t("attention.allow")}
       </button>
       <SessionAllow
@@ -213,13 +213,13 @@ export function PermissionActions({
         onAllow={onAllow}
         pinned={pinned}
       />
-      <button type="button" disabled={disabled} onClick={() => onDeny("")}>
+      <button type="button" className="btn-danger" disabled={disabled} onClick={() => onDeny("")}>
         {t("attention.deny")}
       </button>
       <button
         type="button"
         ref={explain}
-        className="link-button"
+        className="btn-ghost"
         disabled={disabled}
         onClick={() => setExplaining(true)}
       >
