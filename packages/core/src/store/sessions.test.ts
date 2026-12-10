@@ -4,10 +4,12 @@ import { join } from "node:path";
 import { Session } from "@agent-hub/contract";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Db, openStore } from "./db.ts";
+import { insertHost } from "./hosts.ts";
 import { insertProject } from "./projects.ts";
 import {
   loadSessions,
   projectSessionCwds,
+  removePromptlessGhosts,
   type SessionRecord,
   sleepProviderSessions,
   toWireSession,
@@ -47,6 +49,7 @@ function record(extra: Partial<SessionRecord> = {}): SessionRecord {
     alertAt: null,
     lastTurnEndAt: null,
     seenTurnEndAt: null,
+    prompted: true,
     warning: null,
     updatedAt: T + 3,
     ...extra,
@@ -110,6 +113,7 @@ describe("sessions store", () => {
       "provider",
       "last_turn_end_at",
       "seen_turn_end_at",
+      "prompted",
     ]);
     upsertSession(db, record());
     const raw = db.prepare("SELECT * FROM sessions").get() as Record<string, unknown>;
@@ -233,5 +237,64 @@ describe("sessions store", () => {
 
   it("refuses a session of an unknown project (foreign key)", () => {
     expect(() => upsertSession(db, record({ projectId: "prj_gone" }))).toThrow();
+  });
+
+  describe("removePromptlessGhosts (FB-34 start-up cleanup)", () => {
+    const ID = (n: number) => `0000000${n}-1111-4111-8111-111111111111`;
+    const ghost = (n: number, extra: Partial<SessionRecord> = {}) =>
+      record({
+        sessionId: ID(n),
+        live: false,
+        state: "asleep",
+        activityKind: "sleeping",
+        waitingFor: null,
+        origin: "cli",
+        kind: "interactive",
+        startedAt: T,
+        firstSeenAt: T,
+        lastActivityAt: T + 4000,
+        prompted: null,
+        ...extra,
+      });
+    const removed = () =>
+      (
+        db.prepare("SELECT session_id FROM sessions WHERE removed_at IS NOT NULL").all() as Array<{
+          session_id: string;
+        }>
+      ).map((r) => r.session_id);
+
+    it("flags a legacy row that meets every condition, and marked rows with no turn", () => {
+      upsertSession(db, ghost(1));
+      upsertSession(db, ghost(2, { prompted: false, lastActivityAt: T + 900_000 }));
+      expect(removePromptlessGhosts(db, T + 1_000_000)).toBe(2);
+      expect(removed().sort()).toEqual([ID(1), ID(2)]);
+    });
+
+    it("keeps every legacy row that misses one condition", () => {
+      upsertSession(db, ghost(1, { lastTurnEndAt: T + 100 }));
+      upsertSession(db, ghost(2, { lastActivityAt: T + 60_000 }));
+      upsertSession(db, ghost(3, { live: true, state: "idle" }));
+      upsertSession(db, ghost(4, { origin: "hub" }));
+      upsertSession(db, ghost(5, { state: "working" }));
+      upsertSession(db, ghost(6, { alert: "turn_error", alertAt: T + 10 }));
+      upsertSession(db, ghost(7));
+      db.prepare(
+        "INSERT INTO metric_events (name, session_id, started_at) VALUES ('wait', ?, ?)",
+      ).run(ID(7), T);
+      upsertSession(db, ghost(8));
+      insertHost(db, {
+        sessionId: ID(8),
+        hostPid: 1,
+        claudePid: null,
+        socketPath: "/x",
+        origin: "launch",
+        startedAt: T,
+      });
+      upsertSession(db, ghost(9, { prompted: true }));
+      upsertSession(db, ghost(10, { prompted: false, lastTurnEndAt: T + 1 }));
+      upsertSession(db, ghost(11, { removedAt: T + 5 }));
+      expect(removePromptlessGhosts(db, T + 1_000_000)).toBe(0);
+      expect(removed()).toEqual([ID(11)]);
+    });
   });
 });
