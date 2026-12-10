@@ -1,0 +1,326 @@
+{
+  "claudeVersion": "2.1.341",
+  "recordedWith": "e2e/src/record-fixtures.ts (dev ingress record mode)",
+  "askUserQuestionPollWaitingFor": "input needed",
+  "askUserQuestionPollStatus": "waiting",
+  "notObserved": [
+    "PermissionDenied",
+    "StopFailure",
+    "SubagentStart",
+    "SubagentStop",
+    "Notification(idle_prompt)"
+  ],
+  "sequences": [
+    {
+      "sessionId": "4b4741f1-2833-4aaa-91fe-737a4f67c09a",
+      "cwd": "$SANDBOX/e2e/record/sub",
+      "hooks": [
+        {
+          "offsetMs": 0,
+          "payload": {
+            "session_id": "4b4741f1-2833-4aaa-91fe-737a4f67c09a",
+            "transcript_path": "<redacted>",
+            "cwd": "$SANDBOX/e2e/record/sub",
+            "hook_event_name": "SessionStart",
+            "source": "startup"
+          }
+        },
+        {
+          "offsetMs": 89076,
+          "payload": {
+            "session_id": "4b4741f1-2833-4aaa-91fe-737a4f67c09a",
+            "transcript_path": "<redacted>",
+            "cwd": "$SANDBOX/e2e/record/sub",
+            "hook_event_name": "SessionEnd",
+            "reason": "other"
+          }
+        }
+      ]
+    },
+    {
+      "sessionId": "0669bd14-50f1-4c8c-9551-f5f95ae57089",
+      "cwd": "$SANDBOX/e2e/record",
+      "hooks": [
+        {
+          "offsetMs": 0,
+          "payload": {
+            "session_id": "0669bd14-50f1-4c8c-9551-f5f95ae57089",
+            "transcript_path": "<redacted>",
+            "cwd": "$SANDBOX/e2e/record",
+            "hook_event_name": "SessionStart",
+            "source": "startup"
+          }
+        },
+        {
+          "offsetMs": 307,
+          "payload": {
+            "session_id": "0669bd14-50f1-4c8c-9551-f5f95ae57089",
+            "transcript_path": "<redacted>",
+            "cwd": "$SANDBOX/e2e/record",
+            "prompt_id": "8eda18a0-c954-4223-8ae4-1bedf5d9e4a6",
+            "permission_mode": "default",
+            "hook_event_name": "UserPromptSubmit",
+            "prompt": "<redacted>"
+          }
+        },
+        {
+          "offsetMs": 3587,
+          "payload": {
+            "session_id": "0669bd14-50f1-4c8c-9551-f5f95ae57089",
+            "transcript_path": "<redacted>",
+            "cwd": "$SANDBOX/e2e/record",
+            "prompt_id": "8eda18a0-c954-4223-8ae4-1bedf5d9e4a6",
+            "permission_mode": "default",
+            "effort": "<redacted>",
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Read",
+            "tool_input": "<redacted>",
+            "tool_use_id": "toolu_01XqAfJ5FrWtnNuKyobiXP8w"
+          }
+        },
+        {
+          "offsetMs": 3594,
+          "payload": {
+            "session_id": "0669bd14-50f1-4c8c-9551-f5f95ae57089",
+            "transcript_path": "<redacted>",
+            "cwd": "$SANDBOX/e2e/record",
+            "prompt_id": "8eda18a0-c954-4223-8ae4-1bedf5d9e4a6",
+            "permission_mode": "default",
+            "effort": "<redacted>",
+            "hook_event_name": "PostToolUse",
+            "tool_name": "Read",
+            "tool_input": "<redacted>",
+            "tool_response": "<redacted>",
+            "tool_use_id": "toolu_01XqAfJ5FrWtnNuKyobiXP8w",
+            "duration_ms": "<redacted>"
+          }
+        },
+        {
+          "offsetMs": 4908,
+          "payload": {
+            "session_id": "0669bd14-50f1-4c8c-9551-f5f95ae57089",
+            "transcript_path": "<redacted>",
+            "cwd": "$SANDBOX/e2e/record",
+            "prompt_id": "8eda18a0-c954-4223-8ae4-1bedf5d9e4a6",
+            "permission_mode": "default",
+            "effort": "<redacted>",
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Edit",
+            "tool_input": "<redacted>",
+            "tool_use_id": "toolu_01XGbwQXWtwR7EMXsTBEnLWf"
+          }
+        },
+        {
+          "offsetMs": 4917,
+          "payload": {
+            "session_id": "0669bd14-50f1-4c8c-9551-f5f95ae57089",
+            "transcript_path": "<redacted>",
+            "cwd": "$SANDBOX/e2e/record",
+            "prompt_id": "8eda18a0-c954-4223-8ae4-1bedf5d9e4a6",
+            "permission_mode": "default",
+            "effort": "<redacted>",
+            "hook_event_name": "PostToolUse",
+            "tool_name": "Edit",
+            "tool_input": "<redacted>",
+            "tool_response": "<redacted>",
+            "tool_use_id": "toolu_01XGbwQXWtwR7EMXsTBEnLWf",
+            "duration_ms": "<redacted>"
+          }
+        },
+        {
+          "offsetMs": 6105,
+          "payload": {
+            "session_id": "0669bd14-50f1-4c8c-9551-f5f95ae57089",
+            "transcript_path": "<redacted>",
+            "cwd": "$SANDBOX/e2e/record",
+            "prompt_id": "8eda18a0-c954-4223-8ae4-1bedf5d9e4a6",
+            "permission_mode": "default",
+            "effort": "<redacted>",
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Read",
+            "tool_input": "<redacted>",
+            "tool_use_id": "toolu_01LyPeTGybvPUMqB6CcSTXBc"
+          }
+        },
+        {
+          "offsetMs": 6111,
+          "payload": {
+            "session_id": "0669bd14-50f1-4c8c-9551-f5f95ae57089",
+            "transcript_path": "<redacted>",
+            "cwd": "$SANDBOX/e2e/record",
+            "prompt_id": "8eda18a0-c954-4223-8ae4-1bedf5d9e4a6",
+            "permission_mode": "default",
+            "effort": "<redacted>",
+            "hook_event_name": "PostToolUseFailure",
+            "tool_name": "Read",
+            "tool_input": "<redacted>",
+            "tool_use_id": "toolu_01LyPeTGybvPUMqB6CcSTXBc",
+            "error": "<redacted>",
+            "is_interrupt": "<redacted>",
+            "duration_ms": "<redacted>"
+          }
+        },
+        {
+          "offsetMs": 7169,
+          "payload": {
+            "session_id": "0669bd14-50f1-4c8c-9551-f5f95ae57089",
+            "transcript_path": "<redacted>",
+            "cwd": "$SANDBOX/e2e/record",
+            "prompt_id": "8eda18a0-c954-4223-8ae4-1bedf5d9e4a6",
+            "permission_mode": "default",
+            "effort": "<redacted>",
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": "<redacted>",
+            "tool_use_id": "toolu_01DD3CZpC9d7dNji9aCu2uKN"
+          }
+        },
+        {
+          "offsetMs": 7174,
+          "payload": {
+            "session_id": "0669bd14-50f1-4c8c-9551-f5f95ae57089",
+            "transcript_path": "<redacted>",
+            "cwd": "$SANDBOX/e2e/record",
+            "prompt_id": "8eda18a0-c954-4223-8ae4-1bedf5d9e4a6",
+            "permission_mode": "default",
+            "effort": "<redacted>",
+            "hook_event_name": "PermissionRequest",
+            "tool_name": "Bash",
+            "tool_input": "<redacted>",
+            "permission_suggestions": "<redacted>"
+          }
+        },
+        {
+          "offsetMs": 13178,
+          "payload": {
+            "session_id": "0669bd14-50f1-4c8c-9551-f5f95ae57089",
+            "transcript_path": "<redacted>",
+            "cwd": "$SANDBOX/e2e/record",
+            "prompt_id": "8eda18a0-c954-4223-8ae4-1bedf5d9e4a6",
+            "hook_event_name": "Notification",
+            "message": "<redacted>",
+            "notification_type": "permission_prompt"
+          }
+        },
+        {
+          "offsetMs": 14551,
+          "payload": {
+            "session_id": "0669bd14-50f1-4c8c-9551-f5f95ae57089",
+            "transcript_path": "<redacted>",
+            "cwd": "$SANDBOX/e2e/record",
+            "prompt_id": "8eda18a0-c954-4223-8ae4-1bedf5d9e4a6",
+            "permission_mode": "default",
+            "effort": "<redacted>",
+            "hook_event_name": "PostToolUse",
+            "tool_name": "Bash",
+            "tool_input": "<redacted>",
+            "tool_response": "<redacted>",
+            "tool_use_id": "toolu_01DD3CZpC9d7dNji9aCu2uKN",
+            "duration_ms": "<redacted>"
+          }
+        },
+        {
+          "offsetMs": 15275,
+          "payload": {
+            "session_id": "0669bd14-50f1-4c8c-9551-f5f95ae57089",
+            "transcript_path": "<redacted>",
+            "cwd": "$SANDBOX/e2e/record",
+            "prompt_id": "8eda18a0-c954-4223-8ae4-1bedf5d9e4a6",
+            "permission_mode": "default",
+            "effort": "<redacted>",
+            "hook_event_name": "Stop",
+            "stop_hook_active": "<redacted>",
+            "last_assistant_message": "<redacted>",
+            "background_tasks": "<redacted>",
+            "session_crons": "<redacted>"
+          }
+        },
+        {
+          "offsetMs": 15279,
+          "payload": {
+            "session_id": "0669bd14-50f1-4c8c-9551-f5f95ae57089",
+            "transcript_path": "<redacted>",
+            "cwd": "$SANDBOX/e2e/record",
+            "prompt_id": "08d27b48-1550-4dc5-a651-1caaa88b88ab",
+            "permission_mode": "default",
+            "hook_event_name": "UserPromptSubmit",
+            "prompt": "<redacted>"
+          }
+        },
+        {
+          "offsetMs": 16505,
+          "payload": {
+            "session_id": "0669bd14-50f1-4c8c-9551-f5f95ae57089",
+            "transcript_path": "<redacted>",
+            "cwd": "$SANDBOX/e2e/record",
+            "prompt_id": "08d27b48-1550-4dc5-a651-1caaa88b88ab",
+            "permission_mode": "default",
+            "effort": "<redacted>",
+            "hook_event_name": "PreToolUse",
+            "tool_name": "AskUserQuestion",
+            "tool_input": "<redacted>",
+            "tool_use_id": "toolu_0182pz8hM3B6UErQnUjBY8n8"
+          }
+        },
+        {
+          "offsetMs": 16509,
+          "payload": {
+            "session_id": "0669bd14-50f1-4c8c-9551-f5f95ae57089",
+            "transcript_path": "<redacted>",
+            "cwd": "$SANDBOX/e2e/record",
+            "prompt_id": "08d27b48-1550-4dc5-a651-1caaa88b88ab",
+            "permission_mode": "default",
+            "effort": "<redacted>",
+            "hook_event_name": "PermissionRequest",
+            "tool_name": "AskUserQuestion",
+            "tool_input": "<redacted>"
+          }
+        },
+        {
+          "offsetMs": 18265,
+          "payload": {
+            "session_id": "0669bd14-50f1-4c8c-9551-f5f95ae57089",
+            "transcript_path": "<redacted>",
+            "cwd": "$SANDBOX/e2e/record",
+            "prompt_id": "08d27b48-1550-4dc5-a651-1caaa88b88ab",
+            "permission_mode": "default",
+            "effort": "<redacted>",
+            "hook_event_name": "PostToolUse",
+            "tool_name": "AskUserQuestion",
+            "tool_input": "<redacted>",
+            "tool_response": "<redacted>",
+            "tool_use_id": "toolu_0182pz8hM3B6UErQnUjBY8n8",
+            "duration_ms": "<redacted>"
+          }
+        },
+        {
+          "offsetMs": 19036,
+          "payload": {
+            "session_id": "0669bd14-50f1-4c8c-9551-f5f95ae57089",
+            "transcript_path": "<redacted>",
+            "cwd": "$SANDBOX/e2e/record",
+            "prompt_id": "08d27b48-1550-4dc5-a651-1caaa88b88ab",
+            "permission_mode": "default",
+            "effort": "<redacted>",
+            "hook_event_name": "Stop",
+            "stop_hook_active": "<redacted>",
+            "last_assistant_message": "<redacted>",
+            "background_tasks": "<redacted>",
+            "session_crons": "<redacted>"
+          }
+        },
+        {
+          "offsetMs": 89063,
+          "payload": {
+            "session_id": "0669bd14-50f1-4c8c-9551-f5f95ae57089",
+            "transcript_path": "<redacted>",
+            "cwd": "$SANDBOX/e2e/record",
+            "prompt_id": "08d27b48-1550-4dc5-a651-1caaa88b88ab",
+            "hook_event_name": "SessionEnd",
+            "reason": "other"
+          }
+        }
+      ]
+    }
+  ]
+}

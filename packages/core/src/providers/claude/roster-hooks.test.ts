@@ -549,6 +549,24 @@ describe("roster reducer: hook path", () => {
       expect(h.wire().toolErrorAt).not.toBeNull();
     });
 
+    it("FB-36: a failing shell command is a PostToolUseFailure (2.1.341 probe); a Bash PostToolUse never flinches", () => {
+      // spikes/fb36-probe: `ls /no-such-dir`, `false`, `exit 130` arrive as PostToolUseFailure
+      // (`error`, `is_interrupt: false`); only commands with a benign non-zero exit (grep, diff,
+      // test: `returnCodeInterpretation`) and background launches arrive as PostToolUse.
+      h.hook("UserPromptSubmit", { prompt_id: "pb" });
+      h.hook("PostToolUse", { tool_name: "Bash", tool_use_id: "benign", prompt_id: "pb" });
+      expect(h.wire().toolErrorAt).toBeNull();
+      h.hook("PostToolUse", {
+        tool_name: "Bash",
+        tool_use_id: "sub-benign",
+        agent_id: "a1",
+        prompt_id: "pb",
+      });
+      expect(h.wire().toolErrorAt).toBeNull();
+      h.hook("PostToolUseFailure", { tool_name: "Bash", tool_use_id: "ls", prompt_id: "pb" });
+      expect(h.wire().toolErrorAt).not.toBeNull();
+    });
+
     it("H10: PermissionRequest from idle waits too, and asks for a poll", () => {
       const changes = h.hook("PermissionRequest", { tool_name: "Bash" });
       expect(kinds(changes)).toEqual(["session:updated", "pollSoon", "hookSeen"]);
