@@ -2,6 +2,11 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-10 — FB-44 closed: stay on Chrome; FB-46 app optimisation planned
+
+- **Decision (user):** the hub stays on Chrome (and the installed app from it); no own thin shells or other clients for now. Research kept in `_bmad-output/research-fb44-lighter-client/` and `spikes/fb44-probe/` for later.
+- **Planned instead:** FB-46, optimising the app's own obvious costs (meadow rendering above all: on/off per device, free while hidden, atlas memory diet, a memory check). Future plan, not scheduled yet.
+
 ## 2026-12-10 — FB-43 themes: user's pick
 
 - **Themes (user):** build all three from `_bmad-output/initiative-agent-hub-mvp/ux-fb-43-themes.md`: Ясна (default), Контрастна, Тепла.
