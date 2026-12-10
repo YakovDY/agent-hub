@@ -1,0 +1,380 @@
+import { PALETTE, type Project, SLIME_SHAPES, type SlimeShape } from "@agent-hub/contract";
+import { type ComponentType, type CSSProperties, type FormEvent, useEffect, useState } from "react";
+import { ApiError, NetworkError } from "../api/client.ts";
+import {
+  registerProject,
+  removeProject,
+  setProjectActive,
+  updateProject,
+} from "../api/projects.ts";
+import { useRoster } from "../app-state.ts";
+import { session } from "../auth/session.ts";
+import { SettingsCard } from "../components/SettingsCard.tsx";
+import { Toggle } from "../components/Toggle.tsx";
+import { type PlainKey, t } from "../i18n/uk.ts";
+import { useMeadowSettings } from "../meadow-settings/store.ts";
+
+/** What the core's rejection codes mean to the user; the code itself is always shown. */
+const CODE_TEXT: Record<string, PlainKey> = {
+  path_not_found: "errors.project.path_not_found",
+  path_not_directory: "errors.project.path_not_directory",
+  path_forbidden: "errors.project.path_forbidden",
+  path_already_registered: "errors.project.path_already_registered",
+  path_overlaps: "errors.project.path_overlaps",
+  color_invalid: "errors.project.color_invalid",
+  project_not_found: "errors.project.project_not_found",
+  bad_request: "errors.project.bad_request",
+};
+
+export function projectFailureText(error: unknown): string {
+  if (error instanceof ApiError) {
+    const key = Object.hasOwn(CODE_TEXT, error.code) ? CODE_TEXT[error.code] : undefined;
+    return t("errors.withCode", { text: t(key ?? "errors.coreRefused"), code: error.code });
+  }
+  if (error instanceof NetworkError) return t("errors.networkDown");
+  return t("errors.generic");
+}
+
+function swatchStyle(color: string): CSSProperties {
+  return { "--swatch": color } as CSSProperties;
+}
+
+/** Palette choice; `auto` (null) lets the core pick (register only). */
+function PalettePicker({
+  value,
+  onChange,
+  allowAuto,
+  label,
+}: {
+  value: string | null;
+  onChange: (color: string | null) => void;
+  allowAuto: boolean;
+  label: string;
+}) {
+  return (
+    <fieldset className="palette">
+      <legend className="visually-hidden">{label}</legend>
+      {allowAuto && (
+        <button
+          type="button"
+          aria-pressed={value === null}
+          className="swatch auto"
+          onClick={() => onChange(null)}
+        >
+          {t("projects.auto")}
+        </button>
+      )}
+      {PALETTE.map((color) => (
+        <button
+          key={color}
+          type="button"
+          aria-pressed={value === color}
+          aria-label={color}
+          title={color}
+          className="swatch"
+          style={swatchStyle(color)}
+          onClick={() => onChange(color)}
+        />
+      ))}
+    </fieldset>
+  );
+}
+
+const SHAPE_NAME = {
+  dome: "projects.shape.dome",
+  drop: "projects.shape.drop",
+  cube: "projects.shape.cube",
+  eared: "projects.shape.eared",
+} as const satisfies Record<SlimeShape, PlainKey>;
+
+type PreviewProps = { shape: SlimeShape; color: string; translucency: number };
+
+/**
+ * The meadow's own art code draws the previews. It loads on first use and never for the phone
+ * (AD-96): until it is there, or if it fails to load, the buttons show only the names.
+ */
+function usePreview(): ComponentType<PreviewProps> | null {
+  const [preview, setPreview] = useState<ComponentType<PreviewProps> | null>(null);
+  useEffect(() => {
+    let live = true;
+    import("../meadow/ShapePreview.tsx")
+      .then((module) => {
+        if (live) setPreview(() => module.default);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  return preview;
+}
+
+/** The four slime shapes (E05, AD-93), each a button with a pixel preview in the project's colour. */
+export function ShapePicker({
+  value,
+  onChange,
+  color,
+  label,
+}: {
+  value: SlimeShape;
+  onChange: (shape: SlimeShape) => void;
+  color: string;
+  label: string;
+}) {
+  const Preview = usePreview();
+  const { translucency } = useMeadowSettings();
+  return (
+    <fieldset className="shapes">
+      <legend>{label}</legend>
+      {SLIME_SHAPES.map((shape) => (
+        <button
+          key={shape}
+          type="button"
+          className="shape"
+          data-shape={shape}
+          aria-pressed={value === shape}
+          onClick={() => onChange(shape)}
+        >
+          {Preview !== null && <Preview shape={shape} color={color} translucency={translucency} />}
+          <span>{t(SHAPE_NAME[shape])}</span>
+        </button>
+      ))}
+    </fieldset>
+  );
+}
+
+function RegisterForm() {
+  const [path, setPath] = useState("");
+  const [name, setName] = useState("");
+  const [color, setColor] = useState<string | null>(null);
+  const [shape, setShape] = useState<SlimeShape>("dome");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await session.authed((token) =>
+        registerProject(token, {
+          path,
+          ...(name === "" ? {} : { name }),
+          ...(color === null ? {} : { color }),
+          shape,
+        }),
+      );
+      setPath("");
+      setName("");
+      setColor(null);
+      setShape("dome");
+    } catch (failure) {
+      setError(projectFailureText(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="form register" onSubmit={submit} aria-label={t("projects.registerForm")}>
+      <label>
+        {t("projects.directory")}
+        <input
+          name="path"
+          value={path}
+          onChange={(e) => setPath(e.target.value)}
+          placeholder={t("projects.pathPlaceholder")}
+          autoComplete="off"
+          spellCheck={false}
+        />
+      </label>
+      <label>
+        {t("projects.nameOptional")}
+        <input
+          name="name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder={t("projects.namePlaceholder")}
+        />
+      </label>
+      <PalettePicker value={color} onChange={setColor} allowAuto label={t("projects.colour")} />
+      <ShapePicker
+        value={shape}
+        onChange={setShape}
+        color={color ?? (PALETTE[11] as string)}
+        label={t("projects.shape")}
+      />
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      <button type="submit" disabled={busy}>
+        {t("projects.register")}
+      </button>
+    </form>
+  );
+}
+
+export function ProjectItem({ project }: { project: Project }) {
+  const [name, setName] = useState(project.name);
+  const [hex, setHex] = useState(project.color);
+  const [editing, setEditing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // The hex field follows the project's colour as the core reports it (here or elsewhere).
+  useEffect(() => setHex(project.color), [project.color]);
+
+  function toggleEditing() {
+    // Opening the editor starts from the current project, never from older input.
+    if (!editing) {
+      setName(project.name);
+      setHex(project.color);
+    }
+    setEditing(!editing);
+  }
+
+  async function update(change: { name?: string; color?: string; shape?: SlimeShape }) {
+    setError(null);
+    try {
+      await session.authed((token) =>
+        updateProject(token, { projectId: project.projectId, ...change }),
+      );
+      return true;
+    } catch (failure) {
+      setError(projectFailureText(failure));
+      return false;
+    }
+  }
+
+  async function switchActive(active: boolean) {
+    setError(null);
+    try {
+      await session.authed((token) => setProjectActive(token, project.projectId, active));
+    } catch (failure) {
+      setError(projectFailureText(failure));
+    }
+  }
+
+  async function remove() {
+    if (!window.confirm(t("projects.removeConfirm", { name: project.name }))) {
+      return;
+    }
+    setError(null);
+    try {
+      await session.authed((token) => removeProject(token, project.projectId));
+    } catch (failure) {
+      setError(projectFailureText(failure));
+    }
+  }
+
+  return (
+    <li className="project" data-project-id={project.projectId} style={swatchStyle(project.color)}>
+      <div className="project-head">
+        <span className="color-bar" aria-hidden="true" />
+        <div className="project-text">
+          <div className="project-line">
+            <strong className="project-name" title={project.name}>
+              {project.name}
+            </strong>
+            <div className="project-actions">
+              <Toggle
+                className="small"
+                checked={project.active}
+                onChange={(next) => void switchActive(next)}
+                label={t("projects.active")}
+              />
+              <button type="button" onClick={toggleEditing} aria-expanded={editing}>
+                {editing ? t("projects.done") : t("projects.edit")}
+              </button>
+              <button type="button" onClick={remove}>
+                {t("projects.remove")}
+              </button>
+            </div>
+          </div>
+          <div className="muted small path" title={project.rootPath}>
+            {project.rootPath}
+          </div>
+        </div>
+      </div>
+      {editing && (
+        <div className="project-edit">
+          <form
+            className="inline"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void update({ name });
+            }}
+          >
+            <input
+              aria-label={t("projects.name")}
+              name="rename"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+            <button type="submit">{t("projects.rename")}</button>
+          </form>
+          <PalettePicker
+            value={project.color}
+            onChange={(color) => {
+              if (color !== null) void update({ color });
+            }}
+            allowAuto={false}
+            label={t("projects.colourOf", { name: project.name })}
+          />
+          <ShapePicker
+            value={project.shape ?? "dome"}
+            onChange={(shape) => void update({ shape })}
+            color={project.color}
+            label={t("projects.shapeOf", { name: project.name })}
+          />
+          <form
+            className="inline"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void update({ color: hex });
+            }}
+          >
+            <input
+              aria-label={t("projects.hexColour")}
+              name="hex"
+              value={hex}
+              onChange={(e) => setHex(e.target.value)}
+              spellCheck={false}
+            />
+            <button type="submit">{t("projects.setColour")}</button>
+          </form>
+        </div>
+      )}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+    </li>
+  );
+}
+
+/** `/settings` projects: register, rename, recolour, remove; the list is the live roster. */
+export function ProjectsSettings() {
+  const { projects, phase } = useRoster();
+  return (
+    <SettingsCard title={t("projects.heading")} flush>
+      {phase === "loading" && projects.length === 0 && (
+        <p className="muted settings-pad">{t("common.loading")}</p>
+      )}
+      {phase !== "loading" && projects.length === 0 && (
+        <p className="muted settings-pad">{t("projects.none")}</p>
+      )}
+      <ul className="projects">
+        {projects.map((project) => (
+          <ProjectItem key={project.projectId} project={project} />
+        ))}
+      </ul>
+      <div className="card-body">
+        <h3>{t("projects.registerHeading")}</h3>
+        <RegisterForm />
+      </div>
+    </SettingsCard>
+  );
+}

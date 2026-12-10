@@ -21,7 +21,24 @@ Personal project: a hub that discovers, monitors, launches and remotely controls
 ## Conventions that differ from defaults
 
 - Write code, comments, commits and docs (including `docs/` and `_bmad-output/`) in English; talk to the user in Ukrainian.
-- Every agent the hub launches runs the `claude` CLI with its working directory at the target project's root, so it loads that project's own CLAUDE.md/AGENTS.md; never launch from this repo or from Claude Desktop.
+- Every agent the hub launches runs the `claude` CLI with its working directory at the target project's root, so it loads that project's own CLAUDE.md/AGENTS.md; a session continued from history starts in its recorded working directory (a folder inside that project). Never launch from this repo or from Claude Desktop.
 - Never pass one session's transcript, memory or context into another session; the hub observes sessions, it never merges them.
 
 <!-- /bmad:context -->
+
+## Model routing (token budget)
+
+The user's weekly usage limits are shared with their paid work, so every run picks the cheapest model that can do the job. These rules are the user's explicit instruction for subagents, so set `model` and `effort` on every Agent call:
+
+| Work | Model | Effort |
+|---|---|---|
+| Orchestration: choosing the next step, merging branches, triage, talking to the user (the main session) | Opus | medium |
+| Planning, analysis, architecture, PRD/ticket writing, code review, documentation | Opus | medium |
+| Writing code, fixing tests, implementing a plan, reading code or docs to answer a bounded question | Sonnet | medium |
+| Mechanical work: file and code search, test reruns, git housekeeping, checking a fixture or a log | Haiku | low |
+
+- Every build is multi-agent: an Opus orchestrator plans, reviews and merges; Sonnet implementers write the code. `_bmad/custom/bmad-build-auto.toml` makes `bmad-build-auto` hand implementation to Sonnet and its review lens to Opus.
+- Fable is not used unless the user asks for it.
+- Spend fewer passes, not only cheaper ones: one review pass per story; a follow-up pass only when that pass fixed a high finding; never a third pass. Small stories (≤100 changed lines) take the `oneshot` route.
+- On merges run build, typecheck, lint and unit tests, then `npm run e2e:changed` once per merge batch (it maps the changed paths to the gate groups and vitest e2e files that can notice them; see `docs/environment.md`). Run the full gate (`npm run e2e`) and the full vitest e2e once per epic gate and before anything merges into `main`.
+- Keep the orchestrating session short: start a fresh one per epic or after a long merge series, handing over through `docs/pause-status.md` (or the ticket tree) rather than carrying old context.

@@ -1,0 +1,87 @@
+# agent-hub interface API v1 — E05 (Meadow view) additions.
+#
+# Design-time contract for E05 (arch-epic-meadow-view.md, AD-82…AD-98). Purely additive to the
+# E01 baseline and the E02, E03, E04 and E06 additions: one new field on Project and one new
+# optional field on the projects.register and projects.update commands. No new path, command,
+# event or error code. Everything else the meadow shows comes from the existing snapshot and event
+# stream; everything it does goes through the existing sessions.sendMessage, sessions.continue and
+# subagents.askStatus commands. At build time packages/contract/src/v1/projects.ts and
+# commands.ts become the source of truth and `contract:check` proves the change additive.
+#
+# E05 story 5 adds one more optional field, `Session.toolErrorAt` (below): the time of the main
+# agent's latest failed tool call. Additive, memory only, set by the core from the hook alone.
+#
+# Spine AD-16: a project's slime shape is project data like its colour, owned by the core; the
+# meadow never invents one. Clients that do not know the field ignore it (the phone layout does).
+
+openapi: 3.1.0
+info:
+  title: agent-hub interface API — E05 additions
+  version: "1"
+  x-status: final  # E05 arch-epic, 2026-12-07
+  x-extends:
+    - ../../epic-session-roster/arch-epic-session-roster/contract.yaml
+    - ../../epic-steer-and-launch/arch-epic-steer-and-launch/contract.yaml
+    - ../../epic-attention-and-approvals/arch-epic-attention-and-approvals/contract.yaml
+    - ../../epic-subagent-watchdog/arch-epic-subagent-watchdog/contract.yaml
+    - ../../epic-remote-interfaces-and-mobile-app/arch-epic-remote-interfaces-and-mobile-app/contract.yaml
+  description: >-
+    Adds `shape` to Project (AD-93). It is announced like every other project change by the
+    existing `project.updated` event, which carries the full project; the snapshot's `projects`
+    carry it too. A change to the current value is a no-op without an event, as for `color`.
+security:
+  - deviceToken: []
+
+paths: {}
+
+components:
+  securitySchemes:
+    deviceToken:
+      type: http
+      scheme: bearer
+  schemas:
+    Session:
+      description: E01 Session plus one optional field (E05 story 5).
+      type: object
+      properties:
+        toolErrorAt:
+          type: [string, "null"]
+          format: date-time
+          description: >-
+            When the main agent's latest failed tool call happened: a `PostToolUseFailure` that is
+            not an interrupt and not a subagent's. Memory only: null for a session without one and
+            after a core restart; `session.updated` carries the change. Absent from an older core
+            (no marker). The meadow plays one brief flinch when it moves forward on a live roster.
+            Carries nothing of the failure (no tool name, no message).
+    SlimeShape:
+      type: string
+      enum: [dome, drop, cube, eared]
+      description: >-
+        The four accepted slime shapes (decisions.md 2026-12-05; ux-slimes/slime-shapes-2.html
+        shapes 1–4: dome, drop, jelly cube, eared). Closed enum in requests; clients render an
+        unknown value as `dome`.
+    Project:
+      description: E01 Project plus one field.
+      type: object
+      properties:
+        shape:
+          $ref: "#/components/schemas/SlimeShape"
+          default: dome
+          description: Stored column `projects.shape`, default `dome` for every existing and new project.
+      required: [shape]
+    ProjectsRegisterBody:
+      description: E01 `projects.register` body plus one optional field.
+      type: object
+      properties:
+        shape:
+          $ref: "#/components/schemas/SlimeShape"
+          description: Omitted → `dome`.
+    ProjectsUpdateBody:
+      description: >-
+        E01 `projects.update` body plus one optional field. The "at least one field" rule becomes
+        name, color or shape. A value outside the enum is a 400 validation error like any malformed
+        body (E01).
+      type: object
+      properties:
+        shape:
+          $ref: "#/components/schemas/SlimeShape"

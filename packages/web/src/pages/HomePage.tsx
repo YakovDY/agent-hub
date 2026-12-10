@@ -1,0 +1,281 @@
+import type { Device, Project, Session, SubagentSummary } from "@agent-hub/contract";
+import { type CSSProperties, useState } from "react";
+import { setProjectActive } from "../api/projects.ts";
+import { removeAsleepSessions, removeSession } from "../api/sessions.ts";
+import { askSubagentStatus, markFalseAlarm } from "../api/subagents.ts";
+import { useRoster } from "../app-state.ts";
+import { session as authSession } from "../auth/session.ts";
+import { DropButton, type DropItem } from "../components/DropButton.tsx";
+import { orderSessions, SessionRow, useNow } from "../components/SessionRow.tsx";
+import { Toggle } from "../components/Toggle.tsx";
+import { t } from "../i18n/uk.ts";
+import { attentionPath, launchPath, linkTo } from "../router.ts";
+import { splitByProject } from "../state/inactive.ts";
+import { projectFailureText } from "./ProjectsSettings.tsx";
+
+/** `/projects/:projectId/history`. */
+export function historyPath(projectId: string): string {
+  return `/projects/${encodeURIComponent(projectId)}/history`;
+}
+
+/** The sidebar header's "Attention (n)": the open requests, opening the attention list. */
+export function AttentionLink({ count }: { count: number }) {
+  return (
+    <p className="attention-link">
+      <a
+        href={attentionPath()}
+        onClick={linkTo(attentionPath())}
+        className={count > 0 ? "attention-open" : undefined}
+      >
+        {t("attention.heading", { n: count })}
+      </a>
+    </p>
+  );
+}
+
+/** `sessions.remove` with this device's token; the row leaves on the core's event. */
+function removeFromSidebar(target: Session): Promise<void> {
+  return authSession.authed((token) => removeSession(token, target.sessionId));
+}
+
+/** Whether a sidebar group holds a session "Remove all asleep" would hide. */
+export function hasAsleep(sessions: Session[]): boolean {
+  return sessions.some((s) => !s.live && (s.state === "asleep" || s.state === "ended"));
+}
+
+/**
+ * "Remove all asleep" for one project: asks first, then sends `sessions.removeAsleep`.
+ * Resolves false when the user cancelled (nothing sent). The rows leave on the core's events.
+ */
+export async function removeAllAsleep(
+  projectName: string,
+  projectId: string,
+  confirm: (message: string) => boolean,
+  send: (projectId: string) => Promise<unknown>,
+): Promise<boolean> {
+  const message = t("home.removeAsleepConfirm", { project: projectName });
+  if (!confirm(message)) return false;
+  await send(projectId);
+  return true;
+}
+
+/** `subagents.askStatus` with this device's token (the manual ask of a silent subagent). */
+async function askFromSidebar(target: SubagentSummary): Promise<void> {
+  await authSession.authed((token) => askSubagentStatus(token, target.sessionId, target.agentId));
+}
+
+/** `subagents.markFalseAlarm` with this device's token ("Not stuck" of a flagged episode). */
+async function markFromSidebar(target: SubagentSummary, falseAlarm: boolean): Promise<void> {
+  const episodeId = target.episode?.episodeId;
+  if (!episodeId) return;
+  await authSession.authed((token) =>
+    markFalseAlarm(token, {
+      sessionId: target.sessionId,
+      agentId: target.agentId,
+      episodeId,
+      falseAlarm,
+    }),
+  );
+}
+
+/** What a menu action reports: it runs with the busy flag and its failure shows under the header. */
+type Act = (run: () => Promise<unknown>, failure: (error: unknown) => string) => void;
+
+/**
+ * The project header's menu (FB-20): History, "Remove all asleep" only while the project has
+ * asleep or ended sessions, and last, fenced off, the active switch.
+ */
+export function projectMenuItems(
+  project: Project,
+  own: readonly Session[],
+  busy: boolean,
+  act: Act,
+): DropItem[] {
+  const items: DropItem[] = [
+    {
+      label: t("home.history"),
+      href: historyPath(project.projectId),
+      onClick: linkTo(historyPath(project.projectId)),
+    },
+  ];
+  if (hasAsleep([...own])) {
+    items.push({
+      label: t("home.removeAsleep"),
+      disabled: busy,
+      onClick: () =>
+        act(
+          () =>
+            removeAllAsleep(
+              project.name,
+              project.projectId,
+              (message) => window.confirm(message),
+              (id) => authSession.authed((token) => removeAsleepSessions(token, id)),
+            ),
+          () => t("home.removeAsleepFailed"),
+        ),
+    });
+  }
+  return items;
+}
+
+/** The project header's active switch (FB-29): the same call the menu item made before. */
+export function setProjectActiveFromSidebar(project: Project, active: boolean, act: Act): void {
+  act(
+    () => authSession.authed((token) => setProjectActive(token, project.projectId, active)),
+    projectFailureText,
+  );
+}
+
+function ProjectGroup({
+  project,
+  sessions,
+  subagents,
+  now,
+  selectedSessionId,
+}: {
+  project: Project;
+  sessions: readonly Session[];
+  subagents: readonly SubagentSummary[];
+  now: number;
+  selectedSessionId: string | null;
+}) {
+  const own = orderSessions(sessions.filter((s) => s.projectId === project.projectId));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  /** Runs a menu action with the busy flag; its failure shows under the header row. */
+  const act: Act = (run, failure) => {
+    setError(null);
+    setBusy(true);
+    run()
+      .catch((cause) => setError(failure(cause)))
+      .finally(() => setBusy(false));
+  };
+
+  const items = projectMenuItems(project, own, busy, act);
+
+  return (
+    <li className="group-block" data-project-id={project.projectId}>
+      <div className="group" style={{ "--project-color": project.color } as CSSProperties}>
+        <span className="color-bar" aria-hidden="true" />
+        <span className="group-name" title={project.rootPath}>
+          {project.name}
+        </span>
+        <span className="group-count" title={t("roster.sessionCount", { n: own.length })}>
+          {own.length}
+        </span>
+        <Toggle
+          ariaLabel={t("home.projectActive", { project: project.name })}
+          checked={project.active !== false}
+          disabled={busy}
+          onChange={(next) => setProjectActiveFromSidebar(project, next, act)}
+        />
+        <DropButton
+          className="dropbutton-accent"
+          primary={{
+            label: t("home.launch"),
+            href: launchPath(project.projectId),
+            onClick: linkTo(launchPath(project.projectId)),
+            ariaLabel: t("launch.formLabel", { project: project.name }),
+          }}
+          items={items}
+          menuLabel={t("home.moreActions", { project: project.name })}
+        />
+      </div>
+      {error !== null && (
+        <p className="group-error small error" role="alert">
+          {error}
+        </p>
+      )}
+      {own.length > 0 && (
+        <ul className="sessions">
+          {own.map((session) => (
+            <SessionRow
+              key={session.sessionId}
+              session={session}
+              color={project.color}
+              projectName={project.name}
+              now={now}
+              onRemove={removeFromSidebar}
+              onAskStatus={askFromSidebar}
+              onMarkFalseAlarm={markFromSidebar}
+              selected={session.sessionId === selectedSessionId}
+              subagents={subagents.filter((a) => a.sessionId === session.sessionId)}
+            />
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+/**
+ * The sidebar: one group per active project in the core's order, with its colour bar, name, a
+ * history link and session count, and its sessions under it ordered by state, then most
+ * recent activity. Inactive projects (FB-18) follow in a closed "Inactive projects" section
+ * that says how many requests wait there.
+ */
+export function HomePage({
+  device,
+  selectedSessionId = null,
+}: {
+  device: Device;
+  /** The session whose conversation is open beside the sidebar. */
+  selectedSessionId?: string | null;
+}) {
+  const { projects, sessions, phase, attention, subagents } = useRoster();
+  const now = useNow(15_000);
+  const activeProjects = projects.filter((p) => p.active !== false);
+  const inactiveProjects = projects.filter((p) => p.active === false);
+  const waiting = splitByProject(attention, projects);
+  const group = (project: Project) => (
+    <ProjectGroup
+      key={project.projectId}
+      project={project}
+      sessions={sessions}
+      subagents={subagents}
+      now={now}
+      selectedSessionId={selectedSessionId}
+    />
+  );
+  return (
+    <section>
+      <AttentionLink count={waiting.active.length} />
+      <p className="muted small">
+        {t("home.signedInBefore")}
+        <strong>{device.name}</strong> ·{" "}
+        <a href="/settings" onClick={linkTo("/settings")}>
+          {t("home.settings")}
+        </a>{" "}
+        ·{" "}
+        <a href="/metrics" onClick={linkTo("/metrics")}>
+          {t("home.metrics")}
+        </a>
+      </p>
+      {phase === "loading" && projects.length === 0 && (
+        <p className="muted">{t("common.loading")}</p>
+      )}
+      {phase !== "loading" && projects.length === 0 && (
+        <p className="muted">
+          {t("home.noProjects")}{" "}
+          <a href="/settings" onClick={linkTo("/settings")}>
+            {t("home.registerOne")}
+          </a>
+          .
+        </p>
+      )}
+      <ul className="groups">{activeProjects.map(group)}</ul>
+      {inactiveProjects.length > 0 && (
+        <details className="inactive-projects">
+          <summary>
+            {t("home.inactiveSummary", {
+              n: inactiveProjects.length,
+              waiting: waiting.inactive.length,
+            })}
+          </summary>
+          <ul className="groups">{inactiveProjects.map(group)}</ul>
+        </details>
+      )}
+    </section>
+  );
+}

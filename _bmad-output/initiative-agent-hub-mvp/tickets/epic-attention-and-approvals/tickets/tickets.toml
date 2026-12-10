@@ -1,0 +1,77 @@
+# Stories of E03 Attention & approvals, sliced 2026-12-01 from the arch-epic's suggested slicing (S1–S6).
+# Table order is build order; `id` is permanent and never reused. Full criteria live in each story file.
+# "1.<n>" names story <n> of E01 (epic-session-roster); "2.<n>" story <n> of E02 (epic-steer-and-launch).
+
+[[entry]]
+id = 1
+type = "story"
+title = "Approve a hub agent's prompts in the hub"
+description = "A permission prompt of a hub-launched agent shows in the hub's attention list and on its sidebar row, and the user allows it once, allows it for the session with one of Claude Code's own session-scope suggestions, or denies it there; a second answer to the same prompt is refused."
+verify = "Launch a sandbox agent that must touch a file: the request appears within 2 s, Allow runs the tool, Deny with a message returns that message to the agent, a session-scope suggestion stops the prompt recurring in that session with every settings file unchanged, a non-session suggestion is never offered, and a second device's answer gets already_resolved."
+covers = ["R1", "R2", "R4"]
+after = ["2.2"]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Approve PhpStorm and terminal prompts through the held hook"
+description = "The hub holds every other session's permission prompt through the hook so the user can answer it in the hub, and an answer given in PhpStorm or at the session's own prompt clears the hub within 5 s."
+verify = "A harness session (the plugin's role) asks to touch a file: hub Allow runs it and the harness receives control_cancel_request; harness allow and deny each clear the hub within 5 s and release the held hook; a session-scope suggestion reaches the hook decision as updatedPermissions and no settings file changes; doctor flags a changed hold timeout or async as drift; a poll-only input-needed wait lists as a question answered at its host."
+covers = ["R1", "R2", "R4", "R8"]
+after = [1, "1.5", "1.6", "1.8", "1.11"]
+hitl = false
+risk = "high"
+refine = true
+plan_checkpoint = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Answer agents' questions in the hub"
+description = "An agent's AskUserQuestion shows with its options in the hub, beside its conversation, and the options the user picks or types reach the agent as its answers, for hub-launched and hook-held sessions alike."
+verify = "A harness session and a hub-launched agent each ask Red or Blue; the hub answers Blue and both agents continue with Blue; the session shows waitingFor question while it is open."
+covers = ["R1", "R3"]
+after = [2, "2.1"]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Prompts survive restart, wake and hook expiry"
+description = "A prompt still waiting when the core restarts, the Mac wakes or the hook expires stays in the hub, answerable where a channel exists and otherwise showing where to answer, and the hub never answers on its own."
+verify = "Kill -9 the dev core mid-hold: the harness sees a silent hook and its prompt stays answerable; the restarted core shows it with answerAt terminal, and a host prompt held across the restart is answered in the hub; a 20 s dev hold expires into channel none."
+covers = ["R5"]
+after = [3, "1.7", "2.3", "2.5"]
+hitl = false
+risk = "high"
+refine = true
+plan_checkpoint = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "Waiting agents call the user on the desktop"
+description = "When an agent starts waiting, the Mac interface shows a content-free notification within 5 s, unless the user turned them off, and a Dock badge with the open count, and a session whose turn ended in an error gets its own mark."
+verify = "With a mocked service worker, an opened request shows one notification naming only project and kind within 5 s of the wait, none after the user turns them off, a resolve closes it and the badge follows the count; a StopFailure fixture marks the session turn_error until the next prompt."
+covers = ["R1", "R6"]
+after = [1]
+hitl = false
+risk = "low"
+refine = true
+
+[[entry]]
+id = 6
+type = "story"
+title = "Waits are measured and the E03 gate passes"
+description = "The core records each request's wait, resolution and origin and shows them in the weekly read, doctor checks E03's signals, and the scripted end-to-end run plus the user's one-time manual acceptance prove the epic's Done when; the first-week reading is taken at the epic's closure."
+verify = "`npm run e2e` passes the E03 steps and the temp-HOME installer round-trip; the weekly read shows the attention median, p90 and hub share; doctor reports a renamed PermissionRequest field as drift; the user signs off the manual checklist."
+covers = ["R7", "R8"]
+after = [4, 5, "1.10", "1.11", "2.7"]
+hitl = true
+risk = "medium"
+refine = true

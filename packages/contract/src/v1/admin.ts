@@ -1,0 +1,96 @@
+import { z } from "zod";
+import { Time } from "./common.ts";
+import { PairingCode } from "./devices.ts";
+import { Epoch } from "./meta.ts";
+import { FormFactor, PairingTarget } from "./remote.ts";
+
+/**
+ * Local admin socket (`$AGENT_HUB_HOME/admin.sock`, AD-29). These shapes are for the CLI
+ * only and are not part of the interface API's `schema/v1.json`.
+ */
+
+/** `POST /admin/v1/pairing-codes` body (optional; E06): the code's target and form factor. */
+export const AdminPairingRequest = z.object({
+  target: PairingTarget.optional(),
+  formFactor: FormFactor.optional(),
+});
+export type AdminPairingRequest = z.infer<typeof AdminPairingRequest>;
+
+/** `POST /admin/v1/pairing-codes`. */
+export const AdminPairingCode = PairingCode;
+export type AdminPairingCode = z.infer<typeof AdminPairingCode>;
+
+/** `GET /admin/v1/status`. `health` is open: later stories add the `Health` fields. */
+export const AdminStatus = z.object({
+  coreVersion: z.string(),
+  apiVersion: z.literal(1),
+  epoch: Epoch,
+  pid: z.number().int(),
+  startedAt: Time,
+  ports: z.object({
+    api: z.number().int(),
+    hook: z.number().int(),
+  }),
+  counts: z.object({
+    devices: z.number().int(),
+    projects: z.number().int(),
+    sessions: z.number().int(),
+    sockets: z.number().int(),
+  }),
+  health: z.looseObject({
+    store: z.enum(["ok", "failing"]),
+  }),
+});
+export type AdminStatus = z.infer<typeof AdminStatus>;
+
+/**
+ * `GET /admin/v1/census` (AD-29, AD-35): what doctor compares with its baseline. Names only:
+ * field and key names, unmapped `status` values (≤32 printable characters), Swttch action
+ * names and versions. Never paths, titles, prompts or tokens. One exception: `projectNames`
+ * (registered project names, E06 AD-78) is for doctor's local machine-name comparison, never printed.
+ */
+export const AdminCensus = z.object({
+  /** Union of top-level hook field names per event (`meta.hook_field_census`). */
+  hookFields: z.record(z.string(), z.array(z.string())),
+  poll: z.object({
+    /** When the last parsed `claude agents --json` poll ended; null before the first. */
+    at: Time.nullable(),
+    /** Distinct sorted key sets of that poll's rows (every object item, valid or not). */
+    rowKeySets: z.array(z.array(z.string())),
+    /** `status` values the reducer does not map, seen since the core started. */
+    unknownStatuses: z.array(z.string()),
+  }),
+  swttch: z.object({
+    health: z.enum(["ok", "absent", "failing", "disabled"]),
+    /** The current backends' `capabilities` (`meta.swttch_capabilities`). */
+    backends: z.array(z.object({ actions: z.array(z.string()), version: z.string().nullable() })),
+  }),
+  /** Distinct sorted key sets of the `meta.json` files read since the core started (E04, AD-70). */
+  subagentMetaKeys: z.array(z.array(z.string())).default([]),
+  /** `listSessions({dir: <first root>, limit: 1})`: the first item's top-level keys. */
+  history: z.object({
+    status: z.enum(["ok", "no_project", "empty", "failing"]),
+    keys: z.array(z.string()),
+  }),
+  /**
+   * E02 additions (AD-35): when each hook field was last seen (epoch ms as `Time`, null when
+   * unknown, e.g. a census persisted before times were kept), the conversation mapper's
+   * unrecognized `{type, subtype}` counts since the core started, and the host protocol
+   * version the core speaks.
+   */
+  hookFieldSeen: z.record(z.string(), z.record(z.string(), Time.nullable())).optional(),
+  conversation: z
+    .object({
+      unrecognized: z.array(
+        z.object({ type: z.string(), subtype: z.string().nullable(), count: z.number().int() }),
+      ),
+    })
+    .optional(),
+  hostProtocol: z.number().int().optional(),
+  /**
+   * E06 (AD-78): registered project names, for doctor to compare with the tunnel machine name.
+   * Compared locally and never printed.
+   */
+  projectNames: z.array(z.string()).optional(),
+});
+export type AdminCensus = z.infer<typeof AdminCensus>;

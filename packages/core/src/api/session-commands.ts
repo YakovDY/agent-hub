@@ -1,0 +1,143 @@
+import {
+  CommandNames,
+  ErrorCodes,
+  EventTypes,
+  SessionsMarkSeen,
+  SessionsRemove,
+  SessionsRemoveAsleep,
+} from "@agent-hub/contract";
+import type { FastifyInstance } from "fastify";
+import { getProject } from "../store/projects.ts";
+import { upsertSession } from "../store/sessions.ts";
+import { accepted, registerCommand, rejected } from "./commands.ts";
+import type { ApiContext } from "./server.ts";
+
+/**
+ * `sessions.remove` (R5, AD-26): a hub-only flag. The roster change and its write-through run
+ * inside the command transaction; `session.removed {user}` goes out after commit whenever
+ * this call newly sets the flag. That includes a session that crossed the roster window
+ * after the last sweep: clients may still show it, and they ignore removals of rows they do
+ * not hold. Removing an already removed session is accepted silently. Nothing is sent to the
+ * agent, its process or its files.
+ */
+export function registerSessionCommands(app: FastifyInstance, ctx: ApiContext): void {
+  const { auth, bus, db, log, roster } = ctx;
+
+  registerCommand(app, ctx, {
+    name: CommandNames.sessionsRemove,
+    schema: SessionsRemove,
+    persist: true,
+    run(body) {
+      const result = roster.remove(body.sessionId, auth.now());
+      if (result === "not_found") {
+        return rejected(body.commandId, 404, ErrorCodes.sessionNotFound, "Unknown session.");
+      }
+      if (result === "active") {
+        return rejected(
+          body.commandId,
+          409,
+          ErrorCodes.sessionActive,
+          "The session is working or waiting; it can be removed when it is idle.",
+        );
+      }
+      try {
+        upsertSession(db, result.record);
+      } catch (error) {
+        roster.restoreRemovedAt(body.sessionId, result.previousRemovedAt);
+        throw error;
+      }
+      const { sessionId, projectId } = result.record;
+      return {
+        ...accepted(body.commandId, {}),
+        afterCommit: () => {
+          log.info("session_removed", { sessionId });
+          if (result.previousRemovedAt === null) {
+            bus.publish(EventTypes.sessionRemoved, { sessionId, projectId, reason: "user" });
+          }
+        },
+      };
+    },
+  });
+
+  registerCommand(app, ctx, {
+    name: CommandNames.sessionsMarkSeen,
+    schema: SessionsMarkSeen,
+    persist: true,
+    run(body) {
+      const { found, announce } = markSessionSeen(ctx, body.sessionId, Date.parse(body.turnEndAt));
+      if (!found) {
+        return rejected(body.commandId, 404, ErrorCodes.sessionNotFound, "Unknown session.");
+      }
+      return { ...accepted(body.commandId, {}), afterCommit: announce };
+    },
+  });
+
+  registerCommand(app, ctx, {
+    name: CommandNames.sessionsRemoveAsleep,
+    schema: SessionsRemoveAsleep,
+    persist: true,
+    run(body) {
+      if (!getProject(db, body.projectId)) {
+        return rejected(body.commandId, 404, ErrorCodes.projectNotFound, "Unknown project.");
+      }
+      const flagged = roster.removeAsleep(body.projectId, auth.now());
+      try {
+        for (const entry of flagged) {
+          upsertSession(db, entry.record);
+        }
+      } catch (error) {
+        for (const entry of flagged) {
+          roster.restoreRemovedAt(entry.record.sessionId, entry.previousRemovedAt);
+        }
+        throw error;
+      }
+      return {
+        ...accepted(body.commandId, { removed: flagged.length }),
+        afterCommit: () => {
+          log.info("sessions_removed_asleep", {
+            projectId: body.projectId,
+            count: flagged.length,
+          });
+          for (const { record, visible } of flagged) {
+            if (!visible) continue;
+            bus.publish(EventTypes.sessionRemoved, {
+              sessionId: record.sessionId,
+              projectId: record.projectId,
+              reason: "user",
+            });
+          }
+        },
+      };
+    },
+  });
+}
+
+/**
+ * FB-26: moves the session's seen turn end (`turnEndAt` epoch ms; null: to the latest turn
+ * end) and writes it through. Never moves back. `found` is false for an unknown session;
+ * `announce` sends `session.updated` when the seen point moved (call it after commit). A
+ * failed write puts memory back and throws.
+ */
+export function markSessionSeen(
+  ctx: Pick<ApiContext, "bus" | "db" | "roster" | "auth">,
+  sessionId: string,
+  turnEndAt: number | null,
+): { found: boolean; announce: () => void } {
+  const { auth, bus, db, roster } = ctx;
+  const result = roster.markSeen(sessionId, turnEndAt);
+  if (result === "not_found") return { found: false, announce: () => {} };
+  if (!result.changed) return { found: true, announce: () => {} };
+  try {
+    upsertSession(db, result.record);
+  } catch (error) {
+    roster.restoreSeen(sessionId, result.previous);
+    throw error;
+  }
+  return {
+    found: true,
+    announce: () => {
+      const session = roster.wireIfInRoster(sessionId, auth.now());
+      if (session) bus.publish(EventTypes.sessionUpdated, { session });
+    },
+  };
+}

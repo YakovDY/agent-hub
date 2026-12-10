@@ -1,0 +1,214 @@
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { isAbsolute, join } from "node:path";
+import { RemoteOrigin } from "@agent-hub/contract";
+import { z } from "zod";
+import { expandHome } from "./settings.ts";
+
+const port = z.number().int().min(0).max(65535);
+const ms = z.number().int().positive();
+
+const SwttchConfig = z.object({
+  enabled: z.boolean().default(true),
+  /** FB-7: session hosts register as Swttch holders (needs `enabled` and a pinned Swttch). */
+  holder: z.boolean().default(true),
+  registryDir: z.string().min(1).default("~/.claude-code-gui/cli-registry"),
+});
+
+/** `config.json` (arch-epic Config). Every key is optional; defaults live here. */
+export const ConfigFile = z.object({
+  apiPort: port.default(47800),
+  hookPort: port.default(47801),
+  claudeBin: z.string().min(1).optional(),
+  pollBusyMs: ms.default(4000),
+  pollIdleMs: ms.default(15000),
+  pollDebounceMs: ms.default(300),
+  pollMinGapMs: ms.default(1000),
+  pollTimeoutMs: ms.default(4000),
+  reconcilePollTimeoutMs: ms.default(2000),
+  hookGraceMs: ms.default(1000),
+  endTombstoneMs: ms.default(10000),
+  wakeJumpMs: ms.default(30000),
+  wakeTickMs: ms.default(1000),
+  rosterWindowHours: z.number().positive().default(24),
+  historyDays: z.number().positive().default(90),
+  conversationReadDebounceMs: ms.default(300),
+  conversationSafetyPollMs: ms.default(5000),
+  swttch: SwttchConfig.default({
+    enabled: true,
+    holder: true,
+    registryDir: "~/.claude-code-gui/cli-registry",
+  }),
+  allowedHosts: z.array(z.string().min(1)).default([]),
+  // FB-15: provider plugins, absolute module paths only; no `~` expansion.
+  providers: z.array(z.string().refine(isAbsolute, "must be an absolute path")).default([]),
+  // E06 story 1: the tunnel's HTTPS origin and the forwarded-host switch (AD-71).
+  remoteOrigin: RemoteOrigin.nullable().default(null),
+  trustForwardedHost: z.boolean().default(true),
+  // E06 story 3: content-free Web Push (AD-74).
+  pushEnabled: z.boolean().default(true),
+  pushTtlSec: z.number().int().min(60).max(86400).default(3600),
+  pushDelayMs: z.number().int().min(0).max(60000).default(3000),
+  /** Hosts a subscription endpoint may name: exact host or `*.suffix`. */
+  pushEndpointHosts: z
+    .array(z.string().min(1))
+    .default([
+      "fcm.googleapis.com",
+      "updates.push.services.mozilla.com",
+      "*.notify.windows.com",
+      "web.push.apple.com",
+    ]),
+  // E02 story 2: session hosts (AD-39, AD-41).
+  maxHosts: z.number().int().min(0).default(12),
+  launchTimeoutMs: ms.default(20000),
+  hostCommandTimeoutMs: ms.default(5000),
+  allowBypassLaunch: z.boolean().default(false),
+  /** Idle stop of a host after this many minutes (0 = never); applied from E02 story 3. */
+  hostIdleStopMin: z.number().int().min(0).default(60),
+  /** Host entry script; default: this checkout's session host (source in dev, else built). */
+  sessionHostEntry: z.string().min(1).optional(),
+  // E02 story 6: artifacts (AD-45).
+  /** Largest file a share records and the content routes serve (20 MiB). */
+  artifactMaxBytes: z.number().int().positive().default(20971520),
+  /**
+   * Dev and test only: MCP servers a dev core (`AGENT_HUB_DEV=1`) hands its session hosts
+   * (the SDK `mcpServers` option); ignored otherwise. The real install registers the share
+   * server at user scope instead (AD-47).
+   */
+  devMcpServers: z.record(z.string(), z.unknown()).optional(),
+  // E04 story 2: the subagent watchdog (AD-65). Silence and flag are measured from the last sign
+  // of life; the ask keys are validated here and used from story 3.
+  watchdogEnabled: z.boolean().default(true),
+  watchdogSilentMs: ms.default(360000),
+  watchdogAskMs: ms.default(360000),
+  watchdogFlagMs: ms.default(540000),
+  /** Must be true for `watchdogFlagMs` above `WATCHDOG_FLAG_MAX_MS` (keeps the 10 min band). */
+  watchdogAllowSlowFlag: z.boolean().default(false),
+  watchdogLongRunningMs: ms.default(3600000),
+  /** CPU ms of a tool's processes per probe tick that count as a sign of life. */
+  watchdogCpuLifeMs: z.number().int().min(1).default(50),
+  watchdogAutoAsk: z.boolean().default(false),
+  watchdogAskDailyCap: z.number().int().min(0).default(20),
+  // E03 story 2: held PermissionRequest hooks (AD-52, AD-50).
+  /** Held `PermissionRequest` connections at once; beyond it 204 and a logged `hold_refused`. */
+  attentionMaxHeld: z.number().int().positive().default(200),
+  /** How long an unmatched `PermissionRequest` waits for its `PreToolUse`. */
+  attentionMatchWaitMs: z.number().int().positive().default(500),
+  // E03 story 4: released PhpStorm prompts may be answered through the plugin route's
+  // `answer_tool` (AD-56). On since story 3.6's manual acceptance passed (D1 b, 2026-12-06).
+  pluginAnswerFallback: z.boolean().default(true),
+});
+
+/** 580 s plus up to 20 s of detection lag stays inside the 10 min band (AD-65). */
+export const WATCHDOG_FLAG_MAX_MS = 580000;
+
+/** Effective config: ports include `AGENT_HUB_PORT_OFFSET`, paths are absolute. */
+export interface Config extends Omit<z.output<typeof ConfigFile>, "claudeBin"> {
+  /** Absolute path, or the bare name `claude` to be found on `PATH`. */
+  claudeBin: string;
+}
+
+export class ConfigError extends Error {
+  /** Dotted key path of the failing value; `(root)` when the file itself is unusable. */
+  readonly keyPath: string;
+  constructor(keyPath: string, message: string) {
+    super(message);
+    this.name = "ConfigError";
+    this.keyPath = keyPath;
+  }
+}
+
+export interface LoadedConfig {
+  config: Config;
+  /** Keys present in the file that this version does not know (dotted paths). */
+  unknownKeys: string[];
+}
+
+const NESTED: Record<string, z.ZodObject> = { swttch: SwttchConfig };
+
+function findUnknownKeys(raw: Record<string, unknown>): string[] {
+  const unknown: string[] = [];
+  const known = ConfigFile.shape as Record<string, unknown>;
+  for (const [key, value] of Object.entries(raw)) {
+    if (!(key in known)) {
+      unknown.push(key);
+      continue;
+    }
+    const nested = NESTED[key];
+    if (nested && typeof value === "object" && value !== null && !Array.isArray(value)) {
+      for (const sub of Object.keys(value)) {
+        if (!(sub in nested.shape)) unknown.push(`${key}.${sub}`);
+      }
+    }
+  }
+  return unknown;
+}
+
+function defaultClaudeBin(): string {
+  const local = join(homedir(), ".local", "bin", "claude");
+  return existsSync(local) ? local : "claude";
+}
+
+/** Validates a parsed `config.json` value and applies defaults and the port offset. */
+export function parseConfig(raw: unknown, portOffset: number): LoadedConfig {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    throw new ConfigError("(root)", "config.json must hold a JSON object");
+  }
+  const result = ConfigFile.safeParse(raw);
+  if (!result.success) {
+    const issue = result.error.issues[0];
+    const keyPath = issue && issue.path.length > 0 ? issue.path.join(".") : "(root)";
+    throw new ConfigError(keyPath, issue?.message ?? "invalid value");
+  }
+  const file = result.data;
+  if (file.watchdogSilentMs > file.watchdogAskMs) {
+    throw new ConfigError("watchdogAskMs", "watchdogAskMs must be at least watchdogSilentMs");
+  }
+  if (file.watchdogAskMs >= file.watchdogFlagMs) {
+    throw new ConfigError("watchdogFlagMs", "watchdogFlagMs must be greater than watchdogAskMs");
+  }
+  if (file.watchdogFlagMs > WATCHDOG_FLAG_MAX_MS && !file.watchdogAllowSlowFlag) {
+    throw new ConfigError(
+      "watchdogFlagMs",
+      `watchdogFlagMs above ${WATCHDOG_FLAG_MAX_MS} needs watchdogAllowSlowFlag true`,
+    );
+  }
+  const apiPort = file.apiPort === 0 ? 0 : file.apiPort + portOffset;
+  const hookPort = file.hookPort === 0 ? 0 : file.hookPort + portOffset;
+  if (apiPort > 65535) throw new ConfigError("apiPort", "port plus AGENT_HUB_PORT_OFFSET > 65535");
+  if (hookPort > 65535) {
+    throw new ConfigError("hookPort", "port plus AGENT_HUB_PORT_OFFSET > 65535");
+  }
+  return {
+    config: {
+      ...file,
+      apiPort,
+      hookPort,
+      claudeBin: file.claudeBin ? expandHome(file.claudeBin) : defaultClaudeBin(),
+      ...(file.sessionHostEntry ? { sessionHostEntry: expandHome(file.sessionHostEntry) } : {}),
+      swttch: { ...file.swttch, registryDir: expandHome(file.swttch.registryDir) },
+    },
+    unknownKeys: findUnknownKeys(raw as Record<string, unknown>),
+  };
+}
+
+/** Reads `config.json`; a missing file means all defaults. Throws `ConfigError`. */
+export function loadConfig(path: string, portOffset: number): LoadedConfig {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return parseConfig({}, portOffset);
+    throw new ConfigError(
+      "(root)",
+      `cannot read config.json (${String((error as NodeJS.ErrnoException).code)})`,
+    );
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new ConfigError("(root)", "config.json is not valid JSON");
+  }
+  return parseConfig(raw, portOffset);
+}

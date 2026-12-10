@@ -1,0 +1,80 @@
+import { z } from "zod";
+
+/**
+ * Error codes the core sends (E01, plus E02's and E03's as they are built). The list is closed per endpoint but open on the
+ * wire: clients treat an unknown code as a generic error.
+ */
+export const ErrorCodes = {
+  badRequest: "bad_request",
+  notFound: "not_found",
+  hostNotAllowed: "host_not_allowed",
+  rateLimited: "rate_limited",
+  internal: "internal",
+  unauthenticated: "unauthenticated",
+  tokenExpired: "token_expired",
+  deviceUnknown: "device_unknown",
+  nonceInvalid: "nonce_invalid",
+  signatureInvalid: "signature_invalid",
+  keyInvalid: "key_invalid",
+  pairingCodeInvalid: "pairing_code_invalid",
+  pairingCodeExpired: "pairing_code_expired",
+  pairingLocked: "pairing_locked",
+  projectNotFound: "project_not_found",
+  sessionNotFound: "session_not_found",
+  deviceNotFound: "device_not_found",
+  pathNotFound: "path_not_found",
+  pathNotDirectory: "path_not_directory",
+  pathForbidden: "path_forbidden",
+  pathAlreadyRegistered: "path_already_registered",
+  pathOverlaps: "path_overlaps",
+  colorInvalid: "color_invalid",
+  sessionActive: "session_active",
+  commandIdReused: "command_id_reused",
+  historyUnavailable: "history_unavailable",
+  // E02 additions (steer.ts).
+  transcriptUnavailable: "transcript_unavailable",
+  subagentNotFound: "subagent_not_found",
+  sessionNotLive: "session_not_live",
+  sessionNotWorking: "session_not_working",
+  channelBusy: "channel_busy",
+  channelFailed: "channel_failed",
+  unsupported: "unsupported",
+  launchFailed: "launch_failed",
+  hostLimitReached: "host_limit_reached",
+  notHubHeld: "not_hub_held",
+  sessionLive: "session_live",
+  // E03 additions (attention.ts).
+  attentionNotFound: "attention_not_found",
+  alreadyResolved: "already_resolved",
+  notAnswerable: "not_answerable",
+  invalidAnswers: "invalid_answers",
+  // E02 story 6 additions (artifacts.ts).
+  artifactNotFound: "artifact_not_found",
+  artifactMissing: "artifact_missing",
+  artifactTooLarge: "artifact_too_large",
+  fileNotFound: "file_not_found",
+  pathOutsideProject: "path_outside_project",
+  // E06 additions (remote.ts).
+  remoteOriginUnset: "remote_origin_unset",
+  pushEndpointInvalid: "push_endpoint_invalid",
+  pushNotSubscribed: "push_not_subscribed",
+  pushDisabled: "push_disabled",
+  // E04 story 3 additions (watchdog.ts).
+  askNotPossible: "ask_not_possible",
+  // E04 story 4 additions (watchdog.ts).
+  episodeNotFlagged: "episode_not_flagged",
+} as const;
+export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];
+
+export const ErrorBody = z.object({
+  code: z.string(),
+  message: z.string(),
+  details: z.record(z.string(), z.unknown()).optional(),
+});
+export type ErrorBody = z.infer<typeof ErrorBody>;
+
+/** Every non-command error: `{error: {code, message, details?}}`. */
+export const ErrorEnvelope = z.object({
+  error: ErrorBody,
+});
+export type ErrorEnvelope = z.infer<typeof ErrorEnvelope>;

@@ -1,0 +1,3 @@
+{"type":"user","text":"agent-hub spike: reply with the single word PONG. Do not use tools."}
+{"type":"assistant","text":"[thinking]"}
+{"type":"assistant","text":"PONG"}

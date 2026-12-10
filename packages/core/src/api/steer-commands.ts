@@ -1,0 +1,252 @@
+/**
+ * E02 story 2 commands (AD-40, AD-41): `sessions.launch`, `sessions.sendMessage`,
+ * `sessions.interrupt`, `sessions.stop`; story 4 (AD-42): `sessions.continue`, whose holder
+ * guard lives in the launcher; story 5: `sessions.sendMessage` and `sessions.interrupt` of a
+ * plugin-held session go through the Swttch control route (`delivery: plugin`). All are
+ * asynchronous and idempotent by `commandId` (`registerAsyncCommand`). Messages carry only the
+ * user's text (C5); nothing here logs it.
+ */
+import {
+  CommandNames,
+  ErrorCodes,
+  SessionsContinue,
+  SessionsInterrupt,
+  SessionsLaunch,
+  SessionsSendMessage,
+  SessionsStop,
+} from "@agent-hub/contract";
+import type { FastifyInstance } from "fastify";
+import type { Launcher } from "../providers/claude/control/launcher.ts";
+import type {
+  MessageSender,
+  PluginChannel,
+  SendOutcome,
+} from "../providers/claude/control/message-sender.ts";
+import type { HostLinks } from "../providers/claude/host-link/link.ts";
+import { LARGE_BODY_LIMIT_BYTES } from "./body-limits.ts";
+import { accepted, type CommandOutcome, registerAsyncCommand, rejected } from "./commands.ts";
+import type { ApiContext } from "./server.ts";
+import { markSessionSeen } from "./session-commands.ts";
+
+/** What the steer commands need besides the API context. */
+export interface SteerContext {
+  launcher: Launcher;
+  links: HostLinks;
+  plugin: PluginChannel;
+  /** The router-backed sender (also used by the watchdog's status ask). */
+  sender: MessageSender;
+  /**
+   * The hub is about to send `interrupt` to the session's host: the turn end that follows is
+   * not an error (row A2 guard). Claude's sessions own the rule; no change is emitted.
+   */
+  expectInterrupt(sessionId: string): void;
+}
+
+export type { PluginChannel };
+
+/** The command answer for a send result (the pieces `sessions.sendMessage` has always given). */
+export function outcomeOf(commandId: string, result: SendOutcome): CommandOutcome {
+  if (result.ok) {
+    return accepted(commandId, { delivery: result.delivery, messageId: result.messageId });
+  }
+  return rejected(commandId, result.status, result.code, result.message, result.details);
+}
+
+export function registerSteerCommands(
+  app: FastifyInstance,
+  ctx: ApiContext,
+  steer: SteerContext,
+): void {
+  const { roster } = ctx;
+  const { launcher, sender } = steer;
+  const { answers } = ctx.metrics;
+  const projectOf = (sessionId: string): string | null =>
+    roster.entry(sessionId)?.record.projectId ?? null;
+  const channelFailed = (commandId: string) =>
+    rejected(commandId, 502, ErrorCodes.channelFailed, "The session host did not answer.");
+
+  /** A host ack with a failure code other than `not_accepting` (e.g. `sdk_error`). */
+  const channelError = (commandId: string) =>
+    rejected(commandId, 502, ErrorCodes.channelFailed, "The session host failed the command.");
+
+  registerAsyncCommand(app, ctx, {
+    name: CommandNames.sessionsLaunch,
+    schema: SessionsLaunch,
+    bodyLimit: LARGE_BODY_LIMIT_BYTES,
+    async run(body, call) {
+      const outcome = await launcher.launch({
+        projectId: body.projectId,
+        prompt: body.prompt,
+        title: body.title,
+        permissionMode: body.permissionMode,
+        model: body.model,
+      });
+      if (!outcome.ok) {
+        return rejected(
+          body.commandId,
+          outcome.status,
+          outcome.code,
+          outcome.message,
+          outcome.details,
+        );
+      }
+      const session = roster.wireSession(outcome.sessionId);
+      if (session === null) {
+        if (outcome.answer) answers.abort(outcome.answer.pending);
+        return rejected(
+          body.commandId,
+          502,
+          ErrorCodes.launchFailed,
+          "The agent could not be started.",
+          {
+            stage: "init",
+          },
+        );
+      }
+      if (outcome.answer) {
+        answers.commit(outcome.answer.pending, {
+          kind: outcome.answer.kind,
+          channel: "host",
+          sdkUuid: outcome.answer.sdkUuid,
+          projectId: outcome.answer.projectId,
+          at: answers.now(),
+          deviceId: call.deviceId,
+        });
+      }
+      return accepted(body.commandId, { sessionId: outcome.sessionId, session });
+    },
+  });
+
+  registerAsyncCommand(app, ctx, {
+    name: CommandNames.sessionsContinue,
+    schema: SessionsContinue,
+    bodyLimit: LARGE_BODY_LIMIT_BYTES,
+    async run(body, call) {
+      const outcome = await launcher.continue({
+        sessionId: body.sessionId,
+        text: body.text,
+        permissionMode: body.permissionMode,
+        takeOver: body.takeOver,
+      });
+      if (!outcome.ok) {
+        return rejected(
+          body.commandId,
+          outcome.status,
+          outcome.code,
+          outcome.message,
+          outcome.details,
+        );
+      }
+      const session = roster.wireSession(outcome.sessionId);
+      if (session === null) {
+        if (outcome.answer) answers.abort(outcome.answer.pending);
+        return rejected(
+          body.commandId,
+          502,
+          ErrorCodes.launchFailed,
+          "The agent could not be started.",
+          { stage: "init" },
+        );
+      }
+      if (outcome.answer) {
+        answers.commit(outcome.answer.pending, {
+          kind: outcome.answer.kind,
+          channel: "host",
+          sdkUuid: outcome.answer.sdkUuid,
+          projectId: outcome.answer.projectId,
+          at: answers.now(),
+          deviceId: call.deviceId,
+        });
+      }
+      return accepted(body.commandId, { sessionId: outcome.sessionId, session });
+    },
+  });
+
+  registerAsyncCommand(app, ctx, {
+    name: CommandNames.sessionsSendMessage,
+    schema: SessionsSendMessage,
+    bodyLimit: LARGE_BODY_LIMIT_BYTES,
+    async run(body, call) {
+      const result = await sender.send({
+        sessionId: body.sessionId,
+        text: body.text,
+        origin: "user",
+        deviceId: call.deviceId,
+      });
+      // FB-26: a message from the hub means the user has seen the session's last update.
+      // Best effort: the message is already sent, so a failed write must not turn into a 500
+      // (a retry with the same commandId would send it twice).
+      if (result.ok) {
+        try {
+          markSessionSeen(ctx, body.sessionId, null).announce();
+        } catch (error) {
+          ctx.log.warn("mark_seen_failed", {
+            code: String((error as NodeJS.ErrnoException | null)?.code ?? "unknown"),
+          });
+        }
+      }
+      return outcomeOf(body.commandId, result);
+    },
+  });
+
+  registerAsyncCommand(app, ctx, {
+    name: CommandNames.sessionsInterrupt,
+    schema: SessionsInterrupt,
+    async run(body, call) {
+      const target = sender.channelFor("interrupt", body.sessionId);
+      if (!target.ok) return outcomeOf(body.commandId, target);
+      const recordInterrupt = (channel: "host" | "plugin") =>
+        answers.interrupt({
+          sessionId: body.sessionId,
+          projectId: projectOf(body.sessionId),
+          channel,
+          at: answers.now(),
+          deviceId: call.deviceId,
+        });
+      if (target.channel === "plugin") {
+        const outcome = await sender.viaPlugin(
+          body.sessionId,
+          target.pid,
+          { action: "interrupt" },
+          null,
+        );
+        if (outcome.ok) recordInterrupt("plugin");
+        return outcomeOf(body.commandId, outcome);
+      }
+      // Before the command: the turn's end can follow the interrupt within milliseconds (A2).
+      steer.expectInterrupt(body.sessionId);
+      const result = await target.link.command({ t: "interrupt" });
+      if (result.kind === "failed") return channelFailed(body.commandId);
+      if (!result.ack.ok) {
+        if (result.ack.code === "not_accepting") {
+          return rejected(
+            body.commandId,
+            409,
+            ErrorCodes.sessionNotWorking,
+            "The session is not working.",
+          );
+        }
+        return channelError(body.commandId);
+      }
+      recordInterrupt("host");
+      return accepted(body.commandId, { delivery: "host", messageId: null });
+    },
+  });
+
+  registerAsyncCommand(app, ctx, {
+    name: CommandNames.sessionsStop,
+    schema: SessionsStop,
+    async run(body) {
+      const target = sender.channelFor("stop", body.sessionId);
+      if (!target.ok) return outcomeOf(body.commandId, target);
+      // The router routes `stop` to a host only.
+      if (target.channel !== "host") return channelError(body.commandId);
+      const interrupt = body.interrupt ?? true;
+      if (interrupt) steer.expectInterrupt(body.sessionId); // A2, as for `sessions.interrupt`
+      const result = await target.link.command({ t: "stop", interrupt });
+      if (result.kind === "failed") return channelFailed(body.commandId);
+      if (!result.ack.ok) return channelError(body.commandId);
+      return accepted(body.commandId, {});
+    },
+  });
+}

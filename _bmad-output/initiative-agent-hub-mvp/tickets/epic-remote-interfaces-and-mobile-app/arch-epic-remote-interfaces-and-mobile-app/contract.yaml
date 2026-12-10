@@ -1,0 +1,226 @@
+# agent-hub interface API v1 — E06 (Remote interfaces & mobile app) additions.
+#
+# Design-time contract for E06 (arch-epic-remote-interfaces-and-mobile-app.md, AD-71…AD-81).
+# Purely additive to the E01 baseline and the E02, E03 and E04 additions: one new path, three new
+# commands, new fields on Meta, Device, PairRequest, PairingCode and WeeklyMetrics, one new event
+# type and two new error codes. Nothing existing changes shape. At build time the zod schemas in
+# packages/contract/src/v1/remote.ts (plus additions to devices.ts, commands.ts, events.ts,
+# metrics.ts and errors.ts) become the source of truth and `contract:check` proves the change
+# additive.
+#
+# Content rule (spine AD-18, AD-19): no session content appears in any push payload, push header,
+# subscription row or log; the push payload is {v, t, id} only.
+
+openapi: 3.1.0
+info:
+  title: agent-hub interface API — E06 additions
+  version: "1"
+  x-status: final  # E06 arch-epic, 2026-12-02; review fixes 2026-12-03
+  x-extends:
+    - ../../epic-session-roster/arch-epic-session-roster/contract.yaml
+    - ../../epic-steer-and-launch/arch-epic-steer-and-launch/contract.yaml
+    - ../../epic-attention-and-approvals/arch-epic-attention-and-approvals/contract.yaml
+    - ../../epic-subagent-watchdog/arch-epic-subagent-watchdog/contract.yaml
+  description: >-
+    Every path requires `Authorization: Bearer <token>` from a paired device (AD-12) except the
+    E01 pairing and sign-in paths, and inherits E01's common responses (400, 401, 421
+    host_not_allowed, 429, 500, 409 command_id_reused). Reached locally at the loopback origin or
+    remotely at `remoteOrigin` through the tunnel (AD-71). Any request carrying `Origin` must name
+    the effective origin exactly (else 421 host_not_allowed); no CORS headers are sent. Every
+    /api/ response is `Cache-Control: no-store` (AD-80).
+servers:
+  - url: http://localhost:47800
+  - url: https://desk.example-tailnet.ts.net
+    description: remoteOrigin through tailscale serve (example name)
+security:
+  - deviceToken: []
+
+paths:
+  /api/v1/push/key:
+    get:
+      operationId: getPushKey
+      summary: The hub's VAPID public key (application server key) for PushManager.subscribe.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PushKey" }
+
+  /api/v1/commands/push.subscribe:
+    post:
+      operationId: pushSubscribe
+      summary: Store this device's push subscription, replacing any previous one (AD-75).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [commandId, subscription]
+              properties:
+                commandId: { type: string }
+                subscription: { $ref: "#/components/schemas/PushSubscriptionIn" }
+      responses:
+        "200":
+          description: accepted, or rejected with push_endpoint_invalid | push_disabled
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CommandResult" }
+
+  /api/v1/commands/push.unsubscribe:
+    post:
+      operationId: pushUnsubscribe
+      summary: Delete this device's push subscription.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [commandId]
+              properties:
+                commandId: { type: string }
+      responses:
+        "200":
+          description: accepted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CommandResult" }
+
+  /api/v1/commands/push.test:
+    post:
+      operationId: pushTest
+      summary: Send one generic push to the calling device (payload t = "test").
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [commandId]
+              properties:
+                commandId: { type: string }
+      responses:
+        "200":
+          description: accepted, or rejected with push_not_subscribed | push_disabled
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CommandResult" }
+
+components:
+  securitySchemes:
+    deviceToken: { type: http, scheme: bearer }
+
+  schemas:
+    CommandResult:
+      description: As in E01.
+      type: object
+
+    PushKey:
+      type: object
+      required: [vapidPublicKey]
+      properties:
+        vapidPublicKey: { type: string, description: "base64url, uncompressed P-256 point (65 bytes)" }
+
+    PushSubscriptionIn:
+      type: object
+      required: [endpoint, keys]
+      properties:
+        endpoint: { type: string, format: uri, pattern: "^https://", maxLength: 2048, description: "host must match config pushEndpointHosts (AD-74)" }
+        keys:
+          type: object
+          required: [p256dh, auth]
+          properties:
+            p256dh: { type: string, maxLength: 128 }
+            auth: { type: string, maxLength: 64 }
+
+    PushPayload:
+      description: >-
+        Plaintext before aes128gcm encryption, padded with trailing spaces to exactly 128 bytes.
+        Never carries a project name,
+        session id, tool name or any text. t = attention | test.
+      type: object
+      required: [v, t, id]
+      properties:
+        v: { const: 1 }
+        t: { type: string, enum: [attention, test] }
+        id: { type: string, description: "att_ id for attention; random for test" }
+
+    # --- additions to existing E01 schemas -------------------------------------------------
+    MetaAdditions:
+      description: Added to GET /api/meta.
+      type: object
+      properties:
+        remoteOrigin: { type: [string, "null"], description: "e.g. https://desk.<tailnet>.ts.net" }
+
+    DeviceAdditions:
+      description: Added to Device.
+      type: object
+      properties:
+        origin: { type: string, enum: [local, remote] }
+        formFactor: { type: string, enum: [desktop, phone] }
+        kind: { type: string, enum: [desk, remote, phone] }
+        push: { type: string, enum: ["on", "off"] }
+
+    PairRequestAdditions:
+      description: Added to PairRequest (optional; default desktop). Accepted from E06 story 1. A code made for target remote is accepted only on the remote effective host, a local code only on a loopback host; a mismatch answers pairing_code_invalid like an unknown code.
+      type: object
+      properties:
+        formFactor: { type: string, enum: [desktop, phone] }
+
+    CreatePairingCodeAdditions:
+      description: Added to the devices.createPairingCode body; the result url uses remoteOrigin for remote.
+      type: object
+      properties:
+        target: { type: string, enum: [local, remote], default: local }
+        formFactor: { type: string, enum: [desktop, phone], default: desktop, description: "picks /m/pair or /pair in the link" }
+
+    WeeklyMetricsAdditions:
+      description: Added to WeeklyMetrics (AD-79).
+      type: object
+      properties:
+        byDeviceKind:
+          type: object
+          properties:
+            answers:
+              type: object
+              description: hub answers, approvals and messages per device kind
+              properties:
+                desk: { type: integer }
+                remote: { type: integer }
+                phone: { type: integer }
+            waitMedianMs:
+              type: object
+              description: OKR-2 median wait by where it was answered
+              properties:
+                desk: { type: [integer, "null"] }
+                away: { type: [integer, "null"] }
+
+  x-events:
+    device.updated:
+      data: { $ref: "#/components/schemas/DeviceAdditions" }
+      description: A device's push state or kind changed (carries the full Device).
+
+  x-error-codes:
+    - remote_origin_unset   # createPairingCode target remote without remoteOrigin
+    - push_endpoint_invalid # not https, host not in pushEndpointHosts, too long, or keys malformed
+    - push_not_subscribed
+    - push_disabled         # pushEnabled false
+
+x-config-additions:
+  remoteOrigin: { type: [string, "null"], default: null, description: "https: origin only (no path, query, fragment, user info); host not a loopback name or IP literal" }
+  trustForwardedHost: { type: boolean, default: true }
+  pushEnabled: { type: boolean, default: true }
+  pushTtlSec: { type: integer, default: 3600, minimum: 60, maximum: 86400 }
+  pushDelayMs: { type: integer, default: 3000, minimum: 0, maximum: 60000 }
+  pushEndpointHosts:
+    type: array
+    items: { type: string, description: "exact host or *.suffix" }
+    default: [fcm.googleapis.com, updates.push.services.mozilla.com, "*.notify.windows.com", web.push.apple.com]
+
+x-cli-additions:
+  - "agent-hub remote setup        # prints steps and commands; runs nothing"
+  - "agent-hub remote set-origin <https-url>"
+  - "agent-hub pair --remote [--phone]"
+  - "agent-hub doctor              # gains the read-only `remote` section (AD-78)"

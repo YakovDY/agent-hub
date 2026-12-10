@@ -1,0 +1,66 @@
+# Epics of initiative-agent-hub-mvp, adopted verbatim from the PRD epic map (E01–E06).
+# Table order is build order; `id` is permanent and never reused.
+
+[[epic]]
+id = 1
+slug = "epic-session-roster"
+title = "Session roster"
+description = "The core, its interface and the sidebar show every session of the registered projects with live status and activity, restore statuses after a hub restart or Mac wake, remove sessions and keep the session history." # PRD E01
+covers = ["R1"]
+
+[[epic]]
+id = 2
+slug = "epic-steer-and-launch"
+title = "Steer & launch"
+description = "The user follows a session's full conversation, sends messages, interrupts, reviews shared artifacts, launches an agent in a registered project and continues a session from history, all without PhpStorm." # PRD E02
+covers = ["R2"]
+after = [{ epic = 1, needs = "E01's roster, core interface (API v1, pairing), store, hook shim, installer and session history list" }]
+
+[[epic]]
+id = 3
+slug = "epic-attention-and-approvals"
+title = "Attention & approvals"
+description = "Sessions waiting for the user are highlighted and their questions and permission prompts are answered in the hub, with answers given in PhpStorm picked up within 5 s." # PRD E03
+covers = ["R3"]
+after = [
+  { epic = 1, needs = "E01's roster, hook shim and hook ingress, core interface" },
+  { epic = 2, needs = "E02's conversation view and session-host channel for answering questions" },
+]
+
+[[epic]]
+id = 4
+slug = "epic-subagent-watchdog"
+title = "Subagent watchdog"
+description = "Each session's subagent tree is shown, silent subagents are detected and asked for status when possible, and a stuck one is flagged within 10 min without flagging long legitimate work." # PRD E04
+covers = ["R4"]
+after = [
+  { epic = 1, needs = "E01's roster, hook ingress and process probe" },
+  { epic = 2, needs = "E02's messaging (message router) for the status ask and its transcript adapter for trace growth" },
+  { epic = 3, needs = "E03's attention requests carrying the subagent's agentId (a subagent waiting for the user is not silent)" },
+]
+
+[[epic]]
+id = 5
+slug = "epic-meadow-view"
+title = "Meadow view"
+description = "The meadow visualisation shows every session and subagent state the sidebar shows, as another interface over the same core data." # PRD E05
+covers = ["R5"]
+after = [
+  { epic = 1, needs = "roster data, activity kind and project colour through the core interface" },
+  { epic = 2, needs = "conversation-derived activity through the core interface" },
+  { epic = 3, needs = "attention state (calling the user) through the core interface" },
+  { epic = 4, needs = "subagent tree and watchdog states through the core interface" },
+]
+
+[[epic]]
+id = 6
+slug = "epic-remote-interfaces-and-mobile-app"
+title = "Remote interfaces & mobile app"
+description = "The hub's interface on another device and the Android phone, both clients of the Mac's core over the private tunnel, see all sessions, answer agents and approve permissions." # PRD E06
+covers = ["R6"]
+after = [
+  { epic = 1, needs = "E01's web client, API v1, host guard, device pairing, doctor and metrics" },
+  { epic = 2, needs = "E02's conversation view, messaging and answer-origin metrics" },
+  { epic = 3, needs = "E03's attention requests, approval commands and in-page notifier" },
+  { epic = 4, needs = "E04's gate passed first, so the E06 gate runs on the full e2e suite" },
+]

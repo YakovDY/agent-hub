@@ -1,0 +1,225 @@
+// The unsafe-eval entry must come first: it replaces PixiJS's `new Function` shader and uniform
+// code generators so the renderer runs under the hub's CSP (AD-83, AD-84).
+import "pixi.js/unsafe-eval";
+import { Application, Container, Rectangle, Sprite, Texture } from "pixi.js";
+import { type BakedAtlas, rowId } from "../../art/bake.ts";
+import { type HitBox, hitTest } from "../../model/hit.ts";
+import {
+  type AtlasKey,
+  type CanvasSize,
+  type FieldDraw,
+  type MeadowRenderer,
+  rowFrame,
+  type SlimeDraw,
+  spritePosition,
+} from "../renderer.ts";
+
+interface AtlasEntry {
+  /** The atlas's layout only: its pixels live in the texture's canvas, not held twice. */
+  atlas: Omit<BakedAtlas, "rgba">;
+  texture: Texture;
+  frames: Map<string, Texture>;
+}
+
+function canvasOf(width: number, height: number, rgba: Uint8ClampedArray): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (ctx === null) throw new Error("2d context unavailable");
+  // Copy into a fresh buffer: ImageData wants an ArrayBuffer-backed array.
+  ctx.putImageData(new ImageData(new Uint8ClampedArray(rgba), width, height), 0, 0);
+  return canvas;
+}
+
+/** The PixiJS 8 implementation of the renderer seam (AD-83): plain sprites, no filters. */
+/** How long an undrawn sprite is kept hidden before it is destroyed (longer than a dot blink). */
+const SPRITE_KEEP_MS = 2000;
+
+export class PixiMeadowRenderer implements MeadowRenderer {
+  #app: Application | null = null;
+  #world = new Container();
+  #grass: Sprite | null = null;
+  #grassVersion = -1;
+  #grassTexture: Texture | null = null;
+  readonly #atlases = new Map<AtlasKey, AtlasEntry>();
+  readonly #sprites = new Map<string, Sprite>();
+  /** When each undrawn sprite was first missed (ms); kept hidden briefly so a blink reuses it. */
+  readonly #missedAt = new Map<string, number>();
+  #boxes: HitBox[] = [];
+  #scale = 1;
+
+  async mount(canvas: HTMLCanvasElement, size: CanvasSize): Promise<void> {
+    const app = new Application();
+    await app.init({
+      canvas,
+      width: size.w,
+      height: size.h,
+      resolution: size.dpr,
+      autoDensity: true,
+      preference: "webgl",
+      antialias: false,
+      roundPixels: true,
+      autoStart: false,
+    });
+    app.ticker.stop();
+    this.#world.sortableChildren = true;
+    app.stage.addChild(this.#world);
+    this.#app = app;
+  }
+
+  setAtlas(key: AtlasKey, atlas: BakedAtlas): void {
+    this.dropAtlas(key);
+    const texture = Texture.from(canvasOf(atlas.width, atlas.height, atlas.rgba));
+    texture.source.scaleMode = "nearest";
+    // Keep the layout, not the RGBA: the canvas already holds a copy (2 to 3 MB per atlas).
+    const { rgba: _pixels, ...layout } = atlas;
+    this.#atlases.set(key, { atlas: layout, texture, frames: new Map() });
+  }
+
+  dropAtlas(key: AtlasKey): void {
+    const entry = this.#atlases.get(key);
+    if (entry === undefined) return;
+    for (const sprite of this.#sprites.values()) {
+      if (sprite.label === key) sprite.visible = false;
+    }
+    for (const frame of entry.frames.values()) frame.destroy(false);
+    entry.texture.destroy(true);
+    this.#atlases.delete(key);
+  }
+
+  /**
+   * The frame texture of a draw: its `<anim>.<variant>` row in the base atlas, or in the extra
+   * atlas (`<key>|x`) when the variant lives there; a variant not baked yet shows variant 1 of
+   * the base atlas, at the same moment of its loop (technical decision 2). Null when no row has it.
+   */
+  #frameTexture(base: AtlasEntry, draw: SlimeDraw): Texture | null {
+    const want = rowId(draw.anim, draw.variant);
+    let entry = base;
+    let id = want;
+    let row = base.atlas.anims[want];
+    if (row === undefined) {
+      const extra = this.#atlases.get(`${draw.atlas}|x`);
+      row = extra?.atlas.anims[want];
+      if (row !== undefined && extra !== undefined) entry = extra;
+    }
+    if (row === undefined) {
+      id = rowId(draw.anim, 1);
+      row = base.atlas.anims[id];
+    }
+    if (row === undefined) return null;
+    const frame = rowFrame(draw.anim, draw.frame, row.count);
+    const cacheKey = `${id}|${frame}`;
+    const cached = entry.frames.get(cacheKey);
+    if (cached) return cached;
+    const cell = row.cells[frame];
+    if (!cell) return null;
+    const { w, h } = entry.atlas.cell;
+    const texture = new Texture({
+      source: entry.texture.source,
+      frame: new Rectangle(cell[0], cell[1], w, h),
+    });
+    entry.frames.set(cacheKey, texture);
+    return texture;
+  }
+
+  draw(frame: readonly SlimeDraw[], field: FieldDraw): void {
+    const app = this.#app;
+    if (app === null) return;
+    this.#scale = field.scale;
+    if (this.#grassVersion !== field.grass.version) {
+      this.#grassTexture?.destroy(true);
+      this.#grassTexture = Texture.from(
+        canvasOf(field.grass.width, field.grass.height, field.grass.rgba),
+      );
+      this.#grassTexture.source.scaleMode = "nearest";
+      if (this.#grass === null) {
+        this.#grass = new Sprite(this.#grassTexture);
+        app.stage.addChildAt(this.#grass, 0);
+      } else this.#grass.texture = this.#grassTexture;
+      this.#grassVersion = field.grass.version;
+    }
+    this.#grass?.scale.set(field.scale);
+    this.#world.scale.set(field.scale);
+
+    const seen = new Set<string>();
+    const boxes: HitBox[] = [];
+    for (const draw of frame) {
+      const entry = this.#atlases.get(draw.atlas);
+      if (entry === undefined) continue;
+      const texture = this.#frameTexture(entry, draw);
+      if (texture === null) continue;
+      let sprite = this.#sprites.get(draw.id);
+      if (sprite === undefined) {
+        sprite = new Sprite(texture);
+        this.#sprites.set(draw.id, sprite);
+        this.#world.addChild(sprite);
+      }
+      sprite.label = draw.atlas;
+      sprite.texture = texture;
+      sprite.visible = true;
+      const { ax, ay } = entry.atlas.cell;
+      const { x, y } = spritePosition(draw, { ax, ay }, field.scale);
+      sprite.scale.set(draw.size);
+      sprite.position.set(x, y);
+      sprite.zIndex = draw.z;
+      sprite.alpha = draw.alpha;
+      seen.add(draw.id);
+      // Hit boxes are the resting body, not the whole cell, and only for slimes (not the dot).
+      const body = entry.atlas.body;
+      if (draw.hit) {
+        boxes.push({
+          id: draw.id,
+          x: x + body.x * draw.size,
+          y: y + body.y * draw.size,
+          w: body.w * draw.size,
+          h: body.h * draw.size,
+          z: draw.z,
+        });
+      }
+    }
+    // Mark and sweep: a sprite not drawn this frame is hidden, and destroyed only after
+    // SPRITE_KEEP_MS undrawn, so a blinking dot does not recreate its sprite every blink.
+    const at = performance.now();
+    for (const [id, sprite] of this.#sprites) {
+      if (seen.has(id)) {
+        this.#missedAt.delete(id);
+        continue;
+      }
+      sprite.visible = false;
+      const missed = this.#missedAt.get(id);
+      if (missed === undefined) {
+        this.#missedAt.set(id, at);
+        continue;
+      }
+      if (at - missed < SPRITE_KEEP_MS) continue;
+      this.#world.removeChild(sprite);
+      sprite.destroy();
+      this.#sprites.delete(id);
+      this.#missedAt.delete(id);
+    }
+    this.#boxes = boxes;
+    app.renderer.render({ container: app.stage });
+  }
+
+  hit(x: number, y: number): string | null {
+    return hitTest(this.#boxes, x / this.#scale, y / this.#scale);
+  }
+
+  resize(size: CanvasSize): void {
+    this.#app?.renderer.resize(size.w, size.h, size.dpr);
+  }
+
+  destroy(): void {
+    for (const key of [...this.#atlases.keys()]) this.dropAtlas(key);
+    this.#sprites.clear();
+    this.#grassTexture?.destroy(true);
+    this.#app?.destroy(false, { children: true });
+    this.#app = null;
+  }
+}
+
+/** Factory the lazy import resolves to. */
+export function createPixiRenderer(): MeadowRenderer {
+  return new PixiMeadowRenderer();
+}

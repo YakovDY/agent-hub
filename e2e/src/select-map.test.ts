@@ -1,0 +1,51 @@
+import { describe, expect, it } from "vitest";
+import { E2E_FILES, planFor } from "./select-map.ts";
+
+describe("planFor", () => {
+  it("selects nothing for web, docs and unit tests", () => {
+    const plan = planFor([
+      "packages/web/src/meadow/art/atlas.ts",
+      "docs/backlog.md",
+      "packages/core/src/providers/claude/roster.test.ts",
+    ]);
+    expect(plan).toMatchObject({ gate: [], files: [], all: false });
+  });
+
+  it("maps hook ingress to hooks, held-hook, attention and gate E01/E03", () => {
+    const plan = planFor(["packages/core/src/providers/claude/hook-ingress/ingress.ts"]);
+    expect(plan.gate).toEqual(["E01", "E03"]);
+    expect(plan.files).toEqual(
+      expect.arrayContaining(["hooks", "held-hook", "attention", "question"]),
+    );
+  });
+
+  it("maps the session host to launch, continue, conversation and gate E02", () => {
+    const plan = planFor(["packages/session-host/src/host.ts"]);
+    expect(plan.gate).toEqual(["E02"]);
+    expect(plan.files).toEqual(expect.arrayContaining(["launch", "continue", "conversation"]));
+  });
+
+  it("maps the roster reducer to roster and gate E01/E04", () => {
+    const plan = planFor(["packages/core/src/providers/claude/roster.ts"]);
+    expect(plan.gate).toEqual(["E01", "E04"]);
+    expect(plan.files).toContain("roster");
+  });
+
+  it("maps remote access and auth to remote, push and gate E06", () => {
+    const plan = planFor(["packages/core/src/api/auth/pairing.ts"]);
+    expect(plan.gate).toEqual(["E06"]);
+    expect(plan.files).toEqual(["push", "remote"]);
+  });
+
+  it("maps a changed e2e file to itself", () => {
+    expect(planFor(["e2e/src/hooks.e2e.test.ts"])).toMatchObject({ gate: [], files: ["hooks"] });
+    expect(planFor(["e2e/src/run-e04.ts"])).toMatchObject({ gate: ["E04"], files: [] });
+  });
+
+  it("falls back to everything for an unmapped or shared path", () => {
+    const plan = planFor(["packages/core/src/store/db.ts"]);
+    expect(plan.all).toBe(true);
+    expect(plan.files).toEqual([...E2E_FILES]);
+    expect(plan.gate).toEqual(["E01", "E02", "E03", "E04", "E06"]);
+  });
+});

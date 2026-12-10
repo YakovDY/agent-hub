@@ -1,0 +1,463 @@
+/**
+ * Session-host socket protocol v1 (AD-37, AD-44): the frames between the core's host-link
+ * and one session host, and the spec the launcher writes to the host's stdin. One source of
+ * truth for both sides. Not part of API v1 (`v1Schemas`): interfaces never see these frames.
+ *
+ * Transport: a Unix stream socket `<hostsDir>/<sessionId>.sock` (dir 0700, socket 0600) that
+ * the host creates and serves; newline-delimited JSON, UTF-8, at most `HOST_MAX_LINE_BYTES`
+ * per line; one core connection at a time. Permission input (`input`) lives in host and core
+ * memory only and is never logged (C9).
+ */
+import { z } from "zod";
+import { PermissionMode } from "../v1/steer.ts";
+
+export const HOST_PROTOCOL_VERSION = 1;
+/** Most bytes of one frame line (the newline excluded). */
+export const HOST_MAX_LINE_BYTES = 4 * 1024 * 1024;
+/** Either side pings this often. */
+export const HOST_PING_MS = 25_000;
+/** A peer silent this long is dropped (the host keeps running). */
+export const HOST_PEER_TIMEOUT_MS = 60_000;
+/** The core's first frame (`hello`) must arrive this soon after it connects. */
+export const HOST_HELLO_TIMEOUT_MS = 5_000;
+/** `stop` waits this long for the SDK to close before the host SIGTERMs its CLI. */
+export const HOST_STOP_GRACE_MS = 10_000;
+/** `inputPreview` of a permission request: JSON of the input cut to this many UTF-8 bytes. */
+export const HOST_PREVIEW_BYTES = 2 * 1024;
+
+/** Host process exit codes. */
+export const HostExitCodes = {
+  /** Stopped by `stop`, or the agent ended normally. */
+  ok: 0,
+  /** The CLI or the SDK failed, or the spec was unusable. */
+  failure: 1,
+  /** An uncaught error. */
+  uncaught: 70,
+  /** Another host holds this session's socket. */
+  locked: 75,
+} as const;
+
+/** FB-7: a registry entry whose `owner.argv1` starts with this was written by a session host. */
+export const SWTTCH_HOLDER_OWNER_PREFIX = "agent-hub-host ";
+
+/**
+ * The Swttch 0.39 control-route actions (read from its source): a backend that lists all of
+ * them, on a 0.39.x path, is the series the host's holder route was built against (FB-7).
+ */
+export const SWTTCH_PINNED_ACTIONS = [
+  "interrupt",
+  "send_message",
+  "answer_tool",
+  "activity",
+  "set_model",
+  "set_permission_mode",
+  "rename",
+  "start_session",
+  "await_turn_end",
+  "release",
+] as const;
+
+/** The socket file of a session's host. */
+export function hostSocketName(sessionId: string): string {
+  return `${sessionId}.sock`;
+}
+
+/** Session ids the hub launches (UUIDs) and accepts for socket names. */
+export const HostSessionId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
+
+const Time = z.iso.datetime({ precision: 3 });
+
+/**
+ * The launcher's spec, written to the host's stdin as one JSON line, then stdin closes.
+ * Nothing secret: the host reads its token from `tokenPath`.
+ */
+export const HostSpec = z.object({
+  v: z.literal(HOST_PROTOCOL_VERSION),
+  sessionId: HostSessionId,
+  mode: z.enum(["launch", "continue"]),
+  /** Registered project root (absolute realpath). */
+  projectRoot: z.string().min(1),
+  /** The agent's working directory: the project root for a launch. */
+  cwd: z.string().min(1),
+  permissionMode: PermissionMode.optional(),
+  model: z.string().min(1).max(100).optional(),
+  title: z.string().min(1).max(200).optional(),
+  /** Absolute path of the `claude` binary (or a bare name found on `PATH`). */
+  claudeBin: z.string().min(1),
+  hostsDir: z.string().min(1),
+  tokenPath: z.string().min(1),
+  /** Idle stop after this many minutes (0 = never; AD-39). */
+  idleStopMin: z.number().int().min(0),
+  /** Directory of `host-<sessionId>-YYYY-MM-DD.jsonl`. */
+  logDir: z.string().min(1),
+  /** The core runs with `AGENT_HUB_DEV=1`; only then is `devMcpServers` used. */
+  coreDev: z.boolean().default(false),
+  /** Dev and test only: passed to the SDK `mcpServers` option when `coreDev`. */
+  devMcpServers: z.record(z.string(), z.unknown()).optional(),
+  /**
+   * FB-7: when set, the host announces itself to Swttch as the holder of its session, writing
+   * its registry entry into this directory (which must already exist) and serving Swttch's
+   * control route on 127.0.0.1. The core decides at spawn only.
+   */
+  swttchHolder: z.object({ registryDir: z.string().min(1) }).optional(),
+});
+export type HostSpec = z.infer<typeof HostSpec>;
+
+export const HostState = z.enum(["starting", "working", "idle", "waiting"]);
+export type HostState = z.infer<typeof HostState>;
+
+/** One open `canUseTool` request. */
+export const PermissionRequestFrame = z.object({
+  t: z.literal("permission.request"),
+  requestId: z.string(),
+  toolUseId: z.string(),
+  toolName: z.string(),
+  agentId: z.string().nullable(),
+  /** JSON of the input, cut to `HOST_PREVIEW_BYTES`. */
+  inputPreview: z.string(),
+  /** The full input: host and core memory only, never logged or stored. */
+  input: z.record(z.string(), z.unknown()),
+  suggestions: z.array(z.unknown()).nullable(),
+  decisionReason: z.string().nullable(),
+  at: Time,
+});
+export type PermissionRequestFrame = z.infer<typeof PermissionRequestFrame>;
+
+export const LastTurn = z.object({
+  startedAt: Time,
+  endedAt: Time.nullable(),
+  resultSubtype: z.string().nullable(),
+});
+export type LastTurn = z.infer<typeof LastTurn>;
+
+// --- host to core -------------------------------------------------------------------------
+
+/** Answer to `hello`; re-sent on every new connection. */
+export const ReadyFrame = z.object({
+  t: z.literal("ready"),
+  v: z.number().int(),
+  hostVersion: z.string(),
+  sessionId: z.string(),
+  pid: z.number().int(),
+  claudePid: z.number().int().nullable(),
+  projectRoot: z.string(),
+  cwd: z.string(),
+  origin: z.enum(["launch", "continue"]),
+  startedAt: Time,
+  state: HostState,
+  waitingFor: z.string().nullable(),
+  permissionMode: z.string().nullable(),
+  model: z.string().nullable(),
+  /** Every open permission request, so a new connection can show and answer them. */
+  pending: z.array(PermissionRequestFrame),
+  lastTurn: LastTurn.nullable(),
+});
+export type ReadyFrame = z.infer<typeof ReadyFrame>;
+
+/** `working` on turn start, `idle` on result, `waiting` while a request is pending. */
+export const StateFrame = z.object({
+  t: z.literal("state"),
+  state: HostState,
+  waitingFor: z.string().nullable(),
+  at: Time,
+});
+export type StateFrame = z.infer<typeof StateFrame>;
+
+export const TurnFrame = z.object({
+  t: z.literal("turn"),
+  phase: z.enum(["started", "ended"]),
+  at: Time,
+  /** The SDK result subtype: `success`, `error_during_execution`, `error_max_turns`, … */
+  resultSubtype: z.string().nullable(),
+  isError: z.boolean().nullable(),
+  numTurns: z.number().int().nullable(),
+});
+export type TurnFrame = z.infer<typeof TurnFrame>;
+
+export const PermissionClosedFrame = z.object({
+  t: z.literal("permission.closed"),
+  requestId: z.string(),
+  reason: z.enum(["answered", "cancelled", "interrupted"]),
+  by: z.enum(["core", "signal"]),
+});
+export type PermissionClosedFrame = z.infer<typeof PermissionClosedFrame>;
+
+export const AckCode = z.enum([
+  "ok",
+  "not_accepting",
+  "no_such_request",
+  "already_closed",
+  "bad_frame",
+  "sdk_error",
+]);
+export type AckCode = z.infer<typeof AckCode>;
+
+/** Answers every core command frame by its `id`. */
+export const AckFrame = z.object({
+  t: z.literal("ack"),
+  id: z.string(),
+  ok: z.boolean(),
+  code: AckCode.nullable(),
+  detail: z.record(z.string(), z.unknown()).nullable(),
+});
+export type AckFrame = z.infer<typeof AckFrame>;
+
+export const ExitReason = z.enum([
+  "agent_ended",
+  "idle_stop",
+  "stop_command",
+  /** FB-7: Swttch's `release` (a take-over) ended the host at a turn boundary. */
+  "released",
+  "sdk_error",
+  "claude_exit",
+  "signal",
+]);
+export type ExitReason = z.infer<typeof ExitReason>;
+
+/** Sent best effort right before the host exits. */
+export const ExitingFrame = z.object({
+  t: z.literal("exiting"),
+  reason: ExitReason,
+  code: z.number().int().nullable(),
+  at: Time,
+});
+export type ExitingFrame = z.infer<typeof ExitingFrame>;
+
+/** A refused connection (`unauthenticated`, `busy`, `version_unsupported`); the host closes it. */
+export const HostErrorFrame = z.object({
+  t: z.literal("error"),
+  code: z.string(),
+});
+export type HostErrorFrame = z.infer<typeof HostErrorFrame>;
+
+export const PingFrame = z.object({ t: z.literal("ping") });
+export const PongFrame = z.object({ t: z.literal("pong") });
+
+/** One SDK `SlashCommand` as the host read it (FB-24); the core derives the API item from it. */
+export const HostSlashCommand = z.object({
+  name: z.string().min(1).max(256),
+  description: z.string().max(4096).default(""),
+  argumentHint: z.string().max(512).optional(),
+  /** The label the SDK appended to `description` (" (user)", " (project)", …). */
+  descriptionEnding: z.string().max(128).optional(),
+  builtin: z.boolean().optional(),
+});
+export type HostSlashCommand = z.infer<typeof HostSlashCommand>;
+
+/**
+ * FB-24 (additive to protocol v1; an older core drops it as a bad frame): the session's full
+ * command list, sent after the SDK is initialized, on every `commands_changed` (the list
+ * replaces the earlier one) and again after `ready` on every new connection. Memory only on
+ * both sides; never logged (private skill names and descriptions).
+ */
+export const CommandsFrame = z.object({
+  t: z.literal("commands"),
+  commands: z.array(HostSlashCommand).max(2000),
+  /** `terminal_slash_commands` of the init message, when seen; null before the first turn. */
+  terminalOnly: z.array(z.string().max(256)).max(2000).nullable(),
+  at: Time,
+});
+export type CommandsFrame = z.infer<typeof CommandsFrame>;
+
+/**
+ * The valid items of an SDK command list (`initializationResult().commands`, a
+ * `commands_changed` message): anything that is not an object with a name is dropped, texts
+ * are cut to the frame limits, at most 2000 items.
+ */
+export function parseSlashCommands(raw: unknown): HostSlashCommand[] {
+  if (!Array.isArray(raw)) return [];
+  const out: HostSlashCommand[] = [];
+  for (const item of raw) {
+    if (out.length >= 2000) break;
+    if (item === null || typeof item !== "object") continue;
+    const source = item as Record<string, unknown>;
+    if (typeof source.name !== "string" || source.name.length === 0) continue;
+    const parsed = HostSlashCommand.safeParse({
+      name: source.name.slice(0, 256),
+      description: typeof source.description === "string" ? source.description.slice(0, 4096) : "",
+      argumentHint:
+        typeof source.argumentHint === "string" && source.argumentHint.length > 0
+          ? source.argumentHint.slice(0, 512)
+          : undefined,
+      descriptionEnding:
+        typeof source.descriptionEnding === "string"
+          ? source.descriptionEnding.slice(0, 128)
+          : undefined,
+      builtin: source.builtin === true ? true : undefined,
+    });
+    if (parsed.success) out.push(parsed.data);
+  }
+  return out;
+}
+
+/** The string items of `terminal_slash_commands`, or null when it is not a list. */
+export function parseTerminalCommands(raw: unknown): string[] | null {
+  if (!Array.isArray(raw)) return null;
+  return raw
+    .filter((item): item is string => typeof item === "string" && item.length > 0)
+    .map((item) => item.slice(0, 256))
+    .slice(0, 2000);
+}
+
+export const HostToCoreFrame = z.discriminatedUnion("t", [
+  ReadyFrame,
+  StateFrame,
+  CommandsFrame,
+  TurnFrame,
+  PermissionRequestFrame,
+  PermissionClosedFrame,
+  AckFrame,
+  ExitingFrame,
+  HostErrorFrame,
+  PingFrame,
+  PongFrame,
+]);
+export type HostToCoreFrame = z.infer<typeof HostToCoreFrame>;
+
+// --- core to host -------------------------------------------------------------------------
+
+/** The first core frame; `token` is the content of `host.token`. */
+export const HelloFrame = z.object({
+  t: z.literal("hello"),
+  v: z.number().int(),
+  token: z.string(),
+  coreEpoch: z.string(),
+});
+export type HelloFrame = z.infer<typeof HelloFrame>;
+
+/** Pushed into the SDK input as one user message with a fresh uuid (`ack.detail.uuid`). */
+export const MessageFrame = z.object({
+  t: z.literal("message"),
+  id: z.string(),
+  text: z.string().min(1),
+  msgId: z.string(),
+});
+export type MessageFrame = z.infer<typeof MessageFrame>;
+
+/** `Query.interrupt()`; open permission requests close with reason `interrupted`. */
+export const InterruptFrame = z.object({
+  t: z.literal("interrupt"),
+  id: z.string(),
+});
+export type InterruptFrame = z.infer<typeof InterruptFrame>;
+
+/** Answers one open request (E03 uses it; E02 builds and tests it). */
+export const PermissionAnswerFrame = z.object({
+  t: z.literal("permission.answer"),
+  id: z.string(),
+  requestId: z.string(),
+  behavior: z.enum(["allow", "deny"]),
+  updatedInput: z.record(z.string(), z.unknown()).nullable().optional(),
+  /** Session-scope suggestions only, passed to `canUseTool` unchanged. */
+  updatedPermissions: z.array(z.unknown()).nullable().optional(),
+  message: z.string().nullable().optional(),
+  interrupt: z.boolean().default(false),
+});
+export type PermissionAnswerFrame = z.infer<typeof PermissionAnswerFrame>;
+
+export const SetPermissionModeFrame = z.object({
+  t: z.literal("set_permission_mode"),
+  id: z.string(),
+  mode: PermissionMode,
+});
+export type SetPermissionModeFrame = z.infer<typeof SetPermissionModeFrame>;
+
+/** Ends the input stream; the host exits after the SDK closes (≤10 s, then SIGTERM its CLI). */
+export const StopFrame = z.object({
+  t: z.literal("stop"),
+  id: z.string(),
+  interrupt: z.boolean().default(false),
+});
+export type StopFrame = z.infer<typeof StopFrame>;
+
+export const CoreToHostFrame = z.discriminatedUnion("t", [
+  HelloFrame,
+  MessageFrame,
+  InterruptFrame,
+  PermissionAnswerFrame,
+  SetPermissionModeFrame,
+  StopFrame,
+  PingFrame,
+  PongFrame,
+]);
+export type CoreToHostFrame = z.infer<typeof CoreToHostFrame>;
+
+/** Core command frames: each carries an `id` and is answered by one `ack`. */
+export type HostCommandFrame =
+  | MessageFrame
+  | InterruptFrame
+  | PermissionAnswerFrame
+  | SetPermissionModeFrame
+  | StopFrame;
+
+/**
+ * Splits a byte stream into NDJSON lines. `onLine` gets each complete line (without the
+ * newline); a line longer than `maxBytes` is dropped and reported through `onOversize`, and
+ * the rest of it up to the next newline is skipped.
+ */
+export class LineSplitter {
+  private chunks: Buffer[] = [];
+  private size = 0;
+  private skipping = false;
+  private readonly maxBytes: number;
+  private readonly onLine: (line: string) => void;
+  private readonly onOversize: () => void;
+
+  constructor(
+    onLine: (line: string) => void,
+    onOversize: () => void,
+    maxBytes = HOST_MAX_LINE_BYTES,
+  ) {
+    this.onLine = onLine;
+    this.onOversize = onOversize;
+    this.maxBytes = maxBytes;
+  }
+
+  push(data: Buffer): void {
+    let start = 0;
+    for (;;) {
+      const newline = data.indexOf(10, start);
+      const end = newline === -1 ? data.length : newline;
+      if (!this.skipping) {
+        const piece = data.subarray(start, end);
+        if (this.size + piece.length > this.maxBytes) {
+          this.chunks = [];
+          this.size = 0;
+          this.skipping = true;
+          this.onOversize();
+        } else if (piece.length > 0) {
+          this.chunks.push(Buffer.from(piece));
+          this.size += piece.length;
+        }
+      }
+      if (newline === -1) return;
+      if (!this.skipping) {
+        const line = Buffer.concat(this.chunks).toString("utf8");
+        this.chunks = [];
+        this.size = 0;
+        if (line.trim().length > 0) this.onLine(line);
+      }
+      this.skipping = false;
+      start = newline + 1;
+    }
+  }
+}
+
+/** One frame as an NDJSON line. */
+export function encodeFrame(frame: HostToCoreFrame | CoreToHostFrame): string {
+  return `${JSON.stringify(frame)}\n`;
+}
+
+/** JSON of `value` cut to `maxBytes` UTF-8 bytes (on a character boundary). */
+export function previewJson(value: unknown, maxBytes = HOST_PREVIEW_BYTES): string {
+  let text: string;
+  try {
+    text = JSON.stringify(value) ?? "null";
+  } catch {
+    text = "[unserializable]";
+  }
+  if (Buffer.byteLength(text, "utf8") <= maxBytes) return text;
+  let cut = text.slice(0, maxBytes);
+  while (Buffer.byteLength(cut, "utf8") > maxBytes) cut = cut.slice(0, -1);
+  return cut;
+}

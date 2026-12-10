@@ -1,0 +1,18 @@
+import { continueSession, sendMessage } from "../api/sessions.ts";
+import { askSubagentStatus } from "../api/subagents.ts";
+import type { PromptCommands } from "./model/prompt.ts";
+
+/**
+ * The meadow's only way to act (AD-82, AD-92): the three client commands the sidebar already
+ * uses, called with the device token. One `commandId` per accepted nudge comes from the client's
+ * `sendCommand`, which re-sends the same id after a network failure. No other command exists here.
+ */
+export function createCommands(
+  authed: <T>(call: (token: string) => Promise<T>) => Promise<T>,
+): PromptCommands {
+  return {
+    message: (sessionId, text) => authed((token) => sendMessage(token, sessionId, text)),
+    continue: (sessionId, text) => authed((token) => continueSession(token, { sessionId, text })),
+    ask: (sessionId, agentId) => authed((token) => askSubagentStatus(token, sessionId, agentId)),
+  };
+}

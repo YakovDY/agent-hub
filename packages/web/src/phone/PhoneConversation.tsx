@@ -1,0 +1,150 @@
+import type { Session } from "@agent-hub/contract";
+import { useState } from "react";
+import { getSessionCommands } from "../api/session-commands.ts";
+import { continueSession, interruptSession, sendMessage, stopSession } from "../api/sessions.ts";
+import { events, useRoster } from "../app-state.ts";
+import { session as authSession } from "../auth/session.ts";
+import { fallbackLabel, sessionLabel } from "../components/SessionRow.tsx";
+import { SessionWarning } from "../components/SessionWarning.tsx";
+import { TakeOverControl, useTakeOverRequest } from "../components/TakeOverControl.tsx";
+import { t } from "../i18n/uk.ts";
+import {
+  ConversationView,
+  PinnedRequests,
+  panelControls,
+  SteerControls,
+  steerFailureText,
+  useConversation,
+} from "../pages/ConversationPage.tsx";
+import { useCloseOnRemoval } from "../pages/closeOnRemoval.ts";
+import { linkTo, sessionPath } from "../router.ts";
+import { useMarkSeen } from "../state/seen.ts";
+import { writeLayout } from "./layout.ts";
+import { useLink } from "./link-health.ts";
+import { LiveRequest } from "./PhoneAttention.tsx";
+import { phoneSessionPath } from "./routes.ts";
+
+/** Interrupt in the header, enabled only as the session's `steer` says. */
+export function InterruptButton({
+  steer,
+  onInterrupt,
+}: {
+  steer: Session["steer"];
+  onInterrupt: () => Promise<unknown>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function press() {
+    setBusy(true);
+    setError(null);
+    try {
+      await onInterrupt();
+    } catch (failure) {
+      setError(steerFailureText(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <button type="button" disabled={!steer.interrupt || busy} onClick={() => void press()}>
+        {t("composer.interrupt")}
+      </button>
+      {error && (
+        <p className="error small" role="alert">
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** Artifacts and history live in the desktop layout. */
+export function DesktopLink({ sessionId }: { sessionId: string }) {
+  return (
+    <p className="muted small">
+      <a
+        className="phone-link"
+        href={sessionPath(sessionId)}
+        onClick={() => writeLayout("desktop")}
+      >
+        {t("phone.desktopLink")}
+      </a>
+      {t("phone.desktopLinkAfter")}
+    </p>
+  );
+}
+
+/** `/m/s/:id`: the conversation of a session in one column. */
+export function PhoneConversation({ sessionId }: { sessionId: string }) {
+  const { sessions, attention, projects } = useRoster();
+  const { live } = useLink();
+  const { store, state } = useConversation(sessionId, null);
+  const rosterSession = sessions.find((s) => s.sessionId === sessionId);
+  const projectName = projects.find((p) => p.projectId === rosterSession?.projectId)?.name;
+  const title = rosterSession
+    ? sessionLabel(rosterSession, projectName)
+    : fallbackLabel(sessionId, projectName);
+  const controls = panelControls(null, rosterSession, state);
+  const takeOverOpen = useTakeOverRequest(phoneSessionPath(sessionId));
+  // FB-26: showing the conversation on a visible page marks its update seen.
+  useMarkSeen(sessionId, rosterSession?.unseenTurnEndAt);
+  // FB-16: the conversation closes with its session.
+  useCloseOnRemoval(sessionId, "/m/sessions");
+  const interrupt = () => authSession.authed((token) => interruptSession(token, sessionId));
+  return (
+    <section className="conversation-panel" aria-label={t("conversation.panelLabel")}>
+      <header className="phone-conversation-head">
+        <a className="phone-link" href="/m/sessions" onClick={linkTo("/m/sessions")}>
+          {t("phone.sessionsBack")}
+        </a>
+        <h2>{title}</h2>
+        {rosterSession && <InterruptButton steer={rosterSession.steer} onInterrupt={interrupt} />}
+        {rosterSession && (
+          <TakeOverControl
+            session={rosterSession}
+            initialOpen={takeOverOpen}
+            onTakeOver={(text) =>
+              authSession.authed((token) =>
+                continueSession(token, { sessionId, text, takeOver: true }),
+              )
+            }
+          />
+        )}
+      </header>
+      <ConversationView
+        store={store}
+        state={state}
+        sessionId={sessionId}
+        agentId={null}
+        navExtra={<DesktopLink sessionId={sessionId} />}
+      />
+      <div className="panel-foot">
+        {controls.warning !== null && <SessionWarning warning={controls.warning} />}
+        <PinnedRequests
+          sessionId={sessionId}
+          attention={attention}
+          renderRequest={(id) => <LiveRequest attentionId={id} live={live} variant="pinned" />}
+        />
+        {controls.composer !== null && (
+          <SteerControls
+            session={controls.composer}
+            showInterrupt={false}
+            hideTerminalOnly={true}
+            commands={{
+              sessionId,
+              load: () => authSession.authed((token) => getSessionCommands(token, sessionId)),
+              socket: events,
+            }}
+            onSend={(text) => authSession.authed((token) => sendMessage(token, sessionId, text))}
+            onInterrupt={interrupt}
+            onStop={() => authSession.authed((token) => stopSession(token, sessionId))}
+            onContinue={(text) =>
+              authSession.authed((token) => continueSession(token, { sessionId, text }))
+            }
+          />
+        )}
+      </div>
+    </section>
+  );
+}

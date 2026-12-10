@@ -1,0 +1,1316 @@
+import type { Project, Session } from "@agent-hub/contract";
+import { describe, expect, it } from "vitest";
+import type { BakedAtlas } from "./art/bake.ts";
+import { atlasKey, type EngineDeps, MeadowEngine, type RosterSource } from "./engine.ts";
+import { DIZZY_MAX_MS, DIZZY_MIN_MS, dizzyMs, SHAKE_WINDOW_MS } from "./model/gesture.ts";
+import type { SubStatus } from "./model/scene.ts";
+import { createSettingsStore } from "./model/settings.ts";
+import type { SummaryCounts } from "./model/summary.ts";
+import type { FieldDraw, MeadowRenderer, SlimeDraw } from "./render/renderer.ts";
+
+class FakeRenderer implements MeadowRenderer {
+  atlases = new Map<string, BakedAtlas>();
+  dropped: string[] = [];
+  draws: SlimeDraw[][] = [];
+  fields: FieldDraw[] = [];
+  mounted = false;
+  destroyed = false;
+  async mount() {
+    this.mounted = true;
+  }
+  setAtlas(key: string, atlas: BakedAtlas) {
+    this.atlases.set(key, atlas);
+  }
+  dropAtlas(key: string) {
+    this.dropped.push(key);
+    this.atlases.delete(key);
+  }
+  draw(frame: readonly SlimeDraw[], field: FieldDraw) {
+    this.draws.push([...frame]);
+    this.fields.push(field);
+  }
+  hitId: string | null = null;
+  hit() {
+    return this.hitId;
+  }
+  resizes: unknown[] = [];
+  resize(size: unknown) {
+    this.resizes.push(size);
+  }
+  destroy() {
+    this.destroyed = true;
+  }
+}
+
+function setup(
+  initial: { projects: Project[]; sessions: Session[]; subagents?: SubStatus[]; phase?: string },
+  onSummary?: (c: SummaryCounts) => void,
+  hooks: Pick<EngineDeps, "onClick" | "onNudge" | "idleTurnMs" | "perf"> = {},
+) {
+  let state = initial;
+  const listeners = new Set<() => void>();
+  const roster: RosterSource = {
+    getState: () => state,
+    subscribe: (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+  };
+  const renderer = new FakeRenderer();
+  const idle: Array<() => void> = [];
+  let frameCb: ((t: number) => void) | null = null;
+  let clock = 0;
+  const settings = createSettingsStore();
+  const engine = new MeadowEngine({
+    roster,
+    settings,
+    createRenderer: async () => renderer,
+    now: () => clock,
+    raf: (cb) => {
+      frameCb = cb;
+      return 1;
+    },
+    caf: () => {},
+    doc: { hidden: false, addEventListener() {}, removeEventListener() {} },
+    idle: (task) => idle.push(task),
+    // A frozen bake clock: one idle slot bakes a whole atlas (the slicing is the bench's concern).
+    perf: () => 0,
+    onSummary,
+    ...hooks,
+  });
+  const set = (next: typeof state) => {
+    state = next;
+    for (const l of [...listeners]) l();
+  };
+  const frame = (t: number) => {
+    clock = t;
+    frameCb?.(t);
+  };
+  const runIdle = () => idle.shift()?.();
+  return {
+    engine,
+    renderer,
+    set,
+    frame,
+    runIdle,
+    settings,
+    pendingIdle: () => idle.length,
+    now: () => clock,
+  };
+}
+
+const project = (id: string, color: string, shape?: string): Project =>
+  ({ projectId: id, name: id, color, active: true, shape }) as unknown as Project;
+const session = (id: string, projectId: string): Session =>
+  ({ sessionId: id, projectId, state: "idle" }) as unknown as Session;
+
+const size = { w: 800, h: 600, dpr: 1 };
+
+describe("MeadowEngine", () => {
+  it("draws a slime only once its atlas is baked, one bake per idle slot", async () => {
+    const h = setup({
+      projects: [project("a", "#E5484D"), project("b", "#46A758")],
+      sessions: [session("s1", "a"), session("s2", "b")],
+    });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    expect(h.renderer.mounted).toBe(true);
+    h.frame(16);
+    expect(h.renderer.draws.at(-1)).toEqual([]);
+    h.runIdle();
+    expect(h.renderer.atlases.size).toBe(1);
+    h.frame(32);
+    expect(h.renderer.draws.at(-1)).toHaveLength(1);
+    h.runIdle();
+    h.frame(48);
+    const drawn = h.renderer.draws.at(-1) as SlimeDraw[];
+    expect(drawn.map((d) => d.id).sort()).toEqual(["s:s1", "s:s2"]);
+    expect(drawn.every((d) => d.anim === "idle" && !d.glow && d.lift === 0)).toBe(true);
+    expect(h.engine.bakeMs).toHaveLength(2);
+    expect(h.engine.drawn).toBe(2);
+  });
+
+  it("fades a new slime in over 300 ms and animates idle frames at 5 fps", async () => {
+    const h = setup({ projects: [project("a", "#E5484D")], sessions: [session("s1", "a")] });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.runIdle();
+    h.frame(0);
+    h.frame(150);
+    expect((h.renderer.draws.at(-1) as SlimeDraw[])[0]?.alpha).toBeCloseTo(0.5);
+    h.frame(1000);
+    const d = (h.renderer.draws.at(-1) as SlimeDraw[])[0] as SlimeDraw;
+    expect(d.alpha).toBe(1);
+    expect(d.frame).toBe(5);
+    expect(d.z).toBe(d.y);
+  });
+
+  it("follows roster changes: removal, new colour, unused atlas dropped, no per-frame rebuild", async () => {
+    const h = setup({ projects: [project("a", "#E5484D")], sessions: [session("s1", "a")] });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.runIdle();
+    h.frame(1);
+    const first = h.renderer.draws.at(-1) as SlimeDraw[];
+    h.frame(2);
+    expect((h.renderer.draws.at(-1) as SlimeDraw[])[0]?.x).toBe(first[0]?.x);
+    h.set({ projects: [project("a", "#0090FF")], sessions: [session("s1", "a")] });
+    // The old colour's atlas stays drawn until the new one is baked, then it is dropped.
+    expect(h.renderer.dropped).not.toContain(atlasKey(0, "#E5484D"));
+    h.frame(2.5);
+    expect((h.renderer.draws.at(-1) as SlimeDraw[])[0]?.atlas).toBe(atlasKey(0, "#E5484D"));
+    h.runIdle();
+    expect(h.renderer.dropped).toContain(atlasKey(0, "#E5484D"));
+    h.frame(3);
+    expect((h.renderer.draws.at(-1) as SlimeDraw[])[0]?.atlas).toBe(atlasKey(0, "#0090FF"));
+    h.set({ projects: [project("a", "#0090FF")], sessions: [] });
+    // A removal from a live roster plays `end` before the slime leaves (FB-30).
+    h.frame(4);
+    expect((h.renderer.draws.at(-1) as SlimeDraw[])[0]?.anim).toBe("end");
+    h.frame(4 + 2000);
+    expect(h.renderer.draws.at(-1)).toEqual([]);
+  });
+
+  it("a resync removes a slime at once, without end", async () => {
+    const h = setup({ projects: [project("a", "#E5484D")], sessions: [session("s1", "a")] });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.runIdle();
+    h.frame(1);
+    expect(h.renderer.draws.at(-1)).toHaveLength(1);
+    h.set({ projects: [project("a", "#E5484D")], sessions: [], phase: "resyncing" });
+    h.set({ projects: [project("a", "#E5484D")], sessions: [], phase: "live" });
+    h.frame(2);
+    expect(h.renderer.draws.at(-1)).toEqual([]);
+  });
+
+  it("re-bakes every atlas when translucency changes", async () => {
+    const h = setup({ projects: [project("a", "#E5484D")], sessions: [session("s1", "a")] });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.runIdle();
+    const before = h.renderer.atlases.get(atlasKey(0, "#E5484D"));
+    h.settings.set({ translucency: 40 });
+    // The old atlas stays until the new one is baked, then it is swapped in.
+    expect(h.renderer.atlases.get(atlasKey(0, "#E5484D"))).toBe(before);
+    h.runIdle();
+    expect(h.renderer.atlases.get(atlasKey(0, "#E5484D"))?.rgba).not.toEqual(before?.rgba);
+  });
+
+  it("draws each slime and its subagents in the project's shape (AD-93)", async () => {
+    const sub = {
+      sessionId: "s1",
+      agentId: "g1",
+      projectId: "a",
+      state: "working",
+    } as unknown as SubStatus;
+    const h = setup({
+      projects: [project("a", "#E5484D", "drop"), project("b", "#46A758", "eared")],
+      sessions: [session("s1", "a"), session("s2", "b"), session("s3", "c")],
+      subagents: [sub],
+    });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    for (let i = 0; i < 6; i++) h.runIdle();
+    h.frame(1000);
+    const drawn = new Map((h.renderer.draws.at(-1) as SlimeDraw[]).map((d) => [d.id, d.atlas]));
+    expect(drawn.get("s:s1")).toBe(atlasKey(1, "#E5484D"));
+    expect(drawn.get("a:s1:g1")).toBe(atlasKey(1, "#E5484D", "sub"));
+    expect(drawn.get("s:s2")).toBe(atlasKey(3, "#46A758"));
+    // A session of an unknown project draws as a dome in the fallback grey.
+    expect(drawn.get("s:s3")).toBe(atlasKey(0, "#8B8D98"));
+  });
+
+  it("an unknown or missing shape draws as a dome", async () => {
+    const h = setup({
+      projects: [project("a", "#E5484D", "blob"), project("b", "#46A758")],
+      sessions: [session("s1", "a"), session("s2", "b")],
+    });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    for (let i = 0; i < 4; i++) h.runIdle();
+    h.frame(1000);
+    const atlases = (h.renderer.draws.at(-1) as SlimeDraw[]).map((d) => d.atlas).sort();
+    expect(atlases).toEqual([atlasKey(0, "#46A758"), atlasKey(0, "#E5484D")].sort());
+  });
+
+  it("a shape change re-bakes that project's atlases without a slime disappearing", async () => {
+    const sub = {
+      sessionId: "s1",
+      agentId: "g1",
+      projectId: "a",
+      state: "working",
+    } as unknown as SubStatus;
+    const h = setup({
+      projects: [project("a", "#E5484D")],
+      sessions: [session("s1", "a")],
+      subagents: [sub],
+    });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    for (let i = 0; i < 4; i++) h.runIdle();
+    h.frame(1000);
+    expect(h.renderer.draws.at(-1)).toHaveLength(2);
+    h.set({
+      projects: [project("a", "#E5484D", "cube")],
+      sessions: [session("s1", "a")],
+      subagents: [sub],
+    });
+    // The new atlases are not baked yet: both slimes still draw, with the old ones.
+    h.frame(1016);
+    let now = h.renderer.draws.at(-1) as SlimeDraw[];
+    expect(now.map((d) => d.atlas).sort()).toEqual(
+      [atlasKey(0, "#E5484D"), atlasKey(0, "#E5484D", "sub")].sort(),
+    );
+    const seen: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      h.runIdle();
+      h.frame(1032 + i * 16);
+      seen.push((h.renderer.draws.at(-1) as SlimeDraw[]).length);
+    }
+    expect(seen.every((n) => n === 2)).toBe(true);
+    now = h.renderer.draws.at(-1) as SlimeDraw[];
+    expect(now.map((d) => d.atlas).sort()).toEqual(
+      [atlasKey(2, "#E5484D"), atlasKey(2, "#E5484D", "sub")].sort(),
+    );
+    expect(h.renderer.dropped).toContain(atlasKey(0, "#E5484D"));
+    expect(h.renderer.dropped).toContain(atlasKey(0, "#E5484D", "sub"));
+    expect(h.renderer.atlases.has(atlasKey(0, "#E5484D"))).toBe(false);
+  });
+
+  it("anchors a bubble over each shape's own head: a drop is taller than a dome", async () => {
+    const h = setup({
+      projects: [project("a", "#E5484D", "dome"), project("b", "#46A758", "drop")],
+      sessions: [session("s1", "a"), session("s2", "b")],
+    });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    for (let i = 0; i < 4; i++) h.runIdle();
+    const head = (id: string) => {
+      const ground = h.engine.groundPoint(id) as { y: number };
+      return ground.y - (h.engine.screenPoint(id) as { y: number }).y;
+    };
+    expect(head("s:s2")).toBeGreaterThan(head("s:s1"));
+  });
+
+  it("lays the field out again when a setting such as slimeScale changes", async () => {
+    const h = setup({ projects: [project("a", "#E5484D")], sessions: [session("s1", "a")] });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.runIdle();
+    h.frame(1);
+    expect(h.renderer.fields.at(-1)?.scale).toBe(3);
+    h.settings.set({ slimeScale: 1 });
+    h.frame(2);
+    expect(h.renderer.fields.at(-1)?.scale).toBe(1);
+  });
+
+  describe("frozen while the sidebar is resized (FB-47)", () => {
+    it("draws nothing and ignores size changes, then lays out once on thaw", async () => {
+      const h = setup({ projects: [project("a", "#E5484D")], sessions: [session("s1", "a")] });
+      await h.engine.start({} as HTMLCanvasElement, size);
+      h.runIdle();
+      h.frame(1);
+      const drawn = h.renderer.draws.length;
+      const version = h.renderer.fields.at(-1)?.grass.version ?? 0;
+      expect(h.renderer.resizes).toHaveLength(0);
+      h.engine.setFrozen(true);
+      h.engine.resize({ w: 700, h: 600, dpr: 1 });
+      h.engine.resize({ w: 650, h: 600, dpr: 1 });
+      h.frame(17);
+      h.frame(33);
+      expect(h.renderer.resizes).toHaveLength(0);
+      expect(h.renderer.draws).toHaveLength(drawn);
+      h.engine.setFrozen(false);
+      expect(h.renderer.resizes).toEqual([{ w: 650, h: 600, dpr: 1 }]);
+      h.frame(50);
+      expect(h.renderer.draws.length).toBeGreaterThan(drawn);
+      // One grass regeneration for the whole freeze, not one per size.
+      expect(h.renderer.fields.at(-1)?.grass.version).toBe(version + 1);
+    });
+
+    it("does not resize on thaw when nothing changed", async () => {
+      const h = setup({ projects: [project("a", "#E5484D")], sessions: [session("s1", "a")] });
+      await h.engine.start({} as HTMLCanvasElement, size);
+      h.engine.setFrozen(true);
+      h.engine.setFrozen(false);
+      expect(h.renderer.resizes).toHaveLength(0);
+    });
+
+    it("holds back a settings relayout until thaw", async () => {
+      const h = setup({ projects: [project("a", "#E5484D")], sessions: [session("s1", "a")] });
+      await h.engine.start({} as HTMLCanvasElement, size);
+      h.runIdle();
+      h.frame(1);
+      h.engine.setFrozen(true);
+      h.settings.set({ sidebarWidth: 500, slimeScale: 1 });
+      h.frame(2);
+      expect(h.renderer.fields.at(-1)?.scale).toBe(3);
+      h.engine.setFrozen(false);
+      h.frame(3);
+      expect(h.renderer.fields.at(-1)?.scale).toBe(1);
+    });
+
+    it("puts a lifted slime down gently when the freeze starts", async () => {
+      const h = setup({ projects: [project("a", "#E5484D")], sessions: [session("s1", "a")] });
+      await h.engine.start({} as HTMLCanvasElement, size);
+      h.runIdle();
+      h.frame(1);
+      h.engine.setFrozen(true);
+      expect(h.engine.lifting).toBe(false);
+      expect(h.engine.frozen).toBe(true);
+    });
+  });
+
+  it("shows the status animation, holds quick changes and plays end once for an observed end", async () => {
+    const working = (kind: string, state = "working") =>
+      ({ sessionId: "s1", projectId: "a", state, activity: { kind } }) as unknown as Session;
+    const projects = [project("a", "#E5484D")];
+    const h = setup({ projects, sessions: [working("thinking")], phase: "live" });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.runIdle();
+    h.frame(0);
+    expect((h.renderer.draws.at(-1) as SlimeDraw[])[0]?.anim).toBe("think");
+    // A change within the hold waits; the latest one shows when the hold ends.
+    h.set({ projects, sessions: [working("writing")], phase: "live" });
+    h.set({ projects, sessions: [working("searching")], phase: "live" });
+    h.frame(500);
+    expect((h.renderer.draws.at(-1) as SlimeDraw[])[0]?.anim).toBe("think");
+    h.frame(2000);
+    expect((h.renderer.draws.at(-1) as SlimeDraw[])[0]?.anim).toBe("search");
+    // An observed end plays end (frames 0..7 at 6 fps), then the slime leaves.
+    h.set({ projects, sessions: [working("idle", "ended")], phase: "live" });
+    h.frame(2000 + 500);
+    const mid = (h.renderer.draws.at(-1) as SlimeDraw[])[0] as SlimeDraw;
+    expect(mid.anim).toBe("end");
+    expect(mid.frame).toBe(3);
+    h.frame(2000 + 5000);
+    expect(h.renderer.draws.at(-1)).toEqual([]);
+  });
+
+  it("refreshes the canvas summary at most every 5 s", async () => {
+    const calls: SummaryCounts[] = [];
+    const projects = [project("a", "#E5484D")];
+    const h = setup({ projects, sessions: [session("s1", "a")] }, (c) => calls.push(c));
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.runIdle();
+    h.frame(0);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ total: 1, idle: 1 });
+    h.set({ projects, sessions: [session("s1", "a"), session("s2", "a")] });
+    h.frame(4000);
+    expect(calls).toHaveLength(1);
+    h.frame(5000);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toMatchObject({ total: 2 });
+    h.frame(11000);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("raises and glows the selected slime once its sel atlas is baked, and drops it after", async () => {
+    const projects = [project("a", "#E5484D")];
+    const h = setup({ projects, sessions: [session("s1", "a"), session("s2", "a")] });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.runIdle();
+    h.engine.select({ sessionId: "s1", agentId: null });
+    h.frame(0);
+    // Raised at once, without glow until the `sel` atlas is baked.
+    let draws = h.renderer.draws.at(-1) as SlimeDraw[];
+    const raised = draws.find((d) => d.id === "s:s1") as SlimeDraw;
+    expect(raised.z).toBeGreaterThan(1e5);
+    expect(raised.glow).toBe(false);
+    expect(draws.find((d) => d.id === "s:s2")?.z).toBeLessThan(1e5);
+    h.runIdle();
+    h.frame(16);
+    draws = h.renderer.draws.at(-1) as SlimeDraw[];
+    const glowing = draws.filter((d) => d.atlas.endsWith("|sel"));
+    expect(glowing.map((d) => d.id)).toEqual(["s:s1"]);
+    expect(glowing[0]?.glow).toBe(true);
+    expect(h.renderer.atlases.has(atlasKey(0, "#E5484D", "main", true))).toBe(true);
+    // A missing id raises and glows nothing; the unused sel atlas is dropped.
+    h.engine.select({ sessionId: "nope", agentId: null });
+    h.frame(32);
+    draws = h.renderer.draws.at(-1) as SlimeDraw[];
+    expect(draws.every((d) => d.z < 1e5 && !d.glow)).toBe(true);
+    expect(h.renderer.dropped).toContain(atlasKey(0, "#E5484D", "main", true));
+    h.engine.select(null);
+    h.frame(48);
+    expect((h.renderer.draws.at(-1) as SlimeDraw[]).every((d) => !d.glow)).toBe(true);
+  });
+
+  it("draws subagents small at min(subagentScale, scale) / scale from their own atlas, raised with the group", async () => {
+    const projects = [project("a", "#E5484D")];
+    const sub: SubStatus = { sessionId: "s1", agentId: "g1", projectId: "a", state: "running" };
+    const h = setup({
+      projects,
+      sessions: [session("s1", "a"), session("s2", "a")],
+      subagents: [sub],
+    });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.runIdle();
+    h.runIdle();
+    h.frame(0);
+    let draws = h.renderer.draws.at(-1) as SlimeDraw[];
+    const d = draws.find((x) => x.id === "a:s1:g1") as SlimeDraw;
+    expect(d.atlas).toBe(atlasKey(0, "#E5484D", "sub"));
+    expect(d.anim).toBe("sub-in");
+    expect(d.size).toBeCloseTo(1);
+    h.settings.set({ subagentScale: 2 });
+    h.frame(1);
+    draws = h.renderer.draws.at(-1) as SlimeDraw[];
+    expect(draws.find((x) => x.id === "a:s1:g1")?.size).toBeCloseTo(2 / 3);
+    expect(draws.find((x) => x.id === "s:s1")?.size).toBe(1);
+    // Selecting the subagent raises its main slime and it, not the other session.
+    h.engine.select({ sessionId: "s1", agentId: "g1" });
+    h.frame(2);
+    draws = h.renderer.draws.at(-1) as SlimeDraw[];
+    expect(
+      draws
+        .filter((x) => x.z > 1e5)
+        .map((x) => x.id)
+        .sort(),
+    ).toEqual(["a:s1:g1", "s:s1"]);
+    expect(h.engine.drawn).toBe(3);
+    // The click target of a hit subagent slime is its conversation.
+    h.renderer.hitId = "a:s1:g1";
+    expect(h.engine.pick(5, 5)).toEqual({ sessionId: "s1", agentId: "g1" });
+    h.renderer.hitId = "s:s2";
+    expect(h.engine.pick(5, 5)).toEqual({ sessionId: "s2", agentId: null });
+    h.renderer.hitId = null;
+    expect(h.engine.pick(5, 5)).toBeNull();
+  });
+
+  it("blinks the unseen dot every 600 ms over idle and asleep slimes only, steady under reduced motion", async () => {
+    const mk = (id: string, state: string, unseen: string | null) =>
+      ({ sessionId: id, projectId: "a", state, unseenTurnEndAt: unseen }) as unknown as Session;
+    const projects = [project("a", "#E5484D")];
+    const h = setup({
+      projects,
+      sessions: [
+        mk("s1", "idle", "2026-12-09T10:00:00Z"),
+        mk("s2", "asleep", "2026-12-09T10:00:00Z"),
+        mk("s3", "working", "2026-12-09T10:00:00Z"),
+        mk("s4", "idle", null),
+      ],
+    });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.runIdle();
+    const dots = (t: number) => {
+      h.frame(t);
+      const draws = h.renderer.draws.at(-1) as SlimeDraw[];
+      return draws
+        .filter((d) => d.anim === "dot")
+        .map((d) => d.id)
+        .sort();
+    };
+    expect(dots(0)).toEqual(["d:s1", "d:s2"]);
+    expect(dots(599)).toEqual(["d:s1", "d:s2"]);
+    expect(dots(600)).toEqual([]);
+    expect(dots(1199)).toEqual([]);
+    expect(dots(1200)).toEqual(["d:s1", "d:s2"]);
+    const draws = h.renderer.draws.at(-1) as SlimeDraw[];
+    const dot = draws.find((d) => d.id === "d:s1") as SlimeDraw;
+    const owner = draws.find((d) => d.id === "s:s1") as SlimeDraw;
+    expect(dot.hit).toBe(false);
+    expect(owner.hit).toBe(true);
+    expect(dot.z).toBe(owner.z + 0.5);
+    expect(dot.atlas).toBe(atlasKey(0, "#E5484D"));
+    h.engine.setReducedMotion(true);
+    expect(dots(600)).toEqual(["d:s1", "d:s2"]);
+    // Seen anywhere: the dot goes away.
+    h.set({ projects, sessions: [mk("s1", "idle", null)] });
+    expect(dots(1300)).toEqual([]);
+  });
+
+  it("counts subagents in the summary", async () => {
+    const calls: SummaryCounts[] = [];
+    const projects = [project("a", "#E5484D")];
+    const subs: SubStatus[] = [
+      { sessionId: "s1", agentId: "g1", projectId: "a", state: "running" },
+      { sessionId: "s1", agentId: "g2", projectId: "a", state: "flagged_stuck" },
+    ];
+    const h = setup({ projects, sessions: [session("s1", "a")], subagents: subs }, (c) =>
+      calls.push(c),
+    );
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.runIdle();
+    h.frame(0);
+    expect(calls[0]).toMatchObject({ total: 1, subagents: 2 });
+    h.frame(5000);
+    // `sub-in` is over: the flagged one now shows stuck and counts there.
+    expect(calls.at(-1)).toMatchObject({ total: 1, subagents: 2, stuck: 1 });
+  });
+
+  it("never touches the canvas when destroyed while the renderer loads", async () => {
+    const h = setup({ projects: [], sessions: [] });
+    const started = h.engine.start({} as HTMLCanvasElement, size);
+    h.engine.destroy();
+    await started;
+    expect(h.renderer.mounted).toBe(false);
+    expect(h.renderer.destroyed).toBe(true);
+  });
+
+  it("destroys the renderer and rethrows when mount fails", async () => {
+    const renderer = new FakeRenderer();
+    renderer.mount = async () => {
+      throw new Error("no webgl");
+    };
+    const engine = new MeadowEngine({
+      roster: { getState: () => ({ projects: [], sessions: [] }), subscribe: () => () => {} },
+      settings: createSettingsStore(),
+      createRenderer: async () => renderer,
+    });
+    await expect(engine.start({} as HTMLCanvasElement, size)).rejects.toThrow("no webgl");
+    expect(renderer.destroyed).toBe(true);
+  });
+});
+
+describe("lift, carry and drop (AD-91)", () => {
+  const projects = [project("a", "#E5484D")];
+
+  async function ready(hooks: Pick<EngineDeps, "onClick" | "onNudge"> = {}, sub = false) {
+    const subagents: SubStatus[] = sub
+      ? [{ sessionId: "s1", agentId: "g1", projectId: "a", state: "running" }]
+      : [];
+    const h = setup({ projects, sessions: [session("s1", "a")], subagents }, undefined, hooks);
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.runIdle();
+    h.runIdle();
+    h.runIdle();
+    h.frame(0);
+    h.frame(16);
+    let t = 16;
+    const run = (ms: number) => {
+      const end = t + ms;
+      while (t < end) {
+        t += 16;
+        h.frame(t);
+      }
+    };
+    const draw = (id: string) => h.renderer.draws.at(-1)?.find((d) => d.id === id);
+    const at = (id: string) => {
+      const d = draw(id) as SlimeDraw;
+      return { x: d.x * 3, y: d.y * 3 };
+    };
+    return { h, run, draw, at, time: () => t };
+  }
+
+  it("a click is reported and lifts nothing", async () => {
+    const clicks: unknown[] = [];
+    const { h, run, draw } = await ready({ onClick: (c) => clicks.push(c) });
+    h.renderer.hitId = "s:s1";
+    h.engine.pointerDown(100, 100, 100);
+    h.engine.pointerUp(100, 100, 200);
+    run(400);
+    expect(clicks).toEqual([{ sessionId: "s1", agentId: null }]);
+    expect(draw("h:s:s1")).toBeUndefined();
+    expect((draw("s:s1") as SlimeDraw).z).toBeLessThan(1e6);
+  });
+
+  it("holding lifts the slime above all others with a shadow, starting at height 0", async () => {
+    const { h, run, draw } = await ready();
+    h.renderer.hitId = "s:s1";
+    h.engine.pointerDown(100, 100, h.now());
+    run(200);
+    expect(h.engine.lifting).toBe(false);
+    run(100);
+    expect(h.engine.lifting).toBe(true);
+    const d = draw("s:s1") as SlimeDraw;
+    expect(d.z).toBeGreaterThan(2e6);
+    expect(d.anim).toBe("lift-in");
+    expect(d.lift).toBe(0);
+    const shadow = draw("h:s:s1") as SlimeDraw;
+    expect(shadow).toMatchObject({ anim: "shadow", hit: false, x: d.x, y: d.y });
+    expect(shadow.z).toBeLessThan(d.z);
+    run(1200);
+    expect((draw("s:s1") as SlimeDraw).anim).toBe("lift");
+  });
+
+  it("follows the pointer by easing, never beyond liftHeight, and the shadow keeps its x", async () => {
+    const { h, run, draw, at } = await ready();
+    const start = at("s:s1");
+    h.renderer.hitId = "s:s1";
+    h.engine.pointerDown(start.x, start.y - 20, h.now());
+    h.engine.pointerMove(start.x + 10, start.y - 60, h.now() + 20);
+    expect(h.engine.lifting).toBe(true);
+    h.engine.pointerMove(start.x + 90, start.y - 60, h.now() + 40);
+    let last = start.x / 3;
+    for (let i = 0; i < 30; i++) {
+      run(16);
+      const d = draw("s:s1") as SlimeDraw;
+      expect(d.lift).toBeLessThanOrEqual(12 + 1e-9);
+      expect((draw("h:s:s1") as SlimeDraw).x).toBe(d.x);
+      expect(d.x).toBeGreaterThanOrEqual(last);
+      last = d.x;
+    }
+    expect(last * 3).toBeGreaterThan(start.x + 50);
+  });
+
+  it("a gentle drop lands where it was dropped, plays land, and sends no nudge", async () => {
+    const nudges: unknown[] = [];
+    const { h, run, draw, at } = await ready({ onNudge: (n) => nudges.push(n) });
+    h.settings.set({ moveSpeed: 0 });
+    const start = at("s:s1");
+    h.renderer.hitId = "s:s1";
+    h.engine.pointerDown(start.x, start.y - 20, h.now());
+    h.engine.pointerMove(start.x + 10, start.y - 20, h.now() + 20);
+    h.engine.pointerMove(start.x + 40, start.y - 50, h.now() + 40);
+    run(600);
+    h.engine.pointerUp(start.x + 40, start.y - 50, h.now());
+    run(100);
+    expect((draw("s:s1") as SlimeDraw).anim).toBe("lift");
+    expect((draw("h:s:s1") as SlimeDraw).lift).toBe(0);
+    run(160);
+    expect((draw("s:s1") as SlimeDraw).anim).toBe("land");
+    expect(draw("h:s:s1")).toBeUndefined();
+    const dropped = at("s:s1");
+    run(2000);
+    expect((draw("s:s1") as SlimeDraw).anim).toBe("idle");
+    expect(at("s:s1")).toEqual(dropped);
+    expect(dropped.x).toBeGreaterThan(start.x);
+    expect(nudges).toEqual([]);
+  });
+
+  it("an idle slime wanders on from the drop point", async () => {
+    const { h, run, draw, at } = await ready();
+    const start = at("s:s1");
+    h.renderer.hitId = "s:s1";
+    h.engine.pointerDown(start.x, start.y - 20, h.now());
+    h.engine.pointerMove(start.x + 10, start.y - 20, h.now() + 20);
+    h.engine.pointerMove(start.x + 40, start.y - 20, h.now() + 40);
+    run(600);
+    h.engine.pointerUp(start.x + 40, start.y - 20, h.now());
+    run(300);
+    const dropped = at("s:s1");
+    run(16);
+    expect(Math.hypot(at("s:s1").x - dropped.x, at("s:s1").y - dropped.y)).toBeLessThan(2);
+    run(8000);
+    expect(draw("s:s1")).toBeDefined();
+    expect(Math.hypot(at("s:s1").x - dropped.x, at("s:s1").y - dropped.y)).toBeGreaterThan(5);
+  });
+
+  it("a slam plays slam at the shadow point and nudges once", async () => {
+    const nudges: unknown[] = [];
+    const { h, run, draw, at } = await ready({ onNudge: (n) => nudges.push(n) });
+    const start = at("s:s1");
+    h.renderer.hitId = "s:s1";
+    h.engine.pointerDown(start.x, start.y - 20, h.now());
+    h.engine.pointerMove(start.x, start.y - 60, h.now() + 20);
+    run(600);
+    const t = h.now();
+    h.engine.pointerMove(start.x, start.y - 60, t);
+    h.engine.pointerUp(start.x, start.y - 60 + 100, t + 80);
+    run(32);
+    expect(nudges).toEqual([{ sessionId: "s1", agentId: null }]);
+    const d = draw("s:s1") as SlimeDraw;
+    expect(d.anim).toBe("slam");
+    expect(d.lift).toBe(0);
+    expect(draw("h:s:s1")).toBeUndefined();
+    run(2000);
+    expect(nudges).toHaveLength(1);
+  });
+
+  it("a shake and a gentle release nudge once, when it lands", async () => {
+    const nudges: unknown[] = [];
+    const { h, run, draw, at } = await ready({ onNudge: (n) => nudges.push(n) });
+    const start = at("s:s1");
+    h.renderer.hitId = "s:s1";
+    h.engine.pointerDown(start.x, start.y - 20, h.now());
+    let x = start.x;
+    for (let i = 0; i < 8; i++) {
+      x += i % 2 === 0 ? 40 : -40;
+      run(48);
+      h.engine.pointerMove(x, start.y - 20, h.now());
+    }
+    expect((draw("s:s1") as SlimeDraw).anim).toBe("shake");
+    expect(nudges).toEqual([]);
+    h.engine.pointerUp(x, start.y - 20, h.now());
+    expect(nudges).toEqual([]);
+    run(400);
+    expect(nudges).toHaveLength(1);
+  });
+
+  /** Shakes the slime and lets it go gently; returns after the pointer is up. */
+  async function shaken(hooks: Pick<EngineDeps, "onClick" | "onNudge"> = {}) {
+    const r = await ready(hooks);
+    const { h, run, at } = r;
+    h.settings.set({ moveSpeed: 0 });
+    const start = at("s:s1");
+    h.renderer.hitId = "s:s1";
+    h.engine.pointerDown(start.x, start.y - 20, h.now());
+    let x = start.x;
+    for (let i = 0; i < 8; i++) {
+      x += i % 2 === 0 ? 40 : -40;
+      run(48);
+      h.engine.pointerMove(x, start.y - 20, h.now());
+    }
+    const shakeAt = h.now();
+    h.engine.pointerUp(x, start.y - 20, h.now());
+    return { ...r, start, x, shakeAt };
+  }
+
+  /** Shakes the slime and keeps holding it; `shake(n)` shakes again. */
+  async function shakenHeld(hooks: Pick<EngineDeps, "onClick" | "onNudge"> = {}) {
+    const r = await ready(hooks);
+    const { h, run, at } = r;
+    h.settings.set({ moveSpeed: 0 });
+    const start = at("s:s1");
+    h.renderer.hitId = "s:s1";
+    h.engine.pointerDown(start.x, start.y - 20, h.now());
+    let x = start.x;
+    const shake = (): number => {
+      for (let i = 0; i < 8; i++) {
+        x += i % 2 === 0 ? 40 : -40;
+        run(48);
+        h.engine.pointerMove(x, start.y - 20, h.now());
+      }
+      return h.now();
+    };
+    const shakeAt = shake();
+    return {
+      ...r,
+      start,
+      shake,
+      shakeAt,
+      release: () => h.engine.pointerUp(x, start.y - 20, h.now()),
+    };
+  }
+
+  /** When the dizzy timer of gesture 0 ends, given the last shake reversal. */
+  const dizzyEnd = (shakeAt: number): number => shakeAt + SHAKE_WINDOW_MS + dizzyMs("s:s1", 0);
+
+  /** Steps in 16 ms until `until` (ms on the harness clock). */
+  const runTo = (run: (ms: number) => void, h: { now(): number }, until: number): void => {
+    while (h.now() < until) run(16);
+  };
+
+  const animOf = (draw: (id: string) => unknown): string | undefined =>
+    (draw("s:s1") as SlimeDraw | undefined)?.anim;
+
+  it("dizziness starts in the air as soon as the shake is seen, and the slime stays held", async () => {
+    const { h, run, draw, shakeAt } = await shakenHeld();
+    expect(animOf(draw)).toBe("shake");
+    run(400);
+    expect(h.now()).toBeGreaterThan(shakeAt);
+    const d = draw("s:s1") as SlimeDraw;
+    expect(d.anim).toBe("lift-dizzy");
+    expect(draw("h:s:s1")).toBeDefined();
+    expect(h.engine.lifting).toBe(true);
+  });
+
+  it("the timer starts when the shaking stops, and the dizzy air pose ends with it, still held", async () => {
+    const { h, run, draw, shakeAt } = await shakenHeld();
+    const end = dizzyEnd(shakeAt);
+    expect(end - shakeAt).toBeGreaterThanOrEqual(SHAKE_WINDOW_MS + DIZZY_MIN_MS);
+    expect(end - shakeAt).toBeLessThanOrEqual(SHAKE_WINDOW_MS + DIZZY_MAX_MS);
+    runTo(run, h, end - 100);
+    expect(animOf(draw)).toBe("lift-dizzy");
+    runTo(run, h, end + 100);
+    expect(animOf(draw)).toBe("lift");
+    expect(draw("h:s:s1")).toBeDefined();
+    expect(h.engine.lifting).toBe(true);
+  });
+
+  it("shaking again restarts the timer", async () => {
+    const { h, run, draw, shake, shakeAt } = await shakenHeld();
+    runTo(run, h, shakeAt + 1500);
+    const again = shake();
+    // The first timer would have ended by now or soon after; the second one has not started.
+    runTo(run, h, dizzyEnd(shakeAt) + 100);
+    expect(animOf(draw)).toBe("lift-dizzy");
+    runTo(run, h, dizzyEnd(again) - 100);
+    expect(animOf(draw)).toBe("lift-dizzy");
+    runTo(run, h, dizzyEnd(again) + 100);
+    expect(animOf(draw)).toBe("lift");
+  });
+
+  it("let go before the timer ends: it lands and stays dizzy on the ground for the rest of it", async () => {
+    const nudges: unknown[] = [];
+    const { h, run, draw, release, shakeAt } = await shakenHeld({ onNudge: (n) => nudges.push(n) });
+    runTo(run, h, shakeAt + 1000);
+    release();
+    run(32);
+    expect(["lift-dizzy", "lift", "land"]).toContain(animOf(draw));
+    runTo(run, h, shakeAt + 1900);
+    expect(["land", "dizzy"]).toContain(animOf(draw));
+    expect(nudges).toEqual([{ sessionId: "s1", agentId: null }]);
+    const end = dizzyEnd(shakeAt);
+    runTo(run, h, end - 100);
+    expect(animOf(draw)).toBe("dizzy");
+    expect((draw("s:s1") as SlimeDraw).lift).toBe(0);
+    runTo(run, h, end + 100);
+    expect(animOf(draw)).toBe("idle");
+    expect(nudges).toHaveLength(1);
+  });
+
+  it("let go after the timer ended: a plain landing, no dizzy, the send unchanged", async () => {
+    const nudges: unknown[] = [];
+    const { h, run, draw, release, shakeAt } = await shakenHeld({ onNudge: (n) => nudges.push(n) });
+    runTo(run, h, dizzyEnd(shakeAt) + 200);
+    expect(animOf(draw)).toBe("lift");
+    release();
+    for (let i = 0; i < 300; i++) {
+      run(16);
+      expect(animOf(draw)).not.toBe("dizzy");
+      expect(animOf(draw)).not.toBe("lift-dizzy");
+    }
+    expect(nudges).toEqual([{ sessionId: "s1", agentId: null }]);
+  });
+
+  it("dizziness in the air never delays the status send", async () => {
+    const nudges: unknown[] = [];
+    const { h, run, release, shakeAt } = await shakenHeld({ onNudge: (n) => nudges.push(n) });
+    runTo(run, h, shakeAt + 600);
+    expect(nudges).toEqual([]);
+    const up = h.now();
+    release();
+    run(600);
+    expect(nudges).toHaveLength(1);
+    expect(h.now() - up).toBeLessThanOrEqual(700);
+  });
+
+  /** Runs until the slime shows `dizzy`; returns the dizzy window in ms (start to first frame without it). */
+  function dizzyWindow(
+    run: (ms: number) => void,
+    draw: (id: string) => unknown,
+    h: { now(): number },
+  ): number {
+    let began = -1;
+    for (let i = 0; i < 200 && began < 0; i++) {
+      run(16);
+      if ((draw("s:s1") as SlimeDraw | undefined)?.anim === "dizzy") began = h.now();
+    }
+    expect(began).toBeGreaterThan(0);
+    let ended = -1;
+    for (let i = 0; i < 600 && ended < 0; i++) {
+      run(16);
+      if ((draw("s:s1") as SlimeDraw | undefined)?.anim !== "dizzy") ended = h.now();
+    }
+    expect(ended).toBeGreaterThan(0);
+    return ended - began;
+  }
+
+  it("a slime that landed after a shake stays dizzy until the timer of the shake's end, then settles to its state", async () => {
+    const { h, run, draw, shakeAt } = await shaken();
+    dizzyWindow(run, draw, h); // lands, then dizzy on the ground until the timer ends
+    const end = dizzyEnd(shakeAt);
+    expect(Math.abs(h.now() - end)).toBeLessThan(48);
+    expect(end - shakeAt).toBeGreaterThanOrEqual(SHAKE_WINDOW_MS + DIZZY_MIN_MS);
+    expect(end - shakeAt).toBeLessThanOrEqual(SHAKE_WINDOW_MS + DIZZY_MAX_MS);
+    expect((draw("s:s1") as SlimeDraw).anim).toBe("idle");
+  });
+
+  it("the dizzy loop cycles its frames on the ground", async () => {
+    const { run, draw } = await shaken();
+    const frames = new Set<number>();
+    for (let i = 0; i < 400; i++) {
+      run(16);
+      const d = draw("s:s1") as SlimeDraw | undefined;
+      if (d?.anim === "dizzy") frames.add(d.frame);
+    }
+    expect(frames.size).toBeGreaterThan(4);
+  });
+
+  it("the status send goes out at the landing and the dizzy tail neither delays nor repeats it", async () => {
+    const nudges: unknown[] = [];
+    const { h, run, draw } = await shaken({ onNudge: (n) => nudges.push(n) });
+    expect(nudges).toEqual([]);
+    run(600);
+    expect(nudges).toEqual([{ sessionId: "s1", agentId: null }]);
+    expect((draw("s:s1") as SlimeDraw).anim).toBe("dizzy");
+    expect(h.engine.lifting).toBe(false);
+    run(6000);
+    expect(nudges).toHaveLength(1);
+  });
+
+  it("a slam without a shake has no dizzy tail, and neither has a gentle drop", async () => {
+    const { h, run, draw, at } = await ready();
+    const start = at("s:s1");
+    h.renderer.hitId = "s:s1";
+    h.engine.pointerDown(start.x, start.y - 20, h.now());
+    h.engine.pointerMove(start.x, start.y - 60, h.now() + 20);
+    run(600);
+    const t = h.now();
+    h.engine.pointerMove(start.x, start.y - 60, t);
+    h.engine.pointerUp(start.x, start.y - 60 + 100, t + 80);
+    for (let i = 0; i < 300; i++) {
+      run(16);
+      expect((draw("s:s1") as SlimeDraw).anim).not.toBe("dizzy");
+    }
+    h.engine.pointerDown(start.x, start.y - 20, h.now());
+    h.engine.pointerMove(start.x + 10, start.y - 20, h.now() + 20);
+    h.engine.pointerMove(start.x + 40, start.y - 50, h.now() + 40);
+    run(600);
+    h.engine.pointerUp(start.x + 40, start.y - 50, h.now());
+    for (let i = 0; i < 300; i++) {
+      run(16);
+      expect((draw("s:s1") as SlimeDraw).anim).not.toBe("dizzy");
+    }
+  });
+
+  it("a new gesture cuts the dizzy tail short, and a later plain gesture is not dizzy", async () => {
+    const { h, run, draw, at } = await shaken();
+    run(800);
+    expect((draw("s:s1") as SlimeDraw).anim).toBe("dizzy");
+    const now = at("s:s1");
+    h.engine.pointerDown(now.x, now.y - 20, h.now());
+    h.engine.pointerMove(now.x + 10, now.y - 20, h.now() + 20);
+    run(48);
+    expect(["lift-in", "lift"]).toContain((draw("s:s1") as SlimeDraw).anim);
+    h.engine.pointerUp(now.x + 10, now.y - 20, h.now());
+    for (let i = 0; i < 300; i++) {
+      run(16);
+      expect((draw("s:s1") as SlimeDraw).anim).not.toBe("dizzy");
+    }
+  });
+
+  it("selecting the dizzy slime cuts the tail short; one already selected stays dizzy", async () => {
+    const a = await shaken();
+    a.run(800);
+    expect((a.draw("s:s1") as SlimeDraw).anim).toBe("dizzy");
+    a.h.engine.select({ sessionId: "s1", agentId: null });
+    a.run(48);
+    expect((a.draw("s:s1") as SlimeDraw).anim).not.toBe("dizzy");
+
+    const b = await ready();
+    b.h.engine.select({ sessionId: "s1", agentId: null });
+    b.run(100);
+    b.h.settings.set({ moveSpeed: 0 });
+    const start = b.at("s:s1");
+    b.h.renderer.hitId = "s:s1";
+    b.h.engine.pointerDown(start.x, start.y - 20, b.h.now());
+    let x = start.x;
+    for (let i = 0; i < 8; i++) {
+      x += i % 2 === 0 ? 40 : -40;
+      b.run(48);
+      b.h.engine.pointerMove(x, start.y - 20, b.h.now());
+    }
+    b.h.engine.pointerUp(x, start.y - 20, b.h.now());
+    b.run(800);
+    expect((b.draw("s:s1") as SlimeDraw).anim).toBe("dizzy");
+  });
+
+  it("an urgent state (call) cuts the dizzy tail short", async () => {
+    const { h, run, draw } = await shaken();
+    run(800);
+    expect((draw("s:s1") as SlimeDraw).anim).toBe("dizzy");
+    h.set({
+      projects,
+      sessions: [{ ...session("s1", "a"), state: "waiting" } as unknown as Session],
+    });
+    run(64);
+    expect((draw("s:s1") as SlimeDraw).anim).toBe("call");
+  });
+
+  it("Esc, pointercancel or a hidden page puts it down with no nudge", async () => {
+    const nudges: unknown[] = [];
+    const { h, run, draw, at } = await ready({ onNudge: (n) => nudges.push(n) });
+    const start = at("s:s1");
+    h.renderer.hitId = "s:s1";
+    h.engine.pointerDown(start.x, start.y - 20, h.now());
+    let x = start.x;
+    for (let i = 0; i < 8; i++) {
+      x += i % 2 === 0 ? 40 : -40;
+      run(48);
+      h.engine.pointerMove(x, start.y - 20, h.now());
+    }
+    h.engine.cancelGesture();
+    run(600);
+    expect(nudges).toEqual([]);
+    expect(h.engine.lifting).toBe(false);
+    expect((draw("s:s1") as SlimeDraw).z).toBeLessThan(1e6);
+  });
+
+  it("a press after a lost release puts the held slime down with no nudge (nothing stays lifted)", async () => {
+    const nudges: unknown[] = [];
+    const { h, run, at } = await ready({ onNudge: (n) => nudges.push(n) });
+    const start = at("s:s1");
+    h.renderer.hitId = "s:s1";
+    h.engine.pointerDown(start.x, start.y - 20, h.now());
+    let x = start.x;
+    for (let i = 0; i < 8; i++) {
+      x += i % 2 === 0 ? 40 : -40;
+      run(48);
+      h.engine.pointerMove(x, start.y - 20, h.now());
+    }
+    expect(h.engine.lifting).toBe(true);
+    // The pointerup never came; the next press lands on empty ground.
+    h.renderer.hitId = null;
+    expect(h.engine.pointerDown(10, 10, h.now())).toBe(false);
+    expect(h.engine.lifting).toBe(false);
+    h.engine.pointerUp(10, 10, h.now() + 50);
+    run(1000);
+    expect(nudges).toEqual([]);
+    // The hand is free again: the slime lifts on the next hold.
+    h.renderer.hitId = "s:s1";
+    const p = at("s:s1");
+    h.engine.pointerDown(p.x, p.y - 20, h.now());
+    run(300);
+    expect(h.engine.lifting).toBe(true);
+  });
+
+  it("keeps the carried slime inside its project's region", async () => {
+    const { h, run, draw, at } = await ready();
+    const start = at("s:s1");
+    h.renderer.hitId = "s:s1";
+    h.engine.pointerDown(start.x, start.y - 20, h.now());
+    h.engine.pointerMove(start.x + 5, start.y - 25, h.now() + 20);
+    h.engine.pointerMove(5000, -5000, h.now() + 40);
+    run(1500);
+    const d = draw("s:s1") as SlimeDraw;
+    // Region of the only project: INSET x 12, top 42 in art px of a 266 x 200 field.
+    expect(d.x).toBeLessThanOrEqual(266 - 12 + 1e-6);
+    expect(d.y).toBeGreaterThanOrEqual(42 - 1e-6);
+  });
+
+  it("holds a lifted subagent within its radius of the parent", async () => {
+    const { h, run, draw, at } = await ready({}, true);
+    run(5000);
+    const parent = draw("s:s1") as SlimeDraw;
+    const sub = at("a:s1:g1");
+    h.renderer.hitId = "a:s1:g1";
+    h.engine.pointerDown(sub.x, sub.y - 10, h.now());
+    h.engine.pointerMove(sub.x + 5, sub.y - 10, h.now() + 20);
+    h.engine.pointerMove(5000, 5000, h.now() + 40);
+    run(1500);
+    const d = draw("a:s1:g1") as SlimeDraw;
+    const p = draw("s:s1") as SlimeDraw;
+    expect(Math.hypot(d.x - p.x, d.y - p.y)).toBeLessThanOrEqual(28 + 1e-6);
+    expect(parent).toBeDefined();
+  });
+
+  it("an idle slime plays a walk cycle while it moves and idle while it rests (FB-30 part 2)", async () => {
+    const { h, run, draw } = await ready();
+    h.settings.set({ moveSpeed: 20 });
+    const seen = new Set<string>();
+    let moved = 0;
+    let last = draw("s:s1") as SlimeDraw;
+    for (let i = 0; i < 1500; i++) {
+      run(16);
+      const d = draw("s:s1") as SlimeDraw;
+      seen.add(d.anim);
+      if (d.anim.startsWith("walk-")) {
+        expect(d.frame).toBeGreaterThanOrEqual(0);
+        expect(d.frame).toBeLessThan(8);
+      }
+      if (d.x !== last.x || d.y !== last.y) {
+        // It moves only while a walk plays.
+        expect(d.anim.startsWith("walk-")).toBe(true);
+        moved++;
+      }
+      last = d;
+    }
+    expect(moved).toBeGreaterThan(50);
+    expect(seen.has("idle")).toBe(true);
+    expect([...seen].some((a) => a.startsWith("walk-"))).toBe(true);
+    expect([...seen].every((a) => a === "idle" || /^walk-(hop|creep)-[lr]$/.test(a))).toBe(true);
+  });
+
+  it("a held slime never plays the walk", async () => {
+    const { h, run, draw } = await ready();
+    h.engine.setHeld(new Set(["s:s1"]));
+    for (let i = 0; i < 800; i++) {
+      run(16);
+      expect((draw("s:s1") as SlimeDraw).anim).toBe("idle");
+    }
+  });
+
+  it("a slime in a hand, falling or landing shows the gesture art, not the walk", async () => {
+    const { h, run, draw, at } = await ready();
+    run(5000);
+    const start = at("s:s1");
+    h.renderer.hitId = "s:s1";
+    h.engine.pointerDown(start.x, start.y - 20, h.now());
+    h.engine.pointerMove(start.x + 10, start.y - 20, h.now() + 20);
+    h.engine.pointerMove(start.x + 40, start.y - 50, h.now() + 40);
+    const gestures = new Set(["lift-in", "lift", "shake", "land", "slam"]);
+    for (let i = 0; i < 40; i++) {
+      run(16);
+      expect(gestures.has((draw("s:s1") as SlimeDraw).anim)).toBe(true);
+    }
+    h.engine.pointerUp(start.x + 40, start.y - 50, h.now());
+    for (let i = 0; i < 30; i++) {
+      run(16);
+      const a = (draw("s:s1") as SlimeDraw).anim;
+      if (a !== "idle") expect(gestures.has(a)).toBe(true);
+    }
+  });
+
+  it("a searching slime hops with the search-hop art between looks", async () => {
+    const working = {
+      sessionId: "s1",
+      projectId: "a",
+      state: "working",
+      activity: { kind: "searching" },
+    } as unknown as Session;
+    const h = setup({ projects: [project("a", "#E5484D")], sessions: [working], phase: "live" });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.runIdle();
+    h.runIdle();
+    h.runIdle();
+    const seen = new Set<string>();
+    let hopFrames = 0;
+    for (let t = 0; t < 60000; t += 16) {
+      h.frame(t);
+      const d = h.renderer.draws.at(-1)?.find((x) => x.id === "s:s1");
+      if (d === undefined) continue;
+      seen.add(d.anim);
+      if (d.anim.startsWith("search-hop-")) hopFrames++;
+    }
+    expect(hopFrames).toBeGreaterThan(100);
+    expect([...seen].every((a) => a === "search" || /^search-hop-[lr]$/.test(a))).toBe(true);
+    expect(seen.has("search")).toBe(true);
+  });
+
+  it("a held slime stands still", async () => {
+    const { h, run, draw } = await ready();
+    h.engine.setHeld(new Set(["s:s1"]));
+    const before = draw("s:s1") as SlimeDraw;
+    run(12000);
+    const after = draw("s:s1") as SlimeDraw;
+    expect([after.x, after.y]).toEqual([before.x, before.y]);
+  });
+});
+
+describe("variants, the arrival and the bake slices (E05 story 5)", () => {
+  const projects = [project("a", "#E5484D")];
+
+  async function ready(idleTurnMs?: [number, number]) {
+    const h = setup({ projects, sessions: [session("s1", "a")] }, undefined, { idleTurnMs });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    // The base atlas, then its extra (no subagents, no selection).
+    h.runIdle();
+    h.runIdle();
+    h.frame(0);
+    let t = 0;
+    const run = (ms: number) => {
+      const end = t + ms;
+      while (t < end) {
+        t += 16;
+        h.frame(t);
+      }
+    };
+    const draw = (id: string) => h.renderer.draws.at(-1)?.find((d) => d.id === id) as SlimeDraw;
+    return { h, run, draw };
+  }
+
+  it("bakes the base atlas first and the extra atlas after it, with the same cell", async () => {
+    const { h } = await ready();
+    const base = h.renderer.atlases.get(atlasKey(0, "#E5484D")) as BakedAtlas;
+    const extra = h.renderer.atlases.get(`${atlasKey(0, "#E5484D")}|x`) as BakedAtlas;
+    expect(base.anims["idle.1"]).toBeDefined();
+    expect(base.anims["idle.2"]).toBeUndefined();
+    expect(extra.anims["idle.2"]).toBeDefined();
+    expect(extra.anims["appear.1"]).toBeDefined();
+    expect(extra.cell).toEqual(base.cell);
+    expect(h.engine.bakeParts).toEqual({ base: 1, extra: 1 });
+  });
+
+  it("draws the slime's variant number and turns the idle variant at the seeded turn", async () => {
+    const { run, draw } = await ready([2000, 4000]);
+    run(100);
+    const first = draw("s:s1");
+    expect(first.anim).toBe("idle");
+    const variant = first.variant;
+    let turnedAt = -1;
+    for (let t = 0; t < 4100 && turnedAt < 0; t += 16) {
+      run(16);
+      if (draw("s:s1").variant !== variant) turnedAt = t;
+    }
+    expect(turnedAt).toBeGreaterThanOrEqual(1900);
+    expect([1, 2]).toContain(draw("s:s1").variant);
+  });
+
+  it("draws the arrival of a slime added on a live roster, opaque, when the extra atlas is ready", async () => {
+    const { h, run, draw } = await ready();
+    run(100);
+    h.set({ projects, sessions: [session("s1", "a"), session("s2", "a")], subagents: [] });
+    run(32);
+    const d = draw("s:s2");
+    expect(d.anim).toBe("appear");
+    expect(d.alpha).toBe(1);
+    run(3300);
+    expect(draw("s:s2").anim).toBe("idle");
+  });
+
+  it("spreads one atlas over several idle slots when a slot's time is used up", async () => {
+    let clock = 0;
+    const h = setup({ projects, sessions: [session("s1", "a")] }, undefined, {
+      // Every look at the clock costs 5 ms: a slot ends after a few rows.
+      perf: () => (clock += 5),
+    });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.runIdle();
+    expect(h.renderer.atlases.size).toBe(0);
+    let slots = 1;
+    while (h.renderer.atlases.size === 0 && slots < 200) {
+      h.runIdle();
+      slots++;
+    }
+    expect(slots).toBeGreaterThan(3);
+    expect(h.renderer.atlases.size).toBe(1);
+    expect(h.engine.bakeMs.length).toBe(slots);
+  });
+
+  it("drops a half-baked atlas at the next slot when nothing wants it any more", async () => {
+    let clock = 0;
+    const h = setup({ projects, sessions: [session("s1", "a")] }, undefined, {
+      perf: () => (clock += 5),
+    });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.runIdle();
+    expect(h.renderer.atlases.size).toBe(0);
+    h.set({ projects, sessions: [], subagents: [] });
+    // The session's `end` plays out, then its slime leaves and nothing wants the atlas.
+    h.frame(16);
+    h.frame(10_000);
+    h.runIdle();
+    expect(h.pendingIdle()).toBe(0);
+    expect(h.renderer.atlases.size).toBe(0);
+    expect(h.engine.bakeParts).toEqual({ base: 0, extra: 0 });
+  });
+});
+
+describe("lift variants (E05 story 5)", () => {
+  it("one lift variant per gesture for lift-in, lift and land, and more than one over several", async () => {
+    const projects = [project("a", "#E5484D")];
+    const h = setup({ projects, sessions: [session("s1", "a")] });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.runIdle();
+    h.runIdle();
+    h.frame(0);
+    let t = 0;
+    const run = (ms: number) => {
+      const end = t + ms;
+      while (t < end) {
+        t += 16;
+        h.frame(t);
+      }
+    };
+    const draw = () => h.renderer.draws.at(-1)?.find((d) => d.id === "s:s1") as SlimeDraw;
+    h.settings.set({ moveSpeed: 0 });
+    h.renderer.hitId = "s:s1";
+    const chosen = new Set<number>();
+    for (let g = 0; g < 10; g++) {
+      const p = { x: draw().x * 3, y: draw().y * 3 - 20 };
+      h.engine.pointerDown(p.x, p.y, t);
+      h.engine.pointerMove(p.x + 10, p.y, t + 20);
+      h.engine.pointerMove(p.x + 40, p.y - 30, t + 40);
+      const seen: Record<string, Set<number>> = {};
+      const note = () => {
+        const d = draw();
+        const set = seen[d.anim] ?? new Set<number>();
+        set.add(d.variant);
+        seen[d.anim] = set;
+      };
+      for (let i = 0; i < 50; i++) {
+        run(16);
+        note();
+      }
+      h.engine.pointerUp(p.x + 40, p.y - 30, t);
+      for (let i = 0; i < 40; i++) {
+        run(16);
+        note();
+      }
+      for (const anim of ["lift-in", "lift", "land"]) {
+        expect(seen[anim]?.size, `${g} ${anim}`).toBe(1);
+      }
+      const v = [...(seen["lift-in"] as Set<number>)][0] as number;
+      expect([...(seen.lift as Set<number>)]).toEqual([v]);
+      expect([...(seen.land as Set<number>)]).toEqual([v]);
+      chosen.add(v);
+      run(1500);
+    }
+    expect(chosen.size).toBeGreaterThan(1);
+  });
+});
