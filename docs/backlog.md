@@ -431,7 +431,7 @@ Plan: (1) technical design (provider API v2: operations, events, capabilities, l
 From the user: asleep agents pile up (in agent-hub: 942 of 957 sessions in two days came from `sandbox/`, the e2e and spike runs, living about 39 s each) and have to be cleared by hand. Build all three, configurable per project, in an expandable area "Ігнорування та сон" in the project's row in Settings → Проєкти:
 
 1. **Ignored subfolders:** a list of subfolders of the project (empty by default); sessions whose working directory is inside one are not shown anywhere (sidebar, meadow, attention, push, metrics). Applied in the core where sessions are admitted (hooks, poll, plugins), so they never enter the roster.
-2. **Auto-sweep asleep sessions:** a session asleep longer than N is removed from the roster like "Прибрати всі сплячі" (it stays in "Історія" and can be continued); N = 2 h / 12 h / 24 h / never, default 24 h (orchestrator); a session with an unseen update (FB-26) or an open request is never swept.
+2. **Auto-sweep asleep sessions:** a session asleep longer than N is removed from the roster like "Прибрати всі сплячі" (it stays in "Історія" and can be continued); N = 2 h / 12 h / 24 h / never / "Власний час" (the user, 2026-12-10: a custom duration set in minutes, hours and days), default 24 h (orchestrator); a session with an unseen update (FB-26) or an open request is never swept.
 3. **Collapsed "Сплячі (N)" group:** the project's asleep sessions sit in one collapsed row at the bottom of its list (on by default), expandable in place.
 
 Settings are stored in the core per project (additive API v1 and a migration), so they apply on every device.
