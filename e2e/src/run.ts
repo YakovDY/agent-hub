@@ -51,6 +51,7 @@ import {
   renameSessionIdOnce,
   summarizeGaps,
 } from "./gate/checks.ts";
+import { GATE_GROUPS, type GateGroup, parseOnly } from "./gate/groups.ts";
 import {
   formatStep,
   formatTotals,
@@ -60,15 +61,16 @@ import {
   type StepDef,
 } from "./gate/report.ts";
 import { HarnessSession, type PermissionAnswer, writeHarnessSettings } from "./harness.ts";
-import { E02_MAX_TURNS, E02_STEP_COUNT, E02Run, e02Steps } from "./run-e02.ts";
-import { E03_MAX_TURNS, E03_STEP_COUNT, E03Run, e03Steps } from "./run-e03.ts";
-import { E04_MAX_TURNS, E04_STEP_COUNT, E04Run, e04Steps } from "./run-e04.ts";
-import { E06_MAX_TURNS, E06_STEP_COUNT, E06Run, e06Steps } from "./run-e06.ts";
+import { E02_MAX_TURNS, E02Run, e02Steps } from "./run-e02.ts";
+import { E03_MAX_TURNS, E03Run, e03Steps } from "./run-e03.ts";
+import { E04_MAX_TURNS, E04Run, e04Steps } from "./run-e04.ts";
+import { E06_MAX_TURNS, E06Run, e06Steps } from "./run-e06.ts";
 import { cli, envOffset } from "./support/cli.ts";
 import { type DevCore, startDevCore } from "./support/dev-core.ts";
 import { hookSettings } from "./support/hook-settings.ts";
 import { adminRequest, type EventStream, HubClient } from "./support/hub-client.ts";
 import { E2E_ROOT, e2eDir, FIXTURES_ROOT, REPO_ROOT } from "./support/paths.ts";
+import { formatUsage, summarizeUsage } from "./support/usage.ts";
 
 const run = promisify(execFile);
 
@@ -790,99 +792,85 @@ async function main(): Promise<number> {
     process.stderr.write("e2e: set AGENT_HUB_E2E=1 (npm run e2e) to run the gate.\n");
     return 2;
   }
+  let only: GateGroup[];
+  try {
+    only = parseOnly(process.argv.slice(2));
+  } catch (error) {
+    process.stderr.write(`${(error as Error).message}\n`);
+    return 2;
+  }
+  const wants = (group: GateGroup) => only.includes(group);
   mkdirSync(E2E_ROOT, { recursive: true });
   const g = new GateRun();
   const started = Date.now();
   let results: Awaited<ReturnType<typeof runSteps>> = [];
   const show = (result: Parameters<typeof formatStep>[0]) =>
     process.stdout.write(`${formatStep(result)}\n`);
-  try {
-    results = await runSteps(steps(g), show);
-  } finally {
-    await g.cleanup();
+  if (wants("E01")) {
+    try {
+      results = await runSteps(steps(g), show);
+    } finally {
+      await g.cleanup();
+    }
   }
-  // E02 (story 7) runs on its own core after E01's is gone; when E01 failed it is not run.
+  // Each later group runs on a core of its own after the previous one is gone; it is not run
+  // when an earlier selected step failed. A group left out by `--only` does not appear at all.
   const e02 = new E02Run();
-  let e02Turns = 0;
-  const e02Steps_ = e02Steps(e02);
-  if (results.every((result) => result.status === "PASS")) {
-    try {
-      results.push(...(await runSteps(e02Steps_, show)));
-    } finally {
-      await e02.cleanup();
-    }
-    e02Turns = e02.turns;
-  } else {
-    for (const result of notRunResults(e02Steps_)) {
-      results.push(result);
-      show(result);
-    }
-  }
-  // E03 (story 3.6) runs on its own core after E02's is gone; not run when an earlier step failed.
   const e03 = new E03Run();
-  let e03Turns = 0;
-  const e03Steps_ = e03Steps(e03);
-  if (results.every((result) => result.status === "PASS")) {
-    try {
-      results.push(...(await runSteps(e03Steps_, show)));
-    } finally {
-      await e03.cleanup();
-    }
-    e03Turns = e03.turns;
-  } else {
-    for (const result of notRunResults(e03Steps_)) {
-      results.push(result);
-      show(result);
-    }
-  }
-  // E04 (story 4.4) runs on its own core after E03's is gone; not run when an earlier step failed.
   const e04 = new E04Run();
-  let e04Turns = 0;
-  const e04Steps_ = e04Steps(e04);
-  if (results.every((result) => result.status === "PASS")) {
-    try {
-      results.push(...(await runSteps(e04Steps_, show)));
-    } finally {
-      await e04.cleanup();
-    }
-    e04Turns = e04.turns;
-  } else {
-    for (const result of notRunResults(e04Steps_)) {
-      results.push(result);
-      show(result);
-    }
-  }
-  // E06 (story 6.4) runs on its own core behind local TLS proxies after E04's is gone; not run when an earlier step failed.
   const e06 = new E06Run();
-  let e06Turns = 0;
-  const e06Steps_ = e06Steps(e06);
-  if (results.every((result) => result.status === "PASS")) {
-    try {
-      results.push(...(await runSteps(e06Steps_, show)));
-    } finally {
-      await e06.cleanup();
-    }
-    e06Turns = e06.turns;
-  } else {
-    for (const result of notRunResults(e06Steps_)) {
-      results.push(result);
-      show(result);
+  const groups: {
+    name: GateGroup;
+    run: { turns: number; cleanup(): Promise<void> };
+    steps: StepDef[];
+  }[] = [
+    { name: "E02", run: e02, steps: e02Steps(e02) },
+    { name: "E03", run: e03, steps: e03Steps(e03) },
+    { name: "E04", run: e04, steps: e04Steps(e04) },
+    { name: "E06", run: e06, steps: e06Steps(e06) },
+  ];
+  const turns: Record<string, number> = {};
+  let expected = wants("E01") ? 14 : 0;
+  for (const group of groups) {
+    if (!wants(group.name)) continue;
+    expected += group.steps.length;
+    if (results.every((result) => result.status === "PASS")) {
+      try {
+        results.push(...(await runSteps(group.steps, show)));
+      } finally {
+        await group.run.cleanup();
+      }
+      turns[group.name] = group.run.turns;
+    } else {
+      for (const result of notRunResults(group.steps)) {
+        results.push(result);
+        show(result);
+      }
     }
   }
+  const turnLine = [
+    wants("E01") ? `${g.totalSent} message(s) sent in E01 (≤ ${MAX_TURNS})` : null,
+    wants("E02") ? `${turns.E02 ?? 0} in E02 (≤ ${E02_MAX_TURNS})` : null,
+    wants("E03") ? `${turns.E03 ?? 0} in E03 (≤ ${E03_MAX_TURNS})` : null,
+    wants("E04") ? `${turns.E04 ?? 0} in E04 (≤ ${E04_MAX_TURNS})` : null,
+    wants("E06") ? `${turns.E06 ?? 0} in E06 (≤ ${E06_MAX_TURNS})` : null,
+  ]
+    .filter((part) => part !== null)
+    .join(", ");
+  const usage = summarizeUsage();
+  const scope = only.length === GATE_GROUPS.length ? "" : ` (only ${only.join(", ")})`;
   process.stdout.write(
     [
       "",
       g.endedLine,
-      `model turns: ${g.totalSent} message(s) sent in E01 (≤ ${MAX_TURNS}), ${e02Turns} in E02 (≤ ${E02_MAX_TURNS}), ${e03Turns} in E03 (≤ ${E03_MAX_TURNS}), ${e04Turns} in E04 (≤ ${E04_MAX_TURNS}), ${e06Turns} in E06 (≤ ${E06_MAX_TURNS})`,
+      `model turns: ${turnLine}`,
       g.gapLine,
-      `${formatTotals(results)} in ${Math.round((Date.now() - started) / 1000)} s`,
+      ...(usage ? [formatUsage(usage)] : []),
+      `${formatTotals(results)} in ${Math.round((Date.now() - started) / 1000)} s${scope}`,
       "",
     ].join("\n"),
   );
-  return gateExitCode(
-    results,
-    14 + E02_STEP_COUNT + E03_STEP_COUNT + E04_STEP_COUNT + E06_STEP_COUNT,
-  );
+  return gateExitCode(results, expected);
 }
 
 process.exitCode = await main();

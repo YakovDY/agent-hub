@@ -1,7 +1,7 @@
 /**
  * Harness check for E02 story 3, criteria 1 and 2 (gated: `AGENT_HUB_E2E=1`, run with
  * `--no-file-parallelism`). A dev core on a `/tmp` home launches a real `claude` (model haiku,
- * harmless prompts) through the session host in `<repo>/sandbox/e2e/proj-a`. The core is
+ * harmless prompts) through the session host in `<repo>/sandbox/e2e/outlive-a`. The core is
  * killed with `kill -9` 3 s into a 20 s python3 wait: the host and its CLI keep running and the
  * turn's result lands in the transcript; the core restarted on the same home shows the session
  * `live`, holder `host` and its real state within 5 s of `/api/meta`, and the host log shows no
@@ -122,10 +122,10 @@ describe.skipIf(!ENABLED)(
     }
 
     beforeAll(async () => {
-      project = e2eDir("proj-a");
+      project = e2eDir("outlive-a");
       writeFileSync(
         join(project, "CLAUDE.md"),
-        `# proj-a (agent-hub e2e sandbox)\n\nThe codeword is ${CODEWORD}.\n`,
+        `# outlive-a (agent-hub e2e sandbox)\n\nThe codeword is ${CODEWORD}.\n`,
       );
       // A /tmp home: host socket paths stay under 103 bytes.
       home = mkdtempSync("/tmp/ah-e2e-");

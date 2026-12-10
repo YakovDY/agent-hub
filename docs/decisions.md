@@ -10,6 +10,29 @@ Newest first. Each entry: date, decision, reason. Supersede an entry by adding a
 - **Flat chat:** the phone conversation sits on `--surface-1` with only the 16 px `.phone-main` gutter: no card border, radius or shadow, no inner side paddings on the head, nav, tools panel, results, list or foot; user bubbles and tool rows lose their border (the tint stays), messages are separated by spacing, the toolbar by one subtle hairline. Buttons, inputs and the segmented tabs keep their themed edges.
 - **Verified:** headless Chrome, SSR fixture (long code line, table, long path, URL, tools panel open with results), iframe widths 320/360/390/430, Ясна light and dark, Контрастна light: scroll area `scrollWidth == clientWidth`, document `scrollWidth == innerWidth`; before the fix the list was 651 px wide. Test: `phone/conversation-layout.test.tsx`.
 
+## 2026-12-10 — FB-35: faster, cheaper test runs
+
+- **Haiku everywhere:** `cleanClaudeEnv()` (`e2e/src/support/paths.ts`) sets `ANTHROPIC_MODEL=haiku` (override: `AGENT_HUB_E2E_MODEL`) for the harness, the gate runner and every dev core, which passes it on to the agents it launches and continues. Before, E01's harness sessions, `roster`, `hooks`, `history`, `recovery`, `metrics`, `swttch`, `conversation` and the sessions a core continued without a model used the user's default (Opus): 31 Opus calls per full run. No test needs another model, so there is no opt-out in use; an explicit `--model` still wins over the variable. `HarnessSession` adds `--max-turns 30` as a runaway guard (`maxTurns`, `0` = no cap; `subagents` uses 8); tighter caps would risk the multi-send tests, since the CLI counts turns per session.
+- **Suites mapped to changes:** `npm run e2e:changed` (`e2e/src/select.ts`, table in `e2e/src/select-map.ts`, documented in `docs/environment.md`) plans from `git diff` (merge-base with `main`, `HEAD~1` on `main`, or `--since <rev>`; `--dry-run`), runs the gate groups through the new `npm run e2e -- --only E01,E04` (also `AGENT_HUB_E2E_ONLY`; default stays the full gate), then the mapped vitest files. Web, docs, art, CLI, unit tests and spikes select nothing; an unmapped path or a shared building block (contract, core wiring, store, harness, `package.json`) selects everything.
+- **Parallel files:** cores already used a `mkdtemp` home and claimed ports; the only clashes were the sandbox folder `proj-a` (roster, launch, outlive; now `roster-a|b|outside`, `launch-a`, `outlive-a`) and the harness settings name `settings` (roster; now `roster`). With that, all 31 files pass in parallel (default vitest file parallelism) and also with `--no-file-parallelism`; no file needs to stay serial. Kept apart by design: the gate (`npm run e2e`) and the vitest e2e never run together, and never two real-`claude` runs at once (the gate's `git status` step and the shared real `~/.claude` agent list).
+- **Load-proof unit tests:** ceilings raised, assertions unchanged: `agents-poller/poller.test.ts` (describe timeout 60 s, child run timeouts 15 s, tree test 6 s, `cpuMs` loop 600k), `session-host` tests (describe 60 s, `support.ts` waits 20 s, connect retry 15 s, interrupt bound 8 s), `cli` (`runCli` kill 40 s, command-line describe 30 s), `core/test/support/core-process.ts` (`waitForMeta` 20 s, exit wait 15 s). `atlas.test.ts` already had 30 s. `npm test` passes twice in a row (2467 passed, 106 s each).
+- **Measured** on 2026-12-10, Claude Code 2.1.341, same commit, built, one run at a time (token numbers sum the `usage` of every assistant message in the sandbox transcripts; Opus and Haiku are separate columns):
+
+| Run | Before | After |
+|---|---|---|
+| Gate `npm run e2e` (54 steps) | 626 s, 73 model calls: 65 Haiku + 8 Opus | 617 s, 73 calls, all Haiku |
+| Gate harness turns (E01/E02/E03/E04/E06) | 6/8/10/8/4 = 36 messages | unchanged by design (36) |
+| Vitest e2e, serial (`--no-file-parallelism`) | 854 s, 115 calls: 92 Haiku + 23 Opus; 1 failed (`tty-hold`, 150 s timeout) | 721 s, 124 calls, all Haiku; 31 files, 97 tests passed |
+| Vitest e2e, parallel files | not run (serial only) | 271 s, 114 calls, all Haiku; 97 passed |
+| Opus tokens (gate + vitest, serial) | 31 calls, 699k cache-read, 301k cache-write, 1.4k output | 0 |
+| Haiku tokens (gate + vitest, serial) | 157 calls, 4.0M cache-read, 1.06M cache-write, 23.8k output | 197 calls, 5.1M cache-read, 1.5M cache-write, 28.3k output |
+| Both suites in sequence | 1480 s (24.7 min) | 888 s (14.8 min) with parallel files |
+| `npm run e2e -- --only E06` | n/a | 34 s, 4 turns |
+
+  The gate is the same length because it is one serial script; its saving is the 8 Opus calls, and `e2e:changed` plus `--only` cut it per merge. The `tty-hold` failure in the baseline did not repeat in the two after runs; I did not find its cause (the 150 s wait for the permission dialog in the pseudo-terminal), so treat it as flaky. Harness-only token totals (`AGENT_HUB_E2E_USAGE_FILE`, summed by `node e2e/src/support/usage.ts <file>`): gate 18 results, 31 turns, 62 in / 4.5k out; vitest 32 results, 56 turns, 112 in / 7.1k out; sessions a hub core launches report to the core, hence the transcript sums above.
+- **Merge routine** (`AGENTS.md`): per merge batch `npm run e2e:changed`; the full gate and full vitest e2e once per epic gate and before anything lands on `main`.
+- **Not code:** batching merges, narrow build-agent tests and a quiet repo during e2e (plan items 3, 5, 6) stay routine in `AGENTS.md`.
+
 ## 2026-12-10 — FB-47: the meadow freezes while resizing
 
 - **Signal:** `src/resize-freeze/store.ts` (outside `meadow/`, like `hover-link`): `begin()`/`end()` from the FB-39 handle (pointer down; up, cancel, lost capture), `pulse()` for each keyboard step and double click (clears 150 ms after the last one). `useResizing` / `resizeFreeze.get()` read it. `HubLayout` only calls it.

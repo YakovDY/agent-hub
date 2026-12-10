@@ -35,7 +35,7 @@ export function runCli(
       stderr += String(chunk);
     });
     child.stdin?.end();
-    const timer = setTimeout(() => child.kill("SIGKILL"), 20_000);
+    const timer = setTimeout(() => child.kill("SIGKILL"), 40_000);
     child.on("error", reject);
     child.on("exit", (status) => {
       clearTimeout(timer);

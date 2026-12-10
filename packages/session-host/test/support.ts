@@ -119,7 +119,7 @@ export async function startHost(options: StartHostOptions = {}): Promise<TestHos
     child,
     exit,
     stderr: () => stderr,
-    async waitForSocket(ms = 10_000) {
+    async waitForSocket(ms = 20_000) {
       const deadline = Date.now() + ms;
       while (!existsSync(socketPath)) {
         if (child.exitCode !== null) throw new Error(`host exited ${child.exitCode}: ${stderr}`);
@@ -130,7 +130,7 @@ export async function startHost(options: StartHostOptions = {}): Promise<TestHos
     async connect(withToken: string | null = token) {
       await host.waitForSocket();
       // A stale file may still be there until this host replaces it.
-      const deadline = Date.now() + 5000;
+      const deadline = Date.now() + 15_000;
       let client: HostClient;
       for (;;) {
         try {
@@ -209,7 +209,7 @@ export function openClient(socketPath: string): Promise<HostClient> {
         sendRaw(text) {
           socket.write(text);
         },
-        waitFor(predicate, ms = 10_000, from = 0) {
+        waitFor(predicate, ms = 20_000, from = 0) {
           const find = () => frames.slice(from).find(predicate);
           const found = find();
           if (found) return Promise.resolve(found);
@@ -232,7 +232,7 @@ export function openClient(socketPath: string): Promise<HostClient> {
             waiters.add(check);
           });
         },
-        command(frame, ms = 10_000) {
+        command(frame, ms = 20_000) {
           seq += 1;
           const id = `c${seq}`;
           client.send({ ...frame, id });
@@ -259,7 +259,7 @@ export function alive(pid: number): boolean {
   }
 }
 
-export async function until(what: string, check: () => boolean, ms = 10_000): Promise<void> {
+export async function until(what: string, check: () => boolean, ms = 20_000): Promise<void> {
   const deadline = Date.now() + ms;
   while (!check()) {
     if (Date.now() > deadline) throw new Error(`timed out: ${what}`);
