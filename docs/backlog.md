@@ -23,34 +23,34 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-18 | Inactive projects: a switch that moves a project out of the active list | E01 sidebar and project settings; also the meadow (E05) | Accepted by the user 2026-12-07 |
 | FB-19 | One "Pair another device" button instead of the Phone/Computer choice | E06 pairing (Settings, `/pair` page) | Accepted by the user 2026-12-06 |
 | FB-20 | Project actions in one dropbutton (Drupal-style split button) | E01 sidebar project header | Built 2026-12-09; accepted by the user 2026-12-09 |
-| FB-21 | Single line breaks in messages are lost | E02 conversation renderer (AD-48) | 2026-12-07: built at once (small fix) |
+| FB-21 | Single line breaks in messages are lost | E02 conversation renderer (AD-48) | Built; accepted by the user 2026-12-10 |
 | FB-22 | Compact conversation header; tools in a collapsible panel | E02 conversation view (FB-17 search and anchors, E04 watchdog tab, artifacts) | Built 2026-12-09; accepted by the user 2026-12-09 |
 | FB-23 | Compact permission card that fits the visible area; shorter button labels | E03 approval card in the conversation | Built 2026-12-09; accepted by the user 2026-12-09 |
 | FB-24 | Skill and command autocomplete with short descriptions in the composer | E02 composer (web, desktop and `/m/`), core: the session's command list | Built 2026-12-09; fix built and accepted by the user 2026-12-09 |
 | FB-25 | Hub notices as dismissible toasts over the layout, not banners that push it | Web client shell (desktop and `/m/`): hook silence, reconnecting and other status notices | Built 2026-12-09; accepted by the user 2026-12-09 |
 | FB-26 | Unseen-update marker: a project-colour dot when an agent finishes and goes idle, cleared when viewed in the hub | Core (seen state per session, synced across devices) and web sidebar, `/m/` lists; meadow dot in E05 story 2 | Built 2026-12-09; accepted by the user 2026-12-09 (meadow dot in E05 story 2) |
-| FB-27 | False empty question for an idle PhpStorm session (BMI) | E03 poll-only requests (decisions 2026-12-01/03), roster P6/P7 — a bug | 2026-12-09: built; awaiting the user's look |
+| FB-27 | False empty question for an idle PhpStorm session (BMI) | E03 poll-only requests (decisions 2026-12-01/03), roster P6/P7 — a bug | Built; accepted by the user 2026-12-10 |
 | FB-28 | Phone: a persistent quick switch between the phone layout and the desktop layout | Web client shell (`/m/` header and the desktop layout on a phone), no core change | Built 2026-12-09; rework built and accepted by the user 2026-12-09 |
 | FB-29 | One on/off toggle switch for every boolean control (settings checkboxes, project active/inactive, the phone layout switch) | Web client: shared `Toggle` component, settings page, sidebar project header (FB-20 dropbutton), FB-28 switch | Built 2026-12-09; accepted by the user 2026-12-09 |
-| FB-30 | Meadow polish: sleep "Z" half size, smooth movement, a walk animation and which states may move, the end animation when the hub removes a session | E05 meadow (S1 engine and art); art round 4 for the walk | Part 1 built and accepted 2026-12-09; part 2 (walk cycle: hop and creep, search hops) built 2026-12-09; awaiting the user's look |
-| FB-31 | Meadow without project zoning: all projects share the whole field | E05 meadow layout (AD-88) | Built 2026-12-09; awaiting the user's look |
+| FB-30 | Meadow polish: sleep "Z" half size, smooth movement, a walk animation and which states may move, the end animation when the hub removes a session | E05 meadow (S1 engine and art); art round 4 for the walk | Built; accepted by the user 2026-12-10 |
+| FB-31 | Meadow without project zoning: all projects share the whole field | E05 meadow layout (AD-88) | Built; accepted by the user 2026-12-10 |
 | FB-32 | Meadow atlas memory: ~34 MB page + ~34 MB GPU on a typical hub after the story 5 fix | E05 meadow renderer (AD-85, AD-95) | Superseded by FB-46 (2026-12-10) |
-| FB-33 | Hovering a slime highlights its session row in the sidebar and scrolls it into view (one direction only) | E05 meadow + web sidebar | Built 2026-12-09; awaiting the user's look |
+| FB-33 | Hovering a slime highlights its session row in the sidebar and scrolls it into view (one direction only) | E05 meadow + web sidebar | Built; accepted by the user 2026-12-10 |
 | FB-34 | Sessions that ended without ever getting a prompt (IDE plugin ghosts) are hidden | core roster | Built 2026-12-10; awaiting the user's look |
 | FB-35 | Faster, cheaper test runs (haiku everywhere in e2e, suites mapped to changes, batched merges, parallel suites, narrow tests in builds) | Test infra: `e2e/`, harness, merge routine | Built 2026-12-10 (items 1, 2, 4, 7, 8 as code, see `docs/decisions.md`; 3, 5, 6 are routine in `AGENTS.md`) |
 | FB-36 | Tool-error flinch for failed shell commands (Bash non-zero exit arrives as `PostToolUse`, not `PostToolUseFailure`) | Core hook ingress (`toolErrorAt`), E05 | 2026-12-10: short spike on the `PostToolUse` Bash payload, then a small fix |
 | FB-37 | Shake: the dizzy stars and wobble linger 2–5 s after the shake (the slime comes to its senses) | E05 meadow art + gesture overlay | Built 2026-12-10 (with the in-air refinement); accepted by the user 2026-12-10 |
-| FB-38 | Think: dots in the cloud cycle 0,1,2,3,2,1 (today 1,2,3,2 and restarts) | E05 meadow art (think v1) | Built 2026-12-10; awaiting the user's look |
-| FB-39 | Sidebar width by dragging its edge; sidebar side left or right in Settings | Web shell (`HubLayout`), meadow settings store | Built 2026-12-10; awaiting the user's look |
+| FB-38 | Think: dots in the cloud cycle 0,1,2,3,2,1 (today 1,2,3,2 and restarts) | E05 meadow art (think v1) | Built; accepted by the user 2026-12-10 |
+| FB-39 | Sidebar width by dragging its edge; sidebar side left or right in Settings | Web shell (`HubLayout`), meadow settings store | Built 2026-12-10; width accepted; fix asked: move the side choice to the Вигляд card |
 | FB-40 | Agent questions in a pop-up window over the session view (a long question no longer overflows the card) | Web attention card / conversation (E03) | Built 2026-12-10; awaiting the user's look |
-| FB-41 | Project settings rows are cramped (path wraps per letter); give the row a readable layout | Web Settings → Projects | Built 2026-12-10; awaiting the user's look |
-| FB-42 | Conversation search stays fixed while the results scroll; highlight the matches in the messages | Web conversation tools (FB-17/FB-22) | Built 2026-12-10; awaiting the user's look |
-| FB-43 | Interface themes for the sidebar (today it looks like an old console; elements merge, e.g. the conversation header's five controls read as one block) | Web client styles, UX design first | Built 2026-12-10; awaiting the user's look |
+| FB-41 | Project settings rows are cramped (path wraps per letter); give the row a readable layout | Web Settings → Projects | Built; accepted by the user 2026-12-10 |
+| FB-42 | Conversation search stays fixed while the results scroll; highlight the matches in the messages | Web conversation tools (FB-17/FB-22) | Built 2026-12-10; fix asked: highlight the match in the search results list too |
+| FB-43 | Interface themes for the sidebar (today it looks like an old console; elements merge, e.g. the conversation header's five controls read as one block) | Web client styles, UX design first | Built; accepted by the user 2026-12-10 |
 | FB-44 | Research a lighter client than Chrome for the hub UI (one Chrome window takes 400 MB–1 GB) on Android, Mac and Windows; estimate and demo for approval | Research (`bmad-deep-recon`), then a decision | Closed 2026-12-10: the user stays on Chrome; no own shells; app optimisation is FB-46 |
-| FB-45 | Skill autocomplete also in the first message of a new chat (launch form) | Web launch form + FB-24 command list per project folder | Built 2026-12-10; awaiting the user's look |
+| FB-45 | Skill autocomplete also in the first message of a new chat (launch form) | Web launch form + FB-24 command list per project folder | Built; accepted by the user 2026-12-10 |
 | FB-46 | Optimise the hub app's own resource use (meadow on/off per device, free the meadow while hidden, meadow memory diet, `npm run memory` check) | Web client, meadow (FB-32 superseded) | Future plan (user, 2026-12-10) |
-| FB-47 | Freeze the meadow while the sidebar is resized (and debounce window resizes): no relayout or redraw per pointer move | E05 meadow engine + `HubLayout` drag handle | Built 2026-12-10; awaiting the user's look |
-| FB-48 | Phone conversation after the themes: horizontal scroll, the tools panel sits below the my-messages arrows; drop the card borders in the phone chat | Web `/m/` conversation (FB-43 styles) | Built 2026-12-10; awaiting the user's look |
+| FB-47 | Freeze the meadow while the sidebar is resized (and debounce window resizes): no relayout or redraw per pointer move | E05 meadow engine + `HubLayout` drag handle | Built; accepted by the user 2026-12-10 |
+| FB-48 | Phone conversation after the themes: horizontal scroll, the tools panel sits below the my-messages arrows; drop the card borders in the phone chat | Web `/m/` conversation (FB-43 styles) | Built; accepted by the user 2026-12-10 |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -381,6 +381,8 @@ From the user's screenshot: in Settings → Projects each row squeezes the name,
 ## FB-42 — Conversation search (2026-12-10)
 
 From the user: with many search results, scrolling down also scrolls the search field away. Keep the search field (and its result navigation) fixed at the top of the tools area while results scroll; highlight the matched text in the messages (the current match stronger than the others).
+
+**User's look (2026-12-10), FB-39 and FB-42:** FB-39: the width works; the side choice could not be found (it sits as a select in Settings → Галявина) — move it to the Вигляд card as a segmented control (Бічна панель: Ліворуч / Праворуч), desktop only. FB-42: the highlight shows in the main chat, but the user meant the search results list (the drop-down of matching message snippets): highlight the searched text there too.
 
 ## FB-43 — Interface themes with clear element boundaries (2026-12-10)
 
