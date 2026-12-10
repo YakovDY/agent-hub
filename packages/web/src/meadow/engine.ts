@@ -5,7 +5,7 @@ import { WALK_FRAMES, type WalkAnim } from "./art/walk-frames.ts";
 import { frameAt, isEnd, playMs, type ShownAnim } from "./model/anim.ts";
 import { Carry, type Pt } from "./model/carry.ts";
 import { FrameLoop, type FrameLoopDeps, type LoopDocument } from "./model/frame-loop.ts";
-import { dizzyMs, Gesture, type GestureEvent } from "./model/gesture.ts";
+import { dizzyMs, Gesture, type GestureEvent, SHAKE_WINDOW_MS } from "./model/gesture.ts";
 import { computeLayout, type Layout } from "./model/layout.ts";
 import { gaitOf, Motion, type WalkView } from "./model/motion.ts";
 import { Orbit, type OrbitParams } from "./model/orbit.ts";
@@ -73,18 +73,26 @@ interface Lift {
   variant: number;
   /** This slime's gesture count when it began: the seed of the dizzy time after a shake (FB-37). */
   gesture: number;
+  /**
+   * When the dizziness ends (ms): the end of the shake plus `dizzyMs`, moved on by every new
+   * shake of the gesture; negative infinity before the first shake (FB-37). It shows in the air
+   * (`lift-dizzy`) and, if the slime is let go before it ends, on the ground.
+   */
+  dizzyUntil: number;
+  /** Whether the dizzy air row shows now, and since when. */
+  dizzy: boolean;
+  dizzySince: number;
 }
 
 /**
- * A slam, land or dizzy animation playing after a release. A `land` after a shake carries
- * `dizzyMs`: when it ends the slime turns dizzy for that long (`until` is set then).
+ * A slam, land or dizzy animation playing after a release. A `land` after a shake whose dizzy
+ * timer has not ended carries `dizzyUntil`: when the land ends the slime goes on dizzy until then.
  */
 interface Overlay {
   anim: GestureAnim;
   since: number;
   variant: number;
-  dizzyMs?: number;
-  until?: number;
+  dizzyUntil?: number;
   /** Whether the slime was already selected when the landing began (only a new selection cuts). */
   selected?: boolean;
 }
@@ -368,7 +376,7 @@ export class MeadowEngine {
       } else if (event.kind === "lift") {
         this.#beginLift(event.px, event.py, now);
       } else if (event.kind === "release") {
-        this.#endLift(event.slam, event.nudge, now);
+        this.#endLift(event.slam, event.nudge, now, event.shakeAt);
       } else this.#endLift(false, false, now);
     }
   }
@@ -395,6 +403,9 @@ export class MeadowEngine {
       nudge: false,
       variant: this.#liftVariant(id),
       gesture,
+      dizzyUntil: Number.NEGATIVE_INFINITY,
+      dizzy: false,
+      dizzySince: now,
     };
   }
 
@@ -413,7 +424,7 @@ export class MeadowEngine {
   }
 
   /** Let go: a slam plays `slam` at the shadow point at once; anything else falls and lands. */
-  #endLift(slam: boolean, nudge: boolean, now: number): void {
+  #endLift(slam: boolean, nudge: boolean, now: number, shakeAt: number | null = null): void {
     const lift = this.#lift;
     if (lift === null || lift.phase !== "lifted") return;
     if (slam) {
@@ -423,10 +434,16 @@ export class MeadowEngine {
       this.#nudged(lift.id);
       return;
     }
+    if (shakeAt !== null) this.#restartDizzy(lift, shakeAt);
     lift.phase = "falling";
     lift.anim = "lift";
     lift.nudge = nudge;
     lift.carry.release();
+  }
+
+  /** The dizzy timer runs from `SHAKE_WINDOW_MS` after the last shake reversal (FB-37). */
+  #restartDizzy(lift: Lift, shakeAt: number): void {
+    lift.dizzyUntil = shakeAt + SHAKE_WINDOW_MS + dizzyMs(lift.id, lift.gesture);
   }
 
   /** Puts the slime's walker at the shadow point: it stays there and carries on from it. */
@@ -496,14 +513,14 @@ export class MeadowEngine {
       const cut =
         slime.anim === "call" || isEnd(slime.anim) || (slime.id === selId && o.selected !== true);
       if (o.anim === "dizzy") {
-        if (cut || now >= (o.until ?? 0)) this.#overlays.delete(id);
+        if (cut || now >= (o.dizzyUntil ?? 0)) this.#overlays.delete(id);
       } else if (now - o.since >= playMs(o.anim, animSpeed, slime.kind === "sub", o.variant)) {
-        if (o.dizzyMs !== undefined && !cut) {
+        if (o.dizzyUntil !== undefined && now < o.dizzyUntil && !cut) {
           this.#overlays.set(id, {
             anim: "dizzy",
             since: now,
             variant: 0,
-            until: now + o.dizzyMs,
+            dizzyUntil: o.dizzyUntil,
             selected: o.selected,
           });
         } else this.#overlays.delete(id);
@@ -537,6 +554,14 @@ export class MeadowEngine {
       lift.anim = anim;
       lift.since = now;
     };
+    // The dizziness starts with the shake and runs until its timer ends, held or falling.
+    if (lift.phase === "lifted") {
+      const at = this.#gesture.lastShakeAt;
+      if (at !== null) this.#restartDizzy(lift, at);
+    }
+    const dizzy = now < lift.dizzyUntil;
+    if (dizzy && !lift.dizzy) lift.dizzySince = now;
+    lift.dizzy = dizzy;
     if (lift.phase === "lifted") {
       lift.carry.step(dt, liftHeight, this.#clampFor(slime));
       this.#drop(lift);
@@ -553,13 +578,14 @@ export class MeadowEngine {
     }
     if (!lift.carry.fall(dt)) return;
     this.#lift = null;
-    // A shake leaves the slime dizzy after it lands; a gentle drop or a slam does not. The nudge
-    // (the status ask) goes out at the landing, whatever the dizzy tail does.
+    // A shake whose dizzy timer has not ended leaves the slime dizzy on the ground until it does;
+    // otherwise (a gentle drop, a slam, the timer over) it is a plain landing. The nudge (the
+    // status ask) goes out at the landing, whatever the dizzy tail does.
     this.#overlays.set(lift.id, {
       anim: "land",
       since: now,
       variant: lift.variant,
-      dizzyMs: lift.nudge ? dizzyMs(lift.id, lift.gesture) : undefined,
+      dizzyUntil: lift.dizzyUntil > now ? lift.dizzyUntil : undefined,
       selected: lift.id === selectedId(this.scene.selection),
     });
     if (lift.nudge) this.#nudged(lift.id);
@@ -848,7 +874,10 @@ export class MeadowEngine {
         sub || over !== undefined || gaitOf(slime.anim) === "still"
           ? null
           : this.#motion.walk(slime.id);
-      const anim: AnimId = walk === null ? (over?.anim ?? slime.anim) : walkAnimOf(walk);
+      // A held slime whose dizzy timer runs shows the dizzy lift row (the shake row has its own stars).
+      const airDizzy = lifted && lift.dizzy && lift.anim !== "shake";
+      const shown = airDizzy ? "lift-dizzy" : over?.anim;
+      const anim: AnimId = walk === null ? (shown ?? slime.anim) : walkAnimOf(walk);
       // 0-based variant of the row: the gesture's lift variant, the status animation's, or the walk's only one.
       const variant = walk !== null ? 0 : over !== undefined ? over.variant : slime.variant;
       draws.push({
@@ -858,7 +887,14 @@ export class MeadowEngine {
         variant: variant + 1,
         frame:
           walk === null
-            ? frameAt(anim as ShownAnim, over?.since ?? slime.frameSince, now, speed, sub, variant)
+            ? frameAt(
+                anim as ShownAnim,
+                airDizzy ? lift.dizzySince : (over?.since ?? slime.frameSince),
+                now,
+                speed,
+                sub,
+                variant,
+              )
             : Math.min(WALK_FRAMES - 1, Math.floor(walk.phase * WALK_FRAMES)),
         x: pos.x,
         y: pos.y,

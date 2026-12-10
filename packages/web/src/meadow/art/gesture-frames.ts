@@ -4,9 +4,18 @@ import type { Kit } from "./kit.ts";
 /**
  * Animation ids of the hand gestures (AD-91): the slime in a hand (`lift-in` once, then `lift`),
  * shaken, thrown down (`slam`), settling after a gentle drop (`land`), the dizzy loop that follows a
- * shake (`dizzy`, FB-37), and its separate ground shadow. Drawn with the kit's `R`, so the same specs serve the main (R 9) and subagent (R 5) atlas.
+ * shake (`dizzy`, FB-37), the same dizziness in the hand (`lift-dizzy`: the carry pose with spiral
+ * eyes and circling stars, one per lift variant), and its separate ground shadow. Drawn with the kit's `R`, so the same specs serve the main (R 9) and subagent (R 5) atlas.
  */
-export type GestureAnim = "lift-in" | "lift" | "shake" | "slam" | "land" | "dizzy" | "shadow";
+export type GestureAnim =
+  | "lift-in"
+  | "lift"
+  | "shake"
+  | "slam"
+  | "land"
+  | "dizzy"
+  | "lift-dizzy"
+  | "shadow";
 
 /** What the golden script forces on the page's own `A.slime` calls for a row. */
 export interface ForceKeys {
@@ -216,6 +225,35 @@ function dizzied(A: Kit, i: number): void {
 }
 
 /**
+ * Page 5 `dizzyair` (FB-37 refinement): the carried pose of lift variant `k` held at its height,
+ * wobbling once per loop, with spiral eyes, an "o" mouth and three stars circling the head. 8
+ * frames, one wobble and one orbit per loop (the hand lifts it, so the row itself does not rise).
+ */
+function dizzyLift(A: Kit, i: number, k: LiftKeys): void {
+  const n = 8;
+  const wob = k.wb * Math.sin((i / n) * Math.PI * 2);
+  const sh = 1 + k.st * 0.6 + (k.wb ? 0.1 * wob : 0);
+  const s = A.slime({
+    lean: wob * 0.08,
+    sh,
+    sw: 1 / Math.sqrt(sh),
+    eye: `ring${i % 4}`,
+    mouth: "o",
+    sy: -Math.max(0, k.H - 0.35),
+  });
+  A.fx("hand", 1, s.topx, s.top - 4, 2);
+  for (let j = 0; j < 3; j++) {
+    const a = (i / n + j / 3) * Math.PI * 2;
+    A.fx(
+      "spark",
+      Math.sin(a) > 0 ? 1 : 0,
+      s.topx + Math.cos(a) * A.R * 1.15,
+      s.top + 2 + Math.sin(a) * A.R * 0.28,
+    );
+  }
+}
+
+/**
  * The gesture rows: three lift variants of page 2 (the held `lift-in`, the looping `lift` and the
  * set-down `land`, one set per gesture), and `shake` 1 and `slam` 1 of page 1 (FB-14 picks).
  */
@@ -249,6 +287,14 @@ export const GESTURE_VARIANTS: Record<GestureAnim, GestureSpec[]> = {
       draw: (A, i) => dizzied(A, i),
     },
   ],
+  // Page 5 `dizzyair`: the dizziness of a shake while the slime is still in the hand.
+  "lift-dizzy": LIFTS.map((k, variant) => ({
+    count: 8,
+    fps: 8,
+    page: { id: "dizzyair", variant, from: 0, file: 5 },
+    force: HELD,
+    draw: (A, i) => dizzyLift(A, i, k),
+  })),
   // The page's `shadow(g, x, y, r)` at the cell point, radius R: drawn by the bake, no variant.
   shadow: [
     {
@@ -267,5 +313,6 @@ export const GESTURE_ORDER: readonly GestureAnim[] = [
   "slam",
   "land",
   "dizzy",
+  "lift-dizzy",
   "shadow",
 ];
