@@ -2,6 +2,13 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-10 — FB-47: the meadow freezes while resizing
+
+- **Signal:** `src/resize-freeze/store.ts` (outside `meadow/`, like `hover-link`): `begin()`/`end()` from the FB-39 handle (pointer down; up, cancel, lost capture), `pulse()` for each keyboard step and double click (clears 150 ms after the last one). `useResizing` / `resizeFreeze.get()` read it. `HubLayout` only calls it.
+- **Engine:** `MeadowEngine.setFrozen(true)` puts a lifted slime down gently (`cancelGesture`), stops the frame loop (the canvas keeps its last frame; CSS stretches or clips it) and holds back `resize` and every relayout (size and settings changes, so the live `sidebarWidth` write relayouts nothing). `setFrozen(false)` makes one `renderer.resize` and one relayout with the final size (one grass regeneration), then restarts the loop; slimes keep their positions through the FB-30 rescale rules. Nothing happens on thaw if nothing changed.
+- **Window resizes:** `Meadow.tsx` feeds the ResizeObserver through `model/settle.ts` (`Settle`, 150 ms): the size is applied once it has been still. While the handle freezes the meadow the observer is ignored and the size is read on thaw.
+- **Tests:** `resize-freeze/store.test.ts`, `meadow/model/settle.test.ts`, `engine.test.ts` (frozen: no resize/relayout/draw, exactly one on thaw, settings relayout held, gesture put down).
+
 ## 2026-12-10 — FB-44 closed: stay on Chrome; FB-46 app optimisation planned
 
 - **Decision (user):** the hub stays on Chrome (and the installed app from it); no own thin shells or other clients for now. Research kept in `_bmad-output/research-fb44-lighter-client/` and `spikes/fb44-probe/` for later.

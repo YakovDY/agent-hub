@@ -180,6 +180,9 @@ export class MeadowEngine {
   } | null = null;
   #reducedMotion = false;
   #destroyed = false;
+  #frozen = false;
+  /** A size or settings change arrived while frozen: lay out once on thaw. */
+  #pendingLayout = false;
   readonly #gesture = new Gesture();
   #pressId: string | null = null;
   #lift: Lift | null = null;
@@ -234,13 +237,45 @@ export class MeadowEngine {
       onFrame: this.#deps.onFrame,
       perf: this.#deps.perf,
     });
-    this.#loop.start();
+    if (!this.#frozen) this.#loop.start();
   }
 
   resize(size: CanvasSize): void {
     this.#size = size;
+    // Frozen (FB-47): remember the size; one resize and one relayout follow on thaw.
+    if (this.#frozen) {
+      this.#pendingLayout = true;
+      return;
+    }
     this.#renderer?.resize(size);
     this.#relayout();
+  }
+
+  /** True while the engine ignores size and settings relayouts and draws nothing (FB-47). */
+  get frozen(): boolean {
+    return this.#frozen;
+  }
+
+  /**
+   * Freezes the meadow while the sidebar is resized (FB-47): the frame loop stops (the canvas keeps
+   * its last frame), a gesture in progress is put down gently, and size changes and settings
+   * relayouts are held back. Thawing applies the final size once (one renderer resize, one relayout)
+   * and resumes the loop.
+   */
+  setFrozen(frozen: boolean): void {
+    if (frozen === this.#frozen || this.#destroyed) return;
+    this.#frozen = frozen;
+    if (frozen) {
+      this.cancelGesture();
+      this.#loop?.stop();
+      return;
+    }
+    if (this.#pendingLayout && this.#size !== null) {
+      this.#pendingLayout = false;
+      this.#renderer?.resize(this.#size);
+      this.#relayout();
+    }
+    this.#loop?.start();
   }
 
   /** Draws one frame now (tests, the bench's canvas capture). */
@@ -642,6 +677,10 @@ export class MeadowEngine {
   /** Recomputes regions, scale and homes; only when roster or size changed. */
   #relayout(): void {
     if (this.#size === null) return;
+    if (this.#frozen) {
+      this.#pendingLayout = true;
+      return;
+    }
     const state = this.#deps.roster.getState();
     // The coverage rule and the regions count main slimes only (AD-88): subagents are small and
     // short-lived, and counting them would rescale the field on every subagent start.
