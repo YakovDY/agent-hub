@@ -3,7 +3,7 @@ title: 'Chosen animations and the E05 gate'
 type: feature
 ticket: '5'
 created: '2026-12-09'
-status: ready-for-dev
+status: done
 baseline_revision: '6072c5678b10969af55ba298084ca398007bb8fb'
 route: full
 route_source: auto

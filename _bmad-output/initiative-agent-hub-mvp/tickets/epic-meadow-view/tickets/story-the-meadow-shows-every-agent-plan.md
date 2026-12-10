@@ -3,7 +3,7 @@ title: 'The meadow shows every agent'
 type: feature
 ticket: '1'
 created: '2026-12-07'
-status: built
+status: done
 baseline_revision: '1564b3df338a5456c5fb8bb2b1c87a405ab7e9e9'
 route: full
 route_source: auto
