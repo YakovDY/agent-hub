@@ -49,7 +49,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-44 | Research a lighter client than Chrome for the hub UI (one Chrome window takes 400 MB–1 GB) on Android, Mac and Windows; estimate and demo for approval | Research (`bmad-deep-recon`), then a decision | Closed 2026-12-10: the user stays on Chrome; no own shells; app optimisation is FB-46 |
 | FB-45 | Skill autocomplete also in the first message of a new chat (launch form) | Web launch form + FB-24 command list per project folder | Built 2026-12-10; awaiting the user's look |
 | FB-46 | Optimise the hub app's own resource use (meadow on/off per device, free the meadow while hidden, meadow memory diet, `npm run memory` check) | Web client, meadow (FB-32 superseded) | Future plan (user, 2026-12-10) |
-| FB-47 | Freeze the meadow while the sidebar is resized (and debounce window resizes): no relayout or redraw per pointer move | E05 meadow engine + `HubLayout` drag handle | 2026-12-10: in progress |
+| FB-47 | Freeze the meadow while the sidebar is resized (and debounce window resizes): no relayout or redraw per pointer move | E05 meadow engine + `HubLayout` drag handle | Built 2026-12-10; awaiting the user's look |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 

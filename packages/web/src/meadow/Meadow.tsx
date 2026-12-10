@@ -4,6 +4,7 @@ import { session } from "../auth/session.ts";
 import { hoverLink } from "../hover-link/store.ts";
 import { t } from "../i18n/uk.ts";
 import { meadowSettings as settings } from "../meadow-settings/store.ts";
+import { resizeFreeze } from "../resize-freeze/store.ts";
 import {
   attentionPath,
   navigate,
@@ -16,6 +17,7 @@ import { Bubbles, type PlacedBubble } from "./Bubbles.tsx";
 import { createCommands } from "./commands.ts";
 import { MeadowEngine } from "./engine.ts";
 import { type PromptCommands, PromptQueue } from "./model/prompt.ts";
+import { Settle } from "./model/settle.ts";
 import type { MeadowRenderer } from "./render/renderer.ts";
 
 const HOVER_CLASS = "meadow-canvas-hover";
@@ -202,13 +204,33 @@ export default function Meadow() {
         engine.destroy();
         if (alive) setFailed(true);
       });
-    const observer = new ResizeObserver(() => {
+    // A window drag fires per frame: the size is applied once it has been still (FB-47). While the
+    // sidebar handle is used the engine is frozen and the final size is applied on thaw.
+    const settle = new Settle<void>(() => {
       engine.resize(size());
       syncBubbles();
     });
+    const observer = new ResizeObserver(() => {
+      if (!resizeFreeze.get()) settle.push();
+    });
     observer.observe(hostEl);
+    const syncFreeze = () => {
+      if (resizeFreeze.get()) {
+        settle.cancel();
+        engine.setFrozen(true);
+        classes();
+        return;
+      }
+      engine.resize(size());
+      engine.setFrozen(false);
+      syncBubbles();
+    };
+    const offFreeze = resizeFreeze.subscribe(syncFreeze);
+    if (resizeFreeze.get()) syncFreeze();
     return () => {
       alive = false;
+      offFreeze();
+      settle.cancel();
       hoverLink.set(null);
       offQueue();
       queue.cancelAll();
