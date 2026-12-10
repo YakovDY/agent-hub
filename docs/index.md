@@ -21,6 +21,7 @@ Research and planning artifacts (BMad output) live in `_bmad-output/`:
 - Hub tools research (2026-12-01): `_bmad-output/research-claude-code-agent-hub-tools/research-claude-code-agent-hub-tools.md`
 - Architecture facts research (2026-12-01): `_bmad-output/research-agent-hub-architecture-facts/research-agent-hub-architecture-facts.md` — read before fixing the architecture (session control surfaces, hooks, SDK session reading, PWA/Web Push, Tailscale/WireGuard, Node runtime).
 - Meadow rendering research (2026-12-07): `_bmad-output/research-meadow-rendering/research-meadow-rendering.md` — read before designing or building E05 (PixiJS 8 vs Canvas 2D, CSP findings, baked per-colour atlases).
+- Lighter client research, FB-44 (2026-12-10): `_bmad-output/research-fb44-lighter-client/research-fb44-lighter-client.md` — read before choosing or building another client for the hub UI (Tauri, native, a macOS shell) or changing the meadow's memory use.
 
 Verified behaviour on this Mac (spikes) lives in `spikes/`:
 
@@ -32,6 +33,7 @@ Verified behaviour on this Mac (spikes) lives in `spikes/`:
 - Remote origin, PWA and Web Push without a tunnel, and what still needs the user's Tailscale install (2026-12-02): `spikes/e06-probe/README.md` — read before building or changing remote access, the phone app or push.
 - One session in the hub and PhpStorm: second writer on 2.1.335, Swttch's holder protocol (registry + control route, Take over), handoff at a turn boundary (2026-12-03): `spikes/fb7-probe/README.md` — read before changing the session host, second-writer handling or anything that shares a session with PhpStorm.
 - Command and skill list for the composer: SDK `supportedCommands()`, `init`, `commands_changed`; Swttch exposes none; a no-turn listing process as fallback (2026-12-09): `spikes/fb24-probe/README.md` — read before building FB-24 composer autocomplete.
+- Hub memory per host and the meadow's share (Chrome tab, `--app`, Safari, a WKWebView shell), measured with `footprint`; the WKWebView shell PoC (2026-12-10): `spikes/fb44-probe/README.md` — read before changing the meadow's atlases or wrapping the client in a native window.
 
 E02 Steer & launch technical design (AD-37…AD-49): `_bmad-output/initiative-agent-hub-mvp/tickets/epic-steer-and-launch/arch-epic-steer-and-launch/arch-epic-steer-and-launch.md` — read before building any E02 story.
 E03 Attention & approvals technical design (AD-50…AD-60): `_bmad-output/initiative-agent-hub-mvp/tickets/epic-attention-and-approvals/arch-epic-attention-and-approvals/arch-epic-attention-and-approvals.md` — read before building any E03 story.
