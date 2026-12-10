@@ -2,10 +2,10 @@ import { type AnimId, type AtlasKind, type BakedAtlas, bakeSteps } from "./art/b
 import type { GestureAnim } from "./art/gesture-frames.ts";
 import { grass } from "./art/grass.ts";
 import { WALK_FRAMES, type WalkAnim } from "./art/walk-frames.ts";
-import { frameAt, playMs, type ShownAnim } from "./model/anim.ts";
+import { frameAt, isEnd, playMs, type ShownAnim } from "./model/anim.ts";
 import { Carry, type Pt } from "./model/carry.ts";
 import { FrameLoop, type FrameLoopDeps, type LoopDocument } from "./model/frame-loop.ts";
-import { Gesture, type GestureEvent } from "./model/gesture.ts";
+import { dizzyMs, Gesture, type GestureEvent } from "./model/gesture.ts";
 import { computeLayout, type Layout } from "./model/layout.ts";
 import { gaitOf, Motion, type WalkView } from "./model/motion.ts";
 import { Orbit, type OrbitParams } from "./model/orbit.ts";
@@ -71,6 +71,22 @@ interface Lift {
   nudge: boolean;
   /** The lift variant (0-based) of this gesture: one for `lift-in`, `lift` and `land` (page 2). */
   variant: number;
+  /** This slime's gesture count when it began: the seed of the dizzy time after a shake (FB-37). */
+  gesture: number;
+}
+
+/**
+ * A slam, land or dizzy animation playing after a release. A `land` after a shake carries
+ * `dizzyMs`: when it ends the slime turns dizzy for that long (`until` is set then).
+ */
+interface Overlay {
+  anim: GestureAnim;
+  since: number;
+  variant: number;
+  dizzyMs?: number;
+  until?: number;
+  /** Whether the slime was already selected when the landing began (only a new selection cuts). */
+  selected?: boolean;
 }
 
 const FADE_MS = 300;
@@ -160,7 +176,7 @@ export class MeadowEngine {
   #pressId: string | null = null;
   #lift: Lift | null = null;
   /** Slam and land animations playing after a release, by slime id. */
-  readonly #overlays = new Map<string, { anim: GestureAnim; since: number; variant: number }>();
+  readonly #overlays = new Map<string, Overlay>();
   /** Lift gestures per slime so far: the seed of the next lift variant. */
   readonly #gestures = new Map<string, number>();
   #heldByPage: ReadonlySet<string> = new Set();
@@ -367,7 +383,9 @@ export class MeadowEngine {
     }
     const carry = new Carry();
     carry.start({ x: pos.x, y: pos.y }, this.#art(px, py));
+    // A new gesture on a slime cuts a dizzy tail (or a landing) short.
     this.#overlays.delete(id);
+    const gesture = this.#gestures.get(id) ?? 0;
     this.#lift = {
       id,
       carry,
@@ -376,6 +394,7 @@ export class MeadowEngine {
       since: now,
       nudge: false,
       variant: this.#liftVariant(id),
+      gesture,
     };
   }
 
@@ -465,13 +484,29 @@ export class MeadowEngine {
     const now = this.#now();
     const { moveSpeed, liftHeight, animSpeed } = this.#deps.settings.get();
     this.#handle(this.#gesture.tick(now), now);
+    const selId = selectedId(this.scene.selection);
     for (const [id, o] of this.#overlays) {
       const slime = this.scene.slimes.get(id);
-      if (
-        slime === undefined ||
-        now - o.since >= playMs(o.anim, animSpeed, slime.kind === "sub", o.variant)
-      ) {
+      if (slime === undefined) {
         this.#overlays.delete(id);
+        continue;
+      }
+      // The dizzy tail is presentation only: an urgent state (`call`, an end) or the slime
+      // becoming selected cuts it short.
+      const cut =
+        slime.anim === "call" || isEnd(slime.anim) || (slime.id === selId && o.selected !== true);
+      if (o.anim === "dizzy") {
+        if (cut || now >= (o.until ?? 0)) this.#overlays.delete(id);
+      } else if (now - o.since >= playMs(o.anim, animSpeed, slime.kind === "sub", o.variant)) {
+        if (o.dizzyMs !== undefined && !cut) {
+          this.#overlays.set(id, {
+            anim: "dizzy",
+            since: now,
+            variant: 0,
+            until: now + o.dizzyMs,
+            selected: o.selected,
+          });
+        } else this.#overlays.delete(id);
       }
     }
     const lift = this.#lift;
@@ -518,7 +553,15 @@ export class MeadowEngine {
     }
     if (!lift.carry.fall(dt)) return;
     this.#lift = null;
-    this.#overlays.set(lift.id, { anim: "land", since: now, variant: lift.variant });
+    // A shake leaves the slime dizzy after it lands; a gentle drop or a slam does not. The nudge
+    // (the status ask) goes out at the landing, whatever the dizzy tail does.
+    this.#overlays.set(lift.id, {
+      anim: "land",
+      since: now,
+      variant: lift.variant,
+      dizzyMs: lift.nudge ? dizzyMs(lift.id, lift.gesture) : undefined,
+      selected: lift.id === selectedId(this.scene.selection),
+    });
     if (lift.nudge) this.#nudged(lift.id);
   }
 

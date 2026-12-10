@@ -3,10 +3,10 @@ import type { Kit } from "./kit.ts";
 
 /**
  * Animation ids of the hand gestures (AD-91): the slime in a hand (`lift-in` once, then `lift`),
- * shaken, thrown down (`slam`), settling after a gentle drop (`land`), and its separate ground
- * shadow. Drawn with the kit's `R`, so the same specs serve the main (R 9) and subagent (R 5) atlas.
+ * shaken, thrown down (`slam`), settling after a gentle drop (`land`), the dizzy loop that follows a
+ * shake (`dizzy`, FB-37), and its separate ground shadow. Drawn with the kit's `R`, so the same specs serve the main (R 9) and subagent (R 5) atlas.
  */
-export type GestureAnim = "lift-in" | "lift" | "shake" | "slam" | "land" | "shadow";
+export type GestureAnim = "lift-in" | "lift" | "shake" | "slam" | "land" | "dizzy" | "shadow";
 
 /** What the golden script forces on the page's own `A.slime` calls for a row. */
 export interface ForceKeys {
@@ -16,8 +16,8 @@ export interface ForceKeys {
 }
 
 export interface GestureSpec extends Omit<FrameSpec, "page"> {
-  /** Page group id, variant index and the page frame that frame 0 of this row is (page 1 unless `file` says 2). */
-  page: { id: string; variant: number; from: number; file?: 2 };
+  /** Page group id, variant index and the page frame that frame 0 of this row is (page 1 unless `file` says 2 or 5). */
+  page: { id: string; variant: number; from: number; file?: 2 | 5 };
   /** Keys forced on every slime call: the pointer gives the held pose its height and path. */
   force?: ForceKeys;
 }
@@ -191,6 +191,31 @@ function slammed(A: Kit, p: number): void {
 }
 
 /**
+ * Page 5 `dizzy` "Зірочки" (FB-37): a slight sway, spiral eyes and three stars circling over the
+ * head, small behind it and bright in front; 8 frames, one orbit per loop.
+ */
+function dizzied(A: Kit, i: number): void {
+  const n = 8;
+  const sway = Math.sin((i / n) * Math.PI * 2);
+  const s = A.slime({
+    dx: 0.08 * sway,
+    lean: 0.07 * sway,
+    sh: 1 - 0.02 * Math.abs(Math.cos((i / n) * Math.PI * 2)),
+    eye: `ring${i % 4}`,
+    mouth: "o",
+  });
+  for (let k = 0; k < 3; k++) {
+    const a = (i / n + k / 3) * Math.PI * 2;
+    A.fx(
+      "spark",
+      Math.sin(a) > 0 ? 1 : 0,
+      s.topx + Math.cos(a) * A.R * 1.05,
+      s.top - 2 + Math.sin(a) * A.R * 0.28,
+    );
+  }
+}
+
+/**
  * The gesture rows: three lift variants of page 2 (the held `lift-in`, the looping `lift` and the
  * set-down `land`, one set per gesture), and `shake` 1 and `slam` 1 of page 1 (FB-14 picks).
  */
@@ -215,6 +240,15 @@ export const GESTURE_VARIANTS: Record<GestureAnim, GestureSpec[]> = {
     },
   ],
   land: liftRows("land"),
+  // Page 5 (round 6) `dizzy`: the loop the engine plays for 2 to 5 s after a shake lands.
+  dizzy: [
+    {
+      count: 8,
+      fps: 8,
+      page: { id: "dizzy", variant: 0, from: 0, file: 5 },
+      draw: (A, i) => dizzied(A, i),
+    },
+  ],
   // The page's `shadow(g, x, y, r)` at the cell point, radius R: drawn by the bake, no variant.
   shadow: [
     {
@@ -232,5 +266,6 @@ export const GESTURE_ORDER: readonly GestureAnim[] = [
   "shake",
   "slam",
   "land",
+  "dizzy",
   "shadow",
 ];

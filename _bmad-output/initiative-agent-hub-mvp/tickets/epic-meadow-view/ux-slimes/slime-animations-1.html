@@ -232,7 +232,7 @@ const hand=(s,closed)=>A.fx("hand",closed?1:0,s.topx,s.top-4,2);
 const GROUPS=[
 {id:"think",label:"Думає",title:"1. Думає",note:"Агент міркує, ще нічого не робить руками. Потрібен спокійний рух: статус міняється часто, тому ніяких різких спалахів.",variants:[
  V("Дум-бульбашка","Хитає головою, у хмарці з'являються крапки.",6,5,(A,i)=>{
-  const d=[0,1,2,3,3,2][i],s=A.slime({lean:.08*w(i,6),sh:1-.03*Math.abs(w(i,6)),eye:"up",mouth:"flat"});
+  const d=[0,1,2,3,2,1][i],s=A.slime({lean:.08*w(i,6),sh:1-.03*Math.abs(w(i,6)),eye:"up",mouth:"flat"});
   A.fx("cloud",d,A.cx+A.R*.55,s.top-8)}),
  V("Лампочка","Зиркає навсібіч, потім спалахує лампочка й слайм підскакує.",8,5,(A,i)=>{
   const on=i>=5,E=["left","left","up","right","right","up","up","up"][i];
