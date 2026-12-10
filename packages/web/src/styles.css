@@ -1343,6 +1343,18 @@ a.row-action:hover {
   height: 100dvh;
   display: grid;
   grid-template-columns: minmax(0, var(--sidebar-width, 440px)) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+/* The hub fills the window exactly; only the sidebar (and the conversation) scrolls, never the
+   page — a long Settings page once gave the whole window a scrollbar. Narrow windows keep page
+   scrolling (the hub is a plain column there). */
+@media (min-width: 721px) {
+  html:has(.hub),
+  html:has(.hub) body {
+    height: 100%;
+    overflow: hidden;
+  }
 }
 
 .hub-sidebar {
