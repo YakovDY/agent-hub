@@ -9,6 +9,9 @@ const PROJECT = {
   color: "#E5484D",
   active: true,
   shape: "dome",
+  ignoredFolders: [],
+  sleepSweepMs: 86_400_000,
+  groupAsleep: true,
   createdAt: T,
   updatedAt: T,
 };
@@ -77,6 +80,32 @@ describe("project API", () => {
     });
     await registerProject("tok", { path: "relative", name: "x", color: "#e5484d" });
     expect(sentBody(withAll)).toMatchObject({ path: "relative", name: "x", color: "#e5484d" });
+  });
+
+  it("sends the idle settings with update (FB-50) and reads them back", async () => {
+    const changed = {
+      ...PROJECT,
+      ignoredFolders: ["sandbox"],
+      sleepSweepMs: null,
+      groupAsleep: false,
+    };
+    const upd = stubFetch(200, {
+      commandId: "cmd_x",
+      status: "accepted",
+      result: { project: changed },
+    });
+    const project = await updateProject("tok", {
+      projectId: PROJECT.projectId,
+      ignoredFolders: ["sandbox"],
+      sleepSweepMs: null,
+      groupAsleep: false,
+    });
+    expect(sentBody(upd)).toMatchObject({
+      ignoredFolders: ["sandbox"],
+      sleepSweepMs: null,
+      groupAsleep: false,
+    });
+    expect(project).toMatchObject({ ignoredFolders: ["sandbox"], sleepSweepMs: null });
   });
 
   it("sends the shape with register and update (E05) and reads it back", async () => {

@@ -2815,3 +2815,115 @@ a.row-action:hover {
   font-size: 1.2rem;
   line-height: 1;
 }
+
+/* FB-50: a project's "Ігнорування та сон" area and the collapsed asleep group. */
+.idle-settings {
+  margin: var(--space-2) 0 0 var(--space-4);
+  font-size: var(--text-sm);
+}
+
+.idle-settings > summary {
+  cursor: pointer;
+  color: var(--text-muted);
+  min-height: var(--control-h-sm);
+  display: flex;
+  align-items: center;
+}
+
+.idle-body {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  background: var(--surface-sunken);
+  border: var(--bw) solid var(--border-subtle);
+  border-radius: var(--radius-m);
+}
+
+.idle-block {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+
+.idle-block h4 {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.idle-block p {
+  margin: 0;
+}
+
+.idle-folders {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+}
+
+.idle-folders li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 0 0 var(--space-2);
+  background: var(--surface-1);
+  border: var(--bw) solid var(--border);
+  border-radius: var(--radius-s);
+}
+
+.idle-folders button {
+  min-height: var(--control-h-sm);
+  padding: 0 var(--space-2);
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.idle-custom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.idle-count {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.idle-count input {
+  width: 4.5rem;
+}
+
+.asleep-group {
+  list-style: none;
+}
+
+.asleep-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-1);
+  width: 100%;
+  min-height: var(--control-h);
+  padding: 0 var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-s);
+  text-align: left;
+}
+
+.asleep-toggle:hover {
+  color: var(--text);
+  background: var(--control-bg-hover);
+}
+
+.asleep-list {
+  padding: 0;
+}

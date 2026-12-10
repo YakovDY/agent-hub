@@ -59,7 +59,7 @@ function PreviewHalf({ theme, mode }: { theme: ThemeId; mode: "light" | "dark" }
  * A WAI-ARIA radio group of buttons: one tab stop on the checked one, arrows move and choose.
  * `render` draws the content of option `value`.
  */
-function RadioGroup<V extends string>({
+export function RadioGroup<V extends string>({
   label,
   values,
   value,

@@ -15,6 +15,9 @@ describe("project row (FB-41)", () => {
         color: "#0090FF",
         active: true,
         shape: "dome",
+        ignoredFolders: [],
+        sleepSweepMs: 86_400_000,
+        groupAsleep: true,
         createdAt: "2026-12-01T00:00:00.000Z",
         updatedAt: "2026-12-01T00:00:00.000Z",
       }}
