@@ -49,6 +49,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-44 | Research a lighter client than Chrome for the hub UI (one Chrome window takes 400 MB–1 GB) on Android, Mac and Windows; estimate and demo for approval | Research (`bmad-deep-recon`), then a decision | Closed 2026-12-10: the user stays on Chrome; no own shells; app optimisation is FB-46 |
 | FB-45 | Skill autocomplete also in the first message of a new chat (launch form) | Web launch form + FB-24 command list per project folder | Built 2026-12-10; awaiting the user's look |
 | FB-46 | Optimise the hub app's own resource use (meadow on/off per device, free the meadow while hidden, meadow memory diet, `npm run memory` check) | Web client, meadow (FB-32 superseded) | Future plan (user, 2026-12-10) |
+| FB-47 | Freeze the meadow while the sidebar is resized (and debounce window resizes): no relayout or redraw per pointer move | E05 meadow engine + `HubLayout` drag handle | 2026-12-10: in progress |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -403,4 +404,8 @@ From the user: when starting a new chat, the message field has no skill autocomp
 ## FB-46 — Optimise the app's own resource use (2026-12-10)
 
 From the FB-44 research (measured on this Mac): the meadow adds 200–360 MB in every host (Chrome keeps it in the GPU process, WebKit in the content process), 3–10 times FB-32's estimate. The user: worth doing, for the future plan. Scope (about 4 stories): a meadow on/off switch per device and freeing the meadow while the window is hidden; drop the second copy of the sprite images once they are on the GPU, bake extra variants only when needed, bake only the colours in use; `npm run memory` that fails above a set limit. Supersedes FB-32.
+
+## FB-47 — Freeze the meadow while resizing (2026-12-10)
+
+From the user: while the sidebar width changes, the meadow keeps relayouting and redrawing, which blinks and makes the resize heavy. Wanted: the meadow freezes its state during the resize. Plan: while the FB-39 handle is dragged, the meadow stops its frame loop and ignores size changes (the canvas keeps its last frame, stretched or clipped by CSS); on release it relayouts once. Window resizes are debounced the same way (relayout once the size has been still for about 150 ms).
 
