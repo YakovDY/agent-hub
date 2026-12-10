@@ -299,7 +299,7 @@ describe("roster reducer: hook path", () => {
     });
 
     function asleep(): void {
-      h.hook("SessionStart");
+      h.hook("SessionStart", { source: "resume" }); // FB-34: not a prompt-less ghost
       h.poll([], { startMono: h.clock.mono });
       h.poll([], { startMono: h.clock.mono });
       expect(h.record()).toMatchObject({ live: false, state: "asleep" });
@@ -429,7 +429,13 @@ describe("roster reducer: hook path", () => {
         agent_type: "x",
       });
       const at = h.clock.wall - 10;
-      expect(h.record()).toEqual({ ...before, lastActivityAt: at, lastHookAt: at, updatedAt: at });
+      expect(h.record()).toEqual({
+        ...before,
+        prompted: true, // FB-34: a subagent hook proves a prompt was given
+        lastActivityAt: at,
+        lastHookAt: at,
+        updatedAt: at,
+      });
       expect(h.roster.entry(S1)?.openTools.size).toBe(0);
     });
 

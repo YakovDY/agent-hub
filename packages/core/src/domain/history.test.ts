@@ -78,6 +78,7 @@ function record(sessionId: string, extra: Partial<SessionRecord> = {}): SessionR
     alertAt: null,
     lastTurnEndAt: null,
     seenTurnEndAt: null,
+    prompted: true,
     warning: null,
     updatedAt: NOW - DAY,
     ...extra,

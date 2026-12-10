@@ -53,6 +53,12 @@ export interface SessionRecord {
   /** FB-26: the turn end a hub client last showed (never moves back); null: none seen. */
   seenTurnEndAt: number | null;
   /**
+   * FB-34: true once the session had a prompt, a turn or hub involvement; false when the hub saw
+   * it start (`SessionStart`) and nothing has prompted it since; null when unknown (a row from
+   * before migration 0019). A not-live session that is `false` is removed from the roster.
+   */
+  prompted: boolean | null;
+  /**
    * AD-42/HL6 warning code (`continued_in_hub`, `second_writer`, open enum) or null; derived
    * by the roster from its host view and stored so clients and restarts see it.
    */
@@ -89,6 +95,7 @@ interface RawSessionRow {
   alert_at: number | null;
   last_turn_end_at: number | null;
   seen_turn_end_at: number | null;
+  prompted: number | null;
   warning: string | null;
   updated_at: number;
   root_path: string;
@@ -125,6 +132,7 @@ function fromRaw(raw: RawSessionRow): SessionRecord {
     alertAt: raw.alert_at,
     lastTurnEndAt: raw.last_turn_end_at,
     seenTurnEndAt: raw.seen_turn_end_at,
+    prompted: raw.prompted === null ? null : raw.prompted === 1,
     warning: raw.warning,
     updatedAt: raw.updated_at,
   };
@@ -223,8 +231,8 @@ export function upsertSession(db: Db, r: SessionRecord): void {
     `INSERT INTO sessions (session_id, provider, project_id, cwd, title, origin, kind, state, state_since,
        waiting_for, activity_kind, activity_since, current_tool, live, pid, bg_id, bg_state,
        holder, end_reason, removed_at, first_seen_at, started_at, last_activity_at, last_hook_at,
-       alert, alert_at, last_turn_end_at, seen_turn_end_at, warning, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       alert, alert_at, last_turn_end_at, seen_turn_end_at, prompted, warning, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (session_id) DO UPDATE SET
        cwd = excluded.cwd, title = excluded.title, origin = excluded.origin, kind = excluded.kind,
        state = excluded.state, state_since = excluded.state_since,
@@ -236,7 +244,7 @@ export function upsertSession(db: Db, r: SessionRecord): void {
        last_activity_at = excluded.last_activity_at, last_hook_at = excluded.last_hook_at,
        alert = excluded.alert, alert_at = excluded.alert_at,
        last_turn_end_at = excluded.last_turn_end_at, seen_turn_end_at = excluded.seen_turn_end_at,
-       warning = excluded.warning,
+       prompted = excluded.prompted, warning = excluded.warning,
        updated_at = excluded.updated_at`,
   ).run(
     r.sessionId,
@@ -267,7 +275,41 @@ export function upsertSession(db: Db, r: SessionRecord): void {
     r.alertAt,
     r.lastTurnEndAt,
     r.seenTurnEndAt,
+    r.prompted === null ? null : r.prompted ? 1 : 0,
     r.warning,
     r.updatedAt,
   );
+}
+
+/** FB-34: a hook-covered session that never got a prompt lives this long at most (legacy rows). */
+export const LEGACY_GHOST_MAX_LIFETIME_MS = 60_000;
+
+/**
+ * FB-34 start-up cleanup: flags as removed the not-live Claude sessions that never got a prompt
+ * and were not hub-launched or hosted. A row marked `prompted = 0` qualifies when it has no turn
+ * end. A row from before migration 0019 (`prompted` NULL) cannot prove it, so it qualifies only
+ * when it has no turn end, no metric event and no `hosts` row, never was working (stored state
+ * is not working or waiting and has no alert) and lived under 60 s (`last_activity_at` minus
+ * `started_at`, else `first_seen_at`). Returns the number of rows flagged.
+ */
+export function removePromptlessGhosts(db: Db, now: number): number {
+  const result = db
+    .prepare(
+      `UPDATE sessions SET removed_at = ?, updated_at = ?
+       WHERE provider = 'claude' AND live = 0 AND removed_at IS NULL
+         AND origin <> 'hub' AND holder <> 'host'
+         AND last_turn_end_at IS NULL
+         AND NOT EXISTS (SELECT 1 FROM hosts h WHERE h.session_id = sessions.session_id)
+         AND (
+           prompted = 0
+           OR (
+             prompted IS NULL
+             AND state NOT IN ('working', 'waiting') AND alert IS NULL
+             AND NOT EXISTS (SELECT 1 FROM metric_events m WHERE m.session_id = sessions.session_id)
+             AND last_activity_at - COALESCE(started_at, first_seen_at) < ?
+           )
+         )`,
+    )
+    .run(now, now, LEGACY_GHOST_MAX_LIFETIME_MS);
+  return Number(result.changes);
 }
