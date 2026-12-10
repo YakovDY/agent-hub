@@ -4,7 +4,13 @@
  */
 import { realpathSync, statSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
-import { Color, ErrorCodes, PALETTE } from "@agent-hub/contract";
+import {
+  Color,
+  ErrorCodes,
+  MAX_IGNORED_FOLDER_LENGTH,
+  MAX_IGNORED_FOLDERS,
+  PALETTE,
+} from "@agent-hub/contract";
 
 export type PathRejection =
   | typeof ErrorCodes.pathNotFound
@@ -100,6 +106,36 @@ export function paletteIndexOf(color: string): number | null {
 /** Upper-case `#RRGGBB`. */
 export function isColor(value: string): boolean {
   return Color.safeParse(value).success;
+}
+
+/** One ignored folder normalised, or null when invalid (see `normalizeIgnoredFolders`). */
+export function normalizeIgnoredFolder(raw: string): string | null {
+  const text = raw.trim();
+  if (text === "" || text.length > MAX_IGNORED_FOLDER_LENGTH || text.includes("\0")) return null;
+  if (text.startsWith("/") || text.startsWith("~") || /^[A-Za-z]:/.test(text)) return null;
+  const parts: string[] = [];
+  for (const part of text.replaceAll("\\", "/").split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") return null;
+    parts.push(part);
+  }
+  return parts.length === 0 ? null : parts.join("/");
+}
+
+/**
+ * FB-50: the normalised ignored-folder list, or null when any entry is invalid or the list is too
+ * long. An entry is a relative subpath: no absolute path, no `..` segment, no NUL, 1 to 256
+ * characters after trimming; `./` prefixes, repeated and trailing slashes go; duplicates collapse
+ * (first spelling kept, order kept).
+ */
+export function normalizeIgnoredFolders(input: readonly string[]): string[] | null {
+  const out: string[] = [];
+  for (const raw of input) {
+    const folder = normalizeIgnoredFolder(raw);
+    if (folder === null) return null;
+    if (!out.includes(folder)) out.push(folder);
+  }
+  return out.length > MAX_IGNORED_FOLDERS ? null : out;
 }
 
 export const PROJECT_NAME_MAX = 64;

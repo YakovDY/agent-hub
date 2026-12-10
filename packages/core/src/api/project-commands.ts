@@ -7,12 +7,15 @@ import {
   ProjectsRemove,
   ProjectsSetActive,
   ProjectsUpdate,
+  SLEEP_SWEEP_MAX_MS,
+  SLEEP_SWEEP_MIN_MS,
 } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
 import { ulid } from "ulid";
 import {
   defaultProjectName,
   isColor,
+  normalizeIgnoredFolders,
   type PathRejection,
   paletteIndexOf,
   pickPaletteIndex,
@@ -125,10 +128,37 @@ export function registerProjectCommands(app: FastifyInstance, ctx: ApiContext): 
       if (body.color !== undefined && !isColor(body.color)) {
         return rejected(body.commandId, 400, ErrorCodes.colorInvalid, COLOR_MESSAGE);
       }
+      let ignoredFolders = current.ignoredFolders ?? [];
+      if (body.ignoredFolders !== undefined) {
+        const normalised = normalizeIgnoredFolders(body.ignoredFolders);
+        if (normalised === null) {
+          return rejected(
+            body.commandId,
+            400,
+            ErrorCodes.ignoredFoldersInvalid,
+            "Ignored folders must be at most 32 relative subfolders without '..'.",
+          );
+        }
+        ignoredFolders = normalised;
+      }
+      if (
+        typeof body.sleepSweepMs === "number" &&
+        (body.sleepSweepMs < SLEEP_SWEEP_MIN_MS || body.sleepSweepMs > SLEEP_SWEEP_MAX_MS)
+      ) {
+        return rejected(
+          body.commandId,
+          400,
+          ErrorCodes.sleepSweepInvalid,
+          "The sweep time is between one minute and 365 days, or null for never.",
+        );
+      }
       const row: ProjectRow = {
         ...current,
         name: body.name ?? current.name,
         shape: body.shape ?? current.shape,
+        ignoredFolders,
+        sleepSweepMs: body.sleepSweepMs === undefined ? current.sleepSweepMs : body.sleepSweepMs,
+        groupAsleep: body.groupAsleep ?? current.groupAsleep,
         ...(body.color === undefined
           ? {}
           : { color: body.color, paletteIndex: paletteIndexOf(body.color) }),
@@ -136,9 +166,29 @@ export function registerProjectCommands(app: FastifyInstance, ctx: ApiContext): 
       };
       updateProject(db, row);
       const project = toWireProject(row);
+      const previousIgnored = current.ignoredFolders ?? [];
       return {
         ...accepted(body.commandId, { project }),
-        afterCommit: () => bus.publish(EventTypes.projectUpdated, { project }),
+        afterCommit: () => {
+          bus.publish(EventTypes.projectUpdated, { project });
+          // FB-50: sessions that became ignored leave the roster, those that came back return.
+          if (
+            body.ignoredFolders !== undefined &&
+            previousIgnored.join("\n") !== ignoredFolders.join("\n")
+          ) {
+            for (const change of ctx.roster.settingsChanged(row.id, previousIgnored, auth.now())) {
+              if (change.kind === "removed") {
+                bus.publish(EventTypes.sessionRemoved, {
+                  sessionId: change.sessionId,
+                  projectId: change.projectId,
+                  reason: change.reason,
+                });
+              } else if (change.kind === "session") {
+                bus.publish(EventTypes.sessionAdded, { session: change.session });
+              }
+            }
+          }
+        },
       };
     },
   });

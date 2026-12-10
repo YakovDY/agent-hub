@@ -120,9 +120,20 @@ export const ProjectsUpdate = CommandBase.extend({
   name: ProjectName.optional(),
   color: z.string().optional(),
   shape: SlimeShape.optional(),
+  /** FB-50: replaces the list; the core validates and normalises it (`ignored_folders_invalid`). */
+  ignoredFolders: z.array(z.string()).optional(),
+  /** FB-50: ms or null (never); the core checks the bounds (`sleep_sweep_invalid`). */
+  sleepSweepMs: z.number().int().nullable().optional(),
+  groupAsleep: z.boolean().optional(),
 }).refine(
-  (body) => body.name !== undefined || body.color !== undefined || body.shape !== undefined,
-  { message: "name, color or shape is required" },
+  (body) =>
+    body.name !== undefined ||
+    body.color !== undefined ||
+    body.shape !== undefined ||
+    body.ignoredFolders !== undefined ||
+    body.sleepSweepMs !== undefined ||
+    body.groupAsleep !== undefined,
+  { message: "at least one field is required" },
 );
 export type ProjectsUpdate = z.infer<typeof ProjectsUpdate>;
 export const ProjectsUpdateAccepted = CommandAccepted(z.object({ project: Project }));

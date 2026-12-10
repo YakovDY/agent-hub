@@ -284,10 +284,15 @@ export {
 } from "./metrics.ts";
 export {
   Color,
+  DEFAULT_SLEEP_SWEEP_MS,
+  MAX_IGNORED_FOLDER_LENGTH,
+  MAX_IGNORED_FOLDERS,
   PALETTE,
   Project,
   ProjectId,
   ProjectName,
+  SLEEP_SWEEP_MAX_MS,
+  SLEEP_SWEEP_MIN_MS,
   SLIME_SHAPES,
   SlimeShape,
 } from "./projects.ts";

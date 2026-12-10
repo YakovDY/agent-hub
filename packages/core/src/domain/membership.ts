@@ -11,6 +11,17 @@ export interface Root {
   projectId: string;
   /** realpath of the project root. */
   rootPath: string;
+  /** FB-50: normalised relative subfolders whose sessions are not admitted; none when absent. */
+  ignoredFolders?: readonly string[];
+  /** FB-50: ms asleep before the auto-sweep removes a session; null never; absent never. */
+  sleepSweepMs?: number | null;
+}
+
+/** FB-50: true when the session's `relativeCwd` equals or lies under an ignored folder. */
+export function isInIgnoredFolder(relativeCwd: string, ignored: readonly string[]): boolean {
+  if (relativeCwd === "" || ignored.length === 0) return false;
+  const rel = relativeCwd.split(sep).join("/");
+  return ignored.some((folder) => rel === folder || rel.startsWith(`${folder}/`));
 }
 
 export interface Admitted {
@@ -71,8 +82,12 @@ export class Membership {
     return real;
   }
 
-  /** The project `cwd` belongs to, or null when it is under no root (or under two). */
-  admit(cwd: string, roots: readonly Root[]): Admitted | null {
+  /**
+   * The project `cwd` belongs to, or null when it is under no root (or under two), or (FB-50)
+   * inside one of the project's ignored folders. `honorIgnored: false` skips the last rule, for
+   * a session the hub launched or hosts (the user chose it).
+   */
+  admit(cwd: string, roots: readonly Root[], honorIgnored = true): Admitted | null {
     if (roots.length === 0) return null;
     const real = this.resolveCwd(cwd);
     let match: Root | null = null;
@@ -82,11 +97,9 @@ export class Membership {
       match = root;
     }
     if (!match) return null;
-    return {
-      projectId: match.projectId,
-      cwd: real,
-      relativeCwd: relativeCwdOf(match.rootPath, real),
-    };
+    const relativeCwd = relativeCwdOf(match.rootPath, real);
+    if (honorIgnored && isInIgnoredFolder(relativeCwd, match.ignoredFolders ?? [])) return null;
+    return { projectId: match.projectId, cwd: real, relativeCwd };
   }
 
   /** Cached entries (tests). */
