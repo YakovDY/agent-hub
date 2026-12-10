@@ -46,7 +46,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-41 | Project settings rows are cramped (path wraps per letter); give the row a readable layout | Web Settings → Projects | Built 2026-12-10; awaiting the user's look |
 | FB-42 | Conversation search stays fixed while the results scroll; highlight the matches in the messages | Web conversation tools (FB-17/FB-22) | Built 2026-12-10; awaiting the user's look |
 | FB-43 | Interface themes for the sidebar (today it looks like an old console; elements merge, e.g. the conversation header's five controls read as one block) | Web client styles, UX design first | 2026-12-10: user picked all three themes (Ясна default); build after FB-40/45 |
-| FB-44 | Research a lighter client than Chrome for the hub UI (one Chrome window takes 400 MB–1 GB) on Android, Mac and Windows; estimate and demo for approval | Research (`bmad-deep-recon`), then a decision | Researched; user: the cost is Chrome's own services → thin own shells per platform; estimate + demo next |
+| FB-44 | Research a lighter client than Chrome for the hub UI (one Chrome window takes 400 MB–1 GB) on Android, Mac and Windows; estimate and demo for approval | Research (`bmad-deep-recon`), then a decision | Closed 2026-12-10: the user stays on Chrome; no own shells; app optimisation is FB-46 |
 | FB-45 | Skill autocomplete also in the first message of a new chat (launch form) | Web launch form + FB-24 command list per project folder | Built 2026-12-10; awaiting the user's look |
 | FB-46 | Optimise the hub app's own resource use (meadow on/off per device, free the meadow while hidden, meadow memory diet, `npm run memory` check) | Web client, meadow (FB-32 superseded) | Future plan (user, 2026-12-10) |
 
@@ -393,6 +393,8 @@ From the user: one Chrome window with the hub takes 400 MB to over 1 GB of memor
 **Status: Researched 2026-12-10; awaiting the user's choice.** The meadow, not Chrome, is the largest share: a 4-colour meadow adds 200 to 360 MB in every host, while the hub UI alone takes 247 MB in a Chrome tab, 163 MB in a Chrome `--app` window, 199 MB in Safari and 111 MB in a WKWebView shell. Recommended: a meadow memory diet with a per-device switch and a memory gate (about 4 stories), then optionally a hub-owned macOS WKWebView shell (about 2 stories); no Tauri, Electron or native client. See `_bmad-output/research-fb44-lighter-client/research-fb44-lighter-client.md` and `spikes/fb44-probe/README.md`.
 
 **User's clarification (2026-12-10):** the problem is not the hub app's own memory but Chrome itself: launching the installed app brings up Google's own processes (background services, Gemini in the background) that eat memory. So the direction is a host without Chrome's services: an own thin shell per platform around the system web view (macOS WKWebView — the 40-line prototype in `spikes/fb44-probe/webview-shell/` measured 111 MB for the hub without the meadow; Windows WebView2; Android WebView), with a native notification bridge where web push does not work inside a web view. Next: an estimate per platform and a demo for the user's approval. Optimising the app itself (the research's phase 1: meadow switch, meadow memory diet, a memory check) is worth doing but goes to the future plan (FB-46).
+
+**Decision (user, 2026-12-10):** stay on Chrome for now (anyone who uses it will not have much trouble with its memory); no own shells. Plan only the optimisation of the obvious rendering costs and the like (FB-46).
 
 ## FB-45 — Skill autocomplete in a new chat (2026-12-10)
 
