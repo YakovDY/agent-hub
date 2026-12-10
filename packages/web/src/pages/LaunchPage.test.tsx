@@ -82,6 +82,27 @@ describe("launch route and form", () => {
     );
   });
 
+  it("puts the skill autocomplete combobox on the first message when given a source (FB-45)", () => {
+    const html = renderToStaticMarkup(
+      <LaunchForm
+        projectName="Shop"
+        busy={false}
+        error={null}
+        onSubmit={() => {}}
+        commands={{ sessionId: "prj_A", load: () => Promise.reject(new Error("x")) }}
+      />,
+    );
+    expect(html).toContain('role="combobox"');
+    expect(html).toContain('aria-autocomplete="list"');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('rows="6"');
+    expect(html).not.toContain('role="listbox"');
+    const plain = renderToStaticMarkup(
+      <LaunchForm projectName="Shop" busy={false} error={null} onSubmit={() => {}} />,
+    );
+    expect(plain).not.toContain('role="combobox"');
+  });
+
   it("shows the failure with its code", () => {
     const html = renderToStaticMarkup(
       <LaunchForm

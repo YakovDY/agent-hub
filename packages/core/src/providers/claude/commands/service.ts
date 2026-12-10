@@ -110,6 +110,18 @@ export class SessionCommandsService {
     if (hosted !== undefined && this.options.hostAlive(sessionId)) {
       return this.answer("host", hosted);
     }
+    return this.forCwd(cwd);
+  }
+
+  /**
+   * FB-45: the commands at a folder with no session yet (a project root, for the launch form):
+   * the same per-cwd cache, listing run and hosted fallback as a session without a live host.
+   */
+  async getByCwd(cwd: string): Promise<SessionCommands> {
+    return this.forCwd(cwd);
+  }
+
+  private async forCwd(cwd: string): Promise<SessionCommands> {
     const cached = this.listed.get(cwd);
     if (
       cached !== undefined &&

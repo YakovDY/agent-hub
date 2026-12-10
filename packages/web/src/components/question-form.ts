@@ -36,3 +36,26 @@ export function buildAnswers(
   }
   return answers;
 }
+
+/** The first non-blank line of the first question, Markdown marks trimmed: the pinned card's preview. */
+export function questionFirstLine(questions: readonly AttentionQuestion[]): string {
+  const text = questions[0]?.question ?? "";
+  for (const raw of text.split("\n")) {
+    const line = raw
+      .replace(/[*`]/g, "")
+      .replace(/^[\s#>-]+/, "")
+      .trim();
+    if (line !== "") return line;
+  }
+  return "";
+}
+
+/**
+ * FB-40: the question dialog opens by itself once per request. `seen` holds the ids already
+ * offered in this page's lifetime; true only the first time an id is claimed.
+ */
+export function claimAutoOpen(seen: Set<string>, attentionId: string): boolean {
+  if (seen.has(attentionId)) return false;
+  seen.add(attentionId);
+  return true;
+}
