@@ -40,5 +40,5 @@ The user's weekly usage limits are shared with their paid work, so every run pic
 - Every build is multi-agent: an Opus orchestrator plans, reviews and merges; Sonnet implementers write the code. `_bmad/custom/bmad-build-auto.toml` makes `bmad-build-auto` hand implementation to Sonnet and its review lens to Opus.
 - Fable is not used unless the user asks for it.
 - Spend fewer passes, not only cheaper ones: one review pass per story; a follow-up pass only when that pass fixed a high finding; never a third pass. Small stories (≤100 changed lines) take the `oneshot` route.
-- On merges run build, typecheck, lint and unit tests; run the gated real-`claude` e2e suite once per epic gate or when a merge touches hooks, the session host or the roster reducer.
+- On merges run build, typecheck, lint and unit tests, then `npm run e2e:changed` once per merge batch (it maps the changed paths to the gate groups and vitest e2e files that can notice them; see `docs/environment.md`). Run the full gate (`npm run e2e`) and the full vitest e2e once per epic gate and before anything merges into `main`.
 - Keep the orchestrating session short: start a fresh one per epic or after a long merge series, handing over through `docs/pause-status.md` (or the ticket tree) rather than carrying old context.

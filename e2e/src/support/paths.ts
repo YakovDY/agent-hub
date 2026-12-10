@@ -20,12 +20,28 @@ export function claudeBin(): string {
 }
 
 /**
+ * The model every real `claude` session of the e2e suites uses (FB-35): haiku, the cheapest.
+ * `AGENT_HUB_E2E_MODEL=<model>` overrides it for a whole run; a test that needs another model
+ * passes `--model` itself (an explicit flag beats the environment variable).
+ */
+export function e2eModel(env: NodeJS.ProcessEnv = process.env): string {
+  const chosen = env.AGENT_HUB_E2E_MODEL;
+  return chosen !== undefined && chosen !== "" ? chosen : "haiku";
+}
+
+/**
  * `process.env` without the `CLAUDE*` variables a surrounding Claude Code session exports
  * (`CLAUDECODE`, `CLAUDE_CODE_CHILD_SESSION`, …): a child `claude` that inherits them is not
  * registered in `claude agents --json`, and the hub never sees it as a session of its own.
+ * It also sets `ANTHROPIC_MODEL` to `e2eModel()`, so every session the harness, the gate runner
+ * or a dev core (which launches and continues agents with this environment) starts is cheap
+ * unless a test passes `--model` or a model in the launch itself.
  */
 export function cleanClaudeEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  return Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith("CLAUDE")));
+  const clean = Object.fromEntries(
+    Object.entries(env).filter(([name]) => !name.startsWith("CLAUDE")),
+  );
+  return { ...clean, ANTHROPIC_MODEL: e2eModel(env) };
 }
 
 export function isUnder(path: string, root: string): boolean {

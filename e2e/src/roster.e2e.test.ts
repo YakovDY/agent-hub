@@ -69,9 +69,9 @@ describe.skipIf(!ENABLED)("roster by polling (harness, real claude)", { timeout:
   }
 
   it("discovers sessions under registered roots only, recolours and removes", async () => {
-    const projA = e2eDir("proj-a");
-    const projB = e2eDir("proj-b");
-    const outside = e2eDir("outside");
+    const projA = e2eDir("roster-a");
+    const projB = e2eDir("roster-b");
+    const outside = e2eDir("roster-outside");
     const e2eRoot = realpathSync(E2E_ROOT);
 
     const register = async (path: string) => {
@@ -85,7 +85,7 @@ describe.skipIf(!ENABLED)("roster by polling (harness, real claude)", { timeout:
     stream = await client.events({ epoch: start.epoch, seq: start.seq });
 
     // Criterion 1: one session per folder; proj-a and proj-b arrive, `outside` never does.
-    const settingsPath = writeHarnessSettings();
+    const settingsPath = writeHarnessSettings({}, "roster");
     const startedAt = Date.now();
     const [sa, sb, so] = [projA, projB, outside].map((cwd) => {
       const session = HarnessSession.start({ cwd, settingsPath });
