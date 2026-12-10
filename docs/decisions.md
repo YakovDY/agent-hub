@@ -2,6 +2,14 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-10 — FB-48: phone conversation layout
+
+- **Horizontal scroll, root cause:** `.conversation` is a CSS grid whose single implicit track is min-content wide, so one unbreakable line (a path, a URL, a code line in a pre-wrap block) made every `<li>` as wide as that line (651 px at 320-430 px) and the scroll area `.conversation-scroll` scrolled sideways. Secondary sources: the toolbar row wrapped (chip, steps, tools) so the tools panel ended up below the arrows; `.markdown pre` wrapped instead of scrolling. The document itself never overflowed (`.phone-fill` clips); the scroll was inside the list.
+- **Fix (phone only, `phone.css`; desktop untouched):** `.phone .conversation` gets `grid-template-columns: minmax(0, 1fr)`; items and markdown get `min-width: 0`; `pre` is `white-space: pre` with `overflow-x: auto`, tables `overflow-x: auto`; words and paths wrap (`overflow-wrap: anywhere`).
+- **Header order:** title row, then one toolbar row (status chip, the up/down steps, the tools toggle; `flex-wrap: nowrap`, the chip shrinks with an ellipsis, 320 px gets tighter gaps), then the open tools panel directly under the toggle. The arrows are inside the row, never between toggle and panel.
+- **Flat chat:** the phone conversation sits on `--surface-1` with only the 16 px `.phone-main` gutter: no card border, radius or shadow, no inner side paddings on the head, nav, tools panel, results, list or foot; user bubbles and tool rows lose their border (the tint stays), messages are separated by spacing, the toolbar by one subtle hairline. Buttons, inputs and the segmented tabs keep their themed edges.
+- **Verified:** headless Chrome, SSR fixture (long code line, table, long path, URL, tools panel open with results), iframe widths 320/360/390/430, Ясна light and dark, Контрастна light: scroll area `scrollWidth == clientWidth`, document `scrollWidth == innerWidth`; before the fix the list was 651 px wide. Test: `phone/conversation-layout.test.tsx`.
+
 ## 2026-12-10 — FB-47: the meadow freezes while resizing
 
 - **Signal:** `src/resize-freeze/store.ts` (outside `meadow/`, like `hover-link`): `begin()`/`end()` from the FB-39 handle (pointer down; up, cancel, lost capture), `pulse()` for each keyboard step and double click (clears 150 ms after the last one). `useResizing` / `resizeFreeze.get()` read it. `HubLayout` only calls it.
