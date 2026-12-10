@@ -2,6 +2,7 @@ import type { Project, Session } from "@agent-hub/contract";
 import { describe, expect, it } from "vitest";
 import type { BakedAtlas } from "./art/bake.ts";
 import { atlasKey, type EngineDeps, MeadowEngine, type RosterSource } from "./engine.ts";
+import { DIZZY_MAX_MS, DIZZY_MIN_MS, dizzyMs } from "./model/gesture.ts";
 import type { SubStatus } from "./model/scene.ts";
 import { createSettingsStore } from "./model/settings.ts";
 import type { SummaryCounts } from "./model/summary.ts";
@@ -657,6 +658,161 @@ describe("lift, carry and drop (AD-91)", () => {
     expect(nudges).toEqual([]);
     run(400);
     expect(nudges).toHaveLength(1);
+  });
+
+  /** Shakes the slime and lets it go gently; returns after the pointer is up. */
+  async function shaken(hooks: Pick<EngineDeps, "onClick" | "onNudge"> = {}) {
+    const r = await ready(hooks);
+    const { h, run, at } = r;
+    h.settings.set({ moveSpeed: 0 });
+    const start = at("s:s1");
+    h.renderer.hitId = "s:s1";
+    h.engine.pointerDown(start.x, start.y - 20, h.now());
+    let x = start.x;
+    for (let i = 0; i < 8; i++) {
+      x += i % 2 === 0 ? 40 : -40;
+      run(48);
+      h.engine.pointerMove(x, start.y - 20, h.now());
+    }
+    h.engine.pointerUp(x, start.y - 20, h.now());
+    return { ...r, start, x };
+  }
+
+  /** Runs until the slime shows `dizzy`; returns the dizzy window in ms (start to first frame without it). */
+  function dizzyWindow(
+    run: (ms: number) => void,
+    draw: (id: string) => unknown,
+    h: { now(): number },
+  ): number {
+    let began = -1;
+    for (let i = 0; i < 200 && began < 0; i++) {
+      run(16);
+      if ((draw("s:s1") as SlimeDraw | undefined)?.anim === "dizzy") began = h.now();
+    }
+    expect(began).toBeGreaterThan(0);
+    let ended = -1;
+    for (let i = 0; i < 600 && ended < 0; i++) {
+      run(16);
+      if ((draw("s:s1") as SlimeDraw | undefined)?.anim !== "dizzy") ended = h.now();
+    }
+    expect(ended).toBeGreaterThan(0);
+    return ended - began;
+  }
+
+  it("a slime that landed after a shake stays dizzy for 2 to 5 s, then settles to its state", async () => {
+    const { h, run, draw } = await shaken();
+    const ms = dizzyWindow(run, draw, h);
+    expect(ms).toBeGreaterThanOrEqual(DIZZY_MIN_MS - 16);
+    expect(ms).toBeLessThanOrEqual(DIZZY_MAX_MS + 32);
+    expect((draw("s:s1") as SlimeDraw).anim).toBe("idle");
+  });
+
+  it("the dizzy loop cycles its frames, and its time is the seeded one of the gesture", async () => {
+    const { h, run, draw } = await shaken();
+    const frames = new Set<number>();
+    let dizzyStart = -1;
+    for (let i = 0; i < 400; i++) {
+      run(16);
+      const d = draw("s:s1") as SlimeDraw | undefined;
+      if (d?.anim === "dizzy") {
+        if (dizzyStart < 0) dizzyStart = h.now();
+        frames.add(d.frame);
+      } else if (dizzyStart >= 0) break;
+    }
+    expect(frames.size).toBeGreaterThan(4);
+    // Gesture 0 of this slime: its seeded time is the window.
+    expect(Math.abs(h.now() - dizzyStart - dizzyMs("s:s1", 0))).toBeLessThan(80);
+  });
+
+  it("the status send goes out at the landing and the dizzy tail neither delays nor repeats it", async () => {
+    const nudges: unknown[] = [];
+    const { h, run, draw } = await shaken({ onNudge: (n) => nudges.push(n) });
+    expect(nudges).toEqual([]);
+    run(600);
+    expect(nudges).toEqual([{ sessionId: "s1", agentId: null }]);
+    expect((draw("s:s1") as SlimeDraw).anim).toBe("dizzy");
+    expect(h.engine.lifting).toBe(false);
+    run(6000);
+    expect(nudges).toHaveLength(1);
+  });
+
+  it("a slam without a shake has no dizzy tail, and neither has a gentle drop", async () => {
+    const { h, run, draw, at } = await ready();
+    const start = at("s:s1");
+    h.renderer.hitId = "s:s1";
+    h.engine.pointerDown(start.x, start.y - 20, h.now());
+    h.engine.pointerMove(start.x, start.y - 60, h.now() + 20);
+    run(600);
+    const t = h.now();
+    h.engine.pointerMove(start.x, start.y - 60, t);
+    h.engine.pointerUp(start.x, start.y - 60 + 100, t + 80);
+    for (let i = 0; i < 300; i++) {
+      run(16);
+      expect((draw("s:s1") as SlimeDraw).anim).not.toBe("dizzy");
+    }
+    h.engine.pointerDown(start.x, start.y - 20, h.now());
+    h.engine.pointerMove(start.x + 10, start.y - 20, h.now() + 20);
+    h.engine.pointerMove(start.x + 40, start.y - 50, h.now() + 40);
+    run(600);
+    h.engine.pointerUp(start.x + 40, start.y - 50, h.now());
+    for (let i = 0; i < 300; i++) {
+      run(16);
+      expect((draw("s:s1") as SlimeDraw).anim).not.toBe("dizzy");
+    }
+  });
+
+  it("a new gesture cuts the dizzy tail short, and a later plain gesture is not dizzy", async () => {
+    const { h, run, draw, at } = await shaken();
+    run(800);
+    expect((draw("s:s1") as SlimeDraw).anim).toBe("dizzy");
+    const now = at("s:s1");
+    h.engine.pointerDown(now.x, now.y - 20, h.now());
+    h.engine.pointerMove(now.x + 10, now.y - 20, h.now() + 20);
+    run(48);
+    expect(["lift-in", "lift"]).toContain((draw("s:s1") as SlimeDraw).anim);
+    h.engine.pointerUp(now.x + 10, now.y - 20, h.now());
+    for (let i = 0; i < 300; i++) {
+      run(16);
+      expect((draw("s:s1") as SlimeDraw).anim).not.toBe("dizzy");
+    }
+  });
+
+  it("selecting the dizzy slime cuts the tail short; one already selected stays dizzy", async () => {
+    const a = await shaken();
+    a.run(800);
+    expect((a.draw("s:s1") as SlimeDraw).anim).toBe("dizzy");
+    a.h.engine.select({ sessionId: "s1", agentId: null });
+    a.run(48);
+    expect((a.draw("s:s1") as SlimeDraw).anim).not.toBe("dizzy");
+
+    const b = await ready();
+    b.h.engine.select({ sessionId: "s1", agentId: null });
+    b.run(100);
+    b.h.settings.set({ moveSpeed: 0 });
+    const start = b.at("s:s1");
+    b.h.renderer.hitId = "s:s1";
+    b.h.engine.pointerDown(start.x, start.y - 20, b.h.now());
+    let x = start.x;
+    for (let i = 0; i < 8; i++) {
+      x += i % 2 === 0 ? 40 : -40;
+      b.run(48);
+      b.h.engine.pointerMove(x, start.y - 20, b.h.now());
+    }
+    b.h.engine.pointerUp(x, start.y - 20, b.h.now());
+    b.run(800);
+    expect((b.draw("s:s1") as SlimeDraw).anim).toBe("dizzy");
+  });
+
+  it("an urgent state (call) cuts the dizzy tail short", async () => {
+    const { h, run, draw } = await shaken();
+    run(800);
+    expect((draw("s:s1") as SlimeDraw).anim).toBe("dizzy");
+    h.set({
+      projects,
+      sessions: [{ ...session("s1", "a"), state: "waiting" } as unknown as Session],
+    });
+    run(64);
+    expect((draw("s:s1") as SlimeDraw).anim).toBe("call");
   });
 
   it("Esc, pointercancel or a hidden page puts it down with no nudge", async () => {

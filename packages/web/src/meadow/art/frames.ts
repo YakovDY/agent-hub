@@ -40,7 +40,7 @@ export const BUILT: Record<MainAnim, FrameSpec> = {
     fps: 5,
     page: { id: "think", variant: 0 },
     draw: (A, i) => {
-      const d = [0, 1, 2, 3, 3, 2][i] as number;
+      const d = [0, 1, 2, 3, 2, 1][i] as number;
       const s = A.slime({
         lean: 0.08 * w(i, 6),
         sh: 1 - 0.03 * Math.abs(w(i, 6)),

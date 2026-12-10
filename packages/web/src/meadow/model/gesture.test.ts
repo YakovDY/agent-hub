@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { CLICK_MS, Gesture, type GestureEvent, SHAKE_TRAVEL } from "./gesture.ts";
+import {
+  CLICK_MS,
+  DIZZY_MAX_MS,
+  DIZZY_MIN_MS,
+  dizzyMs,
+  Gesture,
+  type GestureEvent,
+  SHAKE_TRAVEL,
+} from "./gesture.ts";
 
 const kinds = (events: GestureEvent[]): string[] => events.map((e) => e.kind);
 
@@ -155,5 +163,22 @@ describe("gesture: slam and the one nudge (AD-91)", () => {
     g.tick(3300);
     expect(g.shaken).toBe(false);
     expect(g.up(0, 0, 3400)).toEqual([{ kind: "release", slam: false, nudge: false }]);
+  });
+});
+
+describe("gesture: dizzy time after a shake (FB-37)", () => {
+  it("is 2 to 5 s, seeded by the slime and its gesture, and varies", () => {
+    const seen = new Set<number>();
+    for (let n = 0; n < 200; n++) {
+      const ms = dizzyMs("s:s1", n);
+      expect(ms).toBeGreaterThanOrEqual(DIZZY_MIN_MS);
+      expect(ms).toBeLessThan(DIZZY_MAX_MS);
+      expect(dizzyMs("s:s1", n)).toBe(ms);
+      seen.add(Math.round(ms));
+    }
+    expect(DIZZY_MIN_MS).toBe(2000);
+    expect(DIZZY_MAX_MS).toBe(5000);
+    expect(seen.size).toBeGreaterThan(150);
+    expect(dizzyMs("s:s1", 0)).not.toBe(dizzyMs("s:s2", 0));
   });
 });
