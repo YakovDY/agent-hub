@@ -379,6 +379,8 @@ From the user: with many search results, scrolling down also scrolls the search 
 
 From the user: the sidebar (the chat with agents and the settings above all) looks like an old console; many elements merge, so it is hard to see where an element begins and ends (screenshot: the conversation header looks like one block but holds five separate controls). Wanted: additional themes for the interface. Plan: the UX designer proposes 2–3 themes (tokens for surfaces, borders, elevation, spacing, control states) with mock-ups of the sidebar list, the conversation header and Settings, for the user's pick; then one build that moves the client onto theme tokens with a theme switch in Settings.
 
+**Status: UX designed 2026-12-10; awaiting the user's pick.** `_bmad-output/initiative-agent-hub-mvp/ux-fb-43-themes.md` (diagnosis, token system, three themes Ясна / Контрастна / Тепла in light and dark, grouping rules, Settings → "Вигляд" per device, build plan) and the mock-up `ux-fb-43-themes-mockup.html`.
+
 ## FB-44 — A lighter client than Chrome (2026-12-10)
 
 From the user: one Chrome window with the hub takes 400 MB to over 1 GB of memory. Think about another way to show the hub on the user's devices: an own simple client that runs on Android, Mac and Windows. First research and estimate the options and the amount of work, then demonstrate them to the user for approval before any build.
