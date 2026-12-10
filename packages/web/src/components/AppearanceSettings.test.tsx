@@ -2,6 +2,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { t } from "../i18n/uk.ts";
+import { meadowSettings as store } from "../meadow-settings/store.ts";
 import { AppearanceSettings, radioKey } from "./AppearanceSettings.tsx";
 
 describe("AppearanceSettings", () => {
@@ -74,5 +75,30 @@ describe("radioKey", () => {
     expect(radioKey("a", 0, 3)).toBeNull();
     expect(radioKey("Tab", 1, 3)).toBeNull();
     expect(radioKey("ArrowRight", 0, 0)).toBeNull();
+  });
+});
+
+describe("AppearanceSettings sidebar side (FB-39)", () => {
+  const choice = { theme: "clear", mode: "system" } as const;
+
+  it("shows Ліворуч | Праворуч as a segmented control when given the store", () => {
+    const html = renderToStaticMarkup(<AppearanceSettings initial={choice} sidebarStore={store} />);
+    const seg = new RegExp(
+      `<div class="seg" role="radiogroup" aria-label="${t("meadowSettings.sidebarSide")}">([\\s\\S]*?)</div>`,
+    ).exec(html);
+    expect(seg).not.toBeNull();
+    const labels = [...(seg?.[1] ?? "").matchAll(/<button[^>]*>([^<]+)<\/button>/g)].map(
+      (m) => m[1],
+    );
+    expect(labels).toEqual([
+      t("meadowSettings.sidebarSide.left"),
+      t("meadowSettings.sidebarSide.right"),
+    ]);
+    expect(seg?.[1]).toMatch(/aria-checked="true"[^>]*data-value="left"/);
+  });
+
+  it("is absent without the store (the phone settings)", () => {
+    const html = renderToStaticMarkup(<AppearanceSettings initial={choice} />);
+    expect(html).not.toContain(t("meadowSettings.sidebarSide"));
   });
 });

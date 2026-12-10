@@ -23,15 +23,9 @@ describe("Meadow settings section (R10)", () => {
     expect(html).toContain(t("meadowSettings.reset"));
   });
 
-  it("offers the sidebar side as a left / right choice, left by default (FB-39)", () => {
-    const select = /<select[^>]*id="meadow-setting-sidebarSide"[^>]*>[\s\S]*?<\/select>/.exec(
-      html,
-    )?.[0];
-    expect(select).toBeDefined();
-    expect(select).toContain('value="0"');
-    expect(select).toContain(t("meadowSettings.sidebarSide.left"));
-    expect(select).toContain(t("meadowSettings.sidebarSide.right"));
-    expect(html).toContain(`>${t("meadowSettings.sidebarSide")}</label>`);
+  it("no longer holds the sidebar side choice (moved to Вигляд, FB-39)", () => {
+    expect(html).not.toContain("meadow-setting-sidebarSide");
+    expect(html).not.toContain(t("meadowSettings.sidebarSide"));
   });
 
   it("labels carry their unit", () => {

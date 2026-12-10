@@ -5,6 +5,7 @@ import {
 } from "@agent-hub/contract";
 import {
   type FormEvent,
+  Fragment,
   type KeyboardEvent,
   type ReactNode,
   useEffect,
@@ -15,7 +16,7 @@ import {
 import { formatShortDateTime } from "../i18n/format.ts";
 import { t } from "../i18n/uk.ts";
 import { anchorPositions, neighbourAnchor, searchable } from "./conversation-scroll.ts";
-import { NO_MARK, type SearchMark } from "./search-mark.ts";
+import { NO_MARK, type SearchMark, splitMatches } from "./search-mark.ts";
 
 /** What a jump ended with (`LoadUntilResult` of the store, as far as the nav cares). */
 export type JumpResult = "held" | "missing" | "failed" | "stale";
@@ -33,6 +34,11 @@ interface OutlineView {
 
 const DEBOUNCE_MS = 300;
 
+const MARK_CLASS = {
+  plain: "search-mark",
+  strong: ["search-mark", "search-mark-current"].join(" "),
+};
+
 function when(at: string | null): string {
   if (at === null) return "";
   return formatShortDateTime(at);
@@ -45,7 +51,13 @@ export function OutlineList({
   emptyText,
   moreText,
   onPick,
+  query = null,
+  current = null,
 }: {
+  /** FB-42: the search text to mark in each snippet (null = no marks). */
+  query?: string | null;
+  /** FB-42: the match jumped to; its marks are the strong ones. */
+  current?: string | null;
   entries: readonly ConversationOutlineEntry[];
   more: boolean;
   emptyText: string;
@@ -68,7 +80,26 @@ export function OutlineList({
               <span className="outline-meta muted small">
                 {entry.kind === "user_text" ? t("nav.you") : t("nav.assistant")} {when(entry.at)}
               </span>
-              <span className="outline-text">{entry.text}</span>
+              <span className="outline-text">
+                {query === null
+                  ? entry.text
+                  : splitMatches(entry.text, query).map((part, at) =>
+                      part.match ? (
+                        <mark
+                          // biome-ignore lint/suspicious/noArrayIndexKey: parts are static per render
+                          key={at}
+                          className={
+                            entry.itemId === current ? MARK_CLASS.strong : MARK_CLASS.plain
+                          }
+                        >
+                          {part.text}
+                        </mark>
+                      ) : (
+                        // biome-ignore lint/suspicious/noArrayIndexKey: parts are static per render
+                        <Fragment key={at}>{part.text}</Fragment>
+                      ),
+                    )}
+              </span>
             </button>
           </li>
         ))}
@@ -393,6 +424,8 @@ export function ConversationNav({
               : t("nav.onlyLatest", { n: CONVERSATION_OUTLINE_LIMITS.userEntries })
           }
           onPick={(itemId) => void pick(itemId)}
+          query={panel === "search" ? view.query : null}
+          current={current}
         />
       )}
     </div>
