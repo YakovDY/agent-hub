@@ -340,6 +340,13 @@ Built from `_bmad-output/initiative-agent-hub-mvp/ux-fb-20-22-23.md` (the user's
 - **Scope kept narrow:** a session with no hook seen (flag unset) and a host-held session keep today's rule; `permission_prompt` waits are untouched. A lone `PostToolUse` does not count as turn end (the existing API test opens a poll-only question after one), unlike the first FB-27 draft.
 - **Why:** a Swttch session on Claude Code 2.1.337 left its status file at `waiting` / `input needed` after every turn, producing empty `source: poll` questions seconds after `Stop`. Memory-only flag `ClaudeEntry.hookIdle`, read by the roster and the attention domain.
 
+## 2026-12-10 — Claude Code 2.1.341 supported
+
+Maintenance story, same procedure as 2.1.339.
+
+- **2.1.341 added to `supported-versions.json`** after recording `packages/core/fixtures/claude-2.1.341/`: `agents-json.json`, `hooks.json`, `list-sessions.json`, `conversation/session.json` (`e2e/src/record-fixtures.ts`, `ANTHROPIC_MODEL=haiku`), `can-use-tool.json` (`AGENT_HUB_RECORD=1 npm run e2e`, all 54 gate steps passed on 2.1.341) and `subagent-meta.json` (key names of the 2.1.341 sandbox subagents' `meta.json`, values redacted). `doctor --fixture` on it has no fail (the same three warnings as 2.1.339: hooks not provoked by the recorder, no Swttch capabilities in the fixture). `packages/cli/test/doctor.test.ts` expectations list 2.1.341.
+- **Drift against 2.1.339: none.** Every key set (`agents --json` rows, hook payload keys per event, `listSessions` items, SDK conversation message and block keys, `can_use_tool` requests, subagent `meta.json`) is identical, and the hook events observed are the same. No new SDK system message surfaced in the gate (the `commands_changed` exclusion from 2.1.339 still holds).
+
 ## 2026-12-09 — Claude Code 2.1.339 supported
 
 Maintenance story, same procedure as 2.1.337.
