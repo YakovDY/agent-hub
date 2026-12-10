@@ -1,4 +1,11 @@
-import { PALETTE, type Project, SLIME_SHAPES, type SlimeShape, toTime } from "@agent-hub/contract";
+import {
+  DEFAULT_SLEEP_SWEEP_MS,
+  PALETTE,
+  type Project,
+  SLIME_SHAPES,
+  type SlimeShape,
+  toTime,
+} from "@agent-hub/contract";
 import type { Db } from "./db.ts";
 
 export interface ProjectRow {
@@ -12,6 +19,12 @@ export interface ProjectRow {
   active?: boolean;
   /** E05 (AD-93); omitted on insert means `dome`. */
   shape?: SlimeShape;
+  /** FB-50: relative subfolders whose sessions are never admitted; omitted on insert means none. */
+  ignoredFolders?: string[];
+  /** FB-50: ms asleep before the auto-sweep; null never; omitted on insert means 24 h. */
+  sleepSweepMs?: number | null;
+  /** FB-50: omitted on insert means true. */
+  groupAsleep?: boolean;
   createdAt: number;
   updatedAt: number;
 }
@@ -24,8 +37,23 @@ interface RawProjectRow {
   palette_index: number | null;
   active: number;
   shape: string;
+  ignored_folders: string;
+  sleep_sweep_ms: number | null;
+  group_asleep: number;
   created_at: number;
   updated_at: number;
+}
+
+/** A stored list that is not a JSON array of strings reads as none. */
+function foldersOf(raw: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === "string")
+      : [];
+  } catch {
+    return [];
+  }
 }
 
 /** A stored value outside the enum is read as `dome`. */
@@ -42,6 +70,9 @@ function fromRaw(raw: RawProjectRow): ProjectRow {
     paletteIndex: raw.palette_index,
     active: raw.active !== 0,
     shape: shapeOf(raw.shape),
+    ignoredFolders: foldersOf(raw.ignored_folders),
+    sleepSweepMs: raw.sleep_sweep_ms,
+    groupAsleep: raw.group_asleep !== 0,
     createdAt: raw.created_at,
     updatedAt: raw.updated_at,
   };
@@ -55,6 +86,9 @@ export function toWireProject(row: ProjectRow): Project {
     color: row.color,
     active: row.active !== false,
     shape: row.shape ?? "dome",
+    ignoredFolders: row.ignoredFolders ?? [],
+    sleepSweepMs: row.sleepSweepMs === undefined ? DEFAULT_SLEEP_SWEEP_MS : row.sleepSweepMs,
+    groupAsleep: row.groupAsleep !== false,
     createdAt: toTime(row.createdAt),
     updatedAt: toTime(row.updatedAt),
   };
@@ -62,7 +96,7 @@ export function toWireProject(row: ProjectRow): Project {
 
 export function insertProject(db: Db, row: ProjectRow): void {
   db.prepare(
-    "INSERT INTO projects (id, root_path, name, color, palette_index, active, shape, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO projects (id, root_path, name, color, palette_index, active, shape, ignored_folders, sleep_sweep_ms, group_asleep, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   ).run(
     row.id,
     row.rootPath,
@@ -71,6 +105,9 @@ export function insertProject(db: Db, row: ProjectRow): void {
     row.paletteIndex,
     row.active === false ? 0 : 1,
     row.shape ?? "dome",
+    JSON.stringify(row.ignoredFolders ?? []),
+    row.sleepSweepMs === undefined ? DEFAULT_SLEEP_SWEEP_MS : row.sleepSweepMs,
+    row.groupAsleep === false ? 0 : 1,
     row.createdAt,
     row.updatedAt,
   );
@@ -90,11 +127,21 @@ export function listProjects(db: Db): ProjectRow[] {
   ).map(fromRaw);
 }
 
-/** Writes name, colour, palette index, shape and `updatedAt` of an existing project. */
+/** Writes name, colour, palette index, shape, FB-50 settings and `updatedAt` of an existing project. */
 export function updateProject(db: Db, row: ProjectRow): void {
   db.prepare(
-    "UPDATE projects SET name = ?, color = ?, palette_index = ?, shape = ?, updated_at = ? WHERE id = ?",
-  ).run(row.name, row.color, row.paletteIndex, row.shape ?? "dome", row.updatedAt, row.id);
+    "UPDATE projects SET name = ?, color = ?, palette_index = ?, shape = ?, ignored_folders = ?, sleep_sweep_ms = ?, group_asleep = ?, updated_at = ? WHERE id = ?",
+  ).run(
+    row.name,
+    row.color,
+    row.paletteIndex,
+    row.shape ?? "dome",
+    JSON.stringify(row.ignoredFolders ?? []),
+    row.sleepSweepMs === undefined ? DEFAULT_SLEEP_SWEEP_MS : row.sleepSweepMs,
+    row.groupAsleep === false ? 0 : 1,
+    row.updatedAt,
+    row.id,
+  );
 }
 
 /** Sets the FB-18 active flag and `updatedAt` of an existing project. */

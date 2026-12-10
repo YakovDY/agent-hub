@@ -3820,6 +3820,30 @@
             "eared"
           ]
         },
+        "ignoredFolders": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sleepSweepMs": {
+          "default": 86400000,
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "groupAsleep": {
+          "default": true,
+          "type": "boolean"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -3983,6 +4007,30 @@
                 "eared"
               ]
             },
+            "ignoredFolders": {
+              "default": [],
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "sleepSweepMs": {
+              "default": 86400000,
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "groupAsleep": {
+              "default": true,
+              "type": "boolean"
+            },
             "createdAt": {
               "type": "string",
               "format": "date-time",
@@ -4052,6 +4100,30 @@
                 "cube",
                 "eared"
               ]
+            },
+            "ignoredFolders": {
+              "default": [],
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "sleepSweepMs": {
+              "default": 86400000,
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "groupAsleep": {
+              "default": true,
+              "type": "boolean"
             },
             "createdAt": {
               "type": "string",
@@ -4155,6 +4227,30 @@
                     "cube",
                     "eared"
                   ]
+                },
+                "ignoredFolders": {
+                  "default": [],
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "sleepSweepMs": {
+                  "default": 86400000,
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "groupAsleep": {
+                  "default": true,
+                  "type": "boolean"
                 },
                 "createdAt": {
                   "type": "string",
@@ -4289,6 +4385,30 @@
                     "eared"
                   ]
                 },
+                "ignoredFolders": {
+                  "default": [],
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "sleepSweepMs": {
+                  "default": 86400000,
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "groupAsleep": {
+                  "default": true,
+                  "type": "boolean"
+                },
                 "createdAt": {
                   "type": "string",
                   "format": "date-time",
@@ -4348,6 +4468,27 @@
             "cube",
             "eared"
           ]
+        },
+        "ignoredFolders": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sleepSweepMs": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "groupAsleep": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -4397,6 +4538,30 @@
                     "cube",
                     "eared"
                   ]
+                },
+                "ignoredFolders": {
+                  "default": [],
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "sleepSweepMs": {
+                  "default": 86400000,
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "groupAsleep": {
+                  "default": true,
+                  "type": "boolean"
                 },
                 "createdAt": {
                   "type": "string",
@@ -7056,6 +7221,30 @@
                   "cube",
                   "eared"
                 ]
+              },
+              "ignoredFolders": {
+                "default": [],
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "sleepSweepMs": {
+                "default": 86400000,
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "groupAsleep": {
+                "default": true,
+                "type": "boolean"
               },
               "createdAt": {
                 "type": "string",

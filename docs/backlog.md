@@ -52,7 +52,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-47 | Freeze the meadow while the sidebar is resized (and debounce window resizes): no relayout or redraw per pointer move | E05 meadow engine + `HubLayout` drag handle | Built; accepted by the user 2026-12-10 |
 | FB-48 | Phone conversation after the themes: horizontal scroll, the tools panel sits below the my-messages arrows; drop the card borders in the phone chat | Web `/m/` conversation (FB-43 styles) | Built; accepted by the user 2026-12-10 |
 | FB-49 | Full provider plugins: any agent (another LLM's CLI) plugs into the core and works like Claude does today; Claude itself moves out of the core into such a plugin | New epic: provider API v2, Claude as a plugin, reference plugin, docs, e2e | 2026-12-10: technical design first, on the user's go |
-| FB-50 | Per-project idle and noise settings: ignored subfolders, auto-sweep of asleep sessions after N, a collapsed "Сплячі (N)" group | Core roster/sweep + store + web Settings → Проєкти | 2026-12-10: next build |
+| FB-50 | Per-project idle and noise settings: ignored subfolders, auto-sweep of asleep sessions after N, a collapsed "Сплячі (N)" group | Core roster/sweep + store + web Settings → Проєкти | Built 2026-12-10; awaiting the user's look |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 

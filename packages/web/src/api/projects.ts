@@ -30,10 +30,18 @@ export async function registerProject(
   return result.project;
 }
 
-/** `projects.update`: rename, recolour and/or reshape (E05). */
+/** `projects.update`: rename, recolour, reshape (E05) and the FB-50 idle settings. */
 export async function updateProject(
   token: string,
-  input: { projectId: string; name?: string; color?: string; shape?: SlimeShape },
+  input: {
+    projectId: string;
+    name?: string;
+    color?: string;
+    shape?: SlimeShape;
+    ignoredFolders?: string[];
+    sleepSweepMs?: number | null;
+    groupAsleep?: boolean;
+  },
 ): Promise<Project> {
   const { result } = await sendCommand(CommandNames.projectsUpdate, input, {
     token,

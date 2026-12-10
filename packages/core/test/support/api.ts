@@ -226,7 +226,13 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
   });
   const deadPids = new Set<number>();
   const roster = claudeRoster({
-    roots: () => listProjects(db).map((row) => ({ projectId: row.id, rootPath: row.rootPath })),
+    roots: () =>
+      listProjects(db).map((row) => ({
+        projectId: row.id,
+        rootPath: row.rootPath,
+        ignoredFolders: row.ignoredFolders ?? [],
+        sleepSweepMs: row.sleepSweepMs ?? null,
+      })),
     isAlive: (pid) => !deadPids.has(pid),
     hookGraceMs: 1000,
     rosterWindowMs: options.rosterWindowMs ?? 48 * 3_600_000,

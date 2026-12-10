@@ -19,6 +19,7 @@ import { relative, sep } from "node:path";
 import { type SessionHistoryItem, toTime } from "@agent-hub/contract";
 import type { Logger } from "../log.ts";
 import type { SessionRecord } from "../store/sessions.ts";
+import { isInIgnoredFolder } from "./membership.ts";
 import type { HistoryEntry, TranscriptReader } from "./transcript.ts";
 
 /** How long a project's merged SDK list is reused. */
@@ -70,6 +71,8 @@ export function decodeCursor(cursor: string): CursorKey {
 export interface HistoryProject {
   projectId: string;
   rootPath: string;
+  /** FB-50: sessions started in these subfolders are not listed (their dirs are not read). */
+  ignoredFolders?: readonly string[];
 }
 
 export interface ProjectHistoryOptions {
@@ -190,7 +193,13 @@ export class ProjectHistory {
   private dirsOf(project: HistoryProject): string[] {
     const dirs = [project.rootPath];
     for (const cwd of this.options.knownCwds(project.projectId)) {
-      if (isUnder(cwd, project.rootPath) && !dirs.includes(cwd)) dirs.push(cwd);
+      if (
+        isUnder(cwd, project.rootPath) &&
+        !dirs.includes(cwd) &&
+        !isInIgnoredFolder(relative(project.rootPath, cwd), project.ignoredFolders ?? [])
+      ) {
+        dirs.push(cwd);
+      }
     }
     return dirs;
   }
