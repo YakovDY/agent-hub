@@ -28,6 +28,9 @@ function project(n: number, color: string): Project {
     color,
     active: true,
     shape: "dome",
+    ignoredFolders: [],
+    sleepSweepMs: 86_400_000,
+    groupAsleep: true,
     createdAt: T,
     updatedAt: T,
   };

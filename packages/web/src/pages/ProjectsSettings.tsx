@@ -9,6 +9,7 @@ import {
 } from "../api/projects.ts";
 import { useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
+import { type IdleChange, IdleSettings } from "../components/IdleSettings.tsx";
 import { SettingsCard } from "../components/SettingsCard.tsx";
 import { Toggle } from "../components/Toggle.tsx";
 import { type PlainKey, t } from "../i18n/uk.ts";
@@ -22,6 +23,8 @@ const CODE_TEXT: Record<string, PlainKey> = {
   path_already_registered: "errors.project.path_already_registered",
   path_overlaps: "errors.project.path_overlaps",
   color_invalid: "errors.project.color_invalid",
+  ignored_folders_invalid: "errors.project.ignored_folders_invalid",
+  sleep_sweep_invalid: "errors.project.sleep_sweep_invalid",
   project_not_found: "errors.project.project_not_found",
   bad_request: "errors.project.bad_request",
 };
@@ -234,7 +237,9 @@ export function ProjectItem({ project }: { project: Project }) {
     setEditing(!editing);
   }
 
-  async function update(change: { name?: string; color?: string; shape?: SlimeShape }) {
+  async function update(
+    change: { name?: string; color?: string; shape?: SlimeShape } & IdleChange,
+  ) {
     setError(null);
     try {
       await session.authed((token) =>
@@ -346,6 +351,7 @@ export function ProjectItem({ project }: { project: Project }) {
           </form>
         </div>
       )}
+      <IdleSettings project={project} onChange={(change) => void update(change)} />
       {error && (
         <p className="error" role="alert">
           {error}

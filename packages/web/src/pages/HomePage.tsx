@@ -5,11 +5,13 @@ import { removeAsleepSessions, removeSession } from "../api/sessions.ts";
 import { askSubagentStatus, markFalseAlarm } from "../api/subagents.ts";
 import { useRoster } from "../app-state.ts";
 import { session as authSession } from "../auth/session.ts";
+import { AsleepGroup } from "../components/AsleepGroup.tsx";
 import { DropButton, type DropItem } from "../components/DropButton.tsx";
 import { orderSessions, SessionRow, useNow } from "../components/SessionRow.tsx";
 import { Toggle } from "../components/Toggle.tsx";
 import { t } from "../i18n/uk.ts";
 import { attentionPath, launchPath, linkTo } from "../router.ts";
+import { groupedAsleep } from "../state/idle-settings.ts";
 import { splitByProject } from "../state/inactive.ts";
 import { projectFailureText } from "./ProjectsSettings.tsx";
 
@@ -153,6 +155,22 @@ function ProjectGroup({
   };
 
   const items = projectMenuItems(project, own, busy, act);
+  // FB-50: the asleep sessions fold into one row at the bottom, unless the project opted out.
+  const { shown, asleep } = groupedAsleep(own, project.groupAsleep !== false, selectedSessionId);
+  const row = (session: Session) => (
+    <SessionRow
+      key={session.sessionId}
+      session={session}
+      color={project.color}
+      projectName={project.name}
+      now={now}
+      onRemove={removeFromSidebar}
+      onAskStatus={askFromSidebar}
+      onMarkFalseAlarm={markFromSidebar}
+      selected={session.sessionId === selectedSessionId}
+      subagents={subagents.filter((a) => a.sessionId === session.sessionId)}
+    />
+  );
 
   return (
     <li className="group-block" data-project-id={project.projectId}>
@@ -189,20 +207,15 @@ function ProjectGroup({
       )}
       {own.length > 0 && (
         <ul className="sessions">
-          {own.map((session) => (
-            <SessionRow
-              key={session.sessionId}
-              session={session}
-              color={project.color}
-              projectName={project.name}
-              now={now}
-              onRemove={removeFromSidebar}
-              onAskStatus={askFromSidebar}
-              onMarkFalseAlarm={markFromSidebar}
-              selected={session.sessionId === selectedSessionId}
-              subagents={subagents.filter((a) => a.sessionId === session.sessionId)}
-            />
-          ))}
+          {shown.map(row)}
+          {asleep.length > 0 && (
+            <AsleepGroup
+              projectId={project.projectId}
+              label={t("asleep.group", { n: asleep.length })}
+            >
+              <ul className="sessions asleep-list">{asleep.map(row)}</ul>
+            </AsleepGroup>
+          )}
         </ul>
       )}
     </li>
