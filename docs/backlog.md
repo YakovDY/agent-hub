@@ -46,7 +46,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-41 | Project settings rows are cramped (path wraps per letter); give the row a readable layout | Web Settings → Projects | 2026-12-10: UI fixes batch |
 | FB-42 | Conversation search stays fixed while the results scroll; highlight the matches in the messages | Web conversation tools (FB-17/FB-22) | 2026-12-10: UI fixes batch |
 | FB-43 | Interface themes for the sidebar (today it looks like an old console; elements merge, e.g. the conversation header's five controls read as one block) | Web client styles, UX design first | 2026-12-10: UX design with options for the user's pick |
-| FB-44 | Research a lighter client than Chrome for the hub UI (one Chrome window takes 400 MB–1 GB) on Android, Mac and Windows; estimate and demo for approval | Research (`bmad-deep-recon`), then a decision | 2026-12-10: research now; build only after approval |
+| FB-44 | Research a lighter client than Chrome for the hub UI (one Chrome window takes 400 MB–1 GB) on Android, Mac and Windows; estimate and demo for approval | Research (`bmad-deep-recon`), then a decision | 2026-12-10: researched; awaiting the user's choice (recommended: meadow memory diet first) |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -382,4 +382,6 @@ From the user: the sidebar (the chat with agents and the settings above all) loo
 ## FB-44 — A lighter client than Chrome (2026-12-10)
 
 From the user: one Chrome window with the hub takes 400 MB to over 1 GB of memory. Think about another way to show the hub on the user's devices: an own simple client that runs on Android, Mac and Windows. First research and estimate the options and the amount of work, then demonstrate them to the user for approval before any build.
+
+**Status: Researched 2026-12-10; awaiting the user's choice.** The meadow, not Chrome, is the largest share: a 4-colour meadow adds 200 to 360 MB in every host, while the hub UI alone takes 247 MB in a Chrome tab, 163 MB in a Chrome `--app` window, 199 MB in Safari and 111 MB in a WKWebView shell. Recommended: a meadow memory diet with a per-device switch and a memory gate (about 4 stories), then optionally a hub-owned macOS WKWebView shell (about 2 stories); no Tauri, Electron or native client. See `_bmad-output/research-fb44-lighter-client/research-fb44-lighter-client.md` and `spikes/fb44-probe/README.md`.
 
