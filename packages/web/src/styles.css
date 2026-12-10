@@ -22,6 +22,10 @@
   --hl-addition: #166534;
   --hover-link-bg: #e0ecff;
   --hover-link-edge: #2563eb;
+  --mark-bg: #fde68a;
+  --mark-fg: #0f172a;
+  --mark-current-bg: #f59e0b;
+  --mark-current-ring: #92400e;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
@@ -47,6 +51,10 @@
     --hl-addition: #86d99b;
     --hover-link-bg: #1e3a5f;
     --hover-link-edge: #8fb8ff;
+    --mark-bg: #5b4a12;
+    --mark-fg: #f8fafc;
+    --mark-current-bg: #b45309;
+    --mark-current-ring: #fcd34d;
   }
 }
 
@@ -335,9 +343,35 @@ button:disabled {
   min-width: 0;
 }
 
+/* FB-41: line 1 = name and actions, line 2 = the full path on one line with an ellipsis. */
+.project-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.project-name {
+  flex: 1 1 8rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
 .path {
   font-family: ui-monospace, monospace;
-  word-break: break-all;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: 2px;
 }
 
 .project-edit {
@@ -639,6 +673,69 @@ button:disabled {
   min-width: 0;
   min-height: 0;
   position: relative;
+}
+
+/* FB-39: the sidebar on the right; the meadow takes the left column. */
+.hub-right {
+  grid-template-columns: minmax(0, 1fr) minmax(0, var(--sidebar-width, 440px));
+}
+
+.hub-right .hub-sidebar {
+  grid-column: 2;
+  grid-row: 1;
+  border-right: 0;
+  border-left: 1px solid var(--border, color-mix(in srgb, var(--fg) 15%, transparent));
+}
+
+.hub-right .hub-meadow {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+/* FB-39: the drag handle on the sidebar's inner edge, a wide hit area over a thin line. */
+.hub {
+  position: relative;
+}
+
+.hub-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--sidebar-width, 440px);
+  width: 10px;
+  margin-left: -5px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 5;
+}
+
+.hub-right .hub-handle {
+  left: auto;
+  right: var(--sidebar-width, 440px);
+  margin-left: 0;
+  margin-right: -5px;
+}
+
+.hub-handle::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 2px;
+  background: transparent;
+}
+
+.hub-handle:hover::after,
+.hub-handle:focus-visible::after,
+.hub-handle:active::after {
+  background: var(--accent, #2f6fed);
+}
+
+@media (max-width: 720px) {
+  .hub-handle {
+    display: none;
+  }
 }
 
 .meadow {
@@ -944,10 +1041,40 @@ a.session-title {
   color: var(--fg);
 }
 
+/* FB-42: the search row stays at the top of the tools panel while the results scroll. */
+.conversation-search-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0 6px;
+  background: var(--bg);
+}
+
+.match-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.search-mark {
+  background: var(--mark-bg);
+  color: var(--mark-fg);
+  border-radius: 2px;
+}
+
+.search-mark-current {
+  background: var(--mark-current-bg);
+  color: var(--mark-fg);
+  outline: 2px solid var(--mark-current-ring);
+  font-weight: 600;
+}
+
 .outline-panel {
-  max-height: 30vh;
-  overflow-y: auto;
-  margin-top: 6px;
+  margin-top: 0;
   border: 1px solid color-mix(in srgb, var(--muted) 40%, transparent);
   border-radius: 6px;
   padding: 4px 8px;
@@ -1798,7 +1925,8 @@ select {
   max-width: 28rem;
 }
 
-.meadow-settings input {
+.meadow-settings input,
+.meadow-settings select {
   width: 100%;
 }
 

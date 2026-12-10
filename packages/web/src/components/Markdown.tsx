@@ -3,6 +3,7 @@ import ReactMarkdown, { type Components, type UrlTransform } from "react-markdow
 import remarkGfm from "remark-gfm";
 import { t } from "../i18n/uk.ts";
 import { rehypeHighlightCode, remarkDropComments, remarkLineBreaks } from "./markdown-plugins.ts";
+import { rehypeMarkMatches } from "./search-mark.ts";
 
 /** URL schemes a link may keep (AD-48); everything else, relative URLs included, is dropped. */
 const SAFE_URL = /^(https?|mailto):/i;
@@ -43,10 +44,13 @@ const components: Components = {
 export function Markdown({
   text,
   breaks = false,
+  highlight = null,
 }: {
   text: string;
   /** FB-21: render every single newline as a line break (conversation messages). */
   breaks?: boolean;
+  /** FB-42: mark every case-insensitive match of `query`; `strong` for the current match. */
+  highlight?: { query: string; strong: boolean } | null;
 }): ReactNode {
   return (
     <div className="markdown">
@@ -57,7 +61,11 @@ export function Markdown({
             ? [remarkGfm, remarkDropComments, remarkLineBreaks]
             : [remarkGfm, remarkDropComments]
         }
-        rehypePlugins={[rehypeHighlightCode]}
+        rehypePlugins={
+          highlight === null
+            ? [rehypeHighlightCode]
+            : [rehypeHighlightCode, [rehypeMarkMatches, highlight]]
+        }
         urlTransform={safeUrl}
         components={components}
       >
