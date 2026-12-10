@@ -11,7 +11,7 @@
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { assertUnderE2e, claudeBin, cleanClaudeEnv, E2E_ROOT } from "./support/paths.ts";
 
@@ -59,7 +59,47 @@ export type PermissionAnswer =
   | { behavior: "allow"; updatedInput?: Record<string, unknown>; delayMs?: number }
   | { behavior: "deny"; message: string; delayMs?: number };
 
+/**
+ * Runaway guard for `--max-turns` (FB-35): no e2e prompt needs more agentic turns than this in
+ * one session; a looping model stops here instead of spending the budget. A test with a
+ * tighter shape passes `maxTurns`; `maxTurns: 0` leaves the CLI default.
+ */
+export const DEFAULT_MAX_TURNS = 30;
+
+/** The usage line one `result` message adds to `AGENT_HUB_E2E_USAGE_FILE` (when set). */
+export interface UsageLine {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheCreationTokens: number;
+  costUsd: number;
+  numTurns: number;
+}
+
+/** Appends the usage of one stream-json `result` message to `AGENT_HUB_E2E_USAGE_FILE`. */
+function recordUsage(message: Record<string, unknown>): void {
+  const file = process.env.AGENT_HUB_E2E_USAGE_FILE;
+  if (file === undefined || file === "") return;
+  const usage = (message.usage ?? {}) as Record<string, unknown>;
+  const num = (value: unknown) => (typeof value === "number" ? value : 0);
+  const line: UsageLine = {
+    inputTokens: num(usage.input_tokens),
+    outputTokens: num(usage.output_tokens),
+    cacheReadTokens: num(usage.cache_read_input_tokens),
+    cacheCreationTokens: num(usage.cache_creation_input_tokens),
+    costUsd: num(message.total_cost_usd),
+    numTurns: num(message.num_turns),
+  };
+  try {
+    appendFileSync(file, `${JSON.stringify(line)}\n`);
+  } catch {
+    // Measuring must never break a run.
+  }
+}
+
 export interface HarnessOptions {
+  /** `--max-turns` for the session; default `DEFAULT_MAX_TURNS`, `0` for no cap. */
+  maxTurns?: number;
   /** Must be under `<repo>/sandbox/e2e/`. */
   cwd: string;
   settingsPath: string;
@@ -155,6 +195,9 @@ export class HarnessSession {
         "--settings",
         options.settingsPath,
         ...(options.replayUserMessages ? ["--replay-user-messages"] : []),
+        ...((options.maxTurns ?? DEFAULT_MAX_TURNS) > 0
+          ? ["--max-turns", String(options.maxTurns ?? DEFAULT_MAX_TURNS)]
+          : []),
         ...(options.extraArgs ?? []),
       ],
       { cwd, stdio: ["pipe", "pipe", "pipe"], env: { ...cleanClaudeEnv(), ...options.env } },
@@ -234,6 +277,7 @@ export class HarnessSession {
       return;
     }
     this.messages.push({ at: Date.now(), message });
+    if (message.type === "result") recordUsage(message);
     if (message.type === "control_request") this.onControlRequest(message);
     if (message.type === "control_cancel_request") {
       this.cancels.push({ requestId: String(message.request_id ?? ""), at: Date.now() });

@@ -74,6 +74,7 @@ describe.skipIf(!ENABLED)("subagent tree (harness, real claude)", { timeout: 420
     session = HarnessSession.start({
       cwd: dir,
       settingsPath,
+      maxTurns: 8,
       extraArgs: ["--model", "haiku", "--allowedTools", "Bash", "Agent"],
       onPermission: () => ({ behavior: "allow" }),
     });

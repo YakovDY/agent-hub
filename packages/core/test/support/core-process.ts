@@ -72,7 +72,7 @@ function lockEpoch(home: string): string | null {
   }
 }
 
-export async function waitForMeta(apiPort: number, core: CoreProcess, ms = 5000): Promise<Meta> {
+export async function waitForMeta(apiPort: number, core: CoreProcess, ms = 20_000): Promise<Meta> {
   const deadline = Date.now() + ms;
   while (Date.now() < deadline) {
     if (core.child.exitCode !== null) {
@@ -96,7 +96,7 @@ export async function waitForMeta(apiPort: number, core: CoreProcess, ms = 5000)
 
 export async function stopCore(core: CoreProcess, signal: NodeJS.Signals = "SIGTERM") {
   core.child.kill(signal);
-  return withTimeout(core.exit, 5000, `core exit after ${signal}`);
+  return withTimeout(core.exit, 15_000, `core exit after ${signal}`);
 }
 
 function canBind(port: number): Promise<boolean> {

@@ -66,7 +66,7 @@ describe("agent-hub status", { timeout: 60_000 }, () => {
   });
 });
 
-describe("agent-hub command line", () => {
+describe("agent-hub command line", { timeout: 30_000 }, () => {
   function io() {
     const out: string[] = [];
     const err: string[] = [];

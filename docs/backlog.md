@@ -37,7 +37,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-32 | Meadow atlas memory: ~34 MB page + ~34 MB GPU on a typical hub after the story 5 fix | E05 meadow renderer (AD-85, AD-95) | Later, if the user sees memory pressure; not scheduled |
 | FB-33 | Hovering a slime highlights its session row in the sidebar and scrolls it into view (one direction only) | E05 meadow + web sidebar | 2026-12-09: small, next |
 | FB-34 | Sessions that ended without ever getting a prompt (IDE plugin ghosts) are hidden | core roster | Built 2026-12-10; awaiting the user's look |
-| FB-35 | Faster, cheaper test runs (haiku everywhere in e2e, suites mapped to changes, batched merges, parallel suites, narrow tests in builds) | Test infra: `e2e/`, harness, merge routine | 2026-12-10: planned after the E05 acceptance fixes |
+| FB-35 | Faster, cheaper test runs (haiku everywhere in e2e, suites mapped to changes, batched merges, parallel suites, narrow tests in builds) | Test infra: `e2e/`, harness, merge routine | Built 2026-12-10 (items 1, 2, 4, 7, 8 as code, see `docs/decisions.md`; 3, 5, 6 are routine in `AGENTS.md`) |
 | FB-36 | Tool-error flinch for failed shell commands (Bash non-zero exit arrives as `PostToolUse`, not `PostToolUseFailure`) | Core hook ingress (`toolErrorAt`), E05 | 2026-12-10: short spike on the `PostToolUse` Bash payload, then a small fix |
 | FB-37 | Shake: the dizzy stars and wobble linger 2–5 s after the shake (the slime comes to its senses) | E05 meadow art + gesture overlay | Built 2026-12-10 (with the in-air refinement); accepted by the user 2026-12-10 |
 | FB-38 | Think: dots in the cloud cycle 0,1,2,3,2,1 (today 1,2,3,2 and restarts) | E05 meadow art (think v1) | Built 2026-12-10; awaiting the user's look |
@@ -349,7 +349,7 @@ Plan (orchestrator; one small infra story, Sonnet build, one Opus review):
 7. **Load-proof tests.** Tests that spawn processes time out at 5 s when another build runs (seen: `agents-poller` CPU, `session-host` host and stale socket, `cli` pair and status); give them explicit longer timeouts or make them independent of machine load.
 8. **Measure.** Log tokens and minutes per run (the e2e already prints turns per step) and record before/after in `docs/decisions.md`.
 
-Status: planned 2026-12-10, after the E05 manual acceptance fixes (or earlier if the user asks).
+Status: Built 2026-12-10. Before/after numbers and what stays serial: `docs/decisions.md` (2026-12-10, FB-35). Items 3, 5 and 6 are routine, not code: merge in batches, build agents test narrowly, and the orchestrator leaves tracked files alone while an e2e runs (`AGENTS.md`).
 
 ## FB-36 — Tool-error flinch for failed shell commands (2026-12-10)
 
