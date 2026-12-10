@@ -9,6 +9,9 @@ const DEV_CORE = "http://127.0.0.1:47900";
 export default defineConfig({
   plugins: [react()],
   build: {
+    // FB-43: the themes use native `light-dark()` (Chrome 123, Safari 17.5, Firefox 120); the
+    // devices the hub targets all meet that, so the CSS is not lowered to a variable fallback.
+    cssTarget: ["chrome123", "safari17.5", "firefox120"],
     outDir: "dist",
     emptyOutDir: true,
     rollupOptions: {

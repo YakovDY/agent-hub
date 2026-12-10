@@ -8,6 +8,8 @@ import { deviceSignals, phonePairRedirect } from "./phone/device.ts";
 import { applyPhoneHead, isPhonePath } from "./phone/routes.ts";
 import { Root } from "./Root.tsx";
 import { navigate } from "./router.ts";
+import { applyTheme, readThemeChoice } from "./theme/theme.ts";
+import "./theme/tokens.css";
 import "./styles.css";
 
 // The shared pairing link (`/pair#code=…`, FB-19) opened on a phone goes to the phone app's
@@ -20,6 +22,9 @@ if (isPhonePath(window.location.pathname)) applyPhoneHead(document);
 
 // Load this browser's device record (IndexedDB) and sign in; the shell renders meanwhile.
 void session.start();
+
+// FB-43: this device's theme and mode as classes on <html> before the first render.
+applyTheme(readThemeChoice());
 
 const root = document.getElementById("root");
 if (root) {
