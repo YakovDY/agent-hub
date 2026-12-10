@@ -2906,6 +2906,7 @@ a.row-action:hover {
 .asleep-toggle {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: var(--space-1);
   width: 100%;
   min-height: var(--control-h);
