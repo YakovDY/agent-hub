@@ -40,6 +40,14 @@ export const SLIME_SHAPES = ["dome", "drop", "cube", "eared"] as const;
 export const SlimeShape = z.enum(SLIME_SHAPES);
 export type SlimeShape = z.infer<typeof SlimeShape>;
 
+/** FB-50: bounds of the per-project idle and noise settings (enforced by `projects.update`). */
+export const MAX_IGNORED_FOLDERS = 32;
+export const MAX_IGNORED_FOLDER_LENGTH = 256;
+export const SLEEP_SWEEP_MIN_MS = 60_000;
+export const SLEEP_SWEEP_MAX_MS = 365 * 24 * 3_600_000;
+/** Default: asleep sessions leave the roster after 24 hours. */
+export const DEFAULT_SLEEP_SWEEP_MS = 24 * 3_600_000;
+
 /** A registered project directory (AD-34). `rootPath` is the realpath. */
 export const Project = z.object({
   projectId: ProjectId,
@@ -54,6 +62,23 @@ export const Project = z.object({
    * older cached client still loads the roster.
    */
   shape: SlimeShape.default("dome").catch("dome"),
+  /**
+   * FB-50: subfolders (relative to the root, normalised, no `..`) whose sessions never enter the
+   * roster. Open on the wire: a missing or malformed value reads as none.
+   */
+  ignoredFolders: z.array(z.string()).default([]).catch([]),
+  /**
+   * FB-50: remove a session from the roster once it has been asleep this long (ms); null never.
+   * A missing or malformed value reads as the 24 hour default.
+   */
+  sleepSweepMs: z
+    .number()
+    .int()
+    .nullable()
+    .default(DEFAULT_SLEEP_SWEEP_MS)
+    .catch(DEFAULT_SLEEP_SWEEP_MS),
+  /** FB-50: clients collapse the project's asleep sessions into one "Сплячі (N)" row. */
+  groupAsleep: z.boolean().default(true).catch(true),
   createdAt: Time,
   updatedAt: Time,
 });

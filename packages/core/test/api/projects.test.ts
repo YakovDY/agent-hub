@@ -95,6 +95,9 @@ describe("project commands", () => {
       color: "#E5484D",
       active: true,
       shape: "dome",
+      ignoredFolders: [],
+      sleepSweepMs: 86_400_000,
+      groupAsleep: true,
       createdAt: new Date(api.clock.now).toISOString(),
       updatedAt: new Date(api.clock.now).toISOString(),
     });

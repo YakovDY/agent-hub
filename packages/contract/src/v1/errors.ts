@@ -28,6 +28,9 @@ export const ErrorCodes = {
   pathAlreadyRegistered: "path_already_registered",
   pathOverlaps: "path_overlaps",
   colorInvalid: "color_invalid",
+  // FB-50 additions.
+  ignoredFoldersInvalid: "ignored_folders_invalid",
+  sleepSweepInvalid: "sleep_sweep_invalid",
   sessionActive: "session_active",
   commandIdReused: "command_id_reused",
   historyUnavailable: "history_unavailable",

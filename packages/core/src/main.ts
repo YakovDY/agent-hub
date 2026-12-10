@@ -41,6 +41,7 @@ import { ProjectHistory } from "./domain/history.ts";
 import { FLUSH_INTERVAL_MS, Metrics } from "./domain/metrics/index.ts";
 import { Roster } from "./domain/roster.ts";
 import { commitChanges } from "./domain/roster-sink.ts";
+import { runSleepSweep, SLEEP_SWEEP_INTERVAL_MS } from "./domain/sleep-sweep.ts";
 import { EventBus } from "./events/bus.ts";
 import { ExitCode } from "./exit-codes.ts";
 import { CORE_PROCESS_TITLE, checkLock, type LockInfo, removeLock, writeLock } from "./lock.ts";
@@ -130,6 +131,8 @@ interface Running {
   retentionTimer: NodeJS.Timeout;
   retentionInFlight: Promise<unknown> | null;
   sweepTimer: NodeJS.Timeout;
+  /** FB-50: removes sessions asleep longer than their project's setting. */
+  sleepSweepTimer: NodeJS.Timeout;
   metrics: Metrics;
   /** Upserts the freshness histograms every `FLUSH_INTERVAL_MS`. */
   flushTimer: NodeJS.Timeout;
@@ -289,7 +292,12 @@ async function boot(): Promise<Running> {
   const rosterWindowMs = config.rosterWindowHours * HOUR_MS;
   const historyMs = config.historyDays * 24 * HOUR_MS;
   const roots = () =>
-    listProjects(db).map((row) => ({ projectId: row.id, rootPath: row.rootPath }));
+    listProjects(db).map((row) => ({
+      projectId: row.id,
+      rootPath: row.rootPath,
+      ignoredFolders: row.ignoredFolders ?? [],
+      sleepSweepMs: row.sleepSweepMs ?? null,
+    }));
   const roster = new Roster({ roots, rosterWindowMs, historyMs, log });
   const claude = new ClaudeSessions({
     roster,
@@ -525,7 +533,11 @@ async function boot(): Promise<Running> {
     bus,
     log,
     roster: {
-      entry: (sessionId) => claude.entry(sessionId),
+      // FB-50: a session inside an ignored folder is not tracked (no requests, no push).
+      entry: (sessionId) => {
+        const found = claude.entry(sessionId);
+        return found && roster.isIgnored(found.record) ? undefined : found;
+      },
       wireIfInRoster: (sessionId, now) => roster.wireIfInRoster(sessionId, now),
     },
     responder: new ApprovalResponder({
@@ -852,7 +864,9 @@ async function boot(): Promise<Running> {
     reader: transcriptReader,
     project: (projectId) => {
       const row = getProject(db, projectId);
-      return row ? { projectId: row.id, rootPath: row.rootPath } : null;
+      return row
+        ? { projectId: row.id, rootPath: row.rootPath, ignoredFolders: row.ignoredFolders ?? [] }
+        : null;
     },
     knownCwds: (projectId) => projectSessionCwds(db, projectId),
     session: (sessionId) => roster.entry(sessionId)?.record,
@@ -1054,6 +1068,18 @@ async function boot(): Promise<Running> {
         });
       }
     }, SWEEP_INTERVAL_MS),
+    sleepSweepTimer: setInterval(() => {
+      try {
+        runSleepSweep(
+          { roster, db, bus, log, openRequests: (sessionId) => attention.count(sessionId) },
+          Date.now(),
+        );
+      } catch (error) {
+        log.error("sleep_sweep_failed", {
+          name: error instanceof Error ? error.name : "unknown",
+        });
+      }
+    }, SLEEP_SWEEP_INTERVAL_MS),
     metrics,
     flushTimer: setInterval(() => metrics.flush(), FLUSH_INTERVAL_MS),
     claudeAgent,
@@ -1065,6 +1091,7 @@ async function boot(): Promise<Running> {
   };
   running.retentionTimer.unref();
   running.sweepTimer.unref();
+  running.sleepSweepTimer.unref();
   running.flushTimer.unref();
   metrics.startSampler({
     liveSessions: () => roster.liveCount(),
@@ -1118,6 +1145,7 @@ async function shutdown(running: Running, signal: string): Promise<never> {
   log.info("core_stopping", { signal });
   clearInterval(running.retentionTimer);
   clearInterval(running.sweepTimer);
+  clearInterval(running.sleepSweepTimer);
   clearInterval(running.flushTimer);
   running.metrics.stopSampler();
   running.wake.stop();

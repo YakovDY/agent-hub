@@ -22,10 +22,10 @@ import type {
 } from "@agent-hub/contract";
 import type { ParsedReport } from "@agent-hub/contract/provider";
 import type { Logger } from "../log.ts";
-import { type SessionRecord, toWireSession } from "../store/sessions.ts";
+import { type SessionRecord, toWireSession, unseenTurnEndAtOf } from "../store/sessions.ts";
 import { activityKindOf } from "./activity.ts";
 import type { Stamp } from "./clock.ts";
-import { Membership, type Root } from "./membership.ts";
+import { isInIgnoredFolder, Membership, type Root } from "./membership.ts";
 
 /** States a session may be removed in (AD-26); R1 clears `removed` on leaving them for work. */
 const RESTING_STATES: ReadonlySet<SessionState> = new Set(["idle", "asleep", "ended"]);
@@ -165,6 +165,8 @@ export class Roster {
    * it at the next sweep has aged out.
    */
   private lastSweepWall: number | null = null;
+  /** FB-50: ignored folders per project, read from `roots` on first use after `settingsChanged`. */
+  private ignoredCache: Map<string, readonly string[]> | null = null;
   private attentionCount: (sessionId: string) => number = () => 0;
   private artifactCount: (sessionId: string) => number = () => 0;
   private subagentCounts: (sessionId: string) => SubagentCounts = () => ({
@@ -309,10 +311,87 @@ export class Roster {
 
   /** AD-26: not removed, and live or active within the roster window. */
   inRoster(record: SessionRecord, now: number): boolean {
+    return this.inWindow(record, now) && !this.isIgnored(record);
+  }
+
+  private inWindow(record: SessionRecord, now: number): boolean {
     return (
       record.removedAt === null &&
       (record.live || record.lastActivityAt >= now - this.options.rosterWindowMs)
     );
+  }
+
+  /**
+   * FB-50: the session lies inside one of its project's ignored folders, so it is not in the
+   * roster (no event, no attention, no snapshot row). A session the hub launched or hosts
+   * (`origin` hub, holder host) is never ignored.
+   */
+  isIgnored(record: SessionRecord, folders?: readonly string[]): boolean {
+    if (record.origin === "hub" || record.holder === "host") return false;
+    return isInIgnoredFolder(record.relativeCwd, folders ?? this.ignoredOf(record.projectId));
+  }
+
+  private ignoredOf(projectId: string): readonly string[] {
+    if (this.ignoredCache === null) {
+      this.ignoredCache = new Map(
+        this.roots().map((root) => [root.projectId, root.ignoredFolders ?? []]),
+      );
+    }
+    return this.ignoredCache.get(projectId) ?? [];
+  }
+
+  /**
+   * FB-50: a project's ignored folders changed (the store already holds the new list;
+   * `previous` is the old one). Sessions that became ignored leave the roster
+   * (`removed {aged_out}`, which never closes an open page); sessions that came back are
+   * `added`. Nothing is deleted: the rows and history stay.
+   */
+  settingsChanged(projectId: string, previous: readonly string[], now: number): Change[] {
+    this.ignoredCache = null;
+    const changes: Change[] = [];
+    for (const { record } of this.entries.values()) {
+      if (record.projectId !== projectId) continue;
+      const wasIn = this.inWindow(record, now) && !this.isIgnored(record, previous);
+      const isIn = this.inRoster(record, now);
+      if (wasIn && !isIn) {
+        changes.push({
+          kind: "removed",
+          sessionId: record.sessionId,
+          projectId,
+          reason: "aged_out",
+        });
+      } else if (!wasIn && isIn) {
+        changes.push({ kind: "session", record, session: this.wire(record), event: "added" });
+      }
+    }
+    return changes;
+  }
+
+  /**
+   * FB-50 auto-sweep: flags every not-live session that has been `asleep` for at least its
+   * project's `sleepSweepMs` as removed, exactly like `removeAsleep`. Never a session with an
+   * unseen turn end (FB-26) or an open attention request; never when the project's setting is
+   * null (never). Returns the newly flagged records; `visible` as in `removeAsleep`.
+   */
+  sweepAsleep(now: number, openRequests: (sessionId: string) => number): RemoveAsleepEntry[] {
+    const limits = new Map<string, number>();
+    for (const root of this.roots()) {
+      if (typeof root.sleepSweepMs === "number") limits.set(root.projectId, root.sleepSweepMs);
+    }
+    const flagged: RemoveAsleepEntry[] = [];
+    for (const { record } of this.entries.values()) {
+      const limit = limits.get(record.projectId);
+      if (limit === undefined || record.live || record.state !== "asleep") continue;
+      if (record.removedAt !== null || now - record.stateSince < limit) continue;
+      if (unseenTurnEndAtOf(record) !== null || openRequests(record.sessionId) > 0) continue;
+      const visible =
+        this.inRoster(record, now) ||
+        (this.lastSweepWall !== null && this.inRoster(record, this.lastSweepWall));
+      record.removedAt = now;
+      record.updatedAt = now;
+      flagged.push({ record: { ...record }, previousRemovedAt: null, visible });
+    }
+    return flagged;
   }
 
   /** The roster at `now`, newest activity first. */

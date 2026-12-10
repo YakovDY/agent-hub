@@ -1117,7 +1117,12 @@ export class ClaudeSessions {
     if (entry) {
       this.own.touch(entry, touched, now);
     } else {
-      const place = this.options.roster.membership.admit(frame.cwd, this.options.roster.roots());
+      // FB-50: a hub-launched or continued session is never ignored.
+      const place = this.options.roster.membership.admit(
+        frame.cwd,
+        this.options.roster.roots(),
+        false,
+      );
       if (!place) return;
       entry = this.createFromHost(sessionId, place, now);
       touched.set(sessionId, { entry, before: null, wireBefore: null, wasInRoster: false });
@@ -1253,13 +1258,20 @@ export class ClaudeSessions {
     const touched: TouchedSessions = new Map();
     let entry = this.own.get(meta.session_id);
     let created = false;
+    // FB-50: a hook of a known session inside an ignored folder is dropped with no trace
+    // (no `hookSeen`: no census, metrics or attention).
+    if (entry && this.options.roster.isIgnored(entry.record)) return [];
     if (entry) {
       this.own.touch(entry, touched, now);
     } else {
       const place =
         meta.cwd === undefined
           ? null
-          : this.options.roster.membership.admit(meta.cwd, this.options.roster.roots());
+          : this.options.roster.membership.admit(
+              meta.cwd,
+              this.options.roster.roots(),
+              this.hostViews.has(meta.session_id) === false,
+            );
       if (!place) return [];
       // H1 creates on `SessionStart`; H3 on any other hook but `SessionEnd` with a live PID.
       if (event === "SessionStart" || (event !== "SessionEnd" && this.pidAlive(signal.pid))) {
@@ -1589,7 +1601,9 @@ export class ClaudeSessions {
       if (typeof sessionId !== "string" || sessionId.length === 0) continue;
       if (sessionId.includes(":")) continue;
       const known = this.own.get(sessionId) !== undefined;
-      const place = known ? null : this.options.roster.membership.admit(row.cwd, roots);
+      const place = known
+        ? null
+        : this.options.roster.membership.admit(row.cwd, roots, !this.hostViews.has(sessionId));
       if (!known && !place) continue;
       const previous = bySession.get(sessionId);
       if (previous) {
