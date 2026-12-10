@@ -39,7 +39,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-34 | Sessions that ended without ever getting a prompt (IDE plugin ghosts) are hidden | core roster | Built 2026-12-10; awaiting the user's look |
 | FB-35 | Faster, cheaper test runs (haiku everywhere in e2e, suites mapped to changes, batched merges, parallel suites, narrow tests in builds) | Test infra: `e2e/`, harness, merge routine | 2026-12-10: planned after the E05 acceptance fixes |
 | FB-36 | Tool-error flinch for failed shell commands (Bash non-zero exit arrives as `PostToolUse`, not `PostToolUseFailure`) | Core hook ingress (`toolErrorAt`), E05 | 2026-12-10: short spike on the `PostToolUse` Bash payload, then a small fix |
-| FB-37 | Shake: the dizzy stars and wobble linger 2–5 s after the shake (the slime comes to its senses) | E05 meadow art + gesture overlay | Built 2026-12-10; awaiting the user's look |
+| FB-37 | Shake: the dizzy stars and wobble linger 2–5 s after the shake (the slime comes to its senses) | E05 meadow art + gesture overlay | Built 2026-12-10; refinement in progress (dizzy in the air, timer from the end of the shake) |
 | FB-38 | Think: dots in the cloud cycle 0,1,2,3,2,1 (today 1,2,3,2 and restarts) | E05 meadow art (think v1) | Built 2026-12-10; awaiting the user's look |
 | FB-39 | Sidebar width by dragging its edge; sidebar side left or right in Settings | Web shell (`HubLayout`), meadow settings store | Built 2026-12-10; awaiting the user's look |
 | FB-40 | Agent questions in a pop-up window over the session view (a long question no longer overflows the card) | Web attention card / conversation (E03) | Built 2026-12-10; awaiting the user's look |
@@ -356,6 +356,8 @@ E05 acceptance step 6: the agent ran `ls /no-such-dir` and no flinch played. A B
 ## FB-37 — Shake: dizziness lingers (2026-12-10)
 
 From the user: after shaking, one expects the slime to stay dizzy for at least 2–5 s, coming to its senses. Extend the shake: after the gesture ends (landing), play a dizzy-recovery loop (stars circling, a slight wobble, eyes spiralling, then settling) for a random 2–5 s before the slime returns to its state animation. Presentation only; it never delays a status send.
+
+**Refined by the user (2026-12-10, after the first build):** the dizziness belongs to the shake, not to the landing. Shaking starts the dizziness; when the shaking stops, a 2–5 s timer starts; while the timer runs the slime stays dizzy in the air (still held, the lift pose with the circling stars and spiral eyes) and, if released, on the ground; when the timer ends the dizziness stops wherever the slime is, in the air or on the ground. Shaking again restarts it.
 
 ## FB-38 — Think: full dot cycle (2026-12-10)
 
