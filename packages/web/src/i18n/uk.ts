@@ -504,7 +504,7 @@ export const messages = {
   "idle.folders.hint":
     "Сесії, що працюють у цих теках проєкту, не потрапляють у хаб: ні в бічну панель, ні на галявину, ні в сповіщення.",
   "idle.folders.none": "Немає ігнорованих тек.",
-  "idle.folders.input": "Підтека проєкту, наприклад sandbox",
+  "idle.folders.input": "Підтека, напр. sandbox",
   "idle.folders.add": "Додати",
   "idle.folders.remove": (p: { folder: string }) => `Не ігнорувати ${p.folder}`,
   "idle.folders.error.empty": "Введіть шлях підтеки",
