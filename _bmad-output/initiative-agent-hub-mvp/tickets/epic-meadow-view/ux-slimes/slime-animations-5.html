@@ -271,11 +271,21 @@ const sag=i=>{
  const P=[REST,{sw:1.05,sh:.95,lean:.04,eye:"down",mouth:"flat"},{sw:1.1,sh:.86,lean:.05,eye:"down",mouth:"flat"},{sw:1.12,sh:.84,lean:.06,eye:"down",mouth:"flat"},
   {sw:1.12,sh:.84,lean:.06,eye:"down",mouth:"flat"},{sw:1.08,sh:.9,lean:.03,eye:"down",mouth:"flat"},{sw:1.02,sh:1.03,lean:0,eye:"open",mouth:"smile"},REST][i];
  return{pose:P,fx:s=>{if(i>=2&&i<=3)A.fx("xm",0,s.topx+A.R*.9,s.top-1)}}};
+// ---- Round 6 (FB-37): the dizzy loop after a shake, 8 frames at 8 fps = 1 s, looping; the engine plays it a random 2 to 5 s
+const DN=8,DFPS=8;
+// d. Dizzy: a slight sway, spiral eyes, three stars circling over the head (small and dim behind it, bright in front).
+const dizzy=i=>{
+ const sway=w(i,DN),s=A.slime({dx:.08*sway,lean:.07*sway,sh:1-.02*Math.abs(co(i,DN)),eye:"ring"+(i%4),mouth:"o"});
+ for(let k=0;k<3;k++){
+  const a=(i/DN+k/3)*Math.PI*2;
+  A.fx("spark",Math.sin(a)>0?1:0,s.topx+Math.cos(a)*A.R*1.05,s.top-2+Math.sin(a)*A.R*.28)}};
 const GROUPS=[
 {id:"oops",label:"Помилка інструмента",title:"Помилка інструмента: три тихі варіанти",win:[54,56],note:"Слайм ловить помилку (найчастіше від Bash), коротко кривиться (0,8 с, 8 кадрів по 10 к/с) і повертається в стан спокою; далі грає наступна анімація. Без червоного, без тривоги. Кожен варіант крутиться в циклі: 0,8 с анімації і пауза в спокої. Обери один: «Помилка 1», «Помилка 2» або «Помилка 3».",variants:[
  W5("Помилка 1: Кривиться","Здригається вбік, очі заплющені, крапелька поту повзе вниз, потім випрямляється.",wince),
  W5("Помилка 2: Димок","Трохи осідає, очі втомлені (риски), з голови піднімаються сірі клубочки і з'являється «…».",puff),
- W5("Помилка 3: Осідає","Плечі опускаються, погляд униз, маленький блідий хрестик блимає один раз.",sag)]}
+ W5("Помилка 3: Осідає","Плечі опускаються, погляд униз, маленький блідий хрестик блимає один раз.",sag)]},
+{id:"dizzy",label:"Запаморочення",title:"Запаморочення після струшування (FB-37)",win:[54,56],note:"Після того як слайма потрусили й опустили, він ще 2–5 с «приходить до тями»: зірочки кружляють над головою, він злегка гойдається, очі крутяться спіралями. Це цикл (8 кадрів по 8 к/с = 1 с), у грі він грає випадковий час 2–5 с і слайм повертається до свого стану.",variants:[
+ {name:"Зірочки",desc:"Легке гойдання, очі-спіралі, три зірочки кружляють над головою.",n:DN,fps:DFPS,frame:t=>{const i=Math.floor(t*DFPS+1e-6)%DN;return{x:CELLCX,draw:()=>dizzy(i)}}}]}
 ];
 // ---- Page wiring
 const $=id=>document.getElementById(id);

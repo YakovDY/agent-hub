@@ -1,3 +1,5 @@
+import { fnv1a, mulberry32 } from "./prng.ts";
+
 /** A click is a press shorter than this (ms) that moved at most `CLICK_SLOP` px (CSS px). */
 export const CLICK_MS = 250;
 export const CLICK_SLOP = 4;
@@ -14,6 +16,17 @@ export const SHAKE_TRAVEL = 18;
 export const SHAKE_REVERSALS = 4;
 export const SHAKE_WINDOW_MS = 800;
 export const SHAKE_HOLD_MS = 300;
+/**
+ * How long a slime stays dizzy after a shake lands (FB-37), ms: a random 2 to 5 s, seeded by the
+ * slime and its gesture count so a replay (and a test) draws the same time. Presentation only.
+ */
+export const DIZZY_MIN_MS = 2000;
+export const DIZZY_MAX_MS = 5000;
+export function dizzyMs(id: string, gesture: number): number {
+  const rnd = mulberry32(fnv1a(`${id}:dizzy:${gesture}`));
+  return DIZZY_MIN_MS + rnd() * (DIZZY_MAX_MS - DIZZY_MIN_MS);
+}
+
 /** Pointer movement against the run that confirms a turn (CSS px). */
 const TURN_SLOP = 2;
 /** A release moving down at least this fast (CSS px/s, over the last `SLAM_WINDOW_MS`) is a slam. */

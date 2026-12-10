@@ -366,23 +366,28 @@ function viaGlobalKit(
 }
 
 /**
- * A round-5 variant (`oops`), drawn by the page's own `frame(t)` through its `A`: the glow of the
- * selected look is forced by wrapping `A.slime` for the call. The page plays 8 frames at 10 fps.
+ * A round-5 variant (`oops`, `dizzy`), drawn by the page's own `frame(t)` through its `A`: the glow of the
+ * selected look is forced by wrapping `A.slime` for the call. An oops take plays 8 frames at 10 fps; a variant may give its own `n` and `fps`.
  */
-function roundFive(art: PageArt, variant: number): PageArt["GROUPS"][number]["variants"][number] {
-  const page = art.GROUPS.find((g) => g.id === "oops")?.variants[variant] as unknown as
-    | { frame(t: number): { draw: () => void } }
+function roundFive(
+  art: PageArt,
+  group: string,
+  variant: number,
+): PageArt["GROUPS"][number]["variants"][number] {
+  const page = art.GROUPS.find((g) => g.id === group)?.variants[variant] as unknown as
+    | { n?: number; fps?: number; frame(t: number): { draw: () => void } }
     | undefined;
-  if (page === undefined) throw new Error("round 5 has no oops variant");
+  if (page === undefined) throw new Error(`round 5 has no ${group} variant ${variant}`);
+  const fps = page.fps ?? 10;
   return {
-    n: 8,
-    fps: 10,
+    n: page.n ?? 8,
+    fps,
     draw: (kit, i) => {
       const glow = (kit as Page).__glow === true;
       const orig = art.A.slime;
       art.A.slime = (call: Page = {}) => orig.call(art.A, glow ? { ...call, glow: [1, 3] } : call);
       try {
-        page.frame((i + 0.01) / 10).draw();
+        page.frame((i + 0.01) / fps).draw();
       } finally {
         art.A.slime = orig;
       }
@@ -452,7 +457,7 @@ export function deriveGoldens(): { colors: string[]; page: Goldens; port: Golden
         : row.file === 4
           ? roundFour(art, row.id)
           : row.file === 5
-            ? roundFive(art, row.variant)
+            ? roundFive(art, row.group, row.variant)
             : row.file === 3 || (row.file === 2 && row.group === "lift")
               ? viaGlobalKit(
                   art,
