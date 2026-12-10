@@ -171,6 +171,7 @@ function ProjectGroup({
           onChange={(next) => setProjectActiveFromSidebar(project, next, act)}
         />
         <DropButton
+          className="dropbutton-accent"
           primary={{
             label: t("home.launch"),
             href: launchPath(project.projectId),

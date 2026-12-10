@@ -262,7 +262,10 @@ export function ConversationStatus({
   const Tag = inline ? "span" : "p";
   const refused = state.stream.status === "refused";
   return (
-    <Tag className="muted small conversation-status">
+    <Tag
+      className="muted small conversation-status"
+      {...(short ? { "data-live": String(state.live) } : {})}
+    >
       {state.live ? t("conversation.live") : t("conversation.notLive")}
       {state.stream.status === "active" ? t("conversation.following") : ""}
       {!short && refused

@@ -15,6 +15,8 @@ import { fetchMeta } from "../api/meta.ts";
 import { events } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { AlertsSwitch } from "../components/AlertsSwitch.tsx";
+import { AppearanceSettings } from "../components/AppearanceSettings.tsx";
+import { SettingsCard } from "../components/SettingsCard.tsx";
 import { Toggle } from "../components/Toggle.tsx";
 import { formatDateTime, formatTimeSeconds } from "../i18n/format.ts";
 import { type PlainKey, t } from "../i18n/uk.ts";
@@ -195,7 +197,6 @@ export function DesktopNotificationsToggle({ deps }: { deps: NotifySettingsDeps 
 
   return (
     <>
-      <h2>{t("settings.desktopNotifications")}</h2>
       <Toggle
         className="notify-toggle"
         checked={view.on}
@@ -260,38 +261,45 @@ export function SettingsPage() {
   }
 
   return (
-    <section>
-      <p>
-        <a href="/" onClick={linkTo("/")}>
+    <section className="settings-stack">
+      <p className="settings-nav">
+        <a className="btn btn-sm" href="/" onClick={linkTo("/")}>
           {t("common.back")}
         </a>
       </p>
+      <AppearanceSettings />
       <ProjectsSettings />
       <MeadowSettings />
-      <h2>{t("settings.devices")}</h2>
-      {error && <p className="error">{error}</p>}
-      {devices === null && !error && <p className="muted">{t("common.loading")}</p>}
-      {devices && <DevicesList devices={devices} onRevoke={revoke} />}
-      <PairButtons
-        remoteOrigin={meta?.remoteOrigin ?? null}
-        onPair={setPairing}
-        disabled={pairing !== null}
-      />
-      {pairing && (
-        <PairDialog
-          target={pairing.target}
-          formFactor={pairing.formFactor}
-          onClose={() => setPairing(null)}
+      <SettingsCard title={t("settings.devices")}>
+        {error && <p className="error">{error}</p>}
+        {devices === null && !error && <p className="muted">{t("common.loading")}</p>}
+        {devices && <DevicesList devices={devices} onRevoke={revoke} />}
+        <PairButtons
+          remoteOrigin={meta?.remoteOrigin ?? null}
+          onPair={setPairing}
+          disabled={pairing !== null}
         />
-      )}
-      <DesktopNotificationsToggle deps={{ session, notification: browserNotificationApi() }} />
-      <AlertsSwitch level={2} />
-      <h2>{t("settings.core")}</h2>
-      <p className="muted">
-        {meta
-          ? t("settings.coreVersion", { core: meta.coreVersion, api: meta.apiVersion })
-          : t("settings.coreUnavailable")}
-      </p>
+        {pairing && (
+          <PairDialog
+            target={pairing.target}
+            formFactor={pairing.formFactor}
+            onClose={() => setPairing(null)}
+          />
+        )}
+      </SettingsCard>
+      <SettingsCard title={t("settings.desktopNotifications")}>
+        <DesktopNotificationsToggle deps={{ session, notification: browserNotificationApi() }} />
+      </SettingsCard>
+      <SettingsCard title={t("alerts.heading")}>
+        <AlertsSwitch heading={false} />
+      </SettingsCard>
+      <SettingsCard title={t("settings.core")}>
+        <p className="muted">
+          {meta
+            ? t("settings.coreVersion", { core: meta.coreVersion, api: meta.apiVersion })
+            : t("settings.coreUnavailable")}
+        </p>
+      </SettingsCard>
     </section>
   );
 }
