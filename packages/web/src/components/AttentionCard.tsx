@@ -9,7 +9,13 @@ import { type CSSProperties, type FormEvent, useEffect, useRef, useState } from 
 import { ApiError, NetworkError } from "../api/client.ts";
 import { type PlainKey, t } from "../i18n/uk.ts";
 import { DropButton } from "./DropButton.tsx";
-import { buildAnswers, type QuestionPick } from "./question-form.ts";
+import { Markdown } from "./Markdown.tsx";
+import {
+  buildAnswers,
+  claimAutoOpen,
+  type QuestionPick,
+  questionFirstLine,
+} from "./question-form.ts";
 import { fallbackLabel, relativeSince, sessionLabel } from "./SessionRow.tsx";
 
 const ATTENTION_CODE_TEXT: Record<string, PlainKey> = {
@@ -267,12 +273,15 @@ function QuestionForm({
   disabled,
   onAnswer,
   onDecline,
+  dialog = false,
 }: {
   id: string;
   detail: AttentionDetail;
   disabled: boolean;
   onAnswer: (answers: Record<string, string>) => void;
   onDecline: () => void;
+  /** FB-40: inside the question dialog: Markdown question text, a scrolling body, fixed buttons. */
+  dialog?: boolean;
 }) {
   const [picks, setPicks] = useState<Record<string, QuestionPick | undefined>>({});
   const answers = buildAnswers(detail.questions, picks);
@@ -295,53 +304,70 @@ function QuestionForm({
       onSubmit={submit}
       aria-label={t("attention.question.formLabel")}
     >
-      {detail.questions.map((question, index) => {
-        const name = `${id}-q${index}`;
-        const pick = picks[question.question];
-        return (
-          <fieldset key={question.question} className="question-fieldset" disabled={disabled}>
-            <legend>
-              {question.header !== null && <span className="chip">{question.header}</span>}{" "}
-              <span className="question-text">{question.question}</span>
-            </legend>
-            {question.options.map((option) => (
-              <label key={option.label} className="question-option">
+      <div className={dialog ? "question-scroll" : undefined}>
+        {detail.questions.map((question, index) => {
+          const name = `${id}-q${index}`;
+          const pick = picks[question.question];
+          const textId = `${id}-t${index}`;
+          return (
+            <fieldset
+              key={question.question}
+              className="question-fieldset"
+              disabled={disabled}
+              aria-labelledby={dialog ? textId : undefined}
+            >
+              {dialog ? (
+                <>
+                  {question.header !== null && <span className="chip">{question.header}</span>}
+                  <div id={textId} className="question-text question-markdown">
+                    <Markdown text={question.question} breaks />
+                  </div>
+                </>
+              ) : (
+                <legend>
+                  {question.header !== null && <span className="chip">{question.header}</span>}{" "}
+                  <span className="question-text">{question.question}</span>
+                </legend>
+              )}
+              {question.options.map((option) => (
+                <label key={option.label} className="question-option">
+                  <input
+                    type={question.multiSelect ? "checkbox" : "radio"}
+                    name={name}
+                    checked={pick?.labels.includes(option.label) ?? false}
+                    onChange={(e) =>
+                      update(question.question, (p) => ({
+                        ...p,
+                        labels: question.multiSelect
+                          ? e.target.checked
+                            ? [...p.labels, option.label]
+                            : p.labels.filter((l) => l !== option.label)
+                          : [option.label],
+                      }))
+                    }
+                  />{" "}
+                  <span className="question-label">{option.label}</span>
+                  {option.description !== null && (
+                    <span className="muted small"> — {option.description}</span>
+                  )}
+                </label>
+              ))}
+              <label className="question-option">
+                <span className="muted small">{t("attention.question.other")}</span>{" "}
                 <input
-                  type={question.multiSelect ? "checkbox" : "radio"}
-                  name={name}
-                  checked={pick?.labels.includes(option.label) ?? false}
+                  type="text"
+                  value={pick?.other ?? ""}
+                  maxLength={4000}
+                  aria-label={t("attention.question.otherLabel", { question: question.question })}
                   onChange={(e) =>
-                    update(question.question, (p) => ({
-                      ...p,
-                      labels: question.multiSelect
-                        ? e.target.checked
-                          ? [...p.labels, option.label]
-                          : p.labels.filter((l) => l !== option.label)
-                        : [option.label],
-                    }))
+                    update(question.question, (p) => ({ ...p, other: e.target.value }))
                   }
-                />{" "}
-                <span className="question-label">{option.label}</span>
-                {option.description !== null && (
-                  <span className="muted small"> — {option.description}</span>
-                )}
+                />
               </label>
-            ))}
-            <label className="question-option">
-              <span className="muted small">{t("attention.question.other")}</span>{" "}
-              <input
-                type="text"
-                value={pick?.other ?? ""}
-                maxLength={4000}
-                aria-label={t("attention.question.otherLabel", { question: question.question })}
-                onChange={(e) =>
-                  update(question.question, (p) => ({ ...p, other: e.target.value }))
-                }
-              />
-            </label>
-          </fieldset>
-        );
-      })}
+            </fieldset>
+          );
+        })}
+      </div>
       <div className="attention-actions">
         <button type="submit" disabled={disabled || answers === null}>
           {t("attention.question.submit")}
@@ -351,6 +377,90 @@ function QuestionForm({
         </button>
       </div>
     </form>
+  );
+}
+
+/** Question ids whose dialog already opened by itself (FB-40): once per request. */
+const autoOpened = new Set<string>();
+
+/**
+ * FB-40: a question in the pinned card is one compact line and "Відкрити"; the dialog (a native
+ * modal `<dialog>`: focus trap, Esc) holds the full text, the options and the same actions.
+ * It opens by itself once when the request first shows. Esc closes it and leaves the question
+ * pending; focus returns to "Відкрити".
+ */
+export function PinnedQuestion({
+  id,
+  detail,
+  disabled,
+  answerable,
+  error,
+  onAnswer,
+  onDecline,
+}: {
+  id: string;
+  detail: AttentionDetail;
+  disabled: boolean;
+  answerable: boolean;
+  error: string | null;
+  onAnswer: (answers: Record<string, string>) => void;
+  onDecline: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const titleId = `${id}-dialog-title`;
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: claimed once per request id
+  useEffect(() => {
+    if (answerable && claimAutoOpen(autoOpened, id)) setOpen(true);
+  }, [id]);
+
+  useEffect(() => {
+    const node = dialog.current;
+    if (node === null || typeof node.showModal !== "function") return;
+    if (open && !node.open) node.showModal();
+    else if (!open && node.open) node.close();
+  }, [open]);
+
+  return (
+    <>
+      <p className="question-compact">
+        <span className="question-compact-text">
+          {t("attention.question.compact", { line: questionFirstLine(detail.questions) })}
+        </span>
+        <button type="button" ref={opener} onClick={() => setOpen(true)}>
+          {t("attention.question.open")}
+        </button>
+      </p>
+      <dialog
+        ref={dialog}
+        className="question-dialog"
+        aria-labelledby={titleId}
+        onClose={() => {
+          setOpen(false);
+          opener.current?.focus();
+        }}
+      >
+        <h2 id={titleId} className="question-dialog-title">
+          {t("attention.question.dialogTitle")}
+        </h2>
+        {detail.description !== null && <p className="muted small">{detail.description}</p>}
+        <QuestionForm
+          id={id}
+          detail={detail}
+          disabled={disabled}
+          onAnswer={onAnswer}
+          onDecline={onDecline}
+          dialog
+        />
+        {open && error && (
+          <p className="error small" role="alert">
+            {error}
+          </p>
+        )}
+      </dialog>
+    </>
   );
 }
 
@@ -420,12 +530,12 @@ export function AttentionCard({
         <p className="muted">{t("common.loading")}</p>
       ) : (
         <>
-          {detail.title !== null && (
+          {detail.title !== null && !(pinned && summary.kind === "question") && (
             <p className="attention-description" title={pinned ? detail.title : undefined}>
               {detail.title}
             </p>
           )}
-          {detail.description !== null && (
+          {detail.description !== null && !(pinned && summary.kind === "question") && (
             <p className="attention-description" title={pinned ? detail.description : undefined}>
               {detail.description}
             </p>
@@ -437,13 +547,25 @@ export function AttentionCard({
                   {t("attention.question.cannotAnswer", { where: answerAtText(summary.answerAt) })}
                 </p>
               )}
-              <QuestionForm
-                id={summary.id}
-                detail={detail}
-                disabled={disabled}
-                onAnswer={onAnswer}
-                onDecline={() => onDeny("")}
-              />
+              {pinned ? (
+                <PinnedQuestion
+                  id={summary.id}
+                  detail={detail}
+                  disabled={disabled}
+                  answerable={answerable}
+                  error={error}
+                  onAnswer={onAnswer}
+                  onDecline={() => onDeny("")}
+                />
+              ) : (
+                <QuestionForm
+                  id={summary.id}
+                  detail={detail}
+                  disabled={disabled}
+                  onAnswer={onAnswer}
+                  onDecline={() => onDeny("")}
+                />
+              )}
             </>
           ) : (
             <>

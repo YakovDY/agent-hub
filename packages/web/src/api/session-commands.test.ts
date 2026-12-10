@@ -1,7 +1,7 @@
 /** `getSessionCommands` (FB-24): the route and the contract parse. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "./client.ts";
-import { getSessionCommands } from "./session-commands.ts";
+import { getProjectCommands, getSessionCommands } from "./session-commands.ts";
 
 function stubFetch(status: number, body: unknown) {
   const calls: string[] = [];
@@ -20,6 +20,15 @@ function stubFetch(status: number, body: unknown) {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe("getProjectCommands (FB-45)", () => {
+  it("reads the list at a project root (id encoded)", async () => {
+    const body = { source: "listing", fetchedAt: "2026-12-10T10:00:00.000Z", commands: [] };
+    const calls = stubFetch(200, body);
+    expect(await getProjectCommands("tok", "prj 1")).toEqual(body);
+    expect(calls).toEqual(["/api/v1/projects/prj%201/commands"]);
+  });
 });
 
 describe("getSessionCommands", () => {

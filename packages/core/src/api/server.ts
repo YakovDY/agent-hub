@@ -32,6 +32,7 @@ import { registerHistoryRoute } from "./history-route.ts";
 import { installHostGuard } from "./host-guard.ts";
 import { registerMetricsRoute } from "./metrics-route.ts";
 import { registerProjectCommands } from "./project-commands.ts";
+import { registerProjectCommandsRoute } from "./project-commands-route.ts";
 import type { PushSender } from "./push/sender.ts";
 import { registerPushRoutes } from "./push-routes.ts";
 import { registerSessionCommands } from "./session-commands.ts";
@@ -206,6 +207,7 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   registerWatchdogCommands(app, ctx);
   registerWatchdogRoutes(app, ctx);
   registerSessionCommandsRoute(app, ctx);
+  registerProjectCommandsRoute(app, ctx);
   registerHistoryRoute(app, ctx);
   registerConversationRoutes(app, ctx);
   registerMetricsRoute(app, ctx);

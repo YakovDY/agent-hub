@@ -8,6 +8,11 @@ Newest first. Each entry: date, decision, reason. Supersede an entry by adding a
 - **As recommended (user: "решта за рекомендаціями"):** default mode follows the system (Як у системі / Світла / Темна); sidebar body text 14px (titles 16px, secondary 13px; phone inputs stay 16px); the choice is kept per device (`localStorage`), not synced through the core.
 - **Order (orchestrator):** the theme build starts after the FB-40/FB-45 batch merges, since both touch the web styles.
 
+## 2026-12-10 — FB-40, FB-45: question dialog, autocomplete in the launch form
+
+- **FB-40.** In the pinned card an `AskUserQuestion` is one compact line ("Питання від агента · <first line>") and "Відкрити"; the full question (Markdown-rendered, scrolling), options, multi-select, free text and "Надіслати"/"Відмовитися" sit in a native modal `<dialog>` (`showModal()`: focus trap; labelled by its title; Esc closes without answering, the question stays pending and the draft is kept; focus returns to "Відкрити"). It opens by itself once per request id (a module-level set, so a re-render or a revisit does not reopen it) when the request is answerable. Answers go through the same `onAnswer`/`onDeny` as before. At 720 px and narrower the dialog is a full-screen sheet (the phone `/m/` conversation uses the pinned card). Permission cards and the full card on `/attention/:id` and `/m/a/:id` are unchanged (inline form).
+- **FB-45.** New read route `GET /api/v1/projects/:projectId/commands` (same token auth; 404 `project_not_found`): `SessionCommandsService.getByCwd(rootPath)` reuses the FB-24 per-cwd cache, single in-flight run, 5 s timeout, failure backoff and privacy rules (memory only, never logged). Additive; not in the contract schema. The launch form's first message is a `CommandTextarea` fed by it; the list opens downward there. There is no launch form on `/m/` (launching is desktop only), so no terminal-only filtering is needed; the form accepts `hideTerminalOnly` for when it appears.
+
 ## 2026-12-10 — FB-37/FB-38: dizzy after shake, full think cycle
 
 Built on branch `fb-37-38-anim` (from `epic-session-roster` 3eece76); awaiting the user's look (backlog rows FB-37, FB-38).

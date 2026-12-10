@@ -161,7 +161,12 @@ export function CommandTextarea({
   source,
   hideTerminalOnly = false,
   initialActive = 0,
+  rows = 3,
+  id,
 }: {
+  /** The textarea's id, for an outer `<label htmlFor>`. */
+  id?: string;
+  rows?: number;
   value: string;
   onChange: (text: string) => void;
   placeholder: string;
@@ -212,7 +217,8 @@ export function CommandTextarea({
   }
 
   const common = {
-    rows: 3,
+    rows,
+    ...(id === undefined ? {} : { id }),
     value,
     placeholder,
     onChange: (event: { target: { value: string } }) => onChange(event.target.value),

@@ -1429,6 +1429,25 @@ select {
   margin: 0 0 4px;
 }
 
+/* FB-45: in the launch form the field sits near the top, so the list opens downward. */
+.form .command-wrap textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+}
+
+.form .command-menu {
+  top: 100%;
+  bottom: auto;
+  margin: 4px 0 0;
+}
+
+.form .command-status {
+  top: 100%;
+  bottom: auto;
+  margin: 4px 0 0;
+}
+
 .composer-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1645,6 +1664,76 @@ select {
 }
 .pinned-requests {
   margin: 12px 0;
+}
+
+/* FB-40: a question shows as one line in the pinned card; the full text is in a modal dialog. */
+.question-compact {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0;
+}
+.question-compact-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.question-dialog {
+  box-sizing: border-box;
+  width: min(720px, 92vw);
+  max-height: 86vh;
+  padding: 16px;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.question-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.question-dialog::backdrop {
+  background: rgb(0 0 0 / 50%);
+}
+.question-dialog-title {
+  margin: 0 0 8px;
+  font-size: 1.1rem;
+}
+.question-dialog .attention-question {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  margin-top: 0;
+}
+.question-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.question-dialog .attention-question .attention-actions {
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.question-dialog .question-fieldset {
+  min-width: 0;
+}
+.question-markdown > .markdown > :first-child {
+  margin-top: 0;
+}
+@media (max-width: 720px) {
+  .question-dialog {
+    width: 100vw;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
 }
 
 /* E04 story 4: the Conversation | Watchdog tabs, the log rows and the weekly watchdog block. */
