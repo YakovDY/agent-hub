@@ -1,5 +1,6 @@
 import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 import { t } from "../i18n/uk.ts";
+import { type PersistentSettingsStore, useMeadowSettings } from "../meadow-settings/store.ts";
 import {
   applyTheme,
   MODES,
@@ -110,11 +111,38 @@ function RadioGroup<V extends string>({
   );
 }
 
+const SIDES = ["left", "right"] as const;
+
+/** FB-39: the sidebar side, a segmented control over the 0 / 1 setting `sidebarSide`. */
+function SidebarSideRow({ store }: { store: PersistentSettingsStore }) {
+  const side = useMeadowSettings(store).sidebarSide === 1 ? "right" : "left";
+  return (
+    <div className="form-row">
+      <span className="form-row-label">{t("meadowSettings.sidebarSide")}</span>
+      <RadioGroup
+        label={t("meadowSettings.sidebarSide")}
+        values={SIDES}
+        value={side}
+        className="seg"
+        onChange={(next) => store.set({ sidebarSide: next === "right" ? 1 : 0 })}
+        render={(value) => t(`meadowSettings.sidebarSide.${value}`)}
+      />
+    </div>
+  );
+}
+
 /**
  * The "Вигляд" card (FB-43): the interface theme and the colour mode of this device. A change
  * applies at once and is stored in `localStorage`; nothing goes to the core.
  */
-export function AppearanceSettings({ initial }: { initial?: ThemeChoice }) {
+export function AppearanceSettings({
+  initial,
+  sidebarStore,
+}: {
+  initial?: ThemeChoice;
+  /** Desktop settings pass the store to show the sidebar side choice (FB-39); the phone omits it. */
+  sidebarStore?: PersistentSettingsStore;
+}) {
   const [choice, setChoice] = useState<ThemeChoice>(() => initial ?? readThemeChoice());
 
   function change(next: ThemeChoice) {
@@ -153,6 +181,7 @@ export function AppearanceSettings({ initial }: { initial?: ThemeChoice }) {
           render={(mode) => t(MODE_LABEL[mode])}
         />
       </div>
+      {sidebarStore && <SidebarSideRow store={sidebarStore} />}
     </SettingsCard>
   );
 }

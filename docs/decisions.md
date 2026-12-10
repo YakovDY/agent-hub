@@ -2,6 +2,12 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-10 — FB-39/FB-42 fixes
+
+- **FB-39:** the sidebar side moved from a select in Settings → Галявина to a segmented control "Бічна панель: Ліворуч | Праворуч" in the Вигляд card (same radio-group component as the mode switch). Same `sidebarSide` field in the meadow settings store, applies live. `AppearanceSettings` takes an optional `sidebarStore`; only the desktop `SettingsPage` passes it, so `/m/settings` (where the side has no effect) shows no control. Removed from Галявина.
+- **FB-42:** the search results list (`OutlineList` in `ConversationNav`) now marks the searched text inside each snippet with the same `search-mark` class, the entry last jumped to with `search-mark-current`. Built from `splitMatches` as text and `<mark>` nodes, never `dangerouslySetInnerHTML`.
+- **Verified:** SSR tests for both; headless Chrome preview, Ясна light and dark.
+
 ## 2026-12-10 — FB-48: phone conversation layout
 
 - **Horizontal scroll, root cause:** `.conversation` is a CSS grid whose single implicit track is min-content wide, so one unbreakable line (a path, a URL, a code line in a pre-wrap block) made every `<li>` as wide as that line (651 px at 320-430 px) and the scroll area `.conversation-scroll` scrolled sideways. Secondary sources: the toolbar row wrapped (chip, steps, tools) so the tools panel ended up below the arrows; `.markdown pre` wrapped instead of scrolling. The document itself never overflowed (`.phone-fill` clips); the scroll was inside the list.
