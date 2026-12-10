@@ -122,13 +122,12 @@
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--surface-2);
+  background: var(--surface-1);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2) var(--space-3);
-  padding: var(--space-2) var(--space-3);
-  border-bottom: var(--bw) solid var(--border);
+  padding: var(--space-2) 0;
 }
 
 .phone-fill .phone-conversation-head {
@@ -283,4 +282,163 @@
 /* FB-43 review: segmented controls (the "Вигляд" mode switch) keep the 44px phone target. */
 .phone .seg button {
   min-height: 44px;
+}
+
+/*
+ * FB-48: the phone conversation is flat. The page gutter (.phone-main) is the only side space:
+ * no card border, radius, shadow or inner side padding around the header, the tools panel, the
+ * messages and the foot. Real controls (buttons, inputs, segmented tabs) keep their themed edge.
+ */
+.phone-fill {
+  background: var(--surface-1);
+}
+
+.phone .conversation-panel {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* Header, row 1 title and row 2 toolbar: status chip, ↑ ↓ steps and the tools toggle in one
+   row, so the open tools panel hangs right under its toggle and never under the arrows. */
+.phone .conversation-nav {
+  padding: 0 0 var(--space-2);
+  background: transparent;
+  border-bottom: var(--bw) solid var(--border-subtle);
+}
+
+.phone .conversation-nav-bar {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.phone .conversation-nav-bar .conversation-status {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-right: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.phone .conversation-nav-bar .btn-group,
+.phone .conversation-nav-bar .nav-tools {
+  flex: none;
+}
+
+.phone .nav-tools {
+  margin-left: 0;
+}
+
+.phone .conversation-nav-open {
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
+.phone .conversation-search {
+  min-width: 0;
+}
+
+.phone .conversation-search-bar {
+  min-width: 0;
+  background: var(--surface-1);
+}
+
+.phone .outline-panel {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
+.phone .match-nav {
+  flex-wrap: wrap;
+}
+
+.phone .conversation-scroll {
+  background: transparent;
+}
+
+.phone .conversation {
+  padding: var(--space-3) 0;
+  /* A grid track is min-content wide by default: one long line stretched the whole list. */
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.phone .conversation > li {
+  min-width: 0;
+}
+
+.phone .item-user {
+  margin-left: var(--space-4);
+  border: 0;
+}
+
+.phone .item-assistant,
+.phone .item-notice {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.phone .item-collapsed,
+.phone .item-subagent,
+.phone .item-actions {
+  border: 0;
+}
+
+/* Long code and results scroll inside their own block; words, paths and links wrap. */
+.phone .item,
+.phone .markdown {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.phone .item pre,
+.phone .markdown pre {
+  white-space: pre;
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.phone .markdown table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.phone .item-collapsed,
+.phone .item-actions {
+  max-width: 100%;
+}
+
+.phone .panel-foot {
+  padding: 0;
+  background: transparent;
+  border-top: 0;
+}
+
+.phone .composer {
+  background: var(--surface-1);
+}
+
+.phone .conversation-warning {
+  padding-left: 0;
+  padding-right: 0;
+  border-bottom: 0;
+}
+
+/* 320 px: the single toolbar row keeps the whole status chip. */
+@media (max-width: 340px) {
+  .phone .conversation-nav-bar {
+    gap: var(--space-1);
+  }
+
+  .phone .conversation-nav-bar .nav-tools {
+    padding-inline: var(--space-2);
+    gap: var(--space-1);
+  }
 }
