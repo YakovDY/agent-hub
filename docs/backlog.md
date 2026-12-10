@@ -37,6 +37,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-32 | Meadow atlas memory: ~34 MB page + ~34 MB GPU on a typical hub after the story 5 fix | E05 meadow renderer (AD-85, AD-95) | Later, if the user sees memory pressure; not scheduled |
 | FB-33 | Hovering a slime highlights its session row in the sidebar and scrolls it into view (one direction only) | E05 meadow + web sidebar | 2026-12-09: small, next |
 | FB-34 | Sessions that ended without ever getting a prompt (IDE plugin ghosts) are hidden | core roster | Built 2026-12-10; awaiting the user's look |
+| FB-35 | Faster, cheaper test runs (haiku everywhere in e2e, suites mapped to changes, batched merges, parallel suites, narrow tests in builds) | Test infra: `e2e/`, harness, merge routine | 2026-12-10: planned after the E05 acceptance fixes |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -320,3 +321,19 @@ Design notes (orchestrator): the meadow's existing hover hit test (story 2) publ
 Built 2026-12-10; awaiting the user's look.
 
 From the user (project BMI): rows in the sidebar that show "спить" with an empty conversation and no transcript. The PhpStorm Claude plugin starts short `claude` processes in the project folder (they connect to the IDE's MCP server); they live about 4 s, get no prompt, write no transcript and exit, but their `SessionStart`/`SessionEnd` hooks made the hub list them. Rule and persistence: `docs/decisions.md`, "FB-34: sessions that never got a prompt are hidden".
+
+## FB-35 — Faster, cheaper test runs (2026-12-10)
+
+From the user: testing takes long and spends a lot of the token budget; optimise it. Observed on 2026-12-09/10: a merge round with the real-`claude` suites takes about 25 minutes (`npm run e2e` about 10 min, gated vitest e2e about 12 min, unit suite and golden about 3 min), ran about eight times in two days, and build agents ran the full `npm test` several times per story.
+
+Plan (orchestrator; one small infra story, Sonnet build, one Opus review):
+
+1. **Cheapest model everywhere in e2e.** Only some suites pass `--model haiku`; the gate runner (`e2e/src/run*.ts`) and the other suites use the default model. Force haiku through the harness for every real `claude` session (one place: the harness env/args), with an explicit opt-out only where a test needs a stronger model. Cap turns (`--max-turns`) and keep prompts minimal.
+2. **Run only what a change can break.** A script maps changed paths to suites (hooks/ingress → hooks, held-hook, attention; session host → launch, continue, conversation; roster reducer → roster, gate E01; web/meadow-only → no real-`claude` suite at all). Merges run the mapped suites; the full gate runs once per epic gate or before merging into `main`.
+3. **Batch merges.** Merge several ready branches, then run the mapped suites once for the batch instead of once per branch; never two real-`claude` runs at the same time (they share sandbox projects; E01 step 6 failed that way).
+4. **Faster wall clock.** Give each suite its own sandbox dir and core ports so the vitest e2e files can run in parallel (today `--no-file-parallelism`); reuse one built core across suites.
+5. **Build agents test narrowly.** During a build: the touched package's tests only (`npx vitest run <paths>`); the full `npm test` once at the end; no e2e (already the rule).
+6. **Keep the repo quiet during e2e.** The orchestrator never edits tracked files while an e2e runs (the E04 "git status unchanged" step); docs edits wait until the run ends.
+7. **Measure.** Log tokens and minutes per run (the e2e already prints turns per step) and record before/after in `docs/decisions.md`.
+
+Status: planned 2026-12-10, after the E05 manual acceptance fixes (or earlier if the user asks).
