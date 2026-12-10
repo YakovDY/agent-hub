@@ -2,6 +2,12 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-10 — E05 gate: manual acceptance
+
+- **Result (user):** 19 of 20 checklist steps passed (`story-chosen-animations-and-the-e05-gate-acceptance-uk.md`). Step 6 (tool error) failed: the agent ran `ls /no-such-dir`, explained the expected error, and no flinch played. Cause (orchestrator): a Bash command that exits non-zero is a successful tool call, so Claude Code sends `PostToolUse`, not `PostToolUseFailure` (which fires when the tool itself fails, e.g. Read of a missing file; fixture `claude-2.1.339/hooks.json`). Follow-up FB-36.
+- **Epic E05 closed** with step 6 and the user's animation notes as recorded follow-ups (FB-36, FB-37, FB-38). Stories 1, 4 and 5 marked done.
+- **New feedback from the same look:** FB-37 shake dizziness lingers 2–5 s; FB-38 think dots 0,1,2,3,2,1; FB-39 sidebar width by drag and sidebar side left/right; FB-40 agent questions in a pop-up window; FB-41 cramped project settings; FB-42 sticky conversation search with match highlight; FB-43 interface themes with clear element boundaries; FB-44 research a lighter client than Chrome (estimate and demo for approval). See `docs/backlog.md`.
+
 ## 2026-12-10 — FB-34: sessions that never got a prompt are hidden
 
 - **Problem (user, project BMI):** the PhpStorm Claude plugin starts short `claude` processes (about 4 s, no prompt, no transcript) whose `SessionStart`/`SessionEnd` hooks left asleep rows with an empty conversation.

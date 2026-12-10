@@ -38,6 +38,15 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-33 | Hovering a slime highlights its session row in the sidebar and scrolls it into view (one direction only) | E05 meadow + web sidebar | 2026-12-09: small, next |
 | FB-34 | Sessions that ended without ever getting a prompt (IDE plugin ghosts) are hidden | core roster | Built 2026-12-10; awaiting the user's look |
 | FB-35 | Faster, cheaper test runs (haiku everywhere in e2e, suites mapped to changes, batched merges, parallel suites, narrow tests in builds) | Test infra: `e2e/`, harness, merge routine | 2026-12-10: planned after the E05 acceptance fixes |
+| FB-36 | Tool-error flinch for failed shell commands (Bash non-zero exit arrives as `PostToolUse`, not `PostToolUseFailure`) | Core hook ingress (`toolErrorAt`), E05 | 2026-12-10: short spike on the `PostToolUse` Bash payload, then a small fix |
+| FB-37 | Shake: the dizzy stars and wobble linger 2–5 s after the shake (the slime comes to its senses) | E05 meadow art + gesture overlay | 2026-12-10: next art fix |
+| FB-38 | Think: dots in the cloud cycle 0,1,2,3,2,1 (today 1,2,3,2 and restarts) | E05 meadow art (think v1) | 2026-12-10: next art fix |
+| FB-39 | Sidebar width by dragging its edge; sidebar side left or right in Settings | Web shell (`HubLayout`), meadow settings store | 2026-12-10: UI fixes batch |
+| FB-40 | Agent questions in a pop-up window over the session view (a long question no longer overflows the card) | Web attention card / conversation (E03) | 2026-12-10: UI fixes batch 2 |
+| FB-41 | Project settings rows are cramped (path wraps per letter); give the row a readable layout | Web Settings → Projects | 2026-12-10: UI fixes batch |
+| FB-42 | Conversation search stays fixed while the results scroll; highlight the matches in the messages | Web conversation tools (FB-17/FB-22) | 2026-12-10: UI fixes batch |
+| FB-43 | Interface themes for the sidebar (today it looks like an old console; elements merge, e.g. the conversation header's five controls read as one block) | Web client styles, UX design first | 2026-12-10: UX design with options for the user's pick |
+| FB-44 | Research a lighter client than Chrome for the hub UI (one Chrome window takes 400 MB–1 GB) on Android, Mac and Windows; estimate and demo for approval | Research (`bmad-deep-recon`), then a decision | 2026-12-10: research now; build only after approval |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -337,3 +346,40 @@ Plan (orchestrator; one small infra story, Sonnet build, one Opus review):
 7. **Measure.** Log tokens and minutes per run (the e2e already prints turns per step) and record before/after in `docs/decisions.md`.
 
 Status: planned 2026-12-10, after the E05 manual acceptance fixes (or earlier if the user asks).
+
+## FB-36 — Tool-error flinch for failed shell commands (2026-12-10)
+
+E05 acceptance step 6: the agent ran `ls /no-such-dir` and no flinch played. A Bash command with a non-zero exit is a successful tool call, so Claude Code sends `PostToolUse` (the tool ran), not `PostToolUseFailure` (the tool itself failed, e.g. Read of a missing file). Plan: a short spike records the `PostToolUse` payload of a failing Bash command on 2.1.339 (which `tool_response` keys carry the exit code or error flag, without reading content), then `toolErrorAt` is also set for a main-agent Bash `PostToolUse` that reports a failure. Privacy as before: only the timestamp goes on the wire.
+
+## FB-37 — Shake: dizziness lingers (2026-12-10)
+
+From the user: after shaking, one expects the slime to stay dizzy for at least 2–5 s, coming to its senses. Extend the shake: after the gesture ends (landing), play a dizzy-recovery loop (stars circling, a slight wobble, eyes spiralling, then settling) for a random 2–5 s before the slime returns to its state animation. Presentation only; it never delays a status send.
+
+## FB-38 — Think: full dot cycle (2026-12-10)
+
+From the user: the think animation feels cut: dots appear 1, 2, 3, 2 and it restarts. Wanted: 0, 1, 2, 3, 2, 1, then repeat. Change the think v1 frames on the art page and in the port (goldens regenerated).
+
+## FB-39 — Sidebar width and side (2026-12-10)
+
+From the user: adjust the sidebar width (today a number in Settings → "Галявина"; add a drag handle on the sidebar edge that writes the same setting) and choose the sidebar side, left or right, in Settings (per device, with the meadow settings).
+
+## FB-40 — Agent questions in a pop-up window (2026-12-10)
+
+From the user: a long question from an agent does not fit the card's frame. Show the question and its options in a full pop-up window (modal dialog) over the session view, opened from the pinned card; accessible (focus trap, Esc closes without answering, the answer buttons as today). Phone: a full-screen sheet.
+
+## FB-41 — Cramped project settings (2026-12-10)
+
+From the user's screenshot: in Settings → Projects each row squeezes the name, a path that wraps letter by letter, the toggle with "Активний", "Змінити" and "Прибрати" into one line. Give the row a two-line layout (name and actions on top, the full path below in one line with an ellipsis and a title tooltip), or a compact action menu.
+
+## FB-42 — Conversation search (2026-12-10)
+
+From the user: with many search results, scrolling down also scrolls the search field away. Keep the search field (and its result navigation) fixed at the top of the tools area while results scroll; highlight the matched text in the messages (the current match stronger than the others).
+
+## FB-43 — Interface themes with clear element boundaries (2026-12-10)
+
+From the user: the sidebar (the chat with agents and the settings above all) looks like an old console; many elements merge, so it is hard to see where an element begins and ends (screenshot: the conversation header looks like one block but holds five separate controls). Wanted: additional themes for the interface. Plan: the UX designer proposes 2–3 themes (tokens for surfaces, borders, elevation, spacing, control states) with mock-ups of the sidebar list, the conversation header and Settings, for the user's pick; then one build that moves the client onto theme tokens with a theme switch in Settings.
+
+## FB-44 — A lighter client than Chrome (2026-12-10)
+
+From the user: one Chrome window with the hub takes 400 MB to over 1 GB of memory. Think about another way to show the hub on the user's devices: an own simple client that runs on Android, Mac and Windows. First research and estimate the options and the amount of work, then demonstrate them to the user for approval before any build.
+

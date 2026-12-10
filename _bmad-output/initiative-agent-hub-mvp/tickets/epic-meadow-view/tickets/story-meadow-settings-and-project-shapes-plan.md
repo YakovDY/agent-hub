@@ -3,7 +3,7 @@ title: 'Meadow settings and project shapes'
 type: feature
 ticket: '4'
 created: '2026-12-09'
-status: ready-for-dev
+status: done
 baseline_revision: 'f1dc34f84e32e576b8a0ccebce64a721add2fa69'
 route: full
 route_source: auto
