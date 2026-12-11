@@ -56,6 +56,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-51 | "Історія" and "Метрики" pages were left out of the themes (FB-43) | Web `HistoryPage`, `MetricsPage` (theme tokens) | A bug; build on the user's go |
 | FB-52 | A conversation shows only its last messages: Claude Code 2.1.341 left a turn's final reply unwritten, the next prompt's parent is missing, and the SDK chain stops there | Core conversation reader (`providers/claude/transcript/conversation.ts`) | A bug; build on the user's go |
 | FB-53 | Project action menu of a project with no agents is clipped by its card, and the card scrolls | Web sidebar project header (FB-20 dropbutton) | A bug; build on the user's go |
+| FB-54 | An agent that says it waits for a long job shows plain `idle` on the meadow; wanted: an animation for waiting on background work | Core activity (background tasks of a session) + meadow AD-86 map | Design on the user's go (needs a short spike) |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -457,3 +458,11 @@ Fix in the core reader: when the chain from the newest message reaches a `parent
 ## FB-53 — Project action menu clipped in an empty project (2026-12-11)
 
 From the user's recording: in a project with no agents, opening the project's action menu (the arrow beside "Запустити", which holds "Історія") draws the menu inside the project's card. The card is too short for it, so the menu is clipped and the card scrolls, hiding the project header. The menu must open above the sidebar layout (a popover or fixed-position layer, flipped upward near the bottom edge), never inside the card's overflow.
+
+## FB-54 — Waiting for background work looks idle (2026-12-11)
+
+From the user: the agent in Hydro-Gid ("ОРновлення 11.12.2026") loads a tool, loads a monitor, and its slime plays the idle animation. Tie this to an existing animation or a new one.
+
+Checked on 2026-12-11 (orchestrator): the agent ran `ToolSearch select:Monitor` (0.25 s, shown as `think`), one `Bash` check of a long updater script started outside the turn, then ended its turn with "Baseline ще виконується… Продовжу, щойно він завершиться". It never called `Monitor`, a background `Bash` or `ScheduleWakeup`, so nothing will wake it: the session is truly `idle`, and the slime is right. The user's need still stands: an agent that has armed something that will wake it should look different from one that waits for the user.
+
+Plan: (1) a short spike on how the core can see a session's pending background work (background `Bash` and `Monitor` tasks and their task notifications, `ScheduleWakeup` and `/loop` wakeups, from hooks or the transcript); (2) a new activity, for example `waiting_background` (an idle session with pending background work, with the time it expects to wake when known), shown in the sidebar ("чекає фонову задачу") and on the meadow with the existing `sub-silent` hourglass art scaled for a main slime, or a new animation if the user picks one; (3) optionally an `idle` session whose last message promises to continue with nothing armed is flagged as a hint ("обіцяв продовжити, але нічого не чекає").
