@@ -59,6 +59,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-54 | An agent that says it waits for a long job shows plain `idle` on the meadow; wanted: an animation for waiting on background work | Core activity (background tasks of a session) + meadow AD-86 map | Design on the user's go (needs a short spike) |
 | FB-55 | No ground shadow while a dropped slime lands; audit every animation for its shadow | Meadow engine (lift/land) and art rows | A bug; build on the user's go |
 | FB-56 | A click on empty meadow ground clears the selection and closes the conversation | Meadow click handling (AD-90), web routing | Changes the 2026-12-09 decision; build on the user's go |
+| FB-57 | Rename a session from the hub | Core roster titles (AD-25 title precedence) + web sidebar and conversation header | On the user's go |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -483,4 +484,8 @@ Checked in the code (orchestrator, 2026-12-11): while carried and while falling 
 From the user: a left click on a slime selects it and opens its chat (works); a click on empty meadow ground should clear the selection and close the chat. The record of 2026-12-09 (E05 story 2 plan questions, `docs/decisions.md`) says the opposite, "a click on empty ground does nothing", taken as recommended; the user now asks for the deselect, so AD-90 changes. Build: a click (the same ≤250 ms, ≤4 px rule) on ground with no slime under it navigates to `/` when a session or subagent is selected; a press that lifts, drags or hits the unseen dot does not; the phone meadow, if any, behaves the same.
 
 **User report (2026-12-11), same AtlantMarket session:** "two subagents work in the background, the hub does not show them". Checked: the session's four subagents (Agent tool) all finished by 10:51 and the hub has them as finished. What runs are two background shell tasks: a feed generation (`c2-generate.sh`, a foreground `Bash` that outran its time limit and went to the background at 12:41) and a `run_in_background` `Bash` that waits for its result file (12:41). The hub shows the session as `idle` and lists no background tasks. Scope added to FB-54: the core tracks a session's background tasks (background `Bash`, `Monitor`, and foreground commands that went to the background), and the hub lists them with their description and running time in the conversation tools (beside subagents) and as a count in the sidebar row; such a session shows the hourglass.
+
+## FB-57 — Rename a session (2026-12-11)
+
+From the user: add a way to rename a session. Plan: a "Перейменувати" action on the session row and in the conversation header (desktop and `/m/`); the hub's own title is stored in the core per session (additive API v1 and a migration), takes the top place in the AD-25 title precedence, shows in the sidebar, the meadow hover, the history and push, and can be cleared to go back to Claude's title. Open question for the build: whether to also write the name to Claude Code itself (so `claude --resume` and PhpStorm show it), which needs a check of what Claude Code accepts.
 
