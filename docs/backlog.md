@@ -53,6 +53,9 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-48 | Phone conversation after the themes: horizontal scroll, the tools panel sits below the my-messages arrows; drop the card borders in the phone chat | Web `/m/` conversation (FB-43 styles) | Built; accepted by the user 2026-12-10 |
 | FB-49 | Full provider plugins: any agent (another LLM's CLI) plugs into the core and works like Claude does today; Claude itself moves out of the core into such a plugin | New epic: provider API v2, Claude as a plugin, reference plugin, docs, e2e | 2026-12-10: technical design first, on the user's go |
 | FB-50 | Per-project idle and noise settings: ignored subfolders, auto-sweep of asleep sessions after N, a collapsed "Сплячі (N)" group | Core roster/sweep + store + web Settings → Проєкти | Built 2026-12-10; awaiting the user's look |
+| FB-51 | "Історія" and "Метрики" pages were left out of the themes (FB-43) | Web `HistoryPage`, `MetricsPage` (theme tokens) | A bug; build on the user's go |
+| FB-52 | A conversation shows only its last messages: Claude Code 2.1.341 left a turn's final reply unwritten, the next prompt's parent is missing, and the SDK chain stops there | Core conversation reader (`providers/claude/transcript/conversation.ts`) | A bug; build on the user's go |
+| FB-53 | Project action menu of a project with no agents is clipped by its card, and the card scrolls | Web sidebar project header (FB-20 dropbutton) | A bug; build on the user's go |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -436,3 +439,21 @@ From the user: asleep agents pile up (in agent-hub: 942 of 957 sessions in two d
 
 Settings are stored in the core per project (additive API v1 and a migration), so they apply on every device.
 
+## FB-51 — History and metrics pages without the themes (2026-12-11)
+
+From the user: the "Історія" page is not styled; it and the "Метрики" page were missed when the client moved onto theme tokens (FB-43). Move `HistoryPage` and `MetricsPage` (desktop and `/m/`) onto the FB-43 tokens and grouping rules, and check them in all three themes, light and dark.
+
+## FB-52 — Conversation loses its history after an unwritten reply (2026-12-11)
+
+From the user: one agent's chat (AtlantMarket, "Prompt-r2.md для d11-upgrade") hung: the status looked wrong and the latest messages did not show; reloading the hub did not help. The user suspected the recent hub settings fixes; checked on 2026-12-11 (orchestrator):
+
+- The hub sent nothing into that session (no hub messages, no permission or question holds); its hooks are not involved.
+- Claude Code 2.1.341 (Swttch-held session) never wrote the final reply of the turn that ended at 11:26 local: the transcript stops at a tool result and an `api-request` row, with no `stop_hook_summary`. Until 12:13 the hub could only show that tool result as the last item.
+- The next prompt (12:13) names that unwritten reply as its `parentUuid`. The Agent SDK's `getSessionMessages` (0.3.333) rebuilds the conversation by walking `parentUuid` back from the newest message, so it stops at the missing parent: it returns 8 messages out of about 465, and everything before 12:13 disappears from the hub.
+- The same break appears in one agent-hub transcript of the same day, also on 2.1.341. The transcript also carries new row types (`data-flow-records`, `api-request`, `api-request-blob`, `api-request-route`, `atis-latch`, `session-owner`, `tools-used`), which the reader skips correctly.
+
+Fix in the core reader: when the chain from the newest message reaches a `parentUuid` that is not in the file, continue from the latest message written before the orphan, in file order (stitching the gap), and mark the gap in the conversation ("відповідь не збережена Claude Code"). Add a fixture with a missing parent. Re-check whether the status was wrong beyond the missing reply once the user can describe what it showed.
+
+## FB-53 — Project action menu clipped in an empty project (2026-12-11)
+
+From the user's recording: in a project with no agents, opening the project's action menu (the arrow beside "Запустити", which holds "Історія") draws the menu inside the project's card. The card is too short for it, so the menu is clipped and the card scrolls, hiding the project header. The menu must open above the sidebar layout (a popover or fixed-position layer, flipped upward near the bottom edge), never inside the card's overflow.
