@@ -60,6 +60,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-55 | No ground shadow while a dropped slime lands; audit every animation for its shadow | Meadow engine (lift/land) and art rows | A bug; build on the user's go |
 | FB-56 | A click on empty meadow ground clears the selection and closes the conversation | Meadow click handling (AD-90), web routing | Changes the 2026-12-09 decision; build on the user's go |
 | FB-57 | Rename a session from the hub | Core roster titles (AD-25 title precedence) + web sidebar and conversation header | On the user's go |
+| FB-58 | Asleep slimes gather in one spot on the meadow: a yawn on falling asleep, a walk to the largest asleep group, then the sleep animation | Meadow motion and art (AD-86, AD-89), new `yawn` row | Analysis and planning on the user's go |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -488,4 +489,10 @@ From the user: a left click on a slime selects it and opens its chat (works); a 
 ## FB-57 — Rename a session (2026-12-11)
 
 From the user: add a way to rename a session. Plan: a "Перейменувати" action on the session row and in the conversation header (desktop and `/m/`); the hub's own title is stored in the core per session (additive API v1 and a migration), takes the top place in the AD-25 title precedence, shows in the sidebar, the meadow hover, the history and push, and can be cleared to go back to Claude's title. Open question for the build: whether to also write the name to Claude Code itself (so `claude --resume` and PhpStorm show it), which needs a check of what Claude Code accepts.
+
+## FB-58 — Asleep slimes gather together (2026-12-11)
+
+From the user (for analysis and planning): when an agent falls asleep, its slime moves towards the largest cluster of asleep slimes on the meadow. When the user turns on a project that has asleep agents, those slimes appear right at the largest asleep cluster. A yawn animation can play at the moment of falling asleep when the slime is far from the cluster; then any ordinary walk animation while it moves to the cluster, then the existing sleep animation.
+
+To analyse: what "largest cluster" means on a meadow split into project regions (one shared dormitory for all projects, or one per project region, given AD-88 regions and FB-31's shared field); how a cluster is found and kept stable (a seeded dormitory point per region vs a live density search) so slimes do not drift between two equal groups; packing so sleepers do not overlap; what the first asleep slime does (it founds the cluster where it is, or at a fixed spot); a waking slime leaving the cluster; the smoothing hold (AD-87) so a short asleep flap does not start a walk; the walk speed and a cap on the distance; and the new `yawn` art (variants for the user to pick, as in FB-14). Changes AD-89 (asleep slimes do not move today).
 
