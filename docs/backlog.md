@@ -61,6 +61,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-56 | A click on empty meadow ground clears the selection and closes the conversation | Meadow click handling (AD-90), web routing | Changes the 2026-12-09 decision; build on the user's go |
 | FB-57 | Rename a session from the hub | Core roster titles (AD-25 title precedence) + web sidebar and conversation header | On the user's go |
 | FB-58 | Asleep slimes gather in one spot on the meadow: a yawn on falling asleep, a walk to the largest asleep group, then the sleep animation | Meadow motion and art (AD-86, AD-89), new `yawn` row | Analysis and planning on the user's go |
+| FB-59 | Finished subagents missing from the sidebar row until later | Core watchdog snapshot/events (E04 AD-69) and the web roster store | A bug; reproduce first, on the user's go |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -495,4 +496,8 @@ From the user: add a way to rename a session. Plan: a "Перейменуват�
 From the user (for analysis and planning): when an agent falls asleep, its slime moves towards the largest cluster of asleep slimes on the meadow. When the user turns on a project that has asleep agents, those slimes appear right at the largest asleep cluster. A yawn animation can play at the moment of falling asleep when the slime is far from the cluster; then any ordinary walk animation while it moves to the cluster, then the existing sleep animation.
 
 To analyse: what "largest cluster" means on a meadow split into project regions (one shared dormitory for all projects, or one per project region, given AD-88 regions and FB-31's shared field); how a cluster is found and kept stable (a seeded dormitory point per region vs a live density search) so slimes do not drift between two equal groups; packing so sleepers do not overlap; what the first asleep slime does (it founds the cluster where it is, or at a fixed spot); a waking slime leaving the cluster; the smoothing hold (AD-87) so a short asleep flap does not start a walk; the walk speed and a cap on the distance; and the new `yawn` art (variants for the user to pick, as in FB-14). Changes AD-89 (asleep slimes do not move today).
+
+## FB-59 — Finished subagents missing from the sidebar for a while (2026-12-11)
+
+From the user: in the AtlantMarket session "Prompt-r2.md для d11-upgrade" the sidebar row showed no "4 субагенти" line (the user's recording at 12:20 local confirms it); by 12:58 the line was there. Known facts (orchestrator, 2026-12-11): the four background subagents ran 10:19–10:51 local; the core restarted at 10:45 while they ran (boot loads them from the store); a live snapshot read at about 12:47 held all four as `finished`; between 12:20 and 12:47 the session went from `working` to `idle` (12:44) after a hub status ask. The cause is not found: either the snapshot or `subagent.updated` left them out for that time (roster window, boot `published` state), or the web roster store dropped them (a resync after the core restart, a failed `safeParse`). Plan: reproduce with a core restart while background subagents run and a client open across it, then a client reload; compare the snapshot, the events and the sidebar; fix and add an e2e for that path.
 
