@@ -65,6 +65,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-60 | Drop the "agent-hub" app name from the hub's header to free space | Web shell header (desktop and `/m/`) | On the user's go |
 | FB-61 | Show the project name in the open chat (session titles can repeat) | Web conversation header (desktop and `/m/`) | On the user's go |
 | FB-62 | Upload files, screenshots and videos into a session from the hub; the hub's copy is deleted after 12 h | Core (upload route, temp store, sweep) + composer and launch form (web, `/m/`) + message routing | Design first, on the user's go |
+| FB-63 | Progress updates an agent shows mid-turn (Claude Code's `thinkingDisplay: "updates"`) are missing from the hub's chat | Core conversation mapper (`transcript/conversation.ts`) + web conversation | A bug; build on the user's go |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -517,4 +518,12 @@ From the user: the chat shows the session's title, but titles can repeat, so wit
 From the user: add a way to upload files, screenshots and videos into a session through the hub. The agent gets them and may move a file into a folder of its own when it wants or needs to. The hub deletes the file from its temporary folder after 12 h.
 
 Design points: an attach button and drag-and-drop/paste in the composer and the launch form (desktop and `/m/`, the phone's camera roll included); the upload goes only to the core on this Mac over the existing private tunnel (no third-party storage, AGENTS.md); the core stores it under the state dir (for example `~/.agent-hub/uploads/<sessionId>/`, owner-only permissions), with size and type limits, and adds the absolute paths to the message it sends (images may also go as image content where the session's route supports it: the SDK host does, the Swttch plugin route is text only); the agent reads the path, which lies outside the project, so check what Claude Code asks for it (a read permission prompt, or `additionalDirectories` for hub-launched sessions); a sweep deletes each upload 12 h after it was made, and the chat shows the attachment as expired after that; the message text tells the agent to copy anything it needs to keep. Nothing of the file's content in logs.
+
+## FB-63 — Mid-turn progress updates missing from the chat (2026-12-11)
+
+From the user: the hub seems to skip some agent messages: in the orchestrator's own session (agent-hub, `c36624de…`) PhpStorm showed messages that the hub's chat does not.
+
+Checked (orchestrator, 2026-12-11): the transcript and the SDK reader agree (no chain break here). The missing messages are the short progress notes the agent wrote to the user between tool calls. Claude Code 2.1.341 stores them not as `text` blocks but as non-empty `thinking` blocks of an assistant entry marked `thinkingDisplay: "updates"` (7 of them in that session; the other 72 thinking blocks are empty). The core maps every `thinking` block to a marker (`{redacted, chars}`) and never sends its text, so the chat drops them, while Swttch shows them.
+
+Fix: when an assistant entry carries `thinkingDisplay: "updates"` and a non-empty `thinking` block, map it as an agent update (shown like assistant text, in a muted style, in its place in the turn); every other thinking block stays a marker. This narrows the rule "the thinking text never leaves this module" (E02 renderer) to private reasoning: these are notes Claude Code itself displays to the user. Add a fixture with an `updates` entry; record the change in `docs/decisions.md` at build time; re-check the field name on each Claude Code upgrade (doctor drift baseline).
 
