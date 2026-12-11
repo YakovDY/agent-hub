@@ -1161,3 +1161,7 @@ Plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-1-ukrainian-interface.md`. W
 - **Why:** an agent that ended its turn but has armed background work (a background `Bash`, `Monitor`, `ScheduleWakeup`, `/loop`) looks the same as one waiting for the user.
 - **Decision (user):** when the core sees a genuine wait on background work, the main slime plays the hourglass (the existing `sub-silent` art, scaled for a main slime). An idle session with nothing armed keeps `idle`. Detection is designed after a short spike (`docs/backlog.md` FB-54).
 
+## 2026-12-11 — FB-56: empty meadow click deselects
+
+- **Decision (user):** a click on empty meadow ground clears the selection and closes the open conversation (navigates to `/`). Supersedes "a click on empty ground does nothing" (2026-12-09, E05 story 2) and amends AD-90. Build is FB-56 in `docs/backlog.md`.
+
