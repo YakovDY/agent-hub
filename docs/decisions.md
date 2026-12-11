@@ -1150,3 +1150,8 @@ Plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-1-ukrainian-interface.md`. W
 - **Terms.** агент, субагент, сесія, запит, проєкт, схвалити / відхилити, пристрій, сповіщення; the apostrophe is `’` (U+2019).
 - **Small behaviour changes.** The default device name of a browser is "Браузер Mac/Windows/Linux" and of the phone "Телефон"; the device-kind chip keeps `data-kind` as the raw kind (`desk`, `remote`, `phone`) and shows the Ukrainian label; the sidebar project header wraps instead of squeezing the name.
 - **Outside `packages/web`:** the only file touched is `packages/core/test/api/notify-timing.test.ts` (a core test that imports the web notifier); test-only, it now expects the body through `t("notify.kind.permission")`.
+
+## 2026-12-11 — Remove agent worktrees after merge
+
+- **Why:** 38 merged worktrees under `.claude/worktrees/` (each ~800 MB with its own `node_modules` and `dist`) held 20 GB and helped fill the Mac's disk; with the disk full, Docker Desktop stopped and every DDEV project went down.
+- **Decision (orchestrator):** once a worktree's branch is merged into `master`, the orchestrator removes the worktree (`git worktree remove --force <path>`, then `git worktree prune`) in the same merge step; the branch stays. A worktree whose branch is not merged or has uncommitted tracked changes is kept and listed in `docs/pause-status.md`.
