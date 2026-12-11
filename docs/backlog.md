@@ -62,6 +62,9 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-57 | Rename a session from the hub | Core roster titles (AD-25 title precedence) + web sidebar and conversation header | On the user's go |
 | FB-58 | Asleep slimes gather in one spot on the meadow: a yawn on falling asleep, a walk to the largest asleep group, then the sleep animation | Meadow motion and art (AD-86, AD-89), new `yawn` row | Analysis and planning on the user's go |
 | FB-59 | Finished subagents missing from the sidebar row until later | Core watchdog snapshot/events (E04 AD-69) and the web roster store | A bug; reproduce first, on the user's go |
+| FB-60 | Drop the "agent-hub" app name from the hub's header to free space | Web shell header (desktop and `/m/`) | On the user's go |
+| FB-61 | Show the project name in the open chat (session titles can repeat) | Web conversation header (desktop and `/m/`) | On the user's go |
+| FB-62 | Upload files, screenshots and videos into a session from the hub; the hub's copy is deleted after 12 h | Core (upload route, temp store, sweep) + composer and launch form (web, `/m/`) + message routing | Design first, on the user's go |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -500,4 +503,18 @@ To analyse: what "largest cluster" means on a meadow split into project regions 
 ## FB-59 — Finished subagents missing from the sidebar for a while (2026-12-11)
 
 From the user: in the AtlantMarket session "Prompt-r2.md для d11-upgrade" the sidebar row showed no "4 субагенти" line (the user's recording at 12:20 local confirms it); by 12:58 the line was there. Known facts (orchestrator, 2026-12-11): the four background subagents ran 10:19–10:51 local; the core restarted at 10:45 while they ran (boot loads them from the store); a live snapshot read at about 12:47 held all four as `finished`; between 12:20 and 12:47 the session went from `working` to `idle` (12:44) after a hub status ask. The cause is not found: either the snapshot or `subagent.updated` left them out for that time (roster window, boot `published` state), or the web roster store dropped them (a resync after the core restart, a failed `safeParse`). Plan: reproduce with a core restart while background subagents run and a client open across it, then a client reload; compare the snapshot, the events and the sidebar; fix and add an e2e for that path.
+
+## FB-60 — No app name in the hub header (2026-12-11)
+
+From the user: remove the "agent-hub" app name from the hub; whoever uses the app knows what it is, and it frees space. Drop the visible name from the header on desktop and `/m/`; keep the document `<title>`, the PWA manifest name and accessible labels (a screen reader still announces the app).
+
+## FB-61 — Project name in the open chat (2026-12-11)
+
+From the user: the chat shows the session's title, but titles can repeat, so with a chat open it is not always clear who the user is talking to. Show the project's name (with its colour mark) in the conversation header beside or above the session title, desktop and `/m/`; for a subagent trace, project › session › subagent.
+
+## FB-62 — Upload files, screenshots and videos into a session (2026-12-11)
+
+From the user: add a way to upload files, screenshots and videos into a session through the hub. The agent gets them and may move a file into a folder of its own when it wants or needs to. The hub deletes the file from its temporary folder after 12 h.
+
+Design points: an attach button and drag-and-drop/paste in the composer and the launch form (desktop and `/m/`, the phone's camera roll included); the upload goes only to the core on this Mac over the existing private tunnel (no third-party storage, AGENTS.md); the core stores it under the state dir (for example `~/.agent-hub/uploads/<sessionId>/`, owner-only permissions), with size and type limits, and adds the absolute paths to the message it sends (images may also go as image content where the session's route supports it: the SDK host does, the Swttch plugin route is text only); the agent reads the path, which lies outside the project, so check what Claude Code asks for it (a read permission prompt, or `additionalDirectories` for hub-launched sessions); a sweep deletes each upload 12 h after it was made, and the chat shows the attachment as expired after that; the message text tells the agent to copy anything it needs to keep. Nothing of the file's content in logs.
 
