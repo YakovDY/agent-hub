@@ -1155,3 +1155,9 @@ Plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-1-ukrainian-interface.md`. W
 
 - **Why:** 38 merged worktrees under `.claude/worktrees/` (each ~800 MB with its own `node_modules` and `dist`) held 20 GB and helped fill the Mac's disk; with the disk full, Docker Desktop stopped and every DDEV project went down.
 - **Decision (orchestrator):** once a worktree's branch is merged into `master`, the orchestrator removes the worktree (`git worktree remove --force <path>`, then `git worktree prune`) in the same merge step; the branch stays. A worktree whose branch is not merged or has uncommitted tracked changes is kept and listed in `docs/pause-status.md`.
+
+## 2026-12-11 — FB-54: hourglass for waiting on background work
+
+- **Why:** an agent that ended its turn but has armed background work (a background `Bash`, `Monitor`, `ScheduleWakeup`, `/loop`) looks the same as one waiting for the user.
+- **Decision (user):** when the core sees a genuine wait on background work, the main slime plays the hourglass (the existing `sub-silent` art, scaled for a main slime). An idle session with nothing armed keeps `idle`. Detection is designed after a short spike (`docs/backlog.md` FB-54).
+
