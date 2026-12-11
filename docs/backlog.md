@@ -66,6 +66,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-61 | Show the project name in the open chat (session titles can repeat) | Web conversation header (desktop and `/m/`) | On the user's go |
 | FB-62 | Upload files, screenshots and videos into a session from the hub; the hub's copy is deleted after 12 h | Core (upload route, temp store, sweep) + composer and launch form (web, `/m/`) + message routing | Design first, on the user's go |
 | FB-63 | Progress updates an agent shows mid-turn (Claude Code's `thinkingDisplay: "updates"`) are missing from the hub's chat | Core conversation mapper (`transcript/conversation.ts`) + web conversation | A bug; build on the user's go |
+| FB-64 | A skill that updates a provider plugin when its LLM agent changes; research automatic updates of plugins and the core (GitHub releases, npm) for the public release | Provider plugins (after FB-49), release and distribution | After FB-49 is built; plan on the user's go |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -526,4 +527,10 @@ From the user: the hub seems to skip some agent messages: in the orchestrator's 
 Checked (orchestrator, 2026-12-11): the transcript and the SDK reader agree (no chain break here). The missing messages are the short progress notes the agent wrote to the user between tool calls. Claude Code 2.1.341 stores them not as `text` blocks but as non-empty `thinking` blocks of an assistant entry marked `thinkingDisplay: "updates"` (7 of them in that session; the other 72 thinking blocks are empty). The core maps every `thinking` block to a marker (`{redacted, chars}`) and never sends its text, so the chat drops them, while Swttch shows them.
 
 Fix: when an assistant entry carries `thinkingDisplay: "updates"` and a non-empty `thinking` block, map it as an agent update (shown like assistant text, in a muted style, in its place in the turn); every other thinking block stays a marker. This narrows the rule "the thinking text never leaves this module" (E02 renderer) to private reasoning: these are notes Claude Code itself displays to the user. Add a fixture with an `updates` entry; record the change in `docs/decisions.md` at build time; re-check the field name on each Claude Code upgrade (doctor drift baseline).
+
+## FB-64 — Plugin update skill and automatic updates (2026-12-11)
+
+From the user: plan a skill that updates a provider plugin (the plugins that connect LLM agents, FB-49). Developers who use the hub will run it; its goal is to keep a plugin working when its LLM agent (the CLI, its hooks, transcript format, SDK) changes, so the hub stays at least reasonably maintainable. Also analyse whether plugins and the core can update automatically through version control or packaging (for example GitHub releases or npm), since the project will later be published for other developers.
+
+Scope for the plan: (1) the skill: detect the agent's installed version against the plugin's supported range, run the plugin's drift checks (the `doctor` baseline idea, per plugin), read the agent's changelog and the probe results, propose and apply the plugin changes, run the plugin's e2e with a test agent, bump the plugin's supported range; (2) research: distribution of the core and plugins (npm packages, GitHub releases, a plugin registry or plain git), update checks and channels, signed releases and integrity checks, rollback, compatibility between the core's provider API version and each plugin, and what may update without the user's consent (nothing that changes hooks or settings silently). Take up after FB-49 (provider API v2 and Claude as a plugin) is built.
 
