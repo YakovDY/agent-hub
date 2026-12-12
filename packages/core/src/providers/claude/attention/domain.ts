@@ -811,7 +811,8 @@ export class AttentionDomain {
         if (agentId !== null) this.agentMoved(sessionId, agentId);
         break;
       case "UserPromptSubmit":
-        this.promptSubmitted(sessionId);
+        // FB-54: a task notification is the agent's own wake-up; it answers nothing.
+        if (signal.background?.notification !== true) this.promptSubmitted(sessionId);
         break;
       case "SessionEnd":
         this.sessionEnded(sessionId);

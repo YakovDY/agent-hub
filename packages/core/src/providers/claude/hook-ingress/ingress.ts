@@ -19,6 +19,7 @@ import type { Logger } from "../../../log.ts";
 import type { HookSignal } from "../signals.ts";
 import { HeldHooks, type Hold } from "./held.ts";
 import {
+  backgroundFieldsOf,
   fieldNamesOf,
   isHookEvent,
   parseHookMeta,
@@ -187,6 +188,9 @@ export function buildHookIngress(options: HookIngressOptions): FastifyInstance {
     if (event === "UserPromptSubmit" && typeof body.prompt === "string") {
       signal.promptSha256 = createHash("sha256").update(body.prompt, "utf8").digest("hex");
     }
+    // FB-54: the bounded background-task fields (ids and cut labels; never `command`).
+    const background = backgroundFieldsOf(body);
+    if (background) signal.background = background;
     if (event === "PreToolUse") {
       const sha = toolInputSha256Of(body);
       if (sha !== null) signal.toolInputSha256 = sha;

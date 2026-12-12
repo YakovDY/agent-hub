@@ -2939,3 +2939,31 @@ a.row-action:hover {
 .asleep-list {
   padding: 0;
 }
+
+/* FB-54: the background tasks of a session (sidebar row, conversation tools). */
+.background-tasks {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.background-tasks summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-h);
+  padding: 0 var(--space-3);
+  cursor: pointer;
+  background: var(--control-bg);
+  border: var(--bw) solid var(--border);
+  border-radius: var(--radius-m);
+}
+
+.background-tasks ul {
+  margin: var(--space-2) 0 0;
+  padding: 0 var(--space-3);
+  list-style: none;
+}
+
+.background-tasks li {
+  padding: var(--space-1) 0;
+  overflow-wrap: anywhere;
+}

@@ -136,6 +136,8 @@ interface Row {
   variant: number;
   /** `A.R` and the shift of the kit's ground point the page variant is drawn with. */
   R: number;
+  /** The page kit's `A.sr`; 5 unless a main row compares with a subagent page variant (`pageKit`). */
+  sr: number;
   dx: number;
   dy: number;
   /** Subagent rows: drop the parent's slime and the ring from the page's own drawing. */
@@ -151,7 +153,7 @@ interface Row {
 
 function rows(): Row[] {
   const out: Row[] = [];
-  const base = { R: 9, dx: 0, dy: 0, isolate: false, pin: false, follow: false, from: 0 };
+  const base = { R: 9, sr: 5, dx: 0, dy: 0, isolate: false, pin: false, follow: false, from: 0 };
   for (const id of [...ANIM_ORDER, "appear", "oops"] as const) {
     VARIANTS[id].forEach((d, k) => {
       out.push({
@@ -164,6 +166,7 @@ function rows(): Row[] {
         file: d.page.file ?? 1,
         group: d.page.id,
         variant: d.page.variant,
+        ...d.pageKit,
       });
     });
   }
@@ -485,7 +488,7 @@ export function deriveGoldens(): { colors: string[]; page: Goldens; port: Golden
               R: row.R,
               W: CELL.w,
               H: PLOT_H,
-              sr: 5,
+              sr: row.sr,
               v: shape,
               tall,
               cx: CELL.cx + row.dx,
