@@ -20,6 +20,14 @@ export const PAL: Readonly<Record<string, string>> = {
   s: "#ffd3a8",
   // Round 5 (`slime-animations-5.html`): the dusty-rose cross of the tool-error animation.
   m: "#b98a86",
+  // Rounds 6 and 7 (`slime-animations-6.html`, `-7.html`): the waiting-on-background props.
+  t: "#2f8a3a",
+  N: "#5b3a1e",
+  h: "#d9a441",
+  H: "#8a6420",
+  z: "#8fd3ff",
+  Z: "#e9f4ff",
+  d: "#c8b79a",
 };
 
 const DIGITS = ["010110010010111", "111001111100111", "111001011001111", "101101111001001"];
@@ -228,7 +236,22 @@ export function fxSprite(name: string, arg: string | number): PixelBuffer {
   const key = `${name}|${arg}`;
   const hit = fxCache.get(key);
   if (hit) return hit;
-  const rows = (SPR[name] as (a: string | number) => string[])(arg);
+  const c = outlined((SPR[name] as (a: string | number) => string[])(arg));
+  fxCache.set(key, c);
+  return c;
+}
+
+/** A sprite from literal palette rows (rounds 6 and 7: the page's `SPR.raw`), cached by its rows. */
+export function fxRows(rows: readonly string[]): PixelBuffer {
+  const key = `raw|${rows.join("/")}`;
+  const hit = fxCache.get(key);
+  if (hit) return hit;
+  const c = outlined(rows);
+  fxCache.set(key, c);
+  return c;
+}
+
+function outlined(rows: readonly string[]): PixelBuffer {
   const h = rows.length;
   const w = (rows[0] as string).length;
   const c = new PixelBuffer(w + 2, h + 2);
@@ -256,6 +279,5 @@ export function fxSprite(name: string, arg: string | number): PixelBuffer {
       }
     }
   }
-  fxCache.set(key, c);
   return c;
 }

@@ -13,6 +13,9 @@ export interface Smooth {
 /** Animations shown at once, bypassing the hold. */
 const URGENT: ReadonlySet<SlimeAnim> = new Set(["call", "end", "sub-done", "sub-err"]);
 
+/** Whether an animation shows at once, bypassing the hold. */
+export const isUrgent = (anim: SlimeAnim): boolean => URGENT.has(anim);
+
 /** Shows `anim` now, ignoring the hold (selection waking a sleeper, a finished `sub-in`). */
 export function showNow(s: Smooth, anim: SlimeAnim, now: number): void {
   s.anim = anim;

@@ -6,12 +6,22 @@ import {
 } from "@agent-hub/contract";
 import { isProjectActive } from "../../state/inactive.ts";
 import { variantCount } from "../art/variants.ts";
+import { isWaitStatus } from "../art/wait-frames.ts";
 import { isEnd, playMs, type SlimeAnim } from "./anim.ts";
 import { fnv1a, mulberry32 } from "./prng.ts";
 import { type Selection, sameSelection, slimeId, subId } from "./select.ts";
-import { applyRaw, type Smooth, showNow, tickSmooth } from "./smoothing.ts";
+import { applyRaw, isUrgent, type Smooth, showNow, tickSmooth } from "./smoothing.ts";
 import { mapStatus, mapSubagent } from "./status-map.ts";
 import { IDLE_TURN_MS, idleTurnAt, pickVariant } from "./variant.ts";
+import {
+  advanceWait,
+  exitMs,
+  hasExit,
+  resumeWait,
+  startExit,
+  startWait,
+  type WaitState,
+} from "./wait.ts";
 
 export { slimeId, subId };
 
@@ -36,7 +46,9 @@ export interface SceneInput {
 
 /** A session as the scene reads it: identity plus what the status map needs. */
 export type StatusSession = Pick<Session, "sessionId" | "projectId" | "state"> &
-  Partial<Pick<Session, "activity" | "alert" | "unseenTurnEndAt" | "toolErrorAt">>;
+  Partial<
+    Pick<Session, "activity" | "alert" | "unseenTurnEndAt" | "toolErrorAt" | "backgroundTasks">
+  >;
 
 /** A subagent as the scene reads it. */
 export type SubStatus = Pick<SubagentSummary, "sessionId" | "agentId" | "projectId"> & {
@@ -88,11 +100,24 @@ export interface Slime extends Smooth {
   /** Bookkeeping: the animation and `since` the last entry was recorded for. */
   enteredAnim: SlimeAnim | null;
   enteredSince: number;
+  /**
+   * Main slimes: the latest change of the raw animation arrived with a first snapshot or a
+   * resync, so its entry part is skipped (the loop shows at once, as for `appear`).
+   */
+  quiet: boolean;
+  /**
+   * Main slimes showing a wait animation (FB-54 part 2): which part of the take is drawn now
+   * (entry, the sub-animations of a cycle, the exit) and when the next one begins. Presentation
+   * only: smoothing never sees it, except that an exit counts toward the hold.
+   */
+  wait?: WaitState;
 }
 
 /** The FB-26 dot shows over an idle or asleep main slime whose session has an unseen update. */
 export const showsDot = (s: Slime): boolean =>
-  s.kind === "main" && s.unseen && (s.anim === "idle" || s.anim === "wait" || s.anim === "sleep");
+  s.kind === "main" &&
+  s.unseen &&
+  (s.anim === "idle" || isWaitStatus(s.anim) || s.anim === "sleep");
 
 const AWAKE_MIN_MS = 10_000;
 const AWAKE_SPAN_MS = 20_000;
@@ -118,6 +143,8 @@ export interface ApplyOptions {
   speed?: number;
   /** Whether the arrival can play for this slime (its extra atlas is baked); default yes. */
   canAppear?: (slime: Slime) => boolean;
+  /** Whether the entry part of a waiting take can play (the slime's `wait` atlas is baked); default yes. */
+  canWait?: (slime: Slime) => boolean;
 }
 
 /** The animations a flinch may interrupt: the working ones and `idle`. */
@@ -135,6 +162,7 @@ function slimeOf(
     | "enteredSince"
     | "toolErrorAt"
     | "mapped"
+    | "quiet"
   >,
   extra: Pick<Slime, "toolErrorAt" | "mapped">,
 ): Slime {
@@ -147,6 +175,7 @@ function slimeOf(
     idleTurns: 0,
     enteredAnim: null,
     enteredSince: Number.NaN,
+    quiet: false,
   };
 }
 
@@ -157,6 +186,7 @@ export class Scene {
   #known: ReadonlySet<string> = new Set();
   readonly #idleTurnMs: readonly [number, number];
   #speed = 1;
+  #canWait: (slime: Slime) => boolean = () => true;
 
   constructor(options: SceneOptions = {}) {
     this.#idleTurnMs = options.idleTurnMs ?? IDLE_TURN_MS;
@@ -167,9 +197,32 @@ export class Scene {
    * an arrival and a flinch hold for their own play (they are short and must be seen whole).
    */
   #hold(slime: Slime, holdMs: number): number {
-    return slime.anim === "appear" || slime.anim === "oops"
-      ? playMs(slime.anim, this.#speed, false, slime.variant)
-      : holdMs;
+    if (slime.anim === "appear" || slime.anim === "oops") {
+      return playMs(slime.anim, this.#speed, false, slime.variant);
+    }
+    // A wait animation's exit counts toward the hold: the next status shows when it has played.
+    if (slime.wait?.phase === "exit") {
+      return Math.max(holdMs, slime.wait.exitSince - slime.since + exitMs(slime.anim, this.#speed));
+    }
+    return holdMs;
+  }
+
+  /**
+   * A new raw animation for a main slime. A wait animation with an exit part (the spyglass, the
+   * alarm clock) plays it before the next status shows, unless that status is urgent (`call`,
+   * `end`); the raw status coming back to the same wait cancels the exit. Everything else is
+   * smoothing's plain rule.
+   */
+  #applyRaw(slime: Slime, raw: SlimeAnim, now: number, holdMs: number): void {
+    const wait = slime.wait;
+    if (wait !== undefined) {
+      if (raw === slime.anim) {
+        if (wait.phase === "exit") resumeWait(wait, now, this.#speed);
+      } else if (wait.phase !== "exit" && hasExit(slime.anim) && !isUrgent(raw)) {
+        startExit(wait, now);
+      }
+    }
+    applyRaw(slime, raw, now, this.#hold(slime, holdMs));
   }
 
   /**
@@ -179,6 +232,7 @@ export class Scene {
    */
   #touch(slime: Slime): void {
     if (slime.enteredAnim === slime.anim && slime.enteredSince === slime.since) return;
+    const first = slime.enteredAnim === null;
     slime.enteredAnim = slime.anim;
     slime.enteredSince = slime.since;
     const sub = slime.kind === "sub";
@@ -189,6 +243,18 @@ export class Scene {
       variantCount(slime.anim, sub),
     );
     slime.frameSince = slime.since;
+    // A wait animation starts its take; its entry part plays only for a change seen live, and
+    // only once its atlas is baked (the first sight of a slime shows the loop at once).
+    if (!sub && isWaitStatus(slime.anim)) {
+      slime.wait = startWait(
+        slime.anim,
+        slime.variant,
+        `${slime.id}:wait:${slime.entries}`,
+        slime.since,
+        !first && !slime.quiet && this.#canWait(slime),
+        this.#speed,
+      );
+    } else slime.wait = undefined;
     if (!sub && slime.anim === "idle") {
       slime.idleTurns = 0;
       slime.idleTurnAt = idleTurnAt(slime.id, 0, slime.since, this.#idleTurnMs);
@@ -198,6 +264,7 @@ export class Scene {
   /** Diffs the roster into the slime set; true when the main slimes, a colour or a project changed. */
   apply(input: SceneInput, now: number, holdMs = 2000, opts: ApplyOptions = {}): boolean {
     this.#speed = opts.speed ?? this.#speed;
+    this.#canWait = opts.canWait ?? this.#canWait;
     const phase = input.phase ?? "live";
     const observed = this.#prevPhase === "live" && phase === "live";
     this.#prevPhase = phase;
@@ -264,6 +331,7 @@ export class Scene {
           // shows its status. A first snapshot or a resync fades in instead (no 500 clouds).
           slime.anim = "appear";
           slime.pending = raw;
+          slime.quiet = false;
         }
         this.slimes.set(id, slime);
         this.#touch(slime);
@@ -276,6 +344,7 @@ export class Scene {
       if (slime.errUntil !== undefined && raw !== "oops") slime.errUntil = undefined;
       slime.mapped = mapped;
       slime.toolErrorAt = err;
+      if (raw !== slime.raw) slime.quiet = !observed;
       slime.raw = raw;
       if (slime.leaving) {
         // The session came back (resumed) while its end was playing.
@@ -289,7 +358,7 @@ export class Scene {
         // Selected (or just deselected): the sleeper shows awake at once, no hold.
         if (slime.anim !== "idle") showNow(slime, "idle", now);
         else slime.pending = null;
-      } else applyRaw(slime, raw, now, this.#hold(slime, holdMs));
+      } else this.#applyRaw(slime, raw, now, holdMs);
       if (slime.color !== color || slime.shape !== shape || slime.projectId !== session.projectId) {
         slime.color = color;
         slime.shape = shape;
@@ -470,7 +539,7 @@ export class Scene {
         // The flinch window is over: a pending flinch is dropped, the mapped status takes over.
         slime.errUntil = undefined;
         slime.raw = slime.mapped;
-        applyRaw(slime, slime.raw, now, this.#hold(slime, holdMs));
+        this.#applyRaw(slime, slime.raw, now, holdMs);
       }
       if (
         slime.awakeUntil !== undefined &&
@@ -479,10 +548,11 @@ export class Scene {
       ) {
         // The awake window is over: a still-asleep session goes back to sleep (normal smoothing).
         slime.awakeUntil = undefined;
-        applyRaw(slime, slime.raw, now, this.#hold(slime, holdMs));
+        this.#applyRaw(slime, slime.raw, now, holdMs);
       }
       tickSmooth(slime, now, this.#hold(slime, holdMs));
       this.#touch(slime);
+      if (slime.wait !== undefined) advanceWait(slime.wait, now, speed);
       if (slime.anim === "idle" && slime.idleTurnAt !== undefined && now >= slime.idleTurnAt) {
         // An idle turn: the other idle variant, the frames restart; smoothing is untouched.
         const n = variantCount("idle", false);
