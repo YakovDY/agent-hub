@@ -2,6 +2,7 @@ import type { Project, Session } from "@agent-hub/contract";
 import type { CSSProperties } from "react";
 import { useRoster } from "../app-state.ts";
 import { AsleepGroup } from "../components/AsleepGroup.tsx";
+import { backgroundWaitText } from "../components/BackgroundTasks.tsx";
 import { orderSessions, relativeSince, sessionLabel, useNow } from "../components/SessionRow.tsx";
 import { canTakeOver, takeOverHref } from "../components/TakeOverControl.tsx";
 import { UnseenDot } from "../components/UnseenDot.tsx";
@@ -93,7 +94,7 @@ function SessionItems({
                   ? ` · ${openLabel("waitingFor", session.waitingFor).replaceAll("_", " ")}`
                   : ""}
               </span>{" "}
-              ·{" "}
+              · {backgroundWaitText(session) !== null && <>{backgroundWaitText(session)} · </>}
               <time dateTime={session.activity.since}>
                 {relativeSince(session.activity.since, now)}
               </time>

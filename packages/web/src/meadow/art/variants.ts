@@ -191,6 +191,7 @@ export const VARIANTS: Record<MainRowAnim, FrameSpec[]> = {
   idle: [BUILT.idle, idle3],
   sleep: [BUILT.sleep, sleep2],
   end: [BUILT.end, end2, end3],
+  wait: [BUILT.wait],
   appear: APPEAR_VARIANTS,
   oops: [oops1],
 };

@@ -59,6 +59,8 @@ export function commitApplied(sink: RosterSink, signal: Signal, changes: Change[
       metrics &&
       signal.kind === "hook" &&
       signal.promptSha256 !== undefined &&
+      // FB-54: a task notification is the agent's own wake-up, not a user prompt (AD-46).
+      signal.background?.notification !== true &&
       changes.some((change) => change.kind === "hookSeen")
     ) {
       // AD-46: an admitted prompt is a hub message (matched) or an answer given elsewhere.

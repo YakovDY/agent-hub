@@ -291,10 +291,11 @@ describe("status map (R3, AD-86)", () => {
     "calling_user",
     "idle",
     "sleeping",
+    "waiting_background",
     "something-new",
   ];
 
-  it("maps every state x kind x alert to exactly one of the eight animations, each >= 5 frames", () => {
+  it("maps every state x kind x alert to exactly one of the nine animations, each >= 5 frames", () => {
     for (const state of states) {
       for (const kind of kinds) {
         for (const alert of [undefined, "turn_error", "other"]) {
@@ -305,7 +306,7 @@ describe("status map (R3, AD-86)", () => {
       }
     }
     // A main slime is never `stuck` (the art stays for subagents only).
-    expect(ANIM_ORDER).toHaveLength(8);
+    expect(ANIM_ORDER).toHaveLength(9);
   });
 
   it("follows the first-match table", () => {
@@ -317,6 +318,10 @@ describe("status map (R3, AD-86)", () => {
     expect(m("asleep")).toBe("sleep");
     expect(m("working", "sleeping")).toBe("sleep");
     expect(m("idle", "searching")).toBe("idle");
+    // FB-54: only an idle session with background work shows the hourglass.
+    expect(m("idle", "waiting_background")).toBe("wait");
+    expect(m("working", "waiting_background")).toBe("think");
+    expect(m("asleep", "waiting_background")).toBe("sleep");
     expect(m("working", "thinking")).toBe("think");
     expect(m("working", "writing")).toBe("write");
     expect(m("working", "searching")).toBe("search");

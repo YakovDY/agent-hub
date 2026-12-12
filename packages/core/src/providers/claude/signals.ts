@@ -7,7 +7,13 @@ import type { Health } from "@agent-hub/contract";
 import type { ExitingFrame, ReadyFrame, StateFrame, TurnFrame } from "@agent-hub/contract/host";
 import type { Stamp } from "../../domain/clock.ts";
 import type { AgentRow } from "./agents-poller/row.ts";
-import type { HookEventName, HookMeta, ShareFields, SubagentFields } from "./hook-ingress/meta.ts";
+import type {
+  BackgroundFields,
+  HookEventName,
+  HookMeta,
+  ShareFields,
+  SubagentFields,
+} from "./hook-ingress/meta.ts";
 
 /** A successful `claude agents --json` poll: every parsed row, not yet filtered by root. */
 export interface PollSignal {
@@ -72,6 +78,11 @@ export interface HookSignal {
    * (AD-50 matching); the input itself never leaves the ingress handler.
    */
   toolInputSha256?: string;
+  /**
+   * FB-54: the derived background-task fields (ids, kinds, cut labels; never a command or the
+   * prompt text). Absent for hooks that carry none.
+   */
+  background?: BackgroundFields;
 }
 
 /**
