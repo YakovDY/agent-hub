@@ -68,6 +68,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-63 | Progress updates an agent shows mid-turn (Claude Code's `thinkingDisplay: "updates"`) are missing from the hub's chat | Core conversation mapper (`transcript/conversation.ts`) + web conversation | A bug; build on the user's go |
 | FB-64 | A skill that updates a provider plugin when its LLM agent changes; research automatic updates of plugins and the core (GitHub releases, npm) for the public release | Provider plugins (after FB-49), release and distribution | After FB-49 is built; plan on the user's go |
 | FB-65 | The hub does not say when remote access is down (Tailscale stopped after a reboot) | Core health (`status`, `doctor`) + a notice in the desktop client | On the user's go |
+| FB-66 | Ignored folders match only a path from the project root, so `sandbox` misses the e2e sandboxes inside worktrees | Core membership (`isInIgnoredFolder`) + Settings → Проєкти hint | On the user's go |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -538,4 +539,8 @@ Scope for the plan: (1) the skill: detect the agent's installed version against 
 ## FB-65 — Say when remote access is down (2026-12-12)
 
 From the user: the hub on the Windows PC could not reach the core. Cause (orchestrator, 2026-12-12): the Mac had rebooted and Tailscale came up stopped (`WantRunning: false`), so the tailnet address on port 47843 did not answer; `tailscale up` brought it back with the serve config intact (tailnet only, Funnel off). Wanted: the core checks the tunnel (Tailscale running, the serve entry for `remoteOrigin` present and answering) in `status` and `doctor`, and the desktop client shows a toast (FB-25) "Віддалений доступ вимкнено" with the command to fix it, so the user learns it on the Mac before a phone or PC fails to connect.
+
+## FB-66 — Ignored folders by name or pattern (2026-12-12)
+
+From the user: agent-hub has `sandbox` as an ignored folder, yet test agents still enter the hub. Cause (orchestrator, 2026-12-12): FB-50 matches an ignored folder as a path from the project root (`sandbox` hides only `<root>/sandbox/…`), but the e2e runs of a story run from its worktree, so their sessions sit in `.claude/worktrees/<branch>/sandbox/e2e/…` (18 such sessions on 2026-12-12). Workaround now: add `.claude/worktrees` (hides every session started inside a worktree). Fix: accept a simple pattern as well as a path, at least `*` for one folder level and `**` for any depth (so `**/sandbox` or `.claude/worktrees/*/sandbox`), with a hint and an example under the field in Settings → Проєкти and a live count of the sessions the list would hide.
 
