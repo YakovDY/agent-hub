@@ -67,6 +67,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-62 | Upload files, screenshots and videos into a session from the hub; the hub's copy is deleted after 12 h | Core (upload route, temp store, sweep) + composer and launch form (web, `/m/`) + message routing | Design first, on the user's go |
 | FB-63 | Progress updates an agent shows mid-turn (Claude Code's `thinkingDisplay: "updates"`) are missing from the hub's chat | Core conversation mapper (`transcript/conversation.ts`) + web conversation | A bug; build on the user's go |
 | FB-64 | A skill that updates a provider plugin when its LLM agent changes; research automatic updates of plugins and the core (GitHub releases, npm) for the public release | Provider plugins (after FB-49), release and distribution | After FB-49 is built; plan on the user's go |
+| FB-65 | The hub does not say when remote access is down (Tailscale stopped after a reboot) | Core health (`status`, `doctor`) + a notice in the desktop client | On the user's go |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -533,4 +534,8 @@ Fix: when an assistant entry carries `thinkingDisplay: "updates"` and a non-empt
 From the user: plan a skill that updates a provider plugin (the plugins that connect LLM agents, FB-49). Developers who use the hub will run it; its goal is to keep a plugin working when its LLM agent (the CLI, its hooks, transcript format, SDK) changes, so the hub stays at least reasonably maintainable. Also analyse whether plugins and the core can update automatically through version control or packaging (for example GitHub releases or npm), since the project will later be published for other developers.
 
 Scope for the plan: (1) the skill: detect the agent's installed version against the plugin's supported range, run the plugin's drift checks (the `doctor` baseline idea, per plugin), read the agent's changelog and the probe results, propose and apply the plugin changes, run the plugin's e2e with a test agent, bump the plugin's supported range; (2) research: distribution of the core and plugins (npm packages, GitHub releases, a plugin registry or plain git), update checks and channels, signed releases and integrity checks, rollback, compatibility between the core's provider API version and each plugin, and what may update without the user's consent (nothing that changes hooks or settings silently). Take up after FB-49 (provider API v2 and Claude as a plugin) is built.
+
+## FB-65 — Say when remote access is down (2026-12-12)
+
+From the user: the hub on the Windows PC could not reach the core. Cause (orchestrator, 2026-12-12): the Mac had rebooted and Tailscale came up stopped (`WantRunning: false`), so the tailnet address on port 47843 did not answer; `tailscale up` brought it back with the serve config intact (tailnet only, Funnel off). Wanted: the core checks the tunnel (Tailscale running, the serve entry for `remoteOrigin` present and answering) in `status` and `doctor`, and the desktop client shows a toast (FB-25) "Віддалений доступ вимкнено" with the command to fix it, so the user learns it on the Mac before a phone or PC fails to connect.
 
