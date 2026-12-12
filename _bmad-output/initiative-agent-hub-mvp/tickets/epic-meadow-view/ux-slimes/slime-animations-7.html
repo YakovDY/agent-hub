@@ -312,48 +312,58 @@ const watchLook=PART("look","Погляд на годинник",24,8,(i,n)=>{
  hg(s,sandOf(i,n))});
 
 // ======== Take 4: spyglass ========
-const SPYTAB=[[3,0,2,0],[6,10,5,10],[8,25,7,30],[8,40,10,45],[8,55,11,55]];
-const spyGeom=e=>{ // e: entry frame 0..7 -> hand, tube base, tube length and angle
- const fy=FY(),S=[A.cx+RR*.85,fy+3],Hh0=polar(S[0],S[1],8,55),He=[A.cx+9,fy+2],E=[A.cx+4,fy-1];
- if(e<=4){const[L,a,tl,ta]=SPYTAB[e],H=polar(S[0],S[1],L,a);return{S,H,B:[H[0]+1,H[1]],tl,ta}}
- const k=[.35,.7,1][e-5];return{S,H:mixp(Hh0,He,k),B:mixp([Hh0[0]+1,Hh0[1]],E,k),tl:11,ta:55-15*k}};
-const drawTube=(B,tl,ta)=>{
- const T=polar(B[0],B[1],tl,ta),steep=Math.abs(ta)>45,o=steep?[2,0]:[0,2],p=steep?[1,0]:[0,1];
- A.seg(B[0]-o[0],B[1]-o[1],T[0]-o[0],T[1]-o[1],"#2b1b3d");A.seg(B[0]+o[0],B[1]+o[1],T[0]+o[0],T[1]+o[1],"#2b1b3d");
- for(const k of[-1,0,1])A.seg(B[0]+p[0]*k,B[1]+p[1]*k,T[0]+p[0]*k,T[1]+p[1]*k,"#d9a441");
- A.seg(B[0],B[1],(B[0]+T[0])/2,(B[1]+T[1])/2,"#8a6420");
- if(tl>=8){A.rect(T[0]-1,T[1]-2,3,4,"#2b1b3d");A.rect(T[0],T[1]-1,2,2,"#e9f4ff");A.rect(T[0],T[1]-1,1,1,"#8fd3ff")}};
-const spyEntry=e=>{
- const g=spyGeom(e),eyeMode=e>=6;
- const s=A.slime({lean:e>=5?.05:0,eye:e>=5?"open":"right",mouth:"smile"});
- limb(g.S[0],g.S[1],g.H[0],g.H[1]);drawTube(g.B,g.tl,g.ta);
+// One pose model for every part: tube angle ta, length tl, hand H, eyepiece B, lens turn u (0 = tube side-on, 1 = lens faces the user).
+// Entry ends on the first look-around pose, exit starts on the last one (the look-around loop starts and ends on the same pose), and the
+// look-at-user part starts and ends one step away from that same pose, so every join is the same drawing.
+const BRASS="#d9a441",BRASSD="#8a6420",INK="#2b1b3d",GLASS="#cfeaf7";
+// A rasterised capsule: every pixel whose centre is within r(t)+grow of the segment; outline passes use grow=1, fills grow=0.
+const capsule=(x0,y0,x1,y1,rf,grow,colf)=>{
+ const dx=x1-x0,dy=y1-y0,l2=dx*dx+dy*dy||1,R=Math.ceil(Math.max(rf(0),rf(1))+grow+1);
+ for(let y=Math.floor(Math.min(y0,y1))-R;y<=Math.ceil(Math.max(y0,y1))+R;y++)for(let x=Math.floor(Math.min(x0,x1))-R;x<=Math.ceil(Math.max(x0,x1))+R;x++){
+  const t=Math.max(0,Math.min(1,((x+.5-x0)*dx+(y+.5-y0)*dy)/l2)),d=Math.hypot(x+.5-(x0+dx*t),y+.5-(y0+dy*t));
+  if(d<=rf(t)+grow)A.rect(x,y,1,1,typeof colf==="function"?colf(t,d):colf)}};
+const lnOf=ta=>(ta-35)/40*.05; // body lean follows the tube angle
+const spyPose={eye:"open",mouth:"smile"};
+const spyGeo=()=>{const fy=FY();return{fy,S:[A.cx+5,fy+3],He:[A.cx+9,fy+2],E:[A.cx+4,fy-1],C:[A.cx+5,fy]}};
+// draw the whole prop for a pose; the arm goes behind the body, the hand, tube and lens in front of it
+const drawSpy=(P,u,eyeState)=>{
+ const g=spyGeo(),ln=lnOf(P.ta),body=ramp(A.color);
+ const sx=g.S[0]+ln*A.R,hx=P.H[0]+ln*A.R,hy=P.H[1];
+ capsule(sx,g.S[1],hx,hy,()=>1,1,body.line);capsule(sx,g.S[1],hx,hy,()=>1,0,body.mid);
+ const s=A.slime({dx:ln,lean:ln,...spyPose});
+ const bx=P.B[0]+ln*A.R,by=P.B[1],T=polar(bx,by,P.tl,P.ta),tx=T[0],ty=T[1];
+ const cx=u>0?(mixp([tx,ty],[g.C[0]+ln*A.R,g.C[1]],u*u)):[tx,ty];
+ if(P.tl>=2){ // the barrel: eyepiece, body, front bell, with two darker bands and a glass end
+  const rf=t=>t<.22?.9:t<.78?1.3:1.7,cf=t=>(t>.2&&t<.3)||(t>.7&&t<.8)?BRASSD:BRASS;
+  capsule(bx,by,tx,ty,rf,1,INK);capsule(bx,by,tx,ty,rf,0,cf);
+  if(P.tl>=6&&u==0)capsule(tx,ty,tx,ty,()=>1,0,GLASS)}
+ // the lens over the barrel end, drawn before the hand so the hand can hold its rim
+ if(u>0){
+  const rx=1.2+5.8*u,ry=2.5+4.5*u,C=[Math.round(cx[0]),Math.round(cx[1])],rm=Math.min(rx,ry);
+  if(u>=.65){capsule(C[0]+2,C[1]+ry-1,hx+1,hy+1,()=>1,1,INK);capsule(C[0]+2,C[1]+ry-1,hx+1,hy+1,()=>1,0,BRASS)}
+  for(let y=-8;y<=8;y++)for(let x=-8;x<=8;x++){
+   const dn=Math.hypot((x+.5)/rx,(y+.5)/ry);if(dn>1.02)continue;
+   A.rect(C[0]+x,C[1]+y,1,1,dn>1-1.1/rm?INK:dn>1-2.5/rm?BRASS:GLASS)}
+  if(rx>=5.5){const e=C;
+   A.rect(e[0]-2,e[1]-1,5,3,"#fff");
+   if(eyeState==1){A.rect(e[0]-1,e[1]-1,3,3,"#1b1030");A.rect(e[0],e[1]-1,1,1,"#fff")}
+   else{A.rect(e[0]-2,e[1]-1,5,3,GLASS);A.rect(e[0]-2,e[1],5,1,"#1b1030")}
+   A.rect(C[0]-4,C[1]-3,2,1,"#fff")}}
+
+ // the hand last, on top of the barrel or the lens rim
+ capsule(hx,hy,hx,hy,()=>1.8,1,body.line);capsule(hx,hy,hx,hy,()=>1.8,0,body.mid);A.rect(Math.round(hx)-1,Math.round(hy)-1,1,1,body.high);
  return s};
-const spyIn=PART("in","Початок: витягує підзорну трубу",8,8,(i,n)=>{const s=spyEntry(i);if(i>=5)hg(s,0,-A.R*.5)});
-const spyOut=PART("out","Кінець: ховає трубу",8,8,(i,n)=>{const s=spyEntry(7-i);if(i<6)hg(s,3,-A.R*.5)});
-// look around: the tube at the right eye sweeps up and back; the body leans with it. 24 frames at 6 fps = 4 s.
-const TA=[20,25,32,40,50,60,68,72,72,66,56,44,32,22,15,10,8,12,18,24,24,22,20,20];
-const spyAround=PART("around","Роззирається",24,6,(i,n)=>{
- const fy=FY(),S=[A.cx+RR*.85,fy+3],ta=TA[i],ln=(ta-35)/40*.05;
- const s=A.slime({dx:ln,lean:ln,eye:"open",mouth:"smile"});
- limb(S[0]+ln*A.R,S[1],A.cx+9+ln*A.R,fy+2);drawTube([A.cx+4+ln*A.R,fy-1],11,ta);
- hg(s,sandOf(i,n),-A.R*.5)});
-// look at the user: the spyglass turns to face us, the enlarged lens shows a big eye that blinks. 12 frames at 6 fps = 2 s.
-const RX=[1.5,3,5,6,6,6,6,6,6,5,3,1.5],EYE=[0,0,0,1,1,1,2,1,1,0,0,0];
-const spyUser=PART("user","Дивиться на вас",12,6,(i,n)=>{
- const fy=FY(),S=[A.cx+RR*.85,fy+3],rx=RX[i],C=[A.cx+5,fy],ry=6;
- const s=A.slime({lean:.03,eye:"right",mouth:"smile"});
- const hx=C[0]+3,hy=C[1]+Math.min(7,A.gy-C[1]-1);
- limb(S[0],S[1],hx,hy);
- A.seg(C[0]+2,C[1]+ry-1,hx+1,hy,"#2b1b3d");A.seg(C[0]+2,C[1]+ry-2,hx+1,hy-1,"#d9a441");
- for(let y=-ry-1;y<=ry+1;y++)for(let x=-7;x<=7;x++){
-  const d=(x/rx)**2+(y/ry)**2;if(d>1.12)continue;
-  A.rect(C[0]+x,C[1]+y,1,1,d>.88?"#2b1b3d":d>.5?"#d9a441":"#cfeaf7")}
- if(rx>=5){
-  A.rect(C[0]-2,C[1]-1,5,3,"#fff");
-  if(EYE[i]==1){A.rect(C[0]-1,C[1]-1,3,3,"#1b1030");A.rect(C[0],C[1]-1,1,1,"#fff")}
-  else{A.rect(C[0]-2,C[1]-1,5,3,"#cfeaf7");A.rect(C[0]-2,C[1],5,1,"#1b1030");A.rect(C[0]-3,C[1]+1,1,1,"#1b1030");A.rect(C[0]+3,C[1]+1,1,1,"#1b1030")}}
- A.rect(C[0]-4,C[1]-4,2,1,"#fff");
- hg(s,sandOf(i,n),-A.R*.5)});
+const poseAround=ta=>{const g=spyGeo();return{ta,tl:11,H:g.He,B:g.E}};
+const poseEntry=e=>{const g=spyGeo(),k=e/7,S0=[g.S[0]+3,g.S[1]],H=mixp(S0,g.He,k);return{ta:5+15*k,tl:11*Math.min(1,e/4),H,B:mixp([H[0]+1,H[1]-1],g.E,k*k)}};
+const spyIn=PART("in","Початок: витягує підзорну трубу",8,8,(i,n)=>{const s=drawSpy(poseEntry(i),0,0);if(i>=3)hg(s,0,-A.R*.5)});
+const spyOut=PART("out","Кінець: ховає трубу",8,8,(i,n)=>{const s=drawSpy(poseEntry(7-i),0,0);if(i<5)hg(s,3,-A.R*.5)});
+// look around: the tube at the right eye sweeps up and back, the body leans with it. First and last frame are the same pose. 24 frames at 6 fps = 4 s.
+const TA=[20,22,26,32,40,50,60,68,72,72,66,56,46,36,28,22,16,10,8,10,13,16,18,20];
+const spyAround=PART("around","Роззирається",24,6,(i,n)=>{const s=drawSpy(poseAround(TA[i]),0,0);hg(s,sandOf(i,n),-A.R*.5)});
+// look at the user: the tube turns end-on (shrinks, the glass end widens into a lens), holds with a blinking eye, turns back. 20 frames at 6 fps = 3,3 s.
+const UU=[.1,.22,.36,.52,.68,.84,1,1,1,1,1,1,1,1,.84,.68,.52,.36,.22,.1],UEYE=[0,0,0,0,0,0,1,1,1,2,1,1,1,1,0,0,0,0,0,0];
+const spyUser=PART("user","Дивиться на вас",20,6,(i,n)=>{
+ const u=UU[i],P=poseAround(20);P.tl=11*(1-u);const s=drawSpy(P,u,UEYE[i]);hg(s,sandOf(i,n),-A.R*.5)});
 
 // ======== Take 5: alarm clock (half the size of round 6) ========
 const CLOCK=f=>[f?"r.....r":".r...r.",".BBBBB.","BBwwwBB","BBwwwBB","BBwwwBB",".BBBBB.","D.....D"];
@@ -405,7 +415,7 @@ const loopOf=p=>t=>()=>p.draw(Math.floor(t*p.fps+1e-6)%p.n,p.n);
 const secs=p=>(p.n/p.fps).toFixed(1).replace(".",",");
 const GROUPS=[
  {n:"1. Наручний годинник",d:"Слайм нервує (тупцює, стискається, зиркає убік). Рідко з його боку виростає ручка, підносить годинник просто до очей, слайм дивиться, ручка ховається. Частини перемикаються випадково, погляд на годинник лише після кількох секунд нервування.",parts:[nervous,watchLook],gen:watchSeq,gdesc:"Спокій → нервове очікування (1–2 рази) → іноді погляд на годинник → знову нервове…"},
- {n:"4. Підзорна труба",d:"Слайм витягує підзорну трубу, підносить до одного ока й роззирається, повертаючи трубу ліворуч-праворуч і вгору. Іноді труба повертається до глядача: велика лінза з оком, що кліпає. Наприкінці слайм ховає трубу.",parts:[spyIn,spyAround,spyUser,spyOut],gen:spySeq,gdesc:"Спокій → початок → 4–6 випадкових циклів «роззирається» / «дивиться на вас» (1–2 рази кожен) → кінець"},
+ {n:"4. Підзорна труба",d:"Слайм витягує підзорну трубу, підносить до одного ока й роззирається, повертаючи трубу ліворуч-праворуч і вгору. Іноді труба повертається до глядача: велика лінза з оком, що кліпає. Наприкінці слайм ховає трубу.",parts:[spyIn,spyAround,spyUser,spyOut],gen:spySeq,gdesc:"Спокій → початок → 4–6 випадкових циклів «роззирається» / «дивиться на вас» (1–2 рази кожен, межі частин збігаються за позою) → кінець"},
  {n:"5. Будильник",d:"Три частини. Початок: слайм ставить на траву маленький будильник (удвічі менший за раундом 6). Чекання: куняє, з носа виростає маленька бульбашка і лопається, коли слайм зиркає на будильник. Кінець: слайм забирає будильник.",parts:[alarmStart,alarmWait,alarmEnd],gen:alarmSeq,gdesc:"Спокій → початок → чекання ×2 → кінець"}];
 // ---- Page wiring
 const $=id=>document.getElementById(id);
@@ -429,7 +439,7 @@ const row=(card,title,meta,fn,frames)=>{
 for(const gr of GROUPS){
  const card=mk("div","card");card.append(mk("h2","",gr.n),mk("p","",gr.d));
  for(const p of gr.parts){
-  const fr=sheet?{n:p.n,fps:p.fps,step:Math.max(1,Math.round(p.n/8))}:null;
+  const fr=sheet?{n:p.n,fps:p.fps,step:sheet=="all"?1:Math.max(1,Math.round(p.n/8))}:null;
   row(card,p.name,`${p.n} кадрів · ${p.fps} к/с · ${secs(p)} с`,()=>loopOf(p),fr)}
  if(!sheet)row(card,"Разом: випадкова послідовність",gr.gdesc+" (у кожного вікна своє насіння)",k=>sequence(gr.gen,k+1));
  root.append(card)}
