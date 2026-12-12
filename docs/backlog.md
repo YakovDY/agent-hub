@@ -69,7 +69,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-64 | A skill that updates a provider plugin when its LLM agent changes; research automatic updates of plugins and the core (GitHub releases, npm) for the public release | Provider plugins (after FB-49), release and distribution | After FB-49 is built; plan on the user's go |
 | FB-65 | The hub does not say when remote access is down (Tailscale stopped after a reboot) | Core health (`status`, `doctor`) + a notice in the desktop client | On the user's go |
 | FB-66 | Ignored folders match only a path from the project root, so `sandbox` misses the e2e sandboxes inside worktrees | Core membership (`isInIgnoredFolder`) + Settings → Проєкти hint | On the user's go |
-| FB-67 | Check that the background-wait state (FB-54) shows in the phone layout | Web `/m/`: sessions list, conversation tools, meadow if shown | A check on the user's go; fix whatever is missing |
+| FB-67 | Check that the background-wait state (FB-54) shows in the phone layout | Web `/m/`: sessions list, conversation tools, meadow if shown | Fix built 2026-12-12 (the chip itself reads "чекає фонову задачу"); awaiting the user's look on the phone |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -552,3 +552,5 @@ From the user: agent-hub has `sandbox` as an ignored folder, yet test agents sti
 ## FB-67 — Background wait on the phone (2026-12-12)
 
 From the user, after accepting FB-54 on the desktop (an AtlantMarket agent showed the spyglass): check that the waiting-on-background state also shows in the phone layout (`/m/`). As built, FB-54 shows "чекає фонову задачу" (with the count) in the phone sessions list and the "Фонові задачі (N)" list in the phone conversation tools; check both on the real phone over the tailnet, and the meadow's wait animations wherever the phone shows the meadow. Fix whatever is missing or does not fit the phone width.
+
+Cause and fix (orchestrator, 2026-12-12): the phone row (and the desktop row) kept the `простоює` chip and put "чекає фонову задачу" after it in the muted line, which a narrow phone row cuts off, so the agent read as idle. Now the chip itself shows "чекає фонову задачу" (or "чекає фонові задачі (N)") in the accent colour instead of `простоює`, on the desktop sidebar and the phone list; the activity text no longer repeats it.
