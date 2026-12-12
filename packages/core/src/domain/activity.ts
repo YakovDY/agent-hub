@@ -19,6 +19,8 @@ const SEARCHING = new Set(["Read", "Grep", "Glob", "WebSearch", "WebFetch"]);
 export function activityKindOf(
   state: SessionState,
   openTool: string | null,
+  /** FB-54: the session has background work that will wake it (tasks, monitors, scheduled wakes). */
+  hasBackground = false,
 ): { kind: ActivityKind; tool: string | null } {
   switch (state) {
     case "asleep":
@@ -28,7 +30,9 @@ export function activityKindOf(
     case "waiting":
       return { kind: "calling_user", tool: openTool };
     case "idle":
-      return { kind: "idle", tool: null };
+      return hasBackground
+        ? { kind: "waiting_background", tool: null }
+        : { kind: "idle", tool: null };
     case "working":
       if (openTool === null) return { kind: "thinking", tool: null };
       if (WRITING.has(openTool)) return { kind: "writing", tool: openTool };
@@ -46,8 +50,9 @@ export function deriveActivity(
   openTool: string | null,
   previous: ActivityValue | null,
   now: number,
+  hasBackground = false,
 ): ActivityValue {
-  const { kind, tool } = activityKindOf(state, openTool);
+  const { kind, tool } = activityKindOf(state, openTool, hasBackground);
   if (previous && previous.kind === kind && previous.tool === tool) {
     return { kind, tool, since: previous.since };
   }

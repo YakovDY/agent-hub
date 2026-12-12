@@ -4,6 +4,7 @@ import { getSessionCommands } from "../api/session-commands.ts";
 import { continueSession, interruptSession, sendMessage, stopSession } from "../api/sessions.ts";
 import { events, useRoster } from "../app-state.ts";
 import { session as authSession } from "../auth/session.ts";
+import { BackgroundTasks } from "../components/BackgroundTasks.tsx";
 import { fallbackLabel, sessionLabel } from "../components/SessionRow.tsx";
 import { SessionWarning } from "../components/SessionWarning.tsx";
 import { TakeOverControl, useTakeOverRequest } from "../components/TakeOverControl.tsx";
@@ -117,7 +118,12 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
         state={state}
         sessionId={sessionId}
         agentId={null}
-        navExtra={<DesktopLink sessionId={sessionId} />}
+        navExtra={
+          <>
+            <BackgroundTasks tasks={rosterSession?.backgroundTasks} />
+            <DesktopLink sessionId={sessionId} />
+          </>
+        }
       />
       <div className="panel-foot">
         {controls.warning !== null && <SessionWarning warning={controls.warning} />}

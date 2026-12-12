@@ -320,6 +320,7 @@ export {
 export {
   Activity,
   ActivityKind,
+  BackgroundTask,
   DEFAULT_HEALTH,
   EndReason,
   Health,

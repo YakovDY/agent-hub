@@ -163,7 +163,29 @@ export interface ClaudeEntry extends RosterEntry {
   toolErrorAt: number | null;
   /** FB-5: title sources other than the stored launch title (memory only, never stored). */
   titles: TitleSources;
+  /**
+   * FB-54: the main agent's pending background work by id (memory only, never stored); an idle
+   * session with a non-empty set shows `waiting_background`. Empty after a restart until the
+   * next hook.
+   */
+  background: Map<string, BackgroundEntry>;
+  /** FB-54: when `background` last went from empty to non-empty (wall ms). */
+  backgroundSince: number;
 }
+
+/** FB-54: one pending background item of a session. */
+export interface BackgroundEntry {
+  id: string;
+  kind: string;
+  description: string;
+  /** Epoch ms of the first signal that showed the item. */
+  since: number;
+  /** Epoch ms of a scheduled wake, else null. */
+  wakeAt: number | null;
+}
+
+/** FB-54: most pending background items kept per session. */
+const BACKGROUND_MAX = 32;
 
 /** FB-5: the memory-only title sources of one session; null = none seen. */
 export interface TitleSources {
@@ -371,6 +393,7 @@ export class ClaudeSessions {
     return {
       ...(titles && { title: resolveTitle(record, titles) }),
       toolErrorAt: own?.toolErrorAt == null ? null : toTime(own.toolErrorAt),
+      ...(own && record.live && own.background.size > 0 && this.backgroundWire(own, record, w)),
       ...(w && {
         state: w.state,
         waitingFor: w.waitingFor,
@@ -386,6 +409,33 @@ export class ClaudeSessions {
         this.registrySessionIds.has(record.sessionId),
         this.pluginRouteOf(record),
       ),
+    };
+  }
+
+  /**
+   * FB-54: the wire fields of a live session's pending background work: the list, and, while the
+   * session is idle (the stored state, no second writer working), the `waiting_background`
+   * activity. `since` is the later of the idle activity's start and the set's start.
+   */
+  private backgroundWire(
+    own: ClaudeEntry,
+    record: SessionRecord,
+    writer: WriterState | null,
+  ): Partial<Session> {
+    const backgroundTasks = [...own.background.values()].map((item) => ({
+      id: item.id,
+      kind: item.kind,
+      description: item.description,
+      since: toTime(item.since),
+      wakeAt: item.wakeAt === null ? null : toTime(item.wakeAt),
+    }));
+    if (writer !== null || record.state !== "idle") return { backgroundTasks };
+    return {
+      backgroundTasks,
+      activity: {
+        ...activityKindOf("idle", null, true),
+        since: toTime(Math.max(record.activitySince, own.backgroundSince)),
+      },
     };
   }
 
@@ -1191,6 +1241,7 @@ export class ClaudeSessions {
     entry.missCount = 0;
     entry.probeDeadCount = 0;
     entry.openTools.clear();
+    entry.background.clear();
     this.setState(entry, "asleep", null, now);
     entry.tombstone = {
       pid,
@@ -1320,9 +1371,14 @@ export class ClaudeSessions {
         }
         this.startProcess(entry, signal.pid, now); // H5
       }
+      // FB-54: a task-notification turn is the agent's own wake-up, not a user prompt.
+      const notification = event === "UserPromptSubmit" && signal.background?.notification === true;
+      const promptedBefore = record.prompted;
       if (event !== "SessionEnd") record.prompted = true; // FB-34: any other hook means work
       pollSoon = this.hookRow(entry, signal);
+      if (notification && !created) record.prompted = promptedBefore;
       this.trackHookIdle(entry, signal);
+      this.trackBackground(entry, signal);
     }
     // `SessionEnd` carries no title.
     const title = event === "SessionEnd" ? null : titleOf(meta.session_title);
@@ -1335,6 +1391,62 @@ export class ClaudeSessions {
     this.refreshActivity(entry, now);
     this.followRegistry(record);
     return pollSoon;
+  }
+
+  /**
+   * FB-54: the main agent's pending background work from the hook's derived fields. `Stop`
+   * replaces the set (authoritative; ids already present keep their `since` and `wakeAt`, a new
+   * scheduled wake takes the time of a wake a `ScheduleWakeup` showed under a synthetic id);
+   * a started tool call adds, `TaskStop` and a final task notification remove. A subagent's hook
+   * never touches it. `SessionEnd` clears (`endProcess`).
+   */
+  private trackBackground(entry: ClaudeEntry, signal: HookSignal): void {
+    const b = signal.background;
+    if (!b || signal.meta.agent_id !== undefined || signal.event === "SessionEnd") return;
+    const now = signal.at.wall;
+    const set = entry.background;
+    const wasEmpty = set.size === 0;
+    if (b.snapshot) {
+      const synthetic = [...set.values()].filter((item) => item.id.startsWith("wake:"));
+      const next = new Map<string, BackgroundEntry>();
+      for (const item of b.snapshot) {
+        if (next.size >= BACKGROUND_MAX) break;
+        const known = set.get(item.id);
+        let since = known?.since ?? now;
+        let wakeAt = known?.wakeAt ?? item.wakeAt ?? null;
+        // A recurring cron's time never moves: a kept time already past is dropped.
+        if (wakeAt !== null && wakeAt < now) wakeAt = null;
+        if (!known && item.type === "wakeup" && item.recurring !== true) {
+          const claimed = synthetic.shift();
+          if (claimed) {
+            since = claimed.since;
+            wakeAt = claimed.wakeAt !== null && claimed.wakeAt < now ? null : claimed.wakeAt;
+          }
+        }
+        next.set(item.id, {
+          id: item.id,
+          kind: item.type,
+          description: item.description,
+          since,
+          wakeAt,
+        });
+      }
+      set.clear();
+      for (const [id, item] of next) set.set(id, item);
+    }
+    if (b.started && (set.has(b.started.id) || set.size < BACKGROUND_MAX)) {
+      const known = set.get(b.started.id);
+      set.set(b.started.id, {
+        id: b.started.id,
+        kind: b.started.type,
+        description: b.started.description,
+        since: known?.since ?? now,
+        wakeAt: b.started.wakeAt ?? known?.wakeAt ?? null,
+      });
+    }
+    if (b.stopped !== undefined) set.delete(b.stopped);
+    if (b.ended !== undefined) set.delete(b.ended);
+    if (wasEmpty && set.size > 0) entry.backgroundSince = now;
   }
 
   /** FB-27: remembers whether the last main-agent hook says the turn is over. */
@@ -1480,6 +1592,7 @@ export class ClaudeSessions {
     entry.missCount = 0;
     entry.probeDeadCount = 0;
     entry.openTools.clear();
+    entry.background.clear();
     this.setState(entry, ENDED_REASONS.has(reason) ? "ended" : "asleep", null, now);
     entry.tombstone = {
       pid,
@@ -1571,6 +1684,7 @@ export class ClaudeSessions {
     entry.missCount = 0;
     entry.probeDeadCount = 0;
     entry.openTools.clear();
+    entry.background.clear();
     this.setState(entry, "idle", null, now);
   }
 
@@ -1776,6 +1890,7 @@ export class ClaudeSessions {
     entry.missCount = 0;
     entry.probeDeadCount = 0;
     entry.openTools.clear();
+    entry.background.clear();
     const ended = record.endReason !== null && ENDED_REASONS.has(record.endReason);
     this.setState(entry, ended ? "ended" : "asleep", null, now);
     this.dropGhost(record, hubOwned, now);
@@ -1856,5 +1971,7 @@ function newEntry(record: SessionRecord): ClaudeEntry {
     hookIdle: false,
     hubInterrupt: false,
     toolErrorAt: null,
+    background: new Map(),
+    backgroundSince: 0,
   };
 }

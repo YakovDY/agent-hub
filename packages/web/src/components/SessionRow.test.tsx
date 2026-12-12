@@ -130,6 +130,51 @@ describe("SessionRow", () => {
     expect(html).toContain(`aria-label="${t("session.origin.background")}"`);
   });
 
+  it("FB-54: an idle row waiting on background work says so, with the count, and lists the tasks", () => {
+    const task = (id: string, kind: string, description: string) => ({
+      id,
+      kind,
+      description,
+      since: "2026-12-01T09:58:30.000Z",
+      wakeAt: null,
+    });
+    const one = renderToStaticMarkup(
+      <SessionRow
+        session={session("s1", {
+          activity: { kind: "waiting_background", since: T, tool: null },
+          backgroundTasks: [task("b1", "shell", "Feed generation")],
+        })}
+        color="#123456"
+        now={NOW}
+      />,
+    );
+    expect(one).toContain(t("activity.waiting_background"));
+    expect(one).toContain(t("background.heading", { n: 1 }));
+    expect(one).toContain("Feed generation");
+    expect(one).toContain(t("background.kind.shell"));
+    expect(one).toContain("працює 1 хв 30 с");
+    const two = renderToStaticMarkup(
+      <SessionRow
+        session={session("s1", {
+          activity: { kind: "waiting_background", since: T, tool: null },
+          backgroundTasks: [
+            task("b1", "shell", ""),
+            { ...task("w1", "wakeup", "check CI"), wakeAt: "2026-12-01T10:30:00.000Z" },
+          ],
+        })}
+        color="#123456"
+        now={NOW}
+      />,
+    );
+    expect(two).toContain(t("activity.waitingBackgroundMany", { n: 2 }));
+    expect(two).toContain(t("background.kind.wakeup"));
+    expect(two).toContain("о ");
+    const none = renderToStaticMarkup(
+      <SessionRow session={session("s1")} color="#123456" now={NOW} />,
+    );
+    expect(none).not.toContain("background-tasks");
+  });
+
   it("FB-26: shows the unseen-update dot before the state chip, only while unseen", () => {
     const render = (extra: Partial<Session>) =>
       renderToStaticMarkup(<SessionRow session={session("s1", extra)} color="#123456" now={NOW} />);

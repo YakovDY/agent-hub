@@ -196,6 +196,173 @@ export function subagentFieldsOf(body: Record<string, unknown>): SubagentFields 
   return Object.keys(out).length === 0 ? null : out;
 }
 
+/** FB-54: bounds of the derived background-task fields. */
+export const BACKGROUND_LIMITS = { id: 128, description: 200, items: 32 } as const;
+
+const BACKGROUND_ID = /^[A-Za-z0-9_:.-]+$/;
+
+/** One background item the ingress keeps: an id, a kind and a cut description; never a command. */
+export interface BackgroundItem {
+  id: string;
+  /** `shell`, `monitor` (Claude's `type`, any other bounded string kept) or `wakeup`. */
+  type: string;
+  description: string;
+  /** `wakeup` entries of `session_crons`: whether the cron repeats. */
+  recurring?: boolean;
+  /** Epoch ms of a scheduled wake (`ScheduleWakeup`, `CronCreate` results). */
+  wakeAt?: number;
+}
+
+/**
+ * FB-54: what the ingress derives for the per-session background set (memory only). Whitelisted
+ * and bounded; the payload's `command`, `prompt` text, output paths and `tool_input` never leave
+ * the handler through it.
+ */
+export interface BackgroundFields {
+  /** `Stop`/`StopFailure`: the authoritative list (tasks and crons); replaces the set. */
+  snapshot?: BackgroundItem[];
+  /** `PostToolUse`: an item the tool call started. */
+  started?: BackgroundItem;
+  /** `PostToolUse` of `TaskStop`: the id it stopped. */
+  stopped?: string;
+  /** `UserPromptSubmit` of a `<task-notification>` with a final `<status>`: the ended task's id. */
+  ended?: string;
+  /** `UserPromptSubmit` whose prompt is a task notification (with or without a status). */
+  notification?: boolean;
+}
+
+function boundedId(value: unknown): string | null {
+  if (typeof value !== "string" || value.length === 0) return null;
+  if (value.length > BACKGROUND_LIMITS.id || !BACKGROUND_ID.test(value)) return null;
+  return value;
+}
+
+function cut(value: unknown, max: number): string {
+  return typeof value === "string" ? value.slice(0, max) : "";
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function epochMs(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? Math.round(value)
+    : undefined;
+}
+
+const NOTIFICATION_HEAD = /^\s*<task-notification>/;
+const NOTIFICATION_TASK_ID = /<task-id>([^<\s]{1,128})<\/task-id>/;
+const NOTIFICATION_STATUS = /<status>(completed|failed|killed)<\/status>/;
+
+/**
+ * FB-54: the derived background fields of one payload, or null when none applies. See
+ * `BackgroundFields` for what each hook yields.
+ */
+export function backgroundFieldsOf(body: Record<string, unknown>): BackgroundFields | null {
+  const event = body.hook_event_name;
+  const out: BackgroundFields = {};
+  if (event === "Stop" || event === "StopFailure") {
+    const items: BackgroundItem[] = [];
+    const tasks = Array.isArray(body.background_tasks) ? body.background_tasks : [];
+    for (const entry of tasks) {
+      if (items.length >= BACKGROUND_LIMITS.items) break;
+      const e = asRecord(entry);
+      const id = e ? boundedId(e.id) : null;
+      if (!e || id === null || e.type === "subagent") continue;
+      items.push({
+        id,
+        type: typeof e.type === "string" && e.type.length <= 32 ? e.type : "shell",
+        description: cut(e.description, BACKGROUND_LIMITS.description),
+      });
+    }
+    const crons = Array.isArray(body.session_crons) ? body.session_crons : [];
+    for (const entry of crons) {
+      if (items.length >= BACKGROUND_LIMITS.items) break;
+      const e = asRecord(entry);
+      const id = e ? boundedId(e.id) : null;
+      if (!e || id === null) continue;
+      items.push({
+        id,
+        type: "wakeup",
+        description: cut(e.prompt, 120),
+        recurring: e.recurring === true,
+      });
+    }
+    if (Array.isArray(body.background_tasks) || Array.isArray(body.session_crons)) {
+      out.snapshot = items;
+    }
+  } else if (event === "PostToolUse") {
+    const input = asRecord(body.tool_input);
+    const response = asRecord(body.tool_response);
+    const tool = body.tool_name;
+    if (tool === "Bash" && response) {
+      const id = boundedId(response.backgroundTaskId);
+      if (id !== null) {
+        out.started = {
+          id,
+          type: "shell",
+          description: cut(input?.description, BACKGROUND_LIMITS.description),
+        };
+      }
+    } else if (tool === "Monitor" && response) {
+      const id = boundedId(response.taskId);
+      if (id !== null) {
+        out.started = {
+          id,
+          type: "monitor",
+          description: cut(input?.description, BACKGROUND_LIMITS.description),
+        };
+      }
+    } else if (tool === "ScheduleWakeup" && response) {
+      const at = epochMs(response.scheduledFor);
+      const toolUse = boundedId(body.tool_use_id);
+      const own = boundedId(response.id);
+      const id = own ?? (toolUse === null ? null : `wake:${toolUse}`);
+      if (id !== null && id.length <= BACKGROUND_LIMITS.id) {
+        out.started = {
+          id,
+          type: "wakeup",
+          description: cut(input?.reason ?? input?.prompt, 120),
+          ...(at !== undefined && { wakeAt: at }),
+        };
+      }
+    } else if (tool === "CronCreate" && response) {
+      const id = boundedId(response.id);
+      const at = epochMs(response.nextFireAt);
+      if (id !== null) {
+        out.started = {
+          id,
+          type: "wakeup",
+          description: cut(input?.prompt, 120),
+          recurring: response.recurring === true,
+          ...(at !== undefined && { wakeAt: at }),
+        };
+      }
+    } else if (tool === "TaskStop") {
+      const id = boundedId(response?.task_id) ?? boundedId(input?.task_id);
+      if (id !== null) out.stopped = id;
+    }
+  } else if (event === "UserPromptSubmit" && typeof body.prompt === "string") {
+    if (NOTIFICATION_HEAD.test(body.prompt.slice(0, 64))) {
+      out.notification = true;
+      // The final status sits after the task id and the output path: scan the head only.
+      // Event and summary text is free text: drop it before looking for the status.
+      const head = body.prompt
+        .slice(0, 4096)
+        .replace(/<event>[\s\S]*?<\/event>/g, "")
+        .replace(/<summary>[\s\S]*?<\/summary>/g, "");
+      const id = NOTIFICATION_TASK_ID.exec(head)?.[1];
+      if (id !== undefined && NOTIFICATION_STATUS.test(head) && boundedId(id) !== null) {
+        out.ended = id;
+      }
+    }
+  }
+  return Object.keys(out).length === 0 ? null : out;
+}
+
 /** Census bounds: longer names and names beyond the count are ignored. */
 export const CENSUS_NAME_MAX = 64;
 export const CENSUS_FIELDS_MAX = 100;

@@ -92,7 +92,7 @@ export interface Slime extends Smooth {
 
 /** The FB-26 dot shows over an idle or asleep main slime whose session has an unseen update. */
 export const showsDot = (s: Slime): boolean =>
-  s.kind === "main" && s.unseen && (s.anim === "idle" || s.anim === "sleep");
+  s.kind === "main" && s.unseen && (s.anim === "idle" || s.anim === "wait" || s.anim === "sleep");
 
 const AWAKE_MIN_MS = 10_000;
 const AWAKE_SPAN_MS = 20_000;
