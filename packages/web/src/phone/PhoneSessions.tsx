@@ -88,13 +88,15 @@ function SessionItems({
                 ? `${project?.name ?? t("phone.projectFallback")} · `
                 : ""}
               <UnseenDot session={session} />
-              <span className={`state-chip state-${session.state}`}>
-                {openLabel("state", session.state)}
+              <span
+                className={`state-chip state-${backgroundWaitText(session) !== null ? "background" : session.state}`}
+              >
+                {backgroundWaitText(session) ?? openLabel("state", session.state)}
                 {session.waitingFor
                   ? ` · ${openLabel("waitingFor", session.waitingFor).replaceAll("_", " ")}`
                   : ""}
               </span>{" "}
-              · {backgroundWaitText(session) !== null && <>{backgroundWaitText(session)} · </>}
+              ·{" "}
               <time dateTime={session.activity.since}>
                 {relativeSince(session.activity.since, now)}
               </time>
