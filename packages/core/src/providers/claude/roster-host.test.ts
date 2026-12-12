@@ -222,6 +222,19 @@ describe("roster: session host rows", () => {
     expect(h.roster.entry(S1)?.openTools.size).toBe(0);
   });
 
+  it("FB-54: HL4 clears the pending background items", () => {
+    h.host(ready());
+    h.roster.entry(S1)?.background.set("b1", {
+      id: "b1",
+      kind: "shell",
+      description: "x",
+      since: 1,
+      wakeAt: null,
+    });
+    h.host({ t: "exiting", reason: "stop_command", code: 0, at: ISO });
+    expect(h.roster.entry(S1)?.background.size).toBe(0);
+  });
+
   it("HL4 on exiting: not held, not live, asleep, continue offered; the CLI PID is tombstoned", () => {
     h.host(ready());
     const changes = sessionEvents(

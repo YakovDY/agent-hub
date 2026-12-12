@@ -468,6 +468,14 @@ describe("answered elsewhere (AD-53)", () => {
     expect(await body).toBeNull();
   });
 
+  it("FB-54: a task-notification prompt does not resolve an open request", () => {
+    const { id } = open();
+    domain.signal(
+      hook("UserPromptSubmit", { prompt_id: "p9" }, { background: { notification: true } }),
+    );
+    expect(domain.get(id)?.summary.state).toBe("open");
+  });
+
   it("a subagent's hook does not resolve the main agent's request (and the reverse)", () => {
     const { id } = open();
     domain.signal(hook("Stop", { agent_id: "agent_1" }));

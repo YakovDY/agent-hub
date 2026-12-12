@@ -349,7 +349,11 @@ export function backgroundFieldsOf(body: Record<string, unknown>): BackgroundFie
     if (NOTIFICATION_HEAD.test(body.prompt.slice(0, 64))) {
       out.notification = true;
       // The final status sits after the task id and the output path: scan the head only.
-      const head = body.prompt.slice(0, 4096);
+      // Event and summary text is free text: drop it before looking for the status.
+      const head = body.prompt
+        .slice(0, 4096)
+        .replace(/<event>[\s\S]*?<\/event>/g, "")
+        .replace(/<summary>[\s\S]*?<\/summary>/g, "");
       const id = NOTIFICATION_TASK_ID.exec(head)?.[1];
       if (id !== undefined && NOTIFICATION_STATUS.test(head) && boundedId(id) !== null) {
         out.ended = id;
