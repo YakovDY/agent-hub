@@ -1,6 +1,7 @@
 import { type AnimId, type AtlasKind, type BakedAtlas, bakeSteps } from "./art/bake.ts";
 import type { GestureAnim } from "./art/gesture-frames.ts";
 import { grass } from "./art/grass.ts";
+import { isWaitStatus } from "./art/wait-frames.ts";
 import { WALK_FRAMES, type WalkAnim } from "./art/walk-frames.ts";
 import { frameAt, isEnd, playMs, type ShownAnim } from "./model/anim.ts";
 import { Carry, type Pt } from "./model/carry.ts";
@@ -106,7 +107,11 @@ const LIFTED = 2e6;
 /** Art px from a slime's ground point to the top of its body until its atlas is baked (a dome). */
 const HEADROOM = 20;
 
-/** `shape|colour|size[|sel]`: one atlas per shape, colour, size and look (AD-85, AD-93). */
+/**
+ * `shape|colour|size[|sel]`: one atlas per shape, colour, size and look (AD-85, AD-93). A key
+ * with a `|x` suffix is its extra part (the other variants and `appear`), one with `|w` the wait
+ * part (the waiting takes, FB-54 part 2), baked only for a slime that waits on background work.
+ */
 export const atlasKey = (
   shape: number,
   color: string,
@@ -134,7 +139,7 @@ export class MeadowEngine {
   /** Bake time of every atlas so far, ms (the benchmark gates the maximum). */
   readonly bakeMs: number[] = [];
   /** Atlases baked so far by part, and the bytes of the ones held now (the benchmark reports them). */
-  readonly bakeParts = { base: 0, extra: 0 };
+  readonly bakeParts = { base: 0, extra: 0, wait: 0 };
   readonly #atlasBytes = new Map<AtlasKey, number>();
   /** RGBA megabytes of the atlases the renderer holds now. */
   get atlasMB(): number {
@@ -171,10 +176,12 @@ export class MeadowEngine {
   readonly #headroom = new Map<AtlasKey, number>();
   #bakedTranslucency: number | null = null;
   #baking = false;
+  /** The wait atlas keys wanted at the last frame: a change resyncs the queue and drops parts nobody draws. */
+  #waitSig = "";
   /** The atlas being baked, a row at a time over several idle slots (AD-95). */
   #job: {
     key: AtlasKey;
-    extra: boolean;
+    part: "base" | "extra" | "wait";
     translucency: number;
     steps: Generator<void, BakedAtlas, void>;
   } | null = null;
@@ -633,6 +640,12 @@ export class MeadowEngine {
       speed: this.#deps.settings.get().animSpeed,
       // The arrival needs the extra atlas; without it the slime fades in (technical decision 8).
       canAppear: (slime) => this.#ready.has(`${atlasKey(slime.shape, slime.color, slime.kind)}|x`),
+      // A waiting take's entry part needs the wait part; without it the loop shows at once.
+      canWait: (slime) => {
+        const wanted = atlasKey(slime.shape, slime.color, slime.kind);
+        const shown = this.#ready.has(wanted) ? wanted : (this.#shown.get(slime.id) ?? wanted);
+        return this.#ready.has(`${shown}|w`);
+      },
     });
     this.#lists();
     if (translucency !== this.#bakedTranslucency) {
@@ -727,6 +740,26 @@ export class MeadowEngine {
     return slime === undefined ? null : atlasKey(slime.shape, slime.color, slime.kind, true);
   }
 
+  /** Whether a main slime's roster status maps to a wait animation or it still shows one. */
+  #needsWait(slime: Slime): boolean {
+    return slime.kind === "main" && (isWaitStatus(slime.mapped) || isWaitStatus(slime.anim));
+  }
+
+  /**
+   * The atlas keys (plain, and `sel` for the selected slime) whose wait part some main slime
+   * needs: its roster status maps to a wait animation or it still shows one (FB-54 part 2).
+   */
+  #waitKeys(): Set<AtlasKey> {
+    const keys = new Set<AtlasKey>();
+    const selected = selectedId(this.scene.selection);
+    for (const slime of this.scene.slimes.values()) {
+      if (!this.#needsWait(slime)) continue;
+      keys.add(atlasKey(slime.shape, slime.color, slime.kind));
+      if (slime.id === selected) keys.add(atlasKey(slime.shape, slime.color, slime.kind, true));
+    }
+    return keys;
+  }
+
   /** Queues a bake for every colour in use and for the selected slime; drops atlases no slime uses. */
   #syncAtlases(): void {
     const renderer = this.#renderer;
@@ -737,6 +770,7 @@ export class MeadowEngine {
     }
     const selected = this.#selectedKey();
     if (selected !== null) used.add(selected);
+    const needWait = this.#waitKeys();
     for (const key of [...used]) {
       if (!this.#ready.has(key) && !this.#queued.has(key)) this.#queued.add(key);
       // The extra atlas follows its base once that is ready (the other variants and `appear`).
@@ -745,6 +779,14 @@ export class MeadowEngine {
         this.#queued.add(extra);
       }
       if (this.#ready.has(key) || this.#queued.has(extra)) used.add(extra);
+      // The wait part is baked only for an atlas a waiting slime draws from, after its base.
+      const wait = `${key}|w`;
+      if (needWait.has(key)) {
+        if (this.#ready.has(key) && !this.#ready.has(wait) && !this.#queued.has(wait)) {
+          this.#queued.add(wait);
+        }
+        if (this.#ready.has(wait) || this.#queued.has(wait)) used.add(wait);
+      }
     }
     this.#queued.forEach((key) => {
       if (!used.has(key)) this.#queued.delete(key);
@@ -753,6 +795,7 @@ export class MeadowEngine {
     for (const key of used) {
       this.#wanted.add(key);
       this.#wanted.add(`${key}|x`);
+      if (needWait.has(key)) this.#wanted.add(`${key}|w`);
     }
     this.#promote();
     this.#scheduleBake();
@@ -779,8 +822,14 @@ export class MeadowEngine {
         keep.add(shown);
         keep.add(`${shown}|x`);
       }
+      // A waiting slime keeps the wait part of the atlas it still shows, so it never blinks to idle.
+      if (this.#needsWait(slime)) {
+        keep.add(`${wanted}|w`);
+        if (shown !== undefined) keep.add(`${shown}|w`);
+      }
     }
     if (selected !== null) keep.add(`${selected}|x`);
+    for (const key of this.#waitKeys()) keep.add(`${key}|w`);
     for (const id of [...this.#shown.keys()]) {
       if (!this.scene.slimes.has(id)) this.#shown.delete(id);
     }
@@ -817,8 +866,11 @@ export class MeadowEngine {
       this.#job = null;
     }
     if (this.#job === null) {
-      const key = ([...this.#queued].find((k) => !k.endsWith("|x")) ??
-        this.#queued.values().next().value) as AtlasKey | undefined;
+      // Bases first, then extras, then wait parts: first paint never waits for the others.
+      const queued = [...this.#queued];
+      const key = (queued.find((k) => !k.endsWith("|x") && !k.endsWith("|w")) ??
+        queued.find((k) => k.endsWith("|x")) ??
+        queued[0]) as AtlasKey | undefined;
       if (key === undefined) return;
       this.#queued.delete(key);
       const [shapeText, color, size, ...flags] = key.split("|") as [
@@ -827,11 +879,11 @@ export class MeadowEngine {
         AtlasKind,
         ...string[],
       ];
-      const extra = flags.includes("x");
+      const part = flags.includes("x") ? "extra" : flags.includes("w") ? "wait" : "base";
       const { translucency } = this.#deps.settings.get();
       this.#job = {
         key,
-        extra,
+        part,
         translucency,
         steps: bakeSteps({
           shape: Number(shapeText),
@@ -839,7 +891,7 @@ export class MeadowEngine {
           translucency,
           size,
           sel: flags.includes("sel"),
-          part: extra ? "extra" : "base",
+          part,
         }),
       };
     }
@@ -854,12 +906,12 @@ export class MeadowEngine {
       const atlas = step.value;
       renderer.setAtlas(job.key, atlas);
       this.#atlasBytes.set(job.key, atlas.rgba.length);
-      this.bakeParts[job.extra ? "extra" : "base"]++;
+      this.bakeParts[job.part]++;
       this.#ready.add(job.key);
       if (job.translucency !== this.#deps.settings.get().translucency) this.#queued.add(job.key);
-      if (!job.extra) this.#headroom.set(job.key, atlas.cell.ay - atlas.body.y);
+      if (job.part === "base") this.#headroom.set(job.key, atlas.cell.ay - atlas.body.y);
       this.#promote();
-      if (!job.extra) this.#syncAtlases();
+      if (job.part === "base") this.#syncAtlases();
     } catch (error) {
       // The slime stays undrawn; the next roster change retries.
       this.#job = null;
@@ -916,19 +968,37 @@ export class MeadowEngine {
       // A held slime whose dizzy timer runs shows the dizzy lift row (the shake row has its own stars).
       const airDizzy = lifted && lift.dizzy && lift.anim !== "shake";
       const shown = airDizzy ? "lift-dizzy" : over?.anim;
-      const anim: AnimId = walk === null ? (shown ?? slime.anim) : walkAnimOf(walk);
+      // A waiting take draws the part its sequence is on (FB-54 part 2); until the wait part of
+      // its atlas is baked the slime stands idle, never blinks out.
+      let part = over === undefined && walk === null ? slime.wait?.play : undefined;
+      // The selected atlas without its wait part yet draws the wait frame from the plain one.
+      let atlasOf = key;
+      if (part !== undefined && !this.#ready.has(`${key}|w`)) {
+        if (key !== plain && this.#ready.has(`${plain}|w`)) atlasOf = plain;
+        else part = undefined;
+      }
+      const idleFor = slime.wait !== undefined && part === undefined && over === undefined;
+      const anim: AnimId =
+        walk === null ? (shown ?? part?.anim ?? (idleFor ? "idle" : slime.anim)) : walkAnimOf(walk);
       // 0-based variant of the row: the gesture's lift variant, the status animation's, or the walk's only one.
-      const variant = walk !== null ? 0 : over !== undefined ? over.variant : slime.variant;
+      const variant =
+        walk !== null
+          ? 0
+          : over !== undefined
+            ? over.variant
+            : idleFor
+              ? 0
+              : (part?.variant ?? slime.variant);
       draws.push({
         id: slime.id,
-        atlas: key,
+        atlas: atlasOf,
         anim,
         variant: variant + 1,
         frame:
           walk === null
             ? frameAt(
                 anim as ShownAnim,
-                airDizzy ? lift.dizzySince : (over?.since ?? slime.frameSince),
+                airDizzy ? lift.dizzySince : (over?.since ?? part?.since ?? slime.frameSince),
                 now,
                 speed,
                 sub,
@@ -941,7 +1011,7 @@ export class MeadowEngine {
         size: sub ? subSize : 1,
         hit: true,
         lift: lifted ? lift.carry.height : 0,
-        glow: key === selKey,
+        glow: key === selKey && atlasOf === key,
         alpha,
       });
       drawn++;
@@ -982,6 +1052,11 @@ export class MeadowEngine {
       }
     }
     this.drawn = drawn;
+    const sig = [...this.#waitKeys()].sort().join(",");
+    if (sig !== this.#waitSig) {
+      this.#waitSig = sig;
+      this.#syncAtlases();
+    }
     this.#deps.onTick?.(now);
     renderer.draw(draws, { scale: this.#layout.scale, grass: field });
   }

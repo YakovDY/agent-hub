@@ -6,6 +6,8 @@ export interface StatusInput {
   state: string;
   activity?: { kind: string } | null;
   alert?: string | null;
+  /** FB-54: the session's background work; the newest task's kind picks the wait animation. */
+  backgroundTasks?: ReadonlyArray<{ kind: string; since: string }> | null;
 }
 
 /** What the subagent map reads of a `SubagentSummary`. */
@@ -30,10 +32,29 @@ export function mapSubagent(s: SubStatusInput): SubAnim {
 }
 
 /**
+ * The wait animation of a session waiting on background work (FB-54 part 2): the newest task's
+ * kind (the largest `since`; a later task wins a tie) `monitor` → `wait-monitor`, `wakeup` →
+ * `wait-wakeup`, `shell`, any unknown kind and an absent or empty list → `wait-shell`.
+ */
+export function waitAnimOf(tasks: StatusInput["backgroundTasks"]): MainAnim {
+  let newest: { kind: string; at: number } | null = null;
+  for (const t of tasks ?? []) {
+    const at = Date.parse(t.since);
+    if (newest === null || (Number.isNaN(at) ? 0 : at) >= newest.at) {
+      newest = { kind: t.kind, at: Number.isNaN(at) ? 0 : at };
+    }
+  }
+  if (newest?.kind === "monitor") return "wait-monitor";
+  if (newest?.kind === "wakeup") return "wait-wakeup";
+  return "wait-shell";
+}
+
+/**
  * The animation of a main slime, first match (AD-86): `ended` → `end`; `waiting` or kind
  * `calling_user` → `call`; `asleep` or kind `sleeping` → `sleep`; `idle` → `idle` (also with
- * `alert: turn_error`: a main slime never shows `stuck`, user 2026-12-07) but `wait` (the
- * hourglass) when the kind is `waiting_background` (FB-54, 2026-12-12); `working` with kind
+ * `alert: turn_error`: a main slime never shows `stuck`, user 2026-12-07) but, when the kind is
+ * `waiting_background` (FB-54), one of the three wait animations by the newest background
+ * task's kind (`waitAnimOf`, FB-54 part 2, 2026-12-12); `working` with kind
  * `thinking|writing|searching|running` → `think|write|search|run`, any other kind → `think`;
  * every other value (the enums are open) → `idle`.
  */
@@ -42,7 +63,8 @@ export function mapStatus(s: StatusInput): MainAnim {
   if (s.state === "ended") return "end";
   if (s.state === "waiting" || kind === "calling_user") return "call";
   if (s.state === "asleep" || kind === "sleeping") return "sleep";
-  if (s.state === "idle") return kind === "waiting_background" ? "wait" : "idle";
+  if (s.state === "idle")
+    return kind === "waiting_background" ? waitAnimOf(s.backgroundTasks) : "idle";
   if (s.state === "working") {
     if (kind === "writing") return "write";
     if (kind === "searching") return "search";
