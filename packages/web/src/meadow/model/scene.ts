@@ -356,8 +356,11 @@ export class Scene {
       }
       if (raw === "sleep" && this.#awake(slime, now)) {
         // Selected (or just deselected): the sleeper shows awake at once, no hold.
-        if (slime.anim !== "idle") showNow(slime, "idle", now);
-        else slime.pending = null;
+        if (slime.anim === "idle") slime.pending = null;
+        else if (slime.wait !== undefined && hasExit(slime.anim)) {
+          // A wait with an exit part plays it before the awake idle shows.
+          this.#applyRaw(slime, "idle", now, holdMs);
+        } else showNow(slime, "idle", now);
       } else this.#applyRaw(slime, raw, now, holdMs);
       if (slime.color !== color || slime.shape !== shape || slime.projectId !== session.projectId) {
         slime.color = color;

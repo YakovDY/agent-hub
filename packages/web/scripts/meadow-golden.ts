@@ -529,7 +529,11 @@ export function deriveGoldens(): { colors: string[]; page: Goldens; port: Golden
                   )
                 : art.GROUPS.find((g) => g.id === row.group)?.variants[row.variant];
     if (variant === undefined) throw new Error(`page has no ${row.group} variant ${row.variant}`);
-    if (row.from + row.count > variant.n || variant.fps !== row.fps) {
+    if (
+      row.from + row.count > variant.n ||
+      (row.file >= 6 && row.count !== variant.n) ||
+      variant.fps !== row.fps
+    ) {
       throw new Error(`${row.id}.${row.v}: the port's frame count or fps differs from the page`);
     }
     for (const sel of [false, true]) {
