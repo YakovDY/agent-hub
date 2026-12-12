@@ -162,7 +162,10 @@ export function SessionRow({
   onMarkFalseAlarm?: (subagent: SubagentSummary, falseAlarm: boolean) => Promise<void>;
 }) {
   const { activity } = session;
-  const kind = backgroundWaitText(session) ?? openLabel("activity", activity.kind);
+  // FB-67: a wait on background work replaces the `idle` chip (its text is the chip's), so a
+  // narrow row that cuts the line never reads as plain idle.
+  const backgroundWait = backgroundWaitText(session);
+  const kind = openLabel("activity", activity.kind);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const removable = onRemove !== undefined && canRemove(session.state);
@@ -268,15 +271,21 @@ export function SessionRow({
             />
           )}{" "}
           <UnseenDot session={session} />
-          <span className={`state-chip state-${session.state}`}>
-            {openLabel("state", session.state)}
+          <span
+            className={`state-chip state-${backgroundWait !== null ? "background" : session.state}`}
+          >
+            {backgroundWait ?? openLabel("state", session.state)}
             {session.waitingFor
               ? ` · ${openLabel("waitingFor", session.waitingFor).replaceAll("_", " ")}`
               : ""}
           </span>{" "}
           <span className="activity">
-            {kind}
-            {activity.tool ? ` · ${activity.tool}` : ""} ·{" "}
+            {backgroundWait === null && (
+              <>
+                {kind}
+                {activity.tool ? ` · ${activity.tool}` : ""} ·{" "}
+              </>
+            )}
             <time dateTime={activity.since}>{relativeSince(activity.since, now)}</time>
           </span>
         </span>

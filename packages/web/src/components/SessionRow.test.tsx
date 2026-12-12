@@ -149,6 +149,9 @@ describe("SessionRow", () => {
       />,
     );
     expect(one).toContain(t("activity.waiting_background"));
+    // FB-67: the chip carries the wait instead of the idle state.
+    expect(one).toContain("state-chip state-background");
+    expect(one).not.toContain(`>${t("state.idle")}<`);
     expect(one).toContain(t("background.heading", { n: 1 }));
     expect(one).toContain("Feed generation");
     expect(one).toContain(t("background.kind.shell"));
