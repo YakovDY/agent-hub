@@ -56,7 +56,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-51 | "Історія" and "Метрики" pages were left out of the themes (FB-43) | Web `HistoryPage`, `MetricsPage` (theme tokens) | A bug; build on the user's go |
 | FB-52 | A conversation shows only its last messages: a full disk left a turn's final reply unwritten, the next prompt's parent is missing, and the SDK chain stops there | Core conversation reader (`providers/claude/transcript/conversation.ts`) | A bug; build on the user's go |
 | FB-53 | Project action menu of a project with no agents is clipped by its card, and the card scrolls | Web sidebar project header (FB-20 dropbutton) | A bug; build on the user's go |
-| FB-54 | An agent that says it waits for a long job shows plain `idle` on the meadow; wanted: an animation for waiting on background work | Core activity (background tasks of a session) + meadow AD-86 map | Built 2026-12-12; awaiting the user's look |
+| FB-54 | An agent that says it waits for a long job shows plain `idle` on the meadow; wanted: an animation for waiting on background work | Core activity (background tasks of a session) + meadow AD-86 map | Built 2026-12-12; animations built 2026-12-12 (part 2); awaiting the user's look |
 | FB-55 | No ground shadow while a dropped slime lands; audit every animation for its shadow | Meadow engine (lift/land) and art rows | A bug; build on the user's go |
 | FB-56 | A click on empty meadow ground clears the selection and closes the conversation | Meadow click handling (AD-90), web routing | Changes the 2026-12-09 decision; build on the user's go |
 | FB-57 | Rename a session from the hub | Core roster titles (AD-25 title precedence) + web sidebar and conversation header | On the user's go |
