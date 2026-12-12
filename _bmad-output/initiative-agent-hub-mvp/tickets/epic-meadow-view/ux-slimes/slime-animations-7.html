@@ -285,6 +285,9 @@ const FY=()=>A.gy-(SHAPES[A.v].face+.06)*A.R*SHAPES[A.v].tall; // height of the 
 const sl=(i,n)=>Math.sin(i/n*Math.PI*2);
 // A 5x5 wristwatch: dark case, white face, one red hand that ticks.
 const watch5=(x,y,tick)=>{x=Math.round(x);y=Math.round(y);A.rect(x,y,5,5,"#2b1b3d");A.rect(x+1,y+1,3,3,"#fff");A.rect(x+2,y+2,1,1,"#2b1b3d");const q=[[3,2],[3,3],[2,3],[1,3]][tick%4];A.rect(x+q[0],y+q[1],1,1,"#e5484d")};
+// The dot-hand (as the spyglass): a small round nub that pops in over one frame at 60 %, follows what it holds and pops out; a short stub behind the body is its arm.
+const handArm=(S,H)=>{const b=ramp(A.color);capsule(S[0],S[1],H[0],H[1],()=>1,1,b.line);capsule(S[0],S[1],H[0],H[1],()=>1,0,b.mid)};
+const handDot=(H,sc)=>{const b=ramp(A.color),r=1.8*sc;capsule(H[0],H[1],H[0],H[1],()=>r,1,b.line);capsule(H[0],H[1],H[0],H[1],()=>r,0,b.mid);if(sc>=1)A.rect(Math.round(H[0])-1,Math.round(H[1])-1,1,1,b.high)};
 const PART=(id,name,n,fps,draw)=>({id,name,n,fps,draw});
 const REST=PART("rest","Спокій, предмета немає (стан закінчився)",8,6,(i,n)=>{A.slime({sh:1+.02*sl(i,n)})});
 
@@ -299,16 +302,18 @@ const nervous=PART("nerv","Нервове очікування",40,8,(i,n)=>{
  hg(s,sandOf(i,n))});
 // (b) a glance at the watch: a hand grows out of the side, brings the watch up beside the eyes, the slime looks, the hand retracts. 24 frames at 8 fps = 3 s.
 const watchLook=PART("look","Погляд на годинник",24,8,(i,n)=>{
- const fy=FY(),S=[A.cx+RR*.85,fy+3],O=[A.cx+17,fy+1],F=[A.cx+7,fy-1];
- let H=null;
- if(i>=2&&i<=4)H=polar(S[0],S[1],[3,6,9][i-2],[0,10,20][i-2]);
- else if(i>=5&&i<=7)H=mixp(O,F,[.33,.66,1][i-5]);
+ const fy=FY(),S=[A.cx+5,fy+3],P0=[A.cx+11,fy+4],F=[A.cx+7,fy-1];
+ let H=null,sc=1;
+ if(i==2){H=P0;sc=.6}
+ else if(i==3)H=P0;
+ else if(i>=4&&i<=7)H=mixp(P0,F,(i-3)/4);
  else if(i>=8&&i<=15)H=F;
- else if(i>=16&&i<=18)H=mixp(F,O,[.33,.66,1][i-16]);
- else if(i>=19&&i<=21)H=polar(S[0],S[1],[6,3,2][i-19],[10,0,0][i-19]);
+ else if(i>=16&&i<=19)H=mixp(F,P0,(i-15)/4);
+ else if(i==20){H=P0;sc=.6}
  const near=i>=5&&i<=18,hold=i>=8&&i<=15;
+ if(H)handArm(S,H);
  const s=A.slime({dx:near?.05:0,lean:near?.07:0,eye:hold?(i>=12&&i<=13?"down":(i==10?"blink":"right")):(near?"right":"open"),mouth:i>=12&&i<=13?"o":"smile",sh:1+.015*sl(i,6)});
- if(H){limb(S[0],S[1],H[0],H[1]);if(i>=4&&i<=19)watch5(H[0]-3,H[1]-2,hold?Math.floor((i-8)/2):0)}
+ if(H){handDot(H,sc);if(i>=3&&i<=19)watch5(H[0]-4,H[1]-3,hold?Math.floor((i-8)/2):0)}
  hg(s,sandOf(i,n))});
 
 // ======== Take 4: spyglass ========
@@ -371,18 +376,13 @@ const clock=(x,y,tick)=>{put(CLOCK(tick%2),x,y);const o=[[0,-1],[1,-1],[1,0],[1,
 const SLX=.4; // the slime stands a little to the right, the clock on its left, the nose bubble on its right
 const alarmGeom=()=>{const fy=FY();return{fy,S:[A.cx+SLX*A.R-RR*.85,fy+4],CX:A.cx-14,CY:A.gy-7}};
 const alarmStart=PART("start","Початок: ставить будильник",12,8,(i,n)=>{
- const g=alarmGeom();let H=null,cy=g.CY;
- // the hand grows out of the left side with the clock, lowers it to the grass, lets go and goes back
- const air=g.CY-10;
- if(i<=2){const L=[3,6,10][i];H=[g.S[0]-L,g.S[1]-[0,2,5][i]];cy=air+[10,6,0][i]-0}
- if(i>=0&&i<=2)cy=air;
- if(i>=3&&i<=6){H=[g.CX-1,g.S[1]-5+(i-3)*1.3];cy=air+(i-2)*(10/4)}
- if(i==7){H=[g.CX-2,g.CY+3];cy=g.CY}
- if(i>=8&&i<=10){const L=[7,4,2][i-8];H=[g.S[0]-L,g.S[1]];cy=g.CY}
- if(i<=2)H=[g.CX-1+[6,3,0][i],air+3];
+ const g=alarmGeom(),air=g.CY-10,cy=i<=2?air:Math.min(g.CY,air+(i-2)*2.5);
+ const H=[g.CX+8,cy+3],hand=i<=8,sc=(i==0||i==8)?.6:1;
+ if(hand)handArm(g.S,H);
  const s=A.slime({dx:SLX,eye:i>=9?"blink":"right",mouth:"smile",sh:i==7?.97:1});
- if(i<=10){limb(g.S[0],g.S[1],H[0],H[1])}
- if(i<=11){shadow(A.g,g.CX+3,A.gy,i>=7?4:Math.max(2,4-(g.CY-cy)/4));clock(g.CX,cy,0)}
+ shadow(A.g,g.CX+3,A.gy,Math.max(2,4-(g.CY-cy)/4));
+ A.g.globalAlpha=i==0?.5:1;clock(g.CX,cy,0);A.g.globalAlpha=1;
+ if(hand)handDot(H,sc);
  if(i>=8)hg(s,0)});
 const alarmWait=PART("wait","Чекання: куняє, бульбашка лопається, зиркає на будильник",24,4,(i,n)=>{
  const g=alarmGeom(),glance=i>=13&&i<=16,pop=i==12;
@@ -393,15 +393,12 @@ const alarmWait=PART("wait","Чекання: куняє, бульбашка ло
  if(pop){for(const[dx,dy]of[[3,-3],[-1,-5],[5,0],[1,3]])A.rect(A.cx+SLX*A.R+A.R*.95+2+dx,A.gy-A.R*.5-1+dy,1,1,"#e9f4ff")}
  hg(s,sandOf(i,n))});
 const alarmEnd=PART("end","Кінець: забирає будильник",12,8,(i,n)=>{
- const g=alarmGeom(),air=g.CY-10;let H,cy;
- if(i<=1){H=[g.CX-2,g.CY+3];cy=g.CY}
- else if(i<=4){H=[g.CX-1,g.S[1]-5+(5-i)*1.3];cy=air+(5-i)*(10/4)}
- else if(i<=8){const k=(i-4)/4;H=mixp([g.CX-1,g.S[1]-5],[g.S[0]-1,g.S[1]],k);cy=air+k*10;cy=air+3*k}
- else H=null;
- if(i<=2)H=[g.CX-1,g.CY+3];
- const hide=i>=8;
- const s=A.slime({dx:SLX,eye:i>=9?"open":"right",mouth:"smile"});
- if(!hide){const x=i<=4?g.CX:H[0]-3;if(i>=5)limb(g.S[0],g.S[1],H[0],H[1]);else limb(g.S[0],g.S[1],H[0],H[1]);clock(Math.round(x),Math.round(cy),0)}
+ const g=alarmGeom(),air=g.CY-10,cy=i<=1?g.CY:Math.max(air,g.CY-(i-1)*2.5);
+ const H=[g.CX+8,cy+3],hand=i<=6,sc=(i==0||i==6)?.6:1,clk=i<=6;
+ if(hand)handArm(g.S,H);
+ const s=A.slime({dx:SLX,eye:i>=8?"open":"right",mouth:"smile"});
+ if(clk){shadow(A.g,g.CX+3,A.gy,Math.max(2,4-(g.CY-cy)/4));A.g.globalAlpha=i==6?.5:1;clock(g.CX,cy,0);A.g.globalAlpha=1}
+ if(hand)handDot(H,sc);
  if(i<10)hg(s,3)});
 
 // ---- Sequences: a seeded timeline of parts, as the meadow would pick them
