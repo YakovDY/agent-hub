@@ -56,7 +56,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-51 | "Історія" and "Метрики" pages were left out of the themes (FB-43) | Web `HistoryPage`, `MetricsPage` (theme tokens) | A bug; build on the user's go |
 | FB-52 | A conversation shows only its last messages: a full disk left a turn's final reply unwritten, the next prompt's parent is missing, and the SDK chain stops there | Core conversation reader (`providers/claude/transcript/conversation.ts`) | A bug; build on the user's go |
 | FB-53 | Project action menu of a project with no agents is clipped by its card, and the card scrolls | Web sidebar project header (FB-20 dropbutton) | A bug; build on the user's go |
-| FB-54 | An agent that says it waits for a long job shows plain `idle` on the meadow; wanted: an animation for waiting on background work | Core activity (background tasks of a session) + meadow AD-86 map | Built 2026-12-12; animations built 2026-12-12 (part 2); awaiting the user's look |
+| FB-54 | An agent that says it waits for a long job shows plain `idle` on the meadow; wanted: an animation for waiting on background work | Core activity (background tasks of a session) + meadow AD-86 map | Built 2026-12-12 (both parts); accepted by the user on the desktop 2026-12-12; phone check is FB-67 |
 | FB-55 | No ground shadow while a dropped slime lands; audit every animation for its shadow | Meadow engine (lift/land) and art rows | A bug; build on the user's go |
 | FB-56 | A click on empty meadow ground clears the selection and closes the conversation | Meadow click handling (AD-90), web routing | Changes the 2026-12-09 decision; build on the user's go |
 | FB-57 | Rename a session from the hub | Core roster titles (AD-25 title precedence) + web sidebar and conversation header | On the user's go |
@@ -69,6 +69,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-64 | A skill that updates a provider plugin when its LLM agent changes; research automatic updates of plugins and the core (GitHub releases, npm) for the public release | Provider plugins (after FB-49), release and distribution | After FB-49 is built; plan on the user's go |
 | FB-65 | The hub does not say when remote access is down (Tailscale stopped after a reboot) | Core health (`status`, `doctor`) + a notice in the desktop client | On the user's go |
 | FB-66 | Ignored folders match only a path from the project root, so `sandbox` misses the e2e sandboxes inside worktrees | Core membership (`isInIgnoredFolder`) + Settings → Проєкти hint | On the user's go |
+| FB-67 | Check that the background-wait state (FB-54) shows in the phone layout | Web `/m/`: sessions list, conversation tools, meadow if shown | A check on the user's go; fix whatever is missing |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -548,3 +549,6 @@ From the user: the hub on the Windows PC could not reach the core. Cause (orches
 
 From the user: agent-hub has `sandbox` as an ignored folder, yet test agents still enter the hub. Cause (orchestrator, 2026-12-12): FB-50 matches an ignored folder as a path from the project root (`sandbox` hides only `<root>/sandbox/…`), but the e2e runs of a story run from its worktree, so their sessions sit in `.claude/worktrees/<branch>/sandbox/e2e/…` (18 such sessions on 2026-12-12). Workaround now: add `.claude/worktrees` (hides every session started inside a worktree). Fix: accept a simple pattern as well as a path, at least `*` for one folder level and `**` for any depth (so `**/sandbox` or `.claude/worktrees/*/sandbox`), with a hint and an example under the field in Settings → Проєкти and a live count of the sessions the list would hide.
 
+## FB-67 — Background wait on the phone (2026-12-12)
+
+From the user, after accepting FB-54 on the desktop (an AtlantMarket agent showed the spyglass): check that the waiting-on-background state also shows in the phone layout (`/m/`). As built, FB-54 shows "чекає фонову задачу" (with the count) in the phone sessions list and the "Фонові задачі (N)" list in the phone conversation tools; check both on the real phone over the tailnet, and the meadow's wait animations wherever the phone shows the meadow. Fix whatever is missing or does not fit the phone width.
