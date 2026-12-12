@@ -478,6 +478,12 @@ button[type="submit"]:disabled {
   background: var(--warn-soft);
 }
 
+/* FB-67: idle, but background work will wake it (FB-54). */
+.state-chip.state-background {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
 .state-chip.state-asleep {
   color: var(--asleep);
   background: var(--asleep-soft);
