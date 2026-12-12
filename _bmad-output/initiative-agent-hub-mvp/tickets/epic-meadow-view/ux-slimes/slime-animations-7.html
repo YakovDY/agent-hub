@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="uk">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Анімації слаймів, раунд 7</title>
+<style>
+/* VOICE everyday, playful
+   IDEA waiting on background work (FB-54), round 7: watch, spyglass and alarm clock as entry, loops and exit parts
+   PICTURE the live pixel slimes, each at plot size and at true meadow size
+   COLOUR meadow greens, dark soil ink, the hub's 12 project colours
+   TYPE system rounded face
+   LAYOUT controls, one section per status with three plots, a crowd field at the end; two plots a row on a phone */
+:root{color-scheme:light;--bg:#7cbb5a;--ink:#1d2b1a;--sign:#f3dfae;--edge:#3f6b35}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:600 17px/1.45 ui-rounded,"SF Pro Rounded",system-ui,sans-serif}
+main{max-width:1240px;margin:auto;padding:24px max(4vw,16px) 40px}
+h1{font-size:clamp(28px,4vw,42px);line-height:1.05;margin:0 0 6px;letter-spacing:-.02em}
+h2{font-size:24px;margin:34px 0 4px}
+h3{font-size:19px;margin:22px 0 4px}
+p{margin:0 0 12px;max-width:72ch}
+p.note{font-weight:500;font-size:16px}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin:0 0 12px}
+.bar label{font-weight:700}
+.bar input[type=range]{width:min(220px,100%);accent-color:var(--ink)}
+.bar output{min-width:3.4em;font-variant-numeric:tabular-nums}
+.btn{font:inherit;color:var(--ink);background:var(--sign);border:3px solid var(--edge);padding:6px 14px;cursor:pointer}
+.btn[aria-pressed=true]{border-color:#fff;box-shadow:0 0 0 3px var(--ink)}
+.shapes{display:flex;flex-wrap:wrap;gap:8px}
+.colors{display:flex;flex-wrap:wrap;gap:6px}
+.colors button{width:36px;height:36px;border:3px solid transparent;background:var(--c);cursor:pointer}
+.colors button[aria-pressed=true]{border-color:var(--ink);outline:2px solid #fff}
+.plots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:0 0 6px}
+.plot{border:4px solid var(--edge);background:#93cd68;display:flex;flex-direction:column}
+.plot canvas.big{display:block;width:100%;aspect-ratio:1/1;image-rendering:pixelated}
+.sign{background:var(--sign);padding:8px 12px 10px;display:flex;flex-direction:column;gap:4px;flex:1}
+.sign b{font-size:18px}
+.sign span{font-weight:500;font-size:15px;line-height:1.3}
+.sign canvas.small{display:block;width:88px;height:88px;border:3px solid var(--edge);margin-top:4px;image-rendering:pixelated}
+#field{display:block;width:100%;height:min(60vh,520px);border:4px solid var(--edge);image-rendering:pixelated}
+button:focus-visible{outline:4px solid #fff;outline-offset:2px}
+@media(max-width:760px){.plots{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.sign{padding:6px 8px 8px}.sign canvas.small{width:80px;height:80px}.sign b{font-size:16px}.sign span{font-size:14px}}
+.plots.win{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start}
+.plots.win .plot{flex:0 0 auto;max-width:100%}
+.plots.win canvas.win{display:block;max-width:100%;image-rendering:pixelated}
+.plots.win .sign{width:0;min-width:100%}
+body.bare{background:#93cd68}
+body.bare main{padding:0;max-width:none}
+body.bare main>:not(#sections),body.bare .sign,body.bare h2,body.bare h3,body.bare p{display:none}
+body.bare .plots.win{gap:0;display:flex;flex-wrap:nowrap}
+body.bare .plot{border:0}
+</style>
+<style>
+.card{border:4px solid var(--edge);background:var(--sign);margin:0 0 18px;padding:10px 12px 12px}
+.card h2{margin:0 0 2px}
+.card h3{margin:12px 0 0;font-size:17px}
+.card .meta{font-weight:700;font-size:14px;margin:0 0 6px;opacity:.8}
+.card p{margin:0 0 8px;font-weight:500;font-size:16px}
+.card .row{display:flex;flex-wrap:wrap;gap:10px}
+.card canvas{display:block;max-width:100%;border:3px solid var(--edge);image-rendering:pixelated}
+.how{background:var(--sign);border:4px solid var(--edge);padding:6px 16px 10px;margin-top:26px}
+.how li{font-weight:500;font-size:16px;margin:0 0 6px;max-width:80ch}
+</style>
+<main>
+<h1>Анімації слаймів: раунд 7</h1>
+<p>Раунд 6, «чекає на фонову роботу» (FB-54): прийняті без змін «Вудка», «Паросток» і «Равлик-кур'єр», тут їх немає. Нижче три переробки: «Наручний годинник», «Підзорна труба» і «Будильник» розбито на частини (вхід, цикли, вихід). Кожна частина показана окремо, а наприкінці кожного варіанта є звʼязана послідовність, яка перемикає частини випадково (насіння різне у кожному вікні, як на галявині). Маленький пісочний годинник над головою лишається на всіх. Розмір справжній: 1 піксель арту = 3 пікселі екрана.</p>
+<div class="bar">
+ <button class="btn" id="play" aria-pressed="true">Пауза</button>
+ <label for="speed">Швидкість</label><input id="speed" type="range" min="25" max="200" step="25" value="100"><output id="speedOut" for="speed">1×</output>
+ <label for="alpha">Прозорість</label><input id="alpha" type="range" min="0" max="40" step="5" value="10"><output id="alphaOut" for="alpha">10%</output>
+</div>
+<div id="sections"></div>
+<section class="how">
+<h2>Як це може працювати</h2>
+<ul>
+<li><b>Вхід і вихід.</b> Вхід (частина «початок») грає один раз, коли стан починається: слайм дістає предмет (витягує ручку з будильником або підзорну трубу), годинник над головою з'являється на 2–3 кадри пізніше. Вихід грає один раз, коли фонова робота відгукнулась: предмет забирається, годинник зникає за 2 кадри до кінця, далі слайм переходить у стан, що йому відповідає. Тобто вхід і вихід це окремі ряди атласа, а цикли лежать між ними.</li>
+<li><b>Цикли.</b> Між входом і виходом рушій грає цикли: «Наручний годинник» чергує «нервове очікування» (одне програвання 5 с, 1–2 рази поспіль) і рідкий «погляд на годинник» (3 с, не частіше ніж після одного нервового циклу); «Підзорна труба» чергує «роззирається» і «дивиться на вас» по 1–2 рази; «Будильник» грає цикл «чекання» без змін (6 с, одна бульбашка за цикл).</li>
+<li><b>Випадковість.</b> Наступну частину обирає генератор слайма (як <code>pickVariant</code>), тому слайми на галявині не рухаються в унісон. Зміна частини перезапускає лише годинник кадрів, не згладжування.</li>
+<li><b>Вибір варіанта.</b> Або один спільний стан «чекає» з випадковим варіантом при вході (як інші стани), або за видом роботи: shell → годинник або вудка, monitor → підзорна труба, пробудження → будильник.</li>
+<li><b>Атлас.</b> Клітинка 56×66; кадри і к/с кожної частини стоять біля її назви. Предмети не виходять за клітинку; годинник завжди вгорі над головою (у вухатого вище на 4 пікселі).</li>
+</ul>
+</section>
+</main>
+<script>
+{
+const COLORS=["#E5484D","#F76B15","#FFC53D","#46A758","#12A594","#00A2C7","#0090FF","#3E63DD","#8E4EC6","#D6409F","#AD7F58","#8B8D98"];
+const SHAPES=[
+ {name:"Купол",tall:1.5,face:.4},
+ {name:"Крапля",tall:2.05,face:.3},
+ {name:"Желейний кубик",tall:1.5,face:.46},
+ {name:"Вухатий",tall:1.3,face:.42}];
+const DIGITS=["010110010010111","111001111100111","111001011001111","101101111001001"];
+const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+const mix=(a,b,k)=>{const x=rgb(a),y=rgb(b);return "#"+x.map((v,i)=>Math.round(v+(y[i]-v)*k).toString(16).padStart(2,"0")).join("")};
+const ramp=c=>({line:mix(c,"#170d2e",.66),low:mix(c,"#2a1850",.36),mid:c,high:mix(c,"#fff3c9",.36),shine:mix(c,"#ffffff",.86)});
+// Half-width (0..1) of each body at height h (0 ground, 1 top).
+const width=[
+ h=>Math.pow(Math.max(0,1-Math.pow(h,2.5)),.5)*(h<.14?.92+.08*h/.14:1),
+ h=>h<.3?.8+.2*Math.sin(h/.3*Math.PI/2):Math.pow(Math.cos((h-.3)/.7*Math.PI/2),1.35)+.03,
+ h=>.93*Math.pow(Math.max(0,1-Math.pow(Math.abs(2*h-1),5)),1/5),
+ h=>Math.pow(Math.max(0,1-Math.pow(h,2.1)),.5)*(h<.16?.93+.07*h/.16:1)];
+const BAYER=[[0,8,2,10],[12,4,14,6],[3,11,1,9],[15,7,13,5]];
+const q=(x,n)=>Math.round((x||0)*n)/n;
+const cache=new Map();let uid=0,clear=.1;
+const pat=(g,arr,px,py,col)=>{g.fillStyle=col;arr.forEach((r,j)=>[...r].forEach((c,i)=>{if(c==="1")g.fillRect(px+i,py+j,1,1)}))};
+const X5=["10001","01010","00100","01010","10001"],X3=["101","010","101"];
+const ring5=k=>{const a=[];for(let j=0;j<5;j++){let r="";for(let i=0;i<5;i++){const m=Math.max(Math.abs(i-2),Math.abs(j-2));r+=(m==2&&!(Math.abs(i-2)==2&&Math.abs(j-2)==2))||(i==2&&j==2)?"1":"0"}a.push(r.split(""))}
+ const gap=[[2,0],[4,2],[2,4],[0,2]][k%4];a[gap[1]][gap[0]]="0";return a.map(r=>r.join(""))};
+const ring3=k=>{const a=[];for(let j=0;j<3;j++){let r="";for(let i=0;i<3;i++)r+=i==1&&j==1?"0":"1";a.push(r.split(""))}
+ const gap=[[1,0],[2,1],[1,2],[0,1]][k%4];a[gap[1]][gap[0]]="0";return a.map(r=>r.join(""))};
+/** One pixel sprite: shape v, half-width R in pixels, pose o (sw, sh, lean, eye, mouth, dis), project colour. */
+function sprite(v,R,o,color){
+ const sw=q(o.sw??1,20),sh=q(o.sh??1,20),ln=q(o.lean,25),eye=o.eye||"open",mouth=o.mouth||"smile",dis=q(o.dis,8);
+ const key=[v,R,sw,sh,ln,eye,mouth,dis,color,clear].join();
+ if(cache.has(key))return cache.get(key);
+ const S=SHAPES[v],hw=R*sw,ht=R*S.tall*sh;
+ const W=Math.ceil(2*hw*(1+Math.abs(ln))*1.05)+6,H=Math.ceil(ht*1.14+(v===3?R*.55:0))+4,cx=(W-1)/2,base=H-2;
+ const lean=h=>ln*Math.pow(Math.max(0,Math.min(1,h)),1.6);
+ const inside=(px,py)=>{
+  const x=(px-cx)/hw,h=(base-py-.5)/ht;
+  if(h<0)return false;
+  if(v===3)for(const s of[-1,1]){const ex=(x-ln-s*.5)/.21,ey=(h-.98)/.36;const k=ex-s*ey*.35;if(k*k+ey*ey<1)return true}
+  return h<=1&&Math.abs(x-lean(h))<=width[v](h)};
+ const c=document.createElement("canvas");c.width=W;c.height=H;c.id=++uid;
+ const g=c.getContext("2d"),P=ramp(color),dot=(x,y,col,w=1,hh=1)=>{g.fillStyle=col;g.fillRect(Math.round(x),Math.round(y),w,hh)};
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+  if(!inside(x,y))continue;
+  const edge=!inside(x-1,y)||!inside(x+1,y)||!inside(x,y-1)||!inside(x,y+1);
+  const nx=(x-cx)/hw,h=(base-y)/ht,l=.62*h-.5*nx-(nx*nx)*.12;
+  let col=l>.56?P.high:l<.06?P.low:P.mid;
+  if(v===2){const ix=Math.abs(nx),top=h>.8;col=top?P.high:ix>.66&&nx>0?P.low:h<.16?P.low:P.mid}
+  if(edge)col=l>.62?P.low:P.line;
+  g.globalAlpha=edge?1:1-clear;dot(x,y,col);g.globalAlpha=1}
+ const u=Math.max(1,Math.round(R/8)),at=h=>base-h*ht,big=R>12;
+ const gx=[-.5,-.36,-.62,-.5][v],gy=[.7,.5,.66,.62][v],gl=lean(gy)*hw;
+ if(sh<.5){}else if(R>6){dot(cx+gx*hw+gl,at(gy),P.shine,u*2,u);dot(cx+gx*hw+gl-u,at(gy)+u,P.shine,u,u*2)}
+ else dot(cx+gx*hw+gl,at(gy),P.shine);
+ if(R>12){dot(cx+.42*hw,at(.14),P.mid,u*3,1);if(v===2)for(const[bx,by]of[[.4,.62],[.56,.36],[-.3,.2]])dot(cx+bx*hw,at(by),P.high,u,u)}
+ // Face (skipped for eye "none", used by the puddle).
+ if(eye!=="none"){
+ const D="#1b1030",fy=Math.round(at(S.face+.06)),ex=Math.max(2,Math.round(hw*.34)),mid=Math.round(cx+lean(S.face)*hw);
+ const look={left:[-1,0],right:[1,0],up:[0,-1],down:[0,1]}[eye]||[0,0],lk=big?2:1,lx=look[0]*lk,ly=look[1]*lk;
+ for(const s of[-1,1]){
+  const x0=s<0?mid-ex-u+1:mid+ex,x=x0+lx,y=fy+ly;
+  if(eye==="blink")dot(x-(u>1?1:0),fy+u,P.line,u+(u>1?2:0),u);
+  else if(eye==="wide"){if(big){dot(x-1,y-2,D,u+2,u*2+4);dot(x,y-1,"#fff",1,1)}else{dot(x,y-1,D,2,4);dot(x,y-1,"#fff",1,1)}}
+  else if(eye==="x"){if(big)pat(g,X5,x-1,y-1,D);else pat(g,X3,x-1,y,D)}
+  else if(eye.startsWith("ring")){const k=+eye.slice(4);if(big)pat(g,ring5(k),x-1,y-1,D);else pat(g,ring3(k),x-1,y,D)}
+  else if(eye==="happy"){if(big)pat(g,["01110","10001"],x-1,y,D);else pat(g,["010","101"],x-1,y,D)}
+  else{dot(x,y,D,u,u*2+(big?1:0));if(big)dot(x,y,"#fff",1,1)}
+  if(big)dot(x0+s*u*2,fy+u*2+1,mix(color,"#ff6f8f",.5),u,u)}
+ const my=fy+u*2;
+ if(big){
+  if(mouth==="smile"){dot(mid-u+1,my,D,u*2-1,1);dot(mid-u,my-1,D);dot(mid+u,my-1,D)}
+  else if(mouth==="o")dot(mid-1,my-1,D,2,3);
+  else if(mouth==="flat")dot(mid-u-1,my,D,u*2+2,1);
+  else if(mouth==="frown"){dot(mid-u+1,my-1,D,u*2-1,1);dot(mid-u,my,D);dot(mid+u,my,D)}
+  else if(mouth==="open"){dot(mid-2,my-1,D,4,3);dot(mid-1,my+1,"#ff7a96",2,1)}}
+ else{
+  if(mouth==="o"||mouth==="open")dot(mid,my,D,1,2);
+  else if(mouth==="flat")dot(mid-1,my,D,2,1);
+  else if(mouth==="frown"){dot(mid-1,my+1,D,1,1);dot(mid,my,D,1,1)}}
+ }
+ if(dis>0){
+  if(dis>=1)g.clearRect(0,0,W,H);
+  else for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(BAYER[y&3][x&3]/16<dis)g.clearRect(x,y,1,1)}
+ cache.set(key,c);return c}
+// Gold glow: an inner solid halo and an outer dithered one, cached per sprite.
+const gcache=new Map();
+function glowOf(s,r1,r2){
+ const key=[s.id,r1,r2].join();if(gcache.has(key))return gcache.get(key);
+ const Pd=r2,W=s.width+2*Pd,H=s.height+2*Pd;
+ const union=r=>{const t=document.createElement("canvas");t.width=W;t.height=H;const tg=t.getContext("2d");
+  for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++)if(dx*dx+dy*dy<=r*r+r*.8)tg.drawImage(s,Pd+dx,Pd+dy);
+  return tg.getImageData(0,0,W,H).data};
+ const inner=r1>0?union(r1):null,outer=union(r2);
+ const c=document.createElement("canvas");c.width=W;c.height=H;const g=c.getContext("2d"),im=g.createImageData(W,H),d=im.data;
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=(y*W+x)*4+3;let col=null;
+  if(inner&&inner[i]>0)col=[255,233,138];else if(outer[i]>0&&(x+y)%2===0)col=[255,205,64];
+  if(col){d[i-3]=col[0];d[i-2]=col[1];d[i-1]=col[2];d[i]=255}}
+ g.putImageData(im,0,0);gcache.set(key,c);return c}
+// Small status effects, drawn in code from rows of palette letters (an outline is added).
+const PAL={k:"#2b1b3d",w:"#fff",y:"#ffd23f",r:"#e5484d",R:"#a52a30",b:"#8fd3ff",B:"#2f7fd1",g:"#c5ccd3",G:"#7d8791",D:"#39404a",p:"#ff8fb1",n:"#8a5a33",e:"#6bd66b",o:"#ff9a3c",l:"#e9f4ff",s:"#ffd3a8"};
+const G=(w,h,f)=>Array.from({length:h},(_,y)=>Array.from({length:w},(_,x)=>f(x,y)||".").join(""));
+const ci=(x,y,cx,cy,r)=>Math.hypot(x-cx,y-cy)<=r;
+const DG=DIGITS.map(s=>[0,1,2,3,4].map(r=>s.slice(r*3,r*3+3).replace(/1/g,"w").replace(/0/g,".")));
+const SPR={
+ sweat:()=>[".B.","BbB","BbB",".B."],
+ z:n=>+n?G(7,7,(x,y)=>(y==0||y==6||x+y==6)&&"w"):G(5,5,(x,y)=>(y==0||y==4||x+y==4)&&"w"),
+ bang:()=>["..yyyy..",".yyrryy.",".yyrryy.",".yyrryy.",".yyyyyy.",".yyrryy.",".yyyyyy.","..yyyy..","...yy..."],
+ bang2:()=>["rr","rr","rr","rr","..","rr"],
+ qm:()=>[".ooo.","o...o","....o","...o.","..o..",".....","..o.."],
+ gear:a=>{const ph=+a[0],c=a[1];return G(9,9,(x,y)=>{const d=Math.hypot(x-4,y-4);if(d<=1.2)return"";if(d<=3.3)return c;if(d<=4.6)return Math.cos(4*Math.atan2(y-4,x-4)+ph*Math.PI/8)>.3?c:"";return""})},
+ mag:()=>G(10,10,(x,y)=>{const d=Math.hypot(x-3.5,y-3.5);if(d<=2.6)return"l";if(d<=3.7)return"o";if(Math.abs(x-y)<=1&&x>=6&&y>=6)return"n";return""}),
+ pencil:()=>G(9,9,(x,y)=>{const s=x+y;if(s!=8&&s!=9)return"";if(x<=1)return"n";if(x>=7)return"p";return s==8?"y":"o"}),
+ spark:n=>+n==0?["y"]:+n==1?[".y.","yyy",".y."]:G(5,5,(x,y)=>(x==2||y==2)&&(x==2&&y==2?"w":"y")),
+ puff:r=>G(2*+r+1,2*+r+1,(x,y)=>ci(x,y,+r,+r,+r+.3)&&(y<+r?"g":"G")),
+ bulb:on=>G(7,9,(x,y)=>y<7?(ci(x,y,3,3,3.2)&&(+on?"y":"l")):y==7?(x>=2&&x<=4&&"G"):(x==3&&"G")),
+ kbd:hi=>G(15,6,(x,y)=>{if(y==5)return"G";if(y==2||x%3==2)return"g";return Math.floor(x/3)+(y>=3?5:0)==+hi?"y":"w"}),
+ paper:n=>G(11,13,(x,y)=>{if(y>=3&&y<=11&&y%2==1&&x>=2&&x<=8)return(y-3)/2<+n?"B":"g";return"w"}),
+ term:a=>{const[n,c]=String(a).split(",").map(Number);return G(15,11,(x,y)=>{if(y==0)return"g";if(y==8&&x>=2&&x<=12)return x-2<n?"e":"G";if((x==2&&y==3)||(x==3&&y==4)||(x==2&&y==5))return"e";if(c&&x>=5&&x<=6&&y>=4&&y<=5)return"e";return"D"})},
+ siren:on=>G(9,8,(x,y)=>y>=6?(x>=1&&x<=7&&"G"):(ci(x,y,4,5.5,5)&&(+on?"r":"R"))),
+ hand:c=>+c?["..wwww..","..wwww..",".ssssss.","ssssssss",".ssssss.","..ssss.."]:["..wwww..","..wwww..",".ssssss.","ssssssss",".ssssss.",".s.s.s.."],
+ cloud:n=>G(17,13,(x,y)=>{if(ci(x,y,5,6,3.6)||ci(x,y,9,4.5,4.3)||ci(x,y,13,6,3.6)||(y>=5&&y<=8&&x>=5&&x<=13)){const ds=[[5,6],[9,5],[13,6]];for(let j=0;j<+n;j++)if((x==ds[j][0]||x==ds[j][0]+1)&&(y==ds[j][1]||y==ds[j][1]+1))return"k";return"w"}
+  if(ci(x,y,3,10.5,1.4)||ci(x,y,1,12,.8))return"w";return""}),
+ xmark:()=>G(5,5,(x,y)=>(x==y||x+y==4)&&"r"),
+ check:()=>G(7,5,(x,y)=>[[0,2],[1,3],[2,4],[3,3],[4,2],[5,1],[6,0]].some(p=>p[0]==x&&p[1]==y)&&"e"),
+ warn:()=>G(9,8,(x,y)=>{const hw=.6+y*.55;if(Math.abs(x-4)>hw)return"";return x==4&&((y>=2&&y<=4)||y==6)?"r":"y"}),
+ bfly:f=>+f?[".....",".pnp.","ppnpp","p.n.p"]:["p.n.p","ppnpp",".pnp.","....."],
+ bub:r=>G(2*+r+1,2*+r+1,(x,y)=>ci(x,y,+r,+r,+r+.3)&&(x==Math.round(+r*.6)&&y==Math.round(+r*.6)?"w":"b")),
+ moon:()=>G(7,7,(x,y)=>ci(x,y,3,3,3.2)&&!ci(x,y,4.8,2.4,2.8)&&"y"),
+ glyph:j=>DG[+j%3]};
+const fxc=new Map();
+function fxSprite(name,arg){
+ const key=name+"|"+arg;if(fxc.has(key))return fxc.get(key);
+ const rows=SPR[name](arg),h=rows.length,w=rows[0].length;
+ const c=document.createElement("canvas");c.width=w+2;c.height=h+2;const g=c.getContext("2d");
+ g.fillStyle=PAL.k;
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(rows[y][x]!=="."){for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]])g.fillRect(x+1+dx,y+1+dy,1,1)}
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){const ch=rows[y][x];if(ch!=="."){g.fillStyle=PAL[ch];g.fillRect(x+1,y+1,1,1)}}
+ fxc.set(key,c);return c}
+let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+function grass(w,h){
+ const c=document.createElement("canvas");c.width=w;c.height=h;const g=c.getContext("2d");
+ g.fillStyle="#93cd68";g.fillRect(0,0,w,h);
+ for(let i=0;i<w*h/90;i++){const x=rnd()*w|0,y=rnd()*h|0;g.fillStyle=rnd()<.5?"#7fbd58":"#a6da79";g.fillRect(x,y,2,1);if(rnd()<.4){g.fillRect(x-1,y-1,1,1);g.fillRect(x+2,y-1,1,1)}}
+ for(let i=0;i<w*h/1500;i++){const x=rnd()*w|0,y=rnd()*h|0;g.fillStyle=rnd()<.5?"#fff":"#ffe27a";g.fillRect(x-1,y,3,1);g.fillRect(x,y-1,1,3);g.fillStyle="#e79a2c";g.fillRect(x,y,1,1)}
+ return c}
+function shadow(g,x,y,r){g.fillStyle="rgba(28,60,30,.28)";const w=Math.max(2,Math.round(r));g.fillRect(x-w,y-1,w*2,2);g.fillRect(x-w+2,y-2,w*2-4,4)}
+// The drawing kit every variant gets: A.slime, A.fx, A.ring, A.rect, A.seg and the geometry of the plot.
+const A={g:null,R:19,sr:8,cx:0,gy:0,W:0,H:0,v:0,color:COLORS[0],tall:1.5,
+ top(sh=1,dy=0){return A.gy-dy*A.R-A.tall*A.R*sh},
+ slime(o={}){
+  const g=A.g,R=o.R||A.R,S=SHAPES[A.v];
+  const bx=o.ax!==undefined?o.ax:A.cx+(o.dx||0)*A.R,gyy=o.ay!==undefined?o.ay:A.gy;
+  const x=Math.round(bx),y=Math.round(gyy-(o.dy||0)*R);
+  let col=A.color;if(o.tint)col=mix(col,o.tint[0],o.tint[1]);
+  const s=sprite(A.v,R,o,col);
+  if(!o.noShadow)shadow(g,x,Math.round(gyy+(o.sy||0)*A.R),R*(o.sw||1)*Math.max(.45,1-(o.dy||0)*.3));
+  const sx=Math.round(x-s.width/2),sy=y-s.height+2;
+  if(o.glow){const gl=glowOf(s,o.glow[0],o.glow[1]);g.drawImage(gl,sx-o.glow[1],sy-o.glow[1])}
+  if(o.glitch){const q4=Math.ceil(s.height/4);for(let b=0;b<4;b++){const y0=b*q4,hh=Math.min(q4,s.height-y0);if(hh>0)g.drawImage(s,0,y0,s.width,hh,sx+(o.glitch[b]||0),sy+y0,s.width,hh)}}
+  else g.drawImage(s,sx,sy);
+  const sh=o.sh??1;
+  return{x,y,top:Math.round(y-S.tall*R*sh),topx:Math.round(x+(o.lean||0)*R*(o.sw||1))}},
+ fx(name,arg,x,y,s=1){const c=fxSprite(name,arg);A.g.drawImage(c,Math.round(x-c.width*s/2),Math.round(y-c.height*s/2),c.width*s,c.height*s)},
+ rect(x,y,w,h,col){A.g.fillStyle=col;A.g.fillRect(Math.round(x),Math.round(y),w,h)},
+ seg(x0,y0,x1,y1,col){A.g.fillStyle=col;const n=Math.max(1,Math.round(Math.max(Math.abs(x1-x0),Math.abs(y1-y0))));for(let j=0;j<=n;j++)A.g.fillRect(Math.round(x0+(x1-x0)*j/n),Math.round(y0+(y1-y0)*j/n),1,1)},
+ ring(cx,cy,rx,ry,col,th=1,dither=false,dash=0,shift=0){
+  const n=Math.max(16,Math.ceil(Math.PI*2*Math.max(rx,ry)*1.5/8)*8);A.g.fillStyle=col;
+  for(let j=0;j<n;j++){if(dither&&j%2)continue;if(dash&&((j+shift)%8)<4)continue;const t=j/n*Math.PI*2;A.g.fillRect(Math.round(cx+rx*Math.cos(t)),Math.round(cy+ry*Math.sin(t)),th,th)}}};
+const w=(i,n,p=0)=>Math.sin((i/n+p)*Math.PI*2),co=(i,n,p=0)=>Math.cos((i/n+p)*Math.PI*2);
+const cl=x=>Math.max(0,Math.min(1,x));
+const V=(name,desc,n,fps,draw)=>({name,desc,n,fps,draw});
+const SLEEPY=["#3b4a6b",.3],COLD=["#9fd0ff",.3],SICK=["#7c8a5a",.45];
+// Dizzy stars orbiting the head.
+const orbit=(i,n,k,rx,cyy,ry,sp)=>{const a=(i/n+k/3)*Math.PI*2;return[A.cx+Math.cos(a)*rx,cyy+Math.sin(a)*ry,Math.sin(a)]};
+const hand=(s,closed)=>A.fx("hand",closed?1:0,s.topx,s.top-4,2);
+
+
+// ---- Round 7 (FB-54 revision): three takes redone as parts (entry, loops, exit); round 6 takes 2, 3 and 6 were accepted as they are.
+const SC=3,CELLW=56,CELLH=66,CELLCX=26,CELLGY=53,RR=9; // production cell (art/kit.ts CELL) and the meadow's default scale
+Object.assign(PAL,{t:"#2f8a3a",N:"#5b3a1e",h:"#d9a441",H:"#8a6420",z:"#8fd3ff",Z:"#e9f4ff",d:"#c8b79a"});
+SPR.hglass=n=>{const t=[3,2,1,0][+n],b=3-t;return G(7,9,(x,y)=>{
+ if(y==0||y==8)return"n";
+ const h=y<=4?4-y:y-4,d=Math.abs(x-3);
+ if(d==h)return"l";
+ if(d<h){if(y<4&&y>=4-t)return"y";if(y>4&&y>8-b)return"y";return""}
+ if(y==4&&d==0)return"y";
+ return""})};
+SPR.raw=r=>r;
+const put=(rows,x,y)=>{const c=fxSprite("raw",rows);A.g.drawImage(c,Math.round(x)-1,Math.round(y)-1)};
+const hg=(s,sand,ox=0)=>A.fx("hglass",Math.max(0,Math.min(3,sand)),s.topx+ox,s.top-(A.v===3?13:9));
+const sandOf=(i,n)=>Math.floor(i*4/n);
+const limb=(x0,y0,x1,y1)=>{
+ const P=ramp(A.color),n=Math.max(1,Math.round(Math.hypot(x1-x0,y1-y0))),pts=[];
+ x0=Math.round(x0);y0=Math.round(y0);x1=Math.round(x1);y1=Math.round(y1);
+ for(let j=0;j<=n;j++)pts.push([Math.round(x0+(x1-x0)*j/n),Math.round(y0+(y1-y0)*j/n)]);
+ for(const[x,y]of pts)A.rect(x-1,y-1,4,4,P.line);
+ A.rect(x1-1,y1-1,5,5,P.line);
+ for(const[x,y]of pts)A.rect(x,y,2,2,P.mid);
+ A.rect(x1,y1,3,3,P.mid);A.rect(x1,y1,1,1,P.high)};
+const polar=(x,y,len,deg)=>[x+Math.cos(deg*Math.PI/180)*len,y-Math.sin(deg*Math.PI/180)*len];
+const mixp=(a,b,k)=>[a[0]+(b[0]-a[0])*k,a[1]+(b[1]-a[1])*k];
+const FY=()=>A.gy-(SHAPES[A.v].face+.06)*A.R*SHAPES[A.v].tall; // height of the eyes
+const sl=(i,n)=>Math.sin(i/n*Math.PI*2);
+// A 5x5 wristwatch: dark case, white face, one red hand that ticks.
+const watch5=(x,y,tick)=>{x=Math.round(x);y=Math.round(y);A.rect(x,y,5,5,"#2b1b3d");A.rect(x+1,y+1,3,3,"#fff");A.rect(x+2,y+2,1,1,"#2b1b3d");const q=[[3,2],[3,3],[2,3],[1,3]][tick%4];A.rect(x+q[0],y+q[1],1,1,"#e5484d")};
+const PART=(id,name,n,fps,draw)=>({id,name,n,fps,draw});
+const REST=PART("rest","Спокій, предмета немає (стан закінчився)",8,6,(i,n)=>{A.slime({sh:1+.02*sl(i,n)})});
+
+// ======== Take 1: wristwatch ========
+// (a) nervous waiting: one play 40 frames at 8 fps = 5 s; the engine plays it 1 to 2 times in a row.
+const nervous=PART("nerv","Нервове очікування",40,8,(i,n)=>{
+ const tapping=i<10||(i>=16&&i<28)||i>=32,tap=tapping&&i%2?1:0;
+ const dx=tapping?(i%4<2?.04:-.04):0,ln=(i>=16&&i<28)?.04*(i%4<2?1:-1):0;
+ const eye=i>=10&&i<16?(i<13?"left":"right"):(i>=28&&i<32?"blink":(i%10<4?"right":"open"));
+ const s=A.slime({dx,lean:ln,sw:1+.05*tap,sh:(i>=28&&i<32?1-.03*Math.sin((i-28)/4*Math.PI):1)-.07*tap,eye,mouth:"flat"});
+ if(i>=20&&i<=22)A.fx("sweat",0,s.topx+A.R*.9,s.top+3+(i-20)*2);
+ hg(s,sandOf(i,n))});
+// (b) a glance at the watch: a hand grows out of the side, brings the watch up beside the eyes, the slime looks, the hand retracts. 24 frames at 8 fps = 3 s.
+const watchLook=PART("look","Погляд на годинник",24,8,(i,n)=>{
+ const fy=FY(),S=[A.cx+RR*.85,fy+3],O=[A.cx+17,fy+1],F=[A.cx+7,fy-1];
+ let H=null;
+ if(i>=2&&i<=4)H=polar(S[0],S[1],[3,6,9][i-2],[0,10,20][i-2]);
+ else if(i>=5&&i<=7)H=mixp(O,F,[.33,.66,1][i-5]);
+ else if(i>=8&&i<=15)H=F;
+ else if(i>=16&&i<=18)H=mixp(F,O,[.33,.66,1][i-16]);
+ else if(i>=19&&i<=21)H=polar(S[0],S[1],[6,3,2][i-19],[10,0,0][i-19]);
+ const near=i>=5&&i<=18,hold=i>=8&&i<=15;
+ const s=A.slime({dx:near?.05:0,lean:near?.07:0,eye:hold?(i>=12&&i<=13?"down":(i==10?"blink":"right")):(near?"right":"open"),mouth:i>=12&&i<=13?"o":"smile",sh:1+.015*sl(i,6)});
+ if(H){limb(S[0],S[1],H[0],H[1]);if(i>=4&&i<=19)watch5(H[0]-3,H[1]-2,hold?Math.floor((i-8)/2):0)}
+ hg(s,sandOf(i,n))});
+
+// ======== Take 4: spyglass ========
+// One pose model for every part: tube angle ta, length tl, hand H, eyepiece B, lens turn u (0 = tube side-on, 1 = lens faces the user).
+// Entry ends on the first look-around pose, exit starts on the last one (the look-around loop starts and ends on the same pose), and the
+// look-at-user part starts and ends one step away from that same pose, so every join is the same drawing.
+const BRASS="#d9a441",BRASSD="#8a6420",INK="#2b1b3d",GLASS="#cfeaf7";
+// A rasterised capsule: every pixel whose centre is within r(t)+grow of the segment; outline passes use grow=1, fills grow=0.
+const capsule=(x0,y0,x1,y1,rf,grow,colf)=>{
+ const dx=x1-x0,dy=y1-y0,l2=dx*dx+dy*dy||1,R=Math.ceil(Math.max(rf(0),rf(1))+grow+1);
+ for(let y=Math.floor(Math.min(y0,y1))-R;y<=Math.ceil(Math.max(y0,y1))+R;y++)for(let x=Math.floor(Math.min(x0,x1))-R;x<=Math.ceil(Math.max(x0,x1))+R;x++){
+  const t=Math.max(0,Math.min(1,((x+.5-x0)*dx+(y+.5-y0)*dy)/l2)),d=Math.hypot(x+.5-(x0+dx*t),y+.5-(y0+dy*t));
+  if(d<=rf(t)+grow)A.rect(x,y,1,1,typeof colf==="function"?colf(t,d):colf)}};
+const lnOf=ta=>(ta-35)/40*.05; // body lean follows the tube angle
+const spyPose={eye:"open",mouth:"smile"};
+const spyGeo=()=>{const fy=FY();return{fy,S:[A.cx+5,fy+3],He:[A.cx+9,fy+2],E:[A.cx+4,fy-1],C:[A.cx+5,fy]}};
+// draw the whole prop for a pose; the arm goes behind the body, the hand, tube and lens in front of it
+const drawSpy=(P,u,eyeState)=>{
+ const g=spyGeo(),ln=lnOf(P.ta),body=ramp(A.color);
+ const sx=g.S[0]+ln*A.R,hx=P.H[0]+ln*A.R,hy=P.H[1];
+ capsule(sx,g.S[1],hx,hy,()=>1,1,body.line);capsule(sx,g.S[1],hx,hy,()=>1,0,body.mid);
+ const s=A.slime({dx:ln,lean:ln,...spyPose});
+ const bx=P.B[0]+ln*A.R,by=P.B[1],T=polar(bx,by,P.tl,P.ta),tx=T[0],ty=T[1];
+ const cx=u>0?(mixp([tx,ty],[g.C[0]+ln*A.R,g.C[1]],u*u)):[tx,ty];
+ if(P.tl>=2){ // the barrel: eyepiece, body, front bell, with two darker bands and a glass end
+  const rf=t=>t<.22?.9:t<.78?1.3:1.7,cf=t=>(t>.2&&t<.3)||(t>.7&&t<.8)?BRASSD:BRASS;
+  capsule(bx,by,tx,ty,rf,1,INK);capsule(bx,by,tx,ty,rf,0,cf);
+  if(P.tl>=6&&u==0)capsule(tx,ty,tx,ty,()=>1,0,GLASS)}
+ // the lens over the barrel end, drawn before the hand so the hand can hold its rim
+ if(u>0){
+  const rx=1.2+5.8*u,ry=2.5+4.5*u,C=[Math.round(cx[0]),Math.round(cx[1])],rm=Math.min(rx,ry);
+  if(u>=.65){capsule(C[0]+2,C[1]+ry-1,hx+1,hy+1,()=>1,1,INK);capsule(C[0]+2,C[1]+ry-1,hx+1,hy+1,()=>1,0,BRASS)}
+  for(let y=-8;y<=8;y++)for(let x=-8;x<=8;x++){
+   const dn=Math.hypot((x+.5)/rx,(y+.5)/ry);if(dn>1.02)continue;
+   A.rect(C[0]+x,C[1]+y,1,1,dn>1-1.1/rm?INK:dn>1-2.5/rm?BRASS:GLASS)}
+  if(rx>=5.5){const e=C;
+   A.rect(e[0]-2,e[1]-1,5,3,"#fff");
+   if(eyeState==1){A.rect(e[0]-1,e[1]-1,3,3,"#1b1030");A.rect(e[0],e[1]-1,1,1,"#fff")}
+   else{A.rect(e[0]-2,e[1]-1,5,3,GLASS);A.rect(e[0]-2,e[1],5,1,"#1b1030")}
+   A.rect(C[0]-4,C[1]-3,2,1,"#fff")}}
+
+ // the hand last, on top of the barrel or the lens rim
+ capsule(hx,hy,hx,hy,()=>1.8,1,body.line);capsule(hx,hy,hx,hy,()=>1.8,0,body.mid);A.rect(Math.round(hx)-1,Math.round(hy)-1,1,1,body.high);
+ return s};
+const poseAround=ta=>{const g=spyGeo();return{ta,tl:11,H:g.He,B:g.E}};
+const poseEntry=e=>{const g=spyGeo(),k=e/7,S0=[g.S[0]+3,g.S[1]],H=mixp(S0,g.He,k);return{ta:5+15*k,tl:11*Math.min(1,e/4),H,B:mixp([H[0]+1,H[1]-1],g.E,k*k)}};
+const spyIn=PART("in","Початок: витягує підзорну трубу",8,8,(i,n)=>{const s=drawSpy(poseEntry(i),0,0);if(i>=3)hg(s,0,-A.R*.5)});
+const spyOut=PART("out","Кінець: ховає трубу",8,8,(i,n)=>{const s=drawSpy(poseEntry(7-i),0,0);if(i<5)hg(s,3,-A.R*.5)});
+// look around: the tube at the right eye sweeps up and back, the body leans with it. First and last frame are the same pose. 24 frames at 6 fps = 4 s.
+const TA=[20,22,26,32,40,50,60,68,72,72,66,56,46,36,28,22,16,10,8,10,13,16,18,20];
+const spyAround=PART("around","Роззирається",24,6,(i,n)=>{const s=drawSpy(poseAround(TA[i]),0,0);hg(s,sandOf(i,n),-A.R*.5)});
+// look at the user: the tube turns end-on (shrinks, the glass end widens into a lens), holds with a blinking eye, turns back. 20 frames at 6 fps = 3,3 s.
+const UU=[.1,.22,.36,.52,.68,.84,1,1,1,1,1,1,1,1,.84,.68,.52,.36,.22,.1],UEYE=[0,0,0,0,0,0,1,1,1,2,1,1,1,1,0,0,0,0,0,0];
+const spyUser=PART("user","Дивиться на вас",20,6,(i,n)=>{
+ const u=UU[i],P=poseAround(20);P.tl=11*(1-u);const s=drawSpy(P,u,UEYE[i]);hg(s,sandOf(i,n),-A.R*.5)});
+
+// ======== Take 5: alarm clock (half the size of round 6) ========
+const CLOCK=f=>[f?"r.....r":".r...r.",".BBBBB.","BBwwwBB","BBwwwBB","BBwwwBB",".BBBBB.","D.....D"];
+const clock=(x,y,tick)=>{put(CLOCK(tick%2),x,y);const o=[[0,-1],[1,-1],[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1]][tick%8];A.rect(Math.round(x)+3,Math.round(y)+3,1,1,"#2b1b3d");A.rect(Math.round(x)+3+o[0],Math.round(y)+3+o[1],1,1,"#e5484d")};
+const SLX=.4; // the slime stands a little to the right, the clock on its left, the nose bubble on its right
+const alarmGeom=()=>{const fy=FY();return{fy,S:[A.cx+SLX*A.R-RR*.85,fy+4],CX:A.cx-14,CY:A.gy-7}};
+const alarmStart=PART("start","Початок: ставить будильник",12,8,(i,n)=>{
+ const g=alarmGeom();let H=null,cy=g.CY;
+ // the hand grows out of the left side with the clock, lowers it to the grass, lets go and goes back
+ const air=g.CY-10;
+ if(i<=2){const L=[3,6,10][i];H=[g.S[0]-L,g.S[1]-[0,2,5][i]];cy=air+[10,6,0][i]-0}
+ if(i>=0&&i<=2)cy=air;
+ if(i>=3&&i<=6){H=[g.CX-1,g.S[1]-5+(i-3)*1.3];cy=air+(i-2)*(10/4)}
+ if(i==7){H=[g.CX-2,g.CY+3];cy=g.CY}
+ if(i>=8&&i<=10){const L=[7,4,2][i-8];H=[g.S[0]-L,g.S[1]];cy=g.CY}
+ if(i<=2)H=[g.CX-1+[6,3,0][i],air+3];
+ const s=A.slime({dx:SLX,eye:i>=9?"blink":"right",mouth:"smile",sh:i==7?.97:1});
+ if(i<=10){limb(g.S[0],g.S[1],H[0],H[1])}
+ if(i<=11){shadow(A.g,g.CX+3,A.gy,i>=7?4:Math.max(2,4-(g.CY-cy)/4));clock(g.CX,cy,0)}
+ if(i>=8)hg(s,0)});
+const alarmWait=PART("wait","Чекання: куняє, бульбашка лопається, зиркає на будильник",24,4,(i,n)=>{
+ const g=alarmGeom(),glance=i>=13&&i<=16,pop=i==12;
+ const r=[0,0,0,0,0,0,1,1,2,2,2,2][i]||0;
+ shadow(A.g,g.CX+3,A.gy,4);clock(g.CX,g.CY,i);
+ const s=A.slime({dx:SLX,tint:null,sh:(r?.96:1)+.035*sl(i,12)*(r?1:1),sw:1.03,eye:pop?"open":(glance?"left":"blink"),mouth:r&&!pop?"o":(glance?"smile":"flat"),lean:glance?-.08:0});
+ if(r)A.fx("bub",r,A.cx+SLX*A.R+A.R*.95+r,A.gy-A.R*.5);
+ if(pop){for(const[dx,dy]of[[3,-3],[-1,-5],[5,0],[1,3]])A.rect(A.cx+SLX*A.R+A.R*.95+2+dx,A.gy-A.R*.5-1+dy,1,1,"#e9f4ff")}
+ hg(s,sandOf(i,n))});
+const alarmEnd=PART("end","Кінець: забирає будильник",12,8,(i,n)=>{
+ const g=alarmGeom(),air=g.CY-10;let H,cy;
+ if(i<=1){H=[g.CX-2,g.CY+3];cy=g.CY}
+ else if(i<=4){H=[g.CX-1,g.S[1]-5+(5-i)*1.3];cy=air+(5-i)*(10/4)}
+ else if(i<=8){const k=(i-4)/4;H=mixp([g.CX-1,g.S[1]-5],[g.S[0]-1,g.S[1]],k);cy=air+k*10;cy=air+3*k}
+ else H=null;
+ if(i<=2)H=[g.CX-1,g.CY+3];
+ const hide=i>=8;
+ const s=A.slime({dx:SLX,eye:i>=9?"open":"right",mouth:"smile"});
+ if(!hide){const x=i<=4?g.CX:H[0]-3;if(i>=5)limb(g.S[0],g.S[1],H[0],H[1]);else limb(g.S[0],g.S[1],H[0],H[1]);clock(Math.round(x),Math.round(cy),0)}
+ if(i<10)hg(s,3)});
+
+// ---- Sequences: a seeded timeline of parts, as the meadow would pick them
+const rngOf=seed=>{let a=seed*2654435761>>>0;return()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296}};
+const watchSeq=r=>{const L=[[REST,1],[nervous,1+(r()<.5?1:0)]];let tot=0;while(tot<70){if(r()<.45){L.push([watchLook,1]);L.push([nervous,1+(r()<.5?1:0)])}else L.push([nervous,1+(r()<.5?1:0)]);tot=L.reduce((a,p)=>a+p[0].n*p[1]/p[0].fps,0)}return L};
+const spySeq=r=>{const L=[[REST,1],[spyIn,1]];for(let k=0;k<4+(r()*3|0);k++)L.push(r()<.65?[spyAround,1+(r()<.5?1:0)]:[spyUser,1+(r()<.5?1:0)]);L.push([spyOut,1]);return L};
+const alarmSeq=()=>[[REST,1],[alarmStart,1],[alarmWait,2],[alarmEnd,1]];
+const sequence=(gen,seed)=>{const L=gen(rngOf(seed)),total=L.reduce((a,p)=>a+p[0].n*p[1]/p[0].fps,0);
+ return t=>{let u=((t%total)+total)%total;for(const[p,pl]of L){const d=p.n*pl/p.fps;if(u<d)return()=>p.draw(Math.floor(u*p.fps+1e-6)%p.n,p.n);u-=d}return()=>REST.draw(0,8)}};
+const loopOf=p=>t=>()=>p.draw(Math.floor(t*p.fps+1e-6)%p.n,p.n);
+const secs=p=>(p.n/p.fps).toFixed(1).replace(".",",");
+const GROUPS=[
+ {n:"1. Наручний годинник",d:"Слайм нервує (тупцює, стискається, зиркає убік). Рідко з його боку виростає ручка, підносить годинник просто до очей, слайм дивиться, ручка ховається. Частини перемикаються випадково, погляд на годинник лише після кількох секунд нервування.",parts:[nervous,watchLook],gen:watchSeq,gdesc:"Спокій → нервове очікування (1–2 рази) → іноді погляд на годинник → знову нервове…"},
+ {n:"4. Підзорна труба",d:"Слайм витягує підзорну трубу, підносить до одного ока й роззирається, повертаючи трубу ліворуч-праворуч і вгору. Іноді труба повертається до глядача: велика лінза з оком, що кліпає. Наприкінці слайм ховає трубу.",parts:[spyIn,spyAround,spyUser,spyOut],gen:spySeq,gdesc:"Спокій → початок → 4–6 випадкових циклів «роззирається» / «дивиться на вас» (1–2 рази кожен, межі частин збігаються за позою) → кінець"},
+ {n:"5. Будильник",d:"Три частини. Початок: слайм ставить на траву маленький будильник (удвічі менший за раундом 6). Чекання: куняє, з носа виростає маленька бульбашка і лопається, коли слайм зиркає на будильник. Кінець: слайм забирає будильник.",parts:[alarmStart,alarmWait,alarmEnd],gen:alarmSeq,gdesc:"Спокій → початок → чекання ×2 → кінець"}];
+// ---- Page wiring
+const $=id=>document.getElementById(id);
+const SHOW=[[0,0],[1,6],[2,3],[3,8]];// (shape, colour) pairs shown in every row
+let playing=true,speed=1,T=0;
+const par=new URLSearchParams(location.search);
+if(par.has("t")){T=+par.get("t");playing=false;$("play").textContent="Грати";$("play").setAttribute("aria-pressed","false")}
+$("alpha").oninput=e=>{clear=e.target.value/100;$("alphaOut").textContent=e.target.value+"%";cache.clear();gcache.clear()};
+$("speed").oninput=e=>{speed=e.target.value/100;$("speedOut").textContent=speed.toString().replace(".",",")+"×"};
+$("play").onclick=()=>{playing=!playing;$("play").textContent=playing?"Пауза":"Грати";$("play").setAttribute("aria-pressed",playing)};
+const mk=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e};
+const plots=[],root=$("sections"),sheet=par.get("sheet");
+const row=(card,title,meta,fn,frames)=>{
+ card.append(mk("h3","",title),mk("div","meta",meta));
+ const r=mk("div","row");
+ SHOW.forEach(([sh,co],k)=>{
+  if(frames){if(k==+(par.get("k")||0))for(let f=0;f<frames.n;f+=frames.step){const c=mk("canvas","win");c.width=CELLW*SC;c.height=CELLH*SC;r.append(c);plots.push({c,sh,co,vis:true,draw:fn(k),ft:(f+.01)/frames.fps})}return}
+  const c=mk("canvas","win");c.width=CELLW*SC;c.height=CELLH*SC;c.setAttribute("role","img");c.ariaLabel=title;
+  r.append(c);const p={c,sh,co,vis:true,draw:fn(k)};c.p=p;plots.push(p)});
+ card.append(r)};
+for(const gr of GROUPS){
+ const card=mk("div","card");card.append(mk("h2","",gr.n),mk("p","",gr.d));
+ for(const p of gr.parts){
+  const fr=sheet?{n:p.n,fps:p.fps,step:sheet=="all"?1:Math.max(1,Math.round(p.n/8))}:null;
+  row(card,p.name,`${p.n} кадрів · ${p.fps} к/с · ${secs(p)} с`,()=>loopOf(p),fr)}
+ if(!sheet)row(card,"Разом: випадкова послідовність",gr.gdesc+" (у кожного вікна своє насіння)",k=>sequence(gr.gen,k+1));
+ root.append(card)}
+const io=new IntersectionObserver(es=>es.forEach(e=>{e.target.p&&(e.target.p.vis=e.isIntersecting)}));
+plots.forEach(p=>{p.c.p=p;io.observe(p.c)});
+let gnd=null;
+const cell=document.createElement("canvas");cell.width=CELLW;cell.height=CELLH;
+function renderPlot(p,t){
+ const g=p.c.getContext("2d");g.setTransform(1,0,0,1,0,0);g.imageSmoothingEnabled=false;
+ if(!gnd){seed=7;gnd=grass(CELLW,CELLH)}
+ g.drawImage(gnd,0,0,CELLW*SC,CELLH*SC);
+ const cg=cell.getContext("2d");cg.clearRect(0,0,CELLW,CELLH);
+ A.g=cg;A.W=CELLW;A.H=CELLH;A.R=RR;A.sr=5;A.cx=CELLCX;A.gy=CELLGY;A.v=p.sh;A.tall=SHAPES[p.sh].tall;A.color=COLORS[p.co];
+ p.draw(p.ft!==undefined?p.ft:t)();
+ g.drawImage(cell,0,0,CELLW*SC,CELLH*SC)}
+let last=performance.now();
+(function loop(t){
+ const dt=Math.min(.1,(t-last)/1000);last=t;
+ if(playing)T+=dt*speed;
+ for(const p of plots)if(p.vis)renderPlot(p,T);
+ requestAnimationFrame(loop)})(last);
+}
+</script>
+</html>
