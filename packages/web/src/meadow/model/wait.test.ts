@@ -180,6 +180,20 @@ describe("the wait take of a status (AD-86, FB-54 part 2)", () => {
     expect(s.anim).toBe("wait-wakeup");
   });
 
+  it("an awake-idle override of a sleeper still plays the exit of a wait first", () => {
+    const scene = working0();
+    scene.apply(live([waiting("a", "monitor")]), 3000, HOLD);
+    scene.tick(6000, HOLD, 1);
+    const s = get(scene, "a");
+    scene.select({ sessionId: "a", agentId: null }, 6500);
+    const asleep = { ...working("a"), state: "asleep", activity: undefined } as unknown as Session;
+    scene.apply(live([asleep]), 7000, HOLD);
+    expect(s.anim).toBe("wait-monitor");
+    expect(s.wait?.phase).toBe("exit");
+    scene.tick(8100, HOLD, 1);
+    expect(s.anim).toBe("idle");
+  });
+
   it("shell takes have no entry or exit: they switch like any status", () => {
     const scene = working0();
     scene.apply(live([waiting("a", "shell")]), 3000, HOLD);

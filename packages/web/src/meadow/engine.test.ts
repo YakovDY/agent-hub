@@ -1396,4 +1396,56 @@ describe("waiting takes (FB-54 part 2)", () => {
     expect(after.anim).not.toMatch(/^wait/);
     expect(h.renderer.dropped).toContain(`${base}|w`);
   });
+
+  const drain = (h: ReturnType<typeof setup>, n = 12) => {
+    for (let k = 0; k < n; k++) h.runIdle();
+  };
+
+  it("a selected waiting slime draws the wait frame from the plain atlas until its sel wait part is baked", async () => {
+    const h = setup({ projects, sessions: [waiting("shell")] });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.frame(0);
+    drain(h, 3);
+    expect(h.renderer.atlases.has(`${base}|w`)).toBe(true);
+    h.engine.select({ sessionId: "s1", agentId: null });
+    h.runIdle(); // the sel base only
+    h.frame(40);
+    const d = (h.renderer.draws.at(-1) as SlimeDraw[])[0] as SlimeDraw;
+    expect(h.renderer.atlases.has(`${base}|sel`)).toBe(true);
+    expect(h.renderer.atlases.has(`${base}|sel|w`)).toBe(false);
+    expect(d.anim).toBe("wait-shell");
+    expect(d.atlas).toBe(base);
+    drain(h);
+    h.frame(80);
+    const e = (h.renderer.draws.at(-1) as SlimeDraw[])[0] as SlimeDraw;
+    expect(e.atlas).toBe(`${base}|sel`);
+    expect(e.anim).toBe("wait-shell");
+  });
+
+  it("keeps the wait part of the shown atlas through a translucency change", async () => {
+    const h = setup({ projects, sessions: [waiting("shell")] });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.frame(0);
+    drain(h, 3);
+    h.settings.set({ translucency: 40 });
+    h.frame(40);
+    expect(h.renderer.dropped).not.toContain(`${base}|w`);
+    expect(((h.renderer.draws.at(-1) as SlimeDraw[])[0] as SlimeDraw).anim).toBe("wait-shell");
+  });
+
+  it("drops a queued wait bake when the wait ends, and follows a swap of waiting slimes", async () => {
+    const working = { ...session("s1", "a"), state: "working" } as Session;
+    const h = setup({ projects, sessions: [working] });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.frame(0);
+    drain(h, 2);
+    h.set({ projects, sessions: [waiting("shell")] });
+    expect(h.engine.bakeParts.wait).toBe(0);
+    // The wait ends before the queued bake ran: it never bakes.
+    h.set({ projects, sessions: [working] });
+    h.frame(100);
+    drain(h);
+    expect(h.engine.bakeParts.wait).toBe(0);
+    expect(h.renderer.atlases.has(`${base}|w`)).toBe(false);
+  });
 });

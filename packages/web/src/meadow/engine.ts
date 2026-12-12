@@ -176,8 +176,8 @@ export class MeadowEngine {
   readonly #headroom = new Map<AtlasKey, number>();
   #bakedTranslucency: number | null = null;
   #baking = false;
-  /** Main slimes showing a wait animation at the last frame: a fall drops wait parts nobody draws. */
-  #waits = 0;
+  /** The wait atlas keys wanted at the last frame: a change resyncs the queue and drops parts nobody draws. */
+  #waitSig = "";
   /** The atlas being baked, a row at a time over several idle slots (AD-95). */
   #job: {
     key: AtlasKey;
@@ -641,7 +641,11 @@ export class MeadowEngine {
       // The arrival needs the extra atlas; without it the slime fades in (technical decision 8).
       canAppear: (slime) => this.#ready.has(`${atlasKey(slime.shape, slime.color, slime.kind)}|x`),
       // A waiting take's entry part needs the wait part; without it the loop shows at once.
-      canWait: (slime) => this.#ready.has(`${atlasKey(slime.shape, slime.color, slime.kind)}|w`),
+      canWait: (slime) => {
+        const wanted = atlasKey(slime.shape, slime.color, slime.kind);
+        const shown = this.#ready.has(wanted) ? wanted : (this.#shown.get(slime.id) ?? wanted);
+        return this.#ready.has(`${shown}|w`);
+      },
     });
     this.#lists();
     if (translucency !== this.#bakedTranslucency) {
@@ -736,6 +740,11 @@ export class MeadowEngine {
     return slime === undefined ? null : atlasKey(slime.shape, slime.color, slime.kind, true);
   }
 
+  /** Whether a main slime's roster status maps to a wait animation or it still shows one. */
+  #needsWait(slime: Slime): boolean {
+    return slime.kind === "main" && (isWaitStatus(slime.mapped) || isWaitStatus(slime.anim));
+  }
+
   /**
    * The atlas keys (plain, and `sel` for the selected slime) whose wait part some main slime
    * needs: its roster status maps to a wait animation or it still shows one (FB-54 part 2).
@@ -744,9 +753,7 @@ export class MeadowEngine {
     const keys = new Set<AtlasKey>();
     const selected = selectedId(this.scene.selection);
     for (const slime of this.scene.slimes.values()) {
-      if (slime.kind !== "main" || !(isWaitStatus(slime.mapped) || isWaitStatus(slime.anim))) {
-        continue;
-      }
+      if (!this.#needsWait(slime)) continue;
       keys.add(atlasKey(slime.shape, slime.color, slime.kind));
       if (slime.id === selected) keys.add(atlasKey(slime.shape, slime.color, slime.kind, true));
     }
@@ -814,6 +821,11 @@ export class MeadowEngine {
       if (shown !== undefined) {
         keep.add(shown);
         keep.add(`${shown}|x`);
+      }
+      // A waiting slime keeps the wait part of the atlas it still shows, so it never blinks to idle.
+      if (this.#needsWait(slime)) {
+        keep.add(`${wanted}|w`);
+        if (shown !== undefined) keep.add(`${shown}|w`);
       }
     }
     if (selected !== null) keep.add(`${selected}|x`);
@@ -930,11 +942,9 @@ export class MeadowEngine {
       selId !== null && this.scene.slimes.has(selId) ? this.scene.selection?.sessionId : null;
     const dotOn = this.#reducedMotion || Math.floor(now / DOT_BLINK_MS) % 2 === 0;
     let drawn = 0;
-    let waits = 0;
     const lift = this.#lift;
     for (const slime of this.scene.slimes.values()) {
       const sub = slime.kind === "sub";
-      if (slime.wait !== undefined) waits++;
       // The atlas its project's shape and colour want, or the one it showed until that is baked.
       const wanted = atlasKey(slime.shape, slime.color, slime.kind);
       const plain = this.#ready.has(wanted) ? wanted : (this.#shown.get(slime.id) ?? wanted);
@@ -961,7 +971,12 @@ export class MeadowEngine {
       // A waiting take draws the part its sequence is on (FB-54 part 2); until the wait part of
       // its atlas is baked the slime stands idle, never blinks out.
       let part = over === undefined && walk === null ? slime.wait?.play : undefined;
-      if (part !== undefined && !this.#ready.has(`${key}|w`)) part = undefined;
+      // The selected atlas without its wait part yet draws the wait frame from the plain one.
+      let atlasOf = key;
+      if (part !== undefined && !this.#ready.has(`${key}|w`)) {
+        if (key !== plain && this.#ready.has(`${plain}|w`)) atlasOf = plain;
+        else part = undefined;
+      }
       const idleFor = slime.wait !== undefined && part === undefined && over === undefined;
       const anim: AnimId =
         walk === null ? (shown ?? part?.anim ?? (idleFor ? "idle" : slime.anim)) : walkAnimOf(walk);
@@ -976,7 +991,7 @@ export class MeadowEngine {
               : (part?.variant ?? slime.variant);
       draws.push({
         id: slime.id,
-        atlas: key,
+        atlas: atlasOf,
         anim,
         variant: variant + 1,
         frame:
@@ -996,7 +1011,7 @@ export class MeadowEngine {
         size: sub ? subSize : 1,
         hit: true,
         lift: lifted ? lift.carry.height : 0,
-        glow: key === selKey,
+        glow: key === selKey && atlasOf === key,
         alpha,
       });
       drawn++;
@@ -1037,8 +1052,11 @@ export class MeadowEngine {
       }
     }
     this.drawn = drawn;
-    if (waits < this.#waits) this.#promote();
-    this.#waits = waits;
+    const sig = [...this.#waitKeys()].sort().join(",");
+    if (sig !== this.#waitSig) {
+      this.#waitSig = sig;
+      this.#syncAtlases();
+    }
     this.#deps.onTick?.(now);
     renderer.draw(draws, { scale: this.#layout.scale, grass: field });
   }
