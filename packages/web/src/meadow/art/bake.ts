@@ -7,12 +7,21 @@ import { selSparks } from "./sel.ts";
 import { sprite } from "./sprite.ts";
 import { SUB_ORDER, type SubAnim } from "./sub-frames.ts";
 import { type SUB_VARIANTS, specOf, variantCount } from "./variants.ts";
+import { isWaitRow, WAIT_PART_ORDER, type WaitPart } from "./wait-frames.ts";
 import { isWalkAnim, WALK_ORDER, WALK_STAND_IN, type WalkAnim } from "./walk-frames.ts";
 
 /** `main` = the agent's slime (R 9); `sub` = a subagent's (R 5, its own stand-ins). */
 export type AtlasKind = "main" | "sub";
 /** Every animation id an atlas can hold; `dot` is the FB-26 marker row of the plain main atlas. */
-export type AnimId = MainAnim | SubAnim | GestureAnim | WalkAnim | "dot" | "appear" | "oops";
+export type AnimId =
+  | MainAnim
+  | SubAnim
+  | GestureAnim
+  | WalkAnim
+  | WaitPart
+  | "dot"
+  | "appear"
+  | "oops";
 
 /** The key of one row of an atlas: the animation id and its variant number (from 1). */
 export const rowId = (id: AnimId, variant: number): string => `${id}.${variant}`;
@@ -21,10 +30,12 @@ const isGesture = (id: AnimId): id is GestureAnim => Object.hasOwn(GESTURE_VARIA
 
 /**
  * Which rows an atlas holds: `base` (variant 1 of every animation, the gestures, the walk rows,
- * `oops` and the dot: what first paint needs), `extra` (the other variants and `appear`), or
- * `all`. The two parts have the same cell and anchor (AD-85, technical decision 2).
+ * `oops` and the dot: what first paint needs), `extra` (the other variants and `appear`), `wait`
+ * (the waiting takes and their parts, FB-54 part 2: about as many frames as the other two
+ * together, so it is baked only for an atlas whose slime waits on background work), or `all`.
+ * The parts have the same cell and anchor (AD-85, technical decision 2).
  */
-export type AtlasPart = "base" | "extra" | "all";
+export type AtlasPart = "base" | "extra" | "wait" | "all";
 
 export const SUB_R = 5;
 
@@ -79,11 +90,15 @@ const plans = (id: AnimId, sub: boolean): Plan[] => {
   return out;
 };
 
+/** The part of an atlas a row lives in. */
+export const partOfRow = (id: AnimId, v: number): Exclude<AtlasPart, "all"> =>
+  isWaitRow(id) ? "wait" : id === "appear" || v > 1 ? "extra" : "base";
+
 /** Whether a row lives in the extra part of an atlas. */
-export const isExtraRow = (id: AnimId, v: number): boolean => id === "appear" || v > 1;
+export const isExtraRow = (id: AnimId, v: number): boolean => partOfRow(id, v) === "extra";
 
 /**
- * The rows of an atlas in order: the status rows (and `appear`, `oops`), then the gesture rows
+ * The rows of an atlas in order: the status rows (and `appear`, `oops`, the waiting parts), then the gesture rows
  * (the shadow row only in the plain atlases: the shadow draw never uses a selected one), then
  * the walk rows of the main atlases (FB-30 part 2), then the dot row in the plain main atlas.
  * A row with more than 8 frames continues on the next atlas row.
@@ -101,6 +116,7 @@ export function rowsOf(spec: AtlasSpec): Plan[] {
       ...ANIM_ORDER.flatMap((id) => plans(id, false)),
       ...plans("appear", false),
       ...plans("oops", false),
+      ...WAIT_PART_ORDER.flatMap((id) => plans(id, false)),
       ...gestures,
       ...WALK_ORDER.map((id) => ({
         id,
@@ -112,7 +128,7 @@ export function rowsOf(spec: AtlasSpec): Plan[] {
     if (!spec.sel) rows.push({ id: "dot", v: 1, count: 1, fps: 1 });
   }
   const part = spec.part ?? "all";
-  return part === "all" ? rows : rows.filter((r) => isExtraRow(r.id, r.v) === (part === "extra"));
+  return part === "all" ? rows : rows.filter((r) => partOfRow(r.id, r.v) === part);
 }
 
 /** One frame of one animation variant in its own cell (the golden test hashes these). */
@@ -174,7 +190,7 @@ export function bakeAtlas(spec: AtlasSpec): BakedAtlas {
 }
 
 /**
- * Bakes an atlas one row at a time: a step yields after each row (a few milliseconds), so the
+ * Bakes an atlas one row at a time (a long row one atlas line at a time): a step yields after each (a few milliseconds), so the
  * engine can spread one atlas over several idle slots and no slot passes the bake budget (AD-95).
  */
 export function* bakeSteps(spec: AtlasSpec): Generator<void, BakedAtlas, void> {
@@ -190,6 +206,8 @@ export function* bakeSteps(spec: AtlasSpec): Generator<void, BakedAtlas, void> {
       const y = (line + Math.floor(i / COLUMNS)) * CELL.h;
       atlas.drawImage(bakeFrame(id, i, spec, v), x, y);
       cells.push([x, y]);
+      // A long row yields after each atlas line too, so a slot never holds a whole 40-frame row.
+      if ((i + 1) % COLUMNS === 0 && i + 1 < count) yield;
     }
     line += Math.ceil(count / COLUMNS);
     anims[rowId(id, v)] = { count, fps, cells };

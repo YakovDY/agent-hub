@@ -3,7 +3,7 @@ import { holdsLast, type ShownAnim } from "../model/anim.ts";
 
 /**
  * `${shape}|${color}|${size}` (`main` or `sub`), plus `|sel` for the selected look, plus `|x`
- * for the extra atlas that holds the other variants and `appear` (a draw names the base key).
+ * for the extra atlas that holds the other variants and `appear`, or `|w` for the wait atlas that holds the waiting takes (a draw names the base key).
  */
 export type AtlasKey = string;
 

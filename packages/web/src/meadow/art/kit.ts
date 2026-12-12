@@ -43,6 +43,8 @@ export interface Kit {
   /** The frame buffer and the project colour: the round-3 appear draws the puddle and drops itself. */
   readonly g: PixelBuffer;
   readonly color: string;
+  /** The shape's index (the art's `SHAPES` order): rounds 6 and 7 read `A.v`. */
+  readonly shape: number;
   readonly sr: number;
   readonly cx: number;
   readonly gy: number;
@@ -92,6 +94,7 @@ export function createKit(
   const A: Kit = {
     g,
     color,
+    shape,
     sr: opts.sr ?? 5,
     cx: opts.cx ?? CELL.cx,
     gy: opts.gy ?? CELL.gy,

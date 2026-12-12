@@ -2,6 +2,7 @@ import type { MainAnim } from "../art/frames.ts";
 import type { GestureAnim } from "../art/gesture-frames.ts";
 import type { SubAnim } from "../art/sub-frames.ts";
 import { specOf } from "../art/variants.ts";
+import type { WaitPart } from "../art/wait-frames.ts";
 
 /** What a main slime shows besides its status: the arrival and the tool-error flinch. */
 export type MainShown = MainAnim | "appear" | "oops";
@@ -13,11 +14,24 @@ const ENDS: ReadonlySet<SlimeAnim> = new Set(["end", "sub-done", "sub-err"]);
 /** Animations that play once and then leave the slime (end of a session or a subagent). */
 export const isEnd = (anim: SlimeAnim): boolean => ENDS.has(anim);
 
-/** What is drawn for a slime: its status animation, or a hand gesture over it (AD-91). */
-export type ShownAnim = SlimeAnim | GestureAnim;
+/**
+ * What is drawn for a slime: its status animation, a hand gesture over it (AD-91), or a part of a
+ * waiting take (FB-54 part 2: the entry, the glance, the look at the user, the exit).
+ */
+export type ShownAnim = SlimeAnim | GestureAnim | WaitPart;
 
 /** Animations that play once and hold their last frame. */
-const ONCE: ReadonlySet<ShownAnim> = new Set(["lift-in", "slam", "land", "appear", "oops"]);
+const ONCE: ReadonlySet<ShownAnim> = new Set([
+  "lift-in",
+  "slam",
+  "land",
+  "appear",
+  "oops",
+  "wait-monitor-in",
+  "wait-monitor-out",
+  "wait-wakeup-in",
+  "wait-wakeup-out",
+]);
 
 /** Whether an animation plays once and holds its last frame (every end, `sub-in` and the once-only ones). */
 export const holdsLast = (anim: ShownAnim): boolean =>

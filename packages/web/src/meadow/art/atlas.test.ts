@@ -43,7 +43,11 @@ describe("atlas art (AD-85)", () => {
             }
             for (let y = 0; y < CELL.h; y++) {
               expect(px(f, 0, y)[3], `${at} left`).toBe(0);
-              expect(px(f, CELL.w - 1, y)[3], `${at} right`).toBe(0);
+              // The props of round 6 («Вудка»: puddle and ripples, «Равлик-кур'єр»: the snail) reach
+              // the last column: the page's own art, which its 56 px cell (the production cell) clips
+              // the same way.
+              const prop = id === "wait-shell" && (v === 1 || v === 4);
+              if (!prop) expect(px(f, CELL.w - 1, y)[3], `${at} right`).toBe(0);
             }
           }
         }
@@ -154,20 +158,29 @@ describe("atlas art (AD-85)", () => {
     expect(sub.anims["walk-hop-r.1"]).toBeUndefined();
   });
 
-  it("the base and the extra atlas together hold every row once, with one cell and anchor", () => {
+  it("the base, extra and wait atlases together hold every row once, with one cell and anchor", () => {
     for (const [size, sel] of KINDS) {
       const spec: AtlasSpec = { shape: 1, color: "#0090FF", translucency: 10, size, sel };
       const base = bakeAtlas({ ...spec, part: "base" });
       const extra = bakeAtlas({ ...spec, part: "extra" });
       const all = rowsOf(spec).map((r) => rowId(r.id, r.v));
-      expect([...Object.keys(base.anims), ...Object.keys(extra.anims)].sort()).toEqual(
-        [...all].sort(),
-      );
+      const wait = bakeAtlas({ ...spec, part: "wait" });
+      expect(
+        [
+          ...Object.keys(base.anims),
+          ...Object.keys(extra.anims),
+          ...Object.keys(wait.anims),
+        ].sort(),
+      ).toEqual([...all].sort());
+      // The wait part holds the waiting takes of the main atlases only.
+      expect(Object.keys(wait.anims).length > 0).toBe(size === "main");
+      expect(wait.cell).toEqual(base.cell);
+      expect(wait.body).toEqual(base.body);
       expect(base.cell).toEqual(extra.cell);
       expect(base.body).toEqual(extra.body);
       for (const r of rowsOf({ ...spec, part: "base" })) expect(isExtraRow(r.id, r.v)).toBe(false);
       // Rows wrap past 8 frames: every cell lies inside the atlas.
-      for (const a of [base, extra]) {
+      for (const a of [base, extra, wait]) {
         for (const row of Object.values(a.anims)) {
           for (const [x, y] of row?.cells ?? []) {
             expect(x + a.cell.w).toBeLessThanOrEqual(a.width);

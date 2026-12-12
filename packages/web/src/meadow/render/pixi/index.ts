@@ -90,7 +90,7 @@ export class PixiMeadowRenderer implements MeadowRenderer {
 
   /**
    * The frame texture of a draw: its `<anim>.<variant>` row in the base atlas, or in the extra
-   * atlas (`<key>|x`) when the variant lives there; a variant not baked yet shows variant 1 of
+   * atlas (`<key>|x`) or the wait atlas (`<key>|w`) when the row lives there; a variant not baked yet shows variant 1 of
    * the base atlas, at the same moment of its loop (technical decision 2). Null when no row has it.
    */
   #frameTexture(base: AtlasEntry, draw: SlimeDraw): Texture | null {
@@ -102,6 +102,11 @@ export class PixiMeadowRenderer implements MeadowRenderer {
       const extra = this.#atlases.get(`${draw.atlas}|x`);
       row = extra?.atlas.anims[want];
       if (row !== undefined && extra !== undefined) entry = extra;
+    }
+    if (row === undefined) {
+      const wait = this.#atlases.get(`${draw.atlas}|w`);
+      row = wait?.atlas.anims[want];
+      if (row !== undefined && wait !== undefined) entry = wait;
     }
     if (row === undefined) {
       id = rowId(draw.anim, 1);
