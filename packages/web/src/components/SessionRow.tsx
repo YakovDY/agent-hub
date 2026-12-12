@@ -12,6 +12,7 @@ import { useHoveredSession } from "../hover-link/store.ts";
 import { formatElapsed } from "../i18n/format.ts";
 import { openLabel, type PlainKey, t } from "../i18n/uk.ts";
 import { attentionPath, linkTo, sessionPath } from "../router.ts";
+import { BackgroundTasks, backgroundWaitText } from "./BackgroundTasks.tsx";
 import { DropButton } from "./DropButton.tsx";
 import { SubagentTree } from "./SubagentTree.tsx";
 import { canTakeOver, takeOverHref } from "./TakeOverControl.tsx";
@@ -161,7 +162,7 @@ export function SessionRow({
   onMarkFalseAlarm?: (subagent: SubagentSummary, falseAlarm: boolean) => Promise<void>;
 }) {
   const { activity } = session;
-  const kind = openLabel("activity", activity.kind);
+  const kind = backgroundWaitText(session) ?? openLabel("activity", activity.kind);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const removable = onRemove !== undefined && canRemove(session.state);
@@ -335,6 +336,7 @@ export function SessionRow({
       <span className="origin" role="img" title={glyph.label} aria-label={glyph.label}>
         {glyph.glyph}
       </span>
+      <BackgroundTasks tasks={session.backgroundTasks} now={now} />
       <SubagentTree
         sessionId={session.sessionId}
         subagents={subagents}

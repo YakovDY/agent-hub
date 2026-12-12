@@ -26,6 +26,7 @@ import { session } from "../auth/session.ts";
 import { steerFailureText, steerReasonText } from "../command-text.ts";
 import { kindLabel } from "../components/AttentionCard.tsx";
 import { AttentionRequest } from "../components/AttentionRequest.tsx";
+import { BackgroundTasks } from "../components/BackgroundTasks.tsx";
 import { type CommandsSource, CommandTextarea } from "../components/CommandTextarea.tsx";
 import { ConversationNav } from "../components/ConversationNav.tsx";
 import {
@@ -835,14 +836,17 @@ export function ConversationPanel({
             agentId={agentId}
             navExtra={
               agentId === null ? (
-                <details className="shared-files">
-                  <summary>
-                    {rosterSession
-                      ? t("conversation.sharedFilesCount", { n: rosterSession.artifactCount })
-                      : t("conversation.sharedFiles")}
-                  </summary>
-                  <ArtifactsPanel sessionId={sessionId} />
-                </details>
+                <>
+                  <BackgroundTasks tasks={rosterSession?.backgroundTasks} />
+                  <details className="shared-files">
+                    <summary>
+                      {rosterSession
+                        ? t("conversation.sharedFilesCount", { n: rosterSession.artifactCount })
+                        : t("conversation.sharedFiles")}
+                    </summary>
+                    <ArtifactsPanel sessionId={sessionId} />
+                  </details>
+                </>
               ) : undefined
             }
           />

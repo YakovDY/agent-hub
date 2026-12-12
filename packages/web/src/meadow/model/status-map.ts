@@ -32,7 +32,8 @@ export function mapSubagent(s: SubStatusInput): SubAnim {
 /**
  * The animation of a main slime, first match (AD-86): `ended` → `end`; `waiting` or kind
  * `calling_user` → `call`; `asleep` or kind `sleeping` → `sleep`; `idle` → `idle` (also with
- * `alert: turn_error`: a main slime never shows `stuck`, user 2026-12-07); `working` with kind
+ * `alert: turn_error`: a main slime never shows `stuck`, user 2026-12-07) but `wait` (the
+ * hourglass) when the kind is `waiting_background` (FB-54, 2026-12-12); `working` with kind
  * `thinking|writing|searching|running` → `think|write|search|run`, any other kind → `think`;
  * every other value (the enums are open) → `idle`.
  */
@@ -41,7 +42,7 @@ export function mapStatus(s: StatusInput): MainAnim {
   if (s.state === "ended") return "end";
   if (s.state === "waiting" || kind === "calling_user") return "call";
   if (s.state === "asleep" || kind === "sleeping") return "sleep";
-  if (s.state === "idle") return "idle";
+  if (s.state === "idle") return kind === "waiting_background" ? "wait" : "idle";
   if (s.state === "working") {
     if (kind === "writing") return "write";
     if (kind === "searching") return "search";

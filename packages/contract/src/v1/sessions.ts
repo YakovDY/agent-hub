@@ -14,6 +14,8 @@ export const ActivityKind = z.enum([
   "calling_user",
   "idle",
   "sleeping",
+  /** FB-54: idle, but background work (a task, a monitor, a scheduled wake) will wake the session. */
+  "waiting_background",
 ]);
 export type ActivityKind = z.infer<typeof ActivityKind>;
 
@@ -53,6 +55,22 @@ export const SessionWarning = Object.freeze({
   continuedInHub: "continued_in_hub",
   secondWriter: "second_writer",
 } as const);
+
+/**
+ * FB-54: one piece of background work that will wake an idle session. `kind` is an open string
+ * (`shell`, `monitor`, `wakeup` today; clients show a generic label for others). `description` is
+ * the model-written label (cut to 200 characters), never the command. `since` is the core's
+ * receive time of the first signal that showed it; `wakeAt` the scheduled wake time of a
+ * `wakeup`, else null. Memory only in the core.
+ */
+export const BackgroundTask = z.object({
+  id: z.string(),
+  kind: z.string(),
+  description: z.string(),
+  since: Time,
+  wakeAt: Time.nullable(),
+});
+export type BackgroundTask = z.infer<typeof BackgroundTask>;
 
 /** A roster session (AD-3: the Claude Code `sessionId` is the identity). */
 export const Session = z.object({
@@ -124,6 +142,13 @@ export const Session = z.object({
    * of the failure (no tool name, no message).
    */
   toolErrorAt: Time.nullable().optional(),
+  /**
+   * FB-54: the session's background work (see `BackgroundTask`); `session.updated` fires when it
+   * changes. Memory only: empty after a core restart until the session's next hook. Absent from
+   * an older core: none. An idle session with a non-empty list has `activity.kind`
+   * `waiting_background`.
+   */
+  backgroundTasks: z.array(BackgroundTask).optional(),
 });
 export type Session = z.infer<typeof Session>;
 
