@@ -295,7 +295,7 @@ describe("status map (R3, AD-86)", () => {
     "something-new",
   ];
 
-  it("maps every state x kind x alert to exactly one of the nine animations, each >= 5 frames", () => {
+  it("maps every state x kind x alert to exactly one of the eleven animations, each >= 5 frames", () => {
     for (const state of states) {
       for (const kind of kinds) {
         for (const alert of [undefined, "turn_error", "other"]) {
@@ -306,7 +306,7 @@ describe("status map (R3, AD-86)", () => {
       }
     }
     // A main slime is never `stuck` (the art stays for subagents only).
-    expect(ANIM_ORDER).toHaveLength(9);
+    expect(ANIM_ORDER).toHaveLength(11);
   });
 
   it("follows the first-match table", () => {
@@ -318,8 +318,9 @@ describe("status map (R3, AD-86)", () => {
     expect(m("asleep")).toBe("sleep");
     expect(m("working", "sleeping")).toBe("sleep");
     expect(m("idle", "searching")).toBe("idle");
-    // FB-54: only an idle session with background work shows the hourglass.
-    expect(m("idle", "waiting_background")).toBe("wait");
+    // FB-54: only an idle session with background work shows a wait animation (a list-less one
+    // falls to the shell pool; the kind picks are tested below).
+    expect(m("idle", "waiting_background")).toBe("wait-shell");
     expect(m("working", "waiting_background")).toBe("think");
     expect(m("asleep", "waiting_background")).toBe("sleep");
     expect(m("working", "thinking")).toBe("think");
@@ -329,6 +330,38 @@ describe("status map (R3, AD-86)", () => {
     expect(m("working", "idle")).toBe("think");
     expect(m("working")).toBe("think");
     expect(m("something-new", "writing")).toBe("idle");
+  });
+
+  it("picks the wait animation by the newest background task's kind (FB-54 part 2)", () => {
+    const wait = (tasks?: Array<{ kind: string; since: string }>) =>
+      mapStatus({
+        state: "idle",
+        activity: { kind: "waiting_background" },
+        backgroundTasks: tasks,
+      });
+    const t = (kind: string, since: string) => ({ kind, since });
+    const old = "2026-12-12T10:00:00.000Z";
+    const mid = "2026-12-12T10:05:00.000Z";
+    const late = "2026-12-12T10:10:00.000Z";
+    expect(wait([t("shell", old)])).toBe("wait-shell");
+    expect(wait([t("monitor", old)])).toBe("wait-monitor");
+    expect(wait([t("wakeup", old)])).toBe("wait-wakeup");
+    // The newest task decides, whatever the list order.
+    expect(wait([t("shell", old), t("wakeup", late)])).toBe("wait-wakeup");
+    expect(wait([t("wakeup", late), t("shell", old)])).toBe("wait-wakeup");
+    expect(wait([t("monitor", mid), t("shell", late), t("wakeup", old)])).toBe("wait-shell");
+    // An unknown kind, an empty or an absent list fall to the shell pool.
+    expect(wait([t("teleport", old)])).toBe("wait-shell");
+    expect(wait([])).toBe("wait-shell");
+    expect(wait(undefined)).toBe("wait-shell");
+    // Only an idle waiting_background session reads the list.
+    expect(
+      mapStatus({
+        state: "working",
+        activity: { kind: "thinking" },
+        backgroundTasks: [t("monitor", old)],
+      }),
+    ).toBe("think");
   });
 
   it("never shows stuck for a main slime, even after a turn error", () => {

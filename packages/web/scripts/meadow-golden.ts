@@ -1,6 +1,6 @@
 /**
  * Golden pixel hashes for the meadow art (AD-85). Runs the art pages' own drawing code
- * (`slime-animations-1.html`, and page 2 for the silent subagent, each cut at
+ * (`slime-animations-1.html` to `-7.html`, each cut at
  * `// ---- Page wiring`) in `node:vm` against the shared pixel buffer, draws the same frames
  * with the ported art, and hashes both. The committed `golden.json` must equal both; `--check`
  * exits 1 on drift, no flag rewrites it.
@@ -28,6 +28,7 @@ import { SHAPES } from "../src/meadow/art/shapes.ts";
 import { clearSpriteCache, sprite } from "../src/meadow/art/sprite.ts";
 import { SUB_ORDER } from "../src/meadow/art/sub-frames.ts";
 import { SUB_VARIANTS, VARIANTS } from "../src/meadow/art/variants.ts";
+import { WAIT_PART_ORDER } from "../src/meadow/art/wait-frames.ts";
 import { sampleTc, WALK_ORDER, WALK_STAND_IN } from "../src/meadow/art/walk-frames.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -38,6 +39,9 @@ export const ART_PAGE_2 = join(ROOT, ART_DIR, "slime-animations-2.html");
 /** Round 2 holds the lift variants, round 3 the appear takes, round 5 the tool-error takes. */
 export const ART_PAGE_3 = join(ROOT, ART_DIR, "slime-animations-3.html");
 export const ART_PAGE_5 = join(ROOT, ART_DIR, "slime-animations-5.html");
+/** Rounds 6 and 7: the waiting-on-background takes (FB-54 part 2). */
+export const ART_PAGE_6 = join(ROOT, ART_DIR, "slime-animations-6.html");
+export const ART_PAGE_7 = join(ROOT, ART_DIR, "slime-animations-7.html");
 /** Round 4: the half-size sleep Z (`SPR.z2`, `sleepFrame("z2")`) and the walk takes (`walkFrame`, `searchFrame`). */
 export const ART_PAGE_4 = join(ROOT, ART_DIR, "slime-animations-4.html");
 /** The accepted shapes page: its own rest sprite is hashed against the port's (story 4). */
@@ -107,9 +111,27 @@ interface PageArt {
   walkFrame?: (kind: string) => (t: number) => { draw: () => void };
   searchFrame?: (t: number) => { draw: () => void };
   walkTimes?: { PAUSE: number; LEG: number };
+  /** Rounds 6 and 7: the page's takes (`FRAME`: `frame(t)`) and parts (`PART`: `draw(i, n)`) by name. */
+  takes: Record<string, unknown>;
   grass(w: number, h: number): PixelBuffer;
   setClear(value: number): void;
 }
+
+/** The names of the round-6 takes and round-7 parts the golden run reads from their pages. */
+const TAKE_NAMES = [
+  "fishTake",
+  "sproutTake",
+  "snailTake",
+  "nervous",
+  "watchLook",
+  "spyIn",
+  "spyAround",
+  "spyUser",
+  "spyOut",
+  "alarmStart",
+  "alarmWait",
+  "alarmEnd",
+];
 
 /** Loads an art page's drawing code (everything before the page wiring) into a vm. */
 function loadPage(file: string): PageArt {
@@ -118,7 +140,8 @@ function loadPage(file: string): PageArt {
   if (script === undefined) throw new Error("no <script> in the art page");
   const cut = script.indexOf("// ---- Page wiring");
   if (cut < 0) throw new Error("art page has no '// ---- Page wiring' marker");
-  const code = `${script.slice(0, cut)}\nglobalThis.__art = {COLORS, GROUPS, A, shadow, sleepFrame: typeof sleepFrame === "undefined" ? undefined : sleepFrame, walkFrame: typeof walkFrame === "undefined" ? undefined : walkFrame, searchFrame: typeof searchFrame === "undefined" ? undefined : searchFrame, walkTimes: typeof PAUSE === "undefined" ? undefined : {PAUSE, LEG}, grass: (w, h) => { seed = 7; return grass(w, h); }, setClear: (v) => { clear = v; cache.clear(); }};\n}`;
+  const names = TAKE_NAMES.map((n) => `${n}: typeof ${n} === "undefined" ? undefined : ${n}`);
+  const code = `${script.slice(0, cut)}\nglobalThis.__art = {COLORS, GROUPS, A, shadow, takes: {${names.join(", ")}}, sleepFrame: typeof sleepFrame === "undefined" ? undefined : sleepFrame, walkFrame: typeof walkFrame === "undefined" ? undefined : walkFrame, searchFrame: typeof searchFrame === "undefined" ? undefined : searchFrame, walkTimes: typeof PAUSE === "undefined" ? undefined : {PAUSE, LEG}, grass: (w, h) => { seed = 7; return grass(w, h); }, setClear: (v) => { clear = v; cache.clear(); }};\n}`;
   const context = createContext({ document: createDocumentShim() });
   runInContext(code, context);
   return (context as unknown as { __art: PageArt }).__art;
@@ -129,7 +152,7 @@ interface Row {
   id: AnimId;
   count: number;
   fps: number;
-  file: 1 | 2 | 3 | 4 | 5;
+  file: 1 | 2 | 3 | 4 | 5 | 6 | 7;
   /** The row's variant number (from 1); the row id is `<id>.<v>`. */
   v: number;
   group: string;
@@ -154,7 +177,7 @@ interface Row {
 function rows(): Row[] {
   const out: Row[] = [];
   const base = { R: 9, sr: 5, dx: 0, dy: 0, isolate: false, pin: false, follow: false, from: 0 };
-  for (const id of [...ANIM_ORDER, "appear", "oops"] as const) {
+  for (const id of [...ANIM_ORDER, "appear", "oops", ...WAIT_PART_ORDER] as const) {
     VARIANTS[id].forEach((d, k) => {
       out.push({
         ...base,
@@ -166,7 +189,6 @@ function rows(): Row[] {
         file: d.page.file ?? 1,
         group: d.page.id,
         variant: d.page.variant,
-        ...d.pageKit,
       });
     });
   }
@@ -400,6 +422,38 @@ function roundFive(
   };
 }
 
+/**
+ * A round-6 take (`FRAME(n, fps, draw)`: `frame(t)` returns the frame to draw) or a round-7 part
+ * (`PART`: `draw(i, n)`), drawn through the page's global `A` by name; the glow of the selected
+ * look is forced by wrapping `A.slime` for the call.
+ */
+function roundSixSeven(art: PageArt, name: string): PageArt["GROUPS"][number]["variants"][number] {
+  const page = art.takes[name] as
+    | {
+        n: number;
+        fps: number;
+        frame?(t: number): { draw: () => void };
+        draw?(i: number, n: number): void;
+      }
+    | undefined;
+  if (page === undefined) throw new Error(`the page has no take or part ${name}`);
+  return {
+    n: page.n,
+    fps: page.fps,
+    draw: (kit, i) => {
+      const glow = (kit as Page).__glow === true;
+      const orig = art.A.slime;
+      art.A.slime = (call: Page = {}) => orig.call(art.A, glow ? { ...call, glow: [1, 3] } : call);
+      try {
+        if (page.frame) page.frame((i + 0.01) / page.fps).draw();
+        else page.draw?.(i, page.n);
+      } finally {
+        art.A.slime = orig;
+      }
+    },
+  };
+}
+
 /** The shapes page's `sprite(v, R, f, colour, blink)` and its colours, run in a vm (no page wiring). */
 function loadShapesPage(): {
   COLORS: string[];
@@ -435,6 +489,8 @@ export function deriveGoldens(): { colors: string[]; page: Goldens; port: Golden
     3: loadPage(ART_PAGE_3),
     4: loadPage(ART_PAGE_4),
     5: loadPage(ART_PAGE_5),
+    6: loadPage(ART_PAGE_6),
+    7: loadPage(ART_PAGE_7),
   };
   for (const art of Object.values(pages)) art.setClear(TRANSLUCENCY / 100);
   clearSpriteCache();
@@ -461,17 +517,23 @@ export function deriveGoldens(): { colors: string[]; page: Goldens; port: Golden
           }
         : row.file === 4
           ? roundFour(art, row.id)
-          : row.file === 5
-            ? roundFive(art, row.group, row.variant, row.force)
-            : row.file === 3 || (row.file === 2 && row.group === "lift")
-              ? viaGlobalKit(
-                  art,
-                  art.GROUPS.find((g) => g.id === row.group)?.variants[row.variant],
-                  row.force,
-                )
-              : art.GROUPS.find((g) => g.id === row.group)?.variants[row.variant];
+          : row.file === 6 || row.file === 7
+            ? roundSixSeven(art, row.group)
+            : row.file === 5
+              ? roundFive(art, row.group, row.variant, row.force)
+              : row.file === 3 || (row.file === 2 && row.group === "lift")
+                ? viaGlobalKit(
+                    art,
+                    art.GROUPS.find((g) => g.id === row.group)?.variants[row.variant],
+                    row.force,
+                  )
+                : art.GROUPS.find((g) => g.id === row.group)?.variants[row.variant];
     if (variant === undefined) throw new Error(`page has no ${row.group} variant ${row.variant}`);
-    if (row.from + row.count > variant.n || variant.fps !== row.fps) {
+    if (
+      row.from + row.count > variant.n ||
+      (row.file >= 6 && row.count !== variant.n) ||
+      variant.fps !== row.fps
+    ) {
       throw new Error(`${row.id}.${row.v}: the port's frame count or fps differs from the page`);
     }
     for (const sel of [false, true]) {

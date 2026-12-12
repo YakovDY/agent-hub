@@ -2,16 +2,20 @@ import { APPEAR_VARIANTS } from "./appear-frames.ts";
 import { BUILT, type FrameSpec, type MainAnim } from "./frames.ts";
 import { GESTURE_VARIANTS, type GestureAnim, type GestureSpec } from "./gesture-frames.ts";
 import { SUB_BUILT, type SubAnim, type SubSpec } from "./sub-frames.ts";
+import { WAIT_VARIANTS, type WaitPart } from "./wait-frames.ts";
 
 /**
- * Every variant the user picked (FB-14, rounds 1 to 5), as lists per animation id (AD-85).
+ * Every variant the user picked (FB-14, rounds 1 to 5, and the waiting takes of rounds 6 and 7), as lists per animation id (AD-85).
  * An entry's position is its variant number minus one: a row id is `<anim>.<n>`. Each spec is
  * ported verbatim from its art page; the golden run checks it against the page's own code.
  * Variants the status map never reaches stay out: `stuck` of a main slime.
  */
 
-/** Animation ids of a main atlas that have variants (the status ones, `appear` and `oops`). */
-export type MainRowAnim = Exclude<MainAnim, "stuck"> | "appear" | "oops";
+/**
+ * Animation ids of a main atlas that have variants (the status ones, `appear` and `oops`), and the
+ * parts of the waiting takes (FB-54 part 2), which the model sequences (`model/wait.ts`).
+ */
+export type MainRowAnim = Exclude<MainAnim, "stuck"> | "appear" | "oops" | WaitPart;
 
 const w = (i: number, n: number, p = 0): number => Math.sin((i / n + p) * Math.PI * 2);
 const co = (i: number, n: number, p = 0): number => Math.cos((i / n + p) * Math.PI * 2);
@@ -191,9 +195,18 @@ export const VARIANTS: Record<MainRowAnim, FrameSpec[]> = {
   idle: [BUILT.idle, idle3],
   sleep: [BUILT.sleep, sleep2],
   end: [BUILT.end, end2, end3],
-  wait: [BUILT.wait],
   appear: APPEAR_VARIANTS,
   oops: [oops1],
+  // FB-54 part 2: the waiting takes (rounds 6 and 7), picked per background task kind.
+  "wait-shell": WAIT_VARIANTS["wait-shell"],
+  "wait-monitor": WAIT_VARIANTS["wait-monitor"],
+  "wait-wakeup": WAIT_VARIANTS["wait-wakeup"],
+  "wait-watch-look": WAIT_VARIANTS["wait-watch-look"],
+  "wait-monitor-in": WAIT_VARIANTS["wait-monitor-in"],
+  "wait-monitor-user": WAIT_VARIANTS["wait-monitor-user"],
+  "wait-monitor-out": WAIT_VARIANTS["wait-monitor-out"],
+  "wait-wakeup-in": WAIT_VARIANTS["wait-wakeup-in"],
+  "wait-wakeup-out": WAIT_VARIANTS["wait-wakeup-out"],
 };
 
 // ---- Subagent slimes. The kit's ground point is shifted by `anchor` so the last frame stands at the cell point.

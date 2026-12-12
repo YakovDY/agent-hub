@@ -1,11 +1,13 @@
 import { PAL } from "./fx.ts";
 import type { Kit } from "./kit.ts";
+import type { WaitAnim } from "./wait-frames.ts";
 
 /**
  * Animation ids of a main slime (AD-86). The status map never yields `stuck` for a main slime
  * (user, 2026-12-07); its art is kept for subagent slimes (story 2).
  */
 export type MainAnim =
+  | WaitAnim
   | "think"
   | "write"
   | "search"
@@ -14,21 +16,13 @@ export type MainAnim =
   | "idle"
   | "sleep"
   | "stuck"
-  | "end"
-  | "wait";
+  | "end";
 
 export interface FrameSpec {
   count: number;
   fps: number;
   /** The art page's group id and variant index this stand-in is ported from (golden source). */
-  page: { id: string; variant: number; file?: 1 | 2 | 3 | 4 | 5 };
-  /**
-   * The kit offsets the art page's own variant is drawn with when this stand-in is compared with
-   * it (golden run): the page's subagent slime at `A.sr`, here at main size, so `sr` is the main
-   * radius and the ground point moves to where the page puts that slime. `isolate` drops the
-   * page's parent slime, as for the subagent rows.
-   */
-  pageKit?: { dx: number; dy: number; sr: number; isolate: boolean };
+  page: { id: string; variant: number; file?: 1 | 2 | 3 | 4 | 5 | 6 | 7 };
   draw(A: Kit, i: number): void;
 }
 
@@ -42,7 +36,7 @@ const COLD: readonly [string, number] = ["#9fd0ff", 0.3];
  * with the half-size Z. `art/variants.ts` lists them with the other picks (`VARIANTS`); `stuck`
  * is kept for the subagent slime only.
  */
-export const BUILT: Record<MainAnim, FrameSpec> = {
+export const BUILT: Record<Exclude<MainAnim, WaitAnim>, FrameSpec> = {
   think: {
     count: 6,
     fps: 5,
@@ -176,18 +170,6 @@ export const BUILT: Record<MainAnim, FrameSpec> = {
       }
     },
   },
-  // FB-54: page 2 `silent` variant 3 "Пісочний годинник" (the sub-silent art) at main size: the
-  // grey slime looks up with a flat mouth under the hourglass. Drawn at the cell point.
-  wait: {
-    count: 8,
-    fps: 4,
-    page: { id: "silent", variant: 2, file: 2 },
-    pageKit: { dx: -13.5, dy: -2, sr: 9, isolate: true },
-    draw: (A, i) => {
-      const sd = A.slime({ tint: ["#8a8f99", 0.35], eye: "up", mouth: "flat", dy: 0 });
-      A.fx("hglass", [0, 0, 1, 1, 2, 2, 3, 3][i] as number, sd.x, sd.top - 9);
-    },
-  },
 };
 
 /** Row order of the main atlas (a main slime is never `stuck`: user, 2026-12-07). */
@@ -200,5 +182,7 @@ export const ANIM_ORDER: readonly Exclude<MainAnim, "stuck">[] = [
   "idle",
   "sleep",
   "end",
-  "wait",
+  "wait-shell",
+  "wait-monitor",
+  "wait-wakeup",
 ];
