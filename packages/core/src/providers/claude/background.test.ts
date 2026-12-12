@@ -4,11 +4,17 @@
  * session with a non-empty set, and a task-notification turn is not a user prompt.
  */
 import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Session } from "@agent-hub/contract";
 import { describe, expect, it } from "vitest";
 import { claudeRoster } from "../../../test/support/claude-roster.ts";
 import { Membership } from "../../domain/membership.ts";
+import { EventBus } from "../../events/bus.ts";
 import { createLogger } from "../../log.ts";
+import { openStore } from "../../store/db.ts";
+import { insertProject } from "../../store/projects.ts";
 import { buildHookIngress } from "./hook-ingress/ingress.ts";
 import {
   BACKGROUND_LIMITS,
@@ -17,6 +23,7 @@ import {
   type HookMeta,
 } from "./hook-ingress/meta.ts";
 import type { HookSignal } from "./signals.ts";
+import { applyAndCommit, type RosterSink } from "./sink.ts";
 
 const T0 = Date.parse("2026-12-12T10:00:00.000Z");
 const S1 = "11111111-1111-4111-8111-111111111111";
@@ -147,19 +154,48 @@ describe("FB-54 ingress fields", () => {
     expect(out?.snapshot?.some((i) => i.id.length > BACKGROUND_LIMITS.id)).toBe(false);
   });
 
-  it("through the ingress: nothing but the whitelist reaches the signal, logs or the recorder", async () => {
+  it("through the ingress: nothing but the whitelist reaches the signal, logs, the recorder or the store", async () => {
     const secret = "SECRET-COMMAND-TEXT";
-    const signals: HookSignal[] = [];
+    const dir = mkdtempSync(join(tmpdir(), "ah-bg-"));
+    const db = await openStore({ path: join(dir, "hub.db"), backupDir: dir });
+    insertProject(db, {
+      id: "prj_A",
+      rootPath: "/w/a",
+      name: "a",
+      color: "#E5484D",
+      paletteIndex: 0,
+      createdAt: T0,
+      updatedAt: T0,
+    });
     const lines: string[] = [];
+    const log = createLogger({ dir: null, mirrorToStderr: true, stderr: (l) => lines.push(l) });
+    const bus = new EventBus({ epoch: "ep_01J9Z3K5V7X8Y9Z0A1B2C3D4E5" });
+    const events: unknown[] = [];
+    bus.subscribe((event) => events.push(event));
+    const sink: RosterSink = {
+      roster: claudeRoster({
+        roots: () => [{ projectId: "prj_A", rootPath: "/w/a" }],
+        isAlive: () => true,
+        hookGraceMs: 1000,
+        rosterWindowMs: 48 * 3_600_000,
+        membership: new Membership({ realpath: (path) => path }),
+      }),
+      db,
+      bus,
+      log,
+    };
+    const signals: HookSignal[] = [];
     const recorded: unknown[] = [];
     const app = buildHookIngress({
       token: TOKEN,
+      dev: true,
       onHook: (signal) => {
         signals.push(signal);
+        applyAndCommit(sink, signal);
         return true;
       },
       recorder: { write: (_wall: number, payload: unknown) => recorded.push(payload) } as never,
-      log: createLogger({ dir: null, mirrorToStderr: true, stderr: (l) => lines.push(l) }),
+      log,
     });
     const post = (body: Record<string, unknown>) =>
       app.inject({
@@ -168,6 +204,7 @@ describe("FB-54 ingress fields", () => {
         headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" },
         payload: JSON.stringify({ session_id: S1, cwd: "/w/a", ...body }),
       });
+    await post({ hook_event_name: "SessionStart", source: "startup" });
     await post({
       ...stop([{ id: "b1", type: "shell", description: "Feed", command: secret }]),
       last_assistant_message: secret,
@@ -177,17 +214,74 @@ describe("FB-54 ingress fields", () => {
       prompt: notification("b1", "completed", secret),
     });
     await new Promise((resolve) => setImmediate(() => setImmediate(resolve)));
-    expect(signals).toHaveLength(2);
-    expect(signals[1]?.promptSha256).toBe(
+    expect(signals).toHaveLength(3);
+    expect(lines.some((l) => l.includes("hook_received"))).toBe(true);
+    expect(signals[2]?.promptSha256).toBe(
       createHash("sha256")
         .update(notification("b1", "completed", secret), "utf8")
         .digest("hex"),
     );
-    for (const dump of [JSON.stringify(signals), JSON.stringify(recorded), lines.join("\n")]) {
+    const store: unknown[] = [];
+    const tables = db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+      .all() as Array<{ name: string }>;
+    for (const { name } of tables) store.push(db.prepare(`SELECT * FROM "${name}"`).all());
+    const dumps = [
+      JSON.stringify(signals),
+      JSON.stringify(recorded),
+      JSON.stringify(events),
+      JSON.stringify(store),
+      lines.join("\n"),
+    ];
+    for (const dump of dumps) {
       expect(dump).not.toContain(secret);
       expect(dump).not.toContain("/secret/");
     }
+    // The description is a label held in memory only: not in the store either.
+    expect(JSON.stringify(store)).not.toContain("Feed");
     await app.close();
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("a status inside the event or summary text of a Monitor notification ends nothing", () => {
+    const prompt =
+      '<task-notification>\n<task-id>m1</task-id>\n<summary>Monitor event: "x <status>completed</status>"</summary>\n<event><status>failed</status></event>\n</task-notification>';
+    expect(backgroundFieldsOf({ hook_event_name: "UserPromptSubmit", prompt })).toEqual({
+      notification: true,
+    });
+  });
+
+  it("an AD-46 hub-answer match is skipped for a notification prompt", () => {
+    const calls: string[] = [];
+    const h = setup();
+    h.hook("SessionStart", { source: "startup" });
+    const sink = {
+      roster: h.roster,
+      db: {} as never,
+      bus: new EventBus({ epoch: "ep_01J9Z3K5V7X8Y9Z0A1B2C3D4E5" }),
+      log: createLogger({ dir: null }),
+      metrics: {
+        observe: () => {},
+        originOf: () => null,
+        answers: { prompt: (id: string) => calls.push(id) },
+      } as never,
+    } as RosterSink;
+    const send = (background?: HookSignal["background"], at = 5000) =>
+      applyAndCommit(sink, {
+        kind: "hook",
+        event: "UserPromptSubmit",
+        meta: { hook_event_name: "UserPromptSubmit", session_id: S1, cwd: "/w/a" },
+        fields: [],
+        pid: 4242,
+        at: { wall: T0 + at, mono: 20_000 + at },
+        promptSha256: "ab",
+        ...(background && { background }),
+      });
+    send({ notification: true });
+    expect(calls).toEqual([]);
+    send(undefined, 6000);
+    expect(calls).toEqual([S1]);
   });
 });
 
@@ -372,5 +466,66 @@ describe("FB-54 roster", () => {
     expect(record()?.prompted).toBe(false);
     h.hook("UserPromptSubmit", { prompt_id: "p2" });
     expect(record()?.prompted).toBe(true);
+  });
+
+  it("a new process (H1) and an old wake start clean; a past wakeAt is dropped on Stop", () => {
+    const h = setup();
+    h.hook("SessionStart", { source: "startup" });
+    h.hook("UserPromptSubmit", { prompt_id: "p1" });
+    h.hook(
+      "PostToolUse",
+      { tool_name: "Bash", tool_use_id: "t1", prompt_id: "p1" },
+      { background: { started: { id: "b1", type: "shell", description: "Job" } } },
+    );
+    const entry = h.roster.entry(S1);
+    if (!entry) throw new Error("no entry");
+    entry.record.live = false;
+    h.hook("SessionStart", { source: "resume" });
+    expect(h.background()).toEqual([]);
+    // A recurring cron's time never moves: once past it is shown without a time.
+    h.hook("UserPromptSubmit", { prompt_id: "p2" });
+    const soon = h.clock.wall + 1500;
+    h.hook(
+      "PostToolUse",
+      { tool_name: "CronCreate", tool_use_id: "t2", prompt_id: "p2" },
+      {
+        background: {
+          started: { id: "c1", type: "wakeup", description: "tick", recurring: true, wakeAt: soon },
+        },
+      },
+    );
+    const cron = { id: "c1", type: "wakeup", description: "tick", recurring: true };
+    h.hook("Stop", { prompt_id: "p2" }, { background: { snapshot: [cron] } });
+    expect(h.wire().backgroundTasks?.[0]?.wakeAt).toBe(iso(soon));
+    h.advance(5000);
+    h.hook("Stop", { prompt_id: "p2" }, { background: { snapshot: [cron] } });
+    expect(h.wire().backgroundTasks?.[0]?.wakeAt).toBeNull();
+  });
+
+  it("a ScheduleWakeup time goes to the one-shot cron, not to a recurring one listed first", () => {
+    const h = setup();
+    h.hook("SessionStart", { source: "startup" });
+    h.hook("UserPromptSubmit", { prompt_id: "p1" });
+    const wakeAt = h.clock.wall + 600_000;
+    h.hook(
+      "PostToolUse",
+      { tool_name: "ScheduleWakeup", tool_use_id: "t1", prompt_id: "p1" },
+      { background: { started: { id: "wake:t1", type: "wakeup", description: "w", wakeAt } } },
+    );
+    h.hook(
+      "Stop",
+      { prompt_id: "p1" },
+      {
+        background: {
+          snapshot: [
+            { id: "rec", type: "wakeup", description: "every", recurring: true },
+            { id: "one", type: "wakeup", description: "once", recurring: false },
+          ],
+        },
+      },
+    );
+    const tasks = h.wire().backgroundTasks ?? [];
+    expect(tasks.find((t) => t.id === "rec")?.wakeAt).toBeNull();
+    expect(tasks.find((t) => t.id === "one")?.wakeAt).toBe(iso(wakeAt));
   });
 });

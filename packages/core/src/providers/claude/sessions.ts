@@ -1241,6 +1241,7 @@ export class ClaudeSessions {
     entry.missCount = 0;
     entry.probeDeadCount = 0;
     entry.openTools.clear();
+    entry.background.clear();
     this.setState(entry, "asleep", null, now);
     entry.tombstone = {
       pid,
@@ -1413,11 +1414,13 @@ export class ClaudeSessions {
         const known = set.get(item.id);
         let since = known?.since ?? now;
         let wakeAt = known?.wakeAt ?? item.wakeAt ?? null;
-        if (!known && item.type === "wakeup") {
+        // A recurring cron's time never moves: a kept time already past is dropped.
+        if (wakeAt !== null && wakeAt < now) wakeAt = null;
+        if (!known && item.type === "wakeup" && item.recurring !== true) {
           const claimed = synthetic.shift();
           if (claimed) {
             since = claimed.since;
-            wakeAt = claimed.wakeAt;
+            wakeAt = claimed.wakeAt !== null && claimed.wakeAt < now ? null : claimed.wakeAt;
           }
         }
         next.set(item.id, {
@@ -1681,6 +1684,7 @@ export class ClaudeSessions {
     entry.missCount = 0;
     entry.probeDeadCount = 0;
     entry.openTools.clear();
+    entry.background.clear();
     this.setState(entry, "idle", null, now);
   }
 

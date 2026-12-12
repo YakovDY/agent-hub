@@ -147,7 +147,8 @@ export const messages = {
   "activity.calling_user": "кличе вас",
   "activity.idle": "простоює",
   "activity.waiting_background": "чекає фонову задачу",
-  "activity.waitingBackgroundMany": (p: { n: number }) => `чекає фонові задачі (${p.n})`,
+  "activity.waitingBackgroundMany": (p: { n: number }) =>
+    `чекає ${plural(p.n, { one: "фонову задачу", few: "фонові задачі", many: "фонові задачі" })} (${p.n})`,
   "background.heading": (p: { n: number }) => `Фонові задачі (${p.n})`,
   "background.kind.shell": "Команда",
   "background.kind.monitor": "Монітор",
