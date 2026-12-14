@@ -121,10 +121,36 @@ export class AttachmentDelivery {
   }
 
   /**
-   * Checks every id (known, not deleted, not sent, not bound elsewhere), the per-message caps,
-   * then binds them to `sessionId` (a staged one moves into its folder; expiry is checked
-   * there) and checks the file is still there. Throws `UploadError`; a failure of the cheap
-   * checks binds nothing.
+   * The read-only checks of a message's uploads (known, not deleted, not expired, not sent, not
+   * bound elsewhere, file there, per-message caps). Throws `UploadError`; changes nothing.
+   */
+  async precheck(sessionId: string, ids: readonly string[]): Promise<UploadRow[]> {
+    const rows: UploadRow[] = [];
+    for (const id of [...new Set(ids)]) {
+      const row = this.uploads.get(id);
+      if (!row || row.deletedAt !== null) throw new UploadError("upload_not_found");
+      if (this.uploads.isExpired(row)) throw new UploadError("upload_expired");
+      if (row.sentAt !== null) throw new UploadError("upload_sent");
+      if (row.sessionId !== null && row.sessionId !== sessionId) {
+        throw new UploadError("upload_bound_elsewhere");
+      }
+      try {
+        await stat(this.uploads.pathOf(row));
+      } catch {
+        throw new UploadError("upload_expired");
+      }
+      rows.push(row);
+    }
+    this.uploads.checkMessage(rows);
+    return rows;
+  }
+
+  /**
+   * Checks every id (`precheck`), reserves them for this one message (a concurrent use is
+   * `upload_sent`), binds them to `sessionId` (a staged one moves into its folder) and composes
+   * the text. Throws `UploadError`; on any failure the uploads it bound go back to `staged/`
+   * and the reservation is released, so nothing is left half done. Call `finish` when the
+   * message is settled.
    */
   async prepare(
     sessionId: string,
@@ -132,39 +158,31 @@ export class AttachmentDelivery {
     text: string,
   ): Promise<PreparedAttachments> {
     const unique = [...new Set(ids)];
-    const rows: UploadRow[] = [];
-    for (const id of unique) {
-      const row = this.uploads.get(id);
-      if (!row || row.deletedAt !== null) throw new UploadError("upload_not_found");
-      if (row.sentAt !== null) throw new UploadError("upload_sent");
-      if (row.sessionId !== null && row.sessionId !== sessionId) {
-        throw new UploadError("upload_bound_elsewhere");
+    this.uploads.reserve(unique);
+    const newlyBound: string[] = [];
+    try {
+      const rows = await this.precheck(sessionId, unique);
+      const bound: UploadRow[] = [];
+      for (const row of rows) {
+        bound.push(await this.uploads.bind(row.id, sessionId));
+        if (row.sessionId === null) newlyBound.push(row.id);
       }
-      rows.push(row);
+      const files = bound.map((row) => ({ path: this.uploads.pathOf(row), row }));
+      const images = files
+        .filter(({ row }) => row.kind === "image" && INLINE_IMAGE_TYPES.has(row.mime))
+        .filter(({ row }) => row.bytes <= INLINE_IMAGE_MAX_BYTES)
+        .map(({ path, row }) => ({ path, mediaType: row.mime }));
+      return {
+        rows: bound,
+        text: composeMessageText(text, files, this.uploads.ttlHours),
+        images,
+        dir: this.uploads.sessionDir(sessionId),
+      };
+    } catch (error) {
+      for (const id of newlyBound) await this.uploads.unbind(id, sessionId).catch(() => undefined);
+      this.uploads.unreserve(unique);
+      throw error;
     }
-    this.uploads.checkMessage(rows);
-    const bound: UploadRow[] = [];
-    for (const row of rows) bound.push(await this.uploads.bind(row.id, sessionId));
-    const files: Array<{ path: string; row: UploadRow }> = [];
-    for (const row of bound) {
-      const path = this.uploads.pathOf(row);
-      try {
-        await stat(path);
-      } catch {
-        throw new UploadError("upload_expired");
-      }
-      files.push({ path, row });
-    }
-    const images = files
-      .filter(({ row }) => row.kind === "image" && INLINE_IMAGE_TYPES.has(row.mime))
-      .filter(({ row }) => row.bytes <= INLINE_IMAGE_MAX_BYTES)
-      .map(({ path, row }) => ({ path, mediaType: row.mime }));
-    return {
-      rows: bound,
-      text: composeMessageText(text, files, this.uploads.ttlHours),
-      images,
-      dir: this.uploads.sessionDir(sessionId),
-    };
   }
 
   /** The message was taken: the uploads can no longer be removed. */
@@ -173,6 +191,11 @@ export class AttachmentDelivery {
       prepared.rows.map((row) => row.id),
       messageId,
     );
+  }
+
+  /** The message is settled (sent or given up): the uploads may be used by another message. */
+  finish(prepared: PreparedAttachments): void {
+    this.uploads.unreserve(prepared.rows.map((row) => row.id));
   }
 
   /** A launch failed: its uploads go back to `staged/` so a retry can bind them again. */

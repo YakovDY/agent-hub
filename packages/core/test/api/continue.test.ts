@@ -5,6 +5,7 @@
  * transcript and root checks, the continued host's spec (mode, cwd, PWD), `continued_in_hub`,
  * and `sessions.sendMessage` on an asleep session. No `claude` runs here.
  */
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { join } from "node:path";
@@ -665,5 +666,113 @@ describe("sessions.continue", { timeout: 30_000 }, () => {
     asleepSession(ctx, id);
     expect((await continueSession(ctx, id, { text: "" })).status).toBe(400);
     expect((await continueSession(ctx, id, { text: "é".repeat(100_000) })).status).toBe(200);
+  });
+});
+
+const PNG_BYTES = Buffer.from(
+  "89504e470d0a1a0a0000000d4948445200000001000000010806000000" +
+    "1f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a8f50000000049454e44ae426082",
+  "hex",
+);
+
+async function stagedPng(ctx: Ctx, name: string) {
+  return ctx.api.uploads.receive({
+    deviceId: "dev_test",
+    name,
+    length: PNG_BYTES.length,
+    sessionId: null,
+    body: (async function* () {
+      yield PNG_BYTES;
+    })(),
+  });
+}
+
+function firstMessage(ctx: Ctx, sessionId: string): { text: string; images?: unknown[] } {
+  const path = join(ctx.api.hostHome.logs, `fake-${sessionId}.messages.jsonl`);
+  return JSON.parse(readFileSync(path, "utf8").split("\n")[0] ?? "{}");
+}
+
+describe("sessions.continue with uploads (FB-62 S2)", { timeout: 30_000 }, () => {
+  it("passes the session folder; composes the first message with its images and hash", async () => {
+    const ctx = await setup();
+    const id = "11111111-2222-4333-8444-666666666666";
+    asleepSession(ctx, id);
+    const png = await stagedPng(ctx, "c.png");
+    const answer = await continueSession(ctx, id, { text: "see", attachments: [png.uploadId] });
+    expect(answer.status).toBe(200);
+    expect(startedWith(ctx, id).spec.additionalDirectories).toEqual([
+      `${ctx.api.uploads.root}/${id}`,
+    ]);
+    const message = firstMessage(ctx, id);
+    expect(message.text).toContain("see\n\n<hub-attachments");
+    expect(message.images).toHaveLength(1);
+    const row = ctx.api.uploads.get(png.uploadId);
+    expect(row).toMatchObject({ sessionId: id });
+    expect(row?.sentAt).not.toBeNull();
+    const hashes = (
+      ctx.api.db.prepare("SELECT prompt_sha256 FROM hub_messages").all() as Array<{
+        prompt_sha256: string;
+      }>
+    ).map((r) => r.prompt_sha256);
+    expect(hashes).toContain(createHash("sha256").update(message.text, "utf8").digest("hex"));
+  });
+
+  it("without attachments still passes the folder and sends the text unchanged", async () => {
+    const ctx = await setup();
+    const id = "11111111-2222-4333-8444-777777777777";
+    asleepSession(ctx, id);
+    expect((await continueSession(ctx, id, { text: "plain" })).status).toBe(200);
+    expect(startedWith(ctx, id).spec.additionalDirectories).toEqual([
+      `${ctx.api.uploads.root}/${id}`,
+    ]);
+    expect(firstMessage(ctx, id)).toEqual({ text: "plain" });
+  });
+
+  it("takeOver: a bad upload is refused before the plugin is released", async () => {
+    const calls: string[] = [];
+    const id = "44444444-0000-4000-8000-000000000009";
+    const ctx = await setup({
+      takeOver: {
+        inProgress: () => false,
+        async run(sessionId) {
+          calls.push(sessionId);
+          return { ok: true };
+        },
+      },
+    });
+    hook(ctx, "SessionStart", id, ctx.root, process.pid);
+    registry(ctx, [{ pid: process.pid, sessionId: id }]);
+    ctx.api.reader.set(ctx.root, [historyEntry(id, ctx.root)]);
+    const answer = await continueSession(ctx, id, {
+      takeOver: true,
+      attachments: ["upl_01HZZZZZZZZZZZZZZZZZZZZZZZ"],
+    });
+    expect(rejection(answer)).toMatchObject({ status: 404, code: "upload_not_found" });
+    expect(calls).toEqual([]);
+  });
+
+  it("takeOver with a good upload releases, then delivers the composed first message", async () => {
+    const id = "44444444-0000-4000-8000-000000000010";
+    let ctx!: Ctx;
+    ctx = await setup({
+      takeOver: {
+        inProgress: () => false,
+        async run(sessionId) {
+          hook(ctx, "SessionEnd", sessionId, ctx.root, process.pid, { reason: "other" });
+          registry(ctx, []);
+          return { ok: true };
+        },
+      },
+    });
+    hook(ctx, "SessionStart", id, ctx.root, process.pid);
+    registry(ctx, [{ pid: process.pid, sessionId: id }]);
+    ctx.api.reader.set(ctx.root, [historyEntry(id, ctx.root)]);
+    const png = await stagedPng(ctx, "t.png");
+    const answer = await continueSession(ctx, id, { takeOver: true, attachments: [png.uploadId] });
+    expect(answer.status).toBe(200);
+    expect(startedWith(ctx, id).spec.additionalDirectories).toEqual([
+      `${ctx.api.uploads.root}/${id}`,
+    ]);
+    expect(firstMessage(ctx, id).text).toContain("<hub-attachments");
   });
 });

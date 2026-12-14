@@ -167,6 +167,8 @@ export class UploadService {
   private readonly isLive: (sessionId: string) => boolean;
   private readonly idleMs: number;
   private readonly inFlight = new Map<string, number>();
+  /** Upload ids a message is being prepared or sent with (one message at a time per upload). */
+  private readonly reserved = new Set<string>();
   private inFlightBytes = 0;
   private timer: NodeJS.Timeout | null = null;
   private sweeping: Promise<SweepResult> | null = null;
@@ -204,6 +206,21 @@ export class UploadService {
   stop(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+  }
+
+  /** True once the row's lifetime is over (by the service's clock). */
+  isExpired(row: UploadRow): boolean {
+    return row.expiresAt <= this.now();
+  }
+
+  /** Reserves the ids for one message; any id already reserved is `upload_sent` (409). */
+  reserve(ids: readonly string[]): void {
+    if (ids.some((id) => this.reserved.has(id))) throw new UploadError("upload_sent");
+    for (const id of ids) this.reserved.add(id);
+  }
+
+  unreserve(ids: readonly string[]): void {
+    for (const id of ids) this.reserved.delete(id);
   }
 
   /** Hours a file is kept (the configured lifetime), for the text the agent reads. */
@@ -413,6 +430,11 @@ export class UploadService {
 
   /** The 0700 folder of a session (or `staged`), refusing anything that is not a real folder here. */
   private async ensureDir(name: string): Promise<string> {
+    // The uploads root may have vanished (a wiped state dir): make it again, as a real 0700 folder.
+    await mkdir(this.root, { recursive: true, mode: 0o700 });
+    const rootInfo = await lstat(this.root);
+    if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink())
+      throw new UploadError("unsafe_folder");
     const dir = join(this.root, name);
     try {
       await mkdir(dir, { mode: 0o700 });

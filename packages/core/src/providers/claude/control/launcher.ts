@@ -216,6 +216,8 @@ interface RunPlan {
   prepared?: PreparedAttachments;
   /** FB-62: the session's own uploads folder, passed to the host as `additionalDirectories`. */
   additionalDirectories?: string[];
+  /** The host acked the first message: its uploads are delivered and marked sent. */
+  delivered?: boolean;
   /** The first message's id, set by `run`. */
   messageId?: string;
   /** The answer ledger entry of the first message (AD-46), set by `run` before it is sent. */
@@ -266,6 +268,11 @@ class LaunchFailure extends Error {
     super(why);
     this.stage = stage;
   }
+}
+
+function uploadRefused(error: UploadError): LaunchOutcome {
+  const { status, code, message } = uploadRefusal(error);
+  return { ok: false, status, code, message };
 }
 
 function takeOverBusy(): LaunchOutcome {
@@ -365,6 +372,16 @@ export class Launcher {
       message: "Unknown session.",
     };
     if (!SESSION_ID_PATTERN.test(sessionId)) return notFound;
+    // FB-62: refuse bad uploads before anything irreversible (a take-over releases PhpStorm).
+    if (input.attachments && input.attachments.length > 0) {
+      if (!this.delivery) return uploadRefused(new UploadError("bad_request"));
+      try {
+        await this.delivery.precheck(sessionId, input.attachments);
+      } catch (error) {
+        if (error instanceof UploadError) return uploadRefused(error);
+        throw error;
+      }
+    }
     // Fast path: a session the roster already shows held needs no SDK read.
     // A take-over of this session runs: no other continue may start a host meanwhile.
     if (this.options.takeOver?.inProgress(sessionId)) return takeOverBusy();
@@ -522,7 +539,6 @@ export class Launcher {
     try {
       await this.prepareUploads(sessionId, plan);
       await this.run(sessionId, plan);
-      if (plan.prepared && plan.messageId) this.delivery?.markSent(plan.prepared, plan.messageId);
       log.info(`${kind}_accepted`, { sessionId, projectId, ms: Date.now() - started });
       const firstUuid = plan.firstUuid ?? null;
       const answer: LaunchAnswer | undefined = plan.pending
@@ -533,7 +549,7 @@ export class Launcher {
       // A launch that failed records nothing: the pending hash goes (AD-46).
       if (plan.pending) this.options.answers?.abort(plan.pending);
       // The new session never existed: its uploads are staged again, so a retry can bind them.
-      if (plan.prepared && plan.mode === "launch") {
+      if (plan.prepared && plan.mode === "launch" && !plan.delivered) {
         await this.delivery?.release(plan.prepared, sessionId);
       }
       if (error instanceof UploadError) {
@@ -561,6 +577,7 @@ export class Launcher {
         details: { stage },
       };
     } finally {
+      if (plan.prepared) this.delivery?.finish(plan.prepared);
       this.inFlight.delete(sessionId);
       this.options.roster.forgetExpected(sessionId);
     }
@@ -581,8 +598,13 @@ export class Launcher {
     try {
       plan.additionalDirectories = [await uploads.prepareSessionDir(sessionId)];
     } catch (error) {
-      if (!(error instanceof UploadError)) throw error;
-      log.warn("uploads_dir_failed", { sessionId, code: error.code });
+      // Without attachments the folder is a convenience: launch without it (log the code only).
+      if (plan.attachments && plan.attachments.length > 0) throw error;
+      const code =
+        error instanceof UploadError
+          ? error.code
+          : String((error as NodeJS.ErrnoException).code ?? "unknown");
+      log.warn("uploads_dir_failed", { sessionId, code });
     }
     if (plan.attachments && plan.attachments.length > 0 && this.delivery) {
       plan.prepared = await this.delivery.prepare(sessionId, plan.attachments, plan.firstMessage);
@@ -734,6 +756,11 @@ export class Launcher {
       }
       const ackedUuid = result.ack.detail?.uuid;
       plan.firstUuid = typeof ackedUuid === "string" ? ackedUuid : null;
+      // Delivered: whatever happens next (no turn in time), the uploads must not be released.
+      if (plan.prepared) {
+        this.delivery?.markSent(plan.prepared, plan.messageId ?? "");
+        plan.delivered = true;
+      }
       if (Date.now() >= deadline && !turnStarted) throw new LaunchFailure("timeout", "no_turn");
       const remaining = deadline - Date.now();
       if (!turnStarted && !ended) {

@@ -176,6 +176,8 @@ export class SessionHost {
   private mode: string;
   /** FB-62: folders the agent may read (spec at start, widened by `set_additional_directories`). */
   private readableDirs: string[];
+  /** FB-62: the tail of the message delivery chain. */
+  private sending: Promise<void> = Promise.resolve();
   /** FB-24: the session's command list (memory only; replaced on `commands_changed`). */
   private commandList: HostSlashCommand[] | null = null;
   private terminalOnly: string[] | null = null;
@@ -301,9 +303,7 @@ export class SessionHost {
   async handle(frame: HostCommandFrame): Promise<AckFrame> {
     switch (frame.t) {
       case "message":
-        return frame.images && frame.images.length > 0
-          ? this.messageWithImages(frame.id, frame.text, frame.images)
-          : this.message(frame.id, frame.text);
+        return this.queueMessage(frame.id, frame.text, frame.images);
       case "interrupt":
         return this.interrupt(frame.id);
       case "permission.answer":
@@ -431,6 +431,27 @@ export class SessionHost {
     // A message restarts the idle period (the turn it starts clears it).
     this.armIdle();
     return ack(id, true, null, { uuid });
+  }
+
+  /**
+   * FB-62: messages reach the SDK input in the order they arrived, even when an earlier one
+   * still reads its image files (a text-only message must not overtake it).
+   */
+  private queueMessage(
+    id: string,
+    text: string,
+    images: ReadonlyArray<{ path: string }> | undefined,
+  ): Promise<AckFrame> {
+    const run = this.sending.then(() =>
+      images && images.length > 0
+        ? this.messageWithImages(id, text, images)
+        : this.message(id, text),
+    );
+    this.sending = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
   }
 
   /** FB-62: reads each image itself (checked, sniffed), then pushes `[text, image...]`. */

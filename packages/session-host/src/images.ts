@@ -63,7 +63,14 @@ export async function readImageBlock(
     try {
       const info = await handle.stat();
       if (!info.isFile() || info.size > HOST_IMAGE_MAX_BYTES || info.size === 0) return null;
-      const bytes = await handle.readFile();
+      // Best effort against a swap between the check and the open: the path must still resolve
+      // to the same place (a symlink in the chain would now point elsewhere).
+      if ((await realpath(path)) !== real) return null;
+      // Read at most the size seen; a file that grew past the cap meanwhile is refused.
+      const bytes = Buffer.alloc(info.size);
+      const { bytesRead } = await handle.read(bytes, 0, info.size, 0);
+      const extra = await handle.read(Buffer.alloc(1), 0, 1, info.size);
+      if (bytesRead !== info.size || extra.bytesRead > 0) return null;
       const mediaType = sniffImage(bytes.subarray(0, 16));
       if (mediaType === null) return null;
       return {

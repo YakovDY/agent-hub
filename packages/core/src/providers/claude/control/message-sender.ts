@@ -276,6 +276,8 @@ export class MessageSender {
     } catch (error) {
       answers.abort(pending);
       throw error;
+    } finally {
+      if (prepared) this.attachments?.finish(prepared);
     }
   }
 }

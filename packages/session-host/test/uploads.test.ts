@@ -217,4 +217,52 @@ describe("session host uploads (FB-62)", { timeout: 60_000 }, () => {
     expect(users[0]).toBe("first [[silent]]");
     expect(Array.isArray(users[1]) && (users[1] as unknown[]).length).toBe(2);
   });
+
+  it("keeps message order when an earlier message still reads its images", async () => {
+    const dir = folder();
+    const log = join(folder(), "log.jsonl");
+    const { client } = await open(dir, log);
+    // A big image makes the first message slower than the text-only one behind it.
+    writeFileSync(join(dir, "big.png"), Buffer.concat([PNG, Buffer.alloc(3 * 1024 * 1024)]));
+    const first = client.command(
+      {
+        t: "message",
+        id: "m1",
+        text: "one [[silent]]",
+        msgId: "msg_1",
+        images: [{ path: join(dir, "big.png"), mediaType: "image/png" }],
+      },
+      SLOW_MS,
+    );
+    const second = client.command(
+      { t: "message", id: "m2", text: "two [[silent]]", msgId: "msg_2" },
+      SLOW_MS,
+    );
+    await Promise.all([first, second]);
+    const users = (await waitLogged(log, "user", 2)).map((entry) => entry.user);
+    expect(JSON.stringify(users[0])).toContain("one [[silent]]");
+    expect(users[1]).toBe("two [[silent]]");
+  });
+
+  it("refuses an image that is empty or over the cap", async () => {
+    const dir = folder();
+    const log = join(folder(), "log.jsonl");
+    const { client } = await open(dir, log);
+    writeFileSync(join(dir, "empty.png"), "");
+    writeFileSync(join(dir, "huge.png"), Buffer.concat([PNG, Buffer.alloc(4 * 1024 * 1024)]));
+    await client.command(
+      {
+        t: "message",
+        id: "m1",
+        text: "x [[silent]]",
+        msgId: "msg_1",
+        images: [
+          { path: join(dir, "empty.png"), mediaType: "image/png" },
+          { path: join(dir, "huge.png"), mediaType: "image/png" },
+        ],
+      },
+      SLOW_MS,
+    );
+    expect((await waitLogged(log, "user", 1))[0]?.user).toBe("x [[silent]]");
+  });
 });
