@@ -183,6 +183,19 @@ export type ProjectHistory = z.infer<typeof ProjectHistory>;
 /** `limit` bounds of the history route. */
 export const HISTORY_LIMIT = Object.freeze({ min: 1, max: 200, default: 50 });
 
+/**
+ * FB-65: the remote tunnel check. `notConfigured`: no `remoteOrigin` (or another tunnel than
+ * Tailscale), not an error. `down`: `reason` says why, `fix` is the command that repairs it
+ * (null when there is none to give, e.g. Tailscale is not installed).
+ */
+export const RemoteHealth = z.object({
+  state: z.enum(["notConfigured", "ok", "down"]),
+  reason: z.enum(["cliMissing", "notRunning", "serveMissing", "funnelOn", "unreadable"]).nullable(),
+  fix: z.string().nullable(),
+  checkedAt: Time,
+});
+export type RemoteHealth = z.infer<typeof RemoteHealth>;
+
 /** Health of the core's sources (later stories fill real values). */
 export const Health = z.object({
   agentsPoll: z.enum(["ok", "failing"]),
@@ -190,6 +203,8 @@ export const Health = z.object({
   history: z.enum(["ok", "failing"]),
   lastPollAt: Time.nullable(),
   lastHookAt: Time.nullable(),
+  /** FB-65, additive: absent until the core's first tunnel check has finished. */
+  remote: RemoteHealth.optional(),
 });
 export type Health = z.infer<typeof Health>;
 

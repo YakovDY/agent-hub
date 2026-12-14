@@ -183,7 +183,7 @@ describe("remote doctor checks (matrix)", () => {
     const warned = await checks(stopped, { remoteOrigin: null });
     expect(warned.byId["remote.tailscale"]).toMatchObject({
       status: "warn",
-      details: ["installed but not running"],
+      details: ["installed but not running; fix: tailscale up"],
     });
     expect(warned.byId["remote.serve"]?.status).toBe("skip");
     const failed = await checks(stopped);

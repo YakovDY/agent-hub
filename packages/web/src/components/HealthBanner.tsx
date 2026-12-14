@@ -1,4 +1,5 @@
-import type { Health, Session } from "@agent-hub/contract";
+import type { Health, RemoteHealth, Session } from "@agent-hub/contract";
+import { useState } from "react";
 import { t } from "../i18n/uk.ts";
 import type { Toast } from "./ToastStack.tsx";
 
@@ -29,6 +30,59 @@ export function hooksSilent(
     .filter((value) => Number.isFinite(value));
   if (times.length === 0) return false;
   return now - Math.max(...times) > NO_HOOK_MS;
+}
+
+const REASON_TEXT: Record<NonNullable<RemoteHealth["reason"]>, () => string> = {
+  cliMissing: () => t("banner.remoteDown.cliMissing"),
+  notRunning: () => t("banner.remoteDown.notRunning"),
+  serveMissing: () => t("banner.remoteDown.serveMissing"),
+  funnelOn: () => t("banner.remoteDown.funnelOn"),
+  unreadable: () => t("banner.remoteDown.unreadable"),
+};
+
+/** A command in `<code>` with a button that copies it (FB-65). */
+function CopyCommand({ command }: { command: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <>
+      <code>{command}</code>{" "}
+      <button
+        type="button"
+        className="toast-copy"
+        onClick={() => {
+          void navigator.clipboard?.writeText(command).then(() => setCopied(true));
+        }}
+      >
+        {copied ? t("banner.copied") : t("banner.copy")}
+      </button>
+    </>
+  );
+}
+
+/**
+ * FB-65: the remote-access toast, or null while the tunnel is fine, not configured or not yet
+ * checked. The key is stable, so a closed toast stays closed until the check passes and fails again.
+ */
+export function remoteToast(remote: RemoteHealth | undefined): Toast | null {
+  if (remote === undefined || remote.state !== "down" || remote.reason === null) return null;
+  return {
+    key: "remote-down",
+    tone: "warn",
+    title: t("banner.remoteDown.title"),
+    body: (
+      <>
+        {REASON_TEXT[remote.reason]()}
+        {remote.fix !== null && (
+          <>
+            {" "}
+            <CopyCommand command={remote.fix} />
+          </>
+        )}
+      </>
+    ),
+    sticky: true,
+    attrs: { "data-banner": "remote-down" },
+  };
 }
 
 /**
@@ -69,5 +123,7 @@ export function healthToasts({ health, sessions, coreStartedAt, now }: HealthBan
       attrs: { "data-banner": "no-hooks" },
     });
   }
+  const remote = remoteToast(health.remote);
+  if (remote !== null) toasts.push(remote);
   return toasts;
 }

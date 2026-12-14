@@ -83,6 +83,7 @@ import { TitleRefresher } from "./providers/claude/transcript/titles.ts";
 import { subagentKey, WatchdogDomain } from "./providers/claude/watchdog/domain.ts";
 import { ProviderPlugins } from "./providers/plugins.ts";
 import { Reconciler } from "./reconcile.ts";
+import { RemoteMonitor } from "./remote-check.ts";
 import { type HomePaths, homePaths, readSettings, SettingsError } from "./settings.ts";
 import { type Db, getMeta, openStore, StoreTooNewError, setMeta } from "./store/db.ts";
 import { getDevice, toWireDevice } from "./store/devices.ts";
@@ -832,7 +833,19 @@ async function boot(): Promise<Running> {
     attention,
     held,
   });
+  // FB-65: tunnel check, started after the API binds (below); its verdict rides `health.remote`.
+  const remoteMonitor = new RemoteMonitor({
+    remoteOrigin: config.remoteOrigin,
+    apiPort: () => apiPort,
+    pathEnv: process.env.PATH,
+    onChange: (remote) => {
+      claude.setRemoteHealth(remote);
+      log.info("remote_check", { state: remote.state, reason: remote.reason });
+      bus.publish(EventTypes.healthUpdated, { health: claude.health });
+    },
+  });
   const stopSources = () => {
+    remoteMonitor.stop();
     pushSender.stop();
     wake.stop();
     reconciler.stop();
@@ -996,6 +1009,7 @@ async function boot(): Promise<Running> {
     startedAt: lock.startedAt,
     dev: settings.dev,
     push: { enabled: pushEnabled, now: Date.now },
+    remote: () => remoteMonitor.current,
     onClockJump: (ms) => wake.injectJump(ms),
     census: () =>
       buildCensus({
@@ -1043,6 +1057,7 @@ async function boot(): Promise<Running> {
     removeLock(paths.lock, lock);
     throw new BootExit(ExitCode.fatal);
   }
+  remoteMonitor.start();
 
   // Step: schedulers (retention, roster sweep, metrics flush and load sampler, Swttch registry,
   // agents poll, process probe, wake tick). The poll continues at its cadence from the

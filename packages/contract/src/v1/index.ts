@@ -329,6 +329,7 @@ export {
   Holder,
   Origin,
   ProjectHistory,
+  RemoteHealth,
   Session,
   SessionAlert,
   SessionHistoryItem,
