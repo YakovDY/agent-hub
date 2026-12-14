@@ -101,6 +101,7 @@ import {
 } from "./events.ts";
 import { Meta } from "./meta.ts";
 import { FreshnessRow, WeeklyMetrics } from "./metrics.ts";
+import { EffortLevel, ProjectModel, ProjectModels } from "./project-models.ts";
 import { Color, Project, ProjectId, SlimeShape } from "./projects.ts";
 import { PushKey, PushPayload, PushSubscriptionIn } from "./remote.ts";
 import {
@@ -287,6 +288,7 @@ export {
   WaitsByWaitingFor,
   WeeklyMetrics,
 } from "./metrics.ts";
+export { EffortLevel, ProjectModel, ProjectModels } from "./project-models.ts";
 export {
   Color,
   DEFAULT_SLEEP_SWEEP_MS,
@@ -537,4 +539,7 @@ export const v1Schemas = {
   SessionCommandsSource,
   SessionCommands,
   SessionCommandsChangedEventData,
+  EffortLevel,
+  ProjectModel,
+  ProjectModels,
 };

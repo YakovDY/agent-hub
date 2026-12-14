@@ -104,6 +104,48 @@ describe("createSdkListing", () => {
   });
 });
 
+describe("createSdkListing models (FB-68)", () => {
+  it("reports the models and the applied settings of the same run, without a second process", async () => {
+    const { sdk, seen } = fakeSdk([{ name: "synthetic" }]);
+    const original = sdk.query.bind(sdk);
+    sdk.query = (params) => ({
+      ...original(params),
+      initializationResult: async () => ({ commands: [], models: [{ value: "alpha" }] }),
+      getSettings: async () => ({ applied: { model: "m-alpha", effort: "high" } }),
+    });
+    const reported: Array<[string, unknown]> = [];
+    const list = createSdkListing({
+      claudeBin: "claude",
+      loadSdk: () => Promise.resolve(sdk),
+      onProject: (cwd, raw) => reported.push([cwd, raw]),
+    });
+    await list("/w", "id", new AbortController().signal);
+    expect(reported).toEqual([
+      ["/w", { models: [{ value: "alpha" }], applied: { model: "m-alpha", effort: "high" } }],
+    ]);
+    expect(seen).toHaveLength(1); // one query() serves commands and models
+  });
+
+  it("still reports models when the settings cannot be read", async () => {
+    const { sdk } = fakeSdk([]);
+    sdk.query = () => ({
+      initializationResult: async () => ({ commands: [], models: [{ value: "alpha" }] }),
+      getSettings: async () => {
+        throw new Error("no settings");
+      },
+      close: () => {},
+    });
+    const reported: unknown[] = [];
+    const list = createSdkListing({
+      claudeBin: "claude",
+      loadSdk: () => Promise.resolve(sdk),
+      onProject: (_cwd, raw) => reported.push(raw),
+    });
+    await list("/w", "id", new AbortController().signal);
+    expect(reported).toEqual([{ models: [{ value: "alpha" }], applied: undefined }]);
+  });
+});
+
 describe("withoutListingRows", () => {
   it("drops the rows of listing runs from a poll and leaves other signals alone", () => {
     const sessions = new ListingSessions();

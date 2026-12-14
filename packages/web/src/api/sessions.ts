@@ -1,5 +1,6 @@
 import {
   CommandNames,
+  type EffortLevel,
   type PermissionMode,
   type SendResult,
   type Session,
@@ -61,6 +62,7 @@ export interface LaunchRequest {
   title?: string;
   permissionMode?: PermissionMode;
   model?: string;
+  effort?: EffortLevel;
 }
 
 /** `sessions.launch`: an agent at the project's root with `prompt` as its first message. */

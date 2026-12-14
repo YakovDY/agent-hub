@@ -2,6 +2,15 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-14 — FB-68 launch model and effort
+
+Spike: `spikes/fb68-probe/README.md`. The launch form's model field (free text) becomes a model select plus an effort select; both lists come from Claude Code, never from a project file.
+
+- **Source:** the FB-24 no-turn listing run (one `query()` per cwd) now also reads `initializationResult().models` and `getSettings().applied` (`model` = resolved canonical id, `effort` = default effort). The project default is the first non-`default` model row whose `resolvedModel` equals `applied.model`; the `default` alias row is dropped (it means "send no model"). `getSettings().effective` is private (hooks, permissions) and is never kept or logged.
+- **Core:** `providers/claude/commands/models.ts` (`deriveProjectModels`, `ProjectModelsService`): per-cwd cache filled by the listing run through `onProject`, TTL 11 min (one minute over the commands cache), `get` warms through `SessionCommandsService.getByCwd` so the single in-flight run, 5 s timeout and failure backoff stay there. New read route `GET /api/v1/projects/:projectId/models` (token; 404 `project_not_found`) returns `ProjectModels` (`source: listing|cache|none`, `models[{value, displayName, description?, isDefault, effortLevels[]}]`, `defaultEffort`); additive contract v1 (`project-models.ts`; also `EffortLevel`). Provider-neutral shape for FB-49 (`models` / `effortLevels` capability); a plugin without them has no list and the form shows the free-text fallback.
+- **Launch:** `sessions.launch` gets optional `effort` (additive); `model` stays `z.string().max(100)` in the contract and the launcher refuses names outside `SAFE_MODEL` (`bad_request`) so the free-text fallback still works; the value is not checked against the list. `HostSpec.effort` goes to the SDK `effort` option (CLI `--effort`). A continue passes neither.
+- **Form (desktop only; `/m/` has no launch form):** model select with "за замовчуванням проєкту (<name>)" first (sends no `model`), effort select only when the chosen model (or the default model) lists effort levels, "за замовчуванням" (with the level for the default model) sends no `effort`; changing the model clears an effort it does not support. When the list cannot load (`source: none`, error) the model is the old free-text field with a hint and no effort select.
+
 ## 2026-12-14 — FB-57 hub session title
 
 Amends the AD-25 title precedence (FB-5, 2026-12-06): the hub's own title is the new top. Order is now **hub title** (`sessions.hub_title`, set by the user) → SDK `customTitle` → hub launch title (`sessions.title`) → hook `session_title` → null. History: hub title → `customTitle` → memory title → stored title → `summary`.

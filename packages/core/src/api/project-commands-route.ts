@@ -4,7 +4,7 @@
  * the session route: one listing run per cwd, cached per cwd, memory only, never logged.
  * 404 `project_not_found` for an unknown project. Same read auth as the other read routes.
  */
-import { ErrorCodes, type SessionCommands } from "@agent-hub/contract";
+import { ErrorCodes, type ProjectModels, type SessionCommands } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
 import { getProject } from "../store/projects.ts";
 import { ApiError } from "./errors.ts";
@@ -19,6 +19,23 @@ export function registerProjectCommandsRoute(app: FastifyInstance, ctx: ApiConte
       const project = getProject(ctx.db, request.params.projectId);
       if (project === null) throw new ApiError(404, ErrorCodes.projectNotFound, "Unknown project.");
       return ctx.commands.getByCwd(project.rootPath);
+    },
+  );
+}
+
+/**
+ * `GET /api/v1/projects/:projectId/models` (FB-68): the models and effort levels Claude Code
+ * offers at the project's root, with the project's default marked. Same listing run and cache
+ * as the commands route; `source: "none"` when the list could not be read.
+ */
+export function registerProjectModelsRoute(app: FastifyInstance, ctx: ApiContext): void {
+  app.get<{ Params: { projectId: string } }>(
+    "/api/v1/projects/:projectId/models",
+    { onRequest: requireToken(ctx.auth.tokens) },
+    async (request): Promise<ProjectModels> => {
+      const project = getProject(ctx.db, request.params.projectId);
+      if (project === null) throw new ApiError(404, ErrorCodes.projectNotFound, "Unknown project.");
+      return ctx.models.get(project.rootPath);
     },
   );
 }

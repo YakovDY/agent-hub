@@ -11,7 +11,14 @@ import { SessionRow, sessionGlyph } from "../components/SessionRow.tsx";
 import { t } from "../i18n/uk.ts";
 import { launchPath, parseLaunchPath } from "../router.ts";
 import { SteerControls, steerFailureText, steerReasonText } from "./ConversationPage.tsx";
-import { LaunchForm, launchFailureText, launchRequest } from "./LaunchPage.tsx";
+import {
+  effortLevelsFor,
+  LaunchForm,
+  launchFailureText,
+  launchRequest,
+  ModelPickers,
+  modelsStateOf,
+} from "./LaunchPage.tsx";
 
 const T = "2026-12-01T10:00:00.000Z";
 
@@ -126,7 +133,13 @@ describe("launch route and form", () => {
 
   it("leaves empty optional fields out of the request", () => {
     expect(
-      launchRequest("prj_A", { prompt: "Go", title: " ", permissionMode: "", model: "" }),
+      launchRequest("prj_A", {
+        prompt: "Go",
+        title: " ",
+        permissionMode: "",
+        model: "",
+        effort: "",
+      }),
     ).toEqual({
       projectId: "prj_A",
       prompt: "Go",
@@ -137,6 +150,7 @@ describe("launch route and form", () => {
         title: " T ",
         permissionMode: "plan",
         model: "haiku",
+        effort: "",
       }),
     ).toEqual({
       projectId: "prj_A",
@@ -145,6 +159,83 @@ describe("launch route and form", () => {
       permissionMode: "plan",
       model: "haiku",
     });
+  });
+});
+
+const MODELS = modelsStateOf({
+  source: "listing",
+  fetchedAt: T,
+  defaultEffort: "high",
+  models: [
+    { value: "alpha", displayName: "Alpha 1", isDefault: true, effortLevels: ["low", "high"] },
+    { value: "old", displayName: "Old 0", isDefault: false, effortLevels: [] },
+  ],
+});
+
+function pickers(model: string, effort: "" | "low" | "high" = "") {
+  return renderToStaticMarkup(
+    <ModelPickers state={MODELS} values={{ model, effort }} onChange={() => {}} />,
+  );
+}
+
+describe("model and effort pickers (FB-68)", () => {
+  it("lists the project's default first, named, and offers its effort levels", () => {
+    const html = pickers("");
+    expect(html).toContain(
+      `<option value="" selected="">${t("launch.model.defaultNamed", { name: "Alpha 1" })}</option>`,
+    );
+    expect(html.indexOf("Alpha 1")).toBeLessThan(html.indexOf("Old 0"));
+    expect(html).toContain(t("launch.effort"));
+    expect(html).toContain(t("launch.effort.defaultNamed", { level: "high" }));
+    expect(html).toContain('<option value="low">low</option>');
+    expect(html).not.toContain('value="xhigh"');
+  });
+
+  it("hides the effort select for a model without effort levels", () => {
+    expect(pickers("old")).not.toContain(t("launch.effort"));
+    expect(effortLevelsFor(MODELS, "old")).toEqual([]);
+    expect(effortLevelsFor(MODELS, "")).toEqual(["low", "high"]);
+    expect(effortLevelsFor(MODELS, "alpha")).toEqual(["low", "high"]);
+    expect(effortLevelsFor(null, "")).toEqual([]);
+  });
+
+  it("names no effort default for a model other than the project's default", () => {
+    const html = pickers("alpha");
+    expect(html).toContain(`<option value="" selected="">${t("launch.effort.default")}</option>`);
+  });
+
+  it("falls back to a free-text model field with a hint when the list cannot load", () => {
+    for (const state of [
+      "failed" as const,
+      modelsStateOf({ source: "none", fetchedAt: null, models: [], defaultEffort: null }),
+    ]) {
+      const html = renderToStaticMarkup(
+        <ModelPickers state={state} values={{ model: "", effort: "" }} onChange={() => {}} />,
+      );
+      expect(html).toContain(`placeholder="${t("launch.modelPlaceholder")}"`);
+      expect(html).toContain(t("launch.model.fallbackHint"));
+      expect(html).not.toContain(t("launch.effort"));
+    }
+  });
+
+  it("shows a disabled select while the list loads", () => {
+    const html = renderToStaticMarkup(
+      <ModelPickers state={null} values={{ model: "", effort: "" }} onChange={() => {}} />,
+    );
+    expect(html).toContain("disabled");
+    expect(html).toContain(t("launch.model.loading"));
+  });
+
+  it("sends model and effort only when picked", () => {
+    expect(
+      launchRequest("prj_A", {
+        prompt: "Go",
+        title: "",
+        permissionMode: "",
+        model: "alpha",
+        effort: "low",
+      }),
+    ).toEqual({ projectId: "prj_A", prompt: "Go", model: "alpha", effort: "low" });
   });
 });
 

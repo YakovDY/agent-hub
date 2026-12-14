@@ -3,7 +3,7 @@
  * project, one listing at the project root, then the per-cwd cache, nothing logged).
  * Synthetic command names only.
  */
-import { ProjectsRegisterAccepted, SessionCommands } from "@agent-hub/contract";
+import { ProjectModels, ProjectsRegisterAccepted, SessionCommands } from "@agent-hub/contract";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createTestApi, pairedDevice, type TestApi } from "../support/api.ts";
 import type { DeviceClient } from "../support/device-client.ts";
@@ -60,5 +60,28 @@ describe("project commands route (FB-45)", () => {
     expect(second.source).toBe("cache");
     expect(api.listCalls).toHaveLength(1);
     expect(api.logLines.join("")).not.toContain("synthetic");
+  });
+
+  it("serves the models of the same run: default marked, effort per model, one listing", async () => {
+    const getModels = (id: string, token: string | null = client.token) =>
+      client.http({
+        method: "GET",
+        url: `/api/v1/projects/${id}/models`,
+        ...(token === null ? {} : { token }),
+      });
+    expect((await getModels(projectId, null)).status).toBe(401);
+    expect((await getModels("prj_unknown")).status).toBe(404);
+
+    const body = ProjectModels.parse((await getModels(projectId)).body);
+    expect(body.source).toBe("listing");
+    expect(body.defaultEffort).toBe("high");
+    expect(body.models.map((m) => [m.value, m.isDefault, m.effortLevels])).toEqual([
+      ["alpha", true, ["low", "high"]],
+      ["old", false, []],
+    ]);
+    // The commands route right after shares the cached run.
+    expect(SessionCommands.parse((await get(projectId)).body).source).toBe("cache");
+    expect(ProjectModels.parse((await getModels(projectId)).body).source).toBe("cache");
+    expect(api.listCalls).toHaveLength(1);
   });
 });

@@ -53,6 +53,7 @@ import {
   ListingSessions,
   withoutListingRows,
 } from "./providers/claude/commands/listing.ts";
+import { ProjectModelsService } from "./providers/claude/commands/models.ts";
 import { SessionCommandsService } from "./providers/claude/commands/service.ts";
 import { ApprovalResponder } from "./providers/claude/control/approval-responder.ts";
 import { Launcher } from "./providers/claude/control/launcher.ts";
@@ -679,10 +680,15 @@ async function boot(): Promise<Running> {
     },
   });
   hostLinks = links;
+  // FB-68: models and effort per project root; filled by the same listing run as the commands.
+  let projectModelsRef: ProjectModelsService | null = null;
   const sessionCommands = new SessionCommandsService({
     cwdOf: (sessionId) => claude.entry(sessionId)?.record.cwd ?? null,
     hostAlive: (sessionId) => links.get(sessionId) !== undefined,
-    list: createSdkListing({ claudeBin: config.claudeBin }),
+    list: createSdkListing({
+      claudeBin: config.claudeBin,
+      onProject: (cwd, raw) => projectModelsRef?.record(cwd, raw),
+    }),
     listing: listingSessions,
     log,
     onChanged: (sessionId, fetchedAt) =>
@@ -692,6 +698,10 @@ async function boot(): Promise<Running> {
       }),
   });
   commandsRef = sessionCommands;
+  const projectModels = new ProjectModelsService({
+    warm: (cwd) => sessionCommands.getByCwd(cwd),
+  });
+  projectModelsRef = projectModels;
   const launcher = new Launcher({
     db,
     roster: claude,
@@ -982,6 +992,7 @@ async function boot(): Promise<Running> {
       attention,
       watchdog,
       commands: sessionCommands,
+      models: projectModels,
       artifacts,
       push: {
         enabled: pushEnabled,

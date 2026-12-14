@@ -18,7 +18,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { accessSync, constants, lstatSync, rmSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ErrorCodes, type PermissionMode } from "@agent-hub/contract";
+import { type EffortLevel, ErrorCodes, type PermissionMode } from "@agent-hub/contract";
 import { HOST_HELLO_TIMEOUT_MS, type HostSpec, hostSocketName } from "@agent-hub/contract/host";
 import { ulid } from "ulid";
 import { stampOf, systemClock } from "../../../domain/clock.ts";
@@ -106,7 +106,7 @@ export function claudeBinUsable(claudeBin: string, path = process.env.PATH ?? ""
 export function launchSpecOf(args: {
   sessionId: string;
   projectRoot: string;
-  input: Pick<LaunchInput, "permissionMode" | "model">;
+  input: Pick<LaunchInput, "permissionMode" | "model" | "effort">;
   title: string | null;
   config: Pick<LauncherOptions["config"], "claudeBin" | "hostIdleStopMin" | "devMcpServers">;
   paths: LauncherOptions["paths"];
@@ -130,9 +130,13 @@ export function launchSpecOf(args: {
     ...(args.swttchHolder ? { swttchHolder: args.swttchHolder } : {}),
     ...(input.permissionMode ? { permissionMode: input.permissionMode } : {}),
     ...(input.model ? { model: input.model } : {}),
+    ...(input.effort ? { effort: input.effort } : {}),
     ...(title ? { title } : {}),
   };
 }
+
+/** A model alias or id as Claude Code takes it (`opus`, `claude-opus-4-8`, `opus[1m]`); FB-68. */
+export const SAFE_MODEL = /^[A-Za-z0-9][A-Za-z0-9._:/[\]-]{0,99}$/;
 
 export interface LaunchInput {
   projectId: string;
@@ -140,6 +144,7 @@ export interface LaunchInput {
   title?: string | undefined;
   permissionMode?: PermissionMode | undefined;
   model?: string | undefined;
+  effort?: EffortLevel | undefined;
 }
 
 /** The pending answer entry of an accepted launch; the caller commits or aborts it (AD-46). */
@@ -188,6 +193,7 @@ interface RunPlan {
   firstMessage: string;
   permissionMode?: PermissionMode | undefined;
   model?: string | undefined;
+  effort?: EffortLevel | undefined;
   title: string | null;
   /** The answer ledger entry of the first message (AD-46), set by `run` before it is sent. */
   pending?: PendingAnswer;
@@ -289,6 +295,14 @@ export class Launcher {
         message: "Unknown project.",
       };
     }
+    if (input.model !== undefined && !SAFE_MODEL.test(input.model)) {
+      return {
+        ok: false,
+        status: 400,
+        code: ErrorCodes.badRequest,
+        message: "The model name has characters a model name never has.",
+      };
+    }
     const refused = this.admissionRefusal(input.permissionMode);
     if (refused) return refused;
     const sessionId = randomUUID();
@@ -301,6 +315,7 @@ export class Launcher {
       firstMessage: input.prompt,
       permissionMode: input.permissionMode,
       model: input.model,
+      effort: input.effort,
       title,
     });
   }
@@ -541,6 +556,7 @@ export class Launcher {
       ...(holderGate ? { swttchHolder: holderGate } : {}),
       ...(plan.permissionMode ? { permissionMode: plan.permissionMode } : {}),
       ...(plan.model ? { model: plan.model } : {}),
+      ...(plan.effort ? { effort: plan.effort } : {}),
       ...(plan.title ? { title: plan.title } : {}),
     };
     const entry = config.sessionHostEntry ?? defaultHostEntry();

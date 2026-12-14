@@ -80,6 +80,7 @@ export function registerSteerCommands(
         title: body.title,
         permissionMode: body.permissionMode,
         model: body.model,
+        effort: body.effort,
       });
       if (!outcome.ok) {
         return rejected(

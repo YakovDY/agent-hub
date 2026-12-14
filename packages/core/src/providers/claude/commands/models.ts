@@ -1,0 +1,131 @@
+/**
+ * FB-68: the models and effort levels at a project's root, for the launch form's pickers.
+ *
+ * Read from Claude Code itself, never from a project file: the FB-24 listing run (a no-turn
+ * Agent SDK `query()` at the root) also reads `initializationResult().models` and
+ * `getSettings().applied` (the resolved model and the effort Claude Code would apply), and
+ * hands both here through `onProject`. So one process serves commands and models, and the
+ * result is cached per cwd next to the command list; `get` starts a listing only through the
+ * commands service (single in-flight run, timeout and failure backoff stay there).
+ */
+import type { ProjectModel, ProjectModels } from "@agent-hub/contract";
+import { EffortLevel } from "@agent-hub/contract";
+
+/** The raw pieces one listing run reports. */
+export interface RawProjectModels {
+  models: unknown;
+  /** `getSettings().applied`; absent when the SDK could not report it. */
+  applied?: unknown;
+}
+
+/** A little over the commands cache TTL, so a hit there never finds the models already gone. */
+export const MODELS_CACHE_TTL_MS = 11 * 60_000;
+const CWDS_MAX = 200;
+
+function obj(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function effortOf(value: unknown): EffortLevel | null {
+  const parsed = EffortLevel.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
+/**
+ * The picker list. The `default` alias row is dropped (it is "no model argument": the form's
+ * first option). The default model is the first remaining row whose `resolvedModel` equals the
+ * model Claude Code applies at that root; none when nothing matches.
+ */
+export function deriveProjectModels(raw: RawProjectModels): {
+  models: ProjectModel[];
+  defaultEffort: EffortLevel | null;
+} {
+  const applied = obj(raw.applied);
+  const appliedModel = typeof applied?.model === "string" ? applied.model : null;
+  const rows = Array.isArray(raw.models) ? raw.models : [];
+  const models: ProjectModel[] = [];
+  let defaultTaken = false;
+  for (const item of rows) {
+    const row = obj(item);
+    if (row === null || typeof row.value !== "string" || row.value === "") continue;
+    if (row.value === "default") continue;
+    const levels = Array.isArray(row.supportedEffortLevels) ? row.supportedEffortLevels : [];
+    const effortLevels =
+      row.supportsEffort === false
+        ? []
+        : levels.map(effortOf).filter((level): level is EffortLevel => level !== null);
+    const isDefault = !defaultTaken && appliedModel !== null && row.resolvedModel === appliedModel;
+    if (isDefault) defaultTaken = true;
+    models.push({
+      value: row.value,
+      displayName: typeof row.displayName === "string" ? row.displayName : row.value,
+      ...(typeof row.description === "string" ? { description: row.description } : {}),
+      isDefault,
+      effortLevels,
+    });
+  }
+  return { models, defaultEffort: effortOf(applied?.effort) };
+}
+
+export interface ProjectModelsServiceOptions {
+  /** Starts (or reuses) the listing run at `cwd`; it reports through `record`. */
+  warm: (cwd: string) => Promise<unknown>;
+  ttlMs?: number;
+  now?: () => number;
+}
+
+interface Held {
+  models: ProjectModel[];
+  defaultEffort: EffortLevel | null;
+  fetchedAt: number;
+}
+
+export class ProjectModelsService {
+  private readonly cache = new Map<string, Held>();
+  private readonly now: () => number;
+  private readonly ttl: number;
+  private readonly warm: (cwd: string) => Promise<unknown>;
+
+  constructor(options: ProjectModelsServiceOptions) {
+    this.warm = options.warm;
+    this.now = options.now ?? Date.now;
+    this.ttl = options.ttlMs ?? MODELS_CACHE_TTL_MS;
+  }
+
+  /** A listing run at `cwd` reported its models (called by the SDK listing). */
+  record(cwd: string, raw: RawProjectModels): void {
+    const derived = deriveProjectModels(raw);
+    this.cache.delete(cwd);
+    this.cache.set(cwd, { ...derived, fetchedAt: this.now() });
+    while (this.cache.size > CWDS_MAX) {
+      const oldest = this.cache.keys().next();
+      if (oldest.done) break;
+      this.cache.delete(oldest.value);
+    }
+  }
+
+  async get(cwd: string): Promise<ProjectModels> {
+    const fresh = (): Held | null => {
+      const held = this.cache.get(cwd);
+      return held !== undefined && this.now() - held.fetchedAt < this.ttl ? held : null;
+    };
+    let held = fresh();
+    let source: "cache" | "listing" = "cache";
+    if (held === null) {
+      await this.warm(cwd).catch(() => undefined);
+      held = fresh();
+      source = "listing";
+    }
+    if (held === null || held.models.length === 0) {
+      return { source: "none", fetchedAt: null, models: [], defaultEffort: null };
+    }
+    return {
+      source,
+      fetchedAt: new Date(held.fetchedAt).toISOString(),
+      models: held.models,
+      defaultEffort: held.defaultEffort,
+    };
+  }
+}

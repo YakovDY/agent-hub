@@ -187,6 +187,16 @@ describe("sessions.launch", { timeout: 30_000 }, () => {
     });
   });
 
+  it("refuses an unsafe model name and an unknown effort level (FB-68)", async () => {
+    const ctx = await setup();
+    expect(rejection(await launch(ctx, { model: "a b; rm" }))).toMatchObject({
+      status: 400,
+      code: "bad_request",
+    });
+    expect((await launch(ctx, { effort: "extreme" })).status).toBe(400);
+    await launched(ctx, { model: "opus[1m]", effort: "high" });
+  });
+
   it("accepts bypassPermissions when config allows it", async () => {
     const ctx = await setup({ launcher: { allowBypassLaunch: true } });
     await launched(ctx, { permissionMode: "bypassPermissions" });

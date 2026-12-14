@@ -14,6 +14,7 @@ import type { Roster } from "../domain/roster.ts";
 import type { EventBus } from "../events/bus.ts";
 import type { Logger } from "../log.ts";
 import type { AttentionDomain } from "../providers/claude/attention/domain.ts";
+import type { ProjectModelsService } from "../providers/claude/commands/models.ts";
 import type { SessionCommandsService } from "../providers/claude/commands/service.ts";
 import type { WatchdogDomain } from "../providers/claude/watchdog/domain.ts";
 import type { Db } from "../store/db.ts";
@@ -32,7 +33,10 @@ import { registerHistoryRoute } from "./history-route.ts";
 import { installHostGuard } from "./host-guard.ts";
 import { registerMetricsRoute } from "./metrics-route.ts";
 import { registerProjectCommands } from "./project-commands.ts";
-import { registerProjectCommandsRoute } from "./project-commands-route.ts";
+import {
+  registerProjectCommandsRoute,
+  registerProjectModelsRoute,
+} from "./project-commands-route.ts";
 import type { PushSender } from "./push/sender.ts";
 import { registerPushRoutes } from "./push-routes.ts";
 import { registerSessionCommands } from "./session-commands.ts";
@@ -91,6 +95,8 @@ export interface ApiContext {
   watchdog: WatchdogDomain;
   /** Session command lists for the composer's autocomplete (FB-24); memory only. */
   commands: SessionCommandsService;
+  /** FB-68: models and effort levels per project root. */
+  models: ProjectModelsService;
   /** Shared artifacts (E02 story 6): the index, content and mentioned-file routes. */
   artifacts: ArtifactService;
   /** Web Push (E06 story 3, AD-74): the key, the subscription checks and the sender. */
@@ -208,6 +214,7 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   registerWatchdogRoutes(app, ctx);
   registerSessionCommandsRoute(app, ctx);
   registerProjectCommandsRoute(app, ctx);
+  registerProjectModelsRoute(app, ctx);
   registerHistoryRoute(app, ctx);
   registerConversationRoutes(app, ctx);
   registerMetricsRoute(app, ctx);
