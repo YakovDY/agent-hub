@@ -360,6 +360,13 @@ describe("phone pairing", () => {
 describe("phone.css", () => {
   const css = readFileSync(new URL("./phone.css", import.meta.url), "utf8");
 
+  it("FB-60: the header keeps the layout switch at the end and no visible app name", () => {
+    expect(css).toMatch(/\.phone-head \{[^}]*justify-content: flex-end/);
+    expect(css).not.toContain(".phone-title");
+    const app = readFileSync(new URL("./PhoneApp.tsx", import.meta.url), "utf8");
+    expect(app).toContain('<h1 className="visually-hidden">{t("app.name")}</h1>');
+  });
+
   it("keeps touch targets at 44 px and a one-column, wrapping layout", () => {
     expect(css).toMatch(/\.phone button[\s\S]*?min-height: 44px;[\s\S]*?min-width: 44px;/);
     expect(css).toContain(".phone .phone-tabs a");
