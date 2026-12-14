@@ -3,7 +3,7 @@ title: 'FB-58: asleep slimes gather in one dormitory (yawn, walk, sleep)'
 type: feature
 ticket: ''
 created: '2026-12-14'
-status: planned (design; awaiting the user's answers and the art round)
+status: planned (design; user answers 2026-12-14 applied; awaiting the art round)
 baseline_revision: '64a878f'
 route: full
 route_source: architect
@@ -56,23 +56,39 @@ Why one rather than one per project region:
 - **Clutter.** With 10+ projects, ten piles would scatter across the field, the clutter FB-31 removed.
 - **Colour still shows.** In one pile, projects stay readable by colour and shape (FB-31's own argument).
 
-Fallback if the user prefers per-project piles (question U1): each active project gets its own anchor, seeded by `fnv1a(projectId:dorm)` over the field. Everything else in this plan works unchanged per anchor. The cost is one map from anchor to slot set.
+Fallback if the user later wants per-project piles: see D2. The user chose one pile on 2026-12-14 (U1).
 
-### D2. A fixed anchor, not a live density search, and no founder
+### D2. A dynamic pile, founded by the first sleeper (user's answer, 2026-12-14)
 
-**Recommendation:** the dormitory point is a fixed fraction of the walkable field: bottom-right, `(fx, fy) = (0.88, 0.82)` of the field rectangle (question U2 asks where). It is recomputed from the field on every relayout, so it follows resizes and scale changes. It is the same on every device and every reload, and needs no storage.
+**User's rule.**
+- **Founding.** With no asleep slime on the field, a slime that falls asleep sleeps where it is and founds the pile.
+- **Later sleepers.** Every later sleeper walks to that pile.
+- **A project switch with a pile.** Sleepers brought by the switch appear in the existing pile.
+- **A project switch with no pile.** When the project brings more than one asleep slime, one appears first and founds the pile, then the rest appear in it.
 
-Rejected alternatives:
-- **Live density search** (for example k-means or a grid histogram of asleep positions each roster change).
-  - Unstable: two equal groups flip on every arrival, which is exactly the drift the backlog warns about.
-  - Needs hysteresis rules that are hard to test.
-  - Costs O(n) per change with nothing to show for it.
-  - Under D1 there is only ever one group anyway.
-- **Founded by the first sleeper**, where it falls asleep.
-  - Charming live, but not reproducible. After a reload or first snapshot, every sleeper appears at once and no one is "first". The pile would jump on every reload unless the founding point is stored per device.
-  - The point would also move whenever the dormitory empties.
+**Anchor state.** The `Dormitory` holds `anchor: { fx, fy } | null`, a fraction of the walkable field rectangle: `fx = (x − field.x) / field.w`, and the same for y. It lives in memory for the page's life and is never stored. `null` means there is no pile.
 
-**Hysteresis:** none is needed. The anchor never moves on its own, and slot indices never reshuffle (D3). A new sleeper always takes the free slot nearest the anchor. Nothing ever drifts between groups.
+**Founding live.** A slime whose shown animation becomes `sleep` while `anchor` is `null` is the **founder**:
+- the anchor is its current ground point; if it was mid-walk, the trip is dropped where it stands;
+- it takes slot 0, which is the anchor point itself;
+- it sleeps in place, with no yawn and no walk (the yawn only comes before a walk).
+
+Any concurrent sleeper on the same model step joins as an ordinary member.
+
+**The anchor stays while the pile has members.** Members are the slimes holding a slot: resting, yawning or walking to it. This holds whatever happens to the founder: it wakes, is swept, its project is turned off, or it is carried away. The founder's slot 0 simply becomes a hole, and the next sleeper fills it (nearest first). So the pile never moves while anyone sleeps in it.
+
+**The pile dissolves** when its last member leaves: `anchor = null`. Then:
+- **No asleep slime is left on the field.** The next slime to fall asleep founds a new pile where it is.
+- **An outsider sleeper is still on the field.** This is a sleeper the user carried away (U4), or the defensive no-slot case in D3. The user's rule says a new pile is founded only when no asleep slime is on the field. So the **oldest outsider** (`stateSince`, then `sessionId`) re-founds the pile at once, where it stands. It does not move, and later sleepers walk to it.
+- **The only member is carried away.** By the same rule, it re-founds the pile where it is dropped. The pile moved with it.
+
+**Why no hysteresis or density search is needed.** There is always at most one pile, and its anchor only changes when the pile is empty. No slime can drift between two groups.
+
+**Rejected:**
+- a fixed corner (my first recommendation; the user prefers the dynamic pile);
+- a live density search (unstable between equal groups, and O(n) per change).
+
+**Fallback if the user later wants one pile per project.** One `Dormitory` per project, with the same founding rule per project. Everything else in this plan holds per pile.
 
 ### D3. Packing: a hex grid of slots around the anchor, filled nearest first, never re-packed
 
@@ -82,20 +98,28 @@ Rejected alternatives:
 - only points inside the walkable field (`INSET`) kept;
 - sorted by distance from the anchor, ties broken by angle, so the order is deterministic.
 
+**Anchor near an edge.** The founder may sleep anywhere, including against an edge or in a corner of the field. FB-31 removed the regions, so the field edge is the only boundary. Slot points outside the field are skipped, so the pile grows lopsided, away from the edge, and the overflow rings carry on outward:
+- `slotPoints` enumerates ring after ring (ring k: the points whose hex distance is k) until enough valid points are found;
+- in a corner, roughly a quarter of each ring is valid, so the pile stretches along the two edges and into the field;
+- the slot order stays "nearest valid point first", so the pile stays as compact as the edge allows.
+
+Awake slimes standing in the pile area are not pushed away. Wandering and search hops ignore the pile as they ignore every slime, and z by ground y keeps it readable. A sleeper's own slot is never shared with another sleeper (see the no-overlap invariant below).
+
 The pitch suits the look. A sleeping body is about 18 px wide, and the half-size Z's rise above the head. A 14 px row step lets the slime in front cover the lower part of the one behind, a cosy pile that still shows every face and Z. The pitch is a constant in `model/dormitory.ts`, not a setting. A setting `dormSpacing` can be added later if the user asks, since AD-94 allows numbers only.
 
 **Sizes.** Only main slimes sleep. A subagent is never `asleep`: when its session's process goes, the watchdog ends it with `session_gone`, and it leaves with `sub-err`. A subagent still alive while its parent sleeps stays in its orbit, and the orbit's clamp pulls it along the parent's walk. So there is one slot size. All four shapes have the same half-width R 9, and the taller drop only reaches higher, which the pitch allows.
 
 **Slot identity is the index** in that sorted list. A slime keeps its index while it is a member. On a relayout (resize, thaw, scale change):
 - the list is rebuilt for the new field;
+- the anchor point is recomputed from its stored field fraction, so the pile keeps its relative place on the field;
 - each member is placed at its index's new point (a snap, see D10);
 - members walking to their slot are re-aimed to it.
 
-**No re-packing.** When members leave (wake, swept, project turned off), the holes stay. The next sleepers fill the holes nearest the anchor first, so holes close naturally. Re-packing would make sleepers shuffle around, which goes against the spirit of AD-89 (a sleeper stays put). A reload packs the pile afresh anyway (D6).
+**No re-packing.** When members leave (wake, swept, project turned off), the holes stay. The next sleepers fill the holes nearest the anchor first, so holes close naturally. Re-packing would make sleepers shuffle around, which goes against the spirit of AD-89 (a sleeper stays put). A reload founds and packs the pile afresh anyway (D6).
 
 **No overlap invariant.** A slot is free only when it has no owner, and a slot whose former owner woke up is blocked until that owner is at least one pitch away from it (D8). So a new sleeper is never put on top of a waking one.
 
-**Capacity.** The AD-88 coverage rule (24×20 footprint, ≤35% of the field) guarantees at least about 4.9 slots per main slime: a slot covers 280 art px², a footprint at 35% coverage 1,371. So a full field never runs out. A defensive fallback still exists: a sleeper with no free slot stays where it fell asleep, outside the dormitory.
+**Capacity.** The AD-88 coverage rule (24×20 footprint, ≤35% of the field) guarantees at least about 4.9 slots per main slime: a slot covers 280 art px², a footprint at 35% coverage 1,371. So a full field never runs out. A defensive fallback still exists: a sleeper with no free slot stays where it fell asleep, as an outsider (D2).
 
 ### D4. Who belongs to the dormitory, and when the walk starts (AD-87 hold)
 
@@ -104,11 +128,11 @@ A main slime becomes a **member** when smoothing *shows* `sleep`. The raw value 
 - the yawn (≈1.3–1.5 s, D11) plays in place before the walk, as a second buffer;
 - a raw change during the yawn cancels the walk before the slime has moved.
 
-**A selected sleeper stays a member.** Selected, or inside the 10–30 s awake window, it shows `idle` but stays a member. It stands in its slot (gait `still`) instead of wandering off as it does today (question U6). This is the only behaviour change outside the gather rule.
+**A selected sleeper stays a member.** Selected, or inside the 10–30 s awake window, it shows `idle` but stays a member. It stands in its slot (gait `still`) instead of wandering off as it does today (U6, accepted). This is the only behaviour change outside the gather rule.
 
 ### D5. The sequence when a slime falls asleep (seen live)
 
-When smoothing shows `sleep`, the slime takes the nearest free slot `P`, at distance `d` from where it stands.
+When smoothing shows `sleep` and **there is no pile**, the slime founds it where it stands (D2): no yawn, no walk, the sleep row starts at once. Otherwise it takes the nearest free slot `P`, at distance `d` from where it stands.
 
 1. **Yawn, if `d ≥ YAWN_MIN_PX` (40 art px, two pitches).**
    - The `yawn` row plays once in place.
@@ -136,7 +160,7 @@ The walk therefore never takes longer than about 10 s, while the user still sees
   - its slot is released. It never reached the slot, so nothing blocks it.
 - **`call` and `end`** are urgent (AD-87) and cut the yawn and the trip at once.
 
-### D6. A slime that first appears already asleep goes straight to its slot
+### D6. A slime that first appears already asleep goes straight to the pile
 
 This covers:
 - a first snapshot or resync, including every reload;
@@ -144,21 +168,36 @@ This covers:
 - a session that becomes visible again;
 - a session that is new on a live roster but already asleep (rare: a discovered dead session).
 
-Such a slime gets a slot at creation and its walker is created at the slot instead of its seeded home. There is no yawn and no walk, only the usual 300 ms fade-in. That is what the user asked for ("appear right at the largest asleep cluster").
+Such a slime never walks or yawns. It only gets the usual 300 ms fade-in.
 
-**Batch order.** When many sleepers are created in one apply, slots are assigned oldest asleep first: `stateSince` ascending, ties by `sessionId`. The oldest sleepers sit at the centre and newer ones around them, the same shape the pile grows into live, so a reload reproduces roughly what the user saw. `StatusSession` picks `stateSince` too. It is already on the wire, so this is not a contract change.
+**When a pile exists**, which includes a project switch while others sleep:
+- every such slime gets a slot at creation;
+- its walker is created at the slot instead of its seeded home;
+- that is the user's rule: "they appear in the existing pile".
+
+**When there is no pile**, which includes every reload, because the anchor lives only in memory:
+- **Founder.** The oldest asleep slime of the batch founds the pile at its seeded home (`homeIn`), the spot it would have appeared at anyway. Oldest means `stateSince` ascending, ties by `sessionId`.
+- **The rest.** The others take slots in the same order: oldest in the middle, newer ones around, the same shape the pile grows into live.
+- **Staggered appearance.** The user's rule is "one appears first and founds the pile, then the rest appear in it". So the rest have `bornAt = now + FADE_MS`, and their fade-in starts when the founder's has finished (alpha clamped at 0 before that).
+- **Reproducible on reload.** The founder and the order depend only on roster data. So a reload of the same roster founds the same pile at the same spot, and resizes keep it there through the field fraction (D2, D3).
+
+**A resync while the page stays open** keeps the in-memory anchor as long as one of its members is still in the roster. Otherwise the pile has dissolved, and the rule above founds a new one.
+
+`StatusSession` picks `stateSince` too. It is already on the wire, so this is not a contract change.
 
 ### D7. Slot bookkeeping lives in a pure module
 
 `model/dormitory.ts` (new, pure, unit-tested):
-- `anchorOf(field)`;
-- `slotPoints(field, anchor, n)`: the first `n` valid slots, enumerated ring by ring from the anchor and extended lazily;
+- `slotPoints(field, anchor, n)`: the first `n` valid slots, enumerated ring by ring from the anchor, clipped to the field and extended lazily;
 - `class Dormitory` with:
+  - `anchor: { fx, fy } | null` and `anchorPoint(field)`;
+  - `found(id, point, field)`: sets the anchor from the point's field fraction and gives the founder slot 0;
+  - `size`: members holding a slot. When it reaches 0 the anchor clears (dissolve), and the scene then applies the outsider re-founding rule (D2);
   - `assign(id)`: the lowest free index;
   - `release(id)`;
   - `block(index, ownerId)`;
   - `unblockFar(positions)`: frees a blocked slot once its owner is at least one pitch away;
-  - `assignBatch(ids sorted)`;
+  - `assignBatch(ids sorted, foundAt)`: founds with the first id when there is no pile;
   - `relayout(field)`;
   - `pointOf(id)`.
 
@@ -177,7 +216,7 @@ When a member's raw status leaves `sleep` and smoothing shows the new status, th
 - **Speed:** `moveSpeed × gatherSpeedFactor`, with the ordinary walk rows, typically 2–4 s.
 - **Then:** it stands there in its status (a working status is `still`). An `idle` slime wanders on from there as usual.
 
-Why not walk back to its seeded home: the home can be across the field, up to the full diagonal. A long walk would hide a working status behind walk rows for many seconds. The point of the meadow is status at a glance (OKR-4, AD-87: smoothing delays only the animation, by at most `holdMs`). Staying inside the pile is worse: a busy slime among sleepers misreads, and its slot would have to stay blocked indefinitely. Question U3 lets the user pick home instead.
+Why not walk back to its seeded home: the home can be across the field, up to the full diagonal. A long walk would hide a working status behind walk rows for many seconds. The point of the meadow is status at a glance (OKR-4, AD-87: smoothing delays only the animation, by at most `holdMs`). Staying inside the pile is worse: a busy slime among sleepers misreads, and its slot would have to stay blocked indefinitely. The user accepted this (U3).
 
 **Rules:**
 - `call` (urgent) shows at once in place. The leave trip waits until the shown animation is no longer `call`. The slot stays blocked until the slime is a pitch away.
@@ -191,7 +230,9 @@ This one-off trip is the only time a working status moves. It is part of the AD-
 - **Lift, carry, shake, slam (AD-91).**
   - A held slime drops any gather or leave trip (`Motion.hold`, as today).
   - A carried sleeper set down gently stays where it was dropped, as AD-91 says for every slime. It leaves the dormitory and its slot is released at once, because it is no longer there.
-  - It does not walk back. It rejoins the next time it falls asleep (question U4).
+  - It does not walk back (U4, accepted). It rejoins the next time it falls asleep.
+  - The founder carried away leaves the anchor where it was, if others still sleep there (D2).
+  - The only member carried away re-founds the pile where it is dropped (D2).
   - A shake or slam sends the nudge, which continues an asleep session (AD-92), so it will wake anyway.
 - **Selection (AD-90).**
   - Selecting a member shows it awake in its slot (D4). Selecting one mid-walk lets the walk finish with the `sel` walk rows, then it shows `idle` in the slot.
@@ -200,13 +241,13 @@ This one-off trip is the only time a working status moves. It is part of the AD-
 - **The unseen dot (FB-26)** is drawn at the walker's position, so it follows the yawn and the walk. `showsDot` already covers `sleep`.
 - **FB-47 freeze.**
   - While frozen, nothing steps, so yawns and trips pause with the canvas.
-  - On thaw, the single relayout rebuilds the slot points (D3). Resting members snap to them, and walking members are re-aimed.
+  - On thaw, the single relayout rebuilds the anchor point from its fraction and the slot points (D3). Resting members snap to them, and walking members are re-aimed.
   - A window resize is debounced to one relayout the same way.
 - **`moveSpeed` 0, or the user's reduced-motion preference.**
   - Nothing walks. A new member fades out and fades in at its slot (300 ms + 300 ms) and the yawn still plays: status frames are not reduced (AD-89 Assumptions).
   - A waking slime fades to its leave point.
   - The dormitory stays consistent either way.
-- **Leaving.** A swept or ended member plays `end` in its slot, and the slot is freed when it leaves. A project turned off removes its sleepers (their `end`), and the holes stay (D3).
+- **Leaving.** A swept or ended member plays `end` in its slot, and the slot is freed when it leaves. A project turned off removes its sleepers (their `end`), and the holes stay (D3). If that empties the pile, it dissolves (D2).
 - **Settings changes** (`gatherSpeedFactor`, `gatherMaxWalk`) apply to the next trip. No relayout is needed.
 
 ### D10. Performance and memory (AD-95, FB-32/FB-46)

@@ -1641,6 +1641,8 @@ a.row-action:hover {
 }
 
 .conversation-head h2 {
+  /* FB-69: a double tap renames; no double-tap zoom on phones. */
+  touch-action: manipulation;
   flex: 1 1 0;
   min-width: 0;
   margin: 0;
