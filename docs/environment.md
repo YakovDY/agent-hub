@@ -32,8 +32,9 @@ Needs `npm run build` first (the dev core serves the built web client and the se
 | hook shim, `providers/claude/hook-ingress/`, `e2e/src/support/hook-settings.ts` | E01, E03 | hooks, held-hook, attention, question, restart-attention, recovery, metrics, subagents, tty-hold |
 | `providers/claude/attention/`, `control/approval-responder`, `api/attention-*` | E03 | attention, held-hook, question, restart-attention, tty-hold |
 | `providers/claude/watchdog/`, `api/watchdog-*` | E04 | watchdog, subagents |
-| `packages/session-host/`, `host-link/`, `control/`, `swttch/`, session and steer commands | E02 | launch, continue, continue-in-hub, outlive, conversation, swttch, swttch-holder, attention |
+| `packages/session-host/`, `host-link/`, `control/`, `swttch/`, session and steer commands | E02 | launch, continue, continue-in-hub, outlive, conversation, swttch, swttch-holder, attention, uploads |
 | `providers/claude/transcript/`, conversation and history domain and routes | E02 | conversation, history, subagents |
+| upload store, routes and delivery (`domain/uploads`, `upload-files`, `attachments`, `api/upload-routes`, `store/uploads`, `transcript/attachments`) | E02 | uploads, conversation, launch |
 | roster reducer, `sessions`, `sink`, `signals`, `process-probe`, `agents-poller/`, membership, projects | E01, E04 | roster, history, recovery, metrics, swttch |
 | `providers/claude/commands/` | none | commands-listing |
 | `packages/mcp-share/`, artifact routes, domain and store | none | share |
@@ -43,3 +44,14 @@ Needs `npm run build` first (the dev core serves the built web client and the se
 | anything else (contract, core wiring, store, `package.json`, harness) | all | all |
 
 Token and turn numbers: `AGENT_HUB_E2E_USAGE_FILE=<file>` makes the harness append one JSON line per `result` message (tokens, cost, turns); `node e2e/src/support/usage.ts <file>` sums them, and the gate prints the sum when the variable is set. Sessions a hub core launches report only to the core; for those, sum the `usage` of the sandbox transcripts under `~/.claude/projects/`.
+
+## Uploads (FB-62, 2026-12-14)
+
+Files the user attaches in the hub (composer, launch form, phone) are kept on this Mac only, never sent to a third party.
+
+- **Folder:** `~/.agent-hub/uploads/` (mode 0700; `AGENT_HUB_HOME` moves it). One folder per session id (`<sessionId>/`, the session's added directory, so the agent reads its files with no permission card in a hub-hosted session) and `staged/` for launch-form uploads not yet bound. Files are `<ulid>-<safe name>` (0600).
+- **Limits:** 200 MB per video, 50 MB per other file, at most 10 files and 300 MB per message, 2 GB for the folder, a 5 GB free-disk floor, 3 uploads in flight per device. Lifetime 12 h from upload; a sweep runs at core start and every 10 minutes and deletes expired files (the chat then shows the chip as expired).
+- **Config (`~/.agent-hub/config.json`, lower only, never above these limits):** `uploads.ttlHours` (default and maximum 12; fractions allowed) and `uploads.maxTotalBytes` (default and maximum 2 GiB).
+- **API:** `POST /api/v1/uploads[?sessionId=]` (raw body, `X-Upload-Name` percent-encoded), `DELETE /api/v1/uploads/:id` (not after the file was sent), `GET /api/v1/uploads/:id/content` (images only); the commands `sessions.launch`, `sessions.sendMessage` and `sessions.continue` take `attachments`.
+- **Logs:** no file name or content is logged (ids, kinds, sizes and outcomes only); `e2e/src/uploads.e2e.test.ts` checks this against the real core log.
+- **E2e:** `AGENT_HUB_E2E=1 npx vitest run e2e/src/uploads.e2e.test.ts` (real `claude`, haiku, 2 turns, about 12 s): launch with a text file and a PNG, a second file sent with a message, no approval card, chips on hub-origin messages, delete rules, sweep with a lowered `ttlHours`.

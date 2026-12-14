@@ -33,6 +33,7 @@ export const E2E_FILES = [
   "swttch-holder",
   "swttch",
   "tty-hold",
+  "uploads",
   "watchdog",
 ] as const;
 export type E2eFile = (typeof E2E_FILES)[number];
@@ -69,6 +70,15 @@ export const RULES: readonly Rule[] = [
       /^(packages\/web\/|docs\/|spikes\/|_bmad|\.claude\/|\.github\/|scripts\/|skills-lock\.json$|biome\.json$|[^/]+\.md$|packages\/cli\/)/,
     gate: NONE,
     files: [],
+  },
+  // FB-62 uploads: store, routes, delivery into sessions, the attachment block in the reader.
+  {
+    name: "uploads and attachments",
+    match: new RegExp(
+      `^(${CORE}(domain/(uploads|upload-files|attachments)|api/upload-routes|store/uploads)|${CLAUDE}transcript/attachments)`,
+    ),
+    gate: ["E02"],
+    files: ["uploads", "conversation", "launch"],
   },
   // Hooks and ingress.
   {
@@ -121,6 +131,7 @@ export const RULES: readonly Rule[] = [
       "swttch",
       "swttch-holder",
       "attention",
+      "uploads",
     ],
   },
   // Conversation and history reading.
