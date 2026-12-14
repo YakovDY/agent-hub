@@ -114,6 +114,7 @@ export default function Meadow() {
             ? sessionPath(target.sessionId)
             : subagentPath(target.sessionId, target.agentId),
         ),
+      onGroundClick: () => navigate("/"),
       createRenderer: async (): Promise<MeadowRenderer> => {
         const module = await import("./render/pixi/index.ts");
         return module.createPixiRenderer();
