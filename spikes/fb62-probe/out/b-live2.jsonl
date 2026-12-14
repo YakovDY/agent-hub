@@ -1,0 +1,7 @@
+{"t_ms":143,"ev":"init","permissionMode":"default","session_id":"2179fb70-e1ab-4e0c-8d5c-d57095d040e2"}
+{"t_ms":1273,"ev":"result","subtype":"success","is_error":false,"result":"ok","cost":0.0015117300000000002,"session_id":"2179fb70-e1ab-4e0c-8d5c-d57095d040e2"}
+{"t_ms":1299,"ev":"applyFlagSettings_ok"}
+{"t_ms":1304,"ev":"init","permissionMode":"default","session_id":"2179fb70-e1ab-4e0c-8d5c-d57095d040e2"}
+{"t_ms":2357,"ev":"tool_use","name":"Read","input":"{\"file_path\":\"/Users/someone/Projects/agent-hub/.claude/worktrees/fb-62-s0-spike/sandbox/fb62-spike/uploads-sim/b-live2/note.txt\"}"}
+{"t_ms":2364,"ev":"tool_result","content":"\"1\\tThe secret codeword is PELICAN-7.\\n2\\t\""}
+{"t_ms":3020,"ev":"result","subtype":"success","is_error":false,"result":"PELICAN-7","cost":0.00335571,"session_id":"2179fb70-e1ab-4e0c-8d5c-d57095d040e2"}
