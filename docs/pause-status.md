@@ -17,12 +17,37 @@ E05 meadow (gate 19/20, epic closed), FB-20…FB-31, FB-33, FB-37, FB-38, FB-41,
 
 - 2026-12-12: FB-54 (background-wait animations, both parts) built and accepted on the desktop; FB-67 phone chip fix built.
 - 2026-12-14: backlog checked; a duplicate id fixed (the launch-form pickers are FB-68).
+- 2026-12-14 evening: FB-52, FB-63, FB-59, FB-51, FB-53, FB-55, FB-66, FB-60, FB-61, FB-56, FB-57, FB-65, FB-68 built and merged into `master` (one Sonnet story each from `master`); FB-62 and FB-58 designed (plans above, waiting on the user).
 
 ## Waiting on the user
 
 1. A look at FB-34 (prompt-less sessions hidden), FB-39 fix (side choice in "Вигляд"), FB-40 (question dialog), FB-42 fix (marks in the results list), FB-50 (per-project idle and noise settings).
 2. Turn alerts on again on the phone.
 3. FB-67: a look at the background-wait chip on the phone.
+
+### Built 2026-12-14, to check (restart the core first: `launchctl kickstart -k gui/$(id -u)/local.agent-hub.core`; schema migrates to 21)
+
+- **FB-52** stitched history: open OrionMarket "plan-r2.md для runtime-upgrade" → full history (not 8 messages) with a muted "відповідь не збережена Claude Code" between 11:26 and 12:13; an intact session shows no such line.
+- **FB-63** mid-turn updates: open an agent-hub session where PhpStorm showed short notes between tool calls → they appear as muted text outside the "Дії" group (desktop and `/m/`).
+- **FB-59** subagents line: a session with finished subagents that leaves the sidebar (removed/swept/ignored) and comes back shows "N субагенти" without a reload. The cause the user saw is not proven; after the next occurrence look for `subagents_loaded` in the core log.
+- **FB-51** themes: "Історія" (project menu) and "Метрики" pages in a card like Settings, in all three themes, light and dark.
+- **FB-53** project menu: the arrow beside "Запустити" in a project with no agents → the menu floats over the sidebar, opens upward near the bottom, closes on Escape/outside click/scroll.
+- **FB-55** landing shadow: pick a slime up, let go → the shadow stays under it through the landing. Audit: `_bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/fb-55-shadow-audit.md` and its contact sheet `ux-slimes/gif/fb-55-shadow-audit-contact-sheet.png`.
+- **FB-66** ignored patterns: Settings → Проєкти → agent-hub → type `**/sandbox` → hint and "сховає N сесій"; save → worktree e2e sessions leave the sidebar.
+- **FB-60** no "agent-hub" text in the header (desktop and `/m/`); the tab title stays.
+- **FB-61** chat header: a small "● Project" line above the session title; a subagent trace reads project, then "title › субагент …".
+- **FB-56** click bare grass with a chat open → the chat closes; a drag or a held press does not.
+- **FB-57** rename: hover a sidebar row → "Перейменувати" (also in the row menu and the chat header) → Enter saves; "Повернути назву Claude" clears.
+- **FB-65** remote check: `node packages/cli/dist/main.js status` shows `remote ok`; with Tailscale stopped the desktop shows the toast "Віддалений доступ вимкнено" with `tailscale up` within 60 s.
+- **FB-68** launch form: model select ("за замовчуванням проєкту (…)" first) and an effort select; a model without effort hides it.
+
+### Questions for the user (recommendation first)
+
+- **FB-62 uploads** (plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-62-uploads.md`): file types (any type up to the cap); images also straight to the model, which keeps them in the client transcript for good (yes); limits 200 MB video / 50 MB other / 300 MB per message / 2 GB total (keep); 12 h counted from upload (yes); PhpStorm-held sessions get one read approval per session, no global rule (yes). Go-ahead for S0 spike, then S1…S5.
+- **FB-58 asleep gather** (plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-58-asleep-gather.md`): one pile for all projects (yes); fixed bottom-right spot (yes); a waking slime steps just outside the pile (yes); a sleeper carried away stays where dropped (yes); far walks at 2× speed, capped ~10 s with a fade (yes); a selected sleeper stays in its spot (yes); yawn: pick one or two of three takes, yawn only before a walk (art round 8 first). Go-ahead for S1 (art) and S2 (placement) in parallel.
+- **FB-55 follow-up:** the puddle `appear` shows the dome rising without a shadow (frames 13–16, `noShadow: Bk < 0.6`); lower the threshold to ~0.35 (re-bake, golden update, a GIF for the user)? Recommended: yes.
+- **FB-57:** should the hub also send `/rename` into hub-hosted sessions so `claude --resume` shows the name? Recommended: no (it costs a turn and risks a second writer; a rename made inside Claude Code already reaches the hub as its title).
+- **FB-63:** the SDK strips `thinkingDisplay`, so any non-empty thinking text is shown as an update; with "summarized" thinking turned on, that text would show too. Accept (recommended) or hide until the SDK exposes the field.
 
 ## Next work, in order (backlog, user's go 2026-12-14)
 
