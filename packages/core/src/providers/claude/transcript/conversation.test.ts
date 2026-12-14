@@ -4,6 +4,7 @@
  * `system_notice`, `unrecognized` and the limits. The SDK is a fake: no `~/.claude`.
  */
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import {
   CONVERSATION_LIMITS,
   ConversationItem,
@@ -243,6 +244,7 @@ describe("mutated copies: notices, statuses, unrecognized shapes", () => {
 
   it("shows thinking only as a marker with its length; redacted thinking as redacted", () => {
     const message = byType("assistant", "thinking");
+    message.thinkingDisplay = "summarized"; // FB-63: only `updates` notes are shown as text
     contentOf(message)[0] = { type: "thinking", thinking: "SECRET-THOUGHT", signature: "s" };
     contentOf(message)[1] = { type: "redacted_thinking", data: "opaque" };
     const all = items([message]);
@@ -420,5 +422,47 @@ describe("SDK-backed reader", () => {
     expect(await reader.listSubagents(SESSION, DIR)).toEqual([agentId]);
     const trace = flatItems(await reader.readSubagent(SESSION, agentId, DIR));
     expect(trace.every((i) => i.agentId === agentId)).toBe(true);
+  });
+});
+
+describe("FB-63 progress updates stored as thinking blocks", () => {
+  const updates = JSON.parse(
+    readFileSync(
+      new URL("../../../../fixtures/claude-2.1.341/conversation/updates.json", import.meta.url),
+      "utf8",
+    ),
+  ) as { messages: Raw[] };
+
+  it("maps a non-empty thinking block to a muted assistant update with its text", () => {
+    const items = flatItems(mapMessages(updates.messages));
+    expect(items[0]).toMatchObject({
+      kind: "assistant_text",
+      update: true,
+      text: "Reading the **config** first.",
+    });
+    expect(items[1]?.kind).toBe("tool_call");
+    expect(ConversationItem.safeParse(items[0]).success).toBe(true);
+  });
+
+  it("keeps an empty thinking block (even in an updates entry) a marker without text", () => {
+    const items = flatItems(mapMessages(updates.messages));
+    expect(items[2]).toMatchObject({ kind: "thinking", thinking: { redacted: false, chars: 0 } });
+    expect(items[2]?.text).toBeUndefined();
+    expect(items[3]).toMatchObject({ kind: "assistant_text", text: "Done." });
+    expect(items[3]?.update).toBeUndefined();
+  });
+
+  it("keeps thinking text of another display mode a marker and never sends it", () => {
+    const rows = copy(updates.messages);
+    (rows[0] as Raw).thinkingDisplay = "summarized";
+    const item = flatItems(mapMessages(rows))[0];
+    expect(item).toMatchObject({ kind: "thinking", thinking: { chars: 29 } });
+    expect(JSON.stringify(item)).not.toContain("config");
+  });
+
+  it("treats an entry marked thinkingDisplay updates as an update", () => {
+    const rows = copy(updates.messages);
+    (rows[0] as Raw).thinkingDisplay = "updates";
+    expect(flatItems(mapMessages(rows))[0]).toMatchObject({ kind: "assistant_text", update: true });
   });
 });

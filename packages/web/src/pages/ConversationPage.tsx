@@ -138,7 +138,7 @@ export function ConversationItemView({
     }
     case "assistant_text":
       return (
-        <div className="item item-assistant">
+        <div className={`item item-assistant${item.update === true ? " item-update" : ""}`}>
           <div className="item-head">
             <strong>{t("conversation.assistant")}</strong> {time(item.at)} {cut}
           </div>

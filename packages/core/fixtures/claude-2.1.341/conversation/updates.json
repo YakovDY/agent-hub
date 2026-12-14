@@ -1,0 +1,43 @@
+{
+  "claudeVersion": "2.1.341",
+  "note": "Synthetic. Claude Code stores a mid-turn progress note as a non-empty thinking block of an assistant entry with thinkingDisplay 'updates'; the raw row has the field, the SDK message object does not.",
+  "sessionId": "00000000-0000-4000-8000-0000000000f3",
+  "dir": "$SANDBOX/e2e/updates",
+  "messages": [
+    {
+      "type": "assistant",
+      "uuid": "11111111-0000-4000-8000-000000000001",
+      "session_id": "00000000-0000-4000-8000-0000000000f3",
+      "message": {
+        "role": "assistant",
+        "content": [
+          { "type": "thinking", "thinking": "Reading the **config** first.", "signature": "sig-a" },
+          {
+            "type": "tool_use",
+            "id": "toolu_updates_1",
+            "name": "Read",
+            "input": { "file_path": "/tmp/a.txt" }
+          }
+        ]
+      },
+      "parent_tool_use_id": null,
+      "parent_agent_id": null,
+      "timestamp": "2026-12-14T10:00:00.000Z"
+    },
+    {
+      "type": "assistant",
+      "uuid": "11111111-0000-4000-8000-000000000002",
+      "session_id": "00000000-0000-4000-8000-0000000000f3",
+      "message": {
+        "role": "assistant",
+        "content": [
+          { "type": "thinking", "thinking": "", "signature": "sig-b" },
+          { "type": "text", "text": "Done." }
+        ]
+      },
+      "parent_tool_use_id": null,
+      "parent_agent_id": null,
+      "timestamp": "2026-12-14T10:00:05.000Z"
+    }
+  ]
+}
