@@ -51,15 +51,11 @@ E05 meadow (gate 19/20, epic closed), FB-20…FB-31, FB-33, FB-37, FB-38, FB-41,
 - **Claude Code 2.1.346 `can-use-tool.json` fixture:** not recorded; the auto-mode classifier denied the subagent's real-claude gate run `AGENT_HUB_RECORD=1 AGENT_HUB_E2E=1 node --conditions=development e2e/src/run.ts --only E03` (in `/Users/someone/Projects/agent-hub`). Doctor only warns `permission.prompt`. Allow that run (recommended), or leave the warning.
 - **FB-63:** the SDK strips `thinkingDisplay`, so any non-empty thinking text is shown as an update; with "summarized" thinking turned on, that text would show too. Accept (recommended) or hide until the SDK exposes the field.
 
-## Next work, in order (backlog, user's go 2026-12-14)
+## Next work, in order
 
-Each item is its own story from `master` (≤100 changed lines → `oneshot`), merged in batches with `npm run e2e:changed`; details and design points in `docs/backlog.md`.
-
-1. **Bugs:** FB-52 (conversation shows only its last messages after a broken parent chain), FB-63 (mid-turn progress updates missing), FB-59 (finished subagents missing from the row; reproduce first), FB-51 (History and Metrics outside the themes), FB-53 (clipped project action menu), FB-55 (no ground shadow while landing; audit every animation), FB-66 (ignored folders match only from the project root).
-2. **Small UI:** FB-60 (drop the app name from the header), FB-61 (project name in the open chat), FB-56 (click on empty ground clears the selection and closes the chat), FB-57 (rename a session), FB-65 (notice when remote access is down).
-3. **FB-68** model and effort pickers on the launch form (short spike: SDK `supportedModels()`, how the CLI takes an effort level).
-4. **Design first, plans shown to the user before any build:** FB-62 (uploads into a session, 12 h store), FB-58 (asleep slimes gather: yawn, walk, sleep).
-5. **FB-49** full provider plugins (the big epic; its own session, design by the Opus architect first), then FB-64; FB-46 app optimisation; FB-10, FB-11 after the MVP.
+1. Items 1–3 of the 2026-12-14 queue (bugs, small UI, FB-68) are built and merged; they wait only on the user's look (list above).
+2. **FB-62 and FB-58:** build after the user answers the questions above (FB-62: S0 spike first; FB-58: art round 8 and placement in parallel).
+3. **FB-49** full provider plugins (the big epic; its own session, design by the Opus architect first), then FB-64; FB-46 app optimisation; FB-10, FB-11 after the MVP.
 
 ## Known open technical items
 
