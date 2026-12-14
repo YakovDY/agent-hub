@@ -7,6 +7,7 @@ import { frameAt, isEnd, playMs, type ShownAnim } from "./model/anim.ts";
 import { Carry, type Pt } from "./model/carry.ts";
 import { FrameLoop, type FrameLoopDeps, type LoopDocument } from "./model/frame-loop.ts";
 import { dizzyMs, Gesture, type GestureEvent, SHAKE_WINDOW_MS } from "./model/gesture.ts";
+import { GroundPress } from "./model/ground-click.ts";
 import { computeLayout, type Layout } from "./model/layout.ts";
 import { gaitOf, Motion, type WalkView } from "./model/motion.ts";
 import { Orbit, type OrbitParams } from "./model/orbit.ts";
@@ -47,6 +48,8 @@ export interface EngineDeps {
   onSummary?: (counts: SummaryCounts) => void;
   /** A click on a slime (a press released within 250 ms and 4 px): the page navigates (AD-90). */
   onClick?: (target: SlimeTarget) => void;
+  /** A click on empty ground while a conversation is selected: the page goes to `/` (FB-56). */
+  onGroundClick?: () => void;
   /** A lifted slime landed after a shake or a slam: the page asks the prompt model (AD-91). */
   onNudge?: (target: SlimeTarget) => void;
   /** Called once per drawn frame with the engine clock: the prompt queue's timers (AD-92). */
@@ -192,6 +195,7 @@ export class MeadowEngine {
   #pendingLayout = false;
   readonly #gesture = new Gesture();
   #pressId: string | null = null;
+  readonly #ground = new GroundPress();
   #lift: Lift | null = null;
   /** Slam and land animations playing after a release, by slime id. */
   readonly #overlays = new Map<string, Overlay>();
@@ -319,21 +323,37 @@ export class MeadowEngine {
     const id = this.hit(x, y);
     this.#pressId = id;
     this.#gesture.down(x, y, t, id !== null);
+    this.#ground.down(x, y, t, id !== null, id === null && this.#overDot(x, y));
     return id !== null;
   }
 
+  /** Whether a canvas point is on an unseen-update dot (above a slime's head): not ground. */
+  #overDot(x: number, y: number): boolean {
+    const reach = 6 * this.#layout.scale;
+    for (const slime of this.scene.slimes.values()) {
+      if (!showsDot(slime)) continue;
+      const head = this.screenPoint(slimeId(slime.sessionId));
+      if (head !== null && Math.abs(x - head.x) <= reach && Math.abs(y - head.y) <= reach)
+        return true;
+    }
+    return false;
+  }
+
   pointerMove(x: number, y: number, t: number): void {
+    this.#ground.move(x, y);
     this.#handle(this.#gesture.move(x, y, t), t);
     this.#point(x, y);
   }
 
   pointerUp(x: number, y: number, t: number): void {
+    if (this.#ground.up(x, y, t, this.scene.selection)) this.#deps.onGroundClick?.();
     this.#point(x, y);
     this.#handle(this.#gesture.up(x, y, t), t);
   }
 
   /** `pointercancel`, Esc, blur or a hidden page: a lifted slime is put down gently, no nudge. */
   cancelGesture(): void {
+    this.#ground.cancel();
     const now = this.#now();
     this.#handle(this.#gesture.cancel(), now);
     // The hand and the gesture can disagree (a lift refused or a press restarted the gesture):

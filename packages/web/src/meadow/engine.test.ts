@@ -45,7 +45,7 @@ class FakeRenderer implements MeadowRenderer {
 function setup(
   initial: { projects: Project[]; sessions: Session[]; subagents?: SubStatus[]; phase?: string },
   onSummary?: (c: SummaryCounts) => void,
-  hooks: Pick<EngineDeps, "onClick" | "onNudge" | "idleTurnMs" | "perf"> = {},
+  hooks: Pick<EngineDeps, "onClick" | "onGroundClick" | "onNudge" | "idleTurnMs" | "perf"> = {},
 ) {
   let state = initial;
   const listeners = new Set<() => void>();
@@ -558,7 +558,10 @@ describe("MeadowEngine", () => {
 describe("lift, carry and drop (AD-91)", () => {
   const projects = [project("a", "#E5484D")];
 
-  async function ready(hooks: Pick<EngineDeps, "onClick" | "onNudge"> = {}, sub = false) {
+  async function ready(
+    hooks: Pick<EngineDeps, "onClick" | "onGroundClick" | "onNudge"> = {},
+    sub = false,
+  ) {
     const subagents: SubStatus[] = sub
       ? [{ sessionId: "s1", agentId: "g1", projectId: "a", state: "running" }]
       : [];
@@ -595,6 +598,27 @@ describe("lift, carry and drop (AD-91)", () => {
     expect(clicks).toEqual([{ sessionId: "s1", agentId: null }]);
     expect(draw("h:s:s1")).toBeUndefined();
     expect((draw("s:s1") as SlimeDraw).z).toBeLessThan(1e6);
+  });
+
+  it("a ground click deselects only with a selection (FB-56)", async () => {
+    let grounds = 0;
+    const { h } = await ready({ onGroundClick: () => grounds++ });
+    h.renderer.hitId = null;
+    h.engine.pointerDown(400, 300, 100);
+    h.engine.pointerUp(400, 300, 200);
+    expect(grounds).toBe(0);
+    h.engine.select({ sessionId: "s1", agentId: null });
+    h.engine.pointerDown(400, 300, 300);
+    h.engine.pointerUp(400, 300, 400);
+    expect(grounds).toBe(1);
+    h.engine.pointerDown(400, 300, 500);
+    h.engine.pointerMove(440, 300, 520);
+    h.engine.pointerUp(440, 300, 540);
+    expect(grounds).toBe(1);
+    h.renderer.hitId = "s:s1";
+    h.engine.pointerDown(100, 100, 600);
+    h.engine.pointerUp(100, 100, 700);
+    expect(grounds).toBe(1);
   });
 
   it("holding lifts the slime above all others with a shadow, starting at height 0", async () => {

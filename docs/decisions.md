@@ -1223,3 +1223,4 @@ Plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-1-ukrainian-interface.md`. W
 ## 2026-12-11 — FB-56: empty meadow click deselects
 
 - **Decision (user):** a click on empty meadow ground clears the selection and closes the open conversation (navigates to `/`). Supersedes "a click on empty ground does nothing" (2026-12-09, E05 story 2) and amends AD-90. Build is FB-56 in `docs/backlog.md`.
+- **As built (2026-12-14):** AD-90 amended: a ground click (≤250 ms, ≤4 px, no slime or unseen dot under it) navigates to `/` only while a session or subagent is selected; `GroundPress` in `packages/web/src/meadow/model/ground-click.ts`, wired in the engine and `Meadow.tsx` (desktop and phone share the component).
