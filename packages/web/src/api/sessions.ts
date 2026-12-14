@@ -63,6 +63,8 @@ export interface LaunchRequest {
   permissionMode?: PermissionMode;
   model?: string;
   effort?: EffortLevel;
+  /** FB-62: staged upload ids; `prompt` may then be empty. */
+  attachments?: string[];
 }
 
 /** `sessions.launch`: an agent at the project's root with `prompt` as its first message. */
@@ -89,6 +91,8 @@ export interface ContinueRequest {
   permissionMode?: PermissionMode;
   /** FB-7 part 2: release an idle PhpStorm-held session first ("Continue in hub"). */
   takeOver?: boolean;
+  /** FB-62: upload ids bound to the session; `text` may then be empty. */
+  attachments?: string[];
 }
 
 /** A take-over waits for the plugin's release (30 s), its exit (15 s) and the launch (30 s). */
@@ -114,15 +118,18 @@ export async function continueSession(
   return result;
 }
 
-/** `sessions.sendMessage`: exactly the text the user typed. */
+/** `sessions.sendMessage`: exactly the text the user typed, plus FB-62 upload ids if any. */
 export async function sendMessage(
   token: string,
   sessionId: string,
   text: string,
+  attachments?: readonly string[],
 ): Promise<SendResult> {
   const { result } = await sendCommand(
     CommandNames.sessionsSendMessage,
-    { sessionId, text },
+    attachments && attachments.length > 0
+      ? { sessionId, text, attachments: [...attachments] }
+      : { sessionId, text },
     { token, schema: SessionsSendMessageAccepted },
   );
   return result;

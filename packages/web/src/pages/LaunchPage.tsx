@@ -5,6 +5,13 @@ import { getProjectCommands, getProjectModels } from "../api/session-commands.ts
 import { type LaunchRequest, launchSession } from "../api/sessions.ts";
 import { useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
+import {
+  AttachButton,
+  AttachmentStripView,
+  useAttachments,
+  useFileDrop,
+} from "../components/AttachmentStrip.tsx";
+import { AttachmentsFailed } from "../components/attachments-model.ts";
 import { type CommandsSource, CommandTextarea } from "../components/CommandTextarea.tsx";
 import { type PlainKey, t } from "../i18n/uk.ts";
 import { linkTo, navigate, sessionPath } from "../router.ts";
@@ -71,8 +78,13 @@ export function effortLevelsFor(state: ModelsState, model: string): EffortLevel[
 }
 
 /** The request for the core from the form: empty optional fields are left out. */
-export function launchRequest(projectId: string, values: LaunchFormValues): LaunchRequest {
+export function launchRequest(
+  projectId: string,
+  values: LaunchFormValues,
+  attachments: readonly string[] = [],
+): LaunchRequest {
   const request: LaunchRequest = { projectId, prompt: values.prompt };
+  if (attachments.length > 0) request.attachments = [...attachments];
   if (values.title.trim()) request.title = values.title.trim();
   if (values.permissionMode) request.permissionMode = values.permissionMode;
   if (values.model.trim()) request.model = values.model.trim();
@@ -189,7 +201,8 @@ export function LaunchForm({
   projectName: string;
   busy: boolean;
   error: string | null;
-  onSubmit: (values: LaunchFormValues) => void;
+  /** `attachments`: the staged upload ids (FB-62); the prompt may be empty then. */
+  onSubmit: (values: LaunchFormValues, attachments: string[]) => void;
 }) {
   const [values, setValues] = useState<LaunchFormValues>({
     prompt: "",
@@ -211,17 +224,38 @@ export function LaunchForm({
     };
   }, [models]);
   const promptId = useId();
+  // FB-62: files upload (staged) as soon as they are added; Send waits for them.
+  const attach = useAttachments(null);
+  const drop = useFileDrop((files) => attach.controller.add(files), true);
+  const [waiting, setWaiting] = useState(false);
+  const [attachError, setAttachError] = useState<string | null>(null);
+  const hasInput = values.prompt.trim().length > 0 || attach.items.length > 0;
   const set = (patch: Partial<LaunchFormValues>) => setValues((v) => ({ ...v, ...patch }));
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (values.prompt.trim().length === 0 || busy) return;
-    onSubmit(values);
+    if (!hasInput || busy || waiting) return;
+    setWaiting(true);
+    setAttachError(null);
+    attach.controller.ready().then(
+      (ids) => {
+        setWaiting(false);
+        onSubmit(values, ids);
+      },
+      (failure) => {
+        setWaiting(false);
+        setAttachError(
+          failure instanceof AttachmentsFailed ? failure.message : t("errors.generic"),
+        );
+      },
+    );
   }
   return (
     <form
       className="form launch"
       onSubmit={submit}
       aria-label={t("launch.formLabel", { project: projectName })}
+      {...drop.handlers}
+      data-dropping={drop.dragging ? "true" : undefined}
     >
       <label htmlFor={promptId}>
         {t("launch.prompt")}
@@ -235,6 +269,16 @@ export function LaunchForm({
           hideTerminalOnly={hideTerminalOnly}
         />
       </label>
+      <div className="attach-row">
+        <AttachButton disabled={busy} onFiles={(files) => attach.controller.add(files)} />
+        <AttachmentStripView items={attach.items} onRemove={(id) => attach.controller.remove(id)} />
+      </div>
+      {drop.dragging && <p className="attach-drop muted small">{t("attach.dropHere")}</p>}
+      {attachError && (
+        <p className="error small" role="alert">
+          {attachError}
+        </p>
+      )}
       <label>
         {t("launch.title")}
         <input
@@ -257,8 +301,8 @@ export function LaunchForm({
         </select>
       </label>
       <ModelPickers state={modelsState} values={values} onChange={set} />
-      <button type="submit" disabled={busy || values.prompt.trim().length === 0}>
-        {busy ? t("launch.starting") : t("launch.submit")}
+      <button type="submit" disabled={busy || waiting || !hasInput}>
+        {busy || waiting ? t("launch.starting") : t("launch.submit")}
       </button>
       {error && (
         <p className="error" role="alert">
@@ -282,12 +326,12 @@ export function LaunchPage({ projectId }: { projectId: string }) {
     [projectId],
   );
 
-  async function launch(values: LaunchFormValues) {
+  async function launch(values: LaunchFormValues, attachments: string[]) {
     setBusy(true);
     setError(null);
     try {
       const { sessionId } = await session.authed((token) =>
-        launchSession(token, launchRequest(projectId, values)),
+        launchSession(token, launchRequest(projectId, values, attachments)),
       );
       navigate(sessionPath(sessionId));
     } catch (failure) {
@@ -320,7 +364,7 @@ export function LaunchPage({ projectId }: { projectId: string }) {
               sessionId: projectId,
               load: () => session.authed((token) => getProjectCommands(token, projectId)),
             }}
-            onSubmit={(values) => void launch(values)}
+            onSubmit={(values, attachments) => void launch(values, attachments)}
           />
         </>
       ) : (

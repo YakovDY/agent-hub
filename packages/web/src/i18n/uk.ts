@@ -737,6 +737,25 @@ export const messages = {
   "composer.interrupt": "Перервати",
   "composer.stop": "Зупинити",
   "composer.notWorking": "Сесія не виконує завдання.",
+  "attach.button": "Прикріпити файли",
+  "attach.stripLabel": "Файли до надсилання",
+  "attach.dropHere": "Відпустіть файли, щоб прикріпити",
+  "attach.remove": (p: { name: string }) => `Прибрати ${p.name}`,
+  "attach.unnamed": "файл",
+  "attach.uploading": (p: { percent: number }) => `Завантаження ${p.percent}%`,
+  "attach.tooBig": (p: { name: string; limit: string }) =>
+    `«${p.name}» завелике: файл може важити не більше ${p.limit}.`,
+  "attach.tooBigVideo": (p: { name: string; limit: string }) =>
+    `«${p.name}» завелике: відео може важити не більше ${p.limit}.`,
+  "attach.tooMany": (p: { limit: number }) =>
+    `Забагато файлів: у повідомленні не більше ${p.limit}.`,
+  "attach.tooBigTotal": (p: { limit: string }) =>
+    `Файли разом завеликі: не більше ${p.limit} у повідомленні.`,
+  "attach.err.tooLarge": "Ядро відхилило файл: він завеликий.",
+  "attach.err.quota": "Сховище завантажень заповнене або на диску мало місця.",
+  "attach.err.busy": "Забагато завантажень одночасно, спробуйте за мить.",
+  "attach.err.rejected": (p: { code: string }) => `Ядро не прийняло файл (${p.code}).`,
+  "attach.sendBlocked": "Приберіть з переліку файли з помилкою або дочекайтеся завантаження.",
   "composer.commands": "Команди та скіли",
   "composer.commandsLoading": "Завантажую команди…",
   "conversation.pinnedLabel": "Чекають на вашу відповідь",
