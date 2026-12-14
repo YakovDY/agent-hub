@@ -22,7 +22,7 @@ export interface FrameSpec {
   count: number;
   fps: number;
   /** The art page's group id and variant index this stand-in is ported from (golden source). */
-  page: { id: string; variant: number; file?: 1 | 2 | 3 | 4 | 5 | 6 | 7 };
+  page: { id: string; variant: number; file?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 };
   draw(A: Kit, i: number): void;
 }
 

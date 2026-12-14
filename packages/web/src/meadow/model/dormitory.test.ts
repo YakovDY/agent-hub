@@ -204,7 +204,7 @@ const sess = (id: string, state = "idle", since?: string) => ({
 const roster = (sessions: ReturnType<typeof sess>[], phase = "live"): SceneInput =>
   ({ projects: [project()], sessions, subagents: [], phase }) as unknown as SceneInput;
 
-function rig() {
+function rig(canYawn?: (slime: Slime) => boolean) {
   const pos = new Map<string, Pt>();
   const held = new Set<string>();
   const scene = new Scene();
@@ -212,6 +212,7 @@ function rig() {
     field: () => FIELD,
     position: (id) => pos.get(id),
     held: (id) => held.has(id),
+    canYawn,
   });
   scene.dorm.relayout(FIELD);
   for (const id of ["a", "b", "c", "d"])
@@ -219,6 +220,95 @@ function rig() {
   return { scene, pos, held };
 }
 const slimeOf = (scene: Scene, id: string): Slime => scene.slimes.get(`s:${id}`) as Slime;
+
+describe("scene: the yawn before the walk (FB-58 D5, S3)", () => {
+  /** a founds the pile; b sleeps at `at` afterwards. */
+  const joinAt = (at: Pt, canYawn?: (s: Slime) => boolean) => {
+    const rg = rig(canYawn);
+    rg.scene.apply(roster([sess("a"), sess("b")]), 0);
+    rg.scene.apply(roster([sess("a", "asleep"), sess("b")]), 10_000);
+    rg.pos.set("s:b", at);
+    rg.scene.apply(roster([sess("a", "asleep"), sess("b", "asleep")]), 12_000);
+    return rg;
+  };
+
+  it("plays once before the walk when the slot is at least 40 art px away", () => {
+    const { scene } = joinAt({ x: 380, y: 300 });
+    const d = slimeOf(scene, "b").dorm;
+    expect(d?.phase).toBe("gather");
+    expect([0, 1]).toContain(d?.yawn);
+    expect(d?.delay).toBeGreaterThan(1);
+    expect(d?.delay).toBeLessThan(2);
+  });
+
+  it("is not played when the slot is nearer than 40 px", () => {
+    const { scene, pos } = joinAt({ x: 190, y: 150 });
+    const slot = scene.dorm.pointOf("s:b") as Pt;
+    expect(
+      Math.hypot(slot.x - (pos.get("s:b") as Pt).x, slot.y - (pos.get("s:b") as Pt).y),
+    ).toBeLessThan(40);
+    const d = slimeOf(scene, "b").dorm;
+    expect(d?.yawn).toBeUndefined();
+    expect(d?.delay).toBe(0);
+  });
+
+  it("is not played for the founder", () => {
+    const { scene } = rig();
+    scene.apply(roster([sess("a")]), 0);
+    scene.apply(roster([sess("a", "asleep")]), 10_000);
+    expect(slimeOf(scene, "a").dorm).toMatchObject({ phase: "rest", delay: 0 });
+    expect(slimeOf(scene, "a").dorm?.yawn).toBeUndefined();
+  });
+
+  it("is not played for a slime that appears asleep", () => {
+    const { scene } = rig();
+    scene.apply(roster([sess("a")]), 0);
+    scene.apply(roster([sess("a", "asleep")]), 10_000);
+    scene.apply(roster([sess("a", "asleep"), sess("c", "asleep")]), 12_000);
+    const c = slimeOf(scene, "c").dorm;
+    expect(c).toMatchObject({ phase: "rest", delay: 0 });
+    expect(c?.yawn).toBeUndefined();
+  });
+
+  it("is not played on a first snapshot or when the extra atlas is not baked", () => {
+    const rg = rig();
+    rg.scene.apply(roster([sess("a", "asleep")], "loading"), 0);
+    rg.scene.apply(roster([sess("a", "asleep"), sess("b", "asleep")]), 500);
+    expect(slimeOf(rg.scene, "b").dorm?.yawn).toBeUndefined();
+    const { scene } = joinAt({ x: 380, y: 300 }, () => false);
+    expect(slimeOf(scene, "b").dorm).toMatchObject({ phase: "gather", delay: 0 });
+    expect(slimeOf(scene, "b").dorm?.yawn).toBeUndefined();
+  });
+
+  it("a raw change during the yawn cuts it with no move", () => {
+    const { scene, pos } = joinAt({ x: 380, y: 300 });
+    scene.apply(roster([sess("a", "asleep"), sess("b")]), 12_500);
+    expect(slimeOf(scene, "b").dorm).toBeUndefined();
+    expect(pos.get("s:b")).toEqual({ x: 380, y: 300 });
+  });
+
+  it("never changes the smoothing's since", () => {
+    const { scene } = joinAt({ x: 380, y: 300 });
+    const b = slimeOf(scene, "b");
+    const since = b.since;
+    scene.tick(12_400, 2000, 1);
+    expect(b.since).toBe(since);
+    expect(b.anim).toBe("sleep");
+  });
+
+  it("draws one of the two takes, both reachable across sessions", () => {
+    const takes = new Set<number | undefined>();
+    for (let i = 0; i < 12; i++) {
+      const rg = rig();
+      rg.scene.apply(roster([sess("a"), sess(`b${i}`)]), 0);
+      rg.scene.apply(roster([sess("a", "asleep"), sess(`b${i}`)]), 10_000);
+      rg.pos.set(`s:b${i}`, { x: 380, y: 300 });
+      rg.scene.apply(roster([sess("a", "asleep"), sess(`b${i}`, "asleep")]), 12_000);
+      takes.add(slimeOf(rg.scene, `b${i}`).dorm?.yawn);
+    }
+    expect(takes).toEqual(new Set([0, 1]));
+  });
+});
 
 describe("scene: dormitory membership (FB-58 D2, D4, D6)", () => {
   it("a raw sleep that returns within the hold gives no membership and no trip", () => {

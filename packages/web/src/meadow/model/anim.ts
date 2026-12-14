@@ -18,7 +18,7 @@ export const isEnd = (anim: SlimeAnim): boolean => ENDS.has(anim);
  * What is drawn for a slime: its status animation, a hand gesture over it (AD-91), or a part of a
  * waiting take (FB-54 part 2: the entry, the glance, the look at the user, the exit).
  */
-export type ShownAnim = SlimeAnim | GestureAnim | WaitPart;
+export type ShownAnim = SlimeAnim | GestureAnim | WaitPart | "yawn";
 
 /** Animations that play once and hold their last frame. */
 const ONCE: ReadonlySet<ShownAnim> = new Set([
@@ -27,6 +27,7 @@ const ONCE: ReadonlySet<ShownAnim> = new Set([
   "land",
   "appear",
   "oops",
+  "yawn",
   "wait-monitor-in",
   "wait-monitor-out",
   "wait-wakeup-in",

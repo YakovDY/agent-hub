@@ -2,6 +2,17 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-14 — FB-58 S3: yawn before the walk to the pile
+
+Built per `plan-fb-58-asleep-gather.md` (story S3). Fills the `DormState.delay` hook left by S2; refines **AD-89** (a yawn plays before a gather walk) and **AD-85/AD-86** (a new row family `yawn`).
+
+- **Art.** `art/yawn-frames.ts` ports the two picked takes of `slime-animations-8.html` verbatim (12 frames, 8 fps): row `yawn.1` «Широке позіхання» and `yawn.2` «Клює носом» (page take 3; take 2 is dropped). The kit's `A.slime` now also returns the sprite's `sx, sy, W, H` (the page's kit change) for the yawn mouth helper. The rows live in the **extra** atlas part (`partOfRow`), main atlases only; the selected atlas bakes them too and the engine falls back to the plain `|x` part while the selected one is not baked.
+- **Golden.** `meadow-golden.ts` loads page 8; `golden.json` gained only the 16 new `yawn.*` digests (existing digests unchanged); page and port agree frame by frame; `--check` passes.
+- **Trigger.** When a joiner gets a slot, `Scene.#yawn` sets `dorm.yawn` (the take, chosen by `fnv1a(sessionId:yawn:n) % 2`, so it varies per yawn and per slime) and `dorm.delay` (the take's play time) only if the slime must walk at least 40 art px (`YAWN_MIN_PX`), its change did not arrive with a first snapshot or resync (`quiet`), and the extra atlas is baked (`DormHost.canYawn`). Never for the founder or for slimes created asleep (they take the `rest` path). A raw status change drops the gather and with it the yawn, before the slime has moved; the yawn never touches smoothing's `since`. `moveSpeed` 0 and reduced motion still yawn (status frames are not reduced), then fade into the slot.
+- **Drawing.** While `dorm.phase` is `gather` with `yawn` set and no walk row is running, the engine draws `yawn.<n>` from `dorm.since` and holds its last frame (also during the fade of a far walk).
+- **Memory.** +473 KB per main extra atlas (4 atlas lines of 448 x 66 texels), plain and selected alike, on top of 3.31 MB (about +14% of the extra part). `meadow:bench` PASS (500 + 500: 132 MB held, bake max 13.4 ms).
+- **Contact sheet** of the two production rows: `ux-slimes/gif/fb-58-yawn-production-contact-sheet.png`.
+
 ## 2026-12-14 — User picks: FB-58 yawn takes, FB-70 decisions
 
 - **FB-58 yawn (art round 8):** takes 1 «Широке позіхання» and 3 «Клює носом» are kept (drawn at random per yawn, as the FB-54 shell takes are); take 2 «Потягування» is dropped. S3 wires them in.

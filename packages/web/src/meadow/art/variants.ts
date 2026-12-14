@@ -3,6 +3,7 @@ import { BUILT, type FrameSpec, type MainAnim } from "./frames.ts";
 import { GESTURE_VARIANTS, type GestureAnim, type GestureSpec } from "./gesture-frames.ts";
 import { SUB_BUILT, type SubAnim, type SubSpec } from "./sub-frames.ts";
 import { WAIT_VARIANTS, type WaitPart } from "./wait-frames.ts";
+import { YAWN_VARIANTS } from "./yawn-frames.ts";
 
 /**
  * Every variant the user picked (FB-14, rounds 1 to 5, and the waiting takes of rounds 6 and 7), as lists per animation id (AD-85).
@@ -15,7 +16,7 @@ import { WAIT_VARIANTS, type WaitPart } from "./wait-frames.ts";
  * Animation ids of a main atlas that have variants (the status ones, `appear` and `oops`), and the
  * parts of the waiting takes (FB-54 part 2), which the model sequences (`model/wait.ts`).
  */
-export type MainRowAnim = Exclude<MainAnim, "stuck"> | "appear" | "oops" | WaitPart;
+export type MainRowAnim = Exclude<MainAnim, "stuck"> | "appear" | "oops" | "yawn" | WaitPart;
 
 const w = (i: number, n: number, p = 0): number => Math.sin((i / n + p) * Math.PI * 2);
 const co = (i: number, n: number, p = 0): number => Math.cos((i / n + p) * Math.PI * 2);
@@ -197,6 +198,8 @@ export const VARIANTS: Record<MainRowAnim, FrameSpec[]> = {
   end: [BUILT.end, end2, end3],
   appear: APPEAR_VARIANTS,
   oops: [oops1],
+  // FB-58 S3: the yawn before the walk to the dormitory (round 8), one take drawn per yawn.
+  yawn: YAWN_VARIANTS,
   // FB-54 part 2: the waiting takes (rounds 6 and 7), picked per background task kind.
   "wait-shell": WAIT_VARIANTS["wait-shell"],
   "wait-monitor": WAIT_VARIANTS["wait-monitor"],

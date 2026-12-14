@@ -8,7 +8,7 @@ import { isProjectActive } from "../../state/inactive.ts";
 import { variantCount } from "../art/variants.ts";
 import { isWaitStatus } from "../art/wait-frames.ts";
 import { isEnd, playMs, type SlimeAnim } from "./anim.ts";
-import { Dormitory, type Pt } from "./dormitory.ts";
+import { Dormitory, type Pt, YAWN_MIN_PX } from "./dormitory.ts";
 import { homeFraction, type Rect } from "./layout.ts";
 import { fnv1a, mulberry32 } from "./prng.ts";
 import { type Selection, sameSelection, slimeId, subId } from "./select.ts";
@@ -122,6 +122,8 @@ export interface Slime extends Smooth {
   dorm?: DormState;
   /** Main slimes: wake-ups out of the dormitory so far (seeds the leave point's jitter). */
   leaves?: number;
+  /** Main slimes: yawns so far (seeds which take plays). */
+  yawns?: number;
 }
 
 /**
@@ -135,8 +137,10 @@ export interface DormState {
   /** The slot index while the slime holds one (`gather`, `rest`). */
   slot: number | null;
   since: number;
-  /** Seconds before the gather walk starts (S3: the yawn). */
+  /** Seconds before the gather walk starts (the yawn plays in that time). */
   delay: number;
+  /** `gather` only: the yawn take (0-based variant of the `yawn` row) played before the walk. */
+  yawn?: number;
   /** `leave` only: the target as a fraction of the field. */
   to?: { fx: number; fy: number };
 }
@@ -149,6 +153,8 @@ export interface DormHost {
   position(id: string): Pt | undefined;
   /** Whether a hand, a landing or a bubble holds the slime still. */
   held(id: string): boolean;
+  /** Whether the yawn can play for this slime (its extra atlas is baked); default yes. */
+  canYawn?(slime: Slime): boolean;
 }
 
 /** Oldest first: the order a batch of sleepers is placed in, and the oldest outsider re-founds. */
@@ -716,6 +722,26 @@ export class Scene {
   }
 
   /**
+   * The yawn before the walk (FB-58 D5): played in place when the slime must walk at least
+   * `YAWN_MIN_PX` to its slot, not for a slime whose change came with a first snapshot or a
+   * resync, and not while its extra atlas is not baked. One of the two takes is drawn per yawn.
+   * `delay` holds the walk back for the length of the take.
+   */
+  #yawn(slime: Slime, host: DormHost): void {
+    const d = slime.dorm;
+    const to = this.dorm.pointOf(slime.id);
+    const at = host.position(slime.id);
+    if (d === undefined || to === null || at === undefined) return;
+    if (slime.quiet || Math.hypot(to.x - at.x, to.y - at.y) < YAWN_MIN_PX) return;
+    if (host.canYawn?.(slime) === false) return;
+    const n = variantCount("yawn", false);
+    const take = fnv1a(`${slime.sessionId}:yawn:${slime.yawns ?? 0}`) % n;
+    slime.yawns = (slime.yawns ?? 0) + 1;
+    d.yawn = take;
+    d.delay = playMs("yawn", this.#speed, false, take) / 1000;
+  }
+
+  /**
    * Dormitory membership, from what smoothing shows (FB-58 D4): a slime that shows `sleep`
    * founds the pile where it stands when there is none, else takes the nearest free slot and
    * gathers there; a gatherer whose raw status left `sleep` is cut; a member that woke steps out.
@@ -768,11 +794,12 @@ export class Scene {
         continue;
       }
       const slot = this.dorm.assign(slime.id);
-      slime.dorm =
-        slot === null
-          ? { phase: "out", slot: null, since: now, delay: 0 }
-          : // S3 hooks the yawn in here: `delay` is the time the slime stands yawning first.
-            { phase: "gather", slot, since: now, delay: 0 };
+      if (slot === null) {
+        slime.dorm = { phase: "out", slot: null, since: now, delay: 0 };
+        continue;
+      }
+      slime.dorm = { phase: "gather", slot, since: now, delay: 0 };
+      this.#yawn(slime, host);
     }
   }
 }
