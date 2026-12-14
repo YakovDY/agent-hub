@@ -42,19 +42,24 @@ E05 meadow (gate 19/20, epic closed), FB-20…FB-31, FB-33, FB-37, FB-38, FB-41,
 - **FB-65** remote check: `node packages/cli/dist/main.js status` shows `remote ok`; with Tailscale stopped the desktop shows the toast "Віддалений доступ вимкнено" with `tailscale up` within 60 s.
 - **FB-68** launch form: model select ("за замовчуванням проєкту (…)" first) and an effort select; a model without effort hides it.
 
+### Built later on 2026-12-14 (second batch), to check (restart the core first; schema migrates to 22)
+
+- **FB-69** rename: no button on the sidebar row (only "Перейменувати" in its ⋯ menu); in the chat, double-click the title (or focus it and press F2/Enter); no label.
+- **FB-71** colour: Settings → Проєкти → Змінити → «Інший колір…» → palette and hex; the bar and the slimes follow; a preset still works.
+- **FB-55** puddle: GIF `_bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/gif/fb-55-puddle-appear-shadow.gif`; in the hub, launch an agent and watch the shadow arrive with the dome.
+- **FB-58 S2** asleep pile: with nobody asleep, the first agent to fall asleep sleeps where it stands; the next one walks to it; reload → one pile; a woken slime steps out; Settings → Галявина has the two new fields.
+- **FB-62** uploads: paperclip in the composer, the launch form and `/m/` (drag-and-drop and paste too) → chips and thumbnails in the chat, "термін минув" after 12 h; the agent reads the file with no permission card in hub-hosted sessions; PhpStorm-held sessions ask once (allow for this session).
+- **Claude Code 2.1.346** fixtures complete (`can-use-tool.json` recorded; doctor no longer warns `permission.prompt` for the fixture).
+
 ### Questions for the user (recommendation first)
 
-- **FB-62 uploads** (plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-62-uploads.md`): file types (any type up to the cap); images also straight to the model, which keeps them in the client transcript for good (yes); limits 200 MB video / 50 MB other / 300 MB per message / 2 GB total (keep); 12 h counted from upload (yes); PhpStorm-held sessions get one read approval per session, no global rule (yes). Go-ahead for S0 spike, then S1…S5.
-- **FB-58 asleep gather** (plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-58-asleep-gather.md`): one pile for all projects (yes); fixed bottom-right spot (yes); a waking slime steps just outside the pile (yes); a sleeper carried away stays where dropped (yes); far walks at 2× speed, capped ~10 s with a fade (yes); a selected sleeper stays in its spot (yes); yawn: pick one or two of three takes, yawn only before a walk (art round 8 first). Go-ahead for S1 (art) and S2 (placement) in parallel.
-- **FB-55 follow-up:** the puddle `appear` shows the dome rising without a shadow (frames 13–16, `noShadow: Bk < 0.6`); lower the threshold to ~0.35 (re-bake, golden update, a GIF for the user)? Recommended: yes.
-- **FB-57:** should the hub also send `/rename` into hub-hosted sessions so `claude --resume` shows the name? Recommended: no (it costs a turn and risks a second writer; a rename made inside Claude Code already reaches the hub as its title).
-- **Claude Code 2.1.346 `can-use-tool.json` fixture:** not recorded; the auto-mode classifier denied the subagent's real-claude gate run `AGENT_HUB_RECORD=1 AGENT_HUB_E2E=1 node --conditions=development e2e/src/run.ts --only E03` (in `/Users/someone/Projects/agent-hub`). Doctor only warns `permission.prompt`. Allow that run (recommended), or leave the warning.
-- **FB-63:** the SDK strips `thinkingDisplay`, so any non-empty thinking text is shown as an update; with "summarized" thinking turned on, that text would show too. Accept (recommended) or hide until the SDK exposes the field.
+- **FB-58 yawn pick:** page `_bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/slime-animations-8.html` (and `gif/fb-58-yawn-seq-*.gif`): pick one or two of «Широке позіхання», «Потягування», «Клює носом»; S3 wires the pick in.
+- **FB-70 sidebar and chat** (spec `_bmad-output/initiative-agent-hub-mvp/ux-fb-70-sidebar-chat.md`, mock-up `ux-fb-70-sidebar-chat-mockup.html`): D1 one "⋯" menu per row (yes); D3 "＋" icon instead of "Запустити" (yes); D4 also "Перейменувати" in the chat's Інструменти panel for keyboard users (yes); D5 attention mark merged into the status chip, shared-files count off the row (yes); D6 phone list flat by state across projects (yes); D7 hide "Перервати" on the phone when it cannot act (yes); D8 drop "Ви увійшли як <device>" from the sidebar (yes); D9 tabs to the second row of the chat header with a short status chip (yes); D10 keep the sidebar at 440 px (yes). Then 7 small stories.
 
 ## Next work, in order
 
-1. Items 1–3 of the 2026-12-14 queue (bugs, small UI, FB-68) are built and merged; they wait only on the user's look (list above).
-2. **FB-62 and FB-58:** build after the user answers the questions above (FB-62: S0 spike first; FB-58: art round 8 and placement in parallel).
+1. The 2026-12-14 queue, FB-62 (S0–S5), FB-58 S2, FB-69, FB-71 and the FB-55 puddle fix are built and merged; they wait only on the user's look (lists above).
+2. **FB-58 S3** after the yawn pick; **FB-70** (7 stories) after the user confirms D1–D10.
 3. **FB-49** full provider plugins (the big epic; its own session, design by the Opus architect first), then FB-64; FB-46 app optimisation; FB-10, FB-11 after the MVP.
 
 ## Known open technical items
