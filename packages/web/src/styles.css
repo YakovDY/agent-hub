@@ -2920,6 +2920,12 @@ a.row-action:hover {
   line-height: 1;
 }
 
+.toast-copy {
+  min-height: 28px;
+  padding: 0 var(--space-2);
+  font-size: var(--text-sm);
+}
+
 /* FB-50: a project's "Ігнорування та сон" area and the collapsed asleep group. */
 .idle-settings {
   margin: var(--space-2) 0 0 var(--space-4);

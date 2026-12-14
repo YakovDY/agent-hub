@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { hoverLink } from "../hover-link/store.ts";
 import { t } from "../i18n/uk.ts";
-import { type HealthBannerProps, healthToasts, hooksSilent } from "./HealthBanner.tsx";
+import { type HealthBannerProps, healthToasts, hooksSilent, remoteToast } from "./HealthBanner.tsx";
 import {
   canRemove,
   orderSessions,
@@ -14,6 +14,7 @@ import {
   sessionLabel,
   TURN_ERROR_TEXT,
 } from "./SessionRow.tsx";
+import { dismissToast, pruneDismissed, type Toast, visibleToasts } from "./ToastStack.tsx";
 
 const T = "2026-12-01T10:00:00.000Z";
 const NOW = Date.parse(T);
@@ -288,6 +289,39 @@ describe("healthToasts", () => {
     expect(render({ health: { ...health, agentsPoll: "failing" } })).toBe(
       "agents-poll-failing:error:true",
     );
+  });
+
+  it("FB-65: shows the remote toast only while the tunnel is down, with the fix command", () => {
+    const remote = (state: "ok" | "down" | "notConfigured", fix: string | null = null) => ({
+      state,
+      reason: state === "down" ? ("notRunning" as const) : null,
+      fix,
+      checkedAt: at(0),
+    });
+    expect(render({ health: { ...health, remote: remote("ok") } })).toBe("");
+    expect(render({ health: { ...health, remote: remote("notConfigured") } })).toBe("");
+    expect(render({ health: { ...health, remote: remote("down", "tailscale up") } })).toBe(
+      "remote-down:warn:true",
+    );
+    const toast = remoteToast(remote("down", "tailscale up"));
+    expect(toast?.title).toBe("Віддалений доступ вимкнено");
+    expect(toast?.key).toBe("remote-down");
+  });
+
+  it("FB-65: a closed remote toast stays closed until the check passes and fails again", () => {
+    const down = remoteToast({
+      state: "down",
+      reason: "notRunning",
+      fix: "tailscale up",
+      checkedAt: at(0),
+    }) as Toast;
+    let dismissed = dismissToast({}, down);
+    // Still failing on the next interval: hidden.
+    expect(visibleToasts([down], dismissed)).toEqual([]);
+    // Passed: no toast in the list, the closed mark is forgotten.
+    dismissed = pruneDismissed(dismissed, []);
+    // Failed again: shown again.
+    expect(visibleToasts([down], dismissed)).toEqual([down]);
   });
 
   it("shows the no-hook banner when sessions are live and no hook came for 10 minutes", () => {

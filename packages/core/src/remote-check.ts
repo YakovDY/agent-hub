@@ -1,0 +1,245 @@
+/**
+ * FB-65: is the hub's remote origin reachable through Tailscale? A read-only check the core
+ * runs on boot and every minute: `tailscale status --json` (BackendState Running) and
+ * `tailscale serve status --json` (the entry for `remoteOrigin` maps `/` to the API port, no
+ * Funnel). It never fixes anything: the result carries the command that would. Only the two
+ * allowlisted argvs below are ever run; nothing from either output is logged or published
+ * except the verdict.
+ */
+import { execFile } from "node:child_process";
+import { accessSync, constants } from "node:fs";
+import { delimiter, join } from "node:path";
+import type { RemoteHealth } from "@agent-hub/contract";
+
+const TS_APP = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
+const EXEC_TIMEOUT_MS = 5000;
+export const REMOTE_CHECK_INTERVAL_MS = 60_000;
+
+export type TailscaleExec = (args: readonly string[]) => Promise<{ code: number; stdout: string }>;
+
+/** The Tailscale CLI: PATH first, then the Standalone app's binary; null when neither runs. */
+export function findTailscaleBin(pathEnv: string | undefined): string | null {
+  const candidates = (pathEnv ?? "")
+    .split(delimiter)
+    .filter((dir) => dir.length > 0)
+    .map((dir) => join(dir, "tailscale"));
+  for (const candidate of [...candidates, TS_APP]) {
+    try {
+      accessSync(candidate, constants.X_OK);
+      return candidate;
+    } catch {
+      // try the next one
+    }
+  }
+  return null;
+}
+
+const ALLOWED = [
+  ["status", "--json"],
+  ["serve", "status", "--json"],
+];
+
+/** Runs one of the two allowlisted argvs with a timeout; async, so the event loop stays free. */
+export function tailscaleExecFor(bin: string): TailscaleExec {
+  return (args) =>
+    new Promise((done) => {
+      if (!ALLOWED.some((a) => a.length === args.length && a.every((x, i) => x === args[i]))) {
+        done({ code: -1, stdout: "" });
+        return;
+      }
+      execFile(
+        bin,
+        [...args],
+        { timeout: EXEC_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024, windowsHide: true },
+        (error, stdout) => {
+          if (!error) return done({ code: 0, stdout: String(stdout) });
+          const failure = error as NodeJS.ErrnoException & { killed?: boolean };
+          const exited = typeof failure.code === "number" && !failure.killed;
+          done({
+            code: exited ? Number(failure.code) : -1,
+            stdout: exited ? String(stdout) : "",
+          });
+        },
+      );
+    });
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+/** `https://host[:port]` of the origin: lowercase host and HTTPS port (443 when absent). */
+function originParts(origin: string): { host: string; port: number } | null {
+  try {
+    const url = new URL(origin);
+    if (url.protocol !== "https:") return null;
+    return { host: url.hostname.toLowerCase(), port: url.port === "" ? 443 : Number(url.port) };
+  } catch {
+    return null;
+  }
+}
+
+export interface RemoteInputs {
+  remoteOrigin: string | null;
+  apiPort: number;
+  /** Null when the CLI was not found. */
+  exec: TailscaleExec | null;
+}
+
+type Verdict = Omit<RemoteHealth, "checkedAt">;
+
+const NOT_CONFIGURED: Verdict = { state: "notConfigured", reason: null, fix: null };
+const down = (reason: NonNullable<RemoteHealth["reason"]>, fix: string | null): Verdict => ({
+  state: "down",
+  reason,
+  fix,
+});
+
+/** The verdict, from the raw outputs. Exported for tests; `checkRemote` runs the commands. */
+export function evaluateRemote(opts: {
+  origin: { host: string; port: number };
+  apiPort: number;
+  statusOut: { code: number; stdout: string };
+  serve: () => Promise<{ code: number; stdout: string }>;
+}): Promise<Verdict> {
+  return (async (): Promise<Verdict> => {
+    const up = "tailscale up";
+    if (opts.statusOut.code !== 0) return down("notRunning", up);
+    const status = parseJson(opts.statusOut.stdout);
+    if (!isRecord(status) || typeof status.BackendState !== "string") {
+      return down("unreadable", "tailscale status");
+    }
+    if (status.BackendState !== "Running") return down("notRunning", up);
+    const self = status.Self;
+    const dns =
+      isRecord(self) && typeof self.DNSName === "string" ? self.DNSName.replace(/\.$/, "") : "";
+    const serve = await opts.serve();
+    if (serve.code !== 0) return down("unreadable", "tailscale serve status");
+    const config = parseJson(serve.stdout);
+    if (!isRecord(config)) return down("unreadable", "tailscale serve status");
+    const funnel = config.AllowFunnel;
+    if (isRecord(funnel) && Object.values(funnel).some((value) => value === true)) {
+      return down("funnelOn", `tailscale funnel --https=${opts.origin.port} off`);
+    }
+    const web = isRecord(config.Web) ? config.Web : {};
+    const site = web[`${opts.origin.host}:${opts.origin.port}`];
+    const handlers = isRecord(site) && isRecord(site.Handlers) ? site.Handlers : {};
+    const root = handlers["/"];
+    const proxy = isRecord(root) && typeof root.Proxy === "string" ? root.Proxy : "";
+    let mapped = false;
+    try {
+      const target = new URL(proxy);
+      mapped = LOOPBACK.has(target.hostname) && Number(target.port) === opts.apiPort;
+    } catch {
+      mapped = false;
+    }
+    if (!mapped || (dns !== "" && dns.toLowerCase() !== opts.origin.host)) {
+      return down(
+        "serveMissing",
+        `tailscale serve --bg --https=${opts.origin.port} http://127.0.0.1:${opts.apiPort}`,
+      );
+    }
+    return { state: "ok", reason: null, fix: null };
+  })();
+}
+
+export async function checkRemote(input: RemoteInputs, now: () => Date): Promise<RemoteHealth> {
+  const checkedAt = now().toISOString() as RemoteHealth["checkedAt"];
+  const origin = input.remoteOrigin === null ? null : originParts(input.remoteOrigin);
+  // No origin, or another tunnel than Tailscale: nothing for this check to say.
+  if (origin === null || !origin.host.endsWith(".ts.net")) return { ...NOT_CONFIGURED, checkedAt };
+  if (input.exec === null) return { ...down("cliMissing", null), checkedAt };
+  const exec = input.exec;
+  const statusOut = await exec(["status", "--json"]);
+  const verdict = await evaluateRemote({
+    origin,
+    apiPort: input.apiPort,
+    statusOut,
+    serve: () => exec(["serve", "status", "--json"]),
+  });
+  return { ...verdict, checkedAt };
+}
+
+export interface RemoteMonitorOptions {
+  remoteOrigin: string | null;
+  apiPort: () => number;
+  pathEnv: string | undefined;
+  /** Tests inject the exec; production builds it from the found binary. */
+  exec?: TailscaleExec | null;
+  intervalMs?: number;
+  now?: () => Date;
+  /** Called after each check whose verdict differs from the previous one (first check included). */
+  onChange: (health: RemoteHealth) => void;
+}
+
+/** Runs `checkRemote` on `start()` and every interval; one check at a time, never overlapping. */
+export class RemoteMonitor {
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private running = false;
+  private last: RemoteHealth | null = null;
+
+  private readonly options: RemoteMonitorOptions;
+
+  constructor(options: RemoteMonitorOptions) {
+    this.options = options;
+  }
+
+  get current(): RemoteHealth | null {
+    return this.last;
+  }
+
+  start(): void {
+    void this.tick();
+    this.timer = setInterval(
+      () => void this.tick(),
+      this.options.intervalMs ?? REMOTE_CHECK_INTERVAL_MS,
+    );
+    this.timer.unref();
+  }
+
+  stop(): void {
+    if (this.timer !== null) clearInterval(this.timer);
+    this.timer = null;
+  }
+
+  async tick(): Promise<void> {
+    if (this.running) return;
+    this.running = true;
+    try {
+      const o = this.options;
+      let exec = o.exec;
+      if (exec === undefined) {
+        const bin = findTailscaleBin(o.pathEnv);
+        exec = bin === null ? null : tailscaleExecFor(bin);
+      }
+      const next = await checkRemote(
+        { remoteOrigin: o.remoteOrigin, apiPort: o.apiPort(), exec },
+        o.now ?? (() => new Date()),
+      );
+      const prev = this.last;
+      this.last = next;
+      if (
+        prev === null ||
+        prev.state !== next.state ||
+        prev.reason !== next.reason ||
+        prev.fix !== next.fix
+      ) {
+        o.onChange(next);
+      }
+    } catch {
+      // A failed check keeps the last verdict; the next tick tries again.
+    } finally {
+      this.running = false;
+    }
+  }
+}

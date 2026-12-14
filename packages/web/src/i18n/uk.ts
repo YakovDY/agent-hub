@@ -74,6 +74,19 @@ export const messages = {
   "banner.noHooks.before":
     "Сесії активні, але ядро не отримало жодного хука; стани беруться лише з опитування й можуть запізнюватися. Перевірте, чи команда ",
   "banner.noHooks.after": " налаштувала хуки.",
+  "banner.remoteDown.title": "Віддалений доступ вимкнено",
+  "banner.remoteDown.cliMissing":
+    "Tailscale не знайдено на цьому Mac; телефон і ПК не підключаться.",
+  "banner.remoteDown.notRunning":
+    "Tailscale зупинено (так буває після перезавантаження Mac); телефон і ПК не підключаться. Виконайте в терміналі:",
+  "banner.remoteDown.serveMissing":
+    "Tailscale працює, але адреси хаба немає в tailscale serve. Виконайте в терміналі:",
+  "banner.remoteDown.funnelOn":
+    "Увімкнено Funnel: хаб доступний у відкритому інтернеті. Вимкніть його в терміналі:",
+  "banner.remoteDown.unreadable":
+    "Не вдалося прочитати стан Tailscale; телефон і ПК можуть не підключитися. Перевірте в терміналі:",
+  "banner.copy": "Копіювати",
+  "banner.copied": "Скопійовано",
 
   "warning.continuedInHub": "Не продовжуйте цю сесію в PhpStorm, поки її тримає хаб.",
   "warning.secondWriter":

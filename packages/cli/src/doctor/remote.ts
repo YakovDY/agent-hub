@@ -347,7 +347,7 @@ async function tailscaleChecks(input: RemoteInput): Promise<Check[]> {
     ];
   }
   if (parsed === null || parsed.backendState !== "Running") {
-    const detail = "installed but not running";
+    const detail = "installed but not running; fix: tailscale up";
     return [
       checkFrom(id, T[id], originSet ? { fails: [detail] } : { warns: [detail] }),
       ...skipRest("tailscale is not running", 1),
@@ -394,7 +394,9 @@ async function tailscaleChecks(input: RemoteInput): Promise<Check[]> {
       const warns: string[] = [];
       if (serveResult.findings.hookTargeted) fails.push("a serve mapping targets the hook port");
       const wantPort = originSet && originPort !== null ? originPort : null;
-      const missing = `no serve mapping of https://${dnsName ?? "<name>"}${portSuffix(wantPort)} to 127.0.0.1:${input.apiPort}`;
+      const missing =
+        `no serve mapping of https://${dnsName ?? "<name>"}${portSuffix(wantPort)} to 127.0.0.1:${input.apiPort}` +
+        `; fix: tailscale serve --bg --https=${wantPort ?? 47843} http://127.0.0.1:${input.apiPort}`;
       if (!serveResult.findings.apiMapped && !otherTunnel) {
         if (tsNetOrigin) fails.push(missing);
         else warns.push(`${missing} (remoteOrigin not set)`);

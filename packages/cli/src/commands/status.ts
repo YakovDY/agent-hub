@@ -37,7 +37,30 @@ export async function statusCommand(io: Io, socketPath?: string): Promise<Exit> 
 
 /** A health entry is a word (`store ok`) or a flat object such as `push`: `enabled true, subscriptions 2`. */
 function healthValue(value: unknown): string {
+  if (isRemoteHealth(value)) return remoteLine(value);
   if (value === null || typeof value !== "object") return String(value);
   const parts = Object.entries(value).map(([key, inner]) => `${key} ${String(inner)}`);
   return `(${parts.join(", ")})`;
+}
+
+interface RemoteLike {
+  state: string;
+  reason?: string | null;
+  fix?: string | null;
+}
+
+function isRemoteHealth(value: unknown): value is RemoteLike {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "checkedAt" in value &&
+    typeof (value as { state?: unknown }).state === "string"
+  );
+}
+
+/** FB-65: `remote ok`, `remote notConfigured` or `remote down (notRunning; fix: tailscale up)`. */
+function remoteLine(remote: RemoteLike): string {
+  if (remote.state !== "down") return remote.state;
+  const fix = remote.fix ? `; fix: ${remote.fix}` : "";
+  return `down (${remote.reason ?? "unknown"}${fix})`;
 }

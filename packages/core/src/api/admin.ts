@@ -5,6 +5,7 @@ import {
   type AdminStatus,
   ErrorCodes,
   type Meta,
+  type RemoteHealth,
 } from "@agent-hub/contract";
 import Fastify, { type FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -32,6 +33,8 @@ export interface AdminContext {
   census?: () => Promise<AdminCensus>;
   /** `health.push` (E06 story 3): the clock for "failing for a day"; omitted means push is off. */
   push?: { enabled: boolean; now: () => number };
+  /** FB-65: the latest tunnel check; null before the first finishes. */
+  remote?: () => RemoteHealth | null;
 }
 
 /** A subscription that has failed for this long makes doctor warn (AD-74). */
@@ -106,6 +109,7 @@ export function buildAdmin(ctx: AdminContext): FastifyInstance {
       health: {
         store: storeHealth(ctx.db),
         ...(ctx.push ? { push: pushHealth(ctx.db, ctx.push) } : {}),
+        ...(ctx.remote?.() ? { remote: ctx.remote() } : {}),
       },
     };
   });
