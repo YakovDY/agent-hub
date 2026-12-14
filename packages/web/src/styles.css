@@ -29,14 +29,9 @@ body {
 .title-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: var(--space-2);
   margin: 0 0 var(--space-2);
-}
-
-.title-row > h1 {
-  margin: 0;
-  min-width: 0;
 }
 
 .shell h1 {

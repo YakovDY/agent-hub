@@ -153,7 +153,7 @@ export function PhoneApp() {
       <ToastStack toasts={toasts} />
       {ready && (
         <header className="phone-head">
-          <h1 className="phone-title">{t("app.name")}</h1>
+          <h1 className="visually-hidden">{t("app.name")}</h1>
           <LayoutSwitch from="phone" />
         </header>
       )}

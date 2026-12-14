@@ -13,13 +13,8 @@
 .phone-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   padding: var(--space-1) var(--space-4) 0;
-}
-
-.phone-title {
-  margin: 0;
-  font-size: var(--text-xl);
 }
 
 /* FB-29: the hit area is 44 px under .phone; the track stays the same size. */
