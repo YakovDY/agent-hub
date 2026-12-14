@@ -3158,3 +3158,114 @@ a.row-action:hover {
 .attachment-expired {
   opacity: 0.6;
 }
+
+/* ---------- FB-62 S4: attach control, drop outline and the strip above the textarea ---------- */
+
+.attach-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  min-height: 36px;
+  padding: var(--space-1);
+  background: transparent;
+  color: var(--text-muted);
+  border-color: transparent;
+}
+
+.attach-button:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--control-bg-hover);
+}
+
+/* The attach icon sits at the left of the actions row, away from Send. */
+.composer-actions .attach-button {
+  margin-right: auto;
+}
+
+.composer[data-dropping="true"],
+.launch[data-dropping="true"] {
+  outline: 2px dashed var(--accent);
+  outline-offset: 2px;
+}
+
+.attach-drop {
+  margin: 0;
+}
+
+.attach-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.attach-strip {
+  display: flex;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.attach-item {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 260px;
+  padding: var(--space-1) var(--space-2);
+  border: var(--bw) solid var(--border);
+  border-radius: var(--radius-s);
+  background: var(--surface-1);
+}
+
+.attach-failed {
+  border-color: var(--danger, var(--border-strong));
+}
+
+.attach-preview {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-s);
+  object-fit: cover;
+}
+
+.attach-file-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+}
+
+.attach-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.attach-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 18ch;
+}
+
+.attach-progress {
+  width: 100%;
+  height: 6px;
+}
+
+.attach-remove {
+  flex: 0 0 auto;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  line-height: 1;
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
+}

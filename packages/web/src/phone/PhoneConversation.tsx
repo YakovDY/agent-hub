@@ -140,6 +140,7 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
         {controls.composer !== null && (
           <SteerControls
             session={controls.composer}
+            sessionId={sessionId}
             showInterrupt={false}
             hideTerminalOnly={true}
             commands={{
@@ -147,11 +148,19 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
               load: () => authSession.authed((token) => getSessionCommands(token, sessionId)),
               socket: events,
             }}
-            onSend={(text) => authSession.authed((token) => sendMessage(token, sessionId, text))}
+            onSend={(text, attachments) =>
+              authSession.authed((token) => sendMessage(token, sessionId, text, attachments))
+            }
             onInterrupt={interrupt}
             onStop={() => authSession.authed((token) => stopSession(token, sessionId))}
-            onContinue={(text) =>
-              authSession.authed((token) => continueSession(token, { sessionId, text }))
+            onContinue={(text, attachments) =>
+              authSession.authed((token) =>
+                continueSession(token, {
+                  sessionId,
+                  text,
+                  ...(attachments ? { attachments } : {}),
+                }),
+              )
             }
           />
         )}

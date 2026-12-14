@@ -25,8 +25,15 @@ import { events, useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { steerFailureText, steerReasonText } from "../command-text.ts";
 import { AttachmentChips } from "../components/AttachmentChips.tsx";
+import {
+  AttachButton,
+  AttachmentStripView,
+  useAttachments,
+  useFileDrop,
+} from "../components/AttachmentStrip.tsx";
 import { kindLabel } from "../components/AttentionCard.tsx";
 import { AttentionRequest } from "../components/AttentionRequest.tsx";
+import { AttachmentsFailed } from "../components/attachments-model.ts";
 import { BackgroundTasks } from "../components/BackgroundTasks.tsx";
 import { type CommandsSource, CommandTextarea } from "../components/CommandTextarea.tsx";
 import { ConversationNav } from "../components/ConversationNav.tsx";
@@ -434,14 +441,19 @@ export function composerAction(
   mode: ComposerMode,
   text: string,
   handlers: {
-    onSend: (text: string) => Promise<unknown>;
-    onContinue?: ((text: string) => Promise<unknown>) | undefined;
+    onSend: (text: string, attachments?: string[]) => Promise<unknown>;
+    onContinue?: ((text: string, attachments?: string[]) => Promise<unknown>) | undefined;
   },
-): (() => Promise<unknown>) | null {
-  if (text.trim().length === 0) return null;
+  hasAttachments = false,
+): ((attachments?: string[]) => Promise<unknown>) | null {
+  if (text.trim().length === 0 && !hasAttachments) return null;
   const { onSend, onContinue } = handlers;
-  if (mode === "message") return () => onSend(text);
-  if (mode === "continue" && onContinue) return () => onContinue(text);
+  // FB-62: the upload ids go as a second argument only when there are some.
+  const withIds = (send: (text: string, attachments?: string[]) => Promise<unknown>) => {
+    return (ids?: string[]) => (ids && ids.length > 0 ? send(text, ids) : send(text));
+  };
+  if (mode === "message") return withIds(onSend);
+  if (mode === "continue" && onContinue) return withIds(onContinue);
   return null;
 }
 
@@ -461,12 +473,15 @@ export function SteerControls({
   showInterrupt = true,
   commands,
   hideTerminalOnly = false,
+  sessionId,
 }: {
   session: Pick<Session, "steer">;
-  onSend: (text: string) => Promise<unknown>;
+  onSend: (text: string, attachments?: string[]) => Promise<unknown>;
   onInterrupt: () => Promise<unknown>;
   onStop: () => Promise<unknown>;
-  onContinue?: (text: string) => Promise<unknown>;
+  onContinue?: (text: string, attachments?: string[]) => Promise<unknown>;
+  /** FB-62: the session the files upload to; without it the composer has no attach control. */
+  sessionId?: string;
   /** The phone header carries Interrupt, so the composer hides its own there. */
   showInterrupt?: boolean;
   /** FB-24: the session's slash commands for the autocomplete menu (none: a plain textarea). */
@@ -482,6 +497,10 @@ export function SteerControls({
   const mode = composerMode(steer, onContinue !== undefined);
   const continuing = mode === "continue";
   const writable = mode !== "none";
+  const attach = useAttachments(sessionId ?? null);
+  const canAttach = writable && sessionId !== undefined;
+  const drop = useFileDrop((files) => attach.controller.add(files), canAttach);
+  const attached = canAttach ? attach.items : [];
 
   async function run(
     action: () => Promise<unknown>,
@@ -502,9 +521,23 @@ export function SteerControls({
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    const action = busy ? null : composerAction(mode, text, { onSend, onContinue });
+    const action = busy
+      ? null
+      : composerAction(mode, text, { onSend, onContinue }, attached.length > 0);
     if (action === null) return;
-    void run(action, () => setText(""), continuing ? continueFailureText : steerFailureText);
+    const send = async () => {
+      // Send waits for the uploads still running (FB-62) and then sends their ids.
+      await action(attached.length > 0 ? await attach.controller.ready() : undefined);
+    };
+    const describe = continuing ? continueFailureText : steerFailureText;
+    void run(
+      send,
+      () => {
+        setText("");
+        attach.controller.clear();
+      },
+      (failure) => (failure instanceof AttachmentsFailed ? failure.message : describe(failure)),
+    );
   }
 
   return (
@@ -512,7 +545,13 @@ export function SteerControls({
       className="composer"
       onSubmit={submit}
       aria-label={continuing ? t("composer.continueForm") : t("composer.messageForm")}
+      {...drop.handlers}
+      data-dropping={drop.dragging ? "true" : undefined}
     >
+      {canAttach && (
+        <AttachmentStripView items={attached} onRemove={(id) => attach.controller.remove(id)} />
+      )}
+      {drop.dragging && <p className="attach-drop muted small">{t("attach.dropHere")}</p>}
       {writable && (
         <CommandTextarea
           value={text}
@@ -525,8 +564,14 @@ export function SteerControls({
         />
       )}
       <div className="composer-actions">
+        {canAttach && (
+          <AttachButton disabled={busy} onFiles={(files) => attach.controller.add(files)} />
+        )}
         {writable && (
-          <button type="submit" disabled={busy || text.trim().length === 0}>
+          <button
+            type="submit"
+            disabled={busy || (text.trim().length === 0 && attached.length === 0)}
+          >
             {continuing ? t("composer.continue") : t("composer.send")}
           </button>
         )}
@@ -878,7 +923,10 @@ export function ConversationPanel({
             {controls.composer !== null && (
               <SteerControls
                 session={controls.composer}
-                onSend={(text) => session.authed((token) => sendMessage(token, sessionId, text))}
+                sessionId={sessionId}
+                onSend={(text, attachments) =>
+                  session.authed((token) => sendMessage(token, sessionId, text, attachments))
+                }
                 commands={{
                   sessionId,
                   load: () => session.authed((token) => getSessionCommands(token, sessionId)),
@@ -886,8 +934,14 @@ export function ConversationPanel({
                 }}
                 onInterrupt={() => session.authed((token) => interruptSession(token, sessionId))}
                 onStop={() => session.authed((token) => stopSession(token, sessionId))}
-                onContinue={(text) =>
-                  session.authed((token) => continueSession(token, { sessionId, text }))
+                onContinue={(text, attachments) =>
+                  session.authed((token) =>
+                    continueSession(token, {
+                      sessionId,
+                      text,
+                      ...(attachments ? { attachments } : {}),
+                    }),
+                  )
                 }
               />
             )}
