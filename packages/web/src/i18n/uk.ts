@@ -487,6 +487,8 @@ export const messages = {
   "meadowSettings.moveSpeed": "Швидкість руху, пікс/с",
   "meadowSettings.subagentSpeedFactor": "Швидкість субагента, ×",
   "meadowSettings.subagentRadius": "Радіус субагентів, пікс",
+  "meadowSettings.gatherSpeedFactor": "Швидкість ходу до сплячих, ×",
+  "meadowSettings.gatherMaxWalk": "Найдовша дорога до сплячих, пікс",
   "meadowSettings.animSpeed": "Швидкість анімації, ×",
   "meadowSettings.holdMs": "Затримка зміни анімації, мс",
   "meadowSettings.liftHeight": "Висота підйому, пікс",

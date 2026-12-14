@@ -20,6 +20,8 @@ const LABEL = {
   moveSpeed: "meadowSettings.moveSpeed",
   subagentSpeedFactor: "meadowSettings.subagentSpeedFactor",
   subagentRadius: "meadowSettings.subagentRadius",
+  gatherSpeedFactor: "meadowSettings.gatherSpeedFactor",
+  gatherMaxWalk: "meadowSettings.gatherMaxWalk",
   animSpeed: "meadowSettings.animSpeed",
   holdMs: "meadowSettings.holdMs",
   liftHeight: "meadowSettings.liftHeight",

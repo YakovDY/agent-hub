@@ -8,6 +8,8 @@ import { isProjectActive } from "../../state/inactive.ts";
 import { variantCount } from "../art/variants.ts";
 import { isWaitStatus } from "../art/wait-frames.ts";
 import { isEnd, playMs, type SlimeAnim } from "./anim.ts";
+import { Dormitory, type Pt } from "./dormitory.ts";
+import { homeFraction, type Rect } from "./layout.ts";
 import { fnv1a, mulberry32 } from "./prng.ts";
 import { type Selection, sameSelection, slimeId, subId } from "./select.ts";
 import { applyRaw, isUrgent, type Smooth, showNow, tickSmooth } from "./smoothing.ts";
@@ -47,7 +49,10 @@ export interface SceneInput {
 /** A session as the scene reads it: identity plus what the status map needs. */
 export type StatusSession = Pick<Session, "sessionId" | "projectId" | "state"> &
   Partial<
-    Pick<Session, "activity" | "alert" | "unseenTurnEndAt" | "toolErrorAt" | "backgroundTasks">
+    Pick<
+      Session,
+      "activity" | "alert" | "unseenTurnEndAt" | "toolErrorAt" | "backgroundTasks" | "stateSince"
+    >
   >;
 
 /** A subagent as the scene reads it. */
@@ -111,7 +116,44 @@ export interface Slime extends Smooth {
    * only: smoothing never sees it, except that an exit counts toward the hold.
    */
   wait?: WaitState;
+  /** Main slimes: when the session's state last changed (ms), 0 when unknown (orders the pile). */
+  stateSince?: number;
+  /** Main slimes: the dormitory this slime belongs to or walks to (FB-58). */
+  dorm?: DormState;
+  /** Main slimes: wake-ups out of the dormitory so far (seeds the leave point's jitter). */
+  leaves?: number;
 }
+
+/**
+ * Where a main slime stands in the dormitory (FB-58). `gather`: walking to its slot (after
+ * `delay` seconds; the yawn of story S3 plays in that time). `rest`: standing in its slot.
+ * `leave`: stepping out of the pile after waking, to `to` (a fraction of the field). `out`: asleep
+ * but not in the pile (carried away, or no room). Presentation only: smoothing never sees it.
+ */
+export interface DormState {
+  phase: "gather" | "rest" | "leave" | "out";
+  /** The slot index while the slime holds one (`gather`, `rest`). */
+  slot: number | null;
+  since: number;
+  /** Seconds before the gather walk starts (S3: the yawn). */
+  delay: number;
+  /** `leave` only: the target as a fraction of the field. */
+  to?: { fx: number; fy: number };
+}
+
+/** What the scene needs of the engine to place sleepers: the field, positions and held slimes. */
+export interface DormHost {
+  /** The walkable field a project's slimes stand on, or null before the first layout. */
+  field(projectId: string): Rect | null;
+  /** A main slime's ground point, art px. */
+  position(id: string): Pt | undefined;
+  /** Whether a hand, a landing or a bubble holds the slime still. */
+  held(id: string): boolean;
+}
+
+/** Oldest first: the order a batch of sleepers is placed in, and the oldest outsider re-founds. */
+const byAge = (a: Slime, b: Slime): number =>
+  (a.stateSince ?? 0) - (b.stateSince ?? 0) || (a.sessionId < b.sessionId ? -1 : 1);
 
 /** The FB-26 dot shows over an idle or asleep main slime whose session has an unseen update. */
 export const showsDot = (s: Slime): boolean =>
@@ -119,6 +161,8 @@ export const showsDot = (s: Slime): boolean =>
   s.unseen &&
   (s.anim === "idle" || isWaitStatus(s.anim) || s.anim === "sleep");
 
+/** The fade-in of a slime that first shows, ms; also the fade of a far gather walk. */
+export const FADE_MS = 300;
 const AWAKE_MIN_MS = 10_000;
 const AWAKE_SPAN_MS = 20_000;
 
@@ -181,6 +225,9 @@ function slimeOf(
 
 export class Scene {
   readonly slimes = new Map<string, Slime>();
+  /** The asleep slimes' pile (FB-58). Idle until a host is attached. */
+  readonly dorm = new Dormitory();
+  #host: DormHost | null = null;
   selection: Selection = null;
   #prevPhase: string | null = null;
   #known: ReadonlySet<string> = new Set();
@@ -190,6 +237,11 @@ export class Scene {
 
   constructor(options: SceneOptions = {}) {
     this.#idleTurnMs = options.idleTurnMs ?? IDLE_TURN_MS;
+  }
+
+  /** The engine lends the scene its field, positions and hand, so sleepers can gather (FB-58). */
+  attachDorm(host: DormHost): void {
+    this.#host = host;
   }
 
   /**
@@ -273,6 +325,7 @@ export class Scene {
     const known = this.#known;
     this.#known = new Set(input.sessions.map((s) => s.sessionId));
     let changed = false;
+    const born: Slime[] = [];
     const wanted = new Set<string>();
     const colors = new Map(input.projects.map((p) => [p.projectId, p.color]));
     const shapes = new Map(input.projects.map((p) => [p.projectId, shapeIndex(p.shape)]));
@@ -299,6 +352,7 @@ export class Scene {
       let raw: SlimeAnim = mapped;
       const unseen = session.unseenTurnEndAt !== null && session.unseenTurnEndAt !== undefined;
       const err = session.toolErrorAt ? Date.parse(session.toolErrorAt) : null;
+      const stateSince = session.stateSince ? Date.parse(String(session.stateSince)) || 0 : 0;
       if (slime === undefined) {
         slime = slimeOf(
           {
@@ -319,6 +373,8 @@ export class Scene {
           },
           { toolErrorAt: err, mapped },
         );
+        slime.stateSince = stateSince;
+        if (raw === "sleep") born.push(slime);
         if (raw === "sleep" && this.#awake(slime, now)) slime.anim = "idle";
         else if (
           observed &&
@@ -339,6 +395,7 @@ export class Scene {
         continue;
       }
       slime.unseen = unseen;
+      slime.stateSince = stateSince;
       if (this.#flinches(slime, mapped, err, observed, now)) raw = "oops";
       else if (slime.errUntil !== undefined) raw = slime.mapped === mapped ? "oops" : mapped;
       if (slime.errUntil !== undefined && raw !== "oops") slime.errUntil = undefined;
@@ -385,10 +442,15 @@ export class Scene {
       }
       // A first snapshot or a resync: no event was seen, so it goes at once.
       this.slimes.delete(id);
+      this.dorm.release(id);
       changed = true;
     }
     this.#applySubagents(input.subagents ?? [], observed, now, holdMs);
     for (const slime of this.slimes.values()) this.#touch(slime);
+    if (this.#host !== null) {
+      this.#placeBorn(born, now);
+      this.#dormPass(now);
+    }
     return changed;
   }
 
@@ -525,6 +587,7 @@ export class Scene {
         const ms = playMs(slime.anim, speed, sub, slime.variant);
         if (isEnd(slime.anim) && now - slime.since >= ms) {
           this.slimes.delete(id);
+          if (!sub) this.dorm.release(id);
           if (!sub) removed = true;
         }
         continue;
@@ -565,6 +628,151 @@ export class Scene {
         slime.idleTurnAt = idleTurnAt(slime.id, slime.idleTurns, now, this.#idleTurnMs);
       }
     }
+    if (this.#host !== null) this.#dormPass(now);
     return removed;
+  }
+
+  /**
+   * Slimes that first appear asleep (a first snapshot, a resync, a project made active, a
+   * session seen again) stand in the pile at once, with the usual fade-in and no walk (FB-58 D6).
+   * With no pile the oldest founds it at its seeded home and the rest appear after it, oldest
+   * nearest the middle.
+   */
+  #placeBorn(born: Slime[], now: number): void {
+    if (born.length === 0) return;
+    this.#settle();
+    born.sort(byAge);
+    const first = born[0] as Slime;
+    const fresh = this.dorm.anchor === null;
+    const slots = this.dorm.assignBatch(
+      born.map((s) => s.id),
+      homeFraction(first.sessionId),
+    );
+    for (const slime of born) {
+      const slot = slots.get(slime.id) ?? null;
+      slime.dorm =
+        slot === null
+          ? { phase: "out", slot: null, since: now, delay: 0 }
+          : { phase: "rest", slot, since: now, delay: 0 };
+      if (fresh && slime !== first) slime.bornAt = now + FADE_MS;
+    }
+  }
+
+  /** Whether any slime sleeps outside the pile (carried away, or no room). */
+  #hasOutsider(): boolean {
+    for (const slime of this.slimes.values()) if (slime.dorm?.phase === "out") return true;
+    return false;
+  }
+
+  /**
+   * No pile but an outsider still sleeps (the pile emptied around it, or its only member was
+   * carried off): the oldest outsider that no hand holds founds the pile again where it stands.
+   */
+  #settle(): void {
+    const host = this.#host;
+    if (host === null || this.dorm.anchor !== null) return;
+    let best: Slime | undefined;
+    for (const slime of this.slimes.values()) {
+      if (slime.dorm?.phase !== "out" || slime.leaving) continue;
+      if (best === undefined || byAge(slime, best) < 0) best = slime;
+    }
+    if (best === undefined || host.held(best.id)) return;
+    const at = host.position(best.id);
+    const field = host.field(best.projectId);
+    if (at === undefined || field === null) return;
+    this.dorm.found(best.id, at, field);
+    best.dorm = { phase: "rest", slot: 0, since: 0, delay: 0 };
+  }
+
+  /** A hand takes a slime: it leaves the pile at once (its slot frees once it is a pitch away). */
+  lifted(id: string, now: number): void {
+    const slime = this.slimes.get(id);
+    if (slime === undefined || slime.dorm === undefined) return;
+    this.dorm.leave(id);
+    const asleep = slime.raw === "sleep" || slime.anim === "sleep";
+    slime.dorm = asleep ? { phase: "out", slot: null, since: now, delay: 0 } : undefined;
+  }
+
+  /** A member whose status moved on and now shows it: it steps one pitch out of the pile. */
+  #wake(slime: Slime, now: number): void {
+    const host = this.#host;
+    const d = slime.dorm;
+    if (host === null || d === undefined || d.slot === null) return;
+    const field = host.field(slime.projectId);
+    const rnd = mulberry32(fnv1a(`${slime.sessionId}:leave:${slime.leaves ?? 0}`));
+    slime.leaves = (slime.leaves ?? 0) + 1;
+    const at = this.dorm.leavePoint(d.slot, rnd);
+    this.dorm.leave(slime.id);
+    slime.dorm =
+      at === null || field === null
+        ? undefined
+        : {
+            phase: "leave",
+            slot: null,
+            since: now,
+            delay: 0,
+            to: { fx: (at.x - field.x) / field.w, fy: (at.y - field.y) / field.h },
+          };
+  }
+
+  /**
+   * Dormitory membership, from what smoothing shows (FB-58 D4): a slime that shows `sleep`
+   * founds the pile where it stands when there is none, else takes the nearest free slot and
+   * gathers there; a gatherer whose raw status left `sleep` is cut; a member that woke steps out.
+   * Runs after the roster and the hold have settled the shown animations.
+   */
+  #dormPass(now: number): void {
+    const joiners: Slime[] = [];
+    for (const slime of this.slimes.values()) {
+      if (slime.kind !== "main") continue;
+      const d = slime.dorm;
+      if (slime.leaving) {
+        // An end plays where it stands; a walk to the pile or out of it is dropped.
+        if (d?.phase === "gather" || d?.phase === "leave") {
+          this.dorm.release(slime.id);
+          slime.dorm = undefined;
+        }
+        continue;
+      }
+      const asleep = slime.raw === "sleep";
+      const shownSleep = slime.anim === "sleep";
+      if (d === undefined) {
+        if (shownSleep) joiners.push(slime);
+      } else if (d.phase === "gather") {
+        if (!asleep) {
+          // Resumed or nudged on the way: it stands where it is and shows its new status.
+          this.dorm.release(slime.id);
+          slime.dorm = undefined;
+        }
+      } else if (d.phase === "rest") {
+        if (!asleep && !shownSleep) this.#wake(slime, now);
+      } else if (d.phase === "leave") {
+        if (asleep && shownSleep) {
+          slime.dorm = undefined;
+          joiners.push(slime);
+        }
+      } else if (!asleep && !shownSleep) slime.dorm = undefined;
+    }
+    this.#settle();
+    if (joiners.length === 0) return;
+    joiners.sort(byAge);
+    const host = this.#host as DormHost;
+    for (const slime of joiners) {
+      if (this.dorm.anchor === null) {
+        const at = host.position(slime.id);
+        const field = host.field(slime.projectId);
+        // Nothing to found with yet, or a held outsider is about to: try again next frame.
+        if (at === undefined || field === null || this.#hasOutsider()) continue;
+        this.dorm.found(slime.id, at, field);
+        slime.dorm = { phase: "rest", slot: 0, since: now, delay: 0 };
+        continue;
+      }
+      const slot = this.dorm.assign(slime.id);
+      slime.dorm =
+        slot === null
+          ? { phase: "out", slot: null, since: now, delay: 0 }
+          : // S3 hooks the yawn in here: `delay` is the time the slime stands yawning first.
+            { phase: "gather", slot, since: now, delay: 0 };
+    }
   }
 }

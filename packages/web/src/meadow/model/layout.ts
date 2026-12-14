@@ -71,6 +71,18 @@ export function computeLayout(
 
 /** A slime's home inside its region, seeded by its session id so it is stable across reloads. */
 export function homeIn(region: Rect, sessionId: string): { x: number; y: number } {
+  const { fx, fy } = homeFraction(sessionId);
+  return { x: region.x + fx * region.w, y: region.y + fy * region.h };
+}
+
+/** A session's home as a fraction of the field (the same draws as `homeIn`; FB-58 anchors by it). */
+export function homeFraction(sessionId: string): { fx: number; fy: number } {
   const rnd = mulberry32(fnv1a(sessionId));
-  return { x: region.x + rnd() * region.w, y: region.y + rnd() * region.h };
+  return { fx: rnd(), fy: rnd() };
+}
+
+/** The walkable field every project shares (FB-31), or null while no project has a slime. */
+export function fieldOf(layout: Layout): Rect | null {
+  for (const r of layout.regions.values()) return r;
+  return null;
 }

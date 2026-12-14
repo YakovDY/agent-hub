@@ -8,10 +8,10 @@ import { Carry, type Pt } from "./model/carry.ts";
 import { FrameLoop, type FrameLoopDeps, type LoopDocument } from "./model/frame-loop.ts";
 import { dizzyMs, Gesture, type GestureEvent, SHAKE_WINDOW_MS } from "./model/gesture.ts";
 import { GroundPress } from "./model/ground-click.ts";
-import { computeLayout, type Layout } from "./model/layout.ts";
+import { computeLayout, fieldOf, type Layout } from "./model/layout.ts";
 import { gaitOf, Motion, type WalkView } from "./model/motion.ts";
 import { Orbit, type OrbitParams } from "./model/orbit.ts";
-import { Scene, type SceneInput, type Slime, showsDot } from "./model/scene.ts";
+import { FADE_MS, Scene, type SceneInput, type Slime, showsDot } from "./model/scene.ts";
 import { type Selection, selectedId, slimeId } from "./model/select.ts";
 import type { SettingsStore } from "./model/settings.ts";
 import { SUMMARY_INTERVAL_MS, type SummaryCounts, sameCounts, summarise } from "./model/summary.ts";
@@ -101,7 +101,6 @@ interface Overlay {
   selected?: boolean;
 }
 
-const FADE_MS = 300;
 /** Added to the z of the selected group so it stands above every other slime (AD-90). */
 const RAISE = 1e6;
 const DOT_BLINK_MS = 600;
@@ -206,6 +205,12 @@ export class MeadowEngine {
   constructor(deps: EngineDeps) {
     this.#deps = deps;
     this.scene = new Scene({ idleTurnMs: deps.idleTurnMs });
+    // The scene places sleepers in the pile with the field, positions and hands it lends here.
+    this.scene.attachDorm({
+      field: (projectId) => this.#layout.regions.get(projectId) ?? null,
+      position: (id) => this.#motion.position(id),
+      held: (id) => this.#held().has(id),
+    });
     this.#now = deps.now ?? (() => performance.now());
   }
 
@@ -451,6 +456,8 @@ export class MeadowEngine {
       this.#gesture.cancel();
       return;
     }
+    // A hand takes a sleeper out of the pile; it stays where it is set down (FB-58).
+    this.scene.lifted(id, now);
     const carry = new Carry();
     carry.start({ x: pos.x, y: pos.y }, this.#art(px, py));
     // A new gesture on a slime cuts a dizzy tail (or a landing) short.
@@ -600,7 +607,17 @@ export class MeadowEngine {
     const held = this.#held();
     this.#motion.hold(held);
     this.#orbit.hold(held);
-    this.#motion.step(dt, this.#mains, this.#layout, moveSpeed);
+    const { gatherSpeedFactor, gatherMaxWalk } = this.#deps.settings.get();
+    this.#motion.step(dt, this.#mains, this.#layout, moveSpeed, {
+      dorm: this.scene.dorm,
+      factor: gatherSpeedFactor,
+      maxWalk: gatherMaxWalk,
+      reduced: this.#reducedMotion,
+      now,
+    });
+    if (this.scene.dorm.blockedCount > 0) {
+      this.scene.dorm.unblockFar((id) => this.#motion.position(id));
+    }
     this.#orbit.step(dt, this.#subs, this.#orbitParams());
   }
 
@@ -749,7 +766,9 @@ export class MeadowEngine {
         rgba: g.data,
       };
     }
-    this.#motion.sync(this.#mains, this.#layout);
+    const field = fieldOf(this.#layout);
+    if (field !== null) this.scene.dorm.relayout(field);
+    this.#motion.sync(this.#mains, this.#layout, this.scene.dorm);
     this.#orbit.sync(this.#subs, this.#orbitParams());
   }
 
@@ -979,10 +998,13 @@ export class MeadowEngine {
       const over = lifted ? lift : this.#overlays.get(slime.id);
       const z = pos.y + (slime.sessionId === group ? RAISE : 0) + (lifted ? LIFTED : 0);
       // The arrival fades itself in its art; the fade-in is for every other first sight.
-      const alpha = slime.anim === "appear" ? 1 : Math.min(1, (now - slime.bornAt) / FADE_MS);
+      // A slime born after another (the rest of a pile on a first snapshot) waits at zero first.
+      const fadeIn = Math.max(0, Math.min(1, (now - slime.bornAt) / FADE_MS));
+      const alpha =
+        (slime.anim === "appear" ? 1 : fadeIn) * (sub ? 1 : this.#motion.alpha(slime.id));
       // A moving idle or search slime shows a walk cycle by its phase; a held one never does.
       const walk =
-        sub || over !== undefined || gaitOf(slime.anim) === "still"
+        sub || over !== undefined || gaitOf(slime.anim, slime.dorm) === "still"
           ? null
           : this.#motion.walk(slime.id);
       // A held slime whose dizzy timer runs shows the dizzy lift row (the shake row has its own stars).
