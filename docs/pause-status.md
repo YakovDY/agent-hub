@@ -1,4 +1,4 @@
-# Pause status — handover of 2026-12-14 (temporary)
+# Pause status — handover of 2026-12-14 evening (temporary)
 
 Where work stopped and how the next session resumes. Delete this file once its items are picked up. The durable records stay in the ticket tree (`tickets.py status`), `docs/decisions.md` and `docs/backlog.md`.
 
@@ -6,7 +6,7 @@ Where work stopped and how the next session resumes. Delete this file once its i
 
 - **Branches.** `master` is the working branch and is pushed to `origin` (`git@github-personal:YakovDY/agent-hub.git`); push it after merges without asking (the user, 2026-12-10). The local `main` holds the MVP merge 234f0ab (all six MVP epics, the meadow, FB-1…FB-48) and is an ancestor of `master`; it is not pushed. Story branches come from `master` and merge back with `--no-ff`.
 - **Verification at the MVP merge:** build, typecheck, biome, contract, `npm test` 2474, `meadow:golden --check`, `npm run e2e` 54/54, vitest e2e 97/97 (parallel files). Since then FB-36 closed and FB-50 merged into `master` (npm test 2533; its branch ran `e2e:changed`: gate 54/54, 23 vitest e2e files green); the core migrated to schema 20 and the first auto-sweep removed 6 sessions asleep over 24 h.
-- The user's core runs from this checkout's `dist/`; `doctor` 0 failures. Claude Code 2.1.341 supported. After merging core changes: `launchctl kickstart -k gui/$(id -u)/local.agent-hub.core`, then `node packages/cli/dist/main.js doctor`.
+- The user's core runs from this checkout's `dist/`; `doctor` 0 failures. Claude Code 2.1.346 supported (2026-12-14: additive hook drift only; core restarted on schema 21, `doctor` 0 failures). After merging core changes: `launchctl kickstart -k gui/$(id -u)/local.agent-hub.core`, then `node packages/cli/dist/main.js doctor`.
 - Tailscale on the Mac, the Android phone and the Windows PC; hub on HTTPS port 47843. The phone still has no push subscription.
 
 ## Done and accepted on 2026-12-09/10
@@ -17,6 +17,7 @@ E05 meadow (gate 19/20, epic closed), FB-20…FB-31, FB-33, FB-37, FB-38, FB-41,
 
 - 2026-12-12: FB-54 (background-wait animations, both parts) built and accepted on the desktop; FB-67 phone chip fix built.
 - 2026-12-14: backlog checked; a duplicate id fixed (the launch-form pickers are FB-68).
+- 2026-12-14 evening: verification of the batch on `master`: build, typecheck, biome, contract, `npm test` 2649; `e2e:changed` (full set, shared paths changed): gate 54/54, vitest e2e 60/61 with `conversation` failing once on a nameless zombie child (passed twice alone; the check now skips `<defunct>`).
 - 2026-12-14 evening: FB-52, FB-63, FB-59, FB-51, FB-53, FB-55, FB-66, FB-60, FB-61, FB-56, FB-57, FB-65, FB-68 built and merged into `master` (one Sonnet story each from `master`); FB-62 and FB-58 designed (plans above, waiting on the user).
 
 ## Waiting on the user
@@ -47,6 +48,7 @@ E05 meadow (gate 19/20, epic closed), FB-20…FB-31, FB-33, FB-37, FB-38, FB-41,
 - **FB-58 asleep gather** (plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-58-asleep-gather.md`): one pile for all projects (yes); fixed bottom-right spot (yes); a waking slime steps just outside the pile (yes); a sleeper carried away stays where dropped (yes); far walks at 2× speed, capped ~10 s with a fade (yes); a selected sleeper stays in its spot (yes); yawn: pick one or two of three takes, yawn only before a walk (art round 8 first). Go-ahead for S1 (art) and S2 (placement) in parallel.
 - **FB-55 follow-up:** the puddle `appear` shows the dome rising without a shadow (frames 13–16, `noShadow: Bk < 0.6`); lower the threshold to ~0.35 (re-bake, golden update, a GIF for the user)? Recommended: yes.
 - **FB-57:** should the hub also send `/rename` into hub-hosted sessions so `claude --resume` shows the name? Recommended: no (it costs a turn and risks a second writer; a rename made inside Claude Code already reaches the hub as its title).
+- **Claude Code 2.1.346 `can-use-tool.json` fixture:** not recorded; the auto-mode classifier denied the subagent's real-claude gate run `AGENT_HUB_RECORD=1 AGENT_HUB_E2E=1 node --conditions=development e2e/src/run.ts --only E03` (in `/Users/someone/Projects/agent-hub`). Doctor only warns `permission.prompt`. Allow that run (recommended), or leave the warning.
 - **FB-63:** the SDK strips `thinkingDisplay`, so any non-empty thinking text is shown as an update; with "summarized" thinking turned on, that text would show too. Accept (recommended) or hide until the SDK exposes the field.
 
 ## Next work, in order (backlog, user's go 2026-12-14)
