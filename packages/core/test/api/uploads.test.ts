@@ -4,6 +4,7 @@
  * (`listen`), because the route streams the request body.
  */
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -14,7 +15,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { request } from "node:http";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { ErrorEnvelope, UPLOAD_LIMITS, Upload } from "@agent-hub/contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UploadError } from "../../src/domain/uploads.ts";
@@ -91,6 +92,9 @@ describe("uploads", () => {
       delayMs?: number;
       abortAfterChunks?: number;
       keepOpenUntilReply?: boolean;
+      contentType?: string;
+      /** The server may drop the socket: resolve with status 0 instead of failing. */
+      expectReset?: boolean;
     } = {},
   ): Promise<Reply> {
     const chunks = options.chunks ?? [];
@@ -105,6 +109,7 @@ describe("uploads", () => {
         agent: false,
         headers: {
           host: api.host,
+          ...(options.contentType ? { "content-type": options.contentType } : {}),
           ...(token ? { authorization: `Bearer ${token}` } : {}),
           ...(options.name === undefined
             ? {}
@@ -115,6 +120,10 @@ describe("uploads", () => {
         },
       });
       req.on("error", (error) => {
+        if (options.expectReset) {
+          resolve({ status: 0, headers: {}, body: Buffer.alloc(0), json: () => null });
+          return;
+        }
         if (options.abortAfterChunks !== undefined) return;
         reject(error);
       });
@@ -193,7 +202,7 @@ describe("uploads", () => {
       expect(lstatSync(path as string).mode & 0o777).toBe(0o600);
       expect(lstatSync(join(api.uploads.root, "staged")).mode & 0o777).toBe(0o700);
       expect(lstatSync(api.uploads.root).mode & 0o777).toBe(0o700);
-      expect(files().some((file) => file.endsWith(".part"))).toBe(false);
+      expect(files().some((file) => basename(file).startsWith(".part-"))).toBe(false);
       expect(row(out.uploadId)).toMatchObject({
         session_id: null,
         safe_name: "shot.png",
@@ -244,7 +253,7 @@ describe("uploads", () => {
       ).toBe(404);
     });
 
-    it("answers 411 without a Content-Length and 400 for an empty file", async () => {
+    it("answers 411 without a Content-Length and accepts an empty file", async () => {
       await start();
       const chunked = await send("POST", "/api/v1/uploads", {
         chunks: [PNG],
@@ -253,9 +262,12 @@ describe("uploads", () => {
       });
       expect(chunked.status).toBe(411);
       expect(code(chunked)).toBe("length_required");
-      const empty = await send("POST", "/api/v1/uploads", { name: "a.png" });
-      expect(empty.status).toBe(400);
       expect(files()).toEqual([]);
+      const empty = await send("POST", "/api/v1/uploads", { name: "empty.txt", declared: 0 });
+      expect(empty.status).toBe(201);
+      expect(Upload.parse(empty.json())).toMatchObject({ bytes: 0, name: "empty.txt" });
+      expect(files()).toHaveLength(1);
+      expect(readFileSync(files()[0] as string)).toEqual(Buffer.alloc(0));
     });
 
     it("refuses an oversized declared length before opening a file: 413 with Connection: close", async () => {
@@ -365,6 +377,126 @@ describe("uploads", () => {
       const reply = await upload(PNG, "a.png", `?sessionId=${S1}`);
       expect(reply.status).toBe(500);
       expect(readdirSync(outside)).toEqual([]);
+    });
+
+    it.each([
+      ["text/plain; charset=utf-8", "text/plain"],
+      ["application/json", "json"],
+      ["application/x-www-form-urlencoded", "form"],
+      ["application/octet-stream", "octet"],
+    ])("streams a body sent as %s, small, over 64 KiB and invalid JSON", async (contentType) => {
+      await start();
+      const cases = [
+        Buffer.from("hello"),
+        Buffer.alloc(200 * 1024, 0x61),
+        Buffer.from("{ not json \u0000\u00ff"),
+      ];
+      for (const body of cases) {
+        const reply = await send("POST", "/api/v1/uploads", {
+          chunks: [body],
+          name: "a.bin",
+          contentType,
+        });
+        expect(reply.status, contentType).toBe(201);
+        expect(Upload.parse(reply.json()).bytes).toBe(body.length);
+      }
+      expect(files()).toHaveLength(3);
+    });
+
+    it("keeps a stored file named *.part and the sweep leaves it alone", async () => {
+      await start();
+      const out = Upload.parse(
+        (await upload(Buffer.from("data"), "notes.part", `?sessionId=${S1}`)).json(),
+      );
+      expect(out.name).toBe("notes.part");
+      const [path] = files();
+      const old = new Date(api.clock.now - 5 * HOUR);
+      utimesSync(path as string, old, old);
+      live.add(S1);
+      expect(await api.uploads.sweep()).toMatchObject({ partsRemoved: 0, orphansRemoved: 0 });
+      expect(files()).toEqual([path]);
+    });
+
+    it("drops a stalled upload, frees its slot and leaves nothing; a slow sender is kept", async () => {
+      await start({ uploads: { idleMs: 300 } });
+      // Stalled after a head (file already open) and stalled before the head is complete.
+      const stalled = await Promise.all([
+        send("POST", "/api/v1/uploads", {
+          chunks: [Buffer.alloc(5000, 0x61)],
+          declared: 9000,
+          expectReset: true,
+          name: "a.txt",
+        }),
+        send("POST", "/api/v1/uploads", {
+          chunks: [Buffer.alloc(100, 0x61)],
+          declared: 9000,
+          expectReset: true,
+          name: "b.txt",
+        }),
+        send("POST", "/api/v1/uploads", {
+          chunks: [Buffer.alloc(5000, 0x61)],
+          declared: 9000,
+          expectReset: true,
+          name: "c.txt",
+        }),
+      ]);
+      expect(stalled.map((reply) => reply.status)).toEqual([0, 0, 0]);
+      await vi.waitFor(() => expect(files()).toEqual([]));
+      // All three slots and the quota reservation are free again.
+      for (const name of ["d.txt", "e.txt", "f.txt", "g.txt"]) {
+        expect((await upload(Buffer.from("x"), name)).status).toBe(201);
+      }
+      const slow = await send("POST", "/api/v1/uploads", {
+        chunks: [Buffer.alloc(3000, 0x61), Buffer.alloc(3000, 0x62), Buffer.alloc(3000, 0x63)],
+        delayMs: 200,
+        name: "slow.txt",
+      });
+      expect(slow.status).toBe(201);
+    });
+
+    it("closes the connection on every refusal, also before the body is read", async () => {
+      await start();
+      const noToken = await send("POST", "/api/v1/uploads", {
+        chunks: [PNG],
+        name: "a.png",
+        token: null,
+      });
+      const badQuery = await send("POST", `/api/v1/uploads?sessionId=${"x".repeat(100)}`, {
+        chunks: [PNG],
+        name: "a.png",
+      });
+      const badName = await send("POST", "/api/v1/uploads", {
+        chunks: [PNG],
+        name: "a.png",
+        token: client.token,
+      });
+      expect(noToken.status).toBe(401);
+      expect(badQuery.status).toBe(400);
+      expect(badName.status).toBe(201);
+      for (const reply of [noToken, badQuery]) {
+        expect(String(reply.headers.connection).toLowerCase()).toBe("close");
+      }
+    });
+
+    it("rate limits upload requests per minute", async () => {
+      await start();
+      let refused = 0;
+      for (let i = 0; i < 125 && refused === 0; i += 1) {
+        const reply = await send("POST", "/api/v1/uploads", {
+          chunks: [Buffer.from("x")],
+          name: "a.txt",
+        });
+        if (reply.status === 429) refused = i;
+      }
+      expect(refused).toBeGreaterThan(100);
+    });
+
+    it("tightens a loose folder mode to 0700 when it is used", async () => {
+      await start();
+      const dir = join(api.uploads.root, "staged");
+      chmodSync(dir, 0o755);
+      expect((await upload(PNG)).status).toBe(201);
+      expect(lstatSync(dir).mode & 0o777).toBe(0o700);
     });
 
     it("requires a device token", async () => {
@@ -529,8 +661,8 @@ describe("uploads", () => {
       const dir = join(api.uploads.root, S1);
       mkdirSync(dir, { mode: 0o700 });
       live.add(S1);
-      const stalePart = join(dir, "01ARZ3NDEKTSV4RRFFQ69G5FAV-a.png.part");
-      const freshPart = join(dir, "01ARZ3NDEKTSV4RRFFQ69G5FAW-b.png.part");
+      const stalePart = join(dir, ".part-01ARZ3NDEKTSV4RRFFQ69G5FAV-a.png");
+      const freshPart = join(dir, ".part-01ARZ3NDEKTSV4RRFFQ69G5FAW-b.png");
       const oldOrphan = join(dir, "01ARZ3NDEKTSV4RRFFQ69G5FAX-c.png");
       const freshOrphan = join(dir, "01ARZ3NDEKTSV4RRFFQ69G5FAY-d.png");
       const stranger = join(dir, "notes.txt");
@@ -562,11 +694,42 @@ describe("uploads", () => {
       mkdirSync(join(api.uploads.root, S2), { mode: 0o700 });
       mkdirSync(join(api.uploads.root, "not-a-session"), { mode: 0o700 });
       live.add(S2);
+      const old = new Date(api.clock.now - HOUR);
+      for (const name of [S1, S2]) utimesSync(join(api.uploads.root, name), old, old);
       expect(await api.uploads.sweep()).toMatchObject({ foldersRemoved: 1 });
       expect(existsSync(join(api.uploads.root, S1))).toBe(false);
       expect(existsSync(join(api.uploads.root, S2))).toBe(true);
       expect(existsSync(join(api.uploads.root, "staged"))).toBe(true);
       expect(existsSync(join(api.uploads.root, "not-a-session"))).toBe(true);
+    });
+
+    it("does not remove a folder younger than 15 minutes, so a bind into it works", async () => {
+      await start();
+      const out = Upload.parse((await upload(PNG)).json());
+      mkdirSync(join(api.uploads.root, S1), { mode: 0o700 });
+      expect(await api.uploads.sweep()).toMatchObject({ foldersRemoved: 0 });
+      expect(existsSync(join(api.uploads.root, S1))).toBe(true);
+      await expect(api.uploads.bind(out.uploadId, S1)).resolves.toMatchObject({ sessionId: S1 });
+    });
+
+    it("keeps sweeping when one folder fails", async () => {
+      await start();
+      const bad = join(api.uploads.root, S1);
+      const good = join(api.uploads.root, S2);
+      mkdirSync(bad, { mode: 0o700 });
+      mkdirSync(good, { mode: 0o700 });
+      const orphan = join(good, "01ARZ3NDEKTSV4RRFFQ69G5FAX-c.png");
+      writeFileSync(orphan, "x");
+      const old = new Date(api.clock.now - 13 * HOUR);
+      utimesSync(orphan, old, old);
+      chmodSync(bad, 0o000);
+      try {
+        const result = await api.uploads.sweep();
+        expect(result.orphansRemoved).toBe(1);
+        expect(existsSync(orphan)).toBe(false);
+      } finally {
+        chmodSync(bad, 0o700);
+      }
     });
 
     it("runs at start and then on its interval", async () => {

@@ -1,11 +1,11 @@
 import { ErrorCodes, UPLOAD_NAME_HEADER, type Upload } from "@agent-hub/contract";
-import type { FastifyInstance, FastifyReply } from "fastify";
+import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { UploadError, type UploadErrorCode } from "../domain/uploads.ts";
 import { serveFile } from "./artifact-routes.ts";
 import { UPLOAD_PATH } from "./body-limits.ts";
 import { ApiError } from "./errors.ts";
-import { requireToken } from "./request-auth.ts";
+import { rateLimited, requireToken } from "./request-auth.ts";
 import type { ApiContext } from "./server.ts";
 
 const STATUS: Record<UploadErrorCode, number> = {
@@ -20,6 +20,7 @@ const STATUS: Record<UploadErrorCode, number> = {
   upload_sent: 409,
   too_many_in_flight: 429,
   unsafe_folder: 500,
+  idle_timeout: 408,
 };
 
 const CODE: Record<UploadErrorCode, string> = {
@@ -34,6 +35,7 @@ const CODE: Record<UploadErrorCode, string> = {
   upload_sent: ErrorCodes.uploadSent,
   too_many_in_flight: ErrorCodes.rateLimited,
   unsafe_folder: ErrorCodes.internal,
+  idle_timeout: ErrorCodes.badRequest,
 };
 
 const MESSAGE: Record<UploadErrorCode, string> = {
@@ -48,6 +50,7 @@ const MESSAGE: Record<UploadErrorCode, string> = {
   upload_sent: "The upload was already sent.",
   too_many_in_flight: "Too many uploads at once; try again later.",
   unsafe_folder: "Internal error.",
+  idle_timeout: "The upload stalled.",
 };
 
 function toApiError(error: unknown): unknown {
@@ -72,11 +75,6 @@ function nameOf(header: string | string[] | undefined): string {
   }
 }
 
-/** The body is (partly) unread after a refusal: close the connection so it is not drained. */
-function closeAfter(reply: FastifyReply): void {
-  reply.header("connection", "close");
-}
-
 /**
  * FB-62 (D1, D8): `POST /api/v1/uploads` (one raw-body file; `?sessionId=` binds it at once),
  * `DELETE /api/v1/uploads/:uploadId` and `GET /api/v1/uploads/:uploadId/content` (images only,
@@ -85,11 +83,20 @@ function closeAfter(reply: FastifyReply): void {
  */
 export function registerUploadRoutes(app: FastifyInstance, ctx: ApiContext): void {
   app.register(async (scope) => {
+    // No built-in parser may buffer or parse an upload (`text/plain`, `application/json`).
+    scope.removeAllContentTypeParsers();
     scope.addContentTypeParser("*", (_request, payload, done) => done(null, payload));
+    // Every refusal of an upload leaves its body unread: close the connection instead of
+    // draining it, whichever check refused (token, query, size, quota).
+    scope.addHook("onSend", async (request, reply, payload) => {
+      if (request.method === "POST" && reply.statusCode >= 400) reply.header("connection", "close");
+      return payload;
+    });
+    const guards = [requireToken(ctx.auth.tokens), rateLimited(ctx.auth.limits.upload)];
 
     scope.post<{ Querystring: Record<string, unknown> }>(
       UPLOAD_PATH,
-      { onRequest: requireToken(ctx.auth.tokens) },
+      { onRequest: guards },
       async (request, reply): Promise<Upload> => {
         const query = UploadQuery.safeParse(request.query ?? {});
         if (!query.success) throw new ApiError(400, ErrorCodes.badRequest, "Invalid query.");
@@ -101,10 +108,10 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: ApiContext): voi
             length: declared === undefined ? null : Number(declared),
             sessionId: query.data.sessionId ?? null,
             body: request.raw as AsyncIterable<Buffer>,
+            abort: () => request.raw.destroy(),
           });
           return reply.code(201).send(upload);
         } catch (error) {
-          closeAfter(reply);
           throw toApiError(error);
         }
       },
@@ -112,7 +119,7 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: ApiContext): voi
 
     scope.delete<{ Params: { uploadId: string } }>(
       `${UPLOAD_PATH}/:uploadId`,
-      { onRequest: requireToken(ctx.auth.tokens) },
+      { onRequest: guards },
       async (request, reply) => {
         try {
           await ctx.uploads.remove(request.params.uploadId);
@@ -125,7 +132,7 @@ export function registerUploadRoutes(app: FastifyInstance, ctx: ApiContext): voi
 
     scope.get<{ Params: { uploadId: string } }>(
       `${UPLOAD_PATH}/:uploadId/content`,
-      { onRequest: requireToken(ctx.auth.tokens) },
+      { onRequest: guards },
       async (request, reply) => {
         let file: Awaited<ReturnType<typeof ctx.uploads.openImage>>;
         try {

@@ -8,6 +8,7 @@
  */
 import { chmodSync, constants, mkdirSync, realpathSync, statfsSync } from "node:fs";
 import {
+  chmod,
   lstat,
   mkdir,
   open,
@@ -19,6 +20,7 @@ import {
   unlink,
 } from "node:fs/promises";
 import { join } from "node:path";
+import type { Readable } from "node:stream";
 import { toTime, UPLOAD_LIMITS, type Upload, type UploadKind } from "@agent-hub/contract";
 import { ulid } from "ulid";
 import type { Logger } from "../log.ts";
@@ -49,7 +51,8 @@ export type UploadErrorCode =
   | "upload_bound_elsewhere"
   | "upload_sent"
   | "too_many_in_flight"
-  | "unsafe_folder";
+  | "unsafe_folder"
+  | "idle_timeout";
 
 /** A refusal the routes turn into the contract's error. */
 export class UploadError extends Error {
@@ -66,8 +69,17 @@ const FILE_ID = /^([0-9A-HJKMNP-TV-Z]{26})-/;
 const STAGED = "staged";
 const HOUR = 3_600_000;
 export const SWEEP_INTERVAL_MS = 10 * 60_000;
-/** A `.part` file untouched for this long is a leftover of an upload that died. */
+/** A partial file untouched for this long is a leftover of an upload that died. */
 const STALE_PART_MS = HOUR;
+/**
+ * Partial files are `.part-<ulid>-<name>`: a stored file's name starts with its ULID, so a
+ * finished file can never look partial, whatever extension its name ends in.
+ */
+const PART_PREFIX = ".part-";
+/** A session folder younger than this is never removed (a bind or launch may be about to fill it). */
+const FOLDER_GRACE_MS = 15 * 60_000;
+/** No bytes for this long ends an upload; one that keeps sending is never cut. */
+const IDLE_MS = 2 * 60_000;
 
 export interface UploadServiceOptions {
   db: Db;
@@ -85,6 +97,8 @@ export interface UploadServiceOptions {
   freeBytes?: (path: string) => number;
   /** True for a session the hub knows (an upload may bind to nothing else). */
   sessionExists: (sessionId: string) => boolean;
+  /** How long a body may send nothing before the upload is dropped (default 2 min). */
+  idleMs?: number;
   /** True while the session's folder must stay (a live host's `additionalDirectories` points there). */
   isLive: (sessionId: string) => boolean;
 }
@@ -98,6 +112,8 @@ export interface ReceiveInput {
   /** UUID of the session to bind to; `null` stages the file. */
   sessionId: string | null;
   body: AsyncIterable<Buffer>;
+  /** Ends the request (destroys the socket); called when the body stalls. */
+  abort?: () => void;
 }
 
 export interface SweepResult {
@@ -148,6 +164,7 @@ export class UploadService {
   private readonly freeBytes: (path: string) => number;
   private readonly sessionExists: (sessionId: string) => boolean;
   private readonly isLive: (sessionId: string) => boolean;
+  private readonly idleMs: number;
   private readonly inFlight = new Map<string, number>();
   private inFlightBytes = 0;
   private timer: NodeJS.Timeout | null = null;
@@ -169,6 +186,7 @@ export class UploadService {
     this.freeBytes = options.freeBytes ?? defaultFreeBytes;
     this.sessionExists = options.sessionExists;
     this.isLive = options.isLive;
+    this.idleMs = options.idleMs ?? IDLE_MS;
     mkdirSync(options.root, { recursive: true, mode: 0o700 });
     chmodSync(options.root, 0o700);
     this.root = realpathSync(options.root);
@@ -223,7 +241,7 @@ export class UploadService {
       if (!this.sessionExists(sessionId)) throw new UploadError("session_not_found");
     }
     if (length === null) throw new UploadError("length_required");
-    if (!Number.isSafeInteger(length) || length <= 0) throw new UploadError("bad_request");
+    if (!Number.isSafeInteger(length) || length < 0) throw new UploadError("bad_request");
     if (length > UPLOAD_LIMITS.videoBytes) throw new UploadError("upload_too_large");
     if ((this.inFlight.get(input.deviceId) ?? 0) >= UPLOAD_LIMITS.inFlightPerDevice) {
       throw new UploadError("too_many_in_flight");
@@ -269,6 +287,29 @@ export class UploadService {
     }
   }
 
+  /** The next body chunk; a body that sends nothing for `idleMs` is destroyed and refused. */
+  private nextChunk(
+    iterator: AsyncIterator<Buffer>,
+    abort: (() => void) | undefined,
+  ): Promise<IteratorResult<Buffer>> {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        abort?.();
+        reject(new UploadError("idle_timeout"));
+      }, this.idleMs);
+      iterator.next().then(
+        (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        (error: unknown) => {
+          clearTimeout(timer);
+          reject(error);
+        },
+      );
+    });
+  }
+
   private async stream(
     input: ReceiveInput,
     length: number,
@@ -280,7 +321,7 @@ export class UploadService {
     let headBytes = 0;
     let ended = false;
     while (headBytes < SNIFF_BYTES) {
-      const next = await iterator.next();
+      const next = await this.nextChunk(iterator, input.abort);
       if (next.done) {
         ended = true;
         break;
@@ -299,7 +340,7 @@ export class UploadService {
     const fileUlid = ulid(this.now());
     const id = `upl_${fileUlid}`;
     const finalPath = join(dir, `${fileUlid}-${name}`);
-    const partPath = `${finalPath}.part`;
+    const partPath = join(dir, `${PART_PREFIX}${fileUlid}-${name}`);
     const handle = await open(
       partPath,
       constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
@@ -313,9 +354,9 @@ export class UploadService {
         if (written > length || written > cap) throw new UploadError("upload_too_large");
         await handle.writeFile(chunk);
       };
-      await write(first);
+      if (first.length > 0) await write(first);
       while (!ended) {
-        const next = await iterator.next();
+        const next = await this.nextChunk(iterator, input.abort);
         if (next.done) break;
         await write(next.value);
       }
@@ -368,6 +409,7 @@ export class UploadService {
       this.log.warn("upload_folder_unsafe", { sessionId: name });
       throw new UploadError("unsafe_folder");
     }
+    if ((info.mode & 0o077) !== 0) await chmod(dir, 0o700);
     return dir;
   }
 
@@ -399,13 +441,22 @@ export class UploadService {
     if (row.expiresAt <= this.now()) throw new UploadError("upload_expired");
     if (row.sessionId === sessionId) return row;
     if (row.sessionId !== null) throw new UploadError("upload_bound_elsewhere");
-    const dir = await this.ensureDir(sessionId);
-    const target = join(dir, `${ulidOf(row.id)}-${row.safeName}`);
-    try {
-      await rename(this.pathOf(row), target);
-    } catch (error) {
-      if (errnoOf(error) === "ENOENT") throw new UploadError("upload_expired");
-      throw error;
+    const target = join(this.root, sessionId, `${ulidOf(row.id)}-${row.safeName}`);
+    // The folder may vanish between creating it and the move (a sweep); retry once while the
+    // source file is still there, so only a really missing file reads as expired.
+    for (let attempt = 0; ; attempt += 1) {
+      await this.ensureDir(sessionId);
+      try {
+        await rename(this.pathOf(row), target);
+        break;
+      } catch (error) {
+        if (errnoOf(error) !== "ENOENT") throw error;
+        const sourceThere = await stat(this.pathOf(row)).then(
+          () => true,
+          () => false,
+        );
+        if (!sourceThere || attempt >= 2) throw new UploadError("upload_expired");
+      }
     }
     if (!bindUploadSession(this.db, id, sessionId)) {
       await rename(target, this.pathOf(row)).catch(() => undefined);
@@ -430,7 +481,9 @@ export class UploadService {
   }
 
   /** An image's bytes for a chat thumbnail: only images, only while not expired (D8). */
-  async openImage(id: string): Promise<ServedFile> {
+  async openImage(
+    id: string,
+  ): Promise<Omit<ServedFile, "bytes"> & { bytes: Readable; size: number }> {
     const row = this.get(id);
     if (!row || row.deletedAt !== null || row.kind !== "image") {
       throw new UploadError("upload_not_found");
@@ -446,12 +499,19 @@ export class UploadService {
     }
     try {
       const info = await handle.stat();
-      if (!info.isFile() || info.size > fileCapOf("image"))
+      if (!info.isFile() || info.size > fileCapOf("image")) {
         throw new UploadError("upload_not_found");
-      const bytes = await handle.readFile();
-      return { bytes, path, mime: { mime: row.mime, contentType: row.mime, inline: true } };
-    } finally {
+      }
+      // Streamed (the handle closes with the stream), so concurrent reads hold no whole file.
+      return {
+        bytes: handle.createReadStream(),
+        size: info.size,
+        path,
+        mime: { mime: row.mime, contentType: row.mime, inline: true },
+      };
+    } catch (error) {
       await handle.close();
+      throw error;
     }
   }
 
@@ -476,62 +536,66 @@ export class UploadService {
       orphansRemoved: 0,
       foldersRemoved: 0,
     };
+    // One bad entry (a vanished folder, EACCES) is logged by code and never stops the sweep.
+    const guarded = async (step: string, work: () => Promise<void>): Promise<void> => {
+      try {
+        await work();
+      } catch (error) {
+        this.log.warn("upload_sweep_entry_failed", { step, code: errnoOf(error) });
+      }
+    };
     // Expired files go, rows stay as deleted (the chat reads `expiresAt`, not the file).
     for (const row of liveUploads(this.db)) {
       if (row.expiresAt > now) continue;
-      await removeFile(this.pathOf(row));
-      markUploadDeleted(this.db, row.id, now);
-      result.expired += 1;
+      await guarded("expire", async () => {
+        await removeFile(this.pathOf(row));
+        markUploadDeleted(this.db, row.id, now);
+        result.expired += 1;
+      });
     }
     const live = new Map(liveUploads(this.db).map((row) => [row.id, row]));
     const deleted = deletedUploadIds(this.db);
-    let folders: string[];
-    try {
+    let folders: string[] = [];
+    await guarded("list_root", async () => {
       folders = (await readdir(this.root, { withFileTypes: true }))
         .filter((entry) => entry.isDirectory() && (entry.name === STAGED || UUID.test(entry.name)))
         .map((entry) => entry.name);
-    } catch (error) {
-      if (errnoOf(error) === "ENOENT") return result;
-      throw error;
-    }
+    });
     for (const folder of folders) {
       const dir = join(this.root, folder);
-      for (const entry of await readdir(dir, { withFileTypes: true })) {
-        if (!entry.isFile()) continue;
-        const path = join(dir, entry.name);
-        let mtime: number;
-        try {
-          mtime = (await stat(path)).mtimeMs;
-        } catch {
-          continue;
+      await guarded("folder", async () => {
+        for (const entry of await readdir(dir, { withFileTypes: true })) {
+          if (!entry.isFile()) continue;
+          await guarded("file", async () => {
+            const path = join(dir, entry.name);
+            const mtime = (await stat(path)).mtimeMs;
+            if (entry.name.startsWith(PART_PREFIX)) {
+              if (now - mtime > STALE_PART_MS && (await removeFile(path))) result.partsRemoved += 1;
+              return;
+            }
+            const ulidPart = FILE_ID.exec(entry.name)?.[1];
+            const id = ulidPart ? `upl_${ulidPart}` : null;
+            const row = id ? live.get(id) : undefined;
+            // A file of a live row is never touched (its expiry is handled above).
+            if (row !== undefined && `${ulidPart}-${row.safeName}` === entry.name) return;
+            // A deleted row's file is a leftover of a crash; a file with no row may be an
+            // upload that is just being recorded, so it must also be older than the lifetime.
+            const leftover = id !== null && deleted.has(id);
+            if ((leftover || now - mtime > this.ttlMs) && (await removeFile(path))) {
+              result.orphansRemoved += 1;
+            }
+          });
         }
-        if (entry.name.endsWith(".part")) {
-          if (now - mtime > STALE_PART_MS && (await removeFile(path))) result.partsRemoved += 1;
-          continue;
-        }
-        const ulidPart = FILE_ID.exec(entry.name)?.[1];
-        const id = ulidPart ? `upl_${ulidPart}` : null;
-        const row = id ? live.get(id) : undefined;
-        const known =
-          row !== undefined &&
-          (row.sessionId ?? STAGED) === folder &&
-          `${ulidPart}-${row.safeName}` === entry.name;
-        if (known) continue;
-        // A deleted row's file is a leftover of a crash; a file with no row may be an upload
-        // that is just being recorded, so it must also be older than the lifetime.
-        const leftover = id !== null && deleted.has(id);
-        if ((leftover || now - mtime > this.ttlMs) && (await removeFile(path))) {
-          result.orphansRemoved += 1;
-        }
-      }
-      if (folder !== STAGED && this.inFlightBytes === 0 && !this.isLive(folder)) {
+        if (folder === STAGED || this.inFlightBytes !== 0 || this.isLive(folder)) return;
+        // A folder just made by a bind or a launch is about to be filled: leave it for now.
+        if (now - (await stat(dir)).mtimeMs < FOLDER_GRACE_MS) return;
         try {
           await rmdir(dir);
           result.foldersRemoved += 1;
         } catch (error) {
           if (!["ENOTEMPTY", "EEXIST", "ENOENT"].includes(errnoOf(error))) throw error;
         }
-      }
+      });
     }
     if (result.expired + result.partsRemoved + result.orphansRemoved + result.foldersRemoved > 0) {
       this.log.info("upload_sweep", { ...result });

@@ -1,4 +1,5 @@
 import { basename } from "node:path";
+import type { Readable } from "node:stream";
 import { type ArtifactList, ErrorCodes } from "@agent-hub/contract";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
@@ -60,7 +61,7 @@ function parseQuery<T>(schema: z.ZodType<T>, query: unknown): T {
  */
 export function serveFile(
   reply: FastifyReply,
-  file: ServedFile,
+  file: Omit<ServedFile, "bytes"> & { bytes: Buffer | Readable; size?: number },
   options: { download: boolean },
 ): FastifyReply {
   reply
@@ -69,6 +70,7 @@ export function serveFile(
     .header("x-content-type-options", "nosniff")
     .header("content-security-policy", "sandbox; default-src 'none'")
     .header("cache-control", "no-store");
+  if (file.size !== undefined) reply.header("content-length", file.size);
   if (file.changed !== undefined) reply.header("x-agent-hub-changed", file.changed ? "1" : "0");
   if (options.download || !file.mime.inline) {
     reply.header(

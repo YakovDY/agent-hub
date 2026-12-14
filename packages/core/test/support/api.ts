@@ -206,7 +206,13 @@ export interface TestApiOptions {
   uploads?: Partial<
     Pick<
       UploadServiceOptions,
-      "ttlMs" | "maxTotalBytes" | "freeDiskFloorBytes" | "freeBytes" | "isLive" | "sessionExists"
+      | "ttlMs"
+      | "maxTotalBytes"
+      | "freeDiskFloorBytes"
+      | "freeBytes"
+      | "isLive"
+      | "sessionExists"
+      | "idleMs"
     >
   >;
   /** `artifactMaxBytes` (default 20 MiB). */
