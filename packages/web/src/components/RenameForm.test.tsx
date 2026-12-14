@@ -32,7 +32,7 @@ describe("RenameForm", () => {
 });
 
 describe("RenameableHeading", () => {
-  it("shows the title with a Перейменувати action naming the session", () => {
+  it("shows a focusable heading with a double-click hint and no rename button (FB-69)", () => {
     const html = renderToStaticMarkup(
       <RenameableHeading
         session={{ sessionId: "s1", title: "Mine", hubTitle: "Mine" }}
@@ -41,8 +41,9 @@ describe("RenameableHeading", () => {
     );
     expect(html).toContain("<h2");
     expect(html).toContain(">Mine</h2>");
-    expect(html).toContain(`aria-label="${t("rename.actionLabel", { name: "Mine" })}"`);
-    expect(html).toContain(t("rename.action"));
+    expect(html).toContain('tabindex="0"');
+    expect(html).toContain(t("rename.dblHint"));
+    expect(html).not.toContain("<button");
   });
 });
 

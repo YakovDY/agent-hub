@@ -124,7 +124,7 @@ export function renameFromUi(target: Pick<Session, "sessionId">, title: string |
 }
 
 /**
- * The conversation header's title with its "Перейменувати" action (FB-57), desktop and `/m/`.
+ * The conversation header's title that a double click, F2 or Enter turns into the rename field (FB-57, FB-69), desktop and `/m/`.
  * `heading` is what the title shows now; the field opens prefilled with the session's own title.
  */
 export function RenameableHeading({
@@ -149,17 +149,19 @@ export function RenameableHeading({
     );
   }
   return (
-    <>
-      <h2 title={titleAttr ?? heading}>{heading}</h2>
-      <button
-        type="button"
-        className="rename-trigger"
-        aria-label={t("rename.actionLabel", { name: heading })}
-        title={t("rename.action")}
-        onClick={() => setEditing(true)}
-      >
-        {t("rename.action")}
-      </button>
-    </>
+    <h2
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: the heading opens the field on a double click (touch: double tap) or F2/Enter.
+      tabIndex={0}
+      title={`${titleAttr ?? heading}\n${t("rename.dblHint")}`}
+      onDoubleClick={() => setEditing(true)}
+      onKeyDown={(event) => {
+        if (event.key === "F2" || event.key === "Enter") {
+          event.preventDefault();
+          setEditing(true);
+        }
+      }}
+    >
+      {heading}
+    </h2>
   );
 }

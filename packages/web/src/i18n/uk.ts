@@ -263,6 +263,7 @@ export const messages = {
   "session.removeTitle": "Прибрати з бічної панелі (доки сесію не відновлено)",
   "rename.action": "Перейменувати",
   "rename.actionLabel": (p: { name: string }) => `Перейменувати ${p.name}`,
+  "rename.dblHint": "Двічі клацніть, щоб перейменувати",
   "rename.inputLabel": "Назва сесії",
   "rename.save": "Зберегти",
   "rename.cancel": "Скасувати",

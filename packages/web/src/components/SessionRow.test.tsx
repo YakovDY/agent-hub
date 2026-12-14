@@ -68,15 +68,10 @@ describe("SessionRow rename (FB-57)", () => {
       />,
     );
 
-  it("offers Перейменувати beside the title", () => {
+  it("has no Перейменувати button beside the title (FB-69: only the action menu)", () => {
     const html = row();
-    expect(html).toContain('class="rename-trigger"');
-    expect(html).toContain(t("rename.action"));
+    expect(html).not.toContain("rename-trigger");
     expect(html).toContain(">Mine</a>");
-  });
-
-  it("hides the action when no rename handler is given", () => {
-    expect(row({ onRename: undefined })).not.toContain("rename-trigger");
   });
 });
 

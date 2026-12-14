@@ -235,17 +235,6 @@ export function SessionRow({
             >
               {sessionLabel(session, projectName)}
             </a>
-            {onRename && (
-              <button
-                type="button"
-                className="rename-trigger"
-                aria-label={t("rename.actionLabel", { name: sessionLabel(session, projectName) })}
-                title={t("rename.action")}
-                onClick={() => setRenaming(true)}
-              >
-                {t("rename.action")}
-              </button>
-            )}
           </span>
         )}
         <span className="session-meta">
