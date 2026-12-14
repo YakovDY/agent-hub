@@ -1015,8 +1015,10 @@ export class MeadowEngine {
         alpha,
       });
       drawn++;
-      if (lifted) {
+      if (lifted || over?.anim === "land") {
         // The light shadow marks the height by the FB-14 rule; it is no part of the hand's art.
+        // The `land` rows are baked without one (held rows), so it stays through the whole landing
+        // at the same ground point (FB-55).
         draws.push({
           id: `h:${slime.id}`,
           atlas: plain,
