@@ -4,6 +4,7 @@ import {
   type MouseEvent,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -33,6 +34,42 @@ export interface DropButtonProps {
   className?: string;
   /** Which way the menu opens; `up` where the button sits in a clipping, scrolling area. */
   placement?: "down" | "up";
+}
+
+/** Where the open menu sits: fixed in the viewport so no clipping ancestor can cut it (FB-53). */
+export interface MenuPlacement {
+  /** True when the menu opens above the button. */
+  up: boolean;
+  /** Distance from the viewport's top edge, px. */
+  top: number;
+  /** Distance from the viewport's right edge, px (the menu's right edge meets the button's). */
+  right: number;
+}
+
+/**
+ * Where to put a menu of `menuHeight` for a button at `anchor` (viewport coordinates): on the
+ * preferred side when it fits, on the other side when only that fits, else on the roomier side,
+ * clamped into the viewport.
+ */
+export function placeMenu(
+  anchor: { top: number; bottom: number; right: number },
+  menuHeight: number,
+  viewport: { width: number; height: number },
+  preferred: "down" | "up" = "down",
+  gap = 4,
+  margin = 8,
+): MenuPlacement {
+  const below = viewport.height - anchor.bottom - gap - margin;
+  const above = anchor.top - gap - margin;
+  const fits = (room: number) => menuHeight <= room;
+  let up = preferred === "up";
+  if (up ? !fits(above) : !fits(below)) {
+    if (up ? fits(below) : fits(above)) up = !up;
+    else up = above > below;
+  }
+  const raw = up ? anchor.top - gap - menuHeight : anchor.bottom + gap;
+  const top = Math.max(margin, Math.min(raw, viewport.height - menuHeight - margin));
+  return { up, top, right: Math.max(0, viewport.width - anchor.right) };
 }
 
 /** What a key does in the open menu: focus an item, close it, or nothing (left to the browser). */
@@ -153,7 +190,44 @@ export function DropButton({
   const root = useRef<HTMLSpanElement>(null);
   const caret = useRef<HTMLButtonElement>(null);
   const nodes = useRef<Array<HTMLElement | null>>([]);
+  const menu = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState<MenuPlacement | null>(null);
   const klass = ["dropbutton", className].filter(Boolean).join(" ");
+
+  // Measure the open menu against the viewport before it is painted (hidden until placed).
+  useLayoutEffect(() => {
+    if (!open) {
+      setPlace(null);
+      return;
+    }
+    const anchor = caret.current?.getBoundingClientRect();
+    const box = menu.current?.getBoundingClientRect();
+    if (!anchor || !box) return;
+    setPlace(
+      placeMenu(
+        anchor,
+        box.height,
+        { width: window.innerWidth, height: window.innerHeight },
+        placement,
+      ),
+    );
+  }, [open, placement]);
+
+  // The menu is fixed, so a resize or a scroll anywhere else would leave it adrift: close it.
+  useEffect(() => {
+    if (!open) return;
+    const shut = (event: Event) => {
+      if (event.target instanceof Node && menu.current?.contains(event.target)) return;
+      setOpen(false);
+      setFocusAt(null);
+    };
+    window.addEventListener("resize", shut);
+    window.addEventListener("scroll", shut, true);
+    return () => {
+      window.removeEventListener("resize", shut);
+      window.removeEventListener("scroll", shut, true);
+    };
+  }, [open]);
 
   // Focus the item the menu opened on, or moved to.
   useEffect(() => {
@@ -259,9 +333,15 @@ export function DropButton({
       {open && (
         <div
           id={menuId}
+          ref={menu}
           role="menu"
           aria-label={menuLabel}
-          className={`dropbutton-menu${placement === "up" ? " dropbutton-menu-up" : ""}`}
+          className={`dropbutton-menu${place?.up ? " dropbutton-menu-up" : ""}`}
+          style={
+            place
+              ? { top: place.top, right: place.right }
+              : { top: 0, right: 0, visibility: "hidden" }
+          }
           onKeyDown={onMenuKeyDown}
         >
           {items.map((item, index) => (

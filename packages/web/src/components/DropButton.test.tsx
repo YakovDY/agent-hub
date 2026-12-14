@@ -1,7 +1,8 @@
 /** The shared split button (FB-20): markup and ARIA, and the menu's key handling. */
+import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { caretKey, DropButton, menuKey } from "./DropButton.tsx";
+import { caretKey, DropButton, menuKey, placeMenu } from "./DropButton.tsx";
 
 const ITEMS = [
   { label: "History", href: "/h" },
@@ -86,5 +87,37 @@ describe("DropButton keys", () => {
     // Enter and Space click the button, which opens on the first item.
     expect(caretKey("Enter")).toBeNull();
     expect(caretKey(" ")).toBeNull();
+  });
+});
+
+describe("DropButton menu placement (FB-53)", () => {
+  const view = { width: 400, height: 800 };
+  // A caret near the top of a short card: plenty of room below.
+  const high = { top: 100, bottom: 130, right: 380 };
+  // A caret at the viewport bottom: no room below.
+  const low = { top: 740, bottom: 770, right: 380 };
+
+  it("opens below when it fits, with its right edge on the caret's", () => {
+    expect(placeMenu(high, 120, view)).toEqual({ up: false, top: 134, right: 20 });
+  });
+
+  it("flips upward near the bottom edge", () => {
+    expect(placeMenu(low, 120, view)).toEqual({ up: true, top: 616, right: 20 });
+  });
+
+  it("honours an upward preference and flips down when there is no room above", () => {
+    expect(placeMenu(low, 120, view, "up").up).toBe(true);
+    expect(placeMenu(high, 120, view, "up").up).toBe(false);
+    expect(placeMenu({ top: 20, bottom: 50, right: 380 }, 120, view, "up").up).toBe(false);
+  });
+
+  it("takes the roomier side and stays inside the viewport when neither fits", () => {
+    const tall = placeMenu({ top: 300, bottom: 330, right: 380 }, 900, view);
+    expect(tall.top).toBeGreaterThanOrEqual(8);
+  });
+
+  it("is drawn fixed to the viewport, so a card's overflow cannot clip it", () => {
+    const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+    expect(css).toMatch(/\.dropbutton-menu \{\s*position: fixed;/);
   });
 });
