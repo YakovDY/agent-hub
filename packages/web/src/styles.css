@@ -876,16 +876,21 @@ button[type="submit"]:disabled {
 .group-name {
   flex: 1 1 0;
   min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
   font-size: var(--text-lg);
   font-weight: 700;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.25;
 }
 
 /* The session count: a sunken pill, information and not a control. */
 .group-count {
-  flex: none;
+  display: inline-block;
+  margin-left: var(--space-1);
+  vertical-align: 2px;
   min-width: 20px;
   padding: 0 6px;
   border-radius: 999px;
@@ -910,10 +915,10 @@ button[type="submit"]:disabled {
 .session {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: 10px minmax(0, 1fr) auto;
   align-content: start;
   gap: 2px var(--space-2);
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-1);
   border-radius: var(--radius-m);
 }
 
@@ -939,19 +944,38 @@ button[type="submit"]:disabled {
   display: none;
 }
 
-.session-main {
+/* FB-70: column 1 is the unseen-dot gutter, always there so titles align down the list. */
+.session-gutter {
   grid-column: 1;
-  grid-row: 1 / span 2;
+  grid-row: 1;
+  align-self: start;
+  margin-top: calc((1.3em - 0.6em) / 2);
+}
+
+.session-gutter .unseen-dot {
+  display: block;
+  margin: 0;
+}
+
+.session-main {
+  grid-column: 2;
+  grid-row: 1;
   min-width: 0;
   display: grid;
   gap: 2px;
 }
 
+/* Names wrap (clamp 2); the open session shows its name in full (FB-70). */
 .session-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  padding-bottom: 1px;
+  font-size: var(--text-md);
   font-weight: 600;
+  line-height: 1.3;
   color: var(--text);
 }
 
@@ -959,15 +983,45 @@ a.session-title {
   text-decoration: none;
 }
 
-.session-title-line {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
+.session.selected .session-title {
+  display: block;
+  -webkit-line-clamp: unset;
 }
 
-.session-title-line > .session-title {
-  min-width: 0;
+.session-error {
+  grid-column: 2 / -1;
+}
+
+/* The row's one menu button: a quiet "⋯" that shows its edge on hover, focus and while open. */
+.dropbutton.row-menu {
+  grid-column: 3;
+  grid-row: 1;
+  align-self: start;
+}
+
+.row-menu .dropbutton-caret {
+  width: var(--control-h-sm);
+  min-height: var(--control-h-sm);
+  margin: 0;
+  color: var(--text-muted);
+  background: transparent;
+  border: var(--bw-control) solid transparent;
+  border-radius: var(--radius-s);
+  font-size: var(--text-md);
+  line-height: 1;
+}
+
+.row-menu .dropbutton-caret:hover:not(:disabled),
+.row-menu .dropbutton-caret:focus-visible {
+  color: var(--text);
+  background: var(--control-bg-hover);
+  border-color: var(--border-strong);
+}
+
+.row-menu .dropbutton-caret[aria-expanded="true"] {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border-color: var(--accent);
 }
 
 .rename-form {
@@ -988,12 +1042,25 @@ a.session-title {
 }
 
 .session-meta {
+  grid-column: 2 / 4;
+  grid-row: 2;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px var(--space-2);
-  font-size: var(--text-sm);
+  gap: 2px var(--space-2);
+  font-size: var(--text-xs);
   color: var(--text-muted);
+}
+
+/* FB-70: the attention mark lives in the state chip, a warn-filled link to the attention page. */
+a.state-chip.has-attention {
+  color: var(--on-accent);
+  background: var(--warn);
+  text-decoration: none;
+}
+
+a.state-chip.has-attention:hover {
+  text-decoration: underline;
 }
 
 .session-meta .activity {
@@ -1018,19 +1085,10 @@ a.session-title {
 }
 
 .origin {
-  grid-column: 2;
-  grid-row: 1;
-  justify-self: end;
-  display: inline-grid;
-  place-items: center;
-  min-width: 26px;
-  height: 22px;
-  padding: 0 4px;
+  margin-left: auto;
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   color: var(--text-muted);
-  background: var(--surface-sunken);
-  border-radius: var(--radius-s);
 }
 
 .row-action {
@@ -1059,7 +1117,7 @@ a.row-action:hover {
 }
 
 .subagents {
-  grid-column: 1 / -1;
+  grid-column: 2 / -1;
   margin: 2px 0 0;
   padding-left: var(--space-3);
   border-left: 2px solid var(--border-subtle);
@@ -1137,6 +1195,27 @@ a.row-action:hover {
 
 .attention-link {
   margin: 0 0 var(--space-2);
+}
+
+/* FB-70: the attention link on the left, Метрики and Налаштування right-aligned on its line. */
+.home-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  margin: 0 0 var(--space-2);
+}
+
+.home-top .attention-link {
+  margin: 0;
+}
+
+.home-links {
+  display: flex;
+  gap: var(--space-3);
+  margin-left: auto;
+  font-size: var(--text-sm);
 }
 
 .attention-link a {
@@ -2471,12 +2550,7 @@ a.row-action:hover {
   font-weight: 600;
 }
 
-/* E02 story 6: shared files (sidebar count, panel list, viewer). */
-.artifact-count {
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-}
-
+/* E02 story 6: shared files (panel list, viewer). */
 .artifacts-panel h3 {
   font-size: var(--text-md);
   margin: var(--space-3) 0 var(--space-1);
@@ -2858,6 +2932,14 @@ a.row-action:hover {
   border-top: var(--bw) solid var(--border-subtle);
 }
 
+/* FB-70: the launch button's primary half is a square "＋" icon. */
+.dropbutton-icon .dropbutton-primary {
+  width: var(--control-h);
+  padding: 0;
+  font-size: var(--text-lg);
+  line-height: 1;
+}
+
 /* A row action as a split button stays small like the plain ones. */
 .dropbutton.row-action {
   min-height: 0;
@@ -3078,6 +3160,7 @@ a.row-action:hover {
 
 /* FB-54: the background tasks of a session (sidebar row, conversation tools). */
 .background-tasks {
+  grid-column: 2 / -1;
   margin: 0;
   font-size: var(--text-sm);
 }
