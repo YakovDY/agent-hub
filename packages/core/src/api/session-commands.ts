@@ -5,6 +5,7 @@ import {
   SessionsMarkSeen,
   SessionsRemove,
   SessionsRemoveAsleep,
+  SessionsRename,
 } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
 import { getProject } from "../store/projects.ts";
@@ -73,6 +74,39 @@ export function registerSessionCommands(app: FastifyInstance, ctx: ApiContext): 
   });
 
   registerCommand(app, ctx, {
+    name: CommandNames.sessionsRename,
+    schema: SessionsRename,
+    persist: true,
+    run(body) {
+      const title = parseHubTitle(body.title);
+      if (title === "invalid") {
+        return rejected(body.commandId, 400, ErrorCodes.titleInvalid, HUB_TITLE_MESSAGE);
+      }
+      const result = roster.setHubTitle(body.sessionId, title);
+      if (result === "not_found") {
+        return rejected(body.commandId, 404, ErrorCodes.sessionNotFound, "Unknown session.");
+      }
+      if (result.changed) {
+        try {
+          upsertSession(db, result.record);
+        } catch (error) {
+          roster.restoreHubTitle(body.sessionId, result.previous);
+          throw error;
+        }
+      }
+      return {
+        ...accepted(body.commandId, {}),
+        afterCommit: () => {
+          if (!result.changed) return;
+          log.info("session_renamed", { sessionId: body.sessionId, cleared: title === null });
+          const session = roster.wireIfInRoster(body.sessionId, auth.now());
+          if (session) bus.publish(EventTypes.sessionUpdated, { session });
+        },
+      };
+    },
+  });
+
+  registerCommand(app, ctx, {
     name: CommandNames.sessionsRemoveAsleep,
     schema: SessionsRemoveAsleep,
     persist: true,
@@ -110,6 +144,23 @@ export function registerSessionCommands(app: FastifyInstance, ctx: ApiContext): 
       };
     },
   });
+}
+
+export const HUB_TITLE_MAX = 120;
+const HUB_TITLE_MESSAGE = `The title must be 1-${HUB_TITLE_MAX} characters without control characters.`;
+
+/**
+ * FB-57: a hub title as typed: trimmed; null or empty after trimming clears it (null);
+ * "invalid" when over 120 characters or holding a control character. Logs never carry it.
+ */
+export function parseHubTitle(value: string | null): string | null | "invalid" {
+  if (value === null) return null;
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return null;
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: rejecting control characters is the point.
+  if (trimmed.length > HUB_TITLE_MAX || /[\u0000-\u001f\u007f-\u009f]/.test(trimmed))
+    return "invalid";
+  return trimmed;
 }
 
 /**

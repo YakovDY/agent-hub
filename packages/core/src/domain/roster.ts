@@ -482,6 +482,30 @@ export class Roster {
     return { record: { ...record }, previous, changed: true };
   }
 
+  /**
+   * FB-57 `sessions.rename`: sets (or, with null, clears) the hub's own title. Returns
+   * `not_found`, or the record after and the title before (for an undo); `changed` is false
+   * when the title was already that.
+   */
+  setHubTitle(
+    sessionId: string,
+    hubTitle: string | null,
+  ): "not_found" | { record: SessionRecord; previous: string | null; changed: boolean } {
+    const entry = this.entries.get(sessionId);
+    if (!entry) return "not_found";
+    const { record } = entry;
+    const previous = record.hubTitle;
+    if (previous === hubTitle) return { record: { ...record }, previous, changed: false };
+    record.hubTitle = hubTitle;
+    return { record: { ...record }, previous, changed: true };
+  }
+
+  /** Undoes `setHubTitle` when its write-through failed. */
+  restoreHubTitle(sessionId: string, hubTitle: string | null): void {
+    const entry = this.entries.get(sessionId);
+    if (entry) entry.record.hubTitle = hubTitle;
+  }
+
   /** Undoes `markSeen` when its write-through failed (memory stays equal to the store). */
   restoreSeen(sessionId: string, seenTurnEndAt: number | null): void {
     const entry = this.entries.get(sessionId);
@@ -619,6 +643,7 @@ export class Roster {
       cwd: place.cwd,
       relativeCwd: place.relativeCwd,
       title: null,
+      hubTitle: null,
       origin: "unknown",
       kind: null,
       state: "idle",

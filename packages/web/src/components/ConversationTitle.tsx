@@ -1,18 +1,21 @@
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 /**
  * The conversation header's title block (FB-61): a small muted line with the project's colour
  * mark and name above the session title (titles repeat, the project says who is talking). A
  * subagent trace passes its own heading in `title`, so it reads project, session, subagent.
+ * `children` replaces the plain heading (FB-57: the renameable heading of a main session).
  */
 export function ConversationTitle({
   title,
   projectName,
   projectColor,
+  children,
 }: {
   title: string;
   projectName?: string;
   projectColor?: string;
+  children?: ReactNode;
 }) {
   return (
     <div className="conversation-titles">
@@ -26,7 +29,11 @@ export function ConversationTitle({
           <span className="conversation-crumb-name">{projectName}</span>
         </div>
       )}
-      <h2 title={title}>{title}</h2>
+      {children ? (
+        <div className="conversation-title-line">{children}</div>
+      ) : (
+        <h2 title={title}>{title}</h2>
+      )}
     </div>
   );
 }

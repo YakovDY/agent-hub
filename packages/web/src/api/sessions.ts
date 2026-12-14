@@ -9,6 +9,7 @@ import {
   SessionsMarkSeenAccepted,
   SessionsRemoveAccepted,
   SessionsRemoveAsleepAccepted,
+  SessionsRenameAccepted,
   SessionsSendMessageAccepted,
   SessionsStopAccepted,
 } from "@agent-hub/contract";
@@ -141,5 +142,21 @@ export async function stopSession(token: string, sessionId: string): Promise<voi
     CommandNames.sessionsStop,
     { sessionId },
     { token, schema: SessionsStopAccepted },
+  );
+}
+
+/**
+ * `sessions.rename` (FB-57): the hub's own title of the session; null clears it and Claude's
+ * title applies again. The core trims and validates it; every client gets `session.updated`.
+ */
+export async function renameSession(
+  token: string,
+  sessionId: string,
+  title: string | null,
+): Promise<void> {
+  await sendCommand(
+    CommandNames.sessionsRename,
+    { sessionId, title },
+    { token, schema: SessionsRenameAccepted },
   );
 }

@@ -32,6 +32,8 @@ export const ErrorCodes = {
   ignoredFoldersInvalid: "ignored_folders_invalid",
   sleepSweepInvalid: "sleep_sweep_invalid",
   sessionActive: "session_active",
+  // FB-57 addition.
+  titleInvalid: "title_invalid",
   commandIdReused: "command_id_reused",
   historyUnavailable: "history_unavailable",
   // E02 additions (steer.ts).

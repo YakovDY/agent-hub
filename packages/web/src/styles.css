@@ -959,6 +959,66 @@ a.session-title {
   text-decoration: none;
 }
 
+.session-title-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.session-title-line > .session-title {
+  min-width: 0;
+}
+
+/* FB-57: "Перейменувати" sits quietly beside a title; rows show it on hover or focus. */
+.rename-trigger {
+  flex: none;
+  min-height: var(--control-h-sm);
+  padding: 0 var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-s);
+}
+
+.rename-trigger:hover {
+  color: var(--text);
+  background: var(--control-bg-hover);
+}
+
+.session-title-line > .rename-trigger {
+  visibility: hidden;
+}
+
+.session:hover .rename-trigger,
+.session:focus-within .rename-trigger {
+  visibility: visible;
+}
+
+@media (hover: none) {
+  .session-title-line > .rename-trigger {
+    visibility: visible;
+  }
+}
+
+.rename-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+
+.rename-form .rename-input {
+  flex: 1 1 12em;
+  min-width: 0;
+}
+
+.rename-form.rename-heading {
+  flex: 1 1 0;
+}
+
 .session-meta {
   display: flex;
   flex-wrap: wrap;
@@ -1576,6 +1636,14 @@ a.row-action:hover {
 /* FB-61: project mark and name, a small muted line above the title. */
 .conversation-titles {
   flex: 1 1 0;
+  min-width: 0;
+}
+
+/* FB-57: the renameable heading and its trigger on one line under the project crumb. */
+.conversation-title-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   min-width: 0;
 }
 

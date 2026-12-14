@@ -44,6 +44,7 @@ export const CommandNames = {
   sessionsRemove: "sessions.remove",
   sessionsRemoveAsleep: "sessions.removeAsleep",
   sessionsMarkSeen: "sessions.markSeen",
+  sessionsRename: "sessions.rename",
   sessionsLaunch: "sessions.launch",
   sessionsSendMessage: "sessions.sendMessage",
   sessionsInterrupt: "sessions.interrupt",
@@ -185,6 +186,22 @@ export const SessionsMarkSeen = CommandBase.extend({
 export type SessionsMarkSeen = z.infer<typeof SessionsMarkSeen>;
 export const SessionsMarkSeenAccepted = CommandAccepted(z.object({}));
 export type SessionsMarkSeenAccepted = z.infer<typeof SessionsMarkSeenAccepted>;
+
+/**
+ * `sessions.rename` (FB-57): sets the hub's own title of a session, the top of the title
+ * precedence; null (or a title that is empty after trimming) clears it and Claude's title
+ * applies again. The core trims the title and refuses one over 120 characters or with a control
+ * character (400 `title_invalid`); an unknown session is 404 `session_not_found`. The title
+ * is kept by the hub only: nothing is written into the agent's files. The change reaches every
+ * client as `session.updated` (`title` and `hubTitle`).
+ */
+export const SessionsRename = CommandBase.extend({
+  sessionId: z.string(),
+  title: z.string().max(1000).nullable(),
+});
+export type SessionsRename = z.infer<typeof SessionsRename>;
+export const SessionsRenameAccepted = CommandAccepted(z.object({}));
+export type SessionsRenameAccepted = z.infer<typeof SessionsRenameAccepted>;
 
 /**
  * `sessions.removeAsleep` (FB-13): the `sessions.remove` flag on every not-live asleep or

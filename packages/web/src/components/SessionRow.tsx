@@ -14,6 +14,7 @@ import { openLabel, type PlainKey, t } from "../i18n/uk.ts";
 import { attentionPath, linkTo, sessionPath } from "../router.ts";
 import { BackgroundTasks, backgroundWaitText } from "./BackgroundTasks.tsx";
 import { DropButton } from "./DropButton.tsx";
+import { RenameForm } from "./RenameForm.tsx";
 import { SubagentTree } from "./SubagentTree.tsx";
 import { canTakeOver, takeOverHref } from "./TakeOverControl.tsx";
 import { UnseenDot } from "./UnseenDot.tsx";
@@ -141,6 +142,7 @@ export function SessionRow({
   projectName,
   now,
   onRemove,
+  onRename,
   selected = false,
   subagents = [],
   onAskStatus,
@@ -152,6 +154,8 @@ export function SessionRow({
   projectName?: string;
   now: number;
   onRemove?: (session: Session) => Promise<void>;
+  /** FB-57: sets (or, with null, clears) the hub's title; without it the row has no rename action. */
+  onRename?: (session: Session, title: string | null) => Promise<void>;
   /** The row's conversation is open beside the sidebar. */
   selected?: boolean;
   /** The session's tracked subagents (the roster's `subagents`, already filtered). */
@@ -168,6 +172,7 @@ export function SessionRow({
   const kind = openLabel("activity", activity.kind);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState(false);
   const removable = onRemove !== undefined && canRemove(session.state);
   const glyph = sessionGlyph(session);
   const hovered = useHoveredSession() === session.sessionId;
@@ -212,15 +217,37 @@ export function SessionRow({
     >
       <span className="color-bar" aria-hidden="true" />
       <span className="session-main">
-        <a
-          className="session-title"
-          href={sessionPath(session.sessionId)}
-          onClick={linkTo(sessionPath(session.sessionId))}
-          aria-current={selected ? "page" : undefined}
-          title={session.relativeCwd === "" ? session.sessionId : session.relativeCwd}
-        >
-          {sessionLabel(session, projectName)}
-        </a>
+        {renaming && onRename ? (
+          <RenameForm
+            initial={session.title ?? ""}
+            hasHubTitle={Boolean(session.hubTitle)}
+            onSave={(title) => onRename(session, title)}
+            onClose={() => setRenaming(false)}
+          />
+        ) : (
+          <span className="session-title-line">
+            <a
+              className="session-title"
+              href={sessionPath(session.sessionId)}
+              onClick={linkTo(sessionPath(session.sessionId))}
+              aria-current={selected ? "page" : undefined}
+              title={session.relativeCwd === "" ? session.sessionId : session.relativeCwd}
+            >
+              {sessionLabel(session, projectName)}
+            </a>
+            {onRename && (
+              <button
+                type="button"
+                className="rename-trigger"
+                aria-label={t("rename.actionLabel", { name: sessionLabel(session, projectName) })}
+                title={t("rename.action")}
+                onClick={() => setRenaming(true)}
+              >
+                {t("rename.action")}
+              </button>
+            )}
+          </span>
+        )}
         <span className="session-meta">
           {session.attentionCount > 0 && (
             <a
@@ -306,6 +333,17 @@ export function SessionRow({
             ariaLabel: t("takeOver.actionLabel", { name: sessionLabel(session, projectName) }),
           }}
           items={[
+            ...(onRename
+              ? [
+                  {
+                    label: t("rename.action"),
+                    ariaLabel: t("rename.actionLabel", {
+                      name: sessionLabel(session, projectName),
+                    }),
+                    onClick: () => setRenaming(true),
+                  },
+                ]
+              : []),
             {
               label: t("session.remove"),
               disabled: busy,

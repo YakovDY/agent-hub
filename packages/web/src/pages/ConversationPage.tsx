@@ -35,6 +35,7 @@ import {
 } from "../components/ConversationScroll.tsx";
 import { ConversationTitle } from "../components/ConversationTitle.tsx";
 import { Markdown } from "../components/Markdown.tsx";
+import { RenameableHeading } from "../components/RenameForm.tsx";
 import { fallbackLabel, relativeSince, sessionLabel, useNow } from "../components/SessionRow.tsx";
 import { SessionWarning } from "../components/SessionWarning.tsx";
 import { NO_MARK, type SearchMark, SearchMarkContext } from "../components/search-mark.ts";
@@ -792,7 +793,11 @@ export function ConversationPanel({
           title={fullTitle}
           projectName={projectName}
           projectColor={project?.color}
-        />
+        >
+          {agentId === null && rosterSession ? (
+            <RenameableHeading session={rosterSession} heading={fullTitle} />
+          ) : null}
+        </ConversationTitle>
         {agentId === null && (
           <div
             className="conversation-tabs"

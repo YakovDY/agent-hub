@@ -54,6 +54,7 @@ function record(sessionId: string, extra: Partial<SessionRecord> = {}): SessionR
     cwd: ROOT,
     relativeCwd: "",
     title: "hub title",
+    hubTitle: null,
     origin: "plugin",
     kind: "interactive",
     state: "asleep",
@@ -162,6 +163,14 @@ describe("project history", () => {
     const result = await page(h);
     const titles = Object.fromEntries(result.items.map((i) => [i.sessionId, i.title]));
     expect(titles).toEqual({ a: "Mine", b: "H", c: null });
+  });
+
+  it("the hub title (FB-57) tops every other history title", async () => {
+    h.reader.set(ROOT, [entry("a", NOW - 1000, { customTitle: "Claude", title: "Claude" })]);
+    h.records.set("a", record("a", { hubTitle: "Mine" }));
+    h.memory.set("a", "H");
+    const result = await page(h);
+    expect(result.items.map((i) => i.title)).toEqual(["Mine"]);
   });
 
   it("reads the root and every known subfolder (fixture), merged; outside cwds are not read", async () => {
