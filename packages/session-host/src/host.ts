@@ -214,6 +214,8 @@ export class SessionHost {
     if (spec.permissionMode === "bypassPermissions")
       sdkOptions.allowDangerouslySkipPermissions = true;
     if (spec.model !== undefined) sdkOptions.model = spec.model;
+    // FB-68: the SDK turns it into the CLI `--effort <level>` flag.
+    if (spec.effort !== undefined) sdkOptions.effort = spec.effort;
     if (spec.title !== undefined && spec.mode === "launch") sdkOptions.title = spec.title;
     if (spec.coreDev && spec.devMcpServers !== undefined) {
       sdkOptions.mcpServers = spec.devMcpServers as Options["mcpServers"];

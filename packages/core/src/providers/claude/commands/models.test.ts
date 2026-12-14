@@ -1,0 +1,89 @@
+/** FB-68: deriving the picker list from the SDK's model rows, and the per-cwd cache. */
+import { describe, expect, it } from "vitest";
+import { deriveProjectModels, ProjectModelsService, type RawProjectModels } from "./models.ts";
+
+const RAW: RawProjectModels = {
+  models: [
+    { value: "default", resolvedModel: "m-a", displayName: "Default", supportsEffort: true },
+    {
+      value: "a",
+      resolvedModel: "m-a",
+      displayName: "Alpha",
+      description: "d",
+      supportsEffort: true,
+      supportedEffortLevels: ["low", "high", "bogus"],
+    },
+    { value: "a2", resolvedModel: "m-a", displayName: "Alpha again", supportsEffort: true },
+    { value: "b", resolvedModel: "m-b", displayName: "Beta", supportsEffort: false },
+    { value: "c", displayName: "Gamma" },
+    { value: "", displayName: "broken" },
+    "junk",
+  ],
+  applied: { model: "m-a", effort: "high" },
+};
+
+describe("deriveProjectModels", () => {
+  it("drops the default alias, marks one default by resolved model and keeps valid effort levels", () => {
+    const { models, defaultEffort } = deriveProjectModels(RAW);
+    expect(defaultEffort).toBe("high");
+    expect(models.map((m) => [m.value, m.isDefault, m.effortLevels])).toEqual([
+      ["a", true, ["low", "high"]],
+      ["a2", false, []],
+      ["b", false, []],
+      ["c", false, []],
+    ]);
+    expect(models[0]?.description).toBe("d");
+  });
+
+  it("marks no default without applied settings, and survives odd input", () => {
+    const { models, defaultEffort } = deriveProjectModels({ models: RAW.models });
+    expect(models.some((m) => m.isDefault)).toBe(false);
+    expect(defaultEffort).toBeNull();
+    expect(deriveProjectModels({ models: "x", applied: 5 })).toEqual({
+      models: [],
+      defaultEffort: null,
+    });
+  });
+});
+
+describe("ProjectModelsService", () => {
+  function setup(report: boolean) {
+    let now = 1_000_000;
+    const warmed: string[] = [];
+    const service: ProjectModelsService = new ProjectModelsService({
+      warm: async (cwd) => {
+        warmed.push(cwd);
+        if (report) service.record(cwd, RAW);
+      },
+      now: () => now,
+      ttlMs: 60_000,
+    });
+    return { service, warmed, tick: (ms: number) => (now += ms) };
+  }
+
+  it("warms once per cwd, then serves the cache until the TTL passes", async () => {
+    const { service, warmed, tick } = setup(true);
+    expect((await service.get("/w")).source).toBe("listing");
+    expect((await service.get("/w")).source).toBe("cache");
+    expect(warmed).toEqual(["/w"]);
+    tick(60_001);
+    expect((await service.get("/w")).source).toBe("listing");
+    expect(warmed).toEqual(["/w", "/w"]);
+    await service.get("/other");
+    expect(warmed).toEqual(["/w", "/w", "/other"]);
+  });
+
+  it("answers none when the run reports nothing or fails", async () => {
+    const { service } = setup(false);
+    expect(await service.get("/w")).toEqual({
+      source: "none",
+      fetchedAt: null,
+      models: [],
+      defaultEffort: null,
+    });
+    const failing = new ProjectModelsService({
+      warm: () => Promise.reject(new Error("boom")),
+    });
+    expect((await failing.get("/w")).source).toBe("none");
+  });
+});

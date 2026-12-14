@@ -9,6 +9,7 @@
  * memory only and is never logged (C9).
  */
 import { z } from "zod";
+import { EffortLevel } from "../v1/project-models.ts";
 import { PermissionMode } from "../v1/steer.ts";
 
 export const HOST_PROTOCOL_VERSION = 1;
@@ -81,6 +82,8 @@ export const HostSpec = z.object({
   cwd: z.string().min(1),
   permissionMode: PermissionMode.optional(),
   model: z.string().min(1).max(100).optional(),
+  /** FB-68: passed to the SDK `effort` option (the CLI `--effort` flag). */
+  effort: EffortLevel.optional(),
   title: z.string().min(1).max(200).optional(),
   /** Absolute path of the `claude` binary (or a bare name found on `PATH`). */
   claudeBin: z.string().min(1),

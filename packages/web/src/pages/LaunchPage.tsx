@@ -1,7 +1,7 @@
-import type { PermissionMode } from "@agent-hub/contract";
-import { type FormEvent, useId, useState } from "react";
+import type { EffortLevel, PermissionMode, ProjectModel, ProjectModels } from "@agent-hub/contract";
+import { type FormEvent, useCallback, useEffect, useId, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
-import { getProjectCommands } from "../api/session-commands.ts";
+import { getProjectCommands, getProjectModels } from "../api/session-commands.ts";
 import { type LaunchRequest, launchSession } from "../api/sessions.ts";
 import { useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
@@ -43,7 +43,31 @@ export interface LaunchFormValues {
   prompt: string;
   title: string;
   permissionMode: PermissionMode | "";
+  /** "" = the project's own default (no `model` is sent). */
   model: string;
+  /** "" = Claude Code's own default effort (no `effort` is sent). */
+  effort: EffortLevel | "";
+}
+
+/** FB-68: the models the form can offer; `null` while loading, "failed" when it could not load. */
+export type ModelsState = ProjectModels | "failed" | null;
+
+/** The loaded list, or "failed" when there is nothing to pick from. */
+export function modelsStateOf(result: ProjectModels): ModelsState {
+  return result.source === "none" || result.models.length === 0 ? "failed" : result;
+}
+
+/** The model the selection means: the picked one, else the project's default (may be absent). */
+export function chosenModel(models: ProjectModels, value: string): ProjectModel | undefined {
+  return value === ""
+    ? models.models.find((m) => m.isDefault)
+    : models.models.find((m) => m.value === value);
+}
+
+/** Effort levels offered for the selection; empty hides the effort select. */
+export function effortLevelsFor(state: ModelsState, model: string): EffortLevel[] {
+  if (state === null || state === "failed") return [];
+  return chosenModel(state, model)?.effortLevels ?? [];
 }
 
 /** The request for the core from the form: empty optional fields are left out. */
@@ -52,20 +76,114 @@ export function launchRequest(projectId: string, values: LaunchFormValues): Laun
   if (values.title.trim()) request.title = values.title.trim();
   if (values.permissionMode) request.permissionMode = values.permissionMode;
   if (values.model.trim()) request.model = values.model.trim();
+  if (values.effort) request.effort = values.effort;
   return request;
 }
 
-/** The launch form: prompt, optional title, permission mode and model. */
+/**
+ * FB-68: the model select (the project's default first) and, only when the selection supports
+ * effort, the effort select. When the list could not be loaded the model is a free-text field
+ * with a hint and no effort select.
+ */
+export function ModelPickers({
+  state,
+  values,
+  onChange,
+}: {
+  state: ModelsState;
+  values: Pick<LaunchFormValues, "model" | "effort">;
+  onChange: (patch: Partial<Pick<LaunchFormValues, "model" | "effort">>) => void;
+}) {
+  if (state === "failed") {
+    return (
+      <label>
+        {t("launch.model")}
+        <input
+          maxLength={100}
+          placeholder={t("launch.modelPlaceholder")}
+          value={values.model}
+          onChange={(e) => onChange({ model: e.target.value })}
+        />
+        <span className="muted small">{t("launch.model.fallbackHint")}</span>
+      </label>
+    );
+  }
+  if (state === null) {
+    return (
+      <label>
+        {t("launch.model")}
+        <select disabled value="">
+          <option value="">{t("launch.model.loading")}</option>
+        </select>
+      </label>
+    );
+  }
+  const defaultModel = state.models.find((m) => m.isDefault);
+  const levels = effortLevelsFor(state, values.model);
+  // Claude Code's default effort is known only for the project's default model.
+  const defaultEffort = values.model === "" ? state.defaultEffort : null;
+  return (
+    <>
+      <label>
+        {t("launch.model")}
+        <select
+          value={values.model}
+          onChange={(e) => {
+            const model = e.target.value;
+            const keep = effortLevelsFor(state, model).includes(values.effort as EffortLevel);
+            onChange({ model, ...(keep ? {} : { effort: "" as const }) });
+          }}
+        >
+          <option value="">
+            {defaultModel
+              ? t("launch.model.defaultNamed", { name: defaultModel.displayName })
+              : t("launch.model.default")}
+          </option>
+          {state.models.map((model) => (
+            <option key={model.value} value={model.value} title={model.description}>
+              {model.displayName}
+            </option>
+          ))}
+        </select>
+      </label>
+      {levels.length > 0 && (
+        <label>
+          {t("launch.effort")}
+          <select
+            value={values.effort}
+            onChange={(e) => onChange({ effort: e.target.value as EffortLevel | "" })}
+          >
+            <option value="">
+              {defaultEffort && levels.includes(defaultEffort)
+                ? t("launch.effort.defaultNamed", { level: defaultEffort })
+                : t("launch.effort.default")}
+            </option>
+            {levels.map((level) => (
+              <option key={level} value={level}>
+                {level}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+    </>
+  );
+}
+
+/** The launch form: prompt, optional title, permission mode, model and effort. */
 export function LaunchForm({
   projectName,
   busy,
   error,
   onSubmit,
   commands,
+  models,
   hideTerminalOnly = false,
 }: {
   /** FB-45: the project folder's commands for the first message's autocomplete. */
   commands?: CommandsSource;
+  /** FB-68: loads the project's models; without it the model is a free-text field. */
+  models?: () => Promise<ProjectModels>;
   /** Commands that need the terminal are left out (the phone). */
   hideTerminalOnly?: boolean;
   projectName: string;
@@ -78,7 +196,20 @@ export function LaunchForm({
     title: "",
     permissionMode: "",
     model: "",
+    effort: "",
   });
+  const [modelsState, setModelsState] = useState<ModelsState>(models ? null : "failed");
+  useEffect(() => {
+    if (!models) return;
+    let live = true;
+    models().then(
+      (result) => live && setModelsState(modelsStateOf(result)),
+      () => live && setModelsState("failed"),
+    );
+    return () => {
+      live = false;
+    };
+  }, [models]);
   const promptId = useId();
   const set = (patch: Partial<LaunchFormValues>) => setValues((v) => ({ ...v, ...patch }));
   function submit(event: FormEvent) {
@@ -125,15 +256,7 @@ export function LaunchForm({
           ))}
         </select>
       </label>
-      <label>
-        {t("launch.model")}
-        <input
-          maxLength={100}
-          placeholder={t("launch.modelPlaceholder")}
-          value={values.model}
-          onChange={(e) => set({ model: e.target.value })}
-        />
-      </label>
+      <ModelPickers state={modelsState} values={values} onChange={set} />
       <button type="submit" disabled={busy || values.prompt.trim().length === 0}>
         {busy ? t("launch.starting") : t("launch.submit")}
       </button>
@@ -152,6 +275,12 @@ export function LaunchPage({ projectId }: { projectId: string }) {
   const project = projects.find((p) => p.projectId === projectId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Stable per project so the form loads the list once.
+  const loadModels = useCallback(
+    () => session.authed((token) => getProjectModels(token, projectId)),
+    [projectId],
+  );
 
   async function launch(values: LaunchFormValues) {
     setBusy(true);
@@ -185,6 +314,7 @@ export function LaunchPage({ projectId }: { projectId: string }) {
             projectName={project.name}
             busy={busy}
             error={error}
+            models={loadModels}
             commands={{
               // The project id keys the list; no session exists yet (FB-45).
               sessionId: projectId,

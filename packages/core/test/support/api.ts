@@ -24,6 +24,8 @@ import {
 } from "../../src/providers/claude/attention/domain.ts";
 import type { ListCommands } from "../../src/providers/claude/commands/listing.ts";
 import { ListingSessions } from "../../src/providers/claude/commands/listing.ts";
+import type { RawProjectModels } from "../../src/providers/claude/commands/models.ts";
+import { ProjectModelsService } from "../../src/providers/claude/commands/models.ts";
 import { SessionCommandsService } from "../../src/providers/claude/commands/service.ts";
 import { ApprovalResponder } from "../../src/providers/claude/control/approval-responder.ts";
 import { Launcher, type LauncherOptions } from "../../src/providers/claude/control/launcher.ts";
@@ -64,6 +66,23 @@ import { claudeRoster, type ClaudeRoster as Roster } from "./claude-roster.ts";
 import { type Http, injectHttp } from "./device-client.ts";
 import { FakeSend, FakeTimers } from "./push.ts";
 import { FakeConversationSdk, FakeTranscriptReader } from "./transcript.ts";
+
+/** The fake listing run's models: a default alias, an effort-capable model, one without effort. */
+export const SYNTHETIC_MODELS: RawProjectModels = {
+  models: [
+    { value: "default", resolvedModel: "m-alpha-1", displayName: "Default", supportsEffort: true },
+    {
+      value: "alpha",
+      resolvedModel: "m-alpha-1",
+      displayName: "Alpha 1",
+      description: "A synthetic model",
+      supportsEffort: true,
+      supportedEffortLevels: ["low", "high"],
+    },
+    { value: "old", resolvedModel: "m-old", displayName: "Old 0" },
+  ],
+  applied: { model: "m-alpha-1", effort: "high" },
+};
 
 export const TEST_EPOCH = "ep_01J9Z3K5V7X8Y9Z0A1B2C3D4E5";
 /** A fake API port for `inject` tests; nothing binds it. */
@@ -116,6 +135,8 @@ export interface TestApi {
   watchdog: WatchdogDomain;
   /** Session command lists (FB-24) with a fake listing run; `listCalls` counts its runs. */
   commands: SessionCommandsService;
+  /** FB-68: models per project root (filled by the fake listing run). */
+  models: ProjectModelsService;
   listing: ListingSessions;
   listCalls: Array<{ cwd: string; sessionId: string }>;
   /** Shared artifacts; `apply` hands it admitted share hooks like the core's ingress. */
@@ -182,6 +203,8 @@ export interface TestApiOptions {
   artifactMaxBytes?: number;
   /** FB-24: the fake listing run (default: a synthetic two-item list). */
   listCommands?: ListCommands;
+  /** FB-68: what the fake listing run reports as models (default: a synthetic list); null = none. */
+  listModels?: RawProjectModels | null;
   /** Web Push config over the defaults: `enabled`, `endpointHosts`, `delayMs`. */
   push?: { enabled?: boolean; endpointHosts?: string[]; delayMs?: number };
   /**
@@ -483,12 +506,16 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     log: capture,
   });
   const listing = new ListingSessions();
+  let modelsRef: ProjectModelsService | null = null;
   const listCalls: Array<{ cwd: string; sessionId: string }> = [];
   const commands = new SessionCommandsService({
     cwdOf: (sessionId) => roster.store.entry(sessionId)?.record.cwd ?? null,
     hostAlive: (sessionId) => links.get(sessionId) !== undefined,
     list: async (cwd, sessionId, signal) => {
       listCalls.push({ cwd, sessionId });
+      if (options.listModels !== null) {
+        modelsRef?.record(cwd, options.listModels ?? SYNTHETIC_MODELS);
+      }
       if (options.listCommands) return options.listCommands(cwd, sessionId, signal);
       return [
         {
@@ -506,6 +533,8 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     now,
   });
   commandsRef = commands;
+  const models = new ProjectModelsService({ warm: (cwd) => commands.getByCwd(cwd), now });
+  modelsRef = models;
   let port = FAKE_API_PORT;
   const app = await buildApi({
     meta: () => meta,
@@ -545,6 +574,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     attention,
     watchdog,
     commands,
+    models,
     artifacts,
     push: {
       enabled: options.push?.enabled ?? true,
@@ -592,6 +622,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     held,
     watchdog,
     commands,
+    models,
     listing,
     listCalls,
     artifacts,

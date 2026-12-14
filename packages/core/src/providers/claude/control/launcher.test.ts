@@ -1,7 +1,7 @@
 /** The launch spec (E02 story 6): `devMcpServers` reaches a host only from a dev core. */
 import { HostSpec } from "@agent-hub/contract/host";
 import { describe, expect, it } from "vitest";
-import { launchSpecOf } from "./launcher.ts";
+import { launchSpecOf, SAFE_MODEL } from "./launcher.ts";
 
 const SERVERS = {
   "agent-hub": { type: "stdio", command: "/usr/local/bin/node", args: ["main.ts"] },
@@ -43,5 +43,30 @@ describe("launchSpecOf", () => {
 
   it("starts at the project root", () => {
     expect(spec(false)).toMatchObject({ mode: "launch", projectRoot: "/w/proj", cwd: "/w/proj" });
+  });
+});
+
+describe("FB-68 model and effort", () => {
+  it("carries the effort into the host spec only when given", () => {
+    const base = {
+      sessionId: "11111111-1111-4111-8111-111111111111",
+      projectRoot: "/w/proj",
+      title: null,
+      config: { claudeBin: "/bin/claude", hostIdleStopMin: 60 },
+      paths: { hosts: "/h/hosts", hostToken: "/h/host.token", logs: "/h/logs" },
+      coreDev: false,
+    };
+    const withEffort = HostSpec.parse(launchSpecOf({ ...base, input: { effort: "xhigh" } }));
+    expect(withEffort.effort).toBe("xhigh");
+    expect("effort" in HostSpec.parse(launchSpecOf({ ...base, input: {} }))).toBe(false);
+  });
+
+  it("accepts model aliases and ids and refuses anything else", () => {
+    for (const ok of ["opus", "claude-opus-4-8", "opus[1m]", "claude-haiku-4-5-20251001"]) {
+      expect(SAFE_MODEL.test(ok), ok).toBe(true);
+    }
+    for (const bad of ["", "-x", "a b", "a;b", "a\nb", "$(x)", "x".repeat(101)]) {
+      expect(SAFE_MODEL.test(bad), bad).toBe(false);
+    }
   });
 });

@@ -1,4 +1,4 @@
-import { SessionCommands } from "@agent-hub/contract";
+import { ProjectModels, SessionCommands } from "@agent-hub/contract";
 import { requestJson } from "./client.ts";
 
 /** The core's listing run is cut at 5 s; the read gets a little more. */
@@ -33,6 +33,23 @@ export function getSessionCommands(
   return requestJson(`/api/v1/sessions/${encodeURIComponent(sessionId)}/commands`, {
     token,
     schema: SessionCommands,
+    timeoutMs: COMMANDS_TIMEOUT_MS,
+    ...(signal ? { signal } : {}),
+  });
+}
+
+/**
+ * `GET /api/v1/projects/{projectId}/models` (FB-68): the models and effort levels Claude Code
+ * offers at the project's root, the project's default marked; for the launch form's pickers.
+ */
+export function getProjectModels(
+  token: string,
+  projectId: string,
+  signal?: AbortSignal,
+): Promise<ProjectModels> {
+  return requestJson(`/api/v1/projects/${encodeURIComponent(projectId)}/models`, {
+    token,
+    schema: ProjectModels,
     timeoutMs: COMMANDS_TIMEOUT_MS,
     ...(signal ? { signal } : {}),
   });

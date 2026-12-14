@@ -2,6 +2,7 @@ import { z } from "zod";
 import { CommandId, Time } from "./common.ts";
 import { PairingCode } from "./devices.ts";
 import { ErrorBody } from "./errors.ts";
+import { EffortLevel } from "./project-models.ts";
 import { Project, ProjectName, SlimeShape } from "./projects.ts";
 import { FormFactor, PairingTarget, PushSubscriptionIn } from "./remote.ts";
 import { Session } from "./sessions.ts";
@@ -216,6 +217,8 @@ export const SessionsLaunch = CommandBase.extend({
   permissionMode: PermissionMode.optional(),
   /** Model alias or id; default = the user's settings. */
   model: z.string().max(100).optional(),
+  /** FB-68: reasoning effort; default = Claude Code's own for the model. */
+  effort: EffortLevel.optional(),
 });
 export type SessionsLaunch = z.infer<typeof SessionsLaunch>;
 export const SessionsLaunchAccepted = CommandAccepted(

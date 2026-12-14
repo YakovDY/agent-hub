@@ -12,6 +12,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { cleanHostEnv } from "../control/launcher.ts";
+import type { RawProjectModels } from "./models.ts";
 
 /** Ids of listing runs; an id stays this long after its run ended (late hooks, a poll row). */
 export const LISTING_ID_RETAIN_MS = 5 * 60_000;
@@ -79,7 +80,9 @@ export type ListCommands = (
 /** The slice of the SDK the listing needs (tests inject a fake). */
 export interface ListingSdk {
   query(params: { prompt: AsyncIterable<never>; options: Record<string, unknown> }): {
-    initializationResult(): Promise<{ commands?: unknown }>;
+    initializationResult(): Promise<{ commands?: unknown; models?: unknown }>;
+    /** FB-68: `applied` holds the resolved model and effort; optional for older SDKs and fakes. */
+    getSettings?(): Promise<{ applied?: unknown }>;
     close(): void;
   };
 }
@@ -88,6 +91,8 @@ export interface SdkListingOptions {
   claudeBin: string;
   env?: NodeJS.ProcessEnv;
   loadSdk?: () => Promise<ListingSdk>;
+  /** FB-68: the run also reports the models and applied settings found at `cwd`. */
+  onProject?: (cwd: string, raw: RawProjectModels) => void;
 }
 
 export function createSdkListing(options: SdkListingOptions): ListCommands {
@@ -125,6 +130,15 @@ export function createSdkListing(options: SdkListingOptions): ListCommands {
     signal.addEventListener("abort", onAbort, { once: true });
     try {
       const init = await q.initializationResult();
+      if (options.onProject && Array.isArray(init.models)) {
+        let applied: unknown;
+        try {
+          applied = (await q.getSettings?.())?.applied;
+        } catch {
+          applied = undefined;
+        }
+        options.onProject(cwd, { models: init.models, applied });
+      }
       return Array.isArray(init.commands) ? (init.commands as unknown[]) : [];
     } finally {
       signal.removeEventListener("abort", onAbort);
