@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { RemoteOrigin } from "@agent-hub/contract";
+import { RemoteOrigin, UPLOAD_LIMITS } from "@agent-hub/contract";
 import { z } from "zod";
 import { expandHome } from "./settings.ts";
 
@@ -13,6 +13,17 @@ const SwttchConfig = z.object({
   /** FB-7: session hosts register as Swttch holders (needs `enabled` and a pinned Swttch). */
   holder: z.boolean().default(true),
   registryDir: z.string().min(1).default("~/.claude-code-gui/cli-registry"),
+});
+
+/** FB-62 uploads: config may lower these, never raise them above the contract's limits. */
+const UploadsConfig = z.object({
+  ttlHours: z.number().positive().max(UPLOAD_LIMITS.ttlHours).default(UPLOAD_LIMITS.ttlHours),
+  maxTotalBytes: z
+    .number()
+    .int()
+    .positive()
+    .max(UPLOAD_LIMITS.totalBytes)
+    .default(UPLOAD_LIMITS.totalBytes),
 });
 
 /** `config.json` (arch-epic Config). Every key is optional; defaults live here. */
@@ -38,6 +49,10 @@ export const ConfigFile = z.object({
     enabled: true,
     holder: true,
     registryDir: "~/.claude-code-gui/cli-registry",
+  }),
+  uploads: UploadsConfig.default({
+    ttlHours: UPLOAD_LIMITS.ttlHours,
+    maxTotalBytes: UPLOAD_LIMITS.totalBytes,
   }),
   allowedHosts: z.array(z.string().min(1)).default([]),
   // FB-15: provider plugins, absolute module paths only; no `~` expansion.
@@ -124,7 +139,7 @@ export interface LoadedConfig {
   unknownKeys: string[];
 }
 
-const NESTED: Record<string, z.ZodObject> = { swttch: SwttchConfig };
+const NESTED: Record<string, z.ZodObject> = { swttch: SwttchConfig, uploads: UploadsConfig };
 
 function findUnknownKeys(raw: Record<string, unknown>): string[] {
   const unknown: string[] = [];

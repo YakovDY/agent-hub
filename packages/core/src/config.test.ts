@@ -283,3 +283,23 @@ describe("push config (E06 story 3)", () => {
     expect(failingKey(() => parseConfig({ pushEnabled: "no" }, 0))).toBe("pushEnabled");
   });
 });
+
+describe("uploads config (FB-62)", () => {
+  it("defaults to the contract limits, lowers them and refuses to raise them", () => {
+    expect(parseConfig({}, 0).config.uploads).toEqual({
+      ttlHours: 12,
+      maxTotalBytes: 2 * 1024 * 1024 * 1024,
+    });
+    expect(
+      parseConfig({ uploads: { ttlHours: 1, maxTotalBytes: 1000 } }, 0).config.uploads,
+    ).toEqual({
+      ttlHours: 1,
+      maxTotalBytes: 1000,
+    });
+    expect(() => parseConfig({ uploads: { ttlHours: 13 } }, 0)).toThrow(
+      /uploads\.ttlHours|too big|<=/i,
+    );
+    expect(() => parseConfig({ uploads: { maxTotalBytes: 3 * 1024 ** 3 } }, 0)).toThrow();
+    expect(parseConfig({ uploads: { nope: 1 } }, 0).unknownKeys).toEqual(["uploads.nope"]);
+  });
+});

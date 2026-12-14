@@ -89,7 +89,7 @@ export class AuthState {
   readonly codes: PairingCodes;
   readonly nonces: NonceStore;
   readonly tokens: TokenStore;
-  readonly limits: { pair: TokenBucket; auth: TokenBucket };
+  readonly limits: { pair: TokenBucket; auth: TokenBucket; upload: TokenBucket };
   readonly sockets = new SocketRegistry();
   private readonly pairingCommands = new Map<string, PairingCommand>();
   private readonly db: Db;
@@ -117,6 +117,8 @@ export class AuthState {
     this.limits = {
       pair: new TokenBucket({ capacity: 10, now }),
       auth: new TokenBucket({ capacity: 30, now }),
+      // FB-62: uploads per minute (a message carries at most 10 files).
+      upload: new TokenBucket({ capacity: 120, now }),
     };
   }
 

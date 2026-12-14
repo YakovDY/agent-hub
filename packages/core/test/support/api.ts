@@ -16,6 +16,7 @@ import { ConversationService } from "../../src/domain/conversation.ts";
 import { ConversationHub, type ConversationHubOptions } from "../../src/domain/conversation-hub.ts";
 import { ProjectHistory } from "../../src/domain/history.ts";
 import { Metrics } from "../../src/domain/metrics/index.ts";
+import { UploadService, type UploadServiceOptions } from "../../src/domain/uploads.ts";
 import { EventBus } from "../../src/events/bus.ts";
 import { createLogger, type Logger } from "../../src/log.ts";
 import {
@@ -141,6 +142,8 @@ export interface TestApi {
   listCalls: Array<{ cwd: string; sessionId: string }>;
   /** Shared artifacts; `apply` hands it admitted share hooks like the core's ingress. */
   artifacts: ArtifactService;
+  /** FB-62 upload store, on `<dir>/uploads`. */
+  uploads: UploadService;
   /** Web Push (story 6.3): the sender with fake timers and a recording send. */
   push: { sender: PushSender; send: FakeSend; timers: FakeTimers };
   /**
@@ -199,6 +202,19 @@ export interface TestApiOptions {
   hostCommandTimeoutMs?: number;
   /** Env the launcher cleans for hosts (default: process.env). */
   hostEnv?: NodeJS.ProcessEnv;
+  /** FB-62 upload store options over the defaults (`root` is `<dir>/uploads`). */
+  uploads?: Partial<
+    Pick<
+      UploadServiceOptions,
+      | "ttlMs"
+      | "maxTotalBytes"
+      | "freeDiskFloorBytes"
+      | "freeBytes"
+      | "isLive"
+      | "sessionExists"
+      | "idleMs"
+    >
+  >;
   /** `artifactMaxBytes` (default 20 MiB). */
   artifactMaxBytes?: number;
   /** FB-24: the fake listing run (default: a synthetic two-item list). */
@@ -406,6 +422,18 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     now,
   });
   roster.setArtifactCounter((sessionId) => artifacts.count(sessionId));
+  const uploads = new UploadService({
+    db,
+    log: capture,
+    root: join(dir, "uploads"),
+    now,
+    // Tests do not depend on the disk the suite runs on unless they say so.
+    freeBytes: () => Number.MAX_SAFE_INTEGER,
+    sessionExists: (sessionId) =>
+      db.prepare("SELECT 1 AS x FROM sessions WHERE session_id = ?").get(sessionId) !== undefined,
+    isLive: () => false,
+    ...options.uploads,
+  });
   const hostSignal = (signal: HostSignal) => {
     applyAndCommit(sink, signal);
   };
@@ -576,6 +604,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     commands,
     models,
     artifacts,
+    uploads,
     push: {
       enabled: options.push?.enabled ?? true,
       vapidPublicKey: "B".padEnd(87, "A"),
@@ -626,6 +655,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     listing,
     listCalls,
     artifacts,
+    uploads,
     push: { sender: pushSender, send: pushSend, timers: pushTimers },
     registry,
     async close() {
