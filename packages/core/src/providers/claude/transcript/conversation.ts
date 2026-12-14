@@ -11,7 +11,10 @@
  *   `[Request interrupted by user` → `system_notice {interrupted}`; `tool_result` →
  *   `tool_result`; `image`/`document` → `user_text` `[image]`/`[document]`.
  * - assistant `text` → `assistant_text`; `thinking`/`redacted_thinking` → `thinking` (a
- *   marker: `{redacted, chars}`; the thinking text never leaves this module); `tool_use`
+ *   marker: `{redacted, chars}`; private reasoning text never leaves this module); a non-empty
+ *   `thinking` block of an entry whose `thinkingDisplay` is `updates` (or absent: the SDK drops
+ *   that field, FB-63) → `assistant_text {update: true}`, a note Claude Code shows the user;
+ *   `tool_use`
  *   `Agent`/`Task` → `subagent_link`, other `tool_use` → `tool_call`.
  * - `system` rows → `system_notice {subtype}` (with `text` when the row has string content).
  * - anything else → `unrecognized {raw: {type, subtype}}`, never an error.
@@ -220,6 +223,7 @@ function userText(
 function mapAssistantBlock(
   base: Base,
   block: unknown,
+  thinkingDisplay: string | null,
   results: ReadonlyMap<string, ResultInfo>,
   subagentsByToolUse: ReadonlyMap<string, string> | undefined,
 ): ConversationItem {
@@ -228,13 +232,21 @@ function mapAssistantBlock(
   switch (block.type) {
     case "text":
       return textItem(base, "assistant_text", str(block.text) ?? "");
-    case "thinking":
+    case "thinking": {
+      const note = str(block.thinking);
+      // FB-63: the SDK's message objects do not carry `thinkingDisplay` (only the raw row does),
+      // so an absent value counts as `updates`; an explicit other mode (summarized, ...) stays
+      // a marker.
+      if (note !== null && note.trim() !== "" && (thinkingDisplay ?? "updates") === "updates") {
+        return textItem(base, "assistant_text", note, { update: true });
+      }
       return {
         ...base,
         kind: "thinking",
         cut: false,
         thinking: { redacted: false, chars: str(block.thinking)?.length ?? 0 },
       };
+    }
     case "redacted_thinking":
       return { ...base, kind: "thinking", cut: false, thinking: { redacted: true, chars: 0 } };
     case "tool_use": {
@@ -319,7 +331,13 @@ function mapOne(
       type === "user"
         ? blocks.map((block, i) => mapUserBlock(base(i), block, originOf))
         : blocks.map((block, i) =>
-            mapAssistantBlock(base(i), block, results, options.subagentsByToolUse),
+            mapAssistantBlock(
+              base(i),
+              block,
+              str(source.thinkingDisplay),
+              results,
+              options.subagentsByToolUse,
+            ),
           );
     return { uuid, blocks: blocks.length, items };
   }

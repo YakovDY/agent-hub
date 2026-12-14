@@ -145,7 +145,7 @@ export function pageItems(
 /** True for what the user typed or the agent said to the user, in the main transcript. */
 export function isOutlineItem(item: ConversationItem): boolean {
   if (item.agentId !== null || item.parentToolUseId !== null) return false;
-  if (item.kind === "assistant_text") return typeof item.text === "string";
+  if (item.kind === "assistant_text") return typeof item.text === "string" && item.update !== true;
   if (item.kind !== "user_text" || typeof item.text !== "string") return false;
   if (item.origin === "agent") return false;
   const text = item.text.trimStart();

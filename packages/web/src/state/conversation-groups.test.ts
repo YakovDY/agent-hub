@@ -17,6 +17,16 @@ const user = (id: string, text: string) => item(id, { kind: "user_text", text })
 const tool = (id: string) => item(id, { kind: "tool_call" });
 
 describe("classifyItem", () => {
+  it("keeps a progress update (FB-63) a message between tool calls", () => {
+    const update = item("n", { text: "Reading the config.", update: true });
+    expect(classifyItem(update)).toBe("message");
+    expect(groupItems([tool("t1"), update, tool("t2")]).map((g) => g.type)).toEqual([
+      "actions",
+      "item",
+      "actions",
+    ]);
+  });
+
   it("hides machine-injected notes", () => {
     for (const text of [
       '<agent-message from="a39">x</agent-message>',

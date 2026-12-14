@@ -103,6 +103,19 @@ function render(items = ITEMS, hasEarlier = false): string {
 }
 
 describe("conversation panel", () => {
+  it("shows a progress update (FB-63) as muted Markdown text outside the actions group", () => {
+    const html = render([
+      item("a:0", {
+        kind: "tool_call",
+        tool: { toolUseId: "t", name: "Read", inputPreview: "{}" },
+      }),
+      item("a:1", { text: "Reading the **config**.", update: true }),
+    ]);
+    expect(html).toContain("item item-assistant item-update");
+    expect(html).toContain("<strong>config</strong>");
+    expect(html.indexOf("<strong>config</strong>")).toBeGreaterThan(html.lastIndexOf("</details>"));
+  });
+
   it("lists the items in the core's order", () => {
     const html = render();
     const order = [...html.matchAll(/data-item-id="([^"]+)"/g)].map((m) => m[1]);

@@ -1945,6 +1945,11 @@ a.row-action:hover {
   padding: 0 var(--space-1);
 }
 
+/* FB-63: a mid-turn progress note, text like the answer but muted. */
+.item-update {
+  color: var(--text-muted);
+}
+
 /* Tools, results and thinking: sunken one-liners. */
 .item-collapsed,
 .item-subagent,

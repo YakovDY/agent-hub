@@ -2167,6 +2167,9 @@
               "text": {
                 "type": "string"
               },
+              "update": {
+                "type": "boolean"
+              },
               "thinking": {
                 "type": "object",
                 "properties": {
@@ -2390,6 +2393,9 @@
         },
         "text": {
           "type": "string"
+        },
+        "update": {
+          "type": "boolean"
         },
         "thinking": {
           "type": "object",
@@ -2721,6 +2727,9 @@
               },
               "text": {
                 "type": "string"
+              },
+              "update": {
+                "type": "boolean"
               },
               "thinking": {
                 "type": "object",

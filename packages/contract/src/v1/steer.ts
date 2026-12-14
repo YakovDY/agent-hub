@@ -61,7 +61,12 @@ export const ConversationItem = z.object({
   origin: ConversationOrigin.nullable().optional(),
   /** `user_text`, `assistant_text`, `system_notice`. */
   text: z.string().optional(),
-  /** `thinking`: a marker only; the thinking text is never sent. */
+  /**
+   * `assistant_text` only: a short progress note the agent shows mid-turn (FB-63), stored by
+   * Claude Code as a `thinking` block; shown like assistant text, muted. Absent otherwise.
+   */
+  update: z.boolean().optional(),
+  /** `thinking`: a marker only; private reasoning text is never sent. */
   thinking: z
     .object({
       redacted: z.boolean(),
