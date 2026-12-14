@@ -185,6 +185,8 @@ export function registerProjectCommands(app: FastifyInstance, ctx: ApiContext): 
                 });
               } else if (change.kind === "session") {
                 bus.publish(EventTypes.sessionAdded, { session: change.session });
+                // FB-59: the client dropped its subagents when the session left.
+                ctx.watchdog.republish(change.record.sessionId);
               }
             }
           }

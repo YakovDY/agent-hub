@@ -563,6 +563,53 @@ describe("watchdog domain", () => {
     });
   });
 
+  // FB-59: a client drops a session's subagents on `session.removed`, and the core publishes no
+  // subagent event while the session is out of the roster. The session coming back is
+  // `session.added`, so the core must send its subagents again right after it.
+  describe("FB-59: a session that returns to the roster brings its subagents", () => {
+    async function removeSession(): Promise<void> {
+      const answer = await client.command("sessions.remove", {
+        commandId: newCommandId(),
+        sessionId: S1,
+      });
+      expect(answer.status).toBe(200);
+    }
+    const afterAdded = (): SubagentSummary[] => {
+      const index = events.findIndex((e) => e.type === "session.added");
+      return events
+        .slice(index + 1)
+        .filter((e) => e.type === "subagent.updated")
+        .map((e) => SubagentEventData.parse(e.data).subagent);
+    };
+
+    it("sends every tracked subagent, finished ones included, after session.added", async () => {
+      start("a1");
+      start("a2");
+      hook("Stop");
+      expect(session().state).toBe("idle");
+      await removeSession();
+      // Ends while the session is out of the roster: no event can reach a client.
+      events.length = 0;
+      hook("SubagentStop", { agent_id: "a1", agent_type: "general-purpose" });
+      expect(updates()).toEqual([]);
+      events.length = 0;
+      hook("UserPromptSubmit");
+      expect(events.some((e) => e.type === "session.added")).toBe(true);
+      const sent = afterAdded();
+      expect(sent.map((s) => [s.agentId, s.state]).sort()).toEqual([
+        ["a1", "finished"],
+        ["a2", "running"],
+      ]);
+    });
+
+    it("sends nothing for a session without subagents", () => {
+      hook("Stop");
+      events.length = 0;
+      hook("UserPromptSubmit");
+      expect(updates()).toEqual([]);
+    });
+  });
+
   it("publishes no subagent event for a hook that changes nothing visible twice", () => {
     start("a1");
     const count = updates().length;
