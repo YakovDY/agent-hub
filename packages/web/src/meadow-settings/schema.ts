@@ -12,6 +12,10 @@ export const SETTING_FIELDS = {
   moveSpeed: { default: 10, min: 0, max: 60, step: 1 },
   subagentSpeedFactor: { default: 1.5, min: 0.5, max: 4, step: 0.1 },
   subagentRadius: { default: 28, min: 8, max: 120, step: 1 },
+  /** FB-58: how much faster than `moveSpeed` an asleep slime walks to the dormitory. */
+  gatherSpeedFactor: { default: 2, min: 0.5, max: 4, step: 0.25 },
+  /** FB-58: the longest gather walk, art px; a farther slime fades and reappears this far away. */
+  gatherMaxWalk: { default: 200, min: 0, max: 2000, step: 10 },
   animSpeed: { default: 1, min: 0.25, max: 3, step: 0.05 },
   holdMs: { default: 2000, min: 0, max: 4000, step: 100 },
   liftHeight: { default: 12, min: 2, max: 60, step: 1 },

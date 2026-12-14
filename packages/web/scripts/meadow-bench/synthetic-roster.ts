@@ -29,6 +29,8 @@ type Row = {
   state: string;
   activity: { kind: string };
   unseenTurnEndAt: string | null;
+  /** FB-58: when the state last changed; orders the asleep pile. */
+  stateSince?: string;
   /** Story 5: the last failed tool call (the meadow flinches when it moves forward). */
   toolErrorAt?: string;
 };
@@ -45,6 +47,10 @@ const unseenFor = (index: number, state: string): string | null =>
   state === "idle" && index % 10 < 3 ? UNSEEN : null;
 
 /**
+ * (FB-58 asleep churn: 20% of the sessions change status every tick and a quarter of those go
+ * asleep, then wake the same way, so gather and leave trips and the slot bookkeeping run under
+ * load; a tenth start asleep.)
+ *
  * A synthetic roster: 12 projects, `n` sessions, 20% change status every 250 ms (working ones
  * cycle through every activity kind), and two sessions end every tick, so `end` plays, and are
  * replaced by new ones; 30% of the idle ones have an unseen update. Plus `n` subagents over the
@@ -64,13 +70,18 @@ export function syntheticRoster(
     shape: SHAPES[i % SHAPES.length],
   })) as unknown as Project[];
   let next = n;
-  let sessions: Row[] = Array.from({ length: n }, (_, i) => ({
-    sessionId: `session-${i}`,
-    projectId: `p${i % COLORS.length}`,
-    state: "idle",
-    activity: { kind: "idle" },
-    unseenTurnEndAt: unseenFor(i, "idle"),
-  }));
+  // FB-58: a tenth of the sessions start asleep, so the first snapshot places a whole pile.
+  let sessions: Row[] = Array.from({ length: n }, (_, i) => {
+    const asleep = i % 10 === 7;
+    return {
+      sessionId: `session-${i}`,
+      projectId: `p${i % COLORS.length}`,
+      state: asleep ? "asleep" : "idle",
+      activity: { kind: "idle" },
+      unseenTurnEndAt: asleep ? null : unseenFor(i, "idle"),
+      stateSince: new Date(Date.UTC(2026, 11, 14, 0, 0, i)).toISOString(),
+    };
+  });
   let nextAgent = 0;
   let subs: SubRow[] = Array.from({ length: n }, (_, i) => ({
     sessionId: `session-${(i * 7) % n}`,
@@ -103,6 +114,7 @@ export function syntheticRoster(
           state: st,
           activity: { kind: kind as string },
           unseenTurnEndAt: unseenFor(i, st),
+          stateSince: new Date().toISOString(),
         };
       });
     // About 5% of the working sessions per second: 1.25% per 250 ms tick.

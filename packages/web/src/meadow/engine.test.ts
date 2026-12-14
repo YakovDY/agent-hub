@@ -1483,3 +1483,79 @@ describe("waiting takes (FB-54 part 2)", () => {
     expect(h.renderer.atlases.has(`${base}|w`)).toBe(false);
   });
 });
+
+describe("asleep slimes gather (FB-58)", () => {
+  const projects = [project("a", "#E5484D")];
+  const row = (id: string, state: string, unseen = false) =>
+    ({
+      sessionId: id,
+      projectId: "a",
+      state,
+      unseenTurnEndAt: unseen ? "2026-12-14T00:00:00.000Z" : null,
+    }) as unknown as Session;
+  const drawOf = (h: ReturnType<typeof setup>, id: string): SlimeDraw | undefined =>
+    (h.renderer.draws.at(-1) as SlimeDraw[]).find((d) => d.id === id);
+
+  async function sleepers() {
+    const h = setup({ projects, sessions: [row("s1", "idle"), row("s2", "idle", true)] });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.frame(0);
+    for (let i = 0; i < 6; i++) h.runIdle();
+    h.frame(5000);
+    h.set({ projects, sessions: [row("s1", "asleep"), row("s2", "asleep", true)], phase: "live" });
+    return h;
+  }
+
+  it("draws the walk row while a sleeper walks to the pile, then the sleep row from arrival", async () => {
+    const h = await sleepers();
+    let t = 5000;
+    let walked = 0;
+    for (let i = 0; i < 1500; i++) {
+      t += 16;
+      h.frame(t);
+      const d = drawOf(h, "s:s2");
+      if (d?.anim.startsWith("walk-")) walked++;
+    }
+    expect(walked).toBeGreaterThan(10);
+    const first = drawOf(h, "s:s1") as SlimeDraw;
+    const second = drawOf(h, "s:s2") as SlimeDraw;
+    expect(first.anim).toBe("sleep");
+    expect(second.anim).toBe("sleep");
+    const gap = Math.hypot(first.x - second.x, first.y - second.y);
+    expect(gap).toBeGreaterThan(16);
+    expect(gap).toBeLessThan(21);
+    // The unseen dot stands over the sleeper where it rests.
+    const dot = (h.renderer.draws.at(-1) as SlimeDraw[]).find((d) => d.id === "d:s2");
+    if (dot !== undefined) {
+      expect(dot.x).toBeCloseTo(second.x);
+      expect(dot.y).toBeCloseTo(second.y);
+    }
+  });
+
+  it("a frozen meadow does not step the trip; thawing re-snaps the pile once", async () => {
+    const h = await sleepers();
+    let t = 5000;
+    for (let i = 0; i < 20; i++) {
+      t += 16;
+      h.frame(t);
+    }
+    const before = drawOf(h, "s:s2") as SlimeDraw;
+    h.engine.setFrozen(true);
+    for (let i = 0; i < 20; i++) {
+      t += 16;
+      h.frame(t);
+    }
+    expect(drawOf(h, "s:s2")).toBe(before);
+    h.engine.resize({ w: 700, h: 600, dpr: 1 });
+    h.engine.setFrozen(false);
+    for (let i = 0; i < 1500; i++) {
+      t += 16;
+      h.frame(t);
+    }
+    const a = drawOf(h, "s:s1") as SlimeDraw;
+    const b = drawOf(h, "s:s2") as SlimeDraw;
+    expect(a.anim).toBe("sleep");
+    expect(b.anim).toBe("sleep");
+    expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThan(21);
+  });
+});

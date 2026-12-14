@@ -2,6 +2,25 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-14 — FB-58 S2: asleep slimes gather (dynamic pile)
+
+Built per `_bmad-output/initiative-agent-hub-mvp/plan-fb-58-asleep-gather.md` (story S2, no yawn art yet). This amends **AD-89** (motion) and **AD-94** (two settings); the arch-epic text stays as history, this entry is the current rule.
+
+**AD-89 as amended (FB-58):**
+- Main slimes move in `idle` (wander) and `search` (hops), and on two one-off dormitory trips.
+- **Founding.** With no pile, a slime whose shown animation becomes `sleep` founds the pile where it stands and does not move.
+- **Gather trip.** Otherwise the slime takes the free slot nearest the pile's anchor and walks there with the ordinary walk rows. It yawns first when it is at least 40 art px away (story S3; `DormState.delay` is the hook). Speed `moveSpeed × gatherSpeedFactor`; beyond `gatherMaxWalk` it fades and reappears that far from the slot.
+- **Arriving asleep.** A slime first seen asleep (first snapshot, resync, project made active, session seen again) is placed in its slot. With no pile, the oldest of them (`stateSince`, then `sessionId`) founds it at its seeded home and the rest fade in after it (`bornAt + 300 ms`).
+- **Standing in the slot.** A member stands still in its slot, also while it shows awake because it is selected.
+- **Leave trip.** A member that wakes steps one pitch outside the pile (after any `call` has shown), then goes back to the gait of its status.
+- **Everything else stands still:** `think`, `write`, `run`, `call` and `end`.
+- **Hand and motion rules.** A hand drops any trip. A carried sleeper stays where it was set down and leaves the dormitory (its slot frees once it is a pitch away). `moveSpeed` 0 and reduced motion replace the trips by fades.
+- **Dormitory rules.** One pile for the whole field (FB-31). The anchor is the founder's spot, kept in memory as a fraction of the field; it stays while any member sleeps there and dissolves when the pile empties. If a sleeper is left outside the pile at that moment (carried away, or no room), the oldest one re-founds it in place. A reload re-founds the pile. Slots on a 20×14 art px hex grid (odd rows shifted half a column) are clipped to the field, filled nearest first and never re-packed; the slot of a slime that woke stays blocked until it is a pitch away.
+
+**AD-94:** two settings in the "Галявина" section: `gatherSpeedFactor` (default 2, 0.5–4, step 0.25) and `gatherMaxWalk` (default 200 art px, 0–2000, step 10).
+
+**Where it lives:** `meadow/model/dormitory.ts` (pure: anchor, `slotPoints`, `Dormitory`), `Scene` (membership from the shown animation, `DormState` on the slime, a `DormHost` the engine lends), `Motion` (gather and leave trips, fades, relayout snap), `MeadowEngine` (settings, host, lift hook, fade alpha). No core, contract or wire change; `meadow:golden` unchanged (no art).
+
 ## 2026-12-14 — User answers: FB-62, FB-58, FB-55, FB-57, FB-63, 2.1.346 fixture
 
 - **FB-62 (uploads):** every recommendation of `plan-fb-62-uploads.md` taken: any file type up to the cap; images also go to the model as image content (the client transcript keeps them); limits 200 MB video / 50 MB other / 300 MB per message / 2 GB total; 12 h from upload; PhpStorm-held sessions get one read approval per session, no global rule; build S0 spike, then S1…S5.
