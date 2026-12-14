@@ -10,7 +10,7 @@ import { ApiError } from "../api/client.ts";
 import { continueSession, TAKE_OVER_TIMEOUT_MS } from "../api/sessions.ts";
 import { t } from "../i18n/uk.ts";
 import { takeOverFailureText } from "../pages/continueFailure.ts";
-import { SessionRow } from "./SessionRow.tsx";
+import { rowMenuItems, SessionRow } from "./SessionRow.tsx";
 import {
   canTakeOver,
   TakeOverControl,
@@ -220,11 +220,24 @@ describe("session row action", () => {
     renderToStaticMarkup(<SessionRow session={s} color="#fff" now={Date.parse(T)} />);
 
   it("shows 'Продовжити в хабі' as a link to the open confirm step only with steer.takeOver", () => {
-    const on = row(session(true));
-    expect(on).toContain(t("takeOver.action"));
-    expect(on).toContain(`href="/sessions/${ID}?takeover=1"`);
-    expect(row(session(false))).not.toContain(t("takeOver.action"));
-    expect(row(session(undefined))).not.toContain(t("takeOver.action"));
+    // FB-70: the take-over entry is an item of the row's "⋯" menu (closed in static markup).
+    const items = (s: Session) =>
+      rowMenuItems({
+        session: s,
+        name: "n",
+        renameable: false,
+        removable: false,
+        busy: false,
+        onRename: () => {},
+        onRemove: () => {},
+      });
+    const on = items(session(true));
+    expect(on.map((i) => i.label)).toEqual([t("takeOver.action")]);
+    expect(on[0]?.href).toBe(`/sessions/${ID}?takeover=1`);
+    expect(items(session(false))).toEqual([]);
+    expect(items(session(undefined))).toEqual([]);
+    expect(row(session(true))).toContain('class="dropbutton dropbutton-menuonly row-menu"');
+    expect(row(session(true))).not.toContain(t("takeOver.action"));
   });
 });
 

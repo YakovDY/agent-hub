@@ -103,7 +103,7 @@ afterEach(() => {
 });
 
 describe("shared files: the interface (criterion 9)", () => {
-  it("shows the artifact count on the sidebar row, none at zero", () => {
+  it("keeps the artifact count off the sidebar row (FB-70: it is in the chat's files panel)", () => {
     const html = (count: number) =>
       renderToStaticMarkup(
         <ul>
@@ -114,10 +114,8 @@ describe("shared files: the interface (criterion 9)", () => {
           />
         </ul>,
       );
-    expect(html(3)).toContain('class="artifact-count"');
-    expect(html(3)).toContain(t("session.files", { n: 3 }));
-    expect(html(1)).toContain(`${t("session.files", { n: 1 })}<`);
-    expect(html(0)).not.toContain("artifact-count");
+    expect(html(3)).not.toContain("artifact-count");
+    expect(html(3)).not.toContain(t("session.files", { n: 3 }));
   });
 
   it("lists artifacts in the core's order with title, note as text and state badges", () => {

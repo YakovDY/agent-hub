@@ -10,6 +10,7 @@ import {
   orderSessions,
   relativeSince,
   removeFailureText,
+  rowMenuItems,
   SessionRow,
   sessionLabel,
   TURN_ERROR_TEXT,
@@ -76,7 +77,7 @@ describe("SessionRow rename (FB-57)", () => {
 });
 
 describe("SessionRow", () => {
-  it("shows the weaker error mark for alert turn_error only, before the state chip (AD-58)", () => {
+  it("shows the weaker error mark for alert turn_error only, after the state chip (AD-58, FB-70)", () => {
     const marked = renderToStaticMarkup(
       <SessionRow
         session={session("s1", { alert: "turn_error", alertAt: T })}
@@ -86,7 +87,7 @@ describe("SessionRow", () => {
     );
     expect(marked).toContain('class="alert-dot"');
     expect(marked).toContain(`title="${TURN_ERROR_TEXT}"`);
-    expect(marked.indexOf("alert-dot")).toBeLessThan(marked.indexOf("state-chip"));
+    expect(marked.indexOf("state-chip")).toBeLessThan(marked.indexOf("alert-dot"));
     expect(marked).not.toContain("attention-mark");
     for (const alert of [null, "some_future_alert"]) {
       const html = renderToStaticMarkup(
@@ -254,9 +255,9 @@ describe("SessionRow remove action", () => {
       />,
     );
 
-  it("is offered on idle, asleep and ended rows only", () => {
+  it("is offered on idle, asleep and ended rows only (as a menu item, FB-70)", () => {
     for (const state of ["idle", "asleep", "ended"] as const) {
-      expect(render(state), state).toContain(`>${t("session.remove")}</button>`);
+      expect(render(state), state).toContain("row-menu");
       expect(canRemove(state)).toBe(true);
     }
     for (const state of ["working", "waiting"] as const) {
@@ -265,11 +266,11 @@ describe("SessionRow remove action", () => {
     }
   });
 
-  it("is absent without a handler; its label escapes the title", () => {
+  it("is absent without a handler; the menu's name escapes the title", () => {
     expect(render("idle", false)).not.toContain("<button");
     const html = render("idle");
     expect(html).toContain(
-      `aria-label="${t("session.removeLabel", { name: "&lt;b&gt;x&lt;/b&gt;" })}"`,
+      `aria-label="${t("session.moreActions", { name: "&lt;b&gt;x&lt;/b&gt;" })}"`,
     );
     expect(html).not.toContain("<b>x</b>");
   });
@@ -369,7 +370,7 @@ describe("healthToasts", () => {
   });
 });
 
-describe("session row actions (FB-20)", () => {
+describe("session row menu (FB-70 S1)", () => {
   const takeOver = {
     message: false,
     interrupt: false,
@@ -377,28 +378,106 @@ describe("session row actions (FB-20)", () => {
     stop: false,
     reason: null,
     takeOver: true,
-  };
-  const row = (extra: Partial<Session>, onRemove = async () => {}) =>
+  } as Session["steer"];
+  const labels = (extra: Partial<Session>, renameable = true) =>
+    rowMenuItems({
+      session: session("s1", extra),
+      name: "n",
+      renameable,
+      removable: canRemove(extra.state ?? "idle"),
+      busy: false,
+      onRename: () => {},
+      onRemove: () => {},
+    });
+  const html = (extra: Partial<Session>) =>
     renderToStaticMarkup(
-      <SessionRow session={session("s1", extra)} color="#E5484D" now={NOW} onRemove={onRemove} />,
+      <SessionRow
+        session={session("s1", extra)}
+        color="#E5484D"
+        now={NOW}
+        onRemove={async () => {}}
+        onRename={async () => {}}
+      />,
     );
 
-  it("shows Continue in hub with a caret whose menu holds Remove when both apply", () => {
-    const html = row({ state: "asleep", live: false, steer: takeOver as Session["steer"] });
-    expect(html).toContain('class="dropbutton row-action"');
-    expect(html).toContain(`>${t("takeOver.action")}</a>`);
-    expect(html).toContain('aria-haspopup="menu"');
-    // The menu is closed: Remove is not a visible button yet.
-    expect(html).not.toContain(`>${t("session.remove")}</button>`);
+  it("lists exactly the allowed actions per state", () => {
+    const idleHeld = labels({ state: "idle", steer: takeOver });
+    expect(idleHeld.map((i) => i.label)).toEqual([
+      t("takeOver.action"),
+      t("rename.action"),
+      t("session.remove"),
+    ]);
+    expect(idleHeld[2]?.separatorBefore).toBe(true);
+    expect(labels({ state: "working", live: true }).map((i) => i.label)).toEqual([
+      t("rename.action"),
+    ]);
+    expect(labels({ state: "ended", live: false }).map((i) => i.label)).toEqual([
+      t("rename.action"),
+      t("session.remove"),
+    ]);
+    expect(labels({ state: "working" }, false)).toEqual([]);
   });
 
-  it("keeps one plain button when only one action applies", () => {
-    const removeOnly = row({ state: "asleep", live: false });
-    expect(removeOnly).toContain(`>${t("session.remove")}</button>`);
-    expect(removeOnly).not.toContain("dropbutton");
-    const takeOverOnly = row({ state: "working", live: true, steer: takeOver as Session["steer"] });
-    expect(takeOverOnly).toContain('class="row-action take-over"');
-    expect(takeOverOnly).not.toContain("dropbutton");
+  it("renders one icon menu button named after the session and no visible action text", () => {
+    const out = html({ state: "idle", title: "Mine", steer: takeOver });
+    expect(out).toContain('class="dropbutton dropbutton-menuonly row-menu"');
+    expect(out).toContain(`aria-label="${t("session.moreActions", { name: "Mine" })}"`);
+    expect(out).toContain('aria-haspopup="menu"');
+    expect(out).not.toContain(t("rename.action"));
+    expect(out).not.toContain(t("takeOver.action"));
+    expect(out).not.toContain(`>${t("session.remove")}<`);
+    expect(out).not.toContain("row-action");
+  });
+});
+
+describe("SessionRow layout (FB-70 S2)", () => {
+  const long = "Довга назва сесії ".repeat(7).trim(); // 125 characters
+  const render = (extra: Partial<Session> = {}, selected = false) =>
+    renderToStaticMarkup(
+      <SessionRow
+        session={session("s1", { title: long, ...extra })}
+        color="#123456"
+        now={NOW}
+        selected={selected}
+      />,
+    );
+
+  it("gives the link the full name as its tooltip, with the folder on a second line", () => {
+    expect(render()).toContain(`title="${long}"`);
+    expect(render({ relativeCwd: "packages/web" })).toContain(`title="${long}\npackages/web"`);
+    expect(render()).toContain(`>${long}</a>`);
+  });
+
+  it("puts the unseen dot in its own gutter before the title, only while unseen", () => {
+    const unseen = render({ unseenTurnEndAt: T });
+    expect(unseen).toMatch(/class="session-gutter"><span class="unseen-dot"/);
+    expect(unseen.indexOf("session-gutter")).toBeLessThan(unseen.indexOf("session-title"));
+    expect(render()).toMatch(/class="session-gutter"><\/span>/);
+  });
+
+  it("merges the attention mark into one warn chip link and drops the files count", () => {
+    const out = render({
+      state: "waiting",
+      waitingFor: "permission_prompt",
+      attentionCount: 1,
+      artifactCount: 4,
+    });
+    expect(out.match(/has-attention/g)).toHaveLength(1);
+    expect(out).toMatch(/<a class="state-chip state-waiting has-attention" href="\/attention"/);
+    expect(out).not.toContain("attention-mark");
+    expect(out).not.toContain("artifact-count");
+  });
+
+  it("orders the meta line: chip, activity, marks, origin last", () => {
+    const out = render({ alert: "turn_error", alertAt: T });
+    const at = (needle: string) => out.indexOf(needle);
+    expect(at("state-chip")).toBeLessThan(at('class="activity"'));
+    expect(at('class="activity"')).toBeLessThan(at("alert-dot"));
+    expect(at("alert-dot")).toBeLessThan(at('class="origin"'));
+  });
+
+  it("marks the open row selected (CSS lifts the line clamp there)", () => {
+    expect(render({}, true)).toContain('class="session selected"');
   });
 });
 
