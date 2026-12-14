@@ -71,6 +71,9 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-66 | Ignored folders match only a path from the project root, so `sandbox` misses the e2e sandboxes inside worktrees | Core membership (`isInIgnoredFolder`) + Settings → Проєкти hint | Built 2026-12-14; awaiting the user's look |
 | FB-67 | Check that the background-wait state (FB-54) shows in the phone layout | Web `/m/`: sessions list, conversation tools, meadow if shown | Fix built 2026-12-12 (the chip itself reads "чекає фонову задачу"); awaiting the user's look on the phone |
 | FB-68 | Launch form: pick the model and effort from a list, the project's default model preselected; provider-neutral for FB-49 plugins | Core (model/effort list per project and provider) + web launch form (desktop and `/m/`) | Built 2026-12-14; awaiting the user's look |
+| FB-69 | Rename follow-up: the row's "Перейменувати" button covers the session title; rename only from the row's action menu; in the chat a double click on the title renames, no visible label | Web `SessionRow`, `RenameForm`, conversation header (desktop and `/m/`) | On the user's go (2026-12-14) |
+| FB-70 | Session and project names must fit on screen in full; the sidebar and the chat look cluttered: a UX design of both (UX designer skill) | Web sidebar, conversation header and layout (desktop and `/m/`) | Design first, shown to the user (2026-12-14) |
+| FB-71 | Project colour: besides the presets, an advanced picker (an RGB palette from a ready-made component) | Web Settings → Проєкти colour, meadow per-colour atlases | On the user's go (2026-12-14) |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -562,3 +565,14 @@ From the user: on the hub's launch page, choose the model and the effort level. 
 
 Design points: the core returns, per project and provider, the list of models and effort levels with the default marked, and the launch command accepts `model` and `effort`. For Claude, the list and the effective default come from Claude Code itself, not from the hub reading a client project's files (AGENTS.md): check the Agent SDK's `supportedModels()` and the `init` message's model through the FB-24 no-turn listing process at the project's root (cached per cwd), and how the CLI takes an effort level (a flag, a setting or an SDK option). The form shows a model select (the default first, labelled "за замовчуванням проєкту") and an effort select (only when the chosen model supports it; "за замовчуванням" keeps Claude Code's own default). In FB-49 the operations become a provider capability (`models`, `effortLevels`), and a plugin without them keeps the field hidden.
 
+## FB-69 — Rename follow-up (2026-12-14)
+
+From the user, after FB-57: the "Перейменувати" button beside the title in the sidebar row covers part of the session name. Rename only through the row's action menu (the DropButton). In the chat, a double click on the title opens the rename field; remove the visible "Перейменувати" label there entirely.
+
+## FB-70 — Names that fit; a calmer sidebar and chat (2026-12-14)
+
+From the user: session and project names must show in full on screen; the sidebar and the chat look cluttered. Use the UX designer skill to design a convenient sidebar and chat interface (desktop and `/m/`), within the FB-43 themes. Design and a mock-up first, shown to the user before the build.
+
+## FB-71 — Advanced project colour (2026-12-14)
+
+From the user: in the colour setting, besides the presets, allow an advanced choice with an RGB palette, using a ready-made picker component rather than our own. Check the CSP (a component that injects a `<style>` tag), the bundle size, and the meadow's per-colour atlases (any colour must bake, memory per colour, FB-32).

@@ -2,6 +2,15 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-14 — User answers: FB-62, FB-58, FB-55, FB-57, FB-63, 2.1.346 fixture
+
+- **FB-62 (uploads):** every recommendation of `plan-fb-62-uploads.md` taken: any file type up to the cap; images also go to the model as image content (the client transcript keeps them); limits 200 MB video / 50 MB other / 300 MB per message / 2 GB total; 12 h from upload; PhpStorm-held sessions get one read approval per session, no global rule; build S0 spike, then S1…S5.
+- **FB-58 (asleep gather):** the pile is **dynamic**, not a fixed corner: with no asleep slime on the field, a slime that falls asleep sleeps where it is and founds the pile; every later sleeper walks to that pile. Sleepers that appear through a project switch appear in the existing pile. With no pile and a project that brings more than one asleep slime, one appears first and founds the pile, then the rest appear in it. Every other recommendation of `plan-fb-58-asleep-gather.md` taken (waking slime steps just outside, a carried sleeper stays where dropped, 2× speed with a ~10 s cap and fade, a selected sleeper stays, yawn takes for the user to pick, yawn only before a walk).
+- **FB-55:** lower the puddle `appear` shadow threshold (~0.35), re-bake, show the user a GIF.
+- **FB-57:** the hub does not send `/rename` into sessions.
+- **FB-63:** accepted: any non-empty thinking text read through the SDK shows as an update.
+- **Claude Code 2.1.346:** record `can-use-tool.json` with the E03 gate run.
+
 ## 2026-12-14 — Claude Code 2.1.346 supported
 
 Maintenance story, same procedure as 2.1.341.
