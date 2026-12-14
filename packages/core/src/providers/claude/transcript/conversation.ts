@@ -24,11 +24,13 @@
 import { createHash } from "node:crypto";
 import { isAbsolute } from "node:path";
 import { CONVERSATION_LIMITS, type ConversationItem } from "@agent-hub/contract";
+import { defaultTranscriptRoot } from "../../../domain/conversation-hub.ts";
 import {
   type ConversationReader,
   flatItems,
   type MappedMessage,
 } from "../../../domain/transcript.ts";
+import { locateTranscript, type SegmentStore, stitchOrphans } from "./stitch.ts";
 
 export { type ConversationReader, flatItems, type MappedMessage };
 
@@ -352,7 +354,13 @@ function unresolvedLinks(mapped: readonly MappedMessage[]): boolean {
 export interface ConversationSdk {
   getSessionMessages(
     sessionId: string,
-    options: { dir: string; includeSystemMessages: boolean; offset?: number },
+    options: {
+      dir: string;
+      includeSystemMessages: boolean;
+      offset?: number;
+      /** FB-52: an earlier segment of a broken chain, read from memory instead of the file. */
+      sessionStore?: SegmentStore;
+    },
   ): Promise<readonly unknown[]>;
   listSubagents(sessionId: string, options: { dir: string }): Promise<readonly string[]>;
   getSubagentMessages(
@@ -389,6 +397,8 @@ export interface ConversationReaderOptions {
   onHubOriginError?: (error: unknown) => void;
   /** Called once per unrecognized item of a read (doctor's `conversation.census`). */
   onUnrecognized?: (type: string, subtype: string | null) => void;
+  /** Claude Code's transcript root (FB-52 orphan check); default `~/.claude/projects`. */
+  transcriptRoot?: string;
 }
 
 /** Loads the SDK on first use (one shared import). */
@@ -425,6 +435,9 @@ function checkDir(dir: string): void {
 
 /**
  * The SDK-backed reader. `getSessionMessages` always runs with `includeSystemMessages: true`.
+ * A chain the SDK cuts at a parent missing from the file (FB-52) is stitched back together with
+ * a `system_notice {reply_not_saved}` at each join (see `stitch.ts`); while a session is known
+ * to be stitched, every read takes the whole list and applies `offset` to the stitched list.
  * A `subagent_link` whose result did not name its agent is matched to a trace by the trace's
  * first message's `parent_tool_use_id`, only when such a link is in the read.
  */
@@ -465,15 +478,42 @@ export function createSdkConversationReader(
     return byToolUse;
   }
 
+  const transcriptRoot = readerOptions.transcriptRoot ?? defaultTranscriptRoot();
+  /** Sessions whose last whole read was stitched (bounded). */
+  const stitched = new Set<string>();
+
+  async function readMessages(
+    sessionId: string,
+    dir: string,
+    offset: number,
+  ): Promise<readonly unknown[]> {
+    const whole = offset === 0 || stitched.has(sessionId);
+    const raw = await sdk.getSessionMessages(sessionId, {
+      dir,
+      includeSystemMessages: true,
+      ...(!whole && offset > 0 ? { offset } : {}),
+    });
+    if (!whole) return raw;
+    const all = await stitchOrphans(
+      raw,
+      locateTranscript(transcriptRoot, sessionId, dir),
+      (sessionStore: SegmentStore) =>
+        sdk.getSessionMessages(sessionId, { dir, includeSystemMessages: true, sessionStore }),
+    );
+    if (all !== raw) {
+      if (stitched.size >= 256) stitched.clear();
+      stitched.add(sessionId);
+    } else {
+      stitched.delete(sessionId);
+    }
+    return offset > 0 ? all.slice(offset) : all;
+  }
+
   return {
     async read(sessionId, dir, options = {}) {
       checkDir(dir);
       const offset = options.offset ?? 0;
-      const messages = await sdk.getSessionMessages(sessionId, {
-        dir,
-        includeSystemMessages: true,
-        ...(offset > 0 ? { offset } : {}),
-      });
+      const messages = await readMessages(sessionId, dir, offset);
       const hubOrigin = hubOf(sessionId);
       const base: MapOptions = { baseIndex: offset, ...(hubOrigin ? { hubOrigin } : {}) };
       const mapped = mapMessages(messages, base);

@@ -44,6 +44,9 @@ describe("classifyItem", () => {
     expect(
       classifyItem(item("n", { kind: "system_notice", notice: { subtype: "interrupted" } })),
     ).toBe("message");
+    expect(
+      classifyItem(item("n", { kind: "system_notice", notice: { subtype: "reply_not_saved" } })),
+    ).toBe("message");
     expect(classifyItem(item("n", { kind: "system_notice", notice: { subtype: "other" } }))).toBe(
       "action",
     );

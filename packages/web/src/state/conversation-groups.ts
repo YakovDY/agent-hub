@@ -30,7 +30,9 @@ export function classifyItem(item: ConversationItem): ItemClass {
     case "unrecognized":
       return "action";
     case "system_notice":
-      return item.notice?.subtype === "interrupted" ? "message" : "action";
+      return item.notice?.subtype === "interrupted" || item.notice?.subtype === "reply_not_saved"
+        ? "message"
+        : "action";
     default:
       return "message";
   }
