@@ -210,6 +210,8 @@ export class MeadowEngine {
       field: (projectId) => this.#layout.regions.get(projectId) ?? null,
       position: (id) => this.#motion.position(id),
       held: (id) => this.#held().has(id),
+      // The yawn is a row of the extra part (FB-58 S3); without it the slime walks at once.
+      canYawn: (slime) => this.#ready.has(`${atlasKey(slime.shape, slime.color, slime.kind)}|x`),
     });
     this.#now = deps.now ?? (() => performance.now());
   }
@@ -1020,8 +1022,21 @@ export class MeadowEngine {
         else part = undefined;
       }
       const idleFor = slime.wait !== undefined && part === undefined && over === undefined;
+      // A gatherer yawns in place before its walk (FB-58 S3), holding the last frame until it
+      // moves; the selected atlas without its extra part draws the yawn from the plain one.
+      const dorm = slime.dorm;
+      let yawn = dorm?.phase === "gather" ? dorm.yawn : undefined;
+      if (yawn !== undefined && (sub || over !== undefined || walk !== null)) yawn = undefined;
+      if (yawn !== undefined && !this.#ready.has(`${atlasOf}|x`)) {
+        if (atlasOf !== plain && this.#ready.has(`${plain}|x`)) atlasOf = plain;
+        else yawn = undefined;
+      }
       const anim: AnimId =
-        walk === null ? (shown ?? part?.anim ?? (idleFor ? "idle" : slime.anim)) : walkAnimOf(walk);
+        walk === null
+          ? yawn !== undefined
+            ? "yawn"
+            : (shown ?? part?.anim ?? (idleFor ? "idle" : slime.anim))
+          : walkAnimOf(walk);
       // 0-based variant of the row: the gesture's lift variant, the status animation's, or the walk's only one.
       const variant =
         walk !== null
@@ -1040,7 +1055,11 @@ export class MeadowEngine {
           walk === null
             ? frameAt(
                 anim as ShownAnim,
-                airDizzy ? lift.dizzySince : (over?.since ?? part?.since ?? slime.frameSince),
+                airDizzy
+                  ? lift.dizzySince
+                  : yawn !== undefined
+                    ? (dorm?.since ?? now)
+                    : (over?.since ?? part?.since ?? slime.frameSince),
                 now,
                 speed,
                 sub,

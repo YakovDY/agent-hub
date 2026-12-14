@@ -1,6 +1,6 @@
 /**
  * Golden pixel hashes for the meadow art (AD-85). Runs the art pages' own drawing code
- * (`slime-animations-1.html` to `-7.html`, each cut at
+ * (`slime-animations-1.html` to `-8.html`, each cut at
  * `// ---- Page wiring`) in `node:vm` against the shared pixel buffer, draws the same frames
  * with the ported art, and hashes both. The committed `golden.json` must equal both; `--check`
  * exits 1 on drift, no flag rewrites it.
@@ -42,6 +42,8 @@ export const ART_PAGE_5 = join(ROOT, ART_DIR, "slime-animations-5.html");
 /** Rounds 6 and 7: the waiting-on-background takes (FB-54 part 2). */
 export const ART_PAGE_6 = join(ROOT, ART_DIR, "slime-animations-6.html");
 export const ART_PAGE_7 = join(ROOT, ART_DIR, "slime-animations-7.html");
+/** Round 8: the yawn takes before the walk to the dormitory (FB-58 S3). */
+export const ART_PAGE_8 = join(ROOT, ART_DIR, "slime-animations-8.html");
 /** Round 4: the half-size sleep Z (`SPR.z2`, `sleepFrame("z2")`) and the walk takes (`walkFrame`, `searchFrame`). */
 export const ART_PAGE_4 = join(ROOT, ART_DIR, "slime-animations-4.html");
 /** The accepted shapes page: its own rest sprite is hashed against the port's (story 4). */
@@ -141,7 +143,12 @@ function loadPage(file: string): PageArt {
   const cut = script.indexOf("// ---- Page wiring");
   if (cut < 0) throw new Error("art page has no '// ---- Page wiring' marker");
   const names = TAKE_NAMES.map((n) => `${n}: typeof ${n} === "undefined" ? undefined : ${n}`);
-  const code = `${script.slice(0, cut)}\nglobalThis.__art = {COLORS, GROUPS, A, shadow, takes: {${names.join(", ")}}, sleepFrame: typeof sleepFrame === "undefined" ? undefined : sleepFrame, walkFrame: typeof walkFrame === "undefined" ? undefined : walkFrame, searchFrame: typeof searchFrame === "undefined" ? undefined : searchFrame, walkTimes: typeof PAUSE === "undefined" ? undefined : {PAUSE, LEG}, grass: (w, h) => { seed = 7; return grass(w, h); }, setClear: (v) => { clear = v; cache.clear(); }};\n}`;
+  // Round 8 has its takes as `TAKES` drawn by `yawnDraw(take, i)`: they join the takes by name.
+  names.push(
+    'yawnWide: typeof TAKES === "undefined" ? undefined : {n: NY, fps: FPSY, draw: (i) => yawnDraw(TAKES[0], i)}',
+    'yawnNod: typeof TAKES === "undefined" ? undefined : {n: NY, fps: FPSY, draw: (i) => yawnDraw(TAKES[2], i)}',
+  );
+  const code = `${script.slice(0, cut)}\nglobalThis.__art = {COLORS, GROUPS, A, shadow, takes: {${names.join(", ")}}, sleepFrame: typeof sleepFrame === "undefined" ? undefined : sleepFrame, walkFrame: typeof walkFrame === "undefined" ? undefined : walkFrame, searchFrame: typeof searchFrame === "undefined" ? undefined : searchFrame, walkTimes: typeof PAUSE === "undefined" || typeof LEG === "undefined" ? undefined : {PAUSE, LEG}, grass: (w, h) => { seed = 7; return grass(w, h); }, setClear: (v) => { clear = v; cache.clear(); }};\n}`;
   const context = createContext({ document: createDocumentShim() });
   runInContext(code, context);
   return (context as unknown as { __art: PageArt }).__art;
@@ -152,7 +159,7 @@ interface Row {
   id: AnimId;
   count: number;
   fps: number;
-  file: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+  file: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
   /** The row's variant number (from 1); the row id is `<id>.<v>`. */
   v: number;
   group: string;
@@ -177,7 +184,7 @@ interface Row {
 function rows(): Row[] {
   const out: Row[] = [];
   const base = { R: 9, sr: 5, dx: 0, dy: 0, isolate: false, pin: false, follow: false, from: 0 };
-  for (const id of [...ANIM_ORDER, "appear", "oops", ...WAIT_PART_ORDER] as const) {
+  for (const id of [...ANIM_ORDER, "appear", "oops", "yawn", ...WAIT_PART_ORDER] as const) {
     VARIANTS[id].forEach((d, k) => {
       out.push({
         ...base,
@@ -491,6 +498,7 @@ export function deriveGoldens(): { colors: string[]; page: Goldens; port: Golden
     5: loadPage(ART_PAGE_5),
     6: loadPage(ART_PAGE_6),
     7: loadPage(ART_PAGE_7),
+    8: loadPage(ART_PAGE_8),
   };
   for (const art of Object.values(pages)) art.setClear(TRANSLUCENCY / 100);
   clearSpriteCache();
@@ -517,7 +525,7 @@ export function deriveGoldens(): { colors: string[]; page: Goldens; port: Golden
           }
         : row.file === 4
           ? roundFour(art, row.id)
-          : row.file === 6 || row.file === 7
+          : row.file >= 6
             ? roundSixSeven(art, row.group)
             : row.file === 5
               ? roundFive(art, row.group, row.variant, row.force)

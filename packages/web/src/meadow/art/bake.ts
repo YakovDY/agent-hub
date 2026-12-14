@@ -21,7 +21,8 @@ export type AnimId =
   | WaitPart
   | "dot"
   | "appear"
-  | "oops";
+  | "oops"
+  | "yawn";
 
 /** The key of one row of an atlas: the animation id and its variant number (from 1). */
 export const rowId = (id: AnimId, variant: number): string => `${id}.${variant}`;
@@ -92,7 +93,7 @@ const plans = (id: AnimId, sub: boolean): Plan[] => {
 
 /** The part of an atlas a row lives in. */
 export const partOfRow = (id: AnimId, v: number): Exclude<AtlasPart, "all"> =>
-  isWaitRow(id) ? "wait" : id === "appear" || v > 1 ? "extra" : "base";
+  isWaitRow(id) ? "wait" : id === "appear" || id === "yawn" || v > 1 ? "extra" : "base";
 
 /** Whether a row lives in the extra part of an atlas. */
 export const isExtraRow = (id: AnimId, v: number): boolean => partOfRow(id, v) === "extra";
@@ -116,6 +117,7 @@ export function rowsOf(spec: AtlasSpec): Plan[] {
       ...ANIM_ORDER.flatMap((id) => plans(id, false)),
       ...plans("appear", false),
       ...plans("oops", false),
+      ...plans("yawn", false),
       ...WAIT_PART_ORDER.flatMap((id) => plans(id, false)),
       ...gestures,
       ...WALK_ORDER.map((id) => ({

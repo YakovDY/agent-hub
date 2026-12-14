@@ -50,7 +50,17 @@ export interface Kit {
   readonly gy: number;
   readonly R: number;
   readonly tall: number;
-  slime(o?: SlimeOptions): { x: number; y: number; top: number; topx: number };
+  slime(o?: SlimeOptions): {
+    x: number;
+    y: number;
+    top: number;
+    topx: number;
+    /** The sprite's top-left and size in the frame (round 8: the yawn mouth is drawn on it). */
+    sx: number;
+    sy: number;
+    W: number;
+    H: number;
+  };
   rect(x: number, y: number, w: number, h: number, col: string): void;
   top(sh?: number, dy?: number): number;
   /** Draws `draw` clipped to the rectangle (the page's `save`, `rect`, `clip`, `restore`). */
@@ -138,6 +148,10 @@ export function createKit(
         y,
         top: Math.round(y - S.tall * rr * sh),
         topx: Math.round(x + (o.lean || 0) * rr * (o.sw || 1)),
+        sx,
+        sy,
+        W: s.width,
+        H: s.height,
       };
     },
     rect(x, y, w, h, col) {
