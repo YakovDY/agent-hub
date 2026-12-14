@@ -70,6 +70,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-65 | The hub does not say when remote access is down (Tailscale stopped after a reboot) | Core health (`status`, `doctor`) + a notice in the desktop client | On the user's go |
 | FB-66 | Ignored folders match only a path from the project root, so `sandbox` misses the e2e sandboxes inside worktrees | Core membership (`isInIgnoredFolder`) + Settings → Проєкти hint | On the user's go |
 | FB-67 | Check that the background-wait state (FB-54) shows in the phone layout | Web `/m/`: sessions list, conversation tools, meadow if shown | Fix built 2026-12-12 (the chip itself reads "чекає фонову задачу"); awaiting the user's look on the phone |
+| FB-67 | Launch form: pick the model and effort from a list, the project's default model preselected; provider-neutral for FB-49 plugins | Core (model/effort list per project and provider) + web launch form (desktop and `/m/`) | On the user's go |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -554,3 +555,10 @@ From the user: agent-hub has `sandbox` as an ignored folder, yet test agents sti
 From the user, after accepting FB-54 on the desktop (an OrionMarket agent showed the spyglass): check that the waiting-on-background state also shows in the phone layout (`/m/`). As built, FB-54 shows "чекає фонову задачу" (with the count) in the phone sessions list and the "Фонові задачі (N)" list in the phone conversation tools; check both on the real phone over the tailnet, and the meadow's wait animations wherever the phone shows the meadow. Fix whatever is missing or does not fit the phone width.
 
 Cause and fix (orchestrator, 2026-12-12): the phone row (and the desktop row) kept the `простоює` chip and put "чекає фонову задачу" after it in the muted line, which a narrow phone row cuts off, so the agent read as idle. Now the chip itself shows "чекає фонову задачу" (or "чекає фонові задачі (N)") in the accent colour instead of `простоює`, on the desktop sidebar and the phone list; the activity text no longer repeats it.
+
+## FB-67 — Model and effort pickers on the launch form (2026-12-14)
+
+From the user: on the hub's launch page, choose the model and the effort level. Today the model is a free text field; the user wants to pick from the models available, with the project's default model (if it has one) selected by default. This must also work with the LLM provider plugins later (FB-49).
+
+Design points: the core returns, per project and provider, the list of models and effort levels with the default marked, and the launch command accepts `model` and `effort`. For Claude, the list and the effective default come from Claude Code itself, not from the hub reading a client project's files (AGENTS.md): check the Agent SDK's `supportedModels()` and the `init` message's model through the FB-24 no-turn listing process at the project's root (cached per cwd), and how the CLI takes an effort level (a flag, a setting or an SDK option). The form shows a model select (the default first, labelled "за замовчуванням проєкту") and an effort select (only when the chosen model supports it; "за замовчуванням" keeps Claude Code's own default). In FB-49 the operations become a provider capability (`models`, `effortLevels`), and a plugin without them keeps the field hidden.
+
