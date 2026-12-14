@@ -5,6 +5,7 @@ import { continueSession, interruptSession, sendMessage, stopSession } from "../
 import { events, useRoster } from "../app-state.ts";
 import { session as authSession } from "../auth/session.ts";
 import { BackgroundTasks } from "../components/BackgroundTasks.tsx";
+import { ConversationTitle } from "../components/ConversationTitle.tsx";
 import { fallbackLabel, sessionLabel } from "../components/SessionRow.tsx";
 import { SessionWarning } from "../components/SessionWarning.tsx";
 import { TakeOverControl, useTakeOverRequest } from "../components/TakeOverControl.tsx";
@@ -82,7 +83,8 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
   const { live } = useLink();
   const { store, state } = useConversation(sessionId, null);
   const rosterSession = sessions.find((s) => s.sessionId === sessionId);
-  const projectName = projects.find((p) => p.projectId === rosterSession?.projectId)?.name;
+  const project = projects.find((p) => p.projectId === rosterSession?.projectId);
+  const projectName = project?.name;
   const title = rosterSession
     ? sessionLabel(rosterSession, projectName)
     : fallbackLabel(sessionId, projectName);
@@ -99,7 +101,7 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
         <a className="phone-link" href="/m/sessions" onClick={linkTo("/m/sessions")}>
           {t("phone.sessionsBack")}
         </a>
-        <h2>{title}</h2>
+        <ConversationTitle title={title} projectName={projectName} projectColor={project?.color} />
         {rosterSession && <InterruptButton steer={rosterSession.steer} onInterrupt={interrupt} />}
         {rosterSession && (
           <TakeOverControl

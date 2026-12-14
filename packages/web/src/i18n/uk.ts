@@ -711,7 +711,7 @@ export const messages = {
   "conversation.closeLabel": "Закрити розмову",
   "conversation.backToSessionLabel": "Назад до сесії",
   "conversation.sharedFilesCount": (p: { n: number }) => `Надані файли (${p.n})`,
-  "conversation.subagentHeading": (p: { id: string }) => ` · субагент ${p.id}`,
+  "conversation.subagentHeading": (p: { id: string }) => ` › субагент ${p.id}`,
   "conversation.viewsLabel": "Вигляди сесії",
   "conversation.tabConversation": "Розмова",
   "conversation.tabWatchdog": "Сторож",
