@@ -652,10 +652,20 @@ describe("lift, carry and drop (AD-91)", () => {
     expect((draw("h:s:s1") as SlimeDraw).lift).toBe(0);
     run(160);
     expect((draw("s:s1") as SlimeDraw).anim).toBe("land");
-    expect(draw("h:s:s1")).toBeUndefined();
+    // FB-55: the land rows carry no shadow of their own, so the ground shadow stays under them.
+    const landing = draw("s:s1") as SlimeDraw;
+    expect(draw("h:s:s1")).toMatchObject({
+      anim: "shadow",
+      hit: false,
+      lift: 0,
+      x: landing.x,
+      y: landing.y,
+    });
+    expect((draw("h:s:s1") as SlimeDraw).z).toBeLessThan(landing.z);
     const dropped = at("s:s1");
     run(2000);
     expect((draw("s:s1") as SlimeDraw).anim).toBe("idle");
+    expect(draw("h:s:s1")).toBeUndefined();
     expect(at("s:s1")).toEqual(dropped);
     expect(dropped.x).toBeGreaterThan(start.x);
     expect(nudges).toEqual([]);
