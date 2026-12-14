@@ -2,7 +2,7 @@ import { SLIME_SHAPES } from "@agent-hub/contract";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { t } from "../i18n/uk.ts";
-import { ProjectItem, ShapePicker } from "./ProjectsSettings.tsx";
+import { isHexColor, ProjectItem, ShapePicker } from "./ProjectsSettings.tsx";
 
 describe("project row (FB-41)", () => {
   const path = "/Users/someone/Projects/a-very-long-client-project-name/packages/web";
@@ -69,5 +69,36 @@ describe("shape picker (E05, AD-93)", () => {
 
   it("has no preview until the art module has loaded: names only", () => {
     expect(html).not.toContain("<canvas");
+  });
+});
+
+describe("advanced project colour (FB-71)", () => {
+  it("accepts #rrggbb in either case and nothing else", () => {
+    for (const ok of ["#0090FF", "#0090ff", "#aBcDeF"]) expect(isHexColor(ok), ok).toBe(true);
+    for (const bad of ["0090FF", "#0090F", "#0090FFF", "#GGGGGG", "", "#0090FF "]) {
+      expect(isHexColor(bad), bad).toBe(false);
+    }
+  });
+
+  it("keeps the picker closed until the editor and the toggle are opened", () => {
+    const html = renderToStaticMarkup(
+      <ProjectItem
+        project={{
+          projectId: "prj_01HZZZZZZZZZZZZZZZZZZZZZZZ",
+          name: "Site",
+          rootPath: "/x",
+          color: "#0090FF",
+          active: true,
+          shape: "dome",
+          ignoredFolders: [],
+          sleepSweepMs: null,
+          groupAsleep: true,
+          createdAt: "2026-12-01T00:00:00.000Z",
+          updatedAt: "2026-12-01T00:00:00.000Z",
+        }}
+      />,
+    );
+    expect(html).not.toContain("react-colorful");
+    expect(html).not.toContain(t("projects.advancedColour"));
   });
 });

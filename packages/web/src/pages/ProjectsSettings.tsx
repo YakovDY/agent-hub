@@ -6,6 +6,7 @@ import {
   type SlimeShape,
 } from "@agent-hub/contract";
 import { type ComponentType, type CSSProperties, type FormEvent, useEffect, useState } from "react";
+import { HexColorPicker } from "react-colorful";
 import { ApiError, NetworkError } from "../api/client.ts";
 import {
   registerProject,
@@ -42,6 +43,11 @@ export function projectFailureText(error: unknown): string {
   }
   if (error instanceof NetworkError) return t("errors.networkDown");
   return t("errors.generic");
+}
+
+/** Accepts any case; the core stores upper-case `#RRGGBB`. */
+export function isHexColor(value: string): boolean {
+  return /^#[0-9a-f]{6}$/i.test(value);
 }
 
 function swatchStyle(color: string): CSSProperties {
@@ -234,6 +240,7 @@ export function ProjectItem({
 }) {
   const [name, setName] = useState(project.name);
   const [hex, setHex] = useState(project.color);
+  const [advanced, setAdvanced] = useState(false);
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -246,8 +253,18 @@ export function ProjectItem({
       setName(project.name);
       setHex(project.color);
     }
+    setAdvanced(false);
     setEditing(!editing);
   }
+
+  function toggleAdvanced() {
+    // The panel starts from the saved colour; closing it drops an unsaved choice (the preview ends).
+    setHex(project.color);
+    setAdvanced(!advanced);
+  }
+
+  // FB-71: while the advanced panel is open, a valid hex previews live on the row and the shapes.
+  const previewColor = advanced && isHexColor(hex) ? hex.toUpperCase() : project.color;
 
   async function update(
     change: { name?: string; color?: string; shape?: SlimeShape } & IdleChange,
@@ -286,7 +303,7 @@ export function ProjectItem({
   }
 
   return (
-    <li className="project" data-project-id={project.projectId} style={swatchStyle(project.color)}>
+    <li className="project" data-project-id={project.projectId} style={swatchStyle(previewColor)}>
       <div className="project-head">
         <span className="color-bar" aria-hidden="true" />
         <div className="project-text">
@@ -334,7 +351,9 @@ export function ProjectItem({
           <PalettePicker
             value={project.color}
             onChange={(color) => {
-              if (color !== null) void update({ color });
+              if (color === null) return;
+              setAdvanced(false);
+              void update({ color });
             }}
             allowAuto={false}
             label={t("projects.colourOf", { name: project.name })}
@@ -342,25 +361,46 @@ export function ProjectItem({
           <ShapePicker
             value={project.shape ?? "dome"}
             onChange={(shape) => void update({ shape })}
-            color={project.color}
+            color={previewColor}
             label={t("projects.shapeOf", { name: project.name })}
           />
-          <form
-            className="inline"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void update({ color: hex });
-            }}
+          <button
+            type="button"
+            className="advanced-colour-toggle"
+            aria-expanded={advanced}
+            onClick={toggleAdvanced}
           >
-            <input
-              aria-label={t("projects.hexColour")}
-              name="hex"
-              value={hex}
-              onChange={(e) => setHex(e.target.value)}
-              spellCheck={false}
-            />
-            <button type="submit">{t("projects.setColour")}</button>
-          </form>
+            {t("projects.advancedColour")}
+          </button>
+          {advanced && (
+            <div className="advanced-colour">
+              <HexColorPicker
+                color={isHexColor(hex) ? hex : project.color}
+                onChange={(next) => setHex(next.toUpperCase())}
+              />
+              <form
+                className="inline"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!isHexColor(hex)) return;
+                  void update({ color: hex.toUpperCase() }).then((ok) => {
+                    if (ok) setAdvanced(false);
+                  });
+                }}
+              >
+                <input
+                  aria-label={t("projects.hexColour")}
+                  name="hex"
+                  value={hex}
+                  onChange={(e) => setHex(e.target.value)}
+                  spellCheck={false}
+                />
+                <button type="submit" disabled={!isHexColor(hex)}>
+                  {t("projects.setColour")}
+                </button>
+              </form>
+            </div>
+          )}
         </div>
       )}
       <IdleSettings
