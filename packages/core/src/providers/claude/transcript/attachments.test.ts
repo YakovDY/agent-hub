@@ -126,6 +126,21 @@ describe("hub attachments in the conversation", () => {
     expect(partial?.attachments).toBeUndefined();
   });
 
+  it("shows entries of purged rows under this session's folder as expired chips", () => {
+    const [item] = map(composed, true, {
+      attachments: { sessionId: SESSION, root: "/h/.agent-hub/uploads", uploads: () => null },
+    });
+    expect(item?.text).toBe("look at these");
+    expect(item?.attachments).toHaveLength(2);
+    expect(item?.attachments?.every((a) => a.expired && !a.preview)).toBe(true);
+    expect(item?.attachments?.[0]).toMatchObject({ name: "shot (1).png" });
+    const [elsewhere] = map(composed, true, {
+      attachments: { sessionId: SESSION, root: "/other/root", uploads: () => null },
+    });
+    expect(elsewhere?.attachments).toBeUndefined();
+    expect(elsewhere?.text).toBe(composed);
+  });
+
   it("ignores paths under another session's folder", () => {
     const [item] = map(composed, true, { attachments: { sessionId: "other" } });
     expect(item?.attachments).toBeUndefined();

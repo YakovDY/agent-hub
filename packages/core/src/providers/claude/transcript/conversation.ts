@@ -424,6 +424,8 @@ export interface ConversationReaderOptions {
   hubOrigin?: (sessionId: string) => HubOrigin;
   /** FB-62: the upload row of an id, for the chips' exact size, expiry and state. */
   uploads?: (sessionId: string, uploadId: string) => import("./attachments.ts").UploadInfo | null;
+  /** The uploads root, so entries of a purged row still read as expired chips. */
+  uploadsRoot?: string;
   onHubOriginError?: (error: unknown) => void;
   /** Called once per unrecognized item of a read (doctor's `conversation.census`). */
   onUnrecognized?: (type: string, subtype: string | null) => void;
@@ -553,6 +555,7 @@ export function createSdkConversationReader(
               hubOrigin,
               attachments: {
                 sessionId,
+                ...(readerOptions.uploadsRoot ? { root: readerOptions.uploadsRoot } : {}),
                 ...(uploads ? { uploads: (id: string) => uploads(sessionId, id) } : {}),
               },
             }

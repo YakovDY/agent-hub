@@ -22,6 +22,8 @@ export interface AttachmentOptions {
   /** The session the messages belong to: a path under another session's folder is ignored. */
   sessionId?: string;
   uploads?: UploadLookup;
+  /** The uploads root: an entry under `<root>/<sessionId>/` with no row is a purged file. */
+  root?: string;
   /** Epoch ms, for `expired`. */
   now?: () => number;
 }
@@ -70,17 +72,18 @@ export function parseAttachmentBlock(
   for (const line of inner.split("\n")) {
     const m = LINE.exec(line);
     if (!m) continue;
-    const [, , sessionDir, ulid, name, mime, size] = m;
+    const [, dirOf, sessionDir, ulid, name, mime, size] = m;
     if (options.sessionId !== undefined && sessionDir !== options.sessionId) continue;
     const uploadId = `upl_${ulid}`;
     const info = options.uploads?.(uploadId) ?? null;
     const known = options.uploads !== undefined;
     // A hand-written block in a hub-sent text names no upload row of this session: plain text.
-    if (known && info === null) return null;
+    const purged = known && info === null && options.root !== undefined && dirOf === options.root;
+    if (known && info === null && !purged) return null;
     const kind = info?.kind ?? kindOfMime(mime ?? "");
     const expiresAtMs = info?.expiresAt ?? expiresMs;
     if (!Number.isFinite(expiresAtMs)) continue;
-    const expired = (info?.gone ?? false) || expiresAtMs <= now;
+    const expired = purged || (info?.gone ?? false) || expiresAtMs <= now;
     attachments.push({
       uploadId,
       name: name ?? "file",

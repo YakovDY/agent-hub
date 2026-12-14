@@ -923,6 +923,7 @@ async function boot(): Promise<Running> {
       uuids: metrics.answers.hubUuids(sessionId),
       hashes: metrics.answers.hubHashes(sessionId),
     }),
+    uploadsRoot: uploads.root,
     uploads: (sessionId, uploadId) => {
       const row = uploads.get(uploadId);
       if (!row || row.sessionId !== sessionId) return null;
