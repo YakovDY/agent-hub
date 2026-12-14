@@ -52,11 +52,6 @@ E05 meadow (gate 19/20, epic closed), FB-20…FB-31, FB-33, FB-37, FB-38, FB-41,
 - **FB-62** uploads: paperclip in the composer, the launch form and `/m/` (drag-and-drop and paste too) → chips and thumbnails in the chat, "термін минув" after 12 h; the agent reads the file with no permission card in hub-hosted sessions; PhpStorm-held sessions ask once (allow for this session).
 - **Claude Code 2.1.346** fixtures complete (`can-use-tool.json` recorded; doctor no longer warns `permission.prompt` for the fixture).
 
-### Questions for the user (recommendation first)
-
-- **FB-58 yawn pick:** page `_bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/slime-animations-8.html` (and `gif/fb-58-yawn-seq-*.gif`): pick one or two of «Широке позіхання», «Потягування», «Клює носом»; S3 wires the pick in.
-- **FB-70 sidebar and chat** (spec `_bmad-output/initiative-agent-hub-mvp/ux-fb-70-sidebar-chat.md`, mock-up `ux-fb-70-sidebar-chat-mockup.html`): D1 one "⋯" menu per row (yes); D3 "＋" icon instead of "Запустити" (yes); D4 also "Перейменувати" in the chat's Інструменти panel for keyboard users (yes); D5 attention mark merged into the status chip, shared-files count off the row (yes); D6 phone list flat by state across projects (yes); D7 hide "Перервати" on the phone when it cannot act (yes); D8 drop "Ви увійшли як <device>" from the sidebar (yes); D9 tabs to the second row of the chat header with a short status chip (yes); D10 keep the sidebar at 440 px (yes). Then 7 small stories.
-
 ## Next work, in order
 
 1. The 2026-12-14 queue, FB-62 (S0–S5), FB-58 S2, FB-69, FB-71 and the FB-55 puddle fix are built and merged; they wait only on the user's look (lists above).

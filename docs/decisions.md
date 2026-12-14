@@ -2,6 +2,11 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-14 — User picks: FB-58 yawn takes, FB-70 decisions
+
+- **FB-58 yawn (art round 8):** takes 1 «Широке позіхання» and 3 «Клює носом» are kept (drawn at random per yawn, as the FB-54 shell takes are); take 2 «Потягування» is dropped. S3 wires them in.
+- **FB-70 sidebar and chat:** every recommendation D1–D10 of `ux-fb-70-sidebar-chat.md` §8 is taken (one "⋯" row menu, "＋" launch icon, rename also in the chat's Інструменти panel, attention mark merged into the chip and files count off the row, flat phone list by state, "Перервати" hidden when it cannot act, no "Ви увійшли як" line, chat tabs on the second header row, sidebar stays 440 px). Build S1–S7.
+
 ## 2026-12-14 — FB-62 S3: attachments in the chat; CSP blob:
 
 - **Reader (contract v1, additive):** `ConversationItem.attachments?: ConversationAttachment[]` (`uploadId`, `name`, `kind`, `bytes`, `expiresAt`, `expired`, `preview`). `providers/claude/transcript/attachments.ts` reads the trailing `<hub-attachments expires="…">` block (the last opening tag, the text must end with the closing tag) of a top-level `user_text` **only when its origin is `hub`** (AD-46 hash/uuid), so a block typed by the user or quoted by the agent stays plain text; it strips the block from `text` and drops the message's `[image]` items (the inline copies the host sent). A malformed block (no valid line, no closing tag, cut at 64 KiB) is left as text; a path under another session's folder is ignored. With the row lookup, every entry must match an upload row bound to this session, else the whole text is shown as typed (a hand-written block in a hub-sent text cannot pass). Exception: an entry whose path lies under this session's uploads folder (`<uploads root>/<sessionId>/`) but has no row (purged 7 days after deletion) renders as an expired chip with no thumbnail. The reader maps on every read (no cache), so the state is fresh: with the `uploads` lookup from `main.ts` (row of this session, size, `expires_at`, deleted or file missing → `gone`) `expired` is true for a missing/deleted row, a missing file or time past `expiresAt`; without a lookup the block's size text and earliest `expires` are used.
