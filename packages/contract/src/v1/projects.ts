@@ -64,7 +64,7 @@ export const Project = z.object({
   shape: SlimeShape.default("dome").catch("dome"),
   /**
    * FB-50: subfolders (relative to the root, normalised, no `..`) whose sessions never enter the
-   * roster. Open on the wire: a missing or malformed value reads as none.
+   * roster. FB-66: an entry may hold `*` (one folder level) and `**` (any depth) segments. Open on the wire: a missing or malformed value reads as none.
    */
   ignoredFolders: z.array(z.string()).default([]).catch([]),
   /**

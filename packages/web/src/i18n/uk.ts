@@ -513,6 +513,10 @@ export const messages = {
   "idle.folders.heading": "Ігноровані підтеки",
   "idle.folders.hint":
     "Сесії, що працюють у цих теках проєкту, не потрапляють у хаб: ні в бічну панель, ні на галявину, ні в сповіщення.",
+  "idle.folders.patternHint":
+    "Шлях від кореня проєкту або шаблон: * — одна тека, ** — будь-яка глибина. Приклад: **/sandbox",
+  "idle.folders.wouldHide": (p: { n: number }) =>
+    `сховає ${p.n} ${plural(p.n, { one: "сесію", few: "сесії", many: "сесій" })}`,
   "idle.folders.none": "Немає ігнорованих тек.",
   "idle.folders.input": "Підтека, напр. sandbox",
   "idle.folders.add": "Додати",

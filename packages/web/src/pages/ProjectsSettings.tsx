@@ -1,4 +1,10 @@
-import { PALETTE, type Project, SLIME_SHAPES, type SlimeShape } from "@agent-hub/contract";
+import {
+  PALETTE,
+  type Project,
+  type Session,
+  SLIME_SHAPES,
+  type SlimeShape,
+} from "@agent-hub/contract";
 import { type ComponentType, type CSSProperties, type FormEvent, useEffect, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
 import {
@@ -219,7 +225,13 @@ function RegisterForm() {
   );
 }
 
-export function ProjectItem({ project }: { project: Project }) {
+export function ProjectItem({
+  project,
+  sessions = [],
+}: {
+  project: Project;
+  sessions?: readonly Session[];
+}) {
   const [name, setName] = useState(project.name);
   const [hex, setHex] = useState(project.color);
   const [editing, setEditing] = useState(false);
@@ -351,7 +363,11 @@ export function ProjectItem({ project }: { project: Project }) {
           </form>
         </div>
       )}
-      <IdleSettings project={project} onChange={(change) => void update(change)} />
+      <IdleSettings
+        project={project}
+        sessions={sessions}
+        onChange={(change) => void update(change)}
+      />
       {error && (
         <p className="error" role="alert">
           {error}
@@ -363,7 +379,7 @@ export function ProjectItem({ project }: { project: Project }) {
 
 /** `/settings` projects: register, rename, recolour, remove; the list is the live roster. */
 export function ProjectsSettings() {
-  const { projects, phase } = useRoster();
+  const { projects, sessions, phase } = useRoster();
   return (
     <SettingsCard title={t("projects.heading")} flush>
       {phase === "loading" && projects.length === 0 && (
@@ -374,7 +390,7 @@ export function ProjectsSettings() {
       )}
       <ul className="projects">
         {projects.map((project) => (
-          <ProjectItem key={project.projectId} project={project} />
+          <ProjectItem key={project.projectId} project={project} sessions={sessions} />
         ))}
       </ul>
       <div className="card-body">

@@ -40,6 +40,12 @@ describe("the Ігнорування та сон area", () => {
     expect(render({ ...project, ignoredFolders: [] })).toContain(t("idle.folders.none"));
   });
 
+  it("shows the pattern hint under the field (FB-66)", () => {
+    expect(render(project)).toContain(t("idle.folders.patternHint"));
+    expect(t("idle.folders.wouldHide", { n: 3 })).toBe("сховає 3 сесії");
+    expect(t("idle.folders.wouldHide", { n: 5 })).toBe("сховає 5 сесій");
+  });
+
   it("offers 2 год / 12 год / 24 год / Ніколи / Власний час with the stored one checked", () => {
     const html = render(project);
     for (const text of ["2 год", "12 год", "24 год", "Ніколи", "Власний час"]) {

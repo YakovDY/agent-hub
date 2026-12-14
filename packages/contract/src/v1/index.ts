@@ -269,6 +269,7 @@ export {
   SessionRemovedData,
   SessionUpdatedData,
 } from "./events.ts";
+export { isIgnoredByAny, matchesIgnoredFolder } from "./ignored-folders.ts";
 export { Epoch, Meta } from "./meta.ts";
 export {
   AnswersByKind,

@@ -1,8 +1,9 @@
-import { DEFAULT_SLEEP_SWEEP_MS, type Project } from "@agent-hub/contract";
+import { DEFAULT_SLEEP_SWEEP_MS, type Project, type Session } from "@agent-hub/contract";
 import { type FormEvent, useState } from "react";
 import { type PlainKey, t } from "../i18n/uk.ts";
 import {
   checkFolder,
+  countHidden,
   type DurationParts,
   msOfParts,
   partsOf,
@@ -36,9 +37,13 @@ const FOLDER_ERROR = {
 /** (a) the ignored subfolders: a list with remove buttons and one input to add. */
 function IgnoredFolders({
   folders,
+  projectId,
+  sessions,
   onChange,
 }: {
   folders: readonly string[];
+  projectId: string;
+  sessions: readonly Session[];
   onChange: (next: string[]) => void;
 }) {
   const [text, setText] = useState("");
@@ -55,6 +60,9 @@ function IgnoredFolders({
     setText("");
     onChange([...folders, check.folder]);
   }
+
+  const draft = checkFolder(text, folders);
+  const hidden = draft.ok ? countHidden(sessions, projectId, [draft.folder]) : null;
 
   return (
     <div className="idle-block">
@@ -94,6 +102,12 @@ function IgnoredFolders({
         />
         <button type="submit">{t("idle.folders.add")}</button>
       </form>
+      <p className="muted small">{t("idle.folders.patternHint")}</p>
+      {hidden !== null && (
+        <p className="muted small" data-testid="ignored-would-hide">
+          {t("idle.folders.wouldHide", { n: hidden })}
+        </p>
+      )}
       {problem !== null && (
         <p className="error small" role="alert">
           {t(problem)}
@@ -206,9 +220,11 @@ export function SweepChoiceControl({
  */
 export function IdleSettings({
   project,
+  sessions = [],
   onChange,
 }: {
   project: Project;
+  sessions?: readonly Session[];
   onChange: (change: IdleChange) => void;
 }) {
   return (
@@ -217,6 +233,8 @@ export function IdleSettings({
       <div className="idle-body">
         <IgnoredFolders
           folders={project.ignoredFolders}
+          projectId={project.projectId}
+          sessions={sessions}
           onChange={(ignoredFolders) => onChange({ ignoredFolders })}
         />
         <SweepChoiceControl

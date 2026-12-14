@@ -164,3 +164,19 @@ describe("asleep group open state per project", () => {
     expect(() => writeAsleepOpen("prj_A", false)).not.toThrow();
   });
 });
+
+describe("countHidden (FB-66)", () => {
+  const rows = [
+    { projectId: "p1", relativeCwd: "" },
+    { projectId: "p1", relativeCwd: ".claude/worktrees/a/sandbox/e2e" },
+    { projectId: "p1", relativeCwd: "sandbox" },
+    { projectId: "p1", relativeCwd: "sandbox2" },
+    { projectId: "p2", relativeCwd: "sandbox" },
+  ];
+  it("counts the project's sessions a pattern would hide", async () => {
+    const { countHidden } = await import("./idle-settings.ts");
+    expect(countHidden(rows, "p1", ["**/sandbox"])).toBe(2);
+    expect(countHidden(rows, "p1", ["sandbox"])).toBe(1);
+    expect(countHidden(rows, "p1", [])).toBe(0);
+  });
+});
