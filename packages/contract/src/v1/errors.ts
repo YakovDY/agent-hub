@@ -68,6 +68,15 @@ export const ErrorCodes = {
   askNotPossible: "ask_not_possible",
   // E04 story 4 additions (watchdog.ts).
   episodeNotFlagged: "episode_not_flagged",
+  // FB-62 additions (uploads.ts).
+  uploadTooLarge: "upload_too_large",
+  uploadQuota: "upload_quota",
+  uploadType: "upload_type",
+  uploadNotFound: "upload_not_found",
+  uploadExpired: "upload_expired",
+  uploadBoundElsewhere: "upload_bound_elsewhere",
+  uploadSent: "upload_sent",
+  lengthRequired: "length_required",
 } as const;
 export type ErrorCode = (typeof ErrorCodes)[keyof typeof ErrorCodes];
 

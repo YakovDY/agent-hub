@@ -42,6 +42,7 @@ import { FLUSH_INTERVAL_MS, Metrics } from "./domain/metrics/index.ts";
 import { Roster } from "./domain/roster.ts";
 import { commitChanges } from "./domain/roster-sink.ts";
 import { runSleepSweep, SLEEP_SWEEP_INTERVAL_MS } from "./domain/sleep-sweep.ts";
+import { UploadService } from "./domain/uploads.ts";
 import { EventBus } from "./events/bus.ts";
 import { ExitCode } from "./exit-codes.ts";
 import { CORE_PROCESS_TITLE, checkLock, type LockInfo, removeLock, writeLock } from "./lock.ts";
@@ -131,6 +132,8 @@ interface Running {
   admin: FastifyInstance;
   auth: AuthState;
   retentionTimer: NodeJS.Timeout;
+  /** FB-62: the upload store; its sweep runs from start and every 10 min. */
+  uploads: UploadService;
   retentionInFlight: Promise<unknown> | null;
   sweepTimer: NodeJS.Timeout;
   /** FB-50: removes sessions asleep longer than their project's setting. */
@@ -377,6 +380,19 @@ async function boot(): Promise<Running> {
     maxBytes: config.artifactMaxBytes,
   });
   roster.setArtifactCounter((sessionId) => artifacts.count(sessionId));
+  // FB-62 uploads: files kept 12 h under `<home>/uploads`; a live host keeps its folder.
+  const uploads = new UploadService({
+    db,
+    log,
+    root: paths.uploads,
+    ttlMs: config.uploads.ttlHours * 3_600_000,
+    maxTotalBytes: config.uploads.maxTotalBytes,
+    sessionExists: (sessionId) =>
+      db.prepare("SELECT 1 AS x FROM sessions WHERE session_id = ?").get(sessionId) !== undefined,
+    isLive: (sessionId) =>
+      openHosts(db).some((host) => host.sessionId === sessionId) ||
+      roster.entry(sessionId)?.record.live === true,
+  });
   // Subagents (E04 AD-61): tracked from `SubagentStart`; the sink hands it every signal after the
   // roster applied it. Stored rows load before the first hook; `reconcile(start)` settles them.
   // The attention domain is created later: a late-bound read of its open requests that carry an
@@ -994,6 +1010,7 @@ async function boot(): Promise<Running> {
       commands: sessionCommands,
       models: projectModels,
       artifacts,
+      uploads,
       push: {
         enabled: pushEnabled,
         vapidPublicKey,
@@ -1082,6 +1099,7 @@ async function boot(): Promise<Running> {
     api,
     admin,
     auth,
+    uploads,
     retentionInFlight: null,
     retentionTimer: setInterval(() => scheduleRetention(running, config), RETENTION_INTERVAL_MS),
     sweepTimer: setInterval(() => {
@@ -1124,6 +1142,7 @@ async function boot(): Promise<Running> {
     wsClients: () => auth.sockets.count(),
   });
   scheduleRetention(running, config);
+  uploads.start();
   claudeAgent.start();
   wake.start();
 
@@ -1170,6 +1189,7 @@ async function shutdown(running: Running, signal: string): Promise<never> {
   const { log } = running;
   log.info("core_stopping", { signal });
   clearInterval(running.retentionTimer);
+  running.uploads.stop();
   clearInterval(running.sweepTimer);
   clearInterval(running.sleepSweepTimer);
   clearInterval(running.flushTimer);

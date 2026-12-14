@@ -41,6 +41,8 @@ export interface HomePaths {
   backup: string;
   /** Session-host sockets `<sessionId>.sock` (dir 0700, AD-39). */
   hosts: string;
+  /** Uploaded files, 12 h (FB-62; dir 0700, `<sessionId>/` and `staged/` below it). */
+  uploads: string;
   /** Token a core presents in its `hello` to a session host (0600, AD-44). */
   hostToken: string;
 }
@@ -85,6 +87,7 @@ export function homePaths(home: string): HomePaths {
     logs: join(home, "logs"),
     backup: join(home, "backup"),
     hosts: join(home, "hosts"),
+    uploads: join(home, "uploads"),
     hostToken: join(home, "host.token"),
   };
 }

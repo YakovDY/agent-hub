@@ -23,6 +23,8 @@ export const RETENTION = {
   hostsMs: 90 * DAY,
   /** `hub_messages` rows (SHA-256 only), kept with the metrics (E02 AD-46). */
   hubMessagesMs: 400 * DAY,
+  /** `uploads` rows, after the file was deleted (FB-62; the file itself goes after 12 h). */
+  uploadsDeletedMs: 7 * DAY,
   dailyBackupsKept: 7,
   logsMs: 14 * DAY,
   launchdLogMaxBytes: 10 * 1024 * 1024,
@@ -122,6 +124,11 @@ export async function runRetention(options: RetentionOptions): Promise<Retention
         "hosts",
         "DELETE FROM hosts WHERE ended_at IS NOT NULL AND ended_at < ?",
         now - RETENTION.hostsMs,
+      ],
+      [
+        "uploads",
+        "DELETE FROM uploads WHERE deleted_at IS NOT NULL AND deleted_at < ?",
+        now - RETENTION.uploadsDeletedMs,
       ],
       ["hub_messages", "DELETE FROM hub_messages WHERE sent_at < ?", now - RETENTION.hubMessagesMs],
       [

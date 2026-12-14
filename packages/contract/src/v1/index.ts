@@ -140,6 +140,7 @@ import {
   SubscriptionFrame,
   UnsubscribeFrame,
 } from "./steer.ts";
+import { Upload, UploadId, UploadKind } from "./uploads.ts";
 import {
   AskReason,
   FlagReason,
@@ -366,6 +367,13 @@ export {
   UnsubscribeFrame,
 } from "./steer.ts";
 export {
+  UPLOAD_LIMITS,
+  UPLOAD_NAME_HEADER,
+  Upload,
+  UploadId,
+  UploadKind,
+} from "./uploads.ts";
+export {
   AskReason,
   FlagReason,
   SubagentCounts,
@@ -542,4 +550,7 @@ export const v1Schemas = {
   EffortLevel,
   ProjectModel,
   ProjectModels,
+  UploadId,
+  UploadKind,
+  Upload,
 };

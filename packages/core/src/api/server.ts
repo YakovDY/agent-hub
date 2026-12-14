@@ -11,6 +11,7 @@ import type { ConversationHub } from "../domain/conversation-hub.ts";
 import type { ProjectHistory } from "../domain/history.ts";
 import type { Metrics } from "../domain/metrics/index.ts";
 import type { Roster } from "../domain/roster.ts";
+import type { UploadService } from "../domain/uploads.ts";
 import type { EventBus } from "../events/bus.ts";
 import type { Logger } from "../log.ts";
 import type { AttentionDomain } from "../providers/claude/attention/domain.ts";
@@ -43,6 +44,7 @@ import { registerSessionCommands } from "./session-commands.ts";
 import { registerSessionCommandsRoute } from "./session-commands-route.ts";
 import { registerSnapshotRoute } from "./snapshot-route.ts";
 import { registerSteerCommands, type SteerContext } from "./steer-commands.ts";
+import { registerUploadRoutes } from "./upload-routes.ts";
 import { registerWatchdogCommands } from "./watchdog-commands.ts";
 import { registerWatchdogRoutes } from "./watchdog-routes.ts";
 
@@ -99,6 +101,8 @@ export interface ApiContext {
   models: ProjectModelsService;
   /** Shared artifacts (E02 story 6): the index, content and mentioned-file routes. */
   artifacts: ArtifactService;
+  /** FB-62: uploaded files, kept 12 h in the state dir (the upload routes). */
+  uploads: UploadService;
   /** Web Push (E06 story 3, AD-74): the key, the subscription checks and the sender. */
   push: PushContext;
 }
@@ -221,6 +225,7 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   registerAttentionRoutes(app, ctx);
   registerAttentionCommands(app, ctx);
   registerArtifactRoutes(app, ctx);
+  registerUploadRoutes(app, ctx);
   registerEventsSocket(app, ctx);
 
   const webDist = ctx.webDist ?? DEFAULT_WEB_DIST;

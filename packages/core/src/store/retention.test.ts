@@ -117,6 +117,13 @@ describe("retention job", () => {
     );
     hubMessage.run("msg_old", "a".repeat(64), NOW - 401 * DAY);
     hubMessage.run("msg_new", "b".repeat(64), NOW - 399 * DAY);
+    // FB-62: a deleted upload row goes 7 days after its file; live and recently deleted rows stay.
+    const uploadRow = db.prepare(
+      "INSERT INTO uploads (id, device_id, safe_name, kind, mime, bytes, created_at, expires_at, deleted_at) VALUES (?, 'd', 'a.png', 'image', 'image/png', 1, 0, 0, ?)",
+    );
+    uploadRow.run("upl_old", NOW - 8 * DAY);
+    uploadRow.run("upl_recent", NOW - 6 * DAY);
+    uploadRow.run("upl_live", null);
   }
 
   it("deletes rows past each limit and keeps the rest", async () => {
@@ -140,6 +147,7 @@ describe("retention job", () => {
       watchdog_events: 1,
       hosts: 1,
       hub_messages: 1,
+      uploads: 1,
       sessions: 1,
     });
     expect(result.attentionDetailsCleared).toBe(1);
@@ -164,6 +172,10 @@ describe("retention job", () => {
       { agent_id: "a_new" },
     ]);
     expect(db.prepare("SELECT id FROM hub_messages").all()).toEqual([{ id: "msg_new" }]);
+    expect(db.prepare("SELECT id FROM uploads ORDER BY id").all()).toEqual([
+      { id: "upl_live" },
+      { id: "upl_recent" },
+    ]);
     expect(count(db, "commands")).toBe(1);
     expect(count(db, "load_samples")).toBe(1);
     expect(count(db, "freshness_hourly")).toBe(1);
@@ -225,6 +237,7 @@ describe("retention job", () => {
       "hub-pre-0019.db",
       "hub-pre-0020.db",
       "hub-pre-0021.db",
+      "hub-pre-0022.db",
     ]);
     expect(statSync(join(backupDir, "hub-2026-12-20.db")).size).toBeGreaterThan(0);
 
