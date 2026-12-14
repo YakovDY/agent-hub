@@ -18,6 +18,7 @@ E05 meadow (gate 19/20, epic closed), FB-20…FB-31, FB-33, FB-37, FB-38, FB-41,
 - 2026-12-12: FB-54 (background-wait animations, both parts) built and accepted on the desktop; FB-67 phone chip fix built.
 - 2026-12-14: backlog checked; a duplicate id fixed (the launch-form pickers are FB-68).
 - 2026-12-14 evening: verification of the batch on `master`: build, typecheck, biome, contract, `npm test` 2649; `e2e:changed` (full set, shared paths changed): gate 54/54, vitest e2e 60/61 with `conversation` failing once on a nameless zombie child (passed twice alone; the check now skips `<defunct>`).
+- 2026-12-15 night: FB-58 S3 and FB-70 S1–S7 merged (three Sonnet branches); `npm test` 2864, `meadow:golden --check` no drift; `e2e:changed` selected nothing (web only). The overnight guard (`caffeinate`) runs until 09:00.
 - 2026-12-14 late evening: second batch (FB-69, FB-71, FB-55 puddle, FB-58 S1 art + S2, FB-62 S0–S5 with one Opus review per core story, 2.1.346 `can-use-tool` fixture) merged; `npm test` 2839; `e2e:changed` full set twice: gate 54/54, vitest e2e 61/61 and then 66/66 (with the new `uploads` file). Core restarted on schema 22.
 - 2026-12-14 evening: FB-52, FB-63, FB-59, FB-51, FB-53, FB-55, FB-66, FB-60, FB-61, FB-56, FB-57, FB-65, FB-68 built and merged into `master` (one Sonnet story each from `master`); FB-62 and FB-58 designed (plans above, waiting on the user).
 
@@ -52,10 +53,17 @@ E05 meadow (gate 19/20, epic closed), FB-20…FB-31, FB-33, FB-37, FB-38, FB-41,
 - **FB-62** uploads: paperclip in the composer, the launch form and `/m/` (drag-and-drop and paste too) → chips and thumbnails in the chat, "термін минув" after 12 h; the agent reads the file with no permission card in hub-hosted sessions; PhpStorm-held sessions ask once (allow for this session).
 - **Claude Code 2.1.346** fixtures complete (`can-use-tool.json` recorded; doctor no longer warns `permission.prompt` for the fixture).
 
+### Built overnight 2026-12-15 (third batch), to check (web only; reload the hub tab)
+
+- **FB-58 S3** yawn: a slime that falls asleep ≥ 40 px from the pile yawns (wide yawn or nodding, at random), then walks and sleeps; the founder, nearby sleepers and slimes that appear asleep do not yawn. Production contact sheet `_bmad-output/initiative-agent-hub-mvp/tickets/epic-meadow-view/ux-slimes/gif/fb-58-yawn-production-contact-sheet.png`.
+- **FB-70 sidebar** (S1–S3, S5): each row has one "⋯" menu (Продовжити в хабі / Перейменувати / Прибрати per state); long titles wrap to 2 lines, in full on the selected row, full name in the tooltip; one orange chip "! чекає · дозвіл · N" instead of a separate mark; no files count; project names wrap to 2 lines, launch is "＋"; no "Ви увійшли як" line; Метрики and Налаштування on the attention line.
+- **FB-70 chat header** (S4, desktop): row 1 back + title (up to 3 lines) with the project crumb and a short "активна" chip; tabs on row 2; rename by double click / F2 / Enter or "Перейменувати" in Інструменти; under 400 px Інструменти becomes ☰.
+- **FB-70 phone** (S6, S7): sessions rows with the project line above a 16 px title (3 lines) and a "⋯" menu (44 px targets); chat header with "←" and the title, "Перервати" only while the session works, ☰ for the tools.
+
 ## Next work, in order
 
 1. The 2026-12-14 queue, FB-62 (S0–S5), FB-58 S2, FB-69, FB-71 and the FB-55 puddle fix are built and merged; they wait only on the user's look (lists above).
-2. **FB-58 S3** after the yawn pick; **FB-70** (7 stories) after the user confirms D1–D10.
+2. FB-58 S3 and FB-70 S1–S7 built overnight 2026-12-15 (list above).
 3. **FB-49** full provider plugins (the big epic; its own session, design by the Opus architect first), then FB-64; FB-46 app optimisation; FB-10, FB-11 after the MVP.
 
 ## Known open technical items
