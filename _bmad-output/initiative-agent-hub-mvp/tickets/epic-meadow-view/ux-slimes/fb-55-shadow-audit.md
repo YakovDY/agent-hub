@@ -18,7 +18,7 @@ Verdicts: OK = shadow in every frame; **held** = the baked row has no shadow and
 | write.2 (index 3) | OK (2 px visible) | The desk prop covers the shadow; fine |
 | end.2 (13) | none by design, frames 4-7 | The slime has burst into sparks; frame 4 on has no body |
 | wait-shell.1-4, wait-monitor.1, wait-wakeup.1, wait-watch-look.1, wait-monitor-in/user/out.1, wait-wakeup-in/out.1 | OK | |
-| appear.1 puddle (21) | missing frames 0-16 (of 24) | By design while the puddle is the ground contact (the drop, the splash ring, the flat puddle); but the dome is visibly rising from frame 13 to 16 with no shadow and a shadow appears at frame 17. See proposal 1 |
+| appear.1 puddle (21) | missing frames 0-16 (of 24) by the audit's pixel test | Fixed (FB-55b): `noShadow: Bk < 0.35`, so the shadow is drawn from frame 13, where the dome first clearly rises. Frames 0-12 have none by design (the drop, the splash ring, the flat puddle). From frame 13 to 16 the shadow lies over the opaque puddle as a darker rim, so the audit's grass-colour test still reads it as missing; the contact sheet and `gif/fb-55-puddle-appear-shadow.gif` show it, and the pop at frame 17 is gone |
 | appear.2 cloud (22) | none by design, frames 0-1 | The cloud has not formed and no slime exists; the cloud has its own shadow from frame 2 |
 | lift-in.1-3, lift.1-3, lift-dizzy.1-3, shake.1 (main and sub) | held | Baked with `noShadow`; the engine draws `h:<id>` while the slime is in the hand (`lifted`), at the ground point, lighter and smaller by the FB-14 rule; covered by the engine test "holding lifts the slime ... with a shadow" |
 | slam.1 | OK | |
@@ -37,5 +37,5 @@ Verdicts: OK = shadow in every frame; **held** = the baked row has no shadow and
 
 ## Proposals (not built: art changes, user's pick)
 
-1. Puddle `appear` (variant 1, `appear-frames.ts`, `noShadow: Bk < 0.6`): the shadow is missing for frames 13-16 where the dome already rises out of the puddle and appears at frame 17 with a pop. Lower the threshold (about `Bk < 0.35`, or tie it to the dome's frame in `k.r`) so the shadow fades in with the dome. It changes baked pixels of `appear.1`, so it needs `npm run meadow:golden` and the user's look at the puddle GIF.
+1. (Done in FB-55b, see the appear.1 row; the art page `slime-animations-3.html` carries the same threshold.) Puddle `appear` (variant 1, `appear-frames.ts`, `noShadow: Bk < 0.6`): the shadow is missing for frames 13-16 where the dome already rises out of the puddle and appears at frame 17 with a pop. Lower the threshold (about `Bk < 0.35`, or tie it to the dome's frame in `k.r`) so the shadow fades in with the dome. It changes baked pixels of `appear.1`, so it needs `npm run meadow:golden` and the user's look at the puddle GIF.
 2. Nothing else is a clear gap. Candidates the backlog listed (`shake`, `lift-dizzy`, cloud `appear`, subagent `sub-in` rows) are either covered by `h:` or hidden/inside the parent as designed. A possible polish: `sub-in.1` frame 2 (slime 0.4 R from the parent, 55 % size) could show a faint shadow, a one-line change (`i < 2`) that alters baked pixels and goldens; left as is because the parent's body covers it.
