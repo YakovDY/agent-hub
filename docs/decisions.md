@@ -2,6 +2,13 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-14 — Claude Code 2.1.346 supported
+
+Maintenance story, same procedure as 2.1.341.
+
+- **2.1.346 added to `supported-versions.json`** after recording `packages/core/fixtures/claude-2.1.346/`: `agents-json.json`, `hooks.json`, `list-sessions.json`, `conversation/session.json` (`e2e/src/record-fixtures.ts`, `ANTHROPIC_MODEL=haiku`; needs `sandbox/e2e/` to exist) and `subagent-meta.json` (key names of the 2.1.346 sandbox subagents' `meta.json` from the gated e2e, which passed 54/54 on 2.1.346). `can-use-tool.json` was not re-recorded (it needs `AGENT_HUB_RECORD=1` on the E03 gate group); `doctor --fixture` on the 2.1.346 folder has no fail and warns `permission.prompt` not in fixture. `packages/cli/test/doctor.test.ts` expectations list 2.1.346.
+- **Drift against 2.1.341: additive only.** Hook payloads of `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PermissionRequest` and `Stop` gain `model` and `context_window` (read nowhere in the hub). `agents --json` row keys, `listSessions` item keys, SDK conversation message and block keys and subagent `meta.json` key sets are identical, and the hook events observed are the same.
+
 ## 2026-12-14 — FB-68 launch model and effort
 
 Spike: `spikes/fb68-probe/README.md`. The launch form's model field (free text) becomes a model select plus an effort select; both lists come from Claude Code, never from a project file.
