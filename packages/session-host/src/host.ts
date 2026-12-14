@@ -16,6 +16,7 @@
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { isAbsolute } from "node:path";
 import type {
   AckFrame,
   CommandsFrame,
@@ -49,10 +50,12 @@ import {
   type SpawnedProcess,
   type SpawnOptions,
 } from "@anthropic-ai/claude-agent-sdk";
+import { type ImageBlock, readImageBlock } from "./images.ts";
 import type { HostLog } from "./log.ts";
 import { sdkEnv } from "./spec.ts";
 
-export const HOST_VERSION = "0.1.0";
+/** 0.2.0: FB-62 uploads (`images`, `additionalDirectories`, `set_additional_directories`). */
+export const HOST_VERSION = "0.2.0";
 /** Closed request ids remembered for `already_closed` acks. */
 const CLOSED_IDS_MAX = 256;
 /** After SIGTERM, the CLI gets this long before the host gives up waiting. */
@@ -171,6 +174,10 @@ export class SessionHost {
   /** A message was pushed while idle and its turn has not shown yet (until the next result). */
   private pushedAt: number | null = null;
   private mode: string;
+  /** FB-62: folders the agent may read (spec at start, widened by `set_additional_directories`). */
+  private readableDirs: string[];
+  /** FB-62: the tail of the message delivery chain. */
+  private sending: Promise<void> = Promise.resolve();
   /** FB-24: the session's command list (memory only; replaced on `commands_changed`). */
   private commandList: HostSlashCommand[] | null = null;
   private terminalOnly: string[] | null = null;
@@ -189,6 +196,7 @@ export class SessionHost {
     this.startedAt = this.now();
     this.idleStopMs = options.idleStopMs ?? options.spec.idleStopMin * 60_000;
     this.mode = options.spec.permissionMode ?? "default";
+    this.readableDirs = [...(options.spec.additionalDirectories ?? [])];
   }
 
   /** Starts the query; the CLI is spawned at once. */
@@ -217,6 +225,8 @@ export class SessionHost {
     // FB-68: the SDK turns it into the CLI `--effort <level>` flag.
     if (spec.effort !== undefined) sdkOptions.effort = spec.effort;
     if (spec.title !== undefined && spec.mode === "launch") sdkOptions.title = spec.title;
+    // FB-62: the session's own uploads folder, readable without a prompt (CLI `--add-dir`).
+    if (this.readableDirs.length > 0) sdkOptions.additionalDirectories = [...this.readableDirs];
     if (spec.coreDev && spec.devMcpServers !== undefined) {
       sdkOptions.mcpServers = spec.devMcpServers as Options["mcpServers"];
     }
@@ -293,13 +303,15 @@ export class SessionHost {
   async handle(frame: HostCommandFrame): Promise<AckFrame> {
     switch (frame.t) {
       case "message":
-        return this.message(frame.id, frame.text);
+        return this.queueMessage(frame.id, frame.text, frame.images);
       case "interrupt":
         return this.interrupt(frame.id);
       case "permission.answer":
         return this.answer(frame);
       case "set_permission_mode":
         return this.setPermissionMode(frame.id, frame.mode);
+      case "set_additional_directories":
+        return this.setAdditionalDirectories(frame.id, frame.directories);
       case "stop":
         return this.stop(frame.id, frame.interrupt);
     }
@@ -399,13 +411,18 @@ export class SessionHost {
 
   // --- commands -------------------------------------------------------------------------
 
-  private message(id: string, text: string): AckFrame {
+  private message(id: string, text: string, images: readonly ImageBlock[] = []): AckFrame {
     if (this.stopping || this.finished || this.input.isClosed)
       return ack(id, false, "not_accepting");
     const uuid = randomUUID();
     this.input.push({
       type: "user",
-      message: { role: "user", content: text },
+      // The text block stays first and whole: Claude Code's `UserPromptSubmit.prompt` equals it
+      // (spike FB-62 S0), so the hub-origin hash matches.
+      message: {
+        role: "user",
+        content: images.length === 0 ? text : [{ type: "text", text }, ...images],
+      },
       parent_tool_use_id: null,
       uuid,
     } as SDKUserMessage);
@@ -414,6 +431,62 @@ export class SessionHost {
     // A message restarts the idle period (the turn it starts clears it).
     this.armIdle();
     return ack(id, true, null, { uuid });
+  }
+
+  /**
+   * FB-62: messages reach the SDK input in the order they arrived, even when an earlier one
+   * still reads its image files (a text-only message must not overtake it).
+   */
+  private queueMessage(
+    id: string,
+    text: string,
+    images: ReadonlyArray<{ path: string }> | undefined,
+  ): Promise<AckFrame> {
+    const run = this.sending.then(() =>
+      images && images.length > 0
+        ? this.messageWithImages(id, text, images)
+        : this.message(id, text),
+    );
+    this.sending = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  /** FB-62: reads each image itself (checked, sniffed), then pushes `[text, image...]`. */
+  private async messageWithImages(
+    id: string,
+    text: string,
+    images: ReadonlyArray<{ path: string }>,
+  ): Promise<AckFrame> {
+    const blocks: ImageBlock[] = [];
+    for (const image of images) {
+      const block = await readImageBlock(image.path, this.readableDirs);
+      if (block !== null) blocks.push(block);
+    }
+    this.log.info("message_images", { id, asked: images.length, sent: blocks.length });
+    return this.message(id, text, blocks);
+  }
+
+  /** FB-62: `applyFlagSettings` with the folders added; they stay until the process ends. */
+  private async setAdditionalDirectories(
+    id: string,
+    directories: readonly string[],
+  ): Promise<AckFrame> {
+    const q = this.q;
+    if (q === null || this.stopping || this.finished) return ack(id, false, "not_accepting");
+    if (directories.some((dir) => !isAbsolute(dir))) return ack(id, false, "bad_frame");
+    const merged = [...new Set([...this.readableDirs, ...directories])];
+    try {
+      await q.applyFlagSettings({ permissions: { additionalDirectories: merged } });
+      this.readableDirs = merged;
+      this.log.info("additional_directories_set", { count: merged.length });
+      return ack(id, true, null);
+    } catch (error) {
+      this.log.warn("additional_directories_failed", { id, name: errorName(error) });
+      return ack(id, false, "sdk_error");
+    }
   }
 
   private async interrupt(id: string): Promise<AckFrame> {

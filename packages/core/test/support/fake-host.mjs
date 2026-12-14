@@ -25,6 +25,9 @@
  * runs), every exit closes the rest `{cancelled, core}` before `exiting` (as the real host),
  * and `ready.pending` lists the open ones.
  *
+ * FB-62: `ready.hostVersion` is `FAKE_HOST_VERSION` (default `0.2.0`); a `message` frame's
+ * `images` go into the messages log and `set_additional_directories` into `<logDir>/fake-<sessionId>.dirs.jsonl`.
+ *
  * At start it writes `<logDir>/fake-<sessionId>.spec.json` = `{spec, cwd, pwd}` (its spec, working
  * directory and `PWD`) so tests can check how the launcher started it.
  */
@@ -182,7 +185,7 @@ if (spec.model === "never-ready") {
             send({
               t: "ready",
               v: 1,
-              hostVersion: "fake",
+              hostVersion: process.env.FAKE_HOST_VERSION ?? "0.2.0",
               sessionId: spec.sessionId,
               // `FAKE_HOST_READY_PID`: pose as another host holding the socket (E02 story 4).
               pid: process.env.FAKE_HOST_READY_PID
@@ -208,7 +211,11 @@ if (spec.model === "never-ready") {
         if (frame.t === "message") {
           const text = frame.text;
           // Every message is appended to `<logDir>/fake-<sessionId>.messages.jsonl` (E04 story 3).
-          appendFileSync(messagesPath, `${JSON.stringify({ text })}\n`);
+          // FB-62: `images` (path and media type) are recorded when the frame carries them.
+          appendFileSync(
+            messagesPath,
+            `${JSON.stringify(frame.images ? { text, images: frame.images } : { text })}\n`,
+          );
           if (text.includes("[[noack]]")) continue;
           if (text.includes("[[busy]]")) {
             ack(frame.id, false, "not_accepting");
@@ -276,6 +283,15 @@ if (spec.model === "never-ready") {
             setState("working");
             setTimeout(() => endTurn("success"), 20);
           }
+        }
+        if (frame.t === "set_additional_directories") {
+          // FB-62: recorded in `<logDir>/fake-<sessionId>.dirs.jsonl`; `FAKE_HOST_NO_DIRS` acts as an old host.
+          appendFileSync(
+            join(spec.logDir, `fake-${spec.sessionId}.dirs.jsonl`),
+            `${JSON.stringify({ directories: frame.directories })}\n`,
+          );
+          if (process.env.FAKE_HOST_NO_DIRS) ack(frame.id, false, "bad_frame");
+          else ack(frame.id, true);
         }
         if (frame.t === "interrupt") {
           if (state !== "working" && state !== "waiting") {

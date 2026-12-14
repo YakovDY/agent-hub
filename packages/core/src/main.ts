@@ -726,6 +726,7 @@ async function boot(): Promise<Running> {
     config,
     paths: { hosts: paths.hosts, hostToken: paths.hostToken, logs: paths.logs },
     coreDev: settings.dev,
+    uploads,
     onSignal: hostSignal,
     answers: metrics.answers,
     // FB-7: hosts announce themselves to Swttch only with the switch on, the registry dir
@@ -970,6 +971,7 @@ async function boot(): Promise<Running> {
     links,
     plugin: registry,
     answers: metrics.answers,
+    uploads,
   });
   messageSender = sender;
   let apiPort = config.apiPort;

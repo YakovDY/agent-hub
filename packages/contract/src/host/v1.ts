@@ -11,8 +11,33 @@
 import { z } from "zod";
 import { EffortLevel } from "../v1/project-models.ts";
 import { PermissionMode } from "../v1/steer.ts";
+import { INLINE_IMAGE_MAX_BYTES } from "../v1/uploads.ts";
 
 export const HOST_PROTOCOL_VERSION = 1;
+/**
+ * FB-62 (additive, no protocol bump): hosts of this `ready.hostVersion` or newer take
+ * `MessageFrame.images`, `HostSpec.additionalDirectories` and `set_additional_directories`.
+ * An older host drops the unknown fields and answers `bad_frame` to the new command, so the
+ * core sends it the text with the file paths only.
+ */
+export const HOST_UPLOADS_MIN_VERSION = "0.2.0";
+/** The largest image the host sends inline (see `INLINE_IMAGE_MAX_BYTES`). */
+export const HOST_IMAGE_MAX_BYTES = INLINE_IMAGE_MAX_BYTES;
+
+/** True when `version` (`major.minor.patch`) is at least `HOST_UPLOADS_MIN_VERSION`. */
+export function hostTakesUploads(version: string | null | undefined): boolean {
+  const parse = (value: string): number[] | null => {
+    const match = /^(\d+)\.(\d+)\.(\d+)/.exec(value);
+    return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
+  };
+  const have = version ? parse(version) : null;
+  const need = parse(HOST_UPLOADS_MIN_VERSION);
+  if (have === null || need === null) return false;
+  for (let i = 0; i < 3; i += 1) {
+    if ((have[i] ?? 0) !== (need[i] ?? 0)) return (have[i] ?? 0) > (need[i] ?? 0);
+  }
+  return true;
+}
 /** Most bytes of one frame line (the newline excluded). */
 export const HOST_MAX_LINE_BYTES = 4 * 1024 * 1024;
 /** Either side pings this often. */
@@ -103,6 +128,12 @@ export const HostSpec = z.object({
    * control route on 127.0.0.1. The core decides at spawn only.
    */
   swttchHolder: z.object({ registryDir: z.string().min(1) }).optional(),
+  /**
+   * FB-62: folders the agent may read without a permission prompt (SDK `additionalDirectories`,
+   * CLI `--add-dir`): the session's own uploads folder only, never the uploads root or the
+   * state dir. Real paths. The host also reads inline images only from under these.
+   */
+  additionalDirectories: z.array(z.string().min(1)).max(8).optional(),
 });
 export type HostSpec = z.infer<typeof HostSpec>;
 
@@ -334,6 +365,17 @@ export const MessageFrame = z.object({
   id: z.string(),
   text: z.string().min(1),
   msgId: z.string(),
+  /**
+   * FB-62: image files the host reads itself and sends to the model as image blocks after the
+   * text (bytes never cross this socket). `mediaType` is advisory: the host sniffs the magic
+   * bytes and sends the sniffed type; a file that is not a PNG, JPEG, GIF or WebP, is over
+   * `HOST_IMAGE_MAX_BYTES` or lies outside the host's `additionalDirectories` is left out (the
+   * text names its path anyway).
+   */
+  images: z
+    .array(z.object({ path: z.string().min(1), mediaType: z.string().min(1).max(100) }))
+    .max(10)
+    .optional(),
 });
 export type MessageFrame = z.infer<typeof MessageFrame>;
 
@@ -365,6 +407,18 @@ export const SetPermissionModeFrame = z.object({
 });
 export type SetPermissionModeFrame = z.infer<typeof SetPermissionModeFrame>;
 
+/**
+ * FB-62: widens a running host's readable folders (SDK `applyFlagSettings` with
+ * `permissions.additionalDirectories`), so a session started before uploads existed, or taken
+ * over, needs no permission card to read its uploads folder. Idempotent.
+ */
+export const SetAdditionalDirectoriesFrame = z.object({
+  t: z.literal("set_additional_directories"),
+  id: z.string(),
+  directories: z.array(z.string().min(1)).min(1).max(8),
+});
+export type SetAdditionalDirectoriesFrame = z.infer<typeof SetAdditionalDirectoriesFrame>;
+
 /** Ends the input stream; the host exits after the SDK closes (≤10 s, then SIGTERM its CLI). */
 export const StopFrame = z.object({
   t: z.literal("stop"),
@@ -379,6 +433,7 @@ export const CoreToHostFrame = z.discriminatedUnion("t", [
   InterruptFrame,
   PermissionAnswerFrame,
   SetPermissionModeFrame,
+  SetAdditionalDirectoriesFrame,
   StopFrame,
   PingFrame,
   PongFrame,
@@ -391,6 +446,7 @@ export type HostCommandFrame =
   | InterruptFrame
   | PermissionAnswerFrame
   | SetPermissionModeFrame
+  | SetAdditionalDirectoriesFrame
   | StopFrame;
 
 /**

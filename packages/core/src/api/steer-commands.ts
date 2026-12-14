@@ -77,6 +77,7 @@ export function registerSteerCommands(
       const outcome = await launcher.launch({
         projectId: body.projectId,
         prompt: body.prompt,
+        attachments: body.attachments,
         title: body.title,
         permissionMode: body.permissionMode,
         model: body.model,
@@ -126,6 +127,7 @@ export function registerSteerCommands(
       const outcome = await launcher.continue({
         sessionId: body.sessionId,
         text: body.text,
+        attachments: body.attachments,
         permissionMode: body.permissionMode,
         takeOver: body.takeOver,
       });
@@ -171,6 +173,7 @@ export function registerSteerCommands(
       const result = await sender.send({
         sessionId: body.sessionId,
         text: body.text,
+        attachments: body.attachments,
         origin: "user",
         deviceId: call.deviceId,
       });

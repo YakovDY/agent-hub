@@ -40,6 +40,12 @@ export const UPLOAD_LIMITS = Object.freeze({
   nameBytes: 100,
 });
 
+/**
+ * The largest image the hub also shows the model inline (the API's 5 MB base64 cap is 3.75 MiB
+ * raw). A larger one goes by path only. FB-62 S2.
+ */
+export const INLINE_IMAGE_MAX_BYTES = 3.75 * 1024 * 1024;
+
 /** The header that carries the original file name, percent-encoded UTF-8. */
 export const UPLOAD_NAME_HEADER = "x-upload-name";
 

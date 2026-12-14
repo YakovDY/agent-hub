@@ -464,6 +464,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     },
     paths: { hosts: hostHome.hosts, hostToken: hostHome.hostToken, logs: hostHome.logs },
     coreDev: false,
+    uploads,
     onSignal: hostSignal,
     answers: metrics.answers,
     ...(options.hostEnv ? { env: options.hostEnv } : {}),
@@ -505,6 +506,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     links,
     plugin,
     answers: metrics.answers,
+    uploads,
   });
   const pushSend = new FakeSend();
   const pushTimers = new FakeTimers();

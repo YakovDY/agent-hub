@@ -102,3 +102,22 @@ describe("session-scope suggestions (AD-54)", () => {
     expect(label.endsWith("…")).toBe(true);
   });
 });
+
+describe("FB-62: the Read rule for the uploads folder", () => {
+  it("is offered as a session-scope rule and labelled, never as addDirectories", () => {
+    const rule = {
+      type: "addRules",
+      rules: [{ toolName: "Read", ruleContent: "//Users/me/.agent-hub/uploads/s1/**" }],
+      behavior: "allow",
+      destination: "session",
+    };
+    const offered = sessionSuggestions([rule]);
+    expect(offered).toHaveLength(1);
+    expect(offered[0]).toMatchObject({
+      suggestionId: "sug_0",
+      scope: "rules",
+      subject: "Read(//Users/me/.agent-hub/uploads/s1/**)",
+      suggestion: rule,
+    });
+  });
+});
