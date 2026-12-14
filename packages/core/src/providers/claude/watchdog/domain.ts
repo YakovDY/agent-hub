@@ -383,6 +383,11 @@ export class WatchdogDomain {
     }
     // A metric row no stored silent subagent claims would stay open forever (AD-68).
     this.options.silence?.closeOrphans(claimed, this.clock.wall());
+    // FB-59: counts only, so a missing sidebar line can be told from a missing load.
+    this.options.log.info("subagents_loaded", {
+      subagents: this.tracked.size,
+      sessions: this.bySession.size,
+    });
   }
 
   /** The session's roster record is `waiting` on a permission prompt now. */
@@ -437,6 +442,18 @@ export class WatchdogDomain {
     return out.map((t) => this.summary(t));
   }
 
+  /**
+   * FB-59: sends `subagent.updated` for every tracked subagent of a session that just entered
+   * the roster (`session.added`). A client drops a session's subagents on `session.removed`, and
+   * none is published while the session is out of the roster, so without this a returning
+   * session shows no subagents until the client reloads. Finished ones are included.
+   */
+  republish(sessionId: string): void {
+    for (const t of [...this.of(sessionId)].sort((a, b) => a.row.startedAt - b.row.startedAt)) {
+      this.options.bus.publish(EventTypes.subagentUpdated, { subagent: this.summary(t) });
+    }
+  }
+
   /** The distinct `meta.json` key sets seen since the core started (names only, for doctor). */
   metaKeys(): string[][] {
     return [...this.keySets.values()].map((keys) => [...keys]);
@@ -457,6 +474,8 @@ export class WatchdogDomain {
     for (const change of changes) {
       if (change.kind !== "session") continue;
       const { record } = change;
+      // FB-59: back in the roster; a client dropped its subagents when it left.
+      if (change.event === "added") this.republish(record.sessionId);
       if (!record.live) {
         this.endSession(record.sessionId, now, dirty, sessions);
         this.waitingPermission.delete(record.sessionId);
