@@ -2685,25 +2685,16 @@ a.row-action:hover {
   border-color: var(--accent-hover);
 }
 
+/* Fixed, placed by DropButton from the caret's rectangle (FB-53): a card's overflow cannot clip it. */
 .dropbutton-menu {
-  position: absolute;
-  top: 100%;
-  right: 0;
-  z-index: 20;
+  position: fixed;
+  z-index: 30;
   min-width: 13rem;
-  margin-top: var(--space-1);
   padding: var(--space-1);
   background: var(--surface-overlay);
   border: var(--bw) solid var(--border);
   border-radius: var(--radius-m);
   box-shadow: var(--shadow-2);
-}
-
-.dropbutton-menu-up {
-  top: auto;
-  bottom: 100%;
-  margin-top: 0;
-  margin-bottom: var(--space-1);
 }
 
 .dropbutton-item {
