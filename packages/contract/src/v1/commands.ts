@@ -7,6 +7,19 @@ import { Project, ProjectName, SlimeShape } from "./projects.ts";
 import { FormFactor, PairingTarget, PushSubscriptionIn } from "./remote.ts";
 import { Session } from "./sessions.ts";
 import { MESSAGE_TEXT_MAX, PermissionMode, SendResult } from "./steer.ts";
+import { UPLOAD_LIMITS, UploadId } from "./uploads.ts";
+
+/**
+ * FB-62 (additive): ids of uploads the message carries. The core composes the final text (the
+ * paths of the files and the deletion time) and never takes a path from a client. With
+ * attachments the text may be empty.
+ */
+export const MessageAttachments = z.array(UploadId).max(UPLOAD_LIMITS.perMessageFiles);
+
+function needsTextOrFiles(text: string, attachments: readonly string[] | undefined): boolean {
+  return text.length > 0 || (attachments?.length ?? 0) > 0;
+}
+const TEXT_OR_FILES = "text must not be empty unless the message carries attachments";
 
 /** Every command body carries a client-generated `commandId`. */
 export const CommandBase = z.object({
@@ -228,7 +241,9 @@ export type SessionsRemoveAsleepAccepted = z.infer<typeof SessionsRemoveAsleepAc
  */
 export const SessionsLaunch = CommandBase.extend({
   projectId: z.string(),
-  prompt: z.string().min(1).max(MESSAGE_TEXT_MAX),
+  prompt: z.string().max(MESSAGE_TEXT_MAX),
+  /** FB-62: staged or bound uploads of the first message. */
+  attachments: MessageAttachments.optional(),
   /** Custom session title, given to the CLI at start; the hub keeps it. */
   title: z.string().max(200).optional(),
   permissionMode: PermissionMode.optional(),
@@ -236,6 +251,9 @@ export const SessionsLaunch = CommandBase.extend({
   model: z.string().max(100).optional(),
   /** FB-68: reasoning effort; default = Claude Code's own for the model. */
   effort: EffortLevel.optional(),
+}).refine((body) => needsTextOrFiles(body.prompt, body.attachments), {
+  message: TEXT_OR_FILES,
+  path: ["prompt"],
 });
 export type SessionsLaunch = z.infer<typeof SessionsLaunch>;
 export const SessionsLaunchAccepted = CommandAccepted(
@@ -251,7 +269,12 @@ export type SessionsLaunchAccepted = z.infer<typeof SessionsLaunchAccepted>;
  */
 export const SessionsSendMessage = CommandBase.extend({
   sessionId: z.string(),
-  text: z.string().min(1).max(MESSAGE_TEXT_MAX),
+  text: z.string().max(MESSAGE_TEXT_MAX),
+  /** FB-62: uploads that go with the text. */
+  attachments: MessageAttachments.optional(),
+}).refine((body) => needsTextOrFiles(body.text, body.attachments), {
+  message: TEXT_OR_FILES,
+  path: ["text"],
 });
 export type SessionsSendMessage = z.infer<typeof SessionsSendMessage>;
 export const SessionsSendMessageAccepted = CommandAccepted(SendResult);
@@ -304,9 +327,14 @@ export type SessionsStopAccepted = z.infer<typeof SessionsStopAccepted>;
  */
 export const SessionsContinue = CommandBase.extend({
   sessionId: z.string(),
-  text: z.string().min(1).max(MESSAGE_TEXT_MAX),
+  text: z.string().max(MESSAGE_TEXT_MAX),
+  /** FB-62: uploads that go with the text. */
+  attachments: MessageAttachments.optional(),
   permissionMode: PermissionMode.optional(),
   takeOver: z.boolean().optional(),
+}).refine((body) => needsTextOrFiles(body.text, body.attachments), {
+  message: TEXT_OR_FILES,
+  path: ["text"],
 });
 export type SessionsContinue = z.infer<typeof SessionsContinue>;
 export const SessionsContinueAccepted = CommandAccepted(

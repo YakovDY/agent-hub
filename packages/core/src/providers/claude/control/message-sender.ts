@@ -9,9 +9,16 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { ErrorCodes } from "@agent-hub/contract";
+import { hostTakesUploads } from "@agent-hub/contract/host";
 import { ulid } from "ulid";
+import {
+  AttachmentDelivery,
+  type PreparedAttachments,
+  uploadRefusal,
+} from "../../../domain/attachments.ts";
 import type { AnswerLedger } from "../../../domain/metrics/answers.ts";
 import type { Roster } from "../../../domain/roster.ts";
+import { UploadError, type UploadService } from "../../../domain/uploads.ts";
 import type { HostLinks } from "../host-link/link.ts";
 import type { ClaudeSessions } from "../sessions.ts";
 import type { ControlRequest } from "../swttch/control.ts";
@@ -74,13 +81,26 @@ export interface MessageSenderDeps {
   links: HostLinks;
   plugin: PluginChannel;
   answers: AnswerLedger;
+  /** FB-62: the upload store; absent = attachments are refused. */
+  uploads?: UploadService;
+}
+
+/** The refusal of an upload error, in the command shape. */
+export function uploadRefused(error: UploadError): SendRefused {
+  const { status, code, message } = uploadRefusal(error);
+  return refused(status, code, message);
 }
 
 export class MessageSender {
   private readonly deps: MessageSenderDeps;
+  /** Links already told the session's uploads folder (`set_additional_directories`). */
+  private readonly granted = new WeakSet<object>();
+
+  private readonly attachments: AttachmentDelivery | null;
 
   constructor(deps: MessageSenderDeps) {
     this.deps = deps;
+    this.attachments = deps.uploads ? new AttachmentDelivery(deps.uploads) : null;
   }
 
   /** The channel for a routed command (the host link or the plugin route), or the refusal. */
@@ -168,13 +188,29 @@ export class MessageSender {
     text: string;
     origin?: SendOrigin;
     deviceId?: string | null;
+    /** FB-62: upload ids; the core composes the paths into the text. */
+    attachments?: readonly string[];
   }): Promise<SendOutcome> {
     const { answers, roster } = this.deps;
-    const { sessionId, text } = input;
+    const { sessionId } = input;
+    let text = input.text;
     const kind = input.origin === "watchdog" ? "watchdog" : "message";
     const target = this.channelFor("sendMessage", sessionId);
     if (!target.ok) return target;
     const messageId = `msg_${ulid()}`;
+    let prepared: PreparedAttachments | null = null;
+    if (input.attachments !== undefined && input.attachments.length > 0) {
+      const { attachments } = this;
+      if (!attachments)
+        return refused(400, ErrorCodes.badRequest, "Attachments are not available.");
+      try {
+        prepared = await attachments.prepare(sessionId, input.attachments, input.text);
+      } catch (error) {
+        if (error instanceof UploadError) return uploadRefused(error);
+        throw error;
+      }
+      text = prepared.text;
+    }
     // AD-46: the hash is registered before the channel call (the hook can beat the return)
     // and dropped when the send fails; only accepted sends are recorded.
     const pending = answers.begin(
@@ -199,11 +235,31 @@ export class MessageSender {
           { action: "send_message", text, messageUuid },
           messageId,
         );
-        if (outcome.ok) record("plugin", messageUuid);
-        else answers.abort(pending);
+        if (outcome.ok) {
+          record("plugin", messageUuid);
+          if (prepared) this.attachments?.markSent(prepared, messageId);
+        } else answers.abort(pending);
         return outcome;
       }
-      const result = await target.link.command({ t: "message", text, msgId: messageId });
+      // FB-62: a host of 0.2.0 or newer is told the session's uploads folder once (idempotent;
+      // a failure only means the agent's first read raises a normal permission card) and gets
+      // the images by path; an older one gets the text with the paths.
+      const modern = prepared !== null && hostTakesUploads(target.link.hostVersion);
+      if (prepared !== null && modern && !this.granted.has(target.link)) {
+        const granted = await target.link.command({
+          t: "set_additional_directories",
+          directories: [prepared.dir],
+        });
+        if (granted.kind === "ack" && granted.ack.ok) this.granted.add(target.link);
+      }
+      const result = await target.link.command({
+        t: "message",
+        text,
+        msgId: messageId,
+        ...(prepared !== null && modern && prepared.images.length > 0
+          ? { images: prepared.images }
+          : {}),
+      });
       if (result.kind === "failed") {
         answers.abort(pending);
         return channelFailed();
@@ -215,6 +271,7 @@ export class MessageSender {
       }
       const uuid = result.ack.detail?.uuid;
       record("host", typeof uuid === "string" ? uuid : null);
+      if (prepared) this.attachments?.markSent(prepared, messageId);
       return { ok: true, delivery: "host", messageId };
     } catch (error) {
       answers.abort(pending);

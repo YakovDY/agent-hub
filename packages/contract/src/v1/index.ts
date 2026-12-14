@@ -199,6 +199,7 @@ export {
   DevicesCreatePairingCodeAccepted,
   DevicesRevoke,
   DevicesRevokeAccepted,
+  MessageAttachments,
   ProjectsRegister,
   ProjectsRegisterAccepted,
   ProjectsRemove,
@@ -367,6 +368,7 @@ export {
   UnsubscribeFrame,
 } from "./steer.ts";
 export {
+  INLINE_IMAGE_MAX_BYTES,
   UPLOAD_LIMITS,
   UPLOAD_NAME_HEADER,
   Upload,

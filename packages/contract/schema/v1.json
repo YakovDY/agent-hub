@@ -6464,8 +6464,15 @@
         },
         "text": {
           "type": "string",
-          "minLength": 1,
           "maxLength": 100000
+        },
+        "attachments": {
+          "maxItems": 10,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^upl_[0-9A-HJKMNP-TV-Z]{26}$"
+          }
         },
         "permissionMode": {
           "type": "string",
@@ -6943,8 +6950,15 @@
         },
         "prompt": {
           "type": "string",
-          "minLength": 1,
           "maxLength": 100000
+        },
+        "attachments": {
+          "maxItems": 10,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^upl_[0-9A-HJKMNP-TV-Z]{26}$"
+          }
         },
         "title": {
           "type": "string",
@@ -7557,8 +7571,15 @@
         },
         "text": {
           "type": "string",
-          "minLength": 1,
           "maxLength": 100000
+        },
+        "attachments": {
+          "maxItems": 10,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^upl_[0-9A-HJKMNP-TV-Z]{26}$"
+          }
         }
       },
       "required": [

@@ -20,6 +20,8 @@
  * `FAKE_CLAUDE_TERMINAL` (JSON) the init message's `terminal_slash_commands`; `[[cmds]]` makes
  * the turn push `system/commands_changed` with that list plus `late-skill`.
  *
+ * FB-62: `FAKE_CLAUDE_LOG` names a file that gets each control request and user message content.
+ *
  * When `FAKE_CLAUDE_RECORD` names a file, the fake writes its argv, env, pid and cwd there.
  * As a core's `claudeBin`, `agents --json` prints the file `FAKE_CLAUDE_AGENTS` names (the
  * test writes the rows), else `[]`.
@@ -327,6 +329,21 @@ function onLine(line) {
     message = JSON.parse(line);
   } catch {
     return;
+  }
+  // FB-62: `FAKE_CLAUDE_LOG` names a file; every control request (but `initialize`) and every
+  // user message's content is appended to it as one JSON line.
+  if (process.env.FAKE_CLAUDE_LOG) {
+    if (message.type === "control_request" && message.request?.subtype !== "initialize") {
+      appendFileSync(
+        process.env.FAKE_CLAUDE_LOG,
+        `${JSON.stringify({ control: message.request })}\n`,
+      );
+    } else if (message.type === "user") {
+      appendFileSync(
+        process.env.FAKE_CLAUDE_LOG,
+        `${JSON.stringify({ user: message.message?.content })}\n`,
+      );
+    }
   }
   if (message.type === "control_request") {
     const request = message.request ?? {};

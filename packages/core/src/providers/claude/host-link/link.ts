@@ -96,6 +96,8 @@ export class HostLink {
   readonly socketPath: string;
   hostPid: number | null;
   claudePid: number | null = null;
+  /** `ready.hostVersion` (FB-62: images and the uploads folder need 0.2.0); null before `ready`. */
+  hostVersion: string | null = null;
   /** Open permission requests by `requestId` (memory only; E03 answers them). */
   readonly pending = new Map<string, PermissionRequestFrame>();
   closed = false;
@@ -268,6 +270,7 @@ export class HostLink {
   adoptReady(ready: ReadyFrame): void {
     this.hostPid = ready.pid;
     this.claudePid = ready.claudePid;
+    this.hostVersion = ready.hostVersion;
     this.pending.clear();
     for (const request of ready.pending) this.pending.set(request.requestId, request);
   }

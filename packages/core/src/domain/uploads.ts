@@ -35,6 +35,7 @@ import {
   markUploadDeleted,
   markUploadSent,
   type UploadRow,
+  unbindUploadSession,
 } from "../store/uploads.ts";
 import type { ServedFile } from "./artifacts.ts";
 import { isUnder } from "./membership.ts";
@@ -205,6 +206,11 @@ export class UploadService {
     this.timer = null;
   }
 
+  /** Hours a file is kept (the configured lifetime), for the text the agent reads. */
+  get ttlHours(): number {
+    return Math.round((this.ttlMs / HOUR) * 10) / 10;
+  }
+
   /** The wire form of a row. */
   wire(row: UploadRow): Upload {
     return {
@@ -231,6 +237,15 @@ export class UploadService {
   sessionDir(sessionId: string): string {
     if (!UUID.test(sessionId)) throw new UploadError("bad_request");
     return join(this.root, sessionId);
+  }
+
+  /**
+   * Creates (0700, a real folder only) and returns a session's uploads folder: the launcher
+   * passes it to the host as `additionalDirectories` before the first upload exists.
+   */
+  async prepareSessionDir(sessionId: string): Promise<string> {
+    this.sessionDir(sessionId);
+    return this.ensureDir(sessionId);
   }
 
   /** Streams one upload to disk. See the class comment; refusals are `UploadError`. */
@@ -464,6 +479,23 @@ export class UploadService {
     }
     this.log.info("upload_bound", { uploadId: id, sessionId, outcome: "bound" });
     return { ...row, sessionId };
+  }
+
+  /**
+   * Puts an upload that a launch bound to its new session id back to `staged/`, because that
+   * launch failed and the user will retry with the same ids. A sent upload stays.
+   */
+  async unbind(id: string, sessionId: string): Promise<void> {
+    const row = this.get(id);
+    if (!row || row.sessionId !== sessionId || row.sentAt !== null || row.deletedAt !== null)
+      return;
+    const staged = join(this.root, STAGED, `${ulidOf(row.id)}-${row.safeName}`);
+    try {
+      await rename(this.pathOf(row), staged);
+    } catch (error) {
+      if (errnoOf(error) !== "ENOENT") throw error;
+    }
+    unbindUploadSession(this.db, id, sessionId);
   }
 
   /** Records the message that carried the uploads (S2); they can no longer be removed. */

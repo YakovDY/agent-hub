@@ -104,6 +104,16 @@ export function bindUploadSession(db: Db, id: string, sessionId: string): boolea
   return Number(result.changes) > 0;
 }
 
+/** Undoes a bind of a launch that failed: the upload is staged again (false when sent). */
+export function unbindUploadSession(db: Db, id: string, sessionId: string): boolean {
+  const result = db
+    .prepare(
+      "UPDATE uploads SET session_id = NULL WHERE id = ? AND session_id = ? AND sent_at IS NULL AND deleted_at IS NULL",
+    )
+    .run(id, sessionId);
+  return Number(result.changes) > 0;
+}
+
 /** Records the message that carried the upload (S2); false when it was sent already. */
 export function markUploadSent(db: Db, id: string, messageId: string, at: number): boolean {
   const result = db

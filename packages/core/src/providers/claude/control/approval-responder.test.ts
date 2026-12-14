@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { CommandResult, HostCommand } from "../host-link/link.ts";
 import type { ControlRequest } from "../swttch/control.ts";
 import type { PluginSendResult, PluginSendTarget } from "../swttch/registry.ts";
-import { ApprovalResponder, type RoutedRequest } from "./approval-responder.ts";
+import { ApprovalResponder, hookDecisionBody, type RoutedRequest } from "./approval-responder.ts";
 
 const REQUEST: RoutedRequest = {
   sessionId: "s1",
@@ -293,5 +293,52 @@ describe("ApprovalResponder (channel route, story 3.4)", () => {
     expect(sent).toEqual([]);
     const bare = new ApprovalResponder({ link: () => undefined, timeoutMs: 5000 });
     expect(await bare.answer(ROUTED, answer)).toEqual({ kind: "failed", why: "no_channel" });
+  });
+});
+
+describe("FB-62: a Read outside the cwd for the uploads folder (amendment 2)", () => {
+  /** What Claude Code offers for `Read` of a file in the session's uploads folder (spike S0). */
+  const READ_RULE = {
+    type: "addRules",
+    rules: [{ toolName: "Read", ruleContent: "//Users/me/.agent-hub/uploads/s1/**" }],
+    behavior: "allow",
+    destination: "session",
+  };
+
+  it("host channel: allow with the chosen suggestion answers with that rule only", async () => {
+    const { responder, sent } = responderWith(ack(true));
+    const request = { ...REQUEST, input: { file_path: "/Users/me/.agent-hub/uploads/s1/a.png" } };
+    await responder.answer(request, { behavior: "allow", message: null, suggestion: READ_RULE });
+    expect(sent[0]?.frame).toMatchObject({
+      behavior: "allow",
+      updatedInput: request.input,
+      updatedPermissions: [READ_RULE],
+    });
+  });
+
+  it("host channel: a plain allow carries no updatedPermissions", async () => {
+    const { responder, sent } = responderWith(ack(true));
+    await responder.answer(REQUEST, { behavior: "allow", message: null, suggestion: null });
+    expect(sent[0]?.frame).not.toHaveProperty("updatedPermissions");
+  });
+
+  it("hook channel: the held PermissionRequest decision carries the rule only on the user's pick", () => {
+    const request: RoutedRequest = {
+      ...REQUEST,
+      channel: "hook",
+      input: { file_path: "/Users/me/.agent-hub/uploads/s1/a.png" },
+    };
+    const picked = JSON.parse(
+      hookDecisionBody(request, { behavior: "allow", message: null, suggestion: READ_RULE }),
+    );
+    expect(picked.hookSpecificOutput.decision).toEqual({
+      behavior: "allow",
+      updatedInput: request.input,
+      updatedPermissions: [READ_RULE],
+    });
+    const once = JSON.parse(
+      hookDecisionBody(request, { behavior: "allow", message: null, suggestion: null }),
+    );
+    expect(once.hookSpecificOutput.decision).not.toHaveProperty("updatedPermissions");
   });
 });

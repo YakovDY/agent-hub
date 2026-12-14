@@ -1,61 +1,18 @@
 import { ErrorCodes, UPLOAD_NAME_HEADER, type Upload } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { UploadError, type UploadErrorCode } from "../domain/uploads.ts";
+import { uploadRefusal } from "../domain/attachments.ts";
+import { UploadError } from "../domain/uploads.ts";
 import { serveFile } from "./artifact-routes.ts";
 import { UPLOAD_PATH } from "./body-limits.ts";
 import { ApiError } from "./errors.ts";
 import { rateLimited, requireToken } from "./request-auth.ts";
 import type { ApiContext } from "./server.ts";
 
-const STATUS: Record<UploadErrorCode, number> = {
-  bad_request: 400,
-  session_not_found: 404,
-  length_required: 411,
-  upload_too_large: 413,
-  upload_quota: 507,
-  upload_not_found: 404,
-  upload_expired: 409,
-  upload_bound_elsewhere: 409,
-  upload_sent: 409,
-  too_many_in_flight: 429,
-  unsafe_folder: 500,
-  idle_timeout: 408,
-};
-
-const CODE: Record<UploadErrorCode, string> = {
-  bad_request: ErrorCodes.badRequest,
-  session_not_found: ErrorCodes.sessionNotFound,
-  length_required: ErrorCodes.lengthRequired,
-  upload_too_large: ErrorCodes.uploadTooLarge,
-  upload_quota: ErrorCodes.uploadQuota,
-  upload_not_found: ErrorCodes.uploadNotFound,
-  upload_expired: ErrorCodes.uploadExpired,
-  upload_bound_elsewhere: ErrorCodes.uploadBoundElsewhere,
-  upload_sent: ErrorCodes.uploadSent,
-  too_many_in_flight: ErrorCodes.rateLimited,
-  unsafe_folder: ErrorCodes.internal,
-  idle_timeout: ErrorCodes.badRequest,
-};
-
-const MESSAGE: Record<UploadErrorCode, string> = {
-  bad_request: "Invalid upload.",
-  session_not_found: "Unknown session.",
-  length_required: "The upload needs a Content-Length.",
-  upload_too_large: "The file is larger than the hub accepts.",
-  upload_quota: "The hub has no room for this file.",
-  upload_not_found: "Unknown upload.",
-  upload_expired: "The upload has expired.",
-  upload_bound_elsewhere: "The upload belongs to another session.",
-  upload_sent: "The upload was already sent.",
-  too_many_in_flight: "Too many uploads at once; try again later.",
-  unsafe_folder: "Internal error.",
-  idle_timeout: "The upload stalled.",
-};
-
 function toApiError(error: unknown): unknown {
   if (error instanceof UploadError) {
-    return new ApiError(STATUS[error.code], CODE[error.code], MESSAGE[error.code]);
+    const refusal = uploadRefusal(error);
+    return new ApiError(refusal.status, refusal.code, refusal.message);
   }
   return error;
 }
