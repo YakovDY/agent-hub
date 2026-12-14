@@ -248,6 +248,9 @@ export const messages = {
   "session.origin.hub": "хаб",
   "session.origin.unknown": "невідоме походження",
   "session.heldByHub": "тримає хаб",
+  "session.attentionChipLabel": (p: { waiting: string; state: string }) =>
+    `${p.waiting} · ${p.state}`,
+  "session.titleTooltip": (p: { name: string; folder: string }) => `${p.name}\n${p.folder}`,
   "session.waitingForAnswer": (p: { n: number }) => `Чекають на вашу відповідь: ${p.n}`,
   "session.files": (p: { n: number }) =>
     `${p.n} ${plural(p.n, { one: "файл", few: "файли", many: "файлів" })}`,
@@ -422,7 +425,7 @@ export const messages = {
   "home.history": "Історія",
   "home.launch": "Запустити",
   "home.moreActions": (p: { project: string }) => `Інші дії: ${p.project}`,
-  "home.signedInBefore": "Ви увійшли як ",
+  "home.groupTooltip": (p: { name: string; path: string }) => `${p.name}\n${p.path}`,
   "home.settings": "Налаштування",
   "home.metrics": "Метрики",
   "home.noProjects": "Проєктів ще немає.",

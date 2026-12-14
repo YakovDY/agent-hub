@@ -280,7 +280,9 @@ describe("sidebar attention (criterion 1)", () => {
     const marked = renderToStaticMarkup(
       <SessionRow session={session("s1", "prj_1", "Fix")} color="#E5484D" now={NOW} />,
     );
-    expect(marked).toContain('class="attention-mark"');
+    // FB-70: the mark is merged into the state chip, a warn-filled link to the attention page.
+    expect(marked).toContain("state-chip state-waiting has-attention");
+    expect(marked).not.toContain("attention-mark");
     expect(marked).toContain(t("session.waitingForAnswer", { n: 1 }));
     const clear = renderToStaticMarkup(
       <SessionRow
@@ -289,7 +291,7 @@ describe("sidebar attention (criterion 1)", () => {
         now={NOW}
       />,
     );
-    expect(clear).not.toContain("attention-mark");
+    expect(clear).not.toContain("has-attention");
   });
 
   it("marks a waiting question with ? and a permission with !", () => {
@@ -301,9 +303,9 @@ describe("sidebar attention (criterion 1)", () => {
           now={NOW}
         />,
       );
-    expect(row("question")).toMatch(/attention-mark[^>]*>\? 1</);
-    expect(row("input_needed")).toMatch(/attention-mark[^>]*>\? 1</);
-    expect(row("permission_prompt")).toMatch(/attention-mark[^>]*>! 1</);
+    expect(row("question")).toMatch(/has-attention[^>]*>\? .*· 1</);
+    expect(row("input_needed")).toMatch(/has-attention[^>]*>\? .*· 1</);
+    expect(row("permission_prompt")).toMatch(/has-attention[^>]*>! .*· 1</);
   });
 });
 

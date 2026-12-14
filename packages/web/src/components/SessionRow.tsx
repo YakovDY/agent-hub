@@ -13,7 +13,7 @@ import { formatElapsed } from "../i18n/format.ts";
 import { openLabel, type PlainKey, t } from "../i18n/uk.ts";
 import { attentionPath, linkTo, sessionPath } from "../router.ts";
 import { BackgroundTasks, backgroundWaitText } from "./BackgroundTasks.tsx";
-import { DropButton } from "./DropButton.tsx";
+import { DropButton, type DropItem } from "./DropButton.tsx";
 import { RenameForm } from "./RenameForm.tsx";
 import { SubagentTree } from "./SubagentTree.tsx";
 import { canTakeOver, takeOverHref } from "./TakeOverControl.tsx";
@@ -128,6 +128,57 @@ export function useNow(intervalMs = 15_000): number {
 }
 
 /**
+ * The row menu's items (FB-70), in order: Продовжити в хабі (take-over candidates), Перейменувати
+ * (when the row can rename), then, fenced off, Прибрати (idle, asleep and ended rows).
+ */
+export function rowMenuItems({
+  session,
+  name,
+  renameable,
+  removable,
+  busy,
+  onRename,
+  onRemove,
+}: {
+  session: Session;
+  name: string;
+  renameable: boolean;
+  removable: boolean;
+  busy: boolean;
+  onRename: () => void;
+  onRemove: () => void;
+}): DropItem[] {
+  const items: DropItem[] = [];
+  if (canTakeOver(session)) {
+    const href = takeOverHref(sessionPath(session.sessionId));
+    items.push({
+      label: t("takeOver.action"),
+      href,
+      onClick: linkTo(href),
+      ariaLabel: t("takeOver.actionLabel", { name }),
+    });
+  }
+  if (renameable) {
+    items.push({
+      label: t("rename.action"),
+      ariaLabel: t("rename.actionLabel", { name }),
+      onClick: onRename,
+    });
+  }
+  if (removable) {
+    items.push({
+      label: t("session.remove"),
+      disabled: busy,
+      separatorBefore: items.length > 0,
+      ariaLabel: t("session.removeLabel", { name }),
+      title: t("session.removeTitle"),
+      onClick: onRemove,
+    });
+  }
+  return items;
+}
+
+/**
  * One session row: project colour bar, title (else short id) linking to its conversation, the
  * attention mark while requests wait (E03), a red dot when the last turn ended in an error
  * (E03 AD-58), state chip, activity kind with tool and a "since",
@@ -207,6 +258,28 @@ export function SessionRow({
     }
   }
 
+  const name = sessionLabel(session, projectName);
+  const folder = session.relativeCwd === "" ? null : session.relativeCwd;
+  // FB-70: the tooltip is the full name, with the folder on a second line below the root.
+  const tooltip = folder === null ? name : t("session.titleTooltip", { name, folder });
+  const menuItems = rowMenuItems({
+    session,
+    name,
+    renameable: onRename !== undefined,
+    removable,
+    busy,
+    onRename: () => setRenaming(true),
+    onRemove: () => void remove(),
+  });
+  const attention = session.attentionCount > 0;
+  const stateText = `${backgroundWait ?? openLabel("state", session.state)}${
+    session.waitingFor
+      ? ` · ${openLabel("waitingFor", session.waitingFor).replaceAll("_", " ")}`
+      : ""
+  }`;
+  const chipState = backgroundWait !== null ? "background" : session.state;
+  const attentionText = t("session.waitingForAnswer", { n: session.attentionCount });
+
   return (
     <li
       ref={rowRef}
@@ -216,162 +289,100 @@ export function SessionRow({
       style={{ "--project-color": color } as CSSProperties}
     >
       <span className="color-bar" aria-hidden="true" />
-      <span className="session-main">
-        {renaming && onRename ? (
+      <span className="session-gutter">
+        <UnseenDot session={session} />
+      </span>
+      {renaming && onRename ? (
+        <span className="session-main">
           <RenameForm
             initial={session.title ?? ""}
             hasHubTitle={Boolean(session.hubTitle)}
             onSave={(title) => onRename(session, title)}
             onClose={() => setRenaming(false)}
           />
-        ) : (
-          <span className="session-title-line">
-            <a
-              className="session-title"
-              href={sessionPath(session.sessionId)}
-              onClick={linkTo(sessionPath(session.sessionId))}
-              aria-current={selected ? "page" : undefined}
-              title={session.relativeCwd === "" ? session.sessionId : session.relativeCwd}
-            >
-              {sessionLabel(session, projectName)}
-            </a>
-          </span>
-        )}
-        <span className="session-meta">
-          {session.attentionCount > 0 && (
-            <a
-              className="attention-mark"
-              href={attentionPath()}
-              onClick={linkTo(attentionPath())}
-              title={t("session.waitingForAnswer", { n: session.attentionCount })}
-              aria-label={t("session.waitingForAnswer", { n: session.attentionCount })}
-            >
-              {session.waitingFor === "question" || session.waitingFor === "input_needed"
-                ? "?"
-                : "!"}{" "}
-              {session.attentionCount}
-            </a>
-          )}{" "}
-          {session.artifactCount > 0 && (
-            <span
-              className="artifact-count"
-              title={t("session.filesShared", { n: session.artifactCount })}
-            >
-              {t("session.files", { n: session.artifactCount })}
-            </span>
-          )}{" "}
-          {session.alert === TURN_ERROR && (
-            <span
-              className="alert-dot"
-              role="img"
-              title={TURN_ERROR_TEXT}
-              aria-label={TURN_ERROR_TEXT}
-            />
-          )}{" "}
-          {session.subagentCounts.flagged > 0 && (
-            <span
-              className="subagent-flag"
-              role="img"
-              title={t("session.subagentFlagged", { n: session.subagentCounts.flagged })}
-              aria-label={t("session.subagentFlaggedLabel")}
-            >
-              ⚑
-            </span>
-          )}{" "}
-          {session.subagentCounts.silent > 0 && (
-            <span
-              className="subagent-quiet-dot"
-              role="img"
-              title={t("session.subagentQuiet", { n: session.subagentCounts.silent })}
-              aria-label={t("session.subagentQuietLabel")}
-            />
-          )}{" "}
-          <UnseenDot session={session} />
-          <span
-            className={`state-chip state-${backgroundWait !== null ? "background" : session.state}`}
-          >
-            {backgroundWait ?? openLabel("state", session.state)}
-            {session.waitingFor
-              ? ` · ${openLabel("waitingFor", session.waitingFor).replaceAll("_", " ")}`
-              : ""}
-          </span>{" "}
-          <span className="activity">
-            {backgroundWait === null && (
-              <>
-                {kind}
-                {activity.tool ? ` · ${activity.tool}` : ""} ·{" "}
-              </>
-            )}
-            <time dateTime={activity.since}>{relativeSince(activity.since, now)}</time>
-          </span>
         </span>
-        {error && (
-          <span className="error small" role="alert">
-            {error}
+      ) : (
+        <span className="session-main">
+          <a
+            className="session-title"
+            href={sessionPath(session.sessionId)}
+            onClick={linkTo(sessionPath(session.sessionId))}
+            aria-current={selected ? "page" : undefined}
+            title={tooltip}
+          >
+            {name}
+          </a>
+        </span>
+      )}
+      {!renaming && menuItems.length > 0 && (
+        <DropButton
+          className="row-menu"
+          items={menuItems}
+          menuLabel={t("session.moreActions", { name })}
+        />
+      )}
+      <span className="session-meta">
+        {attention ? (
+          <a
+            className={`state-chip state-${chipState} has-attention`}
+            href={attentionPath()}
+            onClick={linkTo(attentionPath())}
+            title={attentionText}
+            aria-label={t("session.attentionChipLabel", {
+              waiting: attentionText,
+              state: stateText,
+            })}
+          >
+            {session.waitingFor === "question" || session.waitingFor === "input_needed" ? "?" : "!"}{" "}
+            {stateText} · {session.attentionCount}
+          </a>
+        ) : (
+          <span className={`state-chip state-${chipState}`}>{stateText}</span>
+        )}
+        <span className="activity">
+          {backgroundWait === null && (
+            <>
+              {kind}
+              {activity.tool ? ` · ${activity.tool}` : ""} ·{" "}
+            </>
+          )}
+          <time dateTime={activity.since}>{relativeSince(activity.since, now)}</time>
+        </span>
+        {session.alert === TURN_ERROR && (
+          <span
+            className="alert-dot"
+            role="img"
+            title={TURN_ERROR_TEXT}
+            aria-label={TURN_ERROR_TEXT}
+          />
+        )}
+        {session.subagentCounts.flagged > 0 && (
+          <span
+            className="subagent-flag"
+            role="img"
+            title={t("session.subagentFlagged", { n: session.subagentCounts.flagged })}
+            aria-label={t("session.subagentFlaggedLabel")}
+          >
+            ⚑
           </span>
         )}
+        {session.subagentCounts.silent > 0 && (
+          <span
+            className="subagent-quiet-dot"
+            role="img"
+            title={t("session.subagentQuiet", { n: session.subagentCounts.silent })}
+            aria-label={t("session.subagentQuietLabel")}
+          />
+        )}
+        <span className="origin" role="img" title={glyph.label} aria-label={glyph.label}>
+          {glyph.glyph}
+        </span>
       </span>
-      {removable && canTakeOver(session) ? (
-        // Two actions: the row's purpose first, the rest in the menu (FB-20).
-        <DropButton
-          className="row-action"
-          primary={{
-            label: t("takeOver.action"),
-            href: takeOverHref(sessionPath(session.sessionId)),
-            onClick: linkTo(takeOverHref(sessionPath(session.sessionId))),
-            ariaLabel: t("takeOver.actionLabel", { name: sessionLabel(session, projectName) }),
-          }}
-          items={[
-            ...(onRename
-              ? [
-                  {
-                    label: t("rename.action"),
-                    ariaLabel: t("rename.actionLabel", {
-                      name: sessionLabel(session, projectName),
-                    }),
-                    onClick: () => setRenaming(true),
-                  },
-                ]
-              : []),
-            {
-              label: t("session.remove"),
-              disabled: busy,
-              ariaLabel: t("session.removeLabel", { name: sessionLabel(session, projectName) }),
-              title: t("session.removeTitle"),
-              onClick: () => void remove(),
-            },
-          ]}
-          menuLabel={t("session.moreActions", { name: sessionLabel(session, projectName) })}
-        />
-      ) : (
-        <>
-          {removable && (
-            <button
-              type="button"
-              className="row-action"
-              disabled={busy}
-              onClick={() => void remove()}
-              aria-label={t("session.removeLabel", { name: sessionLabel(session, projectName) })}
-              title={t("session.removeTitle")}
-            >
-              {t("session.remove")}
-            </button>
-          )}
-          {canTakeOver(session) && (
-            <a
-              className="row-action take-over"
-              href={takeOverHref(sessionPath(session.sessionId))}
-              onClick={linkTo(takeOverHref(sessionPath(session.sessionId)))}
-              aria-label={t("takeOver.actionLabel", { name: sessionLabel(session, projectName) })}
-            >
-              {t("takeOver.action")}
-            </a>
-          )}
-        </>
+      {error && (
+        <span className="error small session-error" role="alert">
+          {error}
+        </span>
       )}
-      <span className="origin" role="img" title={glyph.label} aria-label={glyph.label}>
-        {glyph.glyph}
-      </span>
       <BackgroundTasks tasks={session.backgroundTasks} now={now} />
       <SubagentTree
         sessionId={session.sessionId}

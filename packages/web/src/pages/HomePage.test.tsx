@@ -104,12 +104,35 @@ describe("sidebar inactive projects (FB-18)", () => {
     expect(header).toContain('class="group-count"');
     expect(header).not.toContain('class="count"');
     expect(header).toContain(
-      `<a href="/projects/prj_1/launch" class="dropbutton-primary" aria-label="${t("launch.formLabel", { project: "Project 1" })}">${t("home.launch")}</a>`,
+      `<a href="/projects/prj_1/launch" class="dropbutton-primary" aria-label="${t("launch.formLabel", { project: "Project 1" })}" title="${t("home.launch")}">＋</a>`,
     );
     expect(header).toContain(`aria-label="${t("home.moreActions", { project: "Project 1" })}"`);
     // Nothing else in the header is a link; the buttons are the switch and the caret.
     expect(header.match(/<a /g)).toHaveLength(1);
     expect(header.match(/<button/g)).toHaveLength(2);
+  });
+
+  it("wraps the project name with the count inline and a tooltip of name and root path (FB-70 S3)", () => {
+    const html = render();
+    const from = html.indexOf('<span class="group-name"');
+    const name = html.slice(from, html.indexOf("</span></span>", from));
+    expect(name).toContain(
+      `title="${t("home.groupTooltip", { name: "Project 1", path: "/x/p1" })}"`,
+    );
+    // The pill sits inside the name's flow, after the last word.
+    expect(name).toMatch(/Project 1<span class="group-count"/);
+    expect(html).toContain('class="dropbutton dropbutton-accent dropbutton-icon"');
+  });
+
+  it("drops the device line and right-aligns Метрики and Налаштування beside the attention link (FB-70 S5)", () => {
+    const html = render();
+    expect(html).not.toContain("Ви увійшли");
+    expect(html).not.toContain("Mac");
+    const top = html.slice(html.indexOf('<div class="home-top"'), html.indexOf("</nav>"));
+    expect(top).toContain('class="attention-link"');
+    expect(top.indexOf("attention-link")).toBeLessThan(top.indexOf("home-links"));
+    expect(top).toContain(`href="/metrics"`);
+    expect(top).toContain(`href="/settings"`);
   });
 
   it("orders the menu History, then Remove all asleep (no active switch in it, FB-29)", () => {

@@ -178,11 +178,14 @@ function ProjectGroup({
     <li className="group-block" data-project-id={project.projectId}>
       <div className="group" style={{ "--project-color": project.color } as CSSProperties}>
         <span className="color-bar" aria-hidden="true" />
-        <span className="group-name" title={project.rootPath}>
+        <span
+          className="group-name"
+          title={t("home.groupTooltip", { name: project.name, path: project.rootPath })}
+        >
           {project.name}
-        </span>
-        <span className="group-count" title={t("roster.sessionCount", { n: own.length })}>
-          {own.length}
+          <span className="group-count" title={t("roster.sessionCount", { n: own.length })}>
+            {own.length}
+          </span>
         </span>
         <Toggle
           ariaLabel={t("home.projectActive", { project: project.name })}
@@ -191,9 +194,10 @@ function ProjectGroup({
           onChange={(next) => setProjectActiveFromSidebar(project, next, act)}
         />
         <DropButton
-          className="dropbutton-accent"
+          className="dropbutton-accent dropbutton-icon"
           primary={{
-            label: t("home.launch"),
+            label: "＋",
+            title: t("home.launch"),
             href: launchPath(project.projectId),
             onClick: linkTo(launchPath(project.projectId)),
             ariaLabel: t("launch.formLabel", { project: project.name }),
@@ -231,10 +235,10 @@ function ProjectGroup({
  * that says how many requests wait there.
  */
 export function HomePage({
-  device,
   selectedSessionId = null,
 }: {
-  device: Device;
+  /** Kept for the callers; the sidebar no longer names the device (FB-70, it is in Settings). */
+  device?: Device;
   /** The session whose conversation is open beside the sidebar. */
   selectedSessionId?: string | null;
 }) {
@@ -255,18 +259,17 @@ export function HomePage({
   );
   return (
     <section>
-      <AttentionLink count={waiting.active.length} />
-      <p className="muted small">
-        {t("home.signedInBefore")}
-        <strong>{device.name}</strong> ·{" "}
-        <a href="/settings" onClick={linkTo("/settings")}>
-          {t("home.settings")}
-        </a>{" "}
-        ·{" "}
-        <a href="/metrics" onClick={linkTo("/metrics")}>
-          {t("home.metrics")}
-        </a>
-      </p>
+      <div className="home-top">
+        <AttentionLink count={waiting.active.length} />
+        <nav className="home-links">
+          <a href="/metrics" onClick={linkTo("/metrics")}>
+            {t("home.metrics")}
+          </a>
+          <a href="/settings" onClick={linkTo("/settings")}>
+            {t("home.settings")}
+          </a>
+        </nav>
+      </div>
       {phase === "loading" && projects.length === 0 && (
         <p className="muted">{t("common.loading")}</p>
       )}

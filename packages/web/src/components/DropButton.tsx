@@ -26,7 +26,8 @@ export interface DropItem extends DropAction {
 }
 
 export interface DropButtonProps {
-  primary: DropAction;
+  /** The main action; omit for the menu-only mode (FB-70): one "⋯" icon button that opens the menu. */
+  primary?: DropAction;
   items: readonly DropItem[];
   /** The caret's `aria-label` and the menu's. */
   menuLabel: string;
@@ -192,7 +193,9 @@ export function DropButton({
   const nodes = useRef<Array<HTMLElement | null>>([]);
   const menu = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<MenuPlacement | null>(null);
-  const klass = ["dropbutton", className].filter(Boolean).join(" ");
+  const klass = ["dropbutton", primary === undefined && "dropbutton-menuonly", className]
+    .filter(Boolean)
+    .join(" ");
 
   // Measure the open menu against the viewport before it is painted (hidden until placed).
   useLayoutEffect(() => {
@@ -248,6 +251,7 @@ export function DropButton({
   }, [open]);
 
   if (items.length === 0) {
+    if (primary === undefined) return null;
     return (
       <span className={`${klass} dropbutton-single`}>
         <Action action={primary} className="dropbutton-primary" disabled={disabled} />
@@ -300,7 +304,7 @@ export function DropButton({
 
   return (
     <span className={`${klass}${open ? " open" : ""}`} ref={root}>
-      <Action action={primary} className="dropbutton-primary" disabled={disabled} />
+      {primary && <Action action={primary} className="dropbutton-primary" disabled={disabled} />}
       <button
         type="button"
         ref={caret}
@@ -328,7 +332,11 @@ export function DropButton({
           openAt(where);
         }}
       >
-        <span className="chev" aria-hidden="true" />
+        {primary === undefined ? (
+          <span aria-hidden="true">⋯</span>
+        ) : (
+          <span className="chev" aria-hidden="true" />
+        )}
       </button>
       {open && (
         <div
