@@ -6,6 +6,7 @@
  */
 import { realpathSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
+import { isIgnoredByAny } from "@agent-hub/contract";
 
 export interface Root {
   projectId: string;
@@ -17,11 +18,13 @@ export interface Root {
   sleepSweepMs?: number | null;
 }
 
-/** FB-50: true when the session's `relativeCwd` equals or lies under an ignored folder. */
+/**
+ * FB-50: true when the session's `relativeCwd` equals or lies under an ignored folder. FB-66:
+ * an entry may carry `*` / `**` glob segments (`matchesIgnoredFolder`).
+ */
 export function isInIgnoredFolder(relativeCwd: string, ignored: readonly string[]): boolean {
   if (relativeCwd === "" || ignored.length === 0) return false;
-  const rel = relativeCwd.split(sep).join("/");
-  return ignored.some((folder) => rel === folder || rel.startsWith(`${folder}/`));
+  return isIgnoredByAny(relativeCwd.split(sep).join("/"), ignored);
 }
 
 export interface Admitted {

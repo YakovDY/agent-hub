@@ -4,6 +4,7 @@
  * checks again), and the sidebar's asleep group.
  */
 import {
+  isIgnoredByAny,
   MAX_IGNORED_FOLDER_LENGTH,
   MAX_IGNORED_FOLDERS,
   type Session,
@@ -144,4 +145,19 @@ export function writeAsleepOpen(projectId: string, open: boolean): void {
   } catch {
     // Storage may be blocked (private window): the group simply starts closed next time.
   }
+}
+
+/**
+ * FB-66: how many of the project's sessions the ignored-folder list (plus an optional entry
+ * still being typed) would hide, by the core's matcher. Counts the sessions the roster holds, so
+ * sessions the saved list already hides are not in it.
+ */
+export function countHidden(
+  sessions: readonly Pick<Session, "projectId" | "relativeCwd">[],
+  projectId: string,
+  entries: readonly string[],
+): number {
+  if (entries.length === 0) return 0;
+  return sessions.filter((s) => s.projectId === projectId && isIgnoredByAny(s.relativeCwd, entries))
+    .length;
 }

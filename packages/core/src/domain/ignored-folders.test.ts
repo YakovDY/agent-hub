@@ -44,6 +44,13 @@ describe("ignored folders in membership", () => {
       relativeCwd: "sandbox/x",
     });
   });
+  it("isInIgnoredFolder accepts glob entries (FB-66)", () => {
+    expect(isInIgnoredFolder(".claude/worktrees/fb/sandbox/e2e", ["**/sandbox"])).toBe(true);
+    expect(isInIgnoredFolder(".claude/worktrees/fb/sandbox", [".claude/worktrees/*/sandbox"])).toBe(
+      true,
+    );
+    expect(isInIgnoredFolder("sandbox2", ["**/sandbox"])).toBe(false);
+  });
   it("isInIgnoredFolder never matches the root", () => {
     expect(isInIgnoredFolder("", ["sandbox"])).toBe(false);
   });

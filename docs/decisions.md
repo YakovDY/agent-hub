@@ -2,6 +2,12 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-14 — FB-66 ignored folder patterns
+
+- **Decision:** an ignored-folder entry (FB-50) may carry glob segments: `*` inside a segment is any characters of one folder level, a whole `**` segment is any number of levels (zero or more). An entry still covers the folder it names and everything under it, whole segments only (`sand*` matches `sandbox`, `sandbox` never matches `sandbox2`). An entry without `*` is the old plain path prefix from the project root, so stored values behave as before. Examples: `**/sandbox` (any depth, root level included), `.claude/worktrees/*/sandbox`, `.claude/worktrees`.
+- **Where:** one pure matcher, `matchesIgnoredFolder` / `isIgnoredByAny` in `packages/contract/src/v1/ignored-folders.ts`, shared by the core (`isInIgnoredFolder` in `domain/membership.ts`) and the web client (`countHidden`). No new dependency. Entry validation is unchanged (it never restricted `*`); the contract schema is unchanged.
+- **UI:** Settings → Проєкти → Ігнорування та сон shows a hint and an example under the field and, while an entry is typed, "сховає N сесій" counted over the sessions the roster holds for that project (sessions the saved list already hides are not in the roster, so the count previews the entry being added). The phone layout has no such field.
+
 ## 2026-12-12 — FB-54 part 2: waiting animations per task kind
 
 - **Decision (user, 2026-12-12, art rounds 6 and 7):** the hourglass stand-in is replaced by six takes with props, picked by the kind of the session's newest background task (`Session.backgroundTasks`, the largest `since`; the core, the contract and the wire are unchanged). `shell`, an unknown kind and an absent or empty list: one of four drawn at random on each entry from the slime's seeded generator (round 6 «Вудка», round 7 «Годинник», round 6 «Паросток», round 6 «Равлик-кур'єр»); `monitor`: round 7 «Підзорна труба»; `wakeup`: round 7 «Будильник». Every take carries the small hourglass baked into its frames. The art is ported verbatim from `slime-animations-6.html` and `-7.html` (`art/wait-frames.ts`); the golden run (`meadow:golden`) checks all 12 new rows against the pages' own frame code for every shape and both looks, and the only existing digests that went are the old `wait.1` rows (the stand-in, removed; `FrameSpec.pageKit` went with it).
