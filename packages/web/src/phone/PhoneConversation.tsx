@@ -15,6 +15,7 @@ import {
   ConversationView,
   PinnedRequests,
   panelControls,
+  RenameItem,
   SteerControls,
   steerFailureText,
   useConversation,
@@ -48,13 +49,20 @@ export function InterruptButton({
       setBusy(false);
     }
   }
+  // FB-70 D7: only while it can act (an error from the press that just ended it stays readable).
+  if (!steer.interrupt && !busy && !error) return null;
   return (
     <>
-      <button type="button" disabled={!steer.interrupt || busy} onClick={() => void press()}>
+      <button
+        type="button"
+        className="phone-interrupt"
+        disabled={!steer.interrupt || busy}
+        onClick={() => void press()}
+      >
         {t("composer.interrupt")}
       </button>
       {error && (
-        <p className="error small" role="alert">
+        <p className="error small interrupt-error" role="alert">
           {error}
         </p>
       )}
@@ -91,6 +99,7 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
     : fallbackLabel(sessionId, projectName);
   const controls = panelControls(null, rosterSession, state);
   const takeOverOpen = useTakeOverRequest(phoneSessionPath(sessionId));
+  const [renaming, setRenaming] = useState(false);
   // FB-26: showing the conversation on a visible page marks its update seen.
   useMarkSeen(sessionId, rosterSession?.unseenTurnEndAt);
   // FB-16: the conversation closes with its session.
@@ -99,13 +108,25 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
   return (
     <section className="conversation-panel" aria-label={t("conversation.panelLabel")}>
       <header className="phone-conversation-head">
-        <a className="phone-link" href="/m/sessions" onClick={linkTo("/m/sessions")}>
+        <a
+          className="conversation-back phone-link"
+          href="/m/sessions"
+          onClick={linkTo("/m/sessions")}
+          aria-label={t("phone.sessionsBackLabel")}
+          title={t("phone.sessionsBackLabel")}
+        >
           {t("phone.sessionsBack")}
         </a>
         <ConversationTitle title={title} projectName={projectName} projectColor={project?.color}>
-          {rosterSession ? <RenameableHeading session={rosterSession} heading={title} /> : null}
+          {rosterSession ? (
+            <RenameableHeading
+              session={rosterSession}
+              heading={title}
+              editing={renaming}
+              onEditingChange={setRenaming}
+            />
+          ) : null}
         </ConversationTitle>
-        {rosterSession && <InterruptButton steer={rosterSession.steer} onInterrupt={interrupt} />}
         {rosterSession && (
           <TakeOverControl
             session={rosterSession}
@@ -123,8 +144,12 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
         state={state}
         sessionId={sessionId}
         agentId={null}
+        navActions={
+          rosterSession && <InterruptButton steer={rosterSession.steer} onInterrupt={interrupt} />
+        }
         navExtra={
           <>
+            {rosterSession && <RenameItem onRename={() => setRenaming(true)} />}
             <BackgroundTasks tasks={rosterSession?.backgroundTasks} />
             <DesktopLink sessionId={sessionId} />
           </>

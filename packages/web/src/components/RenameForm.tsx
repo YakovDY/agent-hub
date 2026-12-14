@@ -1,5 +1,5 @@
 import type { Session } from "@agent-hub/contract";
-import { type KeyboardEvent, useState } from "react";
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { renameSession } from "../api/sessions.ts";
 import { session as authSession } from "../auth/session.ts";
@@ -131,12 +131,29 @@ export function RenameableHeading({
   session,
   heading,
   titleAttr,
+  editing: controlled,
+  onEditingChange,
 }: {
   session: Pick<Session, "sessionId" | "title" | "hubTitle">;
   heading: string;
   titleAttr?: string;
+  /** FB-70: the parent owns the editing state (the tools panel's "Перейменувати" opens it too). */
+  editing?: boolean;
+  onEditingChange?: (editing: boolean) => void;
 }) {
-  const [editing, setEditing] = useState(false);
+  const [own, setOwn] = useState(false);
+  const editing = controlled ?? own;
+  const setEditing = (next: boolean) => {
+    setOwn(next);
+    onEditingChange?.(next);
+  };
+  const heading$ = useRef<HTMLHeadingElement>(null);
+  const wasEditing = useRef(false);
+  // Closing the field (Esc, Cancel, a saved name) returns focus to the heading.
+  useEffect(() => {
+    if (wasEditing.current && !editing) heading$.current?.focus();
+    wasEditing.current = editing;
+  }, [editing]);
   if (editing) {
     return (
       <RenameForm
@@ -150,6 +167,7 @@ export function RenameableHeading({
   }
   return (
     <h2
+      ref={heading$}
       // biome-ignore lint/a11y/noNoninteractiveTabindex: the heading opens the field on a double click (touch: double tap) or F2/Enter.
       tabIndex={0}
       title={`${titleAttr ?? heading}\n${t("rename.dblHint")}`}

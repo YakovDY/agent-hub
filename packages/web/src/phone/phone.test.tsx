@@ -288,7 +288,7 @@ describe("phone actions go through the desktop API functions", () => {
     });
   });
 
-  it("the header interrupt follows the session's steer", () => {
+  it("the toolbar interrupt shows only while the session's steer allows it", () => {
     const on = renderToStaticMarkup(
       <InterruptButton
         steer={SESSIONS[0]?.steer as Session["steer"]}
@@ -308,7 +308,8 @@ describe("phone actions go through the desktop API functions", () => {
         onInterrupt={async () => {}}
       />,
     );
-    expect(off).toContain("disabled");
+    // FB-70 D7: absent while the session cannot be interrupted.
+    expect(off).toBe("");
   });
 });
 

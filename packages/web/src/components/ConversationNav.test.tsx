@@ -19,7 +19,7 @@ describe("conversation anchors and search", () => {
     expect(html).toContain(`aria-label="${t("nav.nextLabel")}" title="${t("nav.nextLabel")}">↓<`);
     expect(html).toMatch(
       new RegExp(
-        `<button[^>]*class="nav-tools"[^>]*aria-expanded="false"[^>]*aria-controls="conv-tools-[^"]+"[^>]*title="${t("nav.toolsTitle").replace(/[()/]/g, "\\$&")}"[^>]*>${t("nav.tools")}`,
+        `<button[^>]*class="nav-tools"[^>]*aria-expanded="false"[^>]*aria-controls="conv-tools-[^"]+"[^>]*title="${t("nav.toolsTitle").replace(/[()/]/g, "\\$&")}"[^>]*><span class="nav-tools-label">${t("nav.tools")}`,
       ),
     );
     // The panel exists but is hidden while closed; it is a named region.
