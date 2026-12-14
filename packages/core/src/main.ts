@@ -923,6 +923,17 @@ async function boot(): Promise<Running> {
       uuids: metrics.answers.hubUuids(sessionId),
       hashes: metrics.answers.hubHashes(sessionId),
     }),
+    uploadsRoot: uploads.root,
+    uploads: (sessionId, uploadId) => {
+      const row = uploads.get(uploadId);
+      if (!row || row.sessionId !== sessionId) return null;
+      return {
+        kind: row.kind,
+        bytes: row.bytes,
+        expiresAt: row.expiresAt,
+        gone: row.deletedAt !== null || !existsSync(uploads.pathOf(row)),
+      };
+    },
     onHubOriginError: (error) => log.error("hub_origin_failed", { code: errorCode(error) }),
     onUnrecognized: (type, subtype) => unrecognizedCensus.add(type, subtype),
   });
