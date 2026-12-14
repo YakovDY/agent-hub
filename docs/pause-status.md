@@ -18,6 +18,7 @@ E05 meadow (gate 19/20, epic closed), FB-20…FB-31, FB-33, FB-37, FB-38, FB-41,
 - 2026-12-12: FB-54 (background-wait animations, both parts) built and accepted on the desktop; FB-67 phone chip fix built.
 - 2026-12-14: backlog checked; a duplicate id fixed (the launch-form pickers are FB-68).
 - 2026-12-14 evening: verification of the batch on `master`: build, typecheck, biome, contract, `npm test` 2649; `e2e:changed` (full set, shared paths changed): gate 54/54, vitest e2e 60/61 with `conversation` failing once on a nameless zombie child (passed twice alone; the check now skips `<defunct>`).
+- 2026-12-14 late evening: second batch (FB-69, FB-71, FB-55 puddle, FB-58 S1 art + S2, FB-62 S0–S5 with one Opus review per core story, 2.1.346 `can-use-tool` fixture) merged; `npm test` 2839; `e2e:changed` full set twice: gate 54/54, vitest e2e 61/61 and then 66/66 (with the new `uploads` file). Core restarted on schema 22.
 - 2026-12-14 evening: FB-52, FB-63, FB-59, FB-51, FB-53, FB-55, FB-66, FB-60, FB-61, FB-56, FB-57, FB-65, FB-68 built and merged into `master` (one Sonnet story each from `master`); FB-62 and FB-58 designed (plans above, waiting on the user).
 
 ## Waiting on the user
