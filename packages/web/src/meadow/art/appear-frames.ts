@@ -148,7 +148,7 @@ function puddleAppear(A: Kit, i: number, n: number, k: PuddleKeys): void {
       sw,
       eye: face,
       mouth: face === "open" ? "smile" : "flat",
-      noShadow: Bk < 0.6,
+      noShadow: Bk < 0.35,
       noShine: Math.round(sh * 20) / 20 < 0.5,
     });
     if (k.spl && u < k.r + 0.12) {

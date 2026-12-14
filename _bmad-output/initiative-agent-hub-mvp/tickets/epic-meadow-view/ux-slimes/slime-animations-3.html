@@ -284,7 +284,7 @@ function puddleAppear(i,n,k){
   if(u>=k.r){const sq=Math.sin(rel*Math.PI*2)*(1-rel)*.5;sh=1+ovr*.9-sq*.1;sw=1-ovr*.35+sq*.1}
   if(rel>=1&&u>=k.s){sh=settleBob(i,n);sw=1}
   const face=u<k.r?"none":rel<.4?"none":rel<.7?"blink":"open";
-  A.slime({sh,sw,eye:face,mouth:face==="open"?"smile":"flat",noShadow:Bk<.6});
+  A.slime({sh,sw,eye:face,mouth:face==="open"?"smile":"flat",noShadow:Bk<.35});
   if(k.spl&&u<k.r+.12)for(let d=0;d<k.spl;d++){const a=(d-(k.spl-1)/2)/(k.spl/2),t=clamp01((u-k.b)/(k.r-k.b+.12));
    blob(A.cx+a*R*(.5+1.7*t),A.gy-4-Math.sin(Math.PI*t)*R*(1.6-.7*Math.abs(a)+.35*(d%2)),false)}}
 }
