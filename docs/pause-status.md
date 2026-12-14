@@ -1,4 +1,4 @@
-# Pause status — handover of 2026-12-10, evening (temporary)
+# Pause status — handover of 2026-12-14 (temporary)
 
 Where work stopped and how the next session resumes. Delete this file once its items are picked up. The durable records stay in the ticket tree (`tickets.py status`), `docs/decisions.md` and `docs/backlog.md`.
 
@@ -13,16 +13,26 @@ Where work stopped and how the next session resumes. Delete this file once its i
 
 E05 meadow (gate 19/20, epic closed), FB-20…FB-31, FB-33, FB-37, FB-38, FB-41, FB-43 (three themes), FB-45, FB-47, FB-48 accepted; FB-36 closed (failing Bash already arrives as `PostToolUseFailure`); FB-44 closed (stay on Chrome); FB-35 test infra (haiku everywhere in e2e, `npm run e2e:changed`, parallel vitest e2e files).
 
+## Done since
+
+- 2026-12-12: FB-54 (background-wait animations, both parts) built and accepted on the desktop; FB-67 phone chip fix built.
+- 2026-12-14: backlog checked; a duplicate id fixed (the launch-form pickers are FB-68).
+
 ## Waiting on the user
 
 1. A look at FB-34 (prompt-less sessions hidden), FB-39 fix (side choice in "Вигляд"), FB-40 (question dialog), FB-42 fix (marks in the results list), FB-50 (per-project idle and noise settings).
 2. Turn alerts on again on the phone.
+3. FB-67: a look at the background-wait chip on the phone.
 
-## Next work, in order
+## Next work, in order (backlog, user's go 2026-12-14)
 
-1. **FB-49 — full provider plugins; Claude moved out of the core into a plugin** (`docs/backlog.md` FB-49). The user starts it in a new session. First the technical design (provider API v2: operations, events, capabilities, lifecycle, isolation, versioning), by the Opus architect, then the epic's stories (Claude onto the API as the first plugin, a reference plugin and `docs/providers.md`, e2e with a test plugin).
-2. **FB-46** app optimisation (future plan: meadow on/off per device, free while hidden, atlas memory diet, `npm run memory`).
-3. FB-10 menu-bar icon, FB-11 author→reviewer pairing (after the MVP).
+Each item is its own story from `master` (≤100 changed lines → `oneshot`), merged in batches with `npm run e2e:changed`; details and design points in `docs/backlog.md`.
+
+1. **Bugs:** FB-52 (conversation shows only its last messages after a broken parent chain), FB-63 (mid-turn progress updates missing), FB-59 (finished subagents missing from the row; reproduce first), FB-51 (History and Metrics outside the themes), FB-53 (clipped project action menu), FB-55 (no ground shadow while landing; audit every animation), FB-66 (ignored folders match only from the project root).
+2. **Small UI:** FB-60 (drop the app name from the header), FB-61 (project name in the open chat), FB-56 (click on empty ground clears the selection and closes the chat), FB-57 (rename a session), FB-65 (notice when remote access is down).
+3. **FB-68** model and effort pickers on the launch form (short spike: SDK `supportedModels()`, how the CLI takes an effort level).
+4. **Design first, plans shown to the user before any build:** FB-62 (uploads into a session, 12 h store), FB-58 (asleep slimes gather: yawn, walk, sleep).
+5. **FB-49** full provider plugins (the big epic; its own session, design by the Opus architect first), then FB-64; FB-46 app optimisation; FB-10, FB-11 after the MVP.
 
 ## Known open technical items
 
@@ -41,6 +51,6 @@ E05 meadow (gate 19/20, epic closed), FB-20…FB-31, FB-33, FB-37, FB-38, FB-41,
 
 ## Prompt for the next session
 
-Start a fresh session in `/Users/someone/Projects/agent-hub` with:
+Start a fresh session in `/Users/someone/Projects/agent-hub` (main checkout) with:
 
-> Продовж роботу над хабом за docs/pause-status.md (handover 2026-12-10). Почни FB-49: технічний дизайн повноцінних плагінів провайдерів — будь-який LLM-агент підключається до ядра самописним плагіном і працює в повному обсязі, як зараз Claude; сам Claude теж переноситься з ядра в такий плагін. Спершу прочитай docs/backlog.md (FB-49), docs/providers.md, бриф _bmad-output/initiative-agent-hub-mvp/brief-agent-providers.md і spine; дизайн доручи архітектору (Opus), питання, які вирішую лише я, збери разом із рекомендаціями. Після дизайну розбий епік на історії й покажи мені план. Пуш у master можна без підтверджень.
+> Продовж роботу над беклогом хабу за docs/pause-status.md (handover 2026-12-14), розділ «Next work»: спершу баги (FB-52, FB-63, FB-59, FB-51, FB-53, FB-55, FB-66), потім дрібні правки інтерфейсу (FB-60, FB-61, FB-56, FB-57, FB-65), потім FB-68. Кожен пункт — окрема історія з master, дрібні — маршрутом oneshot; деталі в docs/backlog.md. Для FB-62 і FB-58 лише підготуй дизайн і план та покажи мені. Перед кожним запуском бери свіжий замір ліміту; працюй, поки п'ятигодинний ліміт не досягне 50%, потім збережи роботу в docs/pause-status.md і чекай на моє підтвердження. E2e на гілках дозволяю, пуш у master без підтверджень. Питання, які вирішую лише я, збирай разом із рекомендаціями.
