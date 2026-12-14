@@ -288,8 +288,8 @@ This one-off trip is the only time a working status moves. It is part of the AD-
 
 | Where | Change |
 |---|---|
-| `meadow/model/dormitory.ts` (new) | Anchor, slot enumeration, `Dormitory` class (D3, D7) |
-| `meadow/model/scene.ts` | `StatusSession` picks `stateSince`. `Slime.dorm?: { phase: "yawn" \| "walk" \| "rest" \| "leave"; since; slot }` (presentation; smoothing untouched). Membership on shown `sleep` (D4); created-asleep batch (D6); wake → leave (D8). Awake-shown members keep their slot |
+| `meadow/model/dormitory.ts` (new) | Dynamic anchor (field fraction, found and dissolve), slot enumeration clipped to the field with overflow rings, `Dormitory` class (D2, D3, D7) |
+| `meadow/model/scene.ts` | `StatusSession` picks `stateSince`. `Slime.dorm?: { phase: "yawn" \| "walk" \| "rest" \| "leave"; since; slot }` (presentation; smoothing untouched). Membership on shown `sleep` (D4); founder when there is no pile, re-founding by the oldest outsider (D2); created-asleep batch with a founder and the staggered fade (D6); wake → leave (D8). Awake-shown members keep their slot |
 | `meadow/model/motion.ts` | Gait `gather`. `gatherTo` / `leaveTo` with speed factor, cap skip and fade. `gaitOf(anim, dormTrip)`. New walkers of created-asleep slimes start at their slot. Relayout snap and re-aim |
 | `meadow/engine.ts` | Feeds settings into the trips. The yawn part is drawn like a wait part (`part` path) with the extra-atlas check. A walk row is drawn while a dormitory trip runs even though `slime.anim` is `sleep`. Fade alpha multiplies the draw alpha. `#drop` releases the slot. `canYawn` is passed to `Scene.apply` like `canAppear` |
 | `meadow/art/yawn-frames.ts` (new), `art/variants.ts`, `art/frames.ts` | Port of the picked page-8 takes: row `yawn.<n>` in the extra part; `holdsLast("yawn")` |
@@ -303,13 +303,17 @@ This one-off trip is the only time a working status moves. It is part of the AD-
 | # | Story | Size | Depends on | Tests |
 |---|---|---|---|---|
 | S1 | **Art round 8: yawn takes.** Page `slime-animations-8.html` with 3 takes × 4 shapes, the sequence strip and the GIFs. Shown to the user and revised until picked. Record the pick in `docs/decisions.md` and FB-58 | ~0.5 day, page about 350 lines | none (the pick answers U7) | None: art page; the user's eyes |
-| S2 | **Dormitory placement and motion (no yawn).** `dormitory.ts`, scene membership, gather/leave trips, cap and fade, created-asleep placement, interactions (D9), the 2 settings, bench churn, showcase sleep/wake, docs (AD-89/AD-94 amendments, decision entry, backlog status). Can build in parallel with S1 | ~600–800 changed lines with tests; full route, one review pass | U1–U4, U6 answers, or the recommendations | See the unit test list below; `meadow:bench` |
+| S2 | **Dormitory placement and motion (no yawn).** `dormitory.ts` (dynamic anchor, founding, dissolve, clipped slots), scene membership, gather/leave trips, cap and fade, created-asleep placement, interactions (D9), the 2 settings, bench churn, showcase sleep/wake, docs (AD-89/AD-94 amendments, decision entry, backlog status). Can build in parallel with S1 | ~600–800 changed lines with tests; full route, one review pass | user answers 2026-12-14 (taken) | See the unit test list below; `meadow:bench` |
 | S3 | **Yawn wired in.** Port the picked takes (`yawn-frames.ts`, extra part, `sel\|x`), golden page 8, yawn before the walk (D5), skips (near, not baked, first snapshot, raw change). Contact sheet from the production atlas into `gif/fb-58-yawn-contact-sheet.png`. AD-86/AD-85 notes | ~250–350 lines; oneshot if ≤100 changed lines of logic plus the verbatim port, otherwise full | S1 pick, S2 merged | Golden `--check` (new rows from the page's own frame code, existing digests unchanged); cell-edge test over `yawn.*`; scene/engine tests below |
 
 ### S2 unit tests (node, vitest, `model/dormitory.test.ts` and additions to `model.test.ts` and `engine.test.ts`)
 
 - **Dormitory module.**
-  - The anchor follows the field fraction.
+  - `found` stores the founder's point as a field fraction, and the founder gets slot 0 at that point.
+  - The anchor follows the field fraction across a resize and a scale change.
+  - The anchor stays while any member remains: founder released, swept or carried, others kept.
+  - Releasing the last member clears the anchor (dissolve).
+  - An anchor in a corner and one against an edge: every slot lies inside the field, the order is nearest valid first, and the overflow rings supply enough slots for 500 members.
   - Slots are inside the field, ordered by distance and deterministic.
   - No two slots are closer than the pitch.
   - `assign` takes the lowest free slot; `release`.
@@ -319,8 +323,16 @@ This one-off trip is the only time a working status moves. It is part of the AD-
   - With no free slot, the slime stays put.
 - **Scene.**
   - A raw `sleep` that returns within `holdMs` gives no membership and no trip.
-  - A shown `sleep` assigns a slot.
-  - Created asleep (first snapshot, resync, project activated, known session visible again) places the slime at the slot with no trip and the fade-in.
+  - With no pile, the first shown `sleep` founds the pile where the slime stands: no trip, no yawn, a mid-walk wander dropped.
+  - A later shown `sleep` assigns a slot and starts a trip to it.
+  - Created asleep with a pile (project activated, known session visible again) places the slime at its slot with no trip and the fade-in.
+  - Created asleep with no pile (first snapshot or reload, a project with several sleepers):
+    - the oldest founds at its seeded home and the rest take slots oldest first;
+    - the rest's fade starts after the founder's (`bornAt + FADE_MS`);
+    - the same roster gives the same pile twice.
+  - The pile empties while an outsider (carried) sleeper exists: the oldest outsider re-founds in place, and the next sleeper walks to it.
+  - The only member carried away re-founds the pile at the drop point.
+  - A resync that keeps a member keeps the anchor; one that keeps none refounds.
   - An awake-shown member (selected, or the awake window) stays `still` in its slot.
   - `end` frees the slot after the play.
 - **Motion.**
@@ -349,13 +361,15 @@ This one-off trip is the only time a working status moves. It is part of the AD-
 
 ### Manual acceptance (added to the E05 checklist)
 
-1. With several agents asleep, a reload shows them in one pile at the dormitory, oldest in the middle.
-2. Close an agent's terminal: after about 2 s its slime yawns, walks to the pile, and sleeps in a free spot without overlapping.
-3. Turn a project with sleepers off and on: they leave with `end`, then fade in straight in the pile.
-4. Continue a sleeper: it steps out of the pile and shows its status.
-5. Carry a sleeper elsewhere: it stays there.
-6. Select a sleeper: it shows awake in its spot and does not wander.
-7. Resize the sidebar: the pile follows the field after the release.
+1. With no sleeper on the field, close an agent's terminal: its slime falls asleep where it stands and founds the pile. Close a second one: it yawns, walks to the first, and sleeps beside it.
+2. With several agents asleep, a reload shows them in one pile founded at the oldest sleeper's spot, oldest in the middle.
+3. Close another agent's terminal: after about 2 s its slime yawns, walks to the pile, and sleeps in a free spot without overlapping.
+4. Turn a project with sleepers off and on: they leave with `end`, then fade in straight in the pile.
+5. Continue a sleeper: it steps out of the pile and shows its status.
+6. Carry a sleeper elsewhere: it stays there.
+7. Select a sleeper: it shows awake in its spot and does not wander.
+8. Resize the sidebar: the pile follows the field after the release.
+9. Wake the founder while others sleep: the pile stays where it is. Turn off a project whose sleepers fill the whole pile, then put another agent to sleep: it founds a new pile where it is.
 
 ## 6. How AD-89 changes (text for the arch-epic, S2)
 
@@ -363,11 +377,12 @@ Current text: "Main slimes move only in two animations: `idle` wanders, `search`
 
 **Amended (FB-58):**
 - Main slimes move in `idle` (wander) and `search` (hops), and on two one-off dormitory trips.
-- **Gather trip.** A slime whose shown animation becomes `sleep` takes the free slot nearest the dormitory anchor and walks there with the ordinary walk rows:
+- **Founding.** With no pile, a slime whose shown animation becomes `sleep` founds the pile where it stands and does not move.
+- **Gather trip.** Otherwise the slime takes the free slot nearest the pile's anchor and walks there with the ordinary walk rows:
   - it yawns first when it is at least 40 art px away;
   - speed `moveSpeed × gatherSpeedFactor`;
   - beyond `gatherMaxWalk` it fades and reappears that far from the slot.
-- **Arriving asleep.** A slime first seen asleep (first snapshot, resync, project made active) is placed in its slot.
+- **Arriving asleep.** A slime first seen asleep (first snapshot, resync, project made active) is placed in its slot. With no pile, the oldest of them founds it at its seeded home, and the rest fade in after it.
 - **Standing in the slot.** A member stands still in its slot, also while it shows awake because it is selected.
 - **Leave trip.** A member that wakes steps one pitch outside the pile, after any `call` has shown.
 - **Everything else stands still:** `think`, `write`, `run`, `call` and `end` stand where they are.
@@ -375,22 +390,25 @@ Current text: "Main slimes move only in two animations: `idle` wanders, `search`
   - A hand drops any trip. A carried sleeper stays where it was set down and leaves the dormitory.
   - `moveSpeed` 0 and reduced motion replace the trips by fades.
 - **Dormitory rules.**
-  - One dormitory for the whole field (FB-31), anchored at a fixed fraction of the field.
-  - Slots on a 20×14 art px hex grid are filled nearest first and never re-packed.
+  - One pile for the whole field (FB-31).
+  - The anchor is the founder's spot, kept in memory as a fraction of the field for the page's life. It stays while any member sleeps there and dissolves when the pile empties. If a sleeper is left outside the pile at that moment, the oldest one re-founds it in place. A reload re-founds the pile.
+  - Slots on a 20×14 art px hex grid are clipped to the field, filled nearest first and never re-packed.
 
 AD-86 gains a note: `yawn` is a presentation part of the sleep entry, like the FB-54 entry parts. AD-87 is unchanged: smoothing never sees the yawn or the trips. AD-94's table gains the two settings.
 
-## 7. Questions only the user can decide (with recommendations)
+## 7. User answers (2026-12-14, `docs/decisions.md` "User answers: FB-62, FB-58, …")
 
-| # | Question | Recommendation |
+All answered; nothing is open.
+
+| # | Question | Answer |
 |---|---|---|
-| U1 | One dormitory for all projects, or one pile per project? | **One for all.** Since FB-31 projects share the field. Colour and shape keep projects apart, and ten piles would bring back the clutter FB-31 removed |
-| U2 | Where is the dormitory? (a) fixed corner, (b) field centre, (c) where the first agent falls asleep | **(a) Fixed, bottom-right corner,** far from the sidebar and stable across reloads and devices. (c) jumps on every reload |
-| U3 | Where does a slime go when it wakes? (a) just outside the pile, (b) back to its own spot, (c) it stays in the pile | **(a) Steps just outside the pile** (2–4 s). Its status shows almost at once and new sleepers never land on it |
-| U4 | A sleeper the user carried away: does it walk back to the pile? | **No, it stays where it was put** (as AD-91 does for every slime). It rejoins the next time it falls asleep |
-| U5 | Far walks: walk the whole way, or cap it? | **Walk at 2× the wander speed and cap at about 10 s (200 art px).** A slime farther away fades out and reappears 200 px from the pile, then walks in. Both numbers are in Settings → Галявина |
-| U6 | A selected sleeper (shown awake): wander as today, or stay in its spot? | **Stay in its spot,** so the pile does not lose it |
-| U7 | Yawn: which takes, and when? | Three takes on art round 8 (wide yawn, stretch, nodding off), 12 frames each. **Pick one or two** (several alternate at random). **Yawn only when the slime has to walk** (≥40 art px), since a slime already beside the pile just dozes off |
+| U1 | One pile for all projects, or one per project? | **One for all** (as recommended) |
+| U2 | Where is the pile? | **Dynamic** (the user's own rule, not the recommended fixed corner): with no asleep slime on the field, the first sleeper founds the pile where it is; later sleepers walk there; sleepers brought by a project switch appear in the existing pile; with no pile, one of them appears first and founds it, then the rest appear in it (D2, D6) |
+| U3 | Where does a waking slime go? | **Just outside the pile** (as recommended) |
+| U4 | Does a carried sleeper walk back? | **No, it stays where it was dropped** (as recommended) |
+| U5 | Far walks? | **2× wander speed, capped at about 10 s (200 art px) with a fade** (as recommended) |
+| U6 | A selected sleeper? | **Stays in its spot** (as recommended) |
+| U7 | Yawn takes and when? | **Three takes on round 8 for the user to pick; the yawn plays only before a walk** (as recommended). The pick itself comes in S1 |
 
 ## 8. Not in scope
 
