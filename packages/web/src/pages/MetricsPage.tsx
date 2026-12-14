@@ -3,6 +3,7 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from "react"
 import { ApiError, NetworkError } from "../api/client.ts";
 import { fetchWeeklyMetrics } from "../api/metrics.ts";
 import { session } from "../auth/session.ts";
+import { SettingsCard } from "../components/SettingsCard.tsx";
 import { formatInteger, formatMegabytes, formatNumber } from "../i18n/format.ts";
 import { openLabel, t } from "../i18n/uk.ts";
 import { linkTo } from "../router.ts";
@@ -378,34 +379,35 @@ export function MetricsPage() {
   };
 
   return (
-    <section>
-      <p className="muted small">
-        <a href="/" onClick={linkTo("/")}>
+    <section className="settings-stack">
+      <p className="settings-nav">
+        <a className="btn btn-sm" href="/" onClick={linkTo("/")}>
           {t("metrics.back")}
         </a>
       </p>
-      <h2>{t("metrics.heading")}</h2>
-      <form className="week-form" onSubmit={onSubmit}>
-        <label>
-          {t("metrics.week")}{" "}
-          <input
-            type="text"
-            value={week}
-            placeholder={t("metrics.weekPlaceholder")}
-            onChange={(event) => setWeek(event.target.value)}
-            aria-label={t("metrics.weekLabel")}
-          />
-        </label>{" "}
-        <button type="submit" disabled={loading}>
-          {loading ? t("common.loading") : t("metrics.show")}
-        </button>
-      </form>
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-      {metrics && <MetricsView metrics={metrics} />}
+      <SettingsCard title={t("metrics.heading")}>
+        <form className="week-form" onSubmit={onSubmit}>
+          <label>
+            {t("metrics.week")}{" "}
+            <input
+              type="text"
+              value={week}
+              placeholder={t("metrics.weekPlaceholder")}
+              onChange={(event) => setWeek(event.target.value)}
+              aria-label={t("metrics.weekLabel")}
+            />
+          </label>{" "}
+          <button type="submit" disabled={loading}>
+            {loading ? t("common.loading") : t("metrics.show")}
+          </button>
+        </form>
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+        {metrics && <MetricsView metrics={metrics} />}
+      </SettingsCard>
     </section>
   );
 }

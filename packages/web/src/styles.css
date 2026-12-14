@@ -2095,11 +2095,23 @@ a.row-action:hover {
   font-size: var(--text-xs);
 }
 
+.metrics {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.week-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .metrics table {
   width: 100%;
   border-collapse: collapse;
   font-size: var(--text-sm);
-  margin: 0 0 var(--space-3);
+  margin: 0;
   display: block;
   overflow-x: auto;
 }
@@ -2107,7 +2119,8 @@ a.row-action:hover {
 .metrics th,
 .metrics td {
   text-align: left;
-  padding: 3px 8px 3px 0;
+  font-variant-numeric: tabular-nums;
+  padding: var(--space-1) var(--space-3) var(--space-1) 0;
   border-bottom: var(--bw) solid var(--border-subtle);
   white-space: nowrap;
 }
@@ -2115,6 +2128,19 @@ a.row-action:hover {
 .metrics th {
   font-weight: 600;
   color: var(--text-muted);
+}
+
+.metrics thead th {
+  background: var(--surface-2);
+  padding-left: var(--space-2);
+}
+
+.metrics thead + tbody td {
+  padding-left: var(--space-2);
+}
+
+.metrics .watchdog-list {
+  margin: 0;
 }
 
 .metrics tr.total td {
@@ -2530,27 +2556,65 @@ a.row-action:hover {
 
 .history {
   list-style: none;
-  padding: 0;
-  margin: 0 0 var(--space-3);
+  padding: var(--space-1);
+  margin: 0;
 }
 
+/* A history row looks like a sidebar session row: title left, "Open" right, divided by inset lines. */
 .history-item {
+  position: relative;
   display: grid;
-  gap: 2px;
-  padding: 6px 0;
-  border-bottom: var(--bw) solid var(--border-subtle);
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-m);
 }
 
-.history-item .row-action {
-  grid-column: auto;
-  grid-row: auto;
-  justify-self: start;
+.history-item > * {
+  grid-column: 1 / -1;
+}
+
+.history-item + .history-item {
+  margin-top: 2px;
+}
+
+.history-item + .history-item::before {
+  content: "";
+  position: absolute;
+  top: -2px;
+  right: var(--space-3);
+  left: var(--space-3);
+  border-top: var(--bw) solid var(--border-subtle);
+}
+
+.history-item:hover {
+  background: var(--control-bg-hover);
+}
+
+.history-item > .session-title {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.history-item > .row-action {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  align-self: center;
+}
+
+.history-more {
+  justify-content: center;
 }
 
 /* E02 story 4: "Continue" on a history item and the session warning banner. */
 .history-continue summary {
   cursor: pointer;
   width: max-content;
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .history-continue-form {
