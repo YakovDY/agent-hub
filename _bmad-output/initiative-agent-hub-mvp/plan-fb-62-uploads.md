@@ -169,3 +169,14 @@ Manual acceptance (user): phone camera roll photo and video over the tailnet; Ph
 ## Out of scope
 
 Resumable uploads; server-side thumbnails or transcoding; uploads into watch-only providers (FB-49 plugins get a `attachments` capability later); sending files from the agent to the user (that is artifacts, E02 story 6).
+
+## Amendments after S0 (2026-12-14, `spikes/fb62-probe/README.md`) — these override the sections above
+
+User answers (docs/decisions.md, 2026-12-14): every recommendation of this plan is taken.
+
+1. **D4, running hosts:** add a host command that calls `query.applyFlagSettings({permissions: {additionalDirectories: [<session uploads dir>]}})` on a running SDK host (works before and after a turn), so hosts started before FB-62 and taken-over sessions need no permission card. This replaces "not worth more machinery". PhpStorm/terminal sessions cannot take it.
+2. **D4 / Q5, PhpStorm-held sessions:** Claude Code's "allow for this session" suggestion for a Read outside the cwd is an `addRules` Read rule `//<folder>/**` with destination `session` (not `addDirectories`). The hub's approval card answers with `updatedPermissions` = the suggestions it received; that covers later reads of the same folder (Read tool only).
+3. **D4, images:** Claude Code enforces no 3.75 MB cap (a 30 MB image passed; it re-encodes to ~1.4 MB in the transcript). Keep 3.75 MB as the host's own guard. The host sniffs magic bytes and sends the sniffed `media_type` (corrupt "images" fail silently). HEIC stays path-only. The 12 h rule does not remove the re-encoded image from the client transcript (the user accepted this).
+4. **D1, timeouts:** drop the "30 min route socket timeout" item; Fastify 5's defaults (`requestTimeout: 0`) already allow slow uploads. S1 adds a test that a slow body is not cut.
+5. **D1, size check:** the handler checks `Content-Length` against the per-file cap before opening the `.part` file (Fastify does not apply `bodyLimit` when the parser returns the stream); over the cap → 413 with `Connection: close`; missing length → 411; an aborted upload leaves no `.part`.
+6. **D6:** unchanged; the hub-origin hash matches with image blocks (the prompt equals the text block).
