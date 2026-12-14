@@ -6,6 +6,7 @@ import { continueSession } from "../api/sessions.ts";
 import { useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { relativeSince, titleLabel, useNow } from "../components/SessionRow.tsx";
+import { SettingsCard } from "../components/SettingsCard.tsx";
 import { formatDateTime } from "../i18n/format.ts";
 import { openLabel, t } from "../i18n/uk.ts";
 import { linkTo, navigate, sessionPath } from "../router.ts";
@@ -179,9 +180,11 @@ export function HistoryList({
         ))}
       </ul>
       {hasMore && (
-        <button type="button" disabled={loading} onClick={onLoadMore}>
-          {loading ? t("common.loading") : t("history.loadMore")}
-        </button>
+        <div className="card-foot history-more">
+          <button type="button" className="btn" disabled={loading} onClick={onLoadMore}>
+            {loading ? t("common.loading") : t("history.loadMore")}
+          </button>
+        </div>
       )}
     </>
   );
@@ -239,38 +242,45 @@ export function HistoryPage({ projectId }: { projectId: string }) {
   }, [load]);
 
   const project = projects.find((p) => p.projectId === projectId);
+  const heading = `${t("history.heading")}${project ? ` · ${project.name}` : ""}`;
   return (
-    <section>
-      <p className="muted small">
-        <a href="/" onClick={linkTo("/")}>
+    <section className="settings-stack">
+      <p className="settings-nav">
+        <a className="btn btn-sm" href="/" onClick={linkTo("/")}>
           {t("history.back")}
         </a>
       </p>
-      <h2>
-        {t("history.heading")}
-        {project ? ` · ${project.name}` : ""}
-      </h2>
-      {state.error && (
-        <p className="error" role="alert">
-          {state.error}
-        </p>
-      )}
-      {!state.loaded && state.loading && <p className="muted">{t("common.loading")}</p>}
-      {state.loaded && state.items.length === 0 && <p className="muted">{t("history.empty")}</p>}
-      <HistoryList
-        items={state.items}
-        projectName={project?.name}
-        now={now}
-        hasMore={state.nextCursor !== null}
-        loading={state.loading}
-        onLoadMore={() => void load(state.nextCursor)}
-        onContinue={(sessionId, text) =>
-          continueAndOpen(
-            () => session.authed((token) => continueSession(token, { sessionId, text })),
-            (id) => navigate(sessionPath(id)),
-          )
-        }
-      />
+      <SettingsCard title={heading} flush>
+        {(state.error ||
+          (!state.loaded && state.loading) ||
+          (state.loaded && state.items.length === 0)) && (
+          <div className="settings-pad">
+            {state.error && (
+              <p className="error" role="alert">
+                {state.error}
+              </p>
+            )}
+            {!state.loaded && state.loading && <p className="muted">{t("common.loading")}</p>}
+            {state.loaded && state.items.length === 0 && (
+              <p className="muted">{t("history.empty")}</p>
+            )}
+          </div>
+        )}
+        <HistoryList
+          items={state.items}
+          projectName={project?.name}
+          now={now}
+          hasMore={state.nextCursor !== null}
+          loading={state.loading}
+          onLoadMore={() => void load(state.nextCursor)}
+          onContinue={(sessionId, text) =>
+            continueAndOpen(
+              () => session.authed((token) => continueSession(token, { sessionId, text })),
+              (id) => navigate(sessionPath(id)),
+            )
+          }
+        />
+      </SettingsCard>
     </section>
   );
 }
