@@ -4881,6 +4881,17 @@
             }
           ]
         },
+        "hubTitle": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 120
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "cwd": {
           "type": "string"
         },
@@ -5227,6 +5238,17 @@
                 {
                   "type": "string",
                   "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "hubTitle": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 120
                 },
                 {
                   "type": "null"
@@ -5850,6 +5872,17 @@
                 }
               ]
             },
+            "hubTitle": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "cwd": {
               "type": "string"
             },
@@ -6249,6 +6282,17 @@
                     {
                       "type": "string",
                       "maxLength": 200
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "hubTitle": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 120
                     },
                     {
                       "type": "null"
@@ -6728,6 +6772,17 @@
                     }
                   ]
                 },
+                "hubTitle": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 120
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "cwd": {
                   "type": "string"
                 },
@@ -7193,6 +7248,55 @@
         "result"
       ]
     },
+    "SessionsRename": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string",
+          "pattern": "^cmd_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 1000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "commandId",
+        "sessionId",
+        "title"
+      ]
+    },
+    "SessionsRenameAccepted": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "const": "accepted"
+        },
+        "result": {
+          "type": "object",
+          "properties": {}
+        }
+      },
+      "required": [
+        "commandId",
+        "status",
+        "result"
+      ]
+    },
     "SessionsSendMessage": {
       "type": "object",
       "properties": {
@@ -7499,6 +7603,17 @@
                   {
                     "type": "string",
                     "maxLength": 200
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "hubTitle": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 120
                   },
                   {
                     "type": "null"

@@ -196,14 +196,15 @@ export interface TitleSources {
 }
 
 /**
- * The best title: SDK `customTitle`, else the stored hub launch title (`record.title`), else the
- * hook `session_title`; null when none (the client shows a fallback).
+ * The best title: the user's hub title (FB-57), else SDK `customTitle`, else the stored hub
+ * launch title (`record.title`), else the hook `session_title`; null when none (the client
+ * shows a fallback).
  */
 export function resolveTitle(
-  record: Pick<SessionRecord, "title">,
+  record: Pick<SessionRecord, "title" | "hubTitle">,
   titles: TitleSources,
 ): string | null {
-  return titles.custom ?? record.title ?? titles.hook ?? null;
+  return record.hubTitle ?? titles.custom ?? record.title ?? titles.hook ?? null;
 }
 
 /** The store's changes plus the two that only Claude's signals produce. */
@@ -1262,6 +1263,7 @@ export class ClaudeSessions {
       cwd: place.cwd,
       relativeCwd: place.relativeCwd,
       title: null,
+      hubTitle: null,
       origin: "unknown",
       kind: null,
       state: "idle",
@@ -1633,6 +1635,7 @@ export class ClaudeSessions {
       cwd: place.cwd,
       relativeCwd: place.relativeCwd,
       title: null,
+      hubTitle: null,
       origin: "unknown",
       kind: null,
       state: "idle",
@@ -1752,6 +1755,7 @@ export class ClaudeSessions {
       cwd: place.cwd,
       relativeCwd: place.relativeCwd,
       title: view ? view.title : null,
+      hubTitle: null,
       origin: view ? "unknown" : this.rowOrigin(row),
       kind: row.kind,
       state: mapped.state,

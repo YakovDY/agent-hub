@@ -7,6 +7,7 @@ import { useRoster } from "../app-state.ts";
 import { session as authSession } from "../auth/session.ts";
 import { AsleepGroup } from "../components/AsleepGroup.tsx";
 import { DropButton, type DropItem } from "../components/DropButton.tsx";
+import { renameFromUi } from "../components/RenameForm.tsx";
 import { orderSessions, SessionRow, useNow } from "../components/SessionRow.tsx";
 import { Toggle } from "../components/Toggle.tsx";
 import { t } from "../i18n/uk.ts";
@@ -165,6 +166,7 @@ function ProjectGroup({
       projectName={project.name}
       now={now}
       onRemove={removeFromSidebar}
+      onRename={renameFromUi}
       onAskStatus={askFromSidebar}
       onMarkFalseAlarm={markFromSidebar}
       selected={session.sessionId === selectedSessionId}

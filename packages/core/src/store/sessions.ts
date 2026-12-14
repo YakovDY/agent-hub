@@ -25,6 +25,8 @@ export interface SessionRecord {
   /** Derived from the project root and `cwd`; not a column. */
   relativeCwd: string;
   title: string | null;
+  /** FB-57: the title the user gave the session in the hub; the top of the title precedence. */
+  hubTitle: string | null;
   origin: Origin;
   /** The poll row's `kind` (interactive, background, …). */
   kind: string | null;
@@ -72,6 +74,7 @@ interface RawSessionRow {
   project_id: string;
   cwd: string;
   title: string | null;
+  hub_title: string | null;
   origin: string;
   kind: string | null;
   state: string;
@@ -109,6 +112,7 @@ function fromRaw(raw: RawSessionRow): SessionRecord {
     cwd: raw.cwd,
     relativeCwd: relativeCwdOf(raw.root_path, raw.cwd),
     title: raw.title,
+    hubTitle: raw.hub_title,
     origin: raw.origin as Origin,
     kind: raw.kind,
     state: raw.state as SessionState,
@@ -160,7 +164,8 @@ export function toWireSession(record: SessionRecord): StoredWireSession {
     sessionId: record.sessionId,
     provider: record.provider,
     projectId: record.projectId,
-    title: record.title,
+    title: record.hubTitle ?? record.title,
+    hubTitle: record.hubTitle,
     cwd: record.cwd,
     relativeCwd: record.relativeCwd,
     origin: record.origin,
@@ -231,8 +236,8 @@ export function upsertSession(db: Db, r: SessionRecord): void {
     `INSERT INTO sessions (session_id, provider, project_id, cwd, title, origin, kind, state, state_since,
        waiting_for, activity_kind, activity_since, current_tool, live, pid, bg_id, bg_state,
        holder, end_reason, removed_at, first_seen_at, started_at, last_activity_at, last_hook_at,
-       alert, alert_at, last_turn_end_at, seen_turn_end_at, prompted, warning, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       alert, alert_at, last_turn_end_at, seen_turn_end_at, prompted, warning, updated_at, hub_title)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (session_id) DO UPDATE SET
        cwd = excluded.cwd, title = excluded.title, origin = excluded.origin, kind = excluded.kind,
        state = excluded.state, state_since = excluded.state_since,
@@ -245,7 +250,7 @@ export function upsertSession(db: Db, r: SessionRecord): void {
        alert = excluded.alert, alert_at = excluded.alert_at,
        last_turn_end_at = excluded.last_turn_end_at, seen_turn_end_at = excluded.seen_turn_end_at,
        prompted = excluded.prompted, warning = excluded.warning,
-       updated_at = excluded.updated_at`,
+       updated_at = excluded.updated_at, hub_title = excluded.hub_title`,
   ).run(
     r.sessionId,
     r.provider,
@@ -278,6 +283,7 @@ export function upsertSession(db: Db, r: SessionRecord): void {
     r.prompted === null ? null : r.prompted ? 1 : 0,
     r.warning,
     r.updatedAt,
+    r.hubTitle,
   );
 }
 

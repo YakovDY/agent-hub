@@ -1,0 +1,165 @@
+import type { Session } from "@agent-hub/contract";
+import { type KeyboardEvent, useState } from "react";
+import { ApiError, NetworkError } from "../api/client.ts";
+import { renameSession } from "../api/sessions.ts";
+import { session as authSession } from "../auth/session.ts";
+import { type PlainKey, t } from "../i18n/uk.ts";
+
+/** The longest hub title the core accepts (`sessions.rename`). */
+export const RENAME_MAX = 120;
+
+const RENAME_CODE_TEXT: Record<string, PlainKey> = {
+  title_invalid: "errors.rename.title_invalid",
+  session_not_found: "errors.rename.session_not_found",
+};
+
+/** What a failed rename means to the user; the core's code is always shown. */
+export function renameFailureText(error: unknown): string {
+  if (error instanceof ApiError) {
+    const key = Object.hasOwn(RENAME_CODE_TEXT, error.code)
+      ? RENAME_CODE_TEXT[error.code]
+      : undefined;
+    return t("errors.withCode", { text: t(key ?? "errors.coreRefused"), code: error.code });
+  }
+  if (error instanceof NetworkError) return t("errors.networkDown");
+  return t("errors.generic");
+}
+
+/**
+ * FB-57: the inline rename field of a session (sidebar row and conversation header). Prefilled
+ * with the current title; Enter saves, Escape cancels; an empty value clears the hub title
+ * (Claude's applies again), and "Повернути назву Claude" does the same while a hub title is
+ * set. `onSave(null)` clears. The title shown everywhere follows the core's `session.updated`.
+ */
+export function RenameForm({
+  initial,
+  hasHubTitle,
+  onSave,
+  onClose,
+  className,
+}: {
+  initial: string;
+  hasHubTitle: boolean;
+  onSave: (title: string | null) => Promise<void>;
+  onClose: () => void;
+  className?: string;
+}) {
+  const [value, setValue] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save(title: string | null) {
+    const next = title === null || title.trim() === "" ? null : title.trim();
+    if (next === null && !hasHubTitle) {
+      onClose();
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await onSave(next);
+      onClose();
+    } catch (failure) {
+      setError(renameFailureText(failure));
+      setBusy(false);
+    }
+  }
+
+  function keyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      onClose();
+    }
+  }
+
+  return (
+    <form
+      className={`rename-form${className ? ` ${className}` : ""}`}
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save(value);
+      }}
+    >
+      <input
+        type="text"
+        className="rename-input"
+        value={value}
+        maxLength={RENAME_MAX}
+        disabled={busy}
+        // biome-ignore lint/a11y/noAutofocus: the field opens on the user's own click.
+        autoFocus
+        aria-label={t("rename.inputLabel")}
+        onChange={(event) => setValue(event.target.value)}
+        onKeyDown={keyDown}
+        onFocus={(event) => event.target.select()}
+      />
+      <button type="submit" className="rename-save" disabled={busy}>
+        {t("rename.save")}
+      </button>
+      <button type="button" className="rename-cancel" disabled={busy} onClick={onClose}>
+        {t("rename.cancel")}
+      </button>
+      {hasHubTitle && (
+        <button
+          type="button"
+          className="rename-restore"
+          disabled={busy}
+          onClick={() => void save(null)}
+        >
+          {t("rename.restore")}
+        </button>
+      )}
+      {error && (
+        <span className="error small" role="alert">
+          {error}
+        </span>
+      )}
+    </form>
+  );
+}
+
+/** `sessions.rename` with this device's token; the title changes on the core's event. */
+export function renameFromUi(target: Pick<Session, "sessionId">, title: string | null) {
+  return authSession.authed((token) => renameSession(token, target.sessionId, title));
+}
+
+/**
+ * The conversation header's title with its "Перейменувати" action (FB-57), desktop and `/m/`.
+ * `heading` is what the title shows now; the field opens prefilled with the session's own title.
+ */
+export function RenameableHeading({
+  session,
+  heading,
+  titleAttr,
+}: {
+  session: Pick<Session, "sessionId" | "title" | "hubTitle">;
+  heading: string;
+  titleAttr?: string;
+}) {
+  const [editing, setEditing] = useState(false);
+  if (editing) {
+    return (
+      <RenameForm
+        className="rename-heading"
+        initial={session.title ?? ""}
+        hasHubTitle={Boolean(session.hubTitle)}
+        onSave={(title) => renameFromUi(session, title)}
+        onClose={() => setEditing(false)}
+      />
+    );
+  }
+  return (
+    <>
+      <h2 title={titleAttr ?? heading}>{heading}</h2>
+      <button
+        type="button"
+        className="rename-trigger"
+        aria-label={t("rename.actionLabel", { name: heading })}
+        title={t("rename.action")}
+        onClick={() => setEditing(true)}
+      >
+        {t("rename.action")}
+      </button>
+    </>
+  );
+}

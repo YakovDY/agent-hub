@@ -5,6 +5,7 @@ import { continueSession, interruptSession, sendMessage, stopSession } from "../
 import { events, useRoster } from "../app-state.ts";
 import { session as authSession } from "../auth/session.ts";
 import { BackgroundTasks } from "../components/BackgroundTasks.tsx";
+import { RenameableHeading } from "../components/RenameForm.tsx";
 import { fallbackLabel, sessionLabel } from "../components/SessionRow.tsx";
 import { SessionWarning } from "../components/SessionWarning.tsx";
 import { TakeOverControl, useTakeOverRequest } from "../components/TakeOverControl.tsx";
@@ -99,7 +100,11 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
         <a className="phone-link" href="/m/sessions" onClick={linkTo("/m/sessions")}>
           {t("phone.sessionsBack")}
         </a>
-        <h2>{title}</h2>
+        {rosterSession ? (
+          <RenameableHeading session={rosterSession} heading={title} />
+        ) : (
+          <h2>{title}</h2>
+        )}
         {rosterSession && <InterruptButton steer={rosterSession.steer} onInterrupt={interrupt} />}
         {rosterSession && (
           <TakeOverControl

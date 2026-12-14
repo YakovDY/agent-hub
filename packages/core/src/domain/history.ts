@@ -287,6 +287,7 @@ export class ProjectHistory {
           sessionId: entry.sessionId,
           projectId: project.projectId,
           title:
+            record?.hubTitle ??
             entry.customTitle ??
             this.options.memoryTitle?.(entry.sessionId) ??
             record?.title ??

@@ -55,6 +55,30 @@ function session(sessionId: string, extra: Partial<Session> = {}): Session {
   };
 }
 
+describe("SessionRow rename (FB-57)", () => {
+  const row = (extra: Partial<Parameters<typeof SessionRow>[0]> = {}) =>
+    renderToStaticMarkup(
+      <SessionRow
+        session={session("s1", { title: "Mine", hubTitle: "Mine" })}
+        color="#000"
+        now={NOW}
+        onRename={async () => {}}
+        {...extra}
+      />,
+    );
+
+  it("offers Перейменувати beside the title", () => {
+    const html = row();
+    expect(html).toContain('class="rename-trigger"');
+    expect(html).toContain(t("rename.action"));
+    expect(html).toContain(">Mine</a>");
+  });
+
+  it("hides the action when no rename handler is given", () => {
+    expect(row({ onRename: undefined })).not.toContain("rename-trigger");
+  });
+});
+
 describe("SessionRow", () => {
   it("shows the weaker error mark for alert turn_error only, before the state chip (AD-58)", () => {
     const marked = renderToStaticMarkup(

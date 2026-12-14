@@ -25,6 +25,7 @@ function record(extra: Partial<SessionRecord> = {}): SessionRecord {
     cwd: "/w/a/src",
     relativeCwd: "src",
     title: "<b>title</b>",
+    hubTitle: null,
     origin: "cli",
     kind: "interactive",
     state: "waiting",
@@ -114,6 +115,7 @@ describe("sessions store", () => {
       "last_turn_end_at",
       "seen_turn_end_at",
       "prompted",
+      "hub_title",
     ]);
     upsertSession(db, record());
     const raw = db.prepare("SELECT * FROM sessions").get() as Record<string, unknown>;
@@ -124,6 +126,21 @@ describe("sessions store", () => {
   it("round-trips a record, deriving relativeCwd from the project root", () => {
     upsertSession(db, record());
     expect(loadSessions(db)).toEqual([record()]);
+  });
+
+  it("round-trips the hub title (FB-57), which tops the wire title", () => {
+    upsertSession(db, record({ hubTitle: "Mine" }));
+    const [loaded] = loadSessions(db);
+    expect(loaded?.hubTitle).toBe("Mine");
+    expect(toWireSession(loaded as SessionRecord)).toMatchObject({
+      title: "Mine",
+      hubTitle: "Mine",
+    });
+    upsertSession(db, record({ hubTitle: null }));
+    expect(toWireSession(loadSessions(db)[0] as SessionRecord)).toMatchObject({
+      title: "<b>title</b>",
+      hubTitle: null,
+    });
   });
 
   it("round-trips the alert mark (AD-58) and clears it", () => {

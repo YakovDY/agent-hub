@@ -34,6 +34,7 @@ import {
   type ConversationScrollHandle,
 } from "../components/ConversationScroll.tsx";
 import { Markdown } from "../components/Markdown.tsx";
+import { RenameableHeading } from "../components/RenameForm.tsx";
 import { fallbackLabel, relativeSince, sessionLabel, useNow } from "../components/SessionRow.tsx";
 import { SessionWarning } from "../components/SessionWarning.tsx";
 import { NO_MARK, type SearchMark, SearchMarkContext } from "../components/search-mark.ts";
@@ -786,7 +787,11 @@ export function ConversationPanel({
             {t("conversation.backToSession")}
           </a>
         )}
-        <h2 title={fullTitle}>{fullTitle}</h2>
+        {agentId === null && rosterSession ? (
+          <RenameableHeading session={rosterSession} heading={fullTitle} />
+        ) : (
+          <h2 title={fullTitle}>{fullTitle}</h2>
+        )}
         {agentId === null && (
           <div
             className="conversation-tabs"

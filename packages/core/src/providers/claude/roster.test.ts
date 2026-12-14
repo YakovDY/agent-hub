@@ -126,6 +126,7 @@ describe("roster reducer: poll path", () => {
         sessionId: S1,
         projectId: "prj_A",
         title: null,
+        hubTitle: null,
         cwd: "/w/a",
         relativeCwd: "",
         origin: "cli",
