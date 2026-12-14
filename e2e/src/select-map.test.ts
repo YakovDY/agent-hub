@@ -37,6 +37,25 @@ describe("planFor", () => {
     expect(plan.files).toEqual(["push", "remote"]);
   });
 
+  it("maps the upload store, routes and attachment reader to uploads", () => {
+    for (const path of [
+      "packages/core/src/domain/uploads.ts",
+      "packages/core/src/domain/attachments.ts",
+      "packages/core/src/api/upload-routes.ts",
+      "packages/core/src/store/uploads.ts",
+      "packages/core/src/providers/claude/transcript/attachments.ts",
+    ]) {
+      const plan = planFor([path]);
+      expect(plan.all).toBe(false);
+      expect(plan.files).toContain("uploads");
+      expect(plan.gate).toEqual(["E02"]);
+    }
+    expect(planFor(["e2e/src/uploads.e2e.test.ts"])).toMatchObject({
+      gate: [],
+      files: ["uploads"],
+    });
+  });
+
   it("maps a changed e2e file to itself", () => {
     expect(planFor(["e2e/src/hooks.e2e.test.ts"])).toMatchObject({ gate: [], files: ["hooks"] });
     expect(planFor(["e2e/src/run-e04.ts"])).toMatchObject({ gate: ["E04"], files: [] });
