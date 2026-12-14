@@ -233,6 +233,8 @@ describe.skipIf(!ENABLED)(
         // `ps` shows an exiting process in parentheses, e.g. "(time)".
         const name = comm.replace(/^\((.*)\)$/, "$1");
         if (name.endsWith("/time") || name === "time") continue;
+        // A zombie sampled after exit has lost its name ("<defunct>"); its live samples were checked.
+        if (name === "<defunct>") continue;
         expect(calls.get(pid), `child ${pid} (${comm})`).toBe("agents --json");
       }
 
