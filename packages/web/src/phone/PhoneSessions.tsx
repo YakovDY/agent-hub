@@ -1,12 +1,23 @@
 import type { Project, Session } from "@agent-hub/contract";
-import type { CSSProperties } from "react";
+import { type CSSProperties, useState } from "react";
+import { removeSession } from "../api/sessions.ts";
 import { useRoster } from "../app-state.ts";
+import { session as authSession } from "../auth/session.ts";
 import { AsleepGroup } from "../components/AsleepGroup.tsx";
-import { backgroundWaitText } from "../components/BackgroundTasks.tsx";
-import { orderSessions, relativeSince, sessionLabel, useNow } from "../components/SessionRow.tsx";
-import { canTakeOver, takeOverHref } from "../components/TakeOverControl.tsx";
+import { DropButton } from "../components/DropButton.tsx";
+import { RenameForm, renameFromUi } from "../components/RenameForm.tsx";
+import {
+  canRemove,
+  orderSessions,
+  relativeSince,
+  removeFailureText,
+  rowMenuItems,
+  SessionChip,
+  sessionLabel,
+  useNow,
+} from "../components/SessionRow.tsx";
 import { UnseenDot } from "../components/UnseenDot.tsx";
-import { openLabel, t } from "../i18n/uk.ts";
+import { t } from "../i18n/uk.ts";
 import { linkTo } from "../router.ts";
 import { groupedAsleep } from "../state/idle-settings.ts";
 import { splitByProject } from "../state/inactive.ts";
@@ -65,71 +76,14 @@ function SessionItems({
     shown.push(...split.shown);
     if (split.asleep.length > 0) folded.push({ project, asleep: split.asleep });
   }
-  const renderRow = (session: Session) => {
-    const project = projects.find((p) => p.projectId === session.projectId);
-    return (
-      <li
-        key={session.sessionId}
-        className="phone-session"
-        data-session-id={session.sessionId}
-        data-state={session.state}
-        style={{ "--project-color": project?.color } as CSSProperties}
-      >
-        <a
-          className="phone-row-link"
-          href={phoneSessionPath(session.sessionId)}
-          onClick={linkTo(phoneSessionPath(session.sessionId))}
-        >
-          <span className="color-bar" aria-hidden="true" />
-          <span className="phone-row-main">
-            <strong>{sessionLabel(session, project?.name)}</strong>
-            <span className="muted small">
-              {session.title !== null || !project
-                ? `${project?.name ?? t("phone.projectFallback")} · `
-                : ""}
-              <UnseenDot session={session} />
-              <span
-                className={`state-chip state-${backgroundWaitText(session) !== null ? "background" : session.state}`}
-              >
-                {backgroundWaitText(session) ?? openLabel("state", session.state)}
-                {session.waitingFor
-                  ? ` · ${openLabel("waitingFor", session.waitingFor).replaceAll("_", " ")}`
-                  : ""}
-              </span>{" "}
-              ·{" "}
-              <time dateTime={session.activity.since}>
-                {relativeSince(session.activity.since, now)}
-              </time>
-            </span>
-          </span>
-          {session.attentionCount > 0 && (
-            <span
-              className="attention-mark"
-              role="img"
-              aria-label={t("session.waitingForAnswer", { n: session.attentionCount })}
-            >
-              {session.waitingFor === "question" || session.waitingFor === "input_needed"
-                ? "?"
-                : "!"}{" "}
-              {session.attentionCount}
-            </span>
-          )}
-        </a>
-        {canTakeOver(session) && (
-          <a
-            className="phone-link take-over"
-            href={takeOverHref(phoneSessionPath(session.sessionId))}
-            onClick={linkTo(takeOverHref(phoneSessionPath(session.sessionId)))}
-            aria-label={t("takeOver.actionLabel", {
-              name: sessionLabel(session, project?.name),
-            })}
-          >
-            {t("takeOver.action")}
-          </a>
-        )}
-      </li>
-    );
-  };
+  const renderRow = (session: Session) => (
+    <PhoneSessionRow
+      key={session.sessionId}
+      session={session}
+      project={projects.find((p) => p.projectId === session.projectId)}
+      now={now}
+    />
+  );
   return (
     <ul className="phone-list">
       {orderSessions(shown).map(renderRow)}
@@ -143,6 +97,100 @@ function SessionItems({
         </AsleepGroup>
       ))}
     </ul>
+  );
+}
+
+/** `sessions.remove` with this device's token; the row leaves on the core's event. */
+function removeFromPhone(target: Session): Promise<void> {
+  return authSession.authed((token) => removeSession(token, target.sessionId));
+}
+
+/**
+ * One phone row (FB-70 S6): the project crumb (unseen dot, colour mark, name), the title (16 px,
+ * clamp 3, the full name in the tooltip) as the link, the chip line, and a "⋯" menu with
+ * Продовжити в хабі, Перейменувати and Прибрати where the state allows them.
+ */
+function PhoneSessionRow({
+  session,
+  project,
+  now,
+}: {
+  session: Session;
+  project: Project | undefined;
+  now: number;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  // The crumb names the project, so the title fallback is only the short id.
+  const name = sessionLabel(session, project ? undefined : t("phone.projectFallback"));
+  async function remove() {
+    setBusy(true);
+    setError(null);
+    try {
+      await removeFromPhone(session);
+    } catch (failure) {
+      setError(removeFailureText(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const items = rowMenuItems({
+    session,
+    name,
+    renameable: true,
+    removable: canRemove(session.state),
+    busy,
+    path: phoneSessionPath,
+    onRename: () => setRenaming(true),
+    onRemove: () => void remove(),
+  });
+  const href = phoneSessionPath(session.sessionId);
+  return (
+    <li
+      className="phone-session"
+      data-session-id={session.sessionId}
+      data-state={session.state}
+      style={{ "--project-color": project?.color } as CSSProperties}
+    >
+      <span className="color-bar" aria-hidden="true" />
+      <div className="phone-row-main">
+        <span className="phone-crumb">
+          <UnseenDot session={session} />
+          {project?.name ?? t("phone.projectFallback")}
+        </span>
+        {renaming ? (
+          <RenameForm
+            initial={session.title ?? ""}
+            hasHubTitle={Boolean(session.hubTitle)}
+            onSave={(title) => renameFromUi(session, title)}
+            onClose={() => setRenaming(false)}
+          />
+        ) : (
+          <a className="phone-row-link" href={href} onClick={linkTo(href)} title={name}>
+            {name}
+          </a>
+        )}
+        <span className="phone-meta">
+          <SessionChip session={session} href="/m/" />
+          <time dateTime={session.activity.since}>
+            {relativeSince(session.activity.since, now)}
+          </time>
+        </span>
+        {error && (
+          <span className="error small" role="alert">
+            {error}
+          </span>
+        )}
+      </div>
+      {!renaming && items.length > 0 && (
+        <DropButton
+          className="row-menu"
+          items={items}
+          menuLabel={t("session.moreActions", { name })}
+        />
+      )}
+    </li>
   );
 }
 

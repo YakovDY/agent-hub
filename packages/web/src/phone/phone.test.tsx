@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { answerAttention } from "../api/attention.ts";
 import { AttentionCard } from "../components/AttentionCard.tsx";
+import { rowMenuItems } from "../components/SessionRow.tsx";
 import { t } from "../i18n/uk.ts";
 import { desktopDeviceName, PairPage, submitPairing } from "../pages/PairPage.tsx";
 import { sessionPath } from "../router.ts";
@@ -16,6 +17,7 @@ import { LiveRequest, newestFirst, PhoneAttentionList } from "./PhoneAttention.t
 import { DesktopLink, InterruptButton } from "./PhoneConversation.tsx";
 import { PhoneSessionList } from "./PhoneSessions.tsx";
 import { DesktopLinks } from "./PhoneSettings.tsx";
+import { phoneSessionPath } from "./routes.ts";
 
 const T = "2026-12-01T10:00:00.000Z";
 const NOW = Date.parse(T) + 5 * 60_000;
@@ -162,7 +164,45 @@ describe("phone Attention and Sessions tabs", () => {
     expect(html.indexOf("unseen-dot")).toBeLessThan(html.indexOf("state-chip"));
   });
 
-  it("lists 'Продовжити в хабі' for a session only when its steer.takeOver is true (FB-7)", () => {
+  it("FB-70 S6: a row has the crumb line, a clamped title link with the full name, the chip line and a menu", () => {
+    const long = "П".repeat(110);
+    const html = renderToStaticMarkup(
+      <PhoneSessionList
+        sessions={[session("s1", "prj_1", { title: long, state: "idle", attentionCount: 0 })]}
+        projects={PROJECTS}
+        now={NOW}
+      />,
+    );
+    expect(html).toContain(`title="${long}"`);
+    expect(html).toContain(`>${long}</a>`);
+    expect(html).toContain('class="phone-crumb"');
+    expect(html.indexOf("phone-crumb")).toBeLessThan(html.indexOf("phone-row-link"));
+    // The project name is in the crumb only, never in the meta line.
+    expect(html.match(/Project 1/g)).toHaveLength(1);
+    expect(html).toContain(t("session.moreActions", { name: long }));
+    expect(html).not.toContain(`>${t("takeOver.action")}</a>`);
+    const css = readFileSync(new URL("./phone.css", import.meta.url), "utf8");
+    expect(css).toContain("-webkit-line-clamp: 3");
+    expect(css).toContain("font-size: var(--text-lg)");
+    expect(css).toMatch(
+      /\.phone \.phone-session \.row-menu \.dropbutton-caret \{\s*width: 44px;\s*min-height: 44px;/,
+    );
+  });
+
+  it("FB-70 S6: a waiting row shows one merged chip link to the attention tab, no separate mark", () => {
+    const html = renderToStaticMarkup(
+      <PhoneSessionList
+        sessions={[session("s1", "prj_1", { state: "waiting", attentionCount: 2 })]}
+        projects={PROJECTS}
+        now={NOW}
+      />,
+    );
+    expect(html).toContain("has-attention");
+    expect(html).toContain('href="/m/"');
+    expect(html).not.toContain("attention-mark");
+  });
+
+  it("FB-70 S6: the menu offers 'Продовжити в хабі' with the phone confirm link only when steer.takeOver is true (FB-7)", () => {
     const steer = (takeOver: boolean) => ({
       message: true,
       interrupt: false,
@@ -171,22 +211,31 @@ describe("phone Attention and Sessions tabs", () => {
       takeOver,
       reason: null,
     });
-    const html = renderToStaticMarkup(
-      <PhoneSessionList
-        sessions={[
-          session("p1", "prj_1", { holder: "plugin", state: "idle", steer: steer(true) }),
-          session("p2", "prj_1", { holder: "plugin", state: "idle", steer: steer(false) }),
-        ]}
-        projects={PROJECTS}
-        now={NOW}
-      />,
-    );
-    expect(html.match(new RegExp(`>${t("takeOver.action")}</a>`, "g"))).toHaveLength(1);
-    expect(html).toContain('href="/m/s/p1?takeover=1"');
-    expect(html).not.toContain('href="/m/s/p2?takeover=1"');
+    const items = (takeOver: boolean) =>
+      rowMenuItems({
+        session: session("p1", "prj_1", {
+          holder: "plugin",
+          state: "idle",
+          steer: steer(takeOver),
+        }),
+        name: "n",
+        renameable: true,
+        removable: true,
+        busy: false,
+        path: phoneSessionPath,
+        onRename: () => {},
+        onRemove: () => {},
+      });
+    expect(items(true).map((i) => i.label)).toEqual([
+      t("takeOver.action"),
+      t("rename.action"),
+      t("session.remove"),
+    ]);
+    expect(items(true)[0]?.href).toBe("/m/s/p1?takeover=1");
+    expect(items(false).map((i) => i.label)).toEqual([t("rename.action"), t("session.remove")]);
   });
 
-  it("an untitled session shows the project name once (FB-5)", () => {
+  it("an untitled session shows the project name once, in the crumb (FB-5, FB-70)", () => {
     const html = renderToStaticMarkup(
       <PhoneSessionList
         sessions={[session("abcdef0123", "prj_1", { title: null })]}
@@ -194,7 +243,7 @@ describe("phone Attention and Sessions tabs", () => {
         now={NOW}
       />,
     );
-    expect(html).toContain("Project 1 · abcdef01");
+    expect(html).toContain(">abcdef01</a>");
     expect(html.match(/Project 1/g)).toHaveLength(1);
   });
 

@@ -97,10 +97,6 @@
 }
 
 .phone .phone-row-link {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: var(--space-2) 0;
   color: inherit;
   text-decoration: none;
 }
@@ -297,10 +293,46 @@
   padding: var(--space-2) 0;
 }
 
-/* FB-7 part 2: "Continue in hub" under a session row, a link to the confirm step. */
-.phone .phone-session .take-over {
-  padding-left: 18px;
-  font-size: var(--text-sm);
+/* FB-70 S6: the row is a crumb line, a 16 px title (clamp 3), the chip line and a 44 px menu. */
+.phone .phone-session {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: var(--space-2) 0;
+}
+
+.phone .phone-crumb {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.phone .phone-session .phone-row-link {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  padding: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.phone .phone-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.phone .phone-session .row-menu .dropbutton-caret {
+  width: 44px;
+  min-height: 44px;
 }
 
 /* FB-24: command menu entries are tap targets. */
