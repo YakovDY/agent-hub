@@ -1573,6 +1573,37 @@ a.row-action:hover {
   background: var(--surface-2);
 }
 
+/* FB-61: project mark and name, a small muted line above the title. */
+.conversation-titles {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.conversation-crumb {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.2;
+}
+
+.conversation-crumb-mark {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--project-color, var(--text-muted));
+}
+
+.conversation-crumb-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .conversation-head h2 {
   flex: 1 1 0;
   min-width: 0;

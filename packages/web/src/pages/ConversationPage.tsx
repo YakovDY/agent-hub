@@ -33,6 +33,7 @@ import {
   ConversationScroll,
   type ConversationScrollHandle,
 } from "../components/ConversationScroll.tsx";
+import { ConversationTitle } from "../components/ConversationTitle.tsx";
 import { Markdown } from "../components/Markdown.tsx";
 import { fallbackLabel, relativeSince, sessionLabel, useNow } from "../components/SessionRow.tsx";
 import { SessionWarning } from "../components/SessionWarning.tsx";
@@ -744,7 +745,8 @@ export function ConversationPanel({
   );
   const { store, state } = useConversation(sessionId, agentId);
   const rosterSession = sessions.find((s) => s.sessionId === sessionId);
-  const projectName = projects.find((p) => p.projectId === rosterSession?.projectId)?.name;
+  const project = projects.find((p) => p.projectId === rosterSession?.projectId);
+  const projectName = project?.name;
   const title = rosterSession
     ? sessionLabel(rosterSession, projectName)
     : fallbackLabel(sessionId, projectName);
@@ -786,7 +788,11 @@ export function ConversationPanel({
             {t("conversation.backToSession")}
           </a>
         )}
-        <h2 title={fullTitle}>{fullTitle}</h2>
+        <ConversationTitle
+          title={fullTitle}
+          projectName={projectName}
+          projectColor={project?.color}
+        />
         {agentId === null && (
           <div
             className="conversation-tabs"
