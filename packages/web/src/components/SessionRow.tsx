@@ -139,9 +139,12 @@ export function rowMenuItems({
   busy,
   onRename,
   onRemove,
+  path = sessionPath,
 }: {
   session: Session;
   name: string;
+  /** The conversation path of a session, for the take-over link (the phone has its own). */
+  path?: (sessionId: string) => string;
   renameable: boolean;
   removable: boolean;
   busy: boolean;
@@ -150,7 +153,7 @@ export function rowMenuItems({
 }): DropItem[] {
   const items: DropItem[] = [];
   if (canTakeOver(session)) {
-    const href = takeOverHref(sessionPath(session.sessionId));
+    const href = takeOverHref(path(session.sessionId));
     items.push({
       label: t("takeOver.action"),
       href,
@@ -176,6 +179,42 @@ export function rowMenuItems({
     });
   }
   return items;
+}
+
+/**
+ * The state chip (FB-67 background wait, FB-70 merged attention): with open requests it is a
+ * warn-filled link to the attention page (`href`, the desktop's by default), else a plain chip.
+ */
+export function SessionChip({
+  session,
+  href = attentionPath(),
+}: {
+  session: Session;
+  href?: string;
+}) {
+  const backgroundWait = backgroundWaitText(session);
+  const stateText = `${backgroundWait ?? openLabel("state", session.state)}${
+    session.waitingFor
+      ? ` · ${openLabel("waitingFor", session.waitingFor).replaceAll("_", " ")}`
+      : ""
+  }`;
+  const chipState = backgroundWait !== null ? "background" : session.state;
+  if (session.attentionCount === 0) {
+    return <span className={`state-chip state-${chipState}`}>{stateText}</span>;
+  }
+  const attentionText = t("session.waitingForAnswer", { n: session.attentionCount });
+  return (
+    <a
+      className={`state-chip state-${chipState} has-attention`}
+      href={href}
+      onClick={linkTo(href)}
+      title={attentionText}
+      aria-label={t("session.attentionChipLabel", { waiting: attentionText, state: stateText })}
+    >
+      {session.waitingFor === "question" || session.waitingFor === "input_needed" ? "?" : "!"}{" "}
+      {stateText} · {session.attentionCount}
+    </a>
+  );
 }
 
 /**
@@ -271,15 +310,6 @@ export function SessionRow({
     onRename: () => setRenaming(true),
     onRemove: () => void remove(),
   });
-  const attention = session.attentionCount > 0;
-  const stateText = `${backgroundWait ?? openLabel("state", session.state)}${
-    session.waitingFor
-      ? ` · ${openLabel("waitingFor", session.waitingFor).replaceAll("_", " ")}`
-      : ""
-  }`;
-  const chipState = backgroundWait !== null ? "background" : session.state;
-  const attentionText = t("session.waitingForAnswer", { n: session.attentionCount });
-
   return (
     <li
       ref={rowRef}
@@ -322,23 +352,7 @@ export function SessionRow({
         />
       )}
       <span className="session-meta">
-        {attention ? (
-          <a
-            className={`state-chip state-${chipState} has-attention`}
-            href={attentionPath()}
-            onClick={linkTo(attentionPath())}
-            title={attentionText}
-            aria-label={t("session.attentionChipLabel", {
-              waiting: attentionText,
-              state: stateText,
-            })}
-          >
-            {session.waitingFor === "question" || session.waitingFor === "input_needed" ? "?" : "!"}{" "}
-            {stateText} · {session.attentionCount}
-          </a>
-        ) : (
-          <span className={`state-chip state-${chipState}`}>{stateText}</span>
-        )}
+        <SessionChip session={session} />
         <span className="activity">
           {backgroundWait === null && (
             <>
