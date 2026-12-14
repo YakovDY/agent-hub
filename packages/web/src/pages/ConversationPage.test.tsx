@@ -186,6 +186,14 @@ describe("conversation panel", () => {
     expect(order.at(-1)).toBe("system_notice");
   });
 
+  it("shows the unsaved-reply gap as a muted Ukrainian notice (FB-52)", () => {
+    const html = render([
+      item("g:0", { kind: "system_notice", notice: { subtype: "reply_not_saved" } }),
+    ]);
+    expect(html).toContain("відповідь не збережена Claude Code");
+    expect(html).not.toContain("[reply_not_saved]");
+  });
+
   it("links subagents to their trace route; an unknown agent is plain text", () => {
     const html = render();
     expect(html).toContain(`href="${subagentPath(SESSION, "a02a5e30b924c258c")}"`);

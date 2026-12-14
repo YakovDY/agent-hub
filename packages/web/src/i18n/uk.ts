@@ -663,6 +663,7 @@ export const messages = {
   "conversation.traceNotYet": "(слід ще недоступний)",
   "conversation.traceReload": "(перезавантажте, щоб відкрити його слід)",
   "conversation.notice": "повідомлення",
+  "conversation.replyNotSaved": "відповідь не збережена Claude Code",
   "conversation.unrecognized": (p: { type: string; sub: string | null }) =>
     `Нерозпізнаний елемент (${p.type}${p.sub === null ? "" : ` / ${p.sub}`})`,
   "conversation.live": "активна",

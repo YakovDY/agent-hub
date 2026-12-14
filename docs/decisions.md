@@ -1185,3 +1185,7 @@ Plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-1-ukrainian-interface.md`. W
 
 - **Decision (user):** a click on empty meadow ground clears the selection and closes the open conversation (navigates to `/`). Supersedes "a click on empty ground does nothing" (2026-12-09, E05 story 2) and amends AD-90. Build is FB-56 in `docs/backlog.md`.
 
+
+## 2026-12-14 FB-52 orphan parent stitch
+
+The Agent SDK's `getSessionMessages` walks `parentUuid` back from the newest message, so a message whose parent was never written (a full disk, FB-52) hides all earlier history. The core reader (`providers/claude/transcript/stitch.ts`) now checks, on every whole read, that the oldest returned message's `parentUuid` is a row of the transcript file. If not, it hands the rows written before that message back to the SDK through an in-memory `sessionStore` (the SDK's own row filtering and chain walk stay in charge), repeats while the earlier part breaks again, and joins the parts with a `system_notice {subtype: reply_not_saved}` item (web text "відповідь не збережена Claude Code"; no contract change, `subtype` is open). This is a second raw read of the main transcript beside the subagent files (AD-7), limited to one parent link check. A stitched session is read whole (offset applied to the stitched list); any file problem falls back to the SDK's answer.

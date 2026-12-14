@@ -226,6 +226,11 @@ export function ConversationItemView({
       );
     }
     case "system_notice":
+      if (item.notice?.subtype === "reply_not_saved") {
+        return (
+          <div className="item item-notice muted small">{t("conversation.replyNotSaved")}</div>
+        );
+      }
       return (
         <div className="item item-notice muted small">
           [{item.notice?.subtype ?? t("conversation.notice")}]{item.text ? ` ${item.text}` : ""}
