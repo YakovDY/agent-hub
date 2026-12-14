@@ -10,23 +10,33 @@ export function ConversationTitle({
   title,
   projectName,
   projectColor,
+  status,
   children,
 }: {
   title: string;
   projectName?: string;
   projectColor?: string;
+  /** FB-70: the short live-status chip, at the end of the crumb line. */
+  status?: ReactNode;
   children?: ReactNode;
 }) {
   return (
     <div className="conversation-titles">
-      {projectName && (
-        <div
-          className="conversation-crumb"
-          title={projectName}
-          style={projectColor ? ({ "--project-color": projectColor } as CSSProperties) : undefined}
-        >
-          <span className="conversation-crumb-mark" aria-hidden="true" />
-          <span className="conversation-crumb-name">{projectName}</span>
+      {(projectName || status) && (
+        <div className="conversation-crumb-line">
+          {projectName && (
+            <div
+              className="conversation-crumb"
+              title={projectName}
+              style={
+                projectColor ? ({ "--project-color": projectColor } as CSSProperties) : undefined
+              }
+            >
+              <span className="conversation-crumb-mark" aria-hidden="true" />
+              <span className="conversation-crumb-name">{projectName}</span>
+            </div>
+          )}
+          {status}
         </div>
       )}
       {children ? (

@@ -54,3 +54,24 @@ describe("renameFailureText", () => {
     expect(renameFailureText(new NetworkError("down"))).toBe(t("errors.networkDown"));
   });
 });
+
+describe("RenameableHeading controlled by its parent (FB-70)", () => {
+  it("shows the rename field when the parent says editing, and the heading otherwise", () => {
+    const session = { sessionId: "s1", title: "Mine", hubTitle: null };
+    const field = renderToStaticMarkup(
+      <RenameableHeading session={session} heading="Mine" editing onEditingChange={() => {}} />,
+    );
+    expect(field).toContain('class="rename-form rename-heading"');
+    expect(field).not.toContain("<h2");
+    const heading = renderToStaticMarkup(
+      <RenameableHeading
+        session={session}
+        heading="Mine"
+        editing={false}
+        onEditingChange={() => {}}
+      />,
+    );
+    expect(heading).toContain("<h2");
+    expect(heading).not.toContain(t("rename.action"));
+  });
+});

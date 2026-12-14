@@ -145,7 +145,9 @@ export function ConversationNav({
   headItemId,
   headAt = null,
   disabled = false,
+  start,
   leading,
+  actions,
   extra,
   describeError = () => t("nav.outlineError"),
   onHighlight,
@@ -160,8 +162,12 @@ export function ConversationNav({
   headAt?: string | null;
   /** Nothing to navigate yet (the first page has not loaded). */
   disabled?: boolean;
+  /** FB-70: shown first in the row (the desktop header's tabs). */
+  start?: ReactNode;
   /** Shown at the start of the row (the short status). */
   leading?: ReactNode;
+  /** FB-70: shown between the step pair and the tools toggle (the phone's Interrupt). */
+  actions?: ReactNode;
   /** Shown inside the opened panel, under the lists. */
   extra?: ReactNode;
   describeError?: (error: unknown) => string;
@@ -434,6 +440,7 @@ export function ConversationNav({
   return (
     <div className="conversation-nav conversation-nav-compact" ref={root}>
       <div className="conversation-nav-bar">
+        {start}
         {leading}
         {/* biome-ignore lint/a11y/useSemanticElements: a joined button pair, not a form fieldset */}
         <span className="btn-group" role="group" aria-label={t("nav.stepGroup")}>
@@ -458,6 +465,7 @@ export function ConversationNav({
             {t("nav.next")}
           </button>
         </span>
+        {actions}
         <button
           type="button"
           ref={toggle}
@@ -473,7 +481,10 @@ export function ConversationNav({
             }
           }}
         >
-          {t("nav.tools")}
+          <span className="nav-tools-label">{t("nav.tools")}</span>
+          <span className="nav-tools-icon" aria-hidden="true">
+            {t("nav.toolsIcon")}
+          </span>
           <span className="nav-tools-box" aria-hidden="true" />
         </button>
       </div>

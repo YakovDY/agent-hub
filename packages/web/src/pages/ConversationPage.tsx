@@ -282,13 +282,16 @@ export function ConversationStatus({
 }) {
   const Tag = inline ? "span" : "p";
   const refused = state.stream.status === "refused";
+  const following = state.stream.status === "active" ? t("conversation.following") : "";
+  const live = state.live ? t("conversation.live") : t("conversation.notLive");
   return (
     <Tag
       className="muted small conversation-status"
-      {...(short ? { "data-live": String(state.live) } : {})}
+      {...(short ? { "data-live": String(state.live), title: `${live}${following}` } : {})}
     >
-      {state.live ? t("conversation.live") : t("conversation.notLive")}
-      {state.stream.status === "active" ? t("conversation.following") : ""}
+      {live}
+      {/* FB-70 D9: the chip says "активна"; "· стежимо" stays for tooltips and screen readers. */}
+      {short ? <span className="visually-hidden">{following}</span> : following}
       {!short && refused
         ? t("conversation.streamRefused", {
             reason: state.stream.reason ?? t("conversation.unknownReason"),
@@ -686,6 +689,9 @@ export function ConversationView({
   sessionId,
   agentId,
   navExtra,
+  navStart,
+  navActions,
+  statusInHeader = false,
 }: {
   store: ConversationStore;
   state: ConversationState;
@@ -693,6 +699,12 @@ export function ConversationView({
   agentId: string | null;
   /** Shown in the tools panel under the search and the lists (shared files, the desktop link). */
   navExtra?: ReactNode;
+  /** FB-70: first in row 2 (the desktop header's tabs). */
+  navStart?: ReactNode;
+  /** FB-70: between the steps and the tools toggle (the phone's Interrupt). */
+  navActions?: ReactNode;
+  /** FB-70: the header shows the status chip itself, so row 2 leaves it out. */
+  statusInHeader?: boolean;
 }) {
   const scroll = useRef<ConversationScrollHandle>(null);
   const jumps = useRef(0);
@@ -724,7 +736,13 @@ export function ConversationView({
       {agentId !== null && <ConversationStatus state={state} onReload={reload} />}
       {agentId === null && (
         <ConversationNav
-          leading={<ConversationStatus state={state} onReload={reload} inline short />}
+          start={navStart}
+          leading={
+            statusInHeader ? undefined : (
+              <ConversationStatus state={state} onReload={reload} inline short />
+            )
+          }
+          actions={navActions}
           extra={
             <>
               <ConversationStatusDetails state={state} onReload={reload} />
@@ -775,6 +793,45 @@ export function ConversationView({
   );
 }
 
+/** FB-70: the Розмова / Сторож tabs, first in row 2 of the desktop header. */
+function ConversationTabs({
+  tab,
+  onTab,
+}: {
+  tab: "conversation" | "watchdog";
+  onTab: (tab: "conversation" | "watchdog") => void;
+}) {
+  return (
+    <div className="conversation-tabs" role="tablist" aria-label={t("conversation.viewsLabel")}>
+      {(["conversation", "watchdog"] as const).map((name) => (
+        <button
+          key={name}
+          type="button"
+          role="tab"
+          aria-selected={tab === name}
+          className={tab === name ? "tab active" : "tab"}
+          onClick={() => onTab(name)}
+        >
+          {name === "conversation"
+            ? t("conversation.tabConversation")
+            : t("conversation.tabWatchdog")}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** FB-70 D4: the tools panel's visible path to renaming (touch and keyboard users). */
+export function RenameItem({ onRename }: { onRename: () => void }) {
+  return (
+    <p className="rename-item">
+      <button type="button" className="link-button" onClick={onRename}>
+        {t("rename.action")}
+      </button>
+    </p>
+  );
+}
+
 /**
  * `/sessions/:sessionId` (live, beside the sidebar) and `/sessions/:id/subagents/:agentId`
  * (read-only trace): the core's pages, then live items appended as they arrive.
@@ -788,6 +845,8 @@ export function ConversationPanel({
 }) {
   const { sessions, attention, subagents, projects, phase: rosterPhase } = useRoster();
   const [tab, setTab] = useState<"conversation" | "watchdog">("conversation");
+  // FB-70: the heading's rename field, opened by a double click, F2/Enter or the tools panel.
+  const [renaming, setRenaming] = useState(false);
   const agentTypes = useMemo(
     () =>
       new Map(
@@ -844,33 +903,21 @@ export function ConversationPanel({
           title={fullTitle}
           projectName={projectName}
           projectColor={project?.color}
+          status={
+            agentId === null ? (
+              <ConversationStatus state={state} onReload={() => void store.reload()} inline short />
+            ) : undefined
+          }
         >
           {agentId === null && rosterSession ? (
-            <RenameableHeading session={rosterSession} heading={fullTitle} />
+            <RenameableHeading
+              session={rosterSession}
+              heading={fullTitle}
+              editing={renaming}
+              onEditingChange={setRenaming}
+            />
           ) : null}
         </ConversationTitle>
-        {agentId === null && (
-          <div
-            className="conversation-tabs"
-            role="tablist"
-            aria-label={t("conversation.viewsLabel")}
-          >
-            {(["conversation", "watchdog"] as const).map((name) => (
-              <button
-                key={name}
-                type="button"
-                role="tab"
-                aria-selected={tab === name}
-                className={tab === name ? "tab active" : "tab"}
-                onClick={() => setTab(name)}
-              >
-                {name === "conversation"
-                  ? t("conversation.tabConversation")
-                  : t("conversation.tabWatchdog")}
-              </button>
-            ))}
-          </div>
-        )}
       </header>
       {agentId === null && rosterSession && (
         <TakeOverControl
@@ -880,6 +927,13 @@ export function ConversationPanel({
             session.authed((token) => continueSession(token, { sessionId, text, takeOver: true }))
           }
         />
+      )}
+      {agentId === null && tab === "watchdog" && (
+        <div className="conversation-nav conversation-nav-compact">
+          <div className="conversation-nav-bar">
+            <ConversationTabs tab={tab} onTab={setTab} />
+          </div>
+        </div>
       )}
       {agentId === null && tab === "watchdog" && (
         <div className="panel-scroll">
@@ -901,9 +955,12 @@ export function ConversationPanel({
             state={state}
             sessionId={sessionId}
             agentId={agentId}
+            statusInHeader={true}
+            navStart={agentId === null ? <ConversationTabs tab={tab} onTab={setTab} /> : undefined}
             navExtra={
               agentId === null ? (
                 <>
+                  {rosterSession && <RenameItem onRename={() => setRenaming(true)} />}
                   <BackgroundTasks tasks={rosterSession?.backgroundTasks} />
                   <details className="shared-files">
                     <summary>
