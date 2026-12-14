@@ -680,6 +680,8 @@ export const messages = {
   "conversation.user.agent": "Агент",
   "conversation.assistant": "Claude",
   "conversation.cut": "обрізано",
+  "attachments.label": "Вкладені файли",
+  "attachments.expired": "термін минув",
   "conversation.command": (p: { tag: string }) => `Команда · ${p.tag}`,
   "conversation.compaction": "Підсумок стиснення",
   "conversation.thinking": "Міркування",

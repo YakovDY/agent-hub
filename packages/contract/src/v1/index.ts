@@ -125,6 +125,7 @@ import {
 } from "./sessions.ts";
 import { Snapshot } from "./snapshot.ts";
 import {
+  ConversationAttachment,
   ConversationFrame,
   ConversationItem,
   ConversationItemKind,
@@ -349,6 +350,7 @@ export {
   CONVERSATION_LIMITS,
   CONVERSATION_OUTLINE_LIMITS,
   CONVERSATION_PAGE_LIMIT,
+  ConversationAttachment,
   ConversationFrame,
   ConversationItem,
   ConversationItemKind,
@@ -481,6 +483,7 @@ export const v1Schemas = {
   ConversationItemKind,
   ConversationOrigin,
   SubagentStatus,
+  ConversationAttachment,
   ConversationItem,
   ConversationPage,
   ConversationOutline,

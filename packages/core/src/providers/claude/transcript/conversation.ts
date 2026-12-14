@@ -33,6 +33,7 @@ import {
   flatItems,
   type MappedMessage,
 } from "../../../domain/transcript.ts";
+import { type AttachmentOptions, foldAttachments } from "./attachments.ts";
 import { locateTranscript, type SegmentStore, stitchOrphans } from "./stitch.ts";
 
 export { type ConversationReader, flatItems, type MappedMessage };
@@ -52,6 +53,8 @@ export interface MapOptions {
    * full texts. A matching top-level user text gets `origin: hub`.
    */
   hubOrigin?: HubOrigin;
+  /** FB-62: reads a hub-sent `<hub-attachments>` block into `attachments` (hub origin only). */
+  attachments?: AttachmentOptions;
 }
 
 export interface HubOrigin {
@@ -339,7 +342,14 @@ function mapOne(
               options.subagentsByToolUse,
             ),
           );
-    return { uuid, blocks: blocks.length, items };
+    return {
+      uuid,
+      blocks: blocks.length,
+      items:
+        type === "user" && topLevel && options.attachments
+          ? foldAttachments(items, options.attachments)
+          : items,
+    };
   }
   return {
     uuid,
@@ -412,6 +422,8 @@ export class UnrecognizedCensus {
 export interface ConversationReaderOptions {
   /** What the hub sent to a session (AD-46); a throwing lookup falls back to old origins. */
   hubOrigin?: (sessionId: string) => HubOrigin;
+  /** FB-62: the upload row of an id, for the chips' exact size, expiry and state. */
+  uploads?: (sessionId: string, uploadId: string) => import("./attachments.ts").UploadInfo | null;
   onHubOriginError?: (error: unknown) => void;
   /** Called once per unrecognized item of a read (doctor's `conversation.census`). */
   onUnrecognized?: (type: string, subtype: string | null) => void;
@@ -533,7 +545,19 @@ export function createSdkConversationReader(
       const offset = options.offset ?? 0;
       const messages = await readMessages(sessionId, dir, offset);
       const hubOrigin = hubOf(sessionId);
-      const base: MapOptions = { baseIndex: offset, ...(hubOrigin ? { hubOrigin } : {}) };
+      const uploads = readerOptions.uploads;
+      const base: MapOptions = {
+        baseIndex: offset,
+        ...(hubOrigin
+          ? {
+              hubOrigin,
+              attachments: {
+                sessionId,
+                ...(uploads ? { uploads: (id: string) => uploads(sessionId, id) } : {}),
+              },
+            }
+          : {}),
+      };
       const mapped = mapMessages(messages, base);
       if (!unresolvedLinks(mapped)) return census(mapped);
       return census(

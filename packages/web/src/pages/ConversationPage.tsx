@@ -24,6 +24,7 @@ import { getWatchdogLog } from "../api/watchdog.ts";
 import { events, useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { steerFailureText, steerReasonText } from "../command-text.ts";
+import { AttachmentChips } from "../components/AttachmentChips.tsx";
 import { kindLabel } from "../components/AttentionCard.tsx";
 import { AttentionRequest } from "../components/AttentionRequest.tsx";
 import { BackgroundTasks } from "../components/BackgroundTasks.tsx";
@@ -134,7 +135,12 @@ export function ConversationItemView({
           <div className="item-head">
             <strong>{userLabel(item.origin ?? undefined)}</strong> {time(item.at)} {cut}
           </div>
-          <Markdown text={item.text ?? ""} breaks highlight={highlight} />
+          {(item.text ?? "") !== "" && (
+            <Markdown text={item.text ?? ""} breaks highlight={highlight} />
+          )}
+          {item.attachments !== undefined && item.attachments.length > 0 && (
+            <AttachmentChips attachments={item.attachments} />
+          )}
         </div>
       );
     }

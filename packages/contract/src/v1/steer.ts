@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Time } from "./common.ts";
+import { UploadId, UploadKind } from "./uploads.ts";
 
 /**
  * E02 (Steer & launch) additions to API v1: the conversation item model, its pages and the
@@ -42,6 +43,24 @@ export const SubagentStatus = z.enum(["running", "done", "failed"]);
 export type SubagentStatus = z.infer<typeof SubagentStatus>;
 
 /**
+ * FB-62 S3: one file the user attached through the hub, read from the `<hub-attachments>` block
+ * of a hub-sent `user_text` (the block itself is stripped from `text`). `expiresAt` lets an open
+ * chat flip to "expired" on time; `expired` is the core's view at read time (row missing or
+ * deleted, file gone, or past `expiresAt`). `preview` is true for a not-expired image the chat
+ * may fetch through `GET /api/v1/uploads/{id}/content`.
+ */
+export const ConversationAttachment = z.object({
+  uploadId: UploadId,
+  name: z.string(),
+  kind: UploadKind,
+  bytes: z.number().int().min(0),
+  expiresAt: Time,
+  expired: z.boolean(),
+  preview: z.boolean(),
+});
+export type ConversationAttachment = z.infer<typeof ConversationAttachment>;
+
+/**
  * The hub's own model of one transcript unit (spine AD-7, AD-38): one item per content block
  * of an SDK message, `itemId = <message uuid>:<block index>`, stable across reads. Unknown
  * shapes become `unrecognized`, never an error. Text is Markdown source and is rendered
@@ -61,6 +80,8 @@ export const ConversationItem = z.object({
   origin: ConversationOrigin.nullable().optional(),
   /** `user_text`, `assistant_text`, `system_notice`. */
   text: z.string().optional(),
+  /** `user_text` the hub sent with files (FB-62): the attachments its block named. */
+  attachments: z.array(ConversationAttachment).optional(),
   /**
    * `assistant_text` only: a short progress note the agent shows mid-turn (FB-63), stored by
    * Claude Code as a `thinking` block; shown like assistant text, muted. Absent otherwise.

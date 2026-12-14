@@ -30,7 +30,7 @@ describe("security headers", () => {
 
   it("uses exactly the AD-80 policy", () => {
     expect(CONTENT_SECURITY_POLICY).toBe(
-      "default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+      "default-src 'self'; connect-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     );
   });
 
