@@ -3133,3 +3133,11 @@ a.row-action:hover {
   padding: var(--space-1) 0;
   overflow-wrap: anywhere;
 }
+
+/* FB-71: the advanced colour panel (react-colorful's own styles come from its injected <style>). */
+.advanced-colour {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}

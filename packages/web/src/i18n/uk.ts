@@ -525,6 +525,7 @@ export const messages = {
   "projects.rename": "Перейменувати",
   "projects.colourOf": (p: { name: string }) => `Колір проєкту ${p.name}`,
   "projects.hexColour": "Колір (#RRGGBB)",
+  "projects.advancedColour": "Інший колір…",
   "projects.setColour": "Задати колір",
   "projects.heading": "Проєкти",
   "projects.none": "Проєктів не зареєстровано.",

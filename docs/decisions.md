@@ -2,6 +2,13 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-14 — FB-71 advanced project colour
+
+- **No contract or core change:** `Color` (`#RRGGBB`, upper case) was already the stored type and `projects.create`/`projects.update` already accept any such value (`color_invalid` otherwise); the palette is only a set of presets (`paletteIndex` null for others). Contract v1 untouched.
+- **Component:** `react-colorful` 5.9.0 (MIT, no dependencies, maintained: releases through 2026-12-02), `HexColorPicker` only (saturation/value area plus hue strip), with our own hex input beside it. Settings → Проєкти: an "Інший колір…" toggle under the presets opens it; a valid hex previews live on the row's colour bar and the shape previews, "Задати колір" saves (upper-cased), a preset click saves the preset and closes the panel, closing the panel drops an unsaved choice. `/m/` has no colour setting.
+- **CSP:** the core already serves `style-src 'self' 'unsafe-inline'` (AD-80 allows inline styles; scripts stay strict), so react-colorful's injected `<style>` runs without any change; `setNonce` is not needed and the CSP was not loosened. `csp:scan` passes.
+- **Meadow:** `ramp()` derives line/low/mid/high/shine from one base by mixing toward fixed colours, so any hex bakes; preset output is unchanged (`meadow:golden --check`: no drift). An atlas costs the same for any colour (per shape x colour x kind, see FB-32/FB-46), so a custom colour is one more colour in use, no more than a preset. Near-black and near-white bases stay readable (the outline and shine are fixed mixes); tested in `custom-colour.test.ts`. Colour is never text background in the client (bars, dots, slimes), so no text contrast rule applies.
+
 ## 2026-12-14 — User answers: FB-62, FB-58, FB-55, FB-57, FB-63, 2.1.346 fixture
 
 - **FB-62 (uploads):** every recommendation of `plan-fb-62-uploads.md` taken: any file type up to the cap; images also go to the model as image content (the client transcript keeps them); limits 200 MB video / 50 MB other / 300 MB per message / 2 GB total; 12 h from upload; PhpStorm-held sessions get one read approval per session, no global rule; build S0 spike, then S1…S5.
