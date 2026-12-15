@@ -79,7 +79,8 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-74 | Metrics page redesign; some figures as charts | Web `MetricsPage` (+ core metrics API if a chart needs a series) | Built 2026-12-15 (S6–S8 cards and charts, S11 core series, S12 charts for them); awaiting the user's look |
 | FB-75 | Polish after FB-72/FB-70: change items look ragged, the model picker is clipped by the chat, a horizontal scroll in the composer, big Send/Interrupt/Stop buttons, centred row-menu items | Web composer, conversation items, ModelEffortPicker, DropButton menu | On the user's go (2026-12-15) |
 | FB-76 | Metrics chart tooltips are clipped by their card and covered by the next card | Web `components/charts/*` tooltips | On the user's go (2026-12-15) |
-| FB-77 | Long text in the launch prompt widens the form past the card and the sidebar scrolls sideways; no horizontal scroll in the sidebar anywhere | Web launch form, sidebar layout, conversation content | On the user's go (2026-12-15) |
+| FB-77 | Long text in the launch prompt widens the form past the card and the sidebar scrolls sideways; no horizontal scroll in the sidebar anywhere | Web launch form, sidebar layout, conversation content | Built 2026-12-15 (cause fixed; sidebar scrollWidth = clientWidth on every page at 320/440/720 px; auto-widening not built, the user decides); awaiting the user's look |
+| FB-78 | Phone conversation at 320 px: "Перервати" breaks mid-word and the status chip is cut to "актив" | Web `/m/` conversation header (FB-48/FB-70 S7) | Found by FB-77 (2026-12-15); on the user's go |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
