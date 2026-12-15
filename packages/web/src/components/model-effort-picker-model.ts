@@ -129,6 +129,11 @@ export function barHeight(level: EffortLevel): number {
   return 10 + EFFORT_SCALE.indexOf(level) * 4;
 }
 
+/** A bar of the small 12 px effort glyph (chip, change item): 4, 6, 8, 10, 12 px, a rising ladder. */
+export function glyphBarHeight(level: EffortLevel): number {
+  return 4 + EFFORT_SCALE.indexOf(level) * 2;
+}
+
 /** What the popover's key does at the top level: close on Esc. */
 export function isCloseKey(key: string): boolean {
   return key === "Escape";

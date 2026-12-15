@@ -26,6 +26,7 @@ import {
   effortWord,
   filledBars,
   foldModels,
+  glyphBarHeight,
   levelsOf,
   opensPicker,
   type PickerValue,
@@ -109,7 +110,7 @@ function EffortBars({
         <i
           key={level}
           className={index < filled ? "on" : undefined}
-          style={{ height: barHeight(level) }}
+          style={{ height: glyphBarHeight(level) }}
         />
       ))}
     </>

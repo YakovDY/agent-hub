@@ -57,7 +57,7 @@ import {
   settingOutlineEntries,
 } from "../components/composer-chip-model.ts";
 import { Markdown } from "../components/Markdown.tsx";
-import { barHeight, EFFORT_SCALE } from "../components/model-effort-picker-model.ts";
+import { EFFORT_SCALE, glyphBarHeight } from "../components/model-effort-picker-model.ts";
 import {
   SettingNamesContext,
   useProjectSettingNames,
@@ -186,7 +186,7 @@ function SettingChangeView({
                 className={
                   level !== null && index <= EFFORT_SCALE.indexOf(level) ? "on" : undefined
                 }
-                style={{ height: barHeight(l) }}
+                style={{ height: glyphBarHeight(l) }}
               />
             ))}
           </span>

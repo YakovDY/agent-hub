@@ -3,10 +3,12 @@ import { describe, expect, it } from "vitest";
 import {
   applyModel,
   barHeight,
+  EFFORT_SCALE,
   effortOptions,
   effortWord,
   filledBars,
   foldModels,
+  glyphBarHeight,
   isAlias,
   levelsOf,
   stepRadio,
@@ -127,5 +129,11 @@ describe("stepRadio keys", () => {
     expect(stepRadio("ArrowDown", 1, 3, "horizontal")).toBeNull();
     expect(stepRadio("a", 1, 3, "vertical")).toBeNull();
     expect(stepRadio("ArrowDown", 0, 0, "vertical")).toBeNull();
+  });
+});
+
+describe("glyphBarHeight (FB-75 follow-up)", () => {
+  it("draws the small glyph as a rising 4–12 px ladder that fits its 12 px box", () => {
+    expect(EFFORT_SCALE.map(glyphBarHeight)).toEqual([4, 6, 8, 10, 12]);
   });
 });
