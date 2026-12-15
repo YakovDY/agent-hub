@@ -82,6 +82,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-77 | Long text in the launch prompt widens the form past the card and the sidebar scrolls sideways; no horizontal scroll in the sidebar anywhere | Web launch form, sidebar layout, conversation content | Built 2026-12-15 (cause fixed; sidebar scrollWidth = clientWidth on every page at 320/440/720 px; auto-widening not built, the user decides); awaiting the user's look |
 | FB-78 | Phone conversation at 320 px: "Перервати" breaks mid-word and the status chip is cut to "актив" | Web `/m/` conversation header (FB-48/FB-70 S7) | Found by FB-77 (2026-12-15); on the user's go |
 | FB-79 | Composer drafts per session: typed text and attached files stay when the user leaves a chat and comes back | Web composer (desktop and `/m/`), FB-62 attachments | Built 2026-12-15 (localStorage per session id; per device); awaiting the user's look |
+| FB-80 | A monitor that ended by its timeout stays as a background task: the slime shows the spyglass while the agent does nothing | Core background tasks (FB-54, `hook-ingress/meta.ts`) | A bug (2026-12-15) |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -624,3 +625,7 @@ From the user (screenshot `_bmad-output/initiative-agent-hub-mvp/feedback/fb-77-
 From the user: a session remembers what the user typed in its chat; after leaving to work in another chat and coming back, the user continues the prompt where they stopped — the text and the uploaded files. Cases the user wants covered if it is cheap and not hacky: the hub (tab) closed; the project turned off in the hub; the session removed from the hub; a chat removed and brought back through History.
 
 Design (orchestrator): the draft lives in the browser's `localStorage`, keyed by session id (the same id survives a closed tab, a project turned off, a removal and a return through History), holding the text and the staged upload ids; restored when the composer mounts, cleared on a successful send or when emptied. Unsent uploads are no longer deleted when the composer unmounts (FB-62 S4 `dispose()`); a restored upload that expired (12 h) or is gone shows "термін минув" and can be removed. Limit: a draft is per device (no sync between the Mac and the phone); a core-side draft store could add that later.
+
+## FB-80 — Stale monitor after its timeout (2026-12-15)
+
+From the user: OrionMarket "Оновлення залежностей - R4" shows the spyglass (waiting on a monitor) although the agent says it monitors nothing and has no subagents. Checked (orchestrator, structure of the transcript only): the agent started `Monitor` tasks with `timeout_ms` 20–40 min; the last `Stop` (≈13:23) listed the monitor started at 13:01 as running, which it was; the monitor ended by its timeout ≈13:31 with no final `<task-notification>` status and no new turn, so no later `Stop` corrected the core's memory-only set. Fix: a non-persistent monitor expires at its start + `timeoutMs` (from `tool_response`), and the core drops it then; for hub-hosted sessions also consider the SDK stream's `task_updated` / `background_tasks_changed`.
