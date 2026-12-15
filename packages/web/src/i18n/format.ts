@@ -100,3 +100,20 @@ const SHORT_DATE_TIME = new Intl.DateTimeFormat(LOCALE, {
 export function formatShortDateTime(at: At): string {
   return SHORT_DATE_TIME.format(toDate(at));
 }
+
+const DAY_HEADING = new Intl.DateTimeFormat(LOCALE, {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+});
+const DAY_MONTH = new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "short" });
+
+/** "пн, 12 груд." (a day-group header for a day older than yesterday). */
+export function formatDayHeading(at: At): string {
+  return DAY_HEADING.format(toDate(at));
+}
+
+/** "12 груд." (a row's date when it is older than yesterday). */
+export function formatDayMonth(at: At): string {
+  return DAY_MONTH.format(toDate(at));
+}

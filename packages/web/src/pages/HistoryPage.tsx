@@ -1,15 +1,16 @@
 import { MESSAGE_TEXT_MAX, type SessionHistoryItem } from "@agent-hub/contract";
-import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { fetchHistory } from "../api/history.ts";
 import { continueSession } from "../api/sessions.ts";
 import { useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
-import { relativeSince, titleLabel, useNow } from "../components/SessionRow.tsx";
+import { DropButton, type DropItem } from "../components/DropButton.tsx";
+import { sessionGlyph, titleLabel, useNow } from "../components/SessionRow.tsx";
 import { SettingsCard } from "../components/SettingsCard.tsx";
-import { formatDateTime } from "../i18n/format.ts";
+import { formatDateTime, formatDayHeading, formatDayMonth, formatTime } from "../i18n/format.ts";
 import { openLabel, t } from "../i18n/uk.ts";
-import { linkTo, navigate, sessionPath } from "../router.ts";
+import { launchPath, linkTo, navigate, sessionPath } from "../router.ts";
 import { continueAndOpen, continueFailureText } from "./continueFailure.ts";
 
 const HISTORY_ROUTE = /^\/projects\/([^/]+)\/history\/?$/;
@@ -51,24 +52,91 @@ export function absoluteTime(iso: string): string {
   return formatDateTime(iso);
 }
 
+/** The state filter of the toolbar. */
+export type HistoryFilter = "all" | "asleep" | "ended";
+
+/** Local calendar day of `iso` as `YYYY-M-D` (the grouping key). */
+function dayKey(at: Date): string {
+  return `${at.getFullYear()}-${at.getMonth()}-${at.getDate()}`;
+}
+
+/** "Сьогодні", "Вчора", else "пн, 12 груд." (local time). */
+export function dayLabel(iso: string, now: number): string {
+  const at = new Date(iso);
+  const today = new Date(now);
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  if (dayKey(at) === dayKey(today)) return t("history.today");
+  if (dayKey(at) === dayKey(yesterday)) return t("history.yesterday");
+  return formatDayHeading(at);
+}
+
+/** A row's time: the clock for today and yesterday, "12 груд." for older days. */
+export function rowTime(iso: string, now: number): string {
+  const label = dayLabel(iso, now);
+  return label === t("history.today") || label === t("history.yesterday")
+    ? formatTime(iso)
+    : formatDayMonth(iso);
+}
+
+export interface DayGroup {
+  key: string;
+  label: string;
+  items: SessionHistoryItem[];
+}
+
+/** Consecutive items of the same local day, in the order given (newest first). */
+export function groupByDay(items: readonly SessionHistoryItem[], now: number): DayGroup[] {
+  const groups: DayGroup[] = [];
+  for (const item of items) {
+    const key = dayKey(new Date(item.lastActivityAt));
+    const last = groups[groups.length - 1];
+    if (last && last.key === key) last.items.push(item);
+    else groups.push({ key, label: dayLabel(item.lastActivityAt, now), items: [item] });
+  }
+  return groups;
+}
+
+/** The loaded items narrowed by state and by a title or folder search (case-insensitive). */
+export function filterHistory(
+  items: readonly SessionHistoryItem[],
+  filter: HistoryFilter,
+  query: string,
+  projectName?: string,
+): SessionHistoryItem[] {
+  const needle = query.trim().toLowerCase();
+  return items.filter((item) => {
+    if (filter !== "all" && item.state !== filter) return false;
+    if (needle === "") return true;
+    const title = titleLabel(item.title, item.sessionId, projectName).toLowerCase();
+    return title.includes(needle) || item.relativeCwd.toLowerCase().includes(needle);
+  });
+}
+
 /**
- * "Continue" on a history item (E02 story 4): opens an inline text field; sending it posts
- * `sessions.continue` with exactly that text (the caller navigates to the session on success).
- * A refusal shows its text and the core's code.
+ * "Continue" on a history item (E02 story 4): an inline composer under the row; sending it
+ * posts `sessions.continue` with exactly that text (the caller navigates to the session on
+ * success). A refusal shows its text and the core's code; Esc and "Скасувати" close it.
  */
 export function HistoryContinue({
   item,
   onContinue,
+  onCancel,
   projectName,
 }: {
   item: SessionHistoryItem;
   onContinue: (sessionId: string, text: string) => Promise<unknown>;
+  onCancel: () => void;
   projectName?: string;
 }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
   const label = titleLabel(item.title, item.sessionId, projectName);
+
+  useEffect(() => {
+    input.current?.focus();
+  }, []);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -86,12 +154,19 @@ export function HistoryContinue({
   }
 
   return (
-    <details className="history-continue">
-      <summary className="small" aria-label={t("history.continueLabel", { name: label })}>
-        {t("history.continue")}
-      </summary>
-      <form className="history-continue-form" onSubmit={(e) => void submit(e)}>
+    <div className="history-continue">
+      <form
+        className="history-continue-form"
+        onSubmit={(e) => void submit(e)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            onCancel();
+          }
+        }}
+      >
         <input
+          ref={input}
           type="text"
           value={text}
           maxLength={MESSAGE_TEXT_MAX}
@@ -99,8 +174,15 @@ export function HistoryContinue({
           aria-label={t("history.continueMessageLabel", { name: label })}
           onChange={(e) => setText(e.target.value)}
         />
-        <button type="submit" disabled={busy || text.trim().length === 0}>
+        <button
+          type="submit"
+          className="btn btn-primary btn-sm"
+          disabled={busy || text.trim().length === 0}
+        >
           {busy ? t("history.continuing") : t("history.continue")}
+        </button>
+        <button type="button" className="btn-ghost" onClick={onCancel}>
+          {t("history.cancel")}
         </button>
       </form>
       {error && (
@@ -108,14 +190,91 @@ export function HistoryContinue({
           {error}
         </p>
       )}
-    </details>
+    </div>
+  );
+}
+
+function HistoryRow({
+  item,
+  now,
+  projectName,
+  continuing,
+  onToggleContinue,
+  onContinue,
+}: {
+  item: SessionHistoryItem;
+  now: number;
+  projectName?: string;
+  continuing: boolean;
+  onToggleContinue: (open: boolean) => void;
+  onContinue?: (sessionId: string, text: string) => Promise<unknown>;
+}) {
+  const name = titleLabel(item.title, item.sessionId, projectName);
+  const folder = item.relativeCwd === "" ? "./" : item.relativeCwd;
+  const tooltip = item.relativeCwd === "" ? name : `${name}\n${item.relativeCwd}`;
+  const href = sessionPath(item.sessionId);
+  const glyph = item.origin === null ? null : sessionGlyph({ holder: "none", origin: item.origin });
+  const menu: DropItem[] = [
+    { label: t("history.open"), href, onClick: linkTo(href) },
+    ...(onContinue
+      ? [{ label: t("history.continueMenu"), onClick: () => onToggleContinue(true) }]
+      : []),
+  ];
+  return (
+    <li
+      className={`session history-row${continuing ? " selected" : ""}`}
+      data-session-id={item.sessionId}
+      data-state={item.state}
+    >
+      <span className="session-main">
+        <a className="session-title" href={href} onClick={linkTo(href)} title={tooltip}>
+          {name}
+        </a>
+      </span>
+      <DropButton
+        className="row-menu"
+        items={menu}
+        menuLabel={t("session.moreActions", { name })}
+      />
+      <span className="session-meta">
+        <span className={`state-chip state-${item.state}`}>{openLabel("state", item.state)}</span>
+        {item.removed && <span className="tag removed">{t("history.removed")}</span>}
+        <span className="path">
+          {folder}
+          {item.gitBranch ? ` · ${item.gitBranch}` : ""}
+        </span>
+        <time
+          className="history-time"
+          dateTime={item.lastActivityAt}
+          title={absoluteTime(item.lastActivityAt)}
+        >
+          {rowTime(item.lastActivityAt, now)}
+        </time>
+        {glyph && (
+          <span className="origin" role="img" title={glyph.label} aria-label={glyph.label}>
+            {glyph.glyph}
+          </span>
+        )}
+      </span>
+      {continuing && onContinue && (
+        <div className="history-continue-slot">
+          <HistoryContinue
+            item={item}
+            projectName={projectName}
+            onContinue={onContinue}
+            onCancel={() => onToggleContinue(false)}
+          />
+        </div>
+      )}
+    </li>
   );
 }
 
 /**
- * The history list as the core sent it: title (else short id), an "Open" link to its
- * conversation, "Continue" (when `onContinue` is given), relative cwd, last activity relative
- * and absolute, state, a "removed" tag; "load more" while there is a next page.
+ * The history list as the core sent it, in day groups with sticky headers: each row is the
+ * FB-70 session row (title = link to the conversation, "⋯" menu with Open and Continue…, state
+ * chip, folder and branch, time). "Continue…" opens an inline composer under the row. The next
+ * page loads by itself when the end comes within 200 px; the button stays as the fallback.
  * Agent-supplied strings render as text only.
  */
 export function HistoryList({
@@ -136,51 +295,49 @@ export function HistoryList({
   /** For the title fallback `<project> · <short id>` (FB-5). */
   projectName?: string;
 }) {
+  const [continuing, setContinuing] = useState<string | null>(null);
+  const groups = useMemo(() => groupByDay(items, now), [items, now]);
+  const sentinel = useRef<HTMLDivElement>(null);
+  const more = useRef({ hasMore, loading, onLoadMore });
+  more.current = { hasMore, loading, onLoadMore };
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-observing after each page makes the observer report a sentinel that is still in view.
+  useEffect(() => {
+    const node = sentinel.current;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const { hasMore: more_, loading: busy, onLoadMore: load } = more.current;
+        if (entries.some((entry) => entry.isIntersecting) && more_ && !busy) load();
+      },
+      { rootMargin: "200px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hasMore, loading, items.length]);
+
   return (
     <>
-      <ul className="history">
-        {items.map((item) => (
-          <li
-            key={item.sessionId}
-            className="history-item"
-            data-session-id={item.sessionId}
-            data-state={item.state}
-          >
-            <span className="session-title">
-              {titleLabel(item.title, item.sessionId, projectName)}
-            </span>
-            <a
-              className="small row-action"
-              href={sessionPath(item.sessionId)}
-              onClick={linkTo(sessionPath(item.sessionId))}
-              aria-label={t("history.openLabel", {
-                name: titleLabel(item.title, item.sessionId, projectName),
-              })}
-            >
-              {t("history.open")}
-            </a>
-            {onContinue && (
-              <HistoryContinue item={item} onContinue={onContinue} projectName={projectName} />
-            )}
-            <span className="session-meta">
-              <span className={`state-chip state-${item.state}`}>
-                {openLabel("state", item.state)}
-              </span>
-              {item.removed && <span className="tag removed">{t("history.removed")}</span>}{" "}
-              <span className="path">{item.relativeCwd === "" ? "./" : item.relativeCwd}</span>
-              {item.gitBranch ? ` · ${item.gitBranch}` : ""}
-            </span>
-            <span className="session-meta">
-              <time dateTime={item.lastActivityAt}>
-                {t("history.ago", { since: relativeSince(item.lastActivityAt, now) })} ·{" "}
-                {absoluteTime(item.lastActivityAt)}
-              </time>
-            </span>
-          </li>
-        ))}
-      </ul>
+      {groups.map((group) => (
+        <section key={group.key} className="history-group" aria-label={group.label}>
+          <h3 className="history-day">{group.label}</h3>
+          <ul className="history">
+            {group.items.map((item) => (
+              <HistoryRow
+                key={item.sessionId}
+                item={item}
+                now={now}
+                projectName={projectName}
+                continuing={continuing === item.sessionId}
+                onToggleContinue={(open) => setContinuing(open ? item.sessionId : null)}
+                onContinue={onContinue}
+              />
+            ))}
+          </ul>
+        </section>
+      ))}
       {hasMore && (
-        <div className="card-foot history-more">
+        <div className="card-foot history-more" ref={sentinel}>
           <button type="button" className="btn" disabled={loading} onClick={onLoadMore}>
             {loading ? t("common.loading") : t("history.loadMore")}
           </button>
@@ -206,11 +363,28 @@ const EMPTY: HistoryState = {
   loaded: false,
 };
 
+const FILTERS: readonly HistoryFilter[] = ["all", "asleep", "ended"];
+
+function Skeleton() {
+  return (
+    <div className="history-skeleton" aria-busy="true">
+      {[0, 1, 2].map((n) => (
+        <div key={n} className="history-skeleton-row">
+          <span className="bar bar-title" />
+          <span className="bar bar-meta" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** `/projects/:projectId/history`: the core's pages of not-live sessions, newest first. */
 export function HistoryPage({ projectId }: { projectId: string }) {
   const { projects } = useRoster();
   const now = useNow(15_000);
   const [state, setState] = useState<HistoryState>(EMPTY);
+  const [filter, setFilter] = useState<HistoryFilter>("all");
+  const [query, setQuery] = useState("");
   // A page answered after the user moved to another project is dropped.
   const current = useRef(projectId);
   current.current = projectId;
@@ -238,39 +412,129 @@ export function HistoryPage({ projectId }: { projectId: string }) {
 
   useEffect(() => {
     setState(EMPTY);
+    setFilter("all");
+    setQuery("");
     void load(null);
   }, [load]);
 
   const project = projects.find((p) => p.projectId === projectId);
-  const heading = `${t("history.heading")}${project ? ` · ${project.name}` : ""}`;
+  const shown = useMemo(
+    () => filterHistory(state.items, filter, query, project?.name),
+    [state.items, filter, query, project?.name],
+  );
+  const narrowed = filter !== "all" || query.trim() !== "";
+  const hasMore = state.nextCursor !== null;
+  const note =
+    state.loaded && !hasMore && state.items.length > 0
+      ? t("history.count", { n: state.items.length })
+      : undefined;
+  const firstLoad = !state.loaded && state.loading;
+  const empty = state.loaded && state.items.length === 0;
+
+  function reset() {
+    setFilter("all");
+    setQuery("");
+  }
+
   return (
-    <section className="settings-stack">
-      <p className="settings-nav">
-        <a className="btn btn-sm" href="/" onClick={linkTo("/")}>
-          {t("history.back")}
+    <section className="settings-stack history-page">
+      <header className="history-page-head">
+        <a
+          className="btn btn-icon"
+          href="/"
+          onClick={linkTo("/")}
+          aria-label={t("history.back")}
+          title={t("history.back")}
+        >
+          ←
         </a>
-      </p>
-      <SettingsCard title={heading} flush>
-        {(state.error ||
-          (!state.loaded && state.loading) ||
-          (state.loaded && state.items.length === 0)) && (
+        <h1>{t("history.heading")}</h1>
+      </header>
+      <SettingsCard title={project?.name ?? t("history.heading")} note={note} flush>
+        <div className="history-tools">
+          <span className="seg" role="radiogroup" aria-label={t("history.filter.label")}>
+            {FILTERS.map((value) => (
+              // biome-ignore lint/a11y/useSemanticElements: a button with the WAI-ARIA radio pattern
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={filter === value}
+                onClick={() => setFilter(value)}
+              >
+                {t(`history.filter.${value}`)}
+              </button>
+            ))}
+          </span>
+          <input
+            type="search"
+            className="history-search"
+            value={query}
+            placeholder={t("history.search.placeholder")}
+            aria-label={t("history.search.label")}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
+        {narrowed && state.items.length > 0 && (
+          <p className="history-hint small muted" role="status" aria-live="polite">
+            {t("history.found", { n: shown.length })}
+            {hasMore && (
+              <>
+                {" · "}
+                {t("history.searchHint", { n: state.items.length })}
+                {" · "}
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  disabled={state.loading}
+                  onClick={() => void load(state.nextCursor)}
+                >
+                  {t("history.loadMore")}
+                </button>
+              </>
+            )}
+          </p>
+        )}
+        {state.error && (
           <div className="settings-pad">
-            {state.error && (
-              <p className="error" role="alert">
-                {state.error}
-              </p>
-            )}
-            {!state.loaded && state.loading && <p className="muted">{t("common.loading")}</p>}
-            {state.loaded && state.items.length === 0 && (
-              <p className="muted">{t("history.empty")}</p>
-            )}
+            <p className="error" role="alert">
+              {state.error}{" "}
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => void load(state.nextCursor)}
+              >
+                {t("history.retry")}
+              </button>
+            </p>
+          </div>
+        )}
+        {firstLoad && <Skeleton />}
+        {empty && (
+          <div className="settings-pad history-empty">
+            <p className="muted">{t("history.empty")}</p>
+            <a
+              className="btn-ghost"
+              href={launchPath(projectId)}
+              onClick={linkTo(launchPath(projectId))}
+            >
+              {t("history.launchAgent")}
+            </a>
+          </div>
+        )}
+        {state.items.length > 0 && narrowed && shown.length === 0 && !hasMore && (
+          <div className="settings-pad history-empty">
+            <p className="muted">{t("history.noMatch")}</p>
+            <button type="button" className="btn-ghost" onClick={reset}>
+              {t("history.resetFilter")}
+            </button>
           </div>
         )}
         <HistoryList
-          items={state.items}
+          items={shown}
           projectName={project?.name}
           now={now}
-          hasMore={state.nextCursor !== null}
+          hasMore={hasMore}
           loading={state.loading}
           onLoadMore={() => void load(state.nextCursor)}
           onContinue={(sessionId, text) =>

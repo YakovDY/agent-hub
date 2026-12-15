@@ -2,8 +2,17 @@ import type { SessionHistoryItem } from "@agent-hub/contract";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ApiError, NetworkError } from "../api/client.ts";
+import { formatDayHeading } from "../i18n/format.ts";
 import { t } from "../i18n/uk.ts";
-import { absoluteTime, HistoryList, historyFailureText, parseHistoryPath } from "./HistoryPage.tsx";
+import {
+  absoluteTime,
+  filterHistory,
+  groupByDay,
+  HistoryList,
+  historyFailureText,
+  parseHistoryPath,
+  rowTime,
+} from "./HistoryPage.tsx";
 
 const T = "2026-12-01T10:00:00.000Z";
 const NOW = Date.parse(T) + 3 * 3_600_000;
@@ -46,16 +55,44 @@ describe("history view", () => {
     expect(html).toContain("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;");
     expect(html).toContain(">01234567<");
     expect(html).toContain(">pkg/a<");
-    expect(html).toContain(">./<");
     expect(html).toContain(`class="state-chip state-ended">${t("state.ended")}<`);
-    expect(html).toContain(" · main");
+    expect(html).toContain("./ · main");
   });
 
-  it("shows relative and absolute time together", () => {
+  it("shows the clock for today with the full date-time in the tooltip", () => {
     const html = render([item("s1")]);
     expect(html).toContain(
-      `<time dateTime="${T}">${t("history.ago", { since: "3 год" })} · ${absoluteTime(T)}</time>`,
+      `<time class="history-time" dateTime="${T}" title="${absoluteTime(T)}">`,
     );
+    expect(html).toContain(`>${rowTime(T, NOW)}</time>`);
+  });
+
+  it("has no visible Open or Continue text; the title is the link and the menu is closed", () => {
+    const html = render([item("s1", { title: "Old work" })]);
+    expect(html).toContain(`<a class="session-title" href="/sessions/s1"`);
+    expect(html).not.toContain(`>${t("history.open")}<`);
+    expect(html).not.toContain(`>${t("history.continue")}<`);
+    expect(html).toContain('class="dropbutton dropbutton-menuonly row-menu"');
+    expect(html).toContain(`aria-label="${t("session.moreActions", { name: "Old work" })}"`);
+  });
+
+  it("clamps nothing in markup but keeps the full 110-character name in the tooltip", () => {
+    const long = "x".repeat(110);
+    const html = render([item("s1", { title: long, relativeCwd: "web" })]);
+    expect(html).toContain(`title="${long}\nweb"`);
+  });
+
+  it("groups rows under Today, Yesterday and a dated header", () => {
+    const day = 86_400_000;
+    const html = render([
+      item("a", { lastActivityAt: new Date(NOW - 1000).toISOString() }),
+      item("b", { lastActivityAt: new Date(NOW - day).toISOString() }),
+      item("c", { lastActivityAt: new Date(NOW - 5 * day).toISOString() }),
+    ]);
+    const heads = [...html.matchAll(/<h3 class="history-day">([^<]*)<\/h3>/g)].map((m) => m[1]);
+    expect(heads[0]).toBe(t("history.today"));
+    expect(heads[1]).toBe(t("history.yesterday"));
+    expect(heads[2]).toBe(formatDayHeading(NOW - 5 * day));
   });
 
   it("tags removed items", () => {
@@ -68,7 +105,7 @@ describe("history view", () => {
   it("offers load more only while the core reports a next page", () => {
     expect(render([item("s1")], true)).toContain(`>${t("history.loadMore")}</button>`);
     expect(render([item("s1")], true, true)).toContain("disabled");
-    expect(render([item("s1")], false)).not.toContain("<button");
+    expect(render([item("s1")], false)).not.toContain(t("history.loadMore"));
   });
 
   it("parses the route", () => {
@@ -88,5 +125,35 @@ describe("history view", () => {
       "(history_unavailable)",
     );
     expect(historyFailureText(new NetworkError("x"))).toBe(t("errors.networkDown"));
+  });
+});
+
+describe("history filter and search", () => {
+  const items = [
+    item("a", { title: "Fix Checkout", state: "asleep", relativeCwd: "web" }),
+    item("b", { title: "Other", state: "ended", relativeCwd: "api/checkout" }),
+    item("c", { title: null, state: "ended" }),
+  ];
+
+  it("narrows by state", () => {
+    expect(filterHistory(items, "asleep", "").map((i) => i.sessionId)).toEqual(["a"]);
+    expect(filterHistory(items, "ended", "").map((i) => i.sessionId)).toEqual(["b", "c"]);
+    expect(filterHistory(items, "all", "")).toHaveLength(3);
+  });
+
+  it("searches title and folder, ignoring case; the fallback title counts", () => {
+    expect(filterHistory(items, "all", "CHECKOUT").map((i) => i.sessionId)).toEqual(["a", "b"]);
+    expect(filterHistory(items, "all", "proj ·", "Proj").map((i) => i.sessionId)).toEqual(["c"]);
+    expect(filterHistory(items, "ended", "checkout").map((i) => i.sessionId)).toEqual(["b"]);
+    expect(filterHistory(items, "all", "zzz")).toEqual([]);
+  });
+
+  it("groups consecutive items of one local day", () => {
+    const groups = groupByDay(
+      [items[0] as SessionHistoryItem, items[1] as SessionHistoryItem],
+      NOW,
+    );
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.items).toHaveLength(2);
   });
 });
