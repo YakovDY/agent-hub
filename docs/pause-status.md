@@ -18,6 +18,7 @@ E05 meadow (gate 19/20, epic closed), FB-20…FB-31, FB-33, FB-37, FB-38, FB-41,
 - 2026-12-12: FB-54 (background-wait animations, both parts) built and accepted on the desktop; FB-67 phone chip fix built.
 - 2026-12-14: backlog checked; a duplicate id fixed (the launch-form pickers are FB-68).
 - 2026-12-14 evening: verification of the batch on `master`: build, typecheck, biome, contract, `npm test` 2649; `e2e:changed` (full set, shared paths changed): gate 54/54, vitest e2e 60/61 with `conversation` failing once on a nameless zombie child (passed twice alone; the check now skips `<defunct>`).
+- 2026-12-15 morning: FB-72 (S1, S2a, S2b), FB-73 (S3–S5), FB-74 (S6–S8, S11, S12) merged; `npm test` 2985; `e2e:changed` full set: gate 54/54, vitest e2e 66/66 (after S2a/S11; S2b web only). Core restarted on schema 23.
 - 2026-12-15 night: FB-58 S3 and FB-70 S1–S7 merged (three Sonnet branches); `npm test` 2864, `meadow:golden --check` no drift; `e2e:changed` selected nothing (web only). The overnight guard (`caffeinate`) runs until 09:00.
 - 2026-12-14 late evening: second batch (FB-69, FB-71, FB-55 puddle, FB-58 S1 art + S2, FB-62 S0–S5 with one Opus review per core story, 2.1.346 `can-use-tool` fixture) merged; `npm test` 2839; `e2e:changed` full set twice: gate 54/54, vitest e2e 61/61 and then 66/66 (with the new `uploads` file). Core restarted on schema 22.
 - 2026-12-14 evening: FB-52, FB-63, FB-59, FB-51, FB-53, FB-55, FB-66, FB-60, FB-61, FB-56, FB-57, FB-65, FB-68 built and merged into `master` (one Sonnet story each from `master`); FB-62 and FB-58 designed (plans above, waiting on the user).
@@ -59,6 +60,13 @@ E05 meadow (gate 19/20, epic closed), FB-20…FB-31, FB-33, FB-37, FB-38, FB-41,
 - **FB-70 sidebar** (S1–S3, S5): each row has one "⋯" menu (Продовжити в хабі / Перейменувати / Прибрати per state); long titles wrap to 2 lines, in full on the selected row, full name in the tooltip; one orange chip "! чекає · дозвіл · N" instead of a separate mark; no files count; project names wrap to 2 lines, launch is "＋"; no "Ви увійшли як" line; Метрики and Налаштування on the attention line.
 - **FB-70 chat header** (S4, desktop): row 1 back + title (up to 3 lines) with the project crumb and a short "активна" chip; tabs on row 2; rename by double click / F2 / Enter or "Перейменувати" in Інструменти; under 400 px Інструменти becomes ☰.
 - **FB-70 phone** (S6, S7): sessions rows with the project line above a 16 px title (3 lines) and a "⋯" menu (44 px targets); chat header with "←" and the title, "Перервати" only while the session works, ☰ for the tools.
+
+### Built 2026-12-15 (fourth batch), to check (core restarted on schema 23; start a NEW hub session to get session host 0.3.0)
+
+- **FB-72** model and effort in the chat: in a hub-launched session, the chip after the paperclip ("Opus 5.5 · Високе"); ⌥M or a click opens the picker; pick Sonnet and an effort → the chip spins, then shows the new value, and dashed pills "Модель змінено: … → …" / "Зусилля змінено: … → …" appear on the right at their time (they stay after a reload). Terminal and PhpStorm sessions: no caret, the tooltip says why. A resting session: the choice goes with "Продовжити". The launch form uses the same picker.
+- **FB-73** launch page (`Запустити` / "＋"): the card with the project head, a composer-like prompt box (⌘↵ launches), model/effort and "Дозволи" fields with one-line explanations, the foot with «Запустити» stays visible. History ("Історія" in the project menu): rows like the sidebar with "⋯" (Відкрити, Продовжити…), day groups, the Усі/Сплячі/Завершені filter, title search, auto-load.
+- **FB-74** metrics (`/metrics`): section cards, ‹ › week stepper (`?week=`), stat tiles with 8-week sparklines, bar and segmented charts, hourly CPU/memory lines, answers per day by device, turns per day (counted from today on), p90 per wait reason; every card has "Таблиця".
+- Known: `packages/web/src/api/events.test.ts` is timing-flaky under a loaded full run (passes alone).
 
 ## Next work, in order
 
