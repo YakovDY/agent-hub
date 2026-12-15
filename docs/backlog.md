@@ -77,6 +77,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-72 | Model and effort switch in the open chat; one designed picker for the chat and the launch form | Core (switch on a running session) + web composer/chat header and launch form | Built 2026-12-15 (S1 picker, S2a core + host 0.3.0, S2b chat chip and change item; PhpStorm switching stays read-only until `set_model` is verified); awaiting the user's look |
 | FB-73 | Launch page and the sessions page (history list) look raw: redesign | Web `LaunchPage`, `HistoryPage` (desktop and `/m/`) | Built 2026-12-15 (S3/S4 launch page, S5 history; phone S9/S10 later); awaiting the user's look |
 | FB-74 | Metrics page redesign; some figures as charts | Web `MetricsPage` (+ core metrics API if a chart needs a series) | Built 2026-12-15 (S6–S8 cards and charts, S11 core series, S12 charts for them); awaiting the user's look |
+| FB-75 | Polish after FB-72/FB-70: change items look ragged, the model picker is clipped by the chat, a horizontal scroll in the composer, big Send/Interrupt/Stop buttons, centred row-menu items | Web composer, conversation items, ModelEffortPicker, DropButton menu | On the user's go (2026-12-15) |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -595,3 +596,7 @@ From the user: the session launch page and the sessions page look raw; redesign 
 ## FB-74 — Metrics redesign with charts (2026-12-15)
 
 From the user: redesign the metrics page; show some figures as charts. Design first (UX designer skill; the dataviz rules for charts); note any series the core API would need.
+
+## FB-75 — Composer, change items and menu polish (2026-12-15)
+
+From the user, with screenshots (`_bmad-output/initiative-agent-hub-mvp/feedback/fb-75-*.png`): (1) the "Зусилля змінено" pills look ragged next to the design (uneven widths, the time wraps to a second line); (2) the model picker opened from the chat chip is clipped by the conversation area, so the model list cannot be seen; (3) a horizontal scrollbar appears under the composer; (4) "Надіслати", "Перервати" and "Зупинити" are large text buttons that do not fit one row with the paperclip and the chip — make them intuitive icon buttons with the name shown on hover (tooltip); (5) the "⋯" row-menu items ("Перейменувати", "Прибрати") are centred — align them left. The user suspects the implementer model was too weak for the visual detail; build this one with Opus.
