@@ -1,0 +1,33 @@
+{"t_ms":131,"ev":"init","model":"claude-haiku-5-5","session_id":"47ca31ea-cdb4-4898-ba05-59c897cf3072"}
+{"t_ms":1433,"ev":"assistant","model":"claude-haiku-5-5","blocks":"tool_use"}
+{"t_ms":3622,"step":"before mid-turn setModel","applied":{"model":"claude-haiku-5-5","effort":"low"}}
+{"t_ms":3623,"ev":"user_text","text":"<local-command-stdout>Set model to `sonnet (claude-sonnet-5-5)`</local-command-stdout>"}
+{"t_ms":3625,"step":"mid-turn setModel sonnet returned","applied":{"model":"claude-sonnet-5-5","effort":"low"}}
+{"t_ms":3653,"step":"mid-turn effort high","applied":{"model":"claude-sonnet-5-5","effort":"high","effEffort":"high"}}
+{"t_ms":5056,"ev":"system","subtype":"task_started","keys":"type,subtype,task_id,run_id,tool_use_id,description,is_backgrounded,task_type,uuid,session_id,written_at"}
+{"t_ms":9066,"ev":"system","subtype":"task_notification","keys":"type,subtype,task_id,run_id,tool_use_id,status,output_file,summary,duration_ms,uuid,session_id,written_at"}
+{"t_ms":10124,"ev":"assistant","model":"claude-sonnet-5-5","blocks":"text"}
+{"t_ms":10129,"ev":"result","subtype":"success","is_error":false,"result":"DONE","cost":0.17359639999999998,"modelUsage":"claude-haiku-5-5,claude-sonnet-5-5"}
+{"t_ms":10130,"step":"turn1 done","models":["claude-haiku-5-5","claude-sonnet-5-5"]}
+{"t_ms":10136,"ev":"init","model":"claude-sonnet-5-5","session_id":"47ca31ea-cdb4-4898-ba05-59c897cf3072"}
+{"t_ms":11050,"ev":"assistant","model":"claude-sonnet-5-5","blocks":"text"}
+{"t_ms":11065,"ev":"result","subtype":"success","is_error":false,"result":"OK","cost":0.1795637,"modelUsage":"claude-haiku-5-5,claude-sonnet-5-5"}
+{"t_ms":11067,"step":"turn2 done","models":["claude-haiku-5-5","claude-sonnet-5-5","claude-sonnet-5-5"],"applied":{"model":"claude-sonnet-5-5","effort":"high","effEffort":"high"}}
+{"t_ms":11788,"step":"RESUME no model option","applied":{"model":"claude-sonnet-5-5","effort":"medium"}}
+{"t_ms":11805,"ev":"init","model":"claude-sonnet-5-5","session_id":"47ca31ea-cdb4-4898-ba05-59c897cf3072"}
+{"t_ms":13030,"ev":"assistant","model":"claude-sonnet-5-5","blocks":"text"}
+{"t_ms":13049,"ev":"result","subtype":"success","is_error":false,"result":"OK","cost":0.1877209,"modelUsage":"claude-haiku-5-5,claude-sonnet-5-5"}
+{"t_ms":13051,"step":"resume turn done","models":["claude-sonnet-5-5"],"applied":{"model":"claude-sonnet-5-5","effort":"medium"}}
+{"t_ms":13062,"ev":"init","model":"claude-sonnet-5-5","session_id":"47ca31ea-cdb4-4898-ba05-59c897cf3072"}
+{"t_ms":13063,"ev":"assistant","model":"<synthetic>","blocks":"text"}
+{"t_ms":13064,"ev":"result","subtype":"success","is_error":false,"result":"Set model to `Haiku 5.5` for this session only","cost":0.1877209,"modelUsage":"claude-haiku-5-5,claude-sonnet-5-5"}
+{"t_ms":13065,"step":"/model haiku as message","resultCost":0.1877209,"num_turns":0,"applied":{"model":"claude-haiku-5-5","effort":"medium"}}
+{"t_ms":13068,"ev":"init","model":"claude-haiku-5-5","session_id":"47ca31ea-cdb4-4898-ba05-59c897cf3072"}
+{"t_ms":13068,"ev":"assistant","model":"<synthetic>","blocks":"text"}
+{"t_ms":13068,"ev":"result","subtype":"success","is_error":false,"result":"Set effort level to low (this session only): Quick, straightforward implementation with minimal overhead","cost":0.1877209,"modelUsage":"claude-haiku-5-5,claude-sonnet-5-5"}
+{"t_ms":13069,"step":"/effort low as message","resultCost":0.1877209,"num_turns":0,"applied":{"model":"claude-haiku-5-5","effort":"low"}}
+{"t_ms":13074,"ev":"init","model":"claude-haiku-5-5","session_id":"47ca31ea-cdb4-4898-ba05-59c897cf3072"}
+{"t_ms":13838,"ev":"assistant","model":"claude-haiku-5-5","blocks":"text"}
+{"t_ms":13853,"ev":"result","subtype":"success","is_error":false,"result":"OK","cost":0.19361938,"modelUsage":"claude-haiku-5-5,claude-sonnet-5-5"}
+{"t_ms":13853,"step":"after slash turn","models":["claude-sonnet-5-5","<synthetic>","<synthetic>","claude-haiku-5-5"]}
+{"t_ms":13854,"step":"final","sessionId":"47ca31ea-cdb4-4898-ba05-59c897cf3072","resumedSid":"47ca31ea-cdb4-4898-ba05-59c897cf3072"}
