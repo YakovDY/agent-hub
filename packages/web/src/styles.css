@@ -314,6 +314,9 @@ button[type="submit"]:disabled {
 .seg,
 .conversation-tabs {
   display: inline-flex;
+  /* FB-77: a narrow panel wraps the segments onto a second row instead of widening the card. */
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: 2px;
   padding: 2px;
   background: var(--surface-sunken);
@@ -618,6 +621,8 @@ button[type="submit"]:disabled {
 
 .card-body {
   display: grid;
+  /* FB-77: the card's width, not its widest line (an implicit track is min-content wide). */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   padding: var(--space-3);
 }
@@ -654,6 +659,7 @@ button[type="submit"]:disabled {
 
 .settings-stack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
 }
 
@@ -670,7 +676,8 @@ button[type="submit"]:disabled {
 /* The "Вигляд" card: three theme cards with a light and a dark half, and the mode segments. */
 .theme-picker {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* FB-77: three across while the names fit in full, else two rows. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
   gap: var(--space-2);
 }
 
@@ -739,15 +746,18 @@ button[type="submit"]:disabled {
 
 .form-row {
   display: flex;
+  /* FB-77: in a narrow panel a wide control (a segmented one) moves under its label instead
+     of covering it or widening the card. */
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
+  gap: var(--space-2) var(--space-3);
   min-height: 36px;
 }
 
 .form-row-label,
 .form-row label {
-  flex: 1;
+  flex: 1 1 6rem;
   min-width: 0;
   font-size: var(--text-sm);
 }
@@ -833,6 +843,7 @@ button[type="submit"]:disabled {
   padding: 0;
   margin: 0 0 var(--space-3);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
 }
 
@@ -1308,6 +1319,7 @@ a.row-action:hover {
 /* The edit area is a sunken inset under its row. */
 .project-edit {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   margin: var(--space-2) 0 0 var(--space-4);
   padding: var(--space-3);
@@ -1319,6 +1331,7 @@ a.row-action:hover {
 .inline {
   display: flex;
   gap: var(--space-2);
+  max-width: 100%;
 }
 
 .inline input {
@@ -1467,6 +1480,10 @@ a.row-action:hover {
   min-height: 0;
   padding: var(--space-4);
   overflow-y: auto;
+  /* FB-77: the last safety net only — content wraps or scrolls inside its own block (code,
+     tables), so nothing should reach this edge; if something still does, the sidebar never
+     gets a sideways scrollbar. With a scrolling y axis this computes to hidden. */
+  overflow-x: clip;
   background: var(--surface-0);
   border-right: var(--bw) solid var(--border);
 }
@@ -2085,7 +2102,14 @@ a.row-action:hover {
   padding: var(--space-3);
   margin: 0;
   display: grid;
+  /* FB-77: a grid track is min-content wide by default, so one long line (a code line, a URL)
+     made the whole list as wide; the column is the panel's width, wide content scrolls inside. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
+}
+
+.conversation > li {
+  min-width: 0;
 }
 
 .item {
@@ -2171,12 +2195,20 @@ a.row-action:hover {
   gap: var(--space-2);
 }
 
+.markdown {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
 .markdown p {
   margin: var(--space-1) 0;
 }
 
+/* FB-77: a fenced code block keeps its lines and scrolls sideways inside itself. */
 .markdown pre {
-  white-space: pre-wrap;
+  white-space: pre;
+  max-width: 100%;
   background: var(--surface-sunken);
   border: var(--bw) solid var(--border);
   border-radius: var(--radius-s);
@@ -2196,6 +2228,7 @@ a.row-action:hover {
 .markdown table {
   border-collapse: collapse;
   display: block;
+  max-width: 100%;
   overflow-x: auto;
   margin: 6px 0;
 }
@@ -3195,6 +3228,7 @@ a.row-action:hover {
 
 .idle-body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   margin-top: var(--space-2);
   padding: var(--space-3);
@@ -3205,6 +3239,7 @@ a.row-action:hover {
 
 .idle-block {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
   justify-items: start;
 }
@@ -3405,9 +3440,15 @@ a.row-action:hover {
   margin-right: 0;
 }
 
+/* FB-77: the chip takes the row's free space and no more; a long model name ellipsizes. */
 .composer-actions .picker-chip {
+  flex: 1 1 0;
   margin-right: auto;
   min-width: 0;
+}
+
+.picker-chip .chipbtn {
+  max-width: 100%;
 }
 
 /* FB-75: the composer's icon buttons and the paperclip share one square size (44 px on the
@@ -3616,7 +3657,11 @@ a.row-action:hover {
 
 .option-field {
   display: grid;
-  grid-template-columns: 1fr auto;
+  /* FB-77: a long model id or hint wraps inside the field instead of widening it. */
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   gap: 0 var(--space-2);
   width: 100%;
   min-height: 48px;
@@ -3648,6 +3693,7 @@ a.row-action:hover {
 
 .option-value {
   grid-column: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -3973,6 +4019,7 @@ a.row-action:hover {
 .chart {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
   font-size: var(--text-sm);
 }
@@ -3980,6 +4027,7 @@ a.row-action:hover {
 .chart-rows {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-1);
   border-radius: var(--radius-s);
 }
@@ -4061,7 +4109,8 @@ a.row-action:hover {
 .chart-row-value {
   font-variant-numeric: tabular-nums;
   text-align: right;
-  white-space: nowrap;
+  /* FB-77: one line while it fits; a long value (with its flag) wraps in a narrow panel. */
+  white-space: normal;
   font-size: var(--text-xs);
 }
 
@@ -4205,6 +4254,8 @@ a.row-action:hover {
 .launch-card {
   container-type: inline-size;
   display: grid;
+  /* FB-77: the card's column is its own width; nothing inside may widen it. */
+  grid-template-columns: minmax(0, 1fr);
   background: var(--surface-1);
   border: var(--bw) solid var(--border);
   border-radius: var(--radius-l);
@@ -4254,6 +4305,7 @@ a.row-action:hover {
 
 .launch-body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   min-width: 0;
   margin: 0;
@@ -4268,6 +4320,8 @@ a.row-action:hover {
 
 .prompt-box {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   background: var(--input-bg);
   border: var(--bw-control) solid var(--border-strong);
   border-radius: var(--radius-l);
@@ -4283,11 +4337,19 @@ a.row-action:hover {
   border-style: dashed;
 }
 
+/* FB-73: grows with the text up to 22em, then scrolls. FB-77: `field-sizing: content` sized the
+   width to the longest line as well, so the width is pinned to the box and long lines, paths
+   and code wrap inside it. */
 .prompt-box textarea {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   min-height: 7.5em;
   max-height: 22em;
   field-sizing: content;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-x: hidden;
   resize: vertical;
   border: 0;
   background: transparent;
@@ -4319,8 +4381,12 @@ a.row-action:hover {
 
 .option-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
   gap: var(--space-3);
+}
+
+.option-row > * {
+  min-width: 0;
 }
 
 .launch-error {
@@ -4486,6 +4552,12 @@ a.row-action:hover {
 
 .chipbtn .caret {
   font-size: 10px;
+}
+
+.chip-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .chipbtn .spinner {
