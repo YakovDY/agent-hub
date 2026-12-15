@@ -100,3 +100,22 @@ const SHORT_DATE_TIME = new Intl.DateTimeFormat(LOCALE, {
 export function formatShortDateTime(at: At): string {
   return SHORT_DATE_TIME.format(toDate(at));
 }
+
+const HOUR_STAMP = new Intl.DateTimeFormat(LOCALE, {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+const WEEKDAY = new Intl.DateTimeFormat(LOCALE, { weekday: "short" });
+
+/** "вт, 16 груд., 14:00": a chart tooltip's hour. */
+export function formatHourStamp(at: At): string {
+  return HOUR_STAMP.format(toDate(at));
+}
+
+/** "пн": a weekday axis tick. */
+export function formatWeekday(at: At): string {
+  return WEEKDAY.format(toDate(at));
+}

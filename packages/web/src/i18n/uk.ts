@@ -654,6 +654,67 @@ export const messages = {
   "metrics.weekPlaceholder": "РРРР-Wтт",
   "metrics.show": "Показати",
   "metrics.bytes": (p: { bytes: string }) => `${p.bytes} байт`,
+  "metrics.prevWeek": "Попередній тиждень",
+  "metrics.nextWeek": "Наступний тиждень",
+  "metrics.thisWeek": "Цей тиждень",
+  "metrics.pickWeek": "Обрати тиждень",
+  "metrics.viewTable": "Таблиця",
+  "metrics.noData": "немає даних",
+  "metrics.retry": "Спробувати ще",
+  "metrics.chartHint": "Стрілки перемикають рядки діаграми.",
+  "metrics.chartLabel": (p: { title: string; summary: string }) => `${p.title}: ${p.summary}`,
+  "metrics.shareLabel": "відповідей дано в хабі",
+  "metrics.shareOf": (p: { hub: number; total: number }) => `${p.hub} із ${p.total}`,
+  "metrics.answersByKind": "Відповіді за видом",
+  "metrics.requestsByResolution": "Запити за результатом",
+  "metrics.requestsByKind": "Запити за видом",
+  "metrics.tileMedian": "Очікування, медіана",
+  "metrics.tileP90": "Очікування, p90",
+  "metrics.tileDesk": "За столом, медіана",
+  "metrics.tileFlags": "Позначки",
+  "metrics.tileLatency": "Затримка, медіана",
+  "metrics.tileFalseAlarms": "Хибні тривоги за робочий день",
+  "metrics.asksHeading": "Запити стану",
+  "metrics.asksAutoShort": "Автоматичні",
+  "metrics.asksManualShort": "Ручні",
+  "metrics.deviceDesk": "Стіл",
+  "metrics.deviceRemote": "Віддалений комп’ютер",
+  "metrics.devicePhone": "Телефон",
+  "metrics.deviceAnswers": "Відповіді за пристроєм",
+  "metrics.waitDeskFigure": (p: { value: string }) => `Очікування: за столом ${p.value}`,
+  "metrics.waitAwayFigure": (p: { value: string }) => `поза столом ${p.value}`,
+  "metrics.waitsByCategory": "Очікування за категорією, медіана",
+  "metrics.waitsSummary": (p: { count: number; median: string; p90: string; censored: number }) =>
+    `Усього ${p.count}, медіана ${p.median}, p90 ${p.p90}, обрізано ${p.censored}.`,
+  "metrics.countNote": (p: { n: number }) => `${p.n} шт.`,
+  "metrics.medianNote": (p: { value: string }) => `медіана ${p.value}`,
+  "metrics.freshnessMeters": "Частка подій не старіших за 2 с",
+  "metrics.slow": "повільно",
+  "metrics.freshnessTooltip": (p: {
+    name: string;
+    w2: string;
+    w5: string;
+    p95: number;
+    n: number;
+  }) => `${p.name}: ≤2 с ${p.w2} %, ≤5 с ${p.w5} %, p95 ${p.p95} мс, подій ${p.n}`,
+  "metrics.cpuChart": "ЦП, % одного ядра",
+  "metrics.rssChart": "Пам’ять (RSS, макс.), МБ",
+  "metrics.lineCore": "ядро",
+  "metrics.linePoll": "опитування",
+  "metrics.lineMemory": "пам’ять",
+  "metrics.loadTooltip": (p: {
+    stamp: string;
+    core: string;
+    poll: string;
+    rss: string;
+    sessions: string;
+  }) =>
+    `${p.stamp} · ядро ${p.core} % · опитування ${p.poll} % · пам’ять ${p.rss} · сесій ${p.sessions}`,
+  "metrics.reconcilesCount": (p: { n: number }) => `Звіряння (${p.n})`,
+  "metrics.answerKindTooltip": (p: { kind: string; hub: number; elsewhere: number }) =>
+    `${p.kind}: у хабі ${p.hub}, деінде ${p.elsewhere}`,
+  "metrics.kindTooltip": (p: { kind: string; count: number; median: string }) =>
+    `${p.kind}: ${p.count}, медіана ${p.median}`,
   "metrics.answerKind.approval": "схвалення",
   "metrics.answerKind.question": "питання",
   "metrics.answerKind.message": "повідомлення",
