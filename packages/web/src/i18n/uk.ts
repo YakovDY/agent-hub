@@ -905,6 +905,7 @@ export const messages = {
   "attach.err.quota": "Сховище завантажень заповнене або на диску мало місця.",
   "attach.err.busy": "Забагато завантажень одночасно, спробуйте за мить.",
   "attach.err.rejected": (p: { code: string }) => `Ядро не прийняло файл (${p.code}).`,
+  "attach.expired": "термін минув",
   "attach.sendBlocked": "Приберіть з переліку файли з помилкою або дочекайтеся завантаження.",
   "composer.commands": "Команди та скіли",
   "composer.commandsLoading": "Завантажую команди…",

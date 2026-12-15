@@ -80,7 +80,9 @@ import { openLabel, type PlainKey, t } from "../i18n/uk.ts";
 import { linkTo, sessionFilePath, sessionPath, subagentPath } from "../router.ts";
 import { type ConversationState, ConversationStore } from "../state/conversation.ts";
 import { groupItems } from "../state/conversation-groups.ts";
+import { loadDraft, removeDraft } from "../state/drafts.ts";
 import { useMarkSeen } from "../state/seen.ts";
+import { useDraftSaver } from "../state/use-draft-saver.ts";
 import { ArtifactsPanel } from "./ArtifactPage.tsx";
 import { useCloseOnRemoval } from "./closeOnRemoval.ts";
 import { continueFailureText } from "./continueFailure.ts";
@@ -622,7 +624,9 @@ export function SteerControls({
   hideTerminalOnly?: boolean;
 }) {
   const { steer } = target;
-  const [text, setText] = useState("");
+  // FB-79: the composer is keyed by session, so the draft is read once when it mounts.
+  const [draft] = useState(() => (sessionId === undefined ? null : loadDraft(sessionId)));
+  const [text, setText] = useState(draft?.text ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const reason = steerReasonText(steer.reason);
@@ -636,10 +640,11 @@ export function SteerControls({
     : undefined;
   const continuing = mode === "continue";
   const writable = mode !== "none";
-  const attach = useAttachments(sessionId ?? null);
+  const attach = useAttachments(sessionId ?? null, draft?.uploads);
   const canAttach = writable && sessionId !== undefined;
   const drop = useFileDrop((files) => attach.controller.add(files), canAttach);
   const attached = canAttach ? attach.items : [];
+  useDraftSaver(sessionId, text, canAttach ? attach.controller.draftUploads() : []);
 
   async function run(
     action: () => Promise<unknown>,
@@ -674,8 +679,19 @@ export function SteerControls({
       () => {
         setText("");
         attach.controller.clear();
+        if (sessionId !== undefined) removeDraft(sessionId);
       },
-      (failure) => (failure instanceof AttachmentsFailed ? failure.message : describe(failure)),
+      (failure) => {
+        if (failure instanceof AttachmentsFailed) return failure.message;
+        if (
+          failure instanceof ApiError &&
+          (failure.code === "upload_expired" || failure.code === "upload_not_found")
+        ) {
+          // A restored file the core no longer has: mark the unchecked ones "термін минув".
+          attach.controller.expireUnverified();
+        }
+        return describe(failure);
+      },
     );
   }
 
@@ -1223,6 +1239,7 @@ export function ConversationPanel({
             {agentId === null && <PinnedRequests sessionId={sessionId} attention={attention} />}
             {controls.composer !== null && (
               <SteerControls
+                key={sessionId}
                 session={controls.composer}
                 sessionId={sessionId}
                 onSend={(text, attachments) =>

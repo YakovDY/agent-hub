@@ -5,7 +5,9 @@
  * through `deps`, so the logic runs without a DOM.
  */
 import type { Upload } from "@agent-hub/contract";
+import { ApiError } from "../api/client.ts";
 import { t } from "../i18n/uk.ts";
+import type { DraftUpload } from "../state/drafts.ts";
 import {
   type AttachmentAction,
   type AttachmentItem,
@@ -26,7 +28,9 @@ export interface UploadDeps {
   ): Promise<Upload>;
   /** `DELETE /api/v1/uploads/:id`, best effort. */
   discard(uploadId: string): Promise<void>;
-  createPreview(file: File): string;
+  /** FB-79: reads a restored image back (to show it and to learn it still exists). */
+  probeImage?(uploadId: string): Promise<Blob>;
+  createPreview(file: Blob): string;
   revokePreview(url: string): void;
 }
 
@@ -53,9 +57,78 @@ export class AttachmentController {
   private readonly deps: UploadDeps;
   private readonly sessionId: string | null;
 
-  constructor(deps: UploadDeps, sessionId: string | null) {
+  private disposed = false;
+
+  /** `restored`: the uploads of a saved draft (FB-79), shown as done until checked. */
+  constructor(deps: UploadDeps, sessionId: string | null, restored: readonly DraftUpload[] = []) {
     this.deps = deps;
     this.sessionId = sessionId;
+    this.items = restored.map((u) => ({
+      localId: `local-${++this.serial}`,
+      name: u.name,
+      bytes: u.bytes,
+      mime: "",
+      status: "done" as const,
+      loaded: u.bytes,
+      uploadId: u.uploadId,
+      kind: u.kind,
+      unverified: true,
+    }));
+  }
+
+  /**
+   * FB-79: confirms the restored images still exist (and gives them a thumbnail); a file the
+   * core lost shows as expired. Other kinds cannot be told cheaply: they stay until a send
+   * reports `upload_expired` or `upload_not_found` (`expireUnverified`).
+   */
+  verifyRestored(): void {
+    this.disposed = false;
+    const probe = this.deps.probeImage;
+    if (!probe) return;
+    for (const item of this.items) {
+      if (!item.unverified || item.kind !== "image" || item.uploadId === undefined) continue;
+      const { localId, uploadId } = item;
+      probe(uploadId).then(
+        (blob) => {
+          if (this.disposed || !this.items.some((i) => i.localId === localId)) return;
+          this.dispatch({ type: "verified", localId, previewUrl: this.deps.createPreview(blob) });
+        },
+        (failure) => {
+          if (this.disposed) return;
+          if (
+            failure instanceof ApiError &&
+            (failure.code === "upload_not_found" || failure.code === "upload_expired")
+          ) {
+            this.dispatch({ type: "expire", localIds: [localId] });
+          }
+        },
+      );
+    }
+  }
+
+  /** A send said an upload is gone without naming it: the unchecked restored files expire. */
+  expireUnverified(): void {
+    this.dispatch({
+      type: "expire",
+      localIds: this.items.filter((i) => i.unverified).map((i) => i.localId),
+    });
+  }
+
+  /** The uploaded files worth keeping in the draft (in-flight, failed and expired ones are not). */
+  draftUploads(): DraftUpload[] {
+    return this.items.flatMap((i) =>
+      i.status === "done" && i.uploadId !== undefined
+        ? [
+            {
+              uploadId: i.uploadId,
+              name: i.name,
+              kind: i.kind ?? "other",
+              bytes: i.bytes,
+              previewable: i.kind === "image",
+            },
+          ]
+        : [],
+    );
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -136,7 +209,7 @@ export class AttachmentController {
         // Removed while the last bytes were landing: the core holds a file nobody wants.
         void this.deps.discard(upload.uploadId).catch(() => {});
       } else {
-        this.dispatch({ type: "done", localId, uploadId: upload.uploadId });
+        this.dispatch({ type: "done", localId, uploadId: upload.uploadId, kind: upload.kind });
       }
     } catch (failure) {
       if (!entry.abort.signal.aborted) {
@@ -188,10 +261,21 @@ export class AttachmentController {
     this.dispatch({ type: "clear" });
   }
 
-  /** The composer goes away unsent: abort what runs and delete what finished (best effort). */
+  /**
+   * The composer goes away unsent: abort what runs and let go of the previews. A chat's
+   * finished uploads stay on the core for its draft (FB-79; the core expires them); the
+   * launch form (no session) has no draft, so it deletes them (best effort).
+   */
   dispose(): void {
-    for (const item of this.items) this.forget(item, true);
+    this.disposed = true;
+    const keep = this.sessionId !== null;
+    for (const item of this.items) {
+      if (keep && item.status === "done") {
+        if (item.previewUrl !== undefined) this.deps.revokePreview(item.previewUrl);
+      } else this.forget(item, true);
+    }
+    for (const entry of this.entries.values()) entry.abort.abort();
     this.queue.length = 0;
-    this.dispatch({ type: "clear" });
+    if (!keep) this.dispatch({ type: "clear" });
   }
 }
