@@ -207,10 +207,17 @@ describe("session host uploads (FB-62)", { timeout: 60_000 }, () => {
       },
       SLOW_MS,
     );
-    const control = (await waitLogged(log, "control", 1))[0]?.control as {
-      subtype: string;
-      settings: { permissions: { additionalDirectories: string[] } };
-    };
+    // Host 0.3.0 also sends `get_settings` after init (FB-72): pick the flag settings request.
+    let control:
+      | { subtype: string; settings: { permissions: { additionalDirectories: string[] } } }
+      | undefined;
+    for (let i = 0; i < 200 && !control; i += 1) {
+      control = logged(log)
+        .map((entry) => entry.control as { subtype: string } | undefined)
+        .find((c) => c?.subtype === "apply_flag_settings") as typeof control;
+      if (!control) await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    if (!control) throw new Error("no apply_flag_settings in the fake CLI log");
     expect(control.subtype).toBe("apply_flag_settings");
     expect(control.settings.permissions.additionalDirectories).toEqual([late]);
     const users = (await waitLogged(log, "user", 2)).map((entry) => entry.user);
