@@ -84,9 +84,9 @@ export function AttachButton({
     <>
       <button
         type="button"
-        className="attach-button"
+        className="attach-button has-tip tip-start"
         aria-label={t("attach.button")}
-        title={t("attach.button")}
+        data-tip={t("attach.button")}
         disabled={disabled}
         onClick={() => input.current?.click()}
       >

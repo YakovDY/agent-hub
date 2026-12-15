@@ -14,6 +14,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { AttentionCard } from "../components/AttentionCard.tsx";
+import { settingNamesOf } from "../components/composer-chip-model.ts";
+import { SettingNamesContext } from "../components/project-models.ts";
 import { SessionRow } from "../components/SessionRow.tsx";
 import { t } from "../i18n/uk.ts";
 import { parseConversationPath, sessionPath, subagentPath } from "../router.ts";
@@ -557,6 +559,9 @@ describe("setting-change items (FB-72 S2b)", () => {
     expect(html).toContain('role="note"');
     expect(html).toContain("Модель змінено:");
     expect(html).toContain("<b>Високе</b> → <b>Низьке</b>");
+    // FB-75: the lead words in their own span (a narrow panel hides them), the time last.
+    expect(html).toContain('<span class="setting-label">Зусилля змінено: </span>');
+    expect(html).toMatch(/<\/span><time [^>]*class="item-time"[^>]*>[^<]+<\/time><\/div>/);
     expect(html).toContain("Зусилля змінено з Високе на Низьке");
     // Two actions groups around the two items; the items are never inside a group.
     expect(html.match(/<details class="item item-actions"/g)).toHaveLength(2);
@@ -569,5 +574,38 @@ describe("setting-change items (FB-72 S2b)", () => {
       "actions",
       "tool_call",
     ]);
+  });
+
+  it("names the default effort with its level as a quieter note, and puts the full text in the tooltip", () => {
+    const back = item("hub-setting-2:0", {
+      kind: "setting_change",
+      setting: { axis: "effort", from: "high", to: null, source: "hub" },
+    });
+    const html = render([back]);
+    // Without the project's list the level is unknown: the plain word only.
+    expect(html).toContain("<b>Високе</b> → <b>Типове</b>");
+    expect(html).not.toContain("setting-note");
+    expect(html).toMatch(/title="Зусилля змінено: Високе → Типове · [^"]+"/);
+    // With the list: "Типове" in bold, its level after it as the quieter note.
+    const named = renderToStaticMarkup(
+      <SettingNamesContext.Provider
+        value={settingNamesOf({
+          source: "listing",
+          fetchedAt: null,
+          models: [],
+          defaultEffort: "high",
+        })}
+      >
+        <ConversationItems
+          items={[back]}
+          sessionId={SESSION}
+          hasEarlier={false}
+          loadingEarlier={false}
+          onLoadEarlier={() => {}}
+        />
+      </SettingNamesContext.Provider>,
+    );
+    expect(named).toContain('<b>Типове</b><span class="setting-note"> (Високе)</span>');
+    expect(named).toMatch(/title="Зусилля змінено: Високе → Типове \(Високе\) · [^"]+"/);
   });
 });

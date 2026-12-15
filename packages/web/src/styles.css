@@ -2470,11 +2470,15 @@ a.row-action:hover {
   margin: var(--space-1) 0 0;
 }
 
+/* FB-75: one row of compact controls — paperclip and model chip on the left, the icon buttons
+   (Interrupt, Stop, Send) on the right; it fits a 320 px panel. */
 .composer-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
-  gap: var(--space-2);
+  gap: var(--space-1);
+  min-width: 0;
 }
 
 /* ---------- Attention: list, cards and the question dialog ---------- */
@@ -3040,8 +3044,13 @@ a.row-action:hover {
   color: var(--text);
   font: inherit;
   font-size: var(--text-sm);
+  line-height: 1.2;
+  /* FB-75: a <button> item inherits the control's centring; every item starts at the left. */
+  justify-content: flex-start;
+  gap: var(--space-2);
   text-align: left;
   text-decoration: none;
+  white-space: nowrap;
 }
 
 .dropbutton-item:hover,
@@ -3391,12 +3400,126 @@ a.row-action:hover {
   margin-right: auto;
 }
 
-.composer-actions .attach-button:has(+ .picker-chip) {
+/* The file input sits between the paperclip and the chip, so match any later chip. */
+.composer-actions:has(.picker-chip) .attach-button {
   margin-right: 0;
 }
 
 .composer-actions .picker-chip {
   margin-right: auto;
+  min-width: 0;
+}
+
+/* FB-75: the composer's icon buttons and the paperclip share one square size (44 px on the
+   phone, where --control-h is 44 px). */
+.icon-btn,
+.composer-actions .attach-button {
+  flex: none;
+  width: var(--control-h);
+  min-width: var(--control-h);
+  height: var(--control-h);
+  min-height: var(--control-h);
+  padding: 0;
+  color: var(--text-muted);
+  background: transparent;
+  border: var(--bw-control) solid transparent;
+  border-radius: var(--radius-m);
+}
+
+/* The actions read in the text colour; the paperclip stays muted like the chip. */
+.icon-btn {
+  color: var(--text);
+}
+
+.icon-btn:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--control-bg-hover);
+  border-color: var(--border-strong);
+}
+
+.icon-btn:disabled {
+  color: var(--text-muted);
+  background: transparent;
+  border-color: transparent;
+  opacity: 0.45;
+}
+
+.icon-btn svg {
+  flex: none;
+}
+
+/* Stop ends the session's process: its hover says so in the danger colour. */
+.icon-btn.composer-stop:hover:not(:disabled) {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 55%, transparent);
+  background: var(--danger-soft);
+}
+
+/* Send stays the composer's primary action: the accent fill. */
+.icon-btn.composer-send {
+  color: var(--on-accent);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.icon-btn.composer-send:hover:not(:disabled) {
+  color: var(--on-accent);
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+/* Nothing to send yet: the same accent button, faded. */
+.icon-btn.composer-send:disabled {
+  opacity: 0.4;
+  color: var(--on-accent);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+/* FB-75: a small tooltip above a control with data-tip, on hover (pointer devices) and on
+   keyboard focus. It is laid out only while shown (display), so it never widens a scrolling
+   ancestor; it opens toward the inside of the row: from the right edge, or with .tip-start
+   from the left edge. */
+.has-tip {
+  position: relative;
+}
+
+.has-tip::after {
+  content: attr(data-tip);
+  display: none;
+  position: absolute;
+  z-index: 5;
+  bottom: calc(100% + 6px);
+  right: 0;
+  width: max-content;
+  max-width: 220px;
+  padding: 3px 8px;
+  color: var(--text);
+  background: var(--surface-overlay);
+  border: var(--bw) solid var(--border);
+  border-radius: var(--radius-s);
+  box-shadow: var(--shadow-2);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  line-height: 1.35;
+  text-align: left;
+  white-space: normal;
+  pointer-events: none;
+}
+
+.has-tip.tip-start::after {
+  right: auto;
+  left: 0;
+}
+
+.has-tip:focus-visible::after {
+  display: block;
+}
+
+@media (hover: hover) {
+  .has-tip:hover::after {
+    display: block;
+  }
 }
 
 .composer[data-dropping="true"],
@@ -3567,12 +3690,14 @@ a.row-action:hover {
   opacity: 1;
 }
 
+/* FB-75: in the top-level layer on <body>, placed by the picker from its trigger's rectangle;
+   above the conversation, the menus and the sheet scrim. A short viewport scrolls inside it. */
 .picker-popover {
-  position: absolute;
-  z-index: 20;
-  top: calc(100% + 4px);
-  left: 0;
-  width: min(320px, 100%);
+  position: fixed;
+  z-index: 50;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--radius-l);
 }
 
 .picker-pop {
@@ -4378,13 +4503,6 @@ a.row-action:hover {
   height: 12px;
 }
 
-.picker-chip .picker-popover {
-  top: auto;
-  bottom: calc(100% + 4px);
-  width: 320px;
-  max-width: calc(100vw - 24px);
-}
-
 .picker-skeleton {
   display: block;
   height: 28px;
@@ -4407,21 +4525,44 @@ a.row-action:hover {
   }
 }
 
-/* A switch of model or effort: a user-side dashed pill, never folded into "Дії". */
+/* A switch of model or effort: a user-side dashed pill, never folded into "Дії". FB-75: one
+   line at any panel width — glyph, label, from → to, time — with the time always on that line
+   (the values end in "…" before it wraps; the full text is the tooltip). Pills share a minimum
+   width, so a run of them stacks as one even column with the times aligned at the right. */
 .item-setting {
   justify-self: end;
+  box-sizing: border-box;
   margin-left: auto;
-  max-width: calc(100% - var(--space-6));
   width: fit-content;
+  min-width: min(23rem, 100% - var(--space-6));
+  max-width: calc(100% - var(--space-6));
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 6px;
+  flex-wrap: nowrap;
+  gap: var(--space-2);
+  min-height: 26px;
   padding: 2px 10px;
   border-radius: var(--radius-l);
   border: var(--bw) dashed color-mix(in srgb, var(--accent) 45%, transparent);
   color: var(--text-muted);
   font-size: var(--text-xs);
+  line-height: 1.4;
+}
+
+.item-setting .setting-glyph {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+}
+
+.item-setting .setting-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .item-setting b {
@@ -4429,20 +4570,50 @@ a.row-action:hover {
   font-weight: 600;
 }
 
+.item-setting .setting-note {
+  color: var(--text-muted);
+}
+
 .item-setting .eg {
   height: 12px;
 }
 
 .item-setting .item-time {
-  margin-left: 2px;
+  flex: none;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The pill's one-line text must not size the conversation's grid track (a long model id
+   would widen the whole list): its row may shrink, so the text ends in "…" instead. */
+.conversation > li[data-kind="setting_change"] {
+  min-width: 0;
+}
+
+/* Consecutive switches stack close together, as one run. */
+.conversation > li[data-kind="setting_change"] + li[data-kind="setting_change"] {
+  margin-top: calc(var(--space-1) - var(--space-3));
+}
+
+/* A narrow panel drops the lead words; the glyph says model or effort, the tooltip and the
+   screen-reader sentence keep them. */
+@container conv (max-width: 400px) {
+  .item-setting .setting-label {
+    display: none;
+  }
 }
 
 .theme-contrast .item-setting {
   border: 2px solid var(--border-strong);
 }
 
-.phone .item-setting {
-  max-width: calc(100% - 32px);
+/* The phone: every pill spans the column minus the user-side inset of the phone's own
+   messages, so a run is one even block. Doubled class: phone.css (loaded later) resets
+   `.phone .item` widths. */
+.phone .item.item-setting {
+  width: calc(100% - var(--space-4));
+  min-width: 0;
+  max-width: none;
   font-size: var(--text-sm);
 }
 

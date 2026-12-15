@@ -414,8 +414,8 @@ export const messages = {
   "setting.effortAria": (p: { from: string; to: string }) =>
     `Зусилля змінено з ${p.from} на ${p.to}`,
   "setting.unknown": "невідома",
-  "setting.defaultEffort": "типове",
-  "setting.defaultEffortOf": (p: { level: string }) => `типове (${p.level})`,
+  "setting.defaultEffort": "Типове",
+  "setting.withNote": (p: { value: string; note: string }) => `${p.value} (${p.note})`,
   "setting.from.hub": "у хабі",
   "setting.from.elsewhere": "поза хабом (у PhpStorm або терміналі)",
   "launch.starting": "Запуск…",
