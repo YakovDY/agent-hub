@@ -21,7 +21,9 @@ import {
   backgroundFieldsOf,
   type HookEventName,
   type HookMeta,
+  MONITOR_DEFAULT_TIMEOUT_MS,
 } from "./hook-ingress/meta.ts";
+import { BACKGROUND_GRACE_MS } from "./sessions.ts";
 import type { HookSignal } from "./signals.ts";
 import { applyAndCommit, type RosterSink } from "./sink.ts";
 
@@ -107,7 +109,14 @@ describe("FB-54 ingress fields", () => {
         tool_input: { description: "Ticks", command: "x" },
         tool_response: { taskId: "m1" },
       }),
-    ).toEqual({ started: { id: "m1", type: "monitor", description: "Ticks" } });
+    ).toEqual({
+      started: {
+        id: "m1",
+        type: "monitor",
+        description: "Ticks",
+        timeoutMs: MONITOR_DEFAULT_TIMEOUT_MS,
+      },
+    });
     expect(
       backgroundFieldsOf({
         hook_event_name: "PostToolUse",
@@ -527,5 +536,101 @@ describe("FB-54 roster", () => {
     const tasks = h.wire().backgroundTasks ?? [];
     expect(tasks.find((t) => t.id === "rec")?.wakeAt).toBeNull();
     expect(tasks.find((t) => t.id === "one")?.wakeAt).toBe(iso(wakeAt));
+  });
+});
+
+describe("FB-80 monitor expiry", () => {
+  const monitor = (timeoutMs?: number) => ({
+    background: {
+      started: {
+        id: "m1",
+        type: "monitor",
+        description: "Ticks",
+        ...(timeoutMs !== undefined && { timeoutMs }),
+      },
+    },
+  });
+  const probe = (h: Harness) =>
+    h.roster.apply({
+      kind: "probe",
+      alive: new Map(),
+      at: { wall: h.clock.wall, mono: h.clock.mono },
+    });
+  const startMonitor = (h: Harness, timeoutMs?: number) => {
+    h.hook("SessionStart", { source: "startup" });
+    h.hook("UserPromptSubmit", { prompt_id: "p1" });
+    h.hook(
+      "PostToolUse",
+      { tool_name: "Monitor", tool_use_id: "t1", prompt_id: "p1" },
+      monitor(timeoutMs),
+    );
+    h.hook(
+      "Stop",
+      { prompt_id: "p1" },
+      { background: { snapshot: [{ id: "m1", type: "monitor", description: "Ticks" }] } },
+    );
+  };
+
+  it("reads the timeout: response, input, default; a persistent monitor has none", () => {
+    const read = (input: object, response: object) =>
+      backgroundFieldsOf({
+        hook_event_name: "PostToolUse",
+        tool_name: "Monitor",
+        tool_input: input,
+        tool_response: { taskId: "m1", ...response },
+      })?.started?.timeoutMs;
+    expect(read({ timeout_ms: 1000 }, { timeoutMs: 2000 })).toBe(2000);
+    expect(read({ timeout_ms: 1000 }, {})).toBe(1000);
+    expect(read({}, {})).toBe(MONITOR_DEFAULT_TIMEOUT_MS);
+    expect(read({ timeout_ms: 1000 }, { persistent: true })).toBeUndefined();
+  });
+
+  it("a monitor expires at its timeout plus the grace and the session goes idle", () => {
+    const h = setup();
+    startMonitor(h, 600_000);
+    expect(h.wire().activity.kind).toBe("waiting_background");
+    h.advance(600_000);
+    probe(h);
+    expect(h.background()).toEqual(["m1"]); // inside the grace
+    h.advance(BACKGROUND_GRACE_MS);
+    const changes = probe(h);
+    expect(h.background()).toEqual([]);
+    expect(h.wire().activity.kind).toBe("idle");
+    expect(changes.some((c) => c.kind === "session" && c.event === "updated")).toBe(true);
+  });
+
+  it("a persistent monitor never expires", () => {
+    const h = setup();
+    startMonitor(h);
+    h.advance(10 * 3_600_000);
+    probe(h);
+    expect(h.background()).toEqual(["m1"]);
+    expect(h.wire().activity.kind).toBe("waiting_background");
+  });
+
+  it("a Stop snapshot listing the monitor keeps it, and its endsAt, until then", () => {
+    const h = setup();
+    startMonitor(h, 300_000);
+    h.advance(100_000);
+    h.hook(
+      "Stop",
+      { prompt_id: "p2" },
+      { background: { snapshot: [{ id: "m1", type: "monitor", description: "Ticks" }] } },
+    );
+    expect(h.background()).toEqual(["m1"]);
+    h.advance(300_000);
+    probe(h);
+    expect(h.background()).toEqual([]);
+  });
+
+  it("a final notification still removes it at once", () => {
+    const h = setup();
+    startMonitor(h, 600_000);
+    h.hook(
+      "UserPromptSubmit",
+      { prompt_id: "p2" },
+      { promptSha256: "00", background: { notification: true, ended: "m1" } },
+    );
+    expect(h.background()).toEqual([]);
   });
 });

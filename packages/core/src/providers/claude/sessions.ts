@@ -41,7 +41,7 @@ import type { Logger } from "../../log.ts";
 import type { SessionRecord } from "../../store/sessions.ts";
 import type { AgentRow } from "./agents-poller/row.ts";
 import { type HostView, type PluginRoute, steerOf } from "./control/message-router.ts";
-import type { HookEventName } from "./hook-ingress/meta.ts";
+import type { BackgroundItem, HookEventName } from "./hook-ingress/meta.ts";
 import type {
   HistoryHealthSignal,
   HookSignal,
@@ -184,7 +184,15 @@ export interface BackgroundEntry {
   since: number;
   /** Epoch ms of a scheduled wake, else null. */
   wakeAt: number | null;
+  /**
+   * FB-80: epoch ms after which the item is over without any notice (a non-persistent monitor's
+   * timeout, a one-shot wake's time); the sweep drops it `BACKGROUND_GRACE_MS` later. Null: never.
+   */
+  endsAt: number | null;
 }
+
+/** FB-80: how long past `endsAt` an item stays before the probe tick drops it. */
+export const BACKGROUND_GRACE_MS = 60_000;
 
 /** FB-54: most pending background items kept per session. */
 const BACKGROUND_MAX = 32;
@@ -710,6 +718,12 @@ export class ClaudeSessions {
         this.own.touch(entry, touched, now);
         this.gone(entry, now);
       }
+    }
+    // FB-80: a timed-out monitor (or a fired one-shot wake) leaves the background set.
+    for (const entry of this.own.all()) {
+      if (entry.background.size === 0) continue;
+      this.own.touch(entry, touched, now);
+      this.expireBackground(entry, now);
     }
     // HL6: a second writer whose process is dead at this tick is gone.
     for (const [sessionId, view] of this.hostViews) {
@@ -1441,6 +1455,7 @@ export class ClaudeSessions {
         const known = set.get(item.id);
         let since = known?.since ?? now;
         let wakeAt = known?.wakeAt ?? item.wakeAt ?? null;
+        let claimedEndsAt: number | null = null;
         // A recurring cron's time never moves: a kept time already past is dropped.
         if (wakeAt !== null && wakeAt < now) wakeAt = null;
         if (!known && item.type === "wakeup" && item.recurring !== true) {
@@ -1448,6 +1463,7 @@ export class ClaudeSessions {
           if (claimed) {
             since = claimed.since;
             wakeAt = claimed.wakeAt !== null && claimed.wakeAt < now ? null : claimed.wakeAt;
+            claimedEndsAt = claimed.endsAt;
           }
         }
         next.set(item.id, {
@@ -1456,6 +1472,7 @@ export class ClaudeSessions {
           description: item.description,
           since,
           wakeAt,
+          endsAt: known ? known.endsAt : (claimedEndsAt ?? null),
         });
       }
       set.clear();
@@ -1469,11 +1486,27 @@ export class ClaudeSessions {
         description: b.started.description,
         since: known?.since ?? now,
         wakeAt: b.started.wakeAt ?? known?.wakeAt ?? null,
+        endsAt: endsAtOf(b.started, now) ?? known?.endsAt ?? null,
       });
     }
     if (b.stopped !== undefined) set.delete(b.stopped);
     if (b.ended !== undefined) set.delete(b.ended);
     if (wasEmpty && set.size > 0) entry.backgroundSince = now;
+  }
+
+  /**
+   * FB-80: drops the items whose `endsAt` plus the grace has passed (a monitor that ended by its
+   * timeout sends no notice and starts no turn). True when the set changed.
+   */
+  private expireBackground(entry: ClaudeEntry, now: number): boolean {
+    let changed = false;
+    for (const [id, item] of entry.background) {
+      if (item.endsAt !== null && now >= item.endsAt + BACKGROUND_GRACE_MS) {
+        entry.background.delete(id);
+        changed = true;
+      }
+    }
+    return changed;
   }
 
   /** FB-27: remembers whether the last main-agent hook says the turn is over. */
@@ -1967,6 +2000,15 @@ export class ClaudeSessions {
     record.alert = alert;
     record.alertAt = alert === null ? null : now;
   }
+}
+
+/** FB-80: when a freshly started background item ends by itself; null when it never does. */
+function endsAtOf(item: BackgroundItem, now: number): number | null {
+  if (item.type === "monitor") return item.timeoutMs === undefined ? null : now + item.timeoutMs;
+  if (item.type === "wakeup" && item.recurring !== true && item.wakeAt !== undefined) {
+    return item.wakeAt;
+  }
+  return null;
 }
 
 /** A host view before HL1: nothing expected, held or linked. */

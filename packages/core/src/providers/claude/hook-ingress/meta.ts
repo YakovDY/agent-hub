@@ -211,6 +211,22 @@ export interface BackgroundItem {
   recurring?: boolean;
   /** Epoch ms of a scheduled wake (`ScheduleWakeup`, `CronCreate` results). */
   wakeAt?: number;
+  /**
+   * FB-80: a non-persistent `Monitor`'s timeout in ms (`tool_response.timeoutMs`, else
+   * `tool_input.timeout_ms`, else the tool's default); absent for a persistent monitor.
+   */
+  timeoutMs?: number;
+}
+
+/** FB-80: the Monitor tool's default timeout when neither the response nor the input names one. */
+export const MONITOR_DEFAULT_TIMEOUT_MS = 300_000;
+
+function monitorTimeoutOf(
+  input: Record<string, unknown> | null,
+  response: Record<string, unknown>,
+): number | undefined {
+  if (response.persistent === true || input?.persistent === true) return undefined;
+  return epochMs(response.timeoutMs) ?? epochMs(input?.timeout_ms) ?? MONITOR_DEFAULT_TIMEOUT_MS;
 }
 
 /**
@@ -310,10 +326,12 @@ export function backgroundFieldsOf(body: Record<string, unknown>): BackgroundFie
     } else if (tool === "Monitor" && response) {
       const id = boundedId(response.taskId);
       if (id !== null) {
+        const timeoutMs = monitorTimeoutOf(input, response);
         out.started = {
           id,
           type: "monitor",
           description: cut(input?.description, BACKGROUND_LIMITS.description),
+          ...(timeoutMs !== undefined && { timeoutMs }),
         };
       }
     } else if (tool === "ScheduleWakeup" && response) {
