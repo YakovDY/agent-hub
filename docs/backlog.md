@@ -79,6 +79,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-74 | Metrics page redesign; some figures as charts | Web `MetricsPage` (+ core metrics API if a chart needs a series) | Built 2026-12-15 (S6–S8 cards and charts, S11 core series, S12 charts for them); awaiting the user's look |
 | FB-75 | Polish after FB-72/FB-70: change items look ragged, the model picker is clipped by the chat, a horizontal scroll in the composer, big Send/Interrupt/Stop buttons, centred row-menu items | Web composer, conversation items, ModelEffortPicker, DropButton menu | On the user's go (2026-12-15) |
 | FB-76 | Metrics chart tooltips are clipped by their card and covered by the next card | Web `components/charts/*` tooltips | On the user's go (2026-12-15) |
+| FB-77 | Long text in the launch prompt widens the form past the card and the sidebar scrolls sideways; no horizontal scroll in the sidebar anywhere | Web launch form, sidebar layout, conversation content | On the user's go (2026-12-15) |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -611,3 +612,7 @@ From the user, with screenshots (`_bmad-output/initiative-agent-hub-mvp/feedback
 ## FB-76 — Chart tooltips above everything (2026-12-15)
 
 From the user (screenshot `_bmad-output/initiative-agent-hub-mvp/feedback/fb-76-chart-tooltip-clipped.png`): on the metrics page a chart tooltip is cut by its card and hidden under the next card. Tooltips must sit above every element: render them in a top-level fixed layer positioned from the hovered mark (as FB-75 did for the model picker), clamped to the viewport.
+
+## FB-77 — No horizontal scroll in the sidebar (2026-12-15)
+
+From the user (screenshot `_bmad-output/initiative-agent-hub-mvp/feedback/fb-77-launch-overflow.png`): a long prompt (code lines) on the launch page grows the prompt box past the card, the "Дозволи" field overflows too, and the whole sidebar gets a horizontal scrollbar. Cause (orchestrator): the prompt textarea uses `field-sizing: content`, which sizes the width to the content as well as the height. The user proposed auto-widening the sidebar when a horizontal scroll appears (only on opening a session or a paste, never overriding a width the user set) and asked for other options. Orchestrator's recommendation, built first: fix the cause — nothing may make the sidebar scroll sideways (text wraps, fields and rows never exceed the card, wide content such as code blocks and tables scrolls inside its own block); auto-widening stays an option for the user to decide after seeing the fix.
