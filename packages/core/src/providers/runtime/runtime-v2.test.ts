@@ -83,7 +83,10 @@ describe("ProviderRuntime with v2 workers", { timeout: 30_000 }, () => {
       projects: () => [{ projectId: "prj_A", root: ROOT, ignoredFolders: [], active: true }],
       storage,
       knowsSession: (id) => changes.some((c) => c.sessionId === id),
-      onSession: (change) => changes.push(change),
+      onSession: (change) => {
+        changes.push(change);
+        change.apply?.();
+      },
       onOff: (provider) => offs.push(provider),
       onProviderUpdated: (info) => updates.push(info),
       onEvent: (provider, ev, data) => events.push([provider, ev, data]),

@@ -106,11 +106,23 @@ export interface ProviderStorage {
 }
 
 export type SessionChange =
-  | { provider: string; kind: "upsert"; sessionId: string; data: ProviderUpsert }
+  | {
+      provider: string;
+      kind: "upsert";
+      sessionId: string;
+      data: ProviderUpsert;
+      /**
+       * The memory-only part of the same fact (steer, model, context…). The roster calls it
+       * right after touching the session, so a change of it alone still yields an update.
+       */
+      apply?: () => void;
+    }
   | {
       provider: string;
       kind: "ended";
       sessionId: string;
+      /** Drops the session's memory inside the same change. */
+      apply?: () => void;
       data: {
         state: "asleep" | "ended";
         endReason?: z.infer<(typeof EventSchemas)["session.ended"]>["endReason"];
@@ -912,9 +924,11 @@ export class ProviderRuntime {
     entry.state = "off";
     entry.offReason = reason;
     entry.gen += 1;
-    for (const timer of [entry.timer, entry.restartTimer, entry.storageTimer]) {
+    for (const timer of [entry.timer, entry.restartTimer]) {
       if (timer) clearTimeout(timer);
     }
+    // Writes queued just before the switch-off are not lost.
+    this.flushStorage(entry);
     entry.timer = entry.restartTimer = null;
     this.stopHealth(entry);
     this.failPending(entry, "gone");
@@ -1037,33 +1051,34 @@ export class ProviderRuntime {
     const id = entry.id;
     if (id === null) return;
     const coreId = this.coreSessionId(id, data.sessionId);
-    let memory = entry.sessions.get(coreId);
-    if (!memory) {
+    if (!entry.sessions.has(coreId)) {
       const known = this.options.knowsSession?.(coreId) ?? false;
       if (!known && (data.cwd === undefined || data.state === undefined)) {
         this.invalid(entry, "session.upsert");
         return;
       }
-      memory = { contextAt: 0 };
     }
-    if (data.steer !== undefined) memory.steer = data.steer;
-    if (data.model !== undefined) memory.model = data.model;
-    if (data.effort !== undefined) memory.effort = data.effort;
-    if (data.effortSource !== undefined) memory.effortSource = data.effortSource;
-    if (data.backgroundTasks !== undefined) memory.backgroundTasks = data.backgroundTasks;
-    if (data.toolErrorAt !== undefined) memory.toolErrorAt = data.toolErrorAt;
-    if (data.warning !== undefined) memory.warning = data.warning;
-    if (data.context !== undefined) {
-      const at = this.now();
-      if (data.context === null) {
-        memory.context = null;
-      } else if (at - memory.contextAt >= PROVIDER_V2_LIMITS.contextMinIntervalMs) {
-        // At most one context update per 10 s per session; a faster one is dropped (AD-118).
-        memory.context = data.context;
-        memory.contextAt = at;
+    const apply = () => {
+      const memory = entry.sessions.get(coreId) ?? { contextAt: 0 };
+      if (data.steer !== undefined) memory.steer = data.steer;
+      if (data.model !== undefined) memory.model = data.model;
+      if (data.effort !== undefined) memory.effort = data.effort;
+      if (data.effortSource !== undefined) memory.effortSource = data.effortSource;
+      if (data.backgroundTasks !== undefined) memory.backgroundTasks = data.backgroundTasks;
+      if (data.toolErrorAt !== undefined) memory.toolErrorAt = data.toolErrorAt;
+      if (data.warning !== undefined) memory.warning = data.warning;
+      if (data.context !== undefined) {
+        const at = this.now();
+        if (data.context === null) {
+          memory.context = null;
+        } else if (at - memory.contextAt >= PROVIDER_V2_LIMITS.contextMinIntervalMs) {
+          // At most one context update per 10 s per session; a faster one is dropped (AD-118).
+          memory.context = data.context;
+          memory.contextAt = at;
+        }
       }
-    }
-    entry.sessions.set(coreId, memory);
+      entry.sessions.set(coreId, memory);
+    };
     const upsert: ProviderUpsert = {};
     if (data.cwd !== undefined) upsert.cwd = data.cwd;
     if (data.state !== undefined) upsert.state = data.state;
@@ -1078,19 +1093,26 @@ export class ProviderRuntime {
     if (data.startedAt !== undefined) {
       upsert.startedAt = data.startedAt === null ? null : Date.parse(data.startedAt);
     }
-    this.options.onSession({ provider: id, kind: "upsert", sessionId: coreId, data: upsert });
-    if (this.options.knowsSession && !this.options.knowsSession(coreId)) {
-      entry.sessions.delete(coreId);
-    }
+    this.options.onSession({
+      provider: id,
+      kind: "upsert",
+      sessionId: coreId,
+      data: upsert,
+      apply,
+    });
   }
 
   private applyEnded(entry: Entry, data: z.infer<(typeof EventSchemas)["session.ended"]>): void {
     const id = entry.id;
     if (id === null) return;
+    const sessionId = this.coreSessionId(id, data.sessionId);
     this.options.onSession({
       provider: id,
       kind: "ended",
-      sessionId: this.coreSessionId(id, data.sessionId),
+      sessionId,
+      apply: () => {
+        entry.sessions.delete(sessionId);
+      },
       data: { state: data.state, ...(data.endReason ? { endReason: data.endReason } : {}) },
     });
   }

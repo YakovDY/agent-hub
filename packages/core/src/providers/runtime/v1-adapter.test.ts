@@ -1,17 +1,19 @@
 /**
- * FB-15: provider plugin reports in the roster reducer (matrix rows 1 to 6 and the restart
+ * FB-15 parity through the FB-49 path (`adaptV1Report` + `Roster.upsert`/`ended`), then the
+ * `session.upsert` and `session.ended` cases of the roster itself. FB-15: provider plugin reports in the roster reducer (matrix rows 1 to 6 and the restart
  * rule): prefixed ids, membership, watch-only steer, no trace outside a root, idempotence,
  * `ended`, `providerOff`, and Claude signals that never touch a provider's session.
  */
 import { Session } from "@agent-hub/contract";
 import { type ParsedReport, ProviderReport } from "@agent-hub/contract/provider";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { AgentRow } from "../providers/claude/agents-poller/row.ts";
-import type { HookMeta } from "../providers/claude/hook-ingress/meta.ts";
-import { ClaudeSessions } from "../providers/claude/sessions.ts";
-import type { SessionRecord } from "../store/sessions.ts";
-import { Membership } from "./membership.ts";
-import { Roster, type RosterEntry, WATCH_ONLY } from "./roster.ts";
+import { Membership } from "../../domain/membership.ts";
+import { Roster, type RosterEntry, WATCH_ONLY } from "../../domain/roster.ts";
+import type { SessionRecord } from "../../store/sessions.ts";
+import type { AgentRow } from "../claude/agents-poller/row.ts";
+import type { HookMeta } from "../claude/hook-ingress/meta.ts";
+import { ClaudeSessions } from "../claude/sessions.ts";
+import { applyV1Report } from "./test-support.ts";
 
 const T0 = Date.parse("2026-12-04T10:00:00.000Z");
 const ID = "demo:s1";
@@ -36,7 +38,7 @@ describe("provider reports in the roster", () => {
     now += 10;
     return { wall: now, mono: now };
   };
-  const provider = (r: ParsedReport, name = "demo") => roster.report(name, r, at());
+  const provider = (r: ParsedReport, name = "demo") => applyV1Report(roster, name, r, at());
 
   beforeEach(() => {
     now = T0;
@@ -214,7 +216,7 @@ describe("provider reports in the roster", () => {
     });
     fresh.load([{ record: asleep }], now);
     expect(fresh.wireSession(ID)).toMatchObject({ live: false, state: "asleep", provider: "demo" });
-    fresh.report("demo", report(), at());
+    applyV1Report(fresh, "demo", report(), at());
     expect(fresh.wireSession(ID)).toMatchObject({ live: true, state: "idle" });
   });
 
@@ -323,6 +325,16 @@ describe("provider reports in the roster", () => {
       expect(wire()).toMatchObject({ live: false, state: "asleep", endReason: "other" });
       upsert({ state: "working", live: true, endReason: null });
       expect(wire()).toMatchObject({ live: true, state: "working", endReason: null });
+    });
+
+    it("an upsert with a live state brings a session back live after providerOff", () => {
+      upsert({ cwd: "/w/a/sub", state: "working" });
+      roster.providerOff("demo", at());
+      expect(wire()).toMatchObject({ live: false, state: "asleep" });
+      upsert({ state: "working" });
+      expect(wire()).toMatchObject({ live: true, state: "working" });
+      roster.ended("demo", ID, { state: "asleep" }, at());
+      expect(wire()).toMatchObject({ live: false, state: "asleep" });
     });
 
     it("ended puts a live session asleep or ended, with a reason; unknown and not-live are ignored", () => {

@@ -492,8 +492,8 @@ async function boot(): Promise<Running> {
         sink,
         { kind: "provider", at },
         change.kind === "upsert"
-          ? roster.upsert(change.provider, change.sessionId, change.data, at)
-          : roster.ended(change.provider, change.sessionId, change.data, at),
+          ? roster.upsert(change.provider, change.sessionId, change.data, at, change.apply)
+          : roster.ended(change.provider, change.sessionId, change.data, at, change.apply),
       );
     },
     onOff: (provider) => {
@@ -974,6 +974,7 @@ async function boot(): Promise<Running> {
     },
   });
   const stopSources = () => {
+    // FB-49 runtime: plugins end with the other sources.
     void runtime.stop().catch(() => undefined);
     remoteMonitor.stop();
     pushSender.stop();

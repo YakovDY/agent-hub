@@ -7,6 +7,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { Membership } from "../../domain/membership.ts";
+import { Roster } from "../../domain/roster.ts";
 import { inlineChannel, jsonRoundTrip } from "./channel.ts";
 import { ProviderRuntime, RuntimeBootError, type SessionChange } from "./runtime.ts";
 import { type Line, recordingLog, sleep, until, V2_PRELUDE } from "./test-support.ts";
@@ -207,6 +209,93 @@ describe("ProviderRuntime with a first-party inline plugin", { timeout: 20_000 }
     });
     await sleep(20);
     expect(r.info()[0]?.state).toBe("on");
+  });
+});
+
+describe("ProviderRuntime view memory with a real roster", () => {
+  let dir: string;
+  let runtime: ProviderRuntime | null = null;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "ah-view-"));
+  });
+  afterEach(async () => {
+    await runtime?.stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("events a steer-only upsert, and drops the memory (and the steer) on ended", async () => {
+    const base = join(dir, "fp");
+    mkdirSync(base);
+    writeFileSync(
+      join(base, "package.json"),
+      JSON.stringify({ name: "fp", type: "module", agentHub: { firstParty: true } }),
+    );
+    const file = join(base, "index.mjs");
+    const steer = `{ message: true, interrupt: false, continue: false, stop: false, reason: null }`;
+    writeFileSync(
+      file,
+      `${V2_PRELUDE}
+export default define({
+  manifest: manifest("demo"),
+  ops: { start: () => ({}) },
+  notes: {
+    welcome: (a, ctx) => ctx.emit("session.upsert", { sessionId: "s1", cwd: ${JSON.stringify(ROOT)}, state: "idle" }),
+    "projects.set": (a, ctx) => ctx.emit("session.upsert", { sessionId: "s1", steer: ${steer} }),
+    "session.forget": (a, ctx) => ctx.emit("session.ended", { sessionId: "s1", state: "asleep" }),
+  },
+});`,
+    );
+    const roster = new Roster({
+      roots: () => [{ projectId: "prj_A", rootPath: ROOT }],
+      rosterWindowMs: 48 * 3_600_000,
+      membership: new Membership({ realpath: (path) => path }),
+    });
+    const batches: Array<Array<{ kind: string; event?: string }>> = [];
+    let now = Date.parse("2026-12-15T10:00:00.000Z");
+    const stamp = () => {
+      now += 10;
+      return { wall: now, mono: now };
+    };
+    runtime = new ProviderRuntime({
+      specifiers: [file],
+      providerOptions: {},
+      log: recordingLog([]),
+      coreVersion: "1",
+      hubPackagesDir: dir,
+      projects: () => [],
+      knowsSession: (id) => roster.entry(id) !== undefined,
+      registerView: (id, view) => {
+        roster.provider(id, view);
+      },
+      onSession: (change) => {
+        const at = stamp();
+        batches.push(
+          change.kind === "upsert"
+            ? roster.upsert(change.provider, change.sessionId, change.data, at, change.apply)
+            : roster.ended(change.provider, change.sessionId, change.data, at, change.apply),
+        );
+      },
+      onOff: () => {},
+    });
+    await runtime.loadFirstParty();
+    await runtime.startInline();
+    await until("added", () => batches.length >= 1);
+    expect(batches[0]?.[0]).toMatchObject({ kind: "session", event: "added" });
+    expect(roster.wireSession("demo:s1")?.steer.message).toBe(false);
+
+    runtime.projectsChanged();
+    await until("steer update", () => batches.length >= 2);
+    expect(batches[1]?.[0]).toMatchObject({ kind: "session", event: "updated" });
+    expect(roster.wireSession("demo:s1")?.steer.message).toBe(true);
+
+    // `session.forget` is a core note; the plugin answers it with an ended event.
+    const entries = (runtime as unknown as { entries: Array<{ end: { send(m: unknown): void } }> })
+      .entries;
+    entries[0]?.end.send({ t: "note", op: "session.forget", args: { sessionId: "s1" } });
+    await until("ended", () => batches.length >= 3);
+    expect(batches[2]?.[0]).toMatchObject({ kind: "session", event: "updated" });
+    expect(roster.wireSession("demo:s1")).toMatchObject({ live: false, state: "asleep" });
+    expect(roster.wireSession("demo:s1")?.steer.reason).toBe("watch_only");
   });
 });
 

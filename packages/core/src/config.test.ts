@@ -198,6 +198,22 @@ describe("watchdog config (E04 req 8)", () => {
     expect(config.providers).toEqual(["@agent-hub/provider-claude", "/abs/x.mjs"]);
   });
 
+  it("AD-117: an invalid lowered value is reported under providerOptions.claude", () => {
+    expect(
+      failingKey(() =>
+        parseConfig({ configVersion: 2, providerOptions: { claude: { hookPort: "x" } } }, 0),
+      ),
+    ).toBe("providerOptions.claude.hookPort");
+    expect(
+      failingKey(() =>
+        parseConfig(
+          { configVersion: 2, providerOptions: { claude: { swttch: { enabled: 1 } } } },
+          0,
+        ),
+      ),
+    ).toBe("providerOptions.claude.swttch.enabled");
+  });
+
   it("AD-117: a v2 config is read as written and lowered for today's wiring", () => {
     const { config } = parseConfig(
       {

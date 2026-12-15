@@ -186,16 +186,22 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
  * are copied to the top level before parsing, so today's wiring reads them; a key in both places
  * takes the `providerOptions.claude` value. Any other config is returned unchanged.
  */
-function lowerProviderOptions(raw: Record<string, unknown>): Record<string, unknown> {
-  if (raw.configVersion !== 2) return raw;
+function lowerProviderOptions(raw: Record<string, unknown>): {
+  raw: Record<string, unknown>;
+  lowered: string[];
+} {
+  if (raw.configVersion !== 2) return { raw, lowered: [] };
   const options = isPlainObject(raw.providerOptions) ? raw.providerOptions : null;
   const claude = options && isPlainObject(options.claude) ? options.claude : null;
-  if (!claude) return raw;
-  const lowered = { ...raw };
+  if (!claude) return { raw, lowered: [] };
+  const copy = { ...raw };
+  const lowered: string[] = [];
   for (const key of CLAUDE_LEGACY_KEYS) {
-    if (Object.hasOwn(claude, key)) lowered[key] = claude[key];
+    if (!Object.hasOwn(claude, key)) continue;
+    copy[key] = claude[key];
+    lowered.push(key);
   }
-  return lowered;
+  return { raw: copy, lowered };
 }
 
 /**
@@ -231,11 +237,16 @@ export function parseConfig(raw: unknown, portOffset: number): LoadedConfig {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
     throw new ConfigError("(root)", "config.json must hold a JSON object");
   }
-  const lowered = lowerProviderOptions(raw as Record<string, unknown>);
-  const result = ConfigFile.safeParse(lowered);
+  const lowering = lowerProviderOptions(raw as Record<string, unknown>);
+  const result = ConfigFile.safeParse(lowering.raw);
   if (!result.success) {
     const issue = result.error.issues[0];
-    const keyPath = issue && issue.path.length > 0 ? issue.path.join(".") : "(root)";
+    let keyPath = issue && issue.path.length > 0 ? issue.path.join(".") : "(root)";
+    // A lowered value is reported where the user wrote it.
+    const first = issue?.path[0];
+    if (typeof first === "string" && lowering.lowered.includes(first)) {
+      keyPath = `providerOptions.claude.${issue?.path.join(".")}`;
+    }
     throw new ConfigError(keyPath, issue?.message ?? "invalid value");
   }
   const file = result.data;

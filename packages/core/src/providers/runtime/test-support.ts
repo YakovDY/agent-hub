@@ -1,5 +1,23 @@
 /** Shared helpers of the provider runtime tests: a log that records lines and a `until` poll. */
+import type { ParsedReport } from "@agent-hub/contract/provider";
+import type { Stamp } from "../../domain/clock.ts";
+import type { Change, Roster } from "../../domain/roster.ts";
 import type { Logger } from "../../log.ts";
+import { adaptV1Report } from "./v1-adapter.ts";
+
+/** A v1 report applied to a real roster the way the runtime does: through the adapter. */
+export function applyV1Report(
+  roster: Roster,
+  provider: string,
+  report: ParsedReport,
+  at: Stamp,
+): Change[] {
+  const sessionId = `${provider}:${report.sessionId}`;
+  const adapted = adaptV1Report(report);
+  return adapted.ev === "session.upsert"
+    ? roster.upsert(provider, sessionId, adapted.data as never, at)
+    : roster.ended(provider, sessionId, adapted.data, at);
+}
 
 export interface Line {
   level: string;
