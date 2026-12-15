@@ -263,6 +263,68 @@ export function registerSteerCommands(
     },
   });
 
+  /**
+   * FB-72: the model switch of a plugin-held session, through the Swttch `set_model` action. The
+   * route has no effort action, so a request with `effort` is refused whole.
+   */
+  async function setPluginModel(
+    body: SessionsSetModel,
+    call: { deviceId: string | null },
+    pid: number | null,
+  ): Promise<CommandOutcome> {
+    const record = roster.entry(body.sessionId)?.record;
+    if (!record) {
+      return rejected(body.commandId, 404, ErrorCodes.sessionNotFound, "Unknown session.");
+    }
+    if (body.effort !== undefined) {
+      return rejected(
+        body.commandId,
+        422,
+        ErrorCodes.unsupported,
+        "The IDE plugin has no action to switch the effort.",
+        { reason: "plugin_no_effort" },
+      );
+    }
+    const bad = (message: string) => rejected(body.commandId, 400, ErrorCodes.badRequest, message);
+    let model: string | undefined;
+    if (body.model === null) {
+      const list = await ctx.models.get(record.cwd);
+      model = list.models.find((row) => row.isDefault)?.value;
+      if (model === undefined) return bad("The project's default model is not known.");
+    } else if (body.model !== undefined) {
+      if (!SAFE_MODEL.test(body.model)) {
+        return bad("The model name has characters a model name never has.");
+      }
+      model = body.model;
+    }
+    if (model === undefined) return bad("Nothing to switch.");
+    const { settings } = steer;
+    const before =
+      settings.appliedOf(body.sessionId)?.model ??
+      roster.wireSession(body.sessionId)?.model?.value ??
+      null;
+    const outcome = await sender.viaPlugin(
+      body.sessionId,
+      pid,
+      { action: "set_model", model },
+      null,
+    );
+    if (!outcome.ok) return outcomeOf(body.commandId, outcome);
+    // The route answers only `ok`: the requested value is the applied one. The CLI's own `/model`
+    // rows are the conversation's change item; this record relabels that one as the hub's.
+    settings.pluginModelSent(body.sessionId, model);
+    settings.recordModel(body.sessionId, before, model, call.deviceId);
+    const session = roster.wireSession(body.sessionId);
+    if (session === null) {
+      return rejected(body.commandId, 404, ErrorCodes.sessionNotFound, "Unknown session.");
+    }
+    return accepted(body.commandId, {
+      model: session.model ?? null,
+      effort: session.effort ?? null,
+      session,
+    });
+  }
+
   registerAsyncCommand(app, ctx, {
     name: CommandNames.sessionsSetModel,
     schema: SessionsSetModel,
@@ -271,8 +333,7 @@ export function registerSteerCommands(
         rejected(body.commandId, 400, ErrorCodes.badRequest, message, details);
       const target = sender.channelFor("setModel", body.sessionId);
       if (!target.ok) return outcomeOf(body.commandId, target);
-      // The router sends a switch to a host only.
-      if (target.channel !== "host") return channelError(body.commandId);
+      if (target.channel === "plugin") return setPluginModel(body, call, target.pid);
       if (!hostTakesSettings(target.link.hostVersion)) {
         return rejected(
           body.commandId,

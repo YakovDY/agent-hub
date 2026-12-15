@@ -73,21 +73,33 @@ describe("session settings (FB-72)", () => {
   it("wire: the host's applied values first, the stored effort otherwise", () => {
     const settings = service();
     const name = (id: string) => `N:${id}`;
-    expect(settings.wire(S, "claude-opus-5-5", name)).toEqual({
+    expect(settings.wire(S, "claude-opus-5-5", null, name)).toEqual({
       model: { value: "claude-opus-5-5", displayName: "N:claude-opus-5-5" },
       effort: null,
       effortSource: "default",
     });
     settings.launched(S, "medium");
     settings.hostReported(S, { model: "claude-sonnet-5-5", effort: "high" });
-    expect(settings.wire(S, "claude-opus-5-5", name)).toEqual({
+    expect(settings.wire(S, "claude-opus-5-5", null, name)).toEqual({
       model: { value: "claude-sonnet-5-5", displayName: "N:claude-sonnet-5-5" },
       effort: "high",
       effortSource: "chosen",
     });
     settings.hostEnded(S);
-    expect(settings.wire(S, null, name)).toMatchObject({ model: null, effort: "medium" });
+    expect(settings.wire(S, null, null, name)).toMatchObject({ model: null, effort: "medium" });
     expect(changed.length).toBeGreaterThan(1);
+  });
+
+  it("wire with no host: a stored effort choice wins over the transcript's effort", () => {
+    const settings = service();
+    const name = (id: string) => id;
+    expect(settings.wire(S, null, "high", name)).toMatchObject({ effort: "high" });
+    expect(settings.wire(S, null, "bogus", name)).toMatchObject({ effort: null });
+    settings.launched(S, "low");
+    expect(settings.wire(S, null, "high", name)).toMatchObject({
+      effort: "low",
+      effortSource: "chosen",
+    });
   });
 
   it("merges effort records by time and relabels the hub's own model row", () => {
@@ -198,5 +210,22 @@ describe("session settings (FB-72)", () => {
       page.items.some((item) => item.kind === "user_text" && /command/.test(item.text ?? "")),
     ).toBe(false);
     expect(page.headItemId).toBe("m1:0");
+  });
+
+  it("shows a plugin switch until the transcript's model changes, and the transcript's effort", () => {
+    const settings = service();
+    settings.pluginModelSent(S, "claude-haiku-5-5");
+    expect(settings.wire(S, "claude-opus-5-5", "high", (id) => id)).toMatchObject({
+      model: { value: "claude-haiku-5-5" },
+      effort: "high",
+    });
+    // The CLI's own rows (or the next reply) moved the transcript's model: it wins again.
+    expect(settings.wire(S, "claude-sonnet-5-5", "bogus", (id) => id)).toMatchObject({
+      model: { value: "claude-sonnet-5-5" },
+      effort: null,
+    });
+    expect(settings.wire(S, "claude-opus-5-5", null, (id) => id).model?.value).toBe(
+      "claude-opus-5-5",
+    );
   });
 });

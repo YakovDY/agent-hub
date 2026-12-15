@@ -1,7 +1,7 @@
 /** FB-72: the model of a transcript's tail, and `/model` / `/effort` rows as setting items. */
 import { describe, expect, it } from "vitest";
 import { flatItems, mapMessages } from "./conversation.ts";
-import { latestModelOf, parseSetModelText } from "./model.ts";
+import { latestEffortOf, latestModelOf, parseSetModelText } from "./model.ts";
 
 const assistant = (model: string) =>
   JSON.stringify({ type: "assistant", message: { model, content: [] } });
@@ -98,5 +98,16 @@ describe("setting rows in the conversation", () => {
       deviceId: null,
     });
     expect(items[2]?.setting).toMatchObject({ axis: "effort", from: null, to: "low" });
+  });
+});
+
+describe("latestEffortOf", () => {
+  it("takes the effort of the latest non-synthetic assistant row", () => {
+    const row = (model: string, effort?: string) =>
+      JSON.stringify({ type: "assistant", message: { model }, ...(effort ? { effort } : {}) });
+    const text = [row("a", "low"), row("b", "high"), row("<synthetic>", "max")].join("\n");
+    expect(latestEffortOf(text)).toBe("high");
+    expect(latestEffortOf(row("a"))).toBeNull();
+    expect(latestEffortOf("")).toBeNull();
   });
 });

@@ -73,6 +73,46 @@ export function latestModelOf(text: string): string | null {
   return null;
 }
 
+/**
+ * The `effort` of the latest non-synthetic assistant row among the rows of `text` (CLI 2.1.347+
+ * writes it on every assistant row), or null.
+ */
+export function latestEffortOf(text: string): string | null {
+  const lines = text.split("\n");
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    let row: unknown;
+    try {
+      row = JSON.parse(lines[i]?.trim() || "null");
+    } catch {
+      continue;
+    }
+    if (!isObject(row) || row.type !== "assistant" || !isObject(row.message)) continue;
+    if (row.message.model === "<synthetic>") continue;
+    return typeof row.effort === "string" && row.effort !== "" ? row.effort : null;
+  }
+  return null;
+}
+
+/** Reads the tail of the transcript at `path` and returns the latest effort, or null. */
+export async function readLatestEffort(path: string): Promise<string | null> {
+  const tail = await readTail(path);
+  return tail === null ? null : latestEffortOf(tail);
+}
+
+async function readTail(path: string): Promise<string | null> {
+  const handle = await open(path, "r");
+  try {
+    const { size } = await handle.stat();
+    const length = Math.min(size, MODEL_TAIL_BYTES);
+    if (length === 0) return null;
+    const buffer = Buffer.alloc(length);
+    await handle.read(buffer, 0, length, size - length);
+    return buffer.toString("utf8");
+  } finally {
+    await handle.close();
+  }
+}
+
 /** Reads the tail of the transcript at `path` and returns its latest model, or null. */
 export async function readLatestModel(path: string): Promise<string | null> {
   const handle = await open(path, "r");

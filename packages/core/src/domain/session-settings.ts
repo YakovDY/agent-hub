@@ -10,7 +10,7 @@
  *
  * Nothing here is conversation content: ids and levels only (AD-18).
  */
-import type { ConversationItem, EffortLevel, Session } from "@agent-hub/contract";
+import { type ConversationItem, EffortLevel, type Session } from "@agent-hub/contract";
 import type { Logger } from "../log.ts";
 import type { Db } from "../store/db.ts";
 import {
@@ -45,6 +45,12 @@ export const SETTING_ITEM_PREFIX = "hub-setting-";
 export class SessionSettings {
   private readonly options: SessionSettingsOptions;
   private readonly applied = new Map<string, AppliedSettings>();
+  /**
+   * A model switch sent through the IDE plugin: `from` is the transcript's model when it was
+   * sent (taken at the first wire after the send). It shows until the transcript's model changes (the CLI's `/model` rows or the next
+   * assistant reply), so a later switch made in PhpStorm is not shadowed. Memory only.
+   */
+  private readonly pending = new Map<string, { from: string | null | undefined; to: string }>();
   /** Chosen efforts read from the store (`null` = none); the table is the truth. */
   private readonly chosen = new Map<string, EffortLevel | null>();
   private readonly now: () => number;
@@ -78,6 +84,12 @@ export class SessionSettings {
     const before = this.applied.get(sessionId);
     this.applied.set(sessionId, applied);
     if (before?.model === applied.model && before?.effort === applied.effort) return;
+    this.options.onChanged?.(sessionId);
+  }
+
+  /** FB-72: the hub switched a plugin-held session's model (the plugin reports nothing back). */
+  pluginModelSent(sessionId: string, to: string): void {
+    this.pending.set(sessionId, { from: undefined, to });
     this.options.onChanged?.(sessionId);
   }
 
@@ -159,19 +171,29 @@ export class SessionSettings {
 
   /**
    * The wire fields. Model: the host's applied one, else the model of the transcript's latest
-   * assistant message (`transcriptModel`). Effort: the host's applied one, else the stored choice.
+   * assistant message (`transcriptModel`). Effort: the host's applied one, else the stored choice,
+   * else the latest assistant row's (`transcriptEffort`).
    */
   wire(
     sessionId: string,
     transcriptModel: string | null,
+    transcriptEffort: string | null,
     modelName: (id: string) => string,
   ): SettingsWire {
     const applied = this.applied.get(sessionId);
     const chosen = this.chosenEffort(sessionId);
-    const model = applied?.model ?? transcriptModel;
+    const pending = this.pending.get(sessionId);
+    if (pending && pending.from === undefined) pending.from = transcriptModel;
+    if (pending && pending.from !== transcriptModel) this.pending.delete(sessionId);
+    const model =
+      applied?.model ??
+      (pending && pending.from === transcriptModel ? pending.to : transcriptModel);
     return {
       model: model === null ? null : { value: model, displayName: modelName(model) },
-      effort: applied ? (applied.effort ?? chosen) : chosen,
+      // With no host: the stored choice, else the effort the latest turn ran with (read-only).
+      effort: applied
+        ? (applied.effort ?? chosen)
+        : (chosen ?? EffortLevel.safeParse(transcriptEffort).data ?? null),
       effortSource: chosen !== null ? "chosen" : "default",
     };
   }

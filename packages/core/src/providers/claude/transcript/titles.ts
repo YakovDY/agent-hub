@@ -73,6 +73,8 @@ export interface TitleRefresherOptions {
    * model as it was. Read with the title so one debounce serves both.
    */
   readModel?: (sessionId: string, dir: string) => Promise<string | null>;
+  /** FB-72: the effort of the transcript's latest assistant row (a level name, memory only). */
+  readEffort?: (sessionId: string, dir: string) => Promise<string | null>;
   log?: Logger;
   clock?: Clock;
   timers?: Timers;
@@ -182,12 +184,21 @@ export class TitleRefresher {
           });
         }
       }
-      if ((titles === null && model === undefined) || this.stopped) return;
+      let effort: string | null | undefined;
+      if (this.o.readEffort) {
+        try {
+          effort = await this.o.readEffort(sessionId, dir);
+        } catch {
+          // The effort stays as it was.
+        }
+      }
+      if ((titles === null && model === undefined && effort === undefined) || this.stopped) return;
       this.o.onSignal({
         kind: "title",
         sessionId,
         customTitle: titles?.customTitle ?? null,
         ...(model !== undefined ? { model } : {}),
+        ...(effort !== undefined ? { effort } : {}),
         at: stampOf(this.clock),
       });
     } catch (error) {
