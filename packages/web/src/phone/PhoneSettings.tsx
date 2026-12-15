@@ -7,11 +7,12 @@ import { AlertsSwitch } from "../components/AlertsSwitch.tsx";
 import { AppearanceSettings } from "../components/AppearanceSettings.tsx";
 import { SettingsCard } from "../components/SettingsCard.tsx";
 import { t } from "../i18n/uk.ts";
+import { ProjectsSettings } from "../pages/ProjectsSettings.tsx";
 import { DevicesList } from "../pages/SettingsPage.tsx";
 import { writeLayout } from "./layout.ts";
 import { useLink } from "./link-health.ts";
 
-/** Launch, history, artifacts, metrics, pairing and projects live in the desktop layout. */
+/** Launch, history, artifacts, metrics, pairing and the meadow live in the desktop layout. */
 export function DesktopLinks() {
   return (
     <>
@@ -31,7 +32,10 @@ export function DesktopLinks() {
   );
 }
 
-/** Settings tab: this device, the paired devices, the link state and links to the desktop layout. */
+/**
+ * Settings tab: this device and the link state, the projects (FB-81, without the meadow's slime
+ * shapes), the paired devices and links to the desktop layout.
+ */
 export function PhoneSettings() {
   const state = useSession();
   const link = useLink();
@@ -91,6 +95,7 @@ export function PhoneSettings() {
         </p>
         <AlertsSwitch />
       </SettingsCard>
+      <ProjectsSettings shapes={false} />
       <SettingsCard title={t("settings.devices")}>
         {error && <p className="error">{error}</p>}
         {devices === null && !error && <p className="muted">{t("common.loading")}</p>}

@@ -158,7 +158,7 @@ export function ShapePicker({
   );
 }
 
-function RegisterForm() {
+function RegisterForm({ shapes }: { shapes: boolean }) {
   const [path, setPath] = useState("");
   const [name, setName] = useState("");
   const [color, setColor] = useState<string | null>(null);
@@ -213,12 +213,14 @@ function RegisterForm() {
         />
       </label>
       <PalettePicker value={color} onChange={setColor} allowAuto label={t("projects.colour")} />
-      <ShapePicker
-        value={shape}
-        onChange={setShape}
-        color={color ?? (PALETTE[11] as string)}
-        label={t("projects.shape")}
-      />
+      {shapes && (
+        <ShapePicker
+          value={shape}
+          onChange={setShape}
+          color={color ?? (PALETTE[11] as string)}
+          label={t("projects.shape")}
+        />
+      )}
       {error && (
         <p className="error" role="alert">
           {error}
@@ -234,9 +236,12 @@ function RegisterForm() {
 export function ProjectItem({
   project,
   sessions = [],
+  shapes = true,
 }: {
   project: Project;
   sessions?: readonly Session[];
+  /** The slime shape picker; off on the phone, which has no meadow (AD-96, FB-81). */
+  shapes?: boolean;
 }) {
   const [name, setName] = useState(project.name);
   const [hex, setHex] = useState(project.color);
@@ -358,12 +363,14 @@ export function ProjectItem({
             allowAuto={false}
             label={t("projects.colourOf", { name: project.name })}
           />
-          <ShapePicker
-            value={project.shape ?? "dome"}
-            onChange={(shape) => void update({ shape })}
-            color={previewColor}
-            label={t("projects.shapeOf", { name: project.name })}
-          />
+          {shapes && (
+            <ShapePicker
+              value={project.shape ?? "dome"}
+              onChange={(shape) => void update({ shape })}
+              color={previewColor}
+              label={t("projects.shapeOf", { name: project.name })}
+            />
+          )}
           <button
             type="button"
             className="advanced-colour-toggle"
@@ -417,8 +424,11 @@ export function ProjectItem({
   );
 }
 
-/** `/settings` projects: register, rename, recolour, remove; the list is the live roster. */
-export function ProjectsSettings() {
+/**
+ * `/settings` projects: register, rename, recolour, remove; the list is the live roster. The
+ * phone settings (FB-81) show it without the slime shapes (`shapes={false}`): no meadow there.
+ */
+export function ProjectsSettings({ shapes = true }: { shapes?: boolean } = {}) {
   const { projects, sessions, phase } = useRoster();
   return (
     <SettingsCard title={t("projects.heading")} flush>
@@ -430,12 +440,17 @@ export function ProjectsSettings() {
       )}
       <ul className="projects">
         {projects.map((project) => (
-          <ProjectItem key={project.projectId} project={project} sessions={sessions} />
+          <ProjectItem
+            key={project.projectId}
+            project={project}
+            sessions={sessions}
+            shapes={shapes}
+          />
         ))}
       </ul>
       <div className="card-body">
         <h3>{t("projects.registerHeading")}</h3>
-        <RegisterForm />
+        <RegisterForm shapes={shapes} />
       </div>
     </SettingsCard>
   );

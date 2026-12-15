@@ -84,6 +84,12 @@ describe("the meadow stays out of the phone entry (AD-96)", () => {
     }
   });
 
+  it("the phone settings show the projects card without the slime shapes (FB-81)", () => {
+    const text = readFileSync(join(SRC, "phone/PhoneSettings.tsx"), "utf8");
+    expect(text).toMatch(/<ProjectsSettings shapes=\{false\} \/>/);
+    expect(text).not.toMatch(/MeadowSettings/);
+  });
+
   it("PhoneApp does not mention the meadow", () => {
     expect(readFileSync(join(SRC, "phone/PhoneApp.tsx"), "utf8")).not.toMatch(/meadow/i);
   });

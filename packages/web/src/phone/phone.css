@@ -361,6 +361,102 @@
 }
 
 /*
+ * FB-81 D: the Проєкти card on the phone. A row reads top to bottom: the full name (it wraps),
+ * the path, then the switch and the two buttons; the edit and idle insets use the whole width.
+ */
+.phone .project-head {
+  gap: var(--space-2);
+}
+
+.phone .project-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.phone .project-line {
+  display: contents;
+}
+
+.phone .project-name {
+  order: 0;
+  flex: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.phone .project-text .path {
+  order: 1;
+}
+
+.phone .project-actions {
+  order: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 0 var(--space-2);
+  margin: var(--space-1) 0 0;
+}
+
+/* Under 360 px the switch has its own line and the two buttons share the next one. */
+@media (max-width: 359px) {
+  .phone .project-actions {
+    grid-template-columns: 1fr 1fr;
+    gap: var(--space-1) var(--space-2);
+  }
+
+  .phone .project-actions .toggle-field {
+    grid-column: 1 / -1;
+  }
+}
+
+.phone .project-edit,
+.phone .idle-settings {
+  margin-left: 0;
+}
+
+.phone .idle-settings > summary {
+  min-height: 44px;
+}
+
+/* A field and its button share a row while the field keeps a usable width, else the button
+   moves under it (rename and hex on a 320 px screen). */
+.phone .inline {
+  flex-wrap: wrap;
+}
+
+.phone .inline input {
+  flex: 1 1 7rem;
+}
+
+.phone .idle-block > .inline {
+  justify-self: stretch;
+}
+
+/* The custom sweep time: small number fields beside their unit, not full-width ones. */
+.phone .idle-count input[type="number"] {
+  width: 4.5rem;
+}
+
+/* FB-71 picker for a finger: as wide as the panel, a 44 px hue strip and larger handles. */
+.phone .advanced-colour {
+  align-items: stretch;
+}
+
+.phone .advanced-colour .react-colorful {
+  width: 100%;
+  height: 220px;
+}
+
+.phone .advanced-colour .react-colorful__hue {
+  flex: 0 0 44px;
+}
+
+.phone .advanced-colour .react-colorful__pointer {
+  width: 36px;
+  height: 36px;
+}
+
+/*
  * FB-48: the phone conversation is flat. The page gutter (.phone-main) is the only side space:
  * no card border, radius, shadow or inner side padding around the header, the tools panel, the
  * messages and the foot. Real controls (buttons, inputs, segmented tabs) keep their themed edge.
