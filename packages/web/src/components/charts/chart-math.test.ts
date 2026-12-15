@@ -3,6 +3,8 @@ import {
   areaPath,
   barLayout,
   barPath,
+  columnPath,
+  columnRects,
   linePath,
   lineScales,
   nearestIndex,
@@ -135,5 +137,23 @@ describe("stepIndex (keyboard)", () => {
     expect(stepIndex(1, "Escape", 3)).toBeNull();
     expect(stepIndex(1, "a", 3)).toBe(1);
     expect(stepIndex(null, "ArrowRight", 0)).toBeNull();
+  });
+});
+
+describe("stacked columns", () => {
+  const y = (v: number) => 100 - v * 10;
+
+  it("stacks parts bottom-up with a 2 px gap, skips empty parts, rounds only the top", () => {
+    const rects = columnRects([3, 0, 2, 1], y);
+    expect(rects.map((r) => r.index)).toEqual([0, 2, 3]);
+    expect(rects[0]).toMatchObject({ y: 70, height: 30, rounded: false });
+    expect(rects[1]).toMatchObject({ y: 50, height: 18, rounded: false });
+    expect(rects[2]).toMatchObject({ y: 40, height: 8, rounded: true });
+    expect(columnRects([0, 0, 0], y)).toEqual([]);
+  });
+
+  it("draws a square part and a part rounded at its data end", () => {
+    expect(columnPath(10, 40, 20, 30, 4, false)).toBe("M10 70V40H30V70Z");
+    expect(columnPath(10, 40, 20, 30, 4, true)).toContain("A4 4 0 0 1");
   });
 });

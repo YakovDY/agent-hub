@@ -732,6 +732,19 @@ export const messages = {
   "metrics.waitsByCategory": "Очікування за категорією, медіана",
   "metrics.waitsSummary": (p: { count: number; median: string; p90: string; censored: number }) =>
     `Усього ${p.count}, медіана ${p.median}, p90 ${p.p90}, обрізано ${p.censored}.`,
+  "metrics.p90Note": (p: { value: string }) => `p90 ${p.value}`,
+  "metrics.answersByDay": "Відповіді за днями і пристроєм",
+  "metrics.dayTooltip": (p: { day: string; desk: number; remote: number; phone: number }) =>
+    `${p.day}: стіл ${p.desk}, віддалений комп’ютер ${p.remote}, телефон ${p.phone}`,
+  "metrics.day": "День",
+  "metrics.total": "Разом",
+  "metrics.turns": "Ходи",
+  "metrics.turnsByDay": "Ходи за днями, хаб і деінде",
+  "metrics.turnsTooltip": (p: { day: string; hub: number; elsewhere: number }) =>
+    `${p.day}: у хабі ${p.hub}, деінде ${p.elsewhere}`,
+  "metrics.trendShare": "Частка відповідей у хабі за 8 тижнів",
+  "metrics.trendMedian": "Медіана очікування за 8 тижнів",
+  "metrics.trendShareTooltip": (p: { week: string; value: string }) => `${p.week}: ${p.value}`,
   "metrics.countNote": (p: { n: number }) => `${p.n} шт.`,
   "metrics.medianNote": (p: { value: string }) => `медіана ${p.value}`,
   "metrics.freshnessMeters": "Частка подій не старіших за 2 с",

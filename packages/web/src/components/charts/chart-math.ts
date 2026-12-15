@@ -238,3 +238,60 @@ export function stepIndex(current: number | null, key: string, count: number): n
       return current;
   }
 }
+
+export interface ColumnRect {
+  /** Index of the part in the input. */
+  index: number;
+  y: number;
+  height: number;
+  /** The topmost non-empty part: its top corners are rounded (the data end). */
+  rounded: boolean;
+}
+
+/**
+ * Vertical rectangles of one stacked column, first part at the baseline: a `gap` of surface
+ * between neighbours, empty parts skipped, none shorter than 1 px.
+ */
+export function columnRects(values: number[], y: (value: number) => number, gap = 2): ColumnRect[] {
+  const rects: ColumnRect[] = [];
+  let sum = 0;
+  values.forEach((value, index) => {
+    if (value <= 0) return;
+    const from = y(sum);
+    sum += value;
+    const to = y(sum);
+    const first = rects.length === 0;
+    rects.push({
+      index,
+      y: tidy(to),
+      height: tidy(Math.max(1, from - to - (first ? 0 : gap))),
+      rounded: false,
+    });
+  });
+  const top = rects[rects.length - 1];
+  if (top) top.rounded = true;
+  return rects;
+}
+
+/** Path of a column part: square at the bottom, `radius` on the top corners if rounded. */
+export function columnPath(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  radius: number,
+  rounded: boolean,
+): string {
+  const r = rounded ? Math.min(radius, width / 2, height) : 0;
+  const right = x + width;
+  const bottom = y + height;
+  return [
+    `M${tidy(x)} ${tidy(bottom)}`,
+    `V${tidy(y + r)}`,
+    r > 0 ? `A${r} ${r} 0 0 1 ${tidy(x + r)} ${tidy(y)}` : "",
+    `H${tidy(right - r)}`,
+    r > 0 ? `A${r} ${r} 0 0 1 ${tidy(right)} ${tidy(y + r)}` : "",
+    `V${tidy(bottom)}`,
+    "Z",
+  ].join("");
+}
