@@ -955,7 +955,7 @@ export const messages = {
   "phone.revokeFailed": "Не вдалося відкликати пристрій.",
   "phone.desktopHeading": "Десктопна версія",
   "phone.openDesktop": "Відкрити десктопну версію",
-  "phone.openDesktopAfter": " для запуску, історії, артефактів і метрик.",
+  "phone.openDesktopAfter": " для артефактів і галявини.",
   "phone.openDesktopSettings": "Відкрити десктопні налаштування",
   "phone.openDesktopSettingsAfter": " для галявини та версії ядра.",
   "conversation.readFailed": "Не вдалося прочитати розмову.",
