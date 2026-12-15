@@ -1,0 +1,369 @@
+/**
+ * FB-72 S1: the model and effort picker. A field-style trigger opens a popover (a bottom sheet
+ * on a phone-width screen) with a model radiogroup and an effort radiogroup; a click commits at
+ * once and the popover stays open for the second choice. Logic lives in the `-model` module.
+ */
+import type { EffortLevel, ProjectModels } from "@agent-hub/contract";
+import {
+  type KeyboardEvent,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { t } from "../i18n/uk.ts";
+import {
+  applyModel,
+  barHeight,
+  chosenModel,
+  defaultEffortOf,
+  effortOptions,
+  effortWord,
+  filledBars,
+  foldModels,
+  levelsOf,
+  opensPicker,
+  type PickerValue,
+  stepRadio,
+  triggerText,
+} from "./model-effort-picker-model.ts";
+
+const NARROW = "(max-width: 520px)";
+
+/** True on a phone-width screen; false while rendering on the server. */
+function useNarrow(): boolean {
+  return useSyncExternalStore(
+    (notify) => {
+      if (typeof window === "undefined" || !window.matchMedia) return () => {};
+      const query = window.matchMedia(NARROW);
+      query.addEventListener("change", notify);
+      return () => query.removeEventListener("change", notify);
+    },
+    () => (typeof window !== "undefined" && window.matchMedia?.(NARROW).matches) === true,
+    () => false,
+  );
+}
+
+export interface ModelEffortPickerProps {
+  models: ProjectModels;
+  value: PickerValue;
+  /** Called on every click-commit with the whole new value. */
+  onChange: (value: PickerValue) => void;
+  /** The field's label. */
+  label?: string;
+  disabled?: boolean;
+  /** Shows the current value without a popover. */
+  readOnly?: boolean;
+  /** Force the sheet (true) or the popover (false); default follows the screen width. */
+  sheet?: boolean;
+  /** The foot note of the popover. */
+  note?: string;
+}
+
+function EffortBars({
+  levels,
+  effort,
+}: {
+  levels: readonly EffortLevel[];
+  effort: EffortLevel | "";
+}) {
+  const filled = filledBars(levels, effort);
+  return (
+    <>
+      {levels.map((level, index) => (
+        <i
+          key={level}
+          className={index < filled ? "on" : undefined}
+          style={{ height: barHeight(level) }}
+        />
+      ))}
+    </>
+  );
+}
+
+export function ModelEffortPicker({
+  models,
+  value,
+  onChange,
+  label = t("picker.title"),
+  disabled = false,
+  readOnly = false,
+  sheet,
+  note = t("picker.foot"),
+}: ModelEffortPickerProps) {
+  const narrow = useNarrow();
+  const asSheet = sheet ?? narrow;
+  const [open, setOpen] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const [announce, setAnnounce] = useState("");
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const modelRows = useRef<Array<HTMLButtonElement | null>>([]);
+  const effortRows = useRef<Array<HTMLButtonElement | null>>([]);
+  const popId = useId();
+  const text = triggerText(models, value);
+  const levels = levelsOf(models, value.model);
+  const options = effortOptions(levels);
+  const defaultModel = models.models.find((m) => m.isDefault);
+  const { shown, hidden } = foldModels(models, value.model);
+  const rows = [
+    {
+      value: "",
+      name: defaultModel
+        ? t("picker.defaultRow", { name: defaultModel.displayName })
+        : t("picker.defaultRowBare"),
+      description: defaultModel?.description,
+    },
+    ...shown.map((m) => ({ value: m.value, name: m.displayName, description: m.description })),
+    ...(showAll
+      ? hidden.map((m) => ({ value: m.value, name: m.displayName, description: m.description }))
+      : []),
+  ];
+  const selectedRow = Math.max(
+    0,
+    rows.findIndex((r) => r.value === value.model),
+  );
+
+  function close(returnFocus: boolean) {
+    setOpen(false);
+    if (returnFocus) trigger.current?.focus();
+  }
+
+  // Focus the selected model row when the popover opens.
+  const selectedAtOpen = useRef(selectedRow);
+  selectedAtOpen.current = selectedRow;
+  useEffect(() => {
+    if (open) modelRows.current[selectedAtOpen.current]?.focus();
+  }, [open]);
+
+  // A press outside closes it; focus leaving the popover (Tab out) closes it too.
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (event: Event) => {
+      if (root.current && event.target instanceof Node && !root.current.contains(event.target))
+        setOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("focusin", onDown as unknown as EventListener);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("focusin", onDown as unknown as EventListener);
+    };
+  }, [open]);
+
+  function pickModel(model: string) {
+    const result = applyModel(models, value, model);
+    setAnnounce(result.reset ? t("picker.effort.reset") : "");
+    onChange(result.value);
+  }
+
+  function pickEffort(effort: EffortLevel | "") {
+    setAnnounce("");
+    onChange({ model: value.model, effort });
+  }
+
+  function onRadioKey(
+    event: KeyboardEvent,
+    index: number,
+    refs: Array<HTMLButtonElement | null>,
+    count: number,
+    axis: "vertical" | "horizontal",
+    follow?: (target: number) => void,
+  ) {
+    const target = stepRadio(event.key, index, count, axis);
+    if (target === null) return;
+    event.preventDefault();
+    refs[target]?.focus();
+    follow?.(target);
+  }
+
+  function onPopoverKey(event: KeyboardEvent) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      close(true);
+    }
+  }
+
+  const dflt = defaultEffortOf(models, value.model);
+  const modelName = chosenModel(models, value.model)?.displayName ?? "";
+  const liveLevel = value.effort || dflt;
+  const liveLine =
+    levels.length === 0
+      ? t("picker.effort.none")
+      : value.effort !== ""
+        ? effortWord(value.effort)
+        : liveLevel && levels.includes(liveLevel)
+          ? `${effortWord(liveLevel)} — ${t("picker.effort.defaultFor", { model: modelName })}`
+          : t("picker.effort.default");
+
+  const accessibleName = t("picker.nameOf", {
+    value: [text.primary, text.secondary, readOnly ? t("picker.readOnly") : null]
+      .filter(Boolean)
+      .join(", "),
+  });
+
+  const body = (
+    <div
+      className="picker-pop"
+      role="dialog"
+      aria-label={t("picker.title")}
+      id={popId}
+      onKeyDown={onPopoverKey}
+    >
+      <h4>{t("picker.model")}</h4>
+      <div role="radiogroup" aria-label={t("picker.model")}>
+        {rows.map((row, index) => {
+          const checked = row.value === value.model;
+          return (
+            // biome-ignore lint/a11y/useSemanticElements: a two-line button row with the radio pattern
+            <button
+              type="button"
+              key={row.value || "default"}
+              role="radio"
+              aria-checked={checked}
+              className="picker-row"
+              tabIndex={index === selectedRow ? 0 : -1}
+              ref={(node) => {
+                modelRows.current[index] = node;
+              }}
+              onClick={() => pickModel(row.value)}
+              onKeyDown={(event) =>
+                onRadioKey(event, index, modelRows.current, rows.length, "vertical")
+              }
+            >
+              <b>{row.name}</b>
+              {row.description && <span>{row.description}</span>}
+            </button>
+          );
+        })}
+        {hidden.length > 0 && (
+          <button
+            type="button"
+            className="picker-row picker-more"
+            aria-expanded={showAll}
+            onClick={() => setShowAll((v) => !v)}
+          >
+            {showAll ? t("picker.hideOthers") : t("picker.showOthers", { count: hidden.length })}
+          </button>
+        )}
+      </div>
+      <hr />
+      <h4>{t("picker.effort")}</h4>
+      {levels.length === 0 ? (
+        <p className="picker-line muted">{t("picker.effort.none")}</p>
+      ) : (
+        <>
+          <div className="picker-effort" role="radiogroup" aria-label={t("picker.effort")}>
+            {options.map((option, index) => {
+              const checked = option === value.effort;
+              return (
+                // biome-ignore lint/a11y/useSemanticElements: a bar button with the radio pattern
+                <button
+                  type="button"
+                  key={option || "default"}
+                  role="radio"
+                  aria-checked={checked}
+                  aria-label={option === "" ? t("picker.effort.default") : effortWord(option)}
+                  title={option === "" ? undefined : option}
+                  className={
+                    option === ""
+                      ? "picker-pill"
+                      : `picker-bar${index <= filledBars(levels, value.effort) && value.effort !== "" ? " on" : ""}`
+                  }
+                  tabIndex={checked ? 0 : -1}
+                  ref={(node) => {
+                    effortRows.current[index] = node;
+                  }}
+                  onClick={() => pickEffort(option)}
+                  onKeyDown={(event) =>
+                    onRadioKey(
+                      event,
+                      index,
+                      effortRows.current,
+                      options.length,
+                      "horizontal",
+                      (target) => pickEffort(options[target] ?? ""),
+                    )
+                  }
+                >
+                  {option === "" ? (
+                    t("picker.effort.default")
+                  ) : (
+                    <i style={{ height: barHeight(option) }} />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          <p className="picker-line" aria-live="polite">
+            {liveLine}
+          </p>
+        </>
+      )}
+      {levels.length === 0 && (
+        <p className="visually-hidden" aria-live="polite">
+          {liveLine}
+        </p>
+      )}
+      {announce && (
+        <p className="picker-line muted" aria-live="polite">
+          {announce}
+        </p>
+      )}
+      <hr />
+      <p className="picker-foot muted">{note}</p>
+      {asSheet && (
+        <button type="button" className="btn-primary picker-done" onClick={() => close(true)}>
+          {t("picker.done")}
+        </button>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="picker" ref={root}>
+      <button
+        type="button"
+        ref={trigger}
+        className={`option-field${readOnly ? " ro" : ""}`}
+        aria-haspopup={readOnly ? undefined : "dialog"}
+        aria-expanded={readOnly ? undefined : open}
+        aria-controls={open ? popId : undefined}
+        aria-label={accessibleName}
+        disabled={disabled}
+        onClick={() => !readOnly && setOpen((v) => !v)}
+        onKeyDown={(event) => {
+          if (!readOnly && opensPicker(event.key)) {
+            event.preventDefault();
+            setOpen(true);
+          }
+        }}
+      >
+        <span className="option-label">{label}</span>
+        <span className="option-value">
+          <span className="eg" aria-hidden="true">
+            <EffortBars levels={levels} effort={value.effort || dflt || ""} />
+          </span>
+          {text.primary}
+        </span>
+        {text.secondary && <span className="option-sub">{text.secondary}</span>}
+        {!readOnly && (
+          <span className="option-caret" aria-hidden="true">
+            ▾
+          </span>
+        )}
+      </button>
+      {open && asSheet && (
+        <div className="picker-scrim" onPointerDown={() => close(false)} aria-hidden="true" />
+      )}
+      {open && (
+        <div className={asSheet ? "picker-sheet" : "picker-popover"}>
+          {asSheet && <div className="picker-handle" />}
+          {body}
+        </div>
+      )}
+    </div>
+  );
+}
