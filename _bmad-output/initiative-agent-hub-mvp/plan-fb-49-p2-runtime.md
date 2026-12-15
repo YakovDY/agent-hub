@@ -3,14 +3,14 @@ title: 'FB-49 P2 — Provider runtime in the core'
 type: feature
 ticket: ''
 created: '2026-12-15'
-status: in-progress
+status: in-review
 baseline_revision: '510a96d620a7dd049259fbeb998c8da899bb248f'
 route: full
 route_source: auto
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:

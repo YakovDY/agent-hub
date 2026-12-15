@@ -1,0 +1,495 @@
+/**
+ * FB-49 P2: the runtime with v2 plugins in real worker threads (raw envelope modules in a temp
+ * dir): hello and welcome, session upserts and their memory-only view, negotiation, restart
+ * policy, ping health, op calls with the error map, flood, storage limits and event validation.
+ */
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { ProviderInfo } from "@agent-hub/contract";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { ProviderView } from "../../domain/roster.ts";
+import {
+  ProviderCallError,
+  ProviderRuntime,
+  type ProviderStorage,
+  type ProviderRuntime as Runtime,
+  type RuntimeOptions,
+  type SessionChange,
+} from "./runtime.ts";
+import { type Line, recordingLog, sleep, until, V2_PRELUDE } from "./test-support.ts";
+
+const ROOT = "/w/a";
+
+class MemoryStorage implements ProviderStorage {
+  readonly data = new Map<string, Map<string, { value: unknown; bytes: number }>>();
+  load(provider: string) {
+    return new Map(this.data.get(provider) ?? []);
+  }
+  put(provider: string, key: string, json: string) {
+    const map = this.data.get(provider) ?? new Map();
+    map.set(key, { value: JSON.parse(json), bytes: Buffer.byteLength(json) });
+    this.data.set(provider, map);
+  }
+  delete(provider: string, key: string) {
+    this.data.get(provider)?.delete(key);
+  }
+}
+
+describe("ProviderRuntime with v2 workers", { timeout: 30_000 }, () => {
+  let dir: string;
+  let lines: Line[];
+  let changes: SessionChange[];
+  let offs: string[];
+  let updates: ProviderInfo[];
+  let events: Array<[string, string, Record<string, unknown>]>;
+  let views: Map<string, ProviderView>;
+  let storage: MemoryStorage;
+  let runtime: Runtime | null;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "ah-v2-"));
+    lines = [];
+    changes = [];
+    offs = [];
+    updates = [];
+    events = [];
+    views = new Map();
+    storage = new MemoryStorage();
+    runtime = null;
+  });
+  afterEach(async () => {
+    await runtime?.stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** A plugin module: `def` is the source of the object literal passed to `define()`. */
+  function plugin(name: string, def: string, prelude = ""): string {
+    const path = join(dir, `${name}.mjs`);
+    writeFileSync(
+      path,
+      `${V2_PRELUDE}\nconst ROOT = ${JSON.stringify(ROOT)};\n${prelude}\nexport default define(${def});`,
+    );
+    return path;
+  }
+
+  function run(paths: string[], extra: Partial<RuntimeOptions> = {}): Runtime {
+    runtime = new ProviderRuntime({
+      specifiers: paths,
+      providerOptions: { demo: { color: "red" } },
+      log: recordingLog(lines),
+      coreVersion: "9.9.9",
+      startMs: 3000,
+      projects: () => [{ projectId: "prj_A", root: ROOT, ignoredFolders: [], active: true }],
+      storage,
+      knowsSession: (id) => changes.some((c) => c.sessionId === id),
+      onSession: (change) => changes.push(change),
+      onOff: (provider) => offs.push(provider),
+      onProviderUpdated: (info) => updates.push(info),
+      onEvent: (provider, ev, data) => events.push([provider, ev, data]),
+      registerView: (provider, view) => views.set(provider, view),
+      ...extra,
+    });
+    runtime.startWorkers();
+    return runtime;
+  }
+  const off = (reason: string) =>
+    lines.filter((l) => l.event === "provider_off" && l.fields.reason === reason);
+  const stateOf = () => runtime?.info()[0]?.state;
+
+  it("hello, welcome, start, and a session upsert admitted with its steer and view", async () => {
+    const golden = plugin(
+      "golden",
+      `{
+        manifest: manifest("demo", { capabilities: { sessions: true, models: {}, message: true } }),
+        ops: {
+          start: () => ({}),
+          "models.list": () => { throw new Err("busy", { reason: "warming" }); },
+        },
+        notes: { welcome: (a, ctx) => {
+          ctx.emit("storage.put", { key: "welcome", value: { api: a.api, core: a.coreVersion, locale: a.locale, options: a.options, projects: a.projects.length, stored: a.storage } });
+          ctx.emit("session.upsert", { sessionId: "s1", cwd: ROOT, state: "working", title: "T",
+            steer: { message: true, interrupt: false, continue: false, stop: false, reason: null },
+            model: { value: "m1", displayName: "M1" }, effort: "high", effortSource: "chosen" });
+        } },
+      }`,
+    );
+    storage.put("demo", "kept", '{"n":1}');
+    const r = run([golden]);
+    await until("on", () => stateOf() === "on");
+    await until("upsert", () => changes.length > 0);
+    expect(changes[0]).toMatchObject({
+      provider: "demo",
+      kind: "upsert",
+      sessionId: "demo:s1",
+      data: { cwd: ROOT, state: "working", title: "T" },
+    });
+    // The memory-only fields never reach the roster record, only the view.
+    expect(Object.keys((changes[0] as { data: object }).data)).not.toContain("steer");
+    const view = views.get("demo");
+    const wire = view?.wire({ sessionId: "demo:s1" } as never);
+    expect(wire).toMatchObject({
+      steer: { message: true },
+      model: { value: "m1" },
+      effort: "high",
+      effortSource: "chosen",
+    });
+    expect(view?.wire({ sessionId: "demo:other" } as never).steer.reason).toBe("watch_only");
+    r.flushAllStorage();
+    expect(storage.data.get("demo")?.get("welcome")?.value).toEqual({
+      api: 2,
+      core: "9.9.9",
+      locale: "uk",
+      options: { color: "red" },
+      projects: 1,
+      stored: { kept: { n: 1 } },
+    });
+    expect(r.info()[0]).toMatchObject({
+      id: "demo",
+      name: "Demo demo",
+      version: "0.1.0",
+      state: "on",
+    });
+    expect(r.adminInfo()).toEqual([
+      {
+        index: 0,
+        id: "demo",
+        name: "Demo demo",
+        version: "0.1.0",
+        api: 2,
+        agent: "demo",
+        state: "on",
+        offReason: null,
+      },
+    ]);
+    // A plugin's busy result carries its reason through; unknown ids and ops fail in kind.
+    await expect(r.call("demo", "models.list", { projectRoot: ROOT })).rejects.toMatchObject({
+      code: "busy",
+      details: { reason: "warming" },
+    });
+    await expect(r.call("demo", "diagnose", {})).rejects.toMatchObject({ code: "unknown_op" });
+    await expect(r.call("nobody", "diagnose", {})).rejects.toMatchObject({
+      code: "unknown_provider",
+    });
+    expect(lines.filter((l) => l.event === "provider_off")).toEqual([]);
+  });
+
+  it("returns a validated value and refuses one that breaks the schema", async () => {
+    const good = plugin(
+      "good",
+      `{ manifest: manifest("demo"), ops: {
+        start: () => ({}),
+        "launch.describe": () => ({ available: true, options: [] }),
+        "session.stop": () => undefined,
+        "usage.refresh": () => ({ nope: 1 }),
+      } }`,
+    );
+    const r = run([good]);
+    await until("on", () => stateOf() === "on");
+    await expect(r.call("demo", "launch.describe", { projectRoot: ROOT })).resolves.toEqual({
+      available: true,
+      options: [],
+    });
+    await expect(
+      r.call("demo", "session.stop", { sessionId: "s1", interrupt: false }),
+    ).resolves.toEqual({});
+    await expect(r.call("demo", "usage.refresh", {})).rejects.toMatchObject({
+      code: "invalid_result",
+    });
+    expect(lines.find((l) => l.event === "provider_result_invalid")?.fields).toEqual({
+      provider: "demo",
+      op: "usage.refresh",
+      code: "invalid_result",
+    });
+  });
+
+  it("times out an op and rejects pending ops when the worker is gone", async () => {
+    const slow = plugin(
+      "slow",
+      `{ manifest: manifest("demo"), ops: { start: () => ({}), "models.list": () => new Promise(() => {}) } }`,
+    );
+    const r = run([slow]);
+    await until("on", () => stateOf() === "on");
+    await expect(
+      r.call("demo", "models.list", { projectRoot: ROOT }, { timeoutMs: 100 }),
+    ).rejects.toMatchObject({ code: "timeout" });
+    const pending = r.call("demo", "models.list", { projectRoot: ROOT }, { timeoutMs: 5000 });
+    await r.stop();
+    await expect(pending).rejects.toBeInstanceOf(ProviderCallError);
+  });
+
+  it("switches off a plugin whose api is too new, with one provider_off line", async () => {
+    run([
+      plugin("n3", `{ manifest: manifest("newer", { api: 3 }) }`),
+      plugin("range", `{ manifest: manifest("ranged", { api: { min: 3, max: 4 } }) }`),
+      plugin(
+        "ok",
+        `{ manifest: manifest("fine", { api: { min: 1, max: 5 } }), ops: { start: () => ({}) } }`,
+      ),
+    ]);
+    await until("two off", () => off("api_unsupported").length >= 2);
+    expect(
+      off("api_unsupported")
+        .map((l) => l.fields.provider)
+        .sort(),
+    ).toEqual(["newer", "ranged"]);
+    await until(
+      "fine on",
+      () => runtime?.info().some((i) => i.id === "fine" && i.state === "on") === true,
+    );
+    expect(lines.filter((l) => l.event === "provider_off")).toHaveLength(2);
+    expect(runtime?.adminInfo()[0]).toMatchObject({
+      id: "newer",
+      state: "off",
+      offReason: "api_unsupported",
+    });
+  });
+
+  it("switches off a plugin with an invalid hello, and a second claiming a taken id", async () => {
+    run([
+      plugin("bad", `{ manifest: { id: "BAD ID" } }`),
+      plugin("a", `{ manifest: manifest("same"), ops: { start: () => ({}) } }`),
+      plugin("b", `{ manifest: manifest("same"), ops: { start: () => ({}) } }`),
+      plugin("c", `{ manifest: manifest("claude"), ops: { start: () => ({}) } }`),
+    ]);
+    await until("off", () => off("bad_hello").length >= 1 && off("id_taken").length >= 2);
+    expect(off("id_taken").map((l) => l.fields.index)).toEqual([2, 3]);
+    expect(offs).not.toContain("same");
+  });
+
+  it("restarts a crashed worker with a backoff, then switches it off after a crash loop", async () => {
+    const crasher = plugin(
+      "crash",
+      `{ manifest: manifest("demo"), ops: { start: () => ({}) },
+         notes: { welcome: (a, ctx) => {
+           ctx.emit("session.upsert", { sessionId: "s1", cwd: ROOT, state: "idle" });
+           setTimeout(() => { throw new Error("secret crash detail"); }, 30);
+         } } }`,
+    );
+    run([crasher], { restartDelaysMs: [30, 30, 30] });
+    await until("loop", () => off("crash_loop").length >= 1);
+    expect(lines.filter((l) => l.event === "provider_restarting")).toHaveLength(3);
+    expect(lines.filter((l) => l.event === "provider_restarting")[0]?.fields).toMatchObject({
+      index: 0,
+      provider: "demo",
+      reason: "error",
+      delayMs: 30,
+    });
+    expect(offs.length).toBeGreaterThanOrEqual(4);
+    expect(updates.map((u) => u.state)).toContain("restarting");
+    expect(stateOf()).toBe("off");
+    expect(JSON.stringify(lines)).not.toContain("secret crash detail");
+    expect(changes.filter((c) => c.kind === "upsert").length).toBe(4);
+  });
+
+  it("a worker that crashes once comes back on", async () => {
+    const flag = join(dir, "crashed-once");
+    const once = plugin(
+      "once",
+      `{ manifest: manifest("demo"), ops: { start: () => ({}) },
+         notes: { welcome: () => {
+           if (!existsSync(FLAG)) { writeFileSync(FLAG, "x"); setTimeout(() => { throw new Error("boom"); }, 20); }
+         } } }`,
+      `import { existsSync, writeFileSync } from "node:fs";\nconst FLAG = ${JSON.stringify(flag)};`,
+    );
+    run([once], { restartDelaysMs: [30, 30, 30] });
+    await until("restarting", () => updates.some((u) => u.state === "restarting"));
+    await until("on again", () => stateOf() === "on" && offs.length === 1);
+    expect(lines.filter((l) => l.event === "provider_off")).toEqual([]);
+  });
+
+  it("treats three missed pings as a crash", async () => {
+    const hang = plugin(
+      "hang",
+      `{ manifest: manifest("demo"), ops: { start: () => ({}) },
+         notes: { welcome: () => { setTimeout(() => { for (;;) {} }, 60); } } }`,
+    );
+    run([hang], { pingMs: 40, pingAnswerMs: 30, restartDelaysMs: [60_000, 60_000, 60_000] });
+    await until("hung", () =>
+      lines.some((l) => l.event === "provider_restarting" && l.fields.reason === "hung"),
+    );
+    expect(stateOf()).toBe("restarting");
+    expect(offs).toEqual(["demo"]);
+  });
+
+  it("switches off a worker that floods, and honours a lower manifest limit", async () => {
+    run([
+      plugin(
+        "flood",
+        `{ manifest: manifest("demo"), ops: { start: () => ({}) },
+           notes: { welcome: (a, ctx) => { for (let i = 0; i < 1500; i += 1) ctx.emit("load.sample", { cpuMs: 1 }); } } }`,
+      ),
+    ]);
+    await until("flood", () => off("flood").length >= 1);
+    expect(offs).toEqual(["demo"]);
+    await runtime?.stop();
+    lines.length = 0;
+    offs.length = 0;
+    run([
+      plugin(
+        "low",
+        `{ manifest: manifest("low", { limits: { eventsPer10s: 5 } }), ops: { start: () => ({}) },
+           notes: { welcome: (a, ctx) => { for (let i = 0; i < 10; i += 1) ctx.emit("load.sample", { cpuMs: 1 }); } } }`,
+      ),
+    ]);
+    await until("low flood", () => off("flood").length >= 1);
+    expect(runtime?.loadCpuMs("low")).toBeLessThanOrEqual(5);
+  });
+
+  it("drops invalid events and logs them once per plugin and event name", async () => {
+    const bad = plugin(
+      "bad",
+      `{ manifest: manifest("demo"), ops: { start: () => ({}) },
+         notes: { welcome: (a, ctx) => {
+           ctx.emit("session.upsert", { sessionId: "x/y", cwd: ROOT, state: "idle" });
+           ctx.emit("session.upsert", { sessionId: "nocwd", state: "idle" });
+           ctx.emit("session.upsert", { sessionId: "nocwd2", state: "idle" });
+           ctx.emit("nope.event", {});
+           ctx.emit("nope.event", {});
+           ctx.emit("notice", { code: "BAD CODE", tone: "info", active: true });
+           ctx.emit("notice", { code: "BAD CODE", tone: "info", active: true });
+           ctx.emit("notice", { code: "huge", tone: "info", active: true, args: { big: "x".repeat(300000) } });
+           ctx.emit("session.upsert", { sessionId: "ok", cwd: ROOT, state: "idle" });
+         } } }`,
+    );
+    run([bad]);
+    await until("valid", () => changes.length > 0);
+    await sleep(100);
+    expect(changes.map((c) => c.sessionId)).toEqual(["demo:ok"]);
+    const invalid = lines.filter((l) => l.event === "provider_event_invalid").map((l) => l.fields);
+    expect(invalid).toEqual([
+      { provider: "demo", ev: "session.upsert" },
+      { provider: "demo", ev: "nope.event" },
+      { provider: "demo", ev: "notice" },
+    ]);
+    expect(lines.filter((l) => l.event === "provider_event_too_large")).toHaveLength(1);
+    expect(JSON.stringify(lines)).not.toContain("BAD CODE");
+  });
+
+  it("applies notices, capability changes, usage, turn events and the context throttle", async () => {
+    const usage = {
+      panel: { title: "T", sections: [] },
+      fetchedAt: "2026-12-15T10:00:00.000Z",
+      refreshable: false,
+    };
+    const rich = plugin(
+      "rich",
+      `{ manifest: manifest("demo"), ops: { start: () => ({}) },
+         notes: { welcome: (a, ctx) => {
+           ctx.emit("session.upsert", { sessionId: "s1", cwd: ROOT, state: "idle",
+             context: { usedTokens: 1, limitTokens: 10, pct: 10, approximate: false, at: "2026-12-15T10:00:00.000Z" } });
+           ctx.emit("session.upsert", { sessionId: "s1",
+             context: { usedTokens: 2, limitTokens: 10, pct: 20, approximate: false, at: "2026-12-15T10:00:01.000Z" } });
+           ctx.emit("notice", { code: "poll_failing", tone: "warn", active: true, args: { n: "1" } });
+           ctx.emit("capabilities.changed", { capabilities: { sessions: true, message: true } });
+           ctx.emit("usage.updated", ${JSON.stringify(usage)});
+           ctx.emit("turn.started", { sessionId: "s1", at: "2026-12-15T10:00:00.000Z" });
+         } } }`,
+    );
+    const usages: unknown[] = [];
+    const r = run([rich], { onUsage: (provider, snapshot) => usages.push([provider, snapshot]) });
+    await until("turn event", () => events.length > 0);
+    expect(events[0]).toEqual([
+      "demo",
+      "turn.started",
+      { sessionId: "demo:s1", at: "2026-12-15T10:00:00.000Z" },
+    ]);
+    const view = views.get("demo");
+    const wired = view?.wire({ sessionId: "demo:s1" } as never) as
+      | { context?: { usedTokens: number } }
+      | undefined;
+    expect(wired?.context?.usedTokens).toBe(1);
+    expect(r.info()[0]?.notices).toEqual([
+      { code: "poll_failing", tone: "warn", args: { n: "1" } },
+    ]);
+    expect(r.info()[0]?.capabilities).toEqual({ sessions: true, message: true });
+    expect(r.usage("demo")).toEqual(usage);
+    expect(usages).toEqual([["demo", usage]]);
+    expect(updates.length).toBeGreaterThan(0);
+  });
+
+  it("refuses storage over the limits and writes the rest behind", async () => {
+    const big = "x".repeat(20 * 1024);
+    for (let i = 0; i < 10_000; i += 1) storage.put("demo", `k${i}`, "1");
+    const store = plugin(
+      "store",
+      `{ manifest: manifest("demo"), ops: { start: () => ({}) },
+         notes: { welcome: (a, ctx) => {
+           ctx.emit("storage.put", { key: "big", value: ${JSON.stringify(big)} });
+           ctx.emit("storage.put", { key: "one-more", value: 1 });
+           ctx.emit("storage.put", { key: "k5", value: 2 });
+           ctx.emit("storage.delete", { key: "k6" });
+         } } }`,
+    );
+    const r = run([store]);
+    await until(
+      "refusals",
+      () => lines.filter((l) => l.event === "provider_storage_refused").length >= 2,
+    );
+    await sleep(100);
+    r.flushAllStorage();
+    expect(
+      lines.filter((l) => l.event === "provider_storage_refused").map((l) => l.fields),
+    ).toEqual([
+      { provider: "demo", code: "value_too_large" },
+      { provider: "demo", code: "too_many_keys" },
+    ]);
+    const kept = storage.data.get("demo");
+    expect(kept?.get("k5")?.value).toBe(2);
+    expect(kept?.has("k6")).toBe(false);
+    expect(kept?.has("big")).toBe(false);
+    expect(kept?.has("one-more")).toBe(false);
+  });
+
+  it("starts nothing for a specifier that does not resolve", async () => {
+    const r = run(["no-such-provider-package-xyz"]);
+    await sleep(100);
+    expect(off("resolve_failed")).toHaveLength(1);
+    expect(r.adminInfo()[0]).toMatchObject({ index: 0, state: "off", offReason: "resolve_failed" });
+    expect(r.info()).toEqual([]);
+  });
+
+  it("lists a built-in entry without loading anything, and reserves its id", async () => {
+    const builtin: ProviderInfo = {
+      id: "claude",
+      name: "Claude Code",
+      version: "1.2.3",
+      state: "on",
+      capabilities: { sessions: true },
+      texts: {},
+      notices: [],
+    };
+    const r = run(
+      [
+        "@agent-hub/provider-claude",
+        plugin("c", `{ manifest: manifest("claude"), ops: { start: () => ({}) } }`),
+      ],
+      { builtins: { "@agent-hub/provider-claude": builtin } },
+    );
+    await until("claimed", () => off("id_taken").length >= 1);
+    expect(r.info()).toEqual([builtin]);
+    expect(r.adminInfo()[0]).toMatchObject({ id: "claude", version: "1.2.3", state: "on" });
+    expect(await r.capabilities("claude")).toEqual({ sessions: true });
+    // The built-in has no transport.
+    await expect(r.call("claude", "diagnose", {})).rejects.toMatchObject({ code: "unknown_op" });
+  });
+
+  it("matches a plugin's projectMarkers against the project root, by existence only", async () => {
+    writeFileSync(join(dir, "DEMO.md"), "");
+    const marked = plugin(
+      "marked",
+      `{ manifest: manifest("demo", { projectMarkers: [".demo", "DEMO.md", "*.demo"] }), ops: { start: () => ({}) } }`,
+    );
+    const r = run([marked], {
+      projects: () => [
+        { projectId: "prj_A", root: dir, ignoredFolders: [], active: true },
+        { projectId: "prj_B", root: join(dir, "missing"), ignoredFolders: [], active: true },
+      ],
+    });
+    await until("on", () => stateOf() === "on");
+    expect(r.markersMatch("prj_A", "demo")).toBe(true);
+    expect(r.markersMatch("prj_B", "demo")).toBe(false);
+    expect(r.markersMatch("prj_A", "nobody")).toBe(false);
+    expect(JSON.stringify(lines)).not.toContain("DEMO.md");
+  });
+});

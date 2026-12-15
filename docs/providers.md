@@ -23,11 +23,17 @@ In `config.json`:
 { "providers": ["/Users/me/hub-plugins/demo.mjs"] }
 ```
 
-Paths are absolute (no `~`); a relative one stops the core at start. Plugins start after the API is up. After a core restart, a plugin's sessions are asleep until it reports them again.
+An entry is an absolute path (no `~`) or a package name (`@scope/name` or `name`); anything else (`./x.mjs`, `~/x.mjs`) stops the core at start. Plugins start after the API is up. After a core restart, a plugin's sessions are asleep until it reports them again.
+
+FB-49 additions (the full guide is rewritten in P9):
+
+- Claude Code is listed automatically. A config without `"configVersion": 2` is read as legacy: the built-in Claude (`@agent-hub/provider-claude`) is put first in the effective list, and its top-level keys (`hookPort`, `claudeBin`, `poll*`, `swttch`, …) are read as `providerOptions.claude`. With `"configVersion": 2` the list is read as written and the options are given per provider id: `"providerOptions": {"claude": {"hookPort": 47901}}` (they reach the plugin as given; the hub does not check them). Until Claude itself moves onto the plugin interface, removing it from a v2 list does not disconnect it.
+- `index` in the `provider_off` line and in `GET /admin/v1/providers` is the position in the effective list, so a legacy config's first plugin has index 1.
+- A plugin written with `defineProvider()` (protocol v2, `@agent-hub/contract/provider/v2`) is restarted after a crash or a hang (3 missed pings): after 1 s, 5 s and 30 s, its sessions asleep meanwhile; a fourth crash within 10 minutes switches it off with `crash_loop`. A v1 plugin (above) is never restarted. A plugin whose `api` is newer than the hub speaks is switched off with `api_unsupported`.
 
 ## Switch-off
 
-A plugin is terminated for good (its sessions go asleep, one `provider_off` line with `index`, `provider`, `reason`) when: `start_timeout` (not started in 10 s), `error` (it threw, including later), `exit`, `bad_hello` (invalid id or name), `id_taken` (id already used by an earlier entry in `providers`, or `claude`; the order in `providers` decides). A plugin that sends more than 1000 reports within 10 s is switched off with `flood`; the rest is dropped unparsed. A malformed report is dropped and logged once per plugin as `provider_report_invalid`. There is no automatic restart; restart the core.
+A plugin is terminated for good (its sessions go asleep, one `provider_off` line with `index`, `provider`, `reason`) when: `start_timeout` (not started in 10 s), `error` (it threw, including later), `exit`, `bad_hello` (invalid id or name), `id_taken` (id already used by an earlier entry in `providers`, or `claude`; the order in `providers` decides). A plugin that sends more than 1000 reports within 10 s is switched off with `flood`; the rest is dropped unparsed. A malformed report is dropped and logged once per plugin as `provider_report_invalid`. There is no automatic restart for a v1 plugin; restart the core.
 
 ## Trust
 

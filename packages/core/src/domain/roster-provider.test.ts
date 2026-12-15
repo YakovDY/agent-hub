@@ -237,4 +237,101 @@ describe("provider reports in the roster", () => {
     if (!record) throw new Error("no record");
     expect(() => own.add({ record })).toThrow();
   });
+
+  describe("FB-49 session.upsert and session.ended", () => {
+    const upsert = (data: Parameters<Roster["upsert"]>[2], name = "demo", id = "demo:s1") =>
+      roster.upsert(name, id, data, at());
+
+    it("admits a first upsert with cwd and state; the record fields land, absent ones stay default", () => {
+      const changes = upsert({ cwd: "/w/a/sub", state: "idle" });
+      expect(changes[0]).toMatchObject({ kind: "session", event: "added" });
+      expect(wire()).toMatchObject({
+        sessionId: ID,
+        provider: "demo",
+        projectId: "prj_A",
+        relativeCwd: "sub",
+        state: "idle",
+        live: true,
+        pid: null,
+        title: null,
+        origin: "unknown",
+        holder: "none",
+      });
+      expect(wire().steer.reason).toBe("watch_only");
+    });
+
+    it("ignores a first upsert without cwd or state, and one outside every root", () => {
+      expect(upsert({ state: "idle" })).toEqual([]);
+      expect(upsert({ cwd: "/w/a/sub" })).toEqual([]);
+      expect(upsert({ cwd: "/elsewhere", state: "idle" })).toEqual([]);
+      expect(roster.wireSession(ID)).toBeNull();
+      expect(roster.size).toBe(0);
+    });
+
+    it("a partial update changes only what it names; null clears", () => {
+      upsert({
+        cwd: "/w/a/sub",
+        state: "working",
+        title: "T",
+        pid: 7,
+        activity: { kind: "writing", tool: "Edit" },
+      });
+      expect(wire()).toMatchObject({ state: "working", title: "T", pid: 7 });
+      expect(wire().activity).toMatchObject({ kind: "writing", tool: "Edit" });
+      upsert({ title: "Other" });
+      expect(wire()).toMatchObject({ state: "working", title: "Other", pid: 7 });
+      expect(wire().activity.kind).toBe("writing");
+      upsert({ pid: null, title: null });
+      expect(wire()).toMatchObject({ pid: null, title: null, state: "working" });
+      // Clearing the activity while working falls back to thinking (AD-110).
+      upsert({ activity: null });
+      expect(wire().activity).toMatchObject({ kind: "thinking", tool: null });
+    });
+
+    it("a state change without an activity re-derives it from the state; waiting keeps its reason", () => {
+      upsert({ cwd: "/w/a/sub", state: "working" });
+      expect(wire().activity.kind).toBe("thinking");
+      upsert({ state: "waiting", waitingFor: "permission_prompt" });
+      expect(wire()).toMatchObject({ state: "waiting", waitingFor: "permission_prompt" });
+      expect(wire().activity.kind).toBe("calling_user");
+      upsert({ state: "idle" });
+      expect(wire()).toMatchObject({ state: "idle", waitingFor: null });
+      expect(wire().activity.kind).toBe("idle");
+    });
+
+    it("an identical upsert changes nothing, and another provider's id is never touched", () => {
+      upsert({ cwd: "/w/a/sub", state: "idle" });
+      expect(upsert({ state: "idle" })).toEqual([]);
+      expect(upsert({ cwd: "/w/a/sub", state: "working" }, "other", ID)).toEqual([]);
+      expect(wire().state).toBe("idle");
+    });
+
+    it("sets origin, holder, live, endReason and startedAt, and an asleep state ends liveness", () => {
+      upsert({
+        cwd: "/w/a/sub",
+        state: "idle",
+        origin: "plugin",
+        holder: "plugin",
+        startedAt: T0 - 5000,
+      });
+      expect(wire()).toMatchObject({
+        origin: "plugin",
+        holder: "plugin",
+        startedAt: new Date(T0 - 5000).toISOString(),
+      });
+      upsert({ state: "asleep", endReason: "other" });
+      expect(wire()).toMatchObject({ live: false, state: "asleep", endReason: "other" });
+      upsert({ state: "working", live: true, endReason: null });
+      expect(wire()).toMatchObject({ live: true, state: "working", endReason: null });
+    });
+
+    it("ended puts a live session asleep or ended, with a reason; unknown and not-live are ignored", () => {
+      expect(roster.ended("demo", ID, { state: "asleep" }, at())).toEqual([]);
+      upsert({ cwd: "/w/a/sub", state: "idle" });
+      roster.ended("demo", ID, { state: "ended", endReason: "clear" }, at());
+      expect(wire()).toMatchObject({ live: false, state: "ended", endReason: "clear" });
+      expect(roster.ended("demo", ID, { state: "asleep" }, at())).toEqual([]);
+      expect(wire().state).toBe("ended");
+    });
+  });
 });

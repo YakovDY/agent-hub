@@ -2,6 +2,7 @@ import {
   type AdminCensus,
   type AdminPairingCode,
   AdminPairingRequest,
+  type AdminProviders,
   type AdminStatus,
   ErrorCodes,
   type Meta,
@@ -35,6 +36,8 @@ export interface AdminContext {
   push?: { enabled: boolean; now: () => number };
   /** FB-65: the latest tunnel check; null before the first finishes. */
   remote?: () => RemoteHealth | null;
+  /** FB-49: `GET /admin/v1/providers` for `status` and `doctor`; the route is 404 without it. */
+  providers?: () => AdminProviders;
 }
 
 /** A subscription that has failed for this long makes doctor warn (AD-74). */
@@ -117,6 +120,11 @@ export function buildAdmin(ctx: AdminContext): FastifyInstance {
   const census = ctx.census;
   if (census) {
     app.get("/admin/v1/census", async (): Promise<AdminCensus> => census());
+  }
+
+  const providers = ctx.providers;
+  if (providers) {
+    app.get("/admin/v1/providers", async (): Promise<AdminProviders> => providers());
   }
 
   if (ctx.dev) {

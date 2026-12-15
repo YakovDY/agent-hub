@@ -183,7 +183,14 @@ import {
   WatchdogMetrics,
 } from "./watchdog.ts";
 
-export { AdminCensus, AdminPairingCode, AdminPairingRequest, AdminStatus } from "./admin.ts";
+export {
+  AdminCensus,
+  AdminPairingCode,
+  AdminPairingRequest,
+  AdminProviderEntry,
+  AdminProviders,
+  AdminStatus,
+} from "./admin.ts";
 export {
   ARTIFACT_LIMITS,
   Artifact,
@@ -455,7 +462,7 @@ export const API_VERSION = 1;
 /**
  * Every named v1 schema. `schema/v1.json` is generated from this map, and
  * `contract:check` rejects any non-additive change to it. The admin socket shapes
- * (`AdminStatus`, `AdminPairingCode`, `AdminCensus`) are deliberately not listed: they are not
+ * (`AdminStatus`, `AdminPairingCode`, `AdminCensus`, `AdminProviders`) are deliberately not listed: they are not
  * API v1.
  */
 export const v1Schemas = {

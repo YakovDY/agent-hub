@@ -2,6 +2,7 @@ import { z } from "zod";
 import { Time } from "./common.ts";
 import { PairingCode } from "./devices.ts";
 import { Epoch } from "./meta.ts";
+import { ProviderState } from "./providers.ts";
 import { FormFactor, PairingTarget } from "./remote.ts";
 
 /**
@@ -94,3 +95,28 @@ export const AdminCensus = z.object({
   projectNames: z.array(z.string()).optional(),
 });
 export type AdminCensus = z.infer<typeof AdminCensus>;
+
+/**
+ * `GET /admin/v1/providers` (FB-49, AD-103): every `providers` entry as the runtime sees it,
+ * including the ones that never came up. For `agent-hub status` and `doctor`; no session data.
+ */
+export const AdminProviderEntry = z.object({
+  /** Position in `config.providers`. */
+  index: z.number().int().min(0),
+  /** The provider id once known (accepted or claimed); null before a hello. */
+  id: z.string().nullable(),
+  name: z.string().nullable(),
+  /** The plugin's own version (v1 plugins: "1"). */
+  version: z.string().nullable(),
+  /** The protocol the plugin speaks (1 or 2); null before a hello. */
+  api: z.number().int().nullable(),
+  /** The agent CLI the plugin drives (`manifest.agent.name`); null for v1 plugins. */
+  agent: z.string().nullable(),
+  state: ProviderState,
+  /** Why it is off: `bad_hello`, `id_taken`, `api_unsupported`, `flood`, `crash_loop`, … */
+  offReason: z.string().nullable(),
+});
+export type AdminProviderEntry = z.infer<typeof AdminProviderEntry>;
+
+export const AdminProviders = z.object({ providers: z.array(AdminProviderEntry) });
+export type AdminProviders = z.infer<typeof AdminProviders>;

@@ -166,13 +166,52 @@ describe("watchdog config (E04 req 8)", () => {
     }
   });
 
-  it("FB-15: providers defaults to none, takes absolute paths and refuses relative ones", () => {
-    expect(parseConfig({}, 0).config.providers).toEqual([]);
+  it("FB-15/FB-49: providers takes absolute paths and package names and refuses relative ones", () => {
+    expect(parseConfig({}, 0).config.providers).toEqual(["@agent-hub/provider-claude"]);
     expect(parseConfig({ providers: ["/opt/p/demo.mjs"] }, 0).config.providers).toEqual([
+      "@agent-hub/provider-claude",
       "/opt/p/demo.mjs",
     ]);
-    expect(failingKey(() => parseConfig({ providers: ["demo.mjs"] }, 0))).toBe("providers.0");
+    expect(failingKey(() => parseConfig({ providers: ["./demo.mjs"] }, 0))).toBe("providers.0");
     expect(failingKey(() => parseConfig({ providers: ["~/demo.mjs"] }, 0))).toBe("providers.0");
+    expect(failingKey(() => parseConfig({ providers: ["/a.mjs", "Bad Name"] }, 0))).toBe(
+      "providers.1",
+    );
+  });
+
+  it("AD-117: no config means Claude only, with empty providerOptions", () => {
+    const { config } = parseConfig({}, 0);
+    expect(config.providers).toEqual(["@agent-hub/provider-claude"]);
+    expect(config.providerOptions).toEqual({});
+  });
+
+  it("AD-117: a legacy config lifts Claude's keys into providerOptions.claude", () => {
+    const { config, unknownKeys } = parseConfig({ hookPort: 47901, providers: ["/abs/x.mjs"] }, 10);
+    expect(config.providers).toEqual(["@agent-hub/provider-claude", "/abs/x.mjs"]);
+    expect(config.providerOptions).toEqual({ claude: { hookPort: 47901 } });
+    expect(config.hookPort).toBe(47911);
+    expect(unknownKeys).toEqual([]);
+  });
+
+  it("AD-117: a legacy config naming the Claude package twice lists it once", () => {
+    const { config } = parseConfig({ providers: ["@agent-hub/provider-claude", "/abs/x.mjs"] }, 0);
+    expect(config.providers).toEqual(["@agent-hub/provider-claude", "/abs/x.mjs"]);
+  });
+
+  it("AD-117: a v2 config is read as written and lowered for today's wiring", () => {
+    const { config } = parseConfig(
+      {
+        configVersion: 2,
+        hookPort: 1111,
+        providers: ["/abs/x.mjs"],
+        providerOptions: { claude: { hookPort: 47901, claudeBin: "/bin/claude" } },
+      },
+      0,
+    );
+    expect(config.providers).toEqual(["/abs/x.mjs"]);
+    expect(config.hookPort).toBe(47901);
+    expect(config.claudeBin).toBe("/bin/claude");
+    expect(config.providerOptions.claude).toEqual({ hookPort: 47901, claudeBin: "/bin/claude" });
   });
 
   it("req 8: a slow flag is allowed with watchdogAllowSlowFlag", () => {
