@@ -83,6 +83,12 @@ E05 meadow (gate 19/20, epic closed), FB-20…FB-31, FB-33, FB-37, FB-38, FB-41,
 - **FB-81** phone (`/m/`): Сесії → "Метрики" link in the head and a "Проєкти" section under the sessions (＋ launch, ˅ → Історія); launch with the model sheet and attachments → opens the new chat; History rows open the phone chat; metrics charts show tooltips on tap; chat header at 320 px: Interrupt is the pause icon, the chip reads in full (FB-78); Налаштування: "Проєкти" card (rename, colours incl. the palette, ignored folders, sleep) and "Спарити інший пристрій" in "Пристрої". The projects section under the session list: accepted by the user 2026-12-15.
 - Known small: at 320 px the "Налаштування" tab label touches the right edge; the phone metrics page keeps the large desktop "← Сесії" button.
 
+### Built 2026-12-15 night (FB-72 follow-up, core only), to check (core restarted)
+
+- **FB-72 PhpStorm model switch:** in any PhpStorm-held session the chat's model chip now opens the picker (model only; the effort line is read-only, "змінюють у PhpStorm"); pick a model → one "Модель змінено" item, the next reply comes from that model. PhpStorm's own selector does not follow. PhpStorm and terminal sessions show the effort of their latest reply read-only. `set_model` body verified on a live session (`spikes/fb72-probe/README.md` 4c). Merge 11eee7e: npm test 3074, `e2e:changed` full set: gate 50/51 with E06 push timing out once under the FB-49 load (E06 alone 9/9), vitest e2e 32 files / 103 tests.
+- FB-49 P6 (control on API v2) must carry this route over: the plugin channel of `sessions.setModel` in `steer-commands.ts` and `SessionSettings.pluginModelSent`.
+- `doctor` warns that Claude Code 2.1.347 is not in `supported-versions.json` yet (fixtures not recorded).
+
 ## FB-49 run (started 2026-12-15 17:40, stops at the weekly reset 2026-12-16 07:00)
 
 - Design: `_bmad-output/initiative-agent-hub-mvp/tickets/epic-provider-plugins/arch-epic-provider-plugins/arch-epic-provider-plugins.md` (AD-99…AD-118), user answers in `docs/decisions.md`.
