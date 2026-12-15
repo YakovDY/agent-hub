@@ -1,58 +1,49 @@
 /**
- * The attention domain (AD-50, AD-51): every attention request, its lifecycle and the
- * compare-and-set that makes the first answer win. E03 story 1 feeds it from host frames only
- * (`permission.request`, `permission.closed`, `ready.pending`, HL4) and answers through the
- * host channel (AD-54).
+ * The Claude attention producer (AD-50, AD-51, AD-107). The generic request store — ids, the
+ * `open → answering → resolved` compare-and-set, events, metrics, list/get, boot reload —
+ * lives in `domain/attention/requests.ts` (`AttentionRequests`); this class holds only Claude's
+ * state and rules and drives that store through an `AttentionProducer`:
  *
- * Lifecycle: `open → answered_in_hub | answered_elsewhere | gone`, with the internal
- * `answering` claim (never on the wire) between `open` and `answered_in_hub`. Story 3.2 adds
- * the hook producer (a held `PermissionRequest`, matched to its `PreToolUse` by input hash,
- * AD-50), the answered-elsewhere signals (AD-53), poll-only requests and `answerAt`:
+ * - the producers: host frames (`permission.request`, `permission.closed`, `ready.pending`,
+ *   HL4), a held `PermissionRequest` matched to its `PreToolUse` by input hash (AD-50) and
+ *   poll-only requests;
+ * - the answered-elsewhere signals (AD-53), the channel of a released request (AD-56) and
+ *   `answerAt`;
+ * - the delivery of a decision through the `Responder` (AD-54).
  *
- * - `answer()` is synchronous up to the claim: unknown → 404; claimed → wait for that answer,
- *   then try again; not open → 409 `already_resolved`; invalid body → 400 (still open); then
- *   claim and await the channel.
- * - A signal that would resolve a claimed request (host close, HL4) is held: an ack ok wins
- *   over it; a failed channel applies it (409); with none the request is open again (502).
- * - Every state move is one synchronous transaction; nothing is held across an await; events
- *   go out after the commit.
+ * The public methods keep their E03 shapes: the generic ones delegate to the store.
  *
- * Content rule (AD-18, AD-51): the tool input, its display text and the suggestions live in
- * memory and in `detail_json` only while open; events and the snapshot carry summaries; logs
- * carry ids, states, codes and durations. Deny messages are passed through and never kept.
+ * Content rule (AD-18, AD-51): the tool input and the raw suggestions live in memory only while
+ * the request is open; logs carry ids, states, codes and durations.
  */
-import {
-  type Attention,
-  type AttentionChannel,
-  type AttentionDetail,
-  type AttentionSummary,
-  ErrorCodes,
-  EventTypes,
-  type ResolvedBy,
-  toTime,
+import type {
+  Attention,
+  AttentionChannel,
+  AttentionDetail,
+  AttentionSummary,
 } from "@agent-hub/contract";
+import { ErrorCodes } from "@agent-hub/contract";
 import type { PermissionClosedFrame, PermissionRequestFrame } from "@agent-hub/contract/host";
 import { ulid } from "ulid";
+import {
+  type AnswerAt,
+  type AnswerInput,
+  type AnswerOutcome,
+  type AttentionProducer,
+  AttentionRequests,
+  type DeliveryOutcome,
+  failure,
+  type Held,
+  RECENT_MS,
+} from "../../../domain/attention/requests.ts";
 import type { AnswerLedger } from "../../../domain/metrics/answers.ts";
 import type { Roster } from "../../../domain/roster.ts";
 import type { EventBus } from "../../../events/bus.ts";
 import type { Logger } from "../../../log.ts";
 import type { ReconcilePoll } from "../../../reconcile.ts";
-import {
-  type AttentionResolution,
-  type AttentionRow,
-  getAttention,
-  getAttentionByToolUse,
-  insertAttention,
-  listOpenAttention,
-  listRecentAttention,
-  reopenAttention,
-  resolveAttention,
-  updateOpenAttention,
-} from "../../../store/attention.ts";
-import { inTransaction } from "../../../store/commands.ts";
+import { type AttentionRow, getAttentionByToolUse } from "../../../store/attention.ts";
 import type { Db } from "../../../store/db.ts";
-import type { ChannelOutcome, Responder } from "../control/approval-responder.ts";
+import type { Responder } from "../control/approval-responder.ts";
 import type { PluginRoute } from "../control/message-router.ts";
 import type { HeldHooks } from "../hook-ingress/held.ts";
 import type { PermissionContent } from "../hook-ingress/ingress.ts";
@@ -60,32 +51,23 @@ import { type ClaudeEntry, mapStatus } from "../sessions.ts";
 import type { HookSignal, HostSignal, PollSignal, Signal } from "../signals.ts";
 import { inputText } from "./input-text.ts";
 import { type CallKey, type Candidate, Candidates, sameCall } from "./matching.ts";
-import { answeredInput, checkAnswers, parseQuestions } from "./questions.ts";
+import { answeredInput, parseQuestions } from "./questions.ts";
 import { answerToolVersionOk } from "./route-pin.ts";
 import { type OfferedSuggestion, sessionSuggestions } from "./suggestions.ts";
 
-/** `state=recent` lists requests resolved in the last this many ms (`attentionRecentHours`). */
-export const RECENT_MS = 24 * 3_600_000;
+export type { AnswerInput, AnswerOutcome };
+export { RECENT_MS };
 
-/** A resolution a signal asks for while the request is claimed (applied if the channel fails). */
-interface Held {
-  state: "gone" | "answered_elsewhere";
-  resolvedBy: NonNullable<ResolvedBy>;
-}
-
-interface Claim {
-  /** Resolves when the claiming answer finished (either way). */
-  done: Promise<void>;
-  held: Held | null;
-}
-
-/** An open request in memory (the only place its input and raw suggestions live). */
+/** Claude's state of an open request (the only place its input and raw suggestions live). */
 interface Live {
-  row: AttentionRow;
-  detail: AttentionDetail;
+  /** The key the request is known by in the store (its first id). */
+  readonly key: string;
+  /** The store's row (current; gone once the request left memory). */
+  readonly row: AttentionRow;
+  /** The last row the store held (kept once the request left memory). */
+  lastRow: AttentionRow | null;
   input: Record<string, unknown>;
   offered: OfferedSuggestion[];
-  claim: Claim | null;
   /** Who raised it: the session host, a held hook, or a poll that saw a wait (AD-50). */
   source: "host" | "hook" | "poll";
   /** The held connection (`HeldHooks` id) while it is open; null once closed or released. */
@@ -94,16 +76,13 @@ interface Live {
   openedMono: number;
   /** Monotonic time the held connection closed while the request was open (AD-53 rule 4). */
   closedMono: number | null;
-  /**
-   * Loaded from the store at boot and not yet settled by the reconcile's `attention` step
-   * (story 3.4): the poll rules and the liveness check leave it alone until then.
-   */
-  reloaded: boolean;
   /** A route answer failed (not busy, not gone): the request stays `none` for good (AD-56). */
   routeFailed: boolean;
   /** The raw input is known (false for a row written before migration 0011). */
   inputKnown: boolean;
 }
+
+type LiveState = Omit<Live, "key" | "row" | "lastRow">;
 
 /** A held `PermissionRequest` not yet opened: it waits up to `matchWaitMs` for its `PreToolUse`. */
 interface PendingRequest {
@@ -120,27 +99,6 @@ interface PendingRequest {
   timer: ReturnType<typeof setTimeout> | null;
 }
 
-export interface AnswerInput {
-  attentionId: string;
-  behavior: "allow" | "deny";
-  /** Deny only; passed to the agent, never stored or logged. */
-  message?: string | undefined;
-  suggestionId?: string | undefined;
-  /** Questions only (story 3.3); refused for permissions. */
-  answers?: Record<string, string> | undefined;
-  deviceId: string | null;
-}
-
-export type AnswerOutcome =
-  | { ok: true; summary: AttentionSummary }
-  | {
-      ok: false;
-      status: number;
-      code: string;
-      message: string;
-      details?: Record<string, unknown>;
-    };
-
 export interface AttentionDomainOptions {
   db: Db;
   bus: EventBus;
@@ -151,10 +109,10 @@ export interface AttentionDomainOptions {
     wireIfInRoster: Roster["wireIfInRoster"];
   };
   responder: Responder;
-  /** At least one paired interface is connected now (AD-59 `desk`). */
-  desk: () => boolean;
-  /** The name of a paired device, or null once it was revoked. */
-  deviceName: (deviceId: string) => string | null;
+  /** At least one paired interface is connected now (AD-59 `desk`); only used when `requests` is absent. */
+  desk?: () => boolean;
+  /** The name of a paired device, or null once it was revoked; only used when `requests` is absent. */
+  deviceName?: (deviceId: string) => string | null;
   now?: () => number;
   newId?: () => string;
   /** The held hook connections (story 3.2); absent in tests that hold none. */
@@ -178,20 +136,15 @@ export interface AttentionDomainOptions {
   /** The plugin control route of a plugin-held session, from the last registry signal. */
   routeOf?: (sessionId: string) => PluginRoute | undefined;
   /** The answer metrics' writer (AD-59); absent in tests that read none. */
+  /** Only used when `requests` is absent. */
   answers?: Pick<AnswerLedger, "attention"> & Partial<Pick<AnswerLedger, "attentionWait">>;
   /** `pluginAnswerFallback`: released PhpStorm prompts may use route `answer_tool` (AD-56). */
   pluginAnswerFallback?: boolean;
-}
-
-function failure(
-  status: number,
-  code: string,
-  message: string,
-  details?: Record<string, unknown>,
-): AnswerOutcome {
-  return details
-    ? { ok: false, status, code, message, details }
-    : { ok: false, status, code, message };
+  /**
+   * The generic request store this producer attaches to (one producer per store). Absent: the
+   * domain builds its own from the options above (tests).
+   */
+  requests?: AttentionRequests;
 }
 
 /** A log-safe word: at most 32 characters of `[A-Za-z0-9_]`, else `other`. */
@@ -216,8 +169,9 @@ export class AttentionDomain {
   private readonly options: AttentionDomainOptions;
   private readonly now: () => number;
   private readonly newId: () => string;
-  /** Open requests by `att_` id. */
-  private readonly live = new Map<string, Live>();
+  private readonly requests: AttentionRequests;
+  /** Claude's state of the open requests, by store key. */
+  private readonly states = new Map<string, Live>();
   /** Held `PermissionRequest`s not yet opened: waiting for their `PreToolUse` (AD-50). */
   private readonly pending = new Map<string, PendingRequest>();
   private readonly candidates = new Candidates();
@@ -232,6 +186,49 @@ export class AttentionDomain {
     this.options = options;
     this.now = options.now ?? Date.now;
     this.newId = options.newId ?? (() => `att_${ulid()}`);
+    this.requests =
+      options.requests ??
+      new AttentionRequests({
+        db: options.db,
+        bus: options.bus,
+        log: options.log,
+        roster: options.roster,
+        desk: options.desk ?? (() => false),
+        deviceName: options.deviceName ?? (() => null),
+        ...(options.now ? { now: options.now } : {}),
+        ...(options.newId ? { newId: options.newId } : {}),
+        ...(options.answers ? { answers: options.answers } : {}),
+      });
+    this.requests.attach(this.producer());
+  }
+
+  /** The store's view of this domain: checks, delivery and the Claude rules. */
+  private producer(): AttentionProducer {
+    return {
+      vet: (key, input) => this.vet(key, input),
+      deliver: (key, input) => this.deliver(key, input),
+      deliveryFailed: (key, failed) => {
+        const live = this.states.get(key);
+        // The route failed for any reason but "busy": the request now shows where to answer, and
+        // stays there (AD-56, `x-plugin-route-use`).
+        if (live && failed.channel === "route" && failed.why !== "busy") {
+          live.routeFailed = true;
+          this.requests.setChannel(key, "none");
+        }
+      },
+      answerAt: (row) => this.answerAt(row),
+      released: (key, why, row) => this.released(key, why, row),
+      projectForgotten: (projectId) => {
+        for (const [id, pending] of [...this.pending]) {
+          if (pending.projectId === projectId) this.dropPending(id);
+        }
+      },
+      settle: (key, poll) => this.settle(key, poll),
+      reconciled: (key) => {
+        const live = this.states.get(key);
+        if (live) this.classify(live);
+      },
+    };
   }
 
   /** Shutdown: pending matches stop waiting (their connections are released by the caller). */
@@ -249,46 +246,69 @@ export class AttentionDomain {
     if (mono > this.lastMono) this.lastMono = mono;
   }
 
+  /** Claude's state for `key`, with the store's row as a live view. */
+  private track(key: string, state: LiveState): Live {
+    const requests = this.requests;
+    const live: Live = {
+      key,
+      ...state,
+      lastRow: null,
+      get row(): AttentionRow {
+        const row = requests.row(key) ?? live.lastRow;
+        if (!row) throw new Error("attention request has no row");
+        return row;
+      },
+    };
+    this.states.set(key, live);
+    return live;
+  }
+
+  /** The open requests with Claude state, oldest first. */
+  private lives(): Live[] {
+    const out: Live[] = [];
+    for (const key of this.requests.keys()) {
+      const live = this.states.get(key);
+      if (live) out.push(live);
+    }
+    return out;
+  }
+
+  private ofSession(sessionId: string): Live[] {
+    return this.lives().filter((live) => live.row.sessionId === sessionId);
+  }
+
+  private byHostRequest(sessionId: string, requestId: string): Live | undefined {
+    return this.lives().find(
+      (live) => live.row.sessionId === sessionId && live.row.hostRequestId === requestId,
+    );
+  }
+
   /**
    * Boot (before any host link and the reconcile's first poll, story 3.4, AD-56): rows a
    * previous core run left open come back into memory with their stored input, nothing is
    * emitted and nothing is sent. The reconcile's `attention` step then settles them.
    */
   boot(): number {
-    const rows = listOpenAttention(this.options.db);
     const bootMono = this.monoNow();
-    for (const { row, detail, stored } of rows) {
-      const raw = stored?.suggestions ?? null;
+    return this.requests.boot(({ row, stored }) => {
       const source: Live["source"] =
         row.hostRequestId !== null
           ? "host"
           : row.inputSha256 !== null || row.promptId !== null
             ? "hook"
             : "poll";
-      this.live.set(row.id, {
-        row,
-        detail: detail ?? {
-          title: null,
-          description: null,
-          inputText: "",
-          cut: false,
-          questions: [],
-          suggestions: [],
-        },
+      this.track(row.id, {
         input: stored?.input ?? {},
-        offered: sessionSuggestions(raw),
-        claim: null,
+        offered: sessionSuggestions(stored?.suggestions ?? null),
         source,
         holdId: null,
         openedMono: Number.NEGATIVE_INFINITY,
         closedMono: bootMono,
-        reloaded: true,
         routeFailed: false,
         inputKnown: stored !== null,
       });
-    }
-    if (rows.length > 0) this.options.log.info("attention_boot_reloaded", { count: rows.length });
-    return rows.length;
+      return source;
+    });
   }
 
   /**
@@ -297,40 +317,37 @@ export class AttentionDomain {
    * A reloaded row whose session is not live is `gone`; with a good poll, one whose session no
    * longer waits for it was `answered_elsewhere`; both by `reconcile`. It sends nothing (INV-6).
    */
-  reconcile(_trigger: string, poll: ReconcilePoll): void {
-    for (const live of [...this.live.values()]) {
-      if (this.live.get(live.row.id) !== live) continue;
-      if (live.reloaded) {
-        live.reloaded = false;
-        const record = this.options.roster.entry(live.row.sessionId)?.record;
-        if (!record?.live || record.state === "asleep" || record.state === "ended") {
-          this.options.log.info("attention_session_gone", {
-            id: live.row.id,
-            known: record !== undefined,
-            live: record?.live ?? null,
-            state: record?.state ?? null,
-          });
-          this.resolveOrHold(live, { state: "gone", resolvedBy: "reconcile" });
-          continue;
-        }
-        if (
-          live.source !== "host" &&
-          poll === "ok" &&
-          (record.state !== "waiting" || !this.explains(live, record.waitingFor))
-        ) {
-          this.resolveOrHold(live, { state: "answered_elsewhere", resolvedBy: "reconcile" });
-          continue;
-        }
-      }
-      this.classify(live);
+  reconcile(trigger: string, poll: ReconcilePoll): void {
+    this.requests.reconcile(trigger, poll);
+  }
+
+  /** The settle verdict of a request reloaded at boot (the store clears its flag first). */
+  private settle(key: string, poll: ReconcilePoll): Held | null {
+    const live = this.states.get(key);
+    if (!live) return null;
+    const record = this.options.roster.entry(live.row.sessionId)?.record;
+    if (!record?.live || record.state === "asleep" || record.state === "ended") {
+      this.options.log.info("attention_session_gone", {
+        id: live.row.id,
+        known: record !== undefined,
+        live: record?.live ?? null,
+        state: record?.state ?? null,
+      });
+      return { state: "gone", resolvedBy: "reconcile" };
     }
+    if (
+      live.source !== "host" &&
+      poll === "ok" &&
+      (record.state !== "waiting" || !this.explains(live, record.waitingFor))
+    ) {
+      return { state: "answered_elsewhere", resolvedBy: "reconcile" };
+    }
+    return null;
   }
 
   /** Open requests of a session (`Session.attentionCount`); a claimed one still counts. */
   count(sessionId: string): number {
-    let count = 0;
-    for (const live of this.live.values()) if (live.row.sessionId === sessionId) count += 1;
-    return count;
+    return this.requests.count(sessionId);
   }
 
   /**
@@ -339,7 +356,7 @@ export class AttentionDomain {
    * questions and keeps the poll's `input needed`.
    */
   hasOpenQuestion(sessionId: string): boolean {
-    for (const live of this.live.values()) {
+    for (const live of this.lives()) {
       if (
         live.row.sessionId === sessionId &&
         live.row.kind === "question" &&
@@ -358,26 +375,17 @@ export class AttentionDomain {
 
   /** Open requests, oldest first (`Snapshot.attention`). */
   openSummaries(): AttentionSummary[] {
-    return [...this.live.values()]
-      .map((live) => live.row)
-      .sort((a, b) => a.openedAt - b.openedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-      .map((row) => this.summary(row));
+    return this.requests.openSummaries();
   }
 
   /** `GET /api/v1/attention`: open (oldest first) or resolved in the last 24 h (newest first). */
   list(state: "open" | "recent", limit: number): AttentionSummary[] {
-    if (state === "open") return this.openSummaries().slice(0, limit);
-    return listRecentAttention(this.options.db, this.now() - RECENT_MS, limit).map((row) =>
-      this.summary(row),
-    );
+    return this.requests.list(state, limit);
   }
 
   /** `GET /api/v1/attention/{id}`: the detail while open, else null; null for an unknown id. */
   get(id: string): Attention | null {
-    const live = this.live.get(id);
-    if (live) return { summary: this.summary(live.row), detail: live.detail };
-    const row = getAttention(this.options.db, id);
-    return row ? { summary: this.summary(row), detail: null } : null;
+    return this.requests.get(id);
   }
 
   /**
@@ -385,15 +393,85 @@ export class AttentionDomain {
    * events (clients drop them on `project.removed`). An answer in flight still finishes.
    */
   forgetProject(projectId: string): void {
-    for (const [id, live] of this.live) {
-      if (live.row.projectId !== projectId) continue;
-      this.live.delete(id);
-      if (live.holdId !== null) this.options.held?.release(live.holdId);
+    this.requests.forgetProject(projectId);
+  }
+
+  /** `attention.answer` (AD-50 compare-and-set, AD-54 routing). */
+  answer(input: AnswerInput): Promise<AnswerOutcome> {
+    return this.requests.answer(input);
+  }
+
+  /** A request left the store's memory: the hold is released and Claude's state dropped. */
+  private released(key: string, why: "resolved" | "forgotten", row: AttentionRow): void {
+    if (why === "resolved") this.resolvedMono.set(row.sessionId, this.monoNow());
+    const live = this.states.get(key);
+    if (!live) return;
+    live.lastRow = row;
+    // Every non-hub resolution frees the shim (204); after a hub answer the hold is gone.
+    if (live.holdId !== null) this.options.held?.release(live.holdId);
+    live.holdId = null;
+    this.states.delete(key);
+  }
+
+  // --- answers: Claude's checks and delivery -----------------------------------------------
+
+  private vet(key: string, input: AnswerInput): AnswerOutcome | null {
+    const live = this.states.get(key);
+    if (!live) return null;
+    if (input.suggestionId !== undefined) {
+      if (live.row.channel === "route") {
+        return failure(400, ErrorCodes.badRequest, "A plugin-route answer takes no suggestion.");
+      }
+      if (!live.offered.some((o) => o.suggestionId === input.suggestionId)) {
+        return failure(400, ErrorCodes.badRequest, "This request offers no such suggestion.");
+      }
     }
-    for (const [id, pending] of this.pending) {
-      if (pending.projectId !== projectId) continue;
-      this.dropPending(id);
+    if (live.row.channel === "route" && !this.routeEligible(live.row, live)) {
+      // The pins no longer hold: show where to answer instead of calling the route.
+      this.classify(live);
+      return failure(422, ErrorCodes.notAnswerable, "The hub cannot answer this request.", {
+        answerAt: this.answerAt(live.row),
+      });
     }
+    return null;
+  }
+
+  private async deliver(key: string, input: AnswerInput): Promise<DeliveryOutcome> {
+    const live = this.states.get(key);
+    if (!live) return { kind: "failed", why: "gone" };
+    const { row } = live;
+    const suggestion =
+      input.suggestionId === undefined
+        ? null
+        : (live.offered.find((o) => o.suggestionId === input.suggestionId) ?? null);
+    const typed = input.message?.trim() ?? "";
+    const outcome = await this.options.responder.answer(
+      {
+        sessionId: row.sessionId,
+        channel: row.channel,
+        hostRequestId: row.hostRequestId,
+        holdId: live.holdId,
+        toolUseId: row.toolUseId,
+        pid: this.options.roster.entry(row.sessionId)?.record.pid ?? null,
+        input:
+          input.behavior === "allow" && row.kind === "question" && input.answers
+            ? answeredInput(live.input, input.answers)
+            : live.input,
+      },
+      {
+        behavior: input.behavior,
+        message: input.behavior === "deny" && typed.length > 0 ? (input.message ?? null) : null,
+        suggestion: suggestion?.suggestion ?? null,
+      },
+    );
+    if (outcome.kind !== "gone") return outcome;
+    // A route 404 means the plugin no longer holds the call (answered or cancelled there): the
+    // session usually lives, so it is not a session end.
+    return {
+      kind: "gone",
+      code: outcome.code,
+      resolvedBy: outcome.code === "not_holding" ? "elsewhere" : "session_end",
+    };
   }
 
   // --- producers (host frames, after the roster applied them) ------------------------------
@@ -408,7 +486,7 @@ export class AttentionDomain {
     if (!live) return;
     if (frame.reason === "answered") {
       // Our own answer is confirmed by its ack; anything else answered it elsewhere.
-      if (live.claim) return;
+      if (this.requests.claimed(live.key)) return;
       this.resolveOrHold(live, { state: "answered_elsewhere", resolvedBy: "elsewhere" });
       return;
     }
@@ -449,180 +527,6 @@ export class AttentionDomain {
     }
   }
 
-  // --- answers -------------------------------------------------------------------------
-
-  /** `attention.answer` (AD-50 compare-and-set, AD-54 routing). */
-  async answer(input: AnswerInput): Promise<AnswerOutcome> {
-    for (;;) {
-      const live = this.live.get(input.attentionId);
-      if (!live) return this.notOpen(input.attentionId);
-      if (live.claim) {
-        // Another answer is in flight: its outcome decides; then compare again.
-        await live.claim.done;
-        continue;
-      }
-      if (live.row.channel === "none") {
-        return failure(422, ErrorCodes.notAnswerable, "The hub cannot answer this request.", {
-          answerAt: this.answerAt(live.row),
-        });
-      }
-      if (live.row.kind !== "question" && input.answers !== undefined) {
-        return failure(400, ErrorCodes.badRequest, "answers are only for questions.");
-      }
-      if (live.row.kind === "question") {
-        if (input.behavior === "deny") {
-          if (input.answers !== undefined) {
-            return failure(400, ErrorCodes.badRequest, "A decline carries no answers.");
-          }
-        } else if (checkAnswers(live.detail.questions, input.answers) !== "ok") {
-          return failure(
-            400,
-            ErrorCodes.invalidAnswers,
-            "Answers must have exactly one non-empty entry per question.",
-          );
-        }
-      }
-      let suggestion: OfferedSuggestion | null = null;
-      if (input.suggestionId !== undefined) {
-        if (input.behavior !== "allow") {
-          return failure(400, ErrorCodes.badRequest, "A suggestion goes only with allow.");
-        }
-        if (live.row.channel === "route") {
-          return failure(400, ErrorCodes.badRequest, "A plugin-route answer takes no suggestion.");
-        }
-        suggestion = live.offered.find((o) => o.suggestionId === input.suggestionId) ?? null;
-        if (suggestion === null) {
-          return failure(400, ErrorCodes.badRequest, "This request offers no such suggestion.");
-        }
-      }
-      if (live.row.channel === "route" && !this.routeEligible(live.row, live)) {
-        // The pins no longer hold: show where to answer instead of calling the route.
-        this.classify(live);
-        return failure(422, ErrorCodes.notAnswerable, "The hub cannot answer this request.", {
-          answerAt: this.answerAt(live.row),
-        });
-      }
-      return this.claimAndSend(live, input, suggestion);
-    }
-  }
-
-  private async claimAndSend(
-    live: Live,
-    input: AnswerInput,
-    suggestion: OfferedSuggestion | null,
-  ): Promise<AnswerOutcome> {
-    const { log, responder } = this.options;
-    const { row } = live;
-    let release = (): void => {};
-    const claim: Claim = {
-      done: new Promise<void>((resolve) => {
-        release = resolve;
-      }),
-      held: null,
-    };
-    live.claim = claim;
-    const started = this.now();
-    const typed = input.message?.trim() ?? "";
-    let outcome: ChannelOutcome;
-    try {
-      outcome = await responder.answer(
-        {
-          sessionId: row.sessionId,
-          channel: row.channel,
-          hostRequestId: row.hostRequestId,
-          holdId: live.holdId,
-          toolUseId: row.toolUseId,
-          pid: this.options.roster.entry(row.sessionId)?.record.pid ?? null,
-          input:
-            input.behavior === "allow" && live.row.kind === "question" && input.answers
-              ? answeredInput(live.input, input.answers)
-              : live.input,
-        },
-        {
-          behavior: input.behavior,
-          message: input.behavior === "deny" && typed.length > 0 ? (input.message ?? null) : null,
-          suggestion: suggestion?.suggestion ?? null,
-        },
-      );
-    } catch (error) {
-      outcome = { kind: "failed", why: error instanceof Error ? error.name : "error" };
-    }
-    live.claim = null;
-    try {
-      const ms = this.now() - started;
-      if (outcome.kind === "ok") {
-        const summary = this.resolve(live, {
-          state: "answered_in_hub",
-          resolvedAt: this.now(),
-          resolvedBy: "hub",
-          decision: input.behavior,
-          deviceId: input.deviceId,
-        });
-        log.info("attention_answered", {
-          id: row.id,
-          sessionId: row.sessionId,
-          channel: row.channel,
-          decision: input.behavior,
-          suggestion: suggestion?.suggestionId ?? null,
-          ms,
-        });
-        return { ok: true, summary };
-      }
-      const held = claim.held;
-      if (held !== null || outcome.kind === "gone") {
-        const summary = this.resolve(live, {
-          state: held?.state ?? "gone",
-          resolvedAt: this.now(),
-          // A route 404 means the plugin no longer holds the call (answered or cancelled there):
-          // the session usually lives, so it is not a session end.
-          resolvedBy:
-            held?.resolvedBy ??
-            (outcome.kind === "gone" && outcome.code === "not_holding"
-              ? "elsewhere"
-              : "session_end"),
-          decision: null,
-          deviceId: null,
-        });
-        log.info("attention_answer_lost", {
-          id: row.id,
-          sessionId: row.sessionId,
-          code: outcome.kind === "gone" ? outcome.code : outcome.why,
-          ms,
-        });
-        return this.alreadyResolved(summary.state, summary.resolvedBy);
-      }
-      log.warn("attention_channel_failed", {
-        id: row.id,
-        sessionId: row.sessionId,
-        channel: row.channel,
-        why: outcome.why,
-        ms,
-      });
-      if (row.channel === "route" && outcome.why !== "busy" && this.live.get(row.id) === live) {
-        // The route failed for any reason but "busy": the request now shows where to answer, and
-        // stays there (AD-56, `x-plugin-route-use`).
-        live.routeFailed = true;
-        this.setChannel(live, "none");
-      }
-      return failure(502, ErrorCodes.channelFailed, "The session host did not take the answer.");
-    } finally {
-      release();
-    }
-  }
-
-  private notOpen(id: string): AnswerOutcome {
-    const row = getAttention(this.options.db, id);
-    if (!row) return failure(404, ErrorCodes.attentionNotFound, "Unknown attention request.");
-    return this.alreadyResolved(row.state, row.resolvedBy);
-  }
-
-  private alreadyResolved(state: string, resolvedBy: ResolvedBy): AnswerOutcome {
-    return failure(409, ErrorCodes.alreadyResolved, "This request was already resolved.", {
-      state,
-      resolvedBy,
-    });
-  }
-
   // --- signals after the roster (AD-50, AD-53) ----------------------------------------------
 
   /**
@@ -649,8 +553,9 @@ export class AttentionDomain {
     this.liveness();
     // The holder or the route may have changed for a released request (AD-56): every signal
     // kind can move either, so released rows are re-classified after each one.
-    for (const live of [...this.live.values()]) {
-      if (live.source !== "host" && live.holdId === null && !live.reloaded) this.classify(live);
+    for (const live of this.lives()) {
+      if (live.source !== "host" && live.holdId === null && !this.requests.isReloaded(live.key))
+        this.classify(live);
     }
   }
 
@@ -728,7 +633,7 @@ export class AttentionDomain {
       this.options.pollSoon?.();
       return;
     }
-    for (const live of this.live.values()) {
+    for (const live of this.lives()) {
       if (live.holdId !== holdId) continue;
       live.holdId = null;
       live.closedMono = this.monoNow();
@@ -745,10 +650,10 @@ export class AttentionDomain {
    * alone unless `force`.
    */
   private classify(live: Live, force = false): void {
-    if (live.source === "host" || (live.claim && !force)) return;
+    if (live.source === "host" || (this.requests.claimed(live.key) && !force)) return;
     const channel: AttentionChannel =
       live.holdId !== null ? "hook" : this.routeEligible(live.row, live) ? "route" : "none";
-    if (channel !== live.row.channel) this.setChannel(live, channel);
+    if (channel !== live.row.channel) this.requests.setChannel(live.key, channel);
   }
 
   /**
@@ -771,21 +676,6 @@ export class AttentionDomain {
       route.actions.includes("answer_tool") &&
       answerToolVersionOk(route.version ?? null)
     );
-  }
-
-  private setChannel(live: Live, channel: AttentionChannel): void {
-    const { db, log, bus } = this.options;
-    live.row = { ...live.row, channel };
-    try {
-      inTransaction(db, () => updateOpenAttention(db, live.row.id, { channel }));
-    } catch (error) {
-      log.error("attention_store_failed", {
-        id: live.row.id,
-        code: String((error as { code?: unknown }).code ?? "unknown"),
-      });
-    }
-    log.info("attention_channel_changed", { id: live.row.id, channel });
-    bus.publish(EventTypes.attentionUpdated, { attention: this.summary(live.row) });
   }
 
   private hookSignal(signal: HookSignal): void {
@@ -859,13 +749,13 @@ export class AttentionDomain {
         if (live.source !== "hook" || live.row.toolUseId !== null) continue;
         if (!sameCall(this.keyOf(live), key)) continue;
         this.matchLate(live, stored);
-        matched = live.row.id;
+        matched = live.key;
         break;
       }
     }
     // AD-53 rule 2: another tool call of the same agent cannot start while it waits.
     for (const live of this.requestsOf(sessionId, key.agentId)) {
-      if (live.row.id !== matched && live.row.toolUseId !== toolUseId) this.elsewhere(live);
+      if (live.key !== matched && live.row.toolUseId !== toolUseId) this.elsewhere(live);
     }
   }
 
@@ -922,9 +812,9 @@ export class AttentionDomain {
 
   /** A session that is not live or asleep keeps no hook or poll-only request (AD-53 gone). */
   private liveness(): void {
-    if (this.live.size === 0) return;
-    for (const live of [...this.live.values()]) {
-      if (live.source === "host" || live.reloaded) continue;
+    if (this.requests.keys().length === 0) return;
+    for (const live of this.lives()) {
+      if (live.source === "host" || this.requests.isReloaded(live.key)) continue;
       const record = this.options.roster.entry(live.row.sessionId)?.record;
       if (record?.live && record.state !== "asleep" && record.state !== "ended") continue;
       this.options.log.info("attention_session_gone", {
@@ -943,8 +833,8 @@ export class AttentionDomain {
     for (const row of signal.rows) if (row.sessionId) rows.set(row.sessionId, row);
     const grace = this.options.hookGraceMs ?? 1000;
     const started = signal.startedAt.mono;
-    for (const live of [...this.live.values()]) {
-      if (live.source === "host" || live.reloaded) continue;
+    for (const live of this.lives()) {
+      if (live.source === "host" || this.requests.isReloaded(live.key)) continue;
       const row = rows.get(live.row.sessionId);
       const mapped = row ? mapStatus(row.status, row.waitingFor) : null;
       if (!mapped) continue;
@@ -1008,7 +898,7 @@ export class AttentionDomain {
   }
 
   private hasRequest(sessionId: string, kind: "permission" | "question"): boolean {
-    for (const live of this.live.values()) {
+    for (const live of this.lives()) {
       if (live.row.sessionId === sessionId && live.row.kind === kind) return true;
     }
     for (const pending of this.pending.values()) {
@@ -1072,7 +962,27 @@ export class AttentionDomain {
         subject,
       })),
     };
-    const row: AttentionRow = {
+    const channel: AttentionChannel =
+      pending.holdId !== null
+        ? "hook"
+        : this.routeEligible(
+              { sessionId: pending.sessionId, toolUseId },
+              { routeFailed: false, inputKnown: true },
+            )
+          ? "route"
+          : "none";
+    this.track(pending.id, {
+      input: pending.input,
+      offered,
+      source: "hook",
+      holdId: pending.holdId,
+      openedMono: pending.openedMono,
+      closedMono: pending.closedMono,
+      routeFailed: false,
+      inputKnown: true,
+    });
+    this.requests.open({
+      key: pending.id,
       id: pending.id,
       sessionId: pending.sessionId,
       projectId: entry.record.projectId,
@@ -1080,31 +990,21 @@ export class AttentionDomain {
       kind: isQuestion ? "question" : "permission",
       toolName: key.toolName,
       toolUseId,
-      promptId: key.promptId,
-      inputSha256: key.sha,
-      hostRequestId: null,
-      channel:
-        pending.holdId !== null
-          ? "hook"
-          : this.routeEligible(
-                { sessionId: pending.sessionId, toolUseId },
-                { routeFailed: false, inputKnown: true },
-              )
-            ? "route"
-            : "none",
-      state: "open",
-      openedAt: this.now(),
-      resolvedAt: null,
-      resolvedBy: null,
-      decision: null,
-      deviceId: null,
-      desk: this.options.desk(),
-    };
-    this.commitOpen(row, detail, pending.input, offered, pending.suggestions, {
+      channel,
+      match: { promptId: key.promptId, inputSha256: key.sha, hostRequestId: null },
+      detail,
+      stored: {
+        input: pending.input,
+        suggestions: pending.suggestions === null ? null : [...pending.suggestions],
+      },
       source: "hook",
-      holdId: pending.holdId,
-      openedMono: pending.openedMono,
-      closedMono: pending.closedMono,
+      logFields: {
+        source: "hook",
+        matched: toolUseId !== null,
+        suggestions: offered.length,
+        // Shapes only (type, destination, field names): no rule content, no paths (drift record).
+        suggestionShapes: suggestionShapes(pending.suggestions).join(" "),
+      },
     });
     return pending.id;
   }
@@ -1125,60 +1025,46 @@ export class AttentionDomain {
       questions: [],
       suggestions: [],
     };
-    const row: AttentionRow = {
-      id: this.newId(),
+    const key = this.newId();
+    this.track(key, {
+      input: {},
+      offered: [],
+      source: "poll",
+      holdId: null,
+      openedMono: mono,
+      closedMono: null,
+      routeFailed: false,
+      inputKnown: true,
+    });
+    this.requests.open({
+      key,
+      id: key,
       sessionId,
       projectId: entry.record.projectId,
       agentId: null,
       kind,
       toolName,
       toolUseId: null,
-      promptId: null,
-      inputSha256: null,
-      hostRequestId: null,
       channel: "none",
-      state: "open",
-      openedAt: this.now(),
-      resolvedAt: null,
-      resolvedBy: null,
-      decision: null,
-      deviceId: null,
-      desk: this.options.desk(),
-    };
-    this.commitOpen(row, detail, {}, [], null, {
+      match: { promptId: null, inputSha256: null, hostRequestId: null },
+      detail,
+      stored: { input: {}, suggestions: null },
       source: "poll",
-      holdId: null,
-      openedMono: mono,
-      closedMono: null,
+      logFields: { source: "poll", matched: false, suggestions: 0, suggestionShapes: "" },
     });
   }
 
   /** A late `PreToolUse` gives an open unmatched request its `toolUseId` (AD-50). */
   private matchLate(live: Live, candidate: Candidate): void {
-    const { db, log, bus } = this.options;
-    let updated = false;
-    try {
-      updated = inTransaction(db, () =>
-        updateOpenAttention(db, live.row.id, { toolUseId: candidate.toolUseId }),
-      );
-    } catch (error) {
-      log.error("attention_store_failed", {
-        id: live.row.id,
-        code: String((error as { code?: unknown }).code ?? "unknown"),
-      });
-    }
     // A refused update (the unique `(session, tool_use_id)`) leaves the request unmatched.
-    if (!updated) return;
+    if (!this.requests.update(live.key, { toolUseId: candidate.toolUseId })) return;
     candidate.matched = true;
-    live.row = { ...live.row, toolUseId: candidate.toolUseId };
-    log.info("attention_matched", { id: live.row.id, sessionId: live.row.sessionId });
-    bus.publish(EventTypes.attentionUpdated, { attention: this.summary(live.row) });
     // The call's id may make a released request answerable through the route (AD-56).
     this.classify(live);
   }
 
   /** Where the user can still answer a request the hub cannot (AD-54), from the roster. */
-  private answerAt(row: AttentionRow): NonNullable<AttentionSummary["answerAt"]> {
+  private answerAt(row: AttentionRow): AnswerAt {
     const record = this.options.roster.entry(row.sessionId)?.record;
     if (!record) return "terminal";
     if (record.holder === "host") return "host";
@@ -1220,91 +1106,42 @@ export class AttentionDomain {
         subject,
       })),
     };
-    const at = this.now();
-    const row: AttentionRow = {
-      id: this.newId(),
+    const key = this.newId();
+    this.track(key, {
+      input: frame.input,
+      offered,
+      source: "host",
+      holdId: null,
+      openedMono: this.lastMono,
+      closedMono: null,
+      routeFailed: false,
+      inputKnown: true,
+    });
+    this.requests.open({
+      key,
+      id: key,
       sessionId,
       projectId: entry.record.projectId,
       agentId: frame.agentId,
       kind: isQuestion ? "question" : "permission",
       toolName: frame.toolName,
       toolUseId: frame.toolUseId,
-      promptId: null,
-      inputSha256: null,
-      hostRequestId: frame.requestId,
       channel: "host",
-      state: "open",
-      openedAt: at,
-      resolvedAt: null,
-      resolvedBy: null,
-      decision: null,
-      deviceId: null,
-      desk: this.options.desk(),
-    };
-    this.commitOpen(row, detail, frame.input, offered, frame.suggestions, {
-      source: "host",
-      holdId: null,
-      openedMono: this.lastMono,
-      closedMono: null,
-    });
-  }
-
-  /** Stores a new open request, keeps it in memory, and announces it. */
-  private commitOpen(
-    row: AttentionRow,
-    detail: AttentionDetail,
-    input: Record<string, unknown>,
-    offered: OfferedSuggestion[],
-    rawSuggestions: readonly unknown[] | null,
-    extra: Pick<Live, "source" | "holdId" | "openedMono" | "closedMono">,
-  ): void {
-    const { db, log } = this.options;
-    const { sessionId } = row;
-    const stored = { input, suggestions: rawSuggestions === null ? null : [...rawSuggestions] };
-    try {
-      inTransaction(db, () => {
-        // A row of the same tool call already resolved (a reconcile, a session end or an
-        // earlier answer, then the host's `ready.pending`) opens again under its own id.
-        const earlier = getAttentionByToolUse(db, sessionId, row.toolUseId);
-        if (earlier) {
-          row.id = earlier.id;
-          reopenAttention(db, row, detail, stored);
-        } else {
-          insertAttention(db, row, detail, stored);
-        }
-      });
-    } catch (error) {
-      // Memory (and so the snapshot) still holds it: the user can answer it.
-      log.error("attention_store_failed", {
-        id: row.id,
-        code: String((error as { code?: unknown }).code ?? "unknown"),
-      });
-    }
-    this.live.set(row.id, {
-      row,
+      match: { promptId: null, inputSha256: null, hostRequestId: frame.requestId },
       detail,
-      input,
-      offered,
-      claim: null,
-      reloaded: false,
-      routeFailed: false,
-      inputKnown: true,
-      ...extra,
+      stored: {
+        input: frame.input,
+        suggestions: frame.suggestions === null ? null : [...frame.suggestions],
+      },
+      source: "host",
+      logFields: {
+        source: "host",
+        matched: frame.toolUseId !== null,
+        suggestions: offered.length,
+        // Shapes only (type, destination, field names): no rule content, no paths (drift record).
+        suggestionShapes: suggestionShapes(frame.suggestions).join(" "),
+      },
     });
-    log.info("attention_opened", {
-      id: row.id,
-      sessionId,
-      kind: row.kind,
-      toolName: row.toolName,
-      channel: row.channel,
-      source: extra.source,
-      matched: row.toolUseId !== null,
-      suggestions: offered.length,
-      // Shapes only (type, destination, field names): no rule content, no paths (drift record).
-      suggestionShapes: suggestionShapes(rawSuggestions).join(" "),
-    });
-    this.options.bus.publish(EventTypes.attentionOpened, { attention: this.summary(row) });
-    this.countChanged(sessionId, row.openedAt);
   }
 
   private end(sessionId: string): void {
@@ -1315,106 +1152,6 @@ export class AttentionDomain {
 
   /** Resolves now, or holds the resolution while an answer is in flight (first held wins). */
   private resolveOrHold(live: Live, held: Held): void {
-    if (live.claim) {
-      live.claim.held ??= held;
-      return;
-    }
-    this.resolve(live, {
-      state: held.state,
-      resolvedAt: this.now(),
-      resolvedBy: held.resolvedBy,
-      decision: null,
-      deviceId: null,
-    });
-  }
-
-  /** Leaves `open`: one transaction (detail nulled), memory dropped, then the events. */
-  private resolve(live: Live, resolution: AttentionResolution): AttentionSummary {
-    const { db, log, bus } = this.options;
-    const { row } = live;
-    this.live.delete(row.id);
-    this.resolvedMono.set(row.sessionId, this.monoNow());
-    // Every non-hub resolution frees the shim (204); after a hub answer the hold is gone.
-    if (live.holdId !== null) this.options.held?.release(live.holdId);
-    live.holdId = null;
-    try {
-      inTransaction(db, () => resolveAttention(db, row.id, resolution));
-    } catch (error) {
-      log.error("attention_store_failed", {
-        id: row.id,
-        code: String((error as { code?: unknown }).code ?? "unknown"),
-      });
-    }
-    if (resolution.state === "answered_in_hub" || resolution.state === "answered_elsewhere") {
-      this.options.answers?.attention({
-        kind: row.kind,
-        origin: resolution.state === "answered_in_hub" ? "hub" : "elsewhere",
-        channel: row.channel !== "none" ? row.channel : live.source,
-        sessionId: row.sessionId,
-        projectId: row.projectId,
-        at: resolution.resolvedAt,
-        deviceId: resolution.deviceId,
-      });
-      this.options.answers?.attentionWait?.({
-        sessionId: row.sessionId,
-        projectId: row.projectId,
-        openedAt: row.openedAt,
-        resolvedAt: resolution.resolvedAt,
-        origin: resolution.state === "answered_in_hub" ? "hub" : "elsewhere",
-        deviceId: resolution.deviceId,
-      });
-    }
-    const resolved: AttentionRow = { ...row, ...resolution };
-    live.row = resolved;
-    const summary = this.summary(resolved);
-    log.info("attention_resolved", {
-      id: row.id,
-      sessionId: row.sessionId,
-      state: resolution.state,
-      resolvedBy: resolution.resolvedBy,
-      decision: resolution.decision,
-      waitMs: resolution.resolvedAt - row.openedAt,
-    });
-    bus.publish(EventTypes.attentionResolved, { attention: summary });
-    this.countChanged(row.sessionId, resolution.resolvedAt);
-    return summary;
-  }
-
-  /** `session.updated` for the new `attentionCount` (the roster's record did not change). */
-  private countChanged(sessionId: string, at: number): void {
-    const session = this.options.roster.wireIfInRoster(sessionId, at);
-    if (session) this.options.bus.publish(EventTypes.sessionUpdated, { session });
-  }
-
-  private byHostRequest(sessionId: string, requestId: string): Live | undefined {
-    for (const live of this.live.values()) {
-      if (live.row.sessionId === sessionId && live.row.hostRequestId === requestId) return live;
-    }
-    return undefined;
-  }
-
-  private ofSession(sessionId: string): Live[] {
-    return [...this.live.values()].filter((live) => live.row.sessionId === sessionId);
-  }
-
-  private summary(row: AttentionRow): AttentionSummary {
-    return {
-      id: row.id,
-      sessionId: row.sessionId,
-      projectId: row.projectId,
-      agentId: row.agentId,
-      kind: row.kind,
-      toolName: row.toolName,
-      toolUseId: row.toolUseId,
-      state: row.state,
-      channel: row.channel,
-      answerable: row.state === "open" && row.channel !== "none",
-      answerAt: row.state === "open" && row.channel === "none" ? this.answerAt(row) : null,
-      openedAt: toTime(row.openedAt),
-      resolvedAt: row.resolvedAt === null ? null : toTime(row.resolvedAt),
-      resolvedBy: row.resolvedBy,
-      decision: row.decision,
-      deviceName: row.deviceId === null ? null : this.options.deviceName(row.deviceId),
-    };
+    this.requests.resolve(live.key, held);
   }
 }

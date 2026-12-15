@@ -2,6 +2,15 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-15 — FB-49 P3a: attention split, the in-process seam (AD-107)
+
+The generic request store moved to `packages/core/src/domain/attention/requests.ts` (`AttentionRequests`); the Claude `AttentionDomain` keeps its name, options and public methods and is the one producer attached to it (plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-49-p3a-attention.md`). Pure refactor: ids, events and their order, log fields, store writes, metrics and error texts are unchanged.
+
+- The seam mirrors v2: `open` ≈ `attention.open`, `update` ≈ `attention.update`, `resolve` ≈ `attention.resolved`, `AttentionProducer.deliver` ≈ op `attention.answer`. The store keys requests by the producer's `key`; a reopened row keeps its earlier id and the key still finds it.
+- In-process deviations from v2, mapped at the gateway by P4/P6: rows keep the v1 `channel` values (`host|hook|route|none`) and `resolvedBy` detail instead of v2 `answerable`/`by`; the producer may propose an id (a v2 event never does, the core mints); the Claude-only columns `prompt_id`, `input_sha256`, `host_request_id` pass through the store opaquely (no schema change; P4 decides).
+- One producer per store: a second `attach` throws. `domain/attention/` imports nothing from `providers/` (so it has its own `ReconcilePoll` word type; `checkAnswers` moved to `domain/attention/answers.ts` and is re-exported from `questions.ts`).
+- The API context, the roster counter, the reconcile and the snapshot now use the generic store; Claude signals still go to `AttentionDomain`.
+
 ## 2026-12-15 — FB-49 P1: provider API v2 contract details
 
 Contract details the FB-49 design left open, fixed in `@agent-hub/contract/provider/v2` and `packages/contract/src/v1/providers.ts` (plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-49-p1-contract.md`):
