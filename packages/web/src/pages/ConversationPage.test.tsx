@@ -538,3 +538,36 @@ describe("pinned requests (E03 story 3, criterion 7)", () => {
     expect(renderToStaticMarkup(<PinnedRequests sessionId={SESSION} attention={[]} />)).toBe("");
   });
 });
+
+describe("setting-change items (FB-72 S2b)", () => {
+  const tool = (id: string) =>
+    item(id, { kind: "tool_call", tool: { toolUseId: id, name: "Read", inputPreview: "{}" } });
+  const model = item("m:0", {
+    kind: "setting_change",
+    setting: { axis: "model", from: "claude-opus-5-5", to: "claude-sonnet-5-5", source: "hub" },
+  });
+  const effort = item("hub-setting-1:0", {
+    kind: "setting_change",
+    setting: { axis: "effort", from: "high", to: "low", source: "hub" },
+  });
+
+  it("renders a user-side note with Ukrainian words, outside any actions group", () => {
+    const html = render([tool("t1"), model, effort, tool("t2")]);
+    expect(html).toContain('class="item item-setting"');
+    expect(html).toContain('role="note"');
+    expect(html).toContain("Модель змінено:");
+    expect(html).toContain("<b>Високе</b> → <b>Низьке</b>");
+    expect(html).toContain("Зусилля змінено з Високе на Низьке");
+    // Two actions groups around the two items; the items are never inside a group.
+    expect(html.match(/<details class="item item-actions"/g)).toHaveLength(2);
+    const items = [...html.matchAll(/data-kind="(\w+)"/g)].map((m) => m[1]);
+    expect(items).toEqual([
+      "actions",
+      "tool_call",
+      "setting_change",
+      "setting_change",
+      "actions",
+      "tool_call",
+    ]);
+  });
+});

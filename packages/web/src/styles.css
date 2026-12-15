@@ -3385,8 +3385,17 @@ a.row-action:hover {
   background: var(--control-bg-hover);
 }
 
-/* The attach icon sits at the left of the actions row, away from Send. */
+/* The attach icon sits at the left of the actions row, away from Send; the model chip, when
+   there is one, takes that place and stays beside it (FB-72). */
 .composer-actions .attach-button {
+  margin-right: auto;
+}
+
+.composer-actions .attach-button:has(+ .picker-chip) {
+  margin-right: 0;
+}
+
+.composer-actions .picker-chip {
   margin-right: auto;
 }
 
@@ -3748,7 +3757,6 @@ a.row-action:hover {
   width: calc(100% - 2 * var(--space-4));
   margin: var(--space-2) var(--space-4) 0;
 }
-
 
 /* Metrics (FB-74): cards, week stepper, stat tiles and charts. */
 .metrics-page {
@@ -4277,4 +4285,131 @@ a.row-action:hover {
   .launch-foot button {
     width: 100%;
   }
+}
+
+/* ---------- Composer chip and setting-change item (FB-72 S2b) ---------- */
+.composer {
+  container: composer / inline-size;
+}
+
+.chipbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control-h-sm);
+  padding: 0 8px;
+  border: var(--bw-control) solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: var(--radius-s);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.chipbtn:hover:not(:disabled),
+.chipbtn[aria-expanded="true"] {
+  border-color: var(--border-strong);
+  background: var(--control-bg-hover);
+  color: var(--text);
+}
+
+.chipbtn[aria-expanded="true"] {
+  background: var(--accent-soft);
+}
+
+.chipbtn.chosen {
+  color: var(--text);
+}
+
+.chipbtn.ro,
+.chipbtn.ro:hover {
+  cursor: default;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.chipbtn .caret {
+  font-size: 10px;
+}
+
+.chipbtn .spinner {
+  width: 12px;
+  height: 12px;
+}
+
+.chipbtn .eg {
+  height: 12px;
+}
+
+.picker-chip .picker-popover {
+  top: auto;
+  bottom: calc(100% + 4px);
+  width: 320px;
+  max-width: calc(100vw - 24px);
+}
+
+.picker-skeleton {
+  display: block;
+  height: 28px;
+  margin: var(--space-1) var(--space-3);
+  background: var(--surface-sunken);
+  border-radius: var(--radius-m);
+}
+
+.picker-list-state p {
+  margin: var(--space-1) var(--space-3);
+}
+
+.picker-list-state .btn-ghost {
+  margin: 0 var(--space-3);
+}
+
+@container composer (max-width: 360px) {
+  .chip-effort {
+    display: none;
+  }
+}
+
+/* A switch of model or effort: a user-side dashed pill, never folded into "Дії". */
+.item-setting {
+  justify-self: end;
+  margin-left: auto;
+  max-width: calc(100% - var(--space-6));
+  width: fit-content;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  padding: 2px 10px;
+  border-radius: var(--radius-l);
+  border: var(--bw) dashed color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.item-setting b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.item-setting .eg {
+  height: 12px;
+}
+
+.item-setting .item-time {
+  margin-left: 2px;
+}
+
+.theme-contrast .item-setting {
+  border: 2px solid var(--border-strong);
+}
+
+.phone .item-setting {
+  max-width: calc(100% - 32px);
+  font-size: var(--text-sm);
+}
+
+.phone .chipbtn {
+  min-height: 44px;
 }

@@ -12,6 +12,7 @@ import {
   SessionsRemoveAsleepAccepted,
   SessionsRenameAccepted,
   SessionsSendMessageAccepted,
+  SessionsSetModelAccepted,
   SessionsStopAccepted,
 } from "@agent-hub/contract";
 import { sendCommand } from "./client.ts";
@@ -93,6 +94,10 @@ export interface ContinueRequest {
   takeOver?: boolean;
   /** FB-62: upload ids bound to the session; `text` may then be empty. */
   attachments?: string[];
+  /** FB-72: the model alias or id for the continued run. */
+  model?: string;
+  /** FB-72: the effort for the continued run. */
+  effort?: EffortLevel;
 }
 
 /** A take-over waits for the plugin's release (30 s), its exit (15 s) and the launch (30 s). */
@@ -168,4 +173,21 @@ export async function renameSession(
     { sessionId, title },
     { token, schema: SessionsRenameAccepted },
   );
+}
+
+/**
+ * `sessions.setModel` (FB-72): switches the model and/or the effort of a live hub session at
+ * once, also mid-turn; `null` means the project default again. Resolves with the applied values.
+ */
+export async function setSessionModel(
+  token: string,
+  sessionId: string,
+  change: { model?: string | null; effort?: EffortLevel | null },
+): Promise<SessionsSetModelAccepted["result"]> {
+  const { result } = await sendCommand(
+    CommandNames.sessionsSetModel,
+    { sessionId, ...change },
+    { token, schema: SessionsSetModelAccepted },
+  );
+  return result;
 }

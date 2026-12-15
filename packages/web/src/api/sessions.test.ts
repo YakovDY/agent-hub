@@ -2,7 +2,7 @@
 import type { Session } from "@agent-hub/contract";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "./client.ts";
-import { continueSession } from "./sessions.ts";
+import { continueSession, setSessionModel } from "./sessions.ts";
 
 const T = "2026-12-01T10:00:00.000Z";
 const ID = "11111111-1111-4111-8111-111111111111";
@@ -83,6 +83,38 @@ describe("continueSession", () => {
       status: 409,
       code: "session_live",
       details: { holder: "plugin" },
+    });
+  });
+});
+
+describe("setSessionModel (FB-72)", () => {
+  it("posts sessions.setModel with only the changed axes and null for the default", async () => {
+    const calls = stubFetch(200, {
+      commandId: "cmd_x",
+      status: "accepted",
+      result: {
+        model: { value: "sonnet", displayName: "Sonnet 5.5" },
+        effort: null,
+        session: SESSION,
+      },
+    });
+    const result = await setSessionModel("tok", ID, { model: "sonnet", effort: null });
+    expect(result.model?.displayName).toBe("Sonnet 5.5");
+    expect(calls[0]?.url).toBe("/api/v1/commands/sessions.setModel");
+    const body = JSON.parse(String(calls[0]?.init.body));
+    expect(body).toMatchObject({ sessionId: ID, model: "sonnet", effort: null });
+  });
+
+  it("sends the choice of a continue", async () => {
+    const calls = stubFetch(200, {
+      commandId: "cmd_x",
+      status: "accepted",
+      result: { sessionId: ID, session: SESSION },
+    });
+    await continueSession("tok", { sessionId: ID, text: "go", model: "haiku", effort: "low" });
+    expect(JSON.parse(String(calls[0]?.init.body))).toMatchObject({
+      model: "haiku",
+      effort: "low",
     });
   });
 });

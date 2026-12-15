@@ -2,11 +2,15 @@ import {
   type AttentionSummary,
   COMPACTION_SUMMARY_PREFIX,
   type ConversationItem,
+  type ConversationSettingChange,
+  type EffortLevel,
   injectedTag,
   type Session,
 } from "@agent-hub/contract";
 import {
+  type ComponentProps,
   type FormEvent,
+  Fragment,
   type ReactNode,
   useCallback,
   useContext,
@@ -42,14 +46,34 @@ import {
   type ConversationScrollHandle,
 } from "../components/ConversationScroll.tsx";
 import { ConversationTitle } from "../components/ConversationTitle.tsx";
+import {
+  isEffortLevel,
+  mergeOutline,
+  settingChangeAria,
+  settingEnds,
+  settingLabel,
+  settingOutlineEntries,
+} from "../components/composer-chip-model.ts";
 import { Markdown } from "../components/Markdown.tsx";
+import { barHeight, EFFORT_SCALE } from "../components/model-effort-picker-model.ts";
+import {
+  SettingNamesContext,
+  useProjectSettingNames,
+  useSettingNames,
+} from "../components/project-models.ts";
 import { RenameableHeading } from "../components/RenameForm.tsx";
+import { SessionModelChip } from "../components/SessionModelChip.tsx";
 import { fallbackLabel, relativeSince, sessionLabel, useNow } from "../components/SessionRow.tsx";
 import { SessionWarning } from "../components/SessionWarning.tsx";
-import { NO_MARK, type SearchMark, SearchMarkContext } from "../components/search-mark.ts";
+import {
+  NO_MARK,
+  type SearchMark,
+  SearchMarkContext,
+  splitMatches,
+} from "../components/search-mark.ts";
 import { TakeOverControl, useTakeOverRequest } from "../components/TakeOverControl.tsx";
 import { WatchdogLog } from "../components/WatchdogLog.tsx";
-import { formatTime } from "../i18n/format.ts";
+import { formatShortDateTime, formatTime } from "../i18n/format.ts";
 import { openLabel, type PlainKey, t } from "../i18n/uk.ts";
 import { linkTo, sessionFilePath, sessionPath, subagentPath } from "../router.ts";
 import { type ConversationState, ConversationStore } from "../state/conversation.ts";
@@ -106,6 +130,76 @@ const USER_LABEL = {
 function userLabel(origin: string | undefined): string {
   const key = origin !== undefined && Object.hasOwn(USER_LABEL, origin) ? origin : "elsewhere";
   return t(USER_LABEL[key as keyof typeof USER_LABEL]);
+}
+
+/**
+ * FB-72: a model or effort switch, a user-side dashed pill at its moment; never an agent message
+ * and never folded into an actions group. A hub switch says which device made it.
+ */
+function SettingChangeView({
+  item,
+  setting,
+  highlight,
+}: {
+  item: ConversationItem;
+  setting: ConversationSettingChange;
+  highlight: { query: string; strong: boolean } | null;
+}) {
+  const names = useSettingNames();
+  const { from, to } = settingEnds(setting, names);
+  const label = settingLabel(setting);
+  const source = setting.source === "hub" ? t("setting.from.hub") : t("setting.from.elsewhere");
+  const when = item.at === null ? source : `${formatShortDateTime(item.at)} · ${source}`;
+  const level = setting.axis === "effort" && isEffortLevel(setting.to) ? setting.to : null;
+  const text = `${label} ${from} → ${to}`;
+  return (
+    <div className="item item-setting" role="note" title={when}>
+      <span className="visually-hidden">
+        {settingChangeAria(setting, names)}
+        {item.at !== null ? `, ${formatTime(item.at)}` : ""}
+      </span>
+      <span aria-hidden="true" className="setting-glyph">
+        {setting.axis === "model" ? (
+          "⇄"
+        ) : (
+          <span className="eg">
+            {EFFORT_SCALE.map((l, index) => (
+              <i
+                key={l}
+                className={
+                  level !== null && index <= EFFORT_SCALE.indexOf(level) ? "on" : undefined
+                }
+                style={{ height: barHeight(l) }}
+              />
+            ))}
+          </span>
+        )}
+      </span>
+      <span aria-hidden="true" className="setting-text">
+        {highlight === null ? (
+          <>
+            {label} <b>{from}</b> → <b>{to}</b>
+          </>
+        ) : (
+          splitMatches(text, highlight.query).map((part, at) =>
+            part.match ? (
+              <mark
+                // biome-ignore lint/suspicious/noArrayIndexKey: parts are static per render
+                key={at}
+                className={highlight.strong ? "search-mark search-mark-current" : "search-mark"}
+              >
+                {part.text}
+              </mark>
+            ) : (
+              // biome-ignore lint/suspicious/noArrayIndexKey: parts are static per render
+              <Fragment key={at}>{part.text}</Fragment>
+            ),
+          )
+        )}
+      </span>
+      {time(item.at)}
+    </div>
+  );
 }
 
 /** One item as the core sent it; agent content renders as text or safe Markdown only. */
@@ -240,6 +334,10 @@ export function ConversationItemView({
         </div>
       );
     }
+    case "setting_change":
+      return item.setting ? (
+        <SettingChangeView item={item} setting={item.setting} highlight={highlight} />
+      ) : null;
     case "system_notice":
       if (item.notice?.subtype === "reply_not_saved") {
         return (
@@ -477,12 +575,25 @@ export function SteerControls({
   commands,
   hideTerminalOnly = false,
   sessionId,
+  chipSession,
+  onSettingsApplied,
+  phone = false,
 }: {
   session: Pick<Session, "steer">;
+  /** FB-72: the roster session the model chip reads; without it the composer has no chip. */
+  chipSession?: ComponentProps<typeof SessionModelChip>["session"] | undefined;
+  /** FB-72: a model or effort switch was applied (the conversation page is read again). */
+  onSettingsApplied?: () => void;
+  /** The phone: the chip opens as a sheet and ⌥M is off. */
+  phone?: boolean;
   onSend: (text: string, attachments?: string[]) => Promise<unknown>;
   onInterrupt: () => Promise<unknown>;
   onStop: () => Promise<unknown>;
-  onContinue?: (text: string, attachments?: string[]) => Promise<unknown>;
+  onContinue?: (
+    text: string,
+    attachments?: string[],
+    settings?: { model?: string; effort?: EffortLevel },
+  ) => Promise<unknown>;
   /** FB-62: the session the files upload to; without it the composer has no attach control. */
   sessionId?: string;
   /** The phone header carries Interrupt, so the composer hides its own there. */
@@ -498,6 +609,13 @@ export function SteerControls({
   const [error, setError] = useState<string | null>(null);
   const reason = steerReasonText(steer.reason);
   const mode = composerMode(steer, onContinue !== undefined);
+  // FB-72: a resting session's model/effort choice rides the continue; ⌥M opens the chip.
+  const [choice, setChoice] = useState<{ model?: string; effort?: EffortLevel } | null>(null);
+  const [settingError, setSettingError] = useState<string | null>(null);
+  const [openRequest, setOpenRequest] = useState(0);
+  const continueWith = onContinue
+    ? (text: string, ids?: string[]) => onContinue(text, ids, choice ?? undefined)
+    : undefined;
   const continuing = mode === "continue";
   const writable = mode !== "none";
   const attach = useAttachments(sessionId ?? null);
@@ -526,7 +644,7 @@ export function SteerControls({
     event.preventDefault();
     const action = busy
       ? null
-      : composerAction(mode, text, { onSend, onContinue }, attached.length > 0);
+      : composerAction(mode, text, { onSend, onContinue: continueWith }, attached.length > 0);
     if (action === null) return;
     const send = async () => {
       // Send waits for the uploads still running (FB-62) and then sends their ids.
@@ -548,6 +666,13 @@ export function SteerControls({
       className="composer"
       onSubmit={submit}
       aria-label={continuing ? t("composer.continueForm") : t("composer.messageForm")}
+      onKeyDown={(event) => {
+        // Option+M ("µ" on a Mac keyboard, so by `code`).
+        if (chipSession && !phone && event.altKey && !event.metaKey && event.code === "KeyM") {
+          event.preventDefault();
+          setOpenRequest((n) => n + 1);
+        }
+      }}
       {...drop.handlers}
       data-dropping={drop.dragging ? "true" : undefined}
     >
@@ -569,6 +694,17 @@ export function SteerControls({
       <div className="composer-actions">
         {canAttach && (
           <AttachButton disabled={busy} onFiles={(files) => attach.controller.add(files)} />
+        )}
+        {chipSession && (
+          <SessionModelChip
+            session={chipSession}
+            canContinue={onContinue !== undefined}
+            phone={phone}
+            openRequest={openRequest}
+            onContinueChoice={setChoice}
+            onApplied={() => onSettingsApplied?.()}
+            onError={setSettingError}
+          />
         )}
         {writable && (
           <button
@@ -603,6 +739,11 @@ export function SteerControls({
       {error && (
         <p className="error small" role="alert">
           {error}
+        </p>
+      )}
+      {settingError && (
+        <p className="error small" role="alert">
+          {settingError}
         </p>
       )}
     </form>
@@ -692,11 +833,14 @@ export function ConversationView({
   navStart,
   navActions,
   statusInHeader = false,
+  projectId,
 }: {
   store: ConversationStore;
   state: ConversationState;
   sessionId: string;
   agentId: string | null;
+  /** FB-72: the session's project, for the model names of setting-change items. */
+  projectId?: string | undefined;
   /** Shown in the tools panel under the search and the lists (shared files, the desktop link). */
   navExtra?: ReactNode;
   /** FB-70: first in row 2 (the desktop header's tabs). */
@@ -730,8 +874,26 @@ export function ConversationView({
   );
   const reload = () => void store.reload();
   const refused = streamRefusedText(state);
+  const names = useProjectSettingNames(projectId);
+  // FB-72: setting-change items are ↑↓ stops and search hits; the core's outline lacks them.
+  const held = useRef(state.items);
+  held.current = state.items;
+  const heldNames = useRef(names);
+  heldNames.current = names;
+  const settingCount = state.items.filter((item) => item.kind === "setting_change").length;
+  const loadOutline = useCallback(
+    async (q?: string) => {
+      const outline = await session.authed((token) => fetchOutline(token, sessionId, q));
+      return mergeOutline(
+        outline,
+        settingOutlineEntries(held.current, heldNames.current, q ?? null),
+        q ?? null,
+      );
+    },
+    [sessionId],
+  );
   return (
-    <>
+    <SettingNamesContext.Provider value={names}>
       {/* A subagent trace has no navigation: its status line, with Reload, stands alone. */}
       {agentId !== null && <ConversationStatus state={state} onReload={reload} />}
       {agentId === null && (
@@ -750,11 +912,11 @@ export function ConversationView({
             </>
           }
           disabled={state.phase !== "ready"}
-          loadOutline={(q) => session.authed((token) => fetchOutline(token, sessionId, q))}
+          loadOutline={loadOutline}
           onJump={jump}
           onHighlight={setMark}
           getPositions={() => scroll.current?.userPositions() ?? null}
-          headItemId={state.items.at(-1)?.itemId ?? null}
+          headItemId={`${state.items.at(-1)?.itemId ?? ""}|${settingCount}`}
           headAt={state.items.at(-1)?.at ?? null}
           describeError={conversationFailureText}
         />
@@ -789,7 +951,7 @@ export function ConversationView({
           />
         </ConversationScroll>
       </SearchMarkContext.Provider>
-    </>
+    </SettingNamesContext.Provider>
   );
 }
 
@@ -956,6 +1118,7 @@ export function ConversationPanel({
             sessionId={sessionId}
             agentId={agentId}
             statusInHeader={true}
+            projectId={rosterSession?.projectId}
             navStart={agentId === null ? <ConversationTabs tab={tab} onTab={setTab} /> : undefined}
             navExtra={
               agentId === null ? (
@@ -991,15 +1154,18 @@ export function ConversationPanel({
                 }}
                 onInterrupt={() => session.authed((token) => interruptSession(token, sessionId))}
                 onStop={() => session.authed((token) => stopSession(token, sessionId))}
-                onContinue={(text, attachments) =>
+                onContinue={(text, attachments, settings) =>
                   session.authed((token) =>
                     continueSession(token, {
                       sessionId,
                       text,
                       ...(attachments ? { attachments } : {}),
+                      ...settings,
                     }),
                   )
                 }
+                chipSession={rosterSession}
+                onSettingsApplied={() => void store.reload()}
               />
             )}
           </div>
