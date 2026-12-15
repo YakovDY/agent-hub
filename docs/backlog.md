@@ -74,6 +74,9 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-69 | Rename follow-up: the row's "Перейменувати" button covers the session title; rename only from the row's action menu; in the chat a double click on the title renames, no visible label | Web `SessionRow`, `RenameForm`, conversation header (desktop and `/m/`) | Built 2026-12-14; awaiting the user's look |
 | FB-70 | Session and project names must fit on screen in full; the sidebar and the chat look cluttered: a UX design of both (UX designer skill) | Web sidebar, conversation header and layout (desktop and `/m/`) | Built 2026-12-15 (S1–S7 of `ux-fb-70-sidebar-chat.md`; compact-on-scroll on the phone not built); awaiting the user's look |
 | FB-71 | Project colour: besides the presets, an advanced picker (an RGB palette from a ready-made component) | Web Settings → Проєкти colour, meadow per-colour atlases | Built 2026-12-14 (react-colorful picker under the presets); awaiting the user's look |
+| FB-72 | Model and effort switch in the open chat; one designed picker for the chat and the launch form | Core (switch on a running session) + web composer/chat header and launch form | Design first, shown to the user (2026-12-15) |
+| FB-73 | Launch page and the sessions page (history list) look raw: redesign | Web `LaunchPage`, `HistoryPage` (desktop and `/m/`) | Design first, shown to the user (2026-12-15) |
+| FB-74 | Metrics page redesign; some figures as charts | Web `MetricsPage` (+ core metrics API if a chart needs a series) | Design first, shown to the user (2026-12-15) |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -578,3 +581,15 @@ From the user: session and project names must show in full on screen; the sideba
 ## FB-71 — Advanced project colour (2026-12-14)
 
 From the user: in the colour setting, besides the presets, allow an advanced choice with an RGB palette, using a ready-made picker component rather than our own. Check the CSP (a component that injects a `<style>` tag), the bundle size, and the meadow's per-colour atlases (any colour must bake, memory per colour, FB-32).
+
+## FB-72 — Model and effort in the chat; designed pickers (2026-12-15)
+
+From the user: add switching the model and the effort level in the chat as well (FB-68 built them on the launch form as plain selects). Design the pickers properly and use the same design on the launch form. Check first what a running session accepts (SDK `setModel`, effort through settings or a command; what the Swttch/PhpStorm route can do).
+
+## FB-73 — Launch and sessions pages redesign (2026-12-15)
+
+From the user: the session launch page and the sessions page look raw; redesign them with the UX designer skill (desktop and `/m/`), within the FB-43 themes and the FB-70 layout rules.
+
+## FB-74 — Metrics redesign with charts (2026-12-15)
+
+From the user: redesign the metrics page; show some figures as charts. Design first (UX designer skill; the dataviz rules for charts); note any series the core API would need.
