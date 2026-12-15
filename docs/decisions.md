@@ -2,6 +2,10 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-15 — User decisions: FB-72…FB-74 design
+
+Every recommendation Q1–Q12 of `_bmad-output/initiative-agent-hub-mvp/ux-fb-72-74-pickers-launch-sessions-metrics.md` §9 is taken: the model/effort chip in the composer action row; effort as a "Типово" pill + 5 bars with Ukrainian level names; the change item as a user-side dashed pill, never folded, with Ukrainian level words; commit on click; the same picker on the launch form (replaces FB-68's selects); phone launch/history left for later optional stories (S9/S10); History with day groups, a filter and client-side title search; History row actions in "⋯"; fixed chart series tokens across themes; hourly load as two small multiples; new core metrics series (`answers.byDay`, `turns`, an 8-week trend, p90 per `waitingFor`); the week stepper with `?week=`. Build S1–S8, S11, S12 (S9/S10 later).
+
 ## 2026-12-14 — FB-58 S3: yawn before the walk to the pile
 
 Built per `plan-fb-58-asleep-gather.md` (story S3). Fills the `DormState.delay` hook left by S2; refines **AD-89** (a yawn plays before a gather walk) and **AD-85/AD-86** (a new row family `yawn`).
