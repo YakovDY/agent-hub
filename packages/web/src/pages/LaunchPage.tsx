@@ -1,4 +1,4 @@
-import type { EffortLevel, PermissionMode, ProjectModel, ProjectModels } from "@agent-hub/contract";
+import type { EffortLevel, PermissionMode, ProjectModels } from "@agent-hub/contract";
 import { type FormEvent, useCallback, useEffect, useId, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { getProjectCommands, getProjectModels } from "../api/session-commands.ts";
@@ -13,6 +13,7 @@ import {
 } from "../components/AttachmentStrip.tsx";
 import { AttachmentsFailed } from "../components/attachments-model.ts";
 import { type CommandsSource, CommandTextarea } from "../components/CommandTextarea.tsx";
+import { ModelEffortPicker } from "../components/ModelEffortPicker.tsx";
 import { type PlainKey, t } from "../i18n/uk.ts";
 import { linkTo, navigate, sessionPath } from "../router.ts";
 
@@ -64,19 +65,6 @@ export function modelsStateOf(result: ProjectModels): ModelsState {
   return result.source === "none" || result.models.length === 0 ? "failed" : result;
 }
 
-/** The model the selection means: the picked one, else the project's default (may be absent). */
-export function chosenModel(models: ProjectModels, value: string): ProjectModel | undefined {
-  return value === ""
-    ? models.models.find((m) => m.isDefault)
-    : models.models.find((m) => m.value === value);
-}
-
-/** Effort levels offered for the selection; empty hides the effort select. */
-export function effortLevelsFor(state: ModelsState, model: string): EffortLevel[] {
-  if (state === null || state === "failed") return [];
-  return chosenModel(state, model)?.effortLevels ?? [];
-}
-
 /** The request for the core from the form: empty optional fields are left out. */
 export function launchRequest(
   projectId: string,
@@ -93,9 +81,8 @@ export function launchRequest(
 }
 
 /**
- * FB-68: the model select (the project's default first) and, only when the selection supports
- * effort, the effort select. When the list could not be loaded the model is a free-text field
- * with a hint and no effort select.
+ * FB-72: the model and effort option field (the shared picker) with its popover. When the list
+ * could not be loaded the model is FB-68's free-text field with a hint and no effort choice.
  */
 export function ModelPickers({
   state,
@@ -122,64 +109,15 @@ export function ModelPickers({
   }
   if (state === null) {
     return (
-      <label>
-        {t("launch.model")}
-        <select disabled value="">
-          <option value="">{t("launch.model.loading")}</option>
-        </select>
-      </label>
+      <div className="picker">
+        <button type="button" className="option-field" disabled>
+          <span className="option-label">{t("picker.title")}</span>
+          <span className="option-value">{t("picker.loading")}</span>
+        </button>
+      </div>
     );
   }
-  const defaultModel = state.models.find((m) => m.isDefault);
-  const levels = effortLevelsFor(state, values.model);
-  // Claude Code's default effort is known only for the project's default model.
-  const defaultEffort = values.model === "" ? state.defaultEffort : null;
-  return (
-    <>
-      <label>
-        {t("launch.model")}
-        <select
-          value={values.model}
-          onChange={(e) => {
-            const model = e.target.value;
-            const keep = effortLevelsFor(state, model).includes(values.effort as EffortLevel);
-            onChange({ model, ...(keep ? {} : { effort: "" as const }) });
-          }}
-        >
-          <option value="">
-            {defaultModel
-              ? t("launch.model.defaultNamed", { name: defaultModel.displayName })
-              : t("launch.model.default")}
-          </option>
-          {state.models.map((model) => (
-            <option key={model.value} value={model.value} title={model.description}>
-              {model.displayName}
-            </option>
-          ))}
-        </select>
-      </label>
-      {levels.length > 0 && (
-        <label>
-          {t("launch.effort")}
-          <select
-            value={values.effort}
-            onChange={(e) => onChange({ effort: e.target.value as EffortLevel | "" })}
-          >
-            <option value="">
-              {defaultEffort && levels.includes(defaultEffort)
-                ? t("launch.effort.defaultNamed", { level: defaultEffort })
-                : t("launch.effort.default")}
-            </option>
-            {levels.map((level) => (
-              <option key={level} value={level}>
-                {level}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-    </>
-  );
+  return <ModelEffortPicker models={state} value={values} onChange={onChange} />;
 }
 
 /** The launch form: prompt, optional title, permission mode, model and effort. */

@@ -12,7 +12,6 @@ import { t } from "../i18n/uk.ts";
 import { launchPath, parseLaunchPath } from "../router.ts";
 import { SteerControls, steerFailureText, steerReasonText } from "./ConversationPage.tsx";
 import {
-  effortLevelsFor,
   LaunchForm,
   launchFailureText,
   launchRequest,
@@ -178,30 +177,22 @@ function pickers(model: string, effort: "" | "low" | "high" = "") {
   );
 }
 
-describe("model and effort pickers (FB-68)", () => {
-  it("lists the project's default first, named, and offers its effort levels", () => {
+describe("model and effort picker on the form (FB-72)", () => {
+  it("shows one option field naming the default model and its default effort", () => {
     const html = pickers("");
-    expect(html).toContain(
-      `<option value="" selected="">${t("launch.model.defaultNamed", { name: "Alpha 1" })}</option>`,
-    );
-    expect(html.indexOf("Alpha 1")).toBeLessThan(html.indexOf("Old 0"));
-    expect(html).toContain(t("launch.effort"));
-    expect(html).toContain(t("launch.effort.defaultNamed", { level: "high" }));
-    expect(html).toContain('<option value="low">low</option>');
-    expect(html).not.toContain('value="xhigh"');
+    expect(html).toContain('class="option-field"');
+    expect(html).toContain('aria-haspopup="dialog"');
+    expect(html).toContain("Alpha 1 · високе");
+    expect(html).toContain(t("picker.projectDefault"));
+    expect(html).not.toContain("<select");
+    // The popover is closed until the field is clicked.
+    expect(html).not.toContain('role="dialog"');
   });
 
-  it("hides the effort select for a model without effort levels", () => {
-    expect(pickers("old")).not.toContain(t("launch.effort"));
-    expect(effortLevelsFor(MODELS, "old")).toEqual([]);
-    expect(effortLevelsFor(MODELS, "")).toEqual(["low", "high"]);
-    expect(effortLevelsFor(MODELS, "alpha")).toEqual(["low", "high"]);
-    expect(effortLevelsFor(null, "")).toEqual([]);
-  });
-
-  it("names no effort default for a model other than the project's default", () => {
-    const html = pickers("alpha");
-    expect(html).toContain(`<option value="" selected="">${t("launch.effort.default")}</option>`);
+  it("names a chosen model and effort in the field", () => {
+    expect(pickers("old")).toContain("Old 0");
+    expect(pickers("old")).not.toContain("Old 0 ·");
+    expect(pickers("alpha", "low")).toContain("Alpha 1 · низьке");
   });
 
   it("falls back to a free-text model field with a hint when the list cannot load", () => {
@@ -214,16 +205,16 @@ describe("model and effort pickers (FB-68)", () => {
       );
       expect(html).toContain(`placeholder="${t("launch.modelPlaceholder")}"`);
       expect(html).toContain(t("launch.model.fallbackHint"));
-      expect(html).not.toContain(t("launch.effort"));
+      expect(html).not.toContain("option-field");
     }
   });
 
-  it("shows a disabled select while the list loads", () => {
+  it("shows a disabled field while the list loads", () => {
     const html = renderToStaticMarkup(
       <ModelPickers state={null} values={{ model: "", effort: "" }} onChange={() => {}} />,
     );
     expect(html).toContain("disabled");
-    expect(html).toContain(t("launch.model.loading"));
+    expect(html).toContain(t("picker.loading"));
   });
 
   it("sends model and effort only when picked", () => {
