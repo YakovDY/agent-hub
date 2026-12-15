@@ -586,6 +586,8 @@ From the user: in the colour setting, besides the presets, allow an advanced cho
 
 From the user: add switching the model and the effort level in the chat as well (FB-68 built them on the launch form as plain selects). Design the pickers properly and use the same design on the launch form. Check first what a running session accepts (SDK `setModel`, effort through settings or a command; what the Swttch/PhpStorm route can do).
 
+Clarified by the user (2026-12-15): the switch is on the chat page of an existing session, and every switch shows in the conversation as a user-side action ("Модель змінено: … → …", "Зусилля змінено: … → …") in its place in time. Spike `spikes/fb72-probe/README.md`: hub-hosted sessions switch at once (`setModel`, `applyFlagSettings({effortLevel})`); a model switch writes a `/model` local-command row group, an effort switch writes nothing (the hub records it per session and re-applies it on resume); PhpStorm sessions: `set_model` capability only (unverified), no effort.
+
 ## FB-73 — Launch and sessions pages redesign (2026-12-15)
 
 From the user: the session launch page and the sessions page look raw; redesign them with the UX designer skill (desktop and `/m/`), within the FB-43 themes and the FB-70 layout rules.
