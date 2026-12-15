@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 export function SettingsCard({
   title,
   note,
+  actions,
   foot,
   flush = false,
   children,
@@ -14,6 +15,8 @@ export function SettingsCard({
   title: string;
   /** Small muted text at the head's far end. */
   note?: string;
+  /** Ghost buttons at the head's end (a table/chart toggle). */
+  actions?: ReactNode;
   foot?: ReactNode;
   /** The body has no padding or gap (a list with its own row dividers). */
   flush?: boolean;
@@ -24,6 +27,7 @@ export function SettingsCard({
       <div className="card-head">
         <h2>{title}</h2>
         {note !== undefined && <span className="card-note muted">{note}</span>}
+        {actions !== undefined && <div className="card-actions">{actions}</div>}
       </div>
       <div className={flush ? "card-body card-body-flush" : "card-body"}>{children}</div>
       {foot !== undefined && <div className="card-foot">{foot}</div>}

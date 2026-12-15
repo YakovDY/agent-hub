@@ -194,3 +194,16 @@
   --bw-control: 1px;
   --focus-w: 2px;
 }
+
+/* ---------- Chart series (FB-74): the same in every theme, validated with the dataviz palette
+   checks (3 slots; light-mode orange and aqua are below 3:1 on the surface, so every chart
+   carries visible value labels and a table view) ---------- */
+:root {
+  --series-1: light-dark(#257de0, #338ced);
+  --series-2: light-dark(#f47230, #e76624);
+  --series-3: light-dark(#00b894, #00a888);
+  --chart-neutral: light-dark(#9aa3ad, #67727f);
+  --chart-grid: var(--border-subtle);
+  --chart-axis: var(--border);
+  --chart-area: color-mix(in srgb, var(--series-1) 16%, transparent);
+}

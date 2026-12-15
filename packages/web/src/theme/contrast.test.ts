@@ -125,3 +125,47 @@ describe("theme tokens: contrast (FB-43)", () => {
     for (const id of THEME_IDS) expect(names(id)).toEqual(first);
   });
 });
+
+/**
+ * FB-74: the chart series tokens are the same in every theme (a separate `:root` block), so they
+ * are checked against each theme's chart surfaces. Dark mode reaches 3:1 everywhere; in light mode
+ * only the primary blue does, the orange and aqua (and the neutral "rest") are covered by visible
+ * value labels and the table view instead, which the metrics tests assert.
+ */
+describe("chart series tokens (FB-74)", () => {
+  const block = /(?:^|\})\s*:root\s*\{([^{}]*--series-1[^{}]*)\}/.exec(CSS)?.[1] ?? "";
+  const pairOf = (name: string, mode: Mode): string => {
+    const match = new RegExp(
+      `--${name}:\\s*light-dark\\(\\s*(#[0-9a-fA-F]{6})\\s*,\\s*(#[0-9a-fA-F]{6})\\s*\\)`,
+    ).exec(block);
+    if (!match) throw new Error(`--${name} is missing from the chart token block`);
+    return (mode === "light" ? match[1] : match[2]) as string;
+  };
+  const SERIES = ["series-1", "series-2", "series-3", "chart-neutral"];
+
+  for (const id of THEME_IDS) {
+    for (const mode of ["light", "dark"] as const) {
+      it(`${id} ${mode}: series marks against the card and the tile surface`, () => {
+        const table = themeTable(id, mode);
+        for (const surface of ["surface-1", "surface-sunken"]) {
+          const bg = table[surface] as string;
+          for (const name of SERIES) {
+            const value = ratio(pairOf(name, mode), bg);
+            if (mode === "dark" || name === "series-1") {
+              expect(value, `${name} on ${surface}`).toBeGreaterThanOrEqual(3);
+            } else {
+              // Label relief is required, but a mark must still be visible at all.
+              expect(value, `${name} on ${surface}`).toBeGreaterThanOrEqual(2);
+            }
+          }
+        }
+      });
+    }
+  }
+
+  it("the series are themed once, not per theme", () => {
+    expect(block).not.toBe("");
+    for (const id of THEME_IDS)
+      expect(Object.keys(themeTable(id, "light"))).not.toContain("series-1");
+  });
+});
