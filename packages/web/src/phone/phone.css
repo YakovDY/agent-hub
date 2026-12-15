@@ -456,6 +456,11 @@
   height: 36px;
 }
 
+/* FB-81 F: the pair dialog fits the card; the QR keeps its size. */
+.phone .dialog {
+  max-width: none;
+}
+
 /*
  * FB-48: the phone conversation is flat. The page gutter (.phone-main) is the only side space:
  * no card border, radius, shadow or inner side padding around the header, the tools panel, the

@@ -1,5 +1,6 @@
 /**
- * FB-81 D: the phone settings carry the Проєкти card (no slime shapes, no meadow card).
+ * FB-81 D and F: the phone settings carry the Проєкти card (no slime shapes, no meadow card) and
+ * the pairing buttons of the desktop settings.
  */
 import { readFileSync } from "node:fs";
 import type { Project } from "@agent-hub/contract";
@@ -7,6 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { t } from "../i18n/uk.ts";
 import { ProjectsSettings } from "../pages/ProjectsSettings.tsx";
+import { DevicePairing } from "../pages/SettingsPage.tsx";
 import { PhoneSettings } from "./PhoneSettings.tsx";
 
 const T = "2026-12-15T09:40:00.000Z";
@@ -53,6 +55,18 @@ describe("phone settings (FB-81)", () => {
     expect(html).not.toContain('class="shapes"');
     expect(html).not.toContain(t("meadowSettings.heading"));
   });
+
+  it("puts the pair button in the devices card, after the project card", () => {
+    const devices = html.indexOf(`aria-label="${t("settings.devices")}"`);
+    const pair = html.indexOf(t("settings.pairDevice"));
+    expect(devices).toBeGreaterThan(html.indexOf(`aria-label="${t("projects.heading")}"`));
+    expect(pair).toBeGreaterThan(devices);
+  });
+
+  it("points to the desktop settings only for what the phone lacks", () => {
+    expect(html).toContain(t("phone.openDesktopSettingsAfter"));
+    expect(t("phone.openDesktopSettingsAfter")).not.toMatch(/спарювання|проєкт/);
+  });
 });
 
 describe("projects card shapes switch", () => {
@@ -61,6 +75,16 @@ describe("projects card shapes switch", () => {
     expect(renderToStaticMarkup(<ProjectsSettings shapes={false} />)).not.toContain(
       'class="shapes"',
     );
+  });
+});
+
+describe("device pairing (FB-81 F)", () => {
+  it("offers the remote pairing only with a remote origin", () => {
+    const local = renderToStaticMarkup(<DevicePairing remoteOrigin={null} />);
+    expect(local).toContain(t("settings.pairDevice"));
+    expect(local).not.toContain(t("settings.pairAnother"));
+    const remote = renderToStaticMarkup(<DevicePairing remoteOrigin="https://mac.ts.net:47843" />);
+    expect(remote).toContain(t("settings.pairAnother"));
   });
 });
 

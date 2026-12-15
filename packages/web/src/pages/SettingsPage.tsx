@@ -130,6 +130,26 @@ export function PairButtons({
 /** What a pairing button asks for; a remote code leaves `formFactor` to the device (FB-19). */
 export type PairingRequest = { target: PairingTarget; formFactor?: FormFactor };
 
+/**
+ * The pair buttons and, once one is pressed, the code dialog under them; on the desktop
+ * settings and the phone settings (FB-81).
+ */
+export function DevicePairing({ remoteOrigin }: { remoteOrigin: string | null }) {
+  const [pairing, setPairing] = useState<PairingRequest | null>(null);
+  return (
+    <>
+      <PairButtons remoteOrigin={remoteOrigin} onPair={setPairing} disabled={pairing !== null} />
+      {pairing && (
+        <PairDialog
+          target={pairing.target}
+          formFactor={pairing.formFactor}
+          onClose={() => setPairing(null)}
+        />
+      )}
+    </>
+  );
+}
+
 function PairDialog({
   onClose,
   target,
@@ -218,7 +238,6 @@ export function SettingsPage() {
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [meta, setMeta] = useState<Meta | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [pairing, setPairing] = useState<PairingRequest | null>(null);
 
   const reload = useCallback(() => {
     session
@@ -275,18 +294,7 @@ export function SettingsPage() {
         {error && <p className="error">{error}</p>}
         {devices === null && !error && <p className="muted">{t("common.loading")}</p>}
         {devices && <DevicesList devices={devices} onRevoke={revoke} />}
-        <PairButtons
-          remoteOrigin={meta?.remoteOrigin ?? null}
-          onPair={setPairing}
-          disabled={pairing !== null}
-        />
-        {pairing && (
-          <PairDialog
-            target={pairing.target}
-            formFactor={pairing.formFactor}
-            onClose={() => setPairing(null)}
-          />
-        )}
+        <DevicePairing remoteOrigin={meta?.remoteOrigin ?? null} />
       </SettingsCard>
       <SettingsCard title={t("settings.desktopNotifications")}>
         <DesktopNotificationsToggle deps={{ session, notification: browserNotificationApi() }} />

@@ -1,6 +1,7 @@
 import type { Device } from "@agent-hub/contract";
 import { useCallback, useEffect, useState } from "react";
 import { listDevices, revokeDevice } from "../api/devices.ts";
+import { fetchMeta } from "../api/meta.ts";
 import { events, useSession } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { AlertsSwitch } from "../components/AlertsSwitch.tsx";
@@ -8,11 +9,11 @@ import { AppearanceSettings } from "../components/AppearanceSettings.tsx";
 import { SettingsCard } from "../components/SettingsCard.tsx";
 import { t } from "../i18n/uk.ts";
 import { ProjectsSettings } from "../pages/ProjectsSettings.tsx";
-import { DevicesList } from "../pages/SettingsPage.tsx";
+import { DevicePairing, DevicesList } from "../pages/SettingsPage.tsx";
 import { writeLayout } from "./layout.ts";
 import { useLink } from "./link-health.ts";
 
-/** Launch, history, artifacts, metrics, pairing and the meadow live in the desktop layout. */
+/** Launch, history, artifacts, metrics and the meadow live in the desktop layout. */
 export function DesktopLinks() {
   return (
     <>
@@ -34,13 +35,14 @@ export function DesktopLinks() {
 
 /**
  * Settings tab: this device and the link state, the projects (FB-81, without the meadow's slime
- * shapes), the paired devices and links to the desktop layout.
+ * shapes), the paired devices with pairing (FB-81) and links to the desktop layout.
  */
 export function PhoneSettings() {
   const state = useSession();
   const link = useLink();
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [remoteOrigin, setRemoteOrigin] = useState<string | null>(null);
 
   const reload = useCallback(() => {
     session
@@ -54,6 +56,9 @@ export function PhoneSettings() {
 
   useEffect(() => {
     reload();
+    fetchMeta()
+      .then((meta) => setRemoteOrigin(meta.remoteOrigin ?? null))
+      .catch(() => setRemoteOrigin(null));
     return events.onEvent((event) => {
       if (
         event.type === "device.paired" ||
@@ -100,6 +105,7 @@ export function PhoneSettings() {
         {error && <p className="error">{error}</p>}
         {devices === null && !error && <p className="muted">{t("common.loading")}</p>}
         {devices && <DevicesList devices={devices} onRevoke={revoke} />}
+        <DevicePairing remoteOrigin={remoteOrigin} />
       </SettingsCard>
       <SettingsCard title={t("phone.desktopHeading")}>
         <DesktopLinks />
