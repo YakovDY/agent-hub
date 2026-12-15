@@ -1,5 +1,7 @@
 import { useRef } from "react";
+
 import { t } from "../../i18n/uk.ts";
+import { ChartTooltip } from "./ChartTooltip.tsx";
 import { barLayout, barPath, segmentRects } from "./chart-math.ts";
 import { useChartActive, useElementWidth } from "./use-chart.ts";
 
@@ -68,6 +70,7 @@ export function BarList({
   track?: boolean;
 }) {
   const trackRef = useRef<HTMLDivElement>(null);
+  const rowEls = useRef<Array<HTMLDivElement | null>>([]);
   const width = useElementWidth(trackRef, 200);
   const { active, setActive, onKeyDown, clear } = useChartActive(rows.length);
   const layout = barLayout(
@@ -95,6 +98,9 @@ export function BarList({
             // biome-ignore lint/a11y/noStaticElementInteractions: hover is a pointer extra; the keyboard path is on the group
             <div
               key={row.key}
+              ref={(el) => {
+                rowEls.current[i] = el;
+              }}
               className={`chart-row${active === i ? " is-active" : ""}`}
               onMouseEnter={() => setActive(i)}
             >
@@ -136,9 +142,9 @@ export function BarList({
                 )}
               </span>
               {active === i && (
-                <span className="chart-tooltip" role="presentation">
+                <ChartTooltip anchor={() => rowEls.current[i]?.getBoundingClientRect() ?? null}>
                   {row.tooltip}
-                </span>
+                </ChartTooltip>
               )}
             </div>
           );

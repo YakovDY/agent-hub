@@ -4097,12 +4097,13 @@ a.row-action:hover {
   }
 }
 
+/* FB-76: in the top-level layer on <body> (a portal), placed from the hovered mark; above the
+   cards and menus, below the sheet scrim (40/41) and the picker popover (50). */
 .chart-tooltip {
-  position: absolute;
-  z-index: 2;
-  right: 0;
-  top: 100%;
-  max-width: 100%;
+  position: fixed;
+  z-index: 35;
+  width: max-content;
+  max-width: calc(100vw - 2 * var(--space-2));
   padding: var(--space-1) var(--space-2);
   font-size: var(--text-xs);
   color: var(--text);
@@ -4111,13 +4112,6 @@ a.row-action:hover {
   border-radius: var(--radius-s);
   box-shadow: var(--shadow-2);
   pointer-events: none;
-}
-
-.chart-tooltip-float {
-  top: 0;
-  right: auto;
-  width: max-content;
-  max-width: 90%;
 }
 
 .chart-grid {

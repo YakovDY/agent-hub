@@ -1,4 +1,5 @@
 import { type PointerEvent, useRef } from "react";
+import { ChartTooltip, pointAnchor } from "./ChartTooltip.tsx";
 import { type LinePoint, linePath, lineScales, nearestIndex } from "./chart-math.ts";
 import { useChartActive, useElementWidth } from "./use-chart.ts";
 
@@ -80,9 +81,9 @@ export function Sparkline({
           )}
         </svg>
         {active !== null && (
-          <span className="chart-tooltip chart-tooltip-float" role="presentation">
+          <ChartTooltip anchor={() => pointAnchor(ref.current, xs[active], width)}>
             {tooltip(active)}
-          </span>
+          </ChartTooltip>
         )}
       </div>
       <span className="visually-hidden" aria-live="polite">

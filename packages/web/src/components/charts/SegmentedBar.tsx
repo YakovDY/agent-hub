@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import type { LegendItem, SeriesId } from "./BarList.tsx";
+import { ChartTooltip } from "./ChartTooltip.tsx";
 import { barPath, segmentLayout, segmentRects } from "./chart-math.ts";
 import { useChartActive, useElementWidth } from "./use-chart.ts";
 
@@ -65,6 +66,7 @@ export function SegmentedBar({
               // biome-ignore lint/a11y/noStaticElementInteractions: pointer hover extra
               <path
                 key={segment.key}
+                data-seg={rect.index}
                 className={`chart-seg series-${segment.series}${active === rect.index ? " is-active" : ""}`}
                 d={barPath(rect.x, rect.width, height, 4, rect.rounded)}
                 onMouseEnter={() => setActive(rect.index)}
@@ -73,9 +75,13 @@ export function SegmentedBar({
           })}
         </svg>
         {activeSegment && (
-          <span className="chart-tooltip" role="presentation">
+          <ChartTooltip
+            anchor={() =>
+              ref.current?.querySelector(`[data-seg="${active}"]`)?.getBoundingClientRect() ?? null
+            }
+          >
             {activeSegment.label}: {activeSegment.value}
-          </span>
+          </ChartTooltip>
         )}
       </div>
       <ul className="chart-legend">
