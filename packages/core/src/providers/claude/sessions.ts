@@ -165,6 +165,8 @@ export interface ClaudeEntry extends RosterEntry {
   titles: TitleSources;
   /** FB-72: the model of the transcript's latest assistant message (memory only, never stored). */
   modelRead: string | null;
+  /** FB-72: the effort of the transcript's latest assistant row (memory only). */
+  effortRead: string | null;
   /**
    * FB-54: the main agent's pending background work by id (memory only, never stored); an idle
    * session with a non-empty set shows `waiting_background`. Empty after a restart until the
@@ -317,12 +319,20 @@ export class ClaudeSessions {
   private readonly writerStates = new Map<string, WriterState>();
   /** FB-72: the model/effort wire fields (set once at boot; absent in tests that need none). */
   private settingsWire:
-    | ((sessionId: string, transcriptModel: string | null) => Partial<Session>)
+    | ((
+        sessionId: string,
+        transcriptModel: string | null,
+        transcriptEffort: string | null,
+      ) => Partial<Session>)
     | null = null;
 
   /** FB-72: gives `wireOf` the model and effort fields of a session. */
   setSettingsWire(
-    wire: (sessionId: string, transcriptModel: string | null) => Partial<Session>,
+    wire: (
+      sessionId: string,
+      transcriptModel: string | null,
+      transcriptEffort: string | null,
+    ) => Partial<Session>,
   ): void {
     this.settingsWire = wire;
   }
@@ -417,7 +427,8 @@ export class ClaudeSessions {
     return {
       ...(titles && { title: resolveTitle(record, titles) }),
       toolErrorAt: own?.toolErrorAt == null ? null : toTime(own.toolErrorAt),
-      ...(this.settingsWire?.(record.sessionId, own?.modelRead ?? null) ?? {}),
+      ...(this.settingsWire?.(record.sessionId, own?.modelRead ?? null, own?.effortRead ?? null) ??
+        {}),
       ...(own && record.live && own.background.size > 0 && this.backgroundWire(own, record, w)),
       ...(w && {
         state: w.state,
@@ -1098,12 +1109,20 @@ export class ClaudeSessions {
     if (!entry) return [];
     const custom = titleOf(signal.customTitle);
     const model = signal.model === undefined ? entry.modelRead : signal.model;
-    if (entry.titles.custom === custom && entry.modelRead === model) return [];
+    const effort = signal.effort === undefined ? entry.effortRead : signal.effort;
+    if (
+      entry.titles.custom === custom &&
+      entry.modelRead === model &&
+      entry.effortRead === effort
+    ) {
+      return [];
+    }
     const touched: TouchedSessions = new Map();
     const now = signal.at.wall;
     this.own.touch(entry, touched, now);
     entry.titles.custom = custom;
     entry.modelRead = model;
+    entry.effortRead = effort;
     return this.own.finish(touched, now);
   }
 
@@ -2031,6 +2050,7 @@ function newEntry(record: SessionRecord): ClaudeEntry {
   return {
     titles: { hook: null, custom: null },
     modelRead: null,
+    effortRead: null,
     record,
     missCount: 0,
     probeDeadCount: 0,

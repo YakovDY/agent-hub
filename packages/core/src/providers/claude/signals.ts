@@ -169,6 +169,8 @@ export interface TitleSignal {
    * read this time, null = the transcript has none yet.
    */
   model?: string | null;
+  /** FB-72: the `effort` of the latest assistant row (CLI 2.1.347+), same read rules as `model`. */
+  effort?: string | null;
   at: Stamp;
 }
 

@@ -169,6 +169,10 @@ export class MessageSender {
           { reason: "plugin_route_failing" },
         );
       case "status":
+        // FB-72: the route answers 400 for a `set_model` without a model.
+        if (request.action === "set_model" && result.status === 400) {
+          return refused(400, ErrorCodes.badRequest, "The IDE plugin does not accept this model.");
+        }
         return refused(
           502,
           ErrorCodes.channelFailed,

@@ -16,6 +16,7 @@ import { ConversationService } from "../../src/domain/conversation.ts";
 import { ConversationHub, type ConversationHubOptions } from "../../src/domain/conversation-hub.ts";
 import { ProjectHistory } from "../../src/domain/history.ts";
 import { Metrics } from "../../src/domain/metrics/index.ts";
+import { SessionSettings } from "../../src/domain/session-settings.ts";
 import { UploadService, type UploadServiceOptions } from "../../src/domain/uploads.ts";
 import { EventBus } from "../../src/events/bus.ts";
 import { createLogger, type Logger } from "../../src/log.ts";
@@ -563,6 +564,11 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     now,
   });
   commandsRef = commands;
+  // FB-72: the model/effort records, wired like main.ts does.
+  const settings = new SessionSettings({ db, now });
+  roster.setSettingsWire((sessionId, transcriptModel, transcriptEffort) =>
+    settings.wire(sessionId, transcriptModel, transcriptEffort, (id) => id),
+  );
   const models = new ProjectModelsService({ warm: (cwd) => commands.getByCwd(cwd), now });
   modelsRef = models;
   let port = FAKE_API_PORT;
@@ -600,6 +606,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
       plugin,
       sender,
       expectInterrupt: (sessionId) => roster.expectInterrupt(sessionId),
+      settings,
     },
     attention,
     watchdog,

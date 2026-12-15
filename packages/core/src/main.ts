@@ -82,7 +82,7 @@ import {
   sessionKeys,
   UnrecognizedCensus,
 } from "./providers/claude/transcript/index.ts";
-import { readLatestModel } from "./providers/claude/transcript/model.ts";
+import { readLatestEffort, readLatestModel } from "./providers/claude/transcript/model.ts";
 import { locateTranscript } from "./providers/claude/transcript/stitch.ts";
 import { TitleRefresher } from "./providers/claude/transcript/titles.ts";
 import { subagentKey, WatchdogDomain } from "./providers/claude/watchdog/domain.ts";
@@ -696,9 +696,9 @@ async function boot(): Promise<Running> {
     },
     onEvent: (sessionId) => conversationHub?.reload(sessionId),
   });
-  claude.setSettingsWire((sessionId, transcriptModel) => {
+  claude.setSettingsWire((sessionId, transcriptModel, transcriptEffort) => {
     const cwd = claude.entry(sessionId)?.record.cwd ?? null;
-    return sessionSettings.wire(sessionId, transcriptModel, (id) =>
+    return sessionSettings.wire(sessionId, transcriptModel, transcriptEffort, (id) =>
       cwd === null ? id : (projectModelsRef?.displayName(cwd, id) ?? id),
     );
   });
@@ -876,6 +876,10 @@ async function boot(): Promise<Running> {
     readModel: async (sessionId, dir) => {
       const file = locateTranscript(defaultTranscriptRoot(), sessionId, dir);
       return file === null ? null : readLatestModel(file);
+    },
+    readEffort: async (sessionId, dir) => {
+      const file = locateTranscript(defaultTranscriptRoot(), sessionId, dir);
+      return file === null ? null : readLatestEffort(file);
     },
     onSignal: (signal) => applyAndCommit(sink, signal),
     log,

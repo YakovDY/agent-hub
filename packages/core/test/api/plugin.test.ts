@@ -413,3 +413,80 @@ describe("plugin-held sessions: steer and routing", () => {
     );
   });
 });
+
+describe("plugin-held sessions: sessions.setModel (FB-72, Swttch set_model)", () => {
+  const setModel = (ctx: Ctx, extra: Record<string, unknown> = { model: "sonnet" }) =>
+    ctx.client.command("sessions.setModel", {
+      commandId: newCommandId(),
+      sessionId: SESSION,
+      ...extra,
+    });
+
+  it("sends set_model with the exact body, answers the requested model, and offers model only", async () => {
+    const ctx = await setup();
+    poll(ctx, [{ sessionId: SESSION }]);
+    await admit(ctx);
+    expect(wire(ctx)?.steer).toMatchObject({
+      model: true,
+      effort: false,
+      settingsReason: "plugin_no_effort",
+    });
+    const answer = await setModel(ctx);
+    expect(answer.status).toBe(200);
+    expect(ctx.route.controlCalls().map((call) => call.raw)).toEqual([
+      JSON.stringify({ sessionId: SESSION, action: "set_model", model: "sonnet" }),
+    ]);
+    expect(ctx.route.controlCalls()[0]?.token).toBe(ctx.token);
+    // The pending switch shows in the session until the transcript's model changes.
+    expect(wire(ctx)?.model?.value).toBe("sonnet");
+  });
+
+  it("refuses an effort part whole: 422 plugin_no_effort and no call", async () => {
+    const ctx = await setup();
+    poll(ctx, [{ sessionId: SESSION }]);
+    await admit(ctx);
+    expect(rejection(await setModel(ctx, { model: "sonnet", effort: "high" }))).toMatchObject({
+      status: 422,
+      code: "unsupported",
+      details: { reason: "plugin_no_effort" },
+    });
+    expect(ctx.route.controlCalls()).toHaveLength(0);
+  });
+
+  it("maps 409 to channel_busy and 404 to channel_failed", async () => {
+    const busy = await setup();
+    poll(busy, [{ sessionId: SESSION }]);
+    await admit(busy);
+    busy.route.controlStatus = 409;
+    expect(rejection(await setModel(busy))).toMatchObject({ status: 409, code: "channel_busy" });
+    expect(wire(busy)?.model?.value).not.toBe("sonnet");
+
+    const held = await setup();
+    poll(held, [{ sessionId: SESSION }]);
+    await admit(held);
+    held.route.controlStatus = 404;
+    expect(rejection(await setModel(held))).toMatchObject({ status: 502, code: "channel_failed" });
+  });
+
+  it("maps a 400 from the route to bad_request", async () => {
+    const ctx = await setup();
+    poll(ctx, [{ sessionId: SESSION }]);
+    await admit(ctx);
+    ctx.route.controlStatus = 400;
+    expect(rejection(await setModel(ctx))).toMatchObject({ status: 400, code: "bad_request" });
+  });
+
+  it("is refused without a call when the route does not list set_model", async () => {
+    const ctx = await setup();
+    ctx.route.actions = ctx.route.actions.filter((action) => action !== "set_model");
+    poll(ctx, [{ sessionId: SESSION }]);
+    await admit(ctx);
+    expect(wire(ctx)?.steer).toMatchObject({ model: false, settingsReason: "plugin_no_set_model" });
+    expect(rejection(await setModel(ctx))).toMatchObject({
+      status: 422,
+      code: "unsupported",
+      details: { reason: "plugin_no_set_model" },
+    });
+    expect(ctx.route.controlCalls()).toHaveLength(0);
+  });
+});

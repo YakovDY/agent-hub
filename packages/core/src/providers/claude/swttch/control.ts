@@ -19,6 +19,8 @@ export const CONTROL_TIMEOUT_MS = 5000;
 export type ControlRequest =
   | { action: "send_message"; text: string; messageUuid: string }
   | { action: "interrupt" }
+  // FB-72: switches the CLI's model (verified on a live session, spikes/fb72-probe finding 4c).
+  | { action: "set_model"; model: string }
   // FB-7 part 2 ("Continue in hub"): `activity` reads the route's own idle/running/awaiting and
   // `release` asks the holder to end its CLI at a turn boundary. The hub never sets `interrupt`.
   | { action: "activity" }
@@ -82,6 +84,9 @@ export function controlBody(sessionId: string, request: ControlRequest): string 
   }
   if (request.action === "release") {
     return JSON.stringify({ sessionId, action: "release", interrupt: false });
+  }
+  if (request.action === "set_model") {
+    return JSON.stringify({ sessionId, action: "set_model", model: request.model });
   }
   if (request.action === "activity") return JSON.stringify({ sessionId, action: "activity" });
   return JSON.stringify({ sessionId, action: "interrupt" });

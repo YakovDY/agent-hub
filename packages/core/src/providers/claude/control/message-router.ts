@@ -83,11 +83,11 @@ function pluginReason(plugin: PluginRoute | undefined): string {
 }
 
 /**
- * FB-72: the IDE plugin lists `set_model`, but its request body is unverified (the hub has never
- * sent it and calling it on a real session would change that session's model). Until a throwaway
- * session confirms the body this stays false: a plugin-held session shows its model read-only.
+ * FB-72: the IDE plugin's `set_model` body is verified on a live session (spikes/fb72-probe,
+ * finding 4c: `{sessionId, action: "set_model", model}`, answer `{ok:true}`). A plugin-held
+ * session whose route lists `set_model` switches its model; there is no effort action.
  */
-export const PLUGIN_SET_MODEL_VERIFIED = false;
+export const PLUGIN_SET_MODEL_VERIFIED = true;
 
 type SettingsSteer = Pick<SteerCapabilities, "model" | "effort" | "settingsReason">;
 
@@ -234,9 +234,12 @@ export function route(
   }
   const steer = steerOf(record, view, false, plugin);
   if (command === "setModel") {
-    // Only a hub host takes the switch (FB-72); the plugin route's `set_model` is not used.
     if (steer.model === true && record.holder === "host" && view?.linked) {
       return { ok: true, channel: "host" };
+    }
+    // FB-72: a plugin-held session whose healthy route lists `set_model` (finding 4c).
+    if (steer.model === true && record.holder === "plugin") {
+      return { ok: true, channel: "plugin" };
     }
     if (record.holder === "host" && !view?.linked) {
       return refuse(502, ErrorCodes.channelFailed, "The session host is not reachable.");

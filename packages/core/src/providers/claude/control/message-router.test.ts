@@ -402,7 +402,7 @@ describe("message router: model and effort (FB-72)", () => {
     });
   });
 
-  it("a plugin session reports model false until set_model's body is verified; a terminal one both false", () => {
+  it("a plugin session lists model (not effort) when its route lists set_model; a terminal one both false", () => {
     const record = s({ holder: "plugin", origin: "plugin" });
     const withSetModel: PluginRoute = {
       state: "ok",
@@ -410,10 +410,19 @@ describe("message router: model and effort (FB-72)", () => {
       pinned: true,
     };
     expect(settingsOf(steerOf(record, undefined, true, withSetModel))).toEqual({
+      model: true,
+      effort: false,
+      reason: "plugin_no_effort",
+    });
+    const without: PluginRoute = { state: "ok", actions: ["send_message"], pinned: true };
+    expect(settingsOf(steerOf(record, undefined, true, without))).toEqual({
       model: false,
       effort: false,
       reason: "plugin_no_set_model",
     });
+    expect(
+      settingsOf(steerOf(record, undefined, true, { state: "failing", actions: [], pinned: true })),
+    ).toMatchObject({ model: false, reason: "plugin_route_failing" });
     expect(settingsOf(steerOf(s({}), undefined))).toEqual({
       model: false,
       effort: false,
@@ -435,10 +444,13 @@ describe("message router: model and effort (FB-72)", () => {
     const record = s({ holder: "host", origin: "hub" });
     expect(route("setModel", record, hostNew)).toEqual({ ok: true, channel: "host" });
     expect(route("setModel", record, linked)).toMatchObject({ ok: false, status: 422 });
-    expect(route("setModel", s({ holder: "plugin", origin: "plugin" }), undefined)).toMatchObject({
-      ok: false,
-      status: 422,
-    });
+    const plugin = s({ holder: "plugin", origin: "plugin" });
+    expect(route("setModel", plugin, undefined)).toMatchObject({ ok: false, status: 422 });
+    const listed: PluginRoute = { state: "ok", actions: ["set_model"], pinned: true };
+    expect(route("setModel", plugin, undefined, listed)).toEqual({ ok: true, channel: "plugin" });
+    expect(
+      route("setModel", plugin, undefined, { state: "failing", actions: [], pinned: true }),
+    ).toMatchObject({ ok: false, status: 422 });
     expect(route("setModel", s({ live: false }), undefined)).toMatchObject({
       ok: false,
       status: 409,

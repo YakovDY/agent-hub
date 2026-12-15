@@ -1369,3 +1369,7 @@ Plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-1-ukrainian-interface.md`. W
 
 - **Decision (user):** a click on empty meadow ground clears the selection and closes the open conversation (navigates to `/`). Supersedes "a click on empty ground does nothing" (2026-12-09, E05 story 2) and amends AD-90. Build is FB-56 in `docs/backlog.md`.
 - **As built (2026-12-14):** AD-90 amended: a ground click (≤250 ms, ≤4 px, no slime or unseen dot under it) navigates to `/` only while a session or subagent is selected; `GroundPress` in `packages/web/src/meadow/model/ground-click.ts`, wired in the engine and `Meadow.tsx` (desktop and phone share the component).
+
+## 2026-12-15 — FB-72: PhpStorm sessions switch the model through Swttch `set_model`
+
+- **Decision:** a plugin-held session whose route lists `set_model` switches its model from the hub (`PLUGIN_SET_MODEL_VERIFIED = true`, body verified in `spikes/fb72-probe/README.md` finding 4c). Effort stays PhpStorm-only (the route has no effort action): a `sessions.setModel` with `effort` for such a session is refused whole with 422 `unsupported`, `reason: plugin_no_effort`. PhpStorm's own model selector does not follow a hub switch. The CLI's `/model` rows are the conversation's single change item (the hub record only relabels it); until the transcript shows the new model the session carries the requested one. Non-hosted sessions show the `effort` of the latest assistant row read-only.
