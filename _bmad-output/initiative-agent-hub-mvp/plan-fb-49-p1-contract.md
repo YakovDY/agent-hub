@@ -136,4 +136,5 @@ Status: built
 - Review: 7 patched (4 medium incl. the decisions entry, 3 low), 2 rejected (semver low; key order false), 0 deferred.
 - Follow-up review recommendation: true by the workflow rule (4 medium patched); named risk: the new `defineProvider` error paths. Not run: the orchestrator allows a second pass only after a high finding.
 - Verification: `contract:check` exit 0 (schema unchanged after the first write), `npm run build` 0, `npm run typecheck` 0, `npx biome check .` clean, contract vitest 91/91; full `npm test` 3059 passed, 3 failed — environment only: `hook-shim` mode 0700 (worktree checked out under umask 077) and two timing tests in `web/src/api/events.test.ts` that pass alone (10/10).
+- e2e: `npm run e2e:changed -- --since 13125c5` selected the full set (contract is a shared building block): gate groups E01–E04, E06 54/54 passed in 620 s, vitest e2e 24 files / 66 tests passed.
 - Residual risks: P2 may still adjust op shapes (additive only inside v2); `defineProvider` validates nothing by design.
