@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { WeeklyMetrics } from "@agent-hub/contract";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Db, openStore } from "../../store/db.ts";
+import { weekDates } from "./days.ts";
 import { HOUR_MS } from "./freshness.ts";
 import { currentIsoWeek, nearestRank, parseIsoWeek, readWeekly } from "./weekly.ts";
 
@@ -92,7 +93,7 @@ describe("readWeekly", () => {
   it("is empty but valid for a week without data", () => {
     const read = readWeekly(db, week);
     expect(WeeklyMetrics.parse(read)).toEqual(read);
-    expect(read).toEqual({
+    expect(read).toMatchObject({
       week: "2026-W49",
       from: "2026-11-30T00:00:00.000Z",
       to: "2026-12-07T00:00:00.000Z",
@@ -241,7 +242,7 @@ describe("readWeekly", () => {
     }
     const read = readWeekly(db, week);
     expect(WeeklyMetrics.parse(read)).toEqual(read);
-    expect(read.answers).toEqual({
+    expect(read.answers).toMatchObject({
       hub: 5,
       elsewhere: 1,
       hubSharePct: 83.3,
@@ -254,6 +255,83 @@ describe("readWeekly", () => {
         { kind: "question", hub: 0, elsewhere: 0 },
       ],
     });
+  });
+
+  it("FB-74: answers.byDay and turns bucket by local day, with the device split", () => {
+    const day = (i: number, hour = 12) => {
+      const [y, m, d] = weekDates(week.from)[i]?.split("-").map(Number) ?? [];
+      return new Date(y as number, (m as number) - 1, d, hour).getTime();
+    };
+    const answer = db.prepare(
+      "INSERT INTO metric_events (name, session_id, started_at, ended_at, origin, detail, censored, device_kind) VALUES (?, 's', ?, ?, ?, NULL, 0, ?)",
+    );
+    for (const [name, atMs, origin, kind] of [
+      ["answer.message", day(0), "hub", "desk"],
+      ["answer.approval", day(0, 13), "hub", "phone"],
+      ["answer.message", day(0, 14), "elsewhere", null],
+      ["answer.question", day(2), "hub", "remote"],
+      ["answer.message", day(6, 23), "hub", null],
+    ] as const) {
+      answer.run(name, atMs, atMs, origin, kind);
+    }
+    const turn = db.prepare(
+      "INSERT INTO metric_events (name, session_id, started_at, ended_at, origin, censored) VALUES ('turn.end', 's', ?, ?, ?, 0)",
+    );
+    for (const [atMs, origin] of [
+      [day(1), "hub"],
+      [day(1, 15), "elsewhere"],
+      [day(1, 16), "elsewhere"],
+      [day(4), "hub"],
+    ] as const) {
+      turn.run(atMs, atMs, origin);
+    }
+    const read = readWeekly(db, week);
+    expect(WeeklyMetrics.parse(read)).toEqual(read);
+    const days = read.answers.byDay ?? [];
+    expect(days.map((d) => d.date)).toEqual([
+      "2026-11-30",
+      "2026-12-01",
+      "2026-12-02",
+      "2026-12-03",
+      "2026-12-04",
+      "2026-12-05",
+      "2026-12-06",
+    ]);
+    expect(days[0]).toEqual({
+      date: "2026-11-30",
+      hub: 2,
+      elsewhere: 1,
+      byDevice: { desk: 1, remote: 0, phone: 1 },
+    });
+    expect(days[2]).toMatchObject({ hub: 1, byDevice: { remote: 1 } });
+    expect(days[6]).toMatchObject({ hub: 1, byDevice: { desk: 0, remote: 0, phone: 0 } });
+    expect(days.reduce((n, d) => n + d.hub + d.elsewhere, 0)).toBe(
+      read.answers.hub + read.answers.elsewhere,
+    );
+    expect(read.turns).toEqual({
+      total: 4,
+      byOrigin: { hub: 2, elsewhere: 2 },
+      byDay: [
+        { date: "2026-11-30", hub: 0, elsewhere: 0 },
+        { date: "2026-12-01", hub: 1, elsewhere: 2 },
+        { date: "2026-12-02", hub: 0, elsewhere: 0 },
+        { date: "2026-12-03", hub: 0, elsewhere: 0 },
+        { date: "2026-12-04", hub: 1, elsewhere: 0 },
+        { date: "2026-12-05", hub: 0, elsewhere: 0 },
+        { date: "2026-12-06", hub: 0, elsewhere: 0 },
+      ],
+    });
+  });
+
+  it("FB-74: p90 per waitingFor is the nearest rank of the uncensored episodes", () => {
+    for (const ms of [1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10_000]) {
+      wait(MON + ms, ms, "permission_prompt");
+    }
+    wait(MON + 50_000, 99_000, "permission_prompt", 1);
+    const found = readWeekly(db, week).waits.byWaitingFor.find(
+      (w) => w.waitingFor === "permission_prompt",
+    );
+    expect(found).toMatchObject({ count: 10, medianMs: 5000, p90Ms: 9000 });
   });
 
   it("req 3: the attention block takes waits of answered rows, desk rows and resolutions", () => {
@@ -357,9 +435,9 @@ describe("readWeekly", () => {
       p90Ms: 10_000,
       censored: 1,
       byWaitingFor: [
-        { waitingFor: "permission_prompt", count: 3, medianMs: 2000 },
-        { waitingFor: "question", count: 1, medianMs: 3000 },
-        { waitingFor: "unknown", count: 1, medianMs: 10_000 },
+        { waitingFor: "permission_prompt", count: 3, medianMs: 2000, p90Ms: 4000 },
+        { waitingFor: "question", count: 1, medianMs: 3000, p90Ms: 3000 },
+        { waitingFor: "unknown", count: 1, medianMs: 10_000, p90Ms: 10_000 },
       ],
     });
     expect(read.load).toEqual({

@@ -75,6 +75,18 @@ export function commitApplied(sink: RosterSink, signal: Signal, changes: Change[
         );
       }
     }
+    if (
+      metrics &&
+      signal.kind === "hook" &&
+      signal.event === "Stop" &&
+      changes.some((change) => change.kind === "hookSeen")
+    ) {
+      // FB-74: a main-agent `Stop` closes one turn.
+      const record = roster.entry(signal.meta.session_id)?.record;
+      if (record !== undefined) {
+        metrics.answers.turnEnd(signal.meta.session_id, record.projectId, signal.at.wall);
+      }
+    }
     publishHookSide(sink, changes);
     try {
       sink.watchdog?.observe(signal, changes);

@@ -35,6 +35,26 @@ describe("AnswerLedger", () => {
     return entry;
   };
 
+  it("FB-74: turnEnd writes turn.end with the origin of the session's latest prompt", () => {
+    ledger.turnEnd("s1", null, 500); // no prompt seen: elsewhere
+    send("s1", "from hub", 1000);
+    ledger.turnEnd("s1", null, 2000);
+    ledger.prompt("s1", null, sha("typed in terminal"), 3000, "plugin");
+    ledger.turnEnd("s1", null, 4000);
+    ledger.turnEnd("s2", null, 5000);
+    const turns = db
+      .prepare(
+        "SELECT session_id, started_at, origin FROM metric_events WHERE name = 'turn.end' ORDER BY id",
+      )
+      .all();
+    expect(turns).toEqual([
+      { session_id: "s1", started_at: 500, origin: "elsewhere" },
+      { session_id: "s1", started_at: 2000, origin: "hub" },
+      { session_id: "s1", started_at: 4000, origin: "elsewhere" },
+      { session_id: "s2", started_at: 5000, origin: "elsewhere" },
+    ]);
+  });
+
   it("a watchdog ask writes the hub_messages row (so its prompt matches as hub) but no answer.* metric (E04 AD-66)", () => {
     const entry = ledger.begin("s1", sha("status ask"), 1000);
     ledger.commit(entry, {

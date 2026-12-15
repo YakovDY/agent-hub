@@ -9986,6 +9986,46 @@
       "format": "date-time",
       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
     },
+    "TrendMetrics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "week": {
+            "type": "string"
+          },
+          "hubSharePct": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "attentionMedianMs": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "watchdogFlags": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "week",
+          "hubSharePct",
+          "attentionMedianMs",
+          "watchdogFlags"
+        ]
+      }
+    },
     "UnsubscribeFrame": {
       "type": "object",
       "properties": {
@@ -10653,6 +10693,18 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "p90Ms": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -10813,6 +10865,58 @@
                   "kind",
                   "hub",
                   "elsewhere"
+                ]
+              }
+            },
+            "byDay": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "date": {
+                    "type": "string"
+                  },
+                  "hub": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "elsewhere": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "byDevice": {
+                    "type": "object",
+                    "properties": {
+                      "desk": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "remote": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "phone": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "desk",
+                      "remote",
+                      "phone"
+                    ]
+                  }
+                },
+                "required": [
+                  "date",
+                  "hub",
+                  "elsewhere",
+                  "byDevice"
                 ]
               }
             }
@@ -11095,6 +11199,66 @@
           "required": [
             "answers",
             "waitMedianMs"
+          ]
+        },
+        "turns": {
+          "type": "object",
+          "properties": {
+            "total": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "byOrigin": {
+              "type": "object",
+              "properties": {
+                "hub": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "elsewhere": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "hub",
+                "elsewhere"
+              ]
+            },
+            "byDay": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "date": {
+                    "type": "string"
+                  },
+                  "hub": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "elsewhere": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "date",
+                  "hub",
+                  "elsewhere"
+                ]
+              }
+            }
+          },
+          "required": [
+            "total",
+            "byOrigin",
+            "byDay"
           ]
         }
       },

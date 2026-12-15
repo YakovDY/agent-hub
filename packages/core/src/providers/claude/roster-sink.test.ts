@@ -230,6 +230,17 @@ describe("roster sink: metrics (origins and waits)", () => {
       )
       .all();
 
+  it("FB-74: a main-agent Stop writes one turn.end row; SubagentStop and unknown sessions none", () => {
+    hook("SessionStart", 0);
+    hook("Stop", 100);
+    hook("SubagentStop", 200);
+    expect(
+      db
+        .prepare("SELECT session_id, started_at, origin FROM metric_events WHERE name = 'turn.end'")
+        .all(),
+    ).toEqual([{ session_id: S1, started_at: T0 + 100, origin: "elsewhere" }]);
+  });
+
   it("a prompt hook of a session the roster does not know counts no answer", () => {
     sink.roster = claudeRoster({
       roots: () => [{ projectId: "prj_A", rootPath: "/w/a" }],

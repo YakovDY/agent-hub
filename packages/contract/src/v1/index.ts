@@ -100,7 +100,7 @@ import {
   SessionUpdatedData,
 } from "./events.ts";
 import { Meta } from "./meta.ts";
-import { FreshnessRow, WeeklyMetrics } from "./metrics.ts";
+import { FreshnessRow, TrendMetrics, WeeklyMetrics } from "./metrics.ts";
 import { EffortLevel, ProjectModel, ProjectModels } from "./project-models.ts";
 import { Color, Project, ProjectId, SlimeShape } from "./projects.ts";
 import { PushKey, PushPayload, PushSubscriptionIn } from "./remote.ts";
@@ -280,6 +280,8 @@ export {
 export { isIgnoredByAny, matchesIgnoredFolder } from "./ignored-folders.ts";
 export { Epoch, Meta } from "./meta.ts";
 export {
+  AnswersByDay,
+  AnswersByDeviceKind,
   AnswersByKind,
   AnswersMetrics,
   AttentionByKind,
@@ -288,6 +290,10 @@ export {
   ISO_WEEK_PATTERN,
   LoadHour,
   ReconcileTiming,
+  TrendMetrics,
+  TrendWeek,
+  TurnsByDay,
+  TurnsMetrics,
   WaitsByWaitingFor,
   WeeklyMetrics,
 } from "./metrics.ts";
@@ -494,6 +500,7 @@ export const v1Schemas = {
   SubscriptionFrame,
   FreshnessRow,
   WeeklyMetrics,
+  TrendMetrics,
   SteerCapabilities,
   PermissionMode,
   SendResult,
