@@ -970,6 +970,9 @@ button[type="submit"]:disabled {
   grid-row: 1;
   min-width: 0;
   display: grid;
+  /* FB-81: a row taller than the title (a 44 px phone menu) must not stretch the clamped title
+     and show a third line under it. */
+  align-content: start;
   gap: 2px;
 }
 
@@ -2839,6 +2842,11 @@ a.row-action:hover {
 
 .history-row .history-time {
   margin-left: auto;
+}
+
+/* FB-81: the origin glyph follows the time; two auto margins centred the time on a wrapped line. */
+.history-row .history-time ~ .origin {
+  margin-left: 0;
 }
 
 .history-row .history-continue-slot {
