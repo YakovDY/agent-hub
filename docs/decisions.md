@@ -2,6 +2,18 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-15 — User decisions: FB-49 provider plugins design
+
+Answers to the open questions of the FB-49 design (`_bmad-output/initiative-agent-hub-mvp/tickets/epic-provider-plugins/arch-epic-provider-plugins/arch-epic-provider-plugins.md`).
+
+- **Claude's usage numbers** come from the SDK's experimental usage request in the hub's no-turn run (every 5 min while a hub page is open, and on refresh), plus the free `rate_limit_event` updates from hub-hosted sessions; never a model call. If the SDK drops the request, the indicator disappears.
+- **The usage indicator sits in the chat**, not on the global attention line: a chat belongs to one provider's session, so it shows that provider's limits; with two or more providers a global indicator has no context. No separate "Status" page now (it would need the Метрики / Налаштування / Статус pages rethought together).
+- **No enable/disable setting for providers, not even for Claude.** A provider is on exactly when its plugin is connected; Claude is connected like any plugin.
+- **No Settings → Агенти page.** The available LLMs are the connected plugins; every per-agent setting lives inside the plugin.
+- **Trust:** naming a plugin module in `config.json` is the consent; the docs warn that a plugin can launch, type into agents and answer approvals.
+- **Default agent in the launch form** (several plugins can launch in the project): the last one used in this project on this device; else a plugin whose declared project markers (folders/files that show the project is set up for that LLM, e.g. `.claude/`, `CLAUDE.md`) match; else config order. Markers only rank, they never hide a plugin.
+- **New part of FB-49:** a context-window fill indicator (a ring with a percent) on the session page, an optional plugin capability (no data → hidden).
+
 ## 2026-12-15 — FB-80: monitors expire at their timeout
 
 Addendum to the FB-54 decisions. A `Monitor` that ends by its timeout sends no final `<task-notification>` and starts no turn, so no later `Stop` corrected the core's memory-only background set and the session kept `waiting_background` (the spyglass) for good. Now a non-persistent monitor carries `endsAt = receivedAt + timeoutMs` (`tool_response.timeoutMs`, else `tool_input.timeout_ms`, else the tool's default of 5 min; `persistent` monitors have none), and a one-shot `ScheduleWakeup`/`CronCreate` carries its `wakeAt`; recurring crons never expire. The Claude provider's process-probe tick (10 s) drops an item once `now >= endsAt + 60 s` and the session change is published, so the activity returns to idle. A `Stop` snapshot still replaces the set wholesale but ids that survive keep their `endsAt`. `endsAt` is not on the wire. Not done: the SDK stream's `task_updated`/`background_tasks_changed` for hub-hosted sessions would need a new host frame; left as a follow-up.

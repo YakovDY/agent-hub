@@ -2,7 +2,7 @@
 title: "FB-49 Provider plugins (Claude as a plugin too) — epic technical design"
 template: arch-epic
 label: "Epic Technical Design"
-version: 0.9.0
+version: 0.10.0
 category: delivery
 status: draft-for-user-review
 created: "2026-12-15"
@@ -25,12 +25,13 @@ sources:
 - [Codebase grounding](#codebase-grounding) — what is Claude-specific today, file by file
 - [Provider API v2](#provider-api-v2) — envelope, manifest, capabilities, operations, events, lifecycle, isolation, versioning, errors, limits, privacy
 - [Usage limits: generic widget kinds](#usage-limits-generic-widget-kinds)
+- [Context-window fill (AD-118)](#context-window-fill-ad-118)
 - [Launch: agent choice, options, models and effort](#launch-agent-choice-options-models-and-effort)
 - [Generic core vs Claude plugin](#generic-core-vs-claude-plugin) — attention and watchdog split, web hiding, contract changes
 - [Migration plan for Claude](#migration-plan-for-claude)
 - [Reference plugin and docs](#reference-plugin-and-docs)
 - [End-to-end with a test plugin](#end-to-end-with-a-test-plugin)
-- [Invariants and decisions](#invariants-and-decisions) — AD-99…AD-117
+- [Invariants and decisions](#invariants-and-decisions) — AD-99…AD-118
 - [Spine impact](#spine-impact)
 - [Story breakdown](#story-breakdown)
 - [Open questions](#open-questions)
@@ -98,6 +99,7 @@ Session ids inside the envelope are the plugin's own (unprefixed); the core adds
 | `texts` | catalogue `{code: {en: string, uk?: string}}`: reason codes, notices, option labels, holder labels, restore-title label (AD-114) |
 | `options` | zod-free JSON schema subset for its `providerOptions` (validated by the plugin, shown by `doctor`) |
 | `limits?` | `{eventsPer10s?}` — may only lower the core's default |
+| `projectMarkers?` | up to 16 root-relative names or one-level globs that show a project is set up for this agent (Claude: `.claude`, `CLAUDE.md`, `CLAUDE.local.md`, `.mcp.json`); rank only (AD-111) |
 
 ### Capabilities (AD-100)
 
@@ -125,6 +127,7 @@ capabilities: {
   uploads?: { images?: boolean; files?: boolean },
   artifacts?: boolean,
   usage?: boolean,
+  context?: { categories?: boolean },   // context-window fill ring (AD-118)
   activity?: { toolErrors?: boolean; background?: boolean },
   diagnose?: boolean,                   // doctor / FB-64 drift checks
 }
@@ -137,7 +140,7 @@ The status ask (watchdog, meadow) is not a capability of its own: it is `message
 | Op | Args → value | Gate | Timeout |
 |---|---|---|---|
 | `welcome` (note) | `{api, coreVersion, locale, projects[], options, storage{}}` | always | — |
-| `prepare` | `{}` → `{}`; errors `lock_held`, `prepare_failed` | built-in only (AD-102) | 10 s |
+| `prepare` | `{}` → `{}`; errors `lock_held`, `prepare_failed` | first-party only (AD-102) | 10 s |
 | `projects.set` (note) | `{projects:[{projectId, root, ignoredFolders[], active}]}` | always; on every change | — |
 | `reconcile` | `{trigger: start\|wake, budgetMs}` → `{poll: ok\|failed\|skipped}` | always | budget |
 | `start` / `stop` | `{}` / `{graceMs}` | always | 10 s / grace |
@@ -157,13 +160,14 @@ The status ask (watchdog, meadow) is not a capability of its own: it is `message
 | `models.list` | `{projectRoot}` → `ProjectModels` (FB-68 shape) | `models` | 6 s |
 | `launch.describe` | `{projectRoot}` → `{available, reasonCode?, options: OptionDescriptor[]}` | `launch` | 3 s |
 | `usage.refresh` | `{}` → `UsageSnapshot \| null` | `usage` | 15 s |
+| `session.contextDetail` | `{sessionId}` → `{categories[]} \| null` | `context.categories` | 5 s |
 | `diagnose` | `{}` → `{checks:[{id, status: ok\|warn\|fail, textCode, fixCode?}]}` | `diagnose` | 30 s |
 
 ### Events (plugin → core)
 
 | Event | Data | Content-bearing |
 |---|---|---|
-| `session.upsert` | `{sessionId, cwd?, state?, waitingFor?, activity?{kind, tool}, title?, pid?, live?, origin?, holder?, steer?, model?, effort?, effortSource?, backgroundTasks?, toolErrorAt?, endReason?, warning?, startedAt?}` — absent field = unchanged, `null` = cleared; first upsert needs `cwd` and `state` | no |
+| `session.upsert` | `{sessionId, cwd?, state?, waitingFor?, activity?{kind, tool}, title?, pid?, live?, origin?, holder?, steer?, model?, effort?, effortSource?, backgroundTasks?, toolErrorAt?, context?, endReason?, warning?, startedAt?}` — absent field = unchanged, `null` = cleared; first upsert needs `cwd` and `state` | no |
 | `session.ended` | `{sessionId, state: asleep\|ended, endReason?}` | no |
 | `turn.started` / `turn.ended` | `{sessionId, at, promptHash?}` (SHA-256, matched by the core against `hub_messages` for OKR origin) | no |
 | `subagent.upsert` | `{sessionId, agentId, agentType?, shape?, parentToolUseId?, state: running\|finished, endReason?, openTool?}` | no |
@@ -183,11 +187,11 @@ Content-bearing results (`conversation.page`, `conversation.outline`, `commands.
 
 ### Lifecycle and boot order (AD-102)
 
-| Phase | Built-in (`inline`, e.g. Claude) | Configured (`worker`) |
+| Phase | First-party (`inline`, e.g. Claude) | Any other plugin (`worker`) |
 |---|---|---|
-| load | `import()` of the module named in `builtinProviders` (data, not a static import) | `new Worker` with the module path |
+| load | `import()` of the connected specifier (data from `providers`, not a static import) | `new Worker` with the module path |
 | hello / welcome | before the store-dependent steps; manifest validated; `api` negotiated | same, after the API is up (never delays the core, as v1) |
-| prepare | right after store + bus: acquires exclusive resources. `required: true` plugins: `lock_held` → core exits `anotherCore` (Claude's hook port is the single-instance lock part 2, AD-1); other failure → `fatal` | not run |
+| prepare | right after store + bus: acquires exclusive resources. A first-party plugin with `agentHub.required: true` (Claude): `lock_held` → core exits `anotherCore` (Claude's hook port is the single-instance lock part 2, AD-1); other failure → `fatal`. A plugin that is not connected is simply not loaded | not run |
 | events | accepted from `prepare` on (hooks apply before reconcile, as today) | from `hello` on |
 | reconcile(start) | inside the core's reconcile, before the API binds, sharing the 5 s budget (AD-17) | its first reports, after `start` |
 | start | after API bind (schedulers) | 10 s budget (v1 rule) |
@@ -208,12 +212,12 @@ Content-bearing results (`conversation.page`, `conversation.outline`, `commands.
 | Crash/loop containment | none (as today) | `terminate()` (FB-15 evidence, Node 26.13) | full |
 | Behaviour change risk in this epic | none | boot-order rewrite + async store | high |
 
-**Decision:** one protocol, two transports built now. `inline` (same thread, a message channel object) is allowed only for built-ins listed in `builtinProviders`; `worker` is mandatory for configured plugins. Claude runs `inline` in this epic. To keep inline honest, under `NODE_ENV=test` and `AGENT_HUB_E2E=1` the inline transport JSON round-trips every message (a leaked object or function fails the suite), and the boundary test forbids imports both ways (AD-115). Moving Claude to `worker` later is a config change plus a measurement (deferred). A `process` (stdio JSON-lines) transport for non-JS plugins is deferred; the envelope already permits it.
+**Decision:** one protocol, two transports built now. Connecting is the same act for every plugin (an entry in `providers`, AD-117); the transport follows from what was connected, never from a setting. `inline` (same thread, a message channel object) is used only for a **first-party** plugin: a package whose realpath lies inside the hub's own installation (`<hub>/packages/`) and whose `package.json` has `"agentHub": {"firstParty": true}`; every other plugin runs in a `worker`. Claude is first-party and runs `inline` in this epic. To keep inline honest, under `NODE_ENV=test` and `AGENT_HUB_E2E=1` the inline transport JSON round-trips every message (a leaked object or function fails the suite), and the boundary test forbids imports both ways (AD-115). Moving Claude to `worker` later is a change of its package flag plus a measurement (deferred). A `process` (stdio JSON-lines) transport for non-JS plugins is deferred; the envelope already permits it.
 
 ### Data boundaries (AD-104)
 
 - A plugin receives only its own session ids; the core rejects (drops and counts as invalid) any event naming a session another provider owns.
-- Ids: the core prefixes `<id>:` (AD-3 amendment of FB-15). The built-in Claude plugin keeps unprefixed ids through `builtinProviders.claude.unprefixedIds: true`, granted only to built-ins and to at most one of them, so stored Claude ids and history never migrate.
+- Ids: the core prefixes `<id>:` (AD-3 amendment of FB-15). The first-party Claude plugin keeps unprefixed ids (`agentHub.unprefixedIds: true` in its package.json), honoured only for first-party packages and for at most one connected plugin, so stored Claude ids and history never migrate. The id `claude` stays reserved for that package.
 - Projects: plugins get roots, ignored folders and active flags (`projects.set`); the core still drops sessions whose `cwd` is under no registered root (AD-4 membership rule, now applied in the core to `session.upsert`).
 - No op takes two session ids (AD-20). The status-ask texts are fixed by the core and passed as `text` with `origin: watchdog|meadow`.
 
@@ -227,7 +231,7 @@ Content-bearing results (`conversation.page`, `conversation.outline`, `commands.
 
 - Contract subpaths: `@agent-hub/contract/provider` stays v1 (frozen); new `@agent-hub/contract/provider/v2` holds the envelope, manifest, ops and events as zod schemas plus types. `PROVIDER_API = {min: 1, max: 2}` exported.
 - Negotiation: `hello.manifest.api` absent → v1; the core wraps it in a v1 adapter (`session` → `session.upsert` with `steer` = `WATCH_ONLY`, `ended` → `session.ended`; capabilities = `{sessions: true}`). `api` above `max` → off `api_unsupported`. Inside v2 only additive changes (new ops, events, optional fields, capability keys); an op the plugin does not know returns `unknown_op`, which the core treats as "capability absent".
-- FB-64 room: `manifest.version`, `manifest.agent.supported`, the `diagnose` op and `GET /api/v1/providers` (id, name, version, api, agent, state) are what an update skill or an update check needs; distribution and auto-update stay FB-64.
+- FB-64 room: `manifest.version`, `manifest.agent.supported`, the `diagnose` op and the admin-socket read `providers` (id, name, version, api, agent, state, last switch-off code; shown by `agent-hub status`/`doctor`) are what an update skill or an update check needs; distribution and auto-update stay FB-64.
 
 ### Errors, timeouts, limits (AD-106)
 
@@ -244,7 +248,7 @@ Content-bearing results (`conversation.page`, `conversation.outline`, `commands.
 | `launch_failed` | 502 `launch_failed` (`details.stage`) |
 | timeout, worker gone, any other code | 502 `channel_failed` (`details.provider`, `details.code`) |
 
-Today's API codes are kept, so the web needs no new error handling. Flood: 1000 events / 10 s per worker plugin (v1), off `flood`; built-ins exempt but counted in `doctor`. Sizes: one event ≤ 256 KiB, one result ≤ 8 MiB; conversation items keep `CONVERSATION_LIMITS`; strings in usage and texts ≤ 160 chars. Invalid events are dropped and logged once per plugin and event name (`provider_event_invalid`).
+Today's API codes are kept, so the web needs no new error handling. Flood: 1000 events / 10 s per worker plugin (v1), off `flood`; first-party plugins exempt but counted in `doctor`. Sizes: one event ≤ 256 KiB, one result ≤ 8 MiB; conversation items keep `CONVERSATION_LIMITS`; strings in usage and texts ≤ 160 chars. Invalid events are dropped and logged once per plugin and event name (`provider_event_invalid`).
 
 ## Usage limits: generic widget kinds
 
@@ -270,8 +274,8 @@ UsageSnapshot = {
 
 All strings arrive already localised by the plugin (the snapshot is built for `welcome.locale`).
 
-- **Core:** keeps the last snapshot per plugin in memory (and in plugin storage for a cold start); `GET /api/v1/providers/:id/usage` (404 when none), event `provider.usage` (sequenced, no content), command `providers.refreshUsage {provider}` → op `usage.refresh`, at most once per 30 s per plugin (later calls get the cached value).
-- **Web:** one indicator per plugin with a snapshot (battery glyph filled to `valuePct`, `label`, tone colour, tooltip = plugin name), in the desktop attention line beside Метрики/Налаштування and in the phone header (Q2). Click opens a popover: `title`, sections in order, `text` rows as label/value, `bar` rows as a bar with `valueText` and "скидається через 3 год · 07:00" computed by the web from `resetsAt`, `note` rows muted, foot "оновлено 2 хв тому" from `fetchedAt` and a refresh icon when `refreshable`. No snapshot → no indicator, no popover, no setting.
+- **Core:** keeps the last snapshot per plugin in memory (and in plugin storage for a cold start); `GET /api/v1/providers/:id/usage` (404 when none; the chat asks for its session's `provider`), event `provider.usage` (sequenced, no content), command `providers.refreshUsage {provider}` → op `usage.refresh`, at most once per 30 s per plugin (later calls get the cached value).
+- **Web:** the indicator lives in the **chat** (user, 2026-12-15): a chat belongs to one session of one provider, so it shows that provider's limits; with two or more providers a global indicator would have no context. It sits in the composer action row after the model chip and the context ring (AD-118), on the desktop chat and the `/m/` phone chat: battery glyph filled to `valuePct`, `label`, tone colour, tooltip = plugin name. Under 360 px the label is dropped and the glyph stays (FB-78 width). Click opens a popover: `title`, sections in order, `text` rows as label/value, `bar` rows as a bar with `valueText` and "скидається через 3 год · 07:00" computed by the web from `resetsAt`, `note` rows muted, foot "оновлено 2 хв тому" from `fetchedAt` and a refresh icon when `refreshable`. No snapshot for the session's provider → no indicator, no popover, no setting. No global indicator and no separate status page in this epic (a combined Метрики/Налаштування/Статус page would need its own UX pass; a possible later item, not a story here).
 
 ### Claude plugin source
 
@@ -284,13 +288,37 @@ All strings arrive already localised by the plugin (the snapshot is built for `w
 
 `overnight.py` reads no credential itself (the CLI authenticates from its own keychain entry) and stores only utilisation and reset times; it logs failures by exception text, which never carries the account. The hub's plugin follows the same rule: nothing from `AccountInfo` is logged; the snapshot holds plan, auth method, percentages and times. If the experimental call fails or `rate_limits_available` is false, the plugin emits no snapshot (or only the account section with `indicator` absent → the web shows nothing): rule "nothing → hidden". The indicator value = share left of the tightest window (min over five-hour, seven-day and per-model windows).
 
+## Context-window fill (AD-118)
+
+Added by the user on 2026-12-15: a small ring with a percent in the chat, like the PhpStorm Claude plugin's "◌ 8%" beside the mode in the composer. Optional capability `context` under the same rule (no data → hidden).
+
+### Contract
+
+- `Session.context?` (additive, memory only, never stored): `{usedTokens, limitTokens, pct, approximate: boolean, at: Time}`. The plugin sends it in `session.upsert.context`, at most once per 10 s per session (the core drops faster updates); `null` clears it.
+- Op `session.contextDetail {sessionId}` → `{categories: [{id, label, tokens, kind: used|free|buffer}]} | null`, timeout 5 s, gated by `capabilities.context.categories`. Category labels come localised from the plugin; no file paths, memory-file names or MCP tool names cross the boundary (only the category rows).
+- Route `GET /api/v1/sessions/:id/context` → the detail (422 `unsupported` when the plugin has none).
+
+### Web
+
+A 14 px ring (stroke filled to `pct`, tone: < 70 % normal, 70–89 % warn, ≥ 90 % critical) and the percent, in the composer action row right after the model chip, on desktop and `/m/`. `approximate` → "≈8%". Tooltip: "42 100 з 200 000 токенів" (+ "оцінка з журналу" when approximate). Click: a popover with the category bars when `capabilities.context.categories` and the detail answers; otherwise no click target. No `session.context` → no ring.
+
+### Claude source
+
+| Session | Source | Window | `approximate` |
+|---|---|---|---|
+| Hub-hosted (session host) | `Query.getContextUsage()` (control request, `SDKControlGetContextUsageResponse`: `totalTokens`, `maxTokens`, `percentage`, `categories[]` with `kind`) called by the host after each `result` and after a model switch; new host frame `context` (host 0.4.0, additive, version-gated like FB-72's settings frames) | `maxTokens` from the same answer (the autocompact window Claude Code itself uses) | false |
+| PhpStorm-held, terminal, background | the transcript's last main-agent assistant message `usage` (`input_tokens + cache_creation_input_tokens + cache_read_input_tokens + output_tokens`), read in the existing tail read that already finds the model (FB-72 `readLatestModel`) | `contextWindow` per canonical model, learned from `result.modelUsage[model].contextWindow` of any hosted session and kept in plugin storage (metadata); unknown model → no `context` (hidden) | true |
+
+The `/context` command's `context_usage` twin (`sdk.d.ts` ~4069) is not used: it needs a turn. Spike P11.0 confirms that `getContextUsage()` costs no model turn and how long it takes while the agent is idle.
+
 ## Launch: agent choice, options, models and effort
 
 ### Agent choice (AD-111)
 
-- `Snapshot.providers: ProviderInfo[]` (new, additive): `{id, name, version, api, state: starting|on|restarting|off, capabilities, texts, notices[], usage?: {valuePct, tone}}`.
-- Launch candidates for a project = providers with `state: on`, `capabilities.launch`, and `launch.describe(root).available`. The web asks `GET /api/v1/projects/:id/launch` → `{providers: [{provider, available, reasonCode?, options[]}]}` (the core fans out `launch.describe`, 3 s each, unavailable on timeout).
-- Zero candidates → the launch control ("＋", "Запустити") is hidden for that project. One → no choice shown; the form is that plugin's. Several → a segmented "Агент" choice first in the form (default: the last used in this project on this device, else config order), then that plugin's fields.
+- `Snapshot.providers: ProviderInfo[]` (new, additive): `{id, name, version, state: starting|on|restarting|off, capabilities, texts, notices[]}` — only what the web needs to decide and label; no settings page reads it. A provider is available exactly when its plugin is connected (AD-117); the hub has no on/off or per-agent settings UI.
+- Launch candidates for a project = providers with `state: on`, `capabilities.launch`, and `launch.describe(root).available`. The web asks `GET /api/v1/projects/:id/launch` → `{providers: [{provider, available, reasonCode?, markersMatch, options[]}]}` (the core fans out `launch.describe`, 3 s each, unavailable on timeout).
+- Zero candidates → the launch control ("＋", "Запустити") is hidden for that project. One → no choice shown; the form is that plugin's. Several → a segmented "Агент" choice first in the form (default: the last used in this project on this device; else the first candidate whose `markersMatch`; else the order in `providers`), then that plugin's fields. Markers only rank; they never hide a candidate.
+- **Project markers.** The core matches each plugin's `projectMarkers` against the project root: `lstat` of root-relative names (a one-level glob lists the root directory only), existence only, no file is opened or read, nothing recursive. Result `markersMatch: boolean` per (project, provider), memory only, cached and refreshed on `projects.set`, on plugin connect, and when the launch route is asked and the entry is older than 10 min. Names and contents are never logged or stored. This is the hub's own check of a registered project's root (like its realpath), not an agent reading tracked files.
 - `sessions.launch` gains `provider?: string` (absent = the only candidate; ambiguous → 400 `bad_request` with `details.reason: provider_required`) and `options?: Record<string, string>`.
 
 ### Launch options as descriptors
@@ -352,7 +380,8 @@ One helper `can(session | provider, path)` in `packages/web/src/providers/capabi
 | "Продовжити в хабі" | `steer.takeOver` (as today) |
 | History entry in the project menu | `capabilities.history` of any plugin with sessions in the project |
 | Rename restore ("Повернути назву …") | the session has a plugin title; label from texts `rename.restore` |
-| Usage indicator | a usage snapshot exists |
+| Usage indicator (chat composer row, desktop and `/m/`) | a usage snapshot exists for the open session's provider |
+| Context ring (chat composer row, desktop and `/m/`) | `session.context` present; click target only with `capabilities.context.categories` |
 | Meadow status prompt | `steer.message` (as today) |
 | Health toasts | active `notice` |
 
@@ -360,7 +389,7 @@ Reason codes (`steer.reason`, `settingsReason`, `answerAt`, notices) are looked 
 
 ### Contract changes (all additive in API v1, AD-11)
 
-`Snapshot.providers`, `ProviderInfo`, `UsageSnapshot`; events `provider.updated`, `provider.usage`; routes `GET /api/v1/providers`, `GET /api/v1/providers/:id/usage`, `GET /api/v1/projects/:id/launch`, `?provider=` on `/models` and `/commands`; command `providers.refreshUsage`; `SessionsLaunch.provider`, `.options`; `SessionsContinue.options`; `Session.provider` always set by new cores (schema stays optional); `SessionHistoryItem.provider?`. `npm run contract:check` must pass additive-only. Provider v2 lives in its own subpath and is not part of `v1Schemas`. Migrations: `0024-fb49-provider-state.sql` (`provider_state`; copies `hosts` rows into it under `claude`), `0025` drops `hosts` one release later (P6 leaves it unused but present).
+`Snapshot.providers`, `ProviderInfo`, `UsageSnapshot`; events `provider.updated`, `provider.usage`; routes `GET /api/v1/providers/:id/usage`, `GET /api/v1/sessions/:id/context`, `GET /api/v1/projects/:id/launch` (with `markersMatch`), `?provider=` on `/models` and `/commands`; command `providers.refreshUsage`; `SessionsLaunch.provider`, `.options`; `SessionsContinue.options`; `Session.context?` (AD-118); `Session.provider` always set by new cores (schema stays optional); `SessionHistoryItem.provider?`. `npm run contract:check` must pass additive-only. Provider v2 lives in its own subpath and is not part of `v1Schemas`. Migrations: `0024-fb49-provider-state.sql` (`provider_state`; copies `hosts` rows into it under `claude`), `0025` drops `hosts` one release later (P6 leaves it unused but present).
 
 ## Migration plan for Claude
 
@@ -371,13 +400,13 @@ Each step merges on its own with `npm test`, `e2e:changed` and no user-visible c
 | 1 (P1) | Contract v2 subpath + API v1 additions; nothing uses them | `contract:check` additive |
 | 2 (P2) | Provider runtime beside the old wiring; v1 plugins move onto it through the v1 adapter | existing plugin unit tests and `docs/providers.md` behaviour |
 | 3 (P3a/b) | Attention and watchdog split; Claude halves call the generic halves through in-process interfaces shaped like the v2 events | E03/E04 unit suites unchanged; `attention`, `held-hook`, `question`, `restart-attention`, `watchdog`, `subagents` e2e |
-| 4 (P4) | `packages/provider-claude` created; `providers/claude/**` moved; Claude registered as built-in `inline` with `required` and `unprefixedIds`; boot phases, reconcile op, sessions and activity through `session.upsert`; notices; storage; `main.ts` generic | full `npm run e2e` + vitest e2e (boot order test, recovery, roster, hooks) |
+| 4 (P4) | `packages/provider-claude` created; `providers/claude/**` moved; Claude connected through `providers` (legacy lift, AD-117) as a first-party `inline` plugin with `required` and `unprefixedIds`; boot phases, reconcile op, sessions and activity through `session.upsert`; notices; storage; `main.ts` generic | full `npm run e2e` + vitest e2e (boot order test, recovery, roster, hooks) |
 | 5 (P5) | Read-side ops: conversation, outline, history, commands, models, artifacts, attachments; API routes through the gateway | conversation, history, commands-listing, share, uploads e2e |
 | 6 (P6) | Control ops: launch/continue/message/interrupt/stop/takeOver/setModel/attention answer/status ask; core drops the SDK dependency; boundary test extended | launch, continue, continue-in-hub, swttch, swttch-holder, tty-hold, outlive e2e; full gate |
 
 **Boundary test (AD-115)**, extending `packages/core/src/domain/boundary.test.ts` into `packages/core/src/boundary.test.ts`:
 1. No file under `packages/core/src` imports `@agent-hub/provider-*`, `@anthropic-ai/*` or `@agent-hub/contract/host`.
-2. No file under `packages/core/src` (comments stripped) contains `/claude|swttch|phpstorm|anthropic/i`, except `builtins.ts` (the default `builtinProviders` data) and test files.
+2. No file under `packages/core/src` (comments stripped) contains `/claude|swttch|phpstorm|anthropic/i`, except `config-defaults.ts` (the default `providers` entry `@agent-hub/provider-claude` and the reserved id) and test files.
 3. `packages/core/package.json` has no `@anthropic-ai/*` dependency.
 4. No file under `packages/provider-claude/src` imports from `packages/core/src` (it sees only `@agent-hub/contract*`).
 5. In `packages/web/src`, no `"claude"` literal and no `provider ===` comparison outside `providers/`.
@@ -392,31 +421,32 @@ Each step merges on its own with `npm test`, `e2e:changed` and no user-visible c
 
 ## End-to-end with a test plugin
 
-- One vitest e2e file `e2e/src/providers.e2e.test.ts` runs a dev core (harness `support/dev-core.ts`) with `builtinProviders.claude.enabled: false` and `providers: [examples/provider-reference/plugin.ts]`; **no real `claude`**, so it may run in parallel with anything and never counts against the one-real-`claude`-at-a-time rule.
+- One vitest e2e file `e2e/src/providers.e2e.test.ts` runs a dev core (harness `support/dev-core.ts`) with `providers: [examples/provider-reference/plugin.ts]` only (Claude simply not connected); **no real `claude`**, so it may run in parallel with anything and never counts against the one-real-`claude`-at-a-time rule.
 - Steps (each asserts API results and event-stream frames): single plugin → `providers` length 1, launch needs no `provider`; launch with options/model/effort → `session.added`; activity kinds `thinking/writing/searching/running/calling_user/idle`; tool error → `toolErrorAt`; conversation page, outline, live subscribe with `conversation.changed`; upload attachment delivered and enriched; artifact shared and confined; commands list; models list; `setModel` → `steer` and `setting_change`; permission request answered in the hub (CAS, `already_resolved` on the second answer); question answered; answered elsewhere; subagent start, silence, ask (fixed text reaches the fake agent), flag, false alarm; interrupt, stop, continue from history; usage snapshot, refresh throttle; notice → `provider.updated`; plugin crash → restart → crash loop → off (sessions asleep); flood → off; a v1 plugin beside it stays watch-only; a second plugin instance → two launch candidates and `provider_required`.
-- A second case boots with Claude enabled but launches nothing real: checks `providers` lists both and `GET /projects/:id/launch` returns both.
+- A second case connects Claude too but launches nothing real: checks `providers` lists both, `GET /projects/:id/launch` returns both, and `markersMatch` follows marker files created in a temp project root.
+- The reference plugin also reports `session.context` (with categories) so the ring path is covered.
 - `e2e/src/select-map.ts`: new rule (before the core catch-all) for `packages/core/src/(providers/runtime|gateway|domain/(attention|watchdog))`, `packages/contract/src/provider/`, `examples/provider-reference/` → file `providers`; the `CLAUDE` path constant moves to `packages/provider-claude/src/` and keeps today's Claude rules; `E2E_FILES` gains `providers`. Web hiding is covered by web unit tests with fixture `ProviderInfo` (no browser in e2e, E05 AD-98).
 
 ## Invariants and decisions
 
 ### AD-99 — Provider API v2 is one JSON message protocol
-- **Rule:** Every plugin, built-in or configured, talks to the core only through the v2 envelope (op/result, note, event), JSON-serialisable, defined in `@agent-hub/contract/provider/v2`.
+- **Rule:** Every plugin, first-party or not, talks to the core only through the v2 envelope (op/result, note, event), JSON-serialisable, defined in `@agent-hub/contract/provider/v2`.
 - **Prevents:** a privileged back door for Claude that a third-party plugin cannot use.
 
 ### AD-100 — The plugin is the source; nothing supplied means hidden
 - **Rule:** Capabilities at plugin, project and session level; the core forwards; the web shows an element only when its capability or data is present (table above). No `provider === "claude"` anywhere in the web.
 
-### AD-101 — Transports: inline for built-ins, worker for configured plugins
-- **Rule:** Inline only for `builtinProviders` entries; JSON round-trip of every inline message under test; worker mandatory otherwise; child-process transport deferred.
+### AD-101 — Transports: inline for first-party packages, worker for every other plugin
+- **Rule:** Connecting is the same for all plugins; inline only for a connected first-party package (inside the hub's installation, `agentHub.firstParty`); JSON round-trip of every inline message under test; worker mandatory otherwise; child-process transport deferred.
 
 ### AD-102 — Lifecycle phases fit the boot order
-- **Rule:** load → hello/welcome → prepare (built-ins; `required` plugin's `lock_held` exits the core as `anotherCore`) → events → reconcile(start) inside the core's budget → API bind → start → stop. Workers start after the API, restart with backoff, off after a crash loop.
+- **Rule:** load → hello/welcome → prepare (first-party; a `required` plugin's `lock_held` exits the core as `anotherCore`) → events → reconcile(start) inside the core's budget → API bind → start → stop. Workers start after the API, restart with backoff, off after a crash loop.
 
 ### AD-103 — Version negotiation and v1 compatibility
-- **Rule:** `manifest.api` decides; v1 plugins run through an adapter as watch-only; v2 is additive-only; `PROVIDER_API {min, max}`; `manifest.version`, `agent.supported`, `diagnose` and `GET /api/v1/providers` serve FB-64.
+- **Rule:** `manifest.api` decides; v1 plugins run through an adapter as watch-only; v2 is additive-only; `PROVIDER_API {min, max}`; `manifest.version`, `agent.supported`, `diagnose` and the admin-socket `providers` read (CLI `status`/`doctor`) serve FB-64.
 
 ### AD-104 — A plugin sees only its own sessions; ids are prefixed except Claude's
-- **Rule:** core prefixes/strips `<id>:`; one built-in may keep unprefixed ids; events for foreign sessions are dropped; membership by registered roots in the core.
+- **Rule:** core prefixes/strips `<id>:`; one first-party plugin may keep unprefixed ids; events for foreign sessions are dropped; membership by registered roots in the core.
 
 ### AD-105 — Privacy and plugin storage
 - **Rule:** core logs codes only; content-bearing results/events stay in memory; `provider_state` holds metadata only, ≤ 1 MiB per plugin; account e-mail and organisation never leave the plugin.
@@ -437,13 +467,13 @@ Each step merges on its own with `npm test`, `e2e:changed` and no user-visible c
 - **Rule:** the core derives non-working kinds from state; a working session's kind and tool come from `session.upsert.activity` (absent → `thinking`). Amends AD-16's single table.
 
 ### AD-111 — Agent choice and launch options
-- **Rule:** launch candidates per project; 0 → hidden, 1 → implicit, ≥ 2 → choice; launch options are plugin descriptors; `permissionMode` remains an alias.
+- **Rule:** launch candidates per project; 0 → hidden, 1 → implicit, ≥ 2 → choice with default last used here on this device → marker match → `providers` order; markers are matched by the core (`lstat` of root names, memory-only cache) and only rank; launch options are plugin descriptors; `permissionMode` remains an alias.
 
 ### AD-112 — Models and effort are plugin operations; hub switch records stay generic
 - **Rule:** `models.list`, `session.setModel`, upsert fields; `session_settings`/`session_setting_events` and the merge stay in the core; no list → no picker (FB-68 free-text fallback retired).
 
-### AD-113 — Usage limits: one generic indicator + panel
-- **Rule:** `UsageSnapshot` schema above; one indicator per plugin; refresh ≤ 1/30 s; Claude reads the SDK usage control request in its no-turn run, never spends a model turn.
+### AD-113 — Usage limits: one generic indicator + panel, in the chat
+- **Rule:** `UsageSnapshot` schema above; shown in the chat of a session whose provider has a snapshot, never globally; refresh ≤ 1/30 s; Claude reads the SDK usage control request in its no-turn run, never spends a model turn.
 
 ### AD-114 — Plugin text catalogue
 - **Rule:** all agent-specific display strings (reasons, notices, options, labels, restore title) come from `manifest.texts` (`en` required, `uk` optional); the web keeps generic strings only.
@@ -454,16 +484,21 @@ Each step merges on its own with `npm test`, `e2e:changed` and no user-visible c
 ### AD-116 — One reference plugin is also the e2e test plugin
 - **Rule:** `examples/provider-reference` implements every capability against a fake agent; `providers.e2e.test.ts` drives it; docs are written from it.
 
-### AD-117 — Configuration
-- **Rule:** `builtinProviders: {claude: {enabled: true, module: "@agent-hub/provider-claude", transport: "inline", required: true, unprefixedIds: true}}` default; `providers: (string | {path, enabled?})[]`; `providerOptions: {<id>: object}` passed opaque; a built-in's manifest may name `legacyConfigKeys`, which the core lifts from the top level of `config.json` into its options (Claude: `hookPort`, `claudeBin`, `poll*`, `swttch`, `maxHosts`, `launchTimeoutMs`, `hostCommandTimeoutMs`, `allowBypassLaunch`, `sessionHostEntry`, `hostIdleStopMin`, `devMcpServers`, `pluginAnswerFallback`, `attentionMatchWaitMs`, `attentionMaxHeld`, `reconcilePollTimeoutMs`, `hookGraceMs`, `endTombstoneMs`) — the user's `config.json` needs no change.
+### AD-117 — Connecting is the only switch
+- **Rule:** a provider is on exactly when its plugin is connected, i.e. listed in `config.json` `providers` (a package specifier such as `@agent-hub/provider-claude`, or an absolute module path). There is no enable/disable flag, no Settings page and no per-agent setting in the hub; whatever an agent needs is configured inside its plugin (`providerOptions.<id>`, passed opaque, validated by the plugin).
+- **Compatibility:** with no `config.json`, `providers` defaults to `["@agent-hub/provider-claude"]`. A config without `configVersion: 2` (every config today) is read as legacy: Claude is put first in the effective list, its old top-level keys (`hookPort`, `claudeBin`, `poll*`, `swttch`, `maxHosts`, `launchTimeoutMs`, `hostCommandTimeoutMs`, `allowBypassLaunch`, `sessionHostEntry`, `hostIdleStopMin`, `devMcpServers`, `pluginAnswerFallback`, `attentionMatchWaitMs`, `attentionMaxHeld`, `reconcilePollTimeoutMs`, `hookGraceMs`, `endTombstoneMs`, named by the plugin's `legacyConfigKeys`) are lifted into `providerOptions.claude`, and `agent-hub install` rewrites the file once to the explicit form (`configVersion: 2`, Claude listed, keys moved). Nothing changes for the user today; after that, removing the entry disconnects Claude like any plugin.
+- **Privileges** (inline transport, `required` lock, unprefixed ids, the reserved id `claude`) come from the connected package being first-party (AD-101), never from config.
+
+### AD-118 — Context-window fill is an optional session field
+- **Rule:** `capabilities.context`; `session.upsert.context {usedTokens, limitTokens, pct, approximate, at}` at most every 10 s, memory only; categories on demand via `session.contextDetail` (category rows only, no paths or tool names). Claude: `getContextUsage()` through the session host for hub-hosted sessions; transcript `usage` against a learned per-model `contextWindow` (marked approximate) otherwise; unknown window → hidden.
 
 ## Spine impact
 
 | AD | Amendment |
 |---|---|
-| AD-1 | The single-instance lock = lock file (core) + a `required` built-in's `prepare` (Claude: hook port) |
+| AD-1 | The single-instance lock = lock file (core) + a `required` first-party plugin's `prepare` (Claude: hook port) |
 | AD-2, AD-5, AD-6, AD-7, AD-8 | Unchanged in substance; they now bind the Claude plugin, not the core |
-| AD-3 | Unprefixed ids are a granted built-in privilege (AD-104) |
+| AD-3 | Unprefixed ids are a first-party privilege (AD-104) |
 | AD-4 | The precedence table is Claude plugin logic; the core keeps only membership |
 | AD-9 | Routing by holder is plugin logic; the core routes by provider (gateway) |
 | AD-10 | Split per AD-107 |
@@ -481,33 +516,35 @@ Implementers Sonnet, one Opus review per story; ≤ 100 changed lines → `onesh
 
 | # | Story | Size | Depends on | Parallel | Route | Risk |
 |---|---|---|---|---|---|---|
-| P1 | Contract: `provider/v2` subpath (envelope, manifest, capabilities, ops, events, usage, texts, options) + API v1 additions + `contract:check` | ~700 | — | — | build-auto | Low; schema churn later is additive |
-| P2 | Provider runtime: inline + worker transports, lifecycle, negotiation, v1 adapter, timeouts, error map, flood, restart policy, storage (`0024`), `ProviderGateway`, `GET /providers`, config (`builtinProviders`, `providerOptions`, legacy lift) | ~1100 | P1 | with P3a/P3b, P7 | build-auto | Medium: worker restart and id settle races (reuse FB-15 tests) |
+| P1 | Contract: `provider/v2` subpath (envelope, manifest incl. `projectMarkers`, capabilities incl. `context`, ops, events, usage, texts, options) + API v1 additions (`Session.context`, launch `markersMatch`, usage/context routes) + `contract:check` | ~750 | — | — | build-auto | Low; later churn is additive |
+| P2 | Provider runtime: inline + worker transports, first-party detection, lifecycle, negotiation, v1 adapter, timeouts, error map, flood, restart policy, storage (`0024`), `ProviderGateway`, admin-socket `providers` read, project-marker matcher, config (`providers` specifiers, `providerOptions`, `configVersion` 2 legacy lift) | ~1200 | P1 | with P3a/P3b, P7 | build-auto | Medium: worker restart and id settle races (reuse FB-15 tests); legacy config lift must leave today's config working |
 | P3a | Attention split: `domain/attention` (store, CAS, events, push, metrics, settle) vs Claude producers/delivery | ~900 | P1 | with P2, P3b, P7 | build-auto | **High**: E03 races (held hook vs host, `answering` claim); keep tests verbatim |
 | P3b | Watchdog split: `domain/watchdog` (clock, states, ask, flag, log) vs Claude signs | ~800 | P1 | with P2, P3a, P7 | build-auto | High: silence clock pausing, CPU sign timing |
-| P4 | Claude package + monitoring on v2: `packages/provider-claude`, move, inline registration, prepare/reconcile/start/stop, `session.upsert`, activity, notices, storage of hosts/census, generic `main.ts` and `reconcile.ts` | ~1500 (mostly moves) | P2, P3a, P3b | — | build-auto | **High**: boot order (lock, hooks before reconcile, reconcile before API); full gate required |
+| P4 | Claude package + monitoring on v2: `packages/provider-claude` (first-party flags, `projectMarkers`, `legacyConfigKeys`), move, prepare/reconcile/start/stop, `session.upsert`, activity, notices, storage of hosts/census, generic `main.ts` and `reconcile.ts` | ~1500 (mostly moves) | P2, P3a, P3b | — | build-auto | **High**: boot order (lock, hooks before reconcile, reconcile before API); full gate required |
 | P5 | Claude read side on v2: conversation (hub generic), outline, history merge, commands, models, artifacts, attachments; routes via gateway | ~900 | P4 | with P7, P9 | build-auto | Medium: live stream catch-up via `page{after}` |
-| P6 | Claude control on v2: launch (options, provider), continue, message, interrupt, stop, takeOver, setModel, attention answer, status ask; SDK dep dropped from core; boundary test (5 checks) | ~900 | P5 | with P7, P9 | build-auto | Medium: idempotency and AD-42 continue guard through the gateway |
-| P7 | Web: `ProviderInfo` store, `can()`, hiding table, text catalogue lookup + Claude strings moved, provider notices, Settings → Агенти read-only list (Q4), launch agent choice and option descriptors | ~900 | P1 (fixtures); live check after P6 | with P2–P6 | build-auto | Low–medium: string moves must stay verbatim |
-| P8 | Usage limits: spike P8.0 (SDK usage call in a no-turn run: tokens, latency, shape), Claude source + host `rate_limit` frame (host 0.4.0), core cache/route/command, web indicator and panel | ~700 | P6, P7 | with P9 | build-auto | Medium: experimental SDK API can vanish (then hidden, by rule) |
-| P9 | Reference plugin + fake agent, `docs/providers.md` rewrite, `providers.e2e.test.ts`, select-map rule, skeleton removed | ~1200 | P2, P3a, P3b (full run after P6) | with P5–P8 | build-auto | Medium: fake agent must cover every capability; e2e must stay < 90 s |
-| P10 | CLI setup through the plugin: Claude's install block, MCP registration, doctor checks and fixtures move to `provider-claude/setup`, CLI calls `setup` and `diagnose` | ~600 | P6 | with P8, P9 | build-auto | Low–medium: installer atomicity (keep tests) |
+| P6 | Claude control on v2: launch (options, provider), continue, message, interrupt, stop, takeOver, setModel, attention answer, status ask; SDK dep dropped from core; boundary test (5 checks); `agent-hub install` writes the explicit config | ~950 | P5 | with P7, P9 | build-auto | Medium: idempotency and AD-42 continue guard through the gateway |
+| P7 | Web: `ProviderInfo` store, `can()`, hiding table, text catalogue lookup + Claude strings moved verbatim, provider notices, launch agent choice (last used → markers → order) and option descriptors. No settings page | ~800 | P1 (fixtures); live check after P6 | with P2–P6 | build-auto | Low–medium: string moves must stay verbatim |
+| P8 | Usage limits in the chat: spike P8.0 (SDK usage call in a no-turn run: tokens, latency, shape), Claude source + host `rate_limit` frame (host 0.4.0), core cache/route/command, web indicator in the chat composer row (desktop and `/m/`) and panel | ~700 | P6, P7 | with P9 | build-auto | Medium: experimental SDK API can vanish (then hidden, by rule) |
+| P9 | Reference plugin + fake agent (incl. markers, usage, context), `docs/providers.md` rewrite, `providers.e2e.test.ts`, select-map rule, skeleton removed | ~1250 | P2, P3a, P3b (full run after P6) | with P5–P8, P11 | build-auto | Medium: fake agent must cover every capability; e2e must stay < 90 s |
+| P10 | CLI setup through the plugin: Claude's install block, MCP registration, doctor checks and fixtures move to `provider-claude/setup`, CLI calls `setup` and `diagnose`; `status` lists connected plugins | ~600 | P6 | with P8, P9, P11 | build-auto | Low–medium: installer atomicity (keep tests) |
+| P11 | Context-window fill: spike P11.0 (`getContextUsage()` cost and latency when idle), host `context` frame (in host 0.4.0 with P8), transcript-derived value with learned per-model window, `session.contextDetail`, web ring + tooltip + category popover in the chat (desktop and `/m/`) | ~550 | P6, P7; after P8 (shared host bump and composer row) | with P9, P10 | build-auto | Low–medium: transcript `usage` fields differ by Claude Code version (fixture per version) |
 
-Order: P1 → {P2, P3a, P3b, P7} → P4 → P5 → P6 → {P8, P9 finish, P10} → epic gate (full `npm run e2e` + full vitest e2e, never two real-`claude` runs at once). Critical path P1→P3a→P4→P5→P6→P8. Worktree branches: P2, P3a, P3b and P7 in parallel after P1 (P3a/P3b both touch `main.ts` wiring and `sink.ts`: merge P3a first, rebase P3b). Total ≈ 10 200 changed lines, about half moves.
+Order: P1 → {P2, P3a, P3b, P7} → P4 → P5 → P6 → P8 → P11, with P9 and P10 alongside → epic gate (full `npm run e2e` + full vitest e2e, never two real-`claude` runs at once). Critical path P1→P3a→P4→P5→P6→P8→P11. Worktree branches: P2, P3a, P3b and P7 in parallel after P1 (P3a/P3b both touch `main.ts` wiring and `sink.ts`: merge P3a first, rebase P3b). Total ≈ 10 900 changed lines, about half moves. Not a story: a combined Метрики/Налаштування/Статус page (would need a UX pass first).
 
 ## Open questions
 
-### (a) For the user
+### (a) Answered by the user 2026-12-15
 
-| # | Question | Options | Recommendation |
-|---|---|---|---|
-| Q1 | Where Claude's usage numbers come from | (A) the SDK's experimental usage request in the hub's short no-turn run every 5 min while a hub page is open, plus on refresh, plus free updates from hub sessions' turns; (B) only the free updates (numbers appear after a hub session's turn); (C) a tiny model call like the overnight script (spends the limit) | **A**; if the SDK drops the request, the indicator disappears by itself (rule "nothing → hidden") |
-| Q2 | Indicator place and value | Desktop: on the attention line beside Метрики/Налаштування; phone: header right. Value = share left of the tightest window (5 h, 7 days, per model) | As stated |
-| Q3 | May the user switch the built-in Claude plugin off | (A) config only (`builtinProviders.claude.enabled: false`); (B) also a switch in Settings; (C) never | **A** |
-| Q4 | Settings → Агенти page | Read-only list (name, version, state, what it supports, last error code) in this epic; on/off and install later (FB-64) | Yes, read-only |
-| Q5 | Trust of configured plugins now that they can launch, type into agents and answer approvals | (A) as today: naming the module in `config.json` is the consent, docs warn; (B) a per-capability consent in Settings before a plugin may steer or answer | **A** (single user, local modules only; B adds UI for no real gain) |
-| Q6 | Default agent in the launch form when several plugins can launch | (A) last used in this project on this device, else config order; (B) always config order | **A** |
+- **Q1 usage source:** the SDK's experimental usage request in the no-turn run (every 5 min while a hub page is open, on refresh) plus free updates from hub sessions; never a model call. Accepted.
+- **Q2 indicator place:** changed — in the chat (composer row), for the open session's provider; no global indicator, no status page in this epic (AD-113).
+- **Q3 switching Claude off:** changed — no flag anywhere; a provider is on exactly when its plugin is connected; Claude is connected like any plugin, listed automatically for today's config (AD-117).
+- **Q4 Settings → Агенти:** changed — no page at all; per-agent settings live in the plugin; diagnostics in `agent-hub status`/`doctor`.
+- **Q5 trust:** naming the module in `config.json` is the consent; docs warn. Accepted.
+- **Q6 default agent:** last used in this project on this device, then a plugin whose project markers match, then `providers` order; markers only rank (AD-111).
+- **New:** context-window fill ring in the chat (AD-118, story P11).
+
+No new question for the user.
 
 ### (b) Taken technically (no answer needed)
 
-Inline transport for Claude, worker for others, stdio deferred (AD-101); same API v2 for Claude as for others, JSON round-trip under test; unprefixed Claude ids kept (no data migration); attention and watchdog split now, along existing seams; generic hub switch records and effort re-apply stay in the core; FB-68 free-text model fallback retired (nothing → hidden); `permissionMode` kept as an alias; plugin text catalogue with `en` required; plugin storage as write-behind KV, `hosts` table moved into it; restart policy 1/5/30 s, off after 3 crashes in 10 min; API error codes unchanged; reference plugin doubles as the test plugin; no browser e2e; CLI install/doctor moved last (P10); e-mail never shown; usage refresh ≤ 1/30 s; v1 plugins keep working unchanged.
+Inline transport for Claude, worker for others, stdio deferred (AD-101); same API v2 for Claude as for others, JSON round-trip under test; unprefixed Claude ids kept (no data migration); attention and watchdog split now, along existing seams; generic hub switch records and effort re-apply stay in the core; FB-68 free-text model fallback retired (nothing → hidden); `permissionMode` kept as an alias; plugin text catalogue with `en` required; plugin storage as write-behind KV, `hosts` table moved into it; restart policy 1/5/30 s, off after 3 crashes in 10 min; API error codes unchanged; reference plugin doubles as the test plugin; no browser e2e; CLI install/doctor moved last (P10); e-mail never shown; usage refresh ≤ 1/30 s; v1 plugins keep working unchanged; first-party privileges from the package, not config; Claude markers `.claude`, `CLAUDE.md`, `CLAUDE.local.md`, `.mcp.json` (what Claude Code loads from a project root), matched by existence only; context from `getContextUsage()` for hosted sessions and approximate transcript usage elsewhere, hidden when the model's window is unknown.
