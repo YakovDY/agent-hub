@@ -83,7 +83,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-78 | Phone conversation at 320 px: "Перервати" breaks mid-word and the status chip is cut to "актив" | Web `/m/` conversation header (FB-48/FB-70 S7) | Fixed 2026-12-15 in FB-81 A (Interrupt is the pause icon; the chip fits at 320 px) |
 | FB-79 | Composer drafts per session: typed text and attached files stay when the user leaves a chat and comes back | Web composer (desktop and `/m/`), FB-62 attachments | Built 2026-12-15 (localStorage per session id; per device); awaiting the user's look |
 | FB-80 | A monitor that ended by its timeout stays as a background task: the slime shows the spyglass while the agent does nothing | Core background tasks (FB-54, `hook-ingress/meta.ts`) | Fixed 2026-12-15 (monitors expire at start + timeout + 60 s; one-shot wakeups at wakeAt); host-stream follow-up open |
-| FB-81 | The phone layout (`/m/`) lacks recent additions: launch, History, metrics, project settings (colour, ignored folders), pairing; FB-78 header fix | Web `/m/` (phone routes, PhoneApp, PhoneSessions, PhoneSettings) | Built 2026-12-15 (A–F; Opus, checked at 320/390 px); placement of the projects section to confirm; awaiting the user's look |
+| FB-81 | The phone layout (`/m/`) lacks recent additions: launch, History, metrics, project settings (colour, ignored folders), pairing; FB-78 header fix | Web `/m/` (phone routes, PhoneApp, PhoneSessions, PhoneSettings) | Built 2026-12-15 (A–F; Opus, checked at 320/390 px); projects section under the sessions accepted by the user; awaiting the user's look |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 

@@ -80,7 +80,7 @@ E05 meadow (gate 19/20, epic closed), FB-20…FB-31, FB-33, FB-37, FB-38, FB-41,
 ### Built 2026-12-15 evening (sixth batch), to check
 
 - **FB-80** stale spyglass: a monitor that ends by its timeout now drops after timeout + 60 s (core restarted; the OrionMarket "Оновлення залежностей - R4" spyglass should be gone).
-- **FB-81** phone (`/m/`): Сесії → "Метрики" link in the head and a "Проєкти" section under the sessions (＋ launch, ˅ → Історія); launch with the model sheet and attachments → opens the new chat; History rows open the phone chat; metrics charts show tooltips on tap; chat header at 320 px: Interrupt is the pause icon, the chip reads in full (FB-78); Налаштування: "Проєкти" card (rename, colours incl. the palette, ignored folders, sleep) and "Спарити інший пристрій" in "Пристрої". To confirm: the projects section sits under the session list (scroll past sessions to launch).
+- **FB-81** phone (`/m/`): Сесії → "Метрики" link in the head and a "Проєкти" section under the sessions (＋ launch, ˅ → Історія); launch with the model sheet and attachments → opens the new chat; History rows open the phone chat; metrics charts show tooltips on tap; chat header at 320 px: Interrupt is the pause icon, the chip reads in full (FB-78); Налаштування: "Проєкти" card (rename, colours incl. the palette, ignored folders, sleep) and "Спарити інший пристрій" in "Пристрої". The projects section under the session list: accepted by the user 2026-12-15.
 - Known small: at 320 px the "Налаштування" tab label touches the right edge; the phone metrics page keeps the large desktop "← Сесії" button.
 
 ## Next work, in order
