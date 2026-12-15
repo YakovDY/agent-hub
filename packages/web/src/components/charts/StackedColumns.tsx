@@ -100,6 +100,7 @@ export function StackedColumns({
                 data-col={i}
                 className={active === i ? "chart-col is-active" : "chart-col"}
                 onMouseEnter={() => setActive(i)}
+                onPointerDown={() => setActive(i)}
               >
                 <rect
                   className="chart-hit"

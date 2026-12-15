@@ -70,6 +70,7 @@ export function SegmentedBar({
                 className={`chart-seg series-${segment.series}${active === rect.index ? " is-active" : ""}`}
                 d={barPath(rect.x, rect.width, height, 4, rect.rounded)}
                 onMouseEnter={() => setActive(rect.index)}
+                onPointerDown={() => setActive(rect.index)}
               />
             );
           })}

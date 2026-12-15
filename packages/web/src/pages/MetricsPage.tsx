@@ -1101,8 +1101,19 @@ export function weekFromSearch(search: string): string {
   return new URLSearchParams(search).get("week") ?? "";
 }
 
-/** `/metrics?week=…`: the weekly read; no `week` means the core's current week. */
-export function MetricsPage() {
+/**
+ * `/metrics?week=…`: the weekly read; no `week` means the core's current week. FB-81: the phone
+ * shell (`/m/metrics`) passes its own path and home.
+ */
+export function MetricsPage({
+  path = "/metrics",
+  home = "/",
+}: {
+  /** This page's own path, for the week links. */
+  path?: string;
+  /** Where "back" goes. */
+  home?: string;
+} = {}) {
   const search = useSearch();
   const wanted = weekFromSearch(search);
   const [metrics, setMetrics] = useState<WeeklyMetrics | null>(null);
@@ -1147,12 +1158,12 @@ export function MetricsPage() {
 
   const current = isoWeekOf(new Date());
   const shown = metrics?.week ?? (wanted || current);
-  const go = (week: string) => navigate(`/metrics?week=${encodeURIComponent(week)}`);
+  const go = (week: string) => navigate(`${path}?week=${encodeURIComponent(week)}`);
 
   return (
     <section className="settings-stack metrics-page">
       <p className="settings-nav">
-        <a className="btn btn-sm" href="/" onClick={linkTo("/")}>
+        <a className="btn btn-sm" href={home} onClick={linkTo(home)}>
           {t("metrics.back")}
         </a>
       </p>
