@@ -72,8 +72,11 @@ function historyItem(extra: Partial<SessionHistoryItem> = {}): SessionHistoryIte
 
 const noop = () => Promise.resolve();
 
+/** The opening tag of the button named `label` (its text, or an icon button's `aria-label`). */
 function button(html: string, label: string): string {
-  const match = new RegExp(`<button[^>]*>${label}</button>`).exec(html);
+  const match =
+    new RegExp(`<button[^>]*>${label}</button>`).exec(html) ??
+    new RegExp(`<button[^>]*aria-label="${label}"[^>]*>`).exec(html);
   if (!match) throw new Error(`no ${label} button`);
   return match[0];
 }
@@ -155,7 +158,7 @@ describe("composer of an asleep session", () => {
     expect(html).toContain(`aria-label="${t("composer.continueForm")}"`);
     expect(html).toContain(t("composer.continuePlaceholder"));
     expect(button(html, t("history.continue"))).toContain("disabled"); // until text is typed
-    expect(html).not.toMatch(new RegExp(`<button[^>]*>${t("composer.send")}</button>`));
+    expect(html).not.toContain(`aria-label="${t("composer.send")}"`);
     expect(button(html, t("composer.interrupt"))).toContain("disabled");
     expect(button(html, t("composer.stop"))).toContain("disabled");
   });

@@ -63,9 +63,9 @@ function controls(target: Session): string {
   );
 }
 
-/** `disabled` of the button with this label in the markup. */
+/** `disabled` of the button with this accessible name in the markup (FB-75: icon buttons). */
 function disabled(html: string, label: string): boolean {
-  const match = new RegExp(`<button[^>]*>${label}</button>`).exec(html);
+  const match = new RegExp(`<button[^>]*aria-label="${label}"[^>]*>`).exec(html);
   if (!match) throw new Error(`no ${label} button`);
   return match[0].includes("disabled");
 }
@@ -330,9 +330,9 @@ describe("steer controls", () => {
     );
     // Nothing can be sent: no composer, no Send, no controls that cannot act (story 2.5).
     expect(html).not.toContain("<textarea");
-    expect(html).not.toContain(`>${t("composer.send")}<`);
-    expect(html).not.toContain(`>${t("composer.interrupt")}<`);
-    expect(html).not.toContain(`>${t("composer.stop")}<`);
+    expect(html).not.toContain(`aria-label="${t("composer.send")}"`);
+    expect(html).not.toContain(`aria-label="${t("composer.interrupt")}"`);
+    expect(html).not.toContain(`aria-label="${t("composer.stop")}"`);
     expect(html).toContain(text);
     expect(html).toContain(`(${reason})`);
   });
@@ -346,7 +346,7 @@ describe("steer controls", () => {
       }),
     );
     expect(html).toMatch(/<textarea(?![^>]*disabled)/);
-    expect(html).toContain(`>${t("composer.send")}<`);
+    expect(html).toContain(`aria-label="${t("composer.send")}"`);
     expect(disabled(html, t("composer.interrupt"))).toBe(true);
   });
 
@@ -366,7 +366,7 @@ describe("steer controls", () => {
     );
     expect(html).not.toContain("<textarea");
     expect(disabled(html, t("composer.interrupt"))).toBe(false);
-    expect(html).not.toContain(`>${t("composer.stop")}<`);
+    expect(html).not.toContain(`aria-label="${t("composer.stop")}"`);
     expect(html).toContain("(plugin_route_missing)");
   });
 

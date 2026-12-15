@@ -177,10 +177,10 @@ describe("setting-change text", () => {
   it("says the default when an effort returns to it, with the level when known", () => {
     const back = { axis: "effort", from: "low", to: null, source: "hub" };
     expect(settingChangeText(back as never, NAMES)).toBe(
-      "Зусилля змінено: Низьке → типове (Високе)",
+      "Зусилля змінено: Низьке → Типове (Високе)",
     );
     expect(settingChangeText(back as never, settingNamesOf(null))).toBe(
-      "Зусилля змінено: Низьке → типове",
+      "Зусилля змінено: Низьке → Типове",
     );
   });
 

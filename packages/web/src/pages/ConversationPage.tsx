@@ -49,7 +49,9 @@ import { ConversationTitle } from "../components/ConversationTitle.tsx";
 import {
   isEffortLevel,
   mergeOutline,
+  type SettingEnd,
   settingChangeAria,
+  settingEndParts,
   settingEnds,
   settingLabel,
   settingOutlineEntries,
@@ -132,6 +134,16 @@ function userLabel(origin: string | undefined): string {
   return t(USER_LABEL[key as keyof typeof USER_LABEL]);
 }
 
+/** One end of a change item: the value in bold, the default's level quieter after it. */
+function SettingEndView({ end }: { end: SettingEnd }) {
+  return (
+    <>
+      <b>{end.value}</b>
+      {end.note !== null && <span className="setting-note"> ({end.note})</span>}
+    </>
+  );
+}
+
 /**
  * FB-72: a model or effort switch, a user-side dashed pill at its moment; never an agent message
  * and never folded into an actions group. A hub switch says which device made it.
@@ -147,13 +159,18 @@ function SettingChangeView({
 }) {
   const names = useSettingNames();
   const { from, to } = settingEnds(setting, names);
+  const parts = settingEndParts(setting, names);
   const label = settingLabel(setting);
   const source = setting.source === "hub" ? t("setting.from.hub") : t("setting.from.elsewhere");
   const when = item.at === null ? source : `${formatShortDateTime(item.at)} · ${source}`;
-  const level = setting.axis === "effort" && isEffortLevel(setting.to) ? setting.to : null;
+  // The glyph shows the level switched to; back to the default, the default's level.
+  const target = setting.to ?? names.defaultEffort;
+  const level = setting.axis === "effort" && isEffortLevel(target) ? target : null;
   const text = `${label} ${from} → ${to}`;
+  const tooltip = [text, when].join(" · ");
+  // FB-75: one line; values that do not fit end in "…", so the whole text is in the tooltip.
   return (
-    <div className="item item-setting" role="note" title={when}>
+    <div className="item item-setting" role="note" title={tooltip}>
       <span className="visually-hidden">
         {settingChangeAria(setting, names)}
         {item.at !== null ? `, ${formatTime(item.at)}` : ""}
@@ -178,7 +195,8 @@ function SettingChangeView({
       <span aria-hidden="true" className="setting-text">
         {highlight === null ? (
           <>
-            {label} <b>{from}</b> → <b>{to}</b>
+            <span className="setting-label">{label} </span>
+            <SettingEndView end={parts.from} /> → <SettingEndView end={parts.to} />
           </>
         ) : (
           splitMatches(text, highlight.query).map((part, at) =>
@@ -706,33 +724,30 @@ export function SteerControls({
             onError={setSettingError}
           />
         )}
-        {writable && (
-          <button
-            type="submit"
-            disabled={busy || (text.trim().length === 0 && attached.length === 0)}
-          >
-            {continuing ? t("composer.continue") : t("composer.send")}
-          </button>
-        )}
         {showInterrupt && (steer.interrupt || writable) && (
-          <button
-            type="button"
+          <ComposerIconButton
+            kind="interrupt"
+            label={t("composer.interrupt")}
             disabled={!steer.interrupt || busy}
-            title={steer.interrupt ? undefined : (reason ?? t("composer.notWorking"))}
+            reason={steer.interrupt ? null : (reason ?? t("composer.notWorking"))}
             onClick={() => void run(onInterrupt)}
-          >
-            {t("composer.interrupt")}
-          </button>
+          />
         )}
         {(steer.stop || writable) && (
-          <button
-            type="button"
+          <ComposerIconButton
+            kind="stop"
+            label={t("composer.stop")}
             disabled={!steer.stop || busy}
-            title={steer.stop ? undefined : (reason ?? undefined)}
+            reason={steer.stop ? null : reason}
             onClick={() => void run(onStop)}
-          >
-            {t("composer.stop")}
-          </button>
+          />
+        )}
+        {writable && (
+          <ComposerIconButton
+            kind="send"
+            label={continuing ? t("composer.continue") : t("composer.send")}
+            disabled={busy || (text.trim().length === 0 && attached.length === 0)}
+          />
         )}
       </div>
       {reason && !steer.message && <p className="muted small steer-reason">{reason}</p>}
@@ -747,6 +762,72 @@ export function SteerControls({
         </p>
       )}
     </form>
+  );
+}
+
+/** FB-75: the composer's icons, drawn like the paperclip (24-unit box, 18 px, currentColor). */
+const COMPOSER_ICONS = {
+  // A paper plane: Send, and Continue for a resting session.
+  send: (
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+      <path
+        d="M20.5 3.5 10.2 13.8M20.5 3.5 14 20.5l-3.8-6.7L3.5 10z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  ),
+  // Two bars: interrupt the running turn, the session stays.
+  interrupt: (
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+      <rect x="6.5" y="5" width="3.8" height="14" rx="1.2" fill="currentColor" />
+      <rect x="13.7" y="5" width="3.8" height="14" rx="1.2" fill="currentColor" />
+    </svg>
+  ),
+  // A square: stop the session's process.
+  stop: (
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+      <rect x="5.5" y="5.5" width="13" height="13" rx="2.5" fill="currentColor" />
+    </svg>
+  ),
+} as const;
+
+/**
+ * FB-75: a compact icon button of the composer row. Its name is the accessible name and the
+ * tooltip (hover and keyboard focus); a disabled button's tooltip adds why. Send is the form's
+ * submit button and keeps the accent.
+ */
+export function ComposerIconButton({
+  kind,
+  label,
+  disabled,
+  reason = null,
+  onClick,
+}: {
+  kind: keyof typeof COMPOSER_ICONS;
+  label: string;
+  disabled: boolean;
+  /** Why the button is off; shown in the tooltip and as its description. */
+  reason?: string | null;
+  /** Absent for Send, which submits the form. */
+  onClick?: () => void;
+}) {
+  const tip = disabled && reason ? `${label} · ${reason}` : label;
+  return (
+    <button
+      type={kind === "send" ? "submit" : "button"}
+      className={`icon-btn has-tip composer-${kind}`}
+      aria-label={label}
+      aria-description={disabled && reason ? reason : undefined}
+      data-tip={tip}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {COMPOSER_ICONS[kind]}
+    </button>
   );
 }
 

@@ -286,7 +286,7 @@ describe("markup", () => {
   it("the attach control is an icon button with a label and tooltip, and a file input without capture", () => {
     const html = renderToStaticMarkup(<AttachButton onFiles={() => {}} />);
     expect(html).toContain('aria-label="Прикріпити файли"');
-    expect(html).toContain('title="Прикріпити файли"');
+    expect(html).toContain('data-tip="Прикріпити файли"');
     expect(html).toMatch(/<input[^>]*type="file"[^>]*multiple/);
     expect(html).not.toContain("capture");
     expect(html).not.toMatch(/<button[^>]*>[^<]*[А-Яа-я]/);

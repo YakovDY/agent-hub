@@ -6,12 +6,15 @@
 import type { EffortLevel, ProjectModels } from "@agent-hub/contract";
 import {
   type KeyboardEvent,
+  type ReactNode,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
 } from "react";
+import { createPortal } from "react-dom";
 import { t } from "../i18n/uk.ts";
 import { type ChipView, chipAriaName } from "./composer-chip-model.ts";
 import {
@@ -29,8 +32,21 @@ import {
   stepRadio,
   triggerText,
 } from "./model-effort-picker-model.ts";
+import { type PopoverPlacement, placePopover } from "./popover-place.ts";
 
 const NARROW = "(max-width: 520px)";
+/** The popover's width (UX FB-72 §3.3), narrowed to the viewport by `placePopover`. */
+const POPOVER_WIDTH = 320;
+
+/**
+ * FB-75: the open popover or sheet lives in a top-level layer on `document.body`, so the
+ * conversation panel's clipping, its scrolling foot and the composer's container query (which
+ * makes the composer the containing block of fixed descendants) cannot cut or misplace it.
+ */
+function Layer({ children }: { children: ReactNode }) {
+  if (typeof document === "undefined") return null;
+  return createPortal(children, document.body);
+}
 
 /** True on a phone-width screen; false while rendering on the server. */
 function useNarrow(): boolean {
@@ -122,6 +138,8 @@ export function ModelEffortPicker({
   const [announce, setAnnounce] = useState("");
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState<PopoverPlacement | null>(null);
   const modelRows = useRef<Array<HTMLButtonElement | null>>([]);
   const effortRows = useRef<Array<HTMLButtonElement | null>>([]);
   const popId = useId();
@@ -161,19 +179,61 @@ export function ModelEffortPicker({
     if (returnFocus) trigger.current?.focus();
   }
 
-  // Focus the selected model row when the popover opens.
+  // Place the popover from the trigger's rectangle before it is painted (hidden until then),
+  // and again when the page scrolls or resizes or its own content grows ("Показати інші").
+  const preferred = chip ? "up" : "down";
+  useLayoutEffect(() => {
+    if (!open || asSheet) {
+      setPlace(null);
+      return;
+    }
+    const measure = () => {
+      const anchor = trigger.current?.getBoundingClientRect();
+      const pop = layer.current?.firstElementChild;
+      if (!anchor || !(pop instanceof HTMLElement)) return;
+      setPlace(
+        placePopover(
+          anchor,
+          { width: POPOVER_WIDTH, height: pop.offsetHeight },
+          { width: window.innerWidth, height: window.innerHeight },
+          preferred,
+        ),
+      );
+    };
+    measure();
+    const onScroll = (event: Event) => {
+      if (event.target instanceof Node && layer.current?.contains(event.target)) return;
+      measure();
+    };
+    window.addEventListener("resize", measure);
+    window.addEventListener("scroll", onScroll, true);
+    const pop = layer.current?.firstElementChild;
+    const grow =
+      typeof ResizeObserver !== "undefined" && pop ? new ResizeObserver(() => measure()) : null;
+    if (grow && pop) grow.observe(pop);
+    return () => {
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("scroll", onScroll, true);
+      grow?.disconnect();
+    };
+  }, [open, asSheet, preferred]);
+
+  // Focus the selected model row once the popover is open and placed (a hidden row takes none).
+  const placed = open && (asSheet || place !== null);
   const selectedAtOpen = useRef(selectedRow);
   selectedAtOpen.current = selectedRow;
   useEffect(() => {
-    if (open) modelRows.current[selectedAtOpen.current]?.focus();
-  }, [open]);
+    if (placed) modelRows.current[selectedAtOpen.current]?.focus();
+  }, [placed]);
 
-  // A press outside closes it; focus leaving the popover (Tab out) closes it too.
+  // A press outside closes it; focus leaving the popover (Tab out) closes it too. The popover
+  // is in another DOM subtree (the layer), so "inside" is the trigger's root or the layer.
   useEffect(() => {
     if (!open) return;
     const onDown = (event: Event) => {
-      if (root.current && event.target instanceof Node && !root.current.contains(event.target))
-        setOpen(false);
+      if (!(event.target instanceof Node)) return;
+      if (root.current?.contains(event.target) || layer.current?.contains(event.target)) return;
+      setOpen(false);
     };
     document.addEventListener("pointerdown", onDown);
     document.addEventListener("focusin", onDown as unknown as EventListener);
@@ -456,13 +516,33 @@ export function ModelEffortPicker({
     <div className={chip ? "picker picker-chip" : "picker"} ref={root}>
       {trigger_}
       {open && asSheet && (
-        <div className="picker-scrim" onPointerDown={() => close(false)} aria-hidden="true" />
+        <Layer>
+          <div className="picker-scrim" onPointerDown={() => close(false)} aria-hidden="true" />
+          <div className="picker-sheet" ref={layer}>
+            <div className="picker-handle" />
+            {body}
+          </div>
+        </Layer>
       )}
-      {open && (
-        <div className={asSheet ? "picker-sheet" : "picker-popover"}>
-          {asSheet && <div className="picker-handle" />}
-          {body}
-        </div>
+      {open && !asSheet && (
+        <Layer>
+          <div
+            className={`picker-popover${place?.up ? " picker-popover-up" : ""}`}
+            ref={layer}
+            style={
+              place
+                ? {
+                    top: place.top,
+                    left: place.left,
+                    width: place.width,
+                    maxHeight: place.maxHeight,
+                  }
+                : { top: 0, left: 0, width: POPOVER_WIDTH, visibility: "hidden" }
+            }
+          >
+            {body}
+          </div>
+        </Layer>
       )}
     </div>
   );

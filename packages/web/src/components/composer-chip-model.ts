@@ -212,13 +212,44 @@ export function settingNamesOf(models: ProjectModels | null): SettingNames {
   return { model: (id) => modelName(models, id), defaultEffort: models.defaultEffort };
 }
 
-function effortEnd(value: string | null, names: SettingNames): string {
+/** One end of a change item: the value, and for the default effort its level as a note. */
+export interface SettingEnd {
+  /** "Високе", "Opus 5.5", or "Типове" for the default effort. */
+  value: string;
+  /** The default's level ("Високе") shown quieter after it; null otherwise. */
+  note: string | null;
+}
+
+function effortEnd(value: string | null, names: SettingNames): SettingEnd {
   if (value === null) {
-    return names.defaultEffort
-      ? t("setting.defaultEffortOf", { level: effortWord(names.defaultEffort) })
-      : t("setting.defaultEffort");
+    return {
+      value: t("setting.defaultEffort"),
+      note: names.defaultEffort ? effortWord(names.defaultEffort) : null,
+    };
   }
-  return isEffortLevel(value) ? effortWord(value) : value;
+  return { value: isEffortLevel(value) ? effortWord(value) : value, note: null };
+}
+
+/** The ends of the item in parts, for the rendered item (the note is styled apart). */
+export function settingEndParts(
+  setting: ConversationSettingChange,
+  names: SettingNames,
+): { from: SettingEnd; to: SettingEnd } {
+  if (setting.axis === "model") {
+    return {
+      from: { value: names.model(setting.from), note: null },
+      to: { value: names.model(setting.to), note: null },
+    };
+  }
+  // `from: null` of an effort switch means it was the default before.
+  return { from: effortEnd(setting.from, names), to: effortEnd(setting.to, names) };
+}
+
+/** An end as one string: "Високе", or "Типове (Високе)" for the default effort. */
+export function settingEndText(end: SettingEnd): string {
+  return end.note === null
+    ? end.value
+    : t("setting.withNote", { value: end.value, note: end.note });
 }
 
 /** The ends of the item: the model's name or the effort's Ukrainian word, `null` = default. */
@@ -226,11 +257,8 @@ export function settingEnds(
   setting: ConversationSettingChange,
   names: SettingNames,
 ): { from: string; to: string } {
-  if (setting.axis === "model") {
-    return { from: names.model(setting.from), to: names.model(setting.to) };
-  }
-  // `from: null` of an effort switch means it was the default before.
-  return { from: effortEnd(setting.from, names), to: effortEnd(setting.to, names) };
+  const { from, to } = settingEndParts(setting, names);
+  return { from: settingEndText(from), to: settingEndText(to) };
 }
 
 /** "Модель змінено: Opus 5.5 → Sonnet 5.5", also the text conversation search matches. */
