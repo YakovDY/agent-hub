@@ -2,6 +2,10 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-15 — FB-80: monitors expire at their timeout
+
+Addendum to the FB-54 decisions. A `Monitor` that ends by its timeout sends no final `<task-notification>` and starts no turn, so no later `Stop` corrected the core's memory-only background set and the session kept `waiting_background` (the spyglass) for good. Now a non-persistent monitor carries `endsAt = receivedAt + timeoutMs` (`tool_response.timeoutMs`, else `tool_input.timeout_ms`, else the tool's default of 5 min; `persistent` monitors have none), and a one-shot `ScheduleWakeup`/`CronCreate` carries its `wakeAt`; recurring crons never expire. The Claude provider's process-probe tick (10 s) drops an item once `now >= endsAt + 60 s` and the session change is published, so the activity returns to idle. A `Stop` snapshot still replaces the set wholesale but ids that survive keep their `endsAt`. `endsAt` is not on the wire. Not done: the SDK stream's `task_updated`/`background_tasks_changed` for hub-hosted sessions would need a new host frame; left as a follow-up.
+
 ## 2026-12-15 — FB-72 S2a: model and effort of a session
 
 Core and contract of FB-72 (`ux-fb-72-74-pickers-launch-sessions-metrics.md` §3, S2a), all additive on API v1 and host protocol v1.
