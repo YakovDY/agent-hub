@@ -135,7 +135,9 @@ export const ConversationScroll = forwardRef<
         const el = area.current;
         if (!el) return null;
         const tops = new Map<string, number>();
-        for (const node of el.querySelectorAll<HTMLElement>('[data-kind="user_text"]')) {
+        for (const node of el.querySelectorAll<HTMLElement>(
+          '[data-kind="user_text"], [data-kind="setting_change"]',
+        )) {
           if (node.dataset.itemId) tops.set(node.dataset.itemId, node.offsetTop);
         }
         return { tops, scrollTop: el.scrollTop, height: el.clientHeight };

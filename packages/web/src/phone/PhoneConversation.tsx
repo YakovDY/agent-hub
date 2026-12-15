@@ -144,6 +144,7 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
         state={state}
         sessionId={sessionId}
         agentId={null}
+        projectId={rosterSession?.projectId}
         navActions={
           rosterSession && <InterruptButton steer={rosterSession.steer} onInterrupt={interrupt} />
         }
@@ -178,15 +179,19 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
             }
             onInterrupt={interrupt}
             onStop={() => authSession.authed((token) => stopSession(token, sessionId))}
-            onContinue={(text, attachments) =>
+            onContinue={(text, attachments, settings) =>
               authSession.authed((token) =>
                 continueSession(token, {
                   sessionId,
                   text,
                   ...(attachments ? { attachments } : {}),
+                  ...settings,
                 }),
               )
             }
+            chipSession={rosterSession}
+            onSettingsApplied={() => void store.reload()}
+            phone={true}
           />
         )}
       </div>

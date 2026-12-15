@@ -13,6 +13,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { t } from "../i18n/uk.ts";
+import { type ChipView, chipAriaName } from "./composer-chip-model.ts";
 import {
   applyModel,
   barHeight,
@@ -59,6 +60,23 @@ export interface ModelEffortPickerProps {
   sheet?: boolean;
   /** The foot note of the popover. */
   note?: string;
+  /** FB-72 S2b: the composer chip (a ghost button) in place of the option field. */
+  chip?: {
+    view: ChipView;
+    /** A switch is in flight: spinner, `aria-busy`, rows disabled. */
+    busy: boolean;
+    /** The trigger's tooltip. */
+    title: string;
+    /** Why a read-only chip cannot switch (`aria-description`). */
+    reason?: string;
+  };
+  /** The effort group is read-only: this line takes its place (PhpStorm sessions). */
+  effortNote?: string;
+  /** The model list is still loading or failed: the popover says so instead of the groups. */
+  listState?: "ready" | "loading" | "failed";
+  onRetry?: () => void;
+  /** A change of this number opens the popover (the ⌥M shortcut). */
+  openRequest?: number;
 }
 
 function EffortBars({
@@ -91,6 +109,11 @@ export function ModelEffortPicker({
   readOnly = false,
   sheet,
   note = t("picker.foot"),
+  chip,
+  effortNote,
+  listState = "ready",
+  onRetry,
+  openRequest,
 }: ModelEffortPickerProps) {
   const narrow = useNarrow();
   const asSheet = sheet ?? narrow;
@@ -124,6 +147,14 @@ export function ModelEffortPicker({
     0,
     rows.findIndex((r) => r.value === value.model),
   );
+
+  const locked = chip?.busy === true;
+  const lastRequest = useRef(openRequest);
+  useEffect(() => {
+    if (openRequest === lastRequest.current) return;
+    lastRequest.current = openRequest;
+    if (!readOnly && !disabled) setOpen(true);
+  }, [openRequest, readOnly, disabled]);
 
   function close(returnFocus: boolean) {
     setOpen(false);
@@ -212,46 +243,72 @@ export function ModelEffortPicker({
       id={popId}
       onKeyDown={onPopoverKey}
     >
-      <h4>{t("picker.model")}</h4>
-      <div role="radiogroup" aria-label={t("picker.model")}>
-        {rows.map((row, index) => {
-          const checked = row.value === value.model;
-          return (
-            // biome-ignore lint/a11y/useSemanticElements: a two-line button row with the radio pattern
+      {listState !== "ready" ? (
+        <div className="picker-list-state" aria-live="polite">
+          {listState === "loading" ? (
+            <>
+              <span className="visually-hidden">{t("chip.listLoading")}</span>
+              <i className="picker-skeleton" aria-hidden="true" />
+              <i className="picker-skeleton" aria-hidden="true" />
+              <i className="picker-skeleton" aria-hidden="true" />
+            </>
+          ) : (
+            <>
+              <p className="muted">{t("chip.listFailed")}</p>
+              {onRetry && (
+                <button type="button" className="btn-ghost" onClick={onRetry}>
+                  {t("chip.listRetry")}
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      ) : null}
+      {listState === "ready" && <h4>{t("picker.model")}</h4>}
+      {listState === "ready" && (
+        <div role="radiogroup" aria-label={t("picker.model")}>
+          {rows.map((row, index) => {
+            const checked = row.value === value.model;
+            return (
+              // biome-ignore lint/a11y/useSemanticElements: a two-line button row with the radio pattern
+              <button
+                type="button"
+                key={row.value || "default"}
+                role="radio"
+                aria-checked={checked}
+                className="picker-row"
+                disabled={locked}
+                tabIndex={index === selectedRow ? 0 : -1}
+                ref={(node) => {
+                  modelRows.current[index] = node;
+                }}
+                onClick={() => pickModel(row.value)}
+                onKeyDown={(event) =>
+                  onRadioKey(event, index, modelRows.current, rows.length, "vertical")
+                }
+              >
+                <b>{row.name}</b>
+                {row.description && <span>{row.description}</span>}
+              </button>
+            );
+          })}
+          {hidden.length > 0 && (
             <button
               type="button"
-              key={row.value || "default"}
-              role="radio"
-              aria-checked={checked}
-              className="picker-row"
-              tabIndex={index === selectedRow ? 0 : -1}
-              ref={(node) => {
-                modelRows.current[index] = node;
-              }}
-              onClick={() => pickModel(row.value)}
-              onKeyDown={(event) =>
-                onRadioKey(event, index, modelRows.current, rows.length, "vertical")
-              }
+              className="picker-row picker-more"
+              aria-expanded={showAll}
+              onClick={() => setShowAll((v) => !v)}
             >
-              <b>{row.name}</b>
-              {row.description && <span>{row.description}</span>}
+              {showAll ? t("picker.hideOthers") : t("picker.showOthers", { count: hidden.length })}
             </button>
-          );
-        })}
-        {hidden.length > 0 && (
-          <button
-            type="button"
-            className="picker-row picker-more"
-            aria-expanded={showAll}
-            onClick={() => setShowAll((v) => !v)}
-          >
-            {showAll ? t("picker.hideOthers") : t("picker.showOthers", { count: hidden.length })}
-          </button>
-        )}
-      </div>
-      <hr />
-      <h4>{t("picker.effort")}</h4>
-      {levels.length === 0 ? (
+          )}
+        </div>
+      )}
+      {listState === "ready" && <hr />}
+      {listState === "ready" && <h4>{t("picker.effort")}</h4>}
+      {listState !== "ready" ? null : effortNote !== undefined ? (
+        <p className="picker-line muted">{effortNote}</p>
+      ) : levels.length === 0 ? (
         <p className="picker-line muted">{t("picker.effort.none")}</p>
       ) : (
         <>
@@ -267,6 +324,7 @@ export function ModelEffortPicker({
                   aria-checked={checked}
                   aria-label={option === "" ? t("picker.effort.default") : effortWord(option)}
                   title={option === "" ? undefined : option}
+                  disabled={locked}
                   className={
                     option === ""
                       ? "picker-pill"
@@ -302,7 +360,7 @@ export function ModelEffortPicker({
           </p>
         </>
       )}
-      {levels.length === 0 && (
+      {listState === "ready" && effortNote === undefined && levels.length === 0 && (
         <p className="visually-hidden" aria-live="polite">
           {liveLine}
         </p>
@@ -322,39 +380,81 @@ export function ModelEffortPicker({
     </div>
   );
 
-  return (
-    <div className="picker" ref={root}>
-      <button
-        type="button"
-        ref={trigger}
-        className={`option-field${readOnly ? " ro" : ""}`}
-        aria-haspopup={readOnly ? undefined : "dialog"}
-        aria-expanded={readOnly ? undefined : open}
-        aria-controls={open ? popId : undefined}
-        aria-label={accessibleName}
-        disabled={disabled}
-        onClick={() => !readOnly && setOpen((v) => !v)}
-        onKeyDown={(event) => {
-          if (!readOnly && opensPicker(event.key)) {
-            event.preventDefault();
-            setOpen(true);
-          }
-        }}
-      >
-        <span className="option-label">{label}</span>
-        <span className="option-value">
-          <span className="eg" aria-hidden="true">
-            <EffortBars levels={levels} effort={value.effort || dflt || ""} />
-          </span>
-          {text.primary}
+  const trigger_ = chip ? (
+    <button
+      type="button"
+      ref={trigger}
+      className={`chipbtn${chip.view.muted ? "" : " chosen"}${readOnly ? " ro" : ""}`}
+      aria-haspopup={readOnly ? undefined : "dialog"}
+      aria-expanded={readOnly ? undefined : open}
+      aria-controls={open ? popId : undefined}
+      aria-label={chipAriaName(chip.view, readOnly)}
+      aria-description={readOnly ? chip.reason : undefined}
+      aria-busy={chip.busy || undefined}
+      title={chip.title}
+      disabled={disabled}
+      onClick={() => !readOnly && setOpen((v) => !v)}
+      onKeyDown={(event) => {
+        if (!readOnly && opensPicker(event.key)) {
+          event.preventDefault();
+          setOpen(true);
+        }
+      }}
+    >
+      {chip.busy ? (
+        <span className="spinner" aria-hidden="true" />
+      ) : chip.view.glyph ? (
+        <span className="eg" aria-hidden="true">
+          <EffortBars levels={chip.view.glyph.levels} effort={chip.view.glyph.level} />
         </span>
-        {text.secondary && <span className="option-sub">{text.secondary}</span>}
-        {!readOnly && (
-          <span className="option-caret" aria-hidden="true">
-            ▾
-          </span>
-        )}
-      </button>
+      ) : null}
+      <span className="chip-text">
+        <span>{chip.view.name}</span>
+        {chip.view.effort && <span className="chip-effort"> · {chip.view.effort}</span>}
+      </span>
+      {!readOnly && (
+        <span className="caret" aria-hidden="true">
+          ▾
+        </span>
+      )}
+    </button>
+  ) : (
+    <button
+      type="button"
+      ref={trigger}
+      className={`option-field${readOnly ? " ro" : ""}`}
+      aria-haspopup={readOnly ? undefined : "dialog"}
+      aria-expanded={readOnly ? undefined : open}
+      aria-controls={open ? popId : undefined}
+      aria-label={accessibleName}
+      disabled={disabled}
+      onClick={() => !readOnly && setOpen((v) => !v)}
+      onKeyDown={(event) => {
+        if (!readOnly && opensPicker(event.key)) {
+          event.preventDefault();
+          setOpen(true);
+        }
+      }}
+    >
+      <span className="option-label">{label}</span>
+      <span className="option-value">
+        <span className="eg" aria-hidden="true">
+          <EffortBars levels={levels} effort={value.effort || dflt || ""} />
+        </span>
+        {text.primary}
+      </span>
+      {text.secondary && <span className="option-sub">{text.secondary}</span>}
+      {!readOnly && (
+        <span className="option-caret" aria-hidden="true">
+          ▾
+        </span>
+      )}
+    </button>
+  );
+
+  return (
+    <div className={chip ? "picker picker-chip" : "picker"} ref={root}>
+      {trigger_}
       {open && asSheet && (
         <div className="picker-scrim" onPointerDown={() => close(false)} aria-hidden="true" />
       )}

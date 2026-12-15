@@ -1,0 +1,218 @@
+/**
+ * FB-72 S2b: the model and effort chip of the composer action row. It shows what the session
+ * runs with and opens the shared picker; a live hub session switches at once with
+ * `sessions.setModel`, a resting one hands its choice to the next `sessions.continue`, and a
+ * session the hub cannot switch shows the chip read-only with the reason.
+ */
+import type {
+  EffortLevel,
+  ProjectModels,
+  Session,
+  SessionsSetModelAccepted,
+} from "@agent-hub/contract";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { setSessionModel } from "../api/sessions.ts";
+import { session as auth } from "../auth/session.ts";
+import { t } from "../i18n/uk.ts";
+import {
+  chipMode,
+  chipView,
+  continueChoice,
+  EMPTY_MODELS,
+  performSwitch,
+  pickerValueOf,
+  settingsReasonText,
+  switchOf,
+} from "./composer-chip-model.ts";
+import { ModelEffortPicker } from "./ModelEffortPicker.tsx";
+import { effortWord, type PickerValue } from "./model-effort-picker-model.ts";
+import { forgetProjectModels, loadProjectModels } from "./project-models.ts";
+
+type Listing =
+  | { status: "loading" }
+  | { status: "failed" }
+  | { status: "ready"; models: ProjectModels };
+
+/** Loads the project's model list once per project; `retry` reads it again. */
+function useModelList(
+  projectId: string,
+  enabled: boolean,
+  load: (projectId: string) => Promise<ProjectModels>,
+): { listing: Listing; retry: () => void } {
+  const [listing, setListing] = useState<Listing>({ status: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` re-runs the load
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    setListing({ status: "loading" });
+    load(projectId).then(
+      (models) =>
+        live &&
+        setListing(models.source === "none" ? { status: "failed" } : { status: "ready", models }),
+      () => live && setListing({ status: "failed" }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [projectId, enabled, load, attempt]);
+  return { listing, retry: () => setAttempt((n) => n + 1) };
+}
+
+type ChipSession = Pick<
+  Session,
+  "sessionId" | "projectId" | "steer" | "model" | "effort" | "effortSource"
+>;
+
+export interface SessionModelChipProps {
+  session: ChipSession;
+  /** The composer can continue a resting session (`onContinue` is wired). */
+  canContinue: boolean;
+  /** A phone: the picker opens as a bottom sheet and there is no ⌥M. */
+  phone?: boolean;
+  /** A change opens the popover (the ⌥M shortcut). */
+  openRequest?: number;
+  /** A resting session's choice for `sessions.continue`; null = defaults. */
+  onContinueChoice: (choice: { model?: string; effort?: EffortLevel } | null) => void;
+  /** A switch was applied: the conversation page is read again. */
+  onApplied: () => void;
+  /** The inline message under the composer; null clears it. */
+  onError: (message: string | null) => void;
+  loadModels?: (projectId: string) => Promise<ProjectModels>;
+  switchModel?: (
+    sessionId: string,
+    change: { model?: string | null; effort?: EffortLevel | null },
+  ) => Promise<Pick<SessionsSetModelAccepted["result"], "session">>;
+}
+
+const switchViaCore = (
+  sessionId: string,
+  change: { model?: string | null; effort?: EffortLevel | null },
+) => auth.authed((token) => setSessionModel(token, sessionId, change));
+
+export function SessionModelChip({
+  session,
+  canContinue,
+  phone = false,
+  openRequest,
+  onContinueChoice,
+  onApplied,
+  onError,
+  loadModels = loadProjectModels,
+  switchModel = switchViaCore,
+}: SessionModelChipProps) {
+  const mode = chipMode(session.steer, canContinue, session.model != null);
+  const resting = !session.steer.message;
+  const { listing, retry } = useModelList(
+    session.projectId,
+    mode === "full" || mode === "model",
+    loadModels,
+  );
+  const models = listing.status === "ready" ? listing.models : EMPTY_MODELS;
+
+  // What a finished switch applied, until the roster's own copy catches up.
+  const [override, setOverride] = useState<ChipSession | null>(null);
+  const known = override ?? session;
+  const syncKey = `${session.model?.value ?? ""}|${session.effort ?? ""}`;
+  const lastSync = useRef(syncKey);
+  useEffect(() => {
+    if (lastSync.current === syncKey) return;
+    lastSync.current = syncKey;
+    setOverride(null);
+  }, [syncKey]);
+
+  const [pending, setPending] = useState<PickerValue | null>(null);
+  const [chosen, setChosen] = useState<PickerValue | null>(null);
+  const [announce, setAnnounce] = useState("");
+  const base = pickerValueOf(known, models);
+  const value = pending ?? chosen ?? base;
+
+  const commit = useCallback(
+    async (next: PickerValue) => {
+      // The effort of a PhpStorm session is not ours to change.
+      const target = mode === "model" ? { model: next.model, effort: value.effort } : next;
+      if (resting) {
+        setChosen(target);
+        onContinueChoice(continueChoice(target));
+        return;
+      }
+      const change = switchOf(value, target);
+      if (change === null) return;
+      setPending(target);
+      setAnnounce("");
+      onError(null);
+      const done = await performSwitch((body) => switchModel(session.sessionId, body), change);
+      setPending(null);
+      if (!done.ok) {
+        onError(done.message);
+        return;
+      }
+      setOverride({ ...session, ...pickFields(done.session) });
+      setAnnounce(announceText(models, target, change));
+      onApplied();
+    },
+    [mode, resting, value, onContinueChoice, onError, onApplied, switchModel, session, models],
+  );
+
+  if (mode === "hidden") return null;
+  const readOnly = mode === "readonly";
+  const view = chipView(models, value, known, pending !== null, listing.status === "ready");
+  const reason = readOnly ? settingsReasonText(session.steer.settingsReason) : undefined;
+  const shortcut = phone ? "" : " (⌥M)";
+  const title = readOnly
+    ? (reason ?? "")
+    : view.muted && view.defaultsText
+      ? `${t("chip.defaultTooltip", { value: view.defaultsText })}${shortcut}`
+      : phone
+        ? t("chip.tooltipPhone", { value: view.text })
+        : t("chip.tooltip", { value: view.text });
+  const note = resting
+    ? t("chip.continueHint")
+    : mode === "model"
+      ? t("chip.modelOnlyFoot")
+      : t("chip.liveFoot");
+
+  return (
+    <>
+      <ModelEffortPicker
+        models={models}
+        value={value}
+        onChange={(next) => void commit(next)}
+        readOnly={readOnly}
+        sheet={phone ? true : undefined}
+        note={note}
+        {...(mode === "model" ? { effortNote: t("chip.effortElsewhere") } : {})}
+        listState={listing.status === "ready" ? "ready" : listing.status}
+        onRetry={() => {
+          forgetProjectModels(session.projectId);
+          retry();
+        }}
+        {...(openRequest !== undefined ? { openRequest } : {})}
+        chip={{ view, busy: pending !== null, title, ...(reason ? { reason } : {}) }}
+      />
+      <span className="visually-hidden" aria-live="polite">
+        {announce}
+      </span>
+    </>
+  );
+}
+
+function pickFields(done: Session): Pick<Session, "model" | "effort" | "effortSource"> {
+  return { model: done.model, effort: done.effort, effortSource: done.effortSource };
+}
+
+function announceText(
+  models: ProjectModels,
+  target: PickerValue,
+  change: { model?: string | null; effort?: EffortLevel | null },
+): string {
+  if (change.model !== undefined) {
+    const name =
+      models.models.find((m) => (target.model === "" ? m.isDefault : m.value === target.model))
+        ?.displayName ?? target.model;
+    return t("chip.announceModel", { name });
+  }
+  return t("chip.announceEffort", {
+    name: target.effort === "" ? t("picker.effort.default") : effortWord(target.effort),
+  });
+}

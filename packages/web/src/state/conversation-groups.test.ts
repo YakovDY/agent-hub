@@ -88,3 +88,21 @@ describe("groupItems", () => {
     expect(groups[0]?.type === "actions" && groups[0].items).toHaveLength(2);
   });
 });
+
+describe("setting changes (FB-72)", () => {
+  const change = item("hub-setting-1:0", {
+    kind: "setting_change",
+    setting: { axis: "effort", from: "high", to: "low", source: "hub" },
+  });
+
+  it("is a message: it splits an actions group and is never folded", () => {
+    expect(classifyItem(change)).toBe("message");
+    const groups = groupItems([tool("c1"), tool("c2"), change, tool("c3")]);
+    expect(groups.map((g) => g.type)).toEqual(["actions", "item", "actions"]);
+    expect(groups[0]?.type === "actions" && groups[0].items.map((i) => i.itemId)).toEqual([
+      "c1",
+      "c2",
+    ]);
+    expect(groups[2]?.type === "actions" && groups[2].items.map((i) => i.itemId)).toEqual(["c3"]);
+  });
+});
