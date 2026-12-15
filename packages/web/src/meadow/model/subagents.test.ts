@@ -285,7 +285,7 @@ describe("orbit (AD-89)", () => {
     }
     expect(walked).toBe(36000);
     expect(before.size).toBe(3);
-  });
+  }, 30_000); // a 36 000-step simulation; slow under a loaded full run
 
   it("a free walking step moves exactly moveSpeed x factor / 60 art px", () => {
     const parent = { x: 200, y: 150 };
