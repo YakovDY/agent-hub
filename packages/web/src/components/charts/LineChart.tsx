@@ -1,5 +1,6 @@
 import { type PointerEvent, useRef } from "react";
 import type { SeriesId } from "./BarList.tsx";
+import { ChartTooltip, pointAnchor } from "./ChartTooltip.tsx";
 import {
   areaPath,
   type LinePoint,
@@ -181,13 +182,9 @@ export function LineChart({
           )}
         </svg>
         {activeX !== null && activeX !== undefined && (
-          <span
-            className="chart-tooltip chart-tooltip-float"
-            role="presentation"
-            style={{ left: `${Math.min(80, Math.max(0, (activeX / width) * 100))}%` }}
-          >
+          <ChartTooltip anchor={() => pointAnchor(ref.current, activeX, width)}>
             {text}
-          </span>
+          </ChartTooltip>
         )}
       </div>
       <span className="visually-hidden" aria-live="polite">

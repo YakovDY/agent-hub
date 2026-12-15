@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { ChartLegend, type LegendItem, type SeriesId } from "./BarList.tsx";
+import { ChartTooltip } from "./ChartTooltip.tsx";
 import { columnPath, columnRects, niceTicks, tidy } from "./chart-math.ts";
 import { useChartActive, useElementWidth } from "./use-chart.ts";
 
@@ -96,6 +97,7 @@ export function StackedColumns({
               // biome-ignore lint/a11y/noStaticElementInteractions: hover is a pointer extra; the keyboard path is on the group
               <g
                 key={column.key}
+                data-col={i}
                 className={active === i ? "chart-col is-active" : "chart-col"}
                 onMouseEnter={() => setActive(i)}
               >
@@ -130,9 +132,13 @@ export function StackedColumns({
           })}
         </svg>
         {activeColumn && (
-          <span className="chart-tooltip" role="presentation">
+          <ChartTooltip
+            anchor={() =>
+              ref.current?.querySelector(`[data-col="${active}"]`)?.getBoundingClientRect() ?? null
+            }
+          >
             {activeColumn.tooltip}
-          </span>
+          </ChartTooltip>
         )}
       </div>
       <span className="visually-hidden" aria-live="polite">
