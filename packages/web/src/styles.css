@@ -4045,3 +4045,236 @@ a.row-action:hover {
     stroke: CanvasText;
   }
 }
+
+/* ---------- Launch page (FB-73 S3, S4) ---------- */
+.launch-page-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.launch-page-head h2 {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: 700;
+}
+
+.icon-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-m);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.icon-back:hover {
+  background: var(--control-bg-hover);
+}
+
+.launch-card {
+  container-type: inline-size;
+  display: grid;
+  background: var(--surface-1);
+  border: var(--bw) solid var(--border);
+  border-radius: var(--radius-l);
+}
+
+.launch-card[data-dropping="true"] {
+  outline: 2px dashed var(--accent);
+  outline-offset: 2px;
+}
+
+.launch-head {
+  padding: var(--space-3);
+  background: var(--surface-2);
+  border-bottom: var(--bw) solid var(--border-subtle);
+  border-radius: var(--radius-l) var(--radius-l) 0 0;
+  box-shadow: inset 4px 0 0 var(--project-color, var(--text-muted));
+}
+
+.launch-head h3 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: 0;
+  padding-left: var(--space-2);
+  font-size: var(--text-lg);
+  font-weight: 700;
+}
+
+.launch-dot {
+  display: inline-block;
+  width: 0.6em;
+  height: 0.6em;
+  margin-right: var(--space-2);
+  border-radius: 50%;
+  background: var(--project-color, var(--text-muted));
+}
+
+.launch-root {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-2);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.launch-body {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-3);
+  border: 0;
+}
+
+.launch-card label {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.prompt-box {
+  display: grid;
+  background: var(--input-bg);
+  border: var(--bw-control) solid var(--border-strong);
+  border-radius: var(--radius-l);
+}
+
+.prompt-box:focus-within {
+  outline: var(--focus-w, 2px) solid var(--focus-ring, var(--accent));
+  outline-offset: 2px;
+}
+
+.launch-card[data-dropping="true"] .prompt-box {
+  border-color: var(--accent);
+  border-style: dashed;
+}
+
+.prompt-box textarea {
+  width: 100%;
+  min-height: 7.5em;
+  max-height: 22em;
+  field-sizing: content;
+  resize: vertical;
+  border: 0;
+  background: transparent;
+  outline: none;
+}
+
+.launch-card .command-menu {
+  top: 100%;
+  bottom: auto;
+  margin: var(--space-1) 0 0;
+}
+
+.launch-card .command-status {
+  top: 100%;
+  bottom: auto;
+  margin: var(--space-1) 0 0;
+}
+
+.prompt-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-2) var(--space-1);
+}
+
+.prompt-hint {
+  margin-left: auto;
+}
+
+.option-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: var(--space-3);
+}
+
+.launch-error {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+}
+
+.launch-foot {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-2);
+  border-top: var(--bw) solid var(--border-subtle);
+  border-radius: 0 0 var(--radius-l) var(--radius-l);
+}
+
+.spinner {
+  width: 1em;
+  height: 1em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.launch-skeleton .skeleton-bar,
+.launch-skeleton .skeleton-box {
+  display: block;
+  background: var(--surface-sunken);
+  border-radius: var(--radius-m);
+}
+
+.launch-skeleton .skeleton-bar {
+  width: 55%;
+  height: 20px;
+}
+
+.launch-skeleton .skeleton-box {
+  height: 140px;
+  border: var(--bw-control) solid var(--border-subtle);
+  border-radius: var(--radius-l);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 3s;
+  }
+}
+
+@container (min-width: 420px) {
+  .launch-card .form-row {
+    grid-template-columns: 11em 1fr;
+    align-items: center;
+  }
+}
+
+@container (max-width: 380px) {
+  .prompt-hint,
+  .launch-foot-note {
+    display: none;
+  }
+
+  .option-row {
+    grid-template-columns: 1fr;
+  }
+
+  .launch-foot {
+    justify-content: stretch;
+  }
+
+  .launch-foot button {
+    width: 100%;
+  }
+}
