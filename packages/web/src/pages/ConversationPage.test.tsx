@@ -418,8 +418,9 @@ describe("conversation panel", () => {
         onLoadMore={() => {}}
       />,
     );
+    // The title is the link to the conversation.
     expect(list).toMatch(
-      new RegExp(`href="${sessionPath(SESSION)}"[^>]*>${t("history.open")}</a>`),
+      new RegExp(`class="session-title" href="${sessionPath(SESSION)}"[^>]*>[^<]+</a>`),
     );
   });
 });

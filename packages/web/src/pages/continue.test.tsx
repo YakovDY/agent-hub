@@ -18,7 +18,7 @@ import {
   SteerControls,
 } from "./ConversationPage.tsx";
 import { continueAndOpen, continueFailureText } from "./continueFailure.ts";
-import { HistoryList } from "./HistoryPage.tsx";
+import { HistoryContinue, HistoryList } from "./HistoryPage.tsx";
 
 const T = "2026-12-01T10:00:00.000Z";
 const ID = "11111111-1111-4111-8111-111111111111";
@@ -79,7 +79,7 @@ function button(html: string, label: string): string {
 }
 
 describe("history Continue", () => {
-  it("offers Continue with an inline text field on each item", () => {
+  it("offers Continue… in each row's menu, not as visible text", () => {
     const html = renderToStaticMarkup(
       <HistoryList
         items={[historyItem(), historyItem({ sessionId: "s2", title: null, state: "ended" })]}
@@ -90,17 +90,21 @@ describe("history Continue", () => {
         onContinue={noop}
       />,
     );
-    expect(
-      html.match(new RegExp(`<summary[^>]*>${t("history.continue")}</summary>`, "g")),
-    ).toHaveLength(2);
-    expect(html).toContain(`aria-label="${t("history.continueLabel", { name: "Old work" })}"`);
+    expect(html.match(/aria-haspopup="menu"/g)).toHaveLength(2);
+    expect(html).not.toContain(`>${t("history.continue")}<`);
+    expect(html).not.toContain(`>${t("history.open")}<`);
+  });
+
+  it("the inline composer sends exactly the typed text and Esc or Cancel closes it", () => {
+    const html = renderToStaticMarkup(
+      <HistoryContinue item={historyItem()} onContinue={noop} onCancel={() => {}} />,
+    );
     expect(html).toContain(
       `aria-label="${t("history.continueMessageLabel", { name: "Old work" })}"`,
     );
     // Nothing typed yet: the send button waits for text.
     expect(button(html, t("history.continue"))).toContain("disabled");
-    // "Open" stays.
-    expect(html).toContain(`>${t("history.open")}</a>`);
+    expect(button(html, t("history.cancel"))).toContain("btn-ghost");
   });
 
   it("shows no Continue without a handler", () => {

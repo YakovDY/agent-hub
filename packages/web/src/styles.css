@@ -184,16 +184,14 @@ button[type="submit"]:disabled {
   color: var(--text-muted);
 }
 
-.inline button[type="submit"],
-.history-continue-form button[type="submit"] {
+.inline button[type="submit"] {
   background: var(--control-bg);
   border-color: var(--border-strong);
   color: var(--text);
   font-weight: 400;
 }
 
-.inline button[type="submit"]:hover:not(:disabled),
-.history-continue-form button[type="submit"]:hover:not(:disabled) {
+.inline button[type="submit"]:hover:not(:disabled) {
   background: var(--control-bg-hover);
   border-color: var(--border-strong);
 }
@@ -207,7 +205,6 @@ button[type="submit"]:disabled {
 
 /* Disabled submits keep the muted look also where a form overrides the primary style. */
 .inline button[type="submit"]:disabled,
-.history-continue-form button[type="submit"]:disabled,
 .attention-deny button[type="submit"]:disabled {
   background: transparent;
   border-color: var(--border-strong);
@@ -2767,48 +2764,118 @@ a.row-action:hover {
   margin: 0;
 }
 
-/* A history row looks like a sidebar session row: title left, "Open" right, divided by inset lines. */
-.history-item {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 2px var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-m);
+/* FB-73: a history row is the FB-70 session row without the unseen gutter. */
+.history-group {
+  margin: 0;
 }
 
-.history-item > * {
+.history-day {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-1);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.session.history-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: var(--space-2) var(--space-3);
+}
+
+.history-row .session-main {
+  grid-column: 1;
+}
+
+.history-row .row-menu {
+  grid-column: 2;
+}
+
+.history-row .session-meta {
   grid-column: 1 / -1;
 }
 
-.history-item + .history-item {
-  margin-top: 2px;
+.history-row .history-time {
+  margin-left: auto;
 }
 
-.history-item + .history-item::before {
-  content: "";
-  position: absolute;
-  top: -2px;
-  right: var(--space-3);
-  left: var(--space-3);
-  border-top: var(--bw) solid var(--border-subtle);
+.history-row .history-continue-slot {
+  grid-column: 1 / -1;
+  grid-row: 3;
 }
 
-.history-item:hover {
-  background: var(--control-bg-hover);
+.history-page-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
 }
 
-.history-item > .session-title {
-  grid-column: 1;
-  grid-row: 1;
+.history-page-head h1 {
+  margin: 0;
 }
 
-.history-item > .row-action {
-  grid-column: 2;
-  grid-row: 1;
-  justify-self: end;
-  align-self: center;
+.history-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-2);
+}
+
+.history-search {
+  flex: 1 1 12em;
+  min-width: 0;
+}
+
+@media (max-width: 400px) {
+  .history-search {
+    flex-basis: 100%;
+  }
+}
+
+.history-hint {
+  margin: 0;
+  padding: var(--space-1) var(--space-3);
+}
+
+.history-empty {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-1);
+  text-align: center;
+}
+
+.history-skeleton {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3);
+}
+
+.history-skeleton-row {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.history-skeleton .bar {
+  display: block;
+  height: 12px;
+  background: var(--surface-sunken);
+  border-radius: var(--radius-s);
+}
+
+.history-skeleton .bar-title {
+  width: 75%;
+  height: 14px;
+}
+
+.history-skeleton .bar-meta {
+  width: 45%;
 }
 
 .history-more {
@@ -2816,16 +2883,9 @@ a.row-action:hover {
 }
 
 /* E02 story 4: "Continue" on a history item and the session warning banner. */
-.history-continue summary {
-  cursor: pointer;
-  width: max-content;
-  color: var(--accent-text);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
 .history-continue-form {
   display: flex;
+  align-items: center;
   gap: var(--space-2);
   margin-top: var(--space-1);
 }
