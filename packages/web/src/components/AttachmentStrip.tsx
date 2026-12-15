@@ -14,9 +14,10 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { deleteUpload, uploadFile } from "../api/uploads.ts";
+import { deleteUpload, fetchUploadImage, uploadFile } from "../api/uploads.ts";
 import { session } from "../auth/session.ts";
 import { t } from "../i18n/uk.ts";
+import type { DraftUpload } from "../state/drafts.ts";
 import { sizeText } from "./AttachmentChips.tsx";
 import { AttachmentController, type UploadDeps } from "./attachments-controller.ts";
 import {
@@ -29,6 +30,7 @@ import {
 const realDeps: UploadDeps = {
   upload: (file, sessionId, onProgress, signal) =>
     session.authed((token) => uploadFile(token, file, { sessionId, onProgress, signal })),
+  probeImage: (uploadId) => session.authed((token) => fetchUploadImage(token, uploadId)),
   discard: (uploadId) => session.authed((token) => deleteUpload(token, uploadId)),
   createPreview: (file) => URL.createObjectURL(file),
   revokePreview: (url) => URL.revokeObjectURL(url),
@@ -36,14 +38,25 @@ const realDeps: UploadDeps = {
 
 /**
  * The controller of one composer: `sessionId` null stages uploads for a launch. A new session
- * or an unmount discards the unsent files and revokes their previews.
+ * or an unmount aborts running uploads and revokes the previews. The launch form (`null`)
+ * deletes its finished files then; a chat keeps them for its draft (FB-79), and `restored`
+ * (the draft's uploads) start as done chips that are checked against the core.
  */
-export function useAttachments(sessionId: string | null): {
+export function useAttachments(
+  sessionId: string | null,
+  restored?: readonly DraftUpload[],
+): {
   controller: AttachmentController;
   items: readonly AttachmentItem[];
 } {
-  const controller = useMemo(() => new AttachmentController(realDeps, sessionId), [sessionId]);
-  useEffect(() => () => controller.dispose(), [controller]);
+  const controller = useMemo(
+    () => new AttachmentController(realDeps, sessionId, restored),
+    [sessionId, restored],
+  );
+  useEffect(() => {
+    controller.verifyRestored();
+    return () => controller.dispose();
+  }, [controller]);
   const items = useSyncExternalStore(
     controller.subscribe,
     controller.getState,
@@ -169,7 +182,7 @@ export function AttachmentStripView({
                 aria-label={t("attach.uploading", { percent: progressPercent(item) })}
               />
             )}
-            {item.status === "failed" && (
+            {(item.status === "failed" || item.status === "expired") && (
               <span className="error small attach-error" role="alert">
                 {item.error}
               </span>

@@ -7,7 +7,8 @@ import { UPLOAD_LIMITS } from "@agent-hub/contract";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { t } from "../i18n/uk.ts";
 
-export type AttachmentStatus = "uploading" | "done" | "failed";
+/** `expired`: a file restored from a draft that the core no longer holds (FB-79). */
+export type AttachmentStatus = "uploading" | "done" | "failed" | "expired";
 
 export interface AttachmentItem {
   /** Local key; the upload id exists only once the core accepted the bytes. */
@@ -20,6 +21,10 @@ export interface AttachmentItem {
   /** Bytes sent so far (uploading). */
   loaded: number;
   uploadId?: string;
+  /** The core's upload kind, known once it accepted the bytes (kept in the draft). */
+  kind?: string;
+  /** Restored from a draft and not yet confirmed to still exist on the core (FB-79). */
+  unverified?: boolean;
   error?: string;
   /** A `blob:` URL of the local image; the controller revokes it. */
   previewUrl?: string;
@@ -28,7 +33,9 @@ export interface AttachmentItem {
 export type AttachmentAction =
   | { type: "add"; items: AttachmentItem[] }
   | { type: "progress"; localId: string; loaded: number }
-  | { type: "done"; localId: string; uploadId: string }
+  | { type: "done"; localId: string; uploadId: string; kind?: string }
+  | { type: "verified"; localId: string; previewUrl?: string }
+  | { type: "expire"; localIds: readonly string[] }
   | { type: "fail"; localId: string; error: string }
   | { type: "remove"; localId: string }
   | { type: "clear" };
@@ -50,10 +57,31 @@ export function attachmentsReducer(
       return state.some((i) => i.localId === action.localId && i.status === "uploading")
         ? state.map((i) =>
             i.localId === action.localId
-              ? { ...i, status: "done" as const, uploadId: action.uploadId, loaded: i.bytes }
+              ? {
+                  ...i,
+                  status: "done" as const,
+                  uploadId: action.uploadId,
+                  loaded: i.bytes,
+                  ...(action.kind === undefined ? {} : { kind: action.kind }),
+                }
               : i,
           )
         : state;
+    case "verified":
+      return state.map((i) => {
+        if (i.localId !== action.localId || i.status !== "done") return i;
+        const { unverified: _unverified, ...rest } = i;
+        return action.previewUrl === undefined ? rest : { ...rest, previewUrl: action.previewUrl };
+      });
+    case "expire": {
+      const ids = new Set(action.localIds);
+      if (!state.some((i) => ids.has(i.localId) && i.status === "done")) return state;
+      return state.map((i) =>
+        ids.has(i.localId) && i.status === "done"
+          ? { ...i, status: "expired" as const, error: t("attach.expired") }
+          : i,
+      );
+    }
     case "fail":
       return state.some((i) => i.localId === action.localId && i.status === "uploading")
         ? patch(action.localId, { status: "failed", error: action.error })
@@ -107,7 +135,7 @@ export function checkFiles(
   existing: readonly AttachmentItem[],
   files: readonly FileLike[],
 ): (string | null)[] {
-  const held = existing.filter((i) => i.status !== "failed");
+  const held = existing.filter((i) => i.status !== "failed" && i.status !== "expired");
   let count = held.length;
   let bytes = held.reduce((sum, i) => sum + i.bytes, 0);
   return files.map((file) => {

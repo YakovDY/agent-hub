@@ -165,6 +165,7 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
         />
         {controls.composer !== null && (
           <SteerControls
+            key={sessionId}
             session={controls.composer}
             sessionId={sessionId}
             showInterrupt={false}

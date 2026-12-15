@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { composerAction, SteerControls } from "../pages/ConversationPage.tsx";
 import { launchRequest } from "../pages/LaunchPage.tsx";
+import { saveDraft } from "../state/drafts.ts";
+import { memoryStorage, throwingStorage } from "../state/drafts-test-storage.ts";
 import { AttachButton, AttachmentStripView } from "./AttachmentStrip.tsx";
 import { AttachmentController, type UploadDeps } from "./attachments-controller.ts";
 import {
@@ -164,7 +166,7 @@ function fakeDeps() {
     discard: async (id) => {
       discarded.push(id);
     },
-    createPreview: (f) => `blob:${f.name}`,
+    createPreview: (f) => `blob:${(f as File).name ?? "probe"}`,
     revokePreview: (url) => {
       revoked.push(url);
     },
@@ -233,7 +235,7 @@ describe("attachment controller", () => {
     expect(c.getState()).toEqual([]);
   });
 
-  it("clear() after a send deletes nothing; dispose() deletes finished uploads", async () => {
+  it("clear() after a send deletes nothing; a chat's dispose() keeps finished uploads", async () => {
     const { deps, pending, discarded, revoked } = fakeDeps();
     const c = new AttachmentController(deps, "s");
     c.add([file("a.png", 1, "image/png")]);
@@ -242,13 +244,86 @@ describe("attachment controller", () => {
     c.clear();
     expect(discarded).toEqual([]);
     expect(revoked).toEqual(["blob:a.png"]);
-    c.add([file("b.png", 1, "image/png")]);
+    c.add([file("b.png", 1, "image/png"), file("c.pdf", 1)]);
     pending[1]?.resolve(upload(2));
     await tick();
     c.dispose();
-    expect(discarded).toEqual([upload(2).uploadId]);
+    // FB-79: the finished upload stays for the draft; the one in flight is aborted.
+    expect(discarded).toEqual([]);
+    expect(pending[2]?.signal.aborted).toBe(true);
     expect(revoked).toEqual(["blob:a.png", "blob:b.png"]);
+  });
+
+  it("the launch form's dispose() still deletes finished uploads", async () => {
+    const { deps, pending, discarded } = fakeDeps();
+    const c = new AttachmentController(deps, null);
+    c.add([file("b.png", 1, "image/png")]);
+    pending[0]?.resolve(upload(2));
+    await tick();
+    c.dispose();
+    expect(discarded).toEqual([upload(2).uploadId]);
     expect(c.getState()).toEqual([]);
+  });
+
+  it("restores draft uploads as done chips, keeps only finished ones for the draft", async () => {
+    const { deps, pending } = fakeDeps();
+    const c = new AttachmentController(deps, "s", [
+      { uploadId: "upl_A", name: "a.pdf", kind: "pdf", bytes: 5, previewable: false },
+    ]);
+    expect(c.getState()[0]).toMatchObject({ status: "done", uploadId: "upl_A", unverified: true });
+    c.add([file("n.png", 1, "image/png")]);
+    expect(c.draftUploads().map((u) => u.uploadId)).toEqual(["upl_A"]);
+    pending[0]?.resolve(upload(1));
+    await tick();
+    expect(c.draftUploads()).toEqual([
+      { uploadId: "upl_A", name: "a.pdf", kind: "pdf", bytes: 5, previewable: false },
+      {
+        uploadId: upload(1).uploadId,
+        name: "n.png",
+        kind: upload(1).kind,
+        bytes: 1,
+        previewable: upload(1).kind === "image",
+      },
+    ]);
+    expect(await c.ready()).toEqual(["upl_A", upload(1).uploadId]);
+  });
+
+  it("verifies restored images: a thumbnail when present, expired when the core lost it", async () => {
+    const { deps } = fakeDeps();
+    deps.probeImage = async (id) => {
+      if (id === "upl_gone") throw new ApiError(404, "upload_not_found", "gone");
+      return new Blob(["x"]);
+    };
+    const c = new AttachmentController(deps, "s", [
+      { uploadId: "upl_ok", name: "ok.png", kind: "image", bytes: 1, previewable: true },
+      { uploadId: "upl_gone", name: "gone.png", kind: "image", bytes: 1, previewable: true },
+    ]);
+    c.verifyRestored();
+    await tick();
+    const [ok, gone] = c.getState();
+    expect(ok).toMatchObject({ status: "done", previewUrl: "blob:probe" });
+    expect(ok?.unverified).toBeUndefined();
+    expect(gone).toMatchObject({ status: "expired", error: "термін минув" });
+    expect(c.draftUploads().map((u) => u.uploadId)).toEqual(["upl_ok"]);
+    await expect(c.ready()).rejects.toBeInstanceOf(AttachmentsFailed);
+    c.remove(gone?.localId ?? "");
+    expect(await c.ready()).toEqual(["upl_ok"]);
+  });
+
+  it("a network error while verifying keeps the chip; expireUnverified marks the unchecked", async () => {
+    const { deps } = fakeDeps();
+    deps.probeImage = async () => {
+      throw new NetworkError("down");
+    };
+    const c = new AttachmentController(deps, "s", [
+      { uploadId: "upl_A", name: "a.png", kind: "image", bytes: 1, previewable: true },
+      { uploadId: "upl_B", name: "b.pdf", kind: "pdf", bytes: 1, previewable: false },
+    ]);
+    c.verifyRestored();
+    await tick();
+    expect(c.getState().map((i) => i.status)).toEqual(["done", "done"]);
+    c.expireUnverified();
+    expect(c.getState().map((i) => i.status)).toEqual(["expired", "expired"]);
   });
 
   it("notifies subscribers", () => {
@@ -337,5 +412,50 @@ describe("composer markup", () => {
       <SteerControls session={{ steer }} onSend={noop} onInterrupt={noop} onStop={noop} />,
     );
     expect(without).not.toContain("Прикріпити файли");
+  });
+});
+
+describe("composer drafts", () => {
+  const steer = { message: true, interrupt: false, stop: false, continue: false, reason: null };
+  const noop = async () => {};
+  const markup = (sessionId: string) =>
+    renderToStaticMarkup(
+      <SteerControls
+        session={{ steer }}
+        sessionId={sessionId}
+        onSend={noop}
+        onInterrupt={noop}
+        onStop={noop}
+      />,
+    );
+
+  it("shows the saved text and files when the composer mounts, per session", () => {
+    const storage = memoryStorage();
+    vi.stubGlobal("localStorage", storage);
+    try {
+      saveDraft("s1", {
+        text: "half a prompt",
+        uploads: [
+          { uploadId: "upl_A", name: "notes.pdf", kind: "pdf", bytes: 5, previewable: false },
+        ],
+      });
+      const html = markup("s1");
+      expect(html).toContain("half a prompt");
+      expect(html).toContain("notes.pdf");
+      const other = markup("s2");
+      expect(other).not.toContain("half a prompt");
+      expect(other).not.toContain("notes.pdf");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("works when localStorage throws", () => {
+    vi.stubGlobal("localStorage", throwingStorage());
+    try {
+      expect(markup("s1")).toContain("<textarea");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
