@@ -451,6 +451,12 @@ Today (FB-15) a provider plugin is watch-only: it reports sessions and their sta
 
 Plan: (1) technical design (provider API v2: operations, events, capabilities, lifecycle, isolation, versioning); (2) move Claude onto that API as the first plugin, so the core holds no Claude-specific code and the interface is proven complete; (3) a reference plugin and `docs/providers.md` so a self-written plugin follows a template; (4) e2e with a test plugin driving a fake agent through every capability. A separate epic, roughly 5–8 stories plus the design. Starts with the design on the user's go.
 
+**Added by the user (2026-12-15), as parts of FB-49.** The rule for all three: the plugin is the source of the data and of the logic; the core and the web only carry and draw it; when a plugin supplies nothing for an element, the hub hides that element entirely (no empty or placeholder control).
+
+1. **Usage limits from the plugin (optional capability).** Like the PhpStorm Claude plugin's "Account & Usage" (a compact battery-style indicator with the share left, e.g. "91%", that opens a panel: account (auth method, plan), usage windows with a bar each (e.g. session 5 h, weekly 7 days, a per-model weekly), the percent used, "resets in …" and the reset time, "updated … ago" with a refresh). The plugin author decides what it shows, how (within the hub's generic widget kinds: an indicator value plus a panel of sections, rows and bars) and where the data comes from; the core relays it; the web renders it. No plugin data → no indicator. Account details (e-mail) stay on this Mac, never in logs.
+2. **Choosing the LLM for a new session.** The launch form picks the agent kind (which plugin) from the plugins available for the project, then that plugin's options.
+3. **Models and effort move into the plugin.** The model list, the default, effort levels and the switch on a running session (FB-68, FB-72) become plugin operations; the picker, the chip and the change items stay in the web as display logic fed by the plugin. A plugin without them → no picker or chip.
+
 ## FB-50 — Per-project idle and noise settings (2026-12-10)
 
 From the user: asleep agents pile up (in agent-hub: 942 of 957 sessions in two days came from `sandbox/`, the e2e and spike runs, living about 39 s each) and have to be cleared by hand. Build all three, configurable per project, in an expandable area "Ігнорування та сон" in the project's row in Settings → Проєкти:
