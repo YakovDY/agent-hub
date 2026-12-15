@@ -2,6 +2,16 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-15 — FB-74 S11: metrics series
+
+Core half of the FB-74 metrics charts (Q11); all additive in contract v1, web untouched (S12 renders them).
+
+- `answers.byDay[] {date, hub, elsewhere, byDevice {desk, remote, phone}}`: seven days of the ISO week, Monday first, `date` a calendar day `YYYY-MM-DD`. Rows are bucketed by the Mac's local date; a row whose local date falls just outside the UTC week (edge hours in a non-UTC zone) joins the nearest day, so the days always sum to the week totals.
+- `turns {total, byOrigin {hub, elsewhere}, byDay[]}`: **no source existed** for turns, so a counter was added, in the existing `metric_events` table (no new collection): one `turn.end` row per main-agent `Stop` hook (never `SubagentStop`). Origin is `hub` when the session's latest prompt was a hub message (commit or matched prompt in `AnswerLedger`), else `elsewhere` (also when no prompt was seen since the core started). Weeks before this shipped read 0; the 400-day retention of `metric_events` applies.
+- `waits.byWaitingFor[].p90Ms`: nearest rank over the same uncensored episodes as the median.
+- `GET /api/v1/metrics/trend?weeks=N` (1..52, default 8; else 400 `bad_request`) returns `[{week, hubSharePct, attentionMedianMs, watchdogFlags}]`, oldest first, the current week last. It runs the weekly read per week; closed weeks are cached in memory for the process lifetime, the current week is read anew.
+- All new fields are optional in the schemas, so older clients and cores interoperate (`npm run contract:check` is additive-only).
+
 ## 2026-12-15 — User decisions: FB-72…FB-74 design
 
 Every recommendation Q1–Q12 of `_bmad-output/initiative-agent-hub-mvp/ux-fb-72-74-pickers-launch-sessions-metrics.md` §9 is taken: the model/effort chip in the composer action row; effort as a "Типово" pill + 5 bars with Ukrainian level names; the change item as a user-side dashed pill, never folded, with Ukrainian level words; commit on click; the same picker on the launch form (replaces FB-68's selects); phone launch/history left for later optional stories (S9/S10); History with day groups, a filter and client-side title search; History row actions in "⋯"; fixed chart series tokens across themes; hourly load as two small multiples; new core metrics series (`answers.byDay`, `turns`, an 8-week trend, p90 per `waitingFor`); the week stepper with `?week=`. Build S1–S8, S11, S12 (S9/S10 later).

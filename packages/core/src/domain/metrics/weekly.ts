@@ -15,8 +15,9 @@
  */
 import { toTime, type WeeklyMetrics } from "@agent-hub/contract";
 import type { Db } from "../../store/db.ts";
-import { readAnswers } from "./answers.ts";
+import { readAnswers, TURN_EVENT } from "./answers.ts";
 import { ASK_EVENT } from "./asks.ts";
+import { dayIndexOf, weekDates } from "./days.ts";
 import { FALSE_ALARM_EVENT } from "./false-alarms.ts";
 import {
   BUCKET_COLUMNS,
@@ -171,7 +172,12 @@ function readWaits(db: Db, week: IsoWeek): WeeklyMetrics["waits"] {
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
       .map(([waitingFor, durations]) => {
         durations.sort(ascending);
-        return { waitingFor, count: durations.length, medianMs: nearestRank(durations, 0.5) };
+        return {
+          waitingFor,
+          count: durations.length,
+          medianMs: nearestRank(durations, 0.5),
+          p90Ms: nearestRank(durations, 0.9),
+        };
       }),
   };
 }
@@ -424,6 +430,26 @@ function readByDeviceKind(db: Db, week: IsoWeek): WeeklyMetrics["byDeviceKind"] 
   };
 }
 
+/** FB-74: `turn.end` rows of the week by origin and local day. */
+function readTurns(db: Db, week: IsoWeek): NonNullable<WeeklyMetrics["turns"]> {
+  const rows = db
+    .prepare(
+      `SELECT started_at, origin FROM metric_events
+       WHERE name = ? AND started_at >= ? AND started_at < ?`,
+    )
+    .all(TURN_EVENT, week.from, week.to) as Array<{ started_at: number; origin: string | null }>;
+  const dates = weekDates(week.from);
+  const byDay = dates.map((date) => ({ date, hub: 0, elsewhere: 0 }));
+  const byOrigin = { hub: 0, elsewhere: 0 };
+  for (const row of rows) {
+    const origin = row.origin === "hub" ? "hub" : "elsewhere";
+    byOrigin[origin] += 1;
+    const day = byDay[dayIndexOf(dates, row.started_at)];
+    if (day) day[origin] += 1;
+  }
+  return { total: byOrigin.hub + byOrigin.elsewhere, byOrigin, byDay };
+}
+
 /** The weekly read for `week` (already flushed histograms are all it sees). */
 export function readWeekly(db: Db, week: IsoWeek): WeeklyMetrics {
   return {
@@ -438,5 +464,6 @@ export function readWeekly(db: Db, week: IsoWeek): WeeklyMetrics {
     watchdog: readWatchdog(db, week),
     attention: readAttention(db, week),
     byDeviceKind: readByDeviceKind(db, week),
+    turns: readTurns(db, week),
   };
 }

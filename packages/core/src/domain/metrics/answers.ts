@@ -16,8 +16,11 @@ import { type AnswersMetrics, type DeviceKind, deviceKindOf } from "@agent-hub/c
 import type { Logger } from "../../log.ts";
 import type { Db } from "../../store/db.ts";
 import { getDevice } from "../../store/devices.ts";
+import { dayIndexOf, weekDates } from "./days.ts";
 
 export const ANSWER_PREFIX = "answer.";
+/** FB-74: one row per `Stop`-closed assistant turn; `origin` is who sent the turn's prompt. */
+export const TURN_EVENT = "turn.end";
 /** A hook matches a hub message sent at most this long before it. */
 export const MATCH_WINDOW_MS = 60_000;
 /** The answer kinds the weekly read always lists, in order (E03 adds approval, question). */
@@ -72,6 +75,8 @@ export class AnswerLedger {
   private readonly log: Logger;
   private readonly clock: () => number;
   private readonly pending = new Map<string, PendingAnswer[]>();
+  /** Who sent each session's latest prompt (the origin of the turn it opens). */
+  private readonly lastOrigin = new Map<string, "hub" | "elsewhere">();
 
   constructor(options: AnswerLedgerOptions) {
     this.db = options.db;
@@ -113,6 +118,7 @@ export class AnswerLedger {
   commit(entry: PendingAnswer, details: CommitDetails): void {
     if (entry.committed || entry.aborted) return;
     entry.committed = true;
+    if (details.kind !== "watchdog") this.lastOrigin.set(entry.sessionId, "hub");
     this.guard("answers_commit_failed", () => {
       // Two single statements, no transaction of their own: a caller may hold one open.
       this.db
@@ -186,6 +192,7 @@ export class AnswerLedger {
     if (hit) {
       hit.matched = true;
       hit.matchedAt = at;
+      this.lastOrigin.set(sessionId, "hub");
       if (hit.committed) {
         this.guard("answers_match_failed", () => {
           this.db.prepare("UPDATE hub_messages SET matched_at = ? WHERE id = ?").run(at, hit.id);
@@ -194,10 +201,32 @@ export class AnswerLedger {
       return "hub";
     }
     if (holder === "host") return "none";
+    this.lastOrigin.set(sessionId, "elsewhere");
     this.guard("answers_elsewhere_failed", () =>
       this.metric("message", "elsewhere", null, sessionId, projectId, at),
     );
     return "elsewhere";
+  }
+
+  /**
+   * A main-agent `Stop` closed a turn (FB-74): one `turn.end` row, `origin` `hub` when the
+   * session's latest prompt was a hub message, else `elsewhere`. A write error is logged only.
+   */
+  turnEnd(sessionId: string, projectId: string | null, at: number): void {
+    this.guard("turns_end_failed", () => {
+      this.db
+        .prepare(
+          "INSERT INTO metric_events (name, session_id, project_id, started_at, ended_at, origin, detail, censored) VALUES (?, ?, ?, ?, ?, ?, NULL, 0)",
+        )
+        .run(
+          TURN_EVENT,
+          sessionId,
+          projectId,
+          at,
+          at,
+          this.lastOrigin.get(sessionId) ?? "elsewhere",
+        );
+    });
   }
 
   /**
@@ -344,6 +373,34 @@ export function readAnswers(db: Db, from: number, to: number): AnswersMetrics {
     byKind.set(row.kind, entry);
   }
   const list = [...byKind.values()];
+  const dates = weekDates(from);
+  const byDay = dates.map((date) => ({
+    date,
+    hub: 0,
+    elsewhere: 0,
+    byDevice: { desk: 0, remote: 0, phone: 0 },
+  }));
+  const stamps = db
+    .prepare(
+      `SELECT started_at, origin, device_kind FROM metric_events
+       WHERE name LIKE ? AND started_at >= ? AND started_at < ? AND origin IN ('hub', 'elsewhere')`,
+    )
+    .all(`${ANSWER_PREFIX}%`, from, to) as Array<{
+    started_at: number;
+    origin: "hub" | "elsewhere";
+    device_kind: string | null;
+  }>;
+  for (const row of stamps) {
+    const day = byDay[dayIndexOf(dates, row.started_at)];
+    if (!day) continue;
+    day[row.origin] += 1;
+    if (
+      row.origin === "hub" &&
+      (row.device_kind === "desk" || row.device_kind === "remote" || row.device_kind === "phone")
+    ) {
+      day.byDevice[row.device_kind] += 1;
+    }
+  }
   const hub = list.reduce((sum, item) => sum + item.hub, 0);
   const elsewhere = list.reduce((sum, item) => sum + item.elsewhere, 0);
   return {
@@ -351,5 +408,6 @@ export function readAnswers(db: Db, from: number, to: number): AnswersMetrics {
     elsewhere,
     hubSharePct: hub + elsewhere === 0 ? null : round1((100 * hub) / (hub + elsewhere)),
     byKind: list,
+    byDay,
   };
 }

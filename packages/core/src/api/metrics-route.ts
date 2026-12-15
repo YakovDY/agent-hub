@@ -1,4 +1,4 @@
-import { ErrorCodes, type WeeklyMetrics } from "@agent-hub/contract";
+import { ErrorCodes, type TrendMetrics, type WeeklyMetrics } from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
 import { ApiError } from "./errors.ts";
 import { requireToken } from "./request-auth.ts";
@@ -23,6 +23,23 @@ export function registerMetricsRoute(app: FastifyInstance, ctx: ApiContext): voi
         throw new ApiError(400, ErrorCodes.badRequest, "Invalid week; use YYYY-Www.");
       }
       return weekly;
+    },
+  );
+
+  /** `GET /api/v1/metrics/trend?weeks=8` (FB-74): 1…52 weeks, default 8; else 400 `bad_request`. */
+  app.get<{ Querystring: Record<string, unknown> }>(
+    "/api/v1/metrics/trend",
+    { onRequest: requireToken(ctx.auth.tokens) },
+    async (request): Promise<TrendMetrics> => {
+      const raw = request.query?.weeks;
+      let weeks = 8;
+      if (raw !== undefined) {
+        weeks = typeof raw === "string" && /^[0-9]{1,2}$/.test(raw) ? Number(raw) : 0;
+        if (weeks < 1 || weeks > 52) {
+          throw new ApiError(400, ErrorCodes.badRequest, "Invalid weeks; use 1 to 52.");
+        }
+      }
+      return ctx.metrics.trend(weeks, ctx.auth.now());
     },
   );
 }

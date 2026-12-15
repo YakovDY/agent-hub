@@ -6,7 +6,7 @@
  * Metric rows hold ids, event types, sources, `waitingFor`, triggers, times and counts only.
  * Store errors are logged by code and never thrown into the sink, the bus or the reconcile.
  */
-import type { WeeklyMetrics } from "@agent-hub/contract";
+import type { TrendMetrics, WeeklyMetrics } from "@agent-hub/contract";
 import type { EventOrigin, FreshnessSampleListener } from "../../events/bus.ts";
 import type { Logger } from "../../log.ts";
 import type { Db } from "../../store/db.ts";
@@ -63,6 +63,7 @@ export class Metrics {
   readonly waits: WaitTracker;
   /** OKR-1 answer origin (AD-46): the only writer of `hub_messages` and `answer.*`. */
   readonly answers: AnswerLedger;
+  private readonly trendCache = new Map<string, TrendMetrics[number]>();
   /** Subagent silence episodes (E04 AD-68): the only writer of `subagent.silence`. */
   readonly silence: SilenceEpisodesApi;
   /** Status asks (E04 AD-68): the only writer of `subagent.ask`. */
@@ -292,6 +293,32 @@ export class Metrics {
     if (parsed === null) return "bad_week";
     this.flush();
     return readWeekly(this.options.db, parsed);
+  }
+
+  /**
+   * FB-74: the last `weeks` ISO weeks (1…52, oldest first, the current one last), each from the
+   * weekly read. A closed week is cached for the process lifetime; the current one is read anew.
+   */
+  trend(weeks: number, now: number): TrendMetrics {
+    this.flush();
+    const out: TrendMetrics = [];
+    let week = currentIsoWeek(now);
+    for (let i = 0; i < weeks; i += 1) {
+      let entry = week.to <= now ? this.trendCache.get(week.week) : undefined;
+      if (!entry) {
+        const read = readWeekly(this.options.db, week);
+        entry = {
+          week: week.week,
+          hubSharePct: read.answers.hubSharePct,
+          attentionMedianMs: read.attention.medianMs,
+          watchdogFlags: read.watchdog.flags,
+        };
+        if (week.to <= now) this.trendCache.set(week.week, entry);
+      }
+      out.unshift(entry);
+      week = currentIsoWeek(week.from - 1);
+    }
+    return out;
   }
 
   private guard(event: string, fn: () => void): void {

@@ -7,6 +7,7 @@ import {
   ErrorEnvelope,
   type EventEnvelope,
   ProjectsRegisterAccepted,
+  TrendMetrics,
   WeeklyMetrics,
 } from "@agent-hub/contract";
 import { afterEach, describe, expect, it } from "vitest";
@@ -177,7 +178,84 @@ describe("GET /api/v1/metrics/weekly", { timeout: 15_000 }, () => {
       medianMs: null,
       p90Ms: null,
       censored: 1,
-      byWaitingFor: [{ waitingFor: "permission_prompt", count: 0, medianMs: null }],
+      byWaitingFor: [{ waitingFor: "permission_prompt", count: 0, medianMs: null, p90Ms: null }],
     });
+  });
+});
+
+describe("GET /api/v1/metrics/trend (FB-74)", { timeout: 15_000 }, () => {
+  let api: TestApi;
+  afterEach(async () => {
+    await api?.close();
+  });
+
+  const answerRow = (name: string, origin: string, at: number) =>
+    api.db
+      .prepare(
+        "INSERT INTO metric_events (name, session_id, started_at, ended_at, origin, censored) VALUES (?, 's', ?, ?, ?, 0)",
+      )
+      .run(name, at, at, origin);
+
+  it("lists 8 weeks oldest first by default, from the weekly reads, and caches closed weeks", async () => {
+    api = await createTestApi({ fakeClock: true });
+    api.clock.now = NOW; // 2026-W49
+    const client = await pairedDevice(api);
+    answerRow("answer.message", "hub", Date.parse("2026-11-25T10:00:00Z")); // W48
+    answerRow("answer.message", "hub", Date.parse("2026-11-26T10:00:00Z"));
+    answerRow("answer.message", "elsewhere", Date.parse("2026-11-26T11:00:00Z"));
+    answerRow("answer.message", "hub", Date.parse("2026-12-01T10:00:00Z")); // W49
+    const get = async (url: string) =>
+      client.http({ method: "GET", url, token: client.token ?? "" });
+    const answer = await get("/api/v1/metrics/trend");
+    expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+    const trend = TrendMetrics.parse(answer.body);
+    expect(trend.map((w) => w.week)).toEqual([
+      "2026-W42",
+      "2026-W43",
+      "2026-W44",
+      "2026-W45",
+      "2026-W46",
+      "2026-W47",
+      "2026-W48",
+      "2026-W49",
+    ]);
+    expect(trend[6]).toEqual({
+      week: "2026-W48",
+      hubSharePct: 66.7,
+      attentionMedianMs: null,
+      watchdogFlags: 0,
+    });
+    expect(trend[7]).toMatchObject({ week: "2026-W49", hubSharePct: 100 });
+    expect(trend[0]).toMatchObject({ hubSharePct: null });
+
+    // A closed week is cached; the current one is read anew.
+    answerRow("answer.message", "elsewhere", Date.parse("2026-11-27T10:00:00Z"));
+    answerRow("answer.message", "elsewhere", Date.parse("2026-12-02T10:00:00Z"));
+    const again = TrendMetrics.parse((await get("/api/v1/metrics/trend?weeks=2")).body);
+    expect(again.map((w) => w.hubSharePct)).toEqual([66.7, 50]);
+    const three = TrendMetrics.parse((await get("/api/v1/metrics/trend?weeks=1")).body);
+    expect(three).toHaveLength(1);
+  });
+
+  it("rejects a bad weeks value with 400 and an unauthenticated read with 401", async () => {
+    api = await createTestApi({ fakeClock: true });
+    api.clock.now = NOW;
+    const client = await pairedDevice(api);
+    for (const weeks of ["0", "53", "abc", "-1", "2.5"]) {
+      expectError(
+        await client.http({
+          method: "GET",
+          url: `/api/v1/metrics/trend?weeks=${weeks}`,
+          token: client.token ?? "",
+        }),
+        400,
+        "bad_request",
+      );
+    }
+    expectError(
+      await client.http({ method: "GET", url: "/api/v1/metrics/trend" }),
+      401,
+      "unauthenticated",
+    );
   });
 });
