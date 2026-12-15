@@ -1,0 +1,29 @@
+{"t_ms":256,"step":"spawn haiku/low","applied":{"model":"claude-haiku-5-5","effort":"low"}}
+{"t_ms":278,"step":"setModel sonnet (pre-turn)","applied":{"model":"claude-sonnet-5-5","effort":"low"}}
+{"t_ms":591,"ev":"init","model":"claude-sonnet-5-5","session_id":"28f90c32-5e25-4178-a97e-a6aeb3929c4e"}
+{"t_ms":1797,"ev":"assistant","model":"claude-sonnet-5-5","blocks":"text"}
+{"t_ms":1806,"ev":"result","subtype":"success","is_error":false,"result":"OK","cost":0.0985928,"modelUsage":"claude-haiku-5-5,claude-sonnet-5-5"}
+{"t_ms":1806,"step":"turn1 done","models":["claude-sonnet-5-5"]}
+{"t_ms":1808,"ev":"user_text","text":"<local-command-stdout>Set model to `haiku (claude-haiku-5-5)`</local-command-stdout>"}
+{"t_ms":1810,"step":"setModel haiku (post-turn)","applied":{"model":"claude-haiku-5-5","effort":"low"}}
+{"t_ms":1822,"ev":"init","model":"claude-haiku-5-5","session_id":"28f90c32-5e25-4178-a97e-a6aeb3929c4e"}
+{"t_ms":2586,"ev":"assistant","model":"claude-haiku-5-5","blocks":"text"}
+{"t_ms":2597,"ev":"result","subtype":"success","is_error":false,"result":"OK","cost":0.1043346,"modelUsage":"claude-haiku-5-5,claude-sonnet-5-5"}
+{"t_ms":2597,"step":"turn2 done","models":["claude-sonnet-5-5","claude-haiku-5-5"]}
+{"t_ms":2624,"step":"applyFlagSettings effortLevel high","applied":{"model":"claude-haiku-5-5","effort":"high","effEffort":"high"}}
+{"t_ms":2646,"step":"applyFlagSettings effortLevel xhigh","applied":{"model":"claude-haiku-5-5","effort":"xhigh","effEffort":"xhigh"}}
+{"t_ms":2666,"step":"applyFlagSettings effortLevel max","applied":{"model":"claude-haiku-5-5","effort":"max"}}
+{"t_ms":2688,"step":"applyFlagSettings effortLevel low","applied":{"model":"claude-haiku-5-5","effort":"low","effEffort":"low"}}
+{"t_ms":2709,"step":"effortLevel null","applied":{"model":"claude-haiku-5-5","effort":"medium"}}
+{"t_ms":2730,"ev":"user_text","text":"<local-command-stdout>Set model to `claude-sonnet-5-5`</local-command-stdout>"}
+{"t_ms":2731,"step":"applyFlagSettings model sonnet","applied":{"model":"claude-sonnet-5-5","effort":"medium","effModel":"sonnet"}}
+{"t_ms":2955,"ev":"init","model":"claude-sonnet-5-5","session_id":"28f90c32-5e25-4178-a97e-a6aeb3929c4e"}
+{"t_ms":3960,"ev":"assistant","model":"claude-sonnet-5-5","blocks":"text"}
+{"t_ms":3970,"ev":"result","subtype":"success","is_error":false,"result":"OK","cost":0.1468646,"modelUsage":"claude-haiku-5-5,claude-sonnet-5-5"}
+{"t_ms":3971,"step":"turn3 done (flag model sonnet)","models":["claude-sonnet-5-5","claude-haiku-5-5","claude-sonnet-5-5"]}
+{"t_ms":3971,"ev":"user_text","text":"<local-command-stdout>Set model to `claude-opus-5-5`</local-command-stdout>"}
+{"t_ms":3973,"step":"setModel(undefined)","applied":{"model":"claude-opus-5-5","effort":"medium","effModel":"sonnet"}}
+{"t_ms":3975,"step":"setMaxThinkingTokens 2000","applied":{"model":"claude-opus-5-5","effort":"medium","effModel":"sonnet"}}
+{"t_ms":4162,"step":"setModel bogus rejected","e":"Error: Model 'no-such-model' not found"}
+{"t_ms":4163,"ev":"user_text","text":"<local-command-stdout>Set model to `haiku (claude-haiku-5-5)`</local-command-stdout>"}
+{"t_ms":4163,"step":"final","sessionId":"28f90c32-5e25-4178-a97e-a6aeb3929c4e","models":["claude-sonnet-5-5","claude-haiku-5-5","claude-sonnet-5-5"]}
