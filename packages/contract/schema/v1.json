@@ -2166,6 +2166,7 @@
                   "tool_result",
                   "subagent_link",
                   "system_notice",
+                  "setting_change",
                   "unrecognized"
                 ]
               },
@@ -2380,6 +2381,49 @@
                   "subtype"
                 ]
               },
+              "setting": {
+                "type": "object",
+                "properties": {
+                  "axis": {
+                    "type": "string",
+                    "enum": [
+                      "model",
+                      "effort"
+                    ]
+                  },
+                  "from": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "to": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "hub",
+                      "elsewhere"
+                    ]
+                  },
+                  "deviceId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "axis",
+                  "from",
+                  "to",
+                  "source"
+                ]
+              },
               "raw": {
                 "type": "object",
                 "properties": {
@@ -2443,6 +2487,7 @@
             "tool_result",
             "subagent_link",
             "system_notice",
+            "setting_change",
             "unrecognized"
           ]
         },
@@ -2657,6 +2702,49 @@
             "subtype"
           ]
         },
+        "setting": {
+          "type": "object",
+          "properties": {
+            "axis": {
+              "type": "string",
+              "enum": [
+                "model",
+                "effort"
+              ]
+            },
+            "from": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "to": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "source": {
+              "type": "string",
+              "enum": [
+                "hub",
+                "elsewhere"
+              ]
+            },
+            "deviceId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "axis",
+            "from",
+            "to",
+            "source"
+          ]
+        },
         "raw": {
           "type": "object",
           "properties": {
@@ -2695,6 +2783,7 @@
         "tool_result",
         "subagent_link",
         "system_notice",
+        "setting_change",
         "unrecognized"
       ]
     },
@@ -2827,6 +2916,7 @@
                   "tool_result",
                   "subagent_link",
                   "system_notice",
+                  "setting_change",
                   "unrecognized"
                 ]
               },
@@ -3041,6 +3131,49 @@
                   "subtype"
                 ]
               },
+              "setting": {
+                "type": "object",
+                "properties": {
+                  "axis": {
+                    "type": "string",
+                    "enum": [
+                      "model",
+                      "effort"
+                    ]
+                  },
+                  "from": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "to": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "hub",
+                      "elsewhere"
+                    ]
+                  },
+                  "deviceId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "axis",
+                  "from",
+                  "to",
+                  "source"
+                ]
+              },
               "raw": {
                 "type": "object",
                 "properties": {
@@ -3097,6 +3230,49 @@
         "headItemId",
         "live",
         "truncated"
+      ]
+    },
+    "ConversationSettingChange": {
+      "type": "object",
+      "properties": {
+        "axis": {
+          "type": "string",
+          "enum": [
+            "model",
+            "effort"
+          ]
+        },
+        "from": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "to": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "hub",
+            "elsewhere"
+          ]
+        },
+        "deviceId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "axis",
+        "from",
+        "to",
+        "source"
       ]
     },
     "Device": {
@@ -5485,6 +5661,18 @@
             "takeOver": {
               "type": "boolean"
             },
+            "model": {
+              "type": "boolean"
+            },
+            "effort": {
+              "type": "boolean"
+            },
+            "settingsReason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "reason": {
               "type": [
                 "string",
@@ -5623,6 +5811,52 @@
               "wakeAt"
             ]
           }
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string"
+                },
+                "displayName": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "value",
+                "displayName"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "effort": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "effortSource": {
+          "type": "string",
+          "enum": [
+            "default",
+            "chosen"
+          ]
         }
       },
       "required": [
@@ -5848,6 +6082,18 @@
                 "takeOver": {
                   "type": "boolean"
                 },
+                "model": {
+                  "type": "boolean"
+                },
+                "effort": {
+                  "type": "boolean"
+                },
+                "settingsReason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "reason": {
                   "type": [
                     "string",
@@ -5986,6 +6232,52 @@
                   "wakeAt"
                 ]
               }
+            },
+            "model": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "string"
+                    },
+                    "displayName": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "displayName"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "effort": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "low",
+                    "medium",
+                    "high",
+                    "xhigh",
+                    "max"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "effortSource": {
+              "type": "string",
+              "enum": [
+                "default",
+                "chosen"
+              ]
             }
           },
           "required": [
@@ -6247,6 +6539,21 @@
         "gitBranch"
       ]
     },
+    "SessionModel": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string"
+        },
+        "displayName": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "value",
+        "displayName"
+      ]
+    },
     "SessionRemovedData": {
       "type": "object",
       "properties": {
@@ -6476,6 +6783,18 @@
                 "takeOver": {
                   "type": "boolean"
                 },
+                "model": {
+                  "type": "boolean"
+                },
+                "effort": {
+                  "type": "boolean"
+                },
+                "settingsReason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "reason": {
                   "type": [
                     "string",
@@ -6614,6 +6933,52 @@
                   "wakeAt"
                 ]
               }
+            },
+            "model": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "string"
+                    },
+                    "displayName": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "displayName"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "effort": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "low",
+                    "medium",
+                    "high",
+                    "xhigh",
+                    "max"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "effortSource": {
+              "type": "string",
+              "enum": [
+                "default",
+                "chosen"
+              ]
             }
           },
           "required": [
@@ -6683,6 +7048,21 @@
         },
         "takeOver": {
           "type": "boolean"
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "effort": {
+          "type": "string",
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
         }
       },
       "required": [
@@ -6899,6 +7279,18 @@
                     "takeOver": {
                       "type": "boolean"
                     },
+                    "model": {
+                      "type": "boolean"
+                    },
+                    "effort": {
+                      "type": "boolean"
+                    },
+                    "settingsReason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "reason": {
                       "type": [
                         "string",
@@ -7037,6 +7429,52 @@
                       "wakeAt"
                     ]
                   }
+                },
+                "model": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "value": {
+                          "type": "string"
+                        },
+                        "displayName": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "value",
+                        "displayName"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "effort": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "low",
+                        "medium",
+                        "high",
+                        "xhigh",
+                        "max"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "effortSource": {
+                  "type": "string",
+                  "enum": [
+                    "default",
+                    "chosen"
+                  ]
                 }
               },
               "required": [
@@ -7400,6 +7838,18 @@
                     "takeOver": {
                       "type": "boolean"
                     },
+                    "model": {
+                      "type": "boolean"
+                    },
+                    "effort": {
+                      "type": "boolean"
+                    },
+                    "settingsReason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "reason": {
                       "type": [
                         "string",
@@ -7538,6 +7988,52 @@
                       "wakeAt"
                     ]
                   }
+                },
+                "model": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "value": {
+                          "type": "string"
+                        },
+                        "displayName": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "value",
+                        "displayName"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "effort": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "low",
+                        "medium",
+                        "high",
+                        "xhigh",
+                        "max"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "effortSource": {
+                  "type": "string",
+                  "enum": [
+                    "default",
+                    "chosen"
+                  ]
                 }
               },
               "required": [
@@ -7815,6 +8311,535 @@
           "required": [
             "delivery",
             "messageId"
+          ]
+        }
+      },
+      "required": [
+        "commandId",
+        "status",
+        "result"
+      ]
+    },
+    "SessionsSetModel": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string",
+          "pattern": "^cmd_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "effort": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "commandId",
+        "sessionId"
+      ]
+    },
+    "SessionsSetModelAccepted": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "const": "accepted"
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "model": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "string"
+                    },
+                    "displayName": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "displayName"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "effort": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "low",
+                    "medium",
+                    "high",
+                    "xhigh",
+                    "max"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "session": {
+              "type": "object",
+              "properties": {
+                "sessionId": {
+                  "type": "string"
+                },
+                "provider": {
+                  "type": "string"
+                },
+                "projectId": {
+                  "type": "string"
+                },
+                "title": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "hubTitle": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 120
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "cwd": {
+                  "type": "string"
+                },
+                "relativeCwd": {
+                  "type": "string"
+                },
+                "origin": {
+                  "type": "string",
+                  "enum": [
+                    "plugin",
+                    "cli",
+                    "background",
+                    "hub",
+                    "unknown"
+                  ]
+                },
+                "holder": {
+                  "type": "string",
+                  "enum": [
+                    "plugin",
+                    "host",
+                    "none"
+                  ]
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "working",
+                    "waiting",
+                    "idle",
+                    "asleep",
+                    "ended"
+                  ]
+                },
+                "stateSince": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                },
+                "waitingFor": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "activity": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "thinking",
+                        "writing",
+                        "searching",
+                        "running",
+                        "calling_user",
+                        "idle",
+                        "sleeping",
+                        "waiting_background"
+                      ]
+                    },
+                    "since": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                    },
+                    "tool": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "since",
+                    "tool"
+                  ]
+                },
+                "live": {
+                  "type": "boolean"
+                },
+                "pid": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "backgroundId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "backgroundState": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "startedAt": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "lastActivityAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                },
+                "endReason": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "clear",
+                        "resume",
+                        "logout",
+                        "prompt_input_exit",
+                        "other"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "steer": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "boolean"
+                    },
+                    "interrupt": {
+                      "type": "boolean"
+                    },
+                    "continue": {
+                      "type": "boolean"
+                    },
+                    "stop": {
+                      "type": "boolean"
+                    },
+                    "takeOver": {
+                      "type": "boolean"
+                    },
+                    "model": {
+                      "type": "boolean"
+                    },
+                    "effort": {
+                      "type": "boolean"
+                    },
+                    "settingsReason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "reason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "message",
+                    "interrupt",
+                    "continue",
+                    "stop",
+                    "reason"
+                  ]
+                },
+                "warning": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "attentionCount": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "artifactCount": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "subagentCounts": {
+                  "type": "object",
+                  "properties": {
+                    "running": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "silent": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "flagged": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "running",
+                    "silent",
+                    "flagged"
+                  ]
+                },
+                "alert": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "alertAt": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "unseenTurnEndAt": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "toolErrorAt": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "backgroundTasks": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "type": "string"
+                      },
+                      "description": {
+                        "type": "string"
+                      },
+                      "since": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                      },
+                      "wakeAt": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}(?:Z))$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "kind",
+                      "description",
+                      "since",
+                      "wakeAt"
+                    ]
+                  }
+                },
+                "model": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "value": {
+                          "type": "string"
+                        },
+                        "displayName": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "value",
+                        "displayName"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "effort": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "low",
+                        "medium",
+                        "high",
+                        "xhigh",
+                        "max"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "effortSource": {
+                  "type": "string",
+                  "enum": [
+                    "default",
+                    "chosen"
+                  ]
+                }
+              },
+              "required": [
+                "sessionId",
+                "projectId",
+                "title",
+                "cwd",
+                "relativeCwd",
+                "origin",
+                "holder",
+                "state",
+                "stateSince",
+                "waitingFor",
+                "activity",
+                "live",
+                "pid",
+                "backgroundId",
+                "backgroundState",
+                "startedAt",
+                "lastActivityAt",
+                "endReason",
+                "steer",
+                "warning",
+                "attentionCount",
+                "artifactCount",
+                "subagentCounts",
+                "alert",
+                "alertAt"
+              ]
+            }
+          },
+          "required": [
+            "model",
+            "effort",
+            "session"
           ]
         }
       },
@@ -8291,6 +9316,18 @@
                   "takeOver": {
                     "type": "boolean"
                   },
+                  "model": {
+                    "type": "boolean"
+                  },
+                  "effort": {
+                    "type": "boolean"
+                  },
+                  "settingsReason": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "reason": {
                     "type": [
                       "string",
@@ -8429,6 +9466,52 @@
                     "wakeAt"
                   ]
                 }
+              },
+              "model": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "type": "string"
+                      },
+                      "displayName": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "displayName"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "effort": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "low",
+                      "medium",
+                      "high",
+                      "xhigh",
+                      "max"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "effortSource": {
+                "type": "string",
+                "enum": [
+                  "default",
+                  "chosen"
+                ]
               }
             },
             "required": [
@@ -8963,6 +10046,18 @@
         },
         "takeOver": {
           "type": "boolean"
+        },
+        "model": {
+          "type": "boolean"
+        },
+        "effort": {
+          "type": "boolean"
+        },
+        "settingsReason": {
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "reason": {
           "type": [

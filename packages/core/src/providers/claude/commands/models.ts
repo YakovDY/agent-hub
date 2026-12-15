@@ -41,11 +41,14 @@ function effortOf(value: unknown): EffortLevel | null {
 export function deriveProjectModels(raw: RawProjectModels): {
   models: ProjectModel[];
   defaultEffort: EffortLevel | null;
+  /** FB-72: display names by resolved model id (`claude-opus-5-5`), for a session's applied model. */
+  resolvedNames: Record<string, string>;
 } {
   const applied = obj(raw.applied);
   const appliedModel = typeof applied?.model === "string" ? applied.model : null;
   const rows = Array.isArray(raw.models) ? raw.models : [];
   const models: ProjectModel[] = [];
+  const resolvedNames: Record<string, string> = {};
   let defaultTaken = false;
   for (const item of rows) {
     const row = obj(item);
@@ -58,6 +61,9 @@ export function deriveProjectModels(raw: RawProjectModels): {
         : levels.map(effortOf).filter((level): level is EffortLevel => level !== null);
     const isDefault = !defaultTaken && appliedModel !== null && row.resolvedModel === appliedModel;
     if (isDefault) defaultTaken = true;
+    if (typeof row.resolvedModel === "string" && typeof row.displayName === "string") {
+      resolvedNames[row.resolvedModel] ??= row.displayName;
+    }
     models.push({
       value: row.value,
       displayName: typeof row.displayName === "string" ? row.displayName : row.value,
@@ -66,7 +72,7 @@ export function deriveProjectModels(raw: RawProjectModels): {
       effortLevels,
     });
   }
-  return { models, defaultEffort: effortOf(applied?.effort) };
+  return { models, defaultEffort: effortOf(applied?.effort), resolvedNames };
 }
 
 export interface ProjectModelsServiceOptions {
@@ -79,6 +85,7 @@ export interface ProjectModelsServiceOptions {
 interface Held {
   models: ProjectModel[];
   defaultEffort: EffortLevel | null;
+  resolvedNames: Record<string, string>;
   fetchedAt: number;
 }
 
@@ -104,6 +111,18 @@ export class ProjectModelsService {
       if (oldest.done) break;
       this.cache.delete(oldest.value);
     }
+  }
+
+  /**
+   * FB-72: the display name of a model id at `cwd` from the cached list (no listing run): a row
+   * whose resolved id or alias is `id`, else `id` itself.
+   */
+  displayName(cwd: string, id: string): string {
+    const held = this.cache.get(cwd);
+    if (held === undefined) return id;
+    return (
+      held.resolvedNames[id] ?? held.models.find((model) => model.value === id)?.displayName ?? id
+    );
   }
 
   async get(cwd: string): Promise<ProjectModels> {

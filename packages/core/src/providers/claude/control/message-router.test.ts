@@ -115,17 +115,17 @@ describe("message router: steer", () => {
       { ...NONE, continue: true, reason: "not_live" },
     ],
   ])("%s", (_name, record, view, steer) => {
-    expect(steerOf(record, view)).toEqual(steer);
+    expect(steerOf(record, view)).toMatchObject(steer);
   });
 
   it("offers continue only while no registry entry lists a not-live session (E02 story 4)", () => {
     const asleep = s({ live: false, state: "asleep", origin: "plugin" });
-    expect(steerOf(asleep, undefined, false)).toEqual({
+    expect(steerOf(asleep, undefined, false)).toMatchObject({
       ...NONE,
       continue: true,
       reason: "not_live",
     });
-    expect(steerOf(asleep, undefined, true)).toEqual({ ...NONE, reason: "not_live" });
+    expect(steerOf(asleep, undefined, true)).toMatchObject({ ...NONE, reason: "not_live" });
     // A live session never offers continue, listed or not.
     expect(steerOf(s({ origin: "plugin", holder: "plugin" }), undefined, true).continue).toBe(
       false,
@@ -286,7 +286,7 @@ describe("message router: plugin rows (E02 story 5)", () => {
   ] as Array<[string, Input, PluginRoute | undefined, SteerCapabilities]>)(
     "%s",
     (_name, record, plug, steer) => {
-      expect(steerOf(record, undefined, true, plug)).toEqual(steer);
+      expect(steerOf(record, undefined, true, plug)).toMatchObject(steer);
     },
   );
 
@@ -313,7 +313,10 @@ describe("message router: plugin rows (E02 story 5)", () => {
   });
 
   it("a route given for a session the plugin does not hold changes nothing", () => {
-    expect(steerOf(s({}), undefined, false, ok())).toEqual({ ...NONE, reason: "terminal_session" });
+    expect(steerOf(s({}), undefined, false, ok())).toMatchObject({
+      ...NONE,
+      reason: "terminal_session",
+    });
     expect(steerOf(s({ origin: "background" }), undefined, false, ok()).reason).toBe(
       "background_session",
     );
@@ -369,5 +372,76 @@ describe("message router: plugin rows (E02 story 5)", () => {
     expect(
       route("sendMessage", s({ live: false, state: "asleep", origin: "plugin" }), undefined, ok()),
     ).toMatchObject({ status: 409, code: "session_not_live" });
+  });
+});
+
+describe("message router: model and effort (FB-72)", () => {
+  const hostNew: HostView = { ...linked, hostVersion: "0.3.0" };
+  const settingsOf = (steer: SteerCapabilities) => ({
+    model: steer.model,
+    effort: steer.effort,
+    reason: steer.settingsReason,
+  });
+
+  it("a hosted session of a 0.3.0 host switches both, an older host neither", () => {
+    const record = s({ holder: "host", origin: "hub" });
+    expect(settingsOf(steerOf(record, hostNew))).toEqual({
+      model: true,
+      effort: true,
+      reason: null,
+    });
+    expect(settingsOf(steerOf(record, linked))).toEqual({
+      model: false,
+      effort: false,
+      reason: "host_too_old",
+    });
+    expect(settingsOf(steerOf(record, { ...hostNew, linked: false }))).toEqual({
+      model: false,
+      effort: false,
+      reason: "host_unreachable",
+    });
+  });
+
+  it("a plugin session reports model false until set_model's body is verified; a terminal one both false", () => {
+    const record = s({ holder: "plugin", origin: "plugin" });
+    const withSetModel: PluginRoute = {
+      state: "ok",
+      actions: ["send_message", "set_model", "interrupt", "release"],
+      pinned: true,
+    };
+    expect(settingsOf(steerOf(record, undefined, true, withSetModel))).toEqual({
+      model: false,
+      effort: false,
+      reason: "plugin_no_set_model",
+    });
+    expect(settingsOf(steerOf(s({}), undefined))).toEqual({
+      model: false,
+      effort: false,
+      reason: "terminal_session",
+    });
+  });
+
+  it("a resting session offers both for the continue, unless a plugin may hold it", () => {
+    const asleep = s({ live: false });
+    expect(settingsOf(steerOf(asleep, undefined, false))).toEqual({
+      model: true,
+      effort: true,
+      reason: null,
+    });
+    expect(settingsOf(steerOf(asleep, undefined, true)).model).toBe(false);
+  });
+
+  it("routes setModel to a 0.3.0 host only", () => {
+    const record = s({ holder: "host", origin: "hub" });
+    expect(route("setModel", record, hostNew)).toEqual({ ok: true, channel: "host" });
+    expect(route("setModel", record, linked)).toMatchObject({ ok: false, status: 422 });
+    expect(route("setModel", s({ holder: "plugin", origin: "plugin" }), undefined)).toMatchObject({
+      ok: false,
+      status: 422,
+    });
+    expect(route("setModel", s({ live: false }), undefined)).toMatchObject({
+      ok: false,
+      status: 409,
+    });
   });
 });

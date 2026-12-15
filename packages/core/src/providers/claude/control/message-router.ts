@@ -7,6 +7,7 @@
  * command's channel or rejection. Pure: no I/O.
  */
 import { ErrorCodes, type SteerCapabilities } from "@agent-hub/contract";
+import { hostTakesSettings } from "@agent-hub/contract/host";
 import type { SessionRecord } from "../../../store/sessions.ts";
 
 /** What the roster knows about a session's host (memory only). */
@@ -31,6 +32,8 @@ export interface HostView {
   secondWriterPid: number | null;
   /** Monotonic time `secondWriterPid` was set (a poll that started earlier cannot clear it). */
   secondWriterAtMono: number;
+  /** FB-72: `ready.hostVersion` of the linked host (0.3.0 takes `set_model`/`set_effort`). */
+  hostVersion?: string | null;
 }
 
 type SteerInput = Pick<SessionRecord, "live" | "holder" | "origin" | "state"> & {
@@ -80,6 +83,51 @@ function pluginReason(plugin: PluginRoute | undefined): string {
 }
 
 /**
+ * FB-72: the IDE plugin lists `set_model`, but its request body is unverified (the hub has never
+ * sent it and calling it on a real session would change that session's model). Until a throwaway
+ * session confirms the body this stays false: a plugin-held session shows its model read-only.
+ */
+export const PLUGIN_SET_MODEL_VERIFIED = false;
+
+type SettingsSteer = Pick<SteerCapabilities, "model" | "effort" | "settingsReason">;
+
+/**
+ * FB-72: whether the model and the effort can be switched (design matrix §3.1). A not-live
+ * session that `continue` would resume carries the choice into the continued run.
+ */
+function settingsOf(
+  record: SteerInput,
+  view: HostView | undefined,
+  registryListed: boolean,
+  plugin: PluginRoute | undefined,
+): SettingsSteer {
+  const no = (settingsReason: string): SettingsSteer => ({
+    model: false,
+    effort: false,
+    settingsReason,
+  });
+  if (!record.live) {
+    return registryListed
+      ? no("plugin_no_set_model")
+      : { model: true, effort: true, settingsReason: null };
+  }
+  if (record.holder === "host") {
+    if (!view?.linked) return no("host_unreachable");
+    return hostTakesSettings(view.hostVersion)
+      ? { model: true, effort: true, settingsReason: null }
+      : no("host_too_old");
+  }
+  if (record.holder === "plugin") {
+    if (plugin?.state === "failing") return no("plugin_route_failing");
+    if (PLUGIN_SET_MODEL_VERIFIED && listed(plugin, "set_model")) {
+      return { model: true, effort: false, settingsReason: "plugin_no_effort" };
+    }
+    return no("plugin_no_set_model");
+  }
+  return no(noneReason(record));
+}
+
+/**
  * The router table for one session (Design Notes, story 2.2). `registryListed`: the last
  * Swttch registry signal lists the session's id (a plugin process may hold it), so continue is
  * refused (AD-42). `plugin`: the session's control route when the plugin holds it (story 2.5).
@@ -89,6 +137,18 @@ export function steerOf(
   view: HostView | undefined,
   registryListed = false,
   plugin?: PluginRoute,
+): SteerCapabilities {
+  return {
+    ...messageSteerOf(record, view, registryListed, plugin),
+    ...settingsOf(record, view, registryListed, plugin),
+  };
+}
+
+function messageSteerOf(
+  record: SteerInput,
+  view: HostView | undefined,
+  registryListed: boolean,
+  plugin: PluginRoute | undefined,
 ): SteerCapabilities {
   if (!record.live) {
     return { ...NOTHING, continue: !registryListed, reason: "not_live" };
@@ -122,7 +182,7 @@ export function steerOf(
   return { ...NOTHING, reason: noneReason(record) };
 }
 
-export type RouteCommand = "sendMessage" | "interrupt" | "stop";
+export type RouteCommand = "sendMessage" | "interrupt" | "stop" | "setModel";
 
 export type Route =
   | { ok: true; channel: "host" | "plugin" }
@@ -173,6 +233,18 @@ export function route(
     return refuse(409, ErrorCodes.sessionNotLive, "The session is not running.");
   }
   const steer = steerOf(record, view, false, plugin);
+  if (command === "setModel") {
+    // Only a hub host takes the switch (FB-72); the plugin route's `set_model` is not used.
+    if (steer.model === true && record.holder === "host" && view?.linked) {
+      return { ok: true, channel: "host" };
+    }
+    if (record.holder === "host" && !view?.linked) {
+      return refuse(502, ErrorCodes.channelFailed, "The session host is not reachable.");
+    }
+    return refuse(422, ErrorCodes.unsupported, "This session's model cannot be switched here.", {
+      reason: steer.settingsReason ?? "terminal_session",
+    });
+  }
   if (record.holder === "host" && view?.linked) {
     if (command === "interrupt" && !steer.interrupt) {
       return refuse(409, ErrorCodes.sessionNotWorking, "The session is not working.");

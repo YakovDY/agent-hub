@@ -13,6 +13,9 @@ import { EffortLevel } from "../v1/project-models.ts";
 import { PermissionMode } from "../v1/steer.ts";
 import { INLINE_IMAGE_MAX_BYTES } from "../v1/uploads.ts";
 
+/** Re-exported for the session host (it imports only `@agent-hub/contract/host`). */
+export { EffortLevel };
+
 export const HOST_PROTOCOL_VERSION = 1;
 /**
  * FB-62 (additive, no protocol bump): hosts of this `ready.hostVersion` or newer take
@@ -24,19 +27,35 @@ export const HOST_UPLOADS_MIN_VERSION = "0.2.0";
 /** The largest image the host sends inline (see `INLINE_IMAGE_MAX_BYTES`). */
 export const HOST_IMAGE_MAX_BYTES = INLINE_IMAGE_MAX_BYTES;
 
-/** True when `version` (`major.minor.patch`) is at least `HOST_UPLOADS_MIN_VERSION`. */
-export function hostTakesUploads(version: string | null | undefined): boolean {
+/**
+ * FB-72 (additive, no protocol bump): hosts of this `ready.hostVersion` or newer take
+ * `set_model` and `set_effort` and send `settings` frames. An older host answers `bad_frame`,
+ * so the core never sends them and reports the switch as unavailable (`host_too_old`).
+ */
+export const HOST_SETTINGS_MIN_VERSION = "0.3.0";
+
+function versionAtLeast(version: string | null | undefined, minimum: string): boolean {
   const parse = (value: string): number[] | null => {
     const match = /^(\d+)\.(\d+)\.(\d+)/.exec(value);
     return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
   };
   const have = version ? parse(version) : null;
-  const need = parse(HOST_UPLOADS_MIN_VERSION);
+  const need = parse(minimum);
   if (have === null || need === null) return false;
   for (let i = 0; i < 3; i += 1) {
     if ((have[i] ?? 0) !== (need[i] ?? 0)) return (have[i] ?? 0) > (need[i] ?? 0);
   }
   return true;
+}
+
+/** True when `version` (`major.minor.patch`) is at least `HOST_UPLOADS_MIN_VERSION`. */
+export function hostTakesUploads(version: string | null | undefined): boolean {
+  return versionAtLeast(version, HOST_UPLOADS_MIN_VERSION);
+}
+
+/** True when `version` is at least `HOST_SETTINGS_MIN_VERSION` (FB-72). */
+export function hostTakesSettings(version: string | null | undefined): boolean {
+  return versionAtLeast(version, HOST_SETTINGS_MIN_VERSION);
 }
 /** Most bytes of one frame line (the newline excluded). */
 export const HOST_MAX_LINE_BYTES = 4 * 1024 * 1024;
@@ -182,11 +201,26 @@ export const ReadyFrame = z.object({
   waitingFor: z.string().nullable(),
   permissionMode: z.string().nullable(),
   model: z.string().nullable(),
+  /** FB-72: the effort the host applies (the spec's, else the SDK's applied one); absent from an old host. */
+  effort: EffortLevel.nullable().optional(),
   /** Every open permission request, so a new connection can show and answer them. */
   pending: z.array(PermissionRequestFrame),
   lastTurn: LastTurn.nullable(),
 });
 export type ReadyFrame = z.infer<typeof ReadyFrame>;
+
+/**
+ * FB-72: what the SDK applies now (`getSettings().applied`): sent after the SDK initialised, and
+ * after every `set_model` / `set_effort`. `model` is the resolved id, `effort` the level or null
+ * when the model has no effort setting.
+ */
+export const SettingsFrame = z.object({
+  t: z.literal("settings"),
+  model: z.string().nullable(),
+  effort: EffortLevel.nullable(),
+  at: Time,
+});
+export type SettingsFrame = z.infer<typeof SettingsFrame>;
 
 /** `working` on turn start, `idle` on result, `waiting` while a request is pending. */
 export const StateFrame = z.object({
@@ -337,6 +371,7 @@ export const HostToCoreFrame = z.discriminatedUnion("t", [
   ReadyFrame,
   StateFrame,
   CommandsFrame,
+  SettingsFrame,
   TurnFrame,
   PermissionRequestFrame,
   PermissionClosedFrame,
@@ -419,6 +454,32 @@ export const SetAdditionalDirectoriesFrame = z.object({
 });
 export type SetAdditionalDirectoriesFrame = z.infer<typeof SetAdditionalDirectoriesFrame>;
 
+/**
+ * FB-72: `Query.setModel(model)`, valid idle and mid-turn, no turn. `model` is always an
+ * explicit alias or id (`setModel(undefined)` would fall to the account default, not to the
+ * session's launch value). A rejected value acks `bad_frame`. The ack's `detail` carries the
+ * applied `{ model, effort }`.
+ */
+export const SetModelFrame = z.object({
+  t: z.literal("set_model"),
+  id: z.string(),
+  model: z.string().min(1).max(100),
+});
+export type SetModelFrame = z.infer<typeof SetModelFrame>;
+
+/**
+ * FB-72: `applyFlagSettings({ effortLevel })`, valid idle and mid-turn, no turn. `level` is
+ * always explicit (`null` would clear the flag to the model's default, which the core never
+ * asks for). The effort does not survive a resume: the core re-sends it after every host start.
+ * The ack's `detail` carries the applied `{ model, effort }`.
+ */
+export const SetEffortFrame = z.object({
+  t: z.literal("set_effort"),
+  id: z.string(),
+  level: EffortLevel,
+});
+export type SetEffortFrame = z.infer<typeof SetEffortFrame>;
+
 /** Ends the input stream; the host exits after the SDK closes (≤10 s, then SIGTERM its CLI). */
 export const StopFrame = z.object({
   t: z.literal("stop"),
@@ -434,6 +495,8 @@ export const CoreToHostFrame = z.discriminatedUnion("t", [
   PermissionAnswerFrame,
   SetPermissionModeFrame,
   SetAdditionalDirectoriesFrame,
+  SetModelFrame,
+  SetEffortFrame,
   StopFrame,
   PingFrame,
   PongFrame,
@@ -447,6 +510,8 @@ export type HostCommandFrame =
   | PermissionAnswerFrame
   | SetPermissionModeFrame
   | SetAdditionalDirectoriesFrame
+  | SetModelFrame
+  | SetEffortFrame
   | StopFrame;
 
 /**

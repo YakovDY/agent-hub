@@ -181,6 +181,12 @@ export interface ContinueInput {
   permissionMode?: PermissionMode | undefined;
   /** FB-7 part 2: release an idle plugin-held session first (no-op for any other session). */
   takeOver?: boolean | undefined;
+  /** FB-72: the model of the continued run (default: the one the transcript recorded). */
+  model?: string | undefined;
+  /** FB-72: the effort of the continued run; default: the one the hub stored for the session. */
+  effort?: EffortLevel | undefined;
+  /** FB-72: the device that asked (recorded with an effort switch). */
+  deviceId?: string | null | undefined;
 }
 
 /**
@@ -246,6 +252,18 @@ export interface LauncherOptions {
   coreDev: boolean;
   /** FB-62: the upload store; absent = no uploads folder is passed and attachments are refused. */
   uploads?: UploadService;
+  /**
+   * FB-72: the stored effort of a session is re-applied on every host start (Claude Code does not
+   * keep it across a resume); a launch's own effort is stored.
+   */
+  settings?: {
+    effortForStart(
+      sessionId: string,
+      explicit: EffortLevel | undefined,
+      deviceId?: string | null,
+    ): EffortLevel | undefined;
+    launched(sessionId: string, effort: EffortLevel | undefined): void;
+  };
   /** FB-7: the holder gate, read at each spawn (null: the host does not announce itself). */
   swttchHolder?: () => { registryDir: string } | null;
   /** FB-7 part 2: the take-over phase of `continue` with `takeOver` (absent: not offered). */
@@ -365,6 +383,14 @@ export class Launcher {
   async continue(input: ContinueInput): Promise<LaunchOutcome> {
     const { db, paths } = this.options;
     const { sessionId } = input;
+    if (input.model !== undefined && !SAFE_MODEL.test(input.model)) {
+      return {
+        ok: false,
+        status: 400,
+        code: ErrorCodes.badRequest,
+        message: "The model name has characters a model name never has.",
+      };
+    }
     const notFound: LaunchOutcome = {
       ok: false,
       status: 404,
@@ -439,6 +465,18 @@ export class Launcher {
     const refused = this.admissionRefusal(input.permissionMode);
     if (refused) return refused;
     this.inFlight.add(sessionId);
+    // FB-72: the effort is not kept by Claude Code across a resume: the hub's stored one (or this
+    // call's choice, which is then stored and recorded as a switch) goes into the host's spec.
+    let effort: EffortLevel | undefined;
+    try {
+      effort = this.options.settings?.effortForStart(sessionId, input.effort, input.deviceId);
+    } catch (error) {
+      this.options.log.warn("continue_effort_failed", {
+        sessionId,
+        name: error instanceof Error ? error.name : "unknown",
+      });
+      effort = input.effort;
+    }
     return this.start(sessionId, project.id, {
       mode: "continue",
       projectRoot: project.rootPath,
@@ -446,6 +484,8 @@ export class Launcher {
       firstMessage: input.text,
       attachments: input.attachments,
       permissionMode: input.permissionMode,
+      model: input.model,
+      effort,
       title: null,
     });
   }
@@ -621,7 +661,8 @@ export class Launcher {
     }
     if (!claudeBinUsable(config.claudeBin)) throw new LaunchFailure("spawn", "claude_bin_missing");
 
-    // A continue passes neither `title` nor `model` (the session keeps its own); the host
+    // A continue passes no `title` and, unless the user picked one (FB-72), no `model` (the
+    // transcript keeps the session's own, which survives a resume); the host
     // gives the SDK `resume` instead of `sessionId` for `mode: continue`.
     const holderGate = this.options.swttchHolder?.() ?? null;
     const spec: HostSpec = {
@@ -709,6 +750,9 @@ export class Launcher {
           code: String((error as { code?: unknown }).code ?? "unknown"),
         });
       }
+
+      // FB-72: a launch's own effort is kept for the session's later continues.
+      if (plan.mode === "launch") this.options.settings?.launched(sessionId, plan.effort);
 
       // Watch frames before the first message, so a quick `turn started` is not missed.
       let turnStarted = false;

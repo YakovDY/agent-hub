@@ -250,7 +250,7 @@ describe("roster: plugin route steer (E02 story 5)", () => {
     const h = setup();
     h.registry([entryOf(PID, S1)], "ok", [route("pending")]);
     h.poll([h.row()]);
-    expect(h.roster.wireSession(S1)?.steer).toEqual({
+    expect(h.roster.wireSession(S1)?.steer).toMatchObject({
       message: false,
       interrupt: false,
       continue: false,
@@ -260,7 +260,7 @@ describe("roster: plugin route steer (E02 story 5)", () => {
     });
 
     const ok = sessionChanges(h.registry([entryOf(PID, S1)], "ok", [route("ok")]));
-    expect(ok.map((c) => [c.event, c.session.steer])).toEqual([
+    expect(ok.map((c) => [c.event, c.session.steer])).toMatchObject([
       [
         "updated",
         {

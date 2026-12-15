@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Time } from "./common.ts";
+import { EffortLevel } from "./project-models.ts";
 import { SteerCapabilities } from "./steer.ts";
 import { SubagentCounts } from "./watchdog.ts";
 
@@ -71,6 +72,10 @@ export const BackgroundTask = z.object({
   wakeAt: Time.nullable(),
 });
 export type BackgroundTask = z.infer<typeof BackgroundTask>;
+
+/** FB-72: a model as the session wire carries it. */
+export const SessionModel = z.object({ value: z.string(), displayName: z.string() });
+export type SessionModel = z.infer<typeof SessionModel>;
 
 /** A roster session (AD-3: the Claude Code `sessionId` is the identity). */
 export const Session = z.object({
@@ -154,6 +159,20 @@ export const Session = z.object({
    * `waiting_background`.
    */
   backgroundTasks: z.array(BackgroundTask).optional(),
+  /**
+   * FB-72: the model the session runs on now: the host's applied model for a hosted session, else
+   * the model of the transcript's latest assistant message. `displayName` is the project's model
+   * list name when known, else the id. Null: not known (yet). Absent from an older core.
+   */
+  model: SessionModel.nullable().optional(),
+  /**
+   * FB-72: the effort the hub knows the session runs with: the host's applied value or the one
+   * the hub stored; null when unknown (terminal and plugin sessions, or the model's default was
+   * never reported). `effortSource` says whether the user `chosen` it in the hub or it is the
+   * model's `default`. Absent from an older core.
+   */
+  effort: EffortLevel.nullable().optional(),
+  effortSource: z.enum(["default", "chosen"]).optional(),
 });
 export type Session = z.infer<typeof Session>;
 

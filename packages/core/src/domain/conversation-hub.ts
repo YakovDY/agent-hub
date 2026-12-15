@@ -445,6 +445,19 @@ export class ConversationHub {
     this.options.log?.debug("conversation_cursor_dropped", { sessionId: watch.sessionId });
   }
 
+  /**
+   * FB-72: tells every active subscriber of the session to reload its page (`reset`): a record
+   * the hub keeps itself (an effort switch) joined the conversation, and the live stream, which
+   * follows the transcript only, cannot place it.
+   */
+  reload(sessionId: string): void {
+    const watch = this.watches.get(sessionId);
+    if (!watch || watch.disposed) return;
+    for (const [subscriber, sub] of [...watch.subs.entries()]) {
+      if (!sub.pending) this.sendReset(watch, subscriber, watch.cursor?.headItemId ?? null);
+    }
+  }
+
   /** Schedules one read: debounced, or at once (`immediate`) for catch-ups and polls. */
   private trigger(watch: Watch, immediate: boolean): void {
     if (this.stopped || watch.disposed || watch.subs.size === 0) return;

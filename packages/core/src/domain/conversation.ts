@@ -28,6 +28,7 @@ import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
 import type { Logger } from "../log.ts";
 import type { SessionRecord } from "../store/sessions.ts";
 import { type HistoryProject, HistoryUnavailable, type ProjectHistory } from "./history.ts";
+import { mergeSettingItems } from "./session-settings.ts";
 import { type ConversationReader, flatItems, type MappedMessage } from "./transcript.ts";
 
 /** Unknown session, or one outside every registered root: 404 `session_not_found`. */
@@ -105,6 +106,11 @@ export interface ConversationServiceOptions {
   /** Every registered project. */
   projects: () => HistoryProject[];
   history: ProjectHistory;
+  /**
+   * FB-72: the hub's own records of a session's setting switches, as items merged into the
+   * transcript's by time (an effort switch writes nothing to the transcript).
+   */
+  settingItems?: (sessionId: string) => ConversationItem[];
   log?: Logger;
   /** Monotonic ms for read durations (tests inject one). */
   monotonic?: () => number;
@@ -272,12 +278,23 @@ export class ConversationService {
     const located = await this.locate(sessionId);
     const mapped = await this.readAll(located);
     if (mapped.length === 0 && !located.live) throw new TranscriptUnavailable();
+    const paged = pageItems(this.itemsOf(sessionId, mapped), request);
     return {
       sessionId,
       agentId: null,
       live: located.live,
-      ...pageItems(flatItems(mapped), request),
+      ...paged,
+      // The live stream follows the transcript only: its head is the transcript's last item, so
+      // a hub record at the end (FB-72) is never the `after` the stream cannot find.
+      headItemId: request.before === null ? (flatItems(mapped).at(-1)?.itemId ?? null) : null,
     };
+  }
+
+  /** The transcript's items with the hub's own setting records merged in (FB-72). */
+  private itemsOf(sessionId: string, mapped: readonly MappedMessage[]): ConversationItem[] {
+    const items = flatItems(mapped);
+    const extra = this.options.settingItems?.(sessionId) ?? [];
+    return extra.length === 0 ? items : mergeSettingItems(items, extra);
   }
 
   /** The outline (or the matches of `query`) over the whole transcript; nothing is kept. */
@@ -285,7 +302,7 @@ export class ConversationService {
     const located = await this.locate(sessionId);
     const mapped = await this.readAll(located);
     if (mapped.length === 0 && !located.live) throw new TranscriptUnavailable();
-    return outlineItems(flatItems(mapped), sessionId, query);
+    return outlineItems(this.itemsOf(sessionId, mapped), sessionId, query);
   }
 
   /** One page of a subagent's trace (read on request only, not streamed). */

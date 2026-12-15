@@ -64,6 +64,7 @@ export const CommandNames = {
   sessionsInterrupt: "sessions.interrupt",
   sessionsStop: "sessions.stop",
   sessionsContinue: "sessions.continue",
+  sessionsSetModel: "sessions.setModel",
   attentionAnswer: "attention.answer",
   subagentsAskStatus: "subagents.askStatus",
   subagentsMarkFalseAlarm: "subagents.markFalseAlarm",
@@ -332,6 +333,10 @@ export const SessionsContinue = CommandBase.extend({
   attachments: MessageAttachments.optional(),
   permissionMode: PermissionMode.optional(),
   takeOver: z.boolean().optional(),
+  /** FB-72: model alias or id for the continued run (default: the one the transcript recorded). */
+  model: z.string().min(1).max(100).optional(),
+  /** FB-72: effort for the continued run; the hub stores it and re-applies it on every continue. */
+  effort: EffortLevel.optional(),
 }).refine((body) => needsTextOrFiles(body.text, body.attachments), {
   message: TEXT_OR_FILES,
   path: ["text"],
@@ -373,3 +378,32 @@ export const SubagentsMarkFalseAlarmAccepted = CommandAccepted(
   z.object({ episodeId: z.string(), falseAlarm: z.boolean() }),
 );
 export type SubagentsMarkFalseAlarmAccepted = z.infer<typeof SubagentsMarkFalseAlarmAccepted>;
+
+/**
+ * `sessions.setModel` (FB-72): switches the model and/or the reasoning effort of a live session
+ * without a turn, also mid-turn. At least one of `model` / `effort` must be present; `null` means
+ * "back to the project default" (the core resolves it to an explicit value, so the agent really
+ * falls back). Hosted sessions only (`steer.model` / `steer.effort`). The accepted result carries
+ * the applied values (the host reports them) and the session's wire form. Rejections:
+ * `session_not_found` 404, `session_not_live` 409, `unsupported` 422 (`details.reason`:
+ * `plugin_no_set_model`, `plugin_no_effort`, `terminal_session`, `watch_only`, `host_too_old`,
+ * ...), `bad_request` 400 (unknown model or an effort the model does not offer),
+ * `channel_failed` 502.
+ */
+export const SessionsSetModel = CommandBase.extend({
+  sessionId: z.string(),
+  model: z.string().min(1).max(100).nullable().optional(),
+  effort: EffortLevel.nullable().optional(),
+}).refine((body) => body.model !== undefined || body.effort !== undefined, {
+  message: "model or effort must be given",
+  path: ["model"],
+});
+export type SessionsSetModel = z.infer<typeof SessionsSetModel>;
+export const SessionsSetModelAccepted = CommandAccepted(
+  z.object({
+    model: z.object({ value: z.string(), displayName: z.string() }).nullable(),
+    effort: EffortLevel.nullable(),
+    session: Session,
+  }),
+);
+export type SessionsSetModelAccepted = z.infer<typeof SessionsSetModelAccepted>;

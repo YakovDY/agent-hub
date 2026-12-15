@@ -42,6 +42,7 @@ describe("deriveProjectModels", () => {
     expect(deriveProjectModels({ models: "x", applied: 5 })).toEqual({
       models: [],
       defaultEffort: null,
+      resolvedNames: {},
     });
   });
 });

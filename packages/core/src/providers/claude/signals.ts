@@ -164,6 +164,11 @@ export interface TitleSignal {
   kind: "title";
   sessionId: string;
   customTitle: string | null;
+  /**
+   * FB-72: the model of the transcript's latest assistant message (memory only); undefined = not
+   * read this time, null = the transcript has none yet.
+   */
+  model?: string | null;
   at: Stamp;
 }
 
