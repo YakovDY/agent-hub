@@ -373,6 +373,7 @@ export class SubagentWatchdog implements SubagentPort, WatchdogApi {
    * (`onWaitEnded`) for its CPU attribution.
    */
   endWait(batch: WatchdogBatch, t: Tracked): void {
+    this.mark(batch, t);
     t.permissionOpen = false;
     t.seenWait = false;
     this.options.onWaitEnded?.(t, batch.wall);
@@ -569,6 +570,7 @@ export class SubagentWatchdog implements SubagentPort, WatchdogApi {
 
   /** A repeated start or a later hook of a finished subagent: a reopen of its row. */
   reopen(batch: WatchdogBatch, t: Tracked, options: { activity: boolean }): void {
+    this.mark(batch, t);
     t.row.state = "running";
     t.row.endedAt = null;
     t.row.endReason = null;
@@ -587,15 +589,16 @@ export class SubagentWatchdog implements SubagentPort, WatchdogApi {
 
   openTool(batch: WatchdogBatch, t: Tracked, toolUseId: string, name: string): void {
     t.openTools.set(toolUseId, { name, since: batch.wall });
-    batch.dirty.add(t);
+    this.mark(batch, t);
   }
 
   closeTool(batch: WatchdogBatch, t: Tracked, toolUseId: string): void {
     t.openTools.delete(toolUseId);
-    batch.dirty.add(t);
+    this.mark(batch, t);
   }
 
   waitForUser(batch: WatchdogBatch, t: Tracked, open: boolean, tool: string | null = null): void {
+    this.mark(batch, t);
     t.permissionOpen = open;
     if (open) this.setActivity(batch, t, "waiting", tool);
   }
@@ -606,19 +609,23 @@ export class SubagentWatchdog implements SubagentPort, WatchdogApi {
     state: "working" | "waiting",
     tool: string | null,
   ): void {
+    this.mark(batch, t);
     this.activityAt(t, state, tool, batch.wall);
   }
 
   sign(batch: WatchdogBatch, t: Tracked): void {
+    this.mark(batch, t);
     this.signAt(t, batch.wall, batch.mono);
   }
 
   cpu(batch: WatchdogBatch, t: Tracked, busy: boolean): void {
+    this.mark(batch, t);
     if (busy) this.sign(batch, t);
     t.cpuActive = busy;
   }
 
   restartClock(batch: WatchdogBatch, t: Tracked): void {
+    this.mark(batch, t);
     this.restartClockAt(t, batch.wall, batch.mono);
   }
 
@@ -636,7 +643,14 @@ export class SubagentWatchdog implements SubagentPort, WatchdogApi {
   }
 
   finish(batch: WatchdogBatch, t: Tracked, reason: SubagentEndReason, force = false): void {
+    this.mark(batch, t);
     this.finishAt(t, reason, batch.wall, force);
+  }
+
+  /** A port call that changes a subagent marks it (and its session) for the batch's commit. */
+  private mark(batch: WatchdogBatch, t: Tracked): void {
+    batch.dirty.add(t);
+    batch.sessions.add(t.row.sessionId);
   }
 
   // ---- silence (AD-63 to AD-65) ----------------------------------------------------------------

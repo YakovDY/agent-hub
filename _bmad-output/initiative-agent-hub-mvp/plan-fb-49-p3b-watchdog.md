@@ -3,14 +3,14 @@ title: 'FB-49 P3b — Watchdog split: generic domain/watchdog vs Claude signs of
 type: refactor
 ticket: ''
 created: '2026-12-15'
-status: in-progress
+status: built
 baseline_revision: '510a96d620a7dd049259fbeb998c8da899bb248f'
 route: full
 route_source: auto
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -60,16 +60,16 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `packages/core/src/domain/watchdog/model.ts` -- move the generic pure rules (bodies verbatim) -- generic thresholds and AD-66 rule.
-- [ ] `packages/core/src/domain/watchdog/log-entry.ts` -- `git mv` from Claude; update `api/watchdog-routes.ts` import -- generic mapper.
-- [ ] `packages/core/src/domain/watchdog/watchdog.ts` -- `SubagentWatchdog` + exported types `Tracked` (readonly handle type for the provider half), `WatchdogBatch`, `SubagentPort`, `WatchdogApi`, `AskOutcome`, `MarkOutcome`, `WatchdogCoreOptions`, `subagentKey`, `WATCHDOG_TICK_MS` -- the generic half (see Design Notes).
-- [ ] `packages/core/src/providers/claude/watchdog/signs.ts` -- `ClaudeSubagentSigns`: the Claude half, driving the port -- signs of life.
-- [ ] `packages/core/src/providers/claude/watchdog/domain.ts` -- reduce to the facade `WatchdogDomain` (same `WatchdogOptions`, same public methods) + re-exports `AskOutcome`, `MarkOutcome`, `WatchdogConfig`, `DEFAULT_WATCHDOG_CONFIG`, `subagentKey`, `WATCHDOG_TICK_MS` -- callers and tests unchanged.
-- [ ] `packages/core/src/providers/claude/watchdog/model.ts` -- keep linking rules, re-export moved names -- `ask.test.ts` verbatim.
-- [ ] `packages/core/src/api/server.ts` -- type `watchdog` as `WatchdogApi` from `domain/watchdog/watchdog.ts` -- API talks to the generic half.
-- [ ] `packages/core/src/domain/watchdog/watchdog.test.ts` -- new, small: the matrix rows "Generic alone", "Pause", "Ask via port" against a sandbox db + fake clock (reuse `test/support/sandbox.ts`, `domain/clock.ts` fakes as the E04 tests do) with no Claude import -- proves a second provider can drive it.
-- [ ] `e2e/src/select-map.ts` (+ its test if it pins rule regexes) -- watchdog rule also matches `packages/core/src/domain/watchdog/` -- E04 gate selected by the new path.
-- [ ] `docs/decisions.md` -- new top entry "FB-49 P3b: watchdog split" (port surface, what deviates from the v2 shapes and why, facade kept until P4) -- AGENTS.md rule.
+- [x] `packages/core/src/domain/watchdog/model.ts` -- move the generic pure rules (bodies verbatim) -- generic thresholds and AD-66 rule.
+- [x] `packages/core/src/domain/watchdog/log-entry.ts` -- `git mv` from Claude; update `api/watchdog-routes.ts` import -- generic mapper.
+- [x] `packages/core/src/domain/watchdog/watchdog.ts` -- `SubagentWatchdog` + exported types `Tracked` (readonly handle type for the provider half), `WatchdogBatch`, `SubagentPort`, `WatchdogApi`, `AskOutcome`, `MarkOutcome`, `WatchdogCoreOptions`, `subagentKey`, `WATCHDOG_TICK_MS` -- the generic half (see Design Notes).
+- [x] `packages/core/src/providers/claude/watchdog/signs.ts` -- `ClaudeSubagentSigns`: the Claude half, driving the port -- signs of life.
+- [x] `packages/core/src/providers/claude/watchdog/domain.ts` -- reduce to the facade `WatchdogDomain` (same `WatchdogOptions`, same public methods) + re-exports `AskOutcome`, `MarkOutcome`, `WatchdogConfig`, `DEFAULT_WATCHDOG_CONFIG`, `subagentKey`, `WATCHDOG_TICK_MS` -- callers and tests unchanged.
+- [x] `packages/core/src/providers/claude/watchdog/model.ts` -- keep linking rules, re-export moved names -- `ask.test.ts` verbatim.
+- [x] `packages/core/src/api/server.ts` -- type `watchdog` as `WatchdogApi` from `domain/watchdog/watchdog.ts` -- API talks to the generic half.
+- [x] `packages/core/src/domain/watchdog/watchdog.test.ts` -- new, small: the matrix rows "Generic alone", "Pause", "Ask via port" against a sandbox db + fake clock (reuse `test/support/sandbox.ts`, `domain/clock.ts` fakes as the E04 tests do) with no Claude import -- proves a second provider can drive it.
+- [x] `e2e/src/select-map.ts` (+ its test if it pins rule regexes) -- watchdog rule also matches `packages/core/src/domain/watchdog/` -- E04 gate selected by the new path.
+- [x] `docs/decisions.md` -- new top entry "FB-49 P3b: watchdog split" (port surface, what deviates from the v2 shapes and why, facade kept until P4) -- AGENTS.md rule.
 
 **Acceptance Criteria:**
 - Given the branch, when `npm test` runs, then every pre-existing watchdog test (`providers/claude/watchdog/*.test.ts`, `test/api/watchdog-*.test.ts`) passes with `git diff 510a96d -- '*.test.ts'` showing no change to them, and `domain/boundary.test.ts` and the new `domain/watchdog/watchdog.test.ts` pass.
@@ -104,3 +104,20 @@ Keep one class per half; do not invent more layers. Where a moved body called bo
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-15 — Review pass
+- verdicts: 4 findings — high 0, medium 2, low 2, false 0, maybe-false 0
+- findings:
+  - `[medium]` `[patch]` Port mutations (`sign`, `cpu`, `reopen`, `finish`, `waitForUser`, `endWait`, `setActivity`, `restartClock`) did not mark the row in `batch.dirty`, so a second provider driving `SubagentPort` alone got no store write or `subagent.updated` until the next tick — fixed: every state-changing port call adds the row and its session to the batch (Claude half already added them, so no behaviour change for Claude).
+  - `[medium]` `[patch]` (same root cause) `watchdog.test.ts` hid it by adding rows to `dirty` by hand and asserting only in-memory `summaries()` — fixed: manual adds removed, the store row / published event asserted.
+  - `[low]` `[reject]` `Tracked` is exported writable rather than as a read-only handle — the Claude half only reads it; a separate read-only view type would add surface for no user-visible harm before P4 replaces the in-process port with the envelope.
+  - `[low]` `[reject]` New test uses a hand-made clock and a cast roster stub rather than the `domain/clock.ts` fakes — the fakes it builds are equivalent for these synchronous checks; no defect.
+
+## Auto Run Result
+
+Status: built
+
+- Summary: watchdog split per AD-108 into generic `domain/watchdog` (`SubagentWatchdog`, `model.ts`, `log-entry.ts`) and Claude `providers/claude/watchdog/signs.ts`, joined by `SubagentPort`; `WatchdogDomain` facade keeps today's API.
+- Review: 1 root cause patched (2 medium rows: port calls now mark the batch), 2 low rejected (writable `Tracked`, hand-made test fakes). Follow-up review: false (no high patched).
+- Verification: build, typecheck, biome, contract:check exit 0; `npm test` 3067 pass (the 3–4 cli/hook-shim failures are umask 077 file-mode assertions, pass under umask 022); after the patch the watchdog/domain suites (290 tests) pass; existing tests unchanged.
+- Residual risk: `npm run e2e:changed` (selects the full set because `api/server.ts` and `e2e/src/select-map.ts` count as shared) is not yet run on this branch.

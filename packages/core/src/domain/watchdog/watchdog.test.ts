@@ -9,6 +9,7 @@ import { createSandbox, type Sandbox } from "../../../test/support/sandbox.ts";
 import { EventBus } from "../../events/bus.ts";
 import type { Logger } from "../../log.ts";
 import { type Db, openStore } from "../../store/db.ts";
+import { loadSubagents } from "../../store/subagents.ts";
 import { loadSessionEvents } from "../../store/watchdog-events.ts";
 import type { Roster } from "../roster.ts";
 import { type AskOutcome, SubagentWatchdog } from "./watchdog.ts";
@@ -47,6 +48,7 @@ describe("SubagentWatchdog without a provider half", () => {
   let wall = 0;
   let mono = 0;
   let sent: Array<{ sessionId: string; text: string; origin: string }>;
+  let updates: Array<{ state: string; activity: { kind: string } }>;
   let reply: () => Promise<AskOutcome>;
 
   beforeEach(async () => {
@@ -65,9 +67,18 @@ describe("SubagentWatchdog without a provider half", () => {
   });
 
   function create(waits?: () => ReadonlySet<string>) {
+    const bus = new EventBus({ epoch: "ep_test" });
+    updates = [];
+    bus.subscribe((event) => {
+      if (event.type === "subagent.updated") {
+        updates.push(
+          (event.data as { subagent: { state: string; activity: { kind: string } } }).subagent,
+        );
+      }
+    });
     return new SubagentWatchdog({
       db,
-      bus: new EventBus({ epoch: "ep_test" }),
+      bus,
       log: quiet,
       roster,
       clock: { wall: () => wall, mono: () => mono },
@@ -121,6 +132,8 @@ describe("SubagentWatchdog without a provider half", () => {
     const summary = core.summaries(wall)[0];
     expect(summary?.state).toBe("running");
     expect(summary?.episode?.outcome).toBe("recovered");
+    expect(loadSubagents(db)[0]?.state).toBe("running");
+    expect(updates.at(-1)).toMatchObject({ state: "running" });
   });
 
   it("stays running while waiting for the user and restarts the clock at the end of the wait", () => {
@@ -128,16 +141,16 @@ describe("SubagentWatchdog without a provider half", () => {
     const t = track(core);
     let batch = core.begin(wall, mono);
     core.waitForUser(batch, t, true, "Bash");
-    batch.dirty.add(t);
     core.end(batch, { evaluate: true });
+    expect(updates.at(-1)?.activity.kind).toBe("calling_user");
     advance(5_000);
     core.tick();
     expect(stateOf(core)).toBe("running");
     expect(core.summaries(wall)[0]?.activity.kind).toBe("calling_user");
+    expect(loadSubagents(db)[0]?.state).toBe("running");
 
     batch = core.begin(wall, mono);
     core.waitForUser(batch, t, false);
-    batch.dirty.add(t);
     core.end(batch, { evaluate: true });
     advance(900);
     core.tick();
