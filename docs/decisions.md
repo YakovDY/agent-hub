@@ -2,6 +2,16 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-15 — FB-49 P3b: watchdog split
+
+The subagent watchdog (E04) is split per AD-108 without a behaviour change (plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-49-p3b-watchdog.md`).
+
+- **Generic half** `SubagentWatchdog` in `packages/core/src/domain/watchdog/watchdog.ts` (+ `model.ts`, `log-entry.ts`): store, silence clock and pause, states, `longRunning`, episodes, flag, status ask with its daily cap, false-alarm mark, `watchdog_events` log, commit/publish, prune, boot, tick timer. Nothing in it imports `providers/`.
+- **Claude half** `ClaudeSubagentSigns` in `providers/claude/watchdog/signs.ts`: hook interpretation, linking, `meta.json`, trace growth, tool CPU attribution. It drives the generic half through the in-process `SubagentPort`: `begin`/`end(batch)`, `track`, `reopen`, `link`, `finish`, `openTool`/`closeTool`/`syncOpenTool`, `waitForUser`/`endWait`, `setActivity`, `sign`, `cpu`, `endSession`, `restartClock`, `askChanged`, `log`, `republish`, reads `get`/`of`/`running`/`bySession`. Callbacks back: `message` (~ op `session.message {origin: "watchdog"}`), `parent` (~ `turn.*` facts), `onTick`, `onWaitEnded`, `onFinished`, `onSessionDropped`, `extraSessionIds`.
+- **Deviations from the v2 shapes:** calls are synchronous and carry a `WatchdogBatch` (time plus the changed set) so one entry point still gives one evaluation and one commit; time comes from the batch, so `sign`/`cpu` take no kind or timestamp (`sign {event|output}` collapses to one `sign`); `track` has no `at`; `transcriptPath` is an opaque provider column until P4 moves it to plugin storage; `link` takes no batch (a `meta.json` link change never marks a row dirty, as before). P4 swaps these calls for the envelope.
+- **Facade kept:** `WatchdogDomain` (`providers/claude/watchdog/domain.ts`) composes both halves with today's constructor options and public methods, so `main.ts`, the sink, the test support and all E04 tests are unchanged. It also exposes read-only getters for the per-key memory maps that `prune.test.ts` reads by name. It goes with P4/P6, when Claude is reached through the gateway.
+- `api/server.ts` types `watchdog` as the generic `WatchdogApi`.
+
 ## 2026-12-15 — FB-49 P1: provider API v2 contract details
 
 Contract details the FB-49 design left open, fixed in `@agent-hub/contract/provider/v2` and `packages/contract/src/v1/providers.ts` (plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-49-p1-contract.md`):
