@@ -82,7 +82,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-77 | Long text in the launch prompt widens the form past the card and the sidebar scrolls sideways; no horizontal scroll in the sidebar anywhere | Web launch form, sidebar layout, conversation content | Built 2026-12-15 (cause fixed; sidebar scrollWidth = clientWidth on every page at 320/440/720 px; auto-widening not built, the user decides); awaiting the user's look |
 | FB-78 | Phone conversation at 320 px: "Перервати" breaks mid-word and the status chip is cut to "актив" | Web `/m/` conversation header (FB-48/FB-70 S7) | Found by FB-77 (2026-12-15); on the user's go |
 | FB-79 | Composer drafts per session: typed text and attached files stay when the user leaves a chat and comes back | Web composer (desktop and `/m/`), FB-62 attachments | Built 2026-12-15 (localStorage per session id; per device); awaiting the user's look |
-| FB-80 | A monitor that ended by its timeout stays as a background task: the slime shows the spyglass while the agent does nothing | Core background tasks (FB-54, `hook-ingress/meta.ts`) | A bug (2026-12-15) |
+| FB-80 | A monitor that ended by its timeout stays as a background task: the slime shows the spyglass while the agent does nothing | Core background tasks (FB-54, `hook-ingress/meta.ts`) | Fixed 2026-12-15 (monitors expire at start + timeout + 60 s; one-shot wakeups at wakeAt); host-stream follow-up open |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
