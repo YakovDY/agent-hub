@@ -622,7 +622,8 @@ export class Roster {
     }
     if (data.live !== undefined) record.live = data.live;
     else if (data.state === "asleep" || data.state === "ended") record.live = false;
-    // A plugin that comes back after a crash and reports work without `live` is live again.
+    // `live` absent with a state: any state but asleep/ended means live (the v2 contract's rule),
+    // so a plugin back after a crash or switch-off makes its sessions live again.
     else if (data.state !== undefined) record.live = true;
     if (data.pid !== undefined) record.pid = data.pid;
     if (data.title !== undefined) record.title = data.title;
@@ -648,8 +649,9 @@ export class Roster {
   }
 
   /**
-   * FB-49: one `session.ended` of a v2 plugin: a live session goes asleep or ended; an unknown or
-   * not-live one is ignored (as for a v1 `ended` report).
+   * FB-49: one `session.ended` of a v2 plugin: a live session goes asleep or ended; an unknown one
+   * is ignored; a known not-live one only has its view memory dropped (no change without memory,
+   * as for a v1 `ended` report).
    */
   ended(
     provider: string,
