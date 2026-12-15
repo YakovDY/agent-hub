@@ -345,6 +345,10 @@ describe("phone actions go through the desktop API functions", () => {
       />,
     );
     expect(on).not.toContain("disabled");
+    // FB-78: an icon button (FB-75) named Перервати, no visible text to break at 320 px.
+    expect(on).toContain(`aria-label="${t("composer.interrupt")}"`);
+    expect(on).toContain("icon-btn");
+    expect(on).not.toContain(`>${t("composer.interrupt")}<`);
     const off = renderToStaticMarkup(
       <InterruptButton
         steer={{
