@@ -83,6 +83,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-78 | Phone conversation at 320 px: "Перервати" breaks mid-word and the status chip is cut to "актив" | Web `/m/` conversation header (FB-48/FB-70 S7) | Found by FB-77 (2026-12-15); on the user's go |
 | FB-79 | Composer drafts per session: typed text and attached files stay when the user leaves a chat and comes back | Web composer (desktop and `/m/`), FB-62 attachments | Built 2026-12-15 (localStorage per session id; per device); awaiting the user's look |
 | FB-80 | A monitor that ended by its timeout stays as a background task: the slime shows the spyglass while the agent does nothing | Core background tasks (FB-54, `hook-ingress/meta.ts`) | Fixed 2026-12-15 (monitors expire at start + timeout + 60 s; one-shot wakeups at wakeAt); host-stream follow-up open |
+| FB-81 | The phone layout (`/m/`) lacks recent additions: launch, History, metrics, project settings (colour, ignored folders), pairing; FB-78 header fix | Web `/m/` (phone routes, PhoneApp, PhoneSessions, PhoneSettings) | On the user's go (2026-12-15) |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -629,3 +630,7 @@ Design (orchestrator): the draft lives in the browser's `localStorage`, keyed by
 ## FB-80 — Stale monitor after its timeout (2026-12-15)
 
 From the user: OrionMarket "Оновлення залежностей - R4" shows the spyglass (waiting on a monitor) although the agent says it monitors nothing and has no subagents. Checked (orchestrator, structure of the transcript only): the agent started `Monitor` tasks with `timeout_ms` 20–40 min; the last `Stop` (≈13:23) listed the monitor started at 13:01 as running, which it was; the monitor ended by its timeout ≈13:31 with no final `<task-notification>` status and no new turn, so no later `Stop` corrected the core's memory-only set. Fix: a non-persistent monitor expires at its start + `timeoutMs` (from `tool_response`), and the core drops it then; for hub-hosted sessions also consider the SDK stream's `task_updated` / `background_tasks_changed`.
+
+## FB-81 — Phone layout catches up (2026-12-15)
+
+From the user: bring the mobile version up to date with the recent additions. Audit (2026-12-15): the phone conversation already reuses the desktop composer and chat (rename, attachments, updates, model chip as a sheet, icon buttons, drafts, background wait), but `/m/` has no route to launch a session, History, metrics or project settings, and no pair button. Plan: (A) FB-78 header at 320 px; (B) `/m/launch/:projectId` reusing `LaunchPage` with a "Запустити" action on each project group in the Сесії tab; (C) `/m/history/:projectId` reusing `HistoryPage` with phone session links; (D) a Проєкти card in phone settings reusing `ProjectsSettings` (colour picker, ignored folders, rename); (E) `/m/metrics` reusing `MetricsPage`, linked from settings; (F) `PairButtons` in phone settings; (G) phone tests and checks at 320/390 px.
