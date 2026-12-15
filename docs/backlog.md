@@ -81,6 +81,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-76 | Metrics chart tooltips are clipped by their card and covered by the next card | Web `components/charts/*` tooltips | On the user's go (2026-12-15) |
 | FB-77 | Long text in the launch prompt widens the form past the card and the sidebar scrolls sideways; no horizontal scroll in the sidebar anywhere | Web launch form, sidebar layout, conversation content | Built 2026-12-15 (cause fixed; sidebar scrollWidth = clientWidth on every page at 320/440/720 px; auto-widening not built, the user decides); awaiting the user's look |
 | FB-78 | Phone conversation at 320 px: "Перервати" breaks mid-word and the status chip is cut to "актив" | Web `/m/` conversation header (FB-48/FB-70 S7) | Found by FB-77 (2026-12-15); on the user's go |
+| FB-79 | Composer drafts per session: typed text and attached files stay when the user leaves a chat and comes back | Web composer (desktop and `/m/`), FB-62 attachments | On the user's go (2026-12-15) |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -617,3 +618,9 @@ From the user (screenshot `_bmad-output/initiative-agent-hub-mvp/feedback/fb-76-
 ## FB-77 — No horizontal scroll in the sidebar (2026-12-15)
 
 From the user (screenshot `_bmad-output/initiative-agent-hub-mvp/feedback/fb-77-launch-overflow.png`): a long prompt (code lines) on the launch page grows the prompt box past the card, the "Дозволи" field overflows too, and the whole sidebar gets a horizontal scrollbar. Cause (orchestrator): the prompt textarea uses `field-sizing: content`, which sizes the width to the content as well as the height. The user proposed auto-widening the sidebar when a horizontal scroll appears (only on opening a session or a paste, never overriding a width the user set) and asked for other options. Orchestrator's recommendation, built first: fix the cause — nothing may make the sidebar scroll sideways (text wraps, fields and rows never exceed the card, wide content such as code blocks and tables scrolls inside its own block); auto-widening stays an option for the user to decide after seeing the fix.
+
+## FB-79 — Composer drafts per session (2026-12-15)
+
+From the user: a session remembers what the user typed in its chat; after leaving to work in another chat and coming back, the user continues the prompt where they stopped — the text and the uploaded files. Cases the user wants covered if it is cheap and not hacky: the hub (tab) closed; the project turned off in the hub; the session removed from the hub; a chat removed and brought back through History.
+
+Design (orchestrator): the draft lives in the browser's `localStorage`, keyed by session id (the same id survives a closed tab, a project turned off, a removal and a return through History), holding the text and the staged upload ids; restored when the composer mounts, cleared on a successful send or when emptied. Unsent uploads are no longer deleted when the composer unmounts (FB-62 S4 `dispose()`); a restored upload that expired (12 h) or is gone shows "термін минув" and can be removed. Limit: a draft is per device (no sync between the Mac and the phone); a core-side draft store could add that later.
