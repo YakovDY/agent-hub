@@ -78,6 +78,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-73 | Launch page and the sessions page (history list) look raw: redesign | Web `LaunchPage`, `HistoryPage` (desktop and `/m/`) | Built 2026-12-15 (S3/S4 launch page, S5 history; phone S9/S10 later); awaiting the user's look |
 | FB-74 | Metrics page redesign; some figures as charts | Web `MetricsPage` (+ core metrics API if a chart needs a series) | Built 2026-12-15 (S6–S8 cards and charts, S11 core series, S12 charts for them); awaiting the user's look |
 | FB-75 | Polish after FB-72/FB-70: change items look ragged, the model picker is clipped by the chat, a horizontal scroll in the composer, big Send/Interrupt/Stop buttons, centred row-menu items | Web composer, conversation items, ModelEffortPicker, DropButton menu | On the user's go (2026-12-15) |
+| FB-76 | Metrics chart tooltips are clipped by their card and covered by the next card | Web `components/charts/*` tooltips | On the user's go (2026-12-15) |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -606,3 +607,7 @@ From the user: redesign the metrics page; show some figures as charts. Design fi
 ## FB-75 — Composer, change items and menu polish (2026-12-15)
 
 From the user, with screenshots (`_bmad-output/initiative-agent-hub-mvp/feedback/fb-75-*.png`): (1) the "Зусилля змінено" pills look ragged next to the design (uneven widths, the time wraps to a second line); (2) the model picker opened from the chat chip is clipped by the conversation area, so the model list cannot be seen; (3) a horizontal scrollbar appears under the composer; (4) "Надіслати", "Перервати" and "Зупинити" are large text buttons that do not fit one row with the paperclip and the chip — make them intuitive icon buttons with the name shown on hover (tooltip); (5) the "⋯" row-menu items ("Перейменувати", "Прибрати") are centred — align them left. The user suspects the implementer model was too weak for the visual detail; build this one with Opus.
+
+## FB-76 — Chart tooltips above everything (2026-12-15)
+
+From the user (screenshot `_bmad-output/initiative-agent-hub-mvp/feedback/fb-76-chart-tooltip-clipped.png`): on the metrics page a chart tooltip is cut by its card and hidden under the next card. Tooltips must sit above every element: render them in a top-level fixed layer positioned from the hovered mark (as FB-75 did for the model picker), clamped to the viewport.
