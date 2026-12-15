@@ -42,5 +42,13 @@ export function useChartActive(count: number) {
     [active, count],
   );
   const clear = useCallback(() => setActive(null), []);
+  // FB-81: a touch has no hover to leave, so a press anywhere (captured before the chart's own
+  // press sets its mark) hides the tooltip; a press on a mark shows that one instead.
+  const shown = active !== null;
+  useEffect(() => {
+    if (!shown || typeof document === "undefined") return;
+    document.addEventListener("pointerdown", clear, true);
+    return () => document.removeEventListener("pointerdown", clear, true);
+  }, [shown, clear]);
   return { active: active !== null && active < count ? active : null, setActive, onKeyDown, clear };
 }

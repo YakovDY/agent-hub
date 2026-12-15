@@ -7,6 +7,9 @@ export type PhoneRoute =
   | { kind: "sessions" }
   | { kind: "settings" }
   | { kind: "pair" }
+  | { kind: "metrics" }
+  | { kind: "launch"; projectId: string }
+  | { kind: "history"; projectId: string }
   | { kind: "session"; sessionId: string }
   | { kind: "request"; attentionId: string };
 
@@ -33,6 +36,11 @@ export function parsePhonePath(path: string): PhoneRoute {
   if (rest === "sessions") return { kind: "sessions" };
   if (rest === "settings") return { kind: "settings" };
   if (rest === "pair") return { kind: "pair" };
+  if (rest === "metrics") return { kind: "metrics" };
+  const launch = decodePart(/^launch\/([^/]+)$/.exec(rest)?.[1]);
+  if (launch) return { kind: "launch", projectId: launch };
+  const history = decodePart(/^history\/([^/]+)$/.exec(rest)?.[1]);
+  if (history) return { kind: "history", projectId: history };
   const session = /^s\/([^/]+)$/.exec(rest);
   const sessionId = decodePart(session?.[1]);
   if (sessionId) return { kind: "session", sessionId };
@@ -45,6 +53,18 @@ export function parsePhonePath(path: string): PhoneRoute {
 export function phoneSessionPath(sessionId: string): string {
   return `/m/s/${encodeURIComponent(sessionId)}`;
 }
+
+/** FB-81: the launch form of a project in the phone shell. */
+export function phoneLaunchPath(projectId: string): string {
+  return `/m/launch/${encodeURIComponent(projectId)}`;
+}
+
+/** FB-81: a project's History in the phone shell. */
+export function phoneHistoryPath(projectId: string): string {
+  return `/m/history/${encodeURIComponent(projectId)}`;
+}
+
+export const PHONE_METRICS_PATH = "/m/metrics";
 
 export function phoneAttentionPath(attentionId: string): string {
   return `/m/a/${encodeURIComponent(attentionId)}`;

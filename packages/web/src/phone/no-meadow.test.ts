@@ -46,6 +46,21 @@ describe("the meadow stays out of the phone entry (AD-96)", () => {
     }
   });
 
+  it("FB-81: the pages the phone shell lazy-loads reach no meadow module", () => {
+    for (const entry of [
+      "pages/LaunchPage.tsx",
+      "pages/HistoryPage.tsx",
+      "pages/MetricsPage.tsx",
+      "phone/PhoneConversation.tsx",
+    ]) {
+      const modules = [...reachable(join(SRC, entry))];
+      expect(
+        modules.filter((m) => m.startsWith(meadowDir)),
+        entry,
+      ).toEqual([]);
+    }
+  });
+
   it("App reaches the meadow only through a dynamic import()", () => {
     const text = readFileSync(join(SRC, "App.tsx"), "utf8");
     expect(text).toMatch(/import\(\s*"\.\/meadow\/Meadow\.tsx"\s*\)/);

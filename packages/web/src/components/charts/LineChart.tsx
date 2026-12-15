@@ -100,7 +100,8 @@ export function LineChart({
         onKeyDown={onKeyDown}
         onBlur={clear}
         onPointerMove={onMove}
-        onPointerLeave={clear}
+        onPointerDown={onMove}
+        onPointerLeave={(event) => event.pointerType !== "touch" && clear()}
       >
         <svg
           className="chart-svg"

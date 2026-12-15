@@ -59,6 +59,9 @@ describe("layout route mapping", () => {
     expect(desktopCounterpart("/m/settings")).toBe("/settings");
     expect(desktopCounterpart("/m/")).toBe("/");
     expect(desktopCounterpart("/m/sessions")).toBe("/");
+    expect(desktopCounterpart("/m/metrics")).toBe("/metrics");
+    expect(desktopCounterpart("/m/launch/prj_1")).toBe("/projects/prj_1/launch");
+    expect(desktopCounterpart("/m/history/prj_1")).toBe("/projects/prj_1/history");
   });
 
   it("maps a desktop route to its phone route", () => {
@@ -67,7 +70,10 @@ describe("layout route mapping", () => {
     expect(phoneCounterpart("/attention/att_1")).toBe("/m/a/att_1");
     expect(phoneCounterpart("/attention")).toBe("/m/");
     expect(phoneCounterpart("/settings")).toBe("/m/settings");
-    expect(phoneCounterpart("/metrics")).toBe("/m/");
+    expect(phoneCounterpart("/metrics")).toBe("/m/metrics");
+    expect(phoneCounterpart("/projects/prj_1/launch")).toBe("/m/launch/prj_1");
+    expect(phoneCounterpart("/projects/prj_1/history")).toBe("/m/history/prj_1");
+    expect(phoneCounterpart("/projects/%E0/history")).toBe("/m/");
   });
 
   it("picks the other layout from the one you are in", () => {

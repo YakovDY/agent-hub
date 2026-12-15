@@ -12,6 +12,7 @@ import { SessionWarning } from "../components/SessionWarning.tsx";
 import { TakeOverControl, useTakeOverRequest } from "../components/TakeOverControl.tsx";
 import { t } from "../i18n/uk.ts";
 import {
+  ComposerIconButton,
   ConversationView,
   PinnedRequests,
   panelControls,
@@ -28,7 +29,11 @@ import { useLink } from "./link-health.ts";
 import { LiveRequest } from "./PhoneAttention.tsx";
 import { phoneSessionPath } from "./routes.ts";
 
-/** Interrupt in the header, enabled only as the session's `steer` says. */
+/**
+ * Interrupt in the header, enabled only as the session's `steer` says. FB-78: the composer's
+ * icon button (FB-75), its name in the accessible name and tooltip, so the 320 px toolbar keeps
+ * the whole status chip.
+ */
 export function InterruptButton({
   steer,
   onInterrupt,
@@ -53,14 +58,12 @@ export function InterruptButton({
   if (!steer.interrupt && !busy && !error) return null;
   return (
     <>
-      <button
-        type="button"
-        className="phone-interrupt"
+      <ComposerIconButton
+        kind="interrupt"
+        label={t("composer.interrupt")}
         disabled={!steer.interrupt || busy}
         onClick={() => void press()}
-      >
-        {t("composer.interrupt")}
-      </button>
+      />
       {error && (
         <p className="error small interrupt-error" role="alert">
           {error}

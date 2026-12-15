@@ -201,8 +201,10 @@ function HistoryRow({
   continuing,
   onToggleContinue,
   onContinue,
+  sessionHref,
 }: {
   item: SessionHistoryItem;
+  sessionHref: (sessionId: string) => string;
   now: number;
   projectName?: string;
   continuing: boolean;
@@ -212,7 +214,7 @@ function HistoryRow({
   const name = titleLabel(item.title, item.sessionId, projectName);
   const folder = item.relativeCwd === "" ? "./" : item.relativeCwd;
   const tooltip = item.relativeCwd === "" ? name : `${name}\n${item.relativeCwd}`;
-  const href = sessionPath(item.sessionId);
+  const href = sessionHref(item.sessionId);
   const glyph = item.origin === null ? null : sessionGlyph({ holder: "none", origin: item.origin });
   const menu: DropItem[] = [
     { label: t("history.open"), href, onClick: linkTo(href) },
@@ -285,7 +287,10 @@ export function HistoryList({
   onLoadMore,
   onContinue,
   projectName,
+  sessionHref = sessionPath,
 }: {
+  /** FB-81: where a row links (the phone's `/m/s/:id`). */
+  sessionHref?: (sessionId: string) => string;
   items: readonly SessionHistoryItem[];
   now: number;
   hasMore: boolean;
@@ -331,6 +336,7 @@ export function HistoryList({
                 continuing={continuing === item.sessionId}
                 onToggleContinue={(open) => setContinuing(open ? item.sessionId : null)}
                 onContinue={onContinue}
+                sessionHref={sessionHref}
               />
             ))}
           </ul>
@@ -378,8 +384,24 @@ function Skeleton() {
   );
 }
 
-/** `/projects/:projectId/history`: the core's pages of not-live sessions, newest first. */
-export function HistoryPage({ projectId }: { projectId: string }) {
+/**
+ * `/projects/:projectId/history`: the core's pages of not-live sessions, newest first. FB-81: the
+ * phone shell (`/m/history/:projectId`) passes its own home, session and launch paths.
+ */
+export function HistoryPage({
+  projectId,
+  home = "/",
+  sessionHref = sessionPath,
+  launchHref = launchPath,
+}: {
+  projectId: string;
+  /** Where "back" goes. */
+  home?: string;
+  /** Where a row (and a continued session) opens. */
+  sessionHref?: (sessionId: string) => string;
+  /** Where "Запустити агента" goes from an empty history. */
+  launchHref?: (projectId: string) => string;
+}) {
   const { projects } = useRoster();
   const now = useNow(15_000);
   const [state, setState] = useState<HistoryState>(EMPTY);
@@ -441,8 +463,8 @@ export function HistoryPage({ projectId }: { projectId: string }) {
       <header className="history-page-head">
         <a
           className="btn btn-icon"
-          href="/"
-          onClick={linkTo("/")}
+          href={home}
+          onClick={linkTo(home)}
           aria-label={t("history.back")}
           title={t("history.back")}
         >
@@ -515,8 +537,8 @@ export function HistoryPage({ projectId }: { projectId: string }) {
             <p className="muted">{t("history.empty")}</p>
             <a
               className="btn-ghost"
-              href={launchPath(projectId)}
-              onClick={linkTo(launchPath(projectId))}
+              href={launchHref(projectId)}
+              onClick={linkTo(launchHref(projectId))}
             >
               {t("history.launchAgent")}
             </a>
@@ -533,6 +555,7 @@ export function HistoryPage({ projectId }: { projectId: string }) {
         <HistoryList
           items={shown}
           projectName={project?.name}
+          sessionHref={sessionHref}
           now={now}
           hasMore={hasMore}
           loading={state.loading}
@@ -540,7 +563,7 @@ export function HistoryPage({ projectId }: { projectId: string }) {
           onContinue={(sessionId, text) =>
             continueAndOpen(
               () => session.authed((token) => continueSession(token, { sessionId, text })),
-              (id) => navigate(sessionPath(id)),
+              (id) => navigate(sessionHref(id)),
             )
           }
         />

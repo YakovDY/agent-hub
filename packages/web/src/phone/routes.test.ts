@@ -4,8 +4,11 @@ import {
   applyPhoneHead,
   isPhonePath,
   PHONE_MANIFEST,
+  PHONE_METRICS_PATH,
   parsePhonePath,
   phoneAttentionPath,
+  phoneHistoryPath,
+  phoneLaunchPath,
   phoneSessionPath,
 } from "./routes.ts";
 
@@ -29,6 +32,17 @@ describe("phone routes", () => {
     expect(parsePhonePath("/m/a/att_1")).toEqual({ kind: "request", attentionId: "att_1" });
     expect(parsePhonePath("/m/nonsense")).toEqual({ kind: "attention" });
     expect(parsePhonePath("/m/s/")).toEqual({ kind: "attention" });
+  });
+
+  it("FB-81: parses launch, History and metrics", () => {
+    expect(parsePhonePath("/m/metrics")).toEqual({ kind: "metrics" });
+    expect(parsePhonePath(PHONE_METRICS_PATH)).toEqual({ kind: "metrics" });
+    expect(parsePhonePath("/m/launch/prj_1")).toEqual({ kind: "launch", projectId: "prj_1" });
+    expect(parsePhonePath("/m/history/prj_1/")).toEqual({ kind: "history", projectId: "prj_1" });
+    expect(parsePhonePath("/m/launch/")).toEqual({ kind: "attention" });
+    expect(parsePhonePath("/m/history/%E0")).toEqual({ kind: "attention" });
+    expect(parsePhonePath(phoneLaunchPath("a b"))).toEqual({ kind: "launch", projectId: "a b" });
+    expect(parsePhonePath(phoneHistoryPath("a/b"))).toEqual({ kind: "history", projectId: "a/b" });
   });
 
   it("round-trips ids through the builders", () => {

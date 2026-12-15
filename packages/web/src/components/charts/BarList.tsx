@@ -103,6 +103,7 @@ export function BarList({
               }}
               className={`chart-row${active === i ? " is-active" : ""}`}
               onMouseEnter={() => setActive(i)}
+              onPointerDown={() => setActive(i)}
             >
               <span className="chart-row-label">{row.label}</span>
               <div className="chart-row-bar" ref={i === 0 ? trackRef : undefined}>
