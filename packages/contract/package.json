@@ -19,6 +19,11 @@
       "development": "./src/provider/v1.ts",
       "types": "./dist/provider/v1.d.ts",
       "default": "./dist/provider/v1.js"
+    },
+    "./provider/v2": {
+      "development": "./src/provider/v2.ts",
+      "types": "./dist/provider/v2.d.ts",
+      "default": "./dist/provider/v2.js"
     }
   },
   "files": [

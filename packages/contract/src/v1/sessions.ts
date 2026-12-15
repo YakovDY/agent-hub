@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Time } from "./common.ts";
 import { EffortLevel } from "./project-models.ts";
+import { SessionContext } from "./providers.ts";
 import { SteerCapabilities } from "./steer.ts";
 import { SubagentCounts } from "./watchdog.ts";
 
@@ -173,6 +174,12 @@ export const Session = z.object({
    */
   effort: EffortLevel.nullable().optional(),
   effortSource: z.enum(["default", "chosen"]).optional(),
+  /**
+   * FB-49 (AD-118): context-window fill the provider reports (at most once per 10 s); null or
+   * absent: none, the web shows no ring. Memory only. The category detail is
+   * `GET /api/v1/sessions/{id}/context`.
+   */
+  context: SessionContext.nullable().optional(),
 });
 export type Session = z.infer<typeof Session>;
 
@@ -194,6 +201,8 @@ export const SessionHistoryItem = z.object({
   createdAt: Time.nullable(),
   origin: Origin.nullable(),
   gitBranch: z.string().nullable(),
+  /** FB-49: the agent provider the session belongs to; absent means `claude`. */
+  provider: z.string().optional(),
 });
 export type SessionHistoryItem = z.infer<typeof SessionHistoryItem>;
 

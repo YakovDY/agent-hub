@@ -40,6 +40,10 @@ export const EventTypes = {
   watchdogLogged: "watchdog.logged",
   // FB-24: data `{sessionId, fetchedAt}` (SessionCommandsChangedEventData); the list is never pushed.
   sessionCommandsChanged: "session.commands.changed",
+  // FB-49: data `{provider: ProviderInfo}` (ProviderUpdatedData); state, capabilities, texts or notices changed.
+  providerUpdated: "provider.updated",
+  // FB-49 (AD-113): data `{provider, usage}` (ProviderUsageData); sequenced, no content.
+  providerUsage: "provider.usage",
 } as const;
 export type EventType = (typeof EventTypes)[keyof typeof EventTypes];
 

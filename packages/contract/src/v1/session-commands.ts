@@ -31,7 +31,10 @@ export type SessionCommand = z.infer<typeof SessionCommand>;
 export const SessionCommandsSource = z.enum(["host", "listing", "cache", "none"]);
 export type SessionCommandsSource = z.infer<typeof SessionCommandsSource>;
 
-/** `GET /api/v1/sessions/{sessionId}/commands`. */
+/**
+ * `GET /api/v1/sessions/{sessionId}/commands`. FB-49: `?provider=` is accepted too (absent = the session's
+ * provider); a provider without the `commands` capability is 422 `unsupported`.
+ */
 export const SessionCommands = z.object({
   source: SessionCommandsSource,
   /** When the list was read; null for `none`. */

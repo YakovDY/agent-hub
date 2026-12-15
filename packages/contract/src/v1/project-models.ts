@@ -23,7 +23,8 @@ export const ProjectModel = z.object({
 export type ProjectModel = z.infer<typeof ProjectModel>;
 
 /**
- * `GET /api/v1/projects/{projectId}/models`. `none`: the list could not be read (clients fall
+ * `GET /api/v1/projects/{projectId}/models`. FB-49: `?provider=<id>` picks the agent (absent = the single
+ * launch candidate); a provider without the `models` capability is 422 `unsupported`. `none`: the list could not be read (clients fall
  * back to a free-text model field); `listing`: a fresh run; `cache`: an earlier run at the same root.
  */
 export const ProjectModels = z.object({
