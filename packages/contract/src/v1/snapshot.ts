@@ -3,6 +3,7 @@ import { AttentionSummary } from "./attention.ts";
 import { Time } from "./common.ts";
 import { Epoch } from "./meta.ts";
 import { Project } from "./projects.ts";
+import { ProviderInfo } from "./providers.ts";
 import { Health, Session } from "./sessions.ts";
 import { SubagentSummary } from "./watchdog.ts";
 
@@ -26,5 +27,11 @@ export const Snapshot = z.object({
   attention: z.array(AttentionSummary),
   /** Every tracked subagent of sessions in the roster window (E04, AD-69). */
   subagents: z.array(SubagentSummary),
+  /**
+   * FB-49 (AD-111): the connected agent providers, for launch choice, labels and capability-driven
+   * hiding. Absent from an older core: the web treats it as the single built-in provider. Usage
+   * limits: `GET /api/v1/providers/{id}/usage`; launch candidates: `GET /api/v1/projects/{id}/launch`.
+   */
+  providers: z.array(ProviderInfo).optional(),
 });
 export type Snapshot = z.infer<typeof Snapshot>;

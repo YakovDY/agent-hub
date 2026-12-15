@@ -1,0 +1,627 @@
+/**
+ * Provider plugin protocol v2 (FB-49, AD-99…AD-118): the envelope, manifest, operations and
+ * events between the core and an agent plugin, as zod schemas plus types, and the tiny
+ * `defineProvider()` helper. Not part of API v1 (`v1Schemas`). The plugin is the source of data
+ * and logic; the core and the web only carry and draw it. Every message is JSON-only (no
+ * `Date`, function, transform or default), so a schema's input equals its output and any
+ * transport (inline channel, worker, later stdio) carries it unchanged. Session ids inside the
+ * envelope are the plugin's own, unprefixed (AD-104).
+ *
+ * The v1 subpath (`@agent-hub/contract/provider`) stays frozen.
+ */
+import { z } from "zod";
+import { AttentionQuestion } from "../v1/attention.ts";
+import { Time } from "../v1/common.ts";
+import { EffortLevel, ProjectModels } from "../v1/project-models.ts";
+import {
+  ContextCategory,
+  OptionDescriptor,
+  ProviderCapabilities,
+  ProviderNotice,
+  SessionContext,
+  TextCatalogue,
+  TextCode,
+  UsageSnapshot,
+} from "../v1/providers.ts";
+import { SessionCommands } from "../v1/session-commands.ts";
+import {
+  ActivityKind,
+  BackgroundTask,
+  EndReason,
+  Holder,
+  Origin,
+  SessionModel,
+  SessionState,
+} from "../v1/sessions.ts";
+import { ConversationOutline, ConversationPage, SteerCapabilities } from "../v1/steer.ts";
+import { UploadId, UploadKind } from "../v1/uploads.ts";
+import { SubagentEndReason, SubagentShape } from "../v1/watchdog.ts";
+
+/** Same rules as v1 (copied, not imported: v1 is frozen). */
+export const ProviderId = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
+const OwnSessionId = z.string().regex(/^[A-Za-z0-9._-]{1,90}$/);
+
+/** Protocol versions this contract speaks (AD-103). */
+export const PROVIDER_API = Object.freeze({ min: 1, max: 2 });
+
+/** Limits the core enforces (AD-105, AD-106, AD-118). */
+export const PROVIDER_V2_LIMITS = Object.freeze({
+  eventBytes: 256 * 1024,
+  resultBytes: 8 * 1024 * 1024,
+  eventsPer10s: 1000,
+  storageValueBytes: 16 * 1024,
+  storageBytesPerPlugin: 1024 * 1024,
+  storageKeysPerPlugin: 10_000,
+  projectMarkers: 16,
+  contextMinIntervalMs: 10_000,
+  usageRefreshMinIntervalMs: 30_000,
+});
+
+/**
+ * Op timeouts in ms (AD-106). `null`: decided by the plugin's option (`launchTimeoutMs`,
+ * `hostCommandTimeoutMs`) or by the op's own budget (`reconcile`, `stop`).
+ */
+export const OP_TIMEOUT_MS = Object.freeze({
+  prepare: 10_000,
+  reconcile: null,
+  start: 10_000,
+  stop: null,
+  "session.message": null,
+  "session.interrupt": null,
+  "session.stop": null,
+  "session.launch": null,
+  "session.continue": null,
+  "session.setModel": 5_000,
+  "attention.answer": 10_000,
+  "conversation.page": 10_000,
+  "conversation.outline": 10_000,
+  "history.list": 10_000,
+  "commands.list": 6_000,
+  "models.list": 6_000,
+  "launch.describe": 3_000,
+  "usage.refresh": 15_000,
+  "session.contextDetail": 5_000,
+  diagnose: 30_000,
+} as const satisfies Record<string, number | null>);
+
+/** Result codes a plugin may return (AD-106); any other code reaches the API as `channel_failed`. */
+export const ProviderErrorCodes = [
+  "bad_request",
+  "not_found",
+  "session_not_found",
+  "not_live",
+  "busy",
+  "not_working",
+  "live",
+  "limit",
+  "unsupported",
+  "unknown_op",
+  "launch_failed",
+  "lock_held",
+  "prepare_failed",
+  "internal",
+] as const;
+export type ProviderErrorCode = (typeof ProviderErrorCodes)[number];
+
+const SemverLike = z.string().min(1).max(64);
+
+/** `hello.manifest` (AD-99, AD-100). */
+export const Manifest = z.object({
+  id: ProviderId,
+  name: z.string().min(1).max(64),
+  version: SemverLike,
+  /** Any positive version or range; the core negotiates it against `PROVIDER_API` (`api_unsupported`, AD-103). */
+  api: z.union([
+    z.number().int().min(1),
+    z
+      .object({ min: z.number().int().min(1), max: z.number().int().min(1) })
+      .refine((range) => range.max >= range.min, { message: "max must be >= min" }),
+  ]),
+  /** The agent CLI the plugin drives (FB-64 drift checks). */
+  agent: z.object({ name: z.string().min(1).max(64), supported: z.string().max(64).optional() }),
+  capabilities: ProviderCapabilities,
+  texts: TextCatalogue,
+  /** Subset of JSON Schema for the plugin's `providerOptions`; validated by the plugin. */
+  options: z.record(z.string(), z.unknown()).optional(),
+  /** May only lower the core's default. */
+  limits: z.object({ eventsPer10s: z.number().int().min(1).optional() }).optional(),
+  /** Root-relative names or one-level globs; rank only, never hide (AD-111). */
+  projectMarkers: z
+    .array(z.string().min(1).max(128))
+    .max(PROVIDER_V2_LIMITS.projectMarkers)
+    .optional(),
+});
+export type Manifest = z.infer<typeof Manifest>;
+
+/** The `agentHub` block of a plugin's package.json; read before the module loads (AD-102). */
+export const ProviderPackageMeta = z.object({
+  firstParty: z.boolean().optional(),
+  required: z.boolean().optional(),
+  unprefixedIds: z.boolean().optional(),
+  /** Top-level config keys the plugin's options replace (AD-117). */
+  legacyConfigKeys: z.array(z.string()).optional(),
+});
+export type ProviderPackageMeta = z.infer<typeof ProviderPackageMeta>;
+
+// --- shared pieces -------------------------------------------------------------------------
+
+/** A file the hub delivers with a message; `path` is absolute, inside the hub's upload store. */
+export const DeliveredAttachment = z.object({
+  uploadId: UploadId,
+  name: z.string(),
+  kind: UploadKind,
+  mime: z.string(),
+  bytes: z.number().int().min(0),
+  path: z.string().startsWith("/"),
+  expiresAt: Time,
+});
+export type DeliveredAttachment = z.infer<typeof DeliveredAttachment>;
+
+const Options = z.record(z.string(), z.string());
+const Attachments = z.array(DeliveredAttachment);
+const Delivery = z.object({ delivery: z.string(), messageId: z.string().nullable() });
+const NoArgs = z.object({});
+
+/** The hub's projects as a plugin sees them (`projects.set`). */
+export const ProjectInfo = z.object({
+  projectId: z.string(),
+  root: z.string().startsWith("/"),
+  ignoredFolders: z.array(z.string()),
+  active: z.boolean(),
+});
+export type ProjectInfo = z.infer<typeof ProjectInfo>;
+
+/** A non-live session as a plugin lists it; the core derives project, relativeCwd, origin. */
+export const HistoryEntry = z.object({
+  sessionId: OwnSessionId,
+  cwd: z.string().startsWith("/"),
+  title: z.string().nullable(),
+  state: z.enum(["asleep", "ended"]),
+  lastActivityAt: Time,
+  createdAt: Time.nullable(),
+  gitBranch: z.string().nullable(),
+});
+export type HistoryEntry = z.infer<typeof HistoryEntry>;
+
+export const DiagnoseCheck = z.object({
+  id: z.string(),
+  status: z.enum(["ok", "warn", "fail"]),
+  textCode: TextCode,
+  fixCode: TextCode.optional(),
+});
+export type DiagnoseCheck = z.infer<typeof DiagnoseCheck>;
+
+/** `attention.answer` args mirror the API's `AttentionAnswer` (`decision` of the design = `behavior`). */
+const AttentionAnswerArgs = z.object({
+  key: z.string(),
+  behavior: z.enum(["allow", "deny"]),
+  message: z.string().optional(),
+  answers: z.record(z.string(), z.string()).optional(),
+  suggestionId: z.string().optional(),
+  updatedInput: z.record(z.string(), z.unknown()).optional(),
+});
+
+// --- operations (core -> plugin, expect one result) ---------------------------------------
+
+/** Args and value of every op (AD-99). Values are what `result.value` carries on success. */
+export const OpSchemas = {
+  prepare: { args: NoArgs, value: NoArgs },
+  reconcile: {
+    args: z.object({ trigger: z.enum(["start", "wake"]), budgetMs: z.number().int().min(0) }),
+    value: z.object({ poll: z.enum(["ok", "failed", "skipped"]) }),
+  },
+  start: { args: NoArgs, value: NoArgs },
+  stop: { args: z.object({ graceMs: z.number().int().min(0) }), value: NoArgs },
+  "session.message": {
+    args: z.object({
+      sessionId: OwnSessionId,
+      text: z.string(),
+      attachments: Attachments,
+      origin: z.enum(["user", "watchdog", "meadow"]),
+      hubMessageId: z.string(),
+    }),
+    value: Delivery,
+  },
+  "session.interrupt": {
+    args: z.object({ sessionId: OwnSessionId }),
+    value: z.object({ delivery: z.string() }),
+  },
+  "session.stop": {
+    args: z.object({ sessionId: OwnSessionId, interrupt: z.boolean() }),
+    value: NoArgs,
+  },
+  "session.launch": {
+    args: z.object({
+      projectRoot: z.string().startsWith("/"),
+      prompt: z.string(),
+      attachments: Attachments,
+      title: z.string().optional(),
+      model: z.string().optional(),
+      effort: EffortLevel.optional(),
+      options: Options,
+    }),
+    value: z.object({ sessionId: OwnSessionId }),
+  },
+  "session.continue": {
+    args: z.object({
+      sessionId: OwnSessionId,
+      text: z.string(),
+      attachments: Attachments,
+      model: z.string().optional(),
+      effort: EffortLevel.optional(),
+      options: Options,
+      takeOver: z.boolean().optional(),
+    }),
+    value: z.object({ sessionId: OwnSessionId }),
+  },
+  "session.setModel": {
+    /** `null`: back to the agent's default (the plugin resolves it); absent: unchanged. */
+    args: z.object({
+      sessionId: OwnSessionId,
+      model: z.string().min(1).max(100).nullable().optional(),
+      effort: EffortLevel.nullable().optional(),
+    }),
+    /** The applied values, as the session wire carries them. */
+    value: z.object({
+      model: SessionModel.nullable().optional(),
+      effort: EffortLevel.nullable().optional(),
+    }),
+  },
+  "attention.answer": { args: AttentionAnswerArgs, value: NoArgs },
+  "conversation.page": {
+    args: z.object({
+      sessionId: OwnSessionId,
+      agentId: z.string().optional(),
+      before: z.string().optional(),
+      after: z.string().optional(),
+      limit: z.number().int().min(1).max(500),
+    }),
+    value: ConversationPage,
+  },
+  "conversation.outline": {
+    args: z.object({ sessionId: OwnSessionId, q: z.string().optional() }),
+    value: ConversationOutline,
+  },
+  "history.list": {
+    args: z.object({
+      projectRoot: z.string().startsWith("/"),
+      cursor: z.string().optional(),
+      limit: z.number().int().min(1).max(200),
+    }),
+    value: z.object({ items: z.array(HistoryEntry), nextCursor: z.string().nullable() }),
+  },
+  "commands.list": {
+    args: z.union([
+      z.object({ sessionId: OwnSessionId }),
+      z.object({ projectRoot: z.string().startsWith("/") }),
+    ]),
+    value: SessionCommands,
+  },
+  "models.list": {
+    args: z.object({ projectRoot: z.string().startsWith("/") }),
+    value: ProjectModels,
+  },
+  "launch.describe": {
+    args: z.object({ projectRoot: z.string().startsWith("/") }),
+    value: z.object({
+      available: z.boolean(),
+      reasonCode: TextCode.optional(),
+      options: z.array(OptionDescriptor),
+    }),
+  },
+  "usage.refresh": { args: NoArgs, value: UsageSnapshot.nullable() },
+  "session.contextDetail": {
+    args: z.object({ sessionId: OwnSessionId }),
+    value: z.object({ categories: z.array(ContextCategory) }).nullable(),
+  },
+  diagnose: { args: NoArgs, value: z.object({ checks: z.array(DiagnoseCheck) }) },
+} as const;
+export type OpName = keyof typeof OpSchemas;
+export type OpArgs<O extends OpName> = z.infer<(typeof OpSchemas)[O]["args"]>;
+export type OpValue<O extends OpName> = z.infer<(typeof OpSchemas)[O]["value"]>;
+
+// --- notes (core -> plugin, one-way) -------------------------------------------------------
+
+export const NoteSchemas = {
+  welcome: z.object({
+    api: z.literal(2),
+    coreVersion: z.string(),
+    locale: z.string(),
+    projects: z.array(ProjectInfo),
+    options: z.record(z.string(), z.unknown()),
+    /** The plugin's own storage (AD-105): key -> JSON value. */
+    storage: z.record(z.string(), z.unknown()),
+  }),
+  "projects.set": z.object({ projects: z.array(ProjectInfo) }),
+  "session.forget": z.object({ sessionId: OwnSessionId }),
+  "conversation.watch": z.object({ sessionId: OwnSessionId, on: z.boolean() }),
+} as const;
+export type NoteName = keyof typeof NoteSchemas;
+export type NoteArgs<N extends NoteName> = z.infer<(typeof NoteSchemas)[N]>;
+
+// --- events (plugin -> core) ---------------------------------------------------------------
+
+/**
+ * `session.upsert`: absent field = unchanged, `null` = cleared (title, waitingFor, pid, activity,
+ * model, effort, context, toolErrorAt, endReason). The first upsert of a session needs `cwd` and
+ * `state` (the core checks that). `ended` and `asleep` normally travel as `session.ended`.
+ */
+const SessionUpsert = z.object({
+  sessionId: OwnSessionId,
+  cwd: z.string().startsWith("/").max(4096).optional(),
+  state: SessionState.optional(),
+  waitingFor: z.string().max(64).nullable().optional(),
+  activity: z
+    .object({ kind: ActivityKind, tool: z.string().max(256).nullable() })
+    .nullable()
+    .optional(),
+  title: z.string().nullable().optional(),
+  pid: z.number().int().positive().nullable().optional(),
+  live: z.boolean().optional(),
+  origin: Origin.optional(),
+  holder: Holder.optional(),
+  steer: SteerCapabilities.optional(),
+  model: SessionModel.nullable().optional(),
+  effort: EffortLevel.nullable().optional(),
+  effortSource: z.enum(["default", "chosen"]).optional(),
+  backgroundTasks: z.array(BackgroundTask).optional(),
+  toolErrorAt: Time.nullable().optional(),
+  context: SessionContext.nullable().optional(),
+  endReason: EndReason.nullable().optional(),
+  warning: z.string().nullable().optional(),
+  startedAt: Time.nullable().optional(),
+});
+
+const AttentionOpen = z.object({
+  key: z.string(),
+  sessionId: OwnSessionId,
+  agentId: z.string().optional(),
+  kind: z.enum(["permission", "question"]),
+  toolName: z.string(),
+  toolUseId: z.string().optional(),
+  answerable: z.boolean(),
+  /** A code from the plugin's texts naming where it can be answered (AD-114). */
+  answerAtCode: TextCode.nullable().optional(),
+  /** Content-bearing: kept only while open (AD-18 exception). */
+  detail: z.object({
+    inputText: z.string(),
+    suggestions: z.array(
+      z.object({
+        suggestionId: z.string(),
+        label: z.string(),
+        scope: z.string(),
+        subject: z.string().nullable(),
+      }),
+    ),
+    questions: z.array(AttentionQuestion),
+  }),
+});
+
+/** Data of every event (AD-99). */
+export const EventSchemas = {
+  "session.upsert": SessionUpsert,
+  "session.ended": z.object({
+    sessionId: OwnSessionId,
+    state: z.enum(["asleep", "ended"]),
+    endReason: EndReason.optional(),
+  }),
+  "turn.started": z.object({
+    sessionId: OwnSessionId,
+    at: Time,
+    promptHash: z.string().optional(),
+  }),
+  "turn.ended": z.object({ sessionId: OwnSessionId, at: Time, promptHash: z.string().optional() }),
+  "subagent.upsert": z.object({
+    sessionId: OwnSessionId,
+    agentId: z.string(),
+    agentType: z.string().optional(),
+    shape: SubagentShape.optional(),
+    parentToolUseId: z.string().optional(),
+    state: z.enum(["running", "finished"]),
+    endReason: SubagentEndReason.optional(),
+    openTool: z.string().nullable().optional(),
+  }),
+  "subagent.sign": z.object({
+    sessionId: OwnSessionId,
+    agentId: z.string(),
+    kind: z.enum(["event", "output", "cpu"]),
+    at: Time,
+    toolBusy: z.boolean().optional(),
+  }),
+  "attention.open": AttentionOpen,
+  "attention.update": z.object({
+    key: z.string(),
+    answerable: z.boolean().optional(),
+    answerAtCode: TextCode.nullable().optional(),
+  }),
+  "attention.resolved": z.object({
+    key: z.string(),
+    by: z.enum(["elsewhere", "gone"]),
+    decision: z.enum(["allow", "deny"]).optional(),
+  }),
+  /** A nudge only; the core reads the new items with `conversation.page{after}`. */
+  "conversation.changed": z.object({
+    sessionId: OwnSessionId,
+    agentId: z.string().optional(),
+    reset: z.boolean().optional(),
+  }),
+  "artifact.shared": z.object({
+    sessionId: OwnSessionId,
+    path: z.string(),
+    title: z.string(),
+    note: z.string().optional(),
+  }),
+  "usage.updated": UsageSnapshot,
+  notice: ProviderNotice.extend({ active: z.boolean() }),
+  "capabilities.changed": z.object({ capabilities: ProviderCapabilities }),
+  /** Metadata only (AD-18, AD-105); JSON value at most `storageValueBytes`. */
+  "storage.put": z.object({ key: z.string().min(1).max(200), value: z.unknown() }),
+  "storage.delete": z.object({ key: z.string().min(1).max(200) }),
+  /** CPU of children the plugin ran, for the hub load budget. */
+  "load.sample": z.object({ cpuMs: z.number().min(0) }),
+} as const;
+export type EventName = keyof typeof EventSchemas;
+export type EventData<E extends EventName> = z.infer<(typeof EventSchemas)[E]>;
+
+// --- envelope ------------------------------------------------------------------------------
+
+export const OpMessage = z.object({
+  t: z.literal("op"),
+  id: z.number().int(),
+  op: z.string(),
+  args: z.record(z.string(), z.unknown()),
+});
+export type OpMessage = z.infer<typeof OpMessage>;
+
+export const NoteMessage = z.object({
+  t: z.literal("note"),
+  op: z.string(),
+  args: z.record(z.string(), z.unknown()),
+});
+export type NoteMessage = z.infer<typeof NoteMessage>;
+
+export const HelloMessage = z.object({ t: z.literal("hello"), manifest: Manifest });
+export type HelloMessage = z.infer<typeof HelloMessage>;
+
+export const ResultMessage = z.discriminatedUnion("ok", [
+  z.object({
+    t: z.literal("result"),
+    id: z.number().int(),
+    ok: z.literal(true),
+    value: z.unknown().optional(),
+  }),
+  z.object({
+    t: z.literal("result"),
+    id: z.number().int(),
+    ok: z.literal(false),
+    code: z.string(),
+    message: z.string().optional(),
+    details: z.record(z.string(), z.unknown()).optional(),
+    retryable: z.boolean().optional(),
+  }),
+]);
+export type ResultMessage = z.infer<typeof ResultMessage>;
+
+export const EventMessage = z.object({
+  t: z.literal("event"),
+  ev: z.string(),
+  data: z.record(z.string(), z.unknown()),
+});
+export type EventMessage = z.infer<typeof EventMessage>;
+
+export const CoreToPlugin = z.union([OpMessage, NoteMessage]);
+export type CoreToPlugin = z.infer<typeof CoreToPlugin>;
+export const PluginToCore = z.union([HelloMessage, ResultMessage, EventMessage]);
+export type PluginToCore = z.infer<typeof PluginToCore>;
+
+// --- runtime helper ------------------------------------------------------------------------
+
+/** Throw it from an op handler to return `{ok:false, code, ...}`; any other throw is `internal`. */
+export class ProviderError extends Error {
+  readonly code: string;
+  readonly details?: Record<string, unknown>;
+  readonly retryable?: boolean;
+  constructor(
+    code: ProviderErrorCode | (string & {}),
+    message?: string,
+    extra: { details?: Record<string, unknown>; retryable?: boolean } = {},
+  ) {
+    super(message ?? code);
+    this.name = "ProviderError";
+    this.code = code;
+    this.details = extra.details;
+    this.retryable = extra.retryable;
+  }
+}
+
+/** A transport's end as the plugin sees it: send to the core, receive from the core. */
+export interface ProviderChannel {
+  send(message: PluginToCore): void;
+  onMessage(handler: (message: CoreToPlugin) => void): void;
+}
+
+/** What `defineProvider()` returns and a plugin file default-exports. */
+export interface ProviderModule {
+  readonly api: 2;
+  connect(channel: ProviderChannel): void;
+}
+
+export interface ProviderContext {
+  emit<E extends EventName>(ev: E, data: EventData<E>): void;
+}
+
+export interface ProviderDefinition {
+  manifest: Manifest;
+  ops?: {
+    [O in OpName]?: (args: OpArgs<O>, ctx: ProviderContext) => OpValue<O> | Promise<OpValue<O>>;
+  };
+  notes?: { [N in NoteName]?: (args: NoteArgs<N>, ctx: ProviderContext) => void | Promise<void> };
+}
+
+/**
+ * Builds the plugin side of the envelope: `hello` on connect, op dispatch with error mapping
+ * (`ProviderError` keeps its code, an unknown op is `unknown_op`, any other throw is `internal`),
+ * note dispatch, and `ctx.emit`. It does not validate arguments or events: the core does (P2).
+ */
+export function defineProvider(def: ProviderDefinition): ProviderModule {
+  return {
+    api: 2,
+    connect(channel) {
+      const ctx: ProviderContext = {
+        emit: (ev, data) => channel.send({ t: "event", ev, data: data as Record<string, unknown> }),
+      };
+      const ops = (def.ops ?? {}) as Record<
+        string,
+        ((a: unknown, c: ProviderContext) => unknown) | undefined
+      >;
+      const notes = (def.notes ?? {}) as Record<
+        string,
+        ((a: unknown, c: ProviderContext) => unknown) | undefined
+      >;
+      channel.onMessage((message) => {
+        if (message.t === "note") {
+          const handler = Object.hasOwn(notes, message.op) ? notes[message.op] : undefined;
+          if (handler) {
+            void Promise.resolve()
+              .then(() => handler(message.args, ctx))
+              .catch(() => {});
+          }
+          return;
+        }
+        const { id } = message;
+        const handler = Object.hasOwn(ops, message.op) ? ops[message.op] : undefined;
+        if (!handler) {
+          channel.send({ t: "result", id, ok: false, code: "unknown_op" });
+          return;
+        }
+        const failInternal = () => {
+          try {
+            channel.send({ t: "result", id, ok: false, code: "internal" });
+          } catch {
+            // The channel is gone; nothing more to do.
+          }
+        };
+        void Promise.resolve()
+          .then(() => handler(message.args, ctx))
+          .then(
+            (value) => channel.send({ t: "result", id, ok: true, value }),
+            (error: unknown) => {
+              if (!(error instanceof ProviderError))
+                return channel.send({ t: "result", id, ok: false, code: "internal" });
+              channel.send({
+                t: "result",
+                id,
+                ok: false,
+                code: error.code,
+                message: error.message,
+                ...(error.details ? { details: error.details } : {}),
+                ...(error.retryable === undefined ? {} : { retryable: error.retryable }),
+              });
+            },
+          )
+          .catch(failInternal);
+      });
+      channel.send({ t: "hello", manifest: def.manifest });
+    },
+  };
+}

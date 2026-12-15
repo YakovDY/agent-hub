@@ -2,6 +2,20 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-15 — FB-49 P1: provider API v2 contract details
+
+Contract details the FB-49 design left open, fixed in `@agent-hub/contract/provider/v2` and `packages/contract/src/v1/providers.ts` (plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-49-p1-contract.md`):
+
+- Shapes shared by API v1 and v2 (`ProviderCapabilities`, `TextCatalogue`, `ProviderNotice`, `UsageSnapshot`, `SessionContext`, `OptionDescriptor`) live once in API v1 (`v1/providers.ts`); v2 imports them. v2 schemas are JSON-only (no defaults or transforms), so input equals output.
+- `UsageSnapshot.indicator` is optional: an account-only snapshot shows no indicator (rule "nothing → hidden").
+- Op `attention.answer` mirrors the API's `AttentionAnswer`: `{key, behavior: allow|deny, message?, answers?, suggestionId?, updatedInput?}` (the design's `decision`).
+- `session.setModel` takes `model`/`effort` as value, `null` (back to the agent's default, resolved by the plugin) or absent; it returns the applied `SessionModel`/effort.
+- `history.list` returns `HistoryEntry {sessionId, cwd, title, state, lastActivityAt, createdAt, gitBranch}`; the core derives project, relative cwd, removed flag and origin.
+- Messages carry attachments as `DeliveredAttachment` (upload id, name, kind, mime, bytes, absolute path in the hub's upload store, expiry).
+- `firstParty`, `required`, `unprefixedIds` and `legacyConfigKeys` sit in the plugin's package.json `agentHub` block (`ProviderPackageMeta`), read before the module loads; `projectMarkers` sit in the manifest.
+- `manifest.api` accepts any version (or range) at schema level; the core negotiates against `PROVIDER_API {min: 1, max: 2}`, so a too-new plugin is switched off as `api_unsupported`, not `bad_hello`.
+- `defineProvider()` (same subpath) builds the plugin side of the envelope: `hello` on connect, op dispatch, `unknown_op` for a missing handler, `ProviderError` codes kept and any other throw sent as `internal`; it validates nothing (the core does).
+
 ## 2026-12-15 — User decisions: FB-49 provider plugins design
 
 Answers to the open questions of the FB-49 design (`_bmad-output/initiative-agent-hub-mvp/tickets/epic-provider-plugins/arch-epic-provider-plugins/arch-epic-provider-plugins.md`).

@@ -4,6 +4,7 @@ import { PairingCode } from "./devices.ts";
 import { ErrorBody } from "./errors.ts";
 import { EffortLevel } from "./project-models.ts";
 import { Project, ProjectName, SlimeShape } from "./projects.ts";
+import { UsageSnapshot } from "./providers.ts";
 import { FormFactor, PairingTarget, PushSubscriptionIn } from "./remote.ts";
 import { Session } from "./sessions.ts";
 import { MESSAGE_TEXT_MAX, PermissionMode, SendResult } from "./steer.ts";
@@ -19,6 +20,9 @@ export const MessageAttachments = z.array(UploadId).max(UPLOAD_LIMITS.perMessage
 function needsTextOrFiles(text: string, attachments: readonly string[] | undefined): boolean {
   return text.length > 0 || (attachments?.length ?? 0) > 0;
 }
+/** FB-49: launch/continue options by descriptor id, e.g. `{permissions: "plan"}` (AD-111). */
+const LaunchOptions = z.record(z.string().max(64), z.string().max(200));
+
 const TEXT_OR_FILES = "text must not be empty unless the message carries attachments";
 
 /** Every command body carries a client-generated `commandId`. */
@@ -65,6 +69,7 @@ export const CommandNames = {
   sessionsStop: "sessions.stop",
   sessionsContinue: "sessions.continue",
   sessionsSetModel: "sessions.setModel",
+  providersRefreshUsage: "providers.refreshUsage",
   attentionAnswer: "attention.answer",
   subagentsAskStatus: "subagents.askStatus",
   subagentsMarkFalseAlarm: "subagents.markFalseAlarm",
@@ -239,6 +244,11 @@ export type SessionsRemoveAsleepAccepted = z.infer<typeof SessionsRemoveAsleepAc
  * follows on the event stream. Rejections: `project_not_found` 404, `bad_request` 400
  * (`bypassPermissions` without config `allowBypassLaunch`), `host_limit_reached` 409,
  * `launch_failed` 502 with `details.stage` (`spawn`, `init` or `timeout`).
+ *
+ * FB-49 (additive): `provider` picks the agent (absent = the only launch candidate; ambiguous is
+ * 400 `bad_request` with `details.reason: provider_required`); `options` carries the launch option
+ * descriptors' values. `permissionMode` stays as an alias of `options.permissions`. Launch
+ * candidates: `GET /api/v1/projects/{id}/launch`; models: `GET /api/v1/projects/{id}/models?provider=`.
  */
 export const SessionsLaunch = CommandBase.extend({
   projectId: z.string(),
@@ -248,6 +258,13 @@ export const SessionsLaunch = CommandBase.extend({
   /** Custom session title, given to the CLI at start; the hub keeps it. */
   title: z.string().max(200).optional(),
   permissionMode: PermissionMode.optional(),
+  /** FB-49: provider id (same rule as the plugin id). */
+  provider: z
+    .string()
+    .regex(/^[a-z][a-z0-9-]{0,31}$/)
+    .optional(),
+  /** FB-49: option values by descriptor id. */
+  options: LaunchOptions.optional(),
   /** Model alias or id; default = the user's settings. */
   model: z.string().max(100).optional(),
   /** FB-68: reasoning effort; default = Claude Code's own for the model. */
@@ -332,6 +349,8 @@ export const SessionsContinue = CommandBase.extend({
   /** FB-62: uploads that go with the text. */
   attachments: MessageAttachments.optional(),
   permissionMode: PermissionMode.optional(),
+  /** FB-49: option values by descriptor id (`permissionMode` is an alias of `options.permissions`). */
+  options: LaunchOptions.optional(),
   takeOver: z.boolean().optional(),
   /** FB-72: model alias or id for the continued run (default: the one the transcript recorded). */
   model: z.string().min(1).max(100).optional(),
@@ -407,3 +426,18 @@ export const SessionsSetModelAccepted = CommandAccepted(
   }),
 );
 export type SessionsSetModelAccepted = z.infer<typeof SessionsSetModelAccepted>;
+
+/**
+ * `providers.refreshUsage` (FB-49, AD-113): asks the plugin for fresh usage limits
+ * (op `usage.refresh`); at most once per 30 s per plugin, later calls get the cached value.
+ * Result `{usage}`: null when the plugin has none. `GET /api/v1/providers/{id}/usage` reads the
+ * last snapshot (404 when none).
+ */
+export const ProvidersRefreshUsage = CommandBase.extend({
+  provider: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
+});
+export type ProvidersRefreshUsage = z.infer<typeof ProvidersRefreshUsage>;
+export const ProvidersRefreshUsageAccepted = CommandAccepted(
+  z.object({ usage: UsageSnapshot.nullable() }),
+);
+export type ProvidersRefreshUsageAccepted = z.infer<typeof ProvidersRefreshUsageAccepted>;
