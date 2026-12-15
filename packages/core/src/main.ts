@@ -36,11 +36,12 @@ import { readCoreInfo } from "./core-info.ts";
 import { ArtifactService } from "./domain/artifacts.ts";
 import { stampOf, systemClock } from "./domain/clock.ts";
 import { ConversationService, SessionNotFound } from "./domain/conversation.ts";
-import { ConversationHub } from "./domain/conversation-hub.ts";
+import { ConversationHub, defaultTranscriptRoot } from "./domain/conversation-hub.ts";
 import { ProjectHistory } from "./domain/history.ts";
 import { FLUSH_INTERVAL_MS, Metrics } from "./domain/metrics/index.ts";
 import { Roster } from "./domain/roster.ts";
 import { commitChanges } from "./domain/roster-sink.ts";
+import { SessionSettings } from "./domain/session-settings.ts";
 import { runSleepSweep, SLEEP_SWEEP_INTERVAL_MS } from "./domain/sleep-sweep.ts";
 import { UploadService } from "./domain/uploads.ts";
 import { EventBus } from "./events/bus.ts";
@@ -81,6 +82,8 @@ import {
   sessionKeys,
   UnrecognizedCensus,
 } from "./providers/claude/transcript/index.ts";
+import { readLatestModel } from "./providers/claude/transcript/model.ts";
+import { locateTranscript } from "./providers/claude/transcript/stitch.ts";
 import { TitleRefresher } from "./providers/claude/transcript/titles.ts";
 import { subagentKey, WatchdogDomain } from "./providers/claude/watchdog/domain.ts";
 import { ProviderPlugins } from "./providers/plugins.ts";
@@ -681,6 +684,24 @@ async function boot(): Promise<Running> {
     }
   };
   let commandsRef: SessionCommandsService | null = null;
+  // FB-72: the model and effort each session runs with (host reports, stored effort, switch
+  // records). A change re-sends the session; a new record makes open conversations reload.
+  let projectModelsRef: ProjectModelsService | null = null;
+  const sessionSettings = new SessionSettings({
+    db,
+    log,
+    onChanged: (sessionId) => {
+      const session = roster.wireIfInRoster(sessionId, Date.now());
+      if (session) bus.publish(EventTypes.sessionUpdated, { session });
+    },
+    onEvent: (sessionId) => conversationHub?.reload(sessionId),
+  });
+  claude.setSettingsWire((sessionId, transcriptModel) => {
+    const cwd = claude.entry(sessionId)?.record.cwd ?? null;
+    return sessionSettings.wire(sessionId, transcriptModel, (id) =>
+      cwd === null ? id : (projectModelsRef?.displayName(cwd, id) ?? id),
+    );
+  });
   const links = new HostLinks({
     token: hostToken,
     coreEpoch: epoch,
@@ -690,14 +711,19 @@ async function boot(): Promise<Running> {
     onPermission: (sessionId, frame) => attention.hostPermission(sessionId, frame),
     onActivity: (sessionId) => conversationHub?.notify(sessionId),
     onCommands: (sessionId, frame) => commandsRef?.hostReported(sessionId, frame),
+    onSettings: (sessionId, applied) =>
+      sessionSettings.hostReported(sessionId, {
+        model: applied.model,
+        effort: applied.effort ?? null,
+      }),
     onEnded: (sessionId, reason, at) => {
       commandsRef?.forget(sessionId);
+      sessionSettings.hostEnded(sessionId);
       endHostRow(sessionId, reason, at);
     },
   });
   hostLinks = links;
   // FB-68: models and effort per project root; filled by the same listing run as the commands.
-  let projectModelsRef: ProjectModelsService | null = null;
   const sessionCommands = new SessionCommandsService({
     cwdOf: (sessionId) => claude.entry(sessionId)?.record.cwd ?? null,
     hostAlive: (sessionId) => links.get(sessionId) !== undefined,
@@ -719,6 +745,7 @@ async function boot(): Promise<Running> {
   });
   projectModelsRef = projectModels;
   const launcher = new Launcher({
+    settings: sessionSettings,
     db,
     roster: claude,
     links,
@@ -845,6 +872,11 @@ async function boot(): Promise<Running> {
   const titles = new TitleRefresher({
     cwdOf: (sessionId) => claude.entry(sessionId)?.record.cwd ?? null,
     liveIds: () => claude.sessionIds(true),
+    // FB-72: the model of the transcript's latest assistant message (tail read, id only).
+    readModel: async (sessionId, dir) => {
+      const file = locateTranscript(defaultTranscriptRoot(), sessionId, dir);
+      return file === null ? null : readLatestModel(file);
+    },
     onSignal: (signal) => applyAndCommit(sink, signal),
     log,
   });
@@ -946,6 +978,7 @@ async function boot(): Promise<Running> {
     },
     projects: roots,
     history,
+    settingItems: (sessionId) => sessionSettings.settingItems(sessionId),
     log,
   });
   // The continue guard (E02 story 4, AD-42): where a session lives, its uncached transcript
@@ -1017,6 +1050,7 @@ async function boot(): Promise<Running> {
         plugin: registry,
         sender,
         expectInterrupt: (sessionId) => claude.expectInterrupt(sessionId),
+        settings: sessionSettings,
       },
       attention,
       watchdog,

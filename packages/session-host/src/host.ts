@@ -20,6 +20,7 @@ import { isAbsolute } from "node:path";
 import type {
   AckFrame,
   CommandsFrame,
+  EffortLevel,
   ExitReason,
   HostCommandFrame,
   HostSlashCommand,
@@ -54,8 +55,11 @@ import { type ImageBlock, readImageBlock } from "./images.ts";
 import type { HostLog } from "./log.ts";
 import { sdkEnv } from "./spec.ts";
 
-/** 0.2.0: FB-62 uploads (`images`, `additionalDirectories`, `set_additional_directories`). */
-export const HOST_VERSION = "0.2.0";
+/**
+ * 0.2.0: FB-62 uploads (`images`, `additionalDirectories`, `set_additional_directories`).
+ * 0.3.0: FB-72 `set_model`, `set_effort` and `settings` frames.
+ */
+export const HOST_VERSION = "0.3.0";
 /** Closed request ids remembered for `already_closed` acks. */
 const CLOSED_IDS_MAX = 256;
 /** After SIGTERM, the CLI gets this long before the host gives up waiting. */
@@ -140,6 +144,13 @@ function iso(ms: number): string {
   return new Date(ms).toISOString();
 }
 
+const EFFORT_LEVELS: ReadonlySet<string> = new Set(["low", "medium", "high", "xhigh", "max"]);
+
+/** FB-72: `value` as an effort level, else null. */
+function effortOf(value: string | null): EffortLevel | null {
+  return value !== null && EFFORT_LEVELS.has(value) ? (value as EffortLevel) : null;
+}
+
 function errorName(error: unknown): string {
   return error instanceof Error ? error.name : "unknown";
 }
@@ -174,6 +185,9 @@ export class SessionHost {
   /** A message was pushed while idle and its turn has not shown yet (until the next result). */
   private pushedAt: number | null = null;
   private mode: string;
+  /** FB-72: the model and effort the host last knew the SDK applies (spec, `settings`, switches). */
+  private appliedModel: string | null;
+  private appliedEffort: string | null;
   /** FB-62: folders the agent may read (spec at start, widened by `set_additional_directories`). */
   private readableDirs: string[];
   /** FB-62: the tail of the message delivery chain. */
@@ -196,6 +210,8 @@ export class SessionHost {
     this.startedAt = this.now();
     this.idleStopMs = options.idleStopMs ?? options.spec.idleStopMin * 60_000;
     this.mode = options.spec.permissionMode ?? "default";
+    this.appliedModel = options.spec.model ?? null;
+    this.appliedEffort = options.spec.effort ?? null;
     this.readableDirs = [...(options.spec.additionalDirectories ?? [])];
   }
 
@@ -236,6 +252,7 @@ export class SessionHost {
     q.initializationResult().then(
       (init) => {
         this.setCommands((init as { commands?: unknown }).commands);
+        void this.reportSettings();
         if (this.state === "starting" && !this.finished) {
           this.log.info("sdk_initialized", { claudePid: this.claudePid });
           this.setState("idle", null);
@@ -273,7 +290,8 @@ export class SessionHost {
       state: this.state,
       waitingFor: this.waitingFor,
       permissionMode: spec.permissionMode ?? null,
-      model: spec.model ?? null,
+      model: this.appliedModel,
+      effort: effortOf(this.appliedEffort),
       pending: [...this.pending.values()].map((entry) => entry.frame),
       lastTurn: this.lastTurn,
     };
@@ -312,6 +330,10 @@ export class SessionHost {
         return this.setPermissionMode(frame.id, frame.mode);
       case "set_additional_directories":
         return this.setAdditionalDirectories(frame.id, frame.directories);
+      case "set_model":
+        return this.setModel(frame.id, frame.model);
+      case "set_effort":
+        return this.setEffort(frame.id, frame.level);
       case "stop":
         return this.stop(frame.id, frame.interrupt);
     }
@@ -487,6 +509,78 @@ export class SessionHost {
       this.log.warn("additional_directories_failed", { id, name: errorName(error) });
       return ack(id, false, "sdk_error");
     }
+  }
+
+  /**
+   * FB-72: reads what the SDK applies now (`getSettings().applied`, an undocumented control the
+   * SDK serves; optional so a fake or older SDK falls back to the remembered values) and keeps it.
+   */
+  private async readApplied(): Promise<{ model: string | null; effort: EffortLevel | null }> {
+    const q = this.q as (Query & { getSettings?: () => Promise<{ applied?: unknown }> }) | null;
+    try {
+      const applied = (await q?.getSettings?.())?.applied as
+        | { model?: unknown; effort?: unknown }
+        | undefined;
+      if (applied !== undefined && applied !== null && typeof applied === "object") {
+        if (typeof applied.model === "string" && applied.model.length > 0) {
+          this.appliedModel = applied.model;
+        }
+        if (applied.effort === null) this.appliedEffort = null;
+        else if (typeof applied.effort === "string") this.appliedEffort = applied.effort;
+      }
+    } catch (error) {
+      this.log.warn("get_settings_failed", { name: errorName(error) });
+    }
+    return { model: this.appliedModel, effort: effortOf(this.appliedEffort) };
+  }
+
+  /** FB-72: tells the core what the SDK applies (after init and after each switch). */
+  private async reportSettings(): Promise<{ model: string | null; effort: EffortLevel | null }> {
+    const applied = await this.readApplied();
+    if (!this.finished) {
+      this.options.send({ t: "settings", ...applied, at: iso(this.now()) });
+    }
+    return applied;
+  }
+
+  /**
+   * FB-72: `Query.setModel`, valid idle and mid-turn (no turn, no interrupt). A model the CLI
+   * rejects (`not found`) acks `bad_frame`; any other failure `sdk_error`.
+   */
+  private async setModel(id: string, model: string): Promise<AckFrame> {
+    const q = this.q;
+    if (q === null || this.stopping || this.finished) return ack(id, false, "not_accepting");
+    try {
+      await q.setModel(model);
+    } catch (error) {
+      this.log.warn("set_model_failed", { id, name: errorName(error) });
+      const text = error instanceof Error ? error.message : "";
+      return ack(
+        id,
+        false,
+        /not found|invalid|unknown|unsupported/i.test(text) ? "bad_frame" : "sdk_error",
+      );
+    }
+    this.appliedModel = model;
+    const applied = await this.reportSettings();
+    this.log.info("model_set", {});
+    return ack(id, true, null, { ...applied });
+  }
+
+  /** FB-72: `applyFlagSettings({ effortLevel })`, valid idle and mid-turn. */
+  private async setEffort(id: string, level: string): Promise<AckFrame> {
+    const q = this.q;
+    if (q === null || this.stopping || this.finished) return ack(id, false, "not_accepting");
+    try {
+      await q.applyFlagSettings({ effortLevel: level as EffortLevel });
+    } catch (error) {
+      this.log.warn("set_effort_failed", { id, name: errorName(error) });
+      return ack(id, false, "sdk_error");
+    }
+    this.appliedEffort = level;
+    const applied = await this.reportSettings();
+    this.log.info("effort_set", {});
+    return ack(id, true, null, { ...applied });
   }
 
   private async interrupt(id: string): Promise<AckFrame> {

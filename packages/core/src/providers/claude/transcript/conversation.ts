@@ -34,6 +34,7 @@ import {
   type MappedMessage,
 } from "../../../domain/transcript.ts";
 import { type AttachmentOptions, foldAttachments } from "./attachments.ts";
+import { parseSetModelText } from "./model.ts";
 import { locateTranscript, type SegmentStore, stitchOrphans } from "./stitch.ts";
 
 export { type ConversationReader, flatItems, type MappedMessage };
@@ -285,11 +286,63 @@ function mapAssistantBlock(
   }
 }
 
+/** FB-72: the running model and effort while a list is mapped (for a switch's `from`). */
+interface SettingState {
+  model: string | null;
+  effort: string | null;
+}
+
+const CAVEAT_TAG = "<local-command-caveat>";
+const COMMAND_NAME = /<command-name>\s*\/(model|effort)\s*<\/command-name>/;
+const EFFORT_TEXT = /Set effort level to\s+(\w+)/;
+
+/** The text of a user message's content (a string or its text blocks), "" for anything else. */
+function plainUserText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((block) => (isObject(block) && block.type === "text" ? (str(block.text) ?? "") : ""))
+    .join("");
+}
+
+/**
+ * FB-72: reads one `/model` or `/effort` local-command row. `hide`: the caveat and the command
+ * row (the switch shows once, from the output row); `change`: the output row's switch.
+ */
+function settingRow(
+  type: "user" | "system",
+  source: Json,
+  text: string,
+): { hide: true } | { change: { axis: "model" | "effort"; to: string | null } } | null {
+  if (type === "system") {
+    const run = isObject(source.commandRun) ? source.commandRun : null;
+    if (
+      source.subtype !== "local_command" ||
+      (run?.command !== "model" && run?.command !== "effort")
+    ) {
+      return null;
+    }
+    const output = str(source.content) ?? "";
+    return run.command === "model"
+      ? { change: { axis: "model", to: parseSetModelText(output) } }
+      : { change: { axis: "effort", to: EFFORT_TEXT.exec(output)?.[1] ?? null } };
+  }
+  if (text.includes(CAVEAT_TAG)) return { hide: true };
+  const command = COMMAND_NAME.exec(text)?.[1];
+  if (command !== undefined) return { hide: true };
+  if (!text.includes("<local-command-stdout>")) return null;
+  const model = text.includes("Set model to") ? parseSetModelText(text) : null;
+  if (model !== null) return { change: { axis: "model", to: model } };
+  const effort = EFFORT_TEXT.exec(text)?.[1];
+  return effort !== undefined ? { change: { axis: "effort", to: effort } } : null;
+}
+
 function mapOne(
   message: unknown,
   index: number,
   results: ReadonlyMap<string, ResultInfo>,
   options: MapOptions,
+  settings: SettingState,
 ): MappedMessage {
   const source = isObject(message) ? message : {};
   const uuid = str(source.uuid) ?? `noid-${(options.baseIndex ?? 0) + index}`;
@@ -304,6 +357,34 @@ function mapOne(
   });
   const type = str(source.type);
   const body = isObject(source.message) ? source.message : null;
+
+  // FB-72: the model of an assistant message is the running model; a switch row is one item.
+  if (type === "assistant" && body) {
+    const model = str(body.model);
+    if (model !== null && model !== "" && model !== "<synthetic>") settings.model = model;
+  }
+  if (
+    (type === "user" || type === "system") &&
+    agentId === null &&
+    parentToolUseId === null &&
+    (type === "system" || body !== null)
+  ) {
+    const found = settingRow(type, source, type === "user" ? plainUserText(body?.content) : "");
+    if (found !== null && "hide" in found) return { uuid, blocks: 1, items: [] };
+    if (found !== null) {
+      const { axis, to } = found.change;
+      const from = axis === "model" ? settings.model : settings.effort;
+      if (axis === "model" && to !== null) settings.model = to;
+      if (axis === "effort") settings.effort = to;
+      const item: ConversationItem = {
+        ...base(0),
+        kind: "setting_change",
+        cut: false,
+        setting: { axis, from, to, source: "elsewhere", deviceId: null },
+      };
+      return { uuid, blocks: 1, items: [item] };
+    }
+  }
 
   if (type === "system") {
     const subtype = str(source.subtype) ?? "system";
@@ -368,7 +449,8 @@ export function mapMessages(
   options: MapOptions = {},
 ): MappedMessage[] {
   const results = collectResults(messages);
-  return messages.map((message, index) => mapOne(message, index, results, options));
+  const settings: SettingState = { model: null, effort: null };
+  return messages.map((message, index) => mapOne(message, index, results, options, settings));
 }
 
 /** `subagent_link` items whose `agentId` is still unknown. */

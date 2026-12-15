@@ -31,6 +31,8 @@ export const ConversationItemKind = z.enum([
   "tool_result",
   "subagent_link",
   "system_notice",
+  /** FB-72: the user switched the model or the effort (see `ConversationSettingChange`). */
+  "setting_change",
   "unrecognized",
 ]);
 export type ConversationItemKind = z.infer<typeof ConversationItemKind>;
@@ -59,6 +61,24 @@ export const ConversationAttachment = z.object({
   preview: z.boolean(),
 });
 export type ConversationAttachment = z.infer<typeof ConversationAttachment>;
+
+/**
+ * FB-72: one switch of the session's model or effort, shown as a user-side action at its moment.
+ * Model switches come from the transcript's `/model` local-command rows (`from` is the model of
+ * the assistant message before it, null when the read does not reach back that far; `to` is the
+ * resolved model id, else the typed value); effort switches come from the hub's own per-session
+ * records (`source: "hub"`) or from an `/effort` local command typed elsewhere. `to: null` on the
+ * effort axis means the model default again. `source` says where the switch was made.
+ */
+export const ConversationSettingChange = z.object({
+  axis: z.enum(["model", "effort"]),
+  from: z.string().nullable(),
+  to: z.string().nullable(),
+  source: z.enum(["hub", "elsewhere"]),
+  /** Hub switches only: the device that made it (tooltip "з телефона"). */
+  deviceId: z.string().nullable().optional(),
+});
+export type ConversationSettingChange = z.infer<typeof ConversationSettingChange>;
 
 /**
  * The hub's own model of one transcript unit (spine AD-7, AD-38): one item per content block
@@ -128,6 +148,8 @@ export const ConversationItem = z.object({
       subtype: z.string(),
     })
     .optional(),
+  /** `setting_change` only (FB-72). */
+  setting: ConversationSettingChange.optional(),
   /** `unrecognized` only: the SDK message type and the subtype (or block type). */
   raw: z
     .object({
@@ -257,6 +279,20 @@ export const SteerCapabilities = z.object({
    * `sessions.continue` with `takeOver: true` can then move it into the hub (FB-7). Absent = false.
    */
   takeOver: z.boolean().optional(),
+  /**
+   * FB-72: the model can be switched now (`sessions.setModel`): a hub-hosted live session, or a
+   * not-live one that `sessions.continue` would resume (the choice rides the continue). Absent
+   * = false.
+   */
+  model: z.boolean().optional(),
+  /** FB-72: the effort can be switched now; same rules, no plugin route has an effort action. */
+  effort: z.boolean().optional(),
+  /**
+   * FB-72: why `model` / `effort` are false (open enum): `plugin_no_set_model`,
+   * `plugin_no_effort`, `terminal_session`, `watch_only`, `host_too_old`, `host_unreachable`,
+   * `background_session`. Null when both can be switched; absent from an older core.
+   */
+  settingsReason: z.string().nullable().optional(),
   /**
    * Why `message`/`interrupt` are false (open enum): `not_live`, `terminal_session`,
    * `background_session`, `plugin_route_missing`, `plugin_route_failing`, `host_unreachable`,

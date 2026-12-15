@@ -68,6 +68,11 @@ export interface TitleRefresherOptions {
   liveIds: () => string[];
   onSignal: (signal: TitleSignal) => void;
   read?: (sessionId: string, dir: string) => Promise<SessionTitles | null>;
+  /**
+   * FB-72: the model of the session's transcript (an id, memory only); a failure leaves the
+   * model as it was. Read with the title so one debounce serves both.
+   */
+  readModel?: (sessionId: string, dir: string) => Promise<string | null>;
   log?: Logger;
   clock?: Clock;
   timers?: Timers;
@@ -166,11 +171,23 @@ export class TitleRefresher {
       const dir = this.o.cwdOf(sessionId);
       if (dir === null) return;
       const titles = await this.read(sessionId, dir);
-      if (titles === null || this.stopped) return;
+      let model: string | null | undefined;
+      if (this.o.readModel) {
+        try {
+          model = await this.o.readModel(sessionId, dir);
+        } catch (error) {
+          this.o.log?.warn("model_read_failed", {
+            sessionId,
+            name: error instanceof Error ? error.name : "unknown",
+          });
+        }
+      }
+      if ((titles === null && model === undefined) || this.stopped) return;
       this.o.onSignal({
         kind: "title",
         sessionId,
-        customTitle: titles.customTitle,
+        customTitle: titles?.customTitle ?? null,
+        ...(model !== undefined ? { model } : {}),
         at: stampOf(this.clock),
       });
     } catch (error) {

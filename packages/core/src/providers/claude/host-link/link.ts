@@ -12,6 +12,7 @@ import { connect, type Socket } from "node:net";
 import {
   type AckFrame,
   type CommandsFrame,
+  type EffortLevel,
   encodeFrame,
   HOST_HELLO_TIMEOUT_MS,
   HOST_PEER_TIMEOUT_MS,
@@ -70,6 +71,14 @@ export interface HostLinksOptions {
   onPermission?: (sessionId: string, frame: PermissionRequestFrame | PermissionClosedFrame) => void;
   /** FB-24: the host reported its session's command list (memory only; never logged). */
   onCommands?: (sessionId: string, frame: CommandsFrame) => void;
+  /**
+   * FB-72: what the host's SDK applies (`ready` and `settings` frames, ids and levels only).
+   * `effort` is undefined from a host older than 0.3.0 (no report).
+   */
+  onSettings?: (
+    sessionId: string,
+    applied: { model: string | null; effort: EffortLevel | null | undefined },
+  ) => void;
   /** The host ended: `exiting` arrived, or the link closed with the host process gone. */
   onEnded?: (sessionId: string, reason: string, at: number) => void;
   isAlive?: (pid: number) => boolean;
@@ -238,11 +247,15 @@ export class HostLink {
       case "commands":
         owner.commands(this.sessionId, frame);
         break;
+      case "settings":
+        owner.settings(this.sessionId, { model: frame.model, effort: frame.effort });
+        break;
       case "error":
         owner.log.warn("host_error_frame", { sessionId: this.sessionId, code: frame.code });
         break;
       case "ready":
         this.adoptReady(frame);
+        owner.settings(this.sessionId, { model: frame.model, effort: frame.effort });
         owner.signal({ kind: "host", sessionId: this.sessionId, frame, at });
         break;
       case "state":
@@ -260,7 +273,13 @@ export class HostLink {
         owner.ended(this.sessionId, frame.reason, at.wall);
         break;
     }
-    if (frame.t !== "ping" && frame.t !== "pong" && frame.t !== "ack" && frame.t !== "commands") {
+    if (
+      frame.t !== "ping" &&
+      frame.t !== "pong" &&
+      frame.t !== "ack" &&
+      frame.t !== "commands" &&
+      frame.t !== "settings"
+    ) {
       owner.options.onActivity?.(this.sessionId);
     }
     for (const listener of [...this.listeners]) listener(frame);
@@ -410,6 +429,22 @@ export class HostLinks {
       this.options.onCommands?.(sessionId, frame);
     } catch (error) {
       this.log.error("host_commands_failed", {
+        sessionId,
+        name: error instanceof Error ? error.name : "unknown",
+      });
+    }
+  }
+
+  /** @internal A `ready` or `settings` report (FB-72); a host without a report sends none. */
+  settings(
+    sessionId: string,
+    applied: { model: string | null; effort: EffortLevel | null | undefined },
+  ): void {
+    if (this.closed) return;
+    try {
+      this.options.onSettings?.(sessionId, applied);
+    } catch (error) {
+      this.log.error("host_settings_failed", {
         sessionId,
         name: error instanceof Error ? error.name : "unknown",
       });
