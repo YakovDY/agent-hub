@@ -3749,7 +3749,6 @@ a.row-action:hover {
   margin: var(--space-2) var(--space-4) 0;
 }
 
-
 /* Metrics (FB-74): cards, week stepper, stat tiles and charts. */
 .metrics-page {
   display: grid;
