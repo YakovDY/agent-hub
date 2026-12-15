@@ -7,12 +7,15 @@ import type { Session } from "@agent-hub/contract";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ApiError, NetworkError } from "../api/client.ts";
+import { PermissionPicker } from "../components/PermissionPicker.tsx";
 import { SessionRow, sessionGlyph } from "../components/SessionRow.tsx";
 import { t } from "../i18n/uk.ts";
 import { launchPath, parseLaunchPath } from "../router.ts";
 import { SteerControls, steerFailureText, steerReasonText } from "./ConversationPage.tsx";
 import {
+  LAUNCH_MODES,
   LaunchForm,
+  LaunchSkeleton,
   launchFailureText,
   launchRequest,
   ModelPickers,
@@ -67,6 +70,58 @@ function disabled(html: string, label: string): boolean {
   return match[0].includes("disabled");
 }
 
+describe("launch page layout and states (FB-73)", () => {
+  it("lists five modes with a line each and never bypass", () => {
+    expect(LAUNCH_MODES).toHaveLength(5);
+    for (const mode of LAUNCH_MODES) {
+      expect(mode.hint.length).toBeGreaterThan(0);
+      expect(mode.value).not.toBe("bypassPermissions");
+    }
+    const html = renderToStaticMarkup(
+      <PermissionPicker options={LAUNCH_MODES} value="plan" onChange={() => {}} />,
+    );
+    expect(html).toContain(t("launch.mode.plan"));
+    expect(html).toContain(t("launch.perm.plan"));
+    expect(html).toContain('aria-haspopup="dialog"');
+    expect(html).not.toContain('role="dialog"');
+  });
+
+  it("shows the project head, the prompt box with hints and a primary foot", () => {
+    const html = renderToStaticMarkup(
+      <LaunchForm
+        projectName="Shop"
+        projectRoot="/w/shop"
+        projectColor="#E5484D"
+        busy={false}
+        error={null}
+        onSubmit={() => {}}
+      />,
+    );
+    expect(html).toContain("--project-color:#E5484D");
+    expect(html).toContain("/w/shop");
+    expect(html).toContain('class="prompt-box"');
+    expect(html).toContain(`placeholder="${t("launch.promptPlaceholder")}"`);
+    expect(html).toContain(t("launch.hint"));
+    expect(html).toContain('class="launch-foot"');
+    expect(html).toContain(`title="${t("launch.needsInput")}"`);
+  });
+
+  it("shows a busy launch with the form inert, and an error block that can take focus", () => {
+    const html = renderToStaticMarkup(
+      <LaunchForm projectName="Shop" busy={true} error="Bad (x)." onSubmit={() => {}} />,
+    );
+    expect(html).toContain(t("launch.starting"));
+    expect(html).toContain('class="launch-body" disabled=""');
+    expect(html).toContain('tabindex="-1"');
+    expect(html).toContain("Bad (x).");
+  });
+
+  it("has a skeleton named by the loading text", () => {
+    const html = renderToStaticMarkup(<LaunchSkeleton />);
+    expect(html).toContain(`aria-label="${t("common.loading")}"`);
+  });
+});
+
 describe("launch route and form", () => {
   it("parses /projects/:projectId/launch", () => {
     expect(launchPath("prj A")).toBe("/projects/prj%20A/launch");
@@ -81,10 +136,15 @@ describe("launch route and form", () => {
     expect(html).toContain("<textarea");
     expect(html).toContain(t("launch.title"));
     expect(html).toContain(t("launch.model"));
-    expect(html).toContain(`<option value="" selected="">${t("launch.mode.settings")}</option>`);
+    // The permission field shows the default mode and its line; the popover is closed.
+    expect(html).toContain(t("launch.permLabel"));
+    expect(html).toContain(t("launch.mode.settings"));
+    expect(html).toContain(t("launch.perm.settings"));
     expect(html).not.toContain("bypassPermissions");
     expect(html).toMatch(
-      new RegExp(`<button type="submit" disabled="">${t("launch.submit")}</button>`),
+      new RegExp(
+        `<button type="submit" class="btn-primary" disabled=""[^>]*>${t("launch.submit")}</button>`,
+      ),
     );
   });
 
@@ -101,7 +161,7 @@ describe("launch route and form", () => {
     expect(html).toContain('role="combobox"');
     expect(html).toContain('aria-autocomplete="list"');
     expect(html).toContain('aria-expanded="false"');
-    expect(html).toContain('rows="6"');
+    expect(html).toContain('rows="5"');
     expect(html).not.toContain('role="listbox"');
     const plain = renderToStaticMarkup(
       <LaunchForm projectName="Shop" busy={false} error={null} onSubmit={() => {}} />,

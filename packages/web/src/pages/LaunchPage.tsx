@@ -1,5 +1,13 @@
 import type { EffortLevel, PermissionMode, ProjectModels } from "@agent-hub/contract";
-import { type FormEvent, useCallback, useEffect, useId, useState } from "react";
+import {
+  type CSSProperties,
+  type FormEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { getProjectCommands, getProjectModels } from "../api/session-commands.ts";
 import { type LaunchRequest, launchSession } from "../api/sessions.ts";
@@ -14,6 +22,7 @@ import {
 import { AttachmentsFailed } from "../components/attachments-model.ts";
 import { type CommandsSource, CommandTextarea } from "../components/CommandTextarea.tsx";
 import { ModelEffortPicker } from "../components/ModelEffortPicker.tsx";
+import { PermissionPicker } from "../components/PermissionPicker.tsx";
 import { type PlainKey, t } from "../i18n/uk.ts";
 import { linkTo, navigate, sessionPath } from "../router.ts";
 
@@ -38,13 +47,17 @@ export function launchFailureText(error: unknown): string {
   return t("errors.generic");
 }
 
-/** Permission modes offered at launch; bypass is never offered here. */
-export const LAUNCH_MODES: ReadonlyArray<{ value: PermissionMode | ""; label: string }> = [
-  { value: "", label: t("launch.mode.settings") },
-  { value: "default", label: t("launch.mode.default") },
-  { value: "acceptEdits", label: t("launch.mode.acceptEdits") },
-  { value: "plan", label: t("launch.mode.plan") },
-  { value: "auto", label: t("launch.mode.auto") },
+/** Permission modes offered at launch, each with its one-line explanation; bypass is never offered. */
+export const LAUNCH_MODES: ReadonlyArray<{
+  value: PermissionMode | "";
+  label: string;
+  hint: string;
+}> = [
+  { value: "", label: t("launch.mode.settings"), hint: t("launch.perm.settings") },
+  { value: "default", label: t("launch.mode.default"), hint: t("launch.perm.default") },
+  { value: "acceptEdits", label: t("launch.mode.acceptEdits"), hint: t("launch.perm.acceptEdits") },
+  { value: "plan", label: t("launch.mode.plan"), hint: t("launch.perm.plan") },
+  { value: "auto", label: t("launch.mode.auto"), hint: t("launch.perm.auto") },
 ];
 
 export interface LaunchFormValues {
@@ -120,9 +133,11 @@ export function ModelPickers({
   return <ModelEffortPicker models={state} value={values} onChange={onChange} />;
 }
 
-/** The launch form: prompt, optional title, permission mode, model and effort. */
+/** The launch card: project head, prompt box, options and a sticky foot with the launch button. */
 export function LaunchForm({
   projectName,
+  projectRoot,
+  projectColor,
   busy,
   error,
   onSubmit,
@@ -137,6 +152,9 @@ export function LaunchForm({
   /** Commands that need the terminal are left out (the phone). */
   hideTerminalOnly?: boolean;
   projectName: string;
+  /** Shown under the name in the card head. */
+  projectRoot?: string;
+  projectColor?: string | undefined;
   busy: boolean;
   error: string | null;
   /** `attachments`: the staged upload ids (FB-62); the prompt may be empty then. */
@@ -169,8 +187,14 @@ export function LaunchForm({
   const [attachError, setAttachError] = useState<string | null>(null);
   const hasInput = values.prompt.trim().length > 0 || attach.items.length > 0;
   const set = (patch: Partial<LaunchFormValues>) => setValues((v) => ({ ...v, ...patch }));
-  function submit(event: FormEvent) {
-    event.preventDefault();
+  const shownError = attachError ?? error;
+  // A refused launch (or a failed upload) takes focus so it is read at once.
+  const errorBlock = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (shownError) errorBlock.current?.focus();
+  }, [shownError]);
+  function submit(event?: FormEvent) {
+    event?.preventDefault();
     if (!hasInput || busy || waiting) return;
     setWaiting(true);
     setAttachError(null);
@@ -187,67 +211,121 @@ export function LaunchForm({
       },
     );
   }
+  const pending = busy || waiting;
+  const uploading = waiting || attach.items.some((item) => item.status === "uploading");
   return (
     <form
-      className="form launch"
+      className="launch-card"
       onSubmit={submit}
+      onKeyDown={(event) => {
+        // ⌘↵ / Ctrl↵ launches; Enter alone adds a line.
+        if (
+          event.key === "Enter" &&
+          (event.metaKey || event.ctrlKey) &&
+          !event.defaultPrevented &&
+          !event.nativeEvent.isComposing
+        ) {
+          event.preventDefault();
+          submit();
+        }
+      }}
       aria-label={t("launch.formLabel", { project: projectName })}
+      style={projectColor ? ({ "--project-color": projectColor } as CSSProperties) : undefined}
       {...drop.handlers}
       data-dropping={drop.dragging ? "true" : undefined}
     >
-      <label htmlFor={promptId}>
-        {t("launch.prompt")}
-        <CommandTextarea
-          id={promptId}
-          rows={6}
-          value={values.prompt}
-          placeholder=""
-          onChange={(prompt) => set({ prompt })}
-          source={commands}
-          hideTerminalOnly={hideTerminalOnly}
-        />
-      </label>
-      <div className="attach-row">
-        <AttachButton disabled={busy} onFiles={(files) => attach.controller.add(files)} />
-        <AttachmentStripView items={attach.items} onRemove={(id) => attach.controller.remove(id)} />
-      </div>
-      {drop.dragging && <p className="attach-drop muted small">{t("attach.dropHere")}</p>}
-      {attachError && (
-        <p className="error small" role="alert">
-          {attachError}
+      <header className="launch-head">
+        <h3 title={projectRoot ? `${projectName}\n${projectRoot}` : projectName}>
+          <span className="launch-dot" aria-hidden="true" />
+          {projectName}
+        </h3>
+        {projectRoot && <p className="launch-root">{projectRoot}</p>}
+      </header>
+      <fieldset className="launch-body" disabled={busy}>
+        <div className="prompt-box">
+          <label htmlFor={promptId} className="visually-hidden">
+            {t("launch.prompt")}
+          </label>
+          <CommandTextarea
+            id={promptId}
+            rows={5}
+            value={values.prompt}
+            placeholder={t("launch.promptPlaceholder")}
+            onChange={(prompt) => set({ prompt })}
+            source={commands}
+            hideTerminalOnly={hideTerminalOnly}
+          />
+          <div className="prompt-foot">
+            <AttachButton disabled={busy} onFiles={(files) => attach.controller.add(files)} />
+            <span className="prompt-hint muted small">{t("launch.hint")}</span>
+          </div>
+        </div>
+        {(attach.items.length > 0 || drop.dragging) && (
+          <div className="attach-row">
+            <AttachmentStripView
+              items={attach.items}
+              onRemove={(id) => attach.controller.remove(id)}
+            />
+          </div>
+        )}
+        {drop.dragging && <p className="attach-drop muted small">{t("attach.dropHere")}</p>}
+        <label className="form-row">
+          {t("launch.title")}
+          <input
+            maxLength={200}
+            value={values.title}
+            onChange={(e) => set({ title: e.target.value })}
+          />
+        </label>
+        <div className="option-row">
+          <ModelPickers state={modelsState} values={values} onChange={set} />
+          <PermissionPicker
+            options={LAUNCH_MODES}
+            value={values.permissionMode}
+            onChange={(permissionMode) => set({ permissionMode })}
+          />
+        </div>
+      </fieldset>
+      {shownError && (
+        <p className="error launch-error" role="alert" tabIndex={-1} ref={errorBlock}>
+          {shownError}
         </p>
       )}
-      <label>
-        {t("launch.title")}
-        <input
-          maxLength={200}
-          value={values.title}
-          onChange={(e) => set({ title: e.target.value })}
-        />
-      </label>
-      <label>
-        {t("launch.mode")}
-        <select
-          value={values.permissionMode}
-          onChange={(e) => set({ permissionMode: e.target.value as PermissionMode | "" })}
+      <footer className="launch-foot">
+        <span className="muted small launch-foot-note">{t("launch.foot")}</span>
+        <button
+          type="submit"
+          className="btn-primary"
+          disabled={pending || !hasInput}
+          title={hasInput ? `${t("launch.submit")} (⌘↵)` : t("launch.needsInput")}
         >
-          {LAUNCH_MODES.map((mode) => (
-            <option key={mode.value} value={mode.value}>
-              {mode.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <ModelPickers state={modelsState} values={values} onChange={set} />
-      <button type="submit" disabled={busy || waiting || !hasInput}>
-        {busy || waiting ? t("launch.starting") : t("launch.submit")}
-      </button>
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
+          {busy ? (
+            <>
+              <span className="spinner" aria-hidden="true" />
+              {t("launch.starting")}
+            </>
+          ) : uploading ? (
+            t("launch.waitingFiles")
+          ) : (
+            t("launch.submit")
+          )}
+        </button>
+      </footer>
     </form>
+  );
+}
+
+/** The card's placeholder while the roster loads; its accessible name is the loading text. */
+export function LaunchSkeleton() {
+  return (
+    <div className="launch-card launch-skeleton" role="status" aria-label={t("common.loading")}>
+      <div className="launch-head">
+        <span className="skeleton-bar" />
+      </div>
+      <div className="launch-body">
+        <span className="skeleton-box" />
+      </div>
+    </div>
   );
 }
 
@@ -280,35 +358,45 @@ export function LaunchPage({ projectId }: { projectId: string }) {
   }
 
   return (
-    <section>
-      <p className="muted small">
-        <a href="/" onClick={linkTo("/")}>
-          {t("common.back")}
+    <section className="launch-page">
+      <div className="launch-page-head">
+        <a
+          href="/"
+          className="icon-back"
+          aria-label={t("launch.backToSessions")}
+          title={t("launch.backToSessions")}
+          onClick={linkTo("/")}
+        >
+          ←
         </a>
-      </p>
-      <h2>{project ? t("launch.headingIn", { project: project.name }) : t("launch.heading")}</h2>
+        <h2>{t("launch.heading")}</h2>
+      </div>
       {project ? (
-        <>
-          <p className="muted small" title={project.rootPath}>
-            {t("launch.runsAt", { path: project.rootPath })}
-          </p>
-          <LaunchForm
-            projectName={project.name}
-            busy={busy}
-            error={error}
-            models={loadModels}
-            commands={{
-              // The project id keys the list; no session exists yet (FB-45).
-              sessionId: projectId,
-              load: () => session.authed((token) => getProjectCommands(token, projectId)),
-            }}
-            onSubmit={(values, attachments) => void launch(values, attachments)}
-          />
-        </>
+        <LaunchForm
+          projectName={project.name}
+          projectRoot={project.rootPath}
+          projectColor={project.color}
+          busy={busy}
+          error={error}
+          models={loadModels}
+          commands={{
+            // The project id keys the list; no session exists yet (FB-45).
+            sessionId: projectId,
+            load: () => session.authed((token) => getProjectCommands(token, projectId)),
+          }}
+          onSubmit={(values, attachments) => void launch(values, attachments)}
+        />
+      ) : phase === "loading" ? (
+        <LaunchSkeleton />
       ) : (
-        <p className="muted">
-          {phase === "loading" ? t("common.loading") : t("launch.unknownProject")}
-        </p>
+        <div className="launch-card launch-unknown">
+          <p className="launch-body">{t("launch.unknownProject")}</p>
+          <p className="launch-body">
+            <a href="/" className="btn-ghost btn" onClick={linkTo("/")}>
+              {t("launch.backToSessions")}
+            </a>
+          </p>
+        </div>
       )}
     </section>
   );
