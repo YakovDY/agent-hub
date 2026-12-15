@@ -12,11 +12,28 @@ import { useLink, watchLink } from "./link-health.ts";
 import { PhoneAttention, PhoneRequestPage } from "./PhoneAttention.tsx";
 import { PhoneSessions } from "./PhoneSessions.tsx";
 import { PhoneSettings } from "./PhoneSettings.tsx";
-import { parsePhonePath } from "./routes.ts";
+import {
+  PHONE_METRICS_PATH,
+  type PhoneRoute,
+  parsePhonePath,
+  phoneLaunchPath,
+  phoneSessionPath,
+} from "./routes.ts";
 import "./phone.css";
 
 const PhoneConversation = lazy(() =>
   import("./PhoneConversation.tsx").then((module) => ({ default: module.PhoneConversation })),
+);
+
+// FB-81: the desktop launch, History and metrics pages, in the phone shell; loaded on demand.
+const LaunchPage = lazy(() =>
+  import("../pages/LaunchPage.tsx").then((module) => ({ default: module.LaunchPage })),
+);
+const HistoryPage = lazy(() =>
+  import("../pages/HistoryPage.tsx").then((module) => ({ default: module.HistoryPage })),
+);
+const MetricsPage = lazy(() =>
+  import("../pages/MetricsPage.tsx").then((module) => ({ default: module.MetricsPage })),
 );
 
 const TABS = [
@@ -47,6 +64,15 @@ export function PhoneTabs({
       ))}
     </nav>
   );
+}
+
+/** The tab a phone route belongs to (FB-81: launch, History and metrics sit under Сесії). */
+export function phoneTab(kind: PhoneRoute["kind"]): string {
+  if (kind === "request") return "attention";
+  if (kind === "session" || kind === "launch" || kind === "history" || kind === "metrics") {
+    return "sessions";
+  }
+  return kind;
 }
 
 /** The phone's link notice as a toast: an unreachable hub is an error, connecting is not. */
@@ -133,6 +159,36 @@ export function PhoneApp() {
         <PhoneConversation key={route.sessionId} sessionId={route.sessionId} />
       </Suspense>
     );
+  } else if (route.kind === "launch") {
+    content = (
+      <Suspense fallback={<p className="muted">{t("common.loading")}</p>}>
+        <LaunchPage
+          key={route.projectId}
+          projectId={route.projectId}
+          home="/m/sessions"
+          sessionHref={phoneSessionPath}
+          phone={true}
+        />
+      </Suspense>
+    );
+  } else if (route.kind === "history") {
+    content = (
+      <Suspense fallback={<p className="muted">{t("common.loading")}</p>}>
+        <HistoryPage
+          key={route.projectId}
+          projectId={route.projectId}
+          home="/m/sessions"
+          sessionHref={phoneSessionPath}
+          launchHref={phoneLaunchPath}
+        />
+      </Suspense>
+    );
+  } else if (route.kind === "metrics") {
+    content = (
+      <Suspense fallback={<p className="muted">{t("common.loading")}</p>}>
+        <MetricsPage path={PHONE_METRICS_PATH} home="/m/sessions" />
+      </Suspense>
+    );
   } else {
     content = <PhoneAttention />;
   }
@@ -146,8 +202,7 @@ export function PhoneApp() {
   const toasts: Toast[] = [];
   if (ready && link.banner !== null) toasts.push(linkToast(link.banner, troubled));
   else if (ready && restored) toasts.push(restoredToast());
-  const tab =
-    route.kind === "session" ? "sessions" : route.kind === "request" ? "attention" : route.kind;
+  const tab = phoneTab(route.kind);
   return (
     <div className={route.kind === "session" ? "phone phone-fill" : "phone"}>
       <ToastStack toasts={toasts} />

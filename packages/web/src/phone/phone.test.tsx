@@ -10,14 +10,15 @@ import { answerAttention } from "../api/attention.ts";
 import { AttentionCard } from "../components/AttentionCard.tsx";
 import { rowMenuItems } from "../components/SessionRow.tsx";
 import { t } from "../i18n/uk.ts";
+import { HistoryList } from "../pages/HistoryPage.tsx";
 import { desktopDeviceName, PairPage, submitPairing } from "../pages/PairPage.tsx";
 import { sessionPath } from "../router.ts";
-import { linkToast, PhoneTabs } from "./PhoneApp.tsx";
+import { linkToast, PhoneTabs, phoneTab } from "./PhoneApp.tsx";
 import { LiveRequest, newestFirst, PhoneAttentionList } from "./PhoneAttention.tsx";
 import { DesktopLink, InterruptButton } from "./PhoneConversation.tsx";
 import { PhoneSessionList } from "./PhoneSessions.tsx";
 import { DesktopLinks } from "./PhoneSettings.tsx";
-import { phoneSessionPath } from "./routes.ts";
+import { phoneHistoryPath, phoneLaunchPath, phoneSessionPath } from "./routes.ts";
 
 const T = "2026-12-01T10:00:00.000Z";
 const NOW = Date.parse(T) + 5 * 60_000;
@@ -110,6 +111,12 @@ const ATTENTION = [
   request("att_new", "s2", "prj_2", { kind: "question", openedAt: "2026-12-01T10:03:00.000Z" }),
 ];
 
+/** The session rows of a rendered list, without the FB-81 projects section under them. */
+function sessionRows(html: string): string {
+  const at = html.indexOf('class="phone-projects"');
+  return at < 0 ? html : html.slice(0, at);
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });
@@ -178,7 +185,8 @@ describe("phone Attention and Sessions tabs", () => {
     expect(html).toContain('class="phone-crumb"');
     expect(html.indexOf("phone-crumb")).toBeLessThan(html.indexOf("phone-row-link"));
     // The project name is in the crumb only, never in the meta line.
-    expect(html.match(/Project 1/g)).toHaveLength(1);
+    // FB-81: the projects section below the rows names it again; the rows name it once.
+    expect(sessionRows(html).match(/Project 1/g)).toHaveLength(1);
     expect(html).toContain(t("session.moreActions", { name: long }));
     expect(html).not.toContain(`>${t("takeOver.action")}</a>`);
     const css = readFileSync(new URL("./phone.css", import.meta.url), "utf8");
@@ -244,7 +252,8 @@ describe("phone Attention and Sessions tabs", () => {
       />,
     );
     expect(html).toContain(">abcdef01</a>");
-    expect(html.match(/Project 1/g)).toHaveLength(1);
+    // FB-81: the projects section below the rows names it again; the rows name it once.
+    expect(sessionRows(html).match(/Project 1/g)).toHaveLength(1);
   });
 
   it("moves inactive projects' requests and sessions into a closed section (FB-18)", () => {
@@ -268,6 +277,69 @@ describe("phone Attention and Sessions tabs", () => {
       <PhoneSessionList sessions={SESSIONS} projects={PROJECTS} now={NOW} />,
     );
     expect(none).not.toContain("inactive-projects");
+  });
+
+  it("FB-81: lists each project with a '＋' launch link and History in its menu", () => {
+    const html = renderToStaticMarkup(
+      <PhoneSessionList sessions={SESSIONS} projects={PROJECTS} now={NOW} />,
+    );
+    expect(html).toContain("phone-projects");
+    for (const p of PROJECTS) {
+      expect(html).toContain(`href="${phoneLaunchPath(p.projectId)}"`);
+      expect(html).toContain(`aria-label="${t("launch.formLabel", { project: p.name })}"`);
+      expect(html).toContain(`aria-label="${t("home.moreActions", { project: p.name })}"`);
+    }
+    expect(html).toContain(`title="${t("home.launch")}"`);
+    // History is in the closed menu, built from the same items.
+    expect(phoneHistoryPath("prj_1")).toBe("/m/history/prj_1");
+  });
+
+  it("FB-81: with no sessions the projects stay launchable; inactive ones sit in the closed section", () => {
+    const projects = PROJECTS.map((p, i) => (i === 1 ? { ...p, active: false } : p));
+    const html = renderToStaticMarkup(
+      <PhoneSessionList sessions={[]} projects={projects} now={NOW} />,
+    );
+    expect(html).toContain(t("phone.noSessions"));
+    expect(html).toContain(`href="${phoneLaunchPath("prj_1")}"`);
+    const inactive = html.slice(html.indexOf("inactive-projects"));
+    expect(inactive).toContain(`href="${phoneLaunchPath("prj_2")}"`);
+  });
+
+  it("FB-81: launch, History and metrics belong to the Сесії tab", () => {
+    expect(phoneTab("launch")).toBe("sessions");
+    expect(phoneTab("history")).toBe("sessions");
+    expect(phoneTab("metrics")).toBe("sessions");
+    expect(phoneTab("session")).toBe("sessions");
+    expect(phoneTab("request")).toBe("attention");
+    expect(phoneTab("settings")).toBe("settings");
+  });
+
+  it("FB-81: History rows link to the phone conversation", () => {
+    const history = renderToStaticMarkup(
+      <HistoryList
+        items={[
+          {
+            sessionId: "h1",
+            projectId: "prj_1",
+            title: "Old",
+            relativeCwd: "",
+            state: "ended",
+            removed: false,
+            lastActivityAt: T,
+            createdAt: null,
+            origin: "hub",
+            gitBranch: null,
+          } as never,
+        ]}
+        now={NOW}
+        hasMore={false}
+        loading={false}
+        onLoadMore={() => {}}
+        sessionHref={phoneSessionPath}
+      />,
+    );
+    expect(history).toContain(`href="${phoneSessionPath("h1")}"`);
+    expect(history).not.toContain(`href="${sessionPath("h1")}"`);
   });
 
   it("marks the current tab and counts the open requests", () => {
@@ -445,6 +517,14 @@ describe("phone.css", () => {
       /\.phone \.toast-stack \{[^}]*top: calc\(env\(safe-area-inset-top\) \+ 8px\);[^}]*right: 16px;[^}]*left: 16px/,
     );
     expect(css).toMatch(/\.phone \.toast-close \{[^}]*min-height: 44px/);
+  });
+
+  it("FB-81: card heads keep their labels whole and bar rows put the label on its own line", () => {
+    expect(css).toMatch(
+      /\.phone \.card-head \.card-note,\s*\.phone \.card-head \.card-actions \{[^}]*white-space: nowrap/,
+    );
+    expect(css).toMatch(/\.phone \.chart-row-label \{[^}]*grid-column: 1 \/ -1/);
+    expect(css).toMatch(/\.phone \.phone-project \{[^}]*min-height: 44px/);
   });
 
   it("has no fixed width above 358 px (390 px minus gutters)", () => {

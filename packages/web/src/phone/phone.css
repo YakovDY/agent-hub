@@ -518,3 +518,99 @@
     gap: var(--space-1);
   }
 }
+
+/* FB-81: the Сесії tab head: the heading and the Метрики link on one row. */
+.phone-tab-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.phone-tab-head h2 {
+  margin: 0;
+  min-width: 0;
+}
+
+/* FB-81: the projects under the sessions, each a group head with the "＋" launch split button. */
+.phone .phone-projects {
+  margin-top: var(--space-4);
+}
+
+.phone .phone-projects-heading {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.phone .phone-project {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: var(--space-2) 0;
+  border-bottom: var(--bw) solid var(--border-subtle);
+}
+
+.phone .phone-project-name {
+  flex: 1 1 0;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.phone .phone-project .dropbutton {
+  flex: none;
+}
+
+.phone .phone-project .dropbutton-caret {
+  width: 44px;
+}
+
+/* FB-81: card heads (metrics, History) keep their small labels whole: the OKR note and the
+   "Таблиця" toggle never break mid-word; the title wraps between words instead. */
+.phone .card-head h2 {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.phone .card-head .card-note,
+.phone .card-head .card-actions {
+  flex: none;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.phone .card-head .card-actions .btn-sm {
+  min-width: 0;
+}
+
+/* FB-81: a bar row is the label on its own line, then the bar and its value, so a long label
+   or value never squeezes the bar away at 320 px. */
+.phone .chart-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px var(--space-2);
+  padding: var(--space-1) 0;
+}
+
+.phone .chart-row-label {
+  grid-column: 1 / -1;
+}
+
+.phone .chart-row-value {
+  max-width: 11em;
+}
+
+/* FB-81: the launch page's back arrow is a 44 px target on the phone. */
+.phone .icon-back {
+  width: 44px;
+  height: 44px;
+}

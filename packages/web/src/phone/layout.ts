@@ -2,8 +2,13 @@
  * FB-28: the per-device choice between the phone layout (`/m/…`) and the desktop layout, kept in
  * `localStorage` (a convenience, never state the hub needs). Pure helpers; the browser is passed in.
  */
-import { parseAttentionPath, parseConversationPath } from "../router.ts";
-import { parsePhonePath } from "./routes.ts";
+import {
+  launchPath,
+  parseAttentionPath,
+  parseConversationPath,
+  parseLaunchPath,
+} from "../router.ts";
+import { PHONE_METRICS_PATH, parsePhonePath, phoneHistoryPath, phoneLaunchPath } from "./routes.ts";
 
 export type Layout = "phone" | "desktop";
 
@@ -47,6 +52,9 @@ export function desktopCounterpart(path: string): string {
   if (route.kind === "session") return `/sessions/${encodeURIComponent(route.sessionId)}`;
   if (route.kind === "request") return `/attention/${encodeURIComponent(route.attentionId)}`;
   if (route.kind === "settings") return "/settings";
+  if (route.kind === "metrics") return "/metrics";
+  if (route.kind === "launch") return launchPath(route.projectId);
+  if (route.kind === "history") return `/projects/${encodeURIComponent(route.projectId)}/history`;
   return "/";
 }
 
@@ -57,6 +65,17 @@ export function phoneCounterpart(path: string): string {
   const attention = parseAttentionPath(path);
   if (attention?.attentionId) return `/m/a/${encodeURIComponent(attention.attentionId)}`;
   if (path === "/settings") return "/m/settings";
+  if (path === "/metrics") return PHONE_METRICS_PATH;
+  const launch = parseLaunchPath(path);
+  if (launch) return phoneLaunchPath(launch);
+  const history = /^\/projects\/([^/]+)\/history\/?$/.exec(path)?.[1];
+  if (history) {
+    try {
+      return phoneHistoryPath(decodeURIComponent(history));
+    } catch {
+      return "/m/";
+    }
+  }
   return "/m/";
 }
 

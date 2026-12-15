@@ -4323,6 +4323,8 @@ a.row-action:hover {
 
 .launch-card label {
   display: grid;
+  /* FB-81: one full-width track under 420 px, so the title field spans the card. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-1);
 }
 

@@ -101,8 +101,11 @@ export function ModelPickers({
   state,
   values,
   onChange,
+  sheet,
 }: {
   state: ModelsState;
+  /** FB-81: force the bottom sheet (the phone shell); default follows the screen width. */
+  sheet?: boolean;
   values: Pick<LaunchFormValues, "model" | "effort">;
   onChange: (patch: Partial<Pick<LaunchFormValues, "model" | "effort">>) => void;
 }) {
@@ -130,7 +133,14 @@ export function ModelPickers({
       </div>
     );
   }
-  return <ModelEffortPicker models={state} value={values} onChange={onChange} />;
+  return (
+    <ModelEffortPicker
+      models={state}
+      value={values}
+      onChange={onChange}
+      {...(sheet !== undefined ? { sheet } : {})}
+    />
+  );
 }
 
 /** The launch card: project head, prompt box, options and a sticky foot with the launch button. */
@@ -144,7 +154,10 @@ export function LaunchForm({
   commands,
   models,
   hideTerminalOnly = false,
+  phone = false,
 }: {
+  /** FB-81: the phone shell: the model picker is a bottom sheet. */
+  phone?: boolean;
   /** FB-45: the project folder's commands for the first message's autocomplete. */
   commands?: CommandsSource;
   /** FB-68: loads the project's models; without it the model is a free-text field. */
@@ -278,7 +291,12 @@ export function LaunchForm({
           />
         </label>
         <div className="option-row">
-          <ModelPickers state={modelsState} values={values} onChange={set} />
+          <ModelPickers
+            state={modelsState}
+            values={values}
+            onChange={set}
+            sheet={phone ? true : undefined}
+          />
           <PermissionPicker
             options={LAUNCH_MODES}
             value={values.permissionMode}
@@ -329,8 +347,24 @@ export function LaunchSkeleton() {
   );
 }
 
-/** `/projects/:projectId/launch`: on accept, the new session opens in the conversation panel. */
-export function LaunchPage({ projectId }: { projectId: string }) {
+/**
+ * `/projects/:projectId/launch`: on accept, the new session opens in the conversation panel.
+ * FB-81: the phone shell (`/m/launch/:projectId`) passes its own home and session paths.
+ */
+export function LaunchPage({
+  projectId,
+  home = "/",
+  sessionHref = sessionPath,
+  phone = false,
+}: {
+  projectId: string;
+  /** Where "back" goes. */
+  home?: string;
+  /** Where the new session opens. */
+  sessionHref?: (sessionId: string) => string;
+  /** The phone shell: picker as a sheet, no terminal-only commands. */
+  phone?: boolean;
+}) {
   const { projects, phase } = useRoster();
   const project = projects.find((p) => p.projectId === projectId);
   const [busy, setBusy] = useState(false);
@@ -349,7 +383,7 @@ export function LaunchPage({ projectId }: { projectId: string }) {
       const { sessionId } = await session.authed((token) =>
         launchSession(token, launchRequest(projectId, values, attachments)),
       );
-      navigate(sessionPath(sessionId));
+      navigate(sessionHref(sessionId));
     } catch (failure) {
       setError(launchFailureText(failure));
     } finally {
@@ -361,11 +395,11 @@ export function LaunchPage({ projectId }: { projectId: string }) {
     <section className="launch-page">
       <div className="launch-page-head">
         <a
-          href="/"
+          href={home}
           className="icon-back"
           aria-label={t("launch.backToSessions")}
           title={t("launch.backToSessions")}
-          onClick={linkTo("/")}
+          onClick={linkTo(home)}
         >
           ←
         </a>
@@ -379,6 +413,8 @@ export function LaunchPage({ projectId }: { projectId: string }) {
           busy={busy}
           error={error}
           models={loadModels}
+          phone={phone}
+          hideTerminalOnly={phone}
           commands={{
             // The project id keys the list; no session exists yet (FB-45).
             sessionId: projectId,
@@ -392,7 +428,7 @@ export function LaunchPage({ projectId }: { projectId: string }) {
         <div className="launch-card launch-unknown">
           <p className="launch-body">{t("launch.unknownProject")}</p>
           <p className="launch-body">
-            <a href="/" className="btn-ghost btn" onClick={linkTo("/")}>
+            <a href={home} className="btn-ghost btn" onClick={linkTo(home)}>
               {t("launch.backToSessions")}
             </a>
           </p>
