@@ -3749,7 +3749,6 @@ a.row-action:hover {
   margin: var(--space-2) var(--space-4) 0;
 }
 
-
 /* Metrics (FB-74): cards, week stepper, stat tiles and charts. */
 .metrics-page {
   display: grid;
@@ -4276,5 +4275,41 @@ a.row-action:hover {
 
   .launch-foot button {
     width: 100%;
+  }
+}
+
+/* ---------- Metrics charts for the new series (FB-74 S12) ---------- */
+.chart-col-part {
+  fill: var(--mark);
+}
+
+.chart-col.is-active .chart-col-part {
+  stroke: var(--text);
+  stroke-width: 1px;
+}
+
+.chart-hit {
+  fill: transparent;
+}
+
+.chart-col-total {
+  fill: var(--text);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.stacked-columns,
+.sparkline {
+  position: relative;
+}
+
+.tile .sparkline {
+  margin-top: var(--space-1);
+}
+
+@media (forced-colors: active) {
+  .chart-col-part {
+    stroke: CanvasText;
+    stroke-width: 1px;
   }
 }

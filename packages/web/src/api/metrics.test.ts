@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchWeeklyMetrics } from "./metrics.ts";
+import { fetchMetricsTrend, fetchWeeklyMetrics } from "./metrics.ts";
 
 const WEEKLY = {
   week: "2026-W49",
@@ -80,5 +80,21 @@ describe("weekly metrics API", () => {
       status: 400,
       code: "bad_request",
     });
+  });
+});
+
+describe("metrics trend API", () => {
+  it("reads the last N weeks and parses them with the contract", async () => {
+    const weeks = [
+      { week: "2026-W48", hubSharePct: null, attentionMedianMs: null, watchdogFlags: 0 },
+      { week: "2026-W49", hubSharePct: 80, attentionMedianMs: 12000, watchdogFlags: 2 },
+    ];
+    const calls = stubFetch(200, weeks);
+    expect(await fetchMetricsTrend("tok")).toEqual(weeks);
+    expect(calls[0]?.url).toBe("/api/v1/metrics/trend?weeks=8");
+    await fetchMetricsTrend("tok", 4);
+    expect(calls[1]?.url).toBe("/api/v1/metrics/trend?weeks=4");
+    stubFetch(200, [{ week: "2026-W49" }]);
+    await expect(fetchMetricsTrend("tok")).rejects.toThrow();
   });
 });

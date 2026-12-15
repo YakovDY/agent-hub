@@ -387,6 +387,96 @@ describe("metrics view: chart view (FB-74 S6-S8)", () => {
   });
 });
 
+describe("metrics view: new series (FB-74 S12)", () => {
+  const days = [
+    "2026-11-30",
+    "2026-12-01",
+    "2026-12-02",
+    "2026-12-03",
+    "2026-12-04",
+    "2026-12-05",
+    "2026-12-06",
+  ];
+  const withSeries: WeeklyMetrics = {
+    ...METRICS,
+    answers: {
+      ...METRICS.answers,
+      byDay: days.map((date, i) => ({
+        date,
+        hub: i,
+        elsewhere: 0,
+        byDevice: { desk: i, remote: 1, phone: 0 },
+      })),
+    },
+    turns: {
+      total: 9,
+      byOrigin: { hub: 6, elsewhere: 3 },
+      byDay: days.map((date, i) => ({ date, hub: i === 2 ? 6 : 0, elsewhere: i === 3 ? 3 : 0 })),
+    },
+    waits: {
+      ...METRICS.waits,
+      byWaitingFor: [{ waitingFor: "permission_prompt", count: 3, medianMs: 45000, p90Ms: 90000 }],
+    },
+  };
+  const trend = [
+    { week: "2026-W48", hubSharePct: 50, attentionMedianMs: 30000, watchdogFlags: 0 },
+    { week: "2026-W49", hubSharePct: null, attentionMedianMs: null, watchdogFlags: 1 },
+    { week: "2026-W50", hubSharePct: 83.3, attentionMedianMs: 12000, watchdogFlags: 2 },
+  ];
+
+  it("draws stacked columns in the fixed device order with a legend and a total per day", () => {
+    const html = renderToStaticMarkup(<MetricsView metrics={withSeries} />);
+    expect(html).toContain('class="chart stacked-columns"');
+    const legend = html.match(/stacked-columns"><ul class="chart-legend">.*?<\/ul>/s)?.[0] ?? "";
+    const labels = [...legend.matchAll(/series-(\d)"[^>]*><\/span>([^<]*)</g)];
+    expect(labels.map((m) => [m[1], m[2]])).toEqual([
+      ["1", t("metrics.deviceDesk")],
+      ["2", t("metrics.deviceRemote")],
+      ["3", t("metrics.devicePhone")],
+    ]);
+    // Day 7: desk 6 + remote 1 = total 7, printed on top.
+    expect(html).toContain('<text class="chart-col-total"');
+    expect(html).toContain(t("metrics.dayTooltip", { day: "нд", desk: 6, remote: 1, phone: 0 }));
+    expect(html.match(/chart-col-part series-1/g)?.length).toBeGreaterThan(0);
+  });
+
+  it("draws the turn lines hub vs elsewhere, and a table with the exact numbers", () => {
+    const html = renderToStaticMarkup(<MetricsView metrics={withSeries} />);
+    expect(html).toContain(t("metrics.turns"));
+    expect(html).toContain(t("metrics.hub"));
+    expect(html).toContain("chart-line series-neutral");
+    const table = renderToStaticMarkup(<MetricsView metrics={withSeries} defaultView="table" />);
+    expect(table).toContain('class="turns-table"');
+    expect(table).toContain('data-testid="answers-by-day-table"');
+  });
+
+  it("puts the trend sparklines in the share and the first wait tile, with a last-point dot", () => {
+    const html = renderToStaticMarkup(<MetricsView metrics={METRICS} trend={trend} />);
+    expect(html.match(/class="chart sparkline"/g)).toHaveLength(2);
+    expect(html).toContain(t("metrics.trendShare"));
+    expect(html).toContain("W48: 50 %");
+    expect(html).toContain("W49: —");
+    expect(html.match(/chart-marker series-1/g)).toHaveLength(2);
+  });
+
+  it("fills the p90 cell of the per-waitingFor table", () => {
+    const table = renderToStaticMarkup(<MetricsView metrics={withSeries} defaultView="table" />);
+    const waits = table.match(/<table class="waits-table">.*?<\/table>/s)?.[0] ?? "";
+    expect(waits).toContain("<td>90000</td>");
+    const chart = renderToStaticMarkup(<MetricsView metrics={withSeries} />);
+    expect(chart).toContain("p90 1:30");
+  });
+
+  it("stays absent when the core sent none of the new fields", () => {
+    const html = renderToStaticMarkup(<MetricsView metrics={METRICS} />);
+    expect(html).not.toContain("stacked-columns");
+    expect(html).not.toContain("sparkline");
+    expect(html).not.toContain(t("metrics.turns"));
+    const none = renderToStaticMarkup(<MetricsView metrics={METRICS} trend={[]} />);
+    expect(none).not.toContain("sparkline");
+  });
+});
+
 describe("week stepper and the ?week= address", () => {
   it("reads the week from the query", () => {
     expect(weekFromSearch("?week=2026-W51")).toBe("2026-W51");

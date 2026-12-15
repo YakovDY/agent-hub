@@ -44,6 +44,7 @@ export function LineChart({
   formatTick,
   tooltip,
   ariaLabel,
+  gapMs = HOUR * 1.5,
 }: {
   times: number[];
   lines: LineSeries[];
@@ -55,6 +56,8 @@ export function LineChart({
   formatTick: (value: number) => string;
   tooltip: (index: number) => string;
   ariaLabel: string;
+  /** A hole longer than this between two points breaks the line (default 1.5 h). */
+  gapMs?: number;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const width = useElementWidth(ref, 360);
@@ -62,7 +65,7 @@ export function LineChart({
   const yMaxData = Math.max(0, ...lines.flatMap((line) => line.values.map((v) => v ?? 0)));
   const ticks = niceTicks(yMaxData);
   const yMax = ticks[ticks.length - 1] ?? 1;
-  const options = { width, height: HEIGHT, margin: MARGIN, t0, t1, yMax, gapMs: HOUR * 1.5 };
+  const options = { width, height: HEIGHT, margin: MARGIN, t0, t1, yMax, gapMs };
   const { x, y, baseline } = lineScales(options);
   const pointsOf = (line: LineSeries): LinePoint[] =>
     times.flatMap((t, i) => {

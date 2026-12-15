@@ -1,11 +1,13 @@
-import type { WeeklyMetrics } from "@agent-hub/contract";
+import type { TrendMetrics, WeeklyMetrics } from "@agent-hub/contract";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
-import { fetchWeeklyMetrics } from "../api/metrics.ts";
+import { fetchMetricsTrend, fetchWeeklyMetrics } from "../api/metrics.ts";
 import { session } from "../auth/session.ts";
 import { BarList, type BarRowData } from "../components/charts/BarList.tsx";
 import { LineChart } from "../components/charts/LineChart.tsx";
 import { SegmentedBar } from "../components/charts/SegmentedBar.tsx";
+import { Sparkline } from "../components/charts/Sparkline.tsx";
+import { type ColumnData, StackedColumns } from "../components/charts/StackedColumns.tsx";
 import { SettingsCard } from "../components/SettingsCard.tsx";
 import {
   formatHourStamp,
@@ -65,17 +67,20 @@ function Tile({
   value,
   hero = false,
   title,
+  children,
 }: {
   label: string;
   value: string;
   hero?: boolean;
   title?: string;
+  children?: ReactNode;
 }) {
   const missing = value === "—";
   return (
     <div className={hero ? "tile tile-hero" : "tile"} title={missing ? t("metrics.noData") : title}>
       <span className="tile-value">{value}</span>
       <span className="tile-label">{label}</span>
+      {children}
     </div>
   );
 }
@@ -118,12 +123,46 @@ function Section({
   );
 }
 
+/** A calendar day `YYYY-MM-DD` as a local date (the core bucketed it by the Mac's local time). */
+function localDay(date: string): Date {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(y ?? 1970, (m ?? 1) - 1, d ?? 1);
+}
+
+/** An 8-week sparkline of one trend figure; absent when the trend is. */
+function trendSpark(
+  trend: TrendMetrics | null | undefined,
+  pick: (week: TrendMetrics[number]) => number | null,
+  title: string,
+  format: (value: number) => string,
+): ReactNode {
+  if (!trend || trend.length === 0) return null;
+  const text = (i: number): string => {
+    const week = trend[i];
+    const value = week ? pick(week) : null;
+    return t("metrics.trendShareTooltip", {
+      week: week?.week.slice(5) ?? "",
+      value: value === null ? "—" : format(value),
+    });
+  };
+  return (
+    <Sparkline
+      values={trend.map(pick)}
+      tooltip={text}
+      ariaLabel={t("metrics.chartLabel", {
+        title,
+        summary: trend.map((_, i) => text(i)).join("; "),
+      })}
+    />
+  );
+}
+
 const ANSWER_LEGEND = [
   { series: "1", label: t("metrics.hub") },
   { series: "neutral", label: t("metrics.elsewhere") },
 ] as const;
 
-function answersChart(answers: WeeklyMetrics["answers"]): ReactNode {
+function answersChart(answers: WeeklyMetrics["answers"], trend?: TrendMetrics | null): ReactNode {
   const total = answers.hub + answers.elsewhere;
   if (total === 0) return <p className="muted">{t("metrics.noSamples")}</p>;
   const rows: BarRowData[] = [...answers.byKind]
@@ -153,7 +192,14 @@ function answersChart(answers: WeeklyMetrics["answers"]): ReactNode {
         label={t("metrics.shareLabel")}
         value={answers.hubSharePct === null ? "—" : `${plain(answers.hubSharePct)} %`}
         title={t("metrics.shareOf", { hub: answers.hub, total })}
-      />
+      >
+        {trendSpark(
+          trend,
+          (week) => week.hubSharePct,
+          t("metrics.trendShare"),
+          (v) => `${plain(v)} %`,
+        )}
+      </Tile>
       <SegmentedBar
         ariaLabel={t("metrics.chartLabel", {
           title: t("metrics.answers"),
@@ -178,7 +224,10 @@ function answersChart(answers: WeeklyMetrics["answers"]): ReactNode {
   );
 }
 
-function attentionChart(attention: WeeklyMetrics["attention"]): ReactNode {
+function attentionChart(
+  attention: WeeklyMetrics["attention"],
+  trend?: TrendMetrics | null,
+): ReactNode {
   const resolution = attention.byResolution;
   const kinds: BarRowData[] = [...attention.byKind]
     .sort((a, b) => b.count - a.count)
@@ -205,7 +254,14 @@ function attentionChart(attention: WeeklyMetrics["attention"]): ReactNode {
   return (
     <>
       <div className="tiles">
-        <Tile label={t("metrics.tileMedian")} value={minutesSeconds(attention.medianMs)} />
+        <Tile label={t("metrics.tileMedian")} value={minutesSeconds(attention.medianMs)}>
+          {trendSpark(
+            trend,
+            (week) => week.attentionMedianMs,
+            t("metrics.trendMedian"),
+            minutesSeconds,
+          )}
+        </Tile>
         <Tile label={t("metrics.tileP90")} value={minutesSeconds(attention.p90Ms)} />
         <Tile label={t("metrics.tileDesk")} value={minutesSeconds(attention.deskMedianMs)} />
       </div>
@@ -253,7 +309,10 @@ function attentionChart(attention: WeeklyMetrics["attention"]): ReactNode {
   );
 }
 
-function deviceChart(device: WeeklyMetrics["byDeviceKind"]): ReactNode {
+function deviceChart(
+  device: WeeklyMetrics["byDeviceKind"],
+  byDay?: WeeklyMetrics["answers"]["byDay"],
+): ReactNode {
   const answers = device.answers;
   const rows: BarRowData[] = [
     { key: "desk", label: t("metrics.deviceDesk"), count: answers.desk },
@@ -279,7 +338,85 @@ function deviceChart(device: WeeklyMetrics["byDeviceKind"]): ReactNode {
         {t("metrics.waitDeskFigure", { value: minutesSeconds(device.waitMedianMs.desk) })} ·{" "}
         {t("metrics.waitAwayFigure", { value: minutesSeconds(device.waitMedianMs.away) })}
       </p>
+      {byDay && byDay.length > 0 && answersByDayChart(byDay)}
     </>
+  );
+}
+
+function answersByDayChart(byDay: NonNullable<WeeklyMetrics["answers"]["byDay"]>): ReactNode {
+  const columns: ColumnData[] = byDay.map((day) => {
+    const label = formatWeekday(localDay(day.date));
+    const { desk, remote, phone } = day.byDevice;
+    return {
+      key: day.date,
+      label,
+      parts: [
+        { key: "desk", series: "1", value: desk },
+        { key: "remote", series: "2", value: remote },
+        { key: "phone", series: "3", value: phone },
+      ],
+      tooltip: t("metrics.dayTooltip", { day: label, desk, remote, phone }),
+    };
+  });
+  return (
+    <>
+      <p className="small muted">{t("metrics.answersByDay")}</p>
+      <StackedColumns
+        columns={columns}
+        legend={[
+          { series: "1", label: t("metrics.deviceDesk") },
+          { series: "2", label: t("metrics.deviceRemote") },
+          { series: "3", label: t("metrics.devicePhone") },
+        ]}
+        ariaLabel={t("metrics.chartLabel", {
+          title: t("metrics.answersByDay"),
+          summary: columns.map((c) => c.tooltip).join("; "),
+        })}
+      />
+    </>
+  );
+}
+
+function turnsChart(turns: NonNullable<WeeklyMetrics["turns"]>): ReactNode {
+  if (turns.total === 0 || turns.byDay.length === 0) {
+    return <p className="muted">{t("metrics.noSamples")}</p>;
+  }
+  const days = turns.byDay.map((day) => localDay(day.date));
+  const labels = days.map((day) => formatWeekday(day));
+  const tooltip = (i: number): string => {
+    const day = turns.byDay[i];
+    return day
+      ? t("metrics.turnsTooltip", {
+          day: labels[i] ?? day.date,
+          hub: day.hub,
+          elsewhere: day.elsewhere,
+        })
+      : "";
+  };
+  const times = days.map((day) => day.getTime());
+  return (
+    <LineChart
+      times={times}
+      t0={times[0] ?? 0}
+      t1={times[times.length - 1] ?? 1}
+      xTicks={times.map((at, i) => ({ t: at, label: labels[i] ?? "" }))}
+      formatTick={plain}
+      tooltip={tooltip}
+      gapMs={DAY * 1.5}
+      ariaLabel={t("metrics.chartLabel", {
+        title: t("metrics.turnsByDay"),
+        summary: turns.byDay.map((_, i) => tooltip(i)).join("; "),
+      })}
+      lines={[
+        { key: "hub", name: t("metrics.hub"), series: "1", values: turns.byDay.map((d) => d.hub) },
+        {
+          key: "elsewhere",
+          name: t("metrics.elsewhere"),
+          series: "neutral",
+          values: turns.byDay.map((d) => d.elsewhere),
+        },
+      ]}
+    />
   );
 }
 
@@ -323,7 +460,11 @@ function waitsChart(waits: WeeklyMetrics["waits"]): ReactNode {
         segments: [{ key: "median", value: row.medianMs ?? 0, series: "1" }],
         valueText: median,
         note: t("metrics.countNote", { n: row.count }),
-        tooltip: `${label}: ${median} (${formatInteger(row.medianMs ?? 0)} мс), ${t("metrics.countNote", { n: row.count })}`,
+        tooltip: `${label}: ${median} (${formatInteger(row.medianMs ?? 0)} мс), ${
+          row.p90Ms === undefined || row.p90Ms === null
+            ? ""
+            : `${t("metrics.p90Note", { value: minutesSeconds(row.p90Ms) })}, `
+        }${t("metrics.countNote", { n: row.count })}`,
       };
     });
   return (
@@ -485,9 +626,12 @@ function freshnessChart(freshness: WeeklyMetrics["freshness"]): ReactNode {
  */
 export function MetricsView({
   metrics,
+  trend,
   defaultView = "chart",
 }: {
   metrics: WeeklyMetrics;
+  /** The 8-week trend (M13); the sparklines stay absent without it. */
+  trend?: TrendMetrics | null;
   defaultView?: MetricsViewMode;
 }) {
   const { freshness, waits, load, reconciles, answers, watchdog, attention, byDeviceKind } =
@@ -498,7 +642,7 @@ export function MetricsView({
         title={t("metrics.answers")}
         note="OKR-1"
         defaultView={defaultView}
-        chart={answersChart(answers)}
+        chart={answersChart(answers, trend)}
         table={
           <>
             <p className="small">
@@ -534,7 +678,7 @@ export function MetricsView({
         title={t("metrics.approvals")}
         note="OKR-2"
         defaultView={defaultView}
-        chart={attentionChart(attention)}
+        chart={attentionChart(attention, trend)}
         table={
           <table className="attention-table">
             <tbody>
@@ -588,34 +732,95 @@ export function MetricsView({
       <Section
         title={t("metrics.byDevice")}
         defaultView={defaultView}
-        chart={deviceChart(byDeviceKind)}
+        chart={deviceChart(byDeviceKind, answers.byDay)}
         table={
-          <table className="attention-table" data-testid="device-kind-table">
-            <tbody>
-              <tr>
-                <th scope="row">{t("metrics.answersDesk")}</th>
-                <td>{byDeviceKind.answers.desk}</td>
-              </tr>
-              <tr>
-                <th scope="row">{t("metrics.answersRemote")}</th>
-                <td>{byDeviceKind.answers.remote}</td>
-              </tr>
-              <tr>
-                <th scope="row">{t("metrics.answersPhone")}</th>
-                <td>{byDeviceKind.answers.phone}</td>
-              </tr>
-              <tr>
-                <th scope="row">{t("metrics.deskWaitMedian")}</th>
-                <td>{minutesSeconds(byDeviceKind.waitMedianMs.desk)}</td>
-              </tr>
-              <tr>
-                <th scope="row">{t("metrics.awayWaitMedian")}</th>
-                <td>{minutesSeconds(byDeviceKind.waitMedianMs.away)}</td>
-              </tr>
-            </tbody>
-          </table>
+          <>
+            <table className="attention-table" data-testid="device-kind-table">
+              <tbody>
+                <tr>
+                  <th scope="row">{t("metrics.answersDesk")}</th>
+                  <td>{byDeviceKind.answers.desk}</td>
+                </tr>
+                <tr>
+                  <th scope="row">{t("metrics.answersRemote")}</th>
+                  <td>{byDeviceKind.answers.remote}</td>
+                </tr>
+                <tr>
+                  <th scope="row">{t("metrics.answersPhone")}</th>
+                  <td>{byDeviceKind.answers.phone}</td>
+                </tr>
+                <tr>
+                  <th scope="row">{t("metrics.deskWaitMedian")}</th>
+                  <td>{minutesSeconds(byDeviceKind.waitMedianMs.desk)}</td>
+                </tr>
+                <tr>
+                  <th scope="row">{t("metrics.awayWaitMedian")}</th>
+                  <td>{minutesSeconds(byDeviceKind.waitMedianMs.away)}</td>
+                </tr>
+              </tbody>
+            </table>
+            {answers.byDay && answers.byDay.length > 0 && (
+              <table className="answers-by-day-table" data-testid="answers-by-day-table">
+                <thead>
+                  <tr>
+                    <th>{t("metrics.day")}</th>
+                    <th>{t("metrics.deviceDesk")}</th>
+                    <th>{t("metrics.deviceRemote")}</th>
+                    <th>{t("metrics.devicePhone")}</th>
+                    <th>{t("metrics.hub")}</th>
+                    <th>{t("metrics.elsewhere")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {answers.byDay.map((day) => (
+                    <tr key={day.date}>
+                      <td>{day.date}</td>
+                      <td>{day.byDevice.desk}</td>
+                      <td>{day.byDevice.remote}</td>
+                      <td>{day.byDevice.phone}</td>
+                      <td>{day.hub}</td>
+                      <td>{day.elsewhere}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </>
         }
       />
+
+      {metrics.turns && (
+        <Section
+          title={t("metrics.turns")}
+          defaultView={defaultView}
+          chart={turnsChart(metrics.turns)}
+          table={
+            <table className="turns-table">
+              <thead>
+                <tr>
+                  <th>{t("metrics.day")}</th>
+                  <th>{t("metrics.hub")}</th>
+                  <th>{t("metrics.elsewhere")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr className="total">
+                  <td>{t("metrics.total")}</td>
+                  <td>{metrics.turns.byOrigin.hub}</td>
+                  <td>{metrics.turns.byOrigin.elsewhere}</td>
+                </tr>
+                {metrics.turns.byDay.map((day) => (
+                  <tr key={day.date}>
+                    <td>{day.date}</td>
+                    <td>{day.hub}</td>
+                    <td>{day.elsewhere}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          }
+        />
+      )}
 
       <Section
         title={t("metrics.watchdog")}
@@ -692,7 +897,7 @@ export function MetricsView({
                   <td>{openLabel("waitingFor", row.waitingFor)}</td>
                   <td>{row.count}</td>
                   <td>{num(row.medianMs)}</td>
-                  <td />
+                  <td>{num(row.p90Ms ?? null)}</td>
                   <td />
                 </tr>
               ))}
@@ -901,6 +1106,7 @@ export function MetricsPage() {
   const search = useSearch();
   const wanted = weekFromSearch(search);
   const [metrics, setMetrics] = useState<WeeklyMetrics | null>(null);
+  const [trend, setTrend] = useState<TrendMetrics | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const latest = useRef(0);
@@ -926,6 +1132,18 @@ export function MetricsPage() {
   useEffect(() => {
     void load(wanted);
   }, [load, wanted]);
+
+  // The 8-week trend is optional: an older core or a failed read just leaves the sparklines out.
+  useEffect(() => {
+    let live = true;
+    session
+      .authed((token) => fetchMetricsTrend(token, 8))
+      .then((read) => live && setTrend(read))
+      .catch(() => live && setTrend(null));
+    return () => {
+      live = false;
+    };
+  }, []);
 
   const current = isoWeekOf(new Date());
   const shown = metrics?.week ?? (wanted || current);
@@ -959,7 +1177,7 @@ export function MetricsPage() {
       )}
       {metrics && (
         <div className={loading ? "metrics-busy" : undefined} aria-busy={loading}>
-          <MetricsView key={metrics.week} metrics={metrics} />
+          <MetricsView key={metrics.week} metrics={metrics} trend={trend} />
         </div>
       )}
     </section>
