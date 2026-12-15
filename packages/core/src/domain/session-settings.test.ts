@@ -90,6 +90,18 @@ describe("session settings (FB-72)", () => {
     expect(changed.length).toBeGreaterThan(1);
   });
 
+  it("wire with no host: a stored effort choice wins over the transcript's effort", () => {
+    const settings = service();
+    const name = (id: string) => id;
+    expect(settings.wire(S, null, "high", name)).toMatchObject({ effort: "high" });
+    expect(settings.wire(S, null, "bogus", name)).toMatchObject({ effort: null });
+    settings.launched(S, "low");
+    expect(settings.wire(S, null, "high", name)).toMatchObject({
+      effort: "low",
+      effortSource: "chosen",
+    });
+  });
+
   it("merges effort records by time and relabels the hub's own model row", () => {
     const rows = [
       {

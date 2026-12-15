@@ -193,7 +193,7 @@ export class SessionSettings {
       // With no host: the stored choice, else the effort the latest turn ran with (read-only).
       effort: applied
         ? (applied.effort ?? chosen)
-        : (EffortLevel.safeParse(transcriptEffort).data ?? null) || chosen,
+        : (chosen ?? EffortLevel.safeParse(transcriptEffort).data ?? null),
       effortSource: chosen !== null ? "chosen" : "default",
     };
   }
