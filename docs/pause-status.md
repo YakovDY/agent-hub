@@ -68,6 +68,15 @@ E05 meadow (gate 19/20, epic closed), FB-20…FB-31, FB-33, FB-37, FB-38, FB-41,
 - **FB-74** metrics (`/metrics`): section cards, ‹ › week stepper (`?week=`), stat tiles with 8-week sparklines, bar and segmented charts, hourly CPU/memory lines, answers per day by device, turns per day (counted from today on), p90 per wait reason; every card has "Таблиця".
 - Known: `packages/web/src/api/events.test.ts` is timing-flaky under a loaded full run (passes alone).
 
+### Built 2026-12-15 afternoon (fifth batch, web only), to check (reload the hub tab)
+
+- **FB-75** composer: paperclip, the model chip (effort as a rising 4–12 px ladder) and icon buttons ⏸ Перервати / ■ Зупинити / ➤ Надіслати in one row with names on hover; the picker opens above everything; "Зусилля змінено" items are one line in an even column; "⋯" menu items left-aligned.
+- **FB-76** metrics: hover the last row of a chart near a card's bottom → the tooltip shows in full above the next card.
+- **FB-77** no sideways scroll: paste long code into the launch prompt → it wraps, the fields stay in the card; in a chat only code blocks and tables scroll sideways; Settings at the narrowest sidebar shows everything. Open choices: auto-widen the sidebar (recommended no); desktop "Дії" tool input/output keep wrapping (recommended yes).
+- **FB-79** drafts: type and attach in chat A, open chat B, back to A → text and files are back; reload, project off/on, remove and return through History → the draft stays; send → cleared. Per device.
+- Known flaky under a loaded full `npm test` (pass alone): `packages/web/src/api/events.test.ts`, `packages/session-host/test/host.test.ts` "a stale socket file is replaced" (temp dir ENOTEMPTY).
+- New backlog: FB-78 (phone chat header at 320 px: "Перервати" breaks mid-word, the chip is cut).
+
 ## Next work, in order
 
 1. The 2026-12-14 queue, FB-62 (S0–S5), FB-58 S2, FB-69, FB-71 and the FB-55 puddle fix are built and merged; they wait only on the user's look (lists above).
