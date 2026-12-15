@@ -1,0 +1,899 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FB-72–74 · макет: перемикач моделі, запуск, історія, метрики</title>
+<style>
+/* Copied from packages/web/src/theme/tokens.css (FB-43), unchanged. */
+/*
+ * FB-43 design tokens: three themes (clear, contrast, warm), each a light/dark pair written as
+ * `light-dark()` values; `color-scheme` on <html> picks the half (system, or forced by
+ * `.mode-light` / `.mode-dark`). A theme is one block of tokens, never different markup.
+ * Every colour of the client lives here; styles.css and phone.css only use `var(--…)`.
+ */
+/* ---------- Theme-independent tokens ---------- */
+:root {
+  color-scheme: light dark;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-xl: 20px;
+  --leading: 1.45;
+  --control-h: 32px;
+  --control-h-sm: 26px;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+
+  /* Syntax highlighting keeps its hues in every theme (FB-43). */
+  --hl-keyword: light-dark(#a626a4, #d8a0f0);
+  --hl-string: light-dark(#0b6e2e, #86d99b);
+  --hl-comment: light-dark(#5c6370, #9aa5b8);
+  --hl-number: light-dark(#9a3b00, #f0a878);
+  --hl-title: light-dark(#1d4ed8, #8fb8ff);
+  --hl-attr: light-dark(#8a5a00, #e6c07b);
+  --hl-meta: light-dark(#0f6b7a, #6fd0e0);
+  --hl-deletion: light-dark(#b91c1c, #ff9b9b);
+  --hl-addition: light-dark(#166534, #86d99b);
+
+  /* FB-33 hover link, FB-42 search marks. */
+  --hover-link-bg: light-dark(#e0ecff, #1e3a5f);
+  --hover-link-edge: light-dark(#2563eb, #8fb8ff);
+  --mark-bg: light-dark(#fde68a, #5b4a12);
+  --mark-fg: light-dark(#0f172a, #f8fafc);
+  --mark-current-bg: light-dark(#f59e0b, #b45309);
+  --mark-current-ring: light-dark(#92400e, #fcd34d);
+
+  /* The only fixed whites: the toggle knob and the pairing QR code (it must stay scannable). */
+  --knob: #ffffff;
+  --qr-bg: #ffffff;
+  --scrim: rgb(0 0 0 / 50%);
+}
+.mode-light {
+  color-scheme: light;
+}
+.mode-dark {
+  color-scheme: dark;
+}
+
+/* ---------- Theme 1: Ясна (clear) ---------- */
+/* The default block also scopes an element that carries no theme class. */
+:root,
+.theme-clear {
+  --font-ui: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --surface-0: light-dark(#eceff3, #0b0f16);
+  --surface-1: light-dark(#ffffff, #151b25);
+  --surface-2: light-dark(#f6f8fa, #1c2431);
+  --surface-sunken: light-dark(#f0f3f6, #0f141c);
+  --surface-overlay: light-dark(#ffffff, #222b39);
+  --input-bg: light-dark(#ffffff, #0f141c);
+  --text: light-dark(#111827, #e7ebf0);
+  --text-muted: light-dark(#4b5563, #a3adbb);
+  --border-subtle: light-dark(#e4e8ee, #252e3b);
+  --border: light-dark(#cfd6df, #344051);
+  --border-strong: light-dark(#7d8796, #75818f);
+  --control-bg: light-dark(#ffffff, #1f2835);
+  --control-bg-hover: light-dark(#f1f4f8, #283344);
+  --control-bg-active: light-dark(#e5eaf0, #313d50);
+  --accent: light-dark(#2563eb, #6ea8ff);
+  --accent-hover: light-dark(#1d4ed8, #8cbaff);
+  --accent-soft: light-dark(#e7efff, #1a2b47);
+  --accent-text: light-dark(#1d4ed8, #8cbaff);
+  --on-accent: light-dark(#ffffff, #0b0f16);
+  --focus-ring: light-dark(#2563eb, #8cbaff);
+  --ok: light-dark(#13773a, #4ade80);
+  --ok-soft: light-dark(#e6f5eb, #12291b);
+  --warn: light-dark(#b45309, #f5b14c);
+  --warn-soft: light-dark(#fff3e0, #2f2310);
+  --danger: light-dark(#c62828, #ff8282);
+  --danger-soft: light-dark(#fdecec, #3a1a1c);
+  --idle: light-dark(#4b5563, #a3adbb);
+  --idle-soft: light-dark(#eef0f3, #232b37);
+  --asleep: light-dark(#5b4fc4, #b3a9ff);
+  --asleep-soft: light-dark(#efedfc, #262342);
+  --toggle-off: light-dark(#7b8794, #66717f);
+  --shadow-color: light-dark(rgb(16 24 40 / 0.1), rgb(0 0 0 / 0.55));
+  --shadow-1: 0 1px 2px var(--shadow-color), 0 1px 3px var(--shadow-color);
+  --shadow-2: 0 10px 28px var(--shadow-color), 0 2px 6px var(--shadow-color);
+  --shadow-thumb: 0 1px 2px var(--shadow-color), 0 0 0 1px var(--border);
+  --radius-s: 6px;
+  --radius-m: 8px;
+  --radius-l: 12px;
+  --bw: 1px;
+  --bw-control: 1px;
+  --focus-w: 2px;
+}
+
+/* ---------- Theme 2: Контрастна (contrast) ---------- */
+.theme-contrast {
+  --font-ui: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --surface-0: light-dark(#e4e6e9, #000000);
+  --surface-1: light-dark(#ffffff, #0e0e0e);
+  --surface-2: light-dark(#f0f1f3, #1b1b1b);
+  --surface-sunken: light-dark(#f0f1f3, #000000);
+  --surface-overlay: light-dark(#ffffff, #141414);
+  --input-bg: light-dark(#ffffff, #000000);
+  --text: light-dark(#000000, #ffffff);
+  --text-muted: light-dark(#363b42, #d0d4da);
+  --border-subtle: light-dark(#8e959f, #6b7079);
+  --border: light-dark(#5a616b, #9aa0a8);
+  --border-strong: light-dark(#14171a, #f0f0f0);
+  --control-bg: light-dark(#ffffff, #0e0e0e);
+  --control-bg-hover: light-dark(#e6ecf7, #22262d);
+  --control-bg-active: light-dark(#cfdaf0, #303742);
+  --accent: light-dark(#0038b0, #8cc0ff);
+  --accent-hover: light-dark(#002a85, #b3d6ff);
+  --accent-soft: light-dark(#d9e4fb, #0f2c55);
+  --accent-text: light-dark(#0038b0, #a8d0ff);
+  --on-accent: light-dark(#ffffff, #000000);
+  --focus-ring: light-dark(#c2410c, #ffb347);
+  --ok: light-dark(#05612a, #6ff09a);
+  --ok-soft: light-dark(#d8f1e1, #08311a);
+  --warn: light-dark(#7a4100, #ffc85c);
+  --warn-soft: light-dark(#ffe9c7, #3a2700);
+  --danger: light-dark(#a3001b, #ff9a9a);
+  --danger-soft: light-dark(#fbdde1, #420c12);
+  --idle: light-dark(#363b42, #d0d4da);
+  --idle-soft: light-dark(#e4e6e9, #24272c);
+  --asleep: light-dark(#3a2fa0, #cfc8ff);
+  --asleep-soft: light-dark(#e3e0fa, #241f4f);
+  --toggle-off: light-dark(#4b525c, #a3a9b1);
+  --shadow-color: transparent;
+  --shadow-1: none;
+  --shadow-2: 0 0 0 2px var(--border-strong);
+  --shadow-thumb: 0 0 0 2px var(--border-strong);
+  --radius-s: 4px;
+  --radius-m: 4px;
+  --radius-l: 6px;
+  --bw: 1px;
+  --bw-control: 2px;
+  --focus-w: 3px;
+  --hover-link-edge: var(--accent);
+}
+
+/* ---------- Theme 3: Тепла (warm, soft) ---------- */
+.theme-warm {
+  --font-ui: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --surface-0: light-dark(#efe9df, #171310);
+  --surface-1: light-dark(#fffcf7, #221d18);
+  --surface-2: light-dark(#f7f1e7, #2b251f);
+  --surface-sunken: light-dark(#f2ebdf, #1b1713);
+  --surface-overlay: light-dark(#fffcf7, #312a23);
+  --input-bg: light-dark(#fffcf7, #1b1713);
+  --text: light-dark(#2a231d, #f3ebe0);
+  --text-muted: light-dark(#665a4d, #bdae9c);
+  --border-subtle: light-dark(#ebe2d4, #352e26);
+  --border: light-dark(#dccfbc, #463d33);
+  --border-strong: light-dark(#8c7a65, #8f806e);
+  --control-bg: light-dark(#fffcf7, #2d271f);
+  --control-bg-hover: light-dark(#f6ede0, #3a3229);
+  --control-bg-active: light-dark(#eee1cf, #463c31);
+  --accent: light-dark(#ad4b22, #f29a68);
+  --accent-hover: light-dark(#8f3b17, #f7b48c);
+  --accent-soft: light-dark(#f9e5d9, #46291b);
+  --accent-text: light-dark(#9c4119, #f5ab80);
+  --on-accent: light-dark(#ffffff, #1b1410);
+  --focus-ring: light-dark(#ad4b22, #f5ab80);
+  --ok: light-dark(#3b7a35, #93d68c);
+  --ok-soft: light-dark(#e8f2e2, #1f3320);
+  --warn: light-dark(#965400, #f3b85a);
+  --warn-soft: light-dark(#fcefd8, #3a2a12);
+  --danger: light-dark(#b1261c, #ff9585);
+  --danger-soft: light-dark(#fbe3df, #45201b);
+  --idle: light-dark(#665a4d, #bdae9c);
+  --idle-soft: light-dark(#f0e8dc, #2f2922);
+  --asleep: light-dark(#6c4fa3, #cdb6f2);
+  --asleep-soft: light-dark(#efe8f8, #30263f);
+  --toggle-off: light-dark(#8a7a68, #7d6f60);
+  --shadow-color: light-dark(rgb(90 60 30 / 0.1), rgb(0 0 0 / 0.5));
+  --shadow-1: 0 1px 2px var(--shadow-color), 0 2px 8px var(--shadow-color);
+  --shadow-2: 0 12px 32px var(--shadow-color), 0 2px 6px var(--shadow-color);
+  --shadow-thumb: 0 1px 3px var(--shadow-color), 0 0 0 1px var(--border);
+  --radius-s: 8px;
+  --radius-m: 10px;
+  --radius-l: 16px;
+  --bw: 1px;
+  --bw-control: 1px;
+  --focus-w: 2px;
+}
+
+
+/* ---------- Chart tokens proposed by FB-74 (validated: dataviz validate_palette.js) ---------- */
+:root {
+  --series-1: light-dark(#257de0, #338ced);
+  --series-2: light-dark(#f47230, #e76624);
+  --series-3: light-dark(#00b894, #00a888);
+  --chart-neutral: light-dark(#9aa3ad, #5d6774);
+  --chart-grid: var(--border-subtle);
+  --chart-axis: var(--border);
+}
+
+/* ---------- Mock-up chrome ---------- */
+* { box-sizing: border-box; }
+body { margin: 0; }
+.stage { font-family: var(--font-ui); background: var(--surface-0); color: var(--text); font-size: var(--text-md); line-height: var(--leading); min-height: 100vh; --fw: 440px; }
+.stage.w-phone { --fw: 390px; }
+.stage.w-narrow { --fw: 320px; }
+.bar { position: sticky; top: 0; z-index: 60; background: var(--surface-2); border-bottom: var(--bw) solid var(--border); padding: 8px 16px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.bar b { font-size: 13px; margin-right: 4px; color: var(--text-muted); font-weight: 600; }
+.bar .grp { display: flex; align-items: center; gap: 6px; }
+.seg { display: inline-flex; background: var(--surface-sunken); border: var(--bw) solid var(--border); border-radius: var(--radius-m); padding: 2px; gap: 2px; }
+.seg button { border: 0; background: transparent; color: var(--text-muted); padding: 3px 10px; border-radius: var(--radius-s); font: inherit; font-size: 13px; cursor: pointer; min-height: 26px; }
+.seg button:hover { background: var(--control-bg-hover); color: var(--text); }
+.seg button[aria-pressed="true"], .seg button[aria-checked="true"] { background: var(--surface-1); color: var(--text); font-weight: 600; box-shadow: var(--shadow-thumb); }
+.screen { display: none; padding: 16px 24px 64px; }
+.screen.on { display: block; }
+.screen > h2 { font-size: var(--text-xl); margin: 8px 0 4px; }
+.screen > p.lead { color: var(--text-muted); margin: 0 0 16px; max-width: 900px; font-size: 13px; }
+.pair { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }
+.fcol { display: grid; gap: 6px; }
+.fcol > .cap { font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted); }
+.fcol > .cap.after { color: var(--accent-text); }
+.frame { width: var(--fw); background: var(--surface-0); outline: 1px dashed var(--border); outline-offset: 4px; padding: 12px; position: relative; }
+.frame.phone { --control-h: 44px; --control-h-sm: 44px; }
+.note { font-size: 12px; color: var(--text-muted); max-width: var(--fw); }
+.sample { font-size: 11px; color: var(--text-muted); font-style: italic; }
+
+/* ---------- Shared app pieces (FB-43 roles) ---------- */
+.muted { color: var(--text-muted); }
+.small { font-size: var(--text-sm); }
+.xs { font-size: var(--text-xs); }
+.mono { font-family: var(--font-mono); font-size: var(--text-xs); }
+.card { background: var(--surface-1); border: var(--bw) solid var(--border); border-radius: var(--radius-l); box-shadow: var(--shadow-1); overflow: clip; }
+.card + .card { margin-top: var(--space-3); }
+.card-head { background: var(--surface-2); border-bottom: var(--bw) solid var(--border); padding: var(--space-2) var(--space-3); display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.card-head h3 { margin: 0; font-size: var(--text-lg); flex: 1; min-width: 0; }
+.card-note { font-size: var(--text-xs); color: var(--text-muted); }
+.card-body { padding: var(--space-3); display: grid; gap: var(--space-3); }
+.card-foot { background: var(--surface-2); border-top: var(--bw) solid var(--border); padding: var(--space-2) var(--space-3); display: flex; align-items: center; gap: var(--space-2); }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--control-h); padding: 0 12px; font: inherit; font-size: var(--text-sm); color: var(--text); background: var(--control-bg); border: var(--bw-control) solid var(--border-strong); border-radius: var(--radius-m); cursor: pointer; }
+.btn:hover { background: var(--control-bg-hover); }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.btn-primary:hover { background: var(--accent-hover); }
+.btn-primary[disabled] { background: transparent; color: var(--text-muted); border-style: dashed; border-color: var(--border-strong); cursor: not-allowed; }
+.btn-ghost { background: none; border: 0; color: var(--accent-text); text-decoration: underline; text-underline-offset: 3px; padding: 0 4px; min-height: 0; cursor: pointer; font: inherit; font-size: var(--text-sm); }
+.btn-icon { width: var(--control-h); padding: 0; }
+.btn-sm { min-height: var(--control-h-sm); font-size: var(--text-xs); padding: 0 8px; }
+button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, [tabindex]:focus-visible { outline: var(--focus-w) solid var(--focus-ring); outline-offset: 2px; }
+input, select, textarea { font: inherit; color: var(--text); background: var(--input-bg); border: var(--bw-control) solid var(--border-strong); border-radius: var(--radius-m); min-height: var(--control-h); padding: 4px 8px; }
+.phone input, .phone textarea { font-size: 16px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-xs); padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
+.chip::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.chip.asleep { background: var(--asleep-soft); color: var(--asleep); }
+.chip.ended { background: var(--idle-soft); color: var(--idle); }
+.chip.ok { background: var(--ok-soft); color: var(--ok); }
+.chip.warn { background: var(--warn-soft); color: var(--warn); }
+.tag { font-size: var(--text-xs); padding: 0 6px; border-radius: var(--radius-s); background: var(--surface-sunken); color: var(--text-muted); }
+.theme-contrast .chip, .theme-contrast .tag { box-shadow: inset 0 0 0 1px currentColor; }
+.page-head { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-3); flex-wrap: wrap; }
+.page-head h1 { margin: 0; font-size: var(--text-xl); flex: 1; }
+.crumb { display: flex; align-items: flex-start; gap: 8px; min-width: 0; flex: 1; position: relative; padding-left: 10px; }
+.crumb::before { content: ""; position: absolute; left: -12px; top: -8px; bottom: -8px; width: 4px; background: var(--pc, #3b82f6); }
+.crumb .nm { font-weight: 700; font-size: var(--text-lg); overflow-wrap: anywhere; line-height: 1.25; }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--pc, #3b82f6); flex: none; margin-top: 5px; }
+
+/* ---------- Picker ---------- */
+.chipbtn { display: inline-flex; align-items: center; gap: 6px; min-height: var(--control-h-sm); padding: 0 8px; border: var(--bw-control) solid transparent; background: transparent; color: var(--text-muted); border-radius: var(--radius-s); font: inherit; font-size: var(--text-xs); cursor: pointer; white-space: nowrap; }
+.chipbtn:hover, .chipbtn[aria-expanded="true"] { border-color: var(--border-strong); background: var(--control-bg-hover); color: var(--text); }
+.chipbtn[aria-expanded="true"] { background: var(--accent-soft); }
+.chipbtn.chosen { color: var(--text); }
+.chipbtn.ro { cursor: default; }
+.chipbtn.ro:hover { border-color: transparent; background: transparent; color: var(--text-muted); }
+.chipbtn .caret { font-size: 10px; }
+.eg { display: inline-flex; align-items: flex-end; gap: 1px; height: 12px; }
+.eg i { width: 2px; background: currentColor; opacity: .3; border-radius: 1px; }
+.eg i.on { opacity: 1; }
+.eg i:nth-child(1){height:4px}.eg i:nth-child(2){height:6px}.eg i:nth-child(3){height:8px}.eg i:nth-child(4){height:10px}.eg i:nth-child(5){height:12px}
+.spin { width: 12px; height: 12px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: sp 0.8s linear infinite; }
+@keyframes sp { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+.popover { background: var(--surface-overlay); border-radius: var(--radius-l); box-shadow: var(--shadow-2); border: var(--bw) solid var(--border); width: min(320px, 100%); padding: 8px 0; font-size: var(--text-sm); }
+.popover h4 { margin: 4px 12px 4px; font-size: var(--text-xs); text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); }
+.popover hr { border: 0; border-top: var(--bw) solid var(--border-subtle); margin: 8px 0; }
+.rrow { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; padding: 6px 12px; min-height: 36px; cursor: pointer; }
+.phone .rrow { min-height: 52px; padding: 8px 16px; }
+.rrow:hover { background: var(--control-bg-hover); }
+.rrow[aria-checked="true"] { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.rrow[aria-checked="true"]::after { content: "✓"; grid-column: 2; grid-row: 1; color: var(--accent-text); font-weight: 700; }
+.rrow b { font-weight: 600; }
+.rrow span { grid-column: 1; font-size: var(--text-xs); color: var(--text-muted); }
+.rrow.more { color: var(--accent-text); font-size: var(--text-xs); min-height: 28px; }
+.effort { display: flex; align-items: flex-end; gap: 4px; padding: 0 12px; }
+.pill { min-height: 26px; padding: 0 10px; border-radius: var(--radius-s); border: var(--bw-control) solid var(--border-strong); background: var(--control-bg); color: var(--text-muted); font: inherit; font-size: var(--text-xs); cursor: pointer; margin-right: 6px; }
+.pill[aria-checked="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+.ebar { width: 32px; height: 32px; display: inline-flex; align-items: flex-end; justify-content: center; background: none; border: 0; padding: 0 0 3px; cursor: pointer; border-radius: var(--radius-s); }
+.phone .ebar { width: 44px; height: 44px; }
+.ebar:hover { background: var(--control-bg-hover); }
+.ebar i { display: block; width: 12px; border-radius: 2px; border: 1.5px solid var(--border-strong); }
+.ebar.on i { background: var(--accent); border-color: var(--accent); }
+.eline { padding: 4px 12px 0; font-size: var(--text-xs); }
+.eline b { font-size: var(--text-sm); }
+.pfoot { padding: 0 12px; font-size: var(--text-xs); color: var(--text-muted); }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--surface-overlay); border-radius: var(--radius-l) var(--radius-l) 0 0; box-shadow: var(--shadow-2); padding: 6px 0 12px; max-height: 80%; overflow: auto; }
+.sheet .handle { width: 40px; height: 4px; border-radius: 2px; background: var(--border-strong); margin: 2px auto 8px; }
+.scrim { position: absolute; inset: 0; background: var(--scrim); }
+
+/* ---------- Conversation ---------- */
+.chat { background: var(--surface-1); border: var(--bw) solid var(--border); border-radius: var(--radius-l); overflow: clip; display: grid; position: relative; }
+.chat-head { background: var(--surface-2); border-bottom: var(--bw) solid var(--border); padding: 8px 12px; display: grid; gap: 4px; }
+.chat-head .t { font-weight: 700; font-size: var(--text-lg); line-height: 1.3; }
+.navbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.navbar .sp { flex: 1; }
+.msgs { padding: 12px; display: grid; gap: 8px; font-size: var(--text-sm); }
+.item-user { margin-left: var(--space-6); padding: 8px 12px; background: var(--accent-soft); border: var(--bw) solid color-mix(in srgb, var(--accent) 35%, transparent); border-radius: var(--radius-l) var(--radius-l) var(--radius-s) var(--radius-l); }
+.item-assistant { padding: 0 4px; }
+.item-actions { padding: 6px 12px; background: var(--surface-sunken); border: var(--bw) solid var(--border-subtle); border-radius: var(--radius-m); color: var(--text-muted); font-size: var(--text-sm); }
+.item-setting { justify-self: end; max-width: calc(100% - var(--space-6)); display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; padding: 2px 10px; border-radius: var(--radius-l); border: var(--bw) dashed color-mix(in srgb, var(--accent) 45%, transparent); color: var(--text-muted); font-size: var(--text-xs); }
+.item-setting b { color: var(--text); font-weight: 600; }
+.item-setting time { margin-left: 2px; }
+.theme-contrast .item-setting { border: 2px solid var(--border-strong); }
+.composer { background: var(--surface-2); border-top: var(--bw) solid var(--border); padding: 10px 12px; display: grid; gap: 8px; position: relative; }
+.composer textarea { width: 100%; min-height: 56px; resize: none; }
+.cacts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.cacts .sp { flex: 1; }
+.err { color: var(--danger); font-size: var(--text-xs); }
+
+/* ---------- Launch ---------- */
+.pbox { border: var(--bw-control) solid var(--border-strong); background: var(--input-bg); border-radius: var(--radius-l); display: grid; }
+.pbox:focus-within { outline: var(--focus-w) solid var(--focus-ring); outline-offset: 2px; }
+.pbox textarea { border: 0; background: transparent; min-height: 110px; resize: vertical; padding: 10px 12px; outline: none; }
+.pbox .pf { display: flex; align-items: center; gap: 8px; padding: 4px 6px 6px; flex-wrap: wrap; }
+.pbox .pf .sp { flex: 1; }
+.kbd { font-family: var(--font-mono); font-size: 11px; border: var(--bw) solid var(--border); border-radius: 4px; padding: 0 4px; background: var(--surface-sunken); }
+.frow { display: grid; grid-template-columns: 1fr; gap: 4px; }
+.ofs { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
+.ofield { text-align: left; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0 8px; min-height: 48px; padding: 6px 10px; background: var(--control-bg); border: var(--bw-control) solid var(--border-strong); border-radius: var(--radius-m); font: inherit; color: var(--text); cursor: pointer; }
+.ofield:hover { background: var(--control-bg-hover); }
+.ofield[aria-expanded="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.ofield .l { grid-column: 1; font-size: var(--text-xs); color: var(--text-muted); }
+.ofield .v { grid-column: 1; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+.ofield .s { grid-column: 1; font-size: var(--text-xs); color: var(--text-muted); }
+.ofield .caret { grid-column: 2; grid-row: 1 / span 3; color: var(--text-muted); }
+.foot-hint { font-size: var(--text-xs); color: var(--text-muted); flex: 1; }
+.raw label { display: grid; gap: 4px; margin-bottom: 12px; max-width: 320px; }
+.raw h2 { font-size: 20px; margin: 4px 0; }
+.raw a { color: var(--accent-text); }
+
+/* ---------- History ---------- */
+.tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; background: var(--surface-2); border-bottom: var(--bw) solid var(--border); }
+.tools input { flex: 1 1 160px; min-width: 0; }
+.dayh { position: sticky; top: 0; background: var(--surface-1); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); padding: 10px 12px 4px; margin: 0; font-weight: 600; }
+.hrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; padding: 8px 8px 8px 12px; position: relative; }
+.hrow + .hrow::before { content: ""; position: absolute; top: 0; left: 12px; right: 12px; border-top: var(--bw) solid var(--border-subtle); }
+.hrow:hover { background: var(--control-bg-hover); }
+.hrow.sel { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.hrow a.ttl { color: var(--text); text-decoration: none; font-weight: 600; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.hrow a.ttl { align-self: start; }
+.phone .hrow a.ttl { -webkit-line-clamp: 3; font-size: var(--text-lg); }
+.hrow a.ttl:hover { text-decoration: underline; }
+.rmenu { width: var(--control-h-sm); height: var(--control-h-sm); border: var(--bw-control) solid transparent; background: transparent; color: var(--text-muted); border-radius: var(--radius-s); cursor: pointer; font-size: 16px; line-height: 1; }
+.rmenu:hover { border-color: var(--border-strong); background: var(--control-bg-hover); color: var(--text); }
+.hmeta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-size: var(--text-xs); color: var(--text-muted); }
+.hmeta .tm { margin-left: auto; }
+.cont { grid-column: 1 / -1; display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; align-items: center; }
+.cont input { flex: 1 1 140px; min-width: 0; }
+.raw-h { list-style: none; margin: 0; padding: 4px; }
+.raw-h li { padding: 8px 12px; border-top: var(--bw) solid var(--border-subtle); display: grid; gap: 2px; }
+.raw-h li:first-child { border-top: 0; }
+.raw-h .r1 { display: flex; justify-content: space-between; gap: 8px; }
+.raw-h .r1 span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.raw-h a, .raw-h summary { color: var(--accent-text); font-size: var(--text-sm); }
+
+/* ---------- Metrics ---------- */
+.wk { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: var(--space-3); }
+.wk .rng { font-weight: 600; padding: 0 4px; cursor: pointer; border-bottom: 1px dashed var(--border-strong); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; }
+.tile { background: var(--surface-sunken); border-radius: var(--radius-m); padding: 8px 10px; display: grid; gap: 2px; align-content: start; }
+.tile .k { font-size: var(--text-xs); color: var(--text-muted); }
+.tile .v { font-size: 22px; font-weight: 700; line-height: 1.15; }
+.tile .s { font-size: var(--text-xs); color: var(--text-muted); }
+.hero { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; align-items: end; }
+.hero .v { font-size: 40px; font-weight: 700; line-height: 1; }
+.hero .k { font-size: var(--text-sm); color: var(--text-muted); }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: var(--text-xs); color: var(--text-muted); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+.tgl { margin-left: auto; }
+.api { font-size: 11px; color: var(--warn); border: 1px dashed var(--warn); border-radius: var(--radius-s); padding: 0 6px; }
+.chart { position: relative; }
+.chart svg { display: block; overflow: visible; }
+.chart text { font-family: var(--font-ui); }
+.tip { position: fixed; z-index: 99; pointer-events: none; background: var(--surface-overlay); color: var(--text); box-shadow: var(--shadow-2); border: var(--bw) solid var(--border); border-radius: var(--radius-m); padding: 4px 8px; font-size: 12px; display: none; max-width: 260px; }
+.mlist { display: grid; gap: 8px; }
+.mrow { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; font-size: var(--text-xs); }
+.mrow .nm { font-family: var(--font-mono); overflow-wrap: anywhere; }
+.mrow .fg { font-weight: 600; font-variant-numeric: tabular-nums; }
+.mtrack { grid-column: 1 / -1; height: 8px; border-radius: 4px; background: var(--surface-sunken); overflow: hidden; }
+.mtrack i { display: block; height: 100%; background: var(--series-1); border-radius: 0 4px 4px 0; }
+.slow { color: var(--warn); font-weight: 600; }
+.raw-m h3 { font-size: 14px; margin: 12px 0 4px; }
+.raw-m table { border-collapse: collapse; font-size: 13px; display: block; overflow-x: auto; width: 100%; }
+.raw-m td, .raw-m th { text-align: left; padding: 2px 10px 2px 0; border-bottom: 1px solid var(--border-subtle); white-space: nowrap; }
+.raw-m th { color: var(--text-muted); }
+details.recon summary { cursor: pointer; font-weight: 600; padding: 8px 12px; }
+table.t { border-collapse: collapse; width: 100%; font-size: var(--text-xs); }
+table.t td, table.t th { text-align: left; padding: 3px 8px 3px 0; border-bottom: 1px solid var(--border-subtle); font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<div class="stage theme-clear mode-light" id="stage">
+  <div class="bar" role="toolbar" aria-label="Перемикачі макета">
+    <div class="grp"><b>Екран</b><span class="seg" data-k="screen">
+      <button aria-pressed="true" data-v="picker">Модель і зусилля</button><button aria-pressed="false" data-v="launch">Запуск</button><button aria-pressed="false" data-v="history">Історія (сесії)</button><button aria-pressed="false" data-v="metrics">Метрики</button></span></div>
+    <div class="grp"><b>Тема</b><span class="seg" data-k="theme">
+      <button aria-pressed="true" data-v="theme-clear">Ясна</button><button aria-pressed="false" data-v="theme-contrast">Контрастна</button><button aria-pressed="false" data-v="theme-warm">Тепла</button></span></div>
+    <div class="grp"><b>Режим</b><span class="seg" data-k="mode">
+      <button aria-pressed="true" data-v="mode-light">Світлий</button><button aria-pressed="false" data-v="mode-dark">Темний</button></span></div>
+    <div class="grp"><b>Ширина</b><span class="seg" data-k="width">
+      <button aria-pressed="true" data-v="w-side">Бічна панель 440</button><button aria-pressed="false" data-v="w-narrow">Вузька 320</button><button aria-pressed="false" data-v="w-phone">Телефон 390 (/m/)</button></span></div>
+  </div>
+
+  <!-- ================= FB-72 PICKER ================= -->
+  <section class="screen on" id="s-picker">
+    <h2>FB-72 · Модель і зусилля в чаті</h2>
+    <p class="lead">Чіп біля поля повідомлення показує модель і зусилля сесії й відкриває перемикач. Кожна зміна з’являється в розмові на боці користувача, у своєму місці в часі, і не ховається в «Дії». На телефоні перемикач відкривається знизу як аркуш. Модель і зусилля змінюються одразу (дані спайка FB-72). Для сесій PhpStorm можна змінити тільки модель, для сесій із термінала — нічого.</p>
+    <div class="pair">
+      <div class="fcol"><span class="cap">Зараз</span>
+        <div class="frame" data-phone>
+          <div class="chat">
+            <div class="chat-head"><div class="muted xs">● OrionMarket — маркетплейс садового інвентарю</div><div class="t">Fix flaky login e2e tests in Playwright</div>
+              <div class="navbar"><span class="seg"><button aria-pressed="true">Розмова</button><button aria-pressed="false">Сторож</button></span><span class="sp"></span><button class="btn btn-icon btn-sm">↑</button><button class="btn btn-icon btn-sm">↓</button><button class="btn btn-sm">Інструменти</button></div></div>
+            <div class="msgs"><div class="item-user">Run the checkout suite again with the new fixtures.</div><div class="item-actions">▸ Дії (4)</div><div class="item-assistant">All 38 checkout tests pass now.</div></div>
+            <div class="composer"><textarea placeholder="Ваше повідомлення…"></textarea><div class="cacts"><button class="btn btn-sm">📎</button><span class="sp"></span><button class="btn btn-sm">Перервати</button><button class="btn btn-sm">Надіслати</button></div></div>
+          </div>
+          <p class="note">Не видно, яка модель працює, і змінити її в чаті не можна.</p>
+        </div>
+      </div>
+      <div class="fcol"><span class="cap after">Пропозиція · закрито, зміни в розмові</span>
+        <div class="frame" data-phone>
+          <div class="chat">
+            <div class="chat-head"><div class="muted xs">● OrionMarket — маркетплейс садового інвентарю</div><div class="t">Fix flaky login e2e tests in Playwright</div>
+              <div class="navbar"><span class="seg"><button aria-pressed="true">Розмова</button><button aria-pressed="false">Сторож</button></span><span class="sp"></span><button class="btn btn-icon btn-sm">↑</button><button class="btn btn-icon btn-sm">↓</button><button class="btn btn-sm">Інструменти</button></div></div>
+            <div class="msgs">
+              <div class="item-user">Run the checkout suite again with the new fixtures.</div>
+              <div class="item-actions">▸ Дії (3)</div>
+              <div class="item-setting" role="note"><span aria-hidden="true">⇄</span> Модель змінено: <b>Opus 5.5</b> → <b>Sonnet 5.5</b> <time class="muted" title="15 груд. 2026, 14:02 · з цього комп’ютера">14:02</time></div>
+              <div class="item-actions">▸ Дії (2)</div>
+              <div class="item-setting" role="note"><span class="eg" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i><i></i></span> Зусилля змінено: <b>Високе</b> → <b>Низьке</b> <time class="muted" title="15 груд. 2026, 14:03 · з телефона">14:03</time></div>
+              <div class="item-assistant">All 38 checkout tests pass now.</div>
+            </div>
+            <div class="composer"><textarea placeholder="Ваше повідомлення…"></textarea>
+              <div class="cacts"><button class="btn btn-sm">📎</button>
+                <button class="chipbtn chosen" aria-haspopup="dialog" aria-expanded="false" title="Модель і зусилля (⌥M)"><span class="eg"><i class="on"></i><i></i><i></i><i></i><i></i></span><span>Sonnet 5.5 · низьке</span><span class="caret">▾</span></button>
+                <span class="sp"></span><button class="btn btn-sm">Перервати</button><button class="btn btn-sm btn-primary">Надіслати</button></div></div>
+          </div>
+          <p class="note">Перемикання розриває групу «Дії»: дії до і після стоять окремо, а пункт зміни між ними завжди видно. Рамка пунктів пунктирна, бо це дія, а не слова.</p>
+        </div>
+      </div>
+      <div class="fcol"><span class="cap after">Пропозиція · перемикач відкрито</span>
+        <div class="frame" data-phone id="pickerOpen">
+          <div class="chat" style="min-height:560px;align-content:end">
+            <div class="msgs"><div class="item-user">Run the checkout suite again with the new fixtures.</div><div class="item-actions">▸ Дії (3)</div></div>
+            <div class="composer">
+              <div class="pop-anchor" style="position:absolute;bottom:calc(100% - 44px);left:44px;right:12px"></div>
+              <textarea placeholder="Ваше повідомлення…"></textarea>
+              <div class="cacts"><button class="btn btn-sm">📎</button>
+                <button class="chipbtn" aria-expanded="true"><span class="eg"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><span>Opus 5.5 · високе</span><span class="caret">▾</span></button>
+                <span class="sp"></span><button class="btn btn-sm btn-primary">Надіслати</button></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="fcol"><span class="cap after">Стани чіпа</span>
+        <div class="frame" data-phone>
+          <div class="card"><div class="card-body" style="gap:10px">
+            <div><div class="xs muted">Типово (немає вибору)</div><button class="chipbtn" title="Типово для проєкту: Opus 5.5 · високе"><span class="eg"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span>Opus 5.5 · високе<span class="caret">▾</span></button></div>
+            <div><div class="xs muted">Обрано</div><button class="chipbtn chosen"><span class="eg"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></span>Sonnet 5.5 · середнє<span class="caret">▾</span></button></div>
+            <div><div class="xs muted">Перемикається (≤ 1 с)</div><button class="chipbtn chosen" aria-busy="true"><span class="spin"></span>Sonnet 5.5 · середнє<span class="caret">▾</span></button></div>
+            <div><div class="xs muted">PhpStorm із set_model: тільки модель, зусилля не видно</div><button class="chipbtn"><span>Opus 5.5</span><span class="caret">▾</span></button></div>
+            <div><div class="xs muted">Лише перегляд (термінал / без маршруту): без стрілки, причина в підказці</div><button class="chipbtn ro" title="Модель цієї сесії змінюють у терміналі">Opus 5.5</button></div>
+            <div><div class="xs muted">Помилка: чіп повертає попереднє значення</div><button class="chipbtn chosen"><span class="eg"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span>Opus 5.5 · високе<span class="caret">▾</span></button><div class="err">Не вдалося змінити модель (host_unreachable)</div></div>
+            <div><div class="xs muted">PhpStorm: перемикач, де зусилля лише для перегляду</div>
+              <div class="popover" style="margin-top:4px"><h4>Модель</h4>
+                <div class="rrow" aria-checked="true"><b>Типова для проєкту — Opus 5.5</b><span>Most capable for complex work</span></div>
+                <div class="rrow" aria-checked="false"><b>Sonnet 5.5</b><span>Best for everyday tasks</span></div>
+                <hr><h4>Зусилля</h4><div class="eline muted">Зусилля цієї сесії змінюється лише в PhpStorm.</div>
+                <hr><div class="pfoot">Модель змінюється одразу.</div></div></div>
+          </div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= FB-73 LAUNCH ================= -->
+  <section class="screen" id="s-launch">
+    <h2>FB-73 · Сторінка запуску</h2>
+    <p class="lead">Поле першого повідомлення стає головним елементом і виглядає як поле повідомлення в чаті. Під ним дві компактні кнопки-поля, «Модель і зусилля» та «Дозволи», з тим самим перемикачем, що в чаті. «Запустити» — єдина акцентна кнопка в нижній смузі, яка лишається на екрані під час прокрутки. Сторінка відкривається в бічній панелі (320–720 px). На /m/ сторінки запуску поки немає (див. Q6).</p>
+    <div class="pair">
+      <div class="fcol"><span class="cap">Зараз</span>
+        <div class="frame raw" data-phone>
+          <p class="muted small"><a href="#">← Назад</a></p>
+          <h2>Запустити агента в OrionMarket — маркетплейс садового інвентарю</h2>
+          <p class="muted small">Працює в /Users/me/Projects/orion-market з власними налаштуваннями проєкту.</p>
+          <label>Перше повідомлення<textarea rows="6"></textarea></label>
+          <div style="margin-bottom:12px"><button class="btn btn-sm">Прикріпити файли</button></div>
+          <label>Назва (необов’язково)<input></label>
+          <label>Режим дозволів<select><option>Із ваших налаштувань</option></select></label>
+          <label>Модель<select><option>за замовчуванням проєкту (Opus 5.5)</option></select></label>
+          <label>Рівень зусиль<select><option>за замовчуванням (high)</option></select></label>
+          <button>Запустити</button>
+        </div>
+      </div>
+      <div class="fcol"><span class="cap after">Пропозиція</span>
+        <div class="frame" data-phone>
+          <div class="page-head"><button class="btn btn-icon" aria-label="До сесій">←</button><h1>Новий агент</h1></div>
+          <form class="card" style="--pc:#e0670b" onsubmit="return false" aria-label="Запустити агента в OrionMarket">
+            <div class="card-head"><div class="crumb"><span class="dot"></span><div><div class="nm">OrionMarket — маркетплейс садового інвентарю та декору</div><div class="mono muted" style="overflow-wrap:anywhere">~/Projects/orion-market</div></div></div></div>
+            <div class="card-body">
+              <div class="pbox"><label class="visually-hidden" for="lp" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Перше повідомлення</label>
+                <textarea id="lp" placeholder="Що має зробити агент?"></textarea>
+                <div class="pf"><button type="button" class="chipbtn">📎 Файли</button><span class="sp"></span><span class="xs muted hint380"><span class="kbd">/</span> — команди · <span class="kbd">⌘↵</span> — запустити</span></div></div>
+              <div class="frow"><label class="xs muted" for="lt">Назва (необов’язково)</label><input id="lt" placeholder="Наприклад: Перенесення звітів на нову версію"></div>
+              <div class="ofs">
+                <button type="button" class="ofield" aria-haspopup="dialog" aria-expanded="true"><span class="l">Модель і зусилля</span><span class="v"><span class="eg"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span>Opus 5.5 · високе</span><span class="s">типово для проєкту</span><span class="caret">▾</span></button>
+                <button type="button" class="ofield" aria-haspopup="dialog" aria-expanded="false"><span class="l">Дозволи</span><span class="v">Із ваших налаштувань</span><span class="s">як у Claude Code</span><span class="caret">▾</span></button>
+              </div>
+              <div class="pop-launch"></div>
+            </div>
+            <div class="card-foot"><span class="foot-hint hint380">Працює в цій теці з налаштуваннями проєкту.</span><button class="btn btn-primary" disabled title="Напишіть повідомлення або додайте файл">Запустити</button></div>
+          </form>
+          <p class="note">Перемикач моделі відкрито під своїм полем. Він той самий, що в чаті, тож FB-68 більше не потребує двох випадних списків, а поле зусиль більше не з’являється й не зникає.</p>
+        </div>
+      </div>
+      <div class="fcol"><span class="cap after">Пропозиція · вибір дозволів і помилка</span>
+        <div class="frame" data-phone>
+          <div class="popover" style="width:100%"><h4>Дозволи</h4>
+            <div class="rrow" aria-checked="true"><b>Із ваших налаштувань</b><span>як у Claude Code для цього проєкту</span></div>
+            <div class="rrow" aria-checked="false"><b>Питати перед інструментами</b><span>агент питає дозволу на кожну дію</span></div>
+            <div class="rrow" aria-checked="false"><b>Приймати правки</b><span>правки файлів без питань, решта з питаннями</span></div>
+            <div class="rrow" aria-checked="false"><b>Лише план</b><span>агент лише планує, нічого не змінює</span></div>
+            <div class="rrow" aria-checked="false"><b>Авто</b><span>Claude Code сам вирішує, що безпечно</span></div>
+          </div>
+          <div class="card" style="margin-top:12px"><div class="card-body"><p class="err" role="alert" style="margin:0;font-size:13px">Уже працює забагато агентів хаба; спершу зупиніть одного (host_limit_reached)</p></div>
+            <div class="card-foot"><span class="foot-hint">Чекаю файли… 1 з 2</span><button class="btn btn-primary"><span class="spin"></span>Запуск…</button></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= FB-73 HISTORY ================= -->
+  <section class="screen" id="s-history">
+    <h2>FB-73 · Сторінка сесій = «Історія» (/projects/:id/history)</h2>
+    <p class="lead">Рядки побудовані як у бічній панелі після FB-70. Назва є посиланням, дії сховані в меню «⋯». Рядки згруповані за днями, тож дата не повторюється в кожному рядку. Є фільтр «Усі / Сплячі / Завершені» і пошук серед завантажених сесій. Живі списки сесій (бічна панель і /m/sessions) уже переробив FB-70, тут вони не змінюються.</p>
+    <div class="pair">
+      <div class="fcol"><span class="cap">Зараз</span>
+        <div class="frame" data-phone>
+          <p><button class="btn btn-sm">← Сесії</button></p>
+          <div class="card"><div class="card-head"><h3>Історія · OrionMarket — маркетплейс садового інвентарю</h3></div>
+            <ul class="raw-h">
+              <li><div class="r1"><span>plan-r2.md для runtime-upgrade: перенесення модулів звітів на нову версію</span><a href="#">Відкрити</a></div><details><summary>Продовжити</summary></details><div class="xs muted"><span class="chip asleep">спить</span> src/modules · feature/runtime-upgrade</div><div class="xs muted">3 год тому · 15 груд. 2026 р., 10:42</div></li>
+              <li><div class="r1"><span>Fix flaky login e2e tests in Playwright</span><a href="#">Відкрити</a></div><details><summary>Продовжити</summary></details><div class="xs muted"><span class="chip ended">завершена</span> ./ · master</div><div class="xs muted">5 год тому · 15 груд. 2026 р., 09:15</div></li>
+              <li><div class="r1"><span>OrionMarket · 3f9c2a1b</span><a href="#">Відкрити</a></div><details><summary>Продовжити</summary></details><div class="xs muted"><span class="chip ended">завершена</span> <span class="tag">прибрано</span> ./ · master</div><div class="xs muted">1 день тому · 14 груд. 2026 р., 18:03</div></li>
+            </ul>
+            <div class="card-foot" style="justify-content:center"><button class="btn">Завантажити ще</button></div></div>
+        </div>
+      </div>
+      <div class="fcol"><span class="cap after">Пропозиція</span>
+        <div class="frame" data-phone>
+          <div class="page-head"><button class="btn btn-icon" aria-label="До сесій">←</button><h1>Історія</h1></div>
+          <div class="card" style="--pc:#e0670b">
+            <div class="card-head"><div class="crumb"><span class="dot"></span><div class="nm" style="font-size:14px">OrionMarket — маркетплейс садового інвентарю та декору</div></div></div>
+            <div class="tools"><span class="seg" role="radiogroup" aria-label="Фільтр"><button role="radio" aria-checked="true">Усі</button><button role="radio" aria-checked="false">Сплячі</button><button role="radio" aria-checked="false">Завершені</button></span><input type="search" placeholder="Пошук за назвою" aria-label="Пошук за назвою"></div>
+            <h3 class="dayh">Сьогодні</h3>
+            <div class="hrow"><a class="ttl" href="#" title="plan-r2.md для runtime-upgrade: перенесення модулів звітів на нову версію&#10;src/modules">plan-r2.md для runtime-upgrade: перенесення модулів звітів на нову версію</a><button class="rmenu" aria-label="Інші дії: plan-r2.md для runtime-upgrade">⋯</button>
+              <div class="hmeta"><span class="chip asleep">спить</span><span class="mono">src/modules · feature/runtime-upgrade</span><span class="tm" title="15 груд. 2026 р., 10:42">10:42</span><span class="mono" title="PhpStorm">▣</span></div></div>
+            <div class="hrow sel"><a class="ttl" href="#">Fix flaky login e2e tests in Playwright after the auth library upgrade</a><button class="rmenu" aria-label="Інші дії" style="border-color:var(--border-strong)">⋯</button>
+              <div class="hmeta"><span class="chip ended">завершена</span><span class="mono">./ · master</span><span class="tm">09:15</span><span class="mono" title="Хаб">⌁</span></div>
+              <div class="cont"><input placeholder="Ваше повідомлення, щоб продовжити…" aria-label="Повідомлення, щоб продовжити"><button class="chipbtn"><span class="eg"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span>Opus 5.5 · високе<span class="caret">▾</span></button><button class="btn btn-primary btn-sm">Продовжити</button><button class="btn-ghost">Скасувати</button></div></div>
+            <h3 class="dayh">Вчора</h3>
+            <div class="hrow"><a class="ttl" href="#">OrionMarket · 3f9c2a1b</a><button class="rmenu">⋯</button>
+              <div class="hmeta"><span class="chip ended">завершена</span><span class="tag">прибрано</span><span class="mono">./ · master</span><span class="tm">18:03</span><span class="mono">›_</span></div></div>
+            <h3 class="dayh">Пт, 12 груд.</h3>
+            <div class="hrow"><a class="ttl" href="#">Оновити Composer-залежності й перевірити сумісність модулів оплати з PHP 8.4</a><button class="rmenu">⋯</button>
+              <div class="hmeta"><span class="chip ended">завершена</span><span class="mono">./ · chore/php84</span><span class="tm">16:20</span><span class="mono">⌁</span></div></div>
+            <div class="card-foot" style="justify-content:center"><button class="btn btn-sm">Завантажити ще</button></div>
+          </div>
+          <p class="note">Наступна сторінка вантажиться сама, коли список догортають до кінця, а кнопка лишається запасним шляхом. Меню «⋯» має пункти «Відкрити» та «Продовжити…». «Продовжити…» відкриває поле під рядком із тим самим чіпом моделі.</p>
+        </div>
+      </div>
+      <div class="fcol"><span class="cap after">Стани</span>
+        <div class="frame" data-phone>
+          <div class="card"><div class="card-body">
+            <div class="xs muted">Завантаження</div>
+            <div style="display:grid;gap:6px"><div style="height:14px;width:80%;background:var(--surface-sunken);border-radius:4px"></div><div style="height:10px;width:50%;background:var(--surface-sunken);border-radius:4px"></div><div style="height:14px;width:70%;background:var(--surface-sunken);border-radius:4px;margin-top:8px"></div><div style="height:10px;width:45%;background:var(--surface-sunken);border-radius:4px"></div></div>
+            <div class="xs muted">Порожньо</div><p class="muted" style="margin:0;text-align:center">Минулих сесій немає.<br><button class="btn-ghost">Запустити агента</button></p>
+            <div class="xs muted">Пошук без збігів</div><p class="muted" style="margin:0;text-align:center">Нічого не знайдено · <button class="btn-ghost">Скинути фільтр</button></p>
+            <div class="xs muted">Помилка</div><p class="err" style="margin:0;font-size:13px">Історія цього проєкту зараз недоступна (history_unavailable) <button class="btn-ghost">Спробувати ще</button></p>
+          </div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= FB-74 METRICS ================= -->
+  <section class="screen" id="s-metrics">
+    <h2>FB-74 · Метрики</h2>
+    <p class="lead">Кожен розділ — окрема картка. Головні числа показано плитками, розподіли — смугами, навантаження за тиждень — малими графіками зі спільною віссю часу. Кожна картка має перемикач «Таблиця», тож точні числа ядра лишаються доступними. Позначка <span class="api">новий ряд API</span> стоїть на графіках, для яких ядро має додати дані. <span class="sample">Усі числа в макеті вигадані для прикладу.</span></p>
+    <div class="pair">
+      <div class="fcol"><span class="cap">Зараз</span>
+        <div class="frame raw-m" data-phone>
+          <p><button class="btn btn-sm">← Сесії</button></p>
+          <div class="card"><div class="card-head"><h3>Метрики</h3></div><div class="card-body" style="display:block">
+            <label class="small">Тиждень <input value="2026-W51" style="width:110px"></label> <button class="btn btn-sm">Показати</button>
+            <p class="muted xs">2026-W51: 2026-12-14 — 2026-12-21</p>
+            <h3>Відповіді</h3><p class="small">У хабі 142, деінде 38, частка хаба 78,9 %.</p>
+            <table><tr><th>Вид</th><th>Хаб</th><th>Деінде</th></tr><tr><td>повідомлення</td><td>64</td><td>12</td></tr><tr><td>схвалення</td><td>41</td><td>15</td></tr><tr><td>…</td><td></td><td></td></tr></table>
+            <h3>Схвалення й питання</h3><table><tr><th>Відповіді на запити</th><td>69</td></tr><tr><th>Очікування, медіана (хв:с)</th><td>1:12</td></tr><tr><th>Очікування, p90 (хв:с)</th><td>6:40</td></tr><tr><th>…</th><td></td></tr></table>
+            <h3>Свіжість</h3><table><tr><th>Подія</th><th>Джерело</th><th>Кількість</th><th>p50, мс</th><th>p95, мс</th><th>Макс., мс</th><th>≤2 с, %</th><th>≤5 с, %</th></tr><tr><td>PreToolUse</td><td>hook:PreToolUse</td><td>1840</td><td>250</td><td>1000</td><td>4100</td><td>98,2</td><td>99,9</td></tr></table>
+            <h3>Навантаження</h3><table><tr><th>Година</th><th>ЦП ядра, %</th><th>ЦП опитувань, %</th><th>RSS середнє</th><th>RSS макс.</th><th>Активні сесії</th></tr><tr><td>14 груд., 00:00</td><td>0,8</td><td>1,9</td><td>201 МБ</td><td>214 МБ</td><td>2</td></tr><tr><td colspan="6" class="muted">… ще 167 рядків</td></tr></table>
+          </div></div>
+          <p class="note">Дев’ять однакових розділів-таблиць у вузькій колонці. Таблиці свіжості й навантаження прокручуються вбік.</p>
+        </div>
+      </div>
+      <div class="fcol"><span class="cap after">Пропозиція</span>
+        <div class="frame" data-phone id="metricsAfter">
+          <div class="page-head"><button class="btn btn-icon" aria-label="До сесій">←</button><h1>Метрики</h1></div>
+          <div class="wk"><button class="btn btn-icon btn-sm" aria-label="Попередній тиждень">‹</button><span class="rng" tabindex="0" title="Вибрати тиждень">14–20 груд. 2026 <span class="muted" style="font-weight:400">(W51)</span></span><button class="btn btn-icon btn-sm" aria-label="Наступний тиждень" disabled style="border-style:dashed;color:var(--text-muted)">›</button></div>
+
+          <div class="card"><div class="card-head"><h3>Відповіді</h3><span class="card-note">OKR-1</span><button class="btn-ghost tgl" aria-pressed="false">Таблиця</button></div><div class="card-body">
+            <div class="hero"><span class="v">79 %</span><span class="k">відповідей дано в хабі · 142 із 180</span><div style="grid-column:1/-1" class="chart" id="c-share"></div></div>
+            <div class="xs muted" style="font-weight:600">Частка хаба за 8 тижнів <span class="api">новий ряд API</span></div>
+            <div class="chart" id="c-trend"></div>
+            <div class="legend"><span><i style="background:var(--series-1)"></i>Хаб</span><span><i style="background:var(--chart-neutral)"></i>Деінде</span></div>
+            <div class="chart" id="c-kind"></div>
+          </div></div>
+
+          <div class="card"><div class="card-head"><h3>Схвалення й питання</h3><span class="card-note">OKR-2</span><button class="btn-ghost tgl">Таблиця</button></div><div class="card-body">
+            <div class="tiles"><div class="tile"><span class="k">Очікування, медіана</span><span class="v">1:12</span><span class="s">69 відповідей</span></div><div class="tile"><span class="k">Очікування, p90</span><span class="v">6:40</span></div><div class="tile"><span class="k">За столом, медіана</span><span class="v">0:48</span><span class="s">51 відповідь</span></div></div>
+            <div class="xs muted" style="font-weight:600">Як закрито запити</div>
+            <div class="chart" id="c-res"></div>
+            <div class="legend"><span><i style="background:var(--series-1)"></i>У хабі</span><span><i style="background:var(--series-2)"></i>Деінде</span><span><i style="background:var(--chart-neutral)"></i>Зникли до відповіді</span></div>
+            <div class="xs muted" style="font-weight:600">За видом запиту · кількість, медіана</div>
+            <div class="chart" id="c-akind"></div>
+          </div></div>
+
+          <div class="card"><div class="card-head"><h3>За пристроєм</h3><button class="btn-ghost tgl">Таблиця</button></div><div class="card-body">
+            <div class="chart" id="c-dev"></div>
+            <div class="small">Очікування: за столом <b>0:48</b> · поза столом <b>3:05</b></div>
+            <div class="xs muted" style="font-weight:600">Відповіді за днями <span class="api">новий ряд API</span></div>
+            <div class="legend"><span><i style="background:var(--series-1)"></i>Стіл</span><span><i style="background:var(--series-2)"></i>Віддалений комп’ютер</span><span><i style="background:var(--series-3)"></i>Телефон</span></div>
+            <div class="chart" id="c-days"></div>
+          </div></div>
+
+          <div class="card"><div class="card-head"><h3>Сторож субагентів</h3><span class="card-note">OKR-3</span><button class="btn-ghost tgl">Таблиця</button></div><div class="card-body">
+            <div class="tiles"><div class="tile"><span class="k">Позначки</span><span class="v">9</span><span class="s">з 23 епізодів мовчання</span></div><div class="tile"><span class="k">Затримка, медіана</span><span class="v">2:10</span><span class="s">p90 4:30</span></div><div class="tile"><span class="k">Хибні тривоги за робочий день</span><span class="v">0,4</span><span class="s">2 за 5 днів</span></div></div>
+            <div class="xs muted" style="font-weight:600">Запити стану: автоматичні 7 · ручні 3</div>
+            <div class="chart" id="c-asks"></div>
+          </div></div>
+
+          <div class="card"><div class="card-head"><h3>Очікування агентів</h3><button class="btn-ghost tgl">Таблиця</button></div><div class="card-body">
+            <div class="xs muted">Медіана за тим, на що чекає агент · 96 епізодів, 2 обрізано простоєм ядра</div>
+            <div class="chart" id="c-waits"></div>
+          </div></div>
+
+          <div class="card"><div class="card-head"><h3>Навантаження хаба</h3><button class="btn-ghost tgl">Таблиця</button></div><div class="card-body">
+            <div class="small">Найбільше за годину: ЦП ядра 4,1 %, разом з опитуваннями 9,8 %; пам’ять до 262 МБ.</div>
+            <div class="xs muted" style="font-weight:600">ЦП, % одного ядра</div>
+            <div class="chart" id="c-cpu"></div>
+            <div class="xs muted" style="font-weight:600">Пам’ять (RSS макс.), МБ</div>
+            <div class="chart" id="c-rss"></div>
+          </div></div>
+
+          <div class="card"><div class="card-head"><h3>Свіжість подій</h3><span class="card-note">OKR-4</span><button class="btn-ghost tgl">Таблиця</button></div><div class="card-body">
+            <div class="xs muted">Частка змін, що дійшли до екрана за ≤ 2 с</div>
+            <div class="mlist" id="c-fresh"></div>
+          </div></div>
+
+          <div class="card"><details class="recon"><summary>Звіряння (3)</summary><div class="card-body" style="padding-top:0"><table class="t"><tr><th>Коли</th><th>Причина</th><th>Тривалість, мс</th></tr><tr><td>14 груд., 08:02</td><td>start</td><td>412</td></tr><tr><td>16 груд., 07:55</td><td>wake</td><td>188</td></tr><tr><td>18 груд., 13:30</td><td>wake</td><td>203</td></tr></table></div></details></div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <div class="tip" id="tip" role="status" aria-live="polite"></div>
+</div>
+
+<script>
+(function () {
+  const stage = document.getElementById('stage');
+  const state = { screen: 'picker', theme: 'theme-clear', mode: 'mode-light', width: 'w-side' };
+  function apply() {
+    stage.className = ['stage', state.theme, state.mode, state.width].join(' ');
+    document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === 's-' + state.screen));
+    document.querySelectorAll('[data-phone]').forEach(f => f.classList.toggle('phone', state.width === 'w-phone'));
+    renderPopovers();
+    requestAnimationFrame(renderCharts);
+  }
+  document.querySelectorAll('.bar .seg').forEach(seg => {
+    seg.addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      seg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b ? 'true' : 'false'));
+      state[seg.dataset.k] = b.dataset.v; apply();
+    });
+  });
+
+  /* ---------- Picker popover (popover on desktop widths, bottom sheet on the phone) ---------- */
+  const LEVELS = ['Низьке', 'Середнє', 'Високе', 'Дуже високе', 'Максимальне'];
+  function pickerHTML(level, foot) {
+    const bars = LEVELS.map((n, i) => `<button class="ebar ${i < level ? 'on' : ''}" role="radio" aria-checked="${i === level - 1}" aria-label="${n}" title="${['low','medium','high','xhigh','max'][i]}"><i style="height:${10 + i * 4}px"></i></button>`).join('');
+    return `<div class="popover" role="dialog" aria-label="Модель і зусилля" style="width:100%">
+      <h4>Модель</h4>
+      <div role="radiogroup" aria-label="Модель">
+        <div class="rrow" role="radio" aria-checked="true"><b>Типова для проєкту — Opus 5.5</b><span>Most capable for complex, long-running work</span></div>
+        <div class="rrow" role="radio" aria-checked="false"><b>Sonnet 5.5</b><span>Best for everyday tasks</span></div>
+        <div class="rrow" role="radio" aria-checked="false"><b>Haiku 5.5</b><span>Fastest for quick answers</span></div>
+        <div class="rrow more">Показати інші версії (9)</div>
+      </div>
+      <hr><h4>Зусилля</h4>
+      <div class="effort" role="radiogroup" aria-label="Зусилля"><button class="pill" role="radio" aria-checked="true">Типово</button>${bars}</div>
+      <div class="eline" aria-live="polite"><b>${LEVELS[level - 1]}</b> <span class="muted">— типово для Opus 5.5</span></div>
+      <hr><div class="pfoot">${foot || 'Діє одразу, навіть посеред відповіді. <span class="kbd">⌥M</span>'}</div></div>`;
+  }
+  function renderPopovers() {
+    const phone = state.width === 'w-phone';
+    const host = document.querySelector('#pickerOpen .chat');
+    host.querySelectorAll('.sheet,.scrim').forEach(n => n.remove());
+    const anchor = document.querySelector('#pickerOpen .pop-anchor');
+    if (phone) {
+      anchor.innerHTML = '';
+      host.insertAdjacentHTML('beforeend', `<div class="scrim"></div><div class="sheet phone"><div class="handle"></div>${pickerHTML(3).replace('class="popover"', 'class="popover" style="box-shadow:none;border:0;width:100%"')}<div style="padding:8px 16px 0"><button class="btn btn-primary" style="width:100%">Готово</button></div></div>`);
+    } else {
+      anchor.innerHTML = pickerHTML(3);
+    }
+    const lp = document.querySelector('.pop-launch');
+    lp.innerHTML = phone ? '<p class="note">На телефоні той самий вміст відкривається знизу як аркуш (див. екран «Модель і зусилля»).</p>' : pickerHTML(3, 'Для нового агента; без вибору діють типові для проєкту.');
+    document.querySelectorAll('.hint380').forEach(h => h.style.display = state.width === 'w-narrow' ? 'none' : '');
+  }
+
+  /* ---------- Charts (inline SVG, sample data) ---------- */
+  const tip = document.getElementById('tip');
+  stage.addEventListener('mousemove', e => {
+    const t = e.target.closest('[data-tip]');
+    if (t) { tip.textContent = t.getAttribute('data-tip'); tip.style.display = 'block'; tip.style.left = (e.clientX + 12) + 'px'; tip.style.top = (e.clientY + 12) + 'px'; }
+    else if (!e.target.closest('.xhair')) tip.style.display = 'none';
+  });
+  const W = id => { const el = document.getElementById(id); return el ? el.clientWidth : 0; };
+  const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+  const fmt = n => String(n).replace('.', ',');
+
+  // Rounded data end on the right, square at the baseline.
+  function hbar(x, y, w, h, fill, tipText, roundEnd = true) {
+    if (w <= 0) return '';
+    const r = roundEnd ? Math.min(4, w, h / 2) : 0;
+    return `<path d="M${x},${y} H${x + w - r} Q${x + w},${y} ${x + w},${y + r} V${y + h - r} Q${x + w},${y + h} ${x + w - r},${y + h} H${x} Z" fill="${fill}" data-tip="${esc(tipText)}"/>`;
+  }
+  function setSVG(id, h, body, label) {
+    const el = document.getElementById(id); if (!el) return;
+    const w = el.clientWidth;
+    el.innerHTML = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(label)}" tabindex="0">${body}</svg>`;
+  }
+  // Rows: label above, bar(s) under it, value at the bar end. Stacked when segs has >1 item.
+  function barList(id, rows, colors, label, valueText) {
+    const w = W(id); if (!w) return;
+    const max = Math.max(...rows.map(r => r.segs.reduce((a, b) => a + b, 0)));
+    const room = w - 44, rowH = 34, bh = state.width === 'w-phone' ? 14 : 12;
+    let body = '';
+    rows.forEach((r, i) => {
+      const y = i * rowH;
+      body += `<text x="0" y="${y + 11}" font-size="12" fill="var(--text)">${esc(r.name)}${r.note ? ` <tspan fill="var(--text-muted)">· ${esc(r.note)}</tspan>` : ''}</text>`;
+      let x = 0; const total = r.segs.reduce((a, b) => a + b, 0);
+      r.segs.forEach((v, j) => {
+        const sw = room * v / max; const last = j === r.segs.length - 1 || r.segs.slice(j + 1).every(z => z === 0);
+        body += hbar(x, y + 16, Math.max(0, sw - (last ? 0 : 2)), bh, colors[j], `${r.name}: ${r.tips ? r.tips[j] : v}`, last);
+        x += sw;
+      });
+      body += `<text x="${x + 6}" y="${y + 16 + bh - 2}" font-size="12" fill="var(--text)" style="font-variant-numeric:tabular-nums">${esc(valueText ? valueText(r, total) : total)}</text>`;
+      body += `<rect x="0" y="${y}" width="${w}" height="${rowH}" fill="transparent" data-tip="${esc(r.name + ': ' + (r.tipAll || r.segs.join(' / ')))}"/>`;
+    });
+    setSVG(id, rows.length * rowH, body, label);
+  }
+  function segBar(id, parts, h, label, showText) {
+    const w = W(id); if (!w) return;
+    const total = parts.reduce((a, p) => a + p.v, 0); let x = 0, body = '';
+    parts.forEach((p, i) => {
+      const pw = w * p.v / total, gap = i < parts.length - 1 ? 2 : 0;
+      const rl = i === 0 ? 4 : 0, rr = i === parts.length - 1 ? 4 : 0;
+      body += `<rect x="${x}" y="0" width="${Math.max(0, pw - gap)}" height="${h}" rx="${Math.max(rl, rr) ? 4 : 0}" fill="${p.c}" data-tip="${esc(p.n + ': ' + p.v + ' (' + Math.round(100 * p.v / total) + ' %)')}"/>`;
+      if (rl === 0 && rr === 0) {} // square inner joins come from the 2 px gap
+      if (showText && pw > 34) body += `<text x="${x + 6}" y="${h / 2 + 4}" font-size="12" font-weight="600" fill="${p.ink || '#fff'}">${p.v}</text>`;
+      x += pw;
+    });
+    setSVG(id, h, body, label);
+  }
+  function columns(id, days, colors, label) {
+    const w = W(id); if (!w) return;
+    const h = 150, top = 16, bottom = 20, left = 26, ph = h - top - bottom;
+    const max = 40, cw = (w - left) / days.length, bw = Math.min(28, cw - 10);
+    let body = '';
+    [0, 20, 40].forEach(t => { const y = top + ph - ph * t / max; body += `<line x1="${left}" x2="${w}" y1="${y}" y2="${y}" stroke="var(--chart-grid)"/><text x="${left - 6}" y="${y + 4}" font-size="11" text-anchor="end" fill="var(--text-muted)">${t}</text>`; });
+    days.forEach((d, i) => {
+      const x = left + i * cw + (cw - bw) / 2; let y = top + ph; const tot = d.v.reduce((a, b) => a + b, 0);
+      d.v.forEach((v, j) => {
+        const sh = ph * v / max; const isTop = j === d.v.length - 1;
+        const yy = y - sh;
+        if (isTop) body += `<path d="M${x},${y} V${yy + 4} Q${x},${yy} ${x + 4},${yy} H${x + bw - 4} Q${x + bw},${yy} ${x + bw},${yy + 4} V${y} Z" fill="${colors[j]}" data-tip="${d.n}: ${['Стіл', 'Віддалений комп’ютер', 'Телефон'][j]} ${v}"/>`;
+        else body += `<rect x="${x}" y="${yy + (j > 0 ? 0 : 0)}" width="${bw}" height="${Math.max(0, sh - 2)}" fill="${colors[j]}" data-tip="${d.n}: ${['Стіл', 'Віддалений комп’ютер', 'Телефон'][j]} ${v}"/>`;
+        y = yy;
+      });
+      body += `<text x="${x + bw / 2}" y="${y - 4}" font-size="11" text-anchor="middle" fill="var(--text)">${tot}</text>`;
+      body += `<text x="${x + bw / 2}" y="${h - 4}" font-size="11" text-anchor="middle" fill="var(--text-muted)">${d.n}</text>`;
+    });
+    body += `<line x1="${left}" x2="${w}" y1="${top + ph}" y2="${top + ph}" stroke="var(--chart-axis)"/>`;
+    setSVG(id, h, body, label);
+  }
+  // Seeded sample series (deterministic).
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const HOURS = 168;
+  const cpuSelf = [], cpuPoll = [], rss = [], live = [];
+  for (let i = 0; i < HOURS; i++) {
+    const hod = i % 24, work = hod >= 9 && hod <= 19 && Math.floor(i / 24) < 5;
+    cpuSelf.push(+(work ? 1.2 + rnd() * 2.6 : 0.3 + rnd() * 0.6).toFixed(1));
+    cpuPoll.push(+(work ? 2.5 + rnd() * 3.2 : 0.8 + rnd() * 0.9).toFixed(1));
+    rss.push(Math.round(work ? 205 + rnd() * 55 : 180 + rnd() * 25));
+    live.push(work ? 2 + Math.floor(rnd() * 4) : Math.floor(rnd() * 2));
+  }
+  const DAY = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'];
+  function lineChart(id, series, yMax, ticks, unit, area) {
+    const el = document.getElementById(id); const w = el ? el.clientWidth : 0; if (!w) return;
+    const h = 120, top = 8, bottom = 18, left = 28, right = series.length > 1 ? 74 : 8, ph = h - top - bottom, pw = w - left - right;
+    const X = i => left + pw * i / (HOURS - 1), Y = v => top + ph - ph * v / yMax;
+    let body = '';
+    ticks.forEach(t => body += `<line x1="${left}" x2="${left + pw}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--chart-grid)"/><text x="${left - 6}" y="${Y(t) + 4}" font-size="11" text-anchor="end" fill="var(--text-muted)">${t}</text>`);
+    for (let d = 0; d < 7; d++) body += `<text x="${X(d * 24 + 12)}" y="${h - 4}" font-size="11" text-anchor="middle" fill="var(--text-muted)">${DAY[d]}</text>`;
+    series.forEach(s => {
+      const pts = s.v.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(' ');
+      if (area) body += `<polygon points="${left},${Y(0)} ${pts} ${left + pw},${Y(0)}" fill="${s.c}" fill-opacity="0.16"/>`;
+      body += `<polyline points="${pts}" fill="none" stroke="${s.c}" stroke-width="2" stroke-linejoin="round"/>`;
+      if (series.length > 1) body += `<text x="${left + pw + 6}" y="${Y(s.v[HOURS - 1]) + (s.dy || 0) + 4}" font-size="11" fill="var(--text)">${s.n}</text>`;
+    });
+    body += `<line x1="${left}" x2="${left + pw}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--chart-axis)"/>`;
+    body += `<g class="xh" style="display:none"><line y1="${top}" y2="${top + ph}" stroke="var(--border-strong)"/>${series.map(s => `<circle r="4" fill="${s.c}" stroke="var(--surface-1)" stroke-width="2"/>`).join('')}</g>`;
+    body += `<rect class="xhair" x="${left}" y="${top}" width="${pw}" height="${ph}" fill="transparent"/>`;
+    el.innerHTML = `<svg width="${w}" height="${h}" role="img" tabindex="0" aria-label="${esc(series.map(s => s.n).join(', '))} за годинами тижня">${body}</svg>`;
+    const svg = el.querySelector('svg'), xh = svg.querySelector('.xh');
+    svg.querySelector('.xhair').addEventListener('mousemove', e => {
+      const r = svg.getBoundingClientRect(); const i = Math.max(0, Math.min(HOURS - 1, Math.round((e.clientX - r.left - left) / pw * (HOURS - 1))));
+      xh.style.display = ''; const x = X(i); xh.querySelector('line').setAttribute('x1', x); xh.querySelector('line').setAttribute('x2', x);
+      xh.querySelectorAll('circle').forEach((c, k) => { c.setAttribute('cx', x); c.setAttribute('cy', Y(series[k].v[i])); });
+      const d = Math.floor(i / 24), hh = String(i % 24).padStart(2, '0');
+      tip.textContent = `${DAY[d]} ${14 + d} груд., ${hh}:00 · ` + series.map(s => `${s.n} ${fmt(s.v[i])}${unit}`).join(' · ') + ` · сесій ${live[i]}`;
+      tip.style.display = 'block'; tip.style.left = (e.clientX + 12) + 'px'; tip.style.top = (e.clientY + 12) + 'px';
+    });
+    svg.querySelector('.xhair').addEventListener('mouseleave', () => { xh.style.display = 'none'; tip.style.display = 'none'; });
+  }
+  function sparkline(id) {
+    const w = W(id); if (!w) return;
+    const v = [61, 64, 70, 68, 72, 75, 77, 79], h = 34, l = 0, r = 54;
+    const X = i => l + (w - r - l) * i / (v.length - 1), Y = x => 4 + (h - 8) * (1 - (x - 55) / 30);
+    let body = `<polyline points="${v.map((x, i) => X(i) + ',' + Y(x)).join(' ')}" fill="none" stroke="var(--series-1)" stroke-width="2"/>`;
+    v.forEach((x, i) => body += `<circle cx="${X(i)}" cy="${Y(x)}" r="${i === v.length - 1 ? 4 : 6}" fill="${i === v.length - 1 ? 'var(--series-1)' : 'transparent'}" ${i === v.length - 1 ? 'stroke="var(--surface-1)" stroke-width="2"' : ''} data-tip="W${44 + i}: ${x} %"/>`);
+    body += `<text x="${w - r + 8}" y="${h / 2 + 4}" font-size="11" fill="var(--text-muted)">8 тижнів</text>`;
+    setSVG(id, h, body, 'Частка хаба за 8 тижнів: від 61 до 79 відсотків');
+  }
+  function renderCharts() {
+    if (state.screen !== 'metrics') return;
+    segBar('c-share', [{ n: 'Хаб', v: 142, c: 'var(--series-1)' }, { n: 'Деінде', v: 38, c: 'var(--chart-neutral)' }], 8, 'Хаб 142, деінде 38', false);
+    sparkline('c-trend');
+    const kinds = [['повідомлення', 64, 12], ['схвалення', 41, 15], ['запуск', 14, 0], ['продовження', 8, 6], ['питання', 9, 4], ['переривання', 6, 1]];
+    barList('c-kind', kinds.map(k => ({ name: k[0], segs: [k[1], k[2]], tips: ['у хабі ' + k[1], 'деінде ' + k[2]], tipAll: `у хабі ${k[1]}, деінде ${k[2]}` })), ['var(--series-1)', 'var(--chart-neutral)'], 'Відповіді за видом, хаб і деінде', (r, t) => `${r.segs[0]} · ${r.segs[1]}`);
+    segBar('c-res', [{ n: 'У хабі', v: 50, c: 'var(--series-1)' }, { n: 'Деінде', v: 19, c: 'var(--series-2)', ink: '#1a1a1a' }, { n: 'Зникли до відповіді', v: 7, c: 'var(--chart-neutral)', ink: '#1a1a1a' }], 24, 'Запити: у хабі 50, деінде 19, зникли 7', true);
+    barList('c-akind', [{ name: 'дозвіл', segs: [52], note: 'медіана 0:58' }, { name: 'питання', segs: [11], note: 'медіана 1:40' }, { name: 'план', segs: [6], note: 'медіана 3:10' }], ['var(--series-1)'], 'Запити за видом');
+    barList('c-dev', [{ name: 'Стіл', segs: [96] }, { name: 'Віддалений комп’ютер', segs: [18] }, { name: 'Телефон', segs: [28] }], ['var(--series-1)'], 'Відповіді за пристроєм: стіл 96, віддалений 18, телефон 28');
+    columns('c-days', [['Пн', [18, 3, 5]], ['Вт', [22, 2, 6]], ['Ср', [17, 5, 4]], ['Чт', [20, 4, 7]], ['Пт', [14, 3, 3]], ['Сб', [3, 1, 2]], ['Нд', [2, 0, 1]]].map(d => ({ n: d[0], v: d[1] })), ['var(--series-1)', 'var(--series-2)', 'var(--series-3)'], 'Відповіді за днями за пристроєм');
+    segBar('c-asks', [{ n: 'Автоматичні', v: 7, c: 'var(--series-1)' }, { n: 'Ручні', v: 3, c: 'var(--series-2)' }], 8, 'Запити стану: автоматичні 7, ручні 3', false);
+    barList('c-waits', [{ name: 'введення', segs: [260], note: '31 епізод' }, { name: 'план', segs: [190], note: '6' }, { name: 'питання', segs: [100], note: '11' }, { name: 'дозвіл', segs: [58], note: '48' }], ['var(--series-1)'], 'Медіана очікування за видом', r => { const s = r.segs[0]; return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); });
+    lineChart('c-cpu', [{ n: 'опитування', v: cpuPoll, c: 'var(--series-2)', dy: -4 }, { n: 'ядро', v: cpuSelf, c: 'var(--series-1)', dy: 6 }], 10, [0, 5, 10], ' %', false);
+    lineChart('c-rss', [{ n: 'RSS', v: rss, c: 'var(--series-1)' }], 300, [0, 150, 300], ' МБ', true);
+    const fr = [['hook:PreToolUse · hook', 98.2, 1000], ['hook:Stop · hook', 96.4, 1500], ['registry · registry', 99.1, 600], ['poll · poll', 71.3, 4000], ['command · command', 100, 250]];
+    document.getElementById('c-fresh').innerHTML = fr.map(f => `<div class="mrow" data-tip="${f[0]}: ≤2 с ${fmt(f[1])} %, p95 ${f[2]} мс"><span class="nm">${f[0]}</span><span class="fg">${f[1] < 95 ? '<span class="slow">⚠ повільно</span> ' : ''}${fmt(f[1])} % <span class="muted" style="font-weight:400">· p95 ${fmt(f[2] / 1000)} с</span></span><span class="mtrack"><i style="width:${f[1]}%"></i></span></div>`).join('');
+  }
+  window.addEventListener('resize', () => requestAnimationFrame(renderCharts));
+  apply();
+})();
+</script>
+</body>
+</html>
