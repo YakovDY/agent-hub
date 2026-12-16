@@ -8,7 +8,6 @@
  */
 import {
   CommandNames,
-  EffortLevel,
   ErrorCodes,
   SessionsContinue,
   SessionsInterrupt,
@@ -17,7 +16,6 @@ import {
   SessionsSetModel,
   SessionsStop,
 } from "@agent-hub/contract";
-import { hostTakesSettings } from "@agent-hub/contract/host";
 import type { FastifyInstance } from "fastify";
 import type { SessionSettings } from "../domain/session-settings.ts";
 import { LARGE_BODY_LIMIT_BYTES } from "./body-limits.ts";
@@ -25,13 +23,7 @@ import { accepted, type CommandOutcome, registerAsyncCommand, rejected } from ".
 import type { ApiContext } from "./server.ts";
 import { markSessionSeen } from "./session-commands.ts";
 import { type ControlPort, senderControl } from "./steer-control.ts";
-import {
-  type LauncherPort,
-  type PluginChannel,
-  SAFE_MODEL,
-  type SenderPort,
-  type SendOutcome,
-} from "./steer-ports.ts";
+import type { LauncherPort, PluginChannel, SenderPort, SendOutcome } from "./steer-ports.ts";
 
 /** What the steer commands need besides the API context. */
 export interface SteerContext {
@@ -87,13 +79,6 @@ export function registerSteerCommands(
     });
   const projectOf = (sessionId: string): string | null =>
     roster.entry(sessionId)?.record.projectId ?? null;
-  const channelFailed = (commandId: string) =>
-    rejected(commandId, 502, ErrorCodes.channelFailed, "The session host did not answer.");
-
-  /** A host ack with a failure code other than `not_accepting` (e.g. `sdk_error`). */
-  const channelError = (commandId: string) =>
-    rejected(commandId, 502, ErrorCodes.channelFailed, "The session host failed the command.");
-
   registerAsyncCommand(app, ctx, {
     name: CommandNames.sessionsLaunch,
     schema: SessionsLaunch,
