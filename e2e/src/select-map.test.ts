@@ -6,13 +6,13 @@ describe("planFor", () => {
     const plan = planFor([
       "packages/web/src/meadow/art/atlas.ts",
       "docs/backlog.md",
-      "packages/core/src/providers/claude/roster.test.ts",
+      "packages/provider-claude/src/roster.test.ts",
     ]);
     expect(plan).toMatchObject({ gate: [], files: [], all: false });
   });
 
   it("maps hook ingress to hooks, held-hook, attention and gate E01/E03", () => {
-    const plan = planFor(["packages/core/src/providers/claude/hook-ingress/ingress.ts"]);
+    const plan = planFor(["packages/provider-claude/src/hook-ingress/ingress.ts"]);
     expect(plan.gate).toEqual(["E01", "E03"]);
     expect(plan.files).toEqual(
       expect.arrayContaining(["hooks", "held-hook", "attention", "question"]),
@@ -26,7 +26,7 @@ describe("planFor", () => {
   });
 
   it("maps the roster reducer to roster and gate E01/E04", () => {
-    const plan = planFor(["packages/core/src/providers/claude/roster.ts"]);
+    const plan = planFor(["packages/provider-claude/src/roster.ts"]);
     expect(plan.gate).toEqual(["E01", "E04"]);
     expect(plan.files).toContain("roster");
   });
@@ -43,7 +43,7 @@ describe("planFor", () => {
       "packages/core/src/domain/attachments.ts",
       "packages/core/src/api/upload-routes.ts",
       "packages/core/src/store/uploads.ts",
-      "packages/core/src/providers/claude/transcript/attachments.ts",
+      "packages/provider-claude/src/transcript/attachments.ts",
     ]) {
       const plan = planFor([path]);
       expect(plan.all).toBe(false);

@@ -6,13 +6,13 @@
  */
 import { Session } from "@agent-hub/contract";
 import { type ParsedReport, ProviderReport } from "@agent-hub/contract/provider";
+import type { AgentRow } from "@agent-hub/provider-claude/agents-poller/row";
+import type { HookMeta } from "@agent-hub/provider-claude/hook-ingress/meta";
+import { ClaudeSessions } from "@agent-hub/provider-claude/sessions";
 import { beforeEach, describe, expect, it } from "vitest";
 import { Membership } from "../../domain/membership.ts";
 import { Roster, type RosterEntry, WATCH_ONLY } from "../../domain/roster.ts";
 import type { SessionRecord } from "../../store/sessions.ts";
-import type { AgentRow } from "../claude/agents-poller/row.ts";
-import type { HookMeta } from "../claude/hook-ingress/meta.ts";
-import { ClaudeSessions } from "../claude/sessions.ts";
 import { applyV1Report } from "./test-support.ts";
 
 const T0 = Date.parse("2026-12-04T10:00:00.000Z");

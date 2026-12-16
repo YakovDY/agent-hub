@@ -98,6 +98,38 @@ describe("ProviderRuntime with a first-party inline plugin", { timeout: 20_000 }
     expect(lines).toEqual([]);
   });
 
+  it("hands the in-process services to a first-party inline module as connect's second argument (P4)", async () => {
+    const base = join(dir, "svc");
+    mkdirSync(base);
+    writeFileSync(
+      join(base, "package.json"),
+      JSON.stringify({ name: "svc", type: "module", agentHub: { firstParty: true } }),
+    );
+    const file = join(base, "index.mjs");
+    writeFileSync(
+      file,
+      `${V2_PRELUDE}
+const T = globalThis.__inlineTrace;
+const inner = define({ manifest: manifest("svc"), ops: { start: () => ({}) } });
+export default { api: 2, connect(channel, services) { T.push("services:" + (services && services.token)); inner.connect(channel); } };`,
+    );
+    runtime = new ProviderRuntime({
+      specifiers: [file],
+      providerOptions: {},
+      log: recordingLog(lines),
+      coreVersion: "1.0.0",
+      startMs: 2000,
+      hubPackagesDir: dir,
+      projects: () => [],
+      onSession: (change) => changes.push(change),
+      onOff: (provider) => offs.push(provider),
+      inlineServices: (specifier) => (specifier === file ? { token: "T1" } : undefined),
+    });
+    await runtime.loadFirstParty();
+    expect(trace).toEqual(["services:T1"]);
+    expect(runtime.info()[0]).toMatchObject({ id: "svc" });
+  });
+
   it("keeps unprefixed ids and may take the reserved id only as the first-party unprefixed plugin", async () => {
     const file = pkg("fp", { firstParty: true, unprefixedIds: true }, DEF("claude"));
     const other = pkg("fp2", { firstParty: true, unprefixedIds: true }, DEF("second"));

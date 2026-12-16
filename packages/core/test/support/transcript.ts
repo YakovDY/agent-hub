@@ -8,7 +8,7 @@ import type {
   ConversationSdk,
   HistoryEntry,
   TranscriptReader,
-} from "../../src/providers/claude/transcript/index.ts";
+} from "@agent-hub/provider-claude/transcript/index";
 
 export const CONVERSATION_FIXTURE = new URL(
   "../../fixtures/claude-2.1.333/conversation/session.json",

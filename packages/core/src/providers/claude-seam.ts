@@ -1,0 +1,164 @@
+/**
+ * FB-49 P4: the in-process seam between the core and the first-party Claude package
+ * (`@agent-hub/provider-claude`). The core never imports the package: it names it in `providers`,
+ * the runtime loads it inline and hands it `ClaudeCoreDeps` as the second argument of `connect`;
+ * the plugin builds its parts from them (`prepare` binds the hook port, `reconcile` and `start`
+ * drive the sources) and gives the core back a `ClaudeWiring` through `expose` for what the API
+ * still needs. The wiring is typed with core-side ports, so the package depends on the core and
+ * never the reverse (no project-reference cycle). P5/P6 replace the wiring with gateway
+ * operations (conversation, history, commands, models, steer) and delete this file.
+ */
+import { type AdminCensus, DEFAULT_HEALTH, ErrorCodes, type Health } from "@agent-hub/contract";
+import type {
+  LauncherPort,
+  PluginChannel,
+  ProjectModelsPort,
+  SenderPort,
+  SessionCommandsPort,
+} from "../api/steer-ports.ts";
+import type { Config } from "../config.ts";
+import type { ArtifactService } from "../domain/artifacts.ts";
+import type { AttentionRequests } from "../domain/attention/requests.ts";
+import type { ConversationHub } from "../domain/conversation-hub.ts";
+import type { Root } from "../domain/membership.ts";
+import type { Metrics } from "../domain/metrics/index.ts";
+import type { Roster } from "../domain/roster.ts";
+import type { SessionSettings } from "../domain/session-settings.ts";
+import type { ConversationReader, TranscriptReader } from "../domain/transcript.ts";
+import type { UploadService } from "../domain/uploads.ts";
+import type { WatchdogApi } from "../domain/watchdog/watchdog.ts";
+import type { EventBus } from "../events/bus.ts";
+import type { Logger } from "../log.ts";
+import type { HomePaths } from "../settings.ts";
+import type { Db } from "../store/db.ts";
+
+/** What the core hands the Claude plugin when it connects it. */
+export interface ClaudeCoreDeps {
+  config: Config;
+  paths: HomePaths;
+  /** `AGENT_HUB_DEV`: the dev core (session host from sources). */
+  dev: boolean;
+  /** `AGENT_HUB_HOOK_RECORD_DIR`: hook record mode, or null. */
+  hookRecordDir: string | null;
+  log: Logger;
+  db: Db;
+  bus: EventBus;
+  epoch: string;
+  roster: Roster;
+  roots: () => readonly Root[];
+  metrics: Metrics;
+  uploads: UploadService;
+  artifacts: ArtifactService;
+  attentionRequests: AttentionRequests;
+  sessionSettings: SessionSettings;
+  /** Late-bound: the conversation hub is built after the reconcile. */
+  conversationHub: () => ConversationHub | null;
+  /** The plugin hands its wiring back once `prepare` has built it. */
+  expose: (wiring: ClaudeWiring) => void;
+}
+
+/** The subagent watchdog as the core's reconcile and the roster counters use it. */
+export interface WatchdogPort extends WatchdogApi {
+  /** Settles tracked subagents (reconcile step "subagents"). */
+  reconcile(): void;
+}
+
+/** What the core still reads from the Claude plugin after `prepare` (P5/P6 remove each). */
+export interface ClaudeWiring {
+  /** The bound hook port (`hook.url`, `core_ready`, admin status). */
+  readonly hookPort: number;
+  readonly watchdog: WatchdogPort;
+  readonly steer: {
+    launcher: LauncherPort;
+    plugin: PluginChannel;
+    sender: SenderPort;
+    expectInterrupt(sessionId: string): void;
+  };
+  readonly commands: SessionCommandsPort;
+  readonly models: ProjectModelsPort;
+  readonly transcriptReader: TranscriptReader;
+  readonly conversationReader: ConversationReader;
+  /** `Health` as the Claude sessions rules see it (`agentsPoll`, `swttch`, `lastHookAt`, …). */
+  health(): Health;
+  setRemoteHealth(remote: Health["remote"]): void;
+  /** The history read succeeded or failed (drives `health.history`). */
+  historyHealth(ok: boolean): void;
+  /** The in-memory title of a session (a title the SDK read), for the project history. */
+  memoryTitle(sessionId: string): string | null;
+  /** Wires the continue guard once the conversation service exists. */
+  setContinueLocate(
+    locate: (sessionId: string) => Promise<{ projectId: string; dir: string }>,
+  ): void;
+  /** The doctor's census read (`GET /admin/v1/census`). */
+  census(): Promise<AdminCensus>;
+  /** Schedulers start (after the API binds). */
+  start(): void;
+  /** Sources stop and every held hook is released (before any listener closes, AD-52). */
+  stop(): void;
+  /** Releases held hooks, then closes the hook ingress. */
+  closeIngress(): Promise<void>;
+}
+
+const NOT_CONNECTED = "The Claude provider is not connected.";
+
+/**
+ * The wiring while no Claude plugin is connected (AD-117: removing it from `providers`
+ * disconnects it): empty reads and `unsupported` refusals, so the API answers as for a hub with
+ * no agent that can launch or steer. P6 replaces the whole seam with gateway operations.
+ */
+export function absentClaudeWiring(): ClaudeWiring {
+  const refused = {
+    ok: false,
+    status: 422,
+    code: ErrorCodes.unsupported,
+    message: NOT_CONNECTED,
+  } as const;
+  return {
+    hookPort: 0,
+    watchdog: {
+      counts: () => ({ running: 0, silent: 0, flagged: 0 }),
+      summaries: () => [],
+      republish: () => {},
+      reconcile: () => {},
+      askStatus: async () => refused,
+      markFalseAlarm: () => ({ ok: false, status: 404, code: ErrorCodes.sessionNotFound }),
+    },
+    steer: {
+      launcher: { launch: async () => refused, continue: async () => refused },
+      plugin: {
+        send: async () => ({ ok: false, kind: "missing" }),
+        rescan: async () => undefined,
+      },
+      sender: {
+        channelFor: () => refused,
+        viaPlugin: async () => refused,
+        send: async () => refused,
+      },
+      expectInterrupt: () => {},
+    },
+    commands: {
+      get: async () => null,
+      getByCwd: async () => ({ source: "none", fetchedAt: null, commands: [] }),
+    },
+    models: {
+      get: async () => ({ source: "none", fetchedAt: null, models: [], defaultEffort: null }),
+    },
+    transcriptReader: { listSessions: async () => [] },
+    conversationReader: {
+      read: async () => [],
+      listSubagents: async () => [],
+      readSubagent: async () => [],
+    },
+    health: () => DEFAULT_HEALTH,
+    setRemoteHealth: () => {},
+    historyHealth: () => {},
+    memoryTitle: () => null,
+    setContinueLocate: () => {},
+    census: async () => {
+      throw new Error(NOT_CONNECTED);
+    },
+    start: () => {},
+    stop: () => {},
+    closeIngress: async () => {},
+  };
+}

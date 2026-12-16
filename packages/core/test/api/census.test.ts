@@ -7,14 +7,14 @@
 import { mkdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { AdminCensus, ErrorEnvelope } from "@agent-hub/contract";
+import type { AgentRow } from "@agent-hub/provider-claude/agents-poller/row";
+import { parseAgentsJson } from "@agent-hub/provider-claude/agents-poller/row";
+import { HookCensus } from "@agent-hub/provider-claude/hook-ingress/census";
+import { sessionKeys } from "@agent-hub/provider-claude/transcript/index";
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildAdmin } from "../../src/api/admin.ts";
 import { buildCensus } from "../../src/api/census.ts";
-import type { AgentRow } from "../../src/providers/claude/agents-poller/row.ts";
-import { parseAgentsJson } from "../../src/providers/claude/agents-poller/row.ts";
-import { HookCensus } from "../../src/providers/claude/hook-ingress/census.ts";
-import { sessionKeys } from "../../src/providers/claude/transcript/index.ts";
 import { getMeta, setMeta } from "../../src/store/db.ts";
 import { insertProject, listProjects } from "../../src/store/projects.ts";
 import { createTestApi, META, type TestApi } from "../support/api.ts";

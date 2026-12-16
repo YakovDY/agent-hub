@@ -5,10 +5,10 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Change } from "@agent-hub/provider-claude/sessions";
+import type { Signal } from "@agent-hub/provider-claude/signals";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createLogger } from "../../log.ts";
-import type { Change } from "../../providers/claude/sessions.ts";
-import type { Signal } from "../../providers/claude/signals.ts";
 import { type Db, openStore } from "../../store/db.ts";
 import { deleteProject, insertProject } from "../../store/projects.ts";
 import type { Stamp } from "../clock.ts";

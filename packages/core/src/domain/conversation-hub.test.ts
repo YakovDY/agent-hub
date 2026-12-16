@@ -14,13 +14,13 @@ import {
   type ConversationItem,
   type SubscriptionFrame,
 } from "@agent-hub/contract";
+import { createSdkConversationReader } from "@agent-hub/provider-claude/transcript/index";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   assistantMessage,
   FakeConversationSdk,
   userMessage,
 } from "../../test/support/transcript.ts";
-import { createSdkConversationReader } from "../providers/claude/transcript/index.ts";
 import { type LocatedSession, SessionNotFound } from "./conversation.ts";
 import {
   ConversationHub,

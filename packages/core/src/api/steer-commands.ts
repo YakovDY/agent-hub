@@ -20,25 +20,24 @@ import {
 import { hostTakesSettings } from "@agent-hub/contract/host";
 import type { FastifyInstance } from "fastify";
 import type { SessionSettings } from "../domain/session-settings.ts";
-import { type Launcher, SAFE_MODEL } from "../providers/claude/control/launcher.ts";
-import type {
-  MessageSender,
-  PluginChannel,
-  SendOutcome,
-} from "../providers/claude/control/message-sender.ts";
-import type { HostLinks } from "../providers/claude/host-link/link.ts";
 import { LARGE_BODY_LIMIT_BYTES } from "./body-limits.ts";
 import { accepted, type CommandOutcome, registerAsyncCommand, rejected } from "./commands.ts";
 import type { ApiContext } from "./server.ts";
 import { markSessionSeen } from "./session-commands.ts";
+import {
+  type LauncherPort,
+  type PluginChannel,
+  SAFE_MODEL,
+  type SenderPort,
+  type SendOutcome,
+} from "./steer-ports.ts";
 
 /** What the steer commands need besides the API context. */
 export interface SteerContext {
-  launcher: Launcher;
-  links: HostLinks;
+  launcher: LauncherPort;
   plugin: PluginChannel;
   /** The router-backed sender (also used by the watchdog's status ask). */
-  sender: MessageSender;
+  sender: SenderPort;
   /**
    * The hub is about to send `interrupt` to the session's host: the turn end that follows is
    * not an error (row A2 guard). Claude's sessions own the rule; no change is emitted.

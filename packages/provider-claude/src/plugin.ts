@@ -1,0 +1,125 @@
+/**
+ * The Claude Code provider as a first-party inline plugin (FB-49 P4, AD-99…AD-102): the module
+ * the core loads for the `@agent-hub/provider-claude` specifier. `connect(channel, services)`
+ * receives the core's in-process services (`ClaudeCoreDeps`, only ever handed to a first-party
+ * inline module), builds the Claude phases and answers the lifecycle ops:
+ *
+ * - `prepare` takes the hook port (the second single-instance lock; `lock_held` when another
+ *   core has it) and builds every part, so hooks apply from here on;
+ * - `reconcile` runs the registry, poll, probe and host steps inside the core's reconcile;
+ * - `start` starts the schedulers after the API bound; `stop` releases held hooks, stops the
+ *   sources and closes the ingress.
+ *
+ * Sessions and activity still reach the roster through `ClaudeSessions` (the shared store view),
+ * not through `session.upsert`: moving them is P5/P6 work (conversation, steer and the gateway).
+ */
+
+import {
+  defineProvider,
+  type EventData,
+  type Manifest,
+  type ProviderChannel,
+  ProviderError,
+  type ProviderModule,
+} from "@agent-hub/contract/provider/v2";
+import type { ClaudeCoreDeps } from "@agent-hub/core/internal/providers/claude-seam";
+import { ClaudePrepareError, createClaudePhases } from "./wiring.ts";
+
+export const PACKAGE_VERSION = "0.1.0";
+
+/** What the Claude plugin declares (`Snapshot.providers`, `GET /admin/v1/providers`). */
+export const manifest: Manifest = {
+  id: "claude",
+  name: "Claude Code",
+  version: PACKAGE_VERSION,
+  api: 2,
+  agent: { name: "claude" },
+  capabilities: {
+    sessions: true,
+    subagents: { watchdog: { signs: ["event", "output", "cpu"] } },
+    conversation: { outline: true, subagentTraces: true, live: true },
+    history: true,
+    launch: true,
+    continue: true,
+    message: true,
+    interrupt: true,
+    stop: true,
+    takeOver: true,
+    attention: { permission: true, question: true },
+    commands: true,
+    models: { effort: true, switchRunning: true },
+    uploads: { images: true, files: true },
+    artifacts: true,
+    activity: { toolErrors: true, background: true },
+  },
+  texts: {
+    poll_failing: {
+      en: "The core's `claude agents --json` polls are failing.",
+      uk: "Опитування `claude agents --json` у ядрі не вдається.",
+    },
+  },
+  // What Claude Code loads from a project root; matched by existence only (AD-111).
+  projectMarkers: [".claude", "CLAUDE.md", "CLAUDE.local.md", ".mcp.json"],
+};
+
+function isDeps(value: unknown): value is ClaudeCoreDeps {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "config" in value &&
+    "db" in value &&
+    "expose" in value
+  );
+}
+
+/** The plugin for one set of core services; `connect` of the default export calls it. */
+export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
+  const phases = createClaudePhases(deps);
+  let emitNotice: ((data: EventData<"notice">) => void) | null = null;
+  let pollFailing: boolean | null = null;
+  // `poll_failing` mirrors `health.agentsPoll`; the v1 banner keeps reading the health field.
+  deps.bus.subscribe((event) => {
+    if (event.type !== "health.updated") return;
+    const health = (event.data as { health?: { agentsPoll?: string } }).health;
+    const failing = health?.agentsPoll === "failing";
+    if (failing === pollFailing) return;
+    pollFailing = failing;
+    emitNotice?.({ code: "poll_failing", tone: "error", active: failing });
+  });
+  return defineProvider({
+    manifest,
+    ops: {
+      prepare: async () => {
+        try {
+          await phases.prepare();
+        } catch (error) {
+          if (error instanceof ClaudePrepareError) throw new ProviderError(error.code);
+          throw error;
+        }
+        return {};
+      },
+      reconcile: (args) => phases.reconcile(args.trigger, args.budgetMs),
+      start: (_args, ctx) => {
+        emitNotice = (data) => ctx.emit("notice", data);
+        // A poll that began failing during the start reconcile was seen before this op.
+        if (pollFailing === true) emitNotice({ code: "poll_failing", tone: "error", active: true });
+        phases.start();
+        return {};
+      },
+      stop: async () => {
+        await phases.stop();
+        return {};
+      },
+    },
+  });
+}
+
+const plugin: { api: 2; connect(channel: ProviderChannel, services?: unknown): void } = {
+  api: 2,
+  connect(channel: ProviderChannel, services?: unknown) {
+    if (!isDeps(services)) throw new Error("the Claude plugin is first-party: no core services");
+    createClaudeModule(services).connect(channel);
+  },
+};
+
+export default plugin;

@@ -3,6 +3,38 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventTypes, type Meta, toTime } from "@agent-hub/contract";
+import {
+  AttentionDomain,
+  type AttentionDomainOptions,
+} from "@agent-hub/provider-claude/attention/domain";
+import type { ListCommands } from "@agent-hub/provider-claude/commands/listing";
+import { ListingSessions } from "@agent-hub/provider-claude/commands/listing";
+import type { RawProjectModels } from "@agent-hub/provider-claude/commands/models";
+import { ProjectModelsService } from "@agent-hub/provider-claude/commands/models";
+import { SessionCommandsService } from "@agent-hub/provider-claude/commands/service";
+import { ApprovalResponder } from "@agent-hub/provider-claude/control/approval-responder";
+import { Launcher, type LauncherOptions } from "@agent-hub/provider-claude/control/launcher";
+import { MessageSender } from "@agent-hub/provider-claude/control/message-sender";
+import { HeldHooks } from "@agent-hub/provider-claude/hook-ingress/held";
+import { HostLinks } from "@agent-hub/provider-claude/host-link/link";
+import { ensureHostToken } from "@agent-hub/provider-claude/host-link/token";
+import type { Change } from "@agent-hub/provider-claude/sessions";
+import type { HookSignal, HostSignal, Signal } from "@agent-hub/provider-claude/signals";
+import { applyAndCommit, type RosterSink } from "@agent-hub/provider-claude/sink";
+import type { FetchFn } from "@agent-hub/provider-claude/swttch/capabilities";
+import { type RegistryFs, SwttchRegistry } from "@agent-hub/provider-claude/swttch/registry";
+import { createSdkConversationReader } from "@agent-hub/provider-claude/transcript/index";
+import {
+  createSubagentFiles,
+  type SubagentFiles,
+} from "@agent-hub/provider-claude/transcript/subagent-files";
+import {
+  type AskOutcome,
+  DEFAULT_WATCHDOG_CONFIG,
+  subagentKey,
+  type WatchdogConfig,
+  WatchdogDomain,
+} from "@agent-hub/provider-claude/watchdog/domain";
 import type { FastifyInstance } from "fastify";
 import { AuthState } from "../../src/api/auth/state.ts";
 import type { WsTimings } from "../../src/api/events-socket.ts";
@@ -20,38 +52,6 @@ import { SessionSettings } from "../../src/domain/session-settings.ts";
 import { UploadService, type UploadServiceOptions } from "../../src/domain/uploads.ts";
 import { EventBus } from "../../src/events/bus.ts";
 import { createLogger, type Logger } from "../../src/log.ts";
-import {
-  AttentionDomain,
-  type AttentionDomainOptions,
-} from "../../src/providers/claude/attention/domain.ts";
-import type { ListCommands } from "../../src/providers/claude/commands/listing.ts";
-import { ListingSessions } from "../../src/providers/claude/commands/listing.ts";
-import type { RawProjectModels } from "../../src/providers/claude/commands/models.ts";
-import { ProjectModelsService } from "../../src/providers/claude/commands/models.ts";
-import { SessionCommandsService } from "../../src/providers/claude/commands/service.ts";
-import { ApprovalResponder } from "../../src/providers/claude/control/approval-responder.ts";
-import { Launcher, type LauncherOptions } from "../../src/providers/claude/control/launcher.ts";
-import { MessageSender } from "../../src/providers/claude/control/message-sender.ts";
-import { HeldHooks } from "../../src/providers/claude/hook-ingress/held.ts";
-import { HostLinks } from "../../src/providers/claude/host-link/link.ts";
-import { ensureHostToken } from "../../src/providers/claude/host-link/token.ts";
-import type { Change } from "../../src/providers/claude/sessions.ts";
-import type { HookSignal, HostSignal, Signal } from "../../src/providers/claude/signals.ts";
-import { applyAndCommit, type RosterSink } from "../../src/providers/claude/sink.ts";
-import type { FetchFn } from "../../src/providers/claude/swttch/capabilities.ts";
-import { type RegistryFs, SwttchRegistry } from "../../src/providers/claude/swttch/registry.ts";
-import { createSdkConversationReader } from "../../src/providers/claude/transcript/index.ts";
-import {
-  createSubagentFiles,
-  type SubagentFiles,
-} from "../../src/providers/claude/transcript/subagent-files.ts";
-import {
-  type AskOutcome,
-  DEFAULT_WATCHDOG_CONFIG,
-  subagentKey,
-  type WatchdogConfig,
-  WatchdogDomain,
-} from "../../src/providers/claude/watchdog/domain.ts";
 import { type Db, openStore } from "../../src/store/db.ts";
 import { getDevice, toWireDevice } from "../../src/store/devices.ts";
 import { endHost } from "../../src/store/hosts.ts";

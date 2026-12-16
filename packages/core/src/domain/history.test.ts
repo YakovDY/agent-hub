@@ -1,8 +1,8 @@
 import { SessionHistoryItem } from "@agent-hub/contract";
+import { type HistoryEntry, toHistoryEntry } from "@agent-hub/provider-claude/transcript/index";
 import { beforeEach, describe, expect, it } from "vitest";
 import { FakeTranscriptReader, loadListSessionsFixture } from "../../test/support/transcript.ts";
 import { createLogger } from "../log.ts";
-import { type HistoryEntry, toHistoryEntry } from "../providers/claude/transcript/index.ts";
 import type { SessionRecord } from "../store/sessions.ts";
 import {
   BadCursor,

@@ -6,7 +6,7 @@
  * (Claude Code waits for its response). Each hook is applied with its delivery time as the
  * receive stamp.
  */
-import type { HookEventName, HookMeta } from "../../src/providers/claude/hook-ingress/meta.ts";
+import type { HookEventName, HookMeta } from "@agent-hub/provider-claude/hook-ingress/meta";
 import type { ClaudeRoster as Roster } from "./claude-roster.ts";
 
 export const SHUFFLE_WINDOW_MS = 500;

@@ -20,11 +20,11 @@ import {
   Snapshot,
   WeeklyMetrics,
 } from "@agent-hub/contract";
+import { boundPort, startHookIngress } from "@agent-hub/provider-claude/hook-ingress/ingress";
+import type { PollSignal } from "@agent-hub/provider-claude/signals";
 import type { FastifyInstance } from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
 import { createLogger } from "../../src/log.ts";
-import { boundPort, startHookIngress } from "../../src/providers/claude/hook-ingress/ingress.ts";
-import type { PollSignal } from "../../src/providers/claude/signals.ts";
 import { createTestApi, pairedDevice, type TestApi } from "../support/api.ts";
 import { type DeviceClient, newCommandId } from "../support/device-client.ts";
 import { shimPost } from "../support/fake-shim.ts";

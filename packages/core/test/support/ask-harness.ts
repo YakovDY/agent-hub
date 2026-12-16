@@ -13,14 +13,14 @@ import {
   SubagentEventData,
   type SubagentSummary,
 } from "@agent-hub/contract";
-import type { HookEventName } from "../../src/providers/claude/hook-ingress/meta.ts";
-import type { HookSignal } from "../../src/providers/claude/signals.ts";
+import type { HookEventName } from "@agent-hub/provider-claude/hook-ingress/meta";
+import type { HookSignal } from "@agent-hub/provider-claude/signals";
 import type {
   SubagentFiles,
   SubagentMeta,
   SubagentRef,
-} from "../../src/providers/claude/transcript/subagent-files.ts";
-import type { AskOutcome, WatchdogConfig } from "../../src/providers/claude/watchdog/domain.ts";
+} from "@agent-hub/provider-claude/transcript/subagent-files";
+import type { AskOutcome, WatchdogConfig } from "@agent-hub/provider-claude/watchdog/domain";
 import { loadSessionEvents } from "../../src/store/watchdog-events.ts";
 import { createTestApi, pairedDevice, type TestApi, type TestApiOptions } from "./api.ts";
 import { type DeviceClient, newCommandId } from "./device-client.ts";

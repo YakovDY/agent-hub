@@ -17,9 +17,9 @@ import {
   SessionsStopAccepted,
   Snapshot,
 } from "@agent-hub/contract";
+import type { AgentRow } from "@agent-hub/provider-claude/agents-poller/row";
+import { Launcher } from "@agent-hub/provider-claude/control/launcher";
 import { afterEach, describe, expect, it } from "vitest";
-import type { AgentRow } from "../../src/providers/claude/agents-poller/row.ts";
-import { Launcher } from "../../src/providers/claude/control/launcher.ts";
 import { applyV1Report } from "../../src/providers/runtime/test-support.ts";
 import { getHost } from "../../src/store/hosts.ts";
 import { createTestApi, pairedDevice, type TestApi, type TestApiOptions } from "../support/api.ts";

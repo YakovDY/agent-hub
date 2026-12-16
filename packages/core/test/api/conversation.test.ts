@@ -15,8 +15,8 @@ import {
   ProjectsRegisterAccepted,
   SubscriptionFrame,
 } from "@agent-hub/contract";
+import type { AgentRow } from "@agent-hub/provider-claude/agents-poller/row";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { AgentRow } from "../../src/providers/claude/agents-poller/row.ts";
 import { applyV1Report } from "../../src/providers/runtime/test-support.ts";
 import { createTestApi, pairedDevice, type TestApi } from "../support/api.ts";
 import { type DeviceClient, type HttpResult, newCommandId } from "../support/device-client.ts";

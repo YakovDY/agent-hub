@@ -3,9 +3,9 @@
  * `apply` and Claude's own methods go to `ClaudeSessions`, everything else to the `Roster`.
  */
 
+import { ClaudeSessions, type ClaudeSessionsOptions } from "@agent-hub/provider-claude/sessions";
+import type { Signal } from "@agent-hub/provider-claude/signals";
 import { Roster, type RosterOptions } from "../../src/domain/roster.ts";
-import { ClaudeSessions, type ClaudeSessionsOptions } from "../../src/providers/claude/sessions.ts";
-import type { Signal } from "../../src/providers/claude/signals.ts";
 
 /** `store` is the plain `Roster`: its `entry` sees every provider, the proxy's only Claude's. */
 export type ClaudeRoster = Roster & ClaudeSessions & { readonly store: Roster };

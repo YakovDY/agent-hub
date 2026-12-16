@@ -1,0 +1,708 @@
+/**
+ * The Claude provider's parts and their boot phases (FB-49 P4, AD-102). This is what `main.ts`
+ * built by hand before the package existed, moved here in the same order:
+ *
+ * - `prepare` — takes the exclusive resource: the hook token, then the hook port (the second
+ *   single-instance lock, AD-1); the ingress applies hooks from this moment. A bound port is
+ *   `lock_held`. It then builds the attention domain, the host links, the Swttch registry, the
+ *   poller, the probe and the rest, and loads Claude's stored sessions into the roster.
+ * - `reconcile` — the registry rescan, the agents poll, the process probe and the host link
+ *   step (`ClaudeReconcileSteps`); the core settles subagents, attention and waits after it.
+ * - `start` — the schedulers (registry, poller, probe, watchdog, host watcher, titles).
+ * - `stop` — sources stop and held hooks are released before the ingress closes (AD-52).
+ *
+ * Nothing here is reachable from the core except through `ClaudeWiring` (the core's seam).
+ */
+import { existsSync } from "node:fs";
+import { EventTypes, toTime } from "@agent-hub/contract";
+import { HOST_PROTOCOL_VERSION } from "@agent-hub/contract/host";
+import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
+import { buildCensus } from "@agent-hub/core/internal/api/census";
+import { stampOf, systemClock } from "@agent-hub/core/internal/domain/clock";
+import { defaultTranscriptRoot } from "@agent-hub/core/internal/domain/conversation-hub";
+import type { ClaudeCoreDeps, ClaudeWiring } from "@agent-hub/core/internal/providers/claude-seam";
+import { getMeta, setMeta } from "@agent-hub/core/internal/store/db";
+import { endHost, openHosts } from "@agent-hub/core/internal/store/hosts";
+import { listProjects } from "@agent-hub/core/internal/store/projects";
+import { loadSessions } from "@agent-hub/core/internal/store/sessions";
+import type { FastifyInstance } from "fastify";
+import { AgentsPoller, runAgentsJson } from "./agents-poller/poller.ts";
+import { AttentionDomain } from "./attention/domain.ts";
+import { createSdkListing, ListingSessions, withoutListingRows } from "./commands/listing.ts";
+import { ProjectModelsService } from "./commands/models.ts";
+import { SessionCommandsService } from "./commands/service.ts";
+import { ApprovalResponder } from "./control/approval-responder.ts";
+import { Launcher } from "./control/launcher.ts";
+import { MessageSender } from "./control/message-sender.ts";
+import { TakeOver } from "./control/take-over.ts";
+import { HookCensus } from "./hook-ingress/census.ts";
+import { HeldHooks } from "./hook-ingress/held.ts";
+import { boundPort, startHookIngress } from "./hook-ingress/ingress.ts";
+import { createHookRecorder, type HookRecorder } from "./hook-ingress/record.ts";
+import { ensureHookToken } from "./hook-ingress/token.ts";
+import { HostLinks } from "./host-link/link.ts";
+import { ensureHostToken } from "./host-link/token.ts";
+import { HostWatcher } from "./host-link/watch.ts";
+import { claudeProvider } from "./index.ts";
+import { isAlive, ProcessProbe } from "./process-probe.ts";
+import { ClaudeReconcileSteps } from "./reconcile-steps.ts";
+import { type Change, ClaudeSessions } from "./sessions.ts";
+import type { HookSignal, HostSignal, Signal } from "./signals.ts";
+import { applyAndCommit, commitApplied, type RosterSink } from "./sink.ts";
+import { type HolderPin, SwttchRegistry } from "./swttch/registry.ts";
+import {
+  createSdkConversationReader,
+  createSdkTranscriptReader,
+  createSubagentFiles,
+  sessionKeys,
+  UnrecognizedCensus,
+} from "./transcript/index.ts";
+import { readLatestEffort, readLatestModel } from "./transcript/model.ts";
+import { locateTranscript } from "./transcript/stitch.ts";
+import { TitleRefresher } from "./transcript/titles.ts";
+import { subagentKey, WatchdogDomain } from "./watchdog/domain.ts";
+
+/** The reconcile step budget when the core passes none (never in practice). */
+const DEFAULT_RECONCILE_BUDGET_MS = 5000;
+
+/** A failure `prepare` reports to the runtime; `lock_held` means another core owns the port. */
+export class ClaudePrepareError extends Error {
+  readonly code: "lock_held" | "prepare_failed";
+  constructor(code: "lock_held" | "prepare_failed") {
+    super(code);
+    this.name = "ClaudePrepareError";
+    this.code = code;
+  }
+}
+
+/** The phases the plugin's ops call; built once per connect, nothing is bound until `prepare`. */
+export interface ClaudePhases {
+  prepare(): Promise<void>;
+  reconcile(
+    trigger: "start" | "wake",
+    budgetMs: number,
+  ): Promise<{ poll: "ok" | "failed" | "skipped" }>;
+  start(): void;
+  stop(): Promise<void>;
+}
+
+/** The persisted `swttch_holder_pin` meta value, or null when absent or malformed. */
+function readHolderPin(raw: string | null | undefined): HolderPin | null {
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw) as { version?: unknown; actions?: unknown };
+    if (
+      (value.version === null || typeof value.version === "string") &&
+      Array.isArray(value.actions) &&
+      value.actions.every((action) => typeof action === "string")
+    ) {
+      return { version: value.version as string | null, actions: value.actions as string[] };
+    }
+  } catch {
+    // malformed: treated as no pin
+  }
+  return null;
+}
+
+function errorCode(error: unknown): string {
+  return String((error as NodeJS.ErrnoException | null)?.code ?? "unknown");
+}
+
+export function createClaudePhases(deps: ClaudeCoreDeps): ClaudePhases {
+  const {
+    config,
+    paths,
+    log,
+    db,
+    bus,
+    epoch,
+    roster,
+    roots,
+    metrics,
+    uploads,
+    artifacts,
+    attentionRequests,
+    sessionSettings,
+  } = deps;
+
+  // Built in `prepare`, in the order `main.ts` used to build them.
+  let built: Built | null = null;
+  // Set when the hook ingress is bound; `stop` and a failed `prepare` close it.
+  let ingress: FastifyInstance | null = null;
+  let held: HeldHooks | null = null;
+  let sourcesStopped = false;
+
+  interface Built {
+    claude: ClaudeSessions;
+    steps: ClaudeReconcileSteps;
+    titles: TitleRefresher;
+    sources: { start(): void; stop(): void };
+    wiring: ClaudeWiring;
+  }
+
+  /** Stops the sources and gives every held hook 204, once (`core.stop` and the `stop` op both call). */
+  const stopSources = (): void => {
+    if (sourcesStopped) return;
+    sourcesStopped = true;
+    built?.sources.stop();
+  };
+
+  const closeIngress = async (): Promise<void> => {
+    held?.releaseAll();
+    const server = ingress;
+    ingress = null;
+    await server?.close();
+  };
+
+  async function prepare(): Promise<void> {
+    const claude = new ClaudeSessions({
+      roster,
+      isAlive,
+      hookGraceMs: config.hookGraceMs,
+      endTombstoneMs: config.endTombstoneMs,
+      log,
+      // The attention domain is created below (AD-55 row P5′).
+      hasOpenQuestion: (sessionId) => attentionRef?.hasOpenQuestion(sessionId) ?? false,
+    });
+    // Claude's stored sessions load into the roster now that the shared store exists; the open
+    // `hosts` rows keep their sessions held by a (not yet linked) host (E02 story 3).
+    claude.load(
+      loadSessions(db).filter((record) => record.provider === CLAUDE_PROVIDER),
+      Date.now(),
+      openHosts(db),
+    );
+
+    let hookToken: string;
+    try {
+      hookToken = ensureHookToken(paths.hookToken);
+    } catch (error) {
+      log.error("hook_token_failed", { code: errorCode(error) });
+      throw new ClaudePrepareError("prepare_failed");
+    }
+    let recorder: HookRecorder | null = null;
+    if (deps.hookRecordDir !== null) {
+      recorder = createHookRecorder(deps.hookRecordDir, log);
+      log.info("hook_record_mode", { on: true });
+    }
+
+    // The roster sink: hooks, polls and probes apply through it.
+    let poller: AgentsPoller | null = null;
+    let attentionRef: AttentionDomain | null = null;
+    let messageSender: MessageSender | null = null;
+    let titlesRef: TitleRefresher | undefined;
+    const watchdog = new WatchdogDomain({
+      db,
+      bus,
+      log,
+      roster,
+      files: createSubagentFiles(),
+      config: {
+        enabled: config.watchdogEnabled,
+        silentMs: config.watchdogSilentMs,
+        flagMs: config.watchdogFlagMs,
+        longRunningMs: config.watchdogLongRunningMs,
+        cpuLifeMs: config.watchdogCpuLifeMs,
+        autoAsk: config.watchdogAutoAsk,
+        askMs: config.watchdogAskMs,
+        askDailyCap: config.watchdogAskDailyCap,
+      },
+      silence: metrics.silence,
+      asks: metrics.asks,
+      falseAlarms: metrics.falseAlarms,
+      // Late-bound: the sender needs the host links and the plugin registry, created below.
+      send: (sessionId, text) =>
+        messageSender
+          ? messageSender.send({ sessionId, text, origin: "watchdog" })
+          : Promise.reject(new Error("message sender not ready")),
+      cliPid: (sessionId) => claude.cliPid(sessionId),
+      openAgentWaits: () => {
+        const waits = new Set<string>();
+        for (const request of attentionRef?.openSummaries() ?? []) {
+          if (request.agentId) waits.add(subagentKey(request.sessionId, request.agentId));
+        }
+        return waits;
+      },
+    });
+    roster.setSubagentCounter((sessionId) => watchdog.counts(sessionId));
+    try {
+      watchdog.boot();
+    } catch (error) {
+      log.error("watchdog_boot_failed", { code: errorCode(error) });
+    }
+    const hookCensus = new HookCensus(db, log);
+    const wantTitles = (signal: Signal, changes: readonly Change[]): void => {
+      if (!titlesRef) return;
+      if (signal.kind === "hook") {
+        const event = signal.meta.hook_event_name;
+        if (
+          (event === "SessionStart" || event === "UserPromptSubmit" || event === "Stop") &&
+          changes.some((change) => change.kind === "hookSeen")
+        ) {
+          titlesRef.want(signal.meta.session_id);
+        }
+      }
+      for (const change of changes) {
+        if (change.kind === "session" && change.event === "added") {
+          titlesRef.want(change.record.sessionId);
+        }
+      }
+    };
+    const sink: RosterSink = {
+      roster: claude,
+      db,
+      bus,
+      log,
+      census: hookCensus,
+      onPollSoon: () => poller?.requestSoon(),
+      metrics,
+      watchdog,
+      // Late-bound: the attention domain exists once the ingress is up (it needs `held`).
+      afterApply: (signal, changes) => {
+        attentionRef?.signal(signal);
+        wantTitles(signal, changes);
+      },
+    };
+
+    const heldHooks = new HeldHooks();
+    held = heldHooks;
+    // FB-24: ids of the short command-listing runs; their hooks and poll rows are dropped.
+    const listingSessions = new ListingSessions();
+    /** Applies one admitted-or-not hook; true when admitted. */
+    const applyHook = (signal: HookSignal): boolean => {
+      const admitted = applyAndCommit(sink, signal).some((change) => change.kind === "hookSeen");
+      if (admitted) {
+        metrics.hookEvent();
+        deps.conversationHub()?.notify(signal.meta.session_id, signal.meta.transcript_path ?? null);
+        if (signal.share) {
+          artifacts
+            .onHook(signal)
+            .catch((error: unknown) =>
+              log.error("artifact_share_failed", { code: errorCode(error) }),
+            );
+        }
+      }
+      return admitted;
+    };
+
+    // Single instance, part 2: the exclusive hook port; the ingress applies hooks from here.
+    try {
+      ingress = await startHookIngress({
+        port: config.hookPort,
+        token: hookToken,
+        onHook: applyHook,
+        ignoreSession: (sessionId) => listingSessions.has(sessionId),
+        // E03: a `PermissionRequest` is applied here, then held when the attention domain says so.
+        onPermissionRequest: (signal, content, hold) => {
+          const admitted = applyHook(signal);
+          if (!admitted || attentionRef === null) return { admitted, hold: false };
+          const verdict = attentionRef.holdPermission(signal, content, hold.holdId);
+          return { admitted, hold: verdict === "hold" };
+        },
+        held: heldHooks,
+        maxHeld: config.attentionMaxHeld,
+        onHeldClosed: (holdId) => attentionRef?.connectionClosed(holdId),
+        log,
+        dev: deps.dev,
+        recorder,
+      });
+    } catch (error) {
+      if (errorCode(error) === "EADDRINUSE") {
+        log.warn("hook_port_in_use", { port: config.hookPort });
+        throw new ClaudePrepareError("lock_held");
+      }
+      log.error("hook_bind_failed", { port: config.hookPort, code: errorCode(error) });
+      throw new ClaudePrepareError("prepare_failed");
+    }
+    const hookPort = boundPort(ingress);
+    // The boot-order pin (`packages/core/test/boot.test.ts`): hooks apply from this line on, so it
+    // precedes `reconcile_started`.
+    log.info("provider_prepared", { provider: "claude", hookPort });
+
+    try {
+      await buildRest();
+    } catch (error) {
+      // The ingress is bound but the rest could not be built: release the port before failing.
+      await closeIngress().catch(() => undefined);
+      if (error instanceof ClaudePrepareError) throw error;
+      log.error("provider_prepare_failed", { code: errorCode(error) });
+      throw new ClaudePrepareError("prepare_failed");
+    }
+
+    async function buildRest(): Promise<void> {
+      let pairedHostLinks: HostLinks | null = null;
+      let attentionPlugin: SwttchRegistry | null = null;
+      attentionRef = new AttentionDomain({
+        requests: attentionRequests,
+        db,
+        bus,
+        log,
+        roster: {
+          // FB-50: a session inside an ignored folder is not tracked (no requests, no push).
+          entry: (sessionId) => {
+            const found = claude.entry(sessionId);
+            return found && roster.isIgnored(found.record) ? undefined : found;
+          },
+          wireIfInRoster: (sessionId, now) => roster.wireIfInRoster(sessionId, now),
+        },
+        responder: new ApprovalResponder({
+          link: (sessionId) => pairedHostLinks?.get(sessionId),
+          timeoutMs: config.hostCommandTimeoutMs,
+          held: heldHooks,
+          plugin: {
+            send: async (target, request) =>
+              attentionPlugin
+                ? attentionPlugin.send(target, request)
+                : { ok: false, kind: "missing" as const },
+            rescan: async () => {
+              await attentionPlugin?.rescan();
+            },
+          },
+        }),
+        routeOf: (sessionId) => claude.pluginRoute(sessionId),
+        pluginAnswerFallback: config.pluginAnswerFallback,
+        held: heldHooks,
+        matchWaitMs: config.attentionMatchWaitMs,
+        hookGraceMs: config.hookGraceMs,
+        pollSoon: () => poller?.requestSoon(),
+        mono: () => performance.now(),
+      });
+      const attention = attentionRef;
+      try {
+        attention.boot();
+      } catch (error) {
+        log.error("attention_boot_failed", { code: errorCode(error) });
+      }
+
+      // Host frames reach the attention domain through the sink's `afterApply`.
+      const hostSignal = (signal: HostSignal) => {
+        applyAndCommit(sink, signal);
+      };
+
+      // Session hosts (E02 AD-39, AD-44): the host token, the links and the watcher exist
+      // before `reconcile(start)`, whose `hosts` step links every running host. Hosts never
+      // depend on the core: shutdown closes the links and leaves every host running.
+      let hostToken: string;
+      try {
+        hostToken = ensureHostToken(paths.hostToken);
+      } catch (error) {
+        log.error("host_token_failed", { code: errorCode(error) });
+        throw new ClaudePrepareError("prepare_failed");
+      }
+      const endHostRow = (sessionId: string, reason: string, at: number) => {
+        try {
+          endHost(db, sessionId, at, reason);
+        } catch (error) {
+          log.error("host_row_failed", { sessionId, code: errorCode(error) });
+        }
+      };
+      let commandsRef: SessionCommandsService | null = null;
+      // FB-72: the model and effort each session runs with (host reports, stored effort, switch
+      // records). A change re-sends the session; a new record makes open conversations reload.
+      let projectModelsRef: ProjectModelsService | null = null;
+      claude.setSettingsWire((sessionId, transcriptModel, transcriptEffort) => {
+        const cwd = claude.entry(sessionId)?.record.cwd ?? null;
+        return sessionSettings.wire(sessionId, transcriptModel, transcriptEffort, (id) =>
+          cwd === null ? id : (projectModelsRef?.displayName(cwd, id) ?? id),
+        );
+      });
+      const links = new HostLinks({
+        token: hostToken,
+        coreEpoch: epoch,
+        commandTimeoutMs: config.hostCommandTimeoutMs,
+        log,
+        onSignal: hostSignal,
+        onPermission: (sessionId, frame) => attention.hostPermission(sessionId, frame),
+        onActivity: (sessionId) => deps.conversationHub()?.notify(sessionId),
+        onCommands: (sessionId, frame) => commandsRef?.hostReported(sessionId, frame),
+        onSettings: (sessionId, applied) =>
+          sessionSettings.hostReported(sessionId, {
+            model: applied.model,
+            effort: applied.effort ?? null,
+          }),
+        onEnded: (sessionId, reason, at) => {
+          commandsRef?.forget(sessionId);
+          sessionSettings.hostEnded(sessionId);
+          endHostRow(sessionId, reason, at);
+        },
+      });
+      pairedHostLinks = links;
+      // FB-68: models and effort per project root; filled by the same listing run as the commands.
+      const sessionCommands = new SessionCommandsService({
+        cwdOf: (sessionId) => claude.entry(sessionId)?.record.cwd ?? null,
+        hostAlive: (sessionId) => links.get(sessionId) !== undefined,
+        list: createSdkListing({
+          claudeBin: config.claudeBin,
+          onProject: (cwd, raw) => projectModelsRef?.record(cwd, raw),
+        }),
+        listing: listingSessions,
+        log,
+        onChanged: (sessionId, fetchedAt) =>
+          bus.publish(EventTypes.sessionCommandsChanged, {
+            sessionId,
+            fetchedAt: toTime(fetchedAt),
+          }),
+      });
+      commandsRef = sessionCommands;
+      const projectModels = new ProjectModelsService({
+        warm: (cwd) => sessionCommands.getByCwd(cwd),
+      });
+      projectModelsRef = projectModels;
+
+      // The Swttch registry (created before the launcher, which reads its pin).
+      const registry = new SwttchRegistry({
+        enabled: config.swttch.enabled,
+        dir: config.swttch.registryDir,
+        roots,
+        onSignal: (signal) => applyAndCommit(sink, signal),
+        onCapabilities: (backends) => {
+          try {
+            setMeta(db, "swttch_capabilities", JSON.stringify({ backends }));
+          } catch (error) {
+            log.error("swttch_capabilities_store_failed", { code: errorCode(error) });
+          }
+        },
+        onPin: (pin) => {
+          try {
+            setMeta(db, "swttch_holder_pin", JSON.stringify(pin));
+          } catch (error) {
+            log.error("swttch_pin_store_failed", { code: errorCode(error) });
+          }
+        },
+        initialPin: readHolderPin(getMeta(db, "swttch_holder_pin")),
+        log,
+      });
+      attentionPlugin = registry;
+      const takeOver = new TakeOver({
+        send: (target, request) => registry.send(target, request),
+        entryPid: (sessionId) => registry.entryPid(sessionId),
+        isAlive,
+        rescan: () => registry.rescan(),
+        roster: claude,
+        endDead: (sessionId, pid) => {
+          const at = stampOf(systemClock);
+          const probeSignal = { kind: "probe", alive: new Map([[pid, false]]), at } as const;
+          commitApplied(sink, probeSignal, claude.endDeadPlugin(sessionId, pid, at.wall));
+        },
+        log,
+      });
+      const launcher = new Launcher({
+        settings: sessionSettings,
+        db,
+        roster: claude,
+        links,
+        log,
+        config,
+        paths: { hosts: paths.hosts, hostToken: paths.hostToken, logs: paths.logs },
+        coreDev: deps.dev,
+        uploads,
+        onSignal: hostSignal,
+        answers: metrics.answers,
+        // FB-7: hosts announce themselves to Swttch only with the switch on, the registry dir
+        // present and a Swttch of the pinned series seen (now or last time).
+        swttchHolder: () =>
+          config.swttch.enabled &&
+          config.swttch.holder &&
+          existsSync(config.swttch.registryDir) &&
+          registry.holderPinned()
+            ? { registryDir: config.swttch.registryDir }
+            : null,
+        // FB-7 part 2: "Continue in hub" releases a plugin-held session through Swttch's route.
+        takeOver: {
+          run: (sessionId) => takeOver.run(sessionId),
+          inProgress: (sessionId) => takeOver.inProgress(sessionId),
+        },
+      });
+      const hostWatcher = new HostWatcher({
+        hostsDir: paths.hosts,
+        links,
+        onSignal: hostSignal,
+        endHost: endHostRow,
+        openHosts: () => openHosts(db),
+        isLaunching: (sessionId) => launcher.isLaunching(sessionId),
+        known: (sessionId) => claude.entry(sessionId) !== undefined,
+        log,
+      });
+      const agentsPoller = new AgentsPoller({
+        run: (timeoutMs) => runAgentsJson(config.claudeBin, timeoutMs),
+        timeoutMs: config.pollTimeoutMs,
+        hasProjects: () => roots().length > 0,
+        anyBusy: () => claude.anyBusy(),
+        busyMs: config.pollBusyMs,
+        idleMs: config.pollIdleMs,
+        debounceMs: config.pollDebounceMs,
+        minGapMs: config.pollMinGapMs,
+        // FB-24: a listing run's own session never becomes a roster row.
+        onSignal: (signal) => applyAndCommit(sink, withoutListingRows(signal, listingSessions)),
+        onRun: (cpuMs) => metrics.pollRun(cpuMs),
+        log,
+      });
+      poller = agentsPoller;
+      const probe = new ProcessProbe({
+        livePids: () => claude.livePids(),
+        onSignal: (signal) => applyAndCommit(sink, signal),
+        onError: (error) =>
+          log.error("probe_apply_failed", {
+            name: error instanceof Error ? error.name : "unknown",
+          }),
+        onSample: (rows, at) => watchdog.cpuSample(rows, at),
+        log,
+      });
+      const titles = new TitleRefresher({
+        cwdOf: (sessionId) => claude.entry(sessionId)?.record.cwd ?? null,
+        liveIds: () => claude.sessionIds(true),
+        // FB-72: the model of the transcript's latest assistant message (tail read, id only).
+        readModel: async (sessionId, dir) => {
+          const file = locateTranscript(defaultTranscriptRoot(), sessionId, dir);
+          return file === null ? null : readLatestModel(file);
+        },
+        readEffort: async (sessionId, dir) => {
+          const file = locateTranscript(defaultTranscriptRoot(), sessionId, dir);
+          return file === null ? null : readLatestEffort(file);
+        },
+        onSignal: (signal) => applyAndCommit(sink, signal),
+        log,
+      });
+      titlesRef = titles;
+      const sources = claudeProvider({
+        titles,
+        registry,
+        poller: agentsPoller,
+        probe,
+        watchdog,
+        hostWatcher,
+        links,
+        attention,
+        held: heldHooks,
+      });
+
+      const sender = new MessageSender({
+        roster: claude,
+        store: roster,
+        links,
+        plugin: registry,
+        answers: metrics.answers,
+        uploads,
+      });
+      messageSender = sender;
+
+      // Conversations and history read through the SDK (AD-7: the only SDK callers); the core
+      // builds its services around these readers.
+      const unrecognizedCensus = new UnrecognizedCensus();
+      const transcriptReader = createSdkTranscriptReader();
+      const conversationReader = createSdkConversationReader(undefined, {
+        hubOrigin: (sessionId) => ({
+          uuids: metrics.answers.hubUuids(sessionId),
+          hashes: metrics.answers.hubHashes(sessionId),
+        }),
+        uploadsRoot: uploads.root,
+        uploads: (sessionId, uploadId) => {
+          const row = uploads.get(uploadId);
+          if (!row || row.sessionId !== sessionId) return null;
+          return {
+            kind: row.kind,
+            bytes: row.bytes,
+            expiresAt: row.expiresAt,
+            gone: row.deletedAt !== null || !existsSync(uploads.pathOf(row)),
+          };
+        },
+        onHubOriginError: (error) => log.error("hub_origin_failed", { code: errorCode(error) }),
+        onUnrecognized: (type, subtype) => unrecognizedCensus.add(type, subtype),
+      });
+
+      const steps = new ClaudeReconcileSteps({
+        pollNow: (timeoutMs) => agentsPoller.pollNow(timeoutMs),
+        rescanRegistry: () => registry.rescan(),
+        probeTick: () => probe.tick(),
+        reconcileHosts: (trigger, remainingMs) => hostWatcher.reconcileHosts(trigger, remainingMs),
+        hasProjects: () => roots().length > 0,
+        clock: systemClock,
+        sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+        log,
+        pollTimeoutMs: config.reconcilePollTimeoutMs,
+      });
+
+      const wiring: ClaudeWiring = {
+        hookPort,
+        watchdog,
+        steer: {
+          launcher,
+          plugin: registry,
+          sender,
+          expectInterrupt: (sessionId) => claude.expectInterrupt(sessionId),
+        },
+        commands: sessionCommands,
+        models: projectModels,
+        transcriptReader,
+        conversationReader,
+        health: () => claude.health,
+        setRemoteHealth: (remote) => claude.setRemoteHealth(remote),
+        historyHealth: (ok) =>
+          void applyAndCommit(sink, { kind: "historyHealth", ok, at: stampOf(systemClock) }),
+        memoryTitle: (sessionId) => claude.memoryTitle(sessionId),
+        setContinueLocate: (locate) =>
+          launcher.setContinueSources({
+            locate,
+            listSessions: (dir) => transcriptReader.listSessions(dir),
+            rescanRegistry: () => registry.rescan(),
+          }),
+        census: () =>
+          buildCensus({
+            hookFields: () => hookCensus.toJSON(),
+            hookFieldSeen: () => hookCensus.seenJSON(),
+            unrecognized: () => unrecognizedCensus.toJSON(),
+            hostProtocol: HOST_PROTOCOL_VERSION,
+            lastRowKeys: () => agentsPoller.lastRowKeys,
+            unknownStatuses: () => claude.unknownStatusCensus,
+            swttchHealth: () => claude.health.swttch,
+            subagentMetaKeys: () => watchdog.metaKeys(),
+            swttchCapabilities: () => getMeta(db, "swttch_capabilities"),
+            firstRoot: () => listProjects(db)[0]?.rootPath ?? null,
+            projectNames: () => listProjects(db).map((row) => row.name),
+            sessionKeys: (dir) => sessionKeys(dir),
+            log,
+          }),
+        start: () => start(),
+        stop: () => stopSources(),
+        closeIngress,
+      };
+      built = { claude, steps, titles, sources, wiring };
+      deps.expose(wiring);
+    }
+  }
+
+  async function reconcile(
+    trigger: "start" | "wake",
+    budgetMs: number,
+  ): Promise<{ poll: "ok" | "failed" | "skipped" }> {
+    if (built === null) return { poll: "skipped" };
+    const { steps, titles, claude } = built;
+    const poll = await steps.run(trigger, budgetMs > 0 ? budgetMs : DEFAULT_RECONCILE_BUDGET_MS);
+    if (trigger === "start") {
+      // FB-5: refill the titles dropped from the store (SDK reads, memory only), after the
+      // reconcile.
+      titles.boot(
+        roster
+          .rosterSessions(Date.now())
+          .map((session) => session.sessionId)
+          .filter((sessionId) => claude.entry(sessionId) !== undefined),
+      );
+    }
+    return { poll };
+  }
+
+  let sourcesStarted = false;
+  function start(): void {
+    // One start only: the host watcher is not idempotent.
+    if (sourcesStarted) return;
+    sourcesStarted = true;
+    built?.sources.start();
+    log.info("provider_started", { provider: "claude" });
+  }
+
+  async function stop(): Promise<void> {
+    stopSources();
+    await closeIngress();
+  }
+
+  return { prepare, reconcile, start, stop };
+}

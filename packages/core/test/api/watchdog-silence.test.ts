@@ -10,9 +10,9 @@ import {
   Snapshot,
   SubagentEventData,
 } from "@agent-hub/contract";
+import type { HookEventName } from "@agent-hub/provider-claude/hook-ingress/meta";
+import { WatchdogDomain } from "@agent-hub/provider-claude/watchdog/domain";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { HookEventName } from "../../src/providers/claude/hook-ingress/meta.ts";
-import { WatchdogDomain } from "../../src/providers/claude/watchdog/domain.ts";
 import { createTestApi, pairedDevice, type TestApi } from "../support/api.ts";
 import { type DeviceClient, newCommandId } from "../support/device-client.ts";
 import { createSandbox, type Sandbox } from "../support/sandbox.ts";

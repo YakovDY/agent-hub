@@ -27,10 +27,10 @@ import {
   ProjectsRegisterAccepted,
   SessionUpdatedData,
 } from "@agent-hub/contract";
+import { buildHookIngress } from "@agent-hub/provider-claude/hook-ingress/ingress";
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mimeOf } from "../src/domain/artifacts.ts";
-import { buildHookIngress } from "../src/providers/claude/hook-ingress/ingress.ts";
 import { createTestApi, pairedDevice, type TestApi } from "./support/api.ts";
 import { type DeviceClient, newCommandId } from "./support/device-client.ts";
 import { createSandbox, type Sandbox } from "./support/sandbox.ts";
