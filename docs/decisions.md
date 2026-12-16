@@ -2,6 +2,13 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-16 — Claude Code 2.1.347 supported
+
+Maintenance story, same procedure as 2.1.346.
+
+- **2.1.347 added to `supported-versions.json`** after recording `packages/core/fixtures/claude-2.1.347/`: `agents-json.json`, `hooks.json`, `list-sessions.json`, `conversation/session.json` (`e2e/src/record-fixtures.ts`, `ANTHROPIC_MODEL=haiku`) and `can-use-tool.json` (`AGENT_HUB_RECORD=1 AGENT_HUB_E2E=1 node --conditions=development e2e/src/run.ts --only E03`, 11/11). `subagent-meta.json` was not recorded (it is copied by hand from the E04 gate sandbox); the doctor `subagents.trace` warning stays. `packages/cli/test/doctor.test.ts` expectations list 2.1.347.
+- **No drift against 2.1.346.** Key paths of the `agents --json` rows, hook payloads, `listSessions` items and SDK conversation messages and blocks are identical, `can-use-tool.json` is identical, and the hook events not observed are the same (`PermissionDenied`, `StopFailure`, `SubagentStart`, `SubagentStop`, `Notification(idle_prompt)`). The SDK conversation rows carry no `effort` key (that lives in the CLI's own transcript JSONL, which no fixture records).
+
 ## 2026-12-15 — FB-49 P1: provider API v2 contract details
 
 Contract details the FB-49 design left open, fixed in `@agent-hub/contract/provider/v2` and `packages/contract/src/v1/providers.ts` (plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-49-p1-contract.md`):
