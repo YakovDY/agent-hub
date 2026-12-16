@@ -10,7 +10,7 @@ route_source: pinned
 risk: high
 review: quick
 review_source: pinned
-lenses_ran: []
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -88,6 +88,21 @@ deferred: []
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-16 — Review pass
+- verdicts: 11 findings — high 1, medium 4, low 6, false 0, maybe-false 0
+- findings:
+  - `[high]` `[patch]` Schedulers started twice (`claude.start()` in main plus the `start` op): `HostWatcher` leaked an fs watcher and a rescan interval — main no longer starts them; `start` is idempotent.
+  - `[medium]` `[patch]` `poll_failing` that began before the `start` op was never emitted — emitted at `start` when already failing.
+  - `[medium]` `[patch]` Boot failure after `prepare` did not release the bound hook port (held hooks) — the catch closes the ingress first.
+  - `[medium]` `[defer]` Package not resolvable (no `npm install` after merge) boots silently without Claude — logged as `provider_off resolve_failed`; the merge note says to run `npm install`; a loud failure for a missing default package belongs with the P6 config rewrite.
+  - `[medium]` `[defer]` The 1 s reconcile cut and 10 s prepare cut are new (old code had none) — recorded in decisions and residual risks; the cut only matters on a pathological overrun.
+  - `[low]` `[reject]` Poll folding across several inline plugins — only one inline plugin exists; a per-producer settle is P5/P6 design.
+  - `[low]` `[reject]` Absent-Claude stand-in drops remote health, census 500, stale `hook.url`, unloaded rows — a mode only reachable by hand-writing a v2 config; replaced wholesale in P6.
+  - `[low]` `[reject]` `inlineServices` keyed by the exact specifier — a path-listed Claude is outside the supported config (package name); P6 rewrites config.
+  - `[low]` `[reject]` Failure-log names changed on `prepare` failure paths; Claude rows load after other providers' — exit codes identical, log-only.
+  - `[low]` `[reject]` npm dependency graph core ↔ provider-claude is cyclic — needed for runtime resolution until P6's boundary test; tsconfig references stay acyclic.
+  - `[low]` `[reject]` Budget 0 replaced by 5000 in the plugin vs. the runtime cut — a zero budget never occurs (reconcile start passes 5 s).
 
 ## Residual risks
 
