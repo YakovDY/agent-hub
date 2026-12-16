@@ -190,7 +190,7 @@
   box-sizing: content-box;
   height: 56px;
   border-top: var(--bw) solid var(--border);
-  padding-bottom: env(safe-area-inset-bottom);
+  padding: 0 var(--space-2) env(safe-area-inset-bottom);
 }
 
 /* The sticky composer stays above the fixed tab bar. */
@@ -210,6 +210,8 @@
   justify-content: center;
   min-width: 0;
   padding: 0 var(--space-1);
+  min-height: 44px;
+  font-size: 0.9em;
   text-align: center;
   color: var(--text);
   text-decoration: none;

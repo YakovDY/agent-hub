@@ -1108,11 +1108,14 @@ export function weekFromSearch(search: string): string {
 export function MetricsPage({
   path = "/metrics",
   home = "/",
+  phone = false,
 }: {
   /** This page's own path, for the week links. */
   path?: string;
   /** Where "back" goes. */
   home?: string;
+  /** FB-81: the phone shell's header ("←" icon back beside the title), not the desktop button. */
+  phone?: boolean;
 } = {}) {
   const search = useSearch();
   const wanted = weekFromSearch(search);
@@ -1162,12 +1165,29 @@ export function MetricsPage({
 
   return (
     <section className="settings-stack metrics-page">
-      <p className="settings-nav">
-        <a className="btn btn-sm" href={home} onClick={linkTo(home)}>
-          {t("metrics.back")}
-        </a>
-      </p>
-      <h2>{t("metrics.heading")}</h2>
+      {phone ? (
+        <header className="history-page-head">
+          <a
+            className="btn btn-icon"
+            href={home}
+            onClick={linkTo(home)}
+            aria-label={t("metrics.back")}
+            title={t("metrics.back")}
+          >
+            ←
+          </a>
+          <h1>{t("metrics.heading")}</h1>
+        </header>
+      ) : (
+        <>
+          <p className="settings-nav">
+            <a className="btn btn-sm" href={home} onClick={linkTo(home)}>
+              {t("metrics.back")}
+            </a>
+          </p>
+          <h2>{t("metrics.heading")}</h2>
+        </>
+      )}
       <WeekStepper week={shown} current={current} onChange={go} />
       {error && (
         <div className="card">
