@@ -34,6 +34,7 @@ import { buildApi } from "./api/server.ts";
 import { type Config, ConfigError, loadConfig } from "./config.ts";
 import { readCoreInfo } from "./core-info.ts";
 import { ArtifactService } from "./domain/artifacts.ts";
+import { AttentionRequests } from "./domain/attention/requests.ts";
 import { stampOf, systemClock } from "./domain/clock.ts";
 import { ConversationService, SessionNotFound } from "./domain/conversation.ts";
 import { ConversationHub, defaultTranscriptRoot } from "./domain/conversation-hub.ts";
@@ -549,7 +550,18 @@ async function boot(): Promise<Running> {
   let hostLinks: HostLinks | null = null;
   // The Swttch registry is created below; the responder reaches its route through this seam.
   let attentionPlugin: SwttchRegistry | null = null;
+  // P3a (AD-107): the generic request store; the Claude domain is its producer.
+  const attentionRequests = new AttentionRequests({
+    db,
+    bus,
+    log,
+    roster: { wireIfInRoster: (sessionId, now) => roster.wireIfInRoster(sessionId, now) },
+    desk: () => pairedSockets() > 0,
+    answers: metrics.answers,
+    deviceName: (deviceId) => getDevice(db, deviceId)?.name ?? null,
+  });
   const attention = new AttentionDomain({
+    requests: attentionRequests,
     db,
     bus,
     log,
@@ -577,9 +589,6 @@ async function boot(): Promise<Running> {
     }),
     routeOf: (sessionId) => claude.pluginRoute(sessionId),
     pluginAnswerFallback: config.pluginAnswerFallback,
-    desk: () => pairedSockets() > 0,
-    answers: metrics.answers,
-    deviceName: (deviceId) => getDevice(db, deviceId)?.name ?? null,
     held,
     matchWaitMs: config.attentionMatchWaitMs,
     hookGraceMs: config.hookGraceMs,
@@ -587,7 +596,7 @@ async function boot(): Promise<Running> {
     mono: () => performance.now(),
   });
   attentionRef = attention;
-  roster.setAttentionCounter((sessionId) => attention.count(sessionId));
+  roster.setAttentionCounter((sessionId) => attentionRequests.count(sessionId));
   try {
     attention.boot();
   } catch (error) {
@@ -630,7 +639,7 @@ async function boot(): Promise<Running> {
           .filter((project) => project.active === false)
           .map((project) => project.id),
       );
-      return attention.openSummaries().map((summary) => ({
+      return attentionRequests.openSummaries().map((summary) => ({
         id: summary.id,
         openedAt: Date.parse(summary.openedAt),
         quiet: inactive.has(summary.projectId),
@@ -850,7 +859,7 @@ async function boot(): Promise<Running> {
     probeTick: () => probe.tick(),
     reconcileHosts: (trigger, remainingMs) => hostWatcher.reconcileHosts(trigger, remainingMs),
     reconcileSubagents: () => watchdog.reconcile(),
-    reconcileAttention: (trigger, poll) => attention.reconcile(trigger, poll),
+    reconcileAttention: (trigger, poll) => attentionRequests.reconcile(trigger, poll),
     closeWaits: (trigger, at) =>
       metrics.closeWaits(trigger, at.wall, (sessionId) => {
         return roster.entry(sessionId)?.record.state === "waiting";
@@ -1056,7 +1065,7 @@ async function boot(): Promise<Running> {
         expectInterrupt: (sessionId) => claude.expectInterrupt(sessionId),
         settings: sessionSettings,
       },
-      attention,
+      attention: attentionRequests,
       watchdog,
       commands: sessionCommands,
       models: projectModels,
@@ -1166,7 +1175,7 @@ async function boot(): Promise<Running> {
     sleepSweepTimer: setInterval(() => {
       try {
         runSleepSweep(
-          { roster, db, bus, log, openRequests: (sessionId) => attention.count(sessionId) },
+          { roster, db, bus, log, openRequests: (sessionId) => attentionRequests.count(sessionId) },
           Date.now(),
         );
       } catch (error) {

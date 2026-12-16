@@ -6,6 +6,7 @@ import fastifyStatic from "@fastify/static";
 import fastifyWebsocket from "@fastify/websocket";
 import Fastify, { type FastifyInstance } from "fastify";
 import type { ArtifactService } from "../domain/artifacts.ts";
+import type { AttentionService } from "../domain/attention/requests.ts";
 import type { ConversationService } from "../domain/conversation.ts";
 import type { ConversationHub } from "../domain/conversation-hub.ts";
 import type { ProjectHistory } from "../domain/history.ts";
@@ -14,7 +15,6 @@ import type { Roster } from "../domain/roster.ts";
 import type { UploadService } from "../domain/uploads.ts";
 import type { EventBus } from "../events/bus.ts";
 import type { Logger } from "../log.ts";
-import type { AttentionDomain } from "../providers/claude/attention/domain.ts";
 import type { ProjectModelsService } from "../providers/claude/commands/models.ts";
 import type { SessionCommandsService } from "../providers/claude/commands/service.ts";
 import type { WatchdogDomain } from "../providers/claude/watchdog/domain.ts";
@@ -92,7 +92,7 @@ export interface ApiContext {
    */
   steer: SteerContext;
   /** Attention requests (E03): snapshot field, routes and `attention.answer`. */
-  attention: AttentionDomain;
+  attention: AttentionService;
   /** Tracked subagents (E04): snapshot field, `Session.subagentCounts`, `subagent.updated`. */
   watchdog: WatchdogDomain;
   /** Session command lists for the composer's autocomplete (FB-24); memory only. */
