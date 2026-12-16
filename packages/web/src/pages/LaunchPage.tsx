@@ -272,7 +272,18 @@ export function LaunchForm({
       "",
   );
   const choice = choices.find((c) => c.provider.id === choiceId) ?? choices[0];
-  const provider = choice?.provider ?? LEGACY_PROVIDER;
+  const latestProvider = choice?.provider ?? LEGACY_PROVIDER;
+  // A provider.updated that changes only notices rebuilds the object; keep the identity while
+  // the id and capabilities are the same so the model and command lists do not reload.
+  const stable = useRef(latestProvider);
+  if (
+    stable.current.id !== latestProvider.id ||
+    JSON.stringify(stable.current.capabilities) !== JSON.stringify(latestProvider.capabilities)
+  ) {
+    stable.current = latestProvider;
+  }
+  const provider = stable.current;
+  const shown = provider;
   const [values, setValues] = useState<LaunchFormValues>(() => ({
     prompt: "",
     title: "",
@@ -323,7 +334,8 @@ export function LaunchForm({
   const set = (patch: Partial<LaunchFormValues>) => setValues((v) => ({ ...v, ...patch }));
   /** Another agent: its own fields start fresh (model, effort and options do not carry over). */
   function chooseAgent(next: LaunchChoice) {
-    if (next.provider.id === choiceId) return;
+    if (next.provider.id === shown.id) return;
+    for (const item of attach.items) attach.controller.remove(item.localId);
     setChoiceId(next.provider.id);
     setValues((v) => ({ ...v, model: "", effort: "", options: initialOptions(next) }));
   }
@@ -394,7 +406,7 @@ export function LaunchForm({
                   key={entry.provider.id}
                   type="button"
                   role="radio"
-                  aria-checked={entry.provider.id === choiceId}
+                  aria-checked={entry.provider.id === shown.id}
                   onClick={() => chooseAgent(entry)}
                 >
                   {entry.provider.name}

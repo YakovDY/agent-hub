@@ -246,7 +246,7 @@ describe("text catalogue lookup", () => {
     ).toContain(providerText(full, "warning.continued_in_hub") as string);
     expect(
       renderToStaticMarkup(<SessionWarning warning="continued_in_hub" provider={bare} />),
-    ).toBe("");
+    ).toContain(t("warning.unknown", { code: "continued_in_hub" }));
     expect(
       renderToStaticMarkup(<SessionWarning warning="second_writer" provider={bare} />),
     ).toContain(t("warning.secondWriter"));

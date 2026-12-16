@@ -1144,7 +1144,7 @@ export function ConversationPanel({
   agentId: string | null;
 }) {
   const { sessions, attention, subagents, projects, phase: rosterPhase } = useRoster();
-  const [tab, setTab] = useState<"conversation" | "watchdog">("conversation");
+  const [pickedTab, setTab] = useState<"conversation" | "watchdog">("conversation");
   // FB-70: the heading's rename field, opened by a double click, F2/Enter or the tools panel.
   const [renaming, setRenaming] = useState(false);
   const agentTypes = useMemo(
@@ -1161,6 +1161,8 @@ export function ConversationPanel({
   const hasConversation = can(provider, "conversation");
   // The watchdog log belongs to providers that track subagents (FB-49).
   const hasWatchdog = can(provider, "subagents");
+  // Without a conversation view the watchdog log is the only tab there is.
+  const tab = !hasConversation && hasWatchdog ? "watchdog" : pickedTab;
   const project = projects.find((p) => p.projectId === rosterSession?.projectId);
   const projectName = project?.name;
   const title = rosterSession

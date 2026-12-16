@@ -101,7 +101,7 @@ function withCode(text: string): ReactNode {
 /**
  * FB-49 (AD-114): one provider notice as a toast. The title is the provider's text under the
  * notice code (the code itself when it has none), the body its text under `<code>.body`; a
- * backtick span in either is shown as code. Sticky: it lasts while the notice is active.
+ * backtick span in the body is shown as code. Sticky: it lasts while the notice is active.
  */
 export function noticeToast(provider: ProviderInfo, notice: ProviderNotice): Toast {
   const args = notice.args;

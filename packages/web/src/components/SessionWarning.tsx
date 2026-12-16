@@ -12,12 +12,15 @@ const PROVIDER_WARNING_TEXT: Record<string, string> = {
 };
 
 /**
- * What a `Session.warning` code means to the user (an unknown code gets a generic text); null
- * when the code is the provider's own and its catalogue has no words for it.
+ * What a `Session.warning` code means to the user (an unknown code, or one the provider's
+ * catalogue has no words for, gets a generic text).
  */
-export function warningText(code: string, provider: WebProvider = LEGACY_PROVIDER): string | null {
+export function warningText(code: string, provider: WebProvider = LEGACY_PROVIDER): string {
   if (Object.hasOwn(PROVIDER_WARNING_TEXT, code)) {
-    return providerText(provider, PROVIDER_WARNING_TEXT[code] as string);
+    return (
+      providerText(provider, PROVIDER_WARNING_TEXT[code] as string) ??
+      t("warning.unknown", { code })
+    );
   }
   const key = Object.hasOwn(WARNING_TEXT, code) ? WARNING_TEXT[code] : undefined;
   return key === undefined ? t("warning.unknown", { code }) : t(key);
@@ -33,7 +36,6 @@ export function SessionWarning({
 }) {
   if (warning === null) return null;
   const text = warningText(warning, provider);
-  if (text === null) return null;
   return (
     <p className="session-warning" role="alert" data-warning={warning}>
       {text}

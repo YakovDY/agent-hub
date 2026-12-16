@@ -3,7 +3,7 @@ title: 'FB-49 P7 — Web: capability-driven hiding, plugin texts, notices, agent
 type: feature
 ticket: ''
 created: '2026-12-15'
-status: in-review
+status: built
 baseline_revision: '510a96d620a7dd049259fbeb998c8da899bb248f'
 route: full
 route_source: auto
@@ -76,16 +76,16 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `packages/web/src/providers/legacy-claude.ts` -- `LEGACY_CLAUDE: ProviderInfo` (id `claude`, name `Claude Code`, state `on`, every capability Claude has today except `usage`/`context`; `texts` = the moved strings with `uk` verbatim and an `en` translation; codes listed in Design Notes); `LEGACY_LAUNCH_OPTIONS: OptionDescriptor[]` (permissions); `legacyNotices(health, sessions, coreStartedAt, now)` (today's `agentsPoll === "failing"` and `hooksSilent` rules → notices `agents-poll-failing` error, `no-hooks` warn); `legacyLaunchBody()` maps `options.permissions` → `permissionMode` and drops `provider`/`options`. -- P4 copies this catalogue into the Claude plugin's manifest.
-- [ ] `packages/web/src/providers/capabilities.ts` -- `WebProvider = ProviderInfo & {legacy: boolean}`, `CapabilityPath` (string union of every key and nested key), `can(provider | undefined, path)` (true for `true` or a present object), `effectiveProviders(roster)` (memoised: `providers ?? [LEGACY]`), `providerOf(providers, session | {provider?})` (absent → first; unknown → bare provider `{sessions:true}`, no texts), `providerText(provider, code, args?)` (uk→en, `{name}` args substituted, null when missing), `launchProviders(providers)` (state `on` && `can(launch)`), `historyProviders`. -- one place for all provider decisions (AD-100, AD-115).
-- [ ] `packages/web/src/providers/capabilities.test.ts`, `providers/legacy-claude.test.ts`, `providers/boundary.test.ts` -- matrix rows; `ProviderInfo.parse(LEGACY_CLAUDE)` passes; every moved `uk` string equals the old literal (assert against copies in the test); boundary: no `"claude"`/`'claude'` literal (case-sensitive) and no `provider ===` / `=== …provider` outside `providers/` in non-test sources.
-- [ ] `packages/web/src/state/roster.ts` (+ test) -- `providers` field: snapshot sets it (`snapshot.providers ?? null`), `provider.updated` replaces by id or appends (parse with `ProviderUpdatedData`; when state is null, start a list). -- the store.
-- [ ] `packages/web/src/components/HealthBanner.tsx` (+ tests) -- `healthToasts` gains `providers`; legacy (`roster.providers === null`) → `legacyNotices`, else each provider's `notices`; one generic `noticeToast(provider, notice)`: title `texts[code]`, body `texts[code + ".body"]`, backtick segments rendered as `<code>`, key `notice:<provider>:<code>`, `data-banner=<code>`; tone info/warn/error as the toast tones. Legacy codes `agents-poll-failing`/`no-hooks` keep today's `data-banner` values and look.
-- [ ] `packages/web/src/i18n/uk.ts` -- remove moved keys, add generic fallbacks (Design Notes), param-ise `conversation.replyNotSaved` / `projects.removeConfirm`, add `launch.agentLabel` "Агент", `launch.noAgent`.
-- [ ] Text call sites listed in the Code Map -- look up through `providerText(providerOf(...), code) ?? t(generic)`; legacy output identical.
-- [ ] Gates (desktop and phone) -- per the design's hiding table: launch "＋"/menu item and launch route page when `launchProviders` non-empty; history menu item when any `on` provider has `history`; paperclip/drop/paste when `can(p,"uploads")` (images-only narrows `accept` to `image/*`); autocomplete when `can(p,"commands")`; outline/search nav when `can(p,"conversation.outline")`, conversation view when `can(p,"conversation")`; subagent line and watchdog log when `can(p,"subagents")`; model chip also needs `can(p,"models")`; rename restore label from `rename.restore` else generic.
-- [ ] `packages/web/src/api/{session-commands,projects,sessions}.ts` (+ tests) -- `provider?` param → `?provider=`; `getProjectLaunch(token, projectId)` parsed with `ProjectLaunch`; `launchSession` sends `provider`/`options` only when given.
-- [ ] `packages/web/src/pages/LaunchPage.tsx`, `components/PermissionPicker.tsx` → `components/OptionField.tsx` (+ tests) -- candidates (legacy: `[legacy, LEGACY_LAUNCH_OPTIONS]`, no fetch; real: fetch route, fallback per matrix); "Агент" segmented choice only for ≥ 2 (FB-73 field style, names in full); default + localStorage `agent-hub.launch.provider.<projectId>` written on successful launch; option fields from descriptors (null default = entry labelled `<labelCode>.default` / help `<labelCode>.default.help`, else generic); models/commands loaded for the chosen provider; real provider + failed/empty list → no picker; legacy keeps today's fallback; request: legacy → `legacyLaunchBody`, real → `{provider, options}`.
+- [x] `packages/web/src/providers/legacy-claude.ts` -- `LEGACY_CLAUDE: ProviderInfo` (id `claude`, name `Claude Code`, state `on`, every capability Claude has today except `usage`/`context`; `texts` = the moved strings with `uk` verbatim and an `en` translation; codes listed in Design Notes); `LEGACY_LAUNCH_OPTIONS: OptionDescriptor[]` (permissions); `legacyNotices(health, sessions, coreStartedAt, now)` (today's `agentsPoll === "failing"` and `hooksSilent` rules → notices `agents-poll-failing` error, `no-hooks` warn); `legacyLaunchBody()` maps `options.permissions` → `permissionMode` and drops `provider`/`options`. -- P4 copies this catalogue into the Claude plugin's manifest.
+- [x] `packages/web/src/providers/capabilities.ts` -- `WebProvider = ProviderInfo & {legacy: boolean}`, `CapabilityPath` (string union of every key and nested key), `can(provider | undefined, path)` (true for `true` or a present object), `effectiveProviders(roster)` (memoised: `providers ?? [LEGACY]`), `providerOf(providers, session | {provider?})` (absent → first; unknown → bare provider `{sessions:true}`, no texts), `providerText(provider, code, args?)` (uk→en, `{name}` args substituted, null when missing), `launchProviders(providers)` (state `on` && `can(launch)`), `historyProviders`. -- one place for all provider decisions (AD-100, AD-115).
+- [x] `packages/web/src/providers/capabilities.test.ts`, `providers/legacy-claude.test.ts`, `providers/boundary.test.ts` -- matrix rows; `ProviderInfo.parse(LEGACY_CLAUDE)` passes; every moved `uk` string equals the old literal (assert against copies in the test); boundary: no `"claude"`/`'claude'` literal (case-sensitive) and no `provider ===` / `=== …provider` outside `providers/` in non-test sources.
+- [x] `packages/web/src/state/roster.ts` (+ test) -- `providers` field: snapshot sets it (`snapshot.providers ?? null`), `provider.updated` replaces by id or appends (parse with `ProviderUpdatedData`; when state is null, start a list). -- the store.
+- [x] `packages/web/src/components/HealthBanner.tsx` (+ tests) -- `healthToasts` gains `providers`; legacy (`roster.providers === null`) → `legacyNotices`, else each provider's `notices`; one generic `noticeToast(provider, notice)`: title `texts[code]`, body `texts[code + ".body"]`, backtick segments rendered as `<code>`, key `notice:<provider>:<code>`, `data-banner=<code>`; tone info/warn/error as the toast tones. Legacy codes `agents-poll-failing`/`no-hooks` keep today's `data-banner` values and look.
+- [x] `packages/web/src/i18n/uk.ts` -- remove moved keys, add generic fallbacks (Design Notes), param-ise `conversation.replyNotSaved` / `projects.removeConfirm`, add `launch.agentLabel` "Агент", `launch.noAgent`.
+- [x] Text call sites listed in the Code Map -- look up through `providerText(providerOf(...), code) ?? t(generic)`; legacy output identical.
+- [x] Gates (desktop and phone) -- per the design's hiding table: launch "＋"/menu item and launch route page when `launchProviders` non-empty; history menu item when any `on` provider has `history`; paperclip/drop/paste when `can(p,"uploads")` (images-only narrows `accept` to `image/*`); autocomplete when `can(p,"commands")`; outline/search nav when `can(p,"conversation.outline")`, conversation view when `can(p,"conversation")`; subagent line and watchdog log when `can(p,"subagents")`; model chip also needs `can(p,"models")`; rename restore label from `rename.restore` else generic.
+- [x] `packages/web/src/api/{session-commands,projects,sessions}.ts` (+ tests) -- `provider?` param → `?provider=`; `getProjectLaunch(token, projectId)` parsed with `ProjectLaunch`; `launchSession` sends `provider`/`options` only when given.
+- [x] `packages/web/src/pages/LaunchPage.tsx`, `components/PermissionPicker.tsx` → `components/OptionField.tsx` (+ tests) -- candidates (legacy: `[legacy, LEGACY_LAUNCH_OPTIONS]`, no fetch; real: fetch route, fallback per matrix); "Агент" segmented choice only for ≥ 2 (FB-73 field style, names in full); default + localStorage `agent-hub.launch.provider.<projectId>` written on successful launch; option fields from descriptors (null default = entry labelled `<labelCode>.default` / help `<labelCode>.default.help`, else generic); models/commands loaded for the chosen provider; real provider + failed/empty list → no picker; legacy keeps today's fallback; request: legacy → `legacyLaunchBody`, real → `{provider, options}`.
 
 **Acceptance Criteria:**
 - Given a snapshot without `providers`, when any desktop or `/m/` page renders, then the existing web unit tests (with only import/key updates) pass and launch/models/commands requests are byte-identical to today's.
@@ -96,7 +96,21 @@ deferred: []
 
 ## Plan Change Log
 
+- `no-hooks.body` (uk) reads "не отримало хуків" instead of "не отримало жодного хука": the catalogue cap is 160 characters. Accepted deviation from byte-identity for this one legacy notice body.
+- The Claude catalogue code for the `default` permission choice is `option.permissions.ask`, because `option.permissions.default` is the `<labelCode>.default` (own settings) entry. P4 copies this code.
+
 ## Review Triage Log
+
+One Opus quick-lens pass (no HIGH finding patched, so no follow-up pass).
+
+- MED patched: unknown/uncatalogued `continued_in_hub` warning is now shown with the generic `warning.unknown` text instead of hidden (test updated).
+- MED patched: launch form no longer reloads models/commands on a `provider.updated` that changes only notices (provider identity kept while id and capabilities are equal).
+- MED patched: switching agent clears staged attachments; the checked agent follows the effective choice.
+- MED patched: desktop conversation panel opens on the watchdog tab when the provider has `subagents` but no `conversation`.
+- LOW patched: removed unused `useProviderOf`; fixed the `noticeToast` comment.
+- LOW accepted/recorded: `no-hooks.body` wording and `option.permissions.ask` code (Plan Change Log).
+- MED deferred: interrupt button and rename hidden with the conversation view for a provider with `steer.interrupt` but no `conversation` (phone and desktop); that combination does not exist in any provider yet.
+- LOW deferred: extra render tests for the desktop home "+" with a bare provider, ConversationPanel/PhoneConversation bare, and the zero-candidate launch page.
 
 ## Design Notes
 
@@ -113,3 +127,15 @@ deferred: []
 - `npx vitest run packages/web` then `npm test` -- all pass (`packages/web/src/api/events.test.ts` may flake under load; rerun alone)
 - `npm run meadow:golden -- --check` -- unchanged (Bubbles text only)
 - `npm run e2e:changed` -- once at the end, lock rule in `.claude/worktrees/e2e-lock.md`
+
+## Auto Run Result
+
+**Status:** built
+
+**Summary:** Provider layer in `packages/web/src/providers/` (legacy Claude catalogue, `can()`, `providerText()`, notices, roster store), capability gating on desktop and phone, plugin texts for every moved string, notice toasts, API `provider` params, and the launch form with agent choice and descriptor-driven option fields. Legacy mode (no `snapshot.providers`) keeps today's DOM, texts and requests.
+
+**Files:** about 51 files under `packages/web/src` (new: `providers/*`, `components/OptionField.tsx`, `testing/provider-fixtures.ts`, tests); `PermissionPicker.tsx` renamed to `OptionField.tsx`.
+
+**Review:** 1 pass (Opus quick lens): 11 findings, 6 patched (4 medium, 2 low), 2 recorded as accepted deviations, 3 deferred (1 medium, 2 low test gaps).
+
+**Verification:** build, typecheck, biome, contract:check clean; `npm test` and `npx vitest run packages/web` all pass (web: 115 files, 1154 tests). `npm run e2e:changed -- --since 510a96d --dry-run`: gate groups none, vitest e2e none. `meadow:golden` not run.
