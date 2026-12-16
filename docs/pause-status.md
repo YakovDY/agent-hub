@@ -103,7 +103,9 @@ E05 meadow (gate 19/20, epic closed), FB-20…FB-31, FB-33, FB-37, FB-38, FB-41,
 ## Other work merged the same night (to check)
 
 - **FB-81 leftovers:** at 320 px the phone tab labels keep a margin; `/m/metrics` has the phone "←" header instead of the desktop button.
-- **FB-46 S1:** Налаштування → Вигляд → "Галявина" Увімкнено/Вимкнено (per device, desktop); off → no meadow, the sidebar takes the width; a tab hidden for over 60 s frees the meadow and rebuilds it on return (slimes fade in ~300 ms). Worth a `footprint` check of the Chrome GPU process with the meadow off vs on. Building: FB-46 S2+S3 (sprite copy diet, bake on demand) and S4 (`npm run memory`).
+- **FB-46 S1:** Налаштування → Вигляд → "Галявина" Увімкнено/Вимкнено (per device, desktop); off → no meadow, the sidebar takes the width; a tab hidden for over 60 s frees the meadow and rebuilds it on return (slimes fade in ~300 ms). Worth a `footprint` check of the Chrome GPU process with the meadow off vs on.
+- **FB-46 S2+S3** (merged): the decoded sprite copy is released once on the GPU; extra parts bake only when a slime needs them; an unused colour's atlas drops after 120 s. Checked in the showcase (real meadow renders). A colour's first arrival before an idle turn fades in instead of playing `appear`.
+- **FB-46 S4** (merged): `npm run memory` (Chrome `--app` footprint, meadow on/off, typical and busy). Measured on `master`: meadow on ~417–433 MB (was ~530–564 before S2+S3), off ~268–290 MB; the meadow's share fell from ~265 to ~145 MB. Limits lowered to on 500 / off 360 / share 180.
 
 ## Next work, in order
 
