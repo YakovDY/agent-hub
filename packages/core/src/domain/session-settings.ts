@@ -232,12 +232,22 @@ function nameOf(error: unknown): string {
 /** A hub model switch and the transcript row it wrote are the same switch within this window. */
 const MODEL_MATCH_MS = 10_000;
 
+/** Alias and full id of one family agree (`sonnet` / `claude-sonnet-5-5`); unknown values agree. */
+function modelsAgree(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (!a || !b) return true;
+  const [x, y] = [a.toLowerCase(), b.toLowerCase()];
+  return x.includes(y) || y.includes(x);
+}
+
 /**
  * Merges the hub's own setting records into the transcript's items by time. An effort record
- * becomes an item (the transcript has no row for it). A model record only relabels the
- * transcript's `/model` row it caused (`source: "hub"`, the device): the transcript is the
- * truth for model switches, so an unmatched record adds nothing. A hub item goes before the
- * first transcript item that is later than it; items without a time keep their place.
+ * becomes an item (the transcript has no row for it). A model record that matches the transcript's
+ * `/model` row it caused only relabels that row (`source: "hub"`, the device), so one switch shows
+ * once; each record claims the nearest unclaimed row within `MODEL_MATCH_MS` whose `to` agrees
+ * (time only when a value is missing). Claude Code buffers those rows until the next turn starts
+ * (and drops them if the CLI ends first), so an unmatched model record shows standalone like an
+ * effort one. A hub item goes before the first transcript item that is later than it; items
+ * without a time keep their place.
  */
 export function mergeSettingItems(
   items: readonly ConversationItem[],
@@ -253,14 +263,23 @@ export function mergeSettingItems(
       continue;
     }
     const at = record.at === null ? Number.NaN : Date.parse(record.at);
-    const index = merged.findIndex((item, i) => {
-      if (claimed.has(i) || item.kind !== "setting_change" || item.setting?.axis !== "model") {
-        return false;
+    let index = -1;
+    let best = Number.POSITIVE_INFINITY;
+    merged.forEach((item, i) => {
+      if (claimed.has(i) || item.kind !== "setting_change" || item.setting?.axis !== "model")
+        return;
+      if (item.at === null || !modelsAgree(item.setting.to, record.setting?.to)) return;
+      const gap = Math.abs(Date.parse(item.at) - at);
+      if (gap <= MODEL_MATCH_MS && gap < best) {
+        best = gap;
+        index = i;
       }
-      return item.at !== null && Math.abs(Date.parse(item.at) - at) <= MODEL_MATCH_MS;
     });
     const row = merged[index];
-    if (index < 0 || row?.setting === undefined) continue;
+    if (index < 0 || row?.setting === undefined) {
+      fresh.push(record);
+      continue;
+    }
     claimed.add(index);
     merged[index] = {
       ...row,
