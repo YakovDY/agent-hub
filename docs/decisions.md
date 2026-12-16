@@ -2,6 +2,12 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-16 — FB-46 S2: no decoded sprite copy after upload; re-decode rule
+
+- **Decision:** the Pixi renderer uploads each atlas texture in `setAtlas` and releases its source canvas at once (0x0). Nothing keeps the decoded pixels, and each atlas source has `autoGarbageCollect = false` because Pixi's idle unload would re-upload from the released canvas (Pixi's GC stays on for everything else). The engine's own eviction is what frees unused atlases.
+- **Re-decode rule:** if the GPU loses the textures (WebGL context restore) the renderer drops them and calls `onAtlasesLost`; the engine re-bakes the ones still wanted through the normal idle bake queue. The source is never kept for that case. A bake that needs an earlier atlas later (translucency change) already re-bakes from the spec.
+- **Accounting:** `atlasMB` stays the RGBA size of atlases held on the GPU; `engine.cpuMB` is the decoded CPU copy of the atlases still held (0 after S2; the grass texture's canvas is not counted).
+
 ## 2026-12-16 — Claude Code 2.1.347 supported
 
 Maintenance story, same procedure as 2.1.346.

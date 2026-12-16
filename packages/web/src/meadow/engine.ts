@@ -150,6 +150,11 @@ export class MeadowEngine {
     return bytes / 1e6;
   }
 
+  /** Decoded CPU-side megabytes the renderer still holds beside the GPU atlases (FB-46 S2: 0 once released). */
+  get cpuMB(): number {
+    return (this.#renderer?.cpuBytes?.() ?? 0) / 1e6;
+  }
+
   /** Slimes (main and subagent, dots excluded) handed to the renderer in the last frame. */
   drawn = 0;
   readonly #deps: EngineDeps;
@@ -240,6 +245,8 @@ export class MeadowEngine {
     this.#size = this.#size ?? mounted;
     if (this.#size !== mounted) renderer.resize(this.#size);
     this.#bakedTranslucency = this.#deps.settings.get().translucency;
+    // FB-46 S2: the renderer keeps no decoded copy, so a GPU loss means a re-bake from the spec.
+    renderer.onAtlasesLost?.((keys) => this.#atlasesLost(keys));
     this.#unsubscribe = [
       this.#deps.roster.subscribe(() => this.#refresh()),
       // A settings change (e.g. `slimeScale`) lays the field out again.
@@ -892,6 +899,16 @@ export class MeadowEngine {
         this.#headroom.delete(key);
       }
     }
+  }
+
+  /** The renderer lost (and dropped) these atlases: forget them and bake the ones still wanted again. */
+  #atlasesLost(keys: readonly AtlasKey[]): void {
+    for (const key of keys) {
+      this.#atlasBytes.delete(key);
+      this.#ready.delete(key);
+      this.#headroom.delete(key);
+    }
+    this.#syncAtlases();
   }
 
   /** One idle slot's share of a bake, ms: a slot stops after the row that passes it (AD-95: 30 ms). */

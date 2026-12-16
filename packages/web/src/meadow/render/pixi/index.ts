@@ -4,6 +4,7 @@ import "pixi.js/unsafe-eval";
 import { Application, Container, Rectangle, Sprite, Texture } from "pixi.js";
 import { type BakedAtlas, rowId } from "../../art/bake.ts";
 import { type HitBox, hitTest } from "../../model/hit.ts";
+import { releaseCanvas } from "../release-canvas.ts";
 import {
   type AtlasKey,
   type CanvasSize,
@@ -19,6 +20,8 @@ interface AtlasEntry {
   atlas: Omit<BakedAtlas, "rgba">;
   texture: Texture;
   frames: Map<string, Texture>;
+  /** Bytes of the source canvas still held (0 once the texture is on the GPU and the canvas released). */
+  cpuBytes: number;
 }
 
 function canvasOf(width: number, height: number, rgba: Uint8ClampedArray): HTMLCanvasElement {
@@ -48,6 +51,14 @@ export class PixiMeadowRenderer implements MeadowRenderer {
   readonly #missedAt = new Map<string, number>();
   #boxes: HitBox[] = [];
   #scale = 1;
+  #canvas: HTMLCanvasElement | null = null;
+  #onLost: ((keys: AtlasKey[]) => void) | null = null;
+  readonly #restored = (): void => {
+    // The GPU lost its textures and the source canvases are released: drop them and let the engine re-bake.
+    const keys = [...this.#atlases.keys()];
+    for (const key of keys) this.dropAtlas(key);
+    if (keys.length > 0) this.#onLost?.(keys);
+  };
 
   async mount(canvas: HTMLCanvasElement, size: CanvasSize): Promise<void> {
     const app = new Application();
@@ -62,6 +73,8 @@ export class PixiMeadowRenderer implements MeadowRenderer {
       roundPixels: true,
       autoStart: false,
     });
+    this.#canvas = canvas;
+    canvas.addEventListener("webglcontextrestored", this.#restored);
     app.ticker.stop();
     this.#world.sortableChildren = true;
     app.stage.addChild(this.#world);
@@ -70,11 +83,33 @@ export class PixiMeadowRenderer implements MeadowRenderer {
 
   setAtlas(key: AtlasKey, atlas: BakedAtlas): void {
     this.dropAtlas(key);
-    const texture = Texture.from(canvasOf(atlas.width, atlas.height, atlas.rgba));
+    const canvas = canvasOf(atlas.width, atlas.height, atlas.rgba);
+    const texture = Texture.from(canvas);
     texture.source.scaleMode = "nearest";
-    // Keep the layout, not the RGBA: the canvas already holds a copy (2 to 3 MB per atlas).
+    // The canvas is released below, so Pixi must never unload (and re-upload from) an idle atlas;
+    // the engine's own eviction drops what nobody uses.
+    texture.source.autoGarbageCollect = false;
+    // Keep the layout, not the RGBA: the canvas holds the only decoded copy (2 to 3 MB per atlas).
     const { rgba: _pixels, ...layout } = atlas;
-    this.#atlases.set(key, { atlas: layout, texture, frames: new Map() });
+    let cpuBytes = canvas.width * canvas.height * 4;
+    // FB-46 S2: upload now, then release the canvas so only the GPU copy stays. A lost GPU copy is
+    // re-baked by the engine (`onAtlasesLost`), never re-decoded from here.
+    const renderer = this.#app?.renderer;
+    if (renderer !== undefined && renderer.name === "webgl") {
+      renderer.texture.initSource(texture.source);
+      cpuBytes -= releaseCanvas(canvas);
+    }
+    this.#atlases.set(key, { atlas: layout, texture, frames: new Map(), cpuBytes });
+  }
+
+  cpuBytes(): number {
+    let bytes = 0;
+    for (const entry of this.#atlases.values()) bytes += entry.cpuBytes;
+    return bytes;
+  }
+
+  onAtlasesLost(callback: (keys: AtlasKey[]) => void): void {
+    this.#onLost = callback;
   }
 
   dropAtlas(key: AtlasKey): void {
@@ -216,6 +251,9 @@ export class PixiMeadowRenderer implements MeadowRenderer {
   }
 
   destroy(): void {
+    this.#canvas?.removeEventListener("webglcontextrestored", this.#restored);
+    this.#canvas = null;
+    this.#onLost = null;
     for (const key of [...this.#atlases.keys()]) this.dropAtlas(key);
     this.#sprites.clear();
     this.#grassTexture?.destroy(true);

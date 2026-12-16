@@ -20,10 +20,12 @@ class FakeRenderer implements MeadowRenderer {
   }
   setAtlas(key: string, atlas: BakedAtlas) {
     this.atlases.set(key, atlas);
+    this.trackCpu(key, atlas);
   }
   dropAtlas(key: string) {
     this.dropped.push(key);
     this.atlases.delete(key);
+    this.cpu.delete(key);
   }
   draw(frame: readonly SlimeDraw[], field: FieldDraw) {
     this.draws.push([...frame]);
@@ -39,6 +41,26 @@ class FakeRenderer implements MeadowRenderer {
   }
   destroy() {
     this.destroyed = true;
+  }
+  /** FB-46 S2: the decoded CPU copy a renderer holds until it releases it (a bake's rgba length). */
+  releaseCpu = true;
+  private cpu = new Map<string, number>();
+  cpuBytes() {
+    return [...this.cpu.values()].reduce((a, b) => a + b, 0);
+  }
+  lost: ((keys: string[]) => void) | null = null;
+  onAtlasesLost(cb: (keys: string[]) => void) {
+    this.lost = cb;
+  }
+  /** Simulates a GPU context restore: the renderer drops its atlases and tells the engine. */
+  loseAll() {
+    const keys = [...this.atlases.keys()];
+    for (const k of keys) this.dropAtlas(k);
+    this.lost?.(keys);
+  }
+  trackCpu(key: string, atlas: BakedAtlas) {
+    if (this.releaseCpu) this.cpu.delete(key);
+    else this.cpu.set(key, atlas.rgba.length);
   }
 }
 
@@ -609,6 +631,44 @@ describe("destroy releases everything (FB-46)", () => {
     // A bake slot that was already queued does nothing and schedules no more work.
     for (const task of idle.splice(0)) task();
     expect(idle).toHaveLength(0);
+  });
+});
+
+describe("sprite copy diet (FB-46 S2)", () => {
+  const roster = { projects: [project("a", "#E5484D")], sessions: [session("s1", "a")] };
+
+  it("holds no decoded CPU copy once atlases are on the GPU, while atlasMB still counts them", async () => {
+    const h = setup(roster);
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.runIdle();
+    expect(h.engine.atlasMB).toBeGreaterThan(0);
+    expect(h.engine.cpuMB).toBe(0);
+  });
+
+  it("reports the CPU copy while a renderer still holds it, and forgets it with the atlas", async () => {
+    const h = setup(roster);
+    h.renderer.releaseCpu = false;
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.runIdle();
+    expect(h.engine.cpuMB).toBeCloseTo(h.engine.atlasMB, 6);
+    expect(h.engine.cpuMB).toBeGreaterThan(0);
+    h.renderer.dropAtlas([...h.renderer.atlases.keys()][0] as string);
+    expect(h.engine.cpuMB).toBe(0);
+  });
+
+  it("re-bakes a GPU-lost atlas on demand instead of keeping its source", async () => {
+    const h = setup(roster);
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.runIdle();
+    const before = h.engine.atlasMB;
+    const baked = h.engine.bakeParts.base;
+    h.renderer.loseAll();
+    expect(h.engine.atlasMB).toBe(0);
+    expect(h.renderer.atlases.size).toBe(0);
+    h.runIdle();
+    expect(h.engine.bakeParts.base).toBe(baked + 1);
+    expect(h.engine.atlasMB).toBeCloseTo(before, 6);
+    expect(h.renderer.atlases.size).toBeGreaterThan(0);
   });
 });
 
