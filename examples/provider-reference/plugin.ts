@@ -266,8 +266,9 @@ function upsertOf(s: AgentSession): EventData<"session.upsert"> {
 function publishSession(s: AgentSession): void {
   known.set(s.id, s);
   if (s.status === "gone") {
+    // A gone session may be continued: say so (steer) before it goes asleep.
+    emit("session.upsert", { sessionId: s.id, steer: steerOf(s) });
     emit("session.ended", { sessionId: s.id, state: "asleep" });
-    // After the end the session may be continued: its capabilities travel with the next upsert.
     return;
   }
   emit("session.upsert", upsertOf(s));
