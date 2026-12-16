@@ -95,7 +95,9 @@ E05 meadow (gate 19/20, epic closed), FB-20…FB-31, FB-33, FB-37, FB-38, FB-41,
 - P1 contract merged into `master` (510a96d).
 - The first orchestrating session (PhpStorm) died at 21:10 with P2/P3a/P3b committed and P7 uncommitted; session `4b654fdb` took over at 02:25.
 - Merged into `master` 2026-12-16 night: P3a, P3b, P2 (gate 54/54, vitest e2e 103/103), then Claude Code 2.1.347 fixtures (no drift), P7 (web; one Opus review, 6 fixes, 3 deferred low/medium noted in its plan) and P9 (reference plugin `examples/provider-reference`, `providers.e2e.test.ts` with 17 `it.todo` steps waiting on P4/P5/P6/P8/P11, `docs/providers.md` rewritten) — gate 54/54, vitest e2e 33 files / 120 tests. Core restarted on the new schema; `doctor` 0 failures.
-- Building: P4 (Claude package on v2, high risk, full gate) in `.claude/worktrees/agent-a9492d8879d34377a`. Next: P5 → P6 → P8 → P11, P10 after P6.
+- P4 merged (73ba01b): `packages/provider-claude` is a first-party inline plugin (`npm install` links it; without the link the core boots WITHOUT Claude, only a `provider_off` log line — deferred review finding). Branch gate 54/54, vitest e2e 120/120; the user's core restarted on it: `provider_prepared`/`provider_started` logged, live sessions tracked, `doctor` 0 failures. Temporary seam `core/src/providers/claude-seam.ts` (`inlineServices`) to shrink in P5/P6.
+- **P4b (new story, not built):** the two P4 items left out — Claude sessions and activity through `session.upsert` (today still `ClaudeSessions`, a 2 000-line reducer: a rewrite, needs a short design pass first) and `hosts` + census into `provider_state` (`hosts` has an FK to `sessions` and is read by retention, ghost removal and uploads; fits with P6). Also: the core's `legacyConfigKeys` is still a constant duplicated in the package (parity test pins it).
+- Building: P5 (read side on v2) in a worktree. Next: P6 → P8 → P11, P10 after P6, P4b.
 - E2e runs share a lock: `.claude/worktrees/e2e-lock.md`.
 
 ## Other work merged the same night (to check)
