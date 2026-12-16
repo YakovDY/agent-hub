@@ -466,3 +466,48 @@ describe("banner", () => {
     expect(bannerOf("live", "live", 0)).toBeNull();
   });
 });
+
+describe("roster providers (FB-49 P7)", () => {
+  const info = (id: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    name: id.toUpperCase(),
+    version: "1.0.0",
+    state: "on",
+    capabilities: { sessions: true },
+    texts: {},
+    notices: [],
+    ...extra,
+  });
+
+  it("is null for a snapshot without providers and the list when it has one", async () => {
+    const legacy = await started(snapshot(1, [project(1)]));
+    active = legacy.store;
+    expect(legacy.store.getState().providers).toBeNull();
+    legacy.store.stop();
+    const real = await started(snapshot(1, [project(1)], { providers: [info("a")] as never }));
+    active = real.store;
+    expect(real.store.getState().providers?.map((p) => p.id)).toEqual(["a"]);
+  });
+
+  it("replaces a provider by id on provider.updated and appends a new one", async () => {
+    const { store, ws } = await started(
+      snapshot(1, [project(1)], { providers: [info("a")] as never }),
+    );
+    active = store;
+    ws.receive(event(2, "provider.updated", { provider: info("a", { state: "restarting" }) }));
+    ws.receive(event(3, "provider.updated", { provider: info("b") }));
+    expect(store.getState().providers?.map((p) => `${p.id}:${p.state}`)).toEqual([
+      "a:restarting",
+      "b:on",
+    ]);
+    ws.receive(event(4, "provider.updated", { provider: { id: "c" } }));
+    expect(store.getState().providers).toHaveLength(2);
+  });
+
+  it("starts a list from provider.updated when the snapshot had none", async () => {
+    const { store, ws } = await started(snapshot(1, [project(1)]));
+    active = store;
+    ws.receive(event(2, "provider.updated", { provider: info("a") }));
+    expect(store.getState().providers?.map((p) => p.id)).toEqual(["a"]);
+  });
+});

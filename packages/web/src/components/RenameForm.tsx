@@ -4,6 +4,7 @@ import { ApiError, NetworkError } from "../api/client.ts";
 import { renameSession } from "../api/sessions.ts";
 import { session as authSession } from "../auth/session.ts";
 import { type PlainKey, t } from "../i18n/uk.ts";
+import { LEGACY_PROVIDER, providerText, type WebProvider } from "../providers/capabilities.ts";
 
 /** The longest hub title the core accepts (`sessions.rename`). */
 export const RENAME_MAX = 120;
@@ -37,7 +38,10 @@ export function RenameForm({
   onSave,
   onClose,
   className,
+  provider = LEGACY_PROVIDER,
 }: {
+  /** The session's provider (FB-49): its `rename.restore` text labels the restore action. */
+  provider?: WebProvider;
   initial: string;
   hasHubTitle: boolean;
   onSave: (title: string | null) => Promise<void>;
@@ -106,7 +110,7 @@ export function RenameForm({
           disabled={busy}
           onClick={() => void save(null)}
         >
-          {t("rename.restore")}
+          {providerText(provider, "rename.restore") ?? t("rename.restore")}
         </button>
       )}
       {error && (
@@ -133,7 +137,9 @@ export function RenameableHeading({
   titleAttr,
   editing: controlled,
   onEditingChange,
+  provider,
 }: {
+  provider?: WebProvider;
   session: Pick<Session, "sessionId" | "title" | "hubTitle">;
   heading: string;
   titleAttr?: string;
@@ -158,6 +164,7 @@ export function RenameableHeading({
     return (
       <RenameForm
         className="rename-heading"
+        {...(provider ? { provider } : {})}
         initial={session.title ?? ""}
         hasHubTitle={Boolean(session.hubTitle)}
         onSave={(title) => renameFromUi(session, title)}

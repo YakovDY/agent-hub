@@ -1,6 +1,11 @@
 import { ProjectModels, SessionCommands } from "@agent-hub/contract";
 import { requestJson } from "./client.ts";
 
+/** FB-49: `?provider=<id>` picks the agent; absent (legacy core, one agent) leaves the URL as it was. */
+function providerQuery(provider: string | undefined): string {
+  return provider === undefined ? "" : `?provider=${encodeURIComponent(provider)}`;
+}
+
 /** The core's listing run is cut at 5 s; the read gets a little more. */
 export const COMMANDS_TIMEOUT_MS = 8_000;
 
@@ -12,13 +17,17 @@ export function getProjectCommands(
   token: string,
   projectId: string,
   signal?: AbortSignal,
+  provider?: string,
 ): Promise<SessionCommands> {
-  return requestJson(`/api/v1/projects/${encodeURIComponent(projectId)}/commands`, {
-    token,
-    schema: SessionCommands,
-    timeoutMs: COMMANDS_TIMEOUT_MS,
-    ...(signal ? { signal } : {}),
-  });
+  return requestJson(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/commands${providerQuery(provider)}`,
+    {
+      token,
+      schema: SessionCommands,
+      timeoutMs: COMMANDS_TIMEOUT_MS,
+      ...(signal ? { signal } : {}),
+    },
+  );
 }
 
 /**
@@ -46,11 +55,15 @@ export function getProjectModels(
   token: string,
   projectId: string,
   signal?: AbortSignal,
+  provider?: string,
 ): Promise<ProjectModels> {
-  return requestJson(`/api/v1/projects/${encodeURIComponent(projectId)}/models`, {
-    token,
-    schema: ProjectModels,
-    timeoutMs: COMMANDS_TIMEOUT_MS,
-    ...(signal ? { signal } : {}),
-  });
+  return requestJson(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/models${providerQuery(provider)}`,
+    {
+      token,
+      schema: ProjectModels,
+      timeoutMs: COMMANDS_TIMEOUT_MS,
+      ...(signal ? { signal } : {}),
+    },
+  );
 }

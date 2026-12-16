@@ -1,6 +1,7 @@
 import {
   CommandNames,
   type Project,
+  ProjectLaunch,
   ProjectsRegisterAccepted,
   ProjectsRemoveAccepted,
   ProjectsSetActiveAccepted,
@@ -13,6 +14,14 @@ import { requestJson, sendCommand } from "./client.ts";
 /** `GET /api/v1/snapshot`: the roster at `(epoch, seq)`. */
 export function fetchSnapshot(token: string): Promise<Snapshot> {
   return requestJson("/api/v1/snapshot", { token, schema: Snapshot });
+}
+
+/** `GET /api/v1/projects/{projectId}/launch` (FB-49): the agents the project can be launched with. */
+export function getProjectLaunch(token: string, projectId: string): Promise<ProjectLaunch> {
+  return requestJson(`/api/v1/projects/${encodeURIComponent(projectId)}/launch`, {
+    token,
+    schema: ProjectLaunch,
+  });
 }
 
 /**

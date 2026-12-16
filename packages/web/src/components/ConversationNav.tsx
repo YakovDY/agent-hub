@@ -53,7 +53,10 @@ export function OutlineList({
   onPick,
   query = null,
   current = null,
+  assistantName,
 }: {
+  /** FB-49: the agent's name from its provider's texts; absent = the generic word. */
+  assistantName?: string | undefined;
   /** FB-42: the search text to mark in each snippet (null = no marks). */
   query?: string | null;
   /** FB-42: the match jumped to; its marks are the strong ones. */
@@ -78,7 +81,8 @@ export function OutlineList({
               onClick={() => onPick(entry.itemId)}
             >
               <span className="outline-meta muted small">
-                {entry.kind === "user_text" ? t("nav.you") : t("nav.assistant")} {when(entry.at)}
+                {entry.kind === "user_text" ? t("nav.you") : (assistantName ?? t("nav.assistant"))}{" "}
+                {when(entry.at)}
               </span>
               <span className="outline-text">
                 {query === null
@@ -151,7 +155,13 @@ export function ConversationNav({
   extra,
   describeError = () => t("nav.outlineError"),
   onHighlight,
+  outline = true,
+  assistantName,
 }: {
+  /** FB-49: the provider declares `conversation.outline`; without it no steps, search or lists. */
+  outline?: boolean;
+  /** FB-49: the agent's name for the outline lists (the provider's `assistant.name`). */
+  assistantName?: string | undefined;
   loadOutline: (q?: string) => Promise<ConversationOutline>;
   onJump: (itemId: string) => Promise<JumpResult>;
   /** The user messages in the DOM, the scroll position and the view height (null before mount). */
@@ -432,6 +442,7 @@ export function ConversationNav({
           onPick={(itemId) => void pick(itemId)}
           query={panel === "search" ? view.query : null}
           current={current}
+          assistantName={assistantName}
         />
       )}
     </div>
@@ -442,29 +453,31 @@ export function ConversationNav({
       <div className="conversation-nav-bar">
         {start}
         {leading}
-        {/* biome-ignore lint/a11y/useSemanticElements: a joined button pair, not a form fieldset */}
-        <span className="btn-group" role="group" aria-label={t("nav.stepGroup")}>
-          <button
-            type="button"
-            className="nav-step"
-            disabled={disabled}
-            onClick={() => void step("previous")}
-            aria-label={t("nav.prevLabel")}
-            title={t("nav.prevLabel")}
-          >
-            {t("nav.prev")}
-          </button>
-          <button
-            type="button"
-            className="nav-step"
-            disabled={disabled}
-            onClick={() => void step("next")}
-            aria-label={t("nav.nextLabel")}
-            title={t("nav.nextLabel")}
-          >
-            {t("nav.next")}
-          </button>
-        </span>
+        {outline && (
+          // biome-ignore lint/a11y/useSemanticElements: a joined button pair, not a form fieldset
+          <span className="btn-group" role="group" aria-label={t("nav.stepGroup")}>
+            <button
+              type="button"
+              className="nav-step"
+              disabled={disabled}
+              onClick={() => void step("previous")}
+              aria-label={t("nav.prevLabel")}
+              title={t("nav.prevLabel")}
+            >
+              {t("nav.prev")}
+            </button>
+            <button
+              type="button"
+              className="nav-step"
+              disabled={disabled}
+              onClick={() => void step("next")}
+              aria-label={t("nav.nextLabel")}
+              title={t("nav.nextLabel")}
+            >
+              {t("nav.next")}
+            </button>
+          </span>
+        )}
         {actions}
         <button
           type="button"
@@ -500,12 +513,14 @@ export function ConversationNav({
           closeTools();
         }}
       >
-        <div className="conversation-search-bar">
-          {search}
-          {matchNav}
-          {mine}
-        </div>
-        {results}
+        {outline && (
+          <div className="conversation-search-bar">
+            {search}
+            {matchNav}
+            {mine}
+          </div>
+        )}
+        {outline && results}
         {extra}
       </section>
     </div>

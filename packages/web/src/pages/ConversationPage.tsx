@@ -77,6 +77,18 @@ import { TakeOverControl, useTakeOverRequest } from "../components/TakeOverContr
 import { WatchdogLog } from "../components/WatchdogLog.tsx";
 import { formatShortDateTime, formatTime } from "../i18n/format.ts";
 import { openLabel, type PlainKey, t } from "../i18n/uk.ts";
+import {
+  can,
+  LEGACY_PROVIDER,
+  onlyImages,
+  providerOf,
+  providerText,
+  requestProviderId,
+  uploadsImagesOnly,
+  type WebProvider,
+} from "../providers/capabilities.ts";
+import { ProviderContext, useConversationProvider } from "../providers/context.ts";
+import { useProviders } from "../providers/use-providers.ts";
 import { linkTo, sessionFilePath, sessionPath, subagentPath } from "../router.ts";
 import { type ConversationState, ConversationStore } from "../state/conversation.ts";
 import { groupItems } from "../state/conversation-groups.ts";
@@ -160,10 +172,14 @@ function SettingChangeView({
   highlight: { query: string; strong: boolean } | null;
 }) {
   const names = useSettingNames();
+  const provider = useConversationProvider();
   const { from, to } = settingEnds(setting, names);
   const parts = settingEndParts(setting, names);
   const label = settingLabel(setting);
-  const source = setting.source === "hub" ? t("setting.from.hub") : t("setting.from.elsewhere");
+  const source =
+    setting.source === "hub"
+      ? t("setting.from.hub")
+      : (providerText(provider, "setting.from_elsewhere") ?? t("setting.from.elsewhere"));
   const when = item.at === null ? source : `${formatShortDateTime(item.at)} · ${source}`;
   // The glyph shows the level switched to; back to the default, the default's level.
   const target = setting.to ?? names.defaultEffort;
@@ -235,6 +251,7 @@ export function ConversationItemView({
 }) {
   const cut = item.cut ? <span className="tag">{t("conversation.cut")}</span> : null;
   const found = useContext(SearchMarkContext);
+  const provider = useConversationProvider();
   const highlight =
     found.query === null ? null : { query: found.query, strong: found.current === item.itemId };
   switch (item.kind) {
@@ -269,7 +286,10 @@ export function ConversationItemView({
       return (
         <div className={`item item-assistant${item.update === true ? " item-update" : ""}`}>
           <div className="item-head">
-            <strong>{t("conversation.assistant")}</strong> {time(item.at)} {cut}
+            <strong>
+              {providerText(provider, "assistant.name") ?? t("conversation.assistant")}
+            </strong>{" "}
+            {time(item.at)} {cut}
           </div>
           <Markdown text={item.text ?? ""} breaks highlight={highlight} />
         </div>
@@ -361,7 +381,11 @@ export function ConversationItemView({
     case "system_notice":
       if (item.notice?.subtype === "reply_not_saved") {
         return (
-          <div className="item item-notice muted small">{t("conversation.replyNotSaved")}</div>
+          <div className="item item-notice muted small">
+            {provider.name === ""
+              ? t("conversation.replyNotSavedGeneric")
+              : t("conversation.replyNotSaved", { name: provider.name })}
+          </div>
         );
       }
       return (
@@ -598,8 +622,11 @@ export function SteerControls({
   chipSession,
   onSettingsApplied,
   phone = false,
+  provider = LEGACY_PROVIDER,
 }: {
   session: Pick<Session, "steer">;
+  /** FB-49: the session's provider: uploads, autocomplete and the chip need its capabilities. */
+  provider?: WebProvider;
   /** FB-72: the roster session the model chip reads; without it the composer has no chip. */
   chipSession?: ComponentProps<typeof SessionModelChip>["session"] | undefined;
   /** FB-72: a model or effort switch was applied (the conversation page is read again). */
@@ -629,7 +656,7 @@ export function SteerControls({
   const [text, setText] = useState(draft?.text ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const reason = steerReasonText(steer.reason);
+  const reason = steerReasonText(steer.reason, provider);
   const mode = composerMode(steer, onContinue !== undefined);
   // FB-72: a resting session's model/effort choice rides the continue; ⌥M opens the chip.
   const [choice, setChoice] = useState<{ model?: string; effort?: EffortLevel } | null>(null);
@@ -641,8 +668,10 @@ export function SteerControls({
   const continuing = mode === "continue";
   const writable = mode !== "none";
   const attach = useAttachments(sessionId ?? null, draft?.uploads);
-  const canAttach = writable && sessionId !== undefined;
-  const drop = useFileDrop((files) => attach.controller.add(files), canAttach);
+  const canAttach = writable && sessionId !== undefined && can(provider, "uploads");
+  const imagesOnly = uploadsImagesOnly(provider);
+  const addFiles = (files: File[]) => attach.controller.add(imagesOnly ? onlyImages(files) : files);
+  const drop = useFileDrop(addFiles, canAttach);
   const attached = canAttach ? attach.items : [];
   useDraftSaver(sessionId, text, canAttach ? attach.controller.draftUploads() : []);
 
@@ -721,17 +750,22 @@ export function SteerControls({
             continuing ? t("composer.continuePlaceholder") : t("composer.messagePlaceholder")
           }
           onChange={setText}
-          source={commands}
+          source={can(provider, "commands") ? commands : undefined}
           hideTerminalOnly={hideTerminalOnly}
         />
       )}
       <div className="composer-actions">
         {canAttach && (
-          <AttachButton disabled={busy} onFiles={(files) => attach.controller.add(files)} />
+          <AttachButton
+            disabled={busy}
+            onFiles={addFiles}
+            {...(imagesOnly ? { accept: "image/*" } : {})}
+          />
         )}
         {chipSession && (
           <SessionModelChip
             session={chipSession}
+            provider={provider}
             canContinue={onContinue !== undefined}
             phone={phone}
             openRequest={openRequest}
@@ -931,7 +965,10 @@ export function ConversationView({
   navActions,
   statusInHeader = false,
   projectId,
+  provider = LEGACY_PROVIDER,
 }: {
+  /** FB-49: the session's provider: the outline, search and texts follow its capabilities. */
+  provider?: WebProvider;
   store: ConversationStore;
   state: ConversationState;
   sessionId: string;
@@ -971,7 +1008,7 @@ export function ConversationView({
   );
   const reload = () => void store.reload();
   const refused = streamRefusedText(state);
-  const names = useProjectSettingNames(projectId);
+  const names = useProjectSettingNames(projectId, undefined, requestProviderId(provider));
   // FB-72: setting-change items are ↑↓ stops and search hits; the core's outline lacks them.
   const held = useRef(state.items);
   held.current = state.items;
@@ -990,65 +1027,69 @@ export function ConversationView({
     [sessionId],
   );
   return (
-    <SettingNamesContext.Provider value={names}>
-      {/* A subagent trace has no navigation: its status line, with Reload, stands alone. */}
-      {agentId !== null && <ConversationStatus state={state} onReload={reload} />}
-      {agentId === null && (
-        <ConversationNav
-          start={navStart}
-          leading={
-            statusInHeader ? undefined : (
-              <ConversationStatus state={state} onReload={reload} inline short />
-            )
-          }
-          actions={navActions}
-          extra={
-            <>
-              <ConversationStatusDetails state={state} onReload={reload} />
-              {navExtra}
-            </>
-          }
-          disabled={state.phase !== "ready"}
-          loadOutline={loadOutline}
-          onJump={jump}
-          onHighlight={setMark}
-          getPositions={() => scroll.current?.userPositions() ?? null}
-          headItemId={`${state.items.at(-1)?.itemId ?? ""}|${settingCount}`}
-          headAt={state.items.at(-1)?.at ?? null}
-          describeError={conversationFailureText}
-        />
-      )}
-      {/* A refused stream and a read error never hide in the closed panel (FB-22). */}
-      {agentId === null && (state.error || refused !== null) && (
-        <p className="conversation-warning small" role="alert">
-          {state.error ? <span className="error">{state.error}</span> : refused}
-          {" · "}
-          <button type="button" className="link-button" onClick={reload}>
-            {t("conversation.reload")}
-          </button>
-        </p>
-      )}
-      {agentId !== null && state.error && (
-        <p className="error" role="alert">
-          {state.error}
-        </p>
-      )}
-      <SearchMarkContext.Provider value={mark}>
-        <ConversationScroll ref={scroll} items={state.items}>
-          {state.phase === "loading" && <p className="muted">{t("common.loading")}</p>}
-          {state.phase === "ready" && state.items.length === 0 && (
-            <p className="muted">{t("conversation.empty")}</p>
-          )}
-          <ConversationItems
-            items={state.items}
-            sessionId={sessionId}
-            hasEarlier={state.olderCursor !== null}
-            loadingEarlier={state.loadingEarlier}
-            onLoadEarlier={() => void store.loadEarlier()}
+    <ProviderContext.Provider value={provider}>
+      <SettingNamesContext.Provider value={names}>
+        {/* A subagent trace has no navigation: its status line, with Reload, stands alone. */}
+        {agentId !== null && <ConversationStatus state={state} onReload={reload} />}
+        {agentId === null && (
+          <ConversationNav
+            start={navStart}
+            leading={
+              statusInHeader ? undefined : (
+                <ConversationStatus state={state} onReload={reload} inline short />
+              )
+            }
+            actions={navActions}
+            extra={
+              <>
+                <ConversationStatusDetails state={state} onReload={reload} />
+                {navExtra}
+              </>
+            }
+            disabled={state.phase !== "ready"}
+            loadOutline={loadOutline}
+            onJump={jump}
+            onHighlight={setMark}
+            getPositions={() => scroll.current?.userPositions() ?? null}
+            headItemId={`${state.items.at(-1)?.itemId ?? ""}|${settingCount}`}
+            headAt={state.items.at(-1)?.at ?? null}
+            describeError={conversationFailureText}
+            outline={can(provider, "conversation.outline")}
+            assistantName={providerText(provider, "assistant.name") ?? undefined}
           />
-        </ConversationScroll>
-      </SearchMarkContext.Provider>
-    </SettingNamesContext.Provider>
+        )}
+        {/* A refused stream and a read error never hide in the closed panel (FB-22). */}
+        {agentId === null && (state.error || refused !== null) && (
+          <p className="conversation-warning small" role="alert">
+            {state.error ? <span className="error">{state.error}</span> : refused}
+            {" · "}
+            <button type="button" className="link-button" onClick={reload}>
+              {t("conversation.reload")}
+            </button>
+          </p>
+        )}
+        {agentId !== null && state.error && (
+          <p className="error" role="alert">
+            {state.error}
+          </p>
+        )}
+        <SearchMarkContext.Provider value={mark}>
+          <ConversationScroll ref={scroll} items={state.items}>
+            {state.phase === "loading" && <p className="muted">{t("common.loading")}</p>}
+            {state.phase === "ready" && state.items.length === 0 && (
+              <p className="muted">{t("conversation.empty")}</p>
+            )}
+            <ConversationItems
+              items={state.items}
+              sessionId={sessionId}
+              hasEarlier={state.olderCursor !== null}
+              loadingEarlier={state.loadingEarlier}
+              onLoadEarlier={() => void store.loadEarlier()}
+            />
+          </ConversationScroll>
+        </SearchMarkContext.Provider>
+      </SettingNamesContext.Provider>
+    </ProviderContext.Provider>
   );
 }
 
@@ -1103,7 +1144,7 @@ export function ConversationPanel({
   agentId: string | null;
 }) {
   const { sessions, attention, subagents, projects, phase: rosterPhase } = useRoster();
-  const [tab, setTab] = useState<"conversation" | "watchdog">("conversation");
+  const [pickedTab, setTab] = useState<"conversation" | "watchdog">("conversation");
   // FB-70: the heading's rename field, opened by a double click, F2/Enter or the tools panel.
   const [renaming, setRenaming] = useState(false);
   const agentTypes = useMemo(
@@ -1115,6 +1156,13 @@ export function ConversationPanel({
   );
   const { store, state } = useConversation(sessionId, agentId);
   const rosterSession = sessions.find((s) => s.sessionId === sessionId);
+  const providers = useProviders();
+  const provider = providerOf(providers, rosterSession);
+  const hasConversation = can(provider, "conversation");
+  // The watchdog log belongs to providers that track subagents (FB-49).
+  const hasWatchdog = can(provider, "subagents");
+  // Without a conversation view the watchdog log is the only tab there is.
+  const tab = !hasConversation && hasWatchdog ? "watchdog" : pickedTab;
   const project = projects.find((p) => p.projectId === rosterSession?.projectId);
   const projectName = project?.name;
   const title = rosterSession
@@ -1174,6 +1222,7 @@ export function ConversationPanel({
               heading={fullTitle}
               editing={renaming}
               onEditingChange={setRenaming}
+              provider={provider}
             />
           ) : null}
         </ConversationTitle>
@@ -1182,19 +1231,20 @@ export function ConversationPanel({
         <TakeOverControl
           session={rosterSession}
           initialOpen={takeOverOpen}
+          provider={provider}
           onTakeOver={(text) =>
             session.authed((token) => continueSession(token, { sessionId, text, takeOver: true }))
           }
         />
       )}
-      {agentId === null && tab === "watchdog" && (
+      {agentId === null && hasWatchdog && tab === "watchdog" && (
         <div className="conversation-nav conversation-nav-compact">
           <div className="conversation-nav-bar">
             <ConversationTabs tab={tab} onTab={setTab} />
           </div>
         </div>
       )}
-      {agentId === null && tab === "watchdog" && (
+      {agentId === null && hasWatchdog && tab === "watchdog" && (
         <div className="panel-scroll">
           <WatchdogLog
             sessionId={sessionId}
@@ -1207,35 +1257,44 @@ export function ConversationPanel({
           />
         </div>
       )}
-      {(agentId !== null || tab === "conversation") && (
+      {(agentId !== null || tab === "conversation" || !hasWatchdog) && (
         <>
-          <ConversationView
-            store={store}
-            state={state}
-            sessionId={sessionId}
-            agentId={agentId}
-            statusInHeader={true}
-            projectId={rosterSession?.projectId}
-            navStart={agentId === null ? <ConversationTabs tab={tab} onTab={setTab} /> : undefined}
-            navExtra={
-              agentId === null ? (
-                <>
-                  {rosterSession && <RenameItem onRename={() => setRenaming(true)} />}
-                  <BackgroundTasks tasks={rosterSession?.backgroundTasks} />
-                  <details className="shared-files">
-                    <summary>
-                      {rosterSession
-                        ? t("conversation.sharedFilesCount", { n: rosterSession.artifactCount })
-                        : t("conversation.sharedFiles")}
-                    </summary>
-                    <ArtifactsPanel sessionId={sessionId} />
-                  </details>
-                </>
-              ) : undefined
-            }
-          />
+          {hasConversation && (
+            <ConversationView
+              store={store}
+              state={state}
+              sessionId={sessionId}
+              agentId={agentId}
+              statusInHeader={true}
+              projectId={rosterSession?.projectId}
+              provider={provider}
+              navStart={
+                agentId === null && hasWatchdog ? (
+                  <ConversationTabs tab={tab} onTab={setTab} />
+                ) : undefined
+              }
+              navExtra={
+                agentId === null ? (
+                  <>
+                    {rosterSession && <RenameItem onRename={() => setRenaming(true)} />}
+                    <BackgroundTasks tasks={rosterSession?.backgroundTasks} />
+                    <details className="shared-files">
+                      <summary>
+                        {rosterSession
+                          ? t("conversation.sharedFilesCount", { n: rosterSession.artifactCount })
+                          : t("conversation.sharedFiles")}
+                      </summary>
+                      <ArtifactsPanel sessionId={sessionId} />
+                    </details>
+                  </>
+                ) : undefined
+              }
+            />
+          )}
           <div className="panel-foot">
-            {controls.warning !== null && <SessionWarning warning={controls.warning} />}
+            {controls.warning !== null && (
+              <SessionWarning warning={controls.warning} provider={provider} />
+            )}
             {agentId === null && <PinnedRequests sessionId={sessionId} attention={attention} />}
             {controls.composer !== null && (
               <SteerControls
@@ -1263,6 +1322,7 @@ export function ConversationPanel({
                   )
                 }
                 chipSession={rosterSession}
+                provider={provider}
                 onSettingsApplied={() => void store.reload()}
               />
             )}

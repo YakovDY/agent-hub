@@ -10,6 +10,7 @@ import { ApiError, NetworkError } from "../api/client.ts";
 import { t } from "../i18n/uk.ts";
 import { AttentionList } from "../pages/AttentionPage.tsx";
 import { AttentionLink } from "../pages/HomePage.tsx";
+import { LEGACY_PROVIDER, providerText } from "../providers/capabilities.ts";
 import { attentionPath, parseAttentionPath } from "../router.ts";
 import {
   AttentionCard,
@@ -374,7 +375,9 @@ describe("question card (E03 story 3)", () => {
       detail: { ...QUESTION_DETAIL, questions: [] },
     });
     expect(html).toContain(
-      t("attention.question.cannotAnswer", { where: t("attention.answerAt.phpstorm") }),
+      t("attention.question.cannotAnswer", {
+        where: providerText(LEGACY_PROVIDER, "answer_at.phpstorm") ?? "",
+      }),
     );
     expect(html).toMatch(
       new RegExp(`<button type="submit" disabled="">${t("attention.question.submit")}`),

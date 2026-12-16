@@ -15,6 +15,7 @@ import type {
 } from "@agent-hub/contract";
 import { ApiError } from "../api/client.ts";
 import { t } from "../i18n/uk.ts";
+import { LEGACY_PROVIDER, providerText, type WebProvider } from "../providers/capabilities.ts";
 import {
   chosenModel,
   defaultEffortOf,
@@ -100,11 +101,14 @@ export function chipMode(steer: ChipSteer, canContinue: boolean, modelKnown: boo
 }
 
 /** Why a read-only chip cannot switch, from `steer.settingsReason`. */
-export function settingsReasonText(reason: string | null | undefined): string {
-  if (reason === "plugin_no_set_model" || reason === "plugin_no_effort")
-    return t("chip.reason.plugin_no_set_model");
-  if (reason === "terminal_session") return t("chip.reason.terminal_session");
-  return t("chip.reason.other");
+export function settingsReasonText(
+  reason: string | null | undefined,
+  provider: WebProvider = LEGACY_PROVIDER,
+): string {
+  if (reason === null || reason === undefined) return t("chip.reason.other");
+  // `plugin_no_effort` reads like `plugin_no_set_model`: both mean the IDE plugin holds the setting.
+  const code = reason === "plugin_no_effort" ? "plugin_no_set_model" : reason;
+  return providerText(provider, `settings_reason.${code}`) ?? t("chip.reason.other");
 }
 
 /** What a pick changes: the `sessions.setModel` fields, with null = back to the default. */

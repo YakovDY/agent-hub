@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../api/client.ts";
 import { t } from "../i18n/uk.ts";
+import { LEGACY_PROVIDER, providerText } from "../providers/capabilities.ts";
 import { Bubbles, bubbleText } from "./Bubbles.tsx";
 import type { BubbleView } from "./model/prompt.ts";
 
@@ -46,7 +47,7 @@ describe("meadow bubbles (AD-92, AD-97)", () => {
     expect(bubbleText(view({ kind: "cooldown", secondsLeft: 42 }))).toContain("42");
     expect(bubbleText(view({ kind: "changed" }))).toBe(t("meadow.bubble.changed"));
     expect(bubbleText(view({ kind: "refused", reason: { kind: "phpstorm", code: null } }))).toBe(
-      t("meadow.bubble.phpstorm"),
+      providerText(LEGACY_PROVIDER, "refuse.asleep_elsewhere"),
     );
     expect(
       bubbleText(view({ kind: "failed", error: new ApiError(409, "channel_busy", "busy") })),

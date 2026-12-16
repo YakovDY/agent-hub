@@ -22,6 +22,8 @@ import {
   useConversation,
 } from "../pages/ConversationPage.tsx";
 import { useCloseOnRemoval } from "../pages/closeOnRemoval.ts";
+import { can, providerOf } from "../providers/capabilities.ts";
+import { useProviders } from "../providers/use-providers.ts";
 import { linkTo, sessionPath } from "../router.ts";
 import { useMarkSeen } from "../state/seen.ts";
 import { writeLayout } from "./layout.ts";
@@ -95,6 +97,7 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
   const { live } = useLink();
   const { store, state } = useConversation(sessionId, null);
   const rosterSession = sessions.find((s) => s.sessionId === sessionId);
+  const provider = providerOf(useProviders(), rosterSession);
   const project = projects.find((p) => p.projectId === rosterSession?.projectId);
   const projectName = project?.name;
   const title = rosterSession
@@ -127,6 +130,7 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
               heading={title}
               editing={renaming}
               onEditingChange={setRenaming}
+              provider={provider}
             />
           ) : null}
         </ConversationTitle>
@@ -134,6 +138,7 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
           <TakeOverControl
             session={rosterSession}
             initialOpen={takeOverOpen}
+            provider={provider}
             onTakeOver={(text) =>
               authSession.authed((token) =>
                 continueSession(token, { sessionId, text, takeOver: true }),
@@ -142,25 +147,30 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
           />
         )}
       </header>
-      <ConversationView
-        store={store}
-        state={state}
-        sessionId={sessionId}
-        agentId={null}
-        projectId={rosterSession?.projectId}
-        navActions={
-          rosterSession && <InterruptButton steer={rosterSession.steer} onInterrupt={interrupt} />
-        }
-        navExtra={
-          <>
-            {rosterSession && <RenameItem onRename={() => setRenaming(true)} />}
-            <BackgroundTasks tasks={rosterSession?.backgroundTasks} />
-            <DesktopLink sessionId={sessionId} />
-          </>
-        }
-      />
+      {can(provider, "conversation") && (
+        <ConversationView
+          store={store}
+          state={state}
+          sessionId={sessionId}
+          agentId={null}
+          projectId={rosterSession?.projectId}
+          provider={provider}
+          navActions={
+            rosterSession && <InterruptButton steer={rosterSession.steer} onInterrupt={interrupt} />
+          }
+          navExtra={
+            <>
+              {rosterSession && <RenameItem onRename={() => setRenaming(true)} />}
+              <BackgroundTasks tasks={rosterSession?.backgroundTasks} />
+              <DesktopLink sessionId={sessionId} />
+            </>
+          }
+        />
+      )}
       <div className="panel-foot">
-        {controls.warning !== null && <SessionWarning warning={controls.warning} />}
+        {controls.warning !== null && (
+          <SessionWarning warning={controls.warning} provider={provider} />
+        )}
         <PinnedRequests
           sessionId={sessionId}
           attention={attention}
@@ -194,6 +204,7 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
               )
             }
             chipSession={rosterSession}
+            provider={provider}
             onSettingsApplied={() => void store.reload()}
             phone={true}
           />
