@@ -22,6 +22,7 @@ Research and planning artifacts (BMad output) live in `_bmad-output/`:
 - Architecture facts research (2026-12-01): `_bmad-output/research-agent-hub-architecture-facts/research-agent-hub-architecture-facts.md` — read before fixing the architecture (session control surfaces, hooks, SDK session reading, PWA/Web Push, Tailscale/WireGuard, Node runtime).
 - Meadow rendering research (2026-12-07): `_bmad-output/research-meadow-rendering/research-meadow-rendering.md` — read before designing or building E05 (PixiJS 8 vs Canvas 2D, CSP findings, baked per-colour atlases).
 - Lighter client research, FB-44 (2026-12-10): `_bmad-output/research-fb44-lighter-client/research-fb44-lighter-client.md` — read before choosing or building another client for the hub UI (Tauri, native, a macOS shell) or changing the meadow's memory use.
+- Cross-platform core research, FB-82 (2026-12-16): `_bmad-output/research-fb82-cross-platform-core/research-fb82-cross-platform-core.md` (with the code inventory `inventory-macos-dependencies.md`) — read before changing anything OS-specific (service start, process probing, signals, sockets/pipes, file permissions, paths, the hook shim) or building FB-82/FB-83.
 
 Verified behaviour on this Mac (spikes) lives in `spikes/`:
 
