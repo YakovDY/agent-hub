@@ -3253,6 +3253,9 @@
         },
         "truncated": {
           "type": "boolean"
+        },
+        "reset": {
+          "type": "boolean"
         }
       },
       "required": [

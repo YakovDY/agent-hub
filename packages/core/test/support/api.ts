@@ -15,6 +15,7 @@ import { SessionCommandsService } from "@agent-hub/provider-claude/commands/serv
 import { ApprovalResponder } from "@agent-hub/provider-claude/control/approval-responder";
 import { Launcher, type LauncherOptions } from "@agent-hub/provider-claude/control/launcher";
 import { MessageSender } from "@agent-hub/provider-claude/control/message-sender";
+import { ClaudeConversation } from "@agent-hub/provider-claude/conversation";
 import { HeldHooks } from "@agent-hub/provider-claude/hook-ingress/held";
 import { HostLinks } from "@agent-hub/provider-claude/host-link/link";
 import { ensureHostToken } from "@agent-hub/provider-claude/host-link/token";
@@ -66,6 +67,7 @@ import {
 import { projectSessionCwds } from "../../src/store/sessions.ts";
 import { claudeRoster, type ClaudeRoster as Roster } from "./claude-roster.ts";
 import { type Http, injectHttp } from "./device-client.ts";
+import { pluginGateway } from "./plugin-gateway.ts";
 import { FakeSend, FakeTimers } from "./push.ts";
 import { FakeConversationSdk, FakeTranscriptReader } from "./transcript.ts";
 
@@ -346,13 +348,27 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
   });
   const registered = () =>
     listProjects(db).map((row) => ({ projectId: row.id, rootPath: row.rootPath }));
-  const conversation = new ConversationService({
+  const project = (projectId: string) => {
+    const row = getProject(db, projectId);
+    return row ? { projectId: row.id, rootPath: row.rootPath } : null;
+  };
+  const session = (sessionId: string) => roster.store.entry(sessionId)?.record;
+  // FB-49 P5: the core's service reads through the (in-process) Claude plugin's ops.
+  const claudeConversation = new ClaudeConversation({
     reader: conversationReader,
-    session: (sessionId) => roster.store.entry(sessionId)?.record,
-    project: (projectId) => {
-      const row = getProject(db, projectId);
-      return row ? { projectId: row.id, rootPath: row.rootPath } : null;
-    },
+    session,
+    project,
+    projects: registered,
+    history: () => history,
+    log: capture,
+  });
+  const conversation = new ConversationService({
+    gateway: pluginGateway({
+      conversation: claudeConversation,
+      providerOf: (sessionId) => session(sessionId)?.provider ?? null,
+    }),
+    session,
+    project,
     projects: registered,
     history,
     log: capture,

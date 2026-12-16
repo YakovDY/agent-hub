@@ -10,7 +10,8 @@
  * - `start` starts the schedulers after the API bound; `stop` releases held hooks, stops the
  *   sources and closes the ingress.
  *
- * P5 read side: `commands.list` and `models.list` (see `read-ops.ts`).
+ * P5 read side: `conversation.page`, `conversation.outline`, `history.list`, `commands.list` and
+ * `models.list` (see `read-ops.ts`).
  *
  * Sessions and activity still reach the roster through `ClaudeSessions` (the shared store view),
  * not through `session.upsert`: moving them is P5/P6 work (conversation, steer and the gateway).
@@ -114,6 +115,9 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
         await phases.stop();
         return {};
       },
+      "conversation.page": (args) => read["conversation.page"](args),
+      "conversation.outline": (args) => read["conversation.outline"](args),
+      "history.list": (args) => read["history.list"](args),
       "commands.list": (args) => read["commands.list"](args),
       "models.list": (args) => read["models.list"](args),
     },

@@ -14,6 +14,7 @@ import type { Config } from "../config.ts";
 import type { ArtifactService } from "../domain/artifacts.ts";
 import type { AttentionRequests } from "../domain/attention/requests.ts";
 import type { ConversationHub } from "../domain/conversation-hub.ts";
+import type { ProjectHistory } from "../domain/history.ts";
 import type { Root } from "../domain/membership.ts";
 import type { Metrics } from "../domain/metrics/index.ts";
 import type { Roster } from "../domain/roster.ts";
@@ -45,6 +46,8 @@ export interface ClaudeCoreDeps {
   artifacts: ArtifactService;
   attentionRequests: AttentionRequests;
   sessionSettings: SessionSettings;
+  /** Late-bound: the project history is built after the reconcile (`locate` for the reads). */
+  history: () => ProjectHistory | null;
   /** Late-bound: the conversation hub is built after the reconcile. */
   conversationHub: () => ConversationHub | null;
   /** The plugin hands its wiring back once `prepare` has built it. */
@@ -69,6 +72,7 @@ export interface ClaudeWiring {
     expectInterrupt(sessionId: string): void;
   };
   readonly transcriptReader: TranscriptReader;
+  /** Still read by the live conversation hub; M3 (P5) moves that read behind the plugin. */
   readonly conversationReader: ConversationReader;
   /** `Health` as the Claude sessions rules see it (`agentsPoll`, `swttch`, `lastHookAt`, …). */
   health(): Health;

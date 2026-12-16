@@ -291,6 +291,8 @@ async function boot(): Promise<Running> {
 
   // Live conversation reads (AD-38), created with the API below; admitted hooks nudge it.
   let conversationHub: ConversationHub | null = null;
+  // The project history the Claude plugin locates sessions with (built below, after `prepare`).
+  let projectHistory: ProjectHistory | null = null;
   // Shared artifacts (AD-45): admitted `PostToolUse` hooks of the share tool record a share.
   // `/file` locates sessions through the conversation service, created with the API below.
   let locateSession: ConversationService["locate"] | null = null;
@@ -376,6 +378,7 @@ async function boot(): Promise<Running> {
     artifacts,
     attentionRequests,
     sessionSettings,
+    history: () => projectHistory,
     conversationHub: () => conversationHub,
     expose: (wiring) => {
       claudeWiring = wiring;
@@ -596,8 +599,9 @@ async function boot(): Promise<Running> {
   });
 
   // Conversations: read on request and while a socket subscribes; never stored (AD-18).
+  projectHistory = history;
   const conversation = new ConversationService({
-    reader: claude.conversationReader,
+    gateway,
     session: (sessionId) => roster.entry(sessionId)?.record,
     project: (projectId) => {
       const row = getProject(db, projectId);

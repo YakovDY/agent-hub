@@ -156,7 +156,7 @@ export const RULES: readonly Rule[] = [
   {
     name: "conversation and history reading",
     match: new RegExp(
-      `^(${CLAUDE}transcript/|${CORE}domain/(conversation|history|transcript)|${CORE}api/(conversation|history)-)`,
+      `^(${CLAUDE}(transcript/|conversation|read-ops)|${CORE}domain/(conversation|history|transcript)|${CORE}api/(conversation|history)-)`,
     ),
     gate: ["E02"],
     files: ["conversation", "history", "subagents"],

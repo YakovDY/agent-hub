@@ -176,6 +176,12 @@ export const ConversationPage = z.object({
   live: z.boolean(),
   /** Some item on this page was cut to the item limits. */
   truncated: z.boolean(),
+  /**
+   * Provider v2 `conversation.page{after}` only: the `after` item is gone (compaction,
+   * rewrite) or more arrived than one page carries, so `items` is the newest page, not the
+   * continuation. Never set on API v1 responses.
+   */
+  reset: z.boolean().optional(),
 });
 export type ConversationPage = z.infer<typeof ConversationPage>;
 

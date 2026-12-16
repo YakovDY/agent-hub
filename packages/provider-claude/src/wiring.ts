@@ -23,7 +23,7 @@ import { defaultTranscriptRoot } from "@agent-hub/core/internal/domain/conversat
 import type { ClaudeCoreDeps, ClaudeWiring } from "@agent-hub/core/internal/providers/claude-seam";
 import { getMeta, setMeta } from "@agent-hub/core/internal/store/db";
 import { endHost, openHosts } from "@agent-hub/core/internal/store/hosts";
-import { listProjects } from "@agent-hub/core/internal/store/projects";
+import { getProject, listProjects } from "@agent-hub/core/internal/store/projects";
 import { loadSessions } from "@agent-hub/core/internal/store/sessions";
 import type { FastifyInstance } from "fastify";
 import { AgentsPoller, runAgentsJson } from "./agents-poller/poller.ts";
@@ -35,6 +35,7 @@ import { ApprovalResponder } from "./control/approval-responder.ts";
 import { Launcher } from "./control/launcher.ts";
 import { MessageSender } from "./control/message-sender.ts";
 import { TakeOver } from "./control/take-over.ts";
+import { ClaudeConversation } from "./conversation.ts";
 import { HookCensus } from "./hook-ingress/census.ts";
 import { HeldHooks } from "./hook-ingress/held.ts";
 import { boundPort, startHookIngress } from "./hook-ingress/ingress.ts";
@@ -613,6 +614,19 @@ export function createClaudePhases(deps: ClaudeCoreDeps): ClaudePhases {
         onUnrecognized: (type, subtype) => unrecognizedCensus.add(type, subtype),
       });
 
+      // FB-49 P5: the conversation reads the plugin serves as `conversation.page` and `.outline`.
+      const conversation = new ClaudeConversation({
+        reader: conversationReader,
+        session: (sessionId) => roster.entry(sessionId)?.record,
+        project: (projectId) => {
+          const row = getProject(db, projectId);
+          return row ? { projectId: row.id, rootPath: row.rootPath } : null;
+        },
+        projects: () => [...roots()],
+        history: () => deps.history(),
+        log,
+      });
+
       const steps = new ClaudeReconcileSteps({
         pollNow: (timeoutMs) => agentsPoller.pollNow(timeoutMs),
         rescanRegistry: () => registry.rescan(),
@@ -673,7 +687,13 @@ export function createClaudePhases(deps: ClaudeCoreDeps): ClaudePhases {
         titles,
         sources,
         wiring,
-        readSide: { commands: sessionCommands, models: projectModels },
+        readSide: {
+          conversation,
+          transcriptReader,
+          isLive: (sessionId) => claude.entry(sessionId)?.record.live === true,
+          commands: sessionCommands,
+          models: projectModels,
+        },
       };
       deps.expose(wiring);
     }
