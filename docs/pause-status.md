@@ -111,7 +111,13 @@ E05 meadow (gate 19/20, epic closed), FB-20…FB-31, FB-33, FB-37, FB-38, FB-41,
 2. FB-58 S3 and FB-70 S1–S7 built overnight 2026-12-15 (list above).
 3. **FB-49** full provider plugins (the big epic; its own session, design by the Opus architect first), then FB-64; FB-46 app optimisation; FB-10, FB-11 after the MVP.
 
+## Designs waiting on the user's answers (2026-12-16 night)
+
+- **FB-10 menu-bar icon** (`_bmad-output/initiative-agent-hub-mvp/design-fb-10-menu-bar-status.md`): a native Swift `NSStatusItem` app as a paired device (snapshot + events), autostart by its own LaunchAgent, `agent-hub menubar install|uninstall|status`; ~1.5–2.5 h in 3 stories. Questions: U1 add Swift to the repo (recommended) vs SwiftBar with a 5 s poll and a non-revocable identity; U2 a click opens the installed Chrome app window if a spike shows it can be targeted, else the default browser (recommended); U3 the icon shows only what needs the user, the working count stays in the menu (recommended).
+- **FB-11 author → reviewer** (`_bmad-output/initiative-agent-hub-mvp/design-fb-11-author-reviewer.md`): "Рецензія змін…" on a session in a git tree; the reviewer is a fresh read-only launch at the project root that gets only a git diff (safe git flags, ignored/binary/large files and secrets excluded) as an upload; findings shown in the hub; "Надіслати автору…" only prefills the author's composer for the user to edit and send. Questions: U1 is the prefilled composer acceptable under "never pass one session's context into another" (recommended yes; stricter: a copy button only); U2 default reviewer Opus medium, remembered per project (recommended); U3 start the reviewer with auto memory off (recommended yes).
+
 ## Known open technical items
+- Security note (FB-10 design): any process of the user (agents included) can mint pairing codes through the admin socket (`~/.agent-hub/admin.sock`, mode 0600). Existing exposure, worth its own ticket.
 
 - Story 4.3: the automatic ask relies on hook order (a late async `Stop` could let an ask land at the next tool round).
 - FB-24 review lows: core shutdown does not abort a listing run in flight explicitly; a pasted `/path` with no space triggers one listing per cwd per 10 min.
