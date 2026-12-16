@@ -3,8 +3,8 @@ title: 'FB-49 P4b-1: provider contract additions and the core batch path'
 type: feature
 ticket: ''
 created: '2026-12-16'
-status: ready-for-dev
-baseline_revision: ''
+status: in-progress
+baseline_revision: '2e03b02a0993331b56406b40e5bc05af08b90940'
 route: full
 route_source: auto
 risk: medium
