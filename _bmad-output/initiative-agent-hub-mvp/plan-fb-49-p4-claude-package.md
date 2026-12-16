@@ -3,7 +3,7 @@ title: 'FB-49 P4 — Claude package and monitoring on provider API v2'
 type: refactor
 ticket: ''
 created: '2026-12-16'
-status: in-review
+status: built
 baseline_revision: '6c35a68d001f1024ea17b8acb20b0044533f96d1'
 route: full
 route_source: pinned
@@ -111,3 +111,12 @@ deferred: []
 - **Seam.** `claude-seam.ts` and `steer-ports.ts` are deliberately temporary; until P5/P6 the core still reads Claude through `ClaudeWiring`.
 - **`legacyConfigKeys` duplicated** in `config-defaults.ts` and the package's `package.json` (a parity test pins them); the config loader does not yet read the package's list.
 - **Reconcile now has a time cut** for the plugin op (budget plus 1 s); the old code had none.
+
+## Auto Run Result
+
+Status: built
+
+- Summary: Claude Code moved to `packages/provider-claude` (git mv, history kept) and runs as a first-party inline plugin with boot phases prepare/reconcile/start/stop; `main.ts` and `reconcile.ts` are generic; notice `poll_failing`; boot-order test added. NOT done (honest): Claude sessions/activity through `session.upsert`, and `hosts`/census into `provider_state` (see Residual risks).
+- Review: 11 findings (1 high, 4 medium, 6 low); patched 3 (single scheduler start, ingress release on boot failure, early poll notice); deferred 2; rejected 6 (reasons in the triage log). Follow-up review recommended: false (the one high was a small guard).
+- Verification (after merging master with P7/P9/2.1.347): build, typecheck, `npx biome check .`, `contract:check` (unchanged), `npm test` 3230 passed, 3 failed (cli doctor `sdk.version`, environment-only: worktree has no node_modules); `npm run e2e` 54 passed 0 failed (first run stopped at the same doctor env failure until `node_modules/@anthropic-ai` was linked in the worktree); `AGENT_HUB_E2E=1 npx vitest run e2e/src` 33 files, 120 passed, 17 todo (incl. providers e2e).
+- Merge note: run `npm install` in the main checkout once to link `@agent-hub/provider-claude`.
