@@ -2,6 +2,12 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-16 — User decisions: several cores, a cross-platform core
+
+- **Decision (user):** one hub interface over several cores follows the orchestrator's option 3: another machine's core appears in the main core as a remote-core provider plugin on provider API v2, not a web client that talks to many cores (that would touch every API call, the CSP, per-origin keys and push). Built as FB-83 after FB-49.
+- **Decision (user):** the second core runs on the Windows PC, and the core should target macOS, Windows and Linux at once by moving its platform-specific parts onto cross-platform utilities. Research and estimate first (FB-82); nothing is built before that.
+- **Why:** the user's agents also run on the Windows PC; one interface over all machines; the core-as-client rule (2026-12-01) already makes a second core a plain install.
+
 ## 2026-12-16 — FB-46: memory limits lowered after the meadow diet
 
 - `npm run memory` on `master` with FB-46 S1–S3 (two runs): meadow on 417–433 MB (was 530–564 before S2+S3), off 268–290 MB, the meadow's own share 139–150 MB (was 259–272; GPU process ~205–217 MB on, ~50–59 off). Limits in `e2e/src/memory/limits.json` lowered to on 500, share 180; off stays 360 (off was not changed by the diet and reached 314 earlier).
