@@ -71,8 +71,11 @@ export function registerSteerCommands(
   const control: ControlPort =
     steer.control ??
     senderControl({
+      launcher,
       sender,
       expectInterrupt: (sessionId) => steer.expectInterrupt(sessionId),
+      models: ctx.models,
+      cwdOf: (sessionId) => roster.entry(sessionId)?.record.cwd ?? null,
       recordInterrupt: (sessionId, channel, deviceId) =>
         answers.interrupt({
           sessionId,
@@ -96,7 +99,7 @@ export function registerSteerCommands(
     schema: SessionsLaunch,
     bodyLimit: LARGE_BODY_LIMIT_BYTES,
     async run(body, call) {
-      const outcome = await launcher.launch({
+      const outcome = await control.launch({
         projectId: body.projectId,
         prompt: body.prompt,
         attachments: body.attachments,
@@ -104,6 +107,9 @@ export function registerSteerCommands(
         permissionMode: body.permissionMode,
         model: body.model,
         effort: body.effort,
+        provider: body.provider,
+        options: body.options,
+        deviceId: call.deviceId,
       });
       if (!outcome.ok) {
         return rejected(
@@ -146,7 +152,7 @@ export function registerSteerCommands(
     schema: SessionsContinue,
     bodyLimit: LARGE_BODY_LIMIT_BYTES,
     async run(body, call) {
-      const outcome = await launcher.continue({
+      const outcome = await control.continue({
         sessionId: body.sessionId,
         text: body.text,
         attachments: body.attachments,
@@ -244,173 +250,53 @@ export function registerSteerCommands(
     },
   });
 
-  /**
-   * FB-72: the model switch of a plugin-held session, through the Swttch `set_model` action. The
-   * route has no effort action, so a request with `effort` is refused whole.
-   */
-  async function setPluginModel(
-    body: SessionsSetModel,
-    call: { deviceId: string | null },
-    pid: number | null,
-  ): Promise<CommandOutcome> {
-    const record = roster.entry(body.sessionId)?.record;
-    if (!record) {
-      return rejected(body.commandId, 404, ErrorCodes.sessionNotFound, "Unknown session.");
-    }
-    if (body.effort !== undefined) {
-      return rejected(
-        body.commandId,
-        422,
-        ErrorCodes.unsupported,
-        "The IDE plugin has no action to switch the effort.",
-        { reason: "plugin_no_effort" },
-      );
-    }
-    const bad = (message: string) => rejected(body.commandId, 400, ErrorCodes.badRequest, message);
-    let model: string | undefined;
-    if (body.model === null) {
-      const list = await ctx.models.get(record.cwd);
-      model = list.models.find((row) => row.isDefault)?.value;
-      if (model === undefined) return bad("The project's default model is not known.");
-    } else if (body.model !== undefined) {
-      if (!SAFE_MODEL.test(body.model)) {
-        return bad("The model name has characters a model name never has.");
-      }
-      model = body.model;
-    }
-    if (model === undefined) return bad("Nothing to switch.");
-    const { settings } = steer;
-    const before =
-      settings.appliedOf(body.sessionId)?.model ??
-      roster.wireSession(body.sessionId)?.model?.value ??
-      null;
-    const outcome = await sender.viaPlugin(
-      body.sessionId,
-      pid,
-      { action: "set_model", model },
-      null,
-    );
-    if (!outcome.ok) return outcomeOf(body.commandId, outcome);
-    // The route answers only `ok`: the requested value is the applied one. The CLI's own `/model`
-    // rows are the conversation's change item; this record relabels that one as the hub's.
-    settings.pluginModelSent(body.sessionId, model);
-    settings.recordModel(body.sessionId, before, model, call.deviceId);
-    const session = roster.wireSession(body.sessionId);
-    if (session === null) {
-      return rejected(body.commandId, 404, ErrorCodes.sessionNotFound, "Unknown session.");
-    }
-    return accepted(body.commandId, {
-      model: session.model ?? null,
-      effort: session.effort ?? null,
-      session,
-    });
-  }
-
   registerAsyncCommand(app, ctx, {
     name: CommandNames.sessionsSetModel,
     schema: SessionsSetModel,
     async run(body, call) {
-      const bad = (message: string, details?: Record<string, unknown>) =>
-        rejected(body.commandId, 400, ErrorCodes.badRequest, message, details);
-      const target = sender.channelFor("setModel", body.sessionId);
-      if (!target.ok) return outcomeOf(body.commandId, target);
-      if (target.channel === "plugin") return setPluginModel(body, call, target.pid);
-      if (!hostTakesSettings(target.link.hostVersion)) {
-        return rejected(
-          body.commandId,
-          422,
-          ErrorCodes.unsupported,
-          "This session's host is too old to switch the model.",
-          { reason: "host_too_old" },
-        );
-      }
       const record = roster.entry(body.sessionId)?.record;
       if (!record) {
         return rejected(body.commandId, 404, ErrorCodes.sessionNotFound, "Unknown session.");
       }
       const { settings } = steer;
       const before = settings.appliedOf(body.sessionId);
-
-      // `null` means the project default; the host always gets an explicit value (the SDK's own
-      // reset would fall to the account default, not to the project's).
-      const needsList = body.model === null || body.effort === null || body.model !== undefined;
-      const list = needsList ? await ctx.models.get(record.cwd) : null;
-      let model: string | undefined;
-      if (body.model === null) {
-        model = list?.models.find((row) => row.isDefault)?.value;
-        if (model === undefined) return bad("The project's default model is not known.");
-      } else if (body.model !== undefined) {
-        if (!SAFE_MODEL.test(body.model)) {
-          return bad("The model name has characters a model name never has.");
+      const beforeModel = before?.model ?? roster.wireSession(body.sessionId)?.model?.value ?? null;
+      const outcome = await control.setModel({
+        sessionId: body.sessionId,
+        model: body.model,
+        effort: body.effort,
+      });
+      if (!outcome.ok) return outcomeOf(body.commandId, outcome);
+      if (outcome.delivery === "plugin") {
+        // The route answers only `ok`: the requested value is the applied one. The CLI's own
+        // `/model` rows are the conversation's change item; this record relabels that one as
+        // the hub's.
+        if (outcome.model !== null) {
+          settings.pluginModelSent(body.sessionId, outcome.model);
+          settings.recordModel(body.sessionId, beforeModel, outcome.model, call.deviceId);
         }
-        model = body.model;
-      }
-      let effort: EffortLevel | undefined;
-      if (body.effort === null) {
-        effort = list?.defaultEffort ?? undefined;
-        if (effort === undefined) return bad("The project's default effort is not known.");
-      } else if (body.effort !== undefined) {
-        effort = body.effort;
-      }
-      if (model !== undefined && effort !== undefined) {
-        const row = list?.models.find((item) => item.value === model);
-        if (row && row.effortLevels.length > 0 && !row.effortLevels.includes(effort)) {
-          return bad("The model does not offer this effort.", { effort });
+      } else {
+        if (body.model !== undefined && outcome.model !== null) {
+          settings.recordModel(body.sessionId, before?.model ?? null, outcome.model, call.deviceId);
         }
-      }
-
-      let applied = before;
-      const send = async (frame: Parameters<typeof target.link.command>[0]) => {
-        const result = await target.link.command(frame);
-        if (result.kind === "failed") return channelFailed(body.commandId);
-        if (!result.ack.ok) {
-          if (result.ack.code === "bad_frame") return bad("The agent does not accept this value.");
-          if (result.ack.code === "not_accepting") {
-            return rejected(
-              body.commandId,
-              409,
-              ErrorCodes.channelBusy,
-              "The session host is not accepting commands.",
-            );
-          }
-          return channelError(body.commandId);
+        if (body.effort !== undefined && outcome.effort !== null) {
+          const previous =
+            settings.appliedOf(body.sessionId)?.effort ?? settings.chosenEffort(body.sessionId);
+          // Stored so every later host start re-applies it; `null` (back to the default) clears
+          // the choice while the host runs on the explicit default level.
+          settings.chooseEffort(
+            body.sessionId,
+            body.effort === null ? null : outcome.effort,
+            previous,
+            call.deviceId,
+            true,
+          );
         }
-        const detail = result.ack.detail ?? {};
-        applied = {
-          model: typeof detail.model === "string" ? detail.model : (applied?.model ?? null),
-          effort: EffortLevel.safeParse(detail.effort).success
-            ? (detail.effort as EffortLevel)
-            : (applied?.effort ?? null),
-        };
-        return null;
-      };
-
-      if (model !== undefined) {
-        const failed = await send({ t: "set_model", model });
-        if (failed) return failed;
-        settings.recordModel(
-          body.sessionId,
-          before?.model ?? null,
-          applied?.model ?? model,
-          call.deviceId,
-        );
+        settings.hostReported(body.sessionId, {
+          model: outcome.model ?? before?.model ?? null,
+          effort: outcome.effort ?? before?.effort ?? null,
+        });
       }
-      if (effort !== undefined) {
-        const previous =
-          settings.appliedOf(body.sessionId)?.effort ?? settings.chosenEffort(body.sessionId);
-        const failed = await send({ t: "set_effort", level: effort });
-        if (failed) return failed;
-        // Stored so every later host start re-applies it; `null` (back to the default) clears
-        // the choice while the host runs on the explicit default level.
-        settings.chooseEffort(
-          body.sessionId,
-          body.effort === null ? null : effort,
-          previous,
-          call.deviceId,
-          true,
-        );
-      }
-      if (applied) settings.hostReported(body.sessionId, applied);
       const session = roster.wireSession(body.sessionId);
       if (session === null) {
         return rejected(body.commandId, 404, ErrorCodes.sessionNotFound, "Unknown session.");

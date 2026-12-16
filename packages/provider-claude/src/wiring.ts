@@ -31,7 +31,7 @@ import { createSdkListing, ListingSessions, withoutListingRows } from "./command
 import { ProjectModelsService } from "./commands/models.ts";
 import { SessionCommandsService } from "./commands/service.ts";
 import { ApprovalResponder } from "./control/approval-responder.ts";
-import { Launcher } from "./control/launcher.ts";
+import { claudeBinUsable, Launcher } from "./control/launcher.ts";
 import { MessageSender } from "./control/message-sender.ts";
 import { TakeOver } from "./control/take-over.ts";
 import type { ControlSide } from "./control-ops.ts";
@@ -710,6 +710,12 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
           answers: metrics.answers,
           expectInterrupt: (sessionId) => claude.expectInterrupt(sessionId),
           projectOf: (sessionId) => roster.entry(sessionId)?.record.projectId ?? null,
+          models: projectModels,
+          cwdOf: (sessionId) => roster.entry(sessionId)?.record.cwd ?? null,
+          launcher,
+          projectIdOf: (root) => listProjects(db).find((row) => row.rootPath === root)?.id ?? null,
+          rosterHas: (sessionId) => roster.entry(sessionId) !== undefined,
+          claudeUsable: () => claudeBinUsable(config.claudeBin),
         },
         readSide: {
           conversation,

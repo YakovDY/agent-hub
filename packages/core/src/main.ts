@@ -47,6 +47,7 @@ import {
 } from "./providers/claude-seam.ts";
 import { ProviderGateway } from "./providers/gateway.ts";
 import { gatewayCommandsPort, gatewayModelsPort } from "./providers/gateway-reads.ts";
+import { LaunchService } from "./providers/launch.ts";
 import { ProviderRuntime, RuntimeBootError } from "./providers/runtime/runtime.ts";
 import { Reconciler } from "./reconcile.ts";
 import { RemoteMonitor } from "./remote-check.ts";
@@ -450,6 +451,12 @@ async function boot(): Promise<Running> {
   });
   // FB-49 P5: the one way the API reaches a plugin's read side (commands, models, conversation).
   const gateway = new ProviderGateway({ runtime, roster });
+  const launchService = new LaunchService({
+    gateway,
+    providers: () => runtime.info(),
+    markersMatch: (projectId, provider) => runtime.markersMatch(projectId, provider),
+    rootOf: (projectId) => getProject(db, projectId)?.rootPath ?? null,
+  });
   const readsOptions = {
     gateway,
     connected: (provider: string) => runtime.capabilities(provider) !== null,
@@ -699,7 +706,12 @@ async function boot(): Promise<Running> {
       steer: {
         ...claude.steer,
         settings: sessionSettings,
-        control: gatewayControl({ gateway, uploads }),
+        control: gatewayControl({
+          gateway,
+          uploads,
+          launch: launchService,
+          rootOf: (projectId) => getProject(db, projectId)?.rootPath ?? null,
+        }),
       },
       attention: attentionRequests,
       watchdog: claude.watchdog,
@@ -709,6 +721,7 @@ async function boot(): Promise<Running> {
       uploads,
       // FB-49 runtime: `Snapshot.providers`.
       providers: () => runtime.info(),
+      launch: launchService,
       push: {
         enabled: pushEnabled,
         vapidPublicKey,

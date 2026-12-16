@@ -31,10 +31,35 @@ function side(over: Partial<ControlSide> = {}, link?: Link): ControlSide & { cal
     },
     answers: {
       interrupt: vi.fn((d) => calls.push(`answer:${d.channel}:${d.deviceId}`)) as never,
+      commit: vi.fn((_p, d) => calls.push(`commit:${d.kind}:${d.deviceId}`)) as never,
+      abort: vi.fn(() => calls.push("abort")) as never,
       now: () => 1,
     },
     expectInterrupt: (id) => calls.push(`expect:${id}`),
     projectOf: () => "p1",
+    models: {
+      get: async () => ({
+        source: "listing" as const,
+        fetchedAt: null,
+        models: [
+          {
+            value: "opus",
+            displayName: "Opus",
+            isDefault: true,
+            effortLevels: ["low", "high"] as never,
+          },
+        ],
+        defaultEffort: "low" as const,
+      }),
+    },
+    cwdOf: () => "/p",
+    launcher: {
+      launch: vi.fn(async () => ({ ok: true as const, sessionId: "new", firstUuid: null })),
+      continue: vi.fn(async () => ({ ok: true as const, sessionId: "old", firstUuid: null })),
+    },
+    projectIdOf: (root) => (root === "/p" ? "p1" : null),
+    rosterHas: () => true,
+    claudeUsable: () => true,
     ...over,
   };
 }
@@ -125,6 +150,131 @@ describe("control ops", () => {
     await expect(
       createControlOps(() => side())["session.stop"]({ sessionId: "s", interrupt: true }),
     ).rejects.toMatchObject({ code: "refused" });
+  });
+
+  it("switches a host's model and effort and reports the applied values", async () => {
+    const link = {
+      hostVersion: "9.9.9",
+      command: vi.fn(async (frame: { t: string }) => ({
+        kind: "ack",
+        ack: { ok: true, detail: frame.t === "set_model" ? { model: "opus" } : { effort: "high" } },
+      })),
+    };
+    const built = side({}, link);
+    const ops = createControlOps(() => built);
+    await expect(
+      ops["session.setModel"]({ sessionId: "s", model: null, effort: "high" }),
+    ).resolves.toEqual({
+      model: { value: "opus", displayName: "opus" },
+      effort: "high",
+      delivery: "host",
+    });
+    expect(link.command).toHaveBeenCalledWith({ t: "set_model", model: "opus" });
+    expect(link.command).toHaveBeenCalledWith({ t: "set_effort", level: "high" });
+  });
+
+  it("switches an IDE-held session's model and refuses an effort", async () => {
+    const built = side();
+    const ops = createControlOps(() => built);
+    await expect(
+      ops["session.setModel"]({ sessionId: "s", model: "sonnet" }),
+    ).resolves.toMatchObject({
+      model: { value: "sonnet" },
+      delivery: "plugin",
+    });
+    expect(built.sender.viaPlugin).toHaveBeenCalledWith(
+      "s",
+      7,
+      { action: "set_model", model: "sonnet" },
+      null,
+    );
+    await expect(ops["session.setModel"]({ sessionId: "s", effort: "low" })).rejects.toMatchObject({
+      details: { status: 422, details: { reason: "plugin_no_effort" } },
+    });
+  });
+
+  it("launches in the registered project, mapping permissions, and commits the answer", async () => {
+    const built = side();
+    (built.launcher.launch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: true,
+      sessionId: "new",
+      firstUuid: null,
+      answer: { pending: {}, kind: "launch", sdkUuid: "u", projectId: "p1" },
+    });
+    const ops = createControlOps(() => built);
+    await expect(
+      ops["session.launch"]({
+        projectRoot: "/p",
+        prompt: "go",
+        attachments,
+        options: { permissions: "plan" },
+        model: "opus",
+        deviceId: "d",
+      }),
+    ).resolves.toEqual({ sessionId: "new" });
+    expect(built.launcher.launch).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId: "p1", permissionMode: "plan", model: "opus" }),
+    );
+    expect(built.calls).toEqual(["commit:launch:d"]);
+  });
+
+  it("refuses an unknown root, a bad mode, a refused launch and a session that never came up", async () => {
+    const built = side();
+    const ops = createControlOps(() => built);
+    const base = { prompt: "go", attachments, options: {} };
+    await expect(ops["session.launch"]({ ...base, projectRoot: "/x" })).rejects.toMatchObject({
+      details: { status: 404, code: ErrorCodes.projectNotFound },
+    });
+    await expect(
+      ops["session.launch"]({ ...base, projectRoot: "/p", options: { permissions: "nope" } }),
+    ).rejects.toMatchObject({ details: { status: 400 } });
+    (built.launcher.launch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: false,
+      status: 502,
+      code: ErrorCodes.launchFailed,
+      message: "x",
+      details: { stage: "spawn" },
+    });
+    await expect(ops["session.launch"]({ ...base, projectRoot: "/p" })).rejects.toMatchObject({
+      details: { status: 502, code: ErrorCodes.launchFailed, details: { stage: "spawn" } },
+    });
+    const gone = side({ rosterHas: () => false });
+    (gone.launcher.launch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: true,
+      sessionId: "z",
+      firstUuid: null,
+      answer: { pending: {}, kind: "launch", sdkUuid: null, projectId: "p1" },
+    });
+    await expect(
+      createControlOps(() => gone)["session.launch"]({ ...base, projectRoot: "/p" }),
+    ).rejects.toMatchObject({ details: { status: 502, details: { stage: "init" } } });
+    expect(gone.calls).toEqual(["abort"]);
+  });
+
+  it("continues with takeOver and the device, and describes the launch options", async () => {
+    const built = side();
+    const ops = createControlOps(() => built);
+    await expect(
+      ops["session.continue"]({
+        sessionId: "old",
+        text: "t",
+        attachments,
+        options: {},
+        takeOver: true,
+        deviceId: "d",
+      }),
+    ).resolves.toEqual({ sessionId: "old" });
+    expect(built.launcher.continue).toHaveBeenCalledWith(
+      expect.objectContaining({ takeOver: true, deviceId: "d" }),
+    );
+    await expect(ops["launch.describe"]({ projectRoot: "/p" })).resolves.toMatchObject({
+      available: true,
+      options: [{ id: "permissions" }],
+    });
+    const unusable = createControlOps(() => side({ claudeUsable: () => false }));
+    await expect(unusable["launch.describe"]({ projectRoot: "/p" })).resolves.toMatchObject({
+      available: false,
+    });
   });
 
   it("is not ready before prepare", async () => {

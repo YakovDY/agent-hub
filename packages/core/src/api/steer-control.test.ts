@@ -82,3 +82,81 @@ describe("mapProviderError: refused", () => {
     }
   });
 });
+
+describe("gatewayControl: launch and continue", () => {
+  const launchOptions = {
+    gateway: { call: vi.fn() },
+    uploads: {} as never,
+    launch: { pick: vi.fn(async () => "claude") },
+    rootOf: (id: string) => (id === "p1" ? "/proj" : null),
+  };
+
+  it("launches through the picked provider with the options merged", async () => {
+    const call = vi.fn(async () => ({ sessionId: "claude:abc" }));
+    const port = gatewayControl({ ...launchOptions, gateway: { call } as never });
+    await expect(
+      port.launch({
+        projectId: "p1",
+        prompt: "go",
+        permissionMode: "plan",
+        options: { x: "1" },
+        model: "opus",
+        deviceId: "d",
+      }),
+    ).resolves.toEqual({ ok: true, sessionId: "claude:abc", firstUuid: null });
+    expect(call).toHaveBeenCalledWith(
+      { provider: "claude" },
+      "session.launch",
+      expect.objectContaining({
+        projectRoot: "/proj",
+        options: { x: "1", permissions: "plan" },
+        model: "opus",
+        deviceId: "d",
+        attachments: [],
+      }),
+    );
+  });
+
+  it("refuses an unknown project and a provider_required ambiguity with the API codes", async () => {
+    const port = gatewayControl({
+      ...launchOptions,
+      launch: {
+        pick: async () => {
+          throw new ApiError(400, ErrorCodes.badRequest, "Name it.", {
+            reason: "provider_required",
+          });
+        },
+      },
+    });
+    await expect(port.launch({ projectId: "nope", prompt: "x" })).resolves.toMatchObject({
+      ok: false,
+      status: 404,
+      code: ErrorCodes.projectNotFound,
+    });
+    await expect(port.launch({ projectId: "p1", prompt: "x" })).resolves.toMatchObject({
+      ok: false,
+      status: 400,
+      details: { reason: "provider_required" },
+    });
+  });
+
+  it("continues a roster session on its own provider and a history one on Claude", async () => {
+    const call = vi.fn(async () => ({ sessionId: "s" }));
+    const known = gatewayControl({
+      ...launchOptions,
+      gateway: { call, providerOf: (id: string) => (id === "s" ? "ref" : null) } as never,
+    });
+    await known.continue({ sessionId: "s", text: "t", takeOver: true });
+    expect(call).toHaveBeenLastCalledWith(
+      { sessionId: "s" },
+      "session.continue",
+      expect.objectContaining({ takeOver: true, options: {} }),
+    );
+    await known.continue({ sessionId: "old", text: "t" });
+    expect(call).toHaveBeenLastCalledWith(
+      { provider: "claude" },
+      "session.continue",
+      expect.anything(),
+    );
+  });
+});
