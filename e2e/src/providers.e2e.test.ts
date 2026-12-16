@@ -260,6 +260,36 @@ describe.skipIf(!ENABLED)(
         expect(frames(r, "session.added").length).toBeGreaterThan(0);
       });
 
+      it("seeded the plugin with no stored sessions: one empty chunk, done", async () => {
+        expect(await until("seeded", () => r.state("reference", "seeded"))).toEqual({
+          ids: [],
+          chunks: 1,
+        });
+      });
+
+      it("applies one session.batch of three sessions (two upserts and one ended) at once", async () => {
+        const before = frames(r, "session.added").length;
+        await r.agent.emit({
+          ev: "sessions",
+          list: [
+            { id: "b1", cwd: r.root, title: "one", status: "busy" },
+            { id: "b2", cwd: r.root, title: "two", status: "idle" },
+            { id: "b3", cwd: r.root, title: "three", status: "gone" },
+          ],
+        });
+        const b1 = await until("b1", () => r.session("reference:b1"));
+        const b2 = await until("b2", () => r.session("reference:b2"));
+        expect(b1).toMatchObject({ state: "working", title: "one", live: true });
+        expect(b2).toMatchObject({ state: "idle", title: "two" });
+        // The gone one was never live: no session, no event.
+        expect(await r.session("reference:b3")).toBeUndefined();
+        expect(frames(r, "session.added").length).toBe(before + 2);
+        const origins = frames(r, "session.added")
+          .slice(before)
+          .map((e) => (e.data as { session: { sessionId: string } }).session.sessionId);
+        expect(origins.sort()).toEqual(["reference:b1", "reference:b2"]);
+      });
+
       it("drops a session outside every registered project", async () => {
         await r.agent.emit({ ev: "session", id: "stray", cwd: tmpdir(), status: "idle" });
         await sleep(500);
@@ -718,6 +748,13 @@ describe.skipIf(!ENABLED)(
             async () => (await r.provider("reference"))?.state !== "on",
           );
           expect((await r.session("reference:c1"))?.state).toBe("asleep");
+          if (crash === 1) {
+            // The restarted plugin is seeded with the session the core stored for it.
+            await until("seeded with c1", async () => {
+              const seeded = r.state("reference", "seeded") as { ids: string[] } | undefined;
+              return seeded?.ids.includes("c1");
+            });
+          }
           // The plugin welcomes again and re-reads the agent's sessions.
           await until(`back on #${crash}`, async () => {
             const s = await r.session("reference:c1");

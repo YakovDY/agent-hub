@@ -42,9 +42,10 @@ import {
   PROVIDER_V2_LIMITS,
   type ProjectInfo,
   ResultMessage,
+  type StoredOwnSession,
 } from "@agent-hub/contract/provider/v2";
 import { z } from "zod";
-import type { ProviderUpsert, ProviderView } from "../../domain/roster.ts";
+import type { ProviderBatchItem, ProviderUpsert, ProviderView } from "../../domain/roster.ts";
 import { WATCH_ONLY } from "../../domain/roster.ts";
 import type { Logger } from "../../log.ts";
 import { type CoreEnd, inlineChannel, type WorkerEnd, workerEnd } from "./channel.ts";
@@ -129,6 +130,13 @@ export type SessionChange =
         state: "asleep" | "ended";
         endReason?: z.infer<(typeof EventSchemas)["session.ended"]>["endReason"];
       };
+    }
+  | {
+      provider: string;
+      /** P4b-1: several facts of one signal, applied as one transaction under one origin. */
+      kind: "batch";
+      origin: { source: string; at: number; settle: boolean } | null;
+      items: ProviderBatchItem[];
     };
 
 export interface RuntimeOptions {
@@ -159,6 +167,22 @@ export interface RuntimeOptions {
   onUsage?: (provider: string, usage: UsageSnapshot) => void;
   /** Every event the runtime does not handle itself (turns, subagents, attention…). Absent: dropped. */
   onEvent?: (provider: string, ev: EventName, data: Record<string, unknown>) => void;
+  /**
+   * P4b-1: the provider's stored sessions for `sessions.seed`, own (unprefixed) ids. Absent:
+   * an empty seed is sent.
+   */
+  seed?: (provider: string) => readonly StoredOwnSession[];
+  /**
+   * P4b-1: composes `model`, `effort` and `effortSource` of the wire from the plugin's reads
+   * (model value, effort level); what it returns replaces the memory ones. Unused until Claude
+   * moves onto the batch path.
+   */
+  settings?: (
+    provider: string,
+    coreSessionId: string,
+    modelRead: string | null,
+    effortRead: string | null,
+  ) => Partial<Session>;
   /** Hands a provider's `ProviderView` to the roster when its id is accepted. */
   registerView?: (provider: string, view: ProviderView) => void;
   /** Whether the roster holds the session (a rejected first upsert leaves no memory). */
@@ -193,6 +217,8 @@ interface SessionMemory {
   toolErrorAt?: Session["toolErrorAt"];
   context?: SessionContext | null;
   warning?: string | null;
+  /** P4b-1: shown on the wire in place of stored fields, never stored. */
+  display?: z.infer<(typeof EventSchemas)["session.upsert"]>["display"];
   contextAt: number;
 }
 
@@ -908,7 +934,25 @@ export class ProviderRuntime {
       options: this.options.providerOptions[entry.id] ?? {},
       storage,
     });
+    this.sendSeed(entry);
     if (entry.transport === "worker") void this.runStart(entry, entry.gen);
+  }
+
+  /** P4b-1: the plugin's own stored sessions in chunks of at most `batchItems`; `done` on the last. */
+  private sendSeed(entry: Entry): void {
+    if (entry.id === null) return;
+    const rows = this.options.seed?.(entry.id) ?? [];
+    const size = PROVIDER_V2_LIMITS.batchItems;
+    if (rows.length === 0) {
+      this.sendNote(entry, "sessions.seed", { sessions: [], done: true });
+      return;
+    }
+    for (let at = 0; at < rows.length; at += size) {
+      this.sendNote(entry, "sessions.seed", {
+        sessions: rows.slice(at, at + size),
+        done: at + size >= rows.length,
+      });
+    }
   }
 
   private async runStart(entry: Entry, gen: number): Promise<void> {
@@ -1035,6 +1079,9 @@ export class ProviderRuntime {
       case "session.ended":
         this.applyEnded(entry, data as z.infer<(typeof EventSchemas)["session.ended"]>);
         return;
+      case "session.batch":
+        this.applyBatch(entry, data as z.infer<(typeof EventSchemas)["session.batch"]>);
+        return;
       case "notice": {
         const notice = data as z.infer<(typeof EventSchemas)["notice"]>;
         if (notice.active) {
@@ -1081,14 +1128,35 @@ export class ProviderRuntime {
   private applyUpsert(entry: Entry, data: z.infer<(typeof EventSchemas)["session.upsert"]>): void {
     const id = entry.id;
     if (id === null) return;
+    const item = this.upsertItem(entry, data);
+    if (!item) return;
+    this.options.onSession({
+      provider: id,
+      kind: "upsert",
+      sessionId: item.sessionId,
+      data: item.data,
+      ...(item.apply ? { apply: item.apply } : {}),
+    });
+  }
+
+  /** One `session.upsert` as the roster takes it; null (and one warning) for an unplaceable first upsert. */
+  private upsertItem(
+    entry: Entry,
+    data: z.infer<(typeof EventSchemas)["session.upsert"]>,
+    /** Ids an earlier item of the same batch already places (so a follow-up item is not "first"). */
+    placed?: Set<string>,
+  ): Extract<ProviderBatchItem, { kind: "upsert" }> | null {
+    const id = entry.id;
+    if (id === null) return null;
     const coreId = this.coreSessionId(id, data.sessionId);
-    if (!entry.sessions.has(coreId)) {
+    if (!entry.sessions.has(coreId) && !placed?.has(coreId)) {
       const known = this.options.knowsSession?.(coreId) ?? false;
       if (!known && (data.cwd === undefined || data.state === undefined)) {
         this.invalid(entry, "session.upsert");
-        return;
+        return null;
       }
     }
+    placed?.add(coreId);
     const apply = () => {
       const memory = entry.sessions.get(coreId) ?? { contextAt: 0 };
       if (data.steer !== undefined) memory.steer = data.steer;
@@ -1098,6 +1166,10 @@ export class ProviderRuntime {
       if (data.backgroundTasks !== undefined) memory.backgroundTasks = data.backgroundTasks;
       if (data.toolErrorAt !== undefined) memory.toolErrorAt = data.toolErrorAt;
       if (data.warning !== undefined) memory.warning = data.warning;
+      if (data.display !== undefined) {
+        if (data.display === null) delete memory.display;
+        else memory.display = data.display;
+      }
       if (data.context !== undefined) {
         const at = this.now();
         if (data.context === null) {
@@ -1124,27 +1196,78 @@ export class ProviderRuntime {
     if (data.startedAt !== undefined) {
       upsert.startedAt = data.startedAt === null ? null : Date.parse(data.startedAt);
     }
-    this.options.onSession({
-      provider: id,
-      kind: "upsert",
-      sessionId: coreId,
-      data: upsert,
-      apply,
-    });
+    const ms = (value: string) => Date.parse(value);
+    const msOrNull = (value: string | null) => (value === null ? null : Date.parse(value));
+    if (data.at !== undefined) upsert.at = ms(data.at);
+    if (data.stateSince !== undefined) upsert.stateSince = ms(data.stateSince);
+    if (data.activitySince !== undefined) upsert.activitySince = ms(data.activitySince);
+    if (data.lastActivityAt !== undefined) upsert.lastActivityAt = ms(data.lastActivityAt);
+    if (data.lastTurnEndAt !== undefined) upsert.lastTurnEndAt = msOrNull(data.lastTurnEndAt);
+    if (data.alert !== undefined) upsert.alert = data.alert;
+    if (data.alertAt !== undefined) upsert.alertAt = msOrNull(data.alertAt);
+    if (data.kind !== undefined) upsert.kind = data.kind;
+    if (data.backgroundId !== undefined) upsert.backgroundId = data.backgroundId;
+    if (data.backgroundState !== undefined) upsert.backgroundState = data.backgroundState;
+    if (data.prompted !== undefined) upsert.prompted = data.prompted;
+    if (data.removed !== undefined) upsert.removed = data.removed;
+    return { kind: "upsert", sessionId: coreId, data: upsert, apply };
   }
 
   private applyEnded(entry: Entry, data: z.infer<(typeof EventSchemas)["session.ended"]>): void {
     const id = entry.id;
     if (id === null) return;
-    const sessionId = this.coreSessionId(id, data.sessionId);
+    const item = this.endedItem(entry, data);
+    if (!item) return;
     this.options.onSession({
       provider: id,
+      kind: "ended",
+      sessionId: item.sessionId,
+      data: item.data,
+      ...(item.apply ? { apply: item.apply } : {}),
+    });
+  }
+
+  private endedItem(
+    entry: Entry,
+    data: z.infer<(typeof EventSchemas)["session.ended"]>,
+  ): Extract<ProviderBatchItem, { kind: "ended" }> | null {
+    const id = entry.id;
+    if (id === null) return null;
+    const sessionId = this.coreSessionId(id, data.sessionId);
+    return {
       kind: "ended",
       sessionId,
       apply: () => {
         entry.sessions.delete(sessionId);
       },
       data: { state: data.state, ...(data.endReason ? { endReason: data.endReason } : {}) },
+    };
+  }
+
+  /** P4b-1: one `session.batch` is one change for the core (one transaction, one origin). */
+  private applyBatch(entry: Entry, data: z.infer<(typeof EventSchemas)["session.batch"]>): void {
+    const id = entry.id;
+    if (id === null) return;
+    const items: ProviderBatchItem[] = [];
+    const placed = new Set<string>();
+    for (const item of data.items) {
+      const built =
+        "upsert" in item
+          ? this.upsertItem(entry, item.upsert, placed)
+          : this.endedItem(entry, item.ended);
+      if (built) items.push(built);
+    }
+    this.options.onSession({
+      provider: id,
+      kind: "batch",
+      origin: data.origin
+        ? {
+            source: data.origin.source,
+            at: Date.parse(data.origin.at),
+            settle: data.origin.settle === true,
+          }
+        : null,
+      items,
     });
   }
 
@@ -1153,13 +1276,39 @@ export class ProviderRuntime {
       wire: (record) => {
         const memory = entry.sessions.get(record.sessionId);
         const extra: Partial<Session> = {};
+        const display = memory?.display;
+        // Key order is the wire's: title, tool error, settings, background, display, steer.
+        if (display?.title !== undefined) {
+          extra.title = record.hubTitle ?? display.title ?? record.title;
+        }
+        if (memory?.toolErrorAt !== undefined) extra.toolErrorAt = memory.toolErrorAt;
         if (memory?.model !== undefined) extra.model = memory.model;
         if (memory?.effort !== undefined) extra.effort = memory.effort;
         if (memory?.effortSource !== undefined) extra.effortSource = memory.effortSource;
-        if (memory?.backgroundTasks !== undefined) extra.backgroundTasks = memory.backgroundTasks;
-        if (memory?.toolErrorAt !== undefined) extra.toolErrorAt = memory.toolErrorAt;
+        if (this.options.settings && entry.id !== null) {
+          Object.assign(
+            extra,
+            this.options.settings(
+              entry.id,
+              record.sessionId,
+              memory?.model?.value ?? null,
+              memory?.effort ?? null,
+            ),
+          );
+        }
+        if (
+          memory?.backgroundTasks !== undefined &&
+          memory.backgroundTasks.length > 0 &&
+          record.live
+        ) {
+          extra.backgroundTasks = memory.backgroundTasks;
+        }
+        if (display?.state !== undefined) extra.state = display.state;
+        if (display?.waitingFor !== undefined) extra.waitingFor = display.waitingFor;
+        if (display?.stateSince !== undefined) extra.stateSince = display.stateSince;
+        if (display?.activity !== undefined) extra.activity = display.activity;
         if (memory?.context !== undefined) extra.context = memory.context;
-        return { steer: memory?.steer ?? WATCH_ONLY, ...extra };
+        return { ...extra, steer: memory?.steer ?? WATCH_ONLY };
       },
       warning: (record) => entry.sessions.get(record.sessionId)?.warning ?? null,
     };

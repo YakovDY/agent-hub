@@ -82,7 +82,7 @@ describe("ProviderRuntime with v2 workers", { timeout: 30_000 }, () => {
       startMs: 3000,
       projects: () => [{ projectId: "prj_A", root: ROOT, ignoredFolders: [], active: true }],
       storage,
-      knowsSession: (id) => changes.some((c) => c.sessionId === id),
+      knowsSession: (id) => changes.some((c) => "sessionId" in c && c.sessionId === id),
       onSession: (change) => {
         changes.push(change);
         change.apply?.();
@@ -175,6 +175,97 @@ describe("ProviderRuntime with v2 workers", { timeout: 30_000 }, () => {
       code: "unknown_provider",
     });
     expect(lines.filter((l) => l.event === "provider_off")).toEqual([]);
+  });
+
+  it("turns session.batch into one change with its origin, and drops an invalid batch whole (P4b-1)", async () => {
+    const batcher = plugin(
+      "batcher",
+      `{
+        manifest: manifest("demo"),
+        ops: { start: () => ({}) },
+        notes: { welcome: (a, ctx) => {
+          ctx.emit("session.batch", { origin: { source: "hook:Stop", at: "2026-12-16T10:00:00.000Z", settle: true }, items: [
+            { upsert: { sessionId: "a", cwd: ROOT, state: "working", alert: "turn_error", alertAt: "2026-12-16T10:00:00.000Z", kind: "interactive", prompted: true,
+              lastActivityAt: "2026-12-16T09:00:00.000Z", display: { title: "Shown", state: "waiting", waitingFor: "x" } } },
+            { upsert: { sessionId: "b", cwd: ROOT, state: "idle", backgroundTasks: [] } },
+            { ended: { sessionId: "c", state: "asleep" } },
+          ] });
+          ctx.emit("session.batch", { items: [{ upsert: { sessionId: "z", cwd: ROOT, state: "idle" } }, { upsert: { sessionId: "../bad" } }] });
+          ctx.emit("session.batch", { items: Array.from({ length: 501 }, (_, i) => ({ ended: { sessionId: "e" + i, state: "ended" } })) });
+        } },
+      }`,
+    );
+    const r = run([batcher]);
+    await until("on", () => stateOf() === "on");
+    await until("batch", () => changes.length > 0);
+    await sleep(100);
+    expect(changes).toHaveLength(1);
+    const change = changes[0];
+    if (change?.kind !== "batch") throw new Error("expected a batch");
+    expect(change.origin).toEqual({
+      source: "hook:Stop",
+      at: Date.parse("2026-12-16T10:00:00.000Z"),
+      settle: true,
+    });
+    expect(change.items.map((i) => [i.kind, i.sessionId])).toEqual([
+      ["upsert", "demo:a"],
+      ["upsert", "demo:b"],
+      ["ended", "demo:c"],
+    ]);
+    const first = change.items[0];
+    expect(first?.kind === "upsert" && first.data).toMatchObject({
+      alert: "turn_error",
+      alertAt: Date.parse("2026-12-16T10:00:00.000Z"),
+      kind: "interactive",
+      prompted: true,
+      lastActivityAt: Date.parse("2026-12-16T09:00:00.000Z"),
+    });
+    expect(Object.keys(first?.kind === "upsert" ? first.data : {})).not.toContain("display");
+    for (const item of change.items) item.apply?.();
+    // The overlay is shown, never stored; the title composes hubTitle, display, stored title.
+    const view = views.get("demo");
+    const rec = { sessionId: "demo:a", hubTitle: null, title: "stored", live: true } as never;
+    expect(view?.wire(rec)).toMatchObject({
+      title: "Shown",
+      state: "waiting",
+      waitingFor: "x",
+    });
+    expect(view?.wire({ ...(rec as object), hubTitle: "Mine" } as never).title).toBe("Mine");
+    // An empty background list is omitted from the wire.
+    expect(
+      Object.keys(view?.wire({ sessionId: "demo:b", live: true } as never) ?? []),
+    ).not.toContain("backgroundTasks");
+    // One flood tick per message, not per item; both invalid shapes dropped the whole event (once).
+    expect(lines.filter((l) => l.event === "provider_event_invalid")).toHaveLength(1);
+    expect(r.info()[0]?.state).toBe("on");
+  });
+
+  it("seeds the plugin with its stored sessions in chunks of 500 after welcome (P4b-1)", async () => {
+    const seeded = plugin(
+      "seeded",
+      `{
+        manifest: manifest("demo"),
+        ops: { start: () => ({}) },
+        notes: {
+          welcome: (a, ctx) => { ctx.emit("storage.put", { key: "order", value: ["welcome"] }); },
+          "sessions.seed": (a, ctx) => {
+            ctx.emit("storage.put", { key: "seed" + a.sessions.length + "-" + a.done, value: a.sessions[0] ? a.sessions[0].sessionId : null });
+          },
+        },
+      }`,
+    );
+    const rows = Array.from({ length: 1001 }, (_, i) => ({ sessionId: "s" + i }) as never);
+    const r = run([seeded], { seed: () => rows });
+    await until("on", () => stateOf() === "on");
+    await until("seed chunks", () => {
+      r.flushAllStorage();
+      return storage.data.get("demo")?.has("seed1-true") === true;
+    });
+    const keys = [...(storage.data.get("demo")?.keys() ?? [])];
+    expect(keys.filter((k) => k.startsWith("seed")).sort()).toEqual([
+      "seed1-true",
+      "seed500-false",
+    ]);
   });
 
   it("returns a validated value and refuses one that breaks the schema", async () => {

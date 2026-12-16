@@ -202,6 +202,7 @@ const known = new Map<string, AgentSession>();
 const hubLaunched = new Set<string>();
 const watching = new Set<string>();
 const lastContextAt = new Map<string, number>();
+const seeding = { ids: [] as string[], chunks: 0, done: false };
 
 const nowIso = () => new Date().toISOString();
 
@@ -282,6 +283,23 @@ function publishSession(s: AgentSession): void {
   emit("session.upsert", upsertOf(s));
 }
 
+/**
+ * Several sessions that changed in one agent signal travel as ONE `session.batch`: one
+ * transaction and one flood-counter tick in the core, instead of one event each.
+ */
+function publishSessions(rows: Array<Partial<AgentSession> & { id: string }>): void {
+  const items: Array<
+    { upsert: EventData<"session.upsert"> } | { ended: EventData<"session.ended"> }
+  > = [];
+  for (const row of rows) {
+    const s = { model: "smart", effort: null, pid: 4000, heldBy: null, ...row } as AgentSession;
+    known.set(s.id, s);
+    if (s.status === "gone") items.push({ ended: { sessionId: s.id, state: "asleep" } });
+    else items.push({ upsert: upsertOf(s) });
+  }
+  emit("session.batch", { origin: { source: "agent:sessions", at: nowIso() }, items });
+}
+
 /** Agent events -> hub events. This is the heart of a plugin: translate, never interpret. */
 function onAgentEvent(e: Record<string, unknown>): void {
   const id = String(e.id ?? "");
@@ -290,6 +308,9 @@ function onAgentEvent(e: Record<string, unknown>): void {
       publishSession(e as unknown as AgentSession);
       // Idle again: no open tool any more.
       if (e.status === "idle") emit("session.upsert", { sessionId: id, activity: null });
+      break;
+    case "sessions":
+      publishSessions(e.list as Array<Partial<AgentSession> & { id: string }>);
       break;
     case "tool": {
       // capability activity.toolErrors: a failed tool call marks the session.
@@ -549,6 +570,24 @@ export default defineProvider({
       link.onEvent = onAgentEvent;
       ready = connectAgent().then(resync);
       await ready.catch(() => {});
+    },
+    // The core hands back the sessions it stored for this plugin (P4b-1). A real plugin reduces
+    // its own state from them; this one records which ids arrived so the e2e can read them.
+    "sessions.seed": (args, ctx) => {
+      if (seeding.done) {
+        seeding.ids = [];
+        seeding.chunks = 0;
+        seeding.done = false;
+      }
+      seeding.ids.push(...args.sessions.map((row) => row.sessionId));
+      seeding.chunks += 1;
+      if (args.done) {
+        seeding.done = true;
+        ctx.emit("storage.put", {
+          key: "seeded",
+          value: { ids: seeding.ids, chunks: seeding.chunks },
+        });
+      }
     },
     // The user removed a session in the hub: forget it, do not touch the agent's data.
     "session.forget": async (args) => {

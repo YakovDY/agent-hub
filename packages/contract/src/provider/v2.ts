@@ -53,6 +53,8 @@ export const PROVIDER_V2_LIMITS = Object.freeze({
   storageBytesPerPlugin: 1024 * 1024,
   storageKeysPerPlugin: 10_000,
   projectMarkers: 16,
+  /** Items of one `session.batch` and sessions of one `sessions.seed` chunk. */
+  batchItems: 500,
   contextMinIntervalMs: 10_000,
   usageRefreshMinIntervalMs: 30_000,
 });
@@ -331,6 +333,32 @@ export type OpName = keyof typeof OpSchemas;
 export type OpArgs<O extends OpName> = z.infer<(typeof OpSchemas)[O]["args"]>;
 export type OpValue<O extends OpName> = z.infer<(typeof OpSchemas)[O]["value"]>;
 
+/** One stored session of the plugin as `sessions.seed` hands it back (own, unprefixed id). */
+export const StoredOwnSession = z.object({
+  sessionId: OwnSessionId,
+  cwd: z.string(),
+  title: z.string().nullable(),
+  origin: Origin,
+  kind: z.string().nullable(),
+  state: SessionState,
+  stateSince: Time,
+  waitingFor: z.string().nullable(),
+  live: z.boolean(),
+  pid: z.number().int().nullable(),
+  holder: Holder,
+  endReason: EndReason.nullable(),
+  startedAt: Time.nullable(),
+  lastActivityAt: Time,
+  lastTurnEndAt: Time.nullable(),
+  alert: z.string().nullable(),
+  alertAt: Time.nullable(),
+  backgroundId: z.string().nullable(),
+  backgroundState: z.string().nullable(),
+  prompted: z.boolean().nullable(),
+  firstSeenAt: Time,
+});
+export type StoredOwnSession = z.infer<typeof StoredOwnSession>;
+
 // --- notes (core -> plugin, one-way) -------------------------------------------------------
 
 export const NoteSchemas = {
@@ -346,11 +374,31 @@ export const NoteSchemas = {
   "projects.set": z.object({ projects: z.array(ProjectInfo) }),
   "session.forget": z.object({ sessionId: OwnSessionId }),
   "conversation.watch": z.object({ sessionId: OwnSessionId, on: z.boolean() }),
+  /**
+   * The plugin's own stored sessions (P4b-1), persisted metadata only, chunked: sent after
+   * `welcome` and before `prepare` (inline) or `start` (worker); `done` on the last chunk (one
+   * empty chunk with `done: true` when there are none). A plugin may ignore it.
+   */
+  "sessions.seed": z.object({
+    sessions: z.array(StoredOwnSession).max(PROVIDER_V2_LIMITS.batchItems),
+    done: z.boolean(),
+  }),
 } as const;
 export type NoteName = keyof typeof NoteSchemas;
 export type NoteArgs<N extends NoteName> = z.infer<(typeof NoteSchemas)[N]>;
 
 // --- events (plugin -> core) ---------------------------------------------------------------
+
+/** What a session's wire shows in place of the stored values (memory only; P4b-1). */
+const SessionDisplay = z.object({
+  title: z.string().nullable().optional(),
+  state: SessionState.optional(),
+  waitingFor: z.string().max(64).nullable().optional(),
+  stateSince: Time.optional(),
+  activity: z
+    .object({ kind: ActivityKind, tool: z.string().max(256).nullable(), since: Time })
+    .optional(),
+});
 
 /**
  * `session.upsert`: absent field = unchanged, `null` = cleared (title, waitingFor, pid, activity,
@@ -382,6 +430,29 @@ const SessionUpsert = z.object({
   endReason: EndReason.nullable().optional(),
   warning: z.string().nullable().optional(),
   startedAt: Time.nullable().optional(),
+  /** Fact time; replaces the receive time for the core's derived times (P4b-1). */
+  at: Time.optional(),
+  /** Explicit times win over the ones the core derives from a state or activity change. */
+  stateSince: Time.optional(),
+  activitySince: Time.optional(),
+  lastActivityAt: Time.optional(),
+  lastTurnEndAt: Time.nullable().optional(),
+  alert: z.string().max(64).nullable().optional(),
+  alertAt: Time.nullable().optional(),
+  kind: z.string().max(64).nullable().optional(),
+  backgroundId: z.string().max(256).nullable().optional(),
+  backgroundState: z.string().max(64).nullable().optional(),
+  prompted: z.boolean().optional(),
+  /** `true`: hide a not-live session as a ghost (ignored while live); `false`: un-remove it. */
+  removed: z.boolean().optional(),
+  /** Shown on the wire, never stored; `null` clears it. */
+  display: SessionDisplay.nullable().optional(),
+});
+
+const SessionEnded = z.object({
+  sessionId: OwnSessionId,
+  state: z.enum(["asleep", "ended"]),
+  endReason: EndReason.optional(),
 });
 
 const AttentionOpen = z.object({
@@ -412,10 +483,18 @@ const AttentionOpen = z.object({
 /** Data of every event (AD-99). */
 export const EventSchemas = {
   "session.upsert": SessionUpsert,
-  "session.ended": z.object({
-    sessionId: OwnSessionId,
-    state: z.enum(["asleep", "ended"]),
-    endReason: EndReason.optional(),
+  "session.ended": SessionEnded,
+  /**
+   * Several session facts of one signal: one transaction, one metrics origin, one event against
+   * the flood counter (P4b-1). `settle: true` attributes it to `reconcile` while the core reconciles.
+   */
+  "session.batch": z.object({
+    origin: z
+      .object({ source: z.string().min(1).max(64), at: Time, settle: z.boolean().optional() })
+      .optional(),
+    items: z
+      .array(z.union([z.object({ upsert: SessionUpsert }), z.object({ ended: SessionEnded })]))
+      .max(PROVIDER_V2_LIMITS.batchItems),
   }),
   "turn.started": z.object({
     sessionId: OwnSessionId,
