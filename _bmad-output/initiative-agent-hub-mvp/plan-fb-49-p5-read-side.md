@@ -95,3 +95,7 @@ deferred: []
 
 - `npm run build && npm run typecheck && npx biome check . && npm run contract:check && npm test`
 - Under the shared e2e lock: `npm run e2e` and `AGENT_HUB_E2E=1 npx vitest run e2e/src`.
+
+## Result (2026-12-16)
+
+M1-M4 built. The core reads conversation, outline, subagent traces, commands, models and the live stream only through the `ProviderGateway`; the Claude plugin serves them and emits `conversation.changed` and `artifact.shared` (key = tool-use id). `ClaudeWiring` lost `commands`, `models`, `conversationReader`; `ClaudeCoreDeps` lost `artifacts`, `conversationHub`. `history.list` exists but is not consumed (see `docs/decisions.md`, 2026-12-16 FB-49 P5). Project-level commands and models still route to the Claude provider only. The e2e upload step stays `it.todo` (P6). Verification: build, typecheck, biome, contract:check, `npm test`, providers e2e; the full gate and full vitest e2e belong to the merge.

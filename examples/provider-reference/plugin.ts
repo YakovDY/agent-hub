@@ -694,9 +694,12 @@ export default defineProvider({
       const at = (itemId: string) => all.findIndex((i) => i.itemId === itemId);
       let from = 0;
       let to = all.length;
-      if (args.after) from = at(args.after) + 1;
+      // An anchor the agent no longer has: the newest page again, flagged `reset` (the core
+      // tells its clients to reload).
+      const reset = Boolean(args.after) && at(args.after as string) < 0;
+      if (args.after && !reset) from = at(args.after) + 1;
       else if (args.before && at(args.before) >= 0) to = at(args.before);
-      if (args.after) to = Math.min(to, from + args.limit);
+      if (args.after && !reset) to = Math.min(to, from + args.limit);
       else from = Math.max(from, to - args.limit);
       const page = all.slice(from, to);
       const earlier = from > 0;
@@ -709,6 +712,7 @@ export default defineProvider({
         headItemId: all.at(-1)?.itemId ?? null,
         live,
         truncated: false,
+        ...(reset ? { reset: true } : {}),
       };
     },
     "conversation.outline": async (args) => {
