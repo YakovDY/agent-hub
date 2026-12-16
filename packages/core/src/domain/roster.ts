@@ -719,7 +719,7 @@ export class Roster {
     if (data.lastActivityAt !== undefined) record.lastActivityAt = data.lastActivityAt;
     if (data.lastTurnEndAt !== undefined) record.lastTurnEndAt = data.lastTurnEndAt;
     // A live session is never ghost-removed; `finish` turns a new removal into `removed`.
-    if (data.removed === true && !record.live) record.removedAt ??= wall;
+    if (data.removed === true && !record.live) record.removedAt ??= now;
     else if (data.removed === false) record.removedAt = null;
   }
 

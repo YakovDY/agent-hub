@@ -1143,17 +1143,20 @@ export class ProviderRuntime {
   private upsertItem(
     entry: Entry,
     data: z.infer<(typeof EventSchemas)["session.upsert"]>,
+    /** Ids an earlier item of the same batch already places (so a follow-up item is not "first"). */
+    placed?: Set<string>,
   ): Extract<ProviderBatchItem, { kind: "upsert" }> | null {
     const id = entry.id;
     if (id === null) return null;
     const coreId = this.coreSessionId(id, data.sessionId);
-    if (!entry.sessions.has(coreId)) {
+    if (!entry.sessions.has(coreId) && !placed?.has(coreId)) {
       const known = this.options.knowsSession?.(coreId) ?? false;
       if (!known && (data.cwd === undefined || data.state === undefined)) {
         this.invalid(entry, "session.upsert");
         return null;
       }
     }
+    placed?.add(coreId);
     const apply = () => {
       const memory = entry.sessions.get(coreId) ?? { contextAt: 0 };
       if (data.steer !== undefined) memory.steer = data.steer;
@@ -1246,9 +1249,12 @@ export class ProviderRuntime {
     const id = entry.id;
     if (id === null) return;
     const items: ProviderBatchItem[] = [];
+    const placed = new Set<string>();
     for (const item of data.items) {
       const built =
-        "upsert" in item ? this.upsertItem(entry, item.upsert) : this.endedItem(entry, item.ended);
+        "upsert" in item
+          ? this.upsertItem(entry, item.upsert, placed)
+          : this.endedItem(entry, item.ended);
       if (built) items.push(built);
     }
     this.options.onSession({
@@ -1302,7 +1308,7 @@ export class ProviderRuntime {
         if (display?.stateSince !== undefined) extra.stateSince = display.stateSince;
         if (display?.activity !== undefined) extra.activity = display.activity;
         if (memory?.context !== undefined) extra.context = memory.context;
-        return { steer: memory?.steer ?? WATCH_ONLY, ...extra };
+        return { ...extra, steer: memory?.steer ?? WATCH_ONLY };
       },
       warning: (record) => entry.sessions.get(record.sessionId)?.warning ?? null,
     };

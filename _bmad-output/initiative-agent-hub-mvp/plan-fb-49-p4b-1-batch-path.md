@@ -3,7 +3,7 @@ title: 'FB-49 P4b-1: provider contract additions and the core batch path'
 type: feature
 ticket: ''
 created: '2026-12-16'
-status: in-progress
+status: done
 baseline_revision: '2e03b02a0993331b56406b40e5bc05af08b90940'
 route: full
 route_source: auto
@@ -95,3 +95,9 @@ Seed rows come from `roster.recordsOf(provider)` mapped to `StoredOwnSession` wi
 - `npm run contract:check` -- additive
 - `npm test` -- all green
 - `AGENT_HUB_E2E=1 npx vitest run --project @agent-hub/e2e src/providers.e2e.test.ts` -- green
+
+## Auto Run Result
+
+Status: done
+
+Review (one Opus pass): no HIGH. Patched: view key order (`steer` last, as Claude's wire), same-batch follow-up item for a session placed earlier in the batch, `removedAt` uses the fact time. Deliberate behaviour change: an empty or not-live `backgroundTasks` is omitted from the wire (plan matrix). Left for P4b-2a: `StoredOwnSession` lacks `removedAt` and the activity fields, and `removed:false` clears a user's removal too (decide: seed `removedAt` or restrict); batch `origin.source` is not namespaced per provider.
