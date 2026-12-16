@@ -47,6 +47,14 @@ Needs `npm run build` first (the dev core serves the built web client and the se
 
 Token and turn numbers: `AGENT_HUB_E2E_USAGE_FILE=<file>` makes the harness append one JSON line per `result` message (tokens, cost, turns); `node e2e/src/support/usage.ts <file>` sums them, and the gate prints the sum when the variable is set. Sessions a hub core launches report only to the core; for those, sum the `usage` of the sandbox transcripts under `~/.claude/projects/`.
 
+## Memory check (FB-46 S4, 2026-12-16)
+
+`npm run memory` (needs `npm run build` first, macOS, Google Chrome or Chromium; a manual and epic-gate check, not part of `npm test` or the e2e gate). It starts a throwaway dev core (temp home, claimed port, `AGENT_HUB_DEV=1`) with the reference provider's fake agent (no real `claude`), seeds fake sessions, opens the built client in its own Chrome `--app` window (fresh temp profile, 1600x1000; your Chrome and profile are not touched), pairs it, waits 25 s for the meadow to settle and sums `phys_footprint` (`footprint`, Activity Monitor's Memory) over every process of that Chrome. Two scenarios, each with the meadow on and off (the `meadowOn` device setting): `typical` (4 sessions, 4 projects) and `busy` (30 sessions, 12 projects). About 3 minutes; a Chrome window opens and closes four times. Take the shared lock when e2e may run (`mkdir ~/Library/Logs/agent-hub-overnight/e2e.lock`).
+
+- **Options** (after `--`): `--settle <s>`, `--scenario typical,busy`, `--headless`, `--chrome <path>` (or `AGENT_HUB_CHROME`), `--json`. Exit 0 within limits, 1 a limit exceeded, 2 error, 77 skipped (no Chrome or not macOS).
+- **Limits** live in `e2e/src/memory/limits.json`: per scenario the largest total with the meadow on, with it off, and the largest on-minus-off difference (the meadow's own share), in MB. To update after a deliberate change (a meadow diet lowers them; a feature raises the floor): run `npm run memory` twice on an idle Mac, take the worst total per cell, add about 15% and round up to 10, edit the file, and add a dated line to `docs/decisions.md`. Never raise a limit just to pass without saying why.
+- **Reading the numbers:** the table splits browser, GPU and renderer processes; the GPU process carries the meadow's atlases (about 280 MB on, 50 off).
+
 ## Uploads (FB-62, 2026-12-14)
 
 Files the user attaches in the hub (composer, launch form, phone) are kept on this Mac only, never sent to a third party.
