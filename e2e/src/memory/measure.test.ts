@@ -97,6 +97,10 @@ describe("checkLimits", () => {
     expect(v[1]).toMatchObject({ measuredMb: 360, limitMb: 300 });
   });
 
+  it("fails when nothing was measured", () => {
+    expect(checkLimits([], LIMITS)).toHaveLength(1);
+  });
+
   it("fails a scenario that has no limits or only one side measured", () => {
     expect(checkLimits([m("on", 100, "new"), m("off", 50, "new")], LIMITS)).not.toEqual([]);
     expect(checkLimits([m("on", 400)], LIMITS).map((x) => x.what)).toEqual([

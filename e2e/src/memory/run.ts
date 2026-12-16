@@ -86,7 +86,14 @@ async function startFakeAgent(dir: string) {
   const child = spawn(process.execPath, [FAKE_AGENT, "--socket", socket, "--exit-with-parent"], {
     stdio: ["pipe", "pipe", "inherit"],
   });
-  await new Promise<void>((resolve) => child.stdout?.once("data", () => resolve()));
+  await new Promise<void>((resolve, reject) => {
+    child.stdout?.once("data", () => resolve());
+    child.once("exit", () => reject(new Error("the fake agent exited before it was ready")));
+    setTimeout(() => reject(new Error("the fake agent did not start in 10 s")), 10_000).unref();
+  }).catch((error) => {
+    child.kill("SIGKILL");
+    throw error;
+  });
   return {
     socket,
     async emit(event: Record<string, unknown>): Promise<void> {
@@ -112,45 +119,61 @@ async function openChrome(chrome: string, url: string, headless: boolean) {
       "--no-first-run",
       "--no-default-browser-check",
       "--window-size=1600,1000",
+      "--use-mock-keychain",
+      "--password-store=basic",
+      "--disable-background-networking",
+      "--disable-sync",
+      "--disable-component-update",
       ...(headless ? ["--headless=new"] : []),
       `--app=${url}`,
     ],
     { stdio: "ignore" },
   );
   const portFile = join(profile, "DevToolsActivePort");
-  const port = await until("Chrome DevTools port", () => {
-    try {
-      return Number(readFileSync(portFile, "utf8").split("\n")[0]) || null;
-    } catch {
-      return null;
-    }
-  });
-  const page = await until("Chrome page target", async () => {
-    try {
-      const list = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as Array<{
-        type: string;
-        webSocketDebuggerUrl: string;
-      }>;
-      return list.find((target) => target.type === "page") ?? null;
-    } catch {
-      return null;
-    }
-  });
-  const cdp = await Cdp.connect(page.webSocketDebuggerUrl);
+  const abort = () => {
+    child.kill("SIGKILL");
+    rmSync(profile, { recursive: true, force: true });
+  };
+  let cdp: Cdp;
+  try {
+    const port = await until("Chrome DevTools port", () => {
+      try {
+        return Number(readFileSync(portFile, "utf8").split("\n")[0]) || null;
+      } catch {
+        return null;
+      }
+    });
+    const page = await until("Chrome page target", async () => {
+      try {
+        const list = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as Array<{
+          type: string;
+          webSocketDebuggerUrl: string;
+        }>;
+        return list.find((target) => target.type === "page") ?? null;
+      } catch {
+        return null;
+      }
+    });
+    cdp = await Cdp.connect(page.webSocketDebuggerUrl);
+  } catch (error) {
+    abort();
+    throw error;
+  }
   const pid = child.pid as number;
   return {
     cdp,
     pid,
     async close() {
-      cdp.close();
-      child.kill("SIGTERM");
-      await sleep(1500);
-      // Anything left of the tree goes too: only processes this run started.
-      const rest = descendants(
+      // The tree as it is now: helpers re-parent to launchd once the browser is gone, so only
+      // these pids (started by this run) are swept after the SIGTERM.
+      const tree = descendants(
         parsePs((await run("ps", ["-axo", "pid=,ppid=,args="])).stdout),
         pid,
       );
-      for (const row of rest) {
+      cdp.close();
+      child.kill("SIGTERM");
+      await sleep(1500);
+      for (const row of tree) {
         try {
           process.kill(row.pid, "SIGKILL");
         } catch {
@@ -198,8 +221,14 @@ async function main(): Promise<number> {
     return 2;
   }
   const settleSec = Number(argValue("--settle") ?? "25");
+  if (!Number.isFinite(settleSec) || settleSec < 10) {
+    console.error("memory: --settle must be a number of at least 10 seconds");
+    return 2;
+  }
   const headless = process.argv.includes("--headless");
-  const names = (argValue("--scenario") ?? Object.keys(SCENARIOS).join(",")).split(",");
+  const names = [
+    ...new Set((argValue("--scenario") ?? Object.keys(SCENARIOS).join(",")).split(",")),
+  ];
   for (const name of names) {
     if (!SCENARIOS[name]) {
       console.error(
@@ -273,7 +302,15 @@ async function main(): Promise<number> {
                 tx.onerror = () => reject(tx.error);
               };
             })`);
+            const before = await cdp.evaluate<number>("performance.timeOrigin");
             await cdp.send("Page.reload");
+            await until("reloaded", async () => {
+              try {
+                return (await cdp.evaluate<number>("performance.timeOrigin")) !== before;
+              } catch {
+                return false;
+              }
+            });
           }
           await until("roster", () =>
             cdp.evaluate<boolean>(`(document.body?.innerText ?? "").includes("memory check")`),
@@ -304,11 +341,17 @@ async function main(): Promise<number> {
   }
 
   const violations = checkLimits(measurements, limits);
+  const comparable = !headless && settleSec >= 25 && chrome.includes("Google Chrome.app");
   if (process.argv.includes("--json")) console.log(JSON.stringify({ measurements, violations }));
   else {
     console.log(formatTable(measurements, limits));
     for (const v of violations) {
       console.log(`FAIL ${v.scenario}: ${v.what}: ${v.measuredMb} MB (limit ${v.limitMb} MB)`);
+    }
+    if (!comparable) {
+      console.log(
+        "memory: note, the limits were set with headed Google Chrome and --settle 25 or more; this run is not comparable",
+      );
     }
     console.log(violations.length === 0 ? "memory: within limits" : "memory: LIMIT EXCEEDED");
   }

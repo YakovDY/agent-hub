@@ -158,6 +158,9 @@ export function parseLimits(json: string): Limits {
  */
 export function checkLimits(measurements: Measurement[], limits: Limits): Violation[] {
   const violations: Violation[] = [];
+  if (measurements.length === 0) {
+    return [{ scenario: "-", what: "nothing was measured", measuredMb: 0, limitMb: 0 }];
+  }
   const scenarios = [...new Set(measurements.map((m) => m.scenario))];
   for (const scenario of scenarios) {
     const on = measurements.find((m) => m.scenario === scenario && m.meadow === "on");

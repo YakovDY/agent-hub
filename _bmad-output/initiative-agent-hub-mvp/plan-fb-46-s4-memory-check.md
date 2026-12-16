@@ -62,8 +62,11 @@ Metric choice: `footprint` (phys_footprint) over CDP `Memory`: the meadow's atla
 
 ## Implementation Notes
 
-Implemented directly by the orchestrating agent (Sonnet) instead of a second Sonnet subagent: same model, so a hand-off would only repeat the reading. Measured (settle 25 s, two runs): typical on 564/552, off 292/313; busy on 552/559, off 300/314 MB. Limits on 650, off 360, share 310.
+Implemented directly by the Sonnet build agent (no second Sonnet hand-off: same model). Review (one quick Opus pass) fixed: process sweep from a pre-SIGTERM snapshot, Chrome and profile cleaned when startup fails, reload race (waits for a new timeOrigin), settle validated (>= 10 s), fake-agent start timeout, mock keychain and no background networking, headless or other-browser runs flagged not comparable, empty or duplicate scenarios. Measured (settle 25 s, two runs): typical on 564/552, off 292/313; busy on 552/559, off 300/314 MB. Limits on 650, off 360, share 310.
 
 ## Auto Run Result
 
 Status: done
+## Review Triage Log
+
+Quick pass (Opus): 0 high, 4 medium (sweep, startup leak, reload race, comparability), 6 low. All medium and the cheap lows fixed; left: signal handlers for Ctrl-C and startDevCore leaking on its own startup failure (shared support code, out of scope), plan wording.
