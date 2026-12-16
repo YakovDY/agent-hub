@@ -58,7 +58,7 @@ describe("planFor", () => {
 
   it("maps the provider runtime, the v2 contract and the reference plugin to providers", () => {
     for (const path of [
-      "packages/core/src/providers/runtime/runtime.ts",
+      "packages/core/src/providers/runtime/markers.ts",
       "packages/core/src/providers/gateway.ts",
       "packages/core/src/providers/plugin-worker.ts",
       "packages/contract/src/provider/v2.ts",
@@ -67,6 +67,8 @@ describe("planFor", () => {
     ]) {
       expect(planFor([path])).toMatchObject({ gate: [], files: ["providers"], all: false });
     }
+    // The runtime itself loads Claude and feeds the snapshot: everything.
+    expect(planFor(["packages/core/src/providers/runtime/runtime.ts"]).all).toBe(true);
     expect(planFor(["packages/core/src/domain/attention/store.ts"])).toMatchObject({
       gate: ["E03"],
       files: expect.arrayContaining(["providers", "attention"]),

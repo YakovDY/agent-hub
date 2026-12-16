@@ -21,6 +21,7 @@ import { createConnection, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { threadId } from "node:worker_threads";
 import type { ConversationItem } from "@agent-hub/contract";
 import {
   defineProvider,
@@ -73,7 +74,12 @@ class AgentLink {
     for (let at = this.buffer.indexOf("\n"); at >= 0; at = this.buffer.indexOf("\n")) {
       const text = this.buffer.slice(0, at);
       this.buffer = this.buffer.slice(at + 1);
-      const message = JSON.parse(text) as Record<string, unknown>;
+      let message: Record<string, unknown>;
+      try {
+        message = JSON.parse(text) as Record<string, unknown>;
+      } catch {
+        continue; // a malformed line from the agent is skipped, never fatal
+      }
       if (typeof message.rid === "number") {
         this.waiting.get(message.rid)?.(message as Reply);
         this.waiting.delete(message.rid);
@@ -190,6 +196,8 @@ let helper: ChildProcess | null = null;
 let options: Record<string, unknown> = {};
 let storage: Record<string, unknown> = {};
 let ctxRef: ProviderContext | null = null;
+/** The agent connection; `start` waits for it, so a failed connect fails `start` (not silently "on"). */
+let ready: Promise<void> = Promise.resolve();
 const known = new Map<string, AgentSession>();
 const hubLaunched = new Set<string>();
 const watching = new Set<string>();
@@ -539,8 +547,8 @@ export default defineProvider({
       const boots = Number((storage.boots as number | undefined) ?? 0) + 1;
       emit("storage.put", { key: "boots", value: boots });
       link.onEvent = onAgentEvent;
-      await connectAgent();
-      await resync();
+      ready = connectAgent().then(resync);
+      await ready.catch(() => {});
     },
     // The user removed a session in the hub: forget it, do not touch the agent's data.
     "session.forget": async (args) => {
@@ -555,7 +563,10 @@ export default defineProvider({
     "projects.set": () => {},
   },
   ops: {
-    start: () => ({}),
+    start: async () => {
+      await ready;
+      return {};
+    },
     stop: () => {
       link.close();
       helper?.kill();
@@ -589,25 +600,32 @@ export default defineProvider({
 
     // --- capability launch / continue --------------------------------------------------------
     "session.launch": async (args) => {
-      const reply = await link.ask("launch", {
-        cwd: args.projectRoot,
-        prompt: withAttachments(args.prompt, args.attachments),
-        model: args.model,
-        effort: args.effort,
-        mode: args.options.mode,
-      });
+      const reply = await link.ask(
+        "launch",
+        {
+          cwd: args.projectRoot,
+          prompt: withAttachments(args.prompt, args.attachments),
+          model: args.model,
+          effort: args.effort,
+          mode: args.options.mode,
+        },
+        20_000,
+      );
       const sessionId = String(reply.sessionId);
       claimForHub(sessionId);
       return { sessionId };
     },
     "session.continue": async (args) => {
-      if (args.takeOver)
-        known.set(args.sessionId, { ...(known.get(args.sessionId) as AgentSession), heldBy: null });
-      const reply = await link.ask("continue", {
-        session: args.sessionId,
-        text: withAttachments(args.text, args.attachments),
-        model: args.model,
-      });
+      const reply = await link.ask(
+        "continue",
+        {
+          session: args.sessionId,
+          text: withAttachments(args.text, args.attachments),
+          model: args.model,
+          takeOver: args.takeOver === true,
+        },
+        20_000,
+      );
       claimForHub(args.sessionId);
       return { sessionId: String(reply.sessionId) };
     },
@@ -672,14 +690,17 @@ export default defineProvider({
     "conversation.page": async (args) => {
       const { lines, live } = await linesOf(args.sessionId);
       const all = lines.flatMap(itemsOf);
-      const lineOf = (itemId: string) => Number(itemId.split(":")[0]);
-      let slice = all;
-      if (args.after) slice = all.filter((i) => lineOf(i.itemId) > lineOf(args.after as string));
-      else if (args.before)
-        slice = all.filter((i) => lineOf(i.itemId) < lineOf(args.before as string));
-      const page = args.after ? slice.slice(0, args.limit) : slice.slice(-args.limit);
+      // Cursors are item ids; page by position so both blocks of a tool line stay together.
+      const at = (itemId: string) => all.findIndex((i) => i.itemId === itemId);
+      let from = 0;
+      let to = all.length;
+      if (args.after) from = at(args.after) + 1;
+      else if (args.before && at(args.before) >= 0) to = at(args.before);
+      if (args.after) to = Math.min(to, from + args.limit);
+      else from = Math.max(from, to - args.limit);
+      const page = all.slice(from, to);
+      const earlier = from > 0;
       const first = page[0];
-      const earlier = first ? all.some((i) => lineOf(i.itemId) < lineOf(first.itemId)) : false;
       return {
         sessionId: args.sessionId,
         agentId: null,
@@ -799,7 +820,10 @@ async function connectAgent(): Promise<void> {
     await link.connect(given);
     return;
   }
-  const path = join(tmpdir(), `reference-agent-${process.pid}.sock`);
+  const path = join(
+    tmpdir(),
+    `reference-agent-${process.pid}-${threadId}-${Math.random().toString(36).slice(2, 8)}.sock`,
+  );
   helper = spawn(
     process.execPath,
     [

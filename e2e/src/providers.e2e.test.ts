@@ -32,7 +32,7 @@ const ENABLED = process.env.AGENT_HUB_E2E === "1";
 const PLUGIN = join(REPO_ROOT, "examples", "provider-reference", "plugin.ts");
 const FAKE_AGENT = join(REPO_ROOT, "examples", "provider-reference", "fake-agent.ts");
 /** Restart backoff of the dev cores (the real one is 1 s, 5 s, 30 s). */
-const FAST_RESTARTS = { AGENT_HUB_PROVIDER_RESTART_MS: "100,100,100" };
+const FAST_RESTARTS = { AGENT_HUB_PROVIDER_RESTART_MS: "600,600,600" };
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -57,9 +57,13 @@ class FakeAgent {
   private child: ChildProcess | null = null;
 
   async start(): Promise<void> {
-    this.child = spawn(process.execPath, [FAKE_AGENT, "--socket", this.socket], {
-      stdio: ["pipe", "pipe", "inherit"],
-    });
+    this.child = spawn(
+      process.execPath,
+      [FAKE_AGENT, "--socket", this.socket, "--exit-with-parent"],
+      {
+        stdio: ["pipe", "pipe", "inherit"],
+      },
+    );
     await new Promise<void>((resolve) => this.child?.stdout?.once("data", () => resolve()));
   }
 
@@ -99,7 +103,10 @@ function v1Plugin(dir: string, root: string): string {
   writeFileSync(
     path,
     `export default { id: "watcher", name: "Watcher", start(ctx) {
-  ctx.report({ type: "session", sessionId: "w1", cwd: ${JSON.stringify(root)}, state: "working", title: "legacy" });
+  // Repeated: the project may be registered after the plugin starts (an unknown cwd is dropped).
+  const report = () => ctx.report({ type: "session", sessionId: "w1", cwd: ${JSON.stringify(root)}, state: "working", title: "legacy" });
+  report();
+  setInterval(report, 300).unref();
 } };\n`,
   );
   return path;

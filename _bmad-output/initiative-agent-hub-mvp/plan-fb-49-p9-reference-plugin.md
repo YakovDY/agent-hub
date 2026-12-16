@@ -68,4 +68,5 @@ context:
 
 ## Auto Run Result
 
-(see end of file)
+Status: done. One Opus review pass: 0 high, 5 medium, 9 low. Patched: `start` waits for the agent connection (medium), take-over made real in the fake agent, conversation paging by position, crash e2e backoff 600 ms and exact boots wait, select-map no longer maps `runtime.ts`/`resolve.ts`/`channel.ts` to `providers` only, plus lows (unique socket path, malformed agent line, 20 s launch timeout, `--socket` check, socket cleanup, e2e agent exits with parent, docs). Not patched (low): `rig()` leak when core start fails; `main.ts` helper placed after `await main()`; `forget` comment. No follow-up pass (no high).
+Verification: build, typecheck, biome, contract:check, `npm test` (3171 passed) all green; providers e2e 16 passed + 17 todo in ~6 s, stable over 4 runs.

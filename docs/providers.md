@@ -17,7 +17,7 @@ The reference plugin `examples/provider-reference/plugin.ts` implements every v2
 4. Delete every block marked "delete this block if your agent has no X", together with that capability key in `manifest.capabilities` and its ops. What stays is what the hub offers for your agent.
 5. Run `npx vitest run` on a copy of `plugin.test.ts` (it validates every op value and every event with the same schemas the core uses), then connect it (section 6).
 
-The plugin imports only types from `@agent-hub/contract/provider/v2` plus the helper `defineProvider()` and `ProviderError` from the same subpath. It must not import anything from the hub's other packages.
+The plugin imports types from `@agent-hub/contract/provider/v2` (and shared wire types from `@agent-hub/contract`) plus the helper `defineProvider()` and `ProviderError` from the same subpath. It must not import anything from the hub's other packages.
 
 ## 2. The manifest
 
@@ -167,7 +167,7 @@ In `config.json` (`~/.agent-hub/config.json`):
 - **Start.** The worker sends `hello`; the hub validates the manifest and the version, answers with the `welcome` note, then `start` (10 s). After a core restart a plugin's sessions are asleep until it reports them again, so send the full picture of every open session after `welcome`.
 - **Health.** The hub pings a worker every 30 s (5 s to answer); three misses count as a crash.
 - **Crash.** A v2 worker is restarted after 1 s, 5 s and 30 s, its sessions asleep meanwhile (state `restarting`). A fourth crash within 10 minutes switches it off with `crash_loop`.
-- **Switch-off for good** (one `provider_off {index, provider, reason}` log line, its sessions go asleep, restart the core to try again): `bad_hello` (invalid manifest), `id_taken` (id already used by an earlier entry, or `claude`), `api_unsupported`, `flood` (more than 1000 events within 10 s; the rest is dropped unparsed), `crash_loop`, `start_timeout`.
+- **Switch-off for good** (one `provider_off {index, provider, reason}` log line, its sessions go asleep, restart the core to try again): `bad_hello` (invalid manifest), `id_taken` (id already used by an earlier entry, or `claude`), `api_unsupported`, `flood` (more than 1000 events within 10 s; the rest is dropped unparsed), `crash_loop`, `start_timeout`, `start_failed` (the plugin answered `start` with an error).
 - **Stop.** The hub sends `stop {graceMs}`, then ends the worker after 1 s.
 
 ## 8. Test your plugin

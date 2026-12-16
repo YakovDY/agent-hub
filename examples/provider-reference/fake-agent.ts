@@ -52,7 +52,7 @@ const MODELS = [
 ];
 
 const args = process.argv.slice(2);
-const socketPath = args[args.indexOf("--socket") + 1] ?? "";
+const socketPath = args.includes("--socket") ? (args[args.indexOf("--socket") + 1] ?? "") : "";
 const auto = args.includes("--auto");
 if (!socketPath) throw new Error("usage: fake-agent.ts --socket <path> [--auto]");
 
@@ -183,7 +183,10 @@ function handle(socket: Socket, request: Record<string, unknown>): Record<string
       return { ok: true };
     case "continue":
       if (!sess) return fail("not_found");
-      if (sess.status !== "gone") return fail("live");
+      // A session an IDE holds can be taken over while idle; otherwise only a gone one continues.
+      if (request.takeOver && sess.heldBy && sess.status === "idle")
+        publish({ ev: "session", id: sess.id, heldBy: null });
+      else if (sess.status !== "gone") return fail("live");
       if (typeof request.model === "string")
         publish({ ev: "session", id: sess.id, model: request.model });
       publish({ ev: "session", id: sess.id, status: "idle" });
@@ -305,4 +308,5 @@ if (args.includes("--exit-with-parent")) {
   process.stdin.on("end", () => process.exit(0));
   process.stdin.resume();
 }
+process.on("exit", () => rmSync(socketPath, { force: true }));
 for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => process.exit(0));
