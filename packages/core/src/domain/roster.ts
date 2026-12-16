@@ -126,7 +126,32 @@ export interface ProviderUpsert {
   holder?: Holder;
   endReason?: EndReason | null;
   startedAt?: number | null;
+  /** P4b-1: fact time; replaces the receive time for the derived times. */
+  at?: number;
+  /** P4b-1: explicit times win over the derived ones. */
+  stateSince?: number;
+  activitySince?: number;
+  lastActivityAt?: number;
+  lastTurnEndAt?: number | null;
+  alert?: string | null;
+  alertAt?: number | null;
+  kind?: string | null;
+  backgroundId?: string | null;
+  backgroundState?: string | null;
+  prompted?: boolean;
+  /** `true`: ghost-remove a not-live session; `false`: clear the removal. */
+  removed?: boolean;
 }
+
+/** One item of `applyBatch`: the upsert or ended fact, with its memory-only part. */
+export type ProviderBatchItem =
+  | { kind: "upsert"; sessionId: string; data: ProviderUpsert; apply?: () => void }
+  | {
+      kind: "ended";
+      sessionId: string;
+      data: { state: "asleep" | "ended"; endReason?: EndReason };
+      apply?: () => void;
+    };
 
 /** One provider's sessions: it cannot see or change another provider's. */
 export interface OwnSessions<E extends RosterEntry> {
@@ -594,17 +619,54 @@ export class Roster {
     /** Memory-only changes of the provider's view, applied after the session is touched so they are evented. */
     apply?: () => void,
   ): Change[] {
-    const own = this.scoped<RosterEntry>(provider);
-    const now = at.wall;
     const touched: TouchedSessions = new Map();
+    this.upsertInto(touched, provider, coreSessionId, data, at, apply);
+    return this.finish(touched, at.wall);
+  }
+
+  /**
+   * P4b-1: several facts of one signal through the same logic, one shared touched map and one
+   * `finish`, so the sink commits them as one transaction under one origin.
+   */
+  applyBatch(provider: string, items: readonly ProviderBatchItem[], at: Stamp): Change[] {
+    const touched: TouchedSessions = new Map();
+    for (const item of items) {
+      if (item.kind === "upsert") {
+        this.upsertInto(touched, provider, item.sessionId, item.data, at, item.apply);
+      } else {
+        this.endedInto(touched, provider, item.sessionId, item.data, at, item.apply);
+      }
+    }
+    return this.finish(touched, at.wall);
+  }
+
+  /** P4b-1: copies of a provider's stored records (the `sessions.seed` source). */
+  recordsOf(provider: string): SessionRecord[] {
+    const records: SessionRecord[] = [];
+    for (const entry of this.ownEntries(provider)) records.push({ ...entry.record });
+    return records;
+  }
+
+  private upsertInto(
+    touched: TouchedSessions,
+    provider: string,
+    coreSessionId: string,
+    data: ProviderUpsert,
+    stamp: Stamp,
+    apply?: () => void,
+  ): void {
+    const own = this.scoped<RosterEntry>(provider);
+    const wall = stamp.wall;
+    /** Derived times count from the fact, not from its receipt. */
+    const now = data.at ?? wall;
     let entry = own.get(coreSessionId);
-    if (entry === undefined && this.entries.has(coreSessionId)) return [];
+    if (entry === undefined && this.entries.has(coreSessionId)) return;
     if (entry) {
-      own.touch(entry, touched, now);
+      own.touch(entry, touched, wall);
     } else {
-      if (data.cwd === undefined || data.state === undefined) return [];
+      if (data.cwd === undefined || data.state === undefined) return;
       const place = this.membership.admit(data.cwd, this.roots());
-      if (!place) return [];
+      if (!place) return;
       entry = this.createFromProvider(coreSessionId, provider, place, now);
       own.add(entry);
       touched.set(coreSessionId, { entry, before: null, wireBefore: null, wasInRoster: false });
@@ -631,6 +693,12 @@ export class Roster {
     if (data.holder !== undefined) record.holder = data.holder;
     if (data.endReason !== undefined) record.endReason = data.endReason;
     if (data.startedAt !== undefined) record.startedAt = data.startedAt;
+    if (data.alert !== undefined) record.alert = data.alert;
+    if (data.alertAt !== undefined) record.alertAt = data.alertAt;
+    if (data.kind !== undefined) record.kind = data.kind;
+    if (data.backgroundId !== undefined) record.backgroundId = data.backgroundId;
+    if (data.backgroundState !== undefined) record.backgroundState = data.backgroundState;
+    if (data.prompted !== undefined) record.prompted = data.prompted;
     let activity: { kind: ActivityKind; tool: string | null } | null = null;
     if (data.activity) activity = data.activity;
     else if (data.activity === null || record.state !== stateBefore) {
@@ -645,7 +713,14 @@ export class Roster {
       record.activitySince = now;
       record.lastActivityAt = now;
     }
-    return own.finish(touched, now);
+    // Explicit times win over the derived ones.
+    if (data.stateSince !== undefined) record.stateSince = data.stateSince;
+    if (data.activitySince !== undefined) record.activitySince = data.activitySince;
+    if (data.lastActivityAt !== undefined) record.lastActivityAt = data.lastActivityAt;
+    if (data.lastTurnEndAt !== undefined) record.lastTurnEndAt = data.lastTurnEndAt;
+    // A live session is never ghost-removed; `finish` turns a new removal into `removed`.
+    if (data.removed === true && !record.live) record.removedAt ??= wall;
+    else if (data.removed === false) record.removedAt = null;
   }
 
   /**
@@ -661,17 +736,28 @@ export class Roster {
     /** As for `upsert`: drops the session's view memory inside the same change. */
     apply?: () => void,
   ): Change[] {
+    const touched: TouchedSessions = new Map();
+    this.endedInto(touched, provider, coreSessionId, data, at, apply);
+    return this.finish(touched, at.wall);
+  }
+
+  private endedInto(
+    touched: TouchedSessions,
+    provider: string,
+    coreSessionId: string,
+    data: { state: "asleep" | "ended"; endReason?: EndReason },
+    at: Stamp,
+    apply?: () => void,
+  ): void {
     const own = this.scoped<RosterEntry>(provider);
     const entry = own.get(coreSessionId);
-    if (!entry) return [];
-    const touched: TouchedSessions = new Map();
+    if (!entry) return;
     own.touch(entry, touched, at.wall);
     apply?.();
     if (entry.record.live) {
       this.providerGone(entry, data.state, at.wall);
       if (data.endReason !== undefined) entry.record.endReason = data.endReason;
     }
-    return own.finish(touched, at.wall);
   }
 
   /** The plugin is off: each of its live sessions goes asleep, like an `ended` report. */

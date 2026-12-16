@@ -283,3 +283,84 @@ describe("defineProvider", () => {
     });
   });
 });
+
+describe("P4b-1 additions", () => {
+  const upsert = { sessionId: "s1", cwd: "/w/a", state: "working" } as const;
+
+  it("accepts the extra upsert fields and the memory-only display, nullable ones clearable", () => {
+    const data = {
+      ...upsert,
+      at: T,
+      stateSince: T,
+      activitySince: T,
+      lastActivityAt: T,
+      lastTurnEndAt: null,
+      alert: "turn_error",
+      alertAt: T,
+      kind: "background",
+      backgroundId: null,
+      backgroundState: "running",
+      prompted: false,
+      removed: true,
+      display: {
+        title: "T",
+        state: "waiting",
+        waitingFor: null,
+        stateSince: T,
+        activity: { kind: "idle", tool: null, since: T },
+      },
+    };
+    expect(roundTrip(EventSchemas["session.upsert"].parse(data))).toEqual(data);
+    expect(EventSchemas["session.upsert"].parse({ ...upsert, display: null }).display).toBeNull();
+    expect(EventSchemas["session.upsert"].safeParse({ ...upsert, at: "now" }).success).toBe(false);
+  });
+
+  it("session.batch takes upserts and ended items, at most 500", () => {
+    const batch = {
+      origin: { source: "hook:Stop", at: T, settle: true },
+      items: [{ upsert }, { ended: { sessionId: "s2", state: "asleep" } }],
+    };
+    expect(roundTrip(EventSchemas["session.batch"].parse(batch))).toEqual(batch);
+    const many = Array.from({ length: 501 }, () => ({ upsert }));
+    expect(EventSchemas["session.batch"].safeParse({ items: many }).success).toBe(false);
+    expect(EventSchemas["session.batch"].safeParse({ items: many.slice(1) }).success).toBe(true);
+    expect(EventSchemas["session.batch"].safeParse({ items: [{ upsert: {} }] }).success).toBe(
+      false,
+    );
+    expect(
+      EventSchemas["session.batch"].safeParse({
+        origin: { source: "x".repeat(65), at: T },
+        items: [],
+      }).success,
+    ).toBe(false);
+  });
+
+  it("sessions.seed carries stored sessions with a done flag", () => {
+    const row = {
+      sessionId: "s1",
+      cwd: "/w/a",
+      title: null,
+      origin: "cli",
+      kind: null,
+      state: "asleep",
+      stateSince: T,
+      waitingFor: null,
+      live: false,
+      pid: null,
+      holder: "none",
+      endReason: null,
+      startedAt: null,
+      lastActivityAt: T,
+      lastTurnEndAt: null,
+      alert: null,
+      alertAt: null,
+      backgroundId: null,
+      backgroundState: null,
+      prompted: null,
+      firstSeenAt: T,
+    };
+    const seed = { sessions: [row], done: true };
+    expect(roundTrip(NoteSchemas["sessions.seed"].parse(seed))).toEqual(seed);
+    expect(NoteSchemas["sessions.seed"].parse({ sessions: [], done: true }).done).toBe(true);
+  });
+});

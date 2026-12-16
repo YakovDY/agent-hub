@@ -61,6 +61,7 @@ describe("ProviderRuntime with a first-party inline plugin", { timeout: 20_000 }
       startMs: 2000,
       hubPackagesDir: dir,
       projects: () => [],
+      seed: (provider) => (provider === "demo" ? [{ sessionId: "old" } as never] : []),
       onSession: (change) => changes.push(change),
       onOff: (provider) => offs.push(provider),
     });
@@ -76,7 +77,8 @@ describe("ProviderRuntime with a first-party inline plugin", { timeout: 20_000 }
       stop: (a) => { T.push("stop:" + a.graceMs); return {}; },
       ${extra}
     },
-    notes: { welcome: (a, ctx) => {
+    notes: { "sessions.seed": (a) => { T.push("seed:" + a.sessions.map((r) => r.sessionId).join(",") + ":" + a.done); },
+    welcome: (a, ctx) => {
       T.push("welcome");
       ctx.emit("session.upsert", { sessionId: "s1", cwd: ROOT, state: "idle" });
     } },
@@ -90,7 +92,7 @@ describe("ProviderRuntime with a first-party inline plugin", { timeout: 20_000 }
     await r.prepare();
     await r.reconcile("start", 1000);
     await r.startInline();
-    expect(trace).toEqual(["welcome", "prepare", "reconcile:start", "start"]);
+    expect(trace).toEqual(["welcome", "seed:old:true", "prepare", "reconcile:start", "start"]);
     expect(r.info()[0]).toMatchObject({ id: "demo", state: "on" });
     expect(changes[0]).toMatchObject({ sessionId: "demo:s1", kind: "upsert" });
     await r.stop();

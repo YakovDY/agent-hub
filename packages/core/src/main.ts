@@ -30,7 +30,7 @@ import { stampOf, systemClock } from "./domain/clock.ts";
 import { ConversationService, SessionNotFound } from "./domain/conversation.ts";
 import { ConversationHub } from "./domain/conversation-hub.ts";
 import { ProjectHistory } from "./domain/history.ts";
-import { FLUSH_INTERVAL_MS, Metrics } from "./domain/metrics/index.ts";
+import { FLUSH_INTERVAL_MS, type MeasuredSignal, Metrics } from "./domain/metrics/index.ts";
 import { Roster } from "./domain/roster.ts";
 import { commitChanges } from "./domain/roster-sink.ts";
 import { SessionSettings } from "./domain/session-settings.ts";
@@ -49,6 +49,7 @@ import { ProviderGateway } from "./providers/gateway.ts";
 import { gatewayCommandsPort, gatewayModelsPort } from "./providers/gateway-reads.ts";
 import { LaunchService } from "./providers/launch.ts";
 import { ProviderRuntime, RuntimeBootError } from "./providers/runtime/runtime.ts";
+import { storedOwnSession } from "./providers/runtime/seed.ts";
 import { Reconciler } from "./reconcile.ts";
 import { RemoteMonitor } from "./remote-check.ts";
 import { type HomePaths, homePaths, readSettings, SettingsError } from "./settings.ts";
@@ -400,12 +401,25 @@ async function boot(): Promise<Running> {
     },
     onSession: (change) => {
       const at = stampOf(systemClock);
+      const signal: MeasuredSignal =
+        change.kind === "batch" && change.origin
+          ? {
+              kind: "batch",
+              at: { ...at, wall: change.origin.at },
+              source: change.origin.source,
+              settle: change.origin.settle,
+            }
+          : change.kind === "batch"
+            ? { kind: "batch", at }
+            : { kind: "provider", at };
       commitChanges(
         commitSink,
-        { kind: "provider", at },
+        signal,
         change.kind === "upsert"
           ? roster.upsert(change.provider, change.sessionId, change.data, at, change.apply)
-          : roster.ended(change.provider, change.sessionId, change.data, at, change.apply),
+          : change.kind === "ended"
+            ? roster.ended(change.provider, change.sessionId, change.data, at, change.apply)
+            : roster.applyBatch(change.provider, change.items, at),
       );
     },
     onOff: (provider) => {
@@ -422,6 +436,11 @@ async function boot(): Promise<Running> {
       }
     },
     onUsage: (provider, usage) => bus.publish(EventTypes.providerUsage, { provider, usage }),
+    seed: (provider) =>
+      roster.recordsOf(provider).flatMap((record) => {
+        const own = runtime.ownSessionId(provider, record.sessionId);
+        return own === null ? [] : [storedOwnSession(record, own)];
+      }),
     registerView: (provider, view) => {
       // Claude's sessions rules register their own richer view in `prepare` (P4).
       if (provider !== CLAUDE_PROVIDER_ID) roster.provider(provider, view);
