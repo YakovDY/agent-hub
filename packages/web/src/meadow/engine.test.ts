@@ -555,6 +555,63 @@ describe("MeadowEngine", () => {
   });
 });
 
+describe("destroy releases everything (FB-46)", () => {
+  it("destroys the renderer's atlases, empties the caches and leaves no listener, frame or bake", async () => {
+    const renderer = new FakeRenderer();
+    const listeners = new Set<() => void>();
+    let pendingFrame: number | null = null;
+    let nextHandle = 1;
+    const idle: Array<() => void> = [];
+    let rosterListeners = 0;
+    const state = { projects: [project("a", "#E5484D")], sessions: [session("s1", "a")] };
+    const engine = new MeadowEngine({
+      roster: {
+        getState: () => state,
+        subscribe: () => {
+          rosterListeners++;
+          return () => {
+            rosterListeners--;
+          };
+        },
+      },
+      settings: createSettingsStore(),
+      createRenderer: async () => renderer,
+      raf: () => {
+        pendingFrame = nextHandle++;
+        return pendingFrame;
+      },
+      caf: (h) => {
+        if (h === pendingFrame) pendingFrame = null;
+      },
+      doc: {
+        hidden: false,
+        addEventListener: (_t: string, l: () => void) => void listeners.add(l),
+        removeEventListener: (_t: string, l: () => void) => void listeners.delete(l),
+      },
+      idle: (task) => idle.push(task),
+      perf: () => 0,
+    });
+    await engine.start({} as HTMLCanvasElement, size);
+    idle.shift()?.();
+    expect(renderer.atlases.size).toBe(1);
+    expect(engine.atlasMB).toBeGreaterThan(0);
+    expect(listeners.size).toBe(1);
+    expect(rosterListeners).toBeGreaterThan(0);
+    expect(pendingFrame).not.toBeNull();
+
+    engine.destroy();
+
+    expect(renderer.destroyed).toBe(true);
+    expect(engine.atlasMB).toBe(0);
+    expect(listeners.size).toBe(0);
+    expect(rosterListeners).toBe(0);
+    expect(pendingFrame).toBeNull();
+    // A bake slot that was already queued does nothing and schedules no more work.
+    for (const task of idle.splice(0)) task();
+    expect(idle).toHaveLength(0);
+  });
+});
+
 describe("lift, carry and drop (AD-91)", () => {
   const projects = [project("a", "#E5484D")];
 

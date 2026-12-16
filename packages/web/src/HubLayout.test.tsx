@@ -8,6 +8,7 @@ const render = (props: {
   sidebarWidth?: number;
   side?: "left" | "right";
   handle?: boolean;
+  meadowOn?: boolean;
 }) =>
   renderToStaticMarkup(
     <HubLayout
@@ -15,6 +16,7 @@ const render = (props: {
       side={props.side ?? "left"}
       {...(props.handle === false ? {} : { onSidebarWidth: () => {} })}
       wide={props.wide}
+      meadowOn={props.meadowOn ?? true}
       fixedHeight={props.fixedHeight ?? false}
       title={<h1>hub</h1>}
       sidebar={<p>route content</p>}
@@ -35,6 +37,15 @@ describe("HubLayout (R1, AD-96)", () => {
     expect(render({ wide: false })).not.toContain("hub-meadow");
     expect(render({ wide: false })).not.toContain("<canvas");
     expect(render({ wide: true, fixedHeight: true })).toContain("hub-sidebar hub-sidebar-fixed");
+  });
+
+  it("FB-46: with the meadow off on a wide window nothing mounts and the sidebar takes the width", () => {
+    const html = render({ wide: true, meadowOn: false });
+    expect(html).not.toContain("hub-meadow");
+    expect(html).not.toContain("<canvas");
+    expect(html).not.toContain("separator");
+    expect(html).toContain('class="hub hub-solo"');
+    expect(render({ wide: true })).not.toContain("hub-solo");
   });
 
   it("puts the drag handle on the inner edge: a focusable vertical separator with its value", () => {

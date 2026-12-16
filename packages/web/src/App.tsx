@@ -13,7 +13,7 @@ import { type Toast, ToastStack } from "./components/ToastStack.tsx";
 import { desktopRoute, type SidebarKind } from "./desktop-route.ts";
 import { HubLayout } from "./HubLayout.tsx";
 import { t } from "./i18n/uk.ts";
-import { sidebarSideOf } from "./meadow-settings/sidebar.ts";
+import { meadowOnOf, sidebarSideOf } from "./meadow-settings/sidebar.ts";
 import { meadowSettings, useMeadowSettings } from "./meadow-settings/store.ts";
 import { browserBadgeDeps, syncBadge } from "./notify/desktop.ts";
 import { AttentionPage } from "./pages/AttentionPage.tsx";
@@ -212,6 +212,7 @@ export function App() {
         side={sidebarSideOf(settings)}
         onSidebarWidth={(px) => meadowSettings.set({ sidebarWidth: px })}
         wide={wide}
+        meadowOn={meadowOnOf(settings)}
         fixedHeight={hub === "conversation"}
         title={
           <>

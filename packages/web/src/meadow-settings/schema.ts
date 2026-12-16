@@ -23,6 +23,8 @@ export const SETTING_FIELDS = {
   sidebarWidth: { default: 440, min: 320, max: 720, step: 10 },
   /** FB-39: 0 = sidebar on the left (default), 1 = on the right. Additive: old records read as 0. */
   sidebarSide: { default: 0, min: 0, max: 1, step: 1 },
+  /** FB-46: 1 = the meadow is mounted on this device (default), 0 = not mounted at all. */
+  meadowOn: { default: 1, min: 0, max: 1, step: 1 },
 } as const;
 
 export type SettingKey = keyof typeof SETTING_FIELDS;

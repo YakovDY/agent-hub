@@ -1,5 +1,6 @@
 import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 import { t } from "../i18n/uk.ts";
+import { meadowOnOf } from "../meadow-settings/sidebar.ts";
 import { type PersistentSettingsStore, useMeadowSettings } from "../meadow-settings/store.ts";
 import {
   applyTheme,
@@ -131,6 +132,26 @@ function SidebarSideRow({ store }: { store: PersistentSettingsStore }) {
   );
 }
 
+const ON_OFF = ["on", "off"] as const;
+
+/** FB-46: the meadow on or off on this device, a segmented control over the 1 / 0 setting `meadowOn`. */
+function MeadowOnRow({ store }: { store: PersistentSettingsStore }) {
+  const on = meadowOnOf(useMeadowSettings(store)) ? "on" : "off";
+  return (
+    <div className="form-row">
+      <span className="form-row-label">{t("meadowSettings.meadowOn")}</span>
+      <RadioGroup
+        label={t("meadowSettings.meadowOn")}
+        values={ON_OFF}
+        value={on}
+        className="seg"
+        onChange={(next) => store.set({ meadowOn: next === "on" ? 1 : 0 })}
+        render={(value) => t(`meadowSettings.meadowOn.${value}`)}
+      />
+    </div>
+  );
+}
+
 /**
  * The "Вигляд" card (FB-43): the interface theme and the colour mode of this device. A change
  * applies at once and is stored in `localStorage`; nothing goes to the core.
@@ -181,6 +202,7 @@ export function AppearanceSettings({
           render={(mode) => t(MODE_LABEL[mode])}
         />
       </div>
+      {sidebarStore && <MeadowOnRow store={sidebarStore} />}
       {sidebarStore && <SidebarSideRow store={sidebarStore} />}
     </SettingsCard>
   );

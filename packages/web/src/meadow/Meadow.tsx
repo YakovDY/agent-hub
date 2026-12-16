@@ -17,6 +17,7 @@ import {
 import { Bubbles, type PlacedBubble } from "./Bubbles.tsx";
 import { createCommands } from "./commands.ts";
 import { MeadowEngine } from "./engine.ts";
+import { useHiddenFreed } from "./hidden-free.ts";
 import { type PromptCommands, PromptQueue } from "./model/prompt.ts";
 import { Settle } from "./model/settle.ts";
 import type { MeadowRenderer } from "./render/renderer.ts";
@@ -73,8 +74,12 @@ export default function Meadow() {
   const [bubbles, setBubbles] = useState<PlacedBubble[]>([]);
   const cancelRef = useRef<(key: string) => void>(() => {});
   const path = usePath();
+  // FB-46: hidden past the grace period, the engine and its GPU textures are destroyed; visible
+  // again, a fresh engine and canvas rebuild the scene from the roster (the first-load path).
+  const freed = useHiddenFreed();
 
   useEffect(() => {
+    if (freed) return;
     const hostEl = host.current;
     const canvasEl = canvas.current;
     if (hostEl === null || canvasEl === null) return;
@@ -257,8 +262,12 @@ export default function Meadow() {
       window.removeEventListener("blur", onBlur);
       engineRef.current = null;
       engine.destroy();
+      // Reset here, so the next mount always starts from the loading note on a fresh canvas.
+      setBubbles([]);
+      setReady(false);
+      setFailed(false);
     };
-  }, []);
+  }, [freed]);
 
   // The route is the selection (AD-90): opening a conversation anywhere glows its slime.
   useEffect(() => {
@@ -267,7 +276,7 @@ export default function Meadow() {
 
   return (
     <div className="meadow" ref={host}>
-      {failed ? (
+      {freed ? null : failed ? (
         <p className="muted meadow-note">{t("meadow.unavailable")}</p>
       ) : (
         <>
