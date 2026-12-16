@@ -1,40 +1,206 @@
 # Provider plugins
 
-A provider plugin shows another kind of agent (another vendor's CLI) in the hub. It is watch-only: it reports which sessions exist and what they do. The hub shows them in the sidebar and says it cannot steer them. Claude Code is built in and needs no plugin.
+A provider plugin connects one kind of agent (Claude Code, another vendor's CLI, your own tool) to the hub. The plugin is the source of data and logic; the hub carries it and draws it. A plugin says what its agent can do; **anything it does not say is hidden**: no launch button, no model picker, no usage bar. There is no switch, no settings page and no per-agent toggle in the hub: an agent is on exactly when its plugin is connected (listed in `config.json` `providers`).
 
-## Write one
+Two protocol versions are accepted:
 
-1. Copy `packages/core/src/providers/skeleton.ts` to a folder outside any client project, as `.ts`/`.mts` (Node strips types only from those), or as plain JavaScript (`.mjs`) with the types removed. Reason: an agent working in a client project could otherwise change the plugin.
-2. Give it a unique `id` (`^[a-z][a-z0-9-]{0,31}$`, not `claude`) and a `name` (1 to 64 characters).
-3. Replace `readSessions()` with a read of your agent's own session list.
+- **API v2** (`defineProvider()` from `@agent-hub/contract/provider/v2`): the full interface, described below. Write new plugins in v2.
+- **API v1** (FB-15, a module with `id`, `name`, `start(ctx)`): still supported, unchanged, **watch-only**. See [Legacy v1 plugins](#legacy-v1-plugins).
+
+The reference plugin `examples/provider-reference/plugin.ts` implements every v2 capability against a fake agent (`fake-agent.ts`) and is the plugin of the hub's end-to-end tests. Every section below is written from it.
+
+## 1. Write a plugin in five steps
+
+1. Copy `examples/provider-reference/` to a folder **outside any client project** (an agent working in a client project could otherwise change the plugin). Keep `plugin.ts` as `.ts`/`.mts` (Node strips types only from those) or compile it to `.mjs`.
+2. Rename the id (`manifest.id`: `^[a-z][a-z0-9-]{0,31}$`; `claude` is reserved) and the `name` (1 to 64 characters, the agent kind: "Claude Code").
+3. Replace the fake agent link (`AgentLink`, `connectAgent()`) with a way to reach your agent: its CLI, its session files, its API.
+4. Delete every block marked "delete this block if your agent has no X", together with that capability key in `manifest.capabilities` and its ops. What stays is what the hub offers for your agent.
+5. Run `npx vitest run` on a copy of `plugin.test.ts` (it validates every op value and every event with the same schemas the core uses), then connect it (section 6).
+
+The plugin imports only types from `@agent-hub/contract/provider/v2` plus the helper `defineProvider()` and `ProviderError` from the same subpath. It must not import anything from the hub's other packages.
+
+## 2. The manifest
+
+`defineProvider({ manifest, ops, notes })`. The manifest is sent in `hello`:
+
+| Field | Rule |
+|---|---|
+| `id` | `^[a-z][a-z0-9-]{0,31}$`, unique among the connected plugins (the order in `providers` decides) |
+| `name` | 1 to 64 characters |
+| `version` | the plugin's own version (shown by `agent-hub status`/`doctor`) |
+| `api` | `2`, or `{min, max}`; the hub speaks 1 to 2; above that the plugin is switched off with `api_unsupported` |
+| `agent` | `{name, supported?}`: the agent CLI it drives and the version range it supports (for drift checks) |
+| `capabilities` | section 3 |
+| `texts` | catalogue `{code: {en, uk?}}`, at most 500 entries, each text at most 160 characters: reason codes, notices, option labels, answer places, check names. `en` is required; the web shows `uk`, then `en`, then the bare code |
+| `options` | a JSON-Schema subset describing `providerOptions.<id>` (the plugin validates its own options; `doctor` shows them) |
+| `limits` | `{eventsPer10s}`: may only lower the hub's default of 1000 |
+| `projectMarkers` | up to 16 root-relative names or one-level globs (`.reference`, `REFERENCE.md`, `*.refagent`) that show a project is set up for this agent. The hub checks that a name exists in a registered project's root (nothing is opened or read, nothing recursive) and only ranks the agent first in the launch choice; it never hides one |
+
+## 3. Capabilities and what they show
+
+Three levels; a lower level can only narrow a higher one: plugin (`manifest.capabilities`, changed at run time by the event `capabilities.changed`), project (`launch.describe` for one project root) and session (`steer` inside `session.upsert`). `sessions: true` is required; every other key is optional and absent means false.
+
+| Capability | The hub then shows |
+|---|---|
+| `sessions` | the sessions in the sidebar and meadow, their state and activity |
+| `launch` | the launch control for a project where `launch.describe` says `available`; an agent choice when two plugins can launch; the plugin's launch options |
+| `continue` | "continue" of a session that is not live (from history or the roster) |
+| `message` | the composer and send; the status ask of the subagent watchdog and the meadow |
+| `interrupt`, `stop` | the interrupt and stop actions (per session through `steer`) |
+| `takeOver` | "continue in the hub" for an idle session another program holds |
+| `conversation` (`outline`, `subagentTraces`, `live`) | the conversation tab, search/outline, subagent traces, live updates |
+| `history` | the project's non-live sessions in the history menu |
+| `attention` (`permission`, `question`) | approval and question cards, the badge, push notifications |
+| `subagents.watchdog.signs` | the subagent line and the silence watchdog; `signs` lists which signs of life the plugin reports (`event`, `output`, `cpu`) |
+| `commands` | composer autocomplete |
+| `models` (`effort`, `switchRunning`) | the model and effort pickers (launch form, chat chip); `switchRunning` allows changing them in a running session. An empty or absent list hides the pickers |
+| `uploads` (`images`, `files`) | the attach, drop and paste controls and the accept list |
+| `artifacts` | files the agent shares |
+| `usage` | the usage indicator and panel in the chat's composer row |
+| `context` (`categories`) | the context-window ring in the chat; `categories` makes it clickable |
+| `activity` (`toolErrors`, `background`) | the tool-error flinch, background-task markers |
+| `diagnose` | the plugin's checks in `agent-hub doctor` |
+
+Per session, `steer` (`message`, `interrupt`, `continue`, `stop`, `takeOver`, `model`, `effort`, `reason`, `settingsReason`) enables the controls of that session; `reason` and `settingsReason` are codes the web looks up in your `texts`. Nothing in the web checks which agent it is.
+
+## 4. Operations and events
+
+Every message is JSON only (no functions, `Date`, `Buffer`). Session ids inside the envelope are your own, unprefixed; the hub shows them as `<id>:<sessionId>`.
+
+### Core to plugin
+
+| Op | Args to value | Needs | Timeout |
+|---|---|---|---|
+| `welcome` (note) | `{api, coreVersion, locale, projects[], options, storage}` | always | one-way |
+| `projects.set` (note) | `{projects[]}` (root, ignored folders, active) on every change | always | one-way |
+| `start` / `stop` | `{}` / `{graceMs}` | always | 10 s / grace |
+| `reconcile` | `{trigger: start\|wake, budgetMs}` to `{poll: ok\|failed\|skipped}` | always | the budget |
+| `session.message` | `{sessionId, text, attachments[], origin, hubMessageId}` to `{delivery, messageId}` | `message` | `hostCommandTimeoutMs` |
+| `session.interrupt` | `{sessionId}` to `{delivery}` | `interrupt` | same |
+| `session.stop` | `{sessionId, interrupt}` to `{}` | `stop` | same |
+| `session.launch` | `{projectRoot, prompt, attachments[], title?, model?, effort?, options}` to `{sessionId}` | `launch` | `launchTimeoutMs` (default 20 s) |
+| `session.continue` | `{sessionId, text, attachments[], model?, effort?, options, takeOver?}` to `{sessionId}` | `continue` | same |
+| `session.setModel` | `{sessionId, model?, effort?}` to the applied `{model?, effort?}` | `models.switchRunning` | 5 s |
+| `session.forget` (note) | `{sessionId}`: the user removed it in the hub | always | one-way |
+| `attention.answer` | `{key, behavior, message?, answers?, ...}` to `{}` | `attention` | 10 s |
+| `conversation.page` | `{sessionId, agentId?, before?, after?, limit}` to a `ConversationPage` | `conversation` | 10 s |
+| `conversation.outline` | `{sessionId, q?}` to a `ConversationOutline` | `conversation.outline` | 10 s |
+| `conversation.watch` (note) | `{sessionId, on}` | `conversation.live` | one-way |
+| `history.list` | `{projectRoot, cursor?, limit}` to `{items[], nextCursor}` | `history` | 10 s |
+| `commands.list` | `{sessionId}` or `{projectRoot}` to `SessionCommands` | `commands` | 6 s |
+| `models.list` | `{projectRoot}` to `ProjectModels` | `models` | 6 s |
+| `launch.describe` | `{projectRoot}` to `{available, reasonCode?, options[]}` | `launch` | 3 s |
+| `usage.refresh` | `{}` to a `UsageSnapshot` or null | `usage` | 15 s |
+| `session.contextDetail` | `{sessionId}` to `{categories[]}` or null | `context.categories` | 5 s |
+| `diagnose` | `{}` to `{checks[]}` | `diagnose` | 30 s |
+
+An op your plugin does not define answers `unknown_op`, which the hub treats as "capability absent". `defineProvider()` does this for you.
+
+### Plugin to core (events)
+
+| Event | Data | Notes |
+|---|---|---|
+| `session.upsert` | `{sessionId, cwd?, state?, waitingFor?, activity?, title?, pid?, live?, origin?, holder?, steer?, model?, effort?, effortSource?, backgroundTasks?, toolErrorAt?, context?, endReason?, warning?, startedAt?}` | an absent field is unchanged, `null` clears it; the first upsert of a session needs `cwd` and `state`; an upsert with a `state` other than `asleep`/`ended` and no `live` means live. While working, an absent `activity` means `thinking` |
+| `session.ended` | `{sessionId, state: asleep\|ended, endReason?}` | |
+| `turn.started` / `turn.ended` | `{sessionId, at, promptHash?}` | `promptHash` is a SHA-256 the hub matches against its own messages |
+| `subagent.upsert` / `subagent.sign` | the subagent's state and its signs of life | `subagents` capability |
+| `attention.open` / `.update` / `.resolved` | an approval or question that blocks a session | `attention`; the open request is the one place content is kept while open |
+| `conversation.changed` | `{sessionId, agentId?, reset?}` | a nudge only; the hub then calls `conversation.page{after}` |
+| `artifact.shared` | `{sessionId, path, title, note?}` | the hub checks the path |
+| `usage.updated` | a `UsageSnapshot` | indicator (share left, tone) and panel rows, already localised by the plugin |
+| `notice` | `{code, tone, active, args?}` | a health message; words come from your `texts` |
+| `capabilities.changed` | `{capabilities}` | the web hides or shows features at run time |
+| `storage.put` / `storage.delete` | `{key, value?}` | section 5 |
+| `load.sample` | `{cpuMs}` | CPU of children the plugin ran, for the hub's load budget |
+
+The hub validates every event and result with the contract's zod schemas (`EventSchemas`, `OpSchemas`). An invalid event is dropped and logged once per plugin and event name (`provider_event_invalid`); an invalid op result is a failed call.
+
+### Errors
+
+Throw `new ProviderError(code, message?, {details})` from an op. The hub maps the code to the API's own error codes, so the web needs no new handling:
+
+| Plugin code | API answer |
+|---|---|
+| `bad_request` | 400 `bad_request` |
+| `not_found`, `session_not_found` | 404 `session_not_found` |
+| `not_live` | 409 `session_not_live` |
+| `busy` | 409 `channel_busy` (`details.reason` passed on) |
+| `not_working` | 409 `session_not_working` |
+| `live` | 409 `session_live` |
+| `limit` | 409 `host_limit_reached` |
+| `unsupported`, `unknown_op` | 422 `unsupported` |
+| `launch_failed` | 502 `launch_failed` |
+| a timeout, a gone worker, any other code | 502 `channel_failed` |
+
+Limits: one event at most 256 KiB, one result at most 8 MiB, strings in usage and texts at most 160 characters.
+
+## 5. Ids, projects, privacy and storage
+
+- **Ids.** Your session ids match `^[A-Za-z0-9._-]{1,90}$`. The hub prefixes them with `<id>:`, and a plugin receives only its own sessions. An event that names a session another plugin owns is dropped.
+- **Projects.** `cwd` must be absolute. A session is admitted only when its `cwd` lies under exactly one registered project; anything else is dropped without a trace. You receive roots, ignored folders and active flags in `welcome` and `projects.set`.
+- **Privacy.** The hub's logs carry the provider id, the op or event name, a code and a duration, never arguments or values. Your plugin's stdout and stderr are discarded. Do not send prompts, replies or file contents anywhere; the only content the hub keeps from a plugin is an open attention request and what the user asked to see (conversation pages, which stay in memory).
+- **Storage.** `storage.put {key, value}` and `storage.delete {key}` keep a small key-value store in the hub's database (write-behind, so your code stays synchronous), returned to you in `welcome.storage` after a restart. A value is JSON of at most 16 KiB; at most 1 MiB and 10 000 keys per plugin. **Metadata only** (counters, ids, timestamps): content found there is a defect. The reference plugin keeps a boot counter.
+- **Account data.** A usage panel shows the plan and the limits; never an e-mail address or an organisation.
+
+## 6. Configure
+
+In `config.json` (`~/.agent-hub/config.json`):
+
+```json
+{
+  "configVersion": 2,
+  "providers": ["@agent-hub/provider-claude", "/Users/me/hub-plugins/demo/plugin.ts"],
+  "providerOptions": { "demo": { "agentSocket": "/tmp/agent.sock" } }
+}
+```
+
+- `providers` entries are an absolute path (no `~`) or a package name (`@scope/name`, `name`); anything else (`./x.mjs`, `~/x.mjs`) stops the core at start. Connecting a plugin is the only switch: remove the entry to disconnect it.
+- `providerOptions.<id>` is passed to that plugin unchanged (`welcome.options`); the hub does not check it. The plugin validates its own options.
+- No `config.json` means `providers = ["@agent-hub/provider-claude"]`. A config without `"configVersion": 2` is read as legacy: Claude is put first in the effective list and its top-level keys (`hookPort`, `claudeBin`, `poll*`, `swttch`, ...) are read as `providerOptions.claude`. With `configVersion: 2` the list is read as written. Until Claude itself moves onto the plugin interface, removing it from a v2 list does not disconnect it.
+- `index` in the `provider_off` log line and in `GET /admin/v1/providers` is the position in the effective list, so a legacy config's first plugin has index 1.
+
+**Trust.** Naming a module in `config.json` is the consent: a plugin runs in a worker thread with your rights and can read everything you can. Only name modules you wrote or read.
+
+## 7. Lifecycle, restart and switch-off
+
+- **Load.** A first-party package of the hub (inside the hub's `packages/` with `agentHub.firstParty` in its `package.json`) runs inline in the core; every other plugin runs in a worker thread. Plugins start after the API is up and never delay the core.
+- **Start.** The worker sends `hello`; the hub validates the manifest and the version, answers with the `welcome` note, then `start` (10 s). After a core restart a plugin's sessions are asleep until it reports them again, so send the full picture of every open session after `welcome`.
+- **Health.** The hub pings a worker every 30 s (5 s to answer); three misses count as a crash.
+- **Crash.** A v2 worker is restarted after 1 s, 5 s and 30 s, its sessions asleep meanwhile (state `restarting`). A fourth crash within 10 minutes switches it off with `crash_loop`.
+- **Switch-off for good** (one `provider_off {index, provider, reason}` log line, its sessions go asleep, restart the core to try again): `bad_hello` (invalid manifest), `id_taken` (id already used by an earlier entry, or `claude`), `api_unsupported`, `flood` (more than 1000 events within 10 s; the rest is dropped unparsed), `crash_loop`, `start_timeout`.
+- **Stop.** The hub sends `stop {graceMs}`, then ends the worker after 1 s.
+
+## 8. Test your plugin
+
+- **Unit.** `examples/provider-reference/plugin.test.ts` calls the plugin through the envelope with no hub: every op argument and value and every emitted event is parsed with `OpSchemas` and `EventSchemas`. Copy it and the fake-agent pattern for your own agent.
+- **In a real core.** `e2e/src/providers.e2e.test.ts` starts a dev core with the reference plugin and drives the fake agent through its scripted control socket (`emit` pushes any agent event, `inbox` returns what the plugin sent): sessions in the roster, activity, notices, capabilities, usage, storage, a crash loop, a flood, a v1 plugin beside it. It starts no real `claude`. Run it with `AGENT_HUB_E2E=1 npx vitest run --project @agent-hub/e2e src/providers.e2e.test.ts`.
+- **By hand.** Run `node examples/provider-reference/fake-agent.ts --socket /tmp/agent.sock --auto`, connect the plugin with `providerOptions.reference.agentSocket` set to that path, and watch the hub.
+- A dev core (`AGENT_HUB_DEV=1`) reads `AGENT_HUB_PROVIDER_RESTART_MS=100,100,100` to shorten the restart backoff in tests.
+
+## 9. Write a plugin for agent X with AI
+
+Paste this into an AI coding session started in an empty folder outside any client project:
+
+```text
+Write an agent-hub provider plugin (protocol API v2) for the agent "X".
+Read, in this order: docs/providers.md, examples/provider-reference/plugin.ts,
+examples/provider-reference/fake-agent.ts (to see what a fake agent offers),
+examples/provider-reference/plugin.test.ts, and packages/contract/src/provider/v2.ts
+(the schemas: manifest, OpSchemas, EventSchemas).
+Copy the reference plugin, change the id and name, replace the agent link with a link to X
+(its CLI, files or API), keep only the capabilities X really has, and keep the unit test
+passing against a fake of X. Never send prompts, replies or file contents to logs or storage.
+```
+
+## Legacy v1 plugins
+
+A v1 plugin (FB-15) is **watch-only**: it reports which sessions exist and what they do, and the hub says it cannot steer them. It still works exactly as before; the hub wraps it in an adapter that turns its reports into `session.upsert` / `session.ended` with `steer.reason = "watch_only"` and capabilities `{sessions: true}`.
 
 The module's default export has `id`, `name`, `start(ctx)` and optional `stop()`. It reports through `ctx.report(...)`:
 
-- `{type: "session", sessionId, cwd, state: "working" | "waiting" | "idle", title?, pid?, waitingFor?, tool?, activity?}` is the full picture of one live session. Send it whenever something may have changed; the same report again changes nothing.
-- `{type: "ended", sessionId, state?: "asleep" | "ended"}` says the session is over (`asleep` by default: only its process is gone).
+- `{type: "session", sessionId, cwd, state: "working" | "waiting" | "idle", title?, pid?, waitingFor?, tool?, activity?}` is the full picture of one live session; the same report again changes nothing.
+- `{type: "ended", sessionId, state?: "asleep" | "ended"}` says the session is over (`asleep` by default).
 
-`sessionId` is yours (`^[A-Za-z0-9._-]{1,90}$`); the hub shows it as `<id>:<sessionId>`. `cwd` must be an absolute path. A session is admitted only when its `cwd` lies under exactly one registered project; anything else is dropped without a trace.
+`id` is `^[a-z][a-z0-9-]{0,31}$` (not `claude`), `name` 1 to 64 characters; `sessionId` and `cwd` follow section 5. A v1 plugin starts after the API is up (10 s); it is switched off for good, with no restart, on `start_timeout`, `error` (it threw, including later), `exit`, `bad_hello`, `id_taken` and `flood` (more than 1000 reports within 10 s). A malformed report is dropped and logged once per plugin as `provider_report_invalid`. Restart the core to start it again. The same trust rules apply.
 
-## Configure
-
-In `config.json`:
-
-```json
-{ "providers": ["/Users/me/hub-plugins/demo.mjs"] }
-```
-
-An entry is an absolute path (no `~`) or a package name (`@scope/name` or `name`); anything else (`./x.mjs`, `~/x.mjs`) stops the core at start. Plugins start after the API is up. After a core restart, a plugin's sessions are asleep until it reports them again.
-
-FB-49 additions (the full guide is rewritten in P9):
-
-- Claude Code is listed automatically. A config without `"configVersion": 2` is read as legacy: the built-in Claude (`@agent-hub/provider-claude`) is put first in the effective list, and its top-level keys (`hookPort`, `claudeBin`, `poll*`, `swttch`, …) are read as `providerOptions.claude`. With `"configVersion": 2` the list is read as written and the options are given per provider id: `"providerOptions": {"claude": {"hookPort": 47901}}` (they reach the plugin as given; the hub does not check them). Until Claude itself moves onto the plugin interface, removing it from a v2 list does not disconnect it.
-- `index` in the `provider_off` line and in `GET /admin/v1/providers` is the position in the effective list, so a legacy config's first plugin has index 1.
-- A plugin written with `defineProvider()` (protocol v2, `@agent-hub/contract/provider/v2`) is restarted after a crash or a hang (3 missed pings): after 1 s, 5 s and 30 s, its sessions asleep meanwhile; a fourth crash within 10 minutes switches it off with `crash_loop`. A v1 plugin (above) is never restarted. A plugin whose `api` is newer than the hub speaks is switched off with `api_unsupported`.
-
-## Switch-off
-
-A plugin is terminated for good (its sessions go asleep, one `provider_off` line with `index`, `provider`, `reason`) when: `start_timeout` (not started in 10 s), `error` (it threw, including later), `exit`, `bad_hello` (invalid id or name), `id_taken` (id already used by an earlier entry in `providers`, or `claude`; the order in `providers` decides). A plugin that sends more than 1000 reports within 10 s is switched off with `flood`; the rest is dropped unparsed. A malformed report is dropped and logged once per plugin as `provider_report_invalid`. There is no automatic restart for a v1 plugin; restart the core.
-
-## Trust
-
-A plugin runs in a worker thread with your rights and can read everything you can. Only name modules you wrote or read. Send no session content anywhere: the hub's logs carry provider ids and codes only, and your plugin should keep to that.
+To move a v1 plugin to v2, wrap its reads in `defineProvider()` and send `session.upsert` instead of `report`, then add the capabilities the agent has.

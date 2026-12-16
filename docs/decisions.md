@@ -2,6 +2,16 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-16 — FB-49 P9: reference plugin, fake agent, providers e2e
+
+- **One reference plugin, also the test plugin** (AD-116): `examples/provider-reference/` is a workspace package (`plugin.ts`, `fake-agent.ts`, `plugin.test.ts`). It declares every capability; the plugin test validates every op value and emitted event with the contract's v2 schemas. `packages/core/src/providers/skeleton.ts` is removed.
+- **The fake agent is its own process** with a newline-JSON socket: the plugin `watch`es and sends commands; a script client `emit`s any agent event, reads `inbox`, adds conversation lines. The e2e starts it itself and gives the socket as `providerOptions.reference.agentSocket`; without that option the plugin starts a demo agent (`--auto`, exits with its parent).
+- **Providers e2e starts no real `claude`.** Its cores run with `claudeBin` pointing at a stub that lists no agents (legacy `claudeBin`, or `providerOptions.claude.claudeBin` under `configVersion: 2`). Until P4, Claude's hand wiring still starts in a core whose `providers` omits it; the stub keeps it inert.
+- **Dev-only restart backoff.** `AGENT_HUB_PROVIDER_RESTART_MS=100,100,100` (honoured only with `AGENT_HUB_DEV=1`, read in `main.ts`) replaces 1 s/5 s/30 s so the crash-loop case takes seconds. The core's behaviour is otherwise unchanged.
+- **Steps waiting for later stories are `it.todo`** in `e2e/src/providers.e2e.test.ts`, each naming its story (P4/P5/P6/P8/P11): launch, message/interrupt/stop/continue, setModel, uploads, conversation, artifacts, commands/models routes, attention, subagent watchdog, usage refresh, context detail, launch candidates/`markersMatch`, `provider_required`.
+- **select-map.** New rule `providers` for `providers/runtime/`, `providers/gateway`, `plugin-worker`, `packages/contract/src/provider/`, `examples/provider-reference/`; `domain/attention` selects E03, the attention files and `providers`. The `CLAUDE` path constant stays until P4 moves the code.
+- **`docs/providers.md`** rewritten for API v2 (nine sections incl. an AI prompt); v1 stays described as supported and watch-only.
+
 ## 2026-12-15 — FB-49 P2: provider runtime details
 
 Decisions the FB-49 P2 plan left to the implementation (plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-49-p2-runtime.md`):
