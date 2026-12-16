@@ -112,4 +112,4 @@ Status: built
 
 - Done: M1-M4 and the review patches (commits 12aa404, 5b1320a, d6d7191, d613cfa, 61c4dd3, bd67300). See Result above.
 - Not done: upload-attachment e2e (todo, P6: the reference plugin has no `uploads`), core history merge via `history.list` (needs P4b/P6), project-level routes to non-Claude providers, page byte-budget trim.
-- Verification: build, typecheck, `npx biome check .`, `contract:check` (additive), `npm test` 3273 passed; providers e2e 20 passed, 14 todo. Full gate and full vitest e2e: see the final report.
+- Verification: build, typecheck, `npx biome check .`, `contract:check` (additive), `npm test` 3273 passed; providers e2e 20 passed, 14 todo. Full gate `npm run e2e`: 54 passed, 0 failed; full vitest e2e: 33 files, 124 passed, 14 todo.
