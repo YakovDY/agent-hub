@@ -18,11 +18,11 @@ import {
   type EventEnvelope,
   ProjectsRegisterAccepted,
 } from "@agent-hub/contract";
+import { boundPort, startHookIngress } from "@agent-hub/provider-claude/hook-ingress/ingress";
+import type { RegistryFs } from "@agent-hub/provider-claude/swttch/registry";
 import type { FastifyInstance } from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
 import { createLogger } from "../../src/log.ts";
-import { boundPort, startHookIngress } from "../../src/providers/claude/hook-ingress/ingress.ts";
-import type { RegistryFs } from "../../src/providers/claude/swttch/registry.ts";
 import { createTestApi, pairedDevice, type TestApi } from "../support/api.ts";
 import { type DeviceClient, newCommandId } from "../support/device-client.ts";
 import { shimPost } from "../support/fake-shim.ts";

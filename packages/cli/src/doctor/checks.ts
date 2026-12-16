@@ -12,7 +12,7 @@ import {
   AgentRow,
 } from "@agent-hub/contract";
 import { HOST_PROTOCOL_VERSION } from "@agent-hub/contract/host";
-import { flatItems, mapMessages } from "@agent-hub/core/conversation-mapper";
+import { flatItems, mapMessages } from "@agent-hub/provider-claude/transcript/conversation";
 import type { McpState } from "../install/mcp.ts";
 import {
   buildBlock,

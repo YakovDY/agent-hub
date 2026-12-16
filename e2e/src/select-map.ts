@@ -53,7 +53,7 @@ export interface Rule {
 
 const NONE: Rule["gate"] = [];
 const CORE = "packages/core/src/";
-const CLAUDE = `${CORE}providers/claude/`;
+const CLAUDE = "packages/provider-claude/src/";
 
 /** First match wins; order matters (specific before general). */
 export const RULES: readonly Rule[] = [

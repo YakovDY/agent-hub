@@ -15,8 +15,8 @@ import {
   SessionsSendMessageAccepted,
   type Upload,
 } from "@agent-hub/contract";
+import { MessageSender } from "@agent-hub/provider-claude/control/message-sender";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MessageSender } from "../../src/providers/claude/control/message-sender.ts";
 import { createTestApi, pairedDevice, type TestApi, type TestApiOptions } from "../support/api.ts";
 import { type DeviceClient, newCommandId } from "../support/device-client.ts";
 import { createSandbox, type Sandbox } from "../support/sandbox.ts";

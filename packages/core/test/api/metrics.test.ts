@@ -10,8 +10,8 @@ import {
   TrendMetrics,
   WeeklyMetrics,
 } from "@agent-hub/contract";
+import type { AgentRow } from "@agent-hub/provider-claude/agents-poller/row";
 import { afterEach, describe, expect, it } from "vitest";
-import type { AgentRow } from "../../src/providers/claude/agents-poller/row.ts";
 import { createTestApi, pairedDevice, type TestApi } from "../support/api.ts";
 import { type HttpResult, newCommandId } from "../support/device-client.ts";
 import { createSandbox, type Sandbox } from "../support/sandbox.ts";

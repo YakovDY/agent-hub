@@ -15,10 +15,10 @@ import {
   SubagentEventData,
   SubagentsAskStatusAccepted,
 } from "@agent-hub/contract";
+import type { AgentRow } from "@agent-hub/provider-claude/agents-poller/row";
+import type { HookEventName, HookMeta } from "@agent-hub/provider-claude/hook-ingress/meta";
+import type { RegistryFs } from "@agent-hub/provider-claude/swttch/registry";
 import { afterEach, describe, expect, it } from "vitest";
-import type { AgentRow } from "../../src/providers/claude/agents-poller/row.ts";
-import type { HookEventName, HookMeta } from "../../src/providers/claude/hook-ingress/meta.ts";
-import type { RegistryFs } from "../../src/providers/claude/swttch/registry.ts";
 import { createTestApi, pairedDevice, type TestApi } from "../support/api.ts";
 import { type AskHarness, createAskHarness, NoFiles } from "../support/ask-harness.ts";
 import { type DeviceClient, newCommandId } from "../support/device-client.ts";

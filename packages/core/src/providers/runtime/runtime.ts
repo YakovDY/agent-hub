@@ -134,8 +134,14 @@ export interface RuntimeOptions {
   specifiers: readonly string[];
   /** `config.providerOptions`, passed to a plugin as given (`welcome.options`). */
   providerOptions: Readonly<Record<string, Record<string, unknown>>>;
-  /** Specifiers that are not loaded but listed: the hand-wired Claude (until P4). */
+  /** Specifiers that are not loaded but listed (tests; the shipped Claude is a real inline plugin since P4). */
   builtins?: Readonly<Record<string, ProviderInfo>>;
+  /**
+   * In-process services handed to a first-party inline module as the second argument of
+   * `connect(channel, services)` (P4: the Claude package builds its parts from them). Keyed by
+   * the package specifier; never given to a worker or to a plugin that is not first-party.
+   */
+  inlineServices?: (specifier: string) => unknown;
   log: Logger;
   coreVersion: string;
   /** `welcome.locale`; default `uk`. */
@@ -170,6 +176,9 @@ export interface RuntimeOptions {
   pingMisses?: number;
   now?: () => number;
 }
+
+/** Extra time an inline `reconcile` op gets beyond the core's budget before it is cut. */
+const RECONCILE_SLACK_MS = 1000;
 
 type Transport = "builtin" | "inline" | "worker";
 
@@ -437,7 +446,10 @@ export class ProviderRuntime {
         entry.protocol = 2;
         entry.awaitingHello = true;
         this.wire(entry);
-        (provider as { connect: (end: unknown) => void }).connect(channel.plugin);
+        (provider as { connect: (end: unknown, services?: unknown) => void }).connect(
+          channel.plugin,
+          this.options.inlineServices?.(entry.specifier),
+        );
         await this.settledOrOff(entry, this.startMs);
         if (!entry.off && entry.id === null) this.switchOff(entry, "start_timeout");
       }
@@ -467,22 +479,39 @@ export class ProviderRuntime {
     }
   }
 
-  /** The inline plugins' share of the core's reconcile (AD-17): one `reconcile` op each. */
-  async reconcile(trigger: "start" | "wake", budgetMs: number): Promise<void> {
-    await Promise.all(
+  /**
+   * The inline plugins' share of the core's reconcile (AD-17): one `reconcile` op each, in
+   * parallel. The folded poll is `failed` when any plugin's failed, else `ok` when any succeeded,
+   * else `skipped` (attention settles from it). An op that fails or runs past the budget (plus a
+   * second of slack, so a plugin that respects the budget is never cut) counts as `skipped`.
+   */
+  async reconcile(
+    trigger: "start" | "wake",
+    budgetMs: number,
+  ): Promise<"ok" | "failed" | "skipped"> {
+    const polls = await Promise.all(
       this.entries
         .filter((entry) => entry.transport === "inline" && !entry.off && entry.id !== null)
-        .map(async (entry) => {
+        .map(async (entry): Promise<"ok" | "failed" | "skipped"> => {
           try {
-            await this.callEntry(entry, "reconcile", { trigger, budgetMs }, budgetMs);
+            const value = (await this.callEntry(
+              entry,
+              "reconcile",
+              { trigger, budgetMs },
+              budgetMs + RECONCILE_SLACK_MS,
+            )) as { poll?: "ok" | "failed" | "skipped" } | undefined;
+            return value?.poll ?? "skipped";
           } catch (error) {
             this.log.warn("provider_reconcile_failed", {
               provider: entry.id,
               code: error instanceof ProviderCallError ? error.code : "internal",
             });
+            return "skipped";
           }
         }),
     );
+    if (polls.includes("failed")) return "failed";
+    return polls.includes("ok") ? "ok" : "skipped";
   }
 
   /** After the API binds: `start` for every first-party plugin. */

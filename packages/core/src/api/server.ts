@@ -22,8 +22,6 @@ import type { UploadService } from "../domain/uploads.ts";
 import type { WatchdogApi } from "../domain/watchdog/watchdog.ts";
 import type { EventBus } from "../events/bus.ts";
 import type { Logger } from "../log.ts";
-import type { ProjectModelsService } from "../providers/claude/commands/models.ts";
-import type { SessionCommandsService } from "../providers/claude/commands/service.ts";
 import type { Db } from "../store/db.ts";
 import { registerArtifactRoutes } from "./artifact-routes.ts";
 import { registerAttentionCommands } from "./attention-commands.ts";
@@ -50,6 +48,7 @@ import { registerSessionCommands } from "./session-commands.ts";
 import { registerSessionCommandsRoute } from "./session-commands-route.ts";
 import { registerSnapshotRoute } from "./snapshot-route.ts";
 import { registerSteerCommands, type SteerContext } from "./steer-commands.ts";
+import type { ProjectModelsPort, SessionCommandsPort } from "./steer-ports.ts";
 import { registerUploadRoutes } from "./upload-routes.ts";
 import { registerWatchdogCommands } from "./watchdog-commands.ts";
 import { registerWatchdogRoutes } from "./watchdog-routes.ts";
@@ -102,9 +101,9 @@ export interface ApiContext {
   /** Tracked subagents (E04): snapshot field, `Session.subagentCounts`, `subagent.updated`. */
   watchdog: WatchdogApi;
   /** Session command lists for the composer's autocomplete (FB-24); memory only. */
-  commands: SessionCommandsService;
+  commands: SessionCommandsPort;
   /** FB-68: models and effort levels per project root. */
-  models: ProjectModelsService;
+  models: ProjectModelsPort;
   /** Shared artifacts (E02 story 6): the index, content and mentioned-file routes. */
   artifacts: ArtifactService;
   /** FB-62: uploaded files, kept 12 h in the state dir (the upload routes). */
