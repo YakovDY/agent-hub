@@ -56,6 +56,25 @@ describe("planFor", () => {
     });
   });
 
+  it("maps the provider runtime, the v2 contract and the reference plugin to providers", () => {
+    for (const path of [
+      "packages/core/src/providers/runtime/markers.ts",
+      "packages/core/src/providers/gateway.ts",
+      "packages/core/src/providers/plugin-worker.ts",
+      "packages/contract/src/provider/v2.ts",
+      "examples/provider-reference/plugin.ts",
+      "e2e/src/providers.e2e.test.ts",
+    ]) {
+      expect(planFor([path])).toMatchObject({ gate: [], files: ["providers"], all: false });
+    }
+    // The runtime itself loads Claude and feeds the snapshot: everything.
+    expect(planFor(["packages/core/src/providers/runtime/runtime.ts"]).all).toBe(true);
+    expect(planFor(["packages/core/src/domain/attention/store.ts"])).toMatchObject({
+      gate: ["E03"],
+      files: expect.arrayContaining(["providers", "attention"]),
+    });
+  });
+
   it("maps a changed e2e file to itself", () => {
     expect(planFor(["e2e/src/hooks.e2e.test.ts"])).toMatchObject({ gate: [], files: ["hooks"] });
     expect(planFor(["e2e/src/run-e04.ts"])).toMatchObject({ gate: ["E04"], files: [] });

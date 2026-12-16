@@ -347,7 +347,7 @@ describe("send wiring", () => {
   });
 
   it("the launch request carries staged ids and an empty prompt", () => {
-    const values = { prompt: "", title: "", permissionMode: "", model: "", effort: "" } as const;
+    const values = { prompt: "", title: "", options: {}, model: "", effort: "" } as const;
     expect(launchRequest("prj_A", values, ["upl_A"])).toEqual({
       projectId: "prj_A",
       prompt: "",

@@ -1,0 +1,839 @@
+/**
+ * Reference provider plugin (API v2, `docs/providers.md`). It drives the fake agent in
+ * `fake-agent.ts` and implements EVERY capability once, so it is also the plugin of the hub's
+ * end-to-end tests. Copy this folder, rename the id, point `connectAgent()` at your agent, and
+ * delete each section marked "delete this block if your agent has no X" (together with its
+ * capability key in `manifest.capabilities` and its ops).
+ *
+ * Rules the core enforces (so does this file):
+ * - A plugin is DATA and LOGIC. It decides what its agent can do; anything it does not say is
+ *   hidden in the hub. It never draws UI and never writes hub files.
+ * - Session ids are yours (the core shows `<id>:<sessionId>`); every message is JSON only.
+ * - Metadata only in logs and storage: never prompts, replies, paths of content or keys.
+ *
+ * Connect it in `config.json` with its absolute path:
+ *   { "configVersion": 2, "providers": ["/abs/path/examples/provider-reference/plugin.ts"],
+ *     "providerOptions": { "reference": { "agentSocket": "/tmp/agent.sock" } } }
+ * Without `agentSocket` the plugin starts the fake agent itself in demo mode (`--auto`).
+ */
+import { type ChildProcess, spawn } from "node:child_process";
+import { createConnection, type Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { threadId } from "node:worker_threads";
+import type { ConversationItem } from "@agent-hub/contract";
+import {
+  defineProvider,
+  type EventData,
+  type EventName,
+  type Manifest,
+  type OpValue,
+  type ProviderContext,
+  ProviderError,
+} from "@agent-hub/contract/provider/v2";
+
+// --- the agent link ------------------------------------------------------------------------
+
+type Reply = { ok: boolean; code?: string; reason?: string; [key: string]: unknown };
+
+/** A newline-JSON client of the fake agent. A real plugin has its own way to reach its agent. */
+class AgentLink {
+  private socket: Socket | null = null;
+  private buffer = "";
+  private next = 1;
+  private readonly waiting = new Map<number, (reply: Reply) => void>();
+  onEvent: (event: Record<string, unknown>) => void = () => {};
+
+  async connect(path: string): Promise<void> {
+    const deadline = Date.now() + 5000;
+    for (;;) {
+      try {
+        this.socket = await new Promise<Socket>((resolve, reject) => {
+          const socket = createConnection(path, () => resolve(socket));
+          socket.once("error", reject);
+        });
+        break;
+      } catch (error) {
+        if (Date.now() > deadline) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    }
+    this.socket.setEncoding("utf8");
+    this.socket.on("data", (chunk: string) => this.read(chunk));
+    // The agent went away: every open request fails; the core hears about it through `stop`.
+    this.socket.on("close", () => {
+      for (const done of this.waiting.values()) done({ ok: false, code: "agent_gone" });
+      this.waiting.clear();
+    });
+    this.socket.on("error", () => {});
+  }
+
+  private read(chunk: string): void {
+    this.buffer += chunk;
+    for (let at = this.buffer.indexOf("\n"); at >= 0; at = this.buffer.indexOf("\n")) {
+      const text = this.buffer.slice(0, at);
+      this.buffer = this.buffer.slice(at + 1);
+      let message: Record<string, unknown>;
+      try {
+        message = JSON.parse(text) as Record<string, unknown>;
+      } catch {
+        continue; // a malformed line from the agent is skipped, never fatal
+      }
+      if (typeof message.rid === "number") {
+        this.waiting.get(message.rid)?.(message as Reply);
+        this.waiting.delete(message.rid);
+      } else {
+        this.onEvent(message);
+      }
+    }
+  }
+
+  /** Sends a command; a failure reply becomes a `ProviderError` with the hub's own code. */
+  async ask(cmd: string, body: Record<string, unknown> = {}, timeoutMs = 4000): Promise<Reply> {
+    const socket = this.socket;
+    if (!socket || socket.destroyed) throw new ProviderError("busy", "agent not connected");
+    const rid = this.next++;
+    const answer = new Promise<Reply>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.waiting.delete(rid);
+        reject(new ProviderError("internal", "agent did not answer"));
+      }, timeoutMs);
+      this.waiting.set(rid, (reply) => {
+        clearTimeout(timer);
+        resolve(reply);
+      });
+    });
+    socket.write(`${JSON.stringify({ rid, cmd, ...body })}\n`);
+    const reply = await answer;
+    if (!reply.ok) {
+      throw new ProviderError(
+        reply.code === "agent_gone" ? "busy" : (reply.code ?? "internal"),
+        reply.code,
+        reply.reason ? { details: { reason: reply.reason } } : {},
+      );
+    }
+    return reply;
+  }
+
+  close(): void {
+    this.socket?.destroy();
+    this.socket = null;
+  }
+}
+
+// --- manifest ------------------------------------------------------------------------------
+
+const MARKERS = [".reference", "REFERENCE.md", "*.refagent"];
+
+const manifest: Manifest = {
+  id: "reference",
+  name: "Reference Agent",
+  version: "0.1.0",
+  api: 2,
+  agent: { name: "fake-agent", supported: ">=1.0.0" },
+  // Every capability on. Delete the key (and the ops it gates) your agent lacks.
+  capabilities: {
+    sessions: true,
+    subagents: { watchdog: { signs: ["event", "output", "cpu"] } },
+    conversation: { outline: true, subagentTraces: true, live: true },
+    history: true,
+    launch: true,
+    continue: true,
+    message: true,
+    interrupt: true,
+    stop: true,
+    takeOver: true,
+    attention: { permission: true, question: true },
+    commands: true,
+    models: { effort: true, switchRunning: true },
+    uploads: { images: true, files: true },
+    artifacts: true,
+    usage: true,
+    context: { categories: true },
+    activity: { toolErrors: true, background: true },
+    diagnose: true,
+  },
+  // Words the hub shows for the codes this plugin sends. `en` is required, `uk` optional.
+  texts: {
+    held_elsewhere: { en: "Held in the IDE", uk: "Тримає IDE" },
+    not_a_repo: { en: "Needs a git repository" },
+    "opt.mode": { en: "Mode" },
+    "opt.mode.safe": { en: "Safe" },
+    "opt.mode.fast": { en: "Fast" },
+    "notice.quota": { en: "Usage limit almost reached" },
+    "notice.agent_old": { en: "The agent is older than this plugin supports" },
+    "check.binary": { en: "Agent binary found" },
+    "fix.install": { en: "Install the agent" },
+    "answer.ide": { en: "Answer in the IDE" },
+  },
+  options: {
+    type: "object",
+    properties: {
+      agentSocket: { type: "string", description: "Socket of a running agent; default: start one" },
+    },
+  },
+  // Files that show a project is set up for this agent; rank only, never hide (AD-111).
+  projectMarkers: MARKERS,
+};
+
+// --- state of this worker ------------------------------------------------------------------
+
+interface AgentSession {
+  id: string;
+  cwd: string;
+  title: string;
+  status: "busy" | "blocked" | "idle" | "gone";
+  model: string;
+  effort: string | null;
+  pid: number;
+  heldBy: "ide" | null;
+  lastAt: string;
+}
+
+const link = new AgentLink();
+let helper: ChildProcess | null = null;
+let options: Record<string, unknown> = {};
+let storage: Record<string, unknown> = {};
+let ctxRef: ProviderContext | null = null;
+/** The agent connection; `start` waits for it, so a failed connect fails `start` (not silently "on"). */
+let ready: Promise<void> = Promise.resolve();
+const known = new Map<string, AgentSession>();
+const hubLaunched = new Set<string>();
+const watching = new Set<string>();
+const lastContextAt = new Map<string, number>();
+
+const nowIso = () => new Date().toISOString();
+
+function emit<E extends EventName>(ev: E, data: EventData<E>): void {
+  ctxRef?.emit(ev, data);
+}
+
+// --- sessions: agent -> hub (capability: sessions, activity, attention, ...) ------------------
+
+const ACTIVITY = {
+  think: "thinking",
+  write: "writing",
+  read: "searching",
+  search: "searching",
+  run: "running",
+  ask: "calling_user",
+} as const;
+
+/** What the hub may do with a session right now; the core sends it with the session (AD-100). */
+function steerOf(s: AgentSession) {
+  if (s.heldBy === "ide") {
+    // Another program holds the session: watch only, but "take over" is possible when idle.
+    return {
+      message: false,
+      interrupt: false,
+      continue: false,
+      stop: false,
+      takeOver: s.status === "idle",
+      model: false,
+      effort: false,
+      settingsReason: "held_elsewhere",
+      reason: "held_elsewhere",
+    };
+  }
+  const live = s.status !== "gone";
+  return {
+    message: live,
+    interrupt: s.status === "busy",
+    continue: !live,
+    stop: live,
+    takeOver: false,
+    // A live session switches now; a gone one takes the choice with `session.continue`.
+    model: true,
+    effort: true,
+    settingsReason: null,
+    reason: live ? null : "not_live",
+  };
+}
+
+/** The full picture of one session (an upsert is idempotent, so always send it whole). */
+function upsertOf(s: AgentSession): EventData<"session.upsert"> {
+  const state = s.status === "busy" ? "working" : s.status === "blocked" ? "waiting" : "idle";
+  return {
+    sessionId: s.id,
+    cwd: s.cwd,
+    state,
+    waitingFor: s.status === "blocked" ? "permission" : null,
+    title: s.title || null,
+    pid: s.pid,
+    live: true,
+    origin: hubLaunched.has(s.id) ? "hub" : "cli",
+    holder: s.heldBy === "ide" ? "plugin" : hubLaunched.has(s.id) ? "host" : "none",
+    steer: steerOf(s),
+    model: { value: s.model, displayName: s.model === "smart" ? "Smart One" : "Fast One" },
+    effort: s.effort as EventData<"session.upsert">["effort"],
+    effortSource: "chosen",
+  };
+}
+
+function publishSession(s: AgentSession): void {
+  known.set(s.id, s);
+  if (s.status === "gone") {
+    // A gone session may be continued: say so (steer) before it goes asleep.
+    emit("session.upsert", { sessionId: s.id, steer: steerOf(s) });
+    emit("session.ended", { sessionId: s.id, state: "asleep" });
+    return;
+  }
+  emit("session.upsert", upsertOf(s));
+}
+
+/** Agent events -> hub events. This is the heart of a plugin: translate, never interpret. */
+function onAgentEvent(e: Record<string, unknown>): void {
+  const id = String(e.id ?? "");
+  switch (e.ev) {
+    case "session":
+      publishSession(e as unknown as AgentSession);
+      // Idle again: no open tool any more.
+      if (e.status === "idle") emit("session.upsert", { sessionId: id, activity: null });
+      break;
+    case "tool": {
+      // capability activity.toolErrors: a failed tool call marks the session.
+      const kind = e.kind as keyof typeof ACTIVITY | null;
+      emit("session.upsert", {
+        sessionId: id,
+        activity: kind ? { kind: ACTIVITY[kind], tool: (e.tool as string | null) ?? null } : null,
+        ...(e.failed ? { toolErrorAt: nowIso() } : {}),
+      });
+      break;
+    }
+    case "turn":
+      emit(e.edge === "start" ? "turn.started" : "turn.ended", { sessionId: id, at: nowIso() });
+      break;
+    case "background": {
+      // capability activity.background: tasks the agent keeps running after the turn.
+      emit("session.upsert", {
+        sessionId: id,
+        backgroundTasks: (e.tasks as Array<{ id: string; kind: string; description: string }>).map(
+          (t) => ({ ...t, since: nowIso(), wakeAt: null }),
+        ),
+      });
+      break;
+    }
+    case "ask":
+      // capability attention: a request that blocks the session until answered (AD-107).
+      emit("attention.open", {
+        key: String(e.key),
+        sessionId: id,
+        kind: e.type === "question" ? "question" : "permission",
+        toolName: String(e.tool),
+        answerable: true,
+        answerAtCode: "answer.ide",
+        detail: {
+          inputText: String(e.input ?? ""),
+          suggestions: [],
+          questions: (e.questions as never) ?? [],
+        },
+      });
+      break;
+    case "ask_done":
+      // Answered here by the hub (`attention.answer`) is the core's own doing; only "elsewhere" is news.
+      if (e.by !== "hub") emit("attention.resolved", { key: String(e.key), by: "elsewhere" });
+      break;
+    case "worker": {
+      // capability subagents: a helper the agent started inside a session.
+      emit("subagent.upsert", {
+        sessionId: id,
+        agentId: String(e.workerId),
+        agentType: "worker",
+        shape: "foreground",
+        state: e.status === "running" ? "running" : "finished",
+        ...(e.status === "gone" ? { endReason: "session_gone" as const } : {}),
+        openTool: (e.openTool as string | null) ?? null,
+      });
+      break;
+    }
+    case "worker_beat":
+      emit("subagent.sign", {
+        sessionId: id,
+        agentId: String(e.workerId),
+        kind: e.beat as "event" | "output" | "cpu",
+        at: nowIso(),
+        ...(e.toolBusy === undefined ? {} : { toolBusy: Boolean(e.toolBusy) }),
+      });
+      break;
+    case "changed":
+      // capability conversation.live: only a nudge; the core reads the new lines with `conversation.page`.
+      if (watching.has(id)) emit("conversation.changed", { sessionId: id });
+      break;
+    case "shared":
+      // capability artifacts: a file the agent wants the user to see (the core checks the path).
+      emit("artifact.shared", { sessionId: id, path: String(e.path), title: String(e.title) });
+      break;
+    case "usage":
+      emit("usage.updated", usageOf(e));
+      break;
+    case "fill": {
+      // capability context: at most every 10 s per session (AD-118).
+      const last = lastContextAt.get(id) ?? 0;
+      if (Date.now() - last < 10_000 && !e.force) break;
+      lastContextAt.set(id, Date.now());
+      const used = Number(e.used);
+      const limit = Number(e.limit);
+      emit("session.upsert", {
+        sessionId: id,
+        context: {
+          usedTokens: used,
+          limitTokens: limit,
+          pct: limit > 0 ? Math.min(100, (used / limit) * 100) : 0,
+          approximate: false,
+          at: nowIso(),
+        },
+      });
+      break;
+    }
+    case "notice":
+      emit("notice", {
+        code: String(e.code),
+        tone: (e.tone as "info" | "warn" | "error") ?? "info",
+        active: Boolean(e.active),
+      });
+      break;
+    case "caps":
+      // The agent lost or gained a feature while running: say so, the web hides or shows it.
+      emit("capabilities.changed", {
+        capabilities: { ...manifest.capabilities, ...(e.patch as object) },
+      });
+      break;
+    // --- failure drills used by the e2e (a real plugin has none of these) ---
+    case "crash":
+      setTimeout(() => {
+        throw new Error("reference plugin: crash on request");
+      }, 0);
+      break;
+    case "flood":
+      for (let i = 0; i < Number(e.n); i += 1) emit("load.sample", { cpuMs: 1 });
+      break;
+  }
+}
+
+/** Sends every open session to the core (after `start` and after `reconcile`). */
+async function resync(): Promise<void> {
+  const answer = await link.ask("watch");
+  for (const row of answer.sessions as AgentSession[]) publishSession(row);
+  const usage = answer.usage as Record<string, unknown> | undefined;
+  if (usage) emit("usage.updated", usageOf(usage));
+}
+
+// --- usage (capability usage, AD-113) -------------------------------------------------------
+
+/** Plugin-side localisation: the hub draws what it gets (bars, text) and never translates it. */
+function usageOf(raw: Record<string, unknown>): EventData<"usage.updated"> {
+  const windows = (raw.windows ?? []) as Array<{ name: string; usedPct: number; resetsAt: string }>;
+  const tightest = [...windows].sort((a, b) => b.usedPct - a.usedPct)[0];
+  const left = tightest ? Math.max(0, 100 - tightest.usedPct) : 100;
+  return {
+    ...(tightest
+      ? {
+          indicator: {
+            valuePct: left,
+            label: tightest.name.slice(0, 12),
+            tone: left < 10 ? "critical" : left < 25 ? "warn" : "ok",
+          },
+        }
+      : {}),
+    panel: {
+      title: "Reference Agent usage",
+      sections: [
+        {
+          rows: [
+            { kind: "text", label: "Plan", value: String(raw.plan ?? "unknown") },
+            ...windows.map((w) => ({
+              kind: "bar" as const,
+              label: w.name,
+              usedPct: w.usedPct,
+              resetsAt: w.resetsAt,
+              tone:
+                w.usedPct > 90
+                  ? ("critical" as const)
+                  : w.usedPct > 75
+                    ? ("warn" as const)
+                    : ("ok" as const),
+            })),
+          ],
+        },
+      ],
+    },
+    fetchedAt: nowIso(),
+    refreshable: true,
+  };
+}
+
+// --- conversation (capability conversation, AD-109) -----------------------------------------
+
+interface AgentLine {
+  n: number;
+  role: "user" | "assistant" | "tool";
+  text: string;
+  at: string;
+  via?: "hub";
+  tool?: { name: string; failed: boolean };
+}
+
+/** One agent line -> one or two `ConversationItem`s (id `<line>:<block>`, stable across reads). */
+function itemsOf(line: AgentLine): ConversationItem[] {
+  const base = { at: line.at, agentId: null, parentToolUseId: null, cut: false };
+  if (line.role === "tool") {
+    const toolUseId = `t${line.n}`;
+    return [
+      {
+        ...base,
+        itemId: `${line.n}:0`,
+        kind: "tool_call" as const,
+        tool: { toolUseId, name: line.tool?.name ?? "tool", inputPreview: line.text },
+      },
+      {
+        ...base,
+        itemId: `${line.n}:1`,
+        kind: "tool_result" as const,
+        result: {
+          toolUseId,
+          isError: Boolean(line.tool?.failed),
+          summary: line.tool?.failed ? "failed" : "ok",
+        },
+      },
+    ];
+  }
+  return [
+    {
+      ...base,
+      itemId: `${line.n}:0`,
+      kind: line.role === "user" ? ("user_text" as const) : ("assistant_text" as const),
+      text: line.text,
+      ...(line.role === "user"
+        ? { origin: line.via === "hub" ? ("hub" as const) : ("elsewhere" as const) }
+        : {}),
+    },
+  ];
+}
+
+async function linesOf(sessionId: string): Promise<{ lines: AgentLine[]; live: boolean }> {
+  const answer = await link.ask("lines", { session: sessionId });
+  return { lines: answer.lines as AgentLine[], live: Boolean(answer.live) };
+}
+
+/**
+ * The agent announced the session before the launch reply named it, so the first upsert said
+ * `cli`; once known as the hub's own, say it again (an upsert is idempotent).
+ */
+function claimForHub(sessionId: string): void {
+  hubLaunched.add(sessionId);
+  const session = known.get(sessionId);
+  if (session && session.status !== "gone") emit("session.upsert", upsertOf(session));
+}
+
+// --- launch and continue helpers ------------------------------------------------------------
+
+/** Folds the hub's attachments into the prompt text: the agent here only reads text. */
+function withAttachments(text: string, attachments: Array<{ name: string; path: string }>): string {
+  if (attachments.length === 0) return text;
+  return `${text}\n${attachments.map((a) => `[attached ${a.name}: ${a.path}]`).join("\n")}`;
+}
+
+// --- the module ----------------------------------------------------------------------------
+
+export default defineProvider({
+  manifest,
+  notes: {
+    welcome: async (args, ctx) => {
+      ctxRef = ctx;
+      options = args.options;
+      storage = args.storage;
+      // Storage is metadata only (AD-105): a boot counter shows what survives a restart.
+      const boots = Number((storage.boots as number | undefined) ?? 0) + 1;
+      emit("storage.put", { key: "boots", value: boots });
+      link.onEvent = onAgentEvent;
+      ready = connectAgent().then(resync);
+      await ready.catch(() => {});
+    },
+    // The user removed a session in the hub: forget it, do not touch the agent's data.
+    "session.forget": async (args) => {
+      known.delete(args.sessionId);
+      await link.ask("forget", { session: args.sessionId }).catch(() => {});
+    },
+    // capability conversation.live: only watched sessions get `conversation.changed` nudges.
+    "conversation.watch": (args) => {
+      if (args.on) watching.add(args.sessionId);
+      else watching.delete(args.sessionId);
+    },
+    "projects.set": () => {},
+  },
+  ops: {
+    start: async () => {
+      await ready;
+      return {};
+    },
+    stop: () => {
+      link.close();
+      helper?.kill();
+      return {};
+    },
+    reconcile: async () => {
+      try {
+        await resync();
+        return { poll: "ok" as const };
+      } catch {
+        return { poll: "failed" as const };
+      }
+    },
+
+    // --- capability message / interrupt / stop (delete this block if your agent has no X) ----
+    "session.message": async (args) => {
+      const reply = await link.ask("message", {
+        session: args.sessionId,
+        text: withAttachments(args.text, args.attachments),
+      });
+      return { delivery: "reference-agent", messageId: String(reply.messageId ?? "") };
+    },
+    "session.interrupt": async (args) => {
+      await link.ask("interrupt", { session: args.sessionId });
+      return { delivery: "reference-agent" };
+    },
+    "session.stop": async (args) => {
+      await link.ask("stop", { session: args.sessionId });
+      return {};
+    },
+
+    // --- capability launch / continue --------------------------------------------------------
+    "session.launch": async (args) => {
+      const reply = await link.ask(
+        "launch",
+        {
+          cwd: args.projectRoot,
+          prompt: withAttachments(args.prompt, args.attachments),
+          model: args.model,
+          effort: args.effort,
+          mode: args.options.mode,
+        },
+        20_000,
+      );
+      const sessionId = String(reply.sessionId);
+      claimForHub(sessionId);
+      return { sessionId };
+    },
+    "session.continue": async (args) => {
+      const reply = await link.ask(
+        "continue",
+        {
+          session: args.sessionId,
+          text: withAttachments(args.text, args.attachments),
+          model: args.model,
+          takeOver: args.takeOver === true,
+        },
+        20_000,
+      );
+      claimForHub(args.sessionId);
+      return { sessionId: String(reply.sessionId) };
+    },
+    // Project level: where may a session be launched, and with which options (AD-111).
+    "launch.describe": () => ({
+      available: true,
+      options: [
+        {
+          id: "mode",
+          kind: "choice" as const,
+          labelCode: "opt.mode",
+          choices: [
+            { value: "safe", labelCode: "opt.mode.safe" },
+            { value: "fast", labelCode: "opt.mode.fast" },
+          ],
+          default: "safe",
+        },
+      ],
+    }),
+
+    // --- capability models.switchRunning / models.effort -------------------------------------
+    "session.setModel": async (args) => {
+      const reply = await link.ask("set_model", {
+        session: args.sessionId,
+        ...(args.model !== undefined ? { model: args.model ?? "fast" } : {}),
+        ...(args.effort !== undefined ? { effort: args.effort } : {}),
+      });
+      const model = String(reply.model);
+      return {
+        model: { value: model, displayName: model === "smart" ? "Smart One" : "Fast One" },
+        effort: (reply.effort as OpValue<"session.setModel">["effort"]) ?? null,
+      };
+    },
+    "models.list": async () => {
+      const reply = await link.ask("models");
+      const rows = reply.models as Array<{ value: string; displayName: string; effort: string[] }>;
+      return {
+        source: "listing" as const,
+        fetchedAt: nowIso(),
+        models: rows.map((m) => ({
+          value: m.value,
+          displayName: m.displayName,
+          isDefault: m.value === reply.default,
+          effortLevels: m.effort as Array<"low" | "medium" | "high">,
+        })),
+        defaultEffort: null,
+      };
+    },
+
+    // --- capability attention -----------------------------------------------------------------
+    "attention.answer": async (args) => {
+      await link.ask("answer", {
+        key: args.key,
+        behavior: args.behavior,
+        message: args.message,
+        answers: args.answers,
+      });
+      return {};
+    },
+
+    // --- capability conversation (content-bearing: never logged or stored by the core) --------
+    "conversation.page": async (args) => {
+      const { lines, live } = await linesOf(args.sessionId);
+      const all = lines.flatMap(itemsOf);
+      // Cursors are item ids; page by position so both blocks of a tool line stay together.
+      const at = (itemId: string) => all.findIndex((i) => i.itemId === itemId);
+      let from = 0;
+      let to = all.length;
+      if (args.after) from = at(args.after) + 1;
+      else if (args.before && at(args.before) >= 0) to = at(args.before);
+      if (args.after) to = Math.min(to, from + args.limit);
+      else from = Math.max(from, to - args.limit);
+      const page = all.slice(from, to);
+      const earlier = from > 0;
+      const first = page[0];
+      return {
+        sessionId: args.sessionId,
+        agentId: null,
+        items: page,
+        olderCursor: earlier && first ? first.itemId : null,
+        headItemId: all.at(-1)?.itemId ?? null,
+        live,
+        truncated: false,
+      };
+    },
+    "conversation.outline": async (args) => {
+      const { lines } = await linesOf(args.sessionId);
+      const q = args.q?.toLowerCase();
+      const entries = lines
+        .filter(
+          (l) => l.role !== "tool" && (q ? l.text.toLowerCase().includes(q) : l.role === "user"),
+        )
+        .map((l) => ({
+          itemId: `${l.n}:0`,
+          kind: l.role === "user" ? ("user_text" as const) : ("assistant_text" as const),
+          at: l.at,
+          text: (l.text.split("\n")[0] ?? "").slice(0, 160),
+        }));
+      return { sessionId: args.sessionId, entries, more: false };
+    },
+
+    // --- capability history (non-live sessions of a project, for "continue from history") -----
+    "history.list": async (args) => {
+      const reply = await link.ask("history", {
+        cwd: args.projectRoot,
+        cursor: args.cursor,
+        limit: args.limit,
+      });
+      const rows = reply.rows as AgentSession[];
+      return {
+        items: rows.map((r) => ({
+          sessionId: r.id,
+          cwd: r.cwd,
+          title: r.title || null,
+          state: "asleep" as const,
+          lastActivityAt: r.lastAt,
+          createdAt: null,
+          gitBranch: null,
+        })),
+        nextCursor: reply.next === null ? null : String(reply.next),
+      };
+    },
+
+    // --- capability commands (composer autocomplete) ------------------------------------------
+    "commands.list": async () => {
+      const reply = await link.ask("slash");
+      const rows = reply.commands as Array<{
+        name: string;
+        help: string;
+        hint?: string;
+        terminalOnly?: boolean;
+      }>;
+      return {
+        source: "listing" as const,
+        fetchedAt: nowIso(),
+        commands: rows.map((c) => ({
+          name: c.name,
+          description: c.help,
+          kind: "builtin" as const,
+          ...(c.hint ? { argumentHint: c.hint } : {}),
+          ...(c.terminalOnly ? { terminalOnly: true } : {}),
+        })),
+      };
+    },
+
+    // --- capability usage (AD-113): refresh = ask the agent now ------------------------------
+    "usage.refresh": async () =>
+      usageOf((await link.ask("usage")).usage as Record<string, unknown>),
+
+    // --- capability context.categories (AD-118): rows only, no paths or tool names -----------
+    "session.contextDetail": async (args) => {
+      const reply = await link.ask("context", { session: args.sessionId });
+      const parts = reply.parts as Array<{ id: string; label: string; tokens: number }>;
+      const used = Number(reply.used);
+      const limit = Number(reply.limit);
+      return {
+        categories: [
+          ...parts.map((p) => ({ ...p, kind: "used" as const })),
+          {
+            id: "free",
+            label: "Free space",
+            tokens: Math.max(0, limit - used),
+            kind: "free" as const,
+          },
+        ],
+      };
+    },
+
+    // --- capability diagnose (doctor, FB-64 drift checks) ------------------------------------
+    diagnose: async () => {
+      const reply = await link.ask("doctor");
+      return {
+        checks: [
+          {
+            id: "binary",
+            status: reply.version ? ("ok" as const) : ("fail" as const),
+            textCode: "check.binary",
+            ...(reply.version ? {} : { fixCode: "fix.install" }),
+          },
+        ],
+      };
+    },
+  },
+});
+
+// --- connecting the agent ------------------------------------------------------------------
+
+/** Tests give `agentSocket` of an agent they started; otherwise this plugin starts a demo one. */
+async function connectAgent(): Promise<void> {
+  const given = options.agentSocket;
+  if (typeof given === "string" && given !== "") {
+    await link.connect(given);
+    return;
+  }
+  const path = join(
+    tmpdir(),
+    `reference-agent-${process.pid}-${threadId}-${Math.random().toString(36).slice(2, 8)}.sock`,
+  );
+  helper = spawn(
+    process.execPath,
+    [
+      fileURLToPath(new URL("./fake-agent.ts", import.meta.url)),
+      "--socket",
+      path,
+      "--auto",
+      "--exit-with-parent",
+    ],
+    { stdio: ["pipe", "ignore", "ignore"] },
+  );
+  await link.connect(path);
+}

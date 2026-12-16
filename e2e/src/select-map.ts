@@ -22,6 +22,7 @@ export const E2E_FILES = [
   "launch",
   "metrics",
   "outlive",
+  "providers",
   "push",
   "question",
   "recovery",
@@ -114,6 +115,23 @@ export const RULES: readonly Rule[] = [
     match: new RegExp(`^(${CLAUDE}watchdog/|${CORE}domain/watchdog/|${CORE}api/watchdog-)`),
     gate: ["E04"],
     files: ["watchdog", "subagents"],
+  },
+  // FB-49 provider plugins: the runtime, the gateway, the worker entry, the v2 contract and the
+  // reference plugin. The providers e2e starts no real `claude`.
+  {
+    name: "provider runtime, v2 contract and reference plugin",
+    match: new RegExp(
+      `^(${CORE}providers/(runtime/(markers|v1-adapter)|gateway|plugin-worker)|packages/contract/src/provider/|examples/provider-reference/|e2e/src/providers\\.e2e)`,
+    ),
+    gate: NONE,
+    files: ["providers"],
+  },
+  // The generic attention domain: plugins feed it, the attention suites notice it.
+  {
+    name: "generic attention domain",
+    match: new RegExp(`^${CORE}domain/attention`),
+    gate: ["E03"],
+    files: ["providers", "attention", "held-hook", "question", "restart-attention", "tty-hold"],
   },
   // Session host, launch, continue, messaging, Swttch.
   {

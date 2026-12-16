@@ -11,6 +11,7 @@ import { DWELL_MS, scrollBox, shouldScroll } from "../hover-link/scroll.ts";
 import { useHoveredSession } from "../hover-link/store.ts";
 import { formatElapsed } from "../i18n/format.ts";
 import { openLabel, type PlainKey, t } from "../i18n/uk.ts";
+import { can, LEGACY_PROVIDER, type WebProvider } from "../providers/capabilities.ts";
 import { attentionPath, linkTo, sessionPath } from "../router.ts";
 import { BackgroundTasks, backgroundWaitText } from "./BackgroundTasks.tsx";
 import { DropButton, type DropItem } from "./DropButton.tsx";
@@ -237,7 +238,10 @@ export function SessionRow({
   subagents = [],
   onAskStatus,
   onMarkFalseAlarm,
+  provider = LEGACY_PROVIDER,
 }: {
+  /** The session's provider (FB-49): the subagent marks and tree need `subagents`; texts word the rename. */
+  provider?: WebProvider;
   session: Session;
   color: string;
   /** For the title fallback `<project> · <short id>` (FB-5). */
@@ -256,6 +260,7 @@ export function SessionRow({
   onMarkFalseAlarm?: (subagent: SubagentSummary, falseAlarm: boolean) => Promise<void>;
 }) {
   const { activity } = session;
+  const subagentsShown = can(provider, "subagents");
   // FB-67: a wait on background work replaces the `idle` chip (its text is the chip's), so a
   // narrow row that cuts the line never reads as plain idle.
   const backgroundWait = backgroundWaitText(session);
@@ -327,6 +332,7 @@ export function SessionRow({
           <RenameForm
             initial={session.title ?? ""}
             hasHubTitle={Boolean(session.hubTitle)}
+            provider={provider}
             onSave={(title) => onRename(session, title)}
             onClose={() => setRenaming(false)}
           />
@@ -370,7 +376,7 @@ export function SessionRow({
             aria-label={TURN_ERROR_TEXT}
           />
         )}
-        {session.subagentCounts.flagged > 0 && (
+        {subagentsShown && session.subagentCounts.flagged > 0 && (
           <span
             className="subagent-flag"
             role="img"
@@ -380,7 +386,7 @@ export function SessionRow({
             ⚑
           </span>
         )}
-        {session.subagentCounts.silent > 0 && (
+        {subagentsShown && session.subagentCounts.silent > 0 && (
           <span
             className="subagent-quiet-dot"
             role="img"
@@ -398,13 +404,15 @@ export function SessionRow({
         </span>
       )}
       <BackgroundTasks tasks={session.backgroundTasks} now={now} />
-      <SubagentTree
-        sessionId={session.sessionId}
-        subagents={subagents}
-        now={now}
-        {...(onAskStatus ? { onAsk: onAskStatus } : {})}
-        {...(onMarkFalseAlarm ? { onMarkFalseAlarm } : {})}
-      />
+      {subagentsShown && (
+        <SubagentTree
+          sessionId={session.sessionId}
+          subagents={subagents}
+          now={now}
+          {...(onAskStatus ? { onAsk: onAskStatus } : {})}
+          {...(onMarkFalseAlarm ? { onMarkFalseAlarm } : {})}
+        />
+      )}
     </li>
   );
 }

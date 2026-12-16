@@ -7,6 +7,7 @@ import {
 import { titleLabel } from "../components/SessionRow.tsx";
 import { t } from "../i18n/uk.ts";
 import { continueFailureText } from "../pages/continueFailure.ts";
+import { LEGACY_PROVIDER, providerText, type WebProvider } from "../providers/capabilities.ts";
 import type { BubbleView } from "./model/prompt.ts";
 
 /** A bubble and where it goes over the canvas (CSS px of the field, the point above the head). */
@@ -17,7 +18,7 @@ export interface PlacedBubble {
 }
 
 /** The words of a bubble; the agent's title is shown as written, every other string is `t()`. */
-export function bubbleText(view: BubbleView): string {
+export function bubbleText(view: BubbleView, provider: WebProvider = LEGACY_PROVIDER): string {
   switch (view.kind) {
     case "pending":
       return view.command === "continue"
@@ -33,9 +34,11 @@ export function bubbleText(view: BubbleView): string {
       return t("meadow.bubble.cooldown", { seconds: view.secondsLeft });
     case "refused": {
       const reason = view.reason;
-      if (reason?.kind === "phpstorm") return t("meadow.bubble.phpstorm");
+      if (reason?.kind === "phpstorm") {
+        return providerText(provider, "refuse.asleep_elsewhere") ?? t("meadow.bubble.elsewhere");
+      }
       if (reason?.kind === "ask") return askReasonText(reason.code);
-      return steerReasonText(reason?.code ?? null) ?? t("errors.steer.cannot");
+      return steerReasonText(reason?.code ?? null, provider) ?? t("errors.steer.cannot");
     }
     case "failed":
       return view.command === "continue"
@@ -54,13 +57,15 @@ export function bubbleText(view: BubbleView): string {
 export function Bubbles(props: {
   bubbles: readonly PlacedBubble[];
   onCancel: (key: string) => void;
+  /** The provider of a bubble's session (FB-49): its texts word the refusals. */
+  providerFor?: (sessionId: string) => WebProvider | undefined;
 }) {
   return (
     <div className="meadow-bubbles" aria-live="polite" role="status">
       {props.bubbles.map(({ view, x, y }) => (
         <div key={view.key} className="meadow-bubble" style={{ left: x, top: y }}>
           <div className="meadow-bubble-row">
-            <span>{bubbleText(view)}</span>
+            <span>{bubbleText(view, props.providerFor?.(view.target.sessionId))}</span>
             {view.kind === "pending" ? (
               <button
                 type="button"

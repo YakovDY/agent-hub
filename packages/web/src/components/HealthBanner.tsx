@@ -1,10 +1,20 @@
-import type { Health, RemoteHealth, Session } from "@agent-hub/contract";
-import { useState } from "react";
+import type {
+  Health,
+  ProviderInfo,
+  ProviderNotice,
+  RemoteHealth,
+  Session,
+} from "@agent-hub/contract";
+import { Fragment, type ReactNode, useState } from "react";
 import { t } from "../i18n/uk.ts";
+import { providerText } from "../providers/capabilities.ts";
+import {
+  hooksSilent,
+  LEGACY_CLAUDE,
+  legacyNotices,
+  NO_HOOK_MS,
+} from "../providers/legacy-claude.ts";
 import type { Toast } from "./ToastStack.tsx";
-
-/** No hook for this long while sessions are live means the hooks are probably not installed. */
-export const NO_HOOK_MS = 10 * 60_000;
 
 export interface HealthBannerProps {
   health: Health;
@@ -12,25 +22,14 @@ export interface HealthBannerProps {
   /** `core.startedAt` of the snapshot: a core that just started has not missed hooks yet. */
   coreStartedAt: string | null;
   now: number;
+  /**
+   * The snapshot's providers (FB-49): each one's `notices` become toasts. Null or absent: a core
+   * without providers, whose notices are derived from `health` as before (legacy mode).
+   */
+  providers?: readonly ProviderInfo[] | null;
 }
 
-/**
- * True when sessions are live but the core has received no hook for `NO_HOOK_MS`, counted
- * from the later of the last hook and the core's start. It only compares times the core sent.
- */
-export function hooksSilent(
-  health: Health,
-  sessions: readonly Session[],
-  coreStartedAt: string | null,
-  now: number,
-): boolean {
-  if (!sessions.some((session) => session.live)) return false;
-  const times = [health.lastHookAt, coreStartedAt]
-    .map((value) => (value === null ? Number.NaN : Date.parse(value)))
-    .filter((value) => Number.isFinite(value));
-  if (times.length === 0) return false;
-  return now - Math.max(...times) > NO_HOOK_MS;
-}
+export { hooksSilent, NO_HOOK_MS };
 
 const REASON_TEXT: Record<NonNullable<RemoteHealth["reason"]>, () => string> = {
   cliMissing: () => t("banner.remoteDown.cliMissing"),
@@ -85,43 +84,60 @@ export function remoteToast(remote: RemoteHealth | undefined): Toast | null {
   };
 }
 
+/** The words of a body with `code` spans: `` `x` `` becomes <code>x</code>. */
+function withCode(text: string): ReactNode {
+  return text.split("`").map((part, at) =>
+    // Odd segments sit between a pair of backticks.
+    at % 2 === 1 ? (
+      // biome-ignore lint/suspicious/noArrayIndexKey: the segments are static per render
+      <code key={at}>{part}</code>
+    ) : (
+      // biome-ignore lint/suspicious/noArrayIndexKey: the segments are static per render
+      <Fragment key={at}>{part}</Fragment>
+    ),
+  );
+}
+
 /**
- * The health notices as toasts (FB-25): shown while the core's `claude agents --json` polls
- * fail, or while sessions are live and no hook has arrived for 10 minutes.
+ * FB-49 (AD-114): one provider notice as a toast. The title is the provider's text under the
+ * notice code (the code itself when it has none), the body its text under `<code>.body`; a
+ * backtick span in the body is shown as code. Sticky: it lasts while the notice is active.
  */
-export function healthToasts({ health, sessions, coreStartedAt, now }: HealthBannerProps): Toast[] {
+export function noticeToast(provider: ProviderInfo, notice: ProviderNotice): Toast {
+  const args = notice.args;
+  const title = providerText(provider, notice.code, args) ?? notice.code;
+  const body = providerText(provider, `${notice.code}.body`, args);
+  return {
+    key: `notice:${provider.id}:${notice.code}`,
+    tone: notice.tone,
+    title,
+    ...(body !== null ? { body: withCode(body) } : {}),
+    sticky: true,
+    attrs: { "data-banner": notice.code },
+  };
+}
+
+/**
+ * The health notices as toasts (FB-25, FB-49): every active notice of every provider, and the
+ * remote-access toast. A core without providers gets today's two notices derived from `health`:
+ * the session poll failing, and live sessions with no hook for 10 minutes.
+ */
+export function healthToasts({
+  health,
+  sessions,
+  coreStartedAt,
+  now,
+  providers = null,
+}: HealthBannerProps): Toast[] {
   const toasts: Toast[] = [];
-  if (health.agentsPoll === "failing") {
-    toasts.push({
-      key: "agents-poll-failing",
-      tone: "error",
-      title: t("banner.pollFailing.title"),
-      body: (
-        <>
-          {t("banner.pollFailing.before")}
-          <code>claude agents --json</code>
-          {t("banner.pollFailing.after")}
-        </>
-      ),
-      sticky: true,
-      attrs: { "data-banner": "agents-poll-failing" },
-    });
-  }
-  if (hooksSilent(health, sessions, coreStartedAt, now)) {
-    toasts.push({
-      key: "no-hooks",
-      tone: "warn",
-      title: t("banner.noHooks.title"),
-      body: (
-        <>
-          {t("banner.noHooks.before")}
-          <code>agent-hub install</code>
-          {t("banner.noHooks.after")}
-        </>
-      ),
-      sticky: true,
-      attrs: { "data-banner": "no-hooks" },
-    });
+  if (providers === null) {
+    for (const notice of legacyNotices(health, sessions, coreStartedAt, now)) {
+      toasts.push(noticeToast(LEGACY_CLAUDE, notice));
+    }
+  } else {
+    for (const provider of providers) {
+      for (const notice of provider.notices) toasts.push(noticeToast(provider, notice));
+    }
   }
   const remote = remoteToast(health.remote);
   if (remote !== null) toasts.push(remote);

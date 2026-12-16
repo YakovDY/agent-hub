@@ -1,0 +1,11 @@
+{
+  "name": "@agent-hub/example-provider-reference",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Reference provider plugin (API v2) and the fake agent it drives; also the e2e test plugin.",
+  "type": "module",
+  "main": "plugin.ts",
+  "dependencies": {
+    "@agent-hub/contract": "0.1.0"
+  }
+}

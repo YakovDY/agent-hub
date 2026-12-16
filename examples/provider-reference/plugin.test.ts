@@ -1,0 +1,264 @@
+/**
+ * The reference plugin against the real fake agent, without a hub: every op's value and every
+ * event the plugin emits is validated with the contract's v2 schemas (the checks the core makes),
+ * so a plugin author sees the same errors here as the core would drop silently.
+ */
+import { type ChildProcess, spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { createConnection } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  type CoreToPlugin,
+  EventSchemas,
+  HelloMessage,
+  type OpName,
+  OpSchemas,
+  type OpValue,
+  type PluginToCore,
+} from "@agent-hub/contract/provider/v2";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import plugin from "./plugin.ts";
+
+const ROOT = "/w/ref";
+let dir: string;
+let agent: ChildProcess;
+let socketPath: string;
+const sent: PluginToCore[] = [];
+let handler: ((message: CoreToPlugin) => void) | null = null;
+let nextId = 1;
+
+async function until(what: string, ok: () => boolean, ms = 5000): Promise<void> {
+  const deadline = Date.now() + ms;
+  while (!ok()) {
+    if (Date.now() > deadline) throw new Error(`timed out: ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+/** A script client of the fake agent. */
+async function script(cmd: string, body: Record<string, unknown> = {}): Promise<unknown> {
+  const socket = createConnection(socketPath);
+  await new Promise((resolve) => socket.once("connect", resolve));
+  const answer = new Promise<unknown>((resolve) =>
+    socket.once("data", (chunk) => resolve(JSON.parse(String(chunk)))),
+  );
+  socket.write(`${JSON.stringify({ rid: 1, cmd, ...body })}\n`);
+  const reply = await answer;
+  socket.destroy();
+  return reply;
+}
+
+/** One op through the envelope; the value is parsed with the op's own schema. */
+async function call<O extends OpName>(op: O, args: Record<string, unknown>) {
+  const id = nextId++;
+  const parsedArgs = OpSchemas[op].args.parse(args);
+  handler?.({ t: "op", id, op, args: parsedArgs });
+  await until(`result of ${op}`, () => sent.some((m) => m.t === "result" && m.id === id));
+  const result = sent.find((m) => m.t === "result" && m.id === id);
+  if (result?.t !== "result") throw new Error("unreachable");
+  if (!result.ok) return { ok: false as const, code: result.code, details: result.details };
+  return { ok: true as const, value: OpSchemas[op].value.parse(result.value) as OpValue<O> };
+}
+
+const events = (ev: string) =>
+  sent.flatMap((m) => (m.t === "event" && m.ev === ev ? [m.data] : []));
+
+describe("reference plugin", { timeout: 30_000 }, () => {
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), "ah-ref-"));
+    socketPath = join(dir, "a.sock");
+    agent = spawn(
+      process.execPath,
+      [fileURLToPath(new URL("./fake-agent.ts", import.meta.url)), "--socket", socketPath],
+      { stdio: ["pipe", "pipe", "inherit"] },
+    );
+    await new Promise<void>((resolve) => agent.stdout?.once("data", () => resolve()));
+    plugin.connect({
+      send: (message) => sent.push(message),
+      onMessage: (h) => {
+        handler = h;
+      },
+    });
+  });
+  afterAll(() => {
+    agent.kill();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("says hello with a valid manifest and boots with its stored counter", async () => {
+    const hello = HelloMessage.parse(sent[0]);
+    expect(hello.manifest.id).toBe("reference");
+    expect(hello.manifest.projectMarkers).toContain("REFERENCE.md");
+    handler?.({
+      t: "note",
+      op: "welcome",
+      args: {
+        api: 2,
+        coreVersion: "9.9.9",
+        locale: "en",
+        projects: [{ projectId: "prj_A", root: ROOT, ignoredFolders: [], active: true }],
+        options: { agentSocket: socketPath },
+        storage: { boots: 2 },
+      },
+    });
+    await until("boots", () => events("storage.put").length > 0);
+    expect(events("storage.put")[0]).toEqual({ key: "boots", value: 3 });
+  });
+
+  it("launches, steers, answers and reads one session through every op", async () => {
+    const launched = await call("session.launch", {
+      projectRoot: ROOT,
+      prompt: "write a poem",
+      attachments: [],
+      model: "smart",
+      effort: "high",
+      options: { mode: "safe" },
+    });
+    expect(launched.ok).toBe(true);
+    const sessionId = launched.ok ? launched.value.sessionId : "";
+    const own = () =>
+      events("session.upsert").filter((d) => (d as { sessionId: string }).sessionId === sessionId);
+    await until("hub origin", () => own().some((d) => (d as { origin?: string }).origin === "hub"));
+    const first = own().at(-1);
+    expect(first).toMatchObject({
+      origin: "hub",
+      steer: { message: true },
+      model: { value: "smart" },
+    });
+
+    // Tool activity and a failed tool.
+    await script("script.emit", {
+      event: { ev: "tool", id: sessionId, kind: "run", tool: "bash", failed: true },
+    });
+    await until("activity", () =>
+      events("session.upsert").some(
+        (d) => (d as { toolErrorAt?: string }).toolErrorAt !== undefined,
+      ),
+    );
+
+    // A permission request and its answer through the hub.
+    await script("script.emit", {
+      event: { ev: "ask", key: "k1", id: sessionId, type: "permission", tool: "bash", input: "ls" },
+    });
+    await until("attention", () => events("attention.open").length === 1);
+    expect((await call("attention.answer", { key: "k1", behavior: "allow" })).ok).toBe(true);
+
+    // Messages, conversation, outline.
+    const delivered = await call("session.message", {
+      sessionId,
+      text: "and a haiku",
+      attachments: [],
+      origin: "user",
+      hubMessageId: "msg_1",
+    });
+    expect(delivered.ok).toBe(true);
+    await script("script.line", {
+      session: sessionId,
+      role: "tool",
+      text: "ls",
+      tool: { name: "bash", failed: false },
+    });
+    const page = await call("conversation.page", { sessionId, limit: 50 });
+    expect(page.ok && page.value.items.map((i) => i.kind)).toEqual([
+      "user_text",
+      "user_text",
+      "tool_call",
+      "tool_result",
+    ]);
+    const older = await call("conversation.page", { sessionId, limit: 1, before: "2:0" });
+    expect(older.ok && older.value.items.map((i) => i.itemId)).toEqual(["1:0"]);
+    const newer = await call("conversation.page", { sessionId, limit: 10, after: "1:0" });
+    expect(newer.ok && newer.value.items[0]?.itemId).toBe("2:0");
+    const outline = await call("conversation.outline", { sessionId, q: "haiku" });
+    expect(outline.ok && outline.value.entries).toHaveLength(1);
+
+    // Live nudges only for a watched session.
+    handler?.({ t: "note", op: "conversation.watch", args: { sessionId, on: true } });
+    const before = events("conversation.changed").length;
+    await script("script.line", { session: sessionId, role: "assistant", text: "ok" });
+    await until("nudge", () => events("conversation.changed").length > before);
+
+    // Models, commands, usage, context, diagnose, launch.describe.
+    const models = await call("models.list", { projectRoot: ROOT });
+    expect(models.ok && models.value.models.map((m) => m.value)).toEqual(["fast", "smart"]);
+    const switched = await call("session.setModel", { sessionId, model: "fast", effort: null });
+    expect(switched.ok && switched.value.model?.value).toBe("fast");
+    expect((await call("commands.list", { projectRoot: ROOT })).ok).toBe(true);
+    const usage = await call("usage.refresh", {});
+    expect(usage.ok && usage.value?.indicator?.tone).toBe("warn");
+    await script("script.emit", {
+      event: { ev: "fill", id: sessionId, used: 50_000, limit: 200_000 },
+    });
+    await until("context", () =>
+      events("session.upsert").some((d) => (d as { context?: unknown }).context !== undefined),
+    );
+    const detail = await call("session.contextDetail", { sessionId });
+    expect(detail.ok && detail.value?.categories.at(-1)?.kind).toBe("free");
+    expect((await call("diagnose", {})).ok).toBe(true);
+    const described = await call("launch.describe", { projectRoot: ROOT });
+    expect(described.ok && described.value.options[0]?.id).toBe("mode");
+    expect((await call("reconcile", { trigger: "start", budgetMs: 1000 })).ok).toBe(true);
+
+    // Interrupt, stop, history, continue from history.
+    expect((await call("session.interrupt", { sessionId })).ok).toBe(true);
+    expect((await call("session.stop", { sessionId, interrupt: false })).ok).toBe(true);
+    await until("ended", () => events("session.ended").length > 0);
+    const history = await call("history.list", { projectRoot: ROOT, limit: 10 });
+    expect(history.ok && history.value.items.map((i) => i.sessionId)).toEqual([sessionId]);
+    const resumed = await call("session.continue", {
+      sessionId,
+      text: "again",
+      attachments: [],
+      options: {},
+    });
+    expect(resumed.ok).toBe(true);
+    const unknown = await call("session.message", {
+      sessionId: "nope",
+      text: "x",
+      attachments: [],
+      origin: "user",
+      hubMessageId: "msg_2",
+    });
+    expect(unknown).toMatchObject({ ok: false, code: "not_live" });
+  });
+
+  it("emits usage, notices and capability changes the contract accepts", async () => {
+    await script("script.emit", {
+      event: {
+        ev: "usage",
+        plan: "Pro",
+        windows: [{ name: "5 hours", usedPct: 95, resetsAt: new Date().toISOString() }],
+      },
+    });
+    await script("script.emit", {
+      event: { ev: "notice", code: "notice.quota", tone: "warn", active: true },
+    });
+    await script("script.emit", { event: { ev: "caps", patch: { usage: false } } });
+    await until("caps", () => events("capabilities.changed").length > 0);
+    expect(events("notice")[0]).toEqual({ code: "notice.quota", tone: "warn", active: true });
+  });
+
+  it("every event it sent validates against the contract", () => {
+    const names = new Set<string>();
+    for (const message of sent) {
+      if (message.t !== "event") continue;
+      names.add(message.ev);
+      const schema = EventSchemas[message.ev as keyof typeof EventSchemas];
+      expect(schema.safeParse(message.data).success, message.ev).toBe(true);
+    }
+    expect([...names]).toEqual(
+      expect.arrayContaining([
+        "session.upsert",
+        "session.ended",
+        "attention.open",
+        "usage.updated",
+        "notice",
+        "capabilities.changed",
+        "conversation.changed",
+        "storage.put",
+      ]),
+    );
+  });
+});

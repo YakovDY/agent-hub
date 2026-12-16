@@ -9,6 +9,7 @@
     "includes": [
       "packages/**",
       "e2e/**",
+      "examples/**",
       "scripts/**",
       "package.json",
       "biome.json",

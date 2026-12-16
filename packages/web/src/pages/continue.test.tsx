@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { SessionWarning, warningText } from "../components/SessionWarning.tsx";
 import { t } from "../i18n/uk.ts";
+import { LEGACY_PROVIDER, providerText } from "../providers/capabilities.ts";
 import {
   CONTINUE_ONLY,
   composerAction,
@@ -274,7 +275,7 @@ describe("what the conversation panel shows", () => {
 describe("warning banner", () => {
   it("names continued_in_hub and second_writer, and anything else generically", () => {
     const continued = renderToStaticMarkup(<SessionWarning warning="continued_in_hub" />);
-    expect(continued).toContain(t("warning.continuedInHub"));
+    expect(continued).toContain(providerText(LEGACY_PROVIDER, "warning.continued_in_hub"));
     expect(continued).toContain('role="alert"');
     expect(renderToStaticMarkup(<SessionWarning warning="second_writer" />)).toContain(
       t("warning.secondWriter"),

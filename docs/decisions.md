@@ -13,6 +13,22 @@ Plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-49-p4-claude-package.md`. Cl
 - **Notices.** The plugin emits `notice` `poll_failing` while `health.agentsPoll` is `failing`; the v1 `Health` fields and the web banner are unchanged. `no_hooks` stays derived by the web.
 - **Deliberately not done in P4 (carried to P5/P6, see the plan):** (1) Claude's sessions and activity still reach the roster through `ClaudeSessions` (the shared store view), not through `session.upsert`: its reducer owns the records and 2 000 lines of tests pin them, so moving them is a rewrite, not a move, and belongs with the gateway work; (2) `hosts` and the hook census are not moved into `provider_state`: `hosts` has a foreign key to `sessions`, is read by the core's retention, ghost removal and upload liveness, and is written by the launcher, so it moves with the control ops (P6); the census blob stays in `meta`. The user's behaviour and data are unchanged.
 - **Config.** No change to `config.json` or ids; `agent-hub install` still does not rewrite it (P6).
+## 2026-12-16 — Claude Code 2.1.347 supported
+
+Maintenance story, same procedure as 2.1.346.
+
+- **2.1.347 added to `supported-versions.json`** after recording `packages/core/fixtures/claude-2.1.347/`: `agents-json.json`, `hooks.json`, `list-sessions.json`, `conversation/session.json` (`e2e/src/record-fixtures.ts`, `ANTHROPIC_MODEL=haiku`) and `can-use-tool.json` (`AGENT_HUB_RECORD=1 AGENT_HUB_E2E=1 node --conditions=development e2e/src/run.ts --only E03`, 11/11). `subagent-meta.json` was not recorded (it is copied by hand from the E04 gate sandbox); the doctor `subagents.trace` warning stays. `packages/cli/test/doctor.test.ts` expectations list 2.1.347.
+- **No drift against 2.1.346.** Key paths of the `agents --json` rows, hook payloads, `listSessions` items and SDK conversation messages and blocks are identical, `can-use-tool.json` is identical, and the hook events not observed are the same (`PermissionDenied`, `StopFailure`, `SubagentStart`, `SubagentStop`, `Notification(idle_prompt)`). The SDK conversation rows carry no `effort` key (that lives in the CLI's own transcript JSONL, which no fixture records).
+
+## 2026-12-16 — FB-49 P9: reference plugin, fake agent, providers e2e
+
+- **One reference plugin, also the test plugin** (AD-116): `examples/provider-reference/` is a workspace package (`plugin.ts`, `fake-agent.ts`, `plugin.test.ts`). It declares every capability; the plugin test validates every op value and emitted event with the contract's v2 schemas. `packages/core/src/providers/skeleton.ts` is removed.
+- **The fake agent is its own process** with a newline-JSON socket: the plugin `watch`es and sends commands; a script client `emit`s any agent event, reads `inbox`, adds conversation lines. The e2e starts it itself and gives the socket as `providerOptions.reference.agentSocket`; without that option the plugin starts a demo agent (`--auto`, exits with its parent).
+- **Providers e2e starts no real `claude`.** Its cores run with `claudeBin` pointing at a stub that lists no agents (legacy `claudeBin`, or `providerOptions.claude.claudeBin` under `configVersion: 2`). Until P4, Claude's hand wiring still starts in a core whose `providers` omits it; the stub keeps it inert.
+- **Dev-only restart backoff.** `AGENT_HUB_PROVIDER_RESTART_MS=100,100,100` (honoured only with `AGENT_HUB_DEV=1`, read in `main.ts`) replaces 1 s/5 s/30 s so the crash-loop case takes seconds. The core's behaviour is otherwise unchanged.
+- **Steps waiting for later stories are `it.todo`** in `e2e/src/providers.e2e.test.ts`, each naming its story (P4/P5/P6/P8/P11): launch, message/interrupt/stop/continue, setModel, uploads, conversation, artifacts, commands/models routes, attention, subagent watchdog, usage refresh, context detail, launch candidates/`markersMatch`, `provider_required`.
+- **select-map.** New rule `providers` for `providers/runtime/`, `providers/gateway`, `plugin-worker`, `packages/contract/src/provider/`, `examples/provider-reference/`; `domain/attention` selects E03, the attention files and `providers`. The `CLAUDE` path constant stays until P4 moves the code.
+- **`docs/providers.md`** rewritten for API v2 (nine sections incl. an AI prompt); v1 stays described as supported and watch-only.
 
 ## 2026-12-15 — FB-49 P2: provider runtime details
 

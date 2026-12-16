@@ -1,14 +1,21 @@
-import type { EffortLevel, PermissionMode, ProjectModels } from "@agent-hub/contract";
+import type {
+  EffortLevel,
+  OptionDescriptor,
+  ProjectLaunch,
+  ProjectModels,
+} from "@agent-hub/contract";
 import {
   type CSSProperties,
   type FormEvent,
   useCallback,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
 } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
+import { getProjectLaunch } from "../api/projects.ts";
 import { getProjectCommands, getProjectModels } from "../api/session-commands.ts";
 import { type LaunchRequest, launchSession } from "../api/sessions.ts";
 import { useRoster } from "../app-state.ts";
@@ -22,8 +29,20 @@ import {
 import { AttachmentsFailed } from "../components/attachments-model.ts";
 import { type CommandsSource, CommandTextarea } from "../components/CommandTextarea.tsx";
 import { ModelEffortPicker } from "../components/ModelEffortPicker.tsx";
-import { PermissionPicker } from "../components/PermissionPicker.tsx";
+import { OptionField, optionInitial } from "../components/OptionField.tsx";
 import { type PlainKey, t } from "../i18n/uk.ts";
+import {
+  can,
+  LEGACY_PROVIDER,
+  launchProviders,
+  onlyImages,
+  providerById,
+  requestProviderId,
+  uploadsImagesOnly,
+  type WebProvider,
+} from "../providers/capabilities.ts";
+import { LEGACY_LAUNCH_OPTIONS, legacyLaunchBody } from "../providers/legacy-claude.ts";
+import { useProviders } from "../providers/use-providers.ts";
 import { linkTo, navigate, sessionPath } from "../router.ts";
 
 const LAUNCH_CODE_TEXT: Record<string, PlainKey> = {
@@ -47,23 +66,73 @@ export function launchFailureText(error: unknown): string {
   return t("errors.generic");
 }
 
-/** Permission modes offered at launch, each with its one-line explanation; bypass is never offered. */
-export const LAUNCH_MODES: ReadonlyArray<{
-  value: PermissionMode | "";
-  label: string;
-  hint: string;
-}> = [
-  { value: "", label: t("launch.mode.settings"), hint: t("launch.perm.settings") },
-  { value: "default", label: t("launch.mode.default"), hint: t("launch.perm.default") },
-  { value: "acceptEdits", label: t("launch.mode.acceptEdits"), hint: t("launch.perm.acceptEdits") },
-  { value: "plan", label: t("launch.mode.plan"), hint: t("launch.perm.plan") },
-  { value: "auto", label: t("launch.mode.auto"), hint: t("launch.perm.auto") },
-];
+/** One agent the launch form can start: its provider, its option fields and whether the project looks set up for it. */
+export interface LaunchChoice {
+  provider: WebProvider;
+  options: readonly OptionDescriptor[];
+  markersMatch: boolean;
+}
+
+/** The only choice of a core without providers: Claude with today's permissions picker. */
+export const LEGACY_CHOICE: LaunchChoice = {
+  provider: LEGACY_PROVIDER,
+  options: LEGACY_LAUNCH_OPTIONS,
+  markersMatch: false,
+};
+
+/** The launch choices the route answered, else (route failed) every provider that can launch. */
+export function deriveChoices(
+  providers: readonly WebProvider[],
+  fetched: ProjectLaunch | "failed",
+): LaunchChoice[] {
+  if (fetched === "failed") {
+    return launchProviders(providers).map((provider) => ({
+      provider,
+      options: [],
+      markersMatch: false,
+    }));
+  }
+  return fetched.providers.flatMap((candidate) => {
+    const provider = providerById(providers, candidate.provider);
+    if (provider === undefined || provider.state !== "on" || !candidate.available) return [];
+    return [{ provider, options: candidate.options, markersMatch: candidate.markersMatch }];
+  });
+}
+
+/** The agent the form starts on: the last used here, else the first whose markers match, else the first. */
+export function defaultChoice(choices: readonly LaunchChoice[], lastUsed: string | null): string {
+  const used = choices.find((choice) => choice.provider.id === lastUsed);
+  if (used) return used.provider.id;
+  return (choices.find((choice) => choice.markersMatch) ?? choices[0])?.provider.id ?? "";
+}
+
+const lastUsedKey = (projectId: string) => `agent-hub.launch.provider.${projectId}`;
+
+function readLastUsed(projectId: string): string | null {
+  try {
+    return window.localStorage.getItem(lastUsedKey(projectId));
+  } catch {
+    return null;
+  }
+}
+
+function writeLastUsed(projectId: string, providerId: string): void {
+  try {
+    window.localStorage.setItem(lastUsedKey(projectId), providerId);
+  } catch {
+    // Storage may be off (private mode): the default then follows the markers.
+  }
+}
+
+function initialOptions(choice: LaunchChoice): Record<string, string> {
+  return Object.fromEntries(choice.options.map((d) => [d.id, optionInitial(d)]));
+}
 
 export interface LaunchFormValues {
   prompt: string;
   title: string;
-  permissionMode: PermissionMode | "";
+  /** The provider's option values by descriptor id; "" = the agent's own settings (not sent). */
+  options: Record<string, string>;
   /** "" = the project's own default (no `model` is sent). */
   model: string;
   /** "" = Claude Code's own default effort (no `effort` is sent). */
@@ -78,16 +147,27 @@ export function modelsStateOf(result: ProjectModels): ModelsState {
   return result.source === "none" || result.models.length === 0 ? "failed" : result;
 }
 
-/** The request for the core from the form: empty optional fields are left out. */
+/**
+ * The request for the core from the form: empty optional fields are left out. A core without
+ * providers (the legacy provider) gets `permissionMode` and no `provider`/`options`; a real
+ * provider gets `provider` and `options`.
+ */
 export function launchRequest(
   projectId: string,
   values: LaunchFormValues,
   attachments: readonly string[] = [],
+  provider: WebProvider = LEGACY_PROVIDER,
 ): LaunchRequest {
   const request: LaunchRequest = { projectId, prompt: values.prompt };
   if (attachments.length > 0) request.attachments = [...attachments];
   if (values.title.trim()) request.title = values.title.trim();
-  if (values.permissionMode) request.permissionMode = values.permissionMode;
+  const chosen = Object.fromEntries(Object.entries(values.options).filter(([, v]) => v !== ""));
+  if (provider.legacy) {
+    Object.assign(request, legacyLaunchBody(chosen));
+  } else {
+    request.provider = provider.id;
+    request.options = chosen;
+  }
   if (values.model.trim()) request.model = values.model.trim();
   if (values.effort) request.effort = values.effort;
   return request;
@@ -155,13 +235,25 @@ export function LaunchForm({
   models,
   hideTerminalOnly = false,
   phone = false,
+  choices = [LEGACY_CHOICE],
+  initialProviderId,
 }: {
   /** FB-81: the phone shell: the model picker is a bottom sheet. */
   phone?: boolean;
-  /** FB-45: the project folder's commands for the first message's autocomplete. */
-  commands?: CommandsSource;
-  /** FB-68: loads the project's models; without it the model is a free-text field. */
-  models?: () => Promise<ProjectModels>;
+  /** FB-49: the agents the project can be launched with; the form is the chosen one's. */
+  choices?: readonly LaunchChoice[];
+  /** FB-49: the agent the form starts on (default: the first choice). */
+  initialProviderId?: string;
+  /**
+   * FB-45: the project folder's commands for the first message's autocomplete; a function takes
+   * the chosen provider's (FB-49). Offered only to a provider with `commands`.
+   */
+  commands?: CommandsSource | ((provider: WebProvider) => CommandsSource);
+  /**
+   * FB-68: loads the project's models for the chosen provider. Without it a legacy form has the
+   * free-text model field and any other provider no model field.
+   */
+  models?: (provider: WebProvider) => Promise<ProjectModels>;
   /** Commands that need the terminal are left out (the phone). */
   hideTerminalOnly?: boolean;
   projectName: string;
@@ -171,35 +263,82 @@ export function LaunchForm({
   busy: boolean;
   error: string | null;
   /** `attachments`: the staged upload ids (FB-62); the prompt may be empty then. */
-  onSubmit: (values: LaunchFormValues, attachments: string[]) => void;
+  onSubmit: (values: LaunchFormValues, attachments: string[], provider: WebProvider) => void;
 }) {
-  const [values, setValues] = useState<LaunchFormValues>({
+  const [choiceId, setChoiceId] = useState(
+    () =>
+      choices.find((c) => c.provider.id === initialProviderId)?.provider.id ??
+      choices[0]?.provider.id ??
+      "",
+  );
+  const choice = choices.find((c) => c.provider.id === choiceId) ?? choices[0];
+  const latestProvider = choice?.provider ?? LEGACY_PROVIDER;
+  // A provider.updated that changes only notices rebuilds the object; keep the identity while
+  // the id and capabilities are the same so the model and command lists do not reload.
+  const stable = useRef(latestProvider);
+  if (
+    stable.current.id !== latestProvider.id ||
+    JSON.stringify(stable.current.capabilities) !== JSON.stringify(latestProvider.capabilities)
+  ) {
+    stable.current = latestProvider;
+  }
+  const provider = stable.current;
+  const shown = provider;
+  const [values, setValues] = useState<LaunchFormValues>(() => ({
     prompt: "",
     title: "",
-    permissionMode: "",
+    options: choice ? initialOptions(choice) : {},
     model: "",
     effort: "",
-  });
-  const [modelsState, setModelsState] = useState<ModelsState>(models ? null : "failed");
+  }));
+  // A legacy form keeps FB-68's free-text fallback; any other provider shows the picker or nothing.
+  const wantsModels = provider.legacy || can(provider, "models");
+  const [modelsState, setModelsState] = useState<ModelsState>(
+    models && wantsModels ? null : "failed",
+  );
   useEffect(() => {
-    if (!models) return;
+    if (!models || !wantsModels) {
+      setModelsState("failed");
+      return;
+    }
     let live = true;
-    models().then(
+    setModelsState(null);
+    models(provider).then(
       (result) => live && setModelsState(modelsStateOf(result)),
       () => live && setModelsState("failed"),
     );
     return () => {
       live = false;
     };
-  }, [models]);
+  }, [models, provider, wantsModels]);
+  const commandsSource = useMemo(
+    () =>
+      !can(provider, "commands")
+        ? undefined
+        : typeof commands === "function"
+          ? commands(provider)
+          : commands,
+    [commands, provider],
+  );
+  const uploads = can(provider, "uploads");
+  const imagesOnly = uploadsImagesOnly(provider);
   const promptId = useId();
+  const agentId = useId();
   // FB-62: files upload (staged) as soon as they are added; Send waits for them.
   const attach = useAttachments(null);
-  const drop = useFileDrop((files) => attach.controller.add(files), true);
+  const addFiles = (files: File[]) => attach.controller.add(imagesOnly ? onlyImages(files) : files);
+  const drop = useFileDrop(addFiles, uploads);
   const [waiting, setWaiting] = useState(false);
   const [attachError, setAttachError] = useState<string | null>(null);
   const hasInput = values.prompt.trim().length > 0 || attach.items.length > 0;
   const set = (patch: Partial<LaunchFormValues>) => setValues((v) => ({ ...v, ...patch }));
+  /** Another agent: its own fields start fresh (model, effort and options do not carry over). */
+  function chooseAgent(next: LaunchChoice) {
+    if (next.provider.id === shown.id) return;
+    for (const item of attach.items) attach.controller.remove(item.localId);
+    setChoiceId(next.provider.id);
+    setValues((v) => ({ ...v, model: "", effort: "", options: initialOptions(next) }));
+  }
   const shownError = attachError ?? error;
   // A refused launch (or a failed upload) takes focus so it is read at once.
   const errorBlock = useRef<HTMLParagraphElement>(null);
@@ -214,7 +353,7 @@ export function LaunchForm({
     attach.controller.ready().then(
       (ids) => {
         setWaiting(false);
-        onSubmit(values, ids);
+        onSubmit(values, ids, provider);
       },
       (failure) => {
         setWaiting(false);
@@ -255,6 +394,27 @@ export function LaunchForm({
         {projectRoot && <p className="launch-root">{projectRoot}</p>}
       </header>
       <fieldset className="launch-body" disabled={busy}>
+        {choices.length >= 2 && (
+          <div className="form-row launch-agent">
+            <span id={agentId} className="form-row-label">
+              {t("launch.agentLabel")}
+            </span>
+            <span className="seg" role="radiogroup" aria-labelledby={agentId}>
+              {choices.map((entry) => (
+                // biome-ignore lint/a11y/useSemanticElements: a button with the WAI-ARIA radio pattern
+                <button
+                  key={entry.provider.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={entry.provider.id === shown.id}
+                  onClick={() => chooseAgent(entry)}
+                >
+                  {entry.provider.name}
+                </button>
+              ))}
+            </span>
+          </div>
+        )}
         <div className="prompt-box">
           <label htmlFor={promptId} className="visually-hidden">
             {t("launch.prompt")}
@@ -265,11 +425,17 @@ export function LaunchForm({
             value={values.prompt}
             placeholder={t("launch.promptPlaceholder")}
             onChange={(prompt) => set({ prompt })}
-            source={commands}
+            source={commandsSource}
             hideTerminalOnly={hideTerminalOnly}
           />
           <div className="prompt-foot">
-            <AttachButton disabled={busy} onFiles={(files) => attach.controller.add(files)} />
+            {uploads && (
+              <AttachButton
+                disabled={busy}
+                onFiles={addFiles}
+                {...(imagesOnly ? { accept: "image/*" } : {})}
+              />
+            )}
             <span className="prompt-hint muted small">{t("launch.hint")}</span>
           </div>
         </div>
@@ -291,17 +457,23 @@ export function LaunchForm({
           />
         </label>
         <div className="option-row">
-          <ModelPickers
-            state={modelsState}
-            values={values}
-            onChange={set}
-            sheet={phone ? true : undefined}
-          />
-          <PermissionPicker
-            options={LAUNCH_MODES}
-            value={values.permissionMode}
-            onChange={(permissionMode) => set({ permissionMode })}
-          />
+          {(provider.legacy || (wantsModels && modelsState !== "failed")) && (
+            <ModelPickers
+              state={modelsState}
+              values={values}
+              onChange={set}
+              sheet={phone ? true : undefined}
+            />
+          )}
+          {choice?.options.map((descriptor) => (
+            <OptionField
+              key={`${provider.id}:${descriptor.id}`}
+              descriptor={descriptor}
+              provider={provider}
+              value={values.options[descriptor.id] ?? optionInitial(descriptor)}
+              onChange={(value) => set({ options: { ...values.options, [descriptor.id]: value } })}
+            />
+          ))}
         </div>
       </fieldset>
       {shownError && (
@@ -366,23 +538,64 @@ export function LaunchPage({
   phone?: boolean;
 }) {
   const { projects, phase } = useRoster();
+  const providers = useProviders();
   const project = projects.find((p) => p.projectId === projectId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const legacy = providers.some((p) => p.legacy);
 
-  // Stable per project so the form loads the list once.
+  // FB-49: a core with providers answers which of them can start an agent in this project.
+  const [fetched, setFetched] = useState<ProjectLaunch | "failed" | null>(null);
+  const asks = !legacy && launchProviders(providers).length > 0;
+  useEffect(() => {
+    if (!asks) return;
+    let live = true;
+    setFetched(null);
+    session
+      .authed((token) => getProjectLaunch(token, projectId))
+      .then(
+        (answer) => live && setFetched(answer),
+        () => live && setFetched("failed"),
+      );
+    return () => {
+      live = false;
+    };
+  }, [asks, projectId]);
+  const choices = useMemo<readonly LaunchChoice[] | null>(() => {
+    if (legacy) return [LEGACY_CHOICE];
+    if (!asks) return [];
+    return fetched === null ? null : deriveChoices(providers, fetched);
+  }, [legacy, asks, fetched, providers]);
+  const [lastUsed] = useState(() => readLastUsed(projectId));
+
+  // Stable per project so the form loads the list once per agent.
   const loadModels = useCallback(
-    () => session.authed((token) => getProjectModels(token, projectId)),
+    (provider: WebProvider) =>
+      session.authed((token) =>
+        getProjectModels(token, projectId, undefined, requestProviderId(provider)),
+      ),
+    [projectId],
+  );
+  const commandsFor = useCallback(
+    (provider: WebProvider): CommandsSource => ({
+      // The project id (and the agent) key the list; no session exists yet (FB-45).
+      sessionId: provider.legacy ? projectId : `${projectId}|${provider.id}`,
+      load: () =>
+        session.authed((token) =>
+          getProjectCommands(token, projectId, undefined, requestProviderId(provider)),
+        ),
+    }),
     [projectId],
   );
 
-  async function launch(values: LaunchFormValues, attachments: string[]) {
+  async function launch(values: LaunchFormValues, attachments: string[], provider: WebProvider) {
     setBusy(true);
     setError(null);
     try {
       const { sessionId } = await session.authed((token) =>
-        launchSession(token, launchRequest(projectId, values, attachments)),
+        launchSession(token, launchRequest(projectId, values, attachments, provider)),
       );
+      if (!provider.legacy) writeLastUsed(projectId, provider.id);
       navigate(sessionHref(sessionId));
     } catch (failure) {
       setError(launchFailureText(failure));
@@ -406,22 +619,26 @@ export function LaunchPage({
         <h2>{t("launch.heading")}</h2>
       </div>
       {project ? (
-        <LaunchForm
-          projectName={project.name}
-          projectRoot={project.rootPath}
-          projectColor={project.color}
-          busy={busy}
-          error={error}
-          models={loadModels}
-          phone={phone}
-          hideTerminalOnly={phone}
-          commands={{
-            // The project id keys the list; no session exists yet (FB-45).
-            sessionId: projectId,
-            load: () => session.authed((token) => getProjectCommands(token, projectId)),
-          }}
-          onSubmit={(values, attachments) => void launch(values, attachments)}
-        />
+        choices === null ? (
+          <LaunchSkeleton />
+        ) : choices.length === 0 ? (
+          <p className="muted launch-none">{t("launch.noAgent")}</p>
+        ) : (
+          <LaunchForm
+            projectName={project.name}
+            projectRoot={project.rootPath}
+            projectColor={project.color}
+            busy={busy}
+            error={error}
+            choices={choices}
+            initialProviderId={defaultChoice(choices, lastUsed)}
+            models={loadModels}
+            phone={phone}
+            hideTerminalOnly={phone}
+            commands={commandsFor}
+            onSubmit={(values, attachments, provider) => void launch(values, attachments, provider)}
+          />
+        )
       ) : phase === "loading" ? (
         <LaunchSkeleton />
       ) : (

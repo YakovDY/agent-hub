@@ -5,6 +5,8 @@ import { newCommandId } from "../api/client.ts";
 import { useRoster } from "../app-state.ts";
 import { session as authSession } from "../auth/session.ts";
 import { t } from "../i18n/uk.ts";
+import { providerOf } from "../providers/capabilities.ts";
+import { useProviders } from "../providers/use-providers.ts";
 import { AttentionCard, attentionFailureText } from "./AttentionCard.tsx";
 import { useNow } from "./SessionRow.tsx";
 
@@ -42,6 +44,7 @@ export function AttentionRequest({
   variant?: "full" | "pinned";
 }) {
   const { attention, resolvedAttention, projects, sessions, phase } = useRoster();
+  const providers = useProviders();
   const now = useNow(15_000);
   const [loaded, setLoaded] = useState<Attention | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -122,6 +125,10 @@ export function AttentionRequest({
         detail={loaded?.detail ?? null}
         project={projects.find((p) => p.projectId === summary.projectId)}
         session={sessions.find((s) => s.sessionId === summary.sessionId)}
+        provider={providerOf(
+          providers,
+          sessions.find((s) => s.sessionId === summary.sessionId),
+        )}
         resolved={resolved}
         now={now}
         variant={variant}

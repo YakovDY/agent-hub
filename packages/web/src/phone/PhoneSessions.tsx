@@ -18,6 +18,14 @@ import {
 } from "../components/SessionRow.tsx";
 import { UnseenDot } from "../components/UnseenDot.tsx";
 import { t } from "../i18n/uk.ts";
+import {
+  effectiveProviders,
+  historyProviders,
+  launchProviders,
+  providerOf,
+  type WebProvider,
+} from "../providers/capabilities.ts";
+import { useProviders } from "../providers/use-providers.ts";
 import { linkTo } from "../router.ts";
 import { groupedAsleep } from "../state/idle-settings.ts";
 import { splitByProject } from "../state/inactive.ts";
@@ -35,9 +43,12 @@ import {
 export function PhoneProjects({
   projects,
   sessions,
+  providers = effectiveProviders(null),
 }: {
   projects: readonly Project[];
   sessions: readonly Session[];
+  /** FB-49: what the roster's providers allow (launch, history); absent = the legacy provider. */
+  providers?: readonly WebProvider[];
 }) {
   if (projects.length === 0) return null;
   return (
@@ -49,6 +60,7 @@ export function PhoneProjects({
             key={project.projectId}
             project={project}
             count={sessions.filter((s) => s.projectId === project.projectId).length}
+            providers={providers}
           />
         ))}
       </ul>
@@ -56,9 +68,22 @@ export function PhoneProjects({
   );
 }
 
-function PhoneProjectRow({ project, count }: { project: Project; count: number }) {
+function PhoneProjectRow({
+  project,
+  count,
+  providers,
+}: {
+  project: Project;
+  count: number;
+  providers: readonly WebProvider[];
+}) {
   const launch = phoneLaunchPath(project.projectId);
   const history = phoneHistoryPath(project.projectId);
+  const launchable = launchProviders(providers).length > 0;
+  const items =
+    historyProviders(providers).length > 0
+      ? [{ label: t("home.history"), href: history, onClick: linkTo(history) }]
+      : [];
   return (
     <li
       className="phone-project"
@@ -75,18 +100,24 @@ function PhoneProjectRow({ project, count }: { project: Project; count: number }
           {count}
         </span>
       </span>
-      <DropButton
-        className="dropbutton-accent dropbutton-icon"
-        primary={{
-          label: "＋",
-          title: t("home.launch"),
-          href: launch,
-          onClick: linkTo(launch),
-          ariaLabel: t("launch.formLabel", { project: project.name }),
-        }}
-        items={[{ label: t("home.history"), href: history, onClick: linkTo(history) }]}
-        menuLabel={t("home.moreActions", { project: project.name })}
-      />
+      {(launchable || items.length > 0) && (
+        <DropButton
+          className="dropbutton-accent dropbutton-icon"
+          {...(launchable
+            ? {
+                primary: {
+                  label: "＋",
+                  title: t("home.launch"),
+                  href: launch,
+                  onClick: linkTo(launch),
+                  ariaLabel: t("launch.formLabel", { project: project.name }),
+                },
+              }
+            : {})}
+          items={items}
+          menuLabel={t("home.moreActions", { project: project.name })}
+        />
+      )}
     </li>
   );
 }
@@ -96,10 +127,12 @@ export function PhoneSessionList({
   sessions,
   projects,
   now,
+  providers = effectiveProviders(null),
 }: {
   sessions: readonly Session[];
   projects: readonly Project[];
   now: number;
+  providers?: readonly WebProvider[];
 }) {
   const { active, inactive } = splitByProject(sessions, projects);
   const waiting = inactive.reduce((sum, s) => sum + s.attentionCount, 0);
@@ -111,16 +144,20 @@ export function PhoneSessionList({
       ) : active.length === 0 ? (
         <p className="muted">{t("phone.noActiveSessions")}</p>
       ) : (
-        <SessionItems sessions={active} projects={projects} now={now} />
+        <SessionItems sessions={active} projects={projects} now={now} providers={providers} />
       )}
-      <PhoneProjects projects={projects.filter((p) => p.active !== false)} sessions={sessions} />
+      <PhoneProjects
+        projects={projects.filter((p) => p.active !== false)}
+        sessions={sessions}
+        providers={providers}
+      />
       {(inactive.length > 0 || inactiveProjects.length > 0) && (
         <details className="inactive-projects">
           <summary>{t("phone.inactiveWaiting", { n: waiting })}</summary>
           {inactive.length > 0 && (
-            <SessionItems sessions={inactive} projects={projects} now={now} />
+            <SessionItems sessions={inactive} projects={projects} now={now} providers={providers} />
           )}
-          <PhoneProjects projects={inactiveProjects} sessions={sessions} />
+          <PhoneProjects projects={inactiveProjects} sessions={sessions} providers={providers} />
         </details>
       )}
     </>
@@ -131,10 +168,12 @@ function SessionItems({
   sessions,
   projects,
   now,
+  providers,
 }: {
   sessions: readonly Session[];
   projects: readonly Project[];
   now: number;
+  providers: readonly WebProvider[];
 }) {
   // FB-50: a project's asleep sessions fold into one "Сплячі · <project> (N)" row at the bottom,
   // expandable in place, unless the project opted out. Sessions of an unlisted project stay.
@@ -156,6 +195,7 @@ function SessionItems({
       session={session}
       project={projects.find((p) => p.projectId === session.projectId)}
       now={now}
+      provider={providerOf(providers, session)}
     />
   );
   return (
@@ -188,10 +228,12 @@ function PhoneSessionRow({
   session,
   project,
   now,
+  provider,
 }: {
   session: Session;
   project: Project | undefined;
   now: number;
+  provider: WebProvider;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -237,6 +279,7 @@ function PhoneSessionRow({
           <RenameForm
             initial={session.title ?? ""}
             hasHubTitle={Boolean(session.hubTitle)}
+            provider={provider}
             onSave={(title) => renameFromUi(session, title)}
             onClose={() => setRenaming(false)}
           />
@@ -271,6 +314,7 @@ function PhoneSessionRow({
 /** The Sessions tab. */
 export function PhoneSessions() {
   const { sessions, projects } = useRoster();
+  const providers = useProviders();
   const now = useNow(15_000);
   return (
     <section>
@@ -282,7 +326,7 @@ export function PhoneSessions() {
           {t("home.metrics")}
         </a>
       </div>
-      <PhoneSessionList sessions={sessions} projects={projects} now={now} />
+      <PhoneSessionList sessions={sessions} projects={projects} now={now} providers={providers} />
     </section>
   );
 }

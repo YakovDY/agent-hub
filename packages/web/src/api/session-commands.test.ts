@@ -1,7 +1,7 @@
 /** `getSessionCommands` (FB-24): the route and the contract parse. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "./client.ts";
-import { getProjectCommands, getSessionCommands } from "./session-commands.ts";
+import { getProjectCommands, getProjectModels, getSessionCommands } from "./session-commands.ts";
 
 function stubFetch(status: number, body: unknown) {
   const calls: string[] = [];
@@ -28,6 +28,23 @@ describe("getProjectCommands (FB-45)", () => {
     const calls = stubFetch(200, body);
     expect(await getProjectCommands("tok", "prj 1")).toEqual(body);
     expect(calls).toEqual(["/api/v1/projects/prj%201/commands"]);
+  });
+});
+
+describe("provider query (FB-49)", () => {
+  it("asks ?provider= only when a provider is given", async () => {
+    const body = { source: "listing", fetchedAt: "2026-12-10T10:00:00.000Z", commands: [] };
+    const calls = stubFetch(200, body);
+    await getProjectCommands("tok", "prj 1", undefined, "other one");
+    expect(calls).toEqual(["/api/v1/projects/prj%201/commands?provider=other%20one"]);
+    const models = { source: "none", fetchedAt: null, models: [], defaultEffort: null };
+    const modelCalls = stubFetch(200, models);
+    await getProjectModels("tok", "prj 1", undefined, "other");
+    await getProjectModels("tok", "prj 1");
+    expect(modelCalls).toEqual([
+      "/api/v1/projects/prj%201/models?provider=other",
+      "/api/v1/projects/prj%201/models",
+    ]);
   });
 });
 

@@ -68,6 +68,7 @@ export function App() {
     sessions,
     health,
     coreStartedAt,
+    providers,
   } = useRoster();
   const settings = useMeadowSettings();
   const { sidebarWidth } = settings;
@@ -197,7 +198,7 @@ export function App() {
     const connection = connectionToast(banner);
     if (connection !== null) toasts.push(connection);
     else if (restored) toasts.push(restoredToast());
-    toasts.push(...healthToasts({ health, sessions, coreStartedAt, now }));
+    toasts.push(...healthToasts({ health, sessions, coreStartedAt, now, providers }));
   }
 
   // The way back to the phone layout shows on a phone-sized screen or a device paired as a phone.

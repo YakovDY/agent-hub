@@ -1,27 +1,83 @@
 /**
- * FB-73 S3: the permission-mode option field. A field-style trigger opens a popover of radio rows,
- * each with a one-line explanation; a click commits and closes. Bypass is never offered.
+ * FB-73 S3, FB-49 P7: a launch option field drawn from a provider's `choice` descriptor. A
+ * field-style trigger opens a popover of radio rows, each with a one-line explanation; a click
+ * commits and closes. Labels and help come from the provider's texts (the code when it has none).
  */
+import type { OptionDescriptor } from "@agent-hub/contract";
 import { useEffect, useId, useRef, useState } from "react";
 import { t } from "../i18n/uk.ts";
+import { providerText, type WebProvider } from "../providers/capabilities.ts";
 
-export interface PermissionOption<V extends string> {
-  value: V;
+export interface FieldOption {
+  value: string;
   label: string;
   hint: string;
 }
 
-export function PermissionPicker<V extends string>({
+/** The value a descriptor starts at: its default, or "" (the agent's own settings) when null. */
+export function optionInitial(descriptor: OptionDescriptor): string {
+  return descriptor.default ?? "";
+}
+
+/**
+ * The entries of a choice descriptor: the choices, preceded by the "agent's own settings" entry
+ * (value "") when the descriptor's default is null. That entry reads `<labelCode>.default` and
+ * `<labelCode>.default.help`, else the generic words.
+ */
+export function optionEntries(descriptor: OptionDescriptor, provider: WebProvider): FieldOption[] {
+  const entries: FieldOption[] = descriptor.choices.map((choice) => ({
+    value: choice.value,
+    label: providerText(provider, choice.labelCode) ?? choice.labelCode,
+    hint: choice.helpCode === undefined ? "" : (providerText(provider, choice.helpCode) ?? ""),
+  }));
+  if (descriptor.default !== null) return entries;
+  return [
+    {
+      value: "",
+      label:
+        providerText(provider, `${descriptor.labelCode}.default`) ?? t("launch.option.default"),
+      hint: providerText(provider, `${descriptor.labelCode}.default.help`) ?? "",
+    },
+    ...entries,
+  ];
+}
+
+/** One launch option of the provider as a field. */
+export function OptionField({
+  descriptor,
+  provider,
+  value,
+  onChange,
+  disabled = false,
+}: {
+  descriptor: OptionDescriptor;
+  provider: WebProvider;
+  value: string;
+  onChange: (value: string) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <OptionPicker
+      options={optionEntries(descriptor, provider)}
+      value={value}
+      onChange={onChange}
+      label={providerText(provider, descriptor.labelCode) ?? descriptor.labelCode}
+      disabled={disabled}
+    />
+  );
+}
+
+export function OptionPicker({
   options,
   value,
   onChange,
-  label = t("launch.permLabel"),
+  label,
   disabled = false,
 }: {
-  options: ReadonlyArray<PermissionOption<V>>;
-  value: V;
-  onChange: (value: V) => void;
-  label?: string;
+  options: ReadonlyArray<FieldOption>;
+  value: string;
+  onChange: (value: string) => void;
+  label: string;
   disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -75,7 +131,7 @@ export function PermissionPicker<V extends string>({
       >
         <span className="option-label">{label}</span>
         <span className="option-value">{current?.label}</span>
-        <span className="option-sub">{current?.hint}</span>
+        {current?.hint ? <span className="option-sub">{current.hint}</span> : null}
         <span className="option-caret" aria-hidden="true">
           ▾
         </span>
@@ -126,7 +182,7 @@ export function PermissionPicker<V extends string>({
                 }}
               >
                 {option.label}
-                <span>{option.hint}</span>
+                {option.hint ? <span>{option.hint}</span> : null}
               </button>
             ))}
           </div>
