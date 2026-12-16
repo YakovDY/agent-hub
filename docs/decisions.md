@@ -2,6 +2,15 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-16 — User answers: FB-82 cross-platform core (U1–U5)
+
+- **U1 (user):** support both a native Windows core and a core inside WSL. WSL is covered by the Linux work (a Linux core in WSL); the stories add WSL checks: systemd may be off in a WSL distro (`/etc/wsl.conf` `[boot] systemd=true`, else a fallback start), the WSL core starting when Windows logs in, Tailscale placement (Windows host vs inside WSL) and Claude Code's paths on the Linux side.
+- **U2 (user):** a per-user autostart (Task Scheduler ONLOGON task on Windows, `systemd --user` on Linux), no admin Windows service.
+- **U3 (user):** a GitHub Actions matrix on macOS, Windows and Linux runs on push to `master`, with a fake `claude` only (no session content, no API key); Windows/Linux jobs non-blocking until story X11.
+- **U4 (user):** Linux is accepted through CI only (no Linux machine).
+- **U5 (no answer; orchestrator's recommendation stands until the user says otherwise):** PhpStorm/Swttch sharing stays macOS-only in FB-82.
+- Research: `_bmad-output/research-fb82-cross-platform-core/research-fb82-cross-platform-core.md` (stories X1–X12).
+
 ## 2026-12-16 — User decisions: several cores, a cross-platform core
 
 - **Decision (user):** one hub interface over several cores follows the orchestrator's option 3: another machine's core appears in the main core as a remote-core provider plugin on provider API v2, not a web client that talks to many cores (that would touch every API call, the CSP, per-origin keys and push). Built as FB-83 after FB-49.
