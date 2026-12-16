@@ -3,14 +3,14 @@ title: 'FB-49 P5 — Claude read side on provider API v2'
 type: refactor
 ticket: ''
 created: '2026-12-16'
-status: ready-for-dev
+status: built
 baseline_revision: '73ba01b40e1b9a88eb448fb365ded52df53b4f79'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -99,3 +99,17 @@ deferred: []
 ## Result (2026-12-16)
 
 M1-M4 built. The core reads conversation, outline, subagent traces, commands, models and the live stream only through the `ProviderGateway`; the Claude plugin serves them and emits `conversation.changed` and `artifact.shared` (key = tool-use id). `ClaudeWiring` lost `commands`, `models`, `conversationReader`; `ClaudeCoreDeps` lost `artifacts`, `conversationHub`. `history.list` exists but is not consumed (see `docs/decisions.md`, 2026-12-16 FB-49 P5). Project-level commands and models still route to the Claude provider only. The e2e upload step stays `it.todo` (P6). Verification: build, typecheck, biome, contract:check, `npm test`, providers e2e; the full gate and full vitest e2e belong to the merge.
+
+## Review Triage Log
+
+### 2026-12-16 -- one Opus pass
+- 8 findings: high 0, medium 3, low 5. Patched (bd67300): gap rule for `page{after}` (last item must equal `headItemId`, else reset; reference plugin fixed), reset answers carry no items, subscribe refused for a provider without the conversation capability, `conversation.watch` re-sent when a provider returns to `on`, artifact key scoped per session for non-Claude rows, v1 JSON key order and old `{b}` cursor kept, new error codes listed in `ProviderErrorCodes`, hub honours `reset`.
+- Not patched: page byte-budget trim (8 MiB result cap vs 500 large items; low risk, noted), a record without a time repeated at one page boundary (low), `domain/conversation.ts` importing `api/errors.ts` (low), `ClaudeConversation.forget` unused (bounded at 64).
+
+## Auto Run Result
+
+Status: built
+
+- Done: M1-M4 and the review patches (commits 12aa404, 5b1320a, d6d7191, d613cfa, 61c4dd3, bd67300). See Result above.
+- Not done: upload-attachment e2e (todo, P6: the reference plugin has no `uploads`), core history merge via `history.list` (needs P4b/P6), project-level routes to non-Claude providers, page byte-budget trim.
+- Verification: build, typecheck, `npx biome check .`, `contract:check` (additive), `npm test` 3273 passed; providers e2e 20 passed, 14 todo. Full gate and full vitest e2e: see the final report.
