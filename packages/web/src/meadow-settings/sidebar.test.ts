@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { clampSettings, DEFAULT_SETTINGS, SETTING_FIELDS } from "./schema.ts";
 import {
   clampSidebarWidth,
+  meadowOnOf,
   SIDEBAR_KEY_STEP,
   sidebarSideOf,
   widthFromKey,
@@ -50,5 +51,16 @@ describe("sidebar side setting (FB-39)", () => {
     expect(sidebarSideOf(clampSettings({ sidebarSide: 1 }))).toBe("right");
     expect(clampSettings({ sidebarSide: 7 }).sidebarSide).toBe(1);
     expect(clampSettings({ sidebarSide: "x" }).sidebarSide).toBe(0);
+  });
+});
+
+describe("meadowOn (FB-46)", () => {
+  it("is on by default, old records read as on, and only 0 turns it off", () => {
+    expect(DEFAULT_SETTINGS.meadowOn).toBe(1);
+    const { meadowOn: _drop, ...old } = DEFAULT_SETTINGS;
+    expect(meadowOnOf(clampSettings(old))).toBe(true);
+    expect(meadowOnOf(clampSettings({ meadowOn: 0 }))).toBe(false);
+    expect(clampSettings({ meadowOn: 7 }).meadowOn).toBe(1);
+    expect(clampSettings({ meadowOn: "x" }).meadowOn).toBe(1);
   });
 });

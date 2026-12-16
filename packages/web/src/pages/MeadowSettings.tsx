@@ -28,6 +28,7 @@ const LABEL = {
   translucency: "meadowSettings.translucency",
   sidebarWidth: "meadowSettings.sidebarWidth",
   sidebarSide: "meadowSettings.sidebarSide",
+  meadowOn: "meadowSettings.meadowOn",
 } as const satisfies Record<SettingKey, PlainKey>;
 
 /** The number a field's text stands for, or null when it is empty or not a number. */
@@ -107,9 +108,11 @@ export function MeadowSettings({ store = meadowSettings }: { store?: PersistentS
       }
     >
       <div className="meadow-settings">
-        {SETTING_KEYS.filter((name) => name !== "sidebarSide").map((name) => (
-          <Field key={name} name={name} store={store} />
-        ))}
+        {SETTING_KEYS.filter((name) => name !== "sidebarSide" && name !== "meadowOn").map(
+          (name) => (
+            <Field key={name} name={name} store={store} />
+          ),
+        )}
       </div>
       {saveFailed && (
         <p className="muted" role="status">

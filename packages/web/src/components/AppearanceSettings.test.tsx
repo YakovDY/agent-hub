@@ -102,3 +102,20 @@ describe("AppearanceSettings sidebar side (FB-39)", () => {
     expect(html).not.toContain(t("meadowSettings.sidebarSide"));
   });
 });
+
+describe("AppearanceSettings meadow switch (FB-46)", () => {
+  const choice = { theme: "clear", mode: "system" } as const;
+
+  it("shows Увімкнено | Вимкнено for the meadow, on by default, when given the store", () => {
+    const html = renderToStaticMarkup(<AppearanceSettings initial={choice} sidebarStore={store} />);
+    expect(html).toContain(t("meadowSettings.meadowOn"));
+    expect(html).toContain(t("meadowSettings.meadowOn.on"));
+    expect(html).toContain(t("meadowSettings.meadowOn.off"));
+    expect(html).toMatch(/aria-checked="true"[^>]*data-value="on"/);
+  });
+
+  it("is absent on the phone, which never shows the meadow", () => {
+    const html = renderToStaticMarkup(<AppearanceSettings initial={choice} />);
+    expect(html).not.toContain(t("meadowSettings.meadowOn"));
+  });
+});

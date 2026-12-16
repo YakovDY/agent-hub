@@ -77,6 +77,7 @@ export function HubLayout({
   sidebar,
   meadow,
   wide,
+  meadowOn = true,
 }: {
   /** CSS px (the `sidebarWidth` setting). */
   sidebarWidth: number;
@@ -89,18 +90,21 @@ export function HubLayout({
   sidebar: ReactNode;
   meadow: ReactNode;
   wide: boolean;
+  /** FB-46: false = the meadow is off on this device; the sidebar takes the whole width. */
+  meadowOn?: boolean;
 }) {
+  const showMeadow = wide && meadowOn;
   return (
     <div
-      className={side === "right" ? "hub hub-right" : "hub"}
+      className={`hub${side === "right" ? " hub-right" : ""}${showMeadow ? "" : " hub-solo"}`}
       style={{ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties}
     >
       <aside className={fixedHeight ? "hub-sidebar hub-sidebar-fixed" : "hub-sidebar"}>
         {title}
         {sidebar}
       </aside>
-      {wide ? <div className="hub-meadow">{meadow}</div> : null}
-      {wide && onSidebarWidth !== undefined ? (
+      {showMeadow ? <div className="hub-meadow">{meadow}</div> : null}
+      {showMeadow && onSidebarWidth !== undefined ? (
         <SidebarHandle width={sidebarWidth} side={side} onWidth={onSidebarWidth} />
       ) : null}
     </div>

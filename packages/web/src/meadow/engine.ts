@@ -411,6 +411,16 @@ export class MeadowEngine {
     this.#unsubscribe = [];
     this.#renderer?.destroy();
     this.#renderer = null;
+    // FB-46: release the bake bookkeeping too, so a destroyed engine holds no atlas state.
+    this.#ready.clear();
+    this.#queued.clear();
+    this.#wanted.clear();
+    this.#shown.clear();
+    this.#headroom.clear();
+    this.#atlasBytes.clear();
+    this.#job = null;
+    this.#draws = [];
+    this.#loop = null;
   }
 
   #point(x: number, y: number): void {

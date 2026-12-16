@@ -35,3 +35,8 @@ export function widthFromKey(key: string, width: number, side: SidebarSide): num
   if (key === shrink) return clampSidebarWidth(width - SIDEBAR_KEY_STEP);
   return null;
 }
+
+/** FB-46: the `meadowOn` setting; anything but 0 is on. */
+export function meadowOnOf(settings: Pick<MeadowSettings, "meadowOn">): boolean {
+  return settings.meadowOn !== 0;
+}

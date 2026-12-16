@@ -1508,6 +1508,17 @@ a.row-action:hover {
   position: relative;
 }
 
+/* FB-46: the meadow is off (or the window is narrow): the sidebar takes the whole width. */
+.hub.hub-solo {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.hub.hub-solo .hub-sidebar {
+  grid-column: 1;
+  border-left: 0;
+  border-right: 0;
+}
+
 /* FB-39: the sidebar on the right; the meadow takes the left column. */
 .hub-right {
   grid-template-columns: minmax(0, 1fr) minmax(0, var(--sidebar-width, 440px));
