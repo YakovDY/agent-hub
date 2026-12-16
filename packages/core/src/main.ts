@@ -375,11 +375,9 @@ async function boot(): Promise<Running> {
     roots,
     metrics,
     uploads,
-    artifacts,
     attentionRequests,
     sessionSettings,
     history: () => projectHistory,
-    conversationHub: () => conversationHub,
     expose: (wiring) => {
       claudeWiring = wiring;
     },
@@ -419,6 +417,27 @@ async function boot(): Promise<Running> {
       if (provider !== CLAUDE_PROVIDER_ID) roster.provider(provider, view);
     },
     knowsSession: (sessionId) => roster.entry(sessionId) !== undefined,
+    // FB-49 P5: events with a session the runtime does not apply itself (core-prefixed ids).
+    onEvent: (_provider, ev, data) => {
+      if (ev === "conversation.changed") {
+        conversationHub?.changed(data.sessionId as string, {
+          ...(typeof data.agentId === "string" ? { agentId: data.agentId } : {}),
+          ...(data.reset === true ? { reset: true } : {}),
+        });
+      } else if (ev === "artifact.shared") {
+        void artifacts
+          .onShared({
+            sessionId: data.sessionId as string,
+            path: data.path as string,
+            title: data.title as string,
+            note: typeof data.note === "string" ? data.note : null,
+            ...(typeof data.key === "string" ? { key: data.key } : {}),
+          })
+          .catch((error: unknown) =>
+            log.error("artifact_share_failed", { code: errorCode(error) }),
+          );
+      }
+    },
   });
   // FB-49 P5: the one way the API reaches a plugin's read side (commands, models, conversation).
   const gateway = new ProviderGateway({ runtime, roster });
@@ -617,7 +636,12 @@ async function boot(): Promise<Running> {
   claude.setContinueLocate((sessionId) => conversation.locate(sessionId));
   const hub = new ConversationHub({
     service: conversation,
-    reader: claude.conversationReader,
+    // The provider nudges (`conversation.changed`) only while someone watches the session.
+    watchNote: (sessionId, on) => {
+      const provider = gateway.providerOf(sessionId) ?? CLAUDE_PROVIDER_ID;
+      const own = runtime.ownSessionId(provider, sessionId);
+      if (own !== null) runtime.note(provider, "conversation.watch", { sessionId: own, on });
+    },
     projectRegistered: (projectId) => getProject(db, projectId) !== null,
     debounceMs: config.conversationReadDebounceMs,
     safetyPollMs: config.conversationSafetyPollMs,

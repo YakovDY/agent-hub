@@ -6,14 +6,12 @@
  * the last subscriber. Fake SDK and fake timers; no `~/.claude`.
  */
 
-import { appendFileSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import {
   ConversationFrame,
   type ConversationItem,
   type SubscriptionFrame,
 } from "@agent-hub/contract";
+import { ClaudeConversation } from "@agent-hub/provider-claude/conversation";
 import { createSdkConversationReader } from "@agent-hub/provider-claude/transcript/index";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -27,45 +25,9 @@ import {
   type ConversationHubOptions,
   type ConversationSubscriber,
   chunkItems,
-  validTranscriptPath,
-  watchTranscriptFile,
 } from "./conversation-hub.ts";
 
-describe("transcript file watcher", () => {
-  it("triggers a read on append and on rename, then closes on rename", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "ah-watch-"));
-    const file = join(dir, "s1.jsonl");
-    writeFileSync(file, "a\n");
-    let changes = 0;
-    const handle = watchTranscriptFile(file, () => {
-      changes += 1;
-    });
-    const until = async (check: () => boolean) => {
-      const deadline = Date.now() + 3000;
-      while (!check() && Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      }
-    };
-    try {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      appendFileSync(file, "b\n");
-      await until(() => changes > 0);
-      expect(changes).toBeGreaterThan(0);
-      expect(handle.closed).toBe(false);
-      const before = changes;
-      renameSync(file, join(dir, "moved.jsonl"));
-      await until(() => handle.closed);
-      expect(handle.closed).toBe(true);
-      expect(changes).toBeGreaterThan(before);
-    } finally {
-      handle.close();
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-});
-
 const DIR = "/sandbox/proj-a";
-const ROOT = "/claude/projects";
 
 type Frame = ConversationFrame | SubscriptionFrame;
 
@@ -86,16 +48,11 @@ class Recorder implements ConversationSubscriber {
   }
 }
 
-interface Watched {
-  path: string;
-  fire: () => void;
-  closed: boolean;
-}
-
 describe("conversation hub", () => {
   let sdk: FakeConversationSdk;
   let hub: ConversationHub;
-  let watched: Watched[];
+  /** `conversation.watch` notes the hub sent, in order. */
+  let notes: Array<[string, boolean]>;
   let readMs: number;
   let clock: number;
   /** Projects that are no longer registered. */
@@ -103,13 +60,7 @@ describe("conversation hub", () => {
 
   function makeHub(options: Partial<ConversationHubOptions> = {}): ConversationHub {
     const reader = createSdkConversationReader(sdk);
-    return new ConversationHub({
-      service: {
-        locate: async (sessionId: string): Promise<LocatedSession> => {
-          if (!sdk.sessions.has(sessionId) || removed.has("prj_1")) throw new SessionNotFound();
-          return { sessionId, projectId: "prj_1", dir: DIR, live: true };
-        },
-      },
+    const conversation = new ClaudeConversation({
       reader: {
         ...reader,
         read: async (sessionId, dir, opts) => {
@@ -118,20 +69,29 @@ describe("conversation hub", () => {
           return result;
         },
       },
-      transcriptRoot: ROOT,
-      projectRegistered: (projectId) => !removed.has(projectId),
-      watchFile: (path, onChange) => {
-        const entry: Watched = { path, fire: onChange, closed: false };
-        watched.push(entry);
-        return {
-          get closed() {
-            return entry.closed;
-          },
-          close() {
-            entry.closed = true;
-          },
-        };
+      session: (sessionId) =>
+        sdk.sessions.has(sessionId)
+          ? ({ provider: "claude", projectId: "prj_1", cwd: DIR, live: true } as never)
+          : undefined,
+      project: (projectId) => (removed.has(projectId) ? null : { projectId, rootPath: DIR }),
+      projects: () => [{ projectId: "prj_1", rootPath: DIR }],
+      history: () => null,
+    });
+    return new ConversationHub({
+      service: {
+        locate: async (sessionId: string): Promise<LocatedSession> => {
+          if (!sdk.sessions.has(sessionId) || removed.has("prj_1")) throw new SessionNotFound();
+          return { sessionId, projectId: "prj_1", dir: DIR, live: true };
+        },
+        pageAfter: async (sessionId, after, limit) =>
+          conversation.page(sessionId, {
+            before: null,
+            limit,
+            ...(after === null ? {} : { after }),
+          }),
       },
+      watchNote: (sessionId, on) => notes.push([sessionId, on]),
+      projectRegistered: (projectId) => !removed.has(projectId),
       monotonic: () => clock,
       ...options,
     });
@@ -140,7 +100,7 @@ describe("conversation hub", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     sdk = new FakeConversationSdk();
-    watched = [];
+    notes = [];
     readMs = 2;
     clock = 0;
     removed = new Set();
@@ -185,7 +145,7 @@ describe("conversation hub", () => {
       { type: "tool_use", id: "toolu_1", name: "Bash", input: { command: "ls" } },
     ]);
     sdk.append("s1", reply);
-    hub.notify("s1", `${ROOT}/-sandbox-proj-a/s1.jsonl`);
+    hub.changed("s1");
     await advance(299);
     expect(client.conversation()).toEqual([]);
     await advance(1);
@@ -193,12 +153,12 @@ describe("conversation hub", () => {
     for (const frame of client.conversation()) ConversationFrame.parse(frame);
 
     // The same items are never sent twice, whatever triggers follow.
-    hub.notify("s1");
+    hub.changed("s1");
     await advance(6000);
     expect(client.items()).toHaveLength(2);
     const result = userMessage("s1", "next");
     sdk.append("s1", result);
-    hub.notify("s1");
+    hub.changed("s1");
     await advance(300);
     expect(client.items().map((i) => i.itemId)).toEqual([
       `${reply.uuid}:0`,
@@ -245,7 +205,7 @@ describe("conversation hub", () => {
     await hub.subscribe("s1", client, headOf("s1"));
     await advance(10);
     seed("s1", 2); // new uuids: the anchor is gone
-    hub.notify("s1");
+    hub.changed("s1");
     await advance(300);
     expect(client.conversation()).toEqual([
       { op: "conversation", sessionId: "s1", items: [], headItemId: headOf("s1"), reset: true },
@@ -253,7 +213,7 @@ describe("conversation hub", () => {
     // Afterwards it streams from the new state again.
     const next = userMessage("s1", "after compaction");
     sdk.append("s1", next);
-    hub.notify("s1");
+    hub.changed("s1");
     await advance(300);
     expect(client.items().map((i) => i.itemId)).toEqual([`${next.uuid}:0`]);
   });
@@ -289,7 +249,7 @@ describe("conversation hub", () => {
     for (let i = 0; i < 6; i += 1) {
       sdk.append("wide", assistantMessage("wide", [{ type: "text", text: "x".repeat(60 * 1024) }]));
     }
-    hub.notify("wide");
+    hub.changed("wide");
     await advance(300);
     const frames = wide.conversation();
     expect(frames).toHaveLength(2);
@@ -302,7 +262,7 @@ describe("conversation hub", () => {
     for (let i = 0; i < 9; i += 1) {
       sdk.append("wide", assistantMessage("wide", [{ type: "text", text: "y".repeat(60 * 1024) }]));
     }
-    hub.notify("wide");
+    hub.changed("wide");
     await advance(300);
     expect(wide.conversation().at(-1)?.reset).toBe(true);
   });
@@ -341,7 +301,7 @@ describe("conversation hub", () => {
     await hub.subscribe("s1", client, headOf("s1"));
     await advance(10);
     const before = sdk.reads("s1").length;
-    for (let i = 0; i < 20; i += 1) hub.notify("s1");
+    for (let i = 0; i < 20; i += 1) hub.changed("s1");
     await advance(300);
     expect(sdk.reads("s1").length - before).toBe(1);
 
@@ -354,7 +314,7 @@ describe("conversation hub", () => {
       inFlight -= 1;
     };
     for (let i = 0; i < 10; i += 1) {
-      hub.notify("s1");
+      hub.changed("s1");
       await advance(150);
     }
     await advance(5000);
@@ -385,12 +345,12 @@ describe("conversation hub", () => {
     await hub.subscribe("slow", client, headOf("slow"));
     await advance(10);
     readMs = 250;
-    hub.notify("slow");
+    hub.changed("slow");
     await advance(300); // this read is the slow one
     const before = sdk.reads("slow").length;
     const next = userMessage("slow", "later");
     sdk.append("slow", next);
-    hub.notify("slow");
+    hub.changed("slow");
     await advance(999);
     expect(sdk.reads("slow").length).toBe(before);
     await advance(1);
@@ -399,39 +359,43 @@ describe("conversation hub", () => {
     expect(client.items().map((i) => i.itemId)).toEqual([`${next.uuid}:0`]);
   });
 
-  it("watches a valid transcript_path while subscribed; its changes trigger reads", async () => {
+  it("tells the provider to watch while a session has subscribers, once per change", async () => {
     seed("s1", 2);
-    const path = `${ROOT}/-sandbox-proj-a/s1.jsonl`;
-    hub.notify("s1", path); // remembered before anyone subscribes
-    expect(watched).toEqual([]);
+    expect(notes).toEqual([]);
+    const a = new Recorder();
+    const b = new Recorder();
+    await hub.subscribe("s1", a, headOf("s1"));
+    await hub.subscribe("s1", b, headOf("s1"));
+    await advance(10);
+    expect(notes).toEqual([["s1", true]]);
+    expect(hub.isWatching("s1")).toBe(true);
+    hub.unsubscribe("s1", a);
+    expect(notes).toEqual([["s1", true]]);
+    hub.release(b);
+    expect(notes).toEqual([
+      ["s1", true],
+      ["s1", false],
+    ]);
+    expect(hub.isWatching("s1")).toBe(false);
+    // A return within the drop window watches again.
+    await hub.subscribe("s1", new Recorder(), headOf("s1"));
+    expect(notes.at(-1)).toEqual(["s1", true]);
+  });
+
+  it("a conversation.changed nudge reads once; a subagent nudge reads nothing", async () => {
+    seed("s1", 2);
     const client = new Recorder();
     await hub.subscribe("s1", client, headOf("s1"));
     await advance(10);
-    expect(watched.map((w) => w.path)).toEqual([path]);
-    expect(hub.isWatching("s1")).toBe(true);
+    const before = sdk.reads("s1").length;
     const next = userMessage("s1", "from the file");
     sdk.append("s1", next);
-    watched[0]?.fire();
+    hub.changed("s1", { agentId: "agent-1" });
+    await advance(300);
+    expect(sdk.reads("s1").length).toBe(before);
+    hub.changed("s1", { reset: false });
     await advance(300);
     expect(client.items().map((i) => i.itemId)).toEqual([`${next.uuid}:0`]);
-  });
-
-  it("re-arms a watcher closed by a rename on the next hook", async () => {
-    seed("s1", 2);
-    const path = `${ROOT}/-sandbox-proj-a/s1.jsonl`;
-    const client = new Recorder();
-    await hub.subscribe("s1", client, headOf("s1"));
-    hub.notify("s1", path);
-    await advance(300);
-    expect(watched).toHaveLength(1);
-    hub.notify("s1", path); // still open: not armed twice
-    expect(watched).toHaveLength(1);
-    const first = watched[0];
-    if (first) first.closed = true; // what a `rename` does to the real handle
-    hub.notify("s1", path);
-    expect(watched).toHaveLength(2);
-    expect(watched[1]?.closed).toBe(false);
-    expect(hub.isWatching("s1")).toBe(true);
   });
 
   it("ends subscriptions and reads nothing more once the session's project is unregistered", async () => {
@@ -442,7 +406,7 @@ describe("conversation hub", () => {
     const reads = sdk.reads("s1").length;
     removed.add("prj_1");
     sdk.append("s1", userMessage("s1", "after removal"));
-    hub.notify("s1");
+    hub.changed("s1");
     await advance(10_000);
     expect(sdk.reads("s1").length).toBe(reads);
     expect(client.frames.at(-1)).toEqual({ op: "subscription", sessionId: "s1", status: "ended" });
@@ -465,18 +429,8 @@ describe("conversation hub", () => {
     ]);
   });
 
-  it("ignores transcript paths that are not the session's file under the root", () => {
-    expect(validTranscriptPath(`${ROOT}/p/s1.jsonl`, "s1", ROOT)).toBe(`${ROOT}/p/s1.jsonl`);
-    expect(validTranscriptPath(`${ROOT}/p/s2.jsonl`, "s1", ROOT)).toBeNull();
-    expect(validTranscriptPath(`/etc/s1.jsonl`, "s1", ROOT)).toBeNull();
-    expect(validTranscriptPath(`${ROOT}/../x/s1.jsonl`, "s1", ROOT)).toBeNull();
-    expect(validTranscriptPath("p/s1.jsonl", "s1", ROOT)).toBeNull();
-    expect(validTranscriptPath(null, "s1", ROOT)).toBeNull();
-  });
-
   it("drops the cursor and the watcher 60 s after the last subscriber leaves", async () => {
     seed("s1", 2);
-    hub.notify("s1", `${ROOT}/p/s1.jsonl`);
     const a = new Recorder();
     const b = new Recorder();
     await hub.subscribe("s1", a, headOf("s1"));
@@ -492,7 +446,7 @@ describe("conversation hub", () => {
     expect(sdk.reads("s1").length).toBe(reads); // no safety reads without subscribers
     await advance(1000);
     expect(hub.cursorSessions()).toEqual([]);
-    expect(watched[0]?.closed).toBe(true);
+    expect(notes.at(-1)).toEqual(["s1", false]);
   });
 
   it("keeps the cursor when a subscriber returns within 60 s", async () => {
@@ -525,7 +479,7 @@ describe("conversation hub", () => {
     await advance(10);
     client.open = false;
     sdk.append("s1", userMessage("s1", "x"));
-    hub.notify("s1");
+    hub.changed("s1");
     await advance(300);
     expect(hub.subscribedSessions()).toEqual([]);
   });
@@ -536,12 +490,12 @@ describe("conversation hub", () => {
     await hub.subscribe("s1", client, headOf("s1"));
     await advance(10);
     sdk.failWith = new Error("disk");
-    hub.notify("s1");
+    hub.changed("s1");
     await advance(300);
     sdk.failWith = null;
     const next = userMessage("s1", "later");
     sdk.append("s1", next);
-    hub.notify("s1");
+    hub.changed("s1");
     await advance(300);
     expect(client.items().map((i) => i.itemId)).toEqual([`${next.uuid}:0`]);
   });

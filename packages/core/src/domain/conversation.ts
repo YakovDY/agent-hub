@@ -246,6 +246,26 @@ export class ConversationService {
     };
   }
 
+  /**
+   * The live catch-up (the hub's read): the transcript's items strictly after `after` (null =
+   * the newest `limit`), oldest first, `reset: true` when the anchor is gone or more than one
+   * page arrived. Setting records are not merged: the live stream follows the transcript only
+   * (the hub reloads its subscribers when a record joins). `olderCursor` is set when the page
+   * of a null `after` did not reach the start.
+   */
+  async pageAfter(
+    sessionId: string,
+    after: string | null,
+    limit: number,
+  ): Promise<ConversationPage> {
+    const page = await this.call(sessionId, "conversation.page", {
+      sessionId,
+      ...(after === null ? {} : { after }),
+      limit: Math.min(CONVERSATION_PAGE_LIMIT.max, Math.max(CONVERSATION_PAGE_LIMIT.min, limit)),
+    });
+    return { ...page, sessionId };
+  }
+
   /** The outline (or the matches of `query`) over the whole transcript; nothing is kept. */
   async outline(sessionId: string, query: string | null): Promise<ConversationOutline> {
     await this.locate(sessionId);

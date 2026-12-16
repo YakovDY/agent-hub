@@ -375,12 +375,8 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
   });
   const conversationHub = new ConversationHub({
     service: conversation,
-    reader: conversationReader,
     projectRegistered: (projectId) => getProject(db, projectId) !== null,
     log: capture,
-    // Never the real `~/.claude/projects`; tests that watch pass their own root.
-    transcriptRoot: join(dir, "claude-projects"),
-    watchFile: () => ({ closed: false, close() {} }),
     ...options.conversation,
   });
   const hostDir = realpathSync(mkdtempSync("/tmp/ah-s-"));
@@ -462,7 +458,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     log: capture,
     onSignal: hostSignal,
     onPermission: (sessionId, frame) => attention.hostPermission(sessionId, frame),
-    onActivity: (sessionId) => conversationHub.notify(sessionId),
+    onActivity: (sessionId) => conversationHub.changed(sessionId),
     onCommands: (sessionId, frame) => commandsRef?.hostReported(sessionId, frame),
     onEnded: (sessionId, reason, at) => endHost(db, sessionId, at, reason),
   });

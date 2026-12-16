@@ -206,6 +206,27 @@ describe("artifacts: share hooks through the ingress", () => {
     expect(counts.at(-1)).toBe(1);
   });
 
+  it("records a plugin's artifact.shared once per key and keeps it confined (FB-49 P5)", async () => {
+    writeFileSync(join(root, "plugin.md"), "# From a plugin\n");
+    writeFileSync(join(outside, "leak.md"), "secret\n");
+    const first = { sessionId: S1, path: "plugin.md", title: "Plugin report", key: "evt-1" };
+    await api.artifacts.onShared(first);
+    await api.artifacts.onShared(first);
+    expect(rowCount()).toBe(1);
+    expect(ofType("artifact.shared")).toHaveLength(1);
+    // No key: each share is its own artifact.
+    await api.artifacts.onShared({ sessionId: S1, path: "plugin.md", title: "Again" });
+    expect(rowCount()).toBe(2);
+    await api.artifacts.onShared({
+      sessionId: S1,
+      path: join(outside, "leak.md"),
+      title: "Leak",
+      key: "evt-2",
+    });
+    expect(rowCount()).toBe(2);
+    expect(refusals()).toHaveLength(1);
+  });
+
   it("resolves `..` and absolute paths inside the project", async () => {
     mkdirSync(join(root, "docs"), { recursive: true });
     writeFileSync(join(root, "docs", "plan.txt"), "plan");

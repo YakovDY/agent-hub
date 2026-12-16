@@ -19,7 +19,6 @@ import { HOST_PROTOCOL_VERSION } from "@agent-hub/contract/host";
 import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
 import { buildCensus } from "@agent-hub/core/internal/api/census";
 import { stampOf, systemClock } from "@agent-hub/core/internal/domain/clock";
-import { defaultTranscriptRoot } from "@agent-hub/core/internal/domain/conversation-hub";
 import type { ClaudeCoreDeps, ClaudeWiring } from "@agent-hub/core/internal/providers/claude-seam";
 import { getMeta, setMeta } from "@agent-hub/core/internal/store/db";
 import { endHost, openHosts } from "@agent-hub/core/internal/store/hosts";
@@ -36,6 +35,7 @@ import { Launcher } from "./control/launcher.ts";
 import { MessageSender } from "./control/message-sender.ts";
 import { TakeOver } from "./control/take-over.ts";
 import { ClaudeConversation } from "./conversation.ts";
+import { defaultTranscriptRoot } from "./conversation-watch.ts";
 import { HookCensus } from "./hook-ingress/census.ts";
 import { HeldHooks } from "./hook-ingress/held.ts";
 import { boundPort, startHookIngress } from "./hook-ingress/ingress.ts";
@@ -112,7 +112,21 @@ function errorCode(error: unknown): string {
   return String((error as NodeJS.ErrnoException | null)?.code ?? "unknown");
 }
 
-export function createClaudePhases(deps: ClaudeCoreDeps): ClaudePhases {
+/** What the hook path tells the plugin's event side (FB-49 P5): both go out as v2 events. */
+export interface ClaudePluginEvents {
+  /** A hook or host activity of a session: nudges a watched conversation. */
+  conversationNotify(sessionId: string, transcriptPath?: string | null): void;
+  /** A `share_artifact` hook: becomes an `artifact.shared` event keyed by the tool-use id. */
+  artifactShared(share: {
+    sessionId: string;
+    path: string;
+    title: string;
+    note: string | null;
+    key: string;
+  }): void;
+}
+
+export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEvents): ClaudePhases {
   const {
     config,
     paths,
@@ -124,7 +138,6 @@ export function createClaudePhases(deps: ClaudeCoreDeps): ClaudePhases {
     roots,
     metrics,
     uploads,
-    artifacts,
     attentionRequests,
     sessionSettings,
   } = deps;
@@ -277,13 +290,15 @@ export function createClaudePhases(deps: ClaudeCoreDeps): ClaudePhases {
       const admitted = applyAndCommit(sink, signal).some((change) => change.kind === "hookSeen");
       if (admitted) {
         metrics.hookEvent();
-        deps.conversationHub()?.notify(signal.meta.session_id, signal.meta.transcript_path ?? null);
-        if (signal.share) {
-          artifacts
-            .onHook(signal)
-            .catch((error: unknown) =>
-              log.error("artifact_share_failed", { code: errorCode(error) }),
-            );
+        events.conversationNotify(signal.meta.session_id, signal.meta.transcript_path ?? null);
+        if (signal.share && signal.event === "PostToolUse") {
+          events.artifactShared({
+            sessionId: signal.meta.session_id,
+            path: signal.share.path,
+            title: signal.share.title,
+            note: signal.share.note,
+            key: signal.share.toolUseId,
+          });
         }
       }
       return admitted;
@@ -417,7 +432,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps): ClaudePhases {
         log,
         onSignal: hostSignal,
         onPermission: (sessionId, frame) => attention.hostPermission(sessionId, frame),
-        onActivity: (sessionId) => deps.conversationHub()?.notify(sessionId),
+        onActivity: (sessionId) => events.conversationNotify(sessionId),
         onCommands: (sessionId, frame) => commandsRef?.hostReported(sessionId, frame),
         onSettings: (sessionId, applied) =>
           sessionSettings.hostReported(sessionId, {
@@ -649,7 +664,6 @@ export function createClaudePhases(deps: ClaudeCoreDeps): ClaudePhases {
           expectInterrupt: (sessionId) => claude.expectInterrupt(sessionId),
         },
         transcriptReader,
-        conversationReader,
         health: () => claude.health,
         setRemoteHealth: (remote) => claude.setRemoteHealth(remote),
         historyHealth: (ok) =>
