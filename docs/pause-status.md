@@ -93,8 +93,15 @@ E05 meadow (gate 19/20, epic closed), FB-20…FB-31, FB-33, FB-37, FB-38, FB-41,
 
 - Design: `_bmad-output/initiative-agent-hub-mvp/tickets/epic-provider-plugins/arch-epic-provider-plugins/arch-epic-provider-plugins.md` (AD-99…AD-118), user answers in `docs/decisions.md`.
 - P1 contract merged into `master` (510a96d).
-- Building in parallel (worktrees under `.claude/worktrees/fb-49-p2|p3a|p3b|p7`, branches `fb-49-p2-runtime`, `fb-49-p3a-attention`, `fb-49-p3b-watchdog`, `fb-49-p7-web`): P2 runtime, P3a attention split, P3b watchdog split, P7 web hiding. Merge order: P3a, P3b (rebase), P2, P7. Then P4 → P5 → P6 → P8 → P11, with P9 and P10 alongside.
+- The first orchestrating session (PhpStorm) died at 21:10 with P2/P3a/P3b committed and P7 uncommitted; session `4b654fdb` took over at 02:25.
+- Merged into `master` 2026-12-16 night: P3a, P3b, P2 (gate 54/54, vitest e2e 103/103), then Claude Code 2.1.347 fixtures (no drift), P7 (web; one Opus review, 6 fixes, 3 deferred low/medium noted in its plan) and P9 (reference plugin `examples/provider-reference`, `providers.e2e.test.ts` with 17 `it.todo` steps waiting on P4/P5/P6/P8/P11, `docs/providers.md` rewritten) — gate 54/54, vitest e2e 33 files / 120 tests. Core restarted on the new schema; `doctor` 0 failures.
+- Building: P4 (Claude package on v2, high risk, full gate) in `.claude/worktrees/agent-a9492d8879d34377a`. Next: P5 → P6 → P8 → P11, P10 after P6.
 - E2e runs share a lock: `.claude/worktrees/e2e-lock.md`.
+
+## Other work merged the same night (to check)
+
+- **FB-81 leftovers:** at 320 px the phone tab labels keep a margin; `/m/metrics` has the phone "←" header instead of the desktop button.
+- **FB-46 S1:** Налаштування → Вигляд → "Галявина" Увімкнено/Вимкнено (per device, desktop); off → no meadow, the sidebar takes the width; a tab hidden for over 60 s frees the meadow and rebuilds it on return (slimes fade in ~300 ms). Worth a `footprint` check of the Chrome GPU process with the meadow off vs on. Building: FB-46 S2+S3 (sprite copy diet, bake on demand) and S4 (`npm run memory`).
 
 ## Next work, in order
 
