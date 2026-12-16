@@ -357,6 +357,7 @@ const SessionUpsert = z.object({
     .optional(),
   title: z.string().nullable().optional(),
   pid: z.number().int().positive().nullable().optional(),
+  /** Absent with a `state`: `asleep`/`ended` mean not live, any other state means live (FB-49 P2). */
   live: z.boolean().optional(),
   origin: Origin.optional(),
   holder: Holder.optional(),

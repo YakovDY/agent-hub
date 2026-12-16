@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { RemoteOrigin, UPLOAD_LIMITS } from "@agent-hub/contract";
 import { z } from "zod";
+import { CLAUDE_LEGACY_KEYS, CLAUDE_PACKAGE } from "./config-defaults.ts";
 import { expandHome } from "./settings.ts";
 
 const port = z.number().int().min(0).max(65535);
@@ -25,6 +26,14 @@ const UploadsConfig = z.object({
     .max(UPLOAD_LIMITS.totalBytes)
     .default(UPLOAD_LIMITS.totalBytes),
 });
+
+/** FB-49 (AD-117): a provider is an absolute module path or a package name. */
+const PACKAGE_SPECIFIER = /^(@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
+const providerSpecifier = z
+  .string()
+  .refine((value) => isAbsolute(value) || PACKAGE_SPECIFIER.test(value), {
+    message: "must be an absolute path or a package name",
+  });
 
 /** `config.json` (arch-epic Config). Every key is optional; defaults live here. */
 export const ConfigFile = z.object({
@@ -55,8 +64,12 @@ export const ConfigFile = z.object({
     maxTotalBytes: UPLOAD_LIMITS.totalBytes,
   }),
   allowedHosts: z.array(z.string().min(1)).default([]),
-  // FB-15: provider plugins, absolute module paths only; no `~` expansion.
-  providers: z.array(z.string().refine(isAbsolute, "must be an absolute path")).default([]),
+  // FB-49: `2` = the explicit form (providers as written); absent = legacy (Claude lifted in).
+  configVersion: z.union([z.literal(1), z.literal(2)]).optional(),
+  // FB-15/FB-49: provider plugins, absolute module paths or package names; no `~` expansion.
+  providers: z.array(providerSpecifier).default([]),
+  // FB-49: per-provider options by provider id, passed to the plugin as given.
+  providerOptions: z.record(z.string(), z.record(z.string(), z.unknown())).default({}),
   // E06 story 1: the tunnel's HTTPS origin and the forwarded-host switch (AD-71).
   remoteOrigin: RemoteOrigin.nullable().default(null),
   trustForwardedHost: z.boolean().default(true),
@@ -164,15 +177,76 @@ function defaultClaudeBin(): string {
   return existsSync(local) ? local : "claude";
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * AD-117, v2 lowering: with `configVersion: 2`, Claude's keys found in `providerOptions.claude`
+ * are copied to the top level before parsing, so today's wiring reads them; a key in both places
+ * takes the `providerOptions.claude` value. Any other config is returned unchanged.
+ */
+function lowerProviderOptions(raw: Record<string, unknown>): {
+  raw: Record<string, unknown>;
+  lowered: string[];
+} {
+  if (raw.configVersion !== 2) return { raw, lowered: [] };
+  const options = isPlainObject(raw.providerOptions) ? raw.providerOptions : null;
+  const claude = options && isPlainObject(options.claude) ? options.claude : null;
+  if (!claude) return { raw, lowered: [] };
+  const copy = { ...raw };
+  const lowered: string[] = [];
+  for (const key of CLAUDE_LEGACY_KEYS) {
+    if (!Object.hasOwn(claude, key)) continue;
+    copy[key] = claude[key];
+    lowered.push(key);
+  }
+  return { raw: copy, lowered };
+}
+
+/**
+ * The effective `providers` and `providerOptions` (AD-117). Legacy (no `configVersion: 2`):
+ * Claude first, then the written entries, deduplicated; the keys of `CLAUDE_LEGACY_KEYS` the user
+ * wrote become `providerOptions.claude` (a key also written there keeps that value). v2: as
+ * written.
+ */
+function effectiveProviders(
+  raw: Record<string, unknown>,
+  file: z.output<typeof ConfigFile>,
+): { providers: string[]; providerOptions: Record<string, Record<string, unknown>> } {
+  if (file.configVersion === 2) {
+    return { providers: [...new Set(file.providers)], providerOptions: file.providerOptions };
+  }
+  const lifted: Record<string, unknown> = {};
+  for (const key of CLAUDE_LEGACY_KEYS) {
+    if (Object.hasOwn(raw, key)) lifted[key] = raw[key];
+  }
+  const written = file.providerOptions.claude ?? {};
+  const claude = { ...lifted, ...written };
+  return {
+    providers: [...new Set([CLAUDE_PACKAGE, ...file.providers])],
+    providerOptions: {
+      ...file.providerOptions,
+      ...(Object.keys(claude).length > 0 ? { claude } : {}),
+    },
+  };
+}
+
 /** Validates a parsed `config.json` value and applies defaults and the port offset. */
 export function parseConfig(raw: unknown, portOffset: number): LoadedConfig {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
     throw new ConfigError("(root)", "config.json must hold a JSON object");
   }
-  const result = ConfigFile.safeParse(raw);
+  const lowering = lowerProviderOptions(raw as Record<string, unknown>);
+  const result = ConfigFile.safeParse(lowering.raw);
   if (!result.success) {
     const issue = result.error.issues[0];
-    const keyPath = issue && issue.path.length > 0 ? issue.path.join(".") : "(root)";
+    let keyPath = issue && issue.path.length > 0 ? issue.path.join(".") : "(root)";
+    // A lowered value is reported where the user wrote it.
+    const first = issue?.path[0];
+    if (typeof first === "string" && lowering.lowered.includes(first)) {
+      keyPath = `providerOptions.claude.${issue?.path.join(".")}`;
+    }
     throw new ConfigError(keyPath, issue?.message ?? "invalid value");
   }
   const file = result.data;
@@ -194,9 +268,12 @@ export function parseConfig(raw: unknown, portOffset: number): LoadedConfig {
   if (hookPort > 65535) {
     throw new ConfigError("hookPort", "port plus AGENT_HUB_PORT_OFFSET > 65535");
   }
+  const { providers, providerOptions } = effectiveProviders(raw as Record<string, unknown>, file);
   return {
     config: {
       ...file,
+      providers,
+      providerOptions,
       apiPort,
       hookPort,
       claudeBin: file.claudeBin ? expandHome(file.claudeBin) : defaultClaudeBin(),

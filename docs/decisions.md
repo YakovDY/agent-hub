@@ -2,6 +2,23 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-15 — FB-49 P2: provider runtime details
+
+Decisions the FB-49 P2 plan left to the implementation (plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-49-p2-runtime.md`):
+
+- **Built-in Claude until P4.** The effective `providers` always names `@agent-hub/provider-claude` for a legacy or missing config; the runtime lists it as a static built-in `ProviderInfo` (`providers/claude/info.ts`, no transport, id `claude` reserved). In P2 removing it from a v2 config does not disconnect Claude (its wiring is still by hand); this ends in P4.
+- **v2 lowering.** With `configVersion: 2`, Claude's legacy keys found in `providerOptions.claude` are copied to the top level before parsing, so today's wiring reads them; a key present in both places takes the `providerOptions.claude` value. A legacy config's written keys are lifted into `providerOptions.claude` (only what the user wrote; the plugin applies its own defaults). `CLAUDE_LEGACY_KEYS` in `config-defaults.ts` is temporary until P4 reads `legacyConfigKeys` from the package. A bare word such as `demo.mjs` is now a valid package name (it fails at resolve, not in the config check); `./x.mjs` and `~/x.mjs` still stop the core.
+- **Log index.** `provider_off {index}` and the admin `index` are positions in the effective list, so with a legacy config the first user plugin has index 1 (Claude is 0).
+- **Restart only for v2 workers.** A v1 plugin stays "off for good" (the docs promise it). A v2 worker that crashes (after its hello) or hangs is respawned after 1 s, 5 s, 30 s; a fourth crash within 10 min is `crash_loop`. A crash before any hello is off for good as before. Inline plugins are not restarted: an escaping error is an op error, an uncaught one crashes the core and launchd restarts it.
+- **Worker ping** is the worker entry's own `{t: "ping"}`/`{t: "pong"}` outside the plugin envelope: it proves the worker's event loop is free, which is what a hang breaks. 30 s period, 5 s answer, 3 misses.
+- **Hosts copy deferred.** Migration `0024` creates `provider_state` only; copying the `hosts` rows now would go stale while Claude still writes `hosts`, so P4's own migration does it. Renumber at merge if P3a/P3b took `0024`.
+- **Workers get no `reconcile` op at boot** (their first reports follow `start`); the inline `reconcile(start)` shares the 5 s budget with the core's reconcile.
+- **v1 plugins through the adapter.** `ParsedReport` becomes a full-picture `session.upsert` (activity from the v1 rule, `live: true`, `endReason: null`) or `session.ended`; the roster gained `upsert`/`ended` for this, while `Roster.report()` keeps its own code (the domain may not import `providers/`), so the FB-15 reducer tests stay unchanged.
+- **Op errors.** `ProviderRuntime.call` throws `ProviderCallError` with the plugin's code or one of `timeout`, `gone`, `invalid_result`, `too_large`, `unknown_provider`; the `ProviderGateway` maps it to the API error table (AD-106). A result is validated against `OpSchemas[op].value`; an op that returns nothing counts as `{}` for the ops whose value is empty.
+- **Memory-only session fields** (`steer`, `model`, `effort`, `effortSource`, `backgroundTasks`, `toolErrorAt`, `context`, `warning`) live in the runtime's per-provider `ProviderView`, never in the roster record or the store; `context` is accepted at most once per 10 s per session. A first upsert the roster rejects (no cwd or state, outside every root) leaves no memory.
+- **Storage** is write-behind (25 ms, flushed on stop); limits 16 KiB per value, 1 MiB and 10 000 keys per plugin are counted in memory from the loaded rows; a refused put is logged as `provider_storage_refused {provider, code}`.
+- **`live` inferred from `state`.** A `session.upsert` with a `state` but no `live` makes the session live unless the state is `asleep`/`ended` (documented on the v2 schema field), so a plugin back after a crash or switch-off needs no extra field. Memory fields change through a callback the roster runs after taking the session's before-image, so a memory-only change is evented; `session.ended` drops the session's memory. `providerOff` still touches live sessions only (a not-live session's leftover memory is cleared without an event; low, left).
+
 ## 2026-12-15 — FB-49 P3b: watchdog split
 
 The subagent watchdog (E04) is split per AD-108 without a behaviour change (plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-49-p3b-watchdog.md`).

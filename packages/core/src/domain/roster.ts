@@ -14,13 +14,16 @@
  * beyond the realpath cache in `Membership` (AD-4).
  */
 import type {
+  ActivityKind,
+  EndReason,
   Health,
+  Holder,
+  Origin,
   Session,
   SessionState,
   SteerCapabilities,
   SubagentCounts,
 } from "@agent-hub/contract";
-import type { ParsedReport } from "@agent-hub/contract/provider";
 import type { Logger } from "../log.ts";
 import { type SessionRecord, toWireSession, unseenTurnEndAtOf } from "../store/sessions.ts";
 import { activityKindOf } from "./activity.ts";
@@ -104,6 +107,25 @@ export interface ProviderView {
   wire(record: SessionRecord): Pick<Session, "steer"> & Partial<Session>;
   /** `Session.warning`, recomputed in `finish` for every touched session. */
   warning(record: SessionRecord): string | null;
+}
+
+/**
+ * FB-49: the record fields of a provider plugin's `session.upsert` (the runtime strips the
+ * memory-only ones: steer, model, effort, background tasks, tool error, context, warning).
+ * Absent = unchanged, `null` = cleared. Times are epoch ms.
+ */
+export interface ProviderUpsert {
+  cwd?: string;
+  state?: SessionState;
+  waitingFor?: string | null;
+  activity?: { kind: ActivityKind; tool: string | null } | null;
+  title?: string | null;
+  pid?: number | null;
+  live?: boolean;
+  origin?: Origin;
+  holder?: Holder;
+  endReason?: EndReason | null;
+  startedAt?: number | null;
 }
 
 /** One provider's sessions: it cannot see or change another provider's. */
@@ -559,34 +581,97 @@ export class Roster {
   // --- provider plugins (FB-15) ------------------------------------------------------------
 
   /**
-   * One report of a plugin. The session id gets the provider id as a prefix; a new session needs
-   * membership (anything else leaves no trace). A `session` report is the full picture: it sets
-   * `live`, `pid`, `title` and the state; an `ended` report of an unknown or not-live session is
-   * ignored. Project and `cwd` are fixed at first sight.
+   * FB-49: one `session.upsert` of a v2 plugin (`coreSessionId` already carries the provider's
+   * prefix). A new session needs `cwd`, `state` and membership (anything else leaves no trace);
+   * project and `cwd` are fixed at first sight. Absent field = unchanged, `null` = cleared. While
+   * working, an absent `activity` after a state change means `thinking` (AD-110).
    */
-  report(provider: string, report: ParsedReport, at: Stamp): Change[] {
+  upsert(
+    provider: string,
+    coreSessionId: string,
+    data: ProviderUpsert,
+    at: Stamp,
+    /** Memory-only changes of the provider's view, applied after the session is touched so they are evented. */
+    apply?: () => void,
+  ): Change[] {
     const own = this.scoped<RosterEntry>(provider);
     const now = at.wall;
-    const sessionId = `${provider}:${report.sessionId}`;
     const touched: TouchedSessions = new Map();
-    let entry = own.get(sessionId);
-    if (entry === undefined && this.entries.has(sessionId)) return [];
+    let entry = own.get(coreSessionId);
+    if (entry === undefined && this.entries.has(coreSessionId)) return [];
     if (entry) {
       own.touch(entry, touched, now);
     } else {
-      if (report.type !== "session") return [];
-      const place = this.membership.admit(report.cwd, this.roots());
+      if (data.cwd === undefined || data.state === undefined) return [];
+      const place = this.membership.admit(data.cwd, this.roots());
       if (!place) return [];
-      entry = this.createFromProvider(sessionId, provider, place, now);
+      entry = this.createFromProvider(coreSessionId, provider, place, now);
       own.add(entry);
-      touched.set(sessionId, { entry, before: null, wireBefore: null, wasInRoster: false });
+      touched.set(coreSessionId, { entry, before: null, wireBefore: null, wasInRoster: false });
     }
-    if (report.type === "ended") {
-      if (entry.record.live) this.providerGone(entry, report.state, now);
-    } else {
-      this.providerSession(entry, report, now);
+    apply?.();
+    const { record } = entry;
+    const stateBefore = record.state;
+    if (data.state !== undefined || data.waitingFor !== undefined) {
+      moveState(
+        record,
+        data.state ?? record.state,
+        data.waitingFor === undefined ? record.waitingFor : data.waitingFor,
+        now,
+      );
+    }
+    if (data.live !== undefined) record.live = data.live;
+    else if (data.state === "asleep" || data.state === "ended") record.live = false;
+    // `live` absent with a state: any state but asleep/ended means live (the v2 contract's rule),
+    // so a plugin back after a crash or switch-off makes its sessions live again.
+    else if (data.state !== undefined) record.live = true;
+    if (data.pid !== undefined) record.pid = data.pid;
+    if (data.title !== undefined) record.title = data.title;
+    if (data.origin !== undefined) record.origin = data.origin;
+    if (data.holder !== undefined) record.holder = data.holder;
+    if (data.endReason !== undefined) record.endReason = data.endReason;
+    if (data.startedAt !== undefined) record.startedAt = data.startedAt;
+    let activity: { kind: ActivityKind; tool: string | null } | null = null;
+    if (data.activity) activity = data.activity;
+    else if (data.activity === null || record.state !== stateBefore) {
+      activity = activityKindOf(record.state, null);
+    }
+    if (
+      activity &&
+      (activity.kind !== record.activityKind || activity.tool !== record.currentTool)
+    ) {
+      record.activityKind = activity.kind;
+      record.currentTool = activity.tool;
+      record.activitySince = now;
+      record.lastActivityAt = now;
     }
     return own.finish(touched, now);
+  }
+
+  /**
+   * FB-49: one `session.ended` of a v2 plugin: a live session goes asleep or ended; an unknown one
+   * is ignored; a known not-live one only has its view memory dropped (no change without memory,
+   * as for a v1 `ended` report).
+   */
+  ended(
+    provider: string,
+    coreSessionId: string,
+    data: { state: "asleep" | "ended"; endReason?: EndReason },
+    at: Stamp,
+    /** As for `upsert`: drops the session's view memory inside the same change. */
+    apply?: () => void,
+  ): Change[] {
+    const own = this.scoped<RosterEntry>(provider);
+    const entry = own.get(coreSessionId);
+    if (!entry) return [];
+    const touched: TouchedSessions = new Map();
+    own.touch(entry, touched, at.wall);
+    apply?.();
+    if (entry.record.live) {
+      this.providerGone(entry, data.state, at.wall);
+      if (data.endReason !== undefined) entry.record.endReason = data.endReason;
+    }
+    return own.finish(touched, at.wall);
   }
 
   /** The plugin is off: each of its live sessions goes asleep, like an `ended` report. */
@@ -606,28 +691,6 @@ export class Roster {
     const { record } = entry;
     record.live = false;
     moveState(record, state, null, now);
-  }
-
-  private providerSession(
-    entry: RosterEntry,
-    report: Extract<ParsedReport, { type: "session" }>,
-    now: number,
-  ): void {
-    const { record } = entry;
-    record.live = true;
-    record.pid = report.pid;
-    record.title = report.title;
-    record.endReason = null;
-    moveState(record, report.state, report.waitingFor, now);
-    const tool = report.tool;
-    const derived = activityKindOf(report.state, tool);
-    const kind = report.state === "working" && report.activity ? report.activity : derived.kind;
-    if (kind !== record.activityKind || derived.tool !== record.currentTool) {
-      record.activityKind = kind;
-      record.currentTool = derived.tool;
-      record.activitySince = now;
-      record.lastActivityAt = now;
-    }
   }
 
   private createFromProvider(

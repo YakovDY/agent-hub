@@ -1,7 +1,13 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ErrorCodes, type Health, type Meta, type Snapshot } from "@agent-hub/contract";
+import {
+  ErrorCodes,
+  type Health,
+  type Meta,
+  type ProviderInfo,
+  type Snapshot,
+} from "@agent-hub/contract";
 import fastifyStatic from "@fastify/static";
 import fastifyWebsocket from "@fastify/websocket";
 import Fastify, { type FastifyInstance } from "fastify";
@@ -105,6 +111,8 @@ export interface ApiContext {
   uploads: UploadService;
   /** Web Push (E06 story 3, AD-74): the key, the subscription checks and the sender. */
   push: PushContext;
+  /** FB-49 (AD-111): `Snapshot.providers`, from the provider runtime; absent leaves the field out. */
+  providers?: () => ProviderInfo[];
 }
 
 export interface PushContext {

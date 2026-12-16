@@ -3,6 +3,7 @@
  * criteria 8, 9, 10 and every row of the plan's I/O matrix) against a fake session host
  * (`test/support/fake-host.mjs`) spawned by the real launcher. No `claude` runs here.
  */
+
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,6 +20,7 @@ import {
 import { afterEach, describe, expect, it } from "vitest";
 import type { AgentRow } from "../../src/providers/claude/agents-poller/row.ts";
 import { Launcher } from "../../src/providers/claude/control/launcher.ts";
+import { applyV1Report } from "../../src/providers/runtime/test-support.ts";
 import { getHost } from "../../src/store/hosts.ts";
 import { createTestApi, pairedDevice, type TestApi, type TestApiOptions } from "../support/api.ts";
 import { type DeviceClient, newCommandId } from "../support/device-client.ts";
@@ -462,7 +464,8 @@ describe("sessions.sendMessage / interrupt / stop", { timeout: 30_000 }, () => {
   it("refuses a command to a watch-only provider session", async () => {
     const ctx = await setup();
     const now = { wall: ctx.api.clock.now, mono: ctx.api.clock.now };
-    ctx.api.roster.report(
+    applyV1Report(
+      ctx.api.roster,
       "demo",
       {
         type: "session",

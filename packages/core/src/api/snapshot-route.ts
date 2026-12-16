@@ -23,6 +23,7 @@ export function registerSnapshotRoute(app: FastifyInstance, ctx: ApiContext): vo
       sessions: ctx.roster.rosterSessions(ctx.auth.now()),
       attention: ctx.attention.openSummaries(),
       subagents: ctx.watchdog.summaries(ctx.auth.now()),
+      ...(ctx.providers ? { providers: ctx.providers() } : {}),
     }),
   );
 }

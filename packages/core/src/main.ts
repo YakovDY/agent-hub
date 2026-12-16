@@ -32,6 +32,7 @@ import { PushSender, realTimers, webPushSend } from "./api/push/sender.ts";
 import { ensureVapid } from "./api/push/vapid.ts";
 import { buildApi } from "./api/server.ts";
 import { type Config, ConfigError, loadConfig } from "./config.ts";
+import { CLAUDE_PACKAGE } from "./config-defaults.ts";
 import { readCoreInfo } from "./core-info.ts";
 import { ArtifactService } from "./domain/artifacts.ts";
 import { AttentionRequests } from "./domain/attention/requests.ts";
@@ -71,6 +72,7 @@ import { HostLinks } from "./providers/claude/host-link/link.ts";
 import { ensureHostToken } from "./providers/claude/host-link/token.ts";
 import { HostWatcher } from "./providers/claude/host-link/watch.ts";
 import { type ClaudeProvider, claudeProvider } from "./providers/claude/index.ts";
+import { claudeInfo } from "./providers/claude/info.ts";
 import { isAlive, ProcessProbe } from "./providers/claude/process-probe.ts";
 import { type Change, ClaudeSessions } from "./providers/claude/sessions.ts";
 import type { HookSignal, HostSignal, Signal } from "./providers/claude/signals.ts";
@@ -87,7 +89,7 @@ import { readLatestEffort, readLatestModel } from "./providers/claude/transcript
 import { locateTranscript } from "./providers/claude/transcript/stitch.ts";
 import { TitleRefresher } from "./providers/claude/transcript/titles.ts";
 import { subagentKey, WatchdogDomain } from "./providers/claude/watchdog/domain.ts";
-import { ProviderPlugins } from "./providers/plugins.ts";
+import { ProviderRuntime, RuntimeBootError } from "./providers/runtime/runtime.ts";
 import { Reconciler } from "./reconcile.ts";
 import { RemoteMonitor } from "./remote-check.ts";
 import { type HomePaths, homePaths, readSettings, SettingsError } from "./settings.ts";
@@ -96,6 +98,11 @@ import { getDevice, toWireDevice } from "./store/devices.ts";
 import { endHost, openHosts } from "./store/hosts.ts";
 import { MigrationError } from "./store/migrate.ts";
 import { getProject, listProjects } from "./store/projects.ts";
+import {
+  deleteProviderState,
+  loadProviderState,
+  putProviderState,
+} from "./store/provider-state.ts";
 import {
   deleteAllPush,
   deletePush,
@@ -150,8 +157,8 @@ interface Running {
   reconciler: Reconciler;
   wake: WakeDetector;
   conversationHub: ConversationHub;
-  /** Provider plugins (FB-15); set right after `core_ready`. */
-  plugins: ProviderPlugins | null;
+  /** FB-49 runtime: provider plugins (built after the store and the bus, workers start after `core_ready`). */
+  runtime: ProviderRuntime;
   pushSender: PushSender;
 }
 
@@ -459,6 +466,69 @@ async function boot(): Promise<Running> {
       wantTitles(signal, changes);
     },
   };
+  // FB-49 runtime: the provider runtime (AD-99…AD-106) replaces the FB-15 plugin host. It is built
+  // here, after the store and the bus; Claude stays hand-wired and is listed as a built-in entry.
+  const projectInfos = () =>
+    listProjects(db).map((row) => ({
+      projectId: row.id,
+      root: row.rootPath,
+      ignoredFolders: row.ignoredFolders ?? [],
+      active: row.active ?? true,
+    }));
+  const runtime = new ProviderRuntime({
+    specifiers: config.providers,
+    providerOptions: config.providerOptions,
+    builtins: { [CLAUDE_PACKAGE]: claudeInfo(info.coreVersion) },
+    log,
+    coreVersion: info.coreVersion,
+    projects: projectInfos,
+    storage: {
+      load: (provider) => loadProviderState(db, provider),
+      put: (provider, key, valueJson, at) => putProviderState(db, provider, key, valueJson, at),
+      delete: (provider, key) => deleteProviderState(db, provider, key),
+    },
+    onSession: (change) => {
+      const at = stampOf(systemClock);
+      commitChanges(
+        sink,
+        { kind: "provider", at },
+        change.kind === "upsert"
+          ? roster.upsert(change.provider, change.sessionId, change.data, at, change.apply)
+          : roster.ended(change.provider, change.sessionId, change.data, at, change.apply),
+      );
+    },
+    onOff: (provider) => {
+      const at = stampOf(systemClock);
+      commitChanges(sink, { kind: "providerOff", at }, roster.providerOff(provider, at));
+    },
+    onProviderUpdated: (provider) => bus.publish(EventTypes.providerUpdated, { provider }),
+    onUsage: (provider, usage) => bus.publish(EventTypes.providerUsage, { provider, usage }),
+    registerView: (provider, view) => {
+      roster.provider(provider, view);
+    },
+    knowsSession: (sessionId) => roster.entry(sessionId) !== undefined,
+  });
+  bus.subscribe((event) => {
+    if (
+      event.type === EventTypes.projectRegistered ||
+      event.type === EventTypes.projectUpdated ||
+      event.type === EventTypes.projectRemoved
+    ) {
+      runtime.projectsChanged();
+    }
+  });
+  try {
+    await runtime.loadFirstParty();
+    await runtime.prepare();
+  } catch (error) {
+    db.close();
+    if (error instanceof RuntimeBootError) {
+      log.error("provider_boot_failed", { kind: error.kind });
+      throw new BootExit(error.kind === "lock_held" ? ExitCode.anotherCore : ExitCode.fatal);
+    }
+    log.error("provider_boot_failed", { kind: "unknown", code: errorCode(error) });
+    throw new BootExit(ExitCode.fatal);
+  }
   // FB-5: SDK title reads (memory only), late-bound like the attention domain.
   let titlesRef: TitleRefresher | undefined;
   const wantTitles = (signal: Signal, changes: readonly Change[]): void => {
@@ -917,6 +987,8 @@ async function boot(): Promise<Running> {
     },
   });
   const stopSources = () => {
+    // FB-49 runtime: plugins end with the other sources.
+    void runtime.stop().catch(() => undefined);
     remoteMonitor.stop();
     pushSender.stop();
     wake.stop();
@@ -926,7 +998,8 @@ async function boot(): Promise<Running> {
 
   // Step: reconcile(start), before the API binds: the first snapshot already reflects it.
   const bootAt = Date.now();
-  await reconciler.run("start");
+  // FB-49 runtime: first-party plugins reconcile inside the same 5 s budget (AD-17); none yet.
+  await Promise.all([reconciler.run("start"), runtime.reconcile("start", 5000)]);
   // FB-5: refill the titles dropped from the store (SDK reads, memory only), after the reconcile.
   titles.boot(
     roster
@@ -1071,6 +1144,8 @@ async function boot(): Promise<Running> {
       models: projectModels,
       artifacts,
       uploads,
+      // FB-49 runtime: `Snapshot.providers`.
+      providers: () => runtime.info(),
       push: {
         enabled: pushEnabled,
         vapidPublicKey,
@@ -1098,6 +1173,8 @@ async function boot(): Promise<Running> {
     dev: settings.dev,
     push: { enabled: pushEnabled, now: Date.now },
     remote: () => remoteMonitor.current,
+    // FB-49 runtime: `GET /admin/v1/providers`.
+    providers: () => ({ providers: runtime.adminInfo() }),
     onClockJump: (ms) => wake.injectJump(ms),
     census: () =>
       buildCensus({
@@ -1190,7 +1267,7 @@ async function boot(): Promise<Running> {
     reconciler,
     wake,
     conversationHub: hub,
-    plugins: null,
+    runtime,
     pushSender,
   };
   running.retentionTimer.unref();
@@ -1207,21 +1284,10 @@ async function boot(): Promise<Running> {
   wake.start();
 
   log.info("core_ready", { epoch, apiPort, hookPort, pid: process.pid });
-  // FB-15: plugins start after the API is up, so they never delay the core.
-  const plugins = new ProviderPlugins({
-    paths: config.providers,
-    log,
-    onReport: (provider, report) => {
-      const at = stampOf(systemClock);
-      commitChanges(sink, { kind: "provider", at }, roster.report(provider, report, at));
-    },
-    onOff: (provider) => {
-      const at = stampOf(systemClock);
-      commitChanges(sink, { kind: "providerOff", at }, roster.providerOff(provider, at));
-    },
-  });
-  running.plugins = plugins;
-  plugins.start();
+  // FB-49 runtime: first-party plugins start after the API binds; workers start after
+  // `core_ready`, so a plugin never delays the core.
+  await runtime.startInline();
+  runtime.startWorkers();
   return running;
 }
 
@@ -1258,8 +1324,8 @@ async function shutdown(running: Running, signal: string): Promise<never> {
   running.reconciler.stop();
   // Stops scheduling and kills an in-flight `agents --json` child; no signal applies after.
   running.conversationHub.stop();
-  // Reports stop applying now; the workers end after the listeners close.
-  running.plugins?.mute();
+  // FB-49 runtime: events stop applying now; the plugins end after the listeners close.
+  running.runtime.mute();
   running.pushSender.stop();
   // Stops the poller, probe, registry and watchdog, closes the host links (hosts keep running,
   // AD-39) and gives every held hook 204 before any listener closes (AD-52).
@@ -1269,7 +1335,7 @@ async function shutdown(running: Running, signal: string): Promise<never> {
     running.auth.sockets.closeAll(1001, "core stopping");
     await Promise.all([running.admin.close(), running.api.close(), running.hookIngress.close()]);
     removeSocketFile(running.paths.adminSock);
-    await running.plugins?.stop();
+    await running.runtime.stop();
     await running.retentionInFlight;
     // Freshness of the last minutes (store errors are logged inside, never thrown).
     running.metrics.flush();

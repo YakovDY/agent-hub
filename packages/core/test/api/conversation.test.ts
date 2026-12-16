@@ -5,6 +5,7 @@
  * frames on the event socket, the subscription limit, and no conversation content in the
  * store, the logs, the events or the replay buffer. The SDK is a fake: no `~/.claude`.
  */
+
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -16,6 +17,7 @@ import {
 } from "@agent-hub/contract";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AgentRow } from "../../src/providers/claude/agents-poller/row.ts";
+import { applyV1Report } from "../../src/providers/runtime/test-support.ts";
 import { createTestApi, pairedDevice, type TestApi } from "../support/api.ts";
 import { type DeviceClient, type HttpResult, newCommandId } from "../support/device-client.ts";
 import { createSandbox, type Sandbox } from "../support/sandbox.ts";
@@ -200,7 +202,8 @@ describe("conversation routes", () => {
 
   it("answers 503 for a session of a configured provider, without an SDK read", async () => {
     const at = { wall: api.clock.now, mono: api.clock.now };
-    api.roster.report(
+    applyV1Report(
+      api.roster,
       "demo",
       {
         type: "session",

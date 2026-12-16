@@ -1,0 +1,149 @@
+/**
+ * FB-49 (AD-106): the one way API code reaches a provider's ops. It routes by the session's
+ * provider, strips and adds the provider's session-id prefix, refuses an op the plugin's
+ * capabilities do not offer (422 `unsupported`), and maps a plugin's result code to today's API
+ * error codes. Not wired to routes yet (P5 and P6 do that).
+ */
+import { ErrorCodes, type ProviderCapabilities } from "@agent-hub/contract";
+import type { OpArgs, OpName, OpValue } from "@agent-hub/contract/provider/v2";
+import { ApiError } from "../api/errors.ts";
+import { ProviderCallError, type ProviderRuntime } from "./runtime/runtime.ts";
+
+/** What the roster knows of a session: its provider (a record, never content). */
+export interface GatewayRoster {
+  entry(sessionId: string): { record: { provider: string } } | undefined;
+}
+
+/** The capability each op needs; an op not listed is always offered. */
+const GATES: Partial<Record<OpName, (caps: ProviderCapabilities) => boolean>> = {
+  "session.message": (caps) => caps.message === true,
+  "session.interrupt": (caps) => caps.interrupt === true,
+  "session.stop": (caps) => caps.stop === true,
+  "session.launch": (caps) => caps.launch === true,
+  "session.continue": (caps) => caps.continue === true,
+  "session.setModel": (caps) => caps.models?.switchRunning === true,
+  "attention.answer": (caps) => caps.attention !== undefined,
+  "conversation.page": (caps) => caps.conversation !== undefined,
+  "conversation.outline": (caps) => caps.conversation?.outline === true,
+  "history.list": (caps) => caps.history === true,
+  "commands.list": (caps) => caps.commands === true,
+  "models.list": (caps) => caps.models !== undefined,
+  "launch.describe": (caps) => caps.launch === true,
+  "usage.refresh": (caps) => caps.usage === true,
+  "session.contextDetail": (caps) => caps.context?.categories === true,
+  diagnose: (caps) => caps.diagnose === true,
+};
+
+export type GatewayTarget = { sessionId: string } | { provider: string };
+
+/** AD-106 table: a plugin's result code as the API's error. */
+export function mapProviderError(provider: string, error: unknown): ApiError {
+  if (!(error instanceof ProviderCallError)) {
+    return new ApiError(502, ErrorCodes.channelFailed, "The provider failed.", {
+      provider,
+      code: "internal",
+    });
+  }
+  const { code, details } = error;
+  const reason = details && typeof details.reason === "string" ? { reason: details.reason } : {};
+  switch (code) {
+    case "bad_request":
+      return new ApiError(400, ErrorCodes.badRequest, "The provider refused the request.", details);
+    case "not_found":
+    case "session_not_found":
+      return new ApiError(404, ErrorCodes.sessionNotFound, "Unknown session.");
+    case "not_live":
+      return new ApiError(409, ErrorCodes.sessionNotLive, "The session is not live.");
+    case "busy":
+      return new ApiError(409, ErrorCodes.channelBusy, "The session's channel is busy.", reason);
+    case "not_working":
+      return new ApiError(409, ErrorCodes.sessionNotWorking, "The session is not working.");
+    case "live":
+      return new ApiError(409, ErrorCodes.sessionLive, "The session is live.");
+    case "limit":
+      return new ApiError(
+        409,
+        ErrorCodes.hostLimitReached,
+        "The provider's session limit is reached.",
+      );
+    case "unsupported":
+    case "unknown_op":
+      return new ApiError(
+        422,
+        ErrorCodes.unsupported,
+        "The provider does not support this.",
+        reason,
+      );
+    case "launch_failed": {
+      const stage = details && typeof details.stage === "string" ? { stage: details.stage } : {};
+      return new ApiError(502, ErrorCodes.launchFailed, "The launch failed.", stage);
+    }
+    default:
+      return new ApiError(502, ErrorCodes.channelFailed, "The provider failed.", {
+        provider,
+        code,
+      });
+  }
+}
+
+export class ProviderGateway {
+  private readonly runtime: ProviderRuntime;
+  private readonly roster: GatewayRoster;
+
+  constructor(options: { runtime: ProviderRuntime; roster: GatewayRoster }) {
+    this.runtime = options.runtime;
+    this.roster = options.roster;
+  }
+
+  /** The provider of a roster session, or null when the session is unknown. */
+  providerOf(sessionId: string): string | null {
+    return this.roster.entry(sessionId)?.record.provider ?? null;
+  }
+
+  /**
+   * Runs `op` on the provider of a session (`args.sessionId` is the core's id and is replaced by
+   * the plugin's own) or on a named provider. Resolves to the value with a returned `sessionId`
+   * given the core's prefix; rejects with an `ApiError`.
+   */
+  async call<O extends OpName>(target: GatewayTarget, op: O, args: OpArgs<O>): Promise<OpValue<O>> {
+    let provider: string;
+    let sent: Record<string, unknown> = args as Record<string, unknown>;
+    if ("sessionId" in target) {
+      const found = this.providerOf(target.sessionId);
+      const own = found === null ? null : this.runtime.ownSessionId(found, target.sessionId);
+      if (found === null || own === null) {
+        throw new ApiError(404, ErrorCodes.sessionNotFound, "Unknown session.");
+      }
+      provider = found;
+      if ("sessionId" in sent) sent = { ...sent, sessionId: own };
+    } else {
+      provider = target.provider;
+    }
+    const caps = this.runtime.capabilities(provider);
+    if (caps === null) {
+      throw new ApiError(422, ErrorCodes.unsupported, "The provider is not connected.", {
+        reason: "provider_unavailable",
+      });
+    }
+    const gate = GATES[op];
+    if (gate && !gate(caps)) {
+      throw new ApiError(422, ErrorCodes.unsupported, "The provider does not support this.", {
+        reason: "capability_absent",
+      });
+    }
+    let value: OpValue<O>;
+    try {
+      value = await this.runtime.call(provider, op, sent as OpArgs<O>);
+    } catch (error) {
+      throw mapProviderError(provider, error);
+    }
+    if (
+      (op === "session.launch" || op === "session.continue") &&
+      typeof (value as { sessionId?: unknown }).sessionId === "string"
+    ) {
+      const own = (value as { sessionId: string }).sessionId;
+      return { ...value, sessionId: this.runtime.coreSessionId(provider, own) } as OpValue<O>;
+    }
+    return value;
+  }
+}

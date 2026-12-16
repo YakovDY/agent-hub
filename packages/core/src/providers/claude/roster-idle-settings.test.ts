@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { claudeRoster } from "../../../test/support/claude-roster.ts";
 import { Membership, type Root } from "../../domain/membership.ts";
 import type { SessionRecord } from "../../store/sessions.ts";
+import { applyV1Report } from "../runtime/test-support.ts";
 import type { AgentRow } from "./agents-poller/row.ts";
 import type { HookMeta } from "./hook-ingress/meta.ts";
 import type { Change } from "./sessions.ts";
@@ -96,9 +97,11 @@ describe("FB-50 ignored folders at admission", () => {
     const h = setup([ROOT_A]);
     const report = (cwd: string) =>
       ProviderReport.parse({ type: "session", sessionId: "x1", cwd, state: "idle", pid: PID });
-    expect(h.roster.report("demo", report("/w/a/sandbox/p"), { wall: T0, mono: 1 })).toEqual([]);
+    expect(
+      applyV1Report(h.roster.store, "demo", report("/w/a/sandbox/p"), { wall: T0, mono: 1 }),
+    ).toEqual([]);
     expect(h.roster.store.entry("demo:x1")).toBeUndefined();
-    h.roster.report("demo", report("/w/a/src"), { wall: T0, mono: 2 });
+    applyV1Report(h.roster.store, "demo", report("/w/a/src"), { wall: T0, mono: 2 });
     expect(h.roster.store.entry("demo:x1")).toBeDefined();
   });
 

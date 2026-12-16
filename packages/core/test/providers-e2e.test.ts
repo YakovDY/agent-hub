@@ -8,7 +8,12 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "node:sqlite";
-import { AdminPairingCode, ProjectsRegisterAccepted, Snapshot } from "@agent-hub/contract";
+import {
+  AdminPairingCode,
+  AdminProviders,
+  ProjectsRegisterAccepted,
+  Snapshot,
+} from "@agent-hub/contract";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   adminRequest,
@@ -148,6 +153,13 @@ describe("provider plugins in a spawned core", { timeout: 60_000 }, () => {
       },
     });
 
+    // FB-49: Claude is listed first (a legacy config), then the three plugins in order.
+    expect(found.providers?.map((p) => [p.id, p.state])).toContainEqual(["claude", "on"]);
+    expect(found.providers?.find((p) => p.id === "demo")).toMatchObject({
+      name: "Demo agent",
+      capabilities: { sessions: true },
+    });
+
     const readLog = () =>
       filesUnder(join(home, "logs"))
         .map((file) => readFileSync(file, "utf8"))
@@ -155,13 +167,23 @@ describe("provider plugins in a spawned core", { timeout: 60_000 }, () => {
     await until("both off in the log", 15_000, async () => {
       const log = readLog();
       // By position: an error may overtake the plugin's hello, and then its id is unknown.
-      return log.includes('"index":2') && log.includes('"reason":"start_timeout"') ? true : null;
+      return log.includes('"index":3') && log.includes('"reason":"start_timeout"') ? true : null;
     });
     const log = readLog();
     expect(log).toContain('"event":"provider_off"');
+    // The index is the position in the effective `providers`, where Claude comes first.
+    expect(log).toContain('"index":3');
     expect(log).toContain('"index":2');
-    expect(log).toContain('"index":1');
     expect(log).not.toContain("boom");
+    const admin = AdminProviders.parse(
+      (await adminRequest(join(home, "admin.sock"), "GET", "/admin/v1/providers")).body,
+    );
+    expect(admin.providers.map((p) => [p.index, p.id, p.state])).toEqual([
+      [0, "claude", "on"],
+      [1, "demo", "on"],
+      [2, "looper", "off"],
+      [3, "thrower", "off"],
+    ]);
 
     const db = new Database(join(home, "hub.db"), { readOnly: true });
     try {

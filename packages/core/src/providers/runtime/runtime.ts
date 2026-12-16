@@ -1,0 +1,1445 @@
+/**
+ * The provider runtime (FB-49 P2; AD-99…AD-106). It carries every plugin's messages between the
+ * core and the plugin over one envelope (`@agent-hub/contract/provider/v2`), on two transports:
+ * `inline` for a first-party package (the core's own thread) and a `worker` thread for every
+ * other plugin. A plugin that speaks the FB-15 v1 protocol runs through the v1 adapter and stays
+ * watch-only. The built-in Claude is still wired by hand and is listed as a static entry.
+ *
+ * A plugin reports facts; the core stores and publishes them like any other session. A v2 worker
+ * that crashes or hangs is restarted with a backoff and switched off after a crash loop; every
+ * other failure switches a plugin off for good (one `provider_off` line). Logs carry the
+ * provider id, op or event name, a code, a duration and a position only, never args, values,
+ * data, marker names or option values (AD-105). Plugin stdout and stderr are discarded.
+ */
+
+import { pathToFileURL } from "node:url";
+import { Worker } from "node:worker_threads";
+import type {
+  ProviderCapabilities,
+  ProviderInfo,
+  ProviderNotice,
+  ProviderState,
+  Session,
+  SessionContext,
+  SteerCapabilities,
+  UsageSnapshot,
+} from "@agent-hub/contract";
+import { ProviderReport } from "@agent-hub/contract/provider";
+import {
+  EventMessage,
+  type EventName,
+  EventSchemas,
+  HelloMessage,
+  type Manifest,
+  OP_TIMEOUT_MS,
+  type OpArgs,
+  type OpName,
+  OpSchemas,
+  type OpValue,
+  PROVIDER_API,
+  PROVIDER_V2_LIMITS,
+  type ProjectInfo,
+  ResultMessage,
+} from "@agent-hub/contract/provider/v2";
+import { z } from "zod";
+import type { ProviderUpsert, ProviderView } from "../../domain/roster.ts";
+import { WATCH_ONLY } from "../../domain/roster.ts";
+import type { Logger } from "../../log.ts";
+import { type CoreEnd, inlineChannel, type WorkerEnd, workerEnd } from "./channel.ts";
+import { MarkerMatcher } from "./markers.ts";
+import { type ResolvedProvider, resolveProvider } from "./resolve.ts";
+import { adaptV1Report, V1_CAPABILITIES } from "./v1-adapter.ts";
+
+const V1Hello = z.object({
+  id: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
+  name: z.string().min(1).max(64),
+});
+const RESERVED_ID = "claude";
+const FLOOD_WINDOW_MS = 10_000;
+const STOP_GRACE_MS = 1000;
+const INLINE_STOP_GRACE_MS = 2000;
+const STORAGE_FLUSH_MS = 25;
+const DEFAULT_LAUNCH_TIMEOUT_MS = 20_000;
+const DEFAULT_HOST_COMMAND_TIMEOUT_MS = 5000;
+const NO_VALUE_OPS: ReadonlySet<string> = new Set([
+  "prepare",
+  "start",
+  "stop",
+  "session.stop",
+  "attention.answer",
+]);
+
+/** A plugin op that failed: the plugin's own code, or one of the runtime's. */
+export class ProviderCallError extends Error {
+  /** The plugin's result code, or `timeout`, `gone`, `invalid_result`, `too_large`, `unknown_provider`. */
+  readonly code: string;
+  readonly details?: Record<string, unknown>;
+  readonly retryable?: boolean;
+  constructor(
+    code: string,
+    message?: string,
+    extra: { details?: Record<string, unknown>; retryable?: boolean } = {},
+  ) {
+    super(message ?? code);
+    this.name = "ProviderCallError";
+    this.code = code;
+    this.details = extra.details;
+    this.retryable = extra.retryable;
+  }
+}
+
+/** A first-party plugin the core cannot run without failed to load or prepare (AD-102). */
+export class RuntimeBootError extends Error {
+  readonly kind: "lock_held" | "fatal";
+  constructor(kind: "lock_held" | "fatal") {
+    super(`provider boot: ${kind}`);
+    this.name = "RuntimeBootError";
+    this.kind = kind;
+  }
+}
+
+/** The plugin's key-value storage (AD-105), `store/provider-state.ts` in the core. */
+export interface ProviderStorage {
+  load(provider: string): Map<string, { value: unknown; bytes: number }>;
+  put(provider: string, key: string, valueJson: string, at: number): void;
+  delete(provider: string, key: string): void;
+}
+
+export type SessionChange =
+  | {
+      provider: string;
+      kind: "upsert";
+      sessionId: string;
+      data: ProviderUpsert;
+      /**
+       * The memory-only part of the same fact (steer, model, context…). The roster calls it
+       * right after touching the session, so a change of it alone still yields an update.
+       */
+      apply?: () => void;
+    }
+  | {
+      provider: string;
+      kind: "ended";
+      sessionId: string;
+      /** Drops the session's memory inside the same change. */
+      apply?: () => void;
+      data: {
+        state: "asleep" | "ended";
+        endReason?: z.infer<(typeof EventSchemas)["session.ended"]>["endReason"];
+      };
+    };
+
+export interface RuntimeOptions {
+  /** `config.providers`, in order: absolute module paths or package names. */
+  specifiers: readonly string[];
+  /** `config.providerOptions`, passed to a plugin as given (`welcome.options`). */
+  providerOptions: Readonly<Record<string, Record<string, unknown>>>;
+  /** Specifiers that are not loaded but listed: the hand-wired Claude (until P4). */
+  builtins?: Readonly<Record<string, ProviderInfo>>;
+  log: Logger;
+  coreVersion: string;
+  /** `welcome.locale`; default `uk`. */
+  locale?: string;
+  /** The registered projects as a plugin sees them. */
+  projects: () => readonly ProjectInfo[];
+  storage?: ProviderStorage;
+  /** A session fact from a plugin, already prefixed; the core applies and publishes it. */
+  onSession: (change: SessionChange) => void;
+  /** The plugin is off or restarting: its live sessions go asleep. */
+  onOff: (provider: string) => void;
+  onProviderUpdated?: (info: ProviderInfo) => void;
+  onUsage?: (provider: string, usage: UsageSnapshot) => void;
+  /** Every event the runtime does not handle itself (turns, subagents, attention…). Absent: dropped. */
+  onEvent?: (provider: string, ev: EventName, data: Record<string, unknown>) => void;
+  /** Hands a provider's `ProviderView` to the roster when its id is accepted. */
+  registerView?: (provider: string, view: ProviderView) => void;
+  /** Whether the roster holds the session (a rejected first upsert leaves no memory). */
+  knowsSession?: (coreSessionId: string) => boolean;
+  /** Longest time from creation to `start` done (v1: to `started`). Default 10 s. */
+  startMs?: number;
+  hubPackagesDir?: string;
+  resolveModule?: (specifier: string) => string;
+  /** Respawn delays after the 1st, 2nd, 3rd crash in the window. Default 1 s, 5 s, 30 s. */
+  restartDelaysMs?: readonly number[];
+  /** The crash-loop window. Default 10 min. */
+  crashWindowMs?: number;
+  /** Worker ping period and answer time. Default 30 s and 5 s. */
+  pingMs?: number;
+  pingAnswerMs?: number;
+  /** Missed pings that count as a hang. Default 3. */
+  pingMisses?: number;
+  now?: () => number;
+}
+
+type Transport = "builtin" | "inline" | "worker";
+
+interface SessionMemory {
+  steer?: SteerCapabilities;
+  model?: Session["model"];
+  effort?: Session["effort"];
+  effortSource?: Session["effortSource"];
+  backgroundTasks?: Session["backgroundTasks"];
+  toolErrorAt?: Session["toolErrorAt"];
+  context?: SessionContext | null;
+  warning?: string | null;
+  contextAt: number;
+}
+
+interface PendingOp {
+  resolve: (value: unknown) => void;
+  reject: (error: ProviderCallError) => void;
+  timer: NodeJS.Timeout;
+}
+
+interface Entry {
+  index: number;
+  specifier: string;
+  transport: Transport;
+  resolved: ResolvedProvider | null;
+  resolveFailed: boolean;
+  builtin: ProviderInfo | null;
+  /** First-party package with `required`: its failure stops the core (AD-102). */
+  required: boolean;
+  /** The one plugin allowed to keep unprefixed session ids (AD-104). */
+  unprefixed: boolean;
+  /** The accepted id, after a valid hello that no other plugin holds. */
+  id: string | null;
+  /** A valid hello whose id is not decided yet. */
+  pendingId: string | null;
+  protocol: 1 | 2 | null;
+  name: string | null;
+  manifest: Manifest | null;
+  state: ProviderState;
+  offReason: string | null;
+  off: boolean;
+  capabilities: ProviderCapabilities;
+  notices: Map<string, ProviderNotice>;
+  usage: UsageSnapshot | null;
+  loadCpuMs: number;
+  // connection
+  end: CoreEnd | WorkerEnd | null;
+  worker: Worker | null;
+  /** Bumped on every respawn and crash: handlers of an older connection check it and stop. */
+  gen: number;
+  exited: Promise<void>;
+  awaitingHello: boolean;
+  nextOpId: number;
+  pending: Map<number, PendingOp>;
+  settledWaiters: Array<() => void>;
+  /** Raw messages received while the id was pending. */
+  held: unknown[];
+  waitedFrom: number;
+  createdAt: number;
+  startedEarly: boolean;
+  /** An `error` event arrived; the exit handler decides, after messages are drained. */
+  errored: boolean;
+  timer: NodeJS.Timeout | null;
+  // limits
+  eventLimit: number;
+  windowStart: number;
+  windowCount: number;
+  invalidSeen: Set<string>;
+  reportInvalidLogged: boolean;
+  // restart and health
+  crashes: number[];
+  restartTimer: NodeJS.Timeout | null;
+  pingTimer: NodeJS.Timeout | null;
+  pongTimer: NodeJS.Timeout | null;
+  misses: number;
+  // memory
+  sessions: Map<string, SessionMemory>;
+  storageKeys: Map<string, number>;
+  storageBytes: number;
+  storageQueue: Map<string, string | null>;
+  storageTimer: NodeJS.Timeout | null;
+}
+
+/** `{ provider, ... }` of one row of `GET /admin/v1/providers`. */
+export interface AdminProviderRow {
+  index: number;
+  id: string | null;
+  name: string | null;
+  version: string | null;
+  api: number | null;
+  agent: string | null;
+  state: ProviderState;
+  offReason: string | null;
+}
+
+function negotiate(api: Manifest["api"]): number | null {
+  const range = typeof api === "number" ? { min: api, max: api } : api;
+  if (range.min > PROVIDER_API.max) return null;
+  const version = Math.min(range.max, PROVIDER_API.max);
+  return version >= range.min ? version : null;
+}
+
+function numberOption(options: Record<string, unknown> | undefined, key: string): number | null {
+  const value = options?.[key];
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+export class ProviderRuntime {
+  private readonly entries: Entry[] = [];
+  private readonly options: RuntimeOptions;
+  private readonly log: Logger;
+  private readonly now: () => number;
+  private readonly startMs: number;
+  private readonly delays: readonly number[];
+  private readonly crashWindowMs: number;
+  private readonly pingMs: number;
+  private readonly pingAnswerMs: number;
+  private readonly pingMisses: number;
+  private readonly matcher: MarkerMatcher;
+  private stopping = false;
+  private muted = false;
+  private initialized = false;
+
+  constructor(options: RuntimeOptions) {
+    this.options = options;
+    this.log = options.log;
+    this.now = options.now ?? Date.now;
+    this.startMs = options.startMs ?? OP_TIMEOUT_MS.start;
+    this.delays = options.restartDelaysMs ?? [1000, 5000, 30_000];
+    this.crashWindowMs = options.crashWindowMs ?? 10 * 60_000;
+    this.pingMs = options.pingMs ?? 30_000;
+    this.pingAnswerMs = options.pingAnswerMs ?? 5000;
+    this.pingMisses = options.pingMisses ?? 3;
+    this.matcher = new MarkerMatcher({
+      projects: () => options.projects(),
+      markers: (provider) => this.find(provider)?.manifest?.projectMarkers,
+      now: this.now,
+    });
+    let unprefixedGranted = false;
+    options.specifiers.forEach((specifier, index) => {
+      const builtin = options.builtins?.[specifier] ?? null;
+      const entry = this.newEntry(index, specifier, builtin ? "builtin" : "worker");
+      if (builtin) {
+        entry.builtin = builtin;
+        entry.id = builtin.id;
+        entry.protocol = 2;
+        entry.name = builtin.name;
+        entry.state = builtin.state;
+        entry.capabilities = builtin.capabilities;
+      } else {
+        try {
+          const resolved = resolveProvider(specifier, {
+            hubPackagesDir: options.hubPackagesDir,
+            resolveModule: options.resolveModule,
+          });
+          entry.resolved = resolved;
+          if (resolved.firstParty) {
+            entry.transport = "inline";
+            entry.required = resolved.meta.required === true;
+            if (resolved.meta.unprefixedIds === true && !unprefixedGranted) {
+              unprefixedGranted = true;
+              entry.unprefixed = true;
+            }
+          }
+        } catch {
+          entry.resolveFailed = true;
+        }
+      }
+      this.entries.push(entry);
+    });
+  }
+
+  private newEntry(index: number, specifier: string, transport: Transport): Entry {
+    return {
+      index,
+      specifier,
+      transport,
+      resolved: null,
+      resolveFailed: false,
+      builtin: null,
+      required: false,
+      unprefixed: false,
+      id: null,
+      pendingId: null,
+      protocol: null,
+      name: null,
+      manifest: null,
+      state: "starting",
+      offReason: null,
+      off: false,
+      capabilities: V1_CAPABILITIES,
+      notices: new Map(),
+      usage: null,
+      loadCpuMs: 0,
+      end: null,
+      worker: null,
+      gen: 0,
+      exited: Promise.resolve(),
+      awaitingHello: false,
+      nextOpId: 0,
+      pending: new Map(),
+      settledWaiters: [],
+      held: [],
+      waitedFrom: 0,
+      createdAt: this.now(),
+      startedEarly: false,
+      errored: false,
+      timer: null,
+      eventLimit: PROVIDER_V2_LIMITS.eventsPer10s,
+      windowStart: this.now(),
+      windowCount: 0,
+      invalidSeen: new Set(),
+      reportInvalidLogged: false,
+      crashes: [],
+      restartTimer: null,
+      pingTimer: null,
+      pongTimer: null,
+      misses: 0,
+      sessions: new Map(),
+      storageKeys: new Map(),
+      storageBytes: 0,
+      storageQueue: new Map(),
+      storageTimer: null,
+    };
+  }
+
+  // --- lifecycle -------------------------------------------------------------------------
+
+  private init(): void {
+    if (this.initialized) return;
+    this.initialized = true;
+    for (const entry of this.entries) {
+      if (entry.resolveFailed) this.switchOff(entry, "resolve_failed");
+    }
+  }
+
+  /**
+   * AD-102 load + hello: imports every first-party plugin on the core's thread, connects the
+   * inline channel and waits for its hello (id accepted, `welcome` sent). A `required` plugin
+   * that fails stops the core.
+   */
+  async loadFirstParty(): Promise<void> {
+    this.init();
+    await Promise.all(
+      this.entries
+        .filter((entry) => entry.transport === "inline" && !entry.off)
+        .map((entry) => this.loadInline(entry)),
+    );
+  }
+
+  private async loadInline(entry: Entry): Promise<void> {
+    const { resolved } = entry;
+    if (!resolved) return;
+    try {
+      const module = (await import(pathToFileURL(resolved.modulePath).href)) as {
+        default?: { api?: unknown; connect?: unknown };
+      };
+      const provider = module.default;
+      if (provider?.api !== 2 || typeof provider.connect !== "function") {
+        this.switchOff(entry, "bad_hello");
+      } else {
+        const channel = inlineChannel();
+        entry.end = channel.core;
+        entry.protocol = 2;
+        entry.awaitingHello = true;
+        this.wire(entry);
+        (provider as { connect: (end: unknown) => void }).connect(channel.plugin);
+        await this.settledOrOff(entry, this.startMs);
+        if (!entry.off && entry.id === null) this.switchOff(entry, "start_timeout");
+      }
+    } catch {
+      this.switchOff(entry, "error");
+    }
+    if (entry.off && entry.required) throw new RuntimeBootError("fatal");
+  }
+
+  /** AD-102 prepare: a first-party plugin takes its exclusive resources. */
+  async prepare(): Promise<void> {
+    for (const entry of this.entries) {
+      if (entry.transport !== "inline" || entry.off || entry.id === null) continue;
+      try {
+        await this.callEntry(entry, "prepare", {}, OP_TIMEOUT_MS.prepare);
+      } catch (error) {
+        const code = error instanceof ProviderCallError ? error.code : "internal";
+        this.log.warn("provider_prepare_failed", {
+          index: entry.index,
+          provider: entry.id,
+          code,
+        });
+        if (entry.required)
+          throw new RuntimeBootError(code === "lock_held" ? "lock_held" : "fatal");
+        this.switchOff(entry, "prepare_failed");
+      }
+    }
+  }
+
+  /** The inline plugins' share of the core's reconcile (AD-17): one `reconcile` op each. */
+  async reconcile(trigger: "start" | "wake", budgetMs: number): Promise<void> {
+    await Promise.all(
+      this.entries
+        .filter((entry) => entry.transport === "inline" && !entry.off && entry.id !== null)
+        .map(async (entry) => {
+          try {
+            await this.callEntry(entry, "reconcile", { trigger, budgetMs }, budgetMs);
+          } catch (error) {
+            this.log.warn("provider_reconcile_failed", {
+              provider: entry.id,
+              code: error instanceof ProviderCallError ? error.code : "internal",
+            });
+          }
+        }),
+    );
+  }
+
+  /** After the API binds: `start` for every first-party plugin. */
+  async startInline(): Promise<void> {
+    await Promise.all(
+      this.entries
+        .filter((entry) => entry.transport === "inline" && !entry.off && entry.id !== null)
+        .map((entry) => this.runStart(entry, entry.gen)),
+    );
+  }
+
+  /** Starts every worker and returns at once (a plugin never delays the core). */
+  startWorkers(): void {
+    this.init();
+    for (const entry of this.entries) {
+      if (entry.transport === "worker" && !entry.off) this.spawn(entry);
+    }
+  }
+
+  /** Stops applying events (shutdown has begun); `stop()` still ends the plugins. */
+  mute(): void {
+    this.muted = true;
+  }
+
+  /** `stop` op for v2 plugins, `stop` message for v1, then terminates what is left after 1 s. */
+  async stop(): Promise<void> {
+    this.stopping = true;
+    this.muted = true;
+    for (const entry of this.entries) {
+      for (const timer of [entry.timer, entry.restartTimer, entry.pingTimer, entry.pongTimer]) {
+        if (timer) clearTimeout(timer);
+      }
+      entry.timer = entry.restartTimer = entry.pingTimer = entry.pongTimer = null;
+    }
+    const live = this.entries.filter(
+      (entry) => !entry.off && entry.end !== null && entry.id !== null,
+    );
+    const inlineStops = live
+      .filter((entry) => entry.transport === "inline" && entry.protocol === 2)
+      .map((entry) =>
+        this.callEntry(
+          entry,
+          "stop",
+          { graceMs: INLINE_STOP_GRACE_MS },
+          INLINE_STOP_GRACE_MS,
+        ).catch(() => undefined),
+      );
+    const workers = live.filter((entry) => entry.transport === "worker");
+    const workerStops = workers
+      .filter((entry) => entry.protocol === 2)
+      .map((entry) =>
+        this.callEntry(entry, "stop", { graceMs: STOP_GRACE_MS }, STOP_GRACE_MS).catch(
+          () => undefined,
+        ),
+      );
+    for (const entry of workers.filter((candidate) => candidate.protocol === 1)) {
+      (entry.end as WorkerEnd).sendStop();
+    }
+    await Promise.all(inlineStops);
+    let grace: NodeJS.Timeout | undefined;
+    await Promise.race([
+      // A v2 worker cannot end its own thread: its `stop` result is the signal, then it is terminated.
+      Promise.all([
+        ...workerStops,
+        ...workers.filter((entry) => entry.protocol === 1).map((entry) => entry.exited),
+      ]),
+      new Promise<void>((resolve) => {
+        grace = setTimeout(resolve, STOP_GRACE_MS);
+      }),
+    ]);
+    clearTimeout(grace);
+    for (const entry of this.entries) this.flushStorage(entry);
+    await Promise.all(
+      this.entries.map((entry) => (entry.worker ? entry.worker.terminate() : undefined)),
+    );
+  }
+
+  // --- workers ---------------------------------------------------------------------------
+
+  private spawn(entry: Entry): void {
+    const { resolved } = entry;
+    if (!resolved) return;
+    entry.gen += 1;
+    const gen = entry.gen;
+    const url = new URL(
+      import.meta.url.endsWith(".ts") ? "../plugin-worker.ts" : "../plugin-worker.js",
+      import.meta.url,
+    );
+    const worker = new Worker(url, {
+      workerData: { path: resolved.modulePath },
+      stdout: true,
+      stderr: true,
+    });
+    // Plugin output never reaches the core's logs.
+    worker.stdout.resume();
+    worker.stderr.resume();
+    entry.worker = worker;
+    entry.end = workerEnd(worker);
+    entry.errored = false;
+    entry.awaitingHello = true;
+    entry.startedEarly = false;
+    entry.createdAt = this.now();
+    entry.exited = new Promise<void>((resolve) => worker.once("exit", () => resolve()));
+    entry.timer = setTimeout(() => this.switchOff(entry, "start_timeout"), this.startMs);
+    entry.timer.unref();
+    // Node delivers the uncaught-error notice on the worker's internal port, apart from
+    // `parentPort` messages, so under load `error` can arrive before `hello`. Only mark it here;
+    // Node drains both ports before `exit`, so the id is known when the decision is made.
+    worker.on("error", () => {
+      if (entry.gen !== gen) return;
+      entry.errored = true;
+      if (entry.timer) clearTimeout(entry.timer);
+      entry.timer = null;
+    });
+    worker.on("exit", () => this.onExit(entry, gen));
+    this.wire(entry);
+    (entry.end as WorkerEnd).onPong(() => {
+      if (entry.gen !== gen) return;
+      if (entry.pongTimer) clearTimeout(entry.pongTimer);
+      entry.pongTimer = null;
+      entry.misses = 0;
+    });
+  }
+
+  private onExit(entry: Entry, gen: number): void {
+    if (entry.gen !== gen || this.stopping || entry.off) return;
+    if (entry.protocol === 2 && entry.id !== null) {
+      this.crash(entry, entry.errored ? "error" : "exit");
+    } else {
+      this.switchOff(entry, entry.errored ? "error" : "exit");
+    }
+  }
+
+  /**
+   * A v2 worker died or hung: its sessions go asleep, it is respawned after 1 s, 5 s, 30 s, and
+   * switched off for good when a fourth crash falls inside the window.
+   */
+  private crash(entry: Entry, why: string): void {
+    if (this.stopping || entry.off) return;
+    entry.gen += 1;
+    this.stopHealth(entry);
+    const worker = entry.worker;
+    entry.worker = null;
+    entry.end = null;
+    if (worker) void worker.terminate();
+    this.failPending(entry, "gone");
+    entry.held = [];
+    entry.sessions.clear();
+    if (entry.timer) clearTimeout(entry.timer);
+    entry.timer = null;
+    const at = this.now();
+    entry.crashes = entry.crashes.filter((time) => at - time < this.crashWindowMs);
+    entry.crashes.push(at);
+    if (entry.id !== null) this.options.onOff(entry.id);
+    if (entry.crashes.length > this.delays.length) {
+      this.switchOff(entry, "crash_loop");
+      return;
+    }
+    entry.state = "restarting";
+    this.publish(entry);
+    const delayMs = this.delays[entry.crashes.length - 1] ?? 30_000;
+    this.log.warn("provider_restarting", {
+      index: entry.index,
+      provider: entry.id,
+      reason: why,
+      delayMs,
+    });
+    entry.restartTimer = setTimeout(() => {
+      entry.restartTimer = null;
+      if (!this.stopping && !entry.off) this.spawn(entry);
+    }, delayMs);
+    entry.restartTimer.unref();
+  }
+
+  private startPing(entry: Entry): void {
+    const end = entry.end as WorkerEnd | null;
+    if (!end || entry.transport !== "worker" || entry.protocol !== 2) return;
+    this.stopHealth(entry);
+    const gen = entry.gen;
+    entry.misses = 0;
+    entry.pingTimer = setInterval(() => {
+      if (entry.gen !== gen || this.stopping || entry.off) return;
+      if (entry.pongTimer) clearTimeout(entry.pongTimer);
+      end.ping();
+      entry.pongTimer = setTimeout(() => {
+        entry.pongTimer = null;
+        if (entry.gen !== gen) return;
+        entry.misses += 1;
+        if (entry.misses >= this.pingMisses) this.crash(entry, "hung");
+      }, this.pingAnswerMs);
+      entry.pongTimer.unref();
+    }, this.pingMs);
+    entry.pingTimer.unref();
+  }
+
+  private stopHealth(entry: Entry): void {
+    if (entry.pingTimer) clearInterval(entry.pingTimer);
+    if (entry.pongTimer) clearTimeout(entry.pongTimer);
+    entry.pingTimer = null;
+    entry.pongTimer = null;
+  }
+
+  // --- messages --------------------------------------------------------------------------
+
+  private wire(entry: Entry): void {
+    const gen = entry.gen;
+    entry.end?.onMessage((message) => {
+      if (entry.gen === gen) this.onMessage(entry, message);
+    });
+  }
+
+  private onMessage(entry: Entry, message: unknown): void {
+    if (entry.off) return;
+    if (typeof message !== "object" || message === null) return;
+    const { t } = message as { t?: unknown };
+    if (t === "result") {
+      this.onResult(entry, message);
+      return;
+    }
+    if (this.muted) return;
+    if (t === "hello") {
+      this.onHello(entry, message);
+    } else if (t === "event" || t === "report") {
+      if (!this.countEvent(entry)) return;
+      if (entry.id === null) {
+        if (entry.pendingId !== null) entry.held.push(message);
+        return;
+      }
+      this.dispatch(entry, message);
+    } else if (t === "started" && entry.protocol === 1) {
+      if (entry.pendingId === null && entry.id === null) return;
+      if (entry.id === null) {
+        entry.startedEarly = true;
+        return;
+      }
+      this.markStarted(entry);
+    }
+  }
+
+  private dispatch(entry: Entry, message: unknown): void {
+    const { t } = message as { t?: unknown };
+    if (t === "event" && entry.protocol === 2) this.onEvent(entry, message);
+    else if (t === "report" && entry.protocol === 1) {
+      this.onV1Report(entry, (message as { report?: unknown }).report);
+    }
+  }
+
+  /**
+   * At most `eventLimit` messages per 10 s from a worker; false after it was cut off. Inline
+   * plugins are exempt (they share the core's thread and are first-party), but counted.
+   */
+  private countEvent(entry: Entry): boolean {
+    const at = this.now();
+    if (at - entry.windowStart > FLOOD_WINDOW_MS) {
+      entry.windowStart = at;
+      entry.windowCount = 0;
+    }
+    entry.windowCount += 1;
+    if (entry.transport === "worker" && entry.windowCount > entry.eventLimit) {
+      this.switchOff(entry, "flood");
+      return false;
+    }
+    return true;
+  }
+
+  private onHello(entry: Entry, message: object): void {
+    if (!entry.awaitingHello) return;
+    entry.awaitingHello = false;
+    if (entry.timer) clearTimeout(entry.timer);
+    entry.timer = null;
+    let id: string;
+    if ("manifest" in message) {
+      const hello = HelloMessage.safeParse(message);
+      if (!hello.success) {
+        this.switchOff(entry, "bad_hello");
+        return;
+      }
+      const { manifest } = hello.data;
+      entry.manifest = manifest;
+      entry.name = manifest.name;
+      if (negotiate(manifest.api) !== 2) {
+        this.switchOff(entry, "api_unsupported", manifest.id);
+        return;
+      }
+      id = manifest.id;
+      entry.protocol = 2;
+      entry.manifest = manifest;
+      entry.name = manifest.name;
+      entry.capabilities = manifest.capabilities;
+      entry.eventLimit = Math.min(
+        PROVIDER_V2_LIMITS.eventsPer10s,
+        manifest.limits?.eventsPer10s ?? PROVIDER_V2_LIMITS.eventsPer10s,
+      );
+    } else {
+      const hello = V1Hello.safeParse(message);
+      if (!hello.success || entry.transport === "inline") {
+        this.switchOff(entry, "bad_hello");
+        return;
+      }
+      id = hello.data.id;
+      entry.protocol = 1;
+      entry.name = hello.data.name;
+    }
+    if (entry.id !== null) {
+      // A restarted worker says hello again: it must be the same plugin.
+      if (id !== entry.id || entry.protocol !== 2) {
+        this.switchOff(entry, "bad_hello");
+        return;
+      }
+      this.publish(entry);
+      this.afterAccepted(entry);
+      return;
+    }
+    // The id is decided in the order of `providers`, so a duplicate is won by the earlier entry
+    // on every boot. The wait does not count against this plugin's start time.
+    entry.pendingId = id;
+    entry.waitedFrom = this.now();
+    this.settle();
+  }
+
+  /**
+   * Decides pending ids in config order: a plugin waits until every earlier entry has said hello
+   * (accepted or off) or is off, then takes its id or is switched off as `id_taken`. First-party
+   * (inline) entries settle among themselves first, so a worker that is not up yet never holds
+   * them back.
+   */
+  private settle(): void {
+    this.settlePass((entry) => entry.transport === "inline");
+    this.settlePass(() => true);
+  }
+
+  private settlePass(considered: (entry: Entry) => boolean): void {
+    for (const entry of this.entries) {
+      if (!considered(entry) || entry.off || entry.id !== null) continue;
+      const id = entry.pendingId;
+      if (id === null) return; // no hello yet: every later entry waits for it
+      const taken =
+        (id === RESERVED_ID && !entry.unprefixed) ||
+        this.entries.some((other) => other !== entry && !other.off && other.id === id);
+      if (taken) {
+        this.switchOff(entry, "id_taken", id);
+        continue;
+      }
+      this.accept(entry, id);
+      if (this.stopping) return;
+    }
+  }
+
+  private accept(entry: Entry, id: string): void {
+    entry.id = id;
+    entry.pendingId = null;
+    for (const waiter of entry.settledWaiters.splice(0)) waiter();
+    this.options.registerView?.(id, this.viewOf(entry));
+    this.publish(entry);
+    const held = entry.held;
+    entry.held = [];
+    this.afterAccepted(entry);
+    for (const raw of held) {
+      if (entry.off || this.stopping) return;
+      this.dispatch(entry, raw);
+    }
+    if (entry.protocol === 1) {
+      if (entry.startedEarly) {
+        this.markStarted(entry);
+      } else {
+        // The rest of the start budget, counted from the hello.
+        const left = Math.max(1, this.startMs - (entry.waitedFrom - entry.createdAt));
+        entry.timer = setTimeout(() => this.switchOff(entry, "start_timeout"), left);
+        entry.timer.unref();
+      }
+    }
+  }
+
+  /** v2: `welcome`, then a worker's `start`; an inline plugin starts after the API binds. */
+  private afterAccepted(entry: Entry): void {
+    if (entry.protocol !== 2 || entry.id === null || !entry.end) return;
+    this.flushStorage(entry);
+    const stored = this.options.storage?.load(entry.id) ?? new Map();
+    entry.storageKeys = new Map();
+    entry.storageBytes = 0;
+    const storage: Record<string, unknown> = {};
+    for (const [key, { value, bytes }] of stored) {
+      storage[key] = value;
+      entry.storageKeys.set(key, bytes);
+      entry.storageBytes += bytes;
+    }
+    this.sendNote(entry, "welcome", {
+      api: 2,
+      coreVersion: this.options.coreVersion,
+      locale: this.options.locale ?? "uk",
+      projects: this.options.projects().map((project) => ({ ...project })),
+      options: this.options.providerOptions[entry.id] ?? {},
+      storage,
+    });
+    if (entry.transport === "worker") void this.runStart(entry, entry.gen);
+  }
+
+  private async runStart(entry: Entry, gen: number): Promise<void> {
+    try {
+      await this.callEntry(entry, "start", {}, this.startMs);
+    } catch (error) {
+      if (entry.gen !== gen || entry.off || this.stopping) return;
+      const code = error instanceof ProviderCallError ? error.code : "internal";
+      if (code === "gone") return;
+      this.switchOff(entry, code === "timeout" ? "start_timeout" : "start_failed");
+      return;
+    }
+    if (entry.gen !== gen || entry.off || this.stopping) return;
+    entry.state = "on";
+    this.publish(entry);
+    this.matcher.invalidateProvider(entry.id ?? "");
+    this.startPing(entry);
+  }
+
+  private markStarted(entry: Entry): void {
+    entry.state = "on";
+    if (entry.timer) clearTimeout(entry.timer);
+    entry.timer = null;
+    this.publish(entry);
+  }
+
+  /** Resolves when the entry's id is accepted or it is switched off, or after `ms`. */
+  private settledOrOff(entry: Entry, ms: number): Promise<void> {
+    if (entry.id !== null || entry.off) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, ms);
+      timer.unref();
+      entry.settledWaiters.push(() => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+  }
+
+  /** Terminates the plugin, puts its sessions asleep and logs one line; once per plugin. */
+  private switchOff(entry: Entry, reason: string, claimedId?: string): void {
+    if (this.stopping || entry.off) return;
+    entry.off = true;
+    entry.state = "off";
+    entry.offReason = reason;
+    entry.gen += 1;
+    for (const timer of [entry.timer, entry.restartTimer]) {
+      if (timer) clearTimeout(timer);
+    }
+    // Writes queued just before the switch-off are not lost.
+    this.flushStorage(entry);
+    entry.timer = entry.restartTimer = null;
+    this.stopHealth(entry);
+    this.failPending(entry, "gone");
+    if (entry.worker) void entry.worker.terminate();
+    if (entry.id === null && claimedId) entry.pendingId = claimedId;
+    const provider = entry.id ?? entry.pendingId;
+    this.log.warn("provider_off", { index: entry.index, provider, reason });
+    for (const waiter of entry.settledWaiters.splice(0)) waiter();
+    if (entry.id !== null) {
+      entry.sessions.clear();
+      this.options.onOff(entry.id);
+      this.publish(entry);
+    }
+    this.settle();
+  }
+
+  // --- events ----------------------------------------------------------------------------
+
+  private onV1Report(entry: Entry, raw: unknown): void {
+    if (entry.id === null) return;
+    const parsed = ProviderReport.safeParse(raw);
+    if (!parsed.success) {
+      if (!entry.reportInvalidLogged) {
+        entry.reportInvalidLogged = true;
+        this.log.warn("provider_report_invalid", { provider: entry.id });
+      }
+      return;
+    }
+    const adapted = adaptV1Report(parsed.data);
+    if (adapted.ev === "session.upsert") this.applyUpsert(entry, adapted.data);
+    else this.applyEnded(entry, adapted.data);
+  }
+
+  private invalid(entry: Entry, ev: string, code = "provider_event_invalid"): void {
+    const key = `${code}:${ev}`;
+    if (entry.invalidSeen.has(key)) return;
+    entry.invalidSeen.add(key);
+    this.log.warn(code, { provider: entry.id, ev });
+  }
+
+  private onEvent(entry: Entry, message: unknown): void {
+    if (entry.id === null) return;
+    const envelope = EventMessage.safeParse(message);
+    if (!envelope.success) {
+      this.invalid(entry, "(envelope)");
+      return;
+    }
+    const { ev, data } = envelope.data;
+    if (!Object.hasOwn(EventSchemas, ev)) {
+      this.invalid(entry, ev.slice(0, 64));
+      return;
+    }
+    const name = ev as EventName;
+    if (Buffer.byteLength(JSON.stringify(data)) > PROVIDER_V2_LIMITS.eventBytes) {
+      this.invalid(entry, name, "provider_event_too_large");
+      return;
+    }
+    const parsed = EventSchemas[name].safeParse(data);
+    if (!parsed.success) {
+      this.invalid(entry, name);
+      return;
+    }
+    this.apply(entry, name, parsed.data as Record<string, unknown>);
+  }
+
+  private apply(entry: Entry, ev: EventName, data: Record<string, unknown>): void {
+    const id = entry.id;
+    if (id === null) return;
+    switch (ev) {
+      case "session.upsert":
+        this.applyUpsert(entry, data as z.infer<(typeof EventSchemas)["session.upsert"]>);
+        return;
+      case "session.ended":
+        this.applyEnded(entry, data as z.infer<(typeof EventSchemas)["session.ended"]>);
+        return;
+      case "notice": {
+        const notice = data as z.infer<(typeof EventSchemas)["notice"]>;
+        if (notice.active) {
+          entry.notices.set(notice.code, {
+            code: notice.code,
+            tone: notice.tone,
+            ...(notice.args ? { args: notice.args } : {}),
+          });
+        } else {
+          entry.notices.delete(notice.code);
+        }
+        this.publish(entry);
+        return;
+      }
+      case "capabilities.changed":
+        entry.capabilities = (
+          data as z.infer<(typeof EventSchemas)["capabilities.changed"]>
+        ).capabilities;
+        this.publish(entry);
+        return;
+      case "usage.updated":
+        entry.usage = data as UsageSnapshot;
+        this.options.onUsage?.(id, entry.usage);
+        return;
+      case "storage.put":
+        this.storagePut(entry, data.key as string, data.value);
+        return;
+      case "storage.delete":
+        this.storageDelete(entry, data.key as string);
+        return;
+      case "load.sample":
+        entry.loadCpuMs += data.cpuMs as number;
+        return;
+      default: {
+        const forwarded =
+          typeof data.sessionId === "string"
+            ? { ...data, sessionId: this.coreSessionId(id, data.sessionId) }
+            : data;
+        this.options.onEvent?.(id, ev, forwarded);
+      }
+    }
+  }
+
+  private applyUpsert(entry: Entry, data: z.infer<(typeof EventSchemas)["session.upsert"]>): void {
+    const id = entry.id;
+    if (id === null) return;
+    const coreId = this.coreSessionId(id, data.sessionId);
+    if (!entry.sessions.has(coreId)) {
+      const known = this.options.knowsSession?.(coreId) ?? false;
+      if (!known && (data.cwd === undefined || data.state === undefined)) {
+        this.invalid(entry, "session.upsert");
+        return;
+      }
+    }
+    const apply = () => {
+      const memory = entry.sessions.get(coreId) ?? { contextAt: 0 };
+      if (data.steer !== undefined) memory.steer = data.steer;
+      if (data.model !== undefined) memory.model = data.model;
+      if (data.effort !== undefined) memory.effort = data.effort;
+      if (data.effortSource !== undefined) memory.effortSource = data.effortSource;
+      if (data.backgroundTasks !== undefined) memory.backgroundTasks = data.backgroundTasks;
+      if (data.toolErrorAt !== undefined) memory.toolErrorAt = data.toolErrorAt;
+      if (data.warning !== undefined) memory.warning = data.warning;
+      if (data.context !== undefined) {
+        const at = this.now();
+        if (data.context === null) {
+          memory.context = null;
+        } else if (at - memory.contextAt >= PROVIDER_V2_LIMITS.contextMinIntervalMs) {
+          // At most one context update per 10 s per session; a faster one is dropped (AD-118).
+          memory.context = data.context;
+          memory.contextAt = at;
+        }
+      }
+      entry.sessions.set(coreId, memory);
+    };
+    const upsert: ProviderUpsert = {};
+    if (data.cwd !== undefined) upsert.cwd = data.cwd;
+    if (data.state !== undefined) upsert.state = data.state;
+    if (data.waitingFor !== undefined) upsert.waitingFor = data.waitingFor;
+    if (data.activity !== undefined) upsert.activity = data.activity;
+    if (data.title !== undefined) upsert.title = data.title;
+    if (data.pid !== undefined) upsert.pid = data.pid;
+    if (data.live !== undefined) upsert.live = data.live;
+    if (data.origin !== undefined) upsert.origin = data.origin;
+    if (data.holder !== undefined) upsert.holder = data.holder;
+    if (data.endReason !== undefined) upsert.endReason = data.endReason;
+    if (data.startedAt !== undefined) {
+      upsert.startedAt = data.startedAt === null ? null : Date.parse(data.startedAt);
+    }
+    this.options.onSession({
+      provider: id,
+      kind: "upsert",
+      sessionId: coreId,
+      data: upsert,
+      apply,
+    });
+  }
+
+  private applyEnded(entry: Entry, data: z.infer<(typeof EventSchemas)["session.ended"]>): void {
+    const id = entry.id;
+    if (id === null) return;
+    const sessionId = this.coreSessionId(id, data.sessionId);
+    this.options.onSession({
+      provider: id,
+      kind: "ended",
+      sessionId,
+      apply: () => {
+        entry.sessions.delete(sessionId);
+      },
+      data: { state: data.state, ...(data.endReason ? { endReason: data.endReason } : {}) },
+    });
+  }
+
+  private viewOf(entry: Entry): ProviderView {
+    return {
+      wire: (record) => {
+        const memory = entry.sessions.get(record.sessionId);
+        const extra: Partial<Session> = {};
+        if (memory?.model !== undefined) extra.model = memory.model;
+        if (memory?.effort !== undefined) extra.effort = memory.effort;
+        if (memory?.effortSource !== undefined) extra.effortSource = memory.effortSource;
+        if (memory?.backgroundTasks !== undefined) extra.backgroundTasks = memory.backgroundTasks;
+        if (memory?.toolErrorAt !== undefined) extra.toolErrorAt = memory.toolErrorAt;
+        if (memory?.context !== undefined) extra.context = memory.context;
+        return { steer: memory?.steer ?? WATCH_ONLY, ...extra };
+      },
+      warning: (record) => entry.sessions.get(record.sessionId)?.warning ?? null,
+    };
+  }
+
+  // --- storage (write-behind, AD-105) ----------------------------------------------------
+
+  private storagePut(entry: Entry, key: string, value: unknown): void {
+    const json = JSON.stringify(value);
+    const bytes = json === undefined ? 0 : Buffer.byteLength(json);
+    const before = entry.storageKeys.get(key);
+    let refused: string | null = null;
+    if (json === undefined) refused = "bad_value";
+    else if (bytes > PROVIDER_V2_LIMITS.storageValueBytes) refused = "value_too_large";
+    else if (
+      before === undefined &&
+      entry.storageKeys.size >= PROVIDER_V2_LIMITS.storageKeysPerPlugin
+    ) {
+      refused = "too_many_keys";
+    } else if (
+      entry.storageBytes - (before ?? 0) + bytes >
+      PROVIDER_V2_LIMITS.storageBytesPerPlugin
+    ) {
+      refused = "storage_full";
+    }
+    if (refused !== null || json === undefined) {
+      this.log.warn("provider_storage_refused", { provider: entry.id, code: refused });
+      return;
+    }
+    entry.storageBytes += bytes - (before ?? 0);
+    entry.storageKeys.set(key, bytes);
+    this.queueStorage(entry, key, json);
+  }
+
+  private storageDelete(entry: Entry, key: string): void {
+    const before = entry.storageKeys.get(key);
+    if (before === undefined) return;
+    entry.storageBytes -= before;
+    entry.storageKeys.delete(key);
+    this.queueStorage(entry, key, null);
+  }
+
+  private queueStorage(entry: Entry, key: string, json: string | null): void {
+    if (!this.options.storage) return;
+    entry.storageQueue.set(key, json);
+    if (entry.storageTimer) return;
+    entry.storageTimer = setTimeout(() => {
+      entry.storageTimer = null;
+      this.flushStorage(entry);
+    }, STORAGE_FLUSH_MS);
+    entry.storageTimer.unref();
+  }
+
+  /** Writes what a plugin put since the last write; a failing store is logged, never thrown. */
+  flushStorage(entry: Entry | string): void {
+    const target = typeof entry === "string" ? this.find(entry) : entry;
+    const storage = this.options.storage;
+    if (!target || !storage || target.id === null) return;
+    if (target.storageTimer) clearTimeout(target.storageTimer);
+    target.storageTimer = null;
+    const queue = target.storageQueue;
+    target.storageQueue = new Map();
+    for (const [key, json] of queue) {
+      try {
+        if (json === null) storage.delete(target.id, key);
+        else storage.put(target.id, key, json, this.now());
+      } catch (error) {
+        this.log.warn("provider_storage_failed", {
+          provider: target.id,
+          code: String((error as { code?: unknown }).code ?? "unknown"),
+        });
+      }
+    }
+  }
+
+  /** Writes every plugin's pending storage now (tests and shutdown). */
+  flushAllStorage(): void {
+    for (const entry of this.entries) this.flushStorage(entry);
+  }
+
+  // --- ops -------------------------------------------------------------------------------
+
+  private sendNote(entry: Entry, op: string, args: Record<string, unknown>): void {
+    try {
+      entry.end?.send({ t: "note", op, args });
+    } catch {
+      // The transport is gone; the exit handler decides what that means.
+    }
+  }
+
+  private failPending(entry: Entry, code: string): void {
+    const pending = [...entry.pending.values()];
+    entry.pending.clear();
+    for (const op of pending) {
+      clearTimeout(op.timer);
+      op.reject(new ProviderCallError(code));
+    }
+  }
+
+  private onResult(entry: Entry, message: unknown): void {
+    const parsed = ResultMessage.safeParse(message);
+    if (!parsed.success) return;
+    const result = parsed.data;
+    const op = entry.pending.get(result.id);
+    if (!op) return;
+    entry.pending.delete(result.id);
+    clearTimeout(op.timer);
+    if (result.ok) {
+      op.resolve(result.value);
+    } else {
+      op.reject(
+        new ProviderCallError(result.code, result.message, {
+          details: result.details,
+          retryable: result.retryable,
+        }),
+      );
+    }
+  }
+
+  private callEntry(
+    entry: Entry,
+    op: string,
+    args: Record<string, unknown>,
+    timeoutMs: number,
+  ): Promise<unknown> {
+    return new Promise<unknown>((resolve, reject) => {
+      if (!entry.end || entry.off) {
+        reject(new ProviderCallError("gone"));
+        return;
+      }
+      entry.nextOpId += 1;
+      const id = entry.nextOpId;
+      const timer = setTimeout(
+        () => {
+          entry.pending.delete(id);
+          reject(new ProviderCallError("timeout"));
+        },
+        Math.max(1, timeoutMs),
+      );
+      timer.unref();
+      entry.pending.set(id, { resolve, reject, timer });
+      try {
+        entry.end.send({ t: "op", id, op, args });
+      } catch {
+        entry.pending.delete(id);
+        clearTimeout(timer);
+        reject(new ProviderCallError("internal"));
+      }
+    });
+  }
+
+  private timeoutFor(entry: Entry, op: OpName, explicit?: number): number {
+    if (explicit !== undefined) return explicit;
+    const fixed = OP_TIMEOUT_MS[op as keyof typeof OP_TIMEOUT_MS];
+    if (typeof fixed === "number") return fixed;
+    const options = entry.id === null ? undefined : this.options.providerOptions[entry.id];
+    if (op === "session.launch" || op === "session.continue") {
+      return numberOption(options, "launchTimeoutMs") ?? DEFAULT_LAUNCH_TIMEOUT_MS;
+    }
+    return numberOption(options, "hostCommandTimeoutMs") ?? DEFAULT_HOST_COMMAND_TIMEOUT_MS;
+  }
+
+  /**
+   * One op of a plugin: the validated value, or a `ProviderCallError` (the plugin's own code,
+   * `timeout`, `gone`, `invalid_result`, `too_large`, `unknown_provider`). The gateway maps the
+   * code to an API error (AD-106).
+   */
+  async call<O extends OpName>(
+    provider: string,
+    op: O,
+    args: OpArgs<O>,
+    options: { timeoutMs?: number } = {},
+  ): Promise<OpValue<O>> {
+    const entry = this.find(provider);
+    if (!entry) throw new ProviderCallError("unknown_provider");
+    if (entry.protocol !== 2 || entry.transport === "builtin")
+      throw new ProviderCallError("unknown_op");
+    if (entry.off || (entry.state !== "on" && entry.state !== "starting")) {
+      throw new ProviderCallError("gone");
+    }
+    const started = this.now();
+    let value: unknown;
+    try {
+      value = await this.callEntry(
+        entry,
+        op,
+        args as Record<string, unknown>,
+        this.timeoutFor(entry, op, options.timeoutMs),
+      );
+    } catch (error) {
+      const code = error instanceof ProviderCallError ? error.code : "internal";
+      this.log.info("provider_op_failed", {
+        provider,
+        op,
+        code,
+        durationMs: this.now() - started,
+      });
+      throw error;
+    }
+    if (
+      value !== undefined &&
+      Buffer.byteLength(JSON.stringify(value) ?? "") > PROVIDER_V2_LIMITS.resultBytes
+    ) {
+      this.log.warn("provider_result_invalid", { provider, op, code: "too_large" });
+      throw new ProviderCallError("too_large");
+    }
+    const candidate = value === undefined && NO_VALUE_OPS.has(op) ? {} : value;
+    const parsed = OpSchemas[op].value.safeParse(candidate);
+    if (!parsed.success) {
+      this.log.warn("provider_result_invalid", { provider, op, code: "invalid_result" });
+      throw new ProviderCallError("invalid_result");
+    }
+    return parsed.data as OpValue<O>;
+  }
+
+  /** The projects changed: markers are matched again and every plugin hears `projects.set`. */
+  projectsChanged(): void {
+    this.matcher.invalidate();
+    const projects = this.options.projects().map((project) => ({ ...project }));
+    for (const entry of this.entries) {
+      if (entry.protocol === 2 && !entry.off && entry.id !== null) {
+        this.sendNote(entry, "projects.set", { projects });
+      }
+    }
+  }
+
+  /** AD-111: the project's root holds one of the provider's `projectMarkers`. */
+  markersMatch(projectId: string, provider: string): boolean {
+    return this.matcher.matches(projectId, provider);
+  }
+
+  // --- reads -----------------------------------------------------------------------------
+
+  private find(provider: string): Entry | undefined {
+    return this.entries.find((entry) => entry.id === provider && !entry.resolveFailed);
+  }
+
+  has(provider: string): boolean {
+    return this.find(provider) !== undefined;
+  }
+
+  /** The plugin's capabilities while it is connected and not off; null otherwise. */
+  capabilities(provider: string): ProviderCapabilities | null {
+    const entry = this.find(provider);
+    return entry && !entry.off ? entry.capabilities : null;
+  }
+
+  /** The core's id of a plugin's own session id (AD-104). */
+  coreSessionId(provider: string, ownId: string): string {
+    return this.find(provider)?.unprefixed ? ownId : `${provider}:${ownId}`;
+  }
+
+  /** A plugin's own id of a core session id; null when the id is not this provider's. */
+  ownSessionId(provider: string, coreId: string): string | null {
+    if (this.find(provider)?.unprefixed) return coreId;
+    const prefix = `${provider}:`;
+    return coreId.startsWith(prefix) ? coreId.slice(prefix.length) : null;
+  }
+
+  /** The plugin's last usage snapshot (memory only), or null. */
+  usage(provider: string): UsageSnapshot | null {
+    return this.find(provider)?.usage ?? null;
+  }
+
+  /** CPU ms the plugin reported for its children (`load.sample`), for the hub load budget. */
+  loadCpuMs(provider: string): number {
+    return this.find(provider)?.loadCpuMs ?? 0;
+  }
+
+  private infoOf(entry: Entry): ProviderInfo | null {
+    if (entry.builtin) return { ...entry.builtin, state: entry.state };
+    if (entry.id === null || entry.name === null) return null;
+    return {
+      id: entry.id,
+      name: entry.name,
+      version: entry.manifest?.version ?? "1",
+      state: entry.state,
+      capabilities: entry.capabilities,
+      texts: entry.manifest?.texts ?? {},
+      notices: [...entry.notices.values()],
+    };
+  }
+
+  private publish(entry: Entry): void {
+    const info = this.infoOf(entry);
+    if (info) this.options.onProviderUpdated?.(info);
+  }
+
+  /** `Snapshot.providers`: every provider whose id is known, in config order. */
+  info(): ProviderInfo[] {
+    const infos: ProviderInfo[] = [];
+    for (const entry of this.entries) {
+      const info = this.infoOf(entry);
+      if (info) infos.push(info);
+    }
+    return infos;
+  }
+
+  /** `GET /admin/v1/providers`: every entry, including the ones that never came up. */
+  adminInfo(): AdminProviderRow[] {
+    return this.entries.map((entry) => ({
+      index: entry.index,
+      id: entry.id ?? entry.pendingId,
+      name: entry.name,
+      version: entry.builtin
+        ? entry.builtin.version
+        : (entry.manifest?.version ?? (entry.protocol === 1 ? "1" : null)),
+      api: entry.protocol,
+      agent: entry.manifest?.agent.name ?? null,
+      state: entry.state,
+      offReason: entry.offReason,
+    }));
+  }
+}
