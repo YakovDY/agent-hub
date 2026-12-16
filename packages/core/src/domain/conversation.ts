@@ -96,6 +96,8 @@ export interface ConversationServiceOptions {
    * transcript's by time (an effort switch writes nothing to the transcript).
    */
   settingItems?: (sessionId: string) => ConversationItem[];
+  /** Whether a provider serves conversations (capability); default: yes. */
+  hasConversation?: (provider: string) => boolean;
   log?: Logger;
 }
 
@@ -113,16 +115,28 @@ function wrapCursor(inner: string, upper: number | null): string {
   return Buffer.from(JSON.stringify({ p: inner, u: upper }), "utf8").toString("base64url");
 }
 
+/** The inner cursor a plugin may send (opaque, at most this long). */
+const INNER_CURSOR_MAX = 1024;
+/** The wrapped form: base64url of `{p, u}` around an inner cursor, with headroom. */
+const OUTER_CURSOR_MAX = Math.ceil(((INNER_CURSOR_MAX + 64) * 4) / 3) + 64;
+
 function unwrapCursor(cursor: string): { inner: string; upper: number | null } {
-  if (!/^[A-Za-z0-9_-]{1,1024}$/.test(cursor)) throw new BadConversationCursor();
+  if (cursor.length > OUTER_CURSOR_MAX || !/^[A-Za-z0-9_-]+$/.test(cursor)) {
+    throw new BadConversationCursor();
+  }
   let parsed: unknown;
   try {
     parsed = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
   } catch {
     throw new BadConversationCursor();
   }
-  const { p, u } = (parsed ?? {}) as { p?: unknown; u?: unknown };
-  if (typeof p !== "string" || p === "" || p.length > 1024) throw new BadConversationCursor();
+  const { p, u, b } = (parsed ?? {}) as { p?: unknown; u?: unknown; b?: unknown };
+  // The pre-P5 cursor form `{b: itemId}` is the plugin's own cursor: pass it through whole.
+  if (p === undefined && typeof b === "string" && b !== "") {
+    return { inner: cursor, upper: null };
+  }
+  if (typeof p !== "string" || p === "" || p.length > INNER_CURSOR_MAX)
+    throw new BadConversationCursor();
   if (u !== null && (typeof u !== "number" || !Number.isFinite(u))) {
     throw new BadConversationCursor();
   }
@@ -167,6 +181,9 @@ export class ConversationService {
       // FB-15: only a plugin that declares the conversation capability serves one; the gateway
       // refuses the call otherwise (`unsupported`), which the reads below report as unavailable.
       if (this.options.project(record.projectId) === null) throw new TranscriptUnavailable();
+      if (this.options.hasConversation?.(record.provider) === false) {
+        throw new TranscriptUnavailable();
+      }
       return { sessionId, projectId: record.projectId, dir: record.cwd, live: record.live };
     }
     if (!ID_PATTERN.test(sessionId)) throw new SessionNotFound();
@@ -235,13 +252,13 @@ export class ConversationService {
     return {
       sessionId,
       agentId: null,
+      live: page.live,
       items,
       olderCursor:
         page.olderCursor === null
           ? null
           : wrapCursor(page.olderCursor, firstAt ?? (Number.isFinite(upper) ? upper : null)),
       headItemId: page.headItemId,
-      live: page.live,
       truncated: page.truncated,
     };
   }
@@ -299,10 +316,10 @@ export class ConversationService {
     return {
       sessionId,
       agentId,
+      live: page.live,
       items: page.items,
       olderCursor: page.olderCursor === null ? null : wrapCursor(page.olderCursor, null),
       headItemId: page.headItemId,
-      live: page.live,
       truncated: page.truncated,
     };
   }

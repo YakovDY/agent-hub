@@ -220,7 +220,25 @@ export class ConversationHub {
     if (this.stopped || info?.agentId !== undefined) return;
     const watch = this.watches.get(sessionId);
     if (!watch || watch.disposed || watch.subs.size === 0) return;
+    // The provider says the conversation was rewritten: clients reload now; the read follows.
+    if (info?.reset === true) this.reload(sessionId);
     this.trigger(watch, false);
+  }
+
+  /**
+   * A provider came back (its worker restarted): the `conversation.watch` notes it lost are
+   * sent again for every watched session `of` selects. A repeated `on` is harmless.
+   */
+  rewatch(of: (sessionId: string) => boolean): void {
+    if (this.stopped) return;
+    for (const watch of this.watches.values()) {
+      if (!watch.watching || watch.disposed || !of(watch.sessionId)) continue;
+      try {
+        this.options.watchNote?.(watch.sessionId, true);
+      } catch {
+        // a nudge only
+      }
+    }
   }
 
   /** Stops every timer and watcher; later calls do nothing. */
@@ -488,7 +506,12 @@ export class ConversationHub {
       watch.primed = true;
       // No anchor and more than one page of history: the client reloads (catch-up bound).
       const tooMuch = head === null && page.olderCursor !== null;
-      const reset = page.reset === true || tooMuch;
+      // A page whose last item is not its head left a gap (more arrived than it carried).
+      const gap =
+        page.items.length > 0 &&
+        page.headItemId !== null &&
+        page.items[page.items.length - 1]?.itemId !== page.headItemId;
+      const reset = page.reset === true || tooMuch || gap;
       for (const [subscriber, sub] of members) {
         if (watch.subs.get(subscriber) !== sub) continue;
         sub.pending = false;

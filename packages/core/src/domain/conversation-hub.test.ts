@@ -382,6 +382,18 @@ describe("conversation hub", () => {
     expect(notes.at(-1)).toEqual(["s1", true]);
   });
 
+  it("sends the watch note again for a provider that came back", async () => {
+    seed("s1", 2);
+    await hub.subscribe("s1", new Recorder(), headOf("s1"));
+    await advance(10);
+    hub.rewatch((id) => id === "s1");
+    hub.rewatch(() => false);
+    expect(notes).toEqual([
+      ["s1", true],
+      ["s1", true],
+    ]);
+  });
+
   it("a conversation.changed nudge reads once; a subagent nudge reads nothing", async () => {
     seed("s1", 2);
     const client = new Recorder();

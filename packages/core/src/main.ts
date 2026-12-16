@@ -410,7 +410,15 @@ async function boot(): Promise<Running> {
       const at = stampOf(systemClock);
       commitChanges(commitSink, { kind: "providerOff", at }, roster.providerOff(provider, at));
     },
-    onProviderUpdated: (provider) => bus.publish(EventTypes.providerUpdated, { provider }),
+    onProviderUpdated: (provider) => {
+      bus.publish(EventTypes.providerUpdated, { provider });
+      // A provider that is on again has lost its watch notes: send them again.
+      if (provider.state === "on") {
+        conversationHub?.rewatch(
+          (sessionId) => (gateway.providerOf(sessionId) ?? CLAUDE_PROVIDER_ID) === provider.id,
+        );
+      }
+    },
     onUsage: (provider, usage) => bus.publish(EventTypes.providerUsage, { provider, usage }),
     registerView: (provider, view) => {
       // Claude's sessions rules register their own richer view in `prepare` (P4).
@@ -629,6 +637,7 @@ async function boot(): Promise<Running> {
     projects: roots,
     history,
     settingItems: (sessionId) => sessionSettings.settingItems(sessionId),
+    hasConversation: (provider) => runtime.capabilities(provider)?.conversation !== undefined,
     log,
   });
   // The continue guard (E02 story 4, AD-42): where a session lives, its uncached transcript

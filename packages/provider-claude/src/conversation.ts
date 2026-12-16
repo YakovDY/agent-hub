@@ -320,11 +320,15 @@ export class ClaudeConversation {
     if (fresh === null || fresh.length > cap) {
       // The anchor is gone, or more arrived than one page carries: the reader starts over.
       const items = flatItems(offset === 0 ? mapped : await this.readAll(located));
+      // The reader starts over: the items are not sent (the client reloads its page).
       return {
         sessionId,
         agentId: null,
         live: located.live,
-        ...pageItems(items, { before: null, limit }),
+        items: [],
+        olderCursor: null,
+        headItemId: items.at(-1)?.itemId ?? null,
+        truncated: false,
         reset: true,
       };
     }

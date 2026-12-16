@@ -149,8 +149,7 @@ describe("ConversationService on the gateway", () => {
     await expect(svc.page("s1", { before: "!!", limit: 5 })).rejects.toBeInstanceOf(
       BadConversationCursor,
     );
-    const plain = Buffer.from(JSON.stringify({ b: "i0" })).toString("base64url");
-    await expect(svc.page("s1", { before: plain, limit: 5 })).rejects.toBeInstanceOf(
+    await expect(svc.page("s1", { before: "x".repeat(5000), limit: 5 })).rejects.toBeInstanceOf(
       BadConversationCursor,
     );
     const other = new ConversationService({
@@ -159,6 +158,7 @@ describe("ConversationService on the gateway", () => {
       project: () => null,
       projects: () => [],
       history: {} as never,
+      hasConversation: () => false,
     });
     await expect(other.page("demo:s", { before: null, limit: 5 })).rejects.toBeInstanceOf(
       TranscriptUnavailable,

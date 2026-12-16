@@ -89,6 +89,8 @@ export const ProviderErrorCodes = [
   "bad_request",
   "not_found",
   "session_not_found",
+  "transcript_unavailable",
+  "subagent_not_found",
   "not_live",
   "busy",
   "not_working",

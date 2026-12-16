@@ -696,7 +696,9 @@ export default defineProvider({
       let to = all.length;
       // An anchor the agent no longer has: the newest page again, flagged `reset` (the core
       // tells its clients to reload).
-      const reset = Boolean(args.after) && at(args.after as string) < 0;
+      const anchor = args.after ? at(args.after) : -1;
+      // More lines than one page carries would leave a gap behind `headItemId`: reset too.
+      const reset = Boolean(args.after) && (anchor < 0 || anchor + 1 + args.limit < all.length);
       if (args.after && !reset) from = at(args.after) + 1;
       else if (args.before && at(args.before) >= 0) to = at(args.before);
       if (args.after && !reset) to = Math.min(to, from + args.limit);

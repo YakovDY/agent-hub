@@ -338,12 +338,20 @@ export class ArtifactService {
       path: shared.path,
       title: shared.title,
       note: shared.note ?? null,
-      toolUseId: shared.key ?? `share_${this.newId()}`,
+      toolUseId: "",
     };
     // `hookSeen` is reported for hooks of sessions the roster did not create: only known ones.
     const entry = this.options.roster.entry(sessionId);
     if (!entry) return;
     const { record } = entry;
+    // The store's `tool_use_id` is unique: Claude's keys are raw tool-use ids (as before),
+    // another provider's are scoped by their session so two plugins can reuse a key.
+    share.toolUseId =
+      shared.key === undefined
+        ? `share_${this.newId()}`
+        : record.provider === "claude"
+          ? shared.key
+          : `${sessionId}#${shared.key}`;
     const root = this.options.projectRoot(record.projectId);
     if (root === null) return;
     try {

@@ -116,15 +116,16 @@ describe("ClaudeConversation", () => {
     expect(none.headItemId).toBe("a3:1");
   });
 
-  it("answers reset with the newest page when the anchor is gone or more than a page arrived", async () => {
+  it("answers reset (no items, the head named) when the anchor is gone or more than a page arrived", async () => {
     const { conversation } = setup(() => transcript(3));
     const gone = await conversation.page(S, { before: null, limit: 4, after: "compacted:0" });
     expect(gone.reset).toBe(true);
-    expect(gone.items).toHaveLength(4);
+    expect(gone.items).toEqual([]);
     expect(gone.headItemId).toBe("a2:1");
     const flood = await conversation.page(S, { before: null, limit: 3, after: "u0:0" });
     expect(flood.reset).toBe(true);
-    expect(flood.items.map((i) => i.itemId)).toEqual(["u2:0", "a2:0", "a2:1"]);
+    expect(flood.items).toEqual([]);
+    expect(flood.headItemId).toBe("a2:1");
   });
 
   it("reads the whole transcript again when the remembered anchor moved", async () => {
