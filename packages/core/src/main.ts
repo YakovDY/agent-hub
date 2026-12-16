@@ -428,6 +428,8 @@ async function boot(): Promise<Running> {
     await runtime.loadFirstParty();
     await runtime.prepare();
   } catch (error) {
+    // A plugin that already took its resource (Claude's hook port) lets it go: held hooks get 204.
+    await (claudeWiring as ClaudeWiring | null)?.closeIngress().catch(() => undefined);
     db.close();
     if (error instanceof RuntimeBootError) {
       log.error("provider_boot_failed", { kind: error.kind });
@@ -775,7 +777,7 @@ async function boot(): Promise<Running> {
   });
   scheduleRetention(running, config);
   uploads.start();
-  claude.start();
+  // The Claude plugin's schedulers start with the `start` op (`runtime.startInline()` below).
   wake.start();
 
   log.info("core_ready", { epoch, apiPort, hookPort, pid: process.pid });

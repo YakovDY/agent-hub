@@ -661,7 +661,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps): ClaudePhases {
             sessionKeys: (dir) => sessionKeys(dir),
             log,
           }),
-        start: () => sources.start(),
+        start: () => start(),
         stop: () => stopSources(),
         closeIngress,
       };
@@ -690,7 +690,11 @@ export function createClaudePhases(deps: ClaudeCoreDeps): ClaudePhases {
     return { poll };
   }
 
+  let sourcesStarted = false;
   function start(): void {
+    // One start only: the host watcher is not idempotent.
+    if (sourcesStarted) return;
+    sourcesStarted = true;
     built?.sources.start();
     log.info("provider_started", { provider: "claude" });
   }

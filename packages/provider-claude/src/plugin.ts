@@ -101,6 +101,8 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
       reconcile: (args) => phases.reconcile(args.trigger, args.budgetMs),
       start: (_args, ctx) => {
         emitNotice = (data) => ctx.emit("notice", data);
+        // A poll that began failing during the start reconcile was seen before this op.
+        if (pollFailing === true) emitNotice({ code: "poll_failing", tone: "error", active: true });
         phases.start();
         return {};
       },
