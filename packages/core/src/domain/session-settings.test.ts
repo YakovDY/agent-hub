@@ -238,4 +238,82 @@ describe("session settings (FB-72)", () => {
       "claude-opus-5-5",
     );
   });
+
+  describe("hub model records against the buffered transcript rows", () => {
+    const row = (id: string, at: string, to: string): ConversationItem => ({
+      itemId: id,
+      kind: "setting_change",
+      at,
+      agentId: null,
+      parentToolUseId: null,
+      cut: false,
+      setting: { axis: "model", from: null, to, source: "cli", deviceId: null },
+    });
+    const text = (id: string, at: string): ConversationItem => ({
+      itemId: id,
+      kind: "assistant_text",
+      at,
+      agentId: null,
+      parentToolUseId: null,
+      cut: false,
+    });
+    const at = (sec: number) => new Date(T0 + sec * 1000).toISOString();
+
+    it("shows a record with no transcript row standalone, in time order", () => {
+      const settings = service();
+      clock = T0 + 5000;
+      settings.recordModel(S, "claude-opus-5-5", "sonnet", "dev_1");
+      const merged = mergeSettingItems(
+        [text("a", at(0)), text("b", at(9))],
+        settings.settingItems(S),
+      );
+      expect(merged.map((item) => item.setting?.axis ?? "text")).toEqual(["text", "model", "text"]);
+      expect(merged[1]?.setting?.source).toBe("hub");
+    });
+
+    it("shows one item once the buffered row arrives: the relabelled row", () => {
+      const settings = service();
+      clock = T0 + 5000;
+      settings.recordModel(S, "claude-opus-5-5", "sonnet", "dev_1");
+      const merged = mergeSettingItems(
+        [text("a", at(0)), row("m1", at(5), "claude-sonnet-5-5"), text("b", at(9))],
+        settings.settingItems(S),
+      );
+      expect(merged.map((item) => item.itemId)).toEqual(["a", "m1", "b"]);
+      expect(merged[1]?.setting).toMatchObject({ source: "hub", deviceId: "dev_1" });
+    });
+
+    it("matches three quick switches one-to-one", () => {
+      const settings = service();
+      for (const [sec, to, device] of [
+        [1, "sonnet", "dev_1"],
+        [3, "fable", "dev_2"],
+        [5, "opus", "dev_3"],
+      ] as const) {
+        clock = T0 + sec * 1000;
+        settings.recordModel(S, null, to, device);
+      }
+      const merged = mergeSettingItems(
+        [
+          row("m1", at(1), "claude-sonnet-5-5"),
+          row("m2", at(3), "claude-fable-5"),
+          row("m3", at(5), "claude-opus-5-5"),
+        ],
+        settings.settingItems(S),
+      );
+      expect(merged.map((item) => [item.itemId, item.setting?.deviceId])).toEqual([
+        ["m1", "dev_1"],
+        ["m2", "dev_2"],
+        ["m3", "dev_3"],
+      ]);
+    });
+
+    it("leaves effort records standalone as before", () => {
+      const settings = service();
+      clock = T0 + 2000;
+      settings.chooseEffort(S, "low", "high", "dev_1", true);
+      const merged = mergeSettingItems([text("a", at(0))], settings.settingItems(S));
+      expect(merged.map((item) => item.setting?.axis ?? "text")).toEqual(["text", "effort"]);
+    });
+  });
 });

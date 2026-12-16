@@ -1502,3 +1502,7 @@ Plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-1-ukrainian-interface.md`. W
 - **Launch choice (AD-111):** `LaunchService` (core) asks each connected launch-capable plugin for `launch.describe`; `sessions.launch` without `provider` takes the only available candidate, with two it is 400 `bad_request` `details.reason: provider_required`. `GET /api/v1/projects/:id/launch` lists the candidates with `markersMatch`.
 - **Install:** `agent-hub install` rewrites `config.json` once to `configVersion: 2` with `providers: ["@agent-hub/provider-claude", ...]`, backing the old file up in `backup/`; the legacy top-level Claude keys stay where they are (the core lowers/lifts them).
 - **Not moved yet (see `plan-fb-49-p6-control.md`):** `attention.answer` stays an in-process producer, the sender-backed port serves the API test harness, boundary checks 1, 2 are ratchets and 4 waits for P4b.
+
+## 2026-12-16 — FB-72: hub model records show standalone until matched
+
+Claude Code buffers the `/model` local-command rows and appends them to the transcript only when the next turn starts (with the switch's timestamp), and never if the CLI ends first (2.1.347, SDK `setModel` and Swttch `set_model`). So `mergeSettingItems` shows an unmatched hub model record as its own item and relabels the transcript row (one-to-one, nearest in time, `to` agreeing) once it appears.
