@@ -80,8 +80,6 @@ export default function Meadow() {
 
   useEffect(() => {
     if (freed) return;
-    setReady(false);
-    setFailed(false);
     const hostEl = host.current;
     const canvasEl = canvas.current;
     if (hostEl === null || canvasEl === null) return;
@@ -264,7 +262,10 @@ export default function Meadow() {
       window.removeEventListener("blur", onBlur);
       engineRef.current = null;
       engine.destroy();
+      // Reset here, so the next mount always starts from the loading note on a fresh canvas.
       setBubbles([]);
+      setReady(false);
+      setFailed(false);
     };
   }, [freed]);
 

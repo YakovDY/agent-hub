@@ -74,7 +74,8 @@ export function createPersistentSettingsStore(options: PersistentOptions): Persi
     get: () => current,
     saveError: () => failed,
     set: (patch) => apply(clampSettings({ ...current, ...patch })),
-    reset: () => apply(clampSettings({})),
+    // The meadow switch is a choice, not a tuning value: a reset keeps it.
+    reset: () => apply(clampSettings({ meadowOn: current.meadowOn })),
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
