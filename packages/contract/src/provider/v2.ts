@@ -99,6 +99,8 @@ export const ProviderErrorCodes = [
   "unsupported",
   "unknown_op",
   "launch_failed",
+  /** P6: a refusal that carries the API's own status, code and message in `details` (validated by the core). */
+  "refused",
   "lock_held",
   "prepare_failed",
   "internal",
@@ -221,11 +223,13 @@ export const OpSchemas = {
       attachments: Attachments,
       origin: z.enum(["user", "watchdog", "meadow"]),
       hubMessageId: z.string(),
+      /** The device that asked (recorded with the answer entry); P6, additive. */
+      deviceId: z.string().nullable().optional(),
     }),
     value: Delivery,
   },
   "session.interrupt": {
-    args: z.object({ sessionId: OwnSessionId }),
+    args: z.object({ sessionId: OwnSessionId, deviceId: z.string().nullable().optional() }),
     value: z.object({ delivery: z.string() }),
   },
   "session.stop": {

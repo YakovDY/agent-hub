@@ -27,6 +27,7 @@ import {
   type ProviderModule,
 } from "@agent-hub/contract/provider/v2";
 import type { ClaudeCoreDeps } from "@agent-hub/core/internal/providers/claude-seam";
+import { createControlOps } from "./control-ops.ts";
 import { ConversationWatcher } from "./conversation-watch.ts";
 import { createReadOps } from "./read-ops.ts";
 import { ClaudePrepareError, createClaudePhases } from "./wiring.ts";
@@ -92,6 +93,7 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
       context?.emit("artifact.shared", note === null ? share : { ...share, note }),
   });
   const read = createReadOps(() => phases.readSide());
+  const control = createControlOps(() => phases.controlSide());
   let emitNotice: ((data: EventData<"notice">) => void) | null = null;
   let pollFailing: boolean | null = null;
   // `poll_failing` mirrors `health.agentsPoll`; the v1 banner keeps reading the health field.
@@ -130,6 +132,9 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
         await phases.stop();
         return {};
       },
+      "session.message": (args) => control["session.message"](args),
+      "session.interrupt": (args) => control["session.interrupt"](args),
+      "session.stop": (args) => control["session.stop"](args),
       "conversation.page": (args) => read["conversation.page"](args),
       "conversation.outline": (args) => read["conversation.outline"](args),
       "history.list": (args) => read["history.list"](args),

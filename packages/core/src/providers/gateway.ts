@@ -48,6 +48,33 @@ export function mapProviderError(provider: string, error: unknown): ApiError {
   const { code, details } = error;
   const reason = details && typeof details.reason === "string" ? { reason: details.reason } : {};
   switch (code) {
+    case "refused": {
+      // P6: the plugin carries the API's own refusal (status, closed-list code, message).
+      const status = Number(details?.status);
+      const apiCode = details?.code;
+      if (
+        Number.isInteger(status) &&
+        status >= 400 &&
+        status <= 599 &&
+        typeof apiCode === "string" &&
+        (Object.values(ErrorCodes) as string[]).includes(apiCode)
+      ) {
+        const text = typeof details?.message === "string" ? details.message : "Refused.";
+        const inner = details?.details;
+        return new ApiError(
+          status,
+          apiCode,
+          text,
+          typeof inner === "object" && inner !== null && !Array.isArray(inner)
+            ? (inner as Record<string, unknown>)
+            : undefined,
+        );
+      }
+      return new ApiError(502, ErrorCodes.channelFailed, "The provider failed.", {
+        provider,
+        code,
+      });
+    }
     case "bad_request":
       return new ApiError(400, ErrorCodes.badRequest, "The provider refused the request.", details);
     case "not_found":

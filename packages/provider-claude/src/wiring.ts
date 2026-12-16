@@ -34,6 +34,7 @@ import { ApprovalResponder } from "./control/approval-responder.ts";
 import { Launcher } from "./control/launcher.ts";
 import { MessageSender } from "./control/message-sender.ts";
 import { TakeOver } from "./control/take-over.ts";
+import type { ControlSide } from "./control-ops.ts";
 import { ClaudeConversation } from "./conversation.ts";
 import { defaultTranscriptRoot } from "./conversation-watch.ts";
 import { HookCensus } from "./hook-ingress/census.ts";
@@ -88,6 +89,8 @@ export interface ClaudePhases {
   stop(): Promise<void>;
   /** What the read ops answer from (FB-49 P5); null until `prepare` has built the parts. */
   readSide(): ReadSide | null;
+  /** What the control ops run on (FB-49 P6); null until `prepare` has built the parts. */
+  controlSide(): ControlSide | null;
 }
 
 /** The persisted `swttch_holder_pin` meta value, or null when absent or malformed. */
@@ -156,6 +159,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
     sources: { start(): void; stop(): void };
     wiring: ClaudeWiring;
     readSide: ReadSide;
+    controlSide: ControlSide;
   }
 
   /** Stops the sources and gives every held hook 204, once (`core.stop` and the `stop` op both call). */
@@ -701,6 +705,12 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         titles,
         sources,
         wiring,
+        controlSide: {
+          sender,
+          answers: metrics.answers,
+          expectInterrupt: (sessionId) => claude.expectInterrupt(sessionId),
+          projectOf: (sessionId) => roster.entry(sessionId)?.record.projectId ?? null,
+        },
         readSide: {
           conversation,
           transcriptReader,
@@ -747,5 +757,12 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
     await closeIngress();
   }
 
-  return { prepare, reconcile, start, stop, readSide: () => built?.readSide ?? null };
+  return {
+    prepare,
+    reconcile,
+    start,
+    stop,
+    readSide: () => built?.readSide ?? null,
+    controlSide: () => built?.controlSide ?? null,
+  };
 }

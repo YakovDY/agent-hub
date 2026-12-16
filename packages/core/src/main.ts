@@ -20,6 +20,7 @@ import { endpointProblem } from "./api/push/endpoint.ts";
 import { PushSender, realTimers, webPushSend } from "./api/push/sender.ts";
 import { ensureVapid } from "./api/push/vapid.ts";
 import { buildApi } from "./api/server.ts";
+import { gatewayControl } from "./api/steer-control.ts";
 import { type Config, ConfigError, loadConfig } from "./config.ts";
 import { CLAUDE_PACKAGE, CLAUDE_PROVIDER_ID } from "./config-defaults.ts";
 import { readCoreInfo } from "./core-info.ts";
@@ -695,7 +696,11 @@ async function boot(): Promise<Running> {
       conversation,
       conversationHub: hub,
       metrics,
-      steer: { ...claude.steer, settings: sessionSettings },
+      steer: {
+        ...claude.steer,
+        settings: sessionSettings,
+        control: gatewayControl({ gateway, uploads }),
+      },
       attention: attentionRequests,
       watchdog: claude.watchdog,
       commands: gatewayCommandsPort(readsOptions),

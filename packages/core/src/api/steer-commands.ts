@@ -24,6 +24,7 @@ import { LARGE_BODY_LIMIT_BYTES } from "./body-limits.ts";
 import { accepted, type CommandOutcome, registerAsyncCommand, rejected } from "./commands.ts";
 import type { ApiContext } from "./server.ts";
 import { markSessionSeen } from "./session-commands.ts";
+import { type ControlPort, senderControl } from "./steer-control.ts";
 import {
   type LauncherPort,
   type PluginChannel,
@@ -45,6 +46,8 @@ export interface SteerContext {
   expectInterrupt(sessionId: string): void;
   /** FB-72: the per-session model and effort records. */
   settings: SessionSettings;
+  /** FB-49 P6: message, interrupt and stop; default: the sender-backed port (test harness). */
+  control?: ControlPort;
 }
 
 export type { PluginChannel };
@@ -65,6 +68,20 @@ export function registerSteerCommands(
   const { roster } = ctx;
   const { launcher, sender } = steer;
   const { answers } = ctx.metrics;
+  const control: ControlPort =
+    steer.control ??
+    senderControl({
+      sender,
+      expectInterrupt: (sessionId) => steer.expectInterrupt(sessionId),
+      recordInterrupt: (sessionId, channel, deviceId) =>
+        answers.interrupt({
+          sessionId,
+          projectId: projectOf(sessionId),
+          channel,
+          at: answers.now(),
+          deviceId,
+        }),
+    });
   const projectOf = (sessionId: string): string | null =>
     roster.entry(sessionId)?.record.projectId ?? null;
   const channelFailed = (commandId: string) =>
@@ -178,7 +195,7 @@ export function registerSteerCommands(
     schema: SessionsSendMessage,
     bodyLimit: LARGE_BODY_LIMIT_BYTES,
     async run(body, call) {
-      const result = await sender.send({
+      const result = await control.message({
         sessionId: body.sessionId,
         text: body.text,
         attachments: body.attachments,
@@ -205,43 +222,12 @@ export function registerSteerCommands(
     name: CommandNames.sessionsInterrupt,
     schema: SessionsInterrupt,
     async run(body, call) {
-      const target = sender.channelFor("interrupt", body.sessionId);
-      if (!target.ok) return outcomeOf(body.commandId, target);
-      const recordInterrupt = (channel: "host" | "plugin") =>
-        answers.interrupt({
-          sessionId: body.sessionId,
-          projectId: projectOf(body.sessionId),
-          channel,
-          at: answers.now(),
-          deviceId: call.deviceId,
-        });
-      if (target.channel === "plugin") {
-        const outcome = await sender.viaPlugin(
-          body.sessionId,
-          target.pid,
-          { action: "interrupt" },
-          null,
-        );
-        if (outcome.ok) recordInterrupt("plugin");
-        return outcomeOf(body.commandId, outcome);
-      }
-      // Before the command: the turn's end can follow the interrupt within milliseconds (A2).
-      steer.expectInterrupt(body.sessionId);
-      const result = await target.link.command({ t: "interrupt" });
-      if (result.kind === "failed") return channelFailed(body.commandId);
-      if (!result.ack.ok) {
-        if (result.ack.code === "not_accepting") {
-          return rejected(
-            body.commandId,
-            409,
-            ErrorCodes.sessionNotWorking,
-            "The session is not working.",
-          );
-        }
-        return channelError(body.commandId);
-      }
-      recordInterrupt("host");
-      return accepted(body.commandId, { delivery: "host", messageId: null });
+      const outcome = await control.interrupt({
+        sessionId: body.sessionId,
+        deviceId: call.deviceId,
+      });
+      if (!outcome.ok) return outcomeOf(body.commandId, outcome);
+      return accepted(body.commandId, { delivery: outcome.delivery, messageId: null });
     },
   });
 
@@ -249,15 +235,11 @@ export function registerSteerCommands(
     name: CommandNames.sessionsStop,
     schema: SessionsStop,
     async run(body) {
-      const target = sender.channelFor("stop", body.sessionId);
-      if (!target.ok) return outcomeOf(body.commandId, target);
-      // The router routes `stop` to a host only.
-      if (target.channel !== "host") return channelError(body.commandId);
-      const interrupt = body.interrupt ?? true;
-      if (interrupt) steer.expectInterrupt(body.sessionId); // A2, as for `sessions.interrupt`
-      const result = await target.link.command({ t: "stop", interrupt });
-      if (result.kind === "failed") return channelFailed(body.commandId);
-      if (!result.ack.ok) return channelError(body.commandId);
+      const outcome = await control.stop({
+        sessionId: body.sessionId,
+        interrupt: body.interrupt ?? true,
+      });
+      if (!outcome.ok) return outcomeOf(body.commandId, outcome);
       return accepted(body.commandId, {});
     },
   });
