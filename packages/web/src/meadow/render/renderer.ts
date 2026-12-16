@@ -54,6 +54,16 @@ export interface MeadowRenderer {
   /** The slime id under a canvas point (CSS px), top-most first. */
   hit(x: number, y: number): string | null;
   resize(size: CanvasSize): void;
+  /**
+   * Decoded CPU-side bytes still held next to the GPU copies (FB-46 S2): 0 once every atlas is on
+   * the GPU and its source canvas released. Optional; a renderer that keeps none omits it.
+   */
+  cpuBytes?(): number;
+  /**
+   * Registers the callback for atlases the GPU lost (a WebGL context restore): the renderer has
+   * already dropped them, the engine re-bakes them on demand (the source is not kept, FB-46 S2).
+   */
+  onAtlasesLost?(callback: (keys: AtlasKey[]) => void): void;
   destroy(): void;
 }
 

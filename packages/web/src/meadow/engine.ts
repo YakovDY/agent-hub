@@ -108,6 +108,14 @@ const DOT_BLINK_MS = 600;
 const LIFTED = 2e6;
 /** Art px from a slime's ground point to the top of its body until its atlas is baked (a dome). */
 const HEADROOM = 20;
+/**
+ * How long an atlas nobody keeps stays on the GPU before it is dropped (FB-46 S3): a colour a
+ * slime returns to within this time (a session that ends and restarts, a brief roster change)
+ * is drawn at once, not re-baked; longer than that its 2-3 MB per part is freed.
+ */
+export const ATLAS_EVICT_MS = 120_000;
+/** How often the frame loop looks for atlases past `ATLAS_EVICT_MS` (ms). */
+const EVICT_CHECK_MS = 5000;
 
 /**
  * `shape|colour|size[|sel]`: one atlas per shape, colour, size and look (AD-85, AD-93). A key
@@ -150,6 +158,11 @@ export class MeadowEngine {
     return bytes / 1e6;
   }
 
+  /** Decoded CPU-side megabytes the renderer still holds beside the GPU atlases (FB-46 S2: 0 once released). */
+  get cpuMB(): number {
+    return (this.#renderer?.cpuBytes?.() ?? 0) / 1e6;
+  }
+
   /** Slimes (main and subagent, dots excluded) handed to the renderer in the last frame. */
   drawn = 0;
   readonly #deps: EngineDeps;
@@ -176,10 +189,17 @@ export class MeadowEngine {
   readonly #shown = new Map<string, AtlasKey>();
   /** Art px from the ground point to the top of the body box, per baked atlas (bubble anchor). */
   readonly #headroom = new Map<AtlasKey, number>();
+  /** When each held atlas was first seen unkept (ms, the engine's clock); it is dropped after `ATLAS_EVICT_MS`. */
+  readonly #unkeptSince = new Map<AtlasKey, number>();
+  /** Plain atlas keys a slime moved off to a new one (colour, shape, translucency): dropped without the grace. */
+  readonly #superseded = new Set<AtlasKey>();
+  #evictCheckedAt = Number.NEGATIVE_INFINITY;
   #bakedTranslucency: number | null = null;
   #baking = false;
   /** The wait atlas keys wanted at the last frame: a change resyncs the queue and drops parts nobody draws. */
   #waitSig = "";
+  /** The atlas keys some slime needs the extra part of, as last seen (FB-46 S3). */
+  #extraSig = "";
   /** The atlas being baked, a row at a time over several idle slots (AD-95). */
   #job: {
     key: AtlasKey;
@@ -240,6 +260,8 @@ export class MeadowEngine {
     this.#size = this.#size ?? mounted;
     if (this.#size !== mounted) renderer.resize(this.#size);
     this.#bakedTranslucency = this.#deps.settings.get().translucency;
+    // FB-46 S2: the renderer keeps no decoded copy, so a GPU loss means a re-bake from the spec.
+    renderer.onAtlasesLost?.((keys) => this.#atlasesLost(keys));
     this.#unsubscribe = [
       this.#deps.roster.subscribe(() => this.#refresh()),
       // A settings change (e.g. `slimeScale`) lays the field out again.
@@ -418,6 +440,8 @@ export class MeadowEngine {
     this.#shown.clear();
     this.#headroom.clear();
     this.#atlasBytes.clear();
+    this.#unkeptSince.clear();
+    this.#superseded.clear();
     this.#job = null;
     this.#draws = [];
     this.#loop = null;
@@ -701,7 +725,11 @@ export class MeadowEngine {
       // A translucency change re-bakes every atlas; each new one replaces the old when it is
       // ready, so slimes keep showing the old look meanwhile (AD-85).
       this.#bakedTranslucency = translucency;
-      for (const key of this.#ready) this.#queued.add(key);
+      // An unused atlas in its grace would come back stale: drop those at once, re-bake the rest.
+      for (const key of this.#ready) {
+        this.#queued.add(key);
+        this.#superseded.add(key.replace(/\|[xw]$/, ""));
+      }
     }
     if (changed || settingsChanged) this.#relayout();
     else this.#orbit.sync(this.#subs, this.#orbitParams());
@@ -811,6 +839,28 @@ export class MeadowEngine {
     return keys;
   }
 
+  /**
+   * The atlas keys whose extra part (the other variants, `appear`, the yawn, the lift variants) a
+   * slime needs now (FB-46 S3): one on a variant past the first, in the dormitory, or in the hand.
+   * A colour that only ever idles on variant 1 never bakes its extra part.
+   */
+  #extraKeys(): Set<AtlasKey> {
+    const keys = new Set<AtlasKey>();
+    const selected = selectedId(this.scene.selection);
+    for (const slime of this.scene.slimes.values()) {
+      const needs =
+        slime.variant > 0 ||
+        slime.anim === "appear" ||
+        slime.dorm !== undefined ||
+        this.#lift?.id === slime.id ||
+        this.#overlays.has(slime.id);
+      if (!needs) continue;
+      keys.add(atlasKey(slime.shape, slime.color, slime.kind));
+      if (slime.id === selected) keys.add(atlasKey(slime.shape, slime.color, slime.kind, true));
+    }
+    return keys;
+  }
+
   /** Queues a bake for every colour in use and for the selected slime; drops atlases no slime uses. */
   #syncAtlases(): void {
     const renderer = this.#renderer;
@@ -822,11 +872,17 @@ export class MeadowEngine {
     const selected = this.#selectedKey();
     if (selected !== null) used.add(selected);
     const needWait = this.#waitKeys();
+    const needExtra = this.#extraKeys();
     for (const key of [...used]) {
       if (!this.#ready.has(key) && !this.#queued.has(key)) this.#queued.add(key);
       // The extra atlas follows its base once that is ready (the other variants and `appear`).
       const extra = `${key}|x`;
-      if (this.#ready.has(key) && !this.#ready.has(extra) && !this.#queued.has(extra)) {
+      if (
+        needExtra.has(key) &&
+        this.#ready.has(key) &&
+        !this.#ready.has(extra) &&
+        !this.#queued.has(extra)
+      ) {
         this.#queued.add(extra);
       }
       if (this.#ready.has(key) || this.#queued.has(extra)) used.add(extra);
@@ -865,7 +921,15 @@ export class MeadowEngine {
     if (selected !== null) keep.add(selected);
     for (const [id, slime] of this.scene.slimes) {
       const wanted = atlasKey(slime.shape, slime.color, slime.kind);
-      if (this.#ready.has(wanted)) this.#shown.set(id, wanted);
+      if (this.#ready.has(wanted)) {
+        const before = this.#shown.get(id);
+        // The atlas this slime moved off (a changed colour or shape) is replaced, not unused: no grace.
+        if (before !== undefined && before !== wanted) {
+          this.#superseded.add(before);
+          this.#superseded.add(`${before}|sel`);
+        }
+        this.#shown.set(id, wanted);
+      }
       const shown = this.#shown.get(id);
       keep.add(wanted);
       keep.add(`${wanted}|x`);
@@ -884,14 +948,42 @@ export class MeadowEngine {
     for (const id of [...this.#shown.keys()]) {
       if (!this.scene.slimes.has(id)) this.#shown.delete(id);
     }
+    // FB-46 S3: an atlas nobody keeps stays through ATLAS_EVICT_MS, so a colour that comes back is
+    // not re-baked; only then its GPU copy is dropped.
+    const now = this.#now();
     for (const key of [...this.#ready]) {
-      if (!keep.has(key)) {
-        renderer.dropAtlas(key);
-        this.#atlasBytes.delete(key);
-        this.#ready.delete(key);
-        this.#headroom.delete(key);
+      const plain = key.replace(/\|[xw]$/, "");
+      if (keep.has(key)) {
+        this.#unkeptSince.delete(key);
+        this.#superseded.delete(plain);
+        continue;
+      }
+      const since = this.#unkeptSince.get(key) ?? now;
+      this.#unkeptSince.set(key, since);
+      if (now - since < ATLAS_EVICT_MS && !this.#superseded.has(plain)) continue;
+      renderer.dropAtlas(key);
+      this.#atlasBytes.delete(key);
+      this.#ready.delete(key);
+      this.#headroom.delete(key);
+      this.#unkeptSince.delete(key);
+    }
+    // A superseded mark outlives the drop (its extra and wait parts follow the base); it goes with the last part.
+    for (const key of [...this.#superseded]) {
+      if (![...this.#ready].some((k) => k === key || k.startsWith(`${key}|`))) {
+        this.#superseded.delete(key);
       }
     }
+  }
+
+  /** The renderer lost (and dropped) these atlases: forget them and bake the ones still wanted again. */
+  #atlasesLost(keys: readonly AtlasKey[]): void {
+    for (const key of keys) {
+      this.#unkeptSince.delete(key);
+      this.#atlasBytes.delete(key);
+      this.#ready.delete(key);
+      this.#headroom.delete(key);
+    }
+    this.#syncAtlases();
   }
 
   /** One idle slot's share of a bake, ms: a slot stops after the row that passes it (AD-95: 30 ms). */
@@ -1126,9 +1218,14 @@ export class MeadowEngine {
     }
     this.drawn = drawn;
     const sig = [...this.#waitKeys()].sort().join(",");
-    if (sig !== this.#waitSig) {
+    const extraSig = [...this.#extraKeys()].sort().join(",");
+    if (sig !== this.#waitSig || extraSig !== this.#extraSig) {
       this.#waitSig = sig;
+      this.#extraSig = extraSig;
       this.#syncAtlases();
+    } else if (this.#unkeptSince.size > 0 && now - this.#evictCheckedAt >= EVICT_CHECK_MS) {
+      this.#evictCheckedAt = now;
+      this.#promote();
     }
     this.#deps.onTick?.(now);
     renderer.draw(draws, { scale: this.#layout.scale, grass: field });
