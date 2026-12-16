@@ -240,6 +240,48 @@ describe("agent-hub-core boot (real process)", { timeout: 30_000 }, () => {
     }
   });
 
+  it("boot order: store → plugin prepare (hooks apply) → reconcile → admin → API → plugin start", async () => {
+    const core = launch();
+    await waitForMeta(BASE_API + offset, core);
+    const deadline = Date.now() + 5000;
+    let events: unknown[] = [];
+    while (Date.now() < deadline) {
+      events = readLogLines(home).map((line) => line.event);
+      if (events.includes("provider_started")) break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    const at = (name: string) => events.indexOf(name);
+    const order = [
+      "core_starting",
+      // The Claude plugin took the hook port (the second single-instance lock): hooks apply from here.
+      "provider_prepared",
+      "reconcile_started",
+      "reconcile_finished",
+      "admin_listening",
+      "core_ready",
+      // Schedulers start only after the API bound.
+      "provider_started",
+    ];
+    for (const name of order) expect(at(name), `${name} logged`).toBeGreaterThanOrEqual(0);
+    const positions = order.map(at);
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+    await stop(core);
+  });
+
+  it("boots without the Claude plugin when a v2 config does not connect it (AD-117)", async () => {
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, "config.json"), JSON.stringify({ configVersion: 2, providers: [] }));
+    const core = launch();
+    await waitForMeta(BASE_API + offset, core);
+    const events = readLogLines(home).map((line) => line.event);
+    expect(events).toContain("core_ready");
+    expect(events).not.toContain("provider_prepared");
+    // No hook port is bound and no hook.url is written: nothing connected owns hooks.
+    expect(await canBind(BASE_HOOK + offset)).toBe(true);
+    expect(existsSync(join(home, "hook.url"))).toBe(false);
+    await stop(core);
+  });
+
   it("admin.sock answers as soon as /api/meta first does (admin binds first; 3 boots)", async () => {
     const apiPort = BASE_API + offset;
     const sock = join(home, "admin.sock");
@@ -314,6 +356,11 @@ describe("agent-hub-core boot (real process)", { timeout: 30_000 }, () => {
       expect(await withTimeout(core.exit, 10_000, "core exit")).toBe(75);
       expect(existsSync(join(home, "core.lock"))).toBe(false);
       expect(await canBind(BASE_API + offset)).toBe(true);
+      // The Claude plugin's `prepare` fails with `lock_held` before anything else runs (AD-102).
+      const events = readLogLines(home).map((line) => line.event);
+      expect(events).toContain("hook_port_in_use");
+      expect(events).not.toContain("reconcile_started");
+      expect(events).not.toContain("provider_prepared");
     } finally {
       await new Promise((resolve) => blocker.close(resolve));
     }

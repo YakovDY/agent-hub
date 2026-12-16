@@ -314,6 +314,9 @@ export function createClaudePhases(deps: ClaudeCoreDeps): ClaudePhases {
       throw new ClaudePrepareError("prepare_failed");
     }
     const hookPort = boundPort(ingress);
+    // The boot-order pin (`packages/core/test/boot.test.ts`): hooks apply from this line on, so it
+    // precedes `reconcile_started`.
+    log.info("provider_prepared", { provider: "claude", hookPort });
 
     try {
       await buildRest();
@@ -689,6 +692,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps): ClaudePhases {
 
   function start(): void {
     built?.sources.start();
+    log.info("provider_started", { provider: "claude" });
   }
 
   async function stop(): Promise<void> {

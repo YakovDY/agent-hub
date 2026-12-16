@@ -49,7 +49,6 @@ import {
   backendVersionOf,
   CONTROL_TIMEOUT_MS,
   type ControlRequest,
-  type ControlResult,
   callControl,
 } from "./control.ts";
 import { parseEntry, type RegistryEntryFile } from "./entry.ts";

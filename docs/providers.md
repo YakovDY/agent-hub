@@ -1,6 +1,6 @@
 # Provider plugins
 
-A provider plugin shows another kind of agent (another vendor's CLI) in the hub. It is watch-only: it reports which sessions exist and what they do. The hub shows them in the sidebar and says it cannot steer them. Claude Code is built in and needs no plugin.
+A provider plugin shows another kind of agent (another vendor's CLI) in the hub. It is watch-only: it reports which sessions exist and what they do. The hub shows them in the sidebar and says it cannot steer them. Claude Code is the first-party package `packages/provider-claude` (`@agent-hub/provider-claude`), connected like any plugin and listed by default.
 
 ## Write one
 
@@ -27,7 +27,7 @@ An entry is an absolute path (no `~`) or a package name (`@scope/name` or `name`
 
 FB-49 additions (the full guide is rewritten in P9):
 
-- Claude Code is listed automatically. A config without `"configVersion": 2` is read as legacy: the built-in Claude (`@agent-hub/provider-claude`) is put first in the effective list, and its top-level keys (`hookPort`, `claudeBin`, `poll*`, `swttch`, …) are read as `providerOptions.claude`. With `"configVersion": 2` the list is read as written and the options are given per provider id: `"providerOptions": {"claude": {"hookPort": 47901}}` (they reach the plugin as given; the hub does not check them). Until Claude itself moves onto the plugin interface, removing it from a v2 list does not disconnect it.
+- Claude Code is listed automatically. A config without `"configVersion": 2` is read as legacy: the built-in Claude (`@agent-hub/provider-claude`) is put first in the effective list, and its top-level keys (`hookPort`, `claudeBin`, `poll*`, `swttch`, …) are read as `providerOptions.claude`. With `"configVersion": 2` the list is read as written and the options are given per provider id: `"providerOptions": {"claude": {"hookPort": 47901}}` (they reach the plugin as given; the hub does not check them). Claude is a first-party inline plugin (FB-49 P4): removing `@agent-hub/provider-claude` from a v2 list disconnects it, and the core then boots without a hook port, a hook.url or any Claude session, launch or steer control (the API answers `unsupported` for those). In a legacy config it is always present.
 - `index` in the `provider_off` line and in `GET /admin/v1/providers` is the position in the effective list, so a legacy config's first plugin has index 1.
 - A plugin written with `defineProvider()` (protocol v2, `@agent-hub/contract/provider/v2`) is restarted after a crash or a hang (3 missed pings): after 1 s, 5 s and 30 s, its sessions asleep meanwhile; a fourth crash within 10 minutes switches it off with `crash_loop`. A v1 plugin (above) is never restarted. A plugin whose `api` is newer than the hub speaks is switched off with `api_unsupported`.
 

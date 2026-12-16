@@ -10,7 +10,6 @@
  */
 import { connect, type Socket } from "node:net";
 import {
-  type AckFrame,
   type CommandsFrame,
   type EffortLevel,
   encodeFrame,

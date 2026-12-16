@@ -29,14 +29,14 @@ Needs `npm run build` first (the dev core serves the built web client and the se
 | Changed path | Gate groups | Vitest e2e files |
 |---|---|---|
 | `packages/web/`, `packages/cli/`, `docs/`, `spikes/`, `_bmad*`, `*.md`, unit-test files, fixtures | none | none |
-| hook shim, `providers/claude/hook-ingress/`, `e2e/src/support/hook-settings.ts` | E01, E03 | hooks, held-hook, attention, question, restart-attention, recovery, metrics, subagents, tty-hold |
-| `providers/claude/attention/`, `control/approval-responder`, `api/attention-*` | E03 | attention, held-hook, question, restart-attention, tty-hold |
-| `providers/claude/watchdog/`, `api/watchdog-*` | E04 | watchdog, subagents |
+| hook shim, `packages/provider-claude/src/hook-ingress/`, `e2e/src/support/hook-settings.ts` | E01, E03 | hooks, held-hook, attention, question, restart-attention, recovery, metrics, subagents, tty-hold |
+| `packages/provider-claude/src/attention/`, `control/approval-responder`, `api/attention-*` | E03 | attention, held-hook, question, restart-attention, tty-hold |
+| `packages/provider-claude/src/watchdog/`, `api/watchdog-*` | E04 | watchdog, subagents |
 | `packages/session-host/`, `host-link/`, `control/`, `swttch/`, session and steer commands | E02 | launch, continue, continue-in-hub, outlive, conversation, swttch, swttch-holder, attention, uploads |
-| `providers/claude/transcript/`, conversation and history domain and routes | E02 | conversation, history, subagents |
+| `packages/provider-claude/src/transcript/`, conversation and history domain and routes | E02 | conversation, history, subagents |
 | upload store, routes and delivery (`domain/uploads`, `upload-files`, `attachments`, `api/upload-routes`, `store/uploads`, `transcript/attachments`) | E02 | uploads, conversation, launch |
 | roster reducer, `sessions`, `sink`, `signals`, `process-probe`, `agents-poller/`, membership, projects | E01, E04 | roster, history, recovery, metrics, swttch |
-| `providers/claude/commands/` | none | commands-listing |
+| `packages/provider-claude/src/commands/` | none | commands-listing |
 | `packages/mcp-share/`, artifact routes, domain and store | none | share |
 | auth, devices, host guard, push routes and service, `store/devices`, TLS proxy and fake push | E06 | remote, push |
 | metrics domain and route | none | metrics |
