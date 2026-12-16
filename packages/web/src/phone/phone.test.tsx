@@ -507,6 +507,15 @@ describe("phone.css", () => {
     expect(css).toMatch(/\.phone pre,\s*\.phone code \{[^}]*overflow-x: auto/);
   });
 
+  it("FB-81: the tab bar keeps an even side margin at 320 px and 44 px targets", () => {
+    expect(css).toMatch(
+      /\.phone-tabs \{[^}]*padding: 0 var\(--space-2\) env\(safe-area-inset-bottom\)/,
+    );
+    expect(css).toMatch(/\.phone \.phone-tabs a \{[^}]*min-height: 44px/);
+    expect(css).toMatch(/\.phone \.phone-tabs a \{[^}]*min-width: 0/);
+    expect(css).not.toMatch(/\.phone \.phone-tabs a \{[^}]*text-overflow: ellipsis/);
+  });
+
   it("keeps Interrupt reachable: sticky head at the top, notices float over it (FB-25)", () => {
     expect(css).toMatch(
       /\.phone-conversation-head \{[^}]*position: sticky;[^}]*top: 0;[^}]*z-index: 1;[^}]*background: var\(--surface-1\)/,

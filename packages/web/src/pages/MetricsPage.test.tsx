@@ -4,7 +4,13 @@ import { describe, expect, it } from "vitest";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { formatInteger } from "../i18n/format.ts";
 import { t } from "../i18n/uk.ts";
-import { MetricsView, metricsFailureText, WeekStepper, weekFromSearch } from "./MetricsPage.tsx";
+import {
+  MetricsPage,
+  MetricsView,
+  metricsFailureText,
+  WeekStepper,
+  weekFromSearch,
+} from "./MetricsPage.tsx";
 
 const METRICS: WeeklyMetrics = {
   week: "2026-W49",
@@ -499,5 +505,22 @@ describe("week stepper and the ?week= address", () => {
     );
     expect(past).not.toMatch(new RegExp(`aria-label="${t("metrics.nextWeek")}"[^>]*disabled`));
     expect(past).toContain(t("metrics.thisWeek"));
+  });
+});
+
+describe("MetricsPage back affordance", () => {
+  it("desktop keeps the text button", () => {
+    const html = renderToStaticMarkup(<MetricsPage />);
+    expect(html).toContain("settings-nav");
+    expect(html).toContain(`btn btn-sm`);
+  });
+
+  it("FB-81: the phone shell uses the page-header back arrow, no desktop button", () => {
+    const html = renderToStaticMarkup(<MetricsPage path="/m/metrics" home="/m/sessions" phone />);
+    expect(html).toContain("history-page-head");
+    expect(html).toContain('class="btn btn-icon"');
+    expect(html).toContain(`aria-label="${t("metrics.back")}"`);
+    expect(html).not.toContain("settings-nav");
+    expect(html).not.toContain("btn-sm");
   });
 });

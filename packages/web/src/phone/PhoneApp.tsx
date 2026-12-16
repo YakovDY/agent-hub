@@ -186,7 +186,7 @@ export function PhoneApp() {
   } else if (route.kind === "metrics") {
     content = (
       <Suspense fallback={<p className="muted">{t("common.loading")}</p>}>
-        <MetricsPage path={PHONE_METRICS_PATH} home="/m/sessions" />
+        <MetricsPage path={PHONE_METRICS_PATH} home="/m/sessions" phone />
       </Suspense>
     );
   } else {
