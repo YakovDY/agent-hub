@@ -1,0 +1,308 @@
+/**
+ * The fake agent of the reference provider plugin: a stand-in for "another vendor's agent CLI".
+ * It is a separate process that keeps sessions, a conversation per session, models, commands and
+ * a usage window, and speaks newline-delimited JSON over a Unix socket. It is NOT a hub component:
+ * a real plugin talks to the real agent here (its CLI, its files, its API).
+ *
+ *   node fake-agent.ts --socket /tmp/agent.sock [--auto] [--exit-with-parent]
+ *
+ * Two kinds of clients use the socket:
+ * - the plugin: `watch` once, then plain commands (`launch`, `message`, ...); it receives every
+ *   agent event;
+ * - a script (the e2e test, or you by hand): `emit` pushes any agent event as if the agent did it
+ *   (a tool call, a permission request, a crash of the plugin, a usage update), `inbox` returns the
+ *   commands the plugin sent, `reset` clears them.
+ *
+ * Request: `{"rid": 1, "cmd": "launch", ...}` (a command naming a session has `session`). Reply:
+ * `{"rid": 1, "ok": true, ...}` or `{"rid": 1, "ok": false, "code": "not_found"}`. Events (to watchers): `{"ev": "session", ...}`.
+ * With `--auto` the agent answers a prompt by itself after one second (a demo without a script).
+ * With `--exit-with-parent` it exits when its stdin ends, so a plugin that spawned it never leaves it behind.
+ */
+import { rmSync } from "node:fs";
+import { createServer, type Socket } from "node:net";
+
+export type Status = "busy" | "blocked" | "idle" | "gone";
+
+/** One line of a session's conversation, in the agent's own shape. */
+interface Line {
+  n: number;
+  role: "user" | "assistant" | "tool";
+  text: string;
+  at: string;
+  via?: "hub";
+  tool?: { name: string; failed: boolean };
+}
+
+interface Sess {
+  id: string;
+  cwd: string;
+  title: string;
+  status: Status;
+  model: string;
+  effort: string | null;
+  pid: number;
+  heldBy: "ide" | null;
+  lastAt: string;
+  lines: Line[];
+}
+
+const MODELS = [
+  { value: "fast", displayName: "Fast One", effort: [] as string[] },
+  { value: "smart", displayName: "Smart One", effort: ["low", "medium", "high"] },
+];
+
+const args = process.argv.slice(2);
+const socketPath = args[args.indexOf("--socket") + 1] ?? "";
+const auto = args.includes("--auto");
+if (!socketPath) throw new Error("usage: fake-agent.ts --socket <path> [--auto]");
+
+const sessions = new Map<string, Sess>();
+const watchers = new Set<Socket>();
+const inbox: Array<Record<string, unknown>> = [];
+let counter = 0;
+
+const now = () => new Date().toISOString();
+
+function broadcast(event: Record<string, unknown>): void {
+  const line = `${JSON.stringify(event)}\n`;
+  for (const socket of watchers) socket.write(line);
+}
+
+function say(sess: Sess, role: Line["role"], text: string, extra: Partial<Line> = {}): void {
+  sess.lines.push({ n: sess.lines.length + 1, role, text, at: now(), ...extra });
+  sess.lastAt = now();
+}
+
+function view(sess: Sess) {
+  return {
+    id: sess.id,
+    cwd: sess.cwd,
+    title: sess.title,
+    status: sess.status,
+    model: sess.model,
+    effort: sess.effort,
+    pid: sess.pid,
+    heldBy: sess.heldBy,
+    lastAt: sess.lastAt,
+  };
+}
+
+/** Applies an agent event to the agent's own state (so `watch` after a plugin restart is true) and tells the watchers. */
+function publish(event: Record<string, unknown>): void {
+  if (event.ev === "session" && typeof event.id === "string") {
+    const known = sessions.get(event.id);
+    const sess: Sess = known ?? {
+      id: event.id,
+      cwd: String(event.cwd ?? "/"),
+      title: "",
+      status: "idle",
+      model: "fast",
+      effort: null,
+      pid: 4000 + sessions.size,
+      heldBy: null,
+      lastAt: now(),
+      lines: [],
+    };
+    if (typeof event.cwd === "string") sess.cwd = event.cwd;
+    if (typeof event.title === "string") sess.title = event.title;
+    if (typeof event.status === "string") sess.status = event.status as Status;
+    if (typeof event.model === "string") sess.model = event.model;
+    if ("effort" in event) sess.effort = (event.effort as string | null) ?? null;
+    if ("heldBy" in event) sess.heldBy = (event.heldBy as "ide" | null) ?? null;
+    sess.lastAt = now();
+    sessions.set(sess.id, sess);
+    broadcast({ ev: "session", ...view(sess) });
+    return;
+  }
+  broadcast(event);
+}
+
+function reply(rid: unknown, body: Record<string, unknown>): string {
+  return `${JSON.stringify({ rid, ...body })}\n`;
+}
+
+const fail = (code: string, extra: Record<string, unknown> = {}) => ({ ok: false, code, ...extra });
+
+function startTurn(sess: Sess, prompt: string, via?: "hub"): void {
+  say(sess, "user", prompt, via ? { via } : {});
+  publish({ ev: "session", id: sess.id, status: "busy" });
+  broadcast({ ev: "changed", id: sess.id });
+  if (auto) {
+    publish({ ev: "tool", id: sess.id, kind: "think", tool: null });
+    setTimeout(() => {
+      say(sess, "assistant", `Done: ${prompt.slice(0, 40)}`);
+      publish({ ev: "tool", id: sess.id, kind: null, tool: null });
+      publish({ ev: "session", id: sess.id, status: "idle" });
+      broadcast({ ev: "changed", id: sess.id });
+    }, 1000);
+  }
+}
+
+/** Commands of the plugin. */
+function handle(socket: Socket, request: Record<string, unknown>): Record<string, unknown> {
+  const cmd = String(request.cmd);
+  const sess = typeof request.session === "string" ? sessions.get(request.session) : undefined;
+  if (!cmd.startsWith("script.") && cmd !== "watch") inbox.push(request);
+  switch (cmd) {
+    case "watch":
+      watchers.add(socket);
+      return {
+        ok: true,
+        sessions: [...sessions.values()].filter((s) => s.status !== "gone").map(view),
+        usage: usageNow(),
+      };
+    case "launch": {
+      counter += 1;
+      const id = `ag-${counter}`;
+      publish({
+        ev: "session",
+        id,
+        cwd: request.cwd,
+        title: String(request.prompt).slice(0, 40),
+        status: "idle",
+        model: request.model ?? "fast",
+        effort: request.effort ?? null,
+      });
+      const created = sessions.get(id);
+      if (created) startTurn(created, String(request.prompt), "hub");
+      return { ok: true, sessionId: id };
+    }
+    case "message":
+      if (!sess || sess.status === "gone") return fail("not_live");
+      if (sess.heldBy) return fail("busy", { reason: "held_by_ide" });
+      startTurn(sess, String(request.text), "hub");
+      return { ok: true, messageId: `m-${sess.lines.length}` };
+    case "interrupt":
+      if (sess?.status !== "busy") return fail("not_working");
+      publish({ ev: "tool", id: sess.id, kind: null, tool: null });
+      publish({ ev: "session", id: sess.id, status: "idle" });
+      return { ok: true };
+    case "stop":
+      if (!sess) return fail("not_found");
+      publish({ ev: "session", id: sess.id, status: "gone" });
+      return { ok: true };
+    case "continue":
+      if (!sess) return fail("not_found");
+      if (sess.status !== "gone") return fail("live");
+      if (typeof request.model === "string")
+        publish({ ev: "session", id: sess.id, model: request.model });
+      publish({ ev: "session", id: sess.id, status: "idle" });
+      startTurn(sess, String(request.text), "hub");
+      return { ok: true, sessionId: sess.id };
+    case "set_model":
+      if (!sess || sess.status === "gone") return fail("not_live");
+      if (typeof request.model === "string")
+        publish({ ev: "session", id: sess.id, model: request.model });
+      if ("effort" in request)
+        publish({ ev: "session", id: sess.id, effort: request.effort ?? null });
+      return { ok: true, model: sess.model, effort: sess.effort };
+    case "answer":
+      broadcast({ ev: "ask_done", key: request.key, by: "hub", behavior: request.behavior });
+      return { ok: true };
+    case "forget":
+      sessions.delete(String(request.session));
+      return { ok: true };
+    case "history": {
+      const rows = [...sessions.values()]
+        .filter((s) => s.status === "gone" && s.cwd === request.cwd)
+        .sort((a, b) => b.lastAt.localeCompare(a.lastAt));
+      const start = Number(request.cursor ?? 0);
+      const limit = Number(request.limit ?? 50);
+      return {
+        ok: true,
+        rows: rows.slice(start, start + limit).map(view),
+        next: start + limit < rows.length ? start + limit : null,
+      };
+    }
+    case "lines": {
+      if (!sess) return fail("not_found");
+      return { ok: true, lines: sess.lines, live: sess.status !== "gone" };
+    }
+    case "models":
+      return { ok: true, models: MODELS, default: "fast" };
+    case "slash":
+      return {
+        ok: true,
+        commands: [
+          { name: "review", help: "Review the diff", hint: "[path]" },
+          { name: "clear", help: "Clear the context", terminalOnly: true },
+        ],
+      };
+    case "usage":
+      return { ok: true, usage: usageNow() };
+    case "context":
+      if (!sess) return fail("not_found");
+      return {
+        ok: true,
+        used: sess.lines.length * 1000,
+        limit: 200_000,
+        parts: [
+          { id: "prompt", label: "System prompt", tokens: 3000 },
+          { id: "chat", label: "Conversation", tokens: sess.lines.length * 1000 },
+        ],
+      };
+    case "doctor":
+      return { ok: true, version: "1.0.0", checks: [{ id: "binary", ok: true }] };
+    // --- script commands (the e2e test) ---
+    case "script.emit":
+      publish(request.event as Record<string, unknown>);
+      return { ok: true };
+    case "script.inbox":
+      return { ok: true, inbox };
+    case "script.reset":
+      inbox.length = 0;
+      return { ok: true };
+    case "script.line": {
+      const target = sessions.get(String(request.session));
+      if (!target) return fail("not_found");
+      say(target, request.role as Line["role"], String(request.text), {
+        ...(request.tool ? { tool: request.tool as Line["tool"] } : {}),
+      });
+      broadcast({ ev: "changed", id: target.id });
+      return { ok: true };
+    }
+    default:
+      return fail("unknown_cmd");
+  }
+}
+
+function usageNow() {
+  return {
+    plan: "Pro",
+    windows: [
+      { name: "5 hours", usedPct: 40, resetsAt: new Date(Date.now() + 3_600_000).toISOString() },
+      { name: "Week", usedPct: 85, resetsAt: new Date(Date.now() + 86_400_000).toISOString() },
+    ],
+  };
+}
+
+rmSync(socketPath, { force: true });
+const server = createServer((socket) => {
+  let buffer = "";
+  socket.setEncoding("utf8");
+  socket.on("data", (chunk: string) => {
+    buffer += chunk;
+    for (let at = buffer.indexOf("\n"); at >= 0; at = buffer.indexOf("\n")) {
+      const text = buffer.slice(0, at);
+      buffer = buffer.slice(at + 1);
+      let request: Record<string, unknown>;
+      try {
+        request = JSON.parse(text) as Record<string, unknown>;
+      } catch {
+        continue;
+      }
+      socket.write(reply(request.rid, handle(socket, request)));
+    }
+  });
+  socket.on("close", () => watchers.delete(socket));
+  socket.on("error", () => watchers.delete(socket));
+});
+server.listen(socketPath, () => {
+  process.stdout.write("ready\n");
+});
+
+if (args.includes("--exit-with-parent")) {
+  process.stdin.on("end", () => process.exit(0));
+  process.stdin.resume();
+}
+for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => process.exit(0));

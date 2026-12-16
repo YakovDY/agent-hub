@@ -11,14 +11,15 @@
     "packages/mcp-share",
     "packages/hook-shim",
     "packages/web",
-    "e2e"
+    "e2e",
+    "examples/provider-reference"
   ],
   "engines": {
     "node": ">=26"
   },
   "scripts": {
     "build": "tsc -b packages/contract packages/core packages/cli packages/session-host packages/mcp-share && npm run build -w @agent-hub/web && npm run csp:scan",
-    "typecheck": "tsc -b packages/contract packages/core packages/cli packages/session-host packages/mcp-share e2e && tsc -p packages/web",
+    "typecheck": "tsc -b packages/contract packages/core packages/cli packages/session-host packages/mcp-share e2e examples/provider-reference && tsc -p packages/web",
     "lint": "biome check .",
     "format": "biome format --write .",
     "test": "vitest run",
