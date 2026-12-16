@@ -9,13 +9,7 @@
  * operations (conversation, history, commands, models, steer) and delete this file.
  */
 import { type AdminCensus, DEFAULT_HEALTH, ErrorCodes, type Health } from "@agent-hub/contract";
-import type {
-  LauncherPort,
-  PluginChannel,
-  ProjectModelsPort,
-  SenderPort,
-  SessionCommandsPort,
-} from "../api/steer-ports.ts";
+import type { LauncherPort, PluginChannel, SenderPort } from "../api/steer-ports.ts";
 import type { Config } from "../config.ts";
 import type { ArtifactService } from "../domain/artifacts.ts";
 import type { AttentionRequests } from "../domain/attention/requests.ts";
@@ -74,8 +68,6 @@ export interface ClaudeWiring {
     sender: SenderPort;
     expectInterrupt(sessionId: string): void;
   };
-  readonly commands: SessionCommandsPort;
-  readonly models: ProjectModelsPort;
   readonly transcriptReader: TranscriptReader;
   readonly conversationReader: ConversationReader;
   /** `Health` as the Claude sessions rules see it (`agentsPoll`, `swttch`, `lastHookAt`, …). */
@@ -135,13 +127,6 @@ export function absentClaudeWiring(): ClaudeWiring {
         send: async () => refused,
       },
       expectInterrupt: () => {},
-    },
-    commands: {
-      get: async () => null,
-      getByCwd: async () => ({ source: "none", fetchedAt: null, commands: [] }),
-    },
-    models: {
-      get: async () => ({ source: "none", fetchedAt: null, models: [], defaultEffort: null }),
     },
     transcriptReader: { listSessions: async () => [] },
     conversationReader: {

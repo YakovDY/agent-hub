@@ -45,6 +45,7 @@ import { ensureHostToken } from "./host-link/token.ts";
 import { HostWatcher } from "./host-link/watch.ts";
 import { claudeProvider } from "./index.ts";
 import { isAlive, ProcessProbe } from "./process-probe.ts";
+import type { ReadSide } from "./read-ops.ts";
 import { ClaudeReconcileSteps } from "./reconcile-steps.ts";
 import { type Change, ClaudeSessions } from "./sessions.ts";
 import type { HookSignal, HostSignal, Signal } from "./signals.ts";
@@ -84,6 +85,8 @@ export interface ClaudePhases {
   ): Promise<{ poll: "ok" | "failed" | "skipped" }>;
   start(): void;
   stop(): Promise<void>;
+  /** What the read ops answer from (FB-49 P5); null until `prepare` has built the parts. */
+  readSide(): ReadSide | null;
 }
 
 /** The persisted `swttch_holder_pin` meta value, or null when absent or malformed. */
@@ -138,6 +141,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps): ClaudePhases {
     titles: TitleRefresher;
     sources: { start(): void; stop(): void };
     wiring: ClaudeWiring;
+    readSide: ReadSide;
   }
 
   /** Stops the sources and gives every held hook 204, once (`core.stop` and the `stop` op both call). */
@@ -630,8 +634,6 @@ export function createClaudePhases(deps: ClaudeCoreDeps): ClaudePhases {
           sender,
           expectInterrupt: (sessionId) => claude.expectInterrupt(sessionId),
         },
-        commands: sessionCommands,
-        models: projectModels,
         transcriptReader,
         conversationReader,
         health: () => claude.health,
@@ -665,7 +667,14 @@ export function createClaudePhases(deps: ClaudeCoreDeps): ClaudePhases {
         stop: () => stopSources(),
         closeIngress,
       };
-      built = { claude, steps, titles, sources, wiring };
+      built = {
+        claude,
+        steps,
+        titles,
+        sources,
+        wiring,
+        readSide: { commands: sessionCommands, models: projectModels },
+      };
       deps.expose(wiring);
     }
   }
@@ -704,5 +713,5 @@ export function createClaudePhases(deps: ClaudeCoreDeps): ClaudePhases {
     await closeIngress();
   }
 
-  return { prepare, reconcile, start, stop };
+  return { prepare, reconcile, start, stop, readSide: () => built?.readSide ?? null };
 }

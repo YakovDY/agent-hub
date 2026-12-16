@@ -44,6 +44,8 @@ import {
   type ClaudeCoreDeps,
   type ClaudeWiring,
 } from "./providers/claude-seam.ts";
+import { ProviderGateway } from "./providers/gateway.ts";
+import { gatewayCommandsPort, gatewayModelsPort } from "./providers/gateway-reads.ts";
 import { ProviderRuntime, RuntimeBootError } from "./providers/runtime/runtime.ts";
 import { Reconciler } from "./reconcile.ts";
 import { RemoteMonitor } from "./remote-check.ts";
@@ -415,6 +417,12 @@ async function boot(): Promise<Running> {
     },
     knowsSession: (sessionId) => roster.entry(sessionId) !== undefined,
   });
+  // FB-49 P5: the one way the API reaches a plugin's read side (commands, models, conversation).
+  const gateway = new ProviderGateway({ runtime, roster });
+  const readsOptions = {
+    gateway,
+    connected: (provider: string) => runtime.capabilities(provider) !== null,
+  };
   bus.subscribe((event) => {
     if (
       event.type === EventTypes.projectRegistered ||
@@ -653,8 +661,8 @@ async function boot(): Promise<Running> {
       steer: { ...claude.steer, settings: sessionSettings },
       attention: attentionRequests,
       watchdog: claude.watchdog,
-      commands: claude.commands,
-      models: claude.models,
+      commands: gatewayCommandsPort(readsOptions),
+      models: gatewayModelsPort(readsOptions),
       artifacts,
       uploads,
       // FB-49 runtime: `Snapshot.providers`.

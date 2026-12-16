@@ -495,4 +495,26 @@ describe("ProviderRuntime with v2 workers", { timeout: 30_000 }, () => {
     expect(r.markersMatch("prj_A", "nobody")).toBe(false);
     expect(JSON.stringify(lines)).not.toContain("DEMO.md");
   });
+  it("sends a one-way note to a plugin and forwards its conversation and artifact events with core ids", async () => {
+    const watcher = plugin(
+      "watcher",
+      `{ manifest: manifest("demo"), ops: { start: () => ({}) },
+        notes: { "conversation.watch": (a, ctx) => {
+          ctx.emit("conversation.changed", { sessionId: a.sessionId, reset: a.on });
+          ctx.emit("artifact.shared", { sessionId: a.sessionId, path: "/w/a/x.md", title: "X" });
+        } } }`,
+    );
+    const r = run([watcher]);
+    await until("on", () => stateOf() === "on");
+    r.note("demo", "conversation.watch", { sessionId: "s1", on: true });
+    await until("events", () => events.length >= 2);
+    expect(events).toEqual([
+      ["demo", "conversation.changed", { sessionId: "demo:s1", reset: true }],
+      ["demo", "artifact.shared", { sessionId: "demo:s1", path: "/w/a/x.md", title: "X" }],
+    ]);
+    // A note to a provider that is not connected is dropped silently.
+    expect(() =>
+      r.note("nobody", "conversation.watch", { sessionId: "s1", on: false }),
+    ).not.toThrow();
+  });
 });

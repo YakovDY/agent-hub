@@ -10,6 +10,8 @@
  * - `start` starts the schedulers after the API bound; `stop` releases held hooks, stops the
  *   sources and closes the ingress.
  *
+ * P5 read side: `commands.list` and `models.list` (see `read-ops.ts`).
+ *
  * Sessions and activity still reach the roster through `ClaudeSessions` (the shared store view),
  * not through `session.upsert`: moving them is P5/P6 work (conversation, steer and the gateway).
  */
@@ -23,6 +25,7 @@ import {
   type ProviderModule,
 } from "@agent-hub/contract/provider/v2";
 import type { ClaudeCoreDeps } from "@agent-hub/core/internal/providers/claude-seam";
+import { createReadOps } from "./read-ops.ts";
 import { ClaudePrepareError, createClaudePhases } from "./wiring.ts";
 
 export const PACKAGE_VERSION = "0.1.0";
@@ -75,6 +78,7 @@ function isDeps(value: unknown): value is ClaudeCoreDeps {
 /** The plugin for one set of core services; `connect` of the default export calls it. */
 export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
   const phases = createClaudePhases(deps);
+  const read = createReadOps(() => phases.readSide());
   let emitNotice: ((data: EventData<"notice">) => void) | null = null;
   let pollFailing: boolean | null = null;
   // `poll_failing` mirrors `health.agentsPoll`; the v1 banner keeps reading the health field.
@@ -110,6 +114,8 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
         await phases.stop();
         return {};
       },
+      "commands.list": (args) => read["commands.list"](args),
+      "models.list": (args) => read["models.list"](args),
     },
   });
 }
