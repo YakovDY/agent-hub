@@ -113,8 +113,8 @@ async function main(): Promise<void> {
   // One session is selected, so its glow atlas bakes too (AD-90).
   engine.select({ sessionId: "session-0", agentId: null });
   await engine.start(canvas, { w: host.clientWidth, h: host.clientHeight, dpr: 1 });
-  // Let every atlas bake (12 main, 12 subagent, 1 selected, each with its extra part), then measure.
-  while (engine.bakeParts.base + engine.bakeParts.extra < 50) {
+  // Let every atlas bake (12 main, 12 subagent, 1 selected, the extra parts follow on demand, FB-46 S3), then measure.
+  while (engine.bakeParts.base < 25) {
     await new Promise((r) => setTimeout(r, 50));
   }
   // What the scene played during the measurement: arrivals, flinches and idle turns.

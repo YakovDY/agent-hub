@@ -1,7 +1,13 @@
 import type { Project, Session } from "@agent-hub/contract";
 import { describe, expect, it } from "vitest";
 import type { BakedAtlas } from "./art/bake.ts";
-import { atlasKey, type EngineDeps, MeadowEngine, type RosterSource } from "./engine.ts";
+import {
+  ATLAS_EVICT_MS,
+  atlasKey,
+  type EngineDeps,
+  MeadowEngine,
+  type RosterSource,
+} from "./engine.ts";
 import { DIZZY_MAX_MS, DIZZY_MIN_MS, dizzyMs, SHAKE_WINDOW_MS } from "./model/gesture.ts";
 import type { SubStatus } from "./model/scene.ts";
 import { createSettingsStore } from "./model/settings.ts";
@@ -444,9 +450,12 @@ describe("MeadowEngine", () => {
     h.frame(32);
     draws = h.renderer.draws.at(-1) as SlimeDraw[];
     expect(draws.every((d) => d.z < 1e5 && !d.glow)).toBe(true);
+    // The unused sel atlas is kept for the eviction grace (FB-46 S3), then dropped.
+    expect(h.renderer.dropped).not.toContain(atlasKey(0, "#E5484D", "main", true));
+    h.frame(32 + ATLAS_EVICT_MS + 6000);
     expect(h.renderer.dropped).toContain(atlasKey(0, "#E5484D", "main", true));
     h.engine.select(null);
-    h.frame(48);
+    h.frame(48 + ATLAS_EVICT_MS + 6000);
     expect((h.renderer.draws.at(-1) as SlimeDraw[]).every((d) => !d.glow)).toBe(true);
   });
 
@@ -669,6 +678,129 @@ describe("sprite copy diet (FB-46 S2)", () => {
     expect(h.engine.bakeParts.base).toBe(baked + 1);
     expect(h.engine.atlasMB).toBeCloseTo(before, 6);
     expect(h.renderer.atlases.size).toBeGreaterThan(0);
+  });
+});
+
+describe("bake on demand and eviction (FB-46 S3)", () => {
+  const red = project("a", "#E5484D");
+  const blue = project("b", "#0090FF");
+
+  /** Runs the frame clock; returns the engine clock after. */
+  const advance = (h: ReturnType<typeof setup>, from: number, ms: number) => {
+    let t = from;
+    const end = from + ms;
+    while (t < end) {
+      t += 1000;
+      h.frame(t);
+    }
+    return t;
+  };
+
+  it("bakes only the colours in use, a new colour through the idle queue without stalling frames", async () => {
+    const h = setup({ projects: [red, blue], sessions: [session("s1", "a")] });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.runIdle();
+    h.frame(1);
+    // Project b has no slime: its colour is never baked.
+    expect(h.renderer.atlases.has(atlasKey(0, "#0090FF"))).toBe(false);
+    expect(h.engine.bakeParts.base).toBe(1);
+    const one = h.engine.atlasMB;
+    expect(one).toBeGreaterThan(0);
+    // A new colour arrives: frames keep drawing the first slime; the bake waits for an idle slot.
+    h.set({ projects: [red, blue], sessions: [session("s1", "a"), session("s2", "b")] });
+    h.frame(2);
+    expect((h.renderer.draws.at(-1) as SlimeDraw[]).some((d) => d.id === "s:s1")).toBe(true);
+    expect(h.engine.atlasMB).toBe(one);
+    expect(h.pendingIdle()).toBeGreaterThan(0);
+    h.runIdle();
+    expect(h.engine.bakeParts.base).toBe(2);
+    expect(h.engine.atlasMB).toBeCloseTo(one * 2, 6);
+  });
+
+  it("bakes the extra part only when a slime asks for it, and the memory grows by that part", async () => {
+    const h = setup({ projects: [red], sessions: [session("s1", "a")] }, undefined, {
+      idleTurnMs: [300, 600],
+    });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.runIdle();
+    const base = h.engine.atlasMB;
+    h.frame(0);
+    h.frame(100);
+    h.runIdle();
+    expect(h.engine.bakeParts.extra).toBe(0);
+    expect(h.engine.atlasMB).toBe(base);
+    // The idle turn puts the slime on its second variant: the extra part is queued and baked.
+    advance(h, 100, 3000);
+    h.runIdle();
+    expect(h.engine.bakeParts.extra).toBe(1);
+    expect(h.engine.atlasMB).toBeGreaterThan(base);
+  });
+
+  it("keeps an unused colour for the eviction grace, then drops it", async () => {
+    const h = setup({ projects: [red, blue], sessions: [session("s1", "a"), session("s2", "b")] });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.runIdle();
+    h.runIdle();
+    let t = 0;
+    h.frame(t);
+    const both = h.engine.atlasMB;
+    // Session s2 ends and its slime leaves: the blue atlas is unused from here on.
+    h.set({ projects: [red, blue], sessions: [session("s1", "a")] });
+    t = advance(h, t, 5000);
+    expect(h.renderer.atlases.has(atlasKey(0, "#0090FF"))).toBe(true);
+    expect(h.engine.atlasMB).toBe(both);
+    t = advance(h, t, ATLAS_EVICT_MS + 10_000);
+    expect(h.renderer.atlases.has(atlasKey(0, "#0090FF"))).toBe(false);
+    expect(h.renderer.atlases.has(atlasKey(0, "#E5484D"))).toBe(true);
+    expect(h.engine.atlasMB).toBeCloseTo(both / 2, 6);
+  });
+
+  it("draws a colour that returns inside the grace at once, without a re-bake", async () => {
+    const h = setup({ projects: [red, blue], sessions: [session("s1", "a"), session("s2", "b")] });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.runIdle();
+    h.runIdle();
+    let t = 0;
+    h.frame(t);
+    h.set({ projects: [red, blue], sessions: [session("s1", "a")] });
+    t = advance(h, t, 20_000);
+    expect(h.renderer.atlases.has(atlasKey(0, "#0090FF"))).toBe(true);
+    const baked = h.engine.bakeParts.base;
+    h.set({ projects: [red, blue], sessions: [session("s1", "a"), session("s3", "b")] });
+    t = advance(h, t, 2000);
+    h.runIdle();
+    expect(h.engine.bakeParts.base).toBe(baked);
+    expect(
+      (h.renderer.draws.at(-1) as SlimeDraw[]).some((d) => d.atlas === atlasKey(0, "#0090FF")),
+    ).toBe(true);
+    // Back in use, it is not evicted when the grace passes.
+    advance(h, t, ATLAS_EVICT_MS + 10_000);
+    expect(h.renderer.atlases.has(atlasKey(0, "#0090FF"))).toBe(true);
+  });
+  it("drops a replaced colour's parts at once, extra included, and a stale one after a translucency change", async () => {
+    const h = setup({ projects: [red, blue], sessions: [session("s1", "a")] }, undefined, {
+      idleTurnMs: [300, 600],
+    });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.runIdle();
+    let t = advance(h, 0, 3000);
+    h.runIdle();
+    const old = atlasKey(0, "#E5484D");
+    expect(h.renderer.atlases.has(`${old}|x`)).toBe(true);
+    const green = { ...red, color: "#30A46C" };
+    h.set({ projects: [green, blue], sessions: [session("s1", "a")] });
+    h.runIdle();
+    t = advance(h, t, 2000);
+    expect(h.renderer.atlases.has(old)).toBe(false);
+    expect(h.renderer.atlases.has(`${old}|x`)).toBe(false);
+    // An atlas waiting in its grace is not kept stale through a translucency change.
+    h.set({ projects: [green, blue], sessions: [] });
+    t = advance(h, t, 6000);
+    const idle = atlasKey(0, "#30A46C");
+    expect(h.renderer.atlases.has(idle)).toBe(true);
+    h.settings.set({ translucency: 40 });
+    advance(h, t, 2000);
+    expect(h.renderer.atlases.has(idle)).toBe(false);
   });
 });
 
@@ -1316,11 +1448,13 @@ describe("lift, carry and drop (AD-91)", () => {
 describe("variants, the arrival and the bake slices (E05 story 5)", () => {
   const projects = [project("a", "#E5484D")];
 
-  async function ready(idleTurnMs?: [number, number]) {
-    const h = setup({ projects, sessions: [session("s1", "a")] }, undefined, { idleTurnMs });
+  /** `withExtra`: a short idle turn puts the slime on variant 2, which asks for the extra part (FB-46 S3). */
+  async function ready(idleTurnMs?: [number, number], withExtra = false) {
+    const h = setup({ projects, sessions: [session("s1", "a")] }, undefined, {
+      idleTurnMs: withExtra ? [300, 600] : idleTurnMs,
+    });
     await h.engine.start({} as HTMLCanvasElement, size);
-    // The base atlas, then its extra (no subagents, no selection).
-    h.runIdle();
+    // The base atlas (no subagents, no selection); the extra part only when asked for.
     h.runIdle();
     h.frame(0);
     let t = 0;
@@ -1332,11 +1466,21 @@ describe("variants, the arrival and the bake slices (E05 story 5)", () => {
       }
     };
     const draw = (id: string) => h.renderer.draws.at(-1)?.find((d) => d.id === id) as SlimeDraw;
+    if (withExtra) {
+      run(1500);
+      h.runIdle();
+      run(16);
+    }
     return { h, run, draw };
   }
 
-  it("bakes the base atlas first and the extra atlas after it, with the same cell", async () => {
-    const { h } = await ready();
+  it("bakes the base atlas first and the extra atlas only once a slime asks for it, with the same cell", async () => {
+    const plain = await ready();
+    plain.run(5000);
+    plain.h.runIdle();
+    // A slime resting on its first variant never asks for the other variants.
+    expect(plain.h.engine.bakeParts).toEqual({ base: 1, extra: 0, wait: 0 });
+    const { h } = await ready(undefined, true);
     const base = h.renderer.atlases.get(atlasKey(0, "#E5484D")) as BakedAtlas;
     const extra = h.renderer.atlases.get(`${atlasKey(0, "#E5484D")}|x`) as BakedAtlas;
     expect(base.anims["idle.1"]).toBeDefined();
@@ -1363,7 +1507,7 @@ describe("variants, the arrival and the bake slices (E05 story 5)", () => {
   });
 
   it("draws the arrival of a slime added on a live roster, opaque, when the extra atlas is ready", async () => {
-    const { h, run, draw } = await ready();
+    const { h, run, draw } = await ready(undefined, true);
     run(100);
     h.set({ projects, sessions: [session("s1", "a"), session("s2", "a")], subagents: [] });
     run(32);
@@ -1461,6 +1605,8 @@ describe("lift variants (E05 story 5)", () => {
       expect([...(seen.land as Set<number>)]).toEqual([v]);
       chosen.add(v);
       run(1500);
+      // The gesture asked for the extra part; it bakes in an idle slot, later gestures vary.
+      h.runIdle();
     }
     expect(chosen.size).toBeGreaterThan(1);
   });
@@ -1545,6 +1691,9 @@ describe("waiting takes (FB-54 part 2)", () => {
     run(3000);
     const after = (h.renderer.draws.at(-1) as SlimeDraw[])[0] as SlimeDraw;
     expect(after.anim).not.toMatch(/^wait/);
+    // The unused wait part is kept for the eviction grace, then dropped (FB-46 S3).
+    expect(h.renderer.dropped).not.toContain(`${base}|w`);
+    run(ATLAS_EVICT_MS + 6000);
     expect(h.renderer.dropped).toContain(`${base}|w`);
   });
 

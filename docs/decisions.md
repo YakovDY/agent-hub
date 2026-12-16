@@ -2,6 +2,12 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-16 — FB-46 S3: atlases on demand, eviction grace 120 s
+
+- **Decision:** `ATLAS_EVICT_MS = 120_000` (`meadow/engine.ts`): an atlas part no slime keeps (a colour whose slimes left, a deselected `sel` look, a wait part after its status ended) stays on the GPU for 120 s, then the engine drops it; the frame loop checks every 5 s. A colour a slime comes back to inside the grace is drawn at once, not re-baked. An atlas a slime moved off (colour, shape or translucency change) is dropped without the grace, so a re-skin never holds two sets.
+- **Extra part on demand:** the extra atlas (`|x`: other variants, `appear`, `yawn`, lift variants) is queued only when a slime of that colour is on a variant past the first, is `appear`ing, is in the dormitory, is lifted or plays a gesture overlay; a colour whose slimes only rest on variant 1 never bakes it (about half its memory). Consequence: the very first arrival of a colour before any idle turn fades in instead of `appear`; once the extra exists later arrivals appear.
+- **Bases only for colours in use** was already the rule (atlases are keyed from the slimes present); a new colour goes through the same idle-slot bake queue (12 ms slices), so its first appearance does not stall the frame loop.
+
 ## 2026-12-16 — FB-46 S2: no decoded sprite copy after upload; re-decode rule
 
 - **Decision:** the Pixi renderer uploads each atlas texture in `setAtlas` and releases its source canvas at once (0x0). Nothing keeps the decoded pixels, and each atlas source has `autoGarbageCollect = false` because Pixi's idle unload would re-upload from the released canvas (Pixi's GC stays on for everything else). The engine's own eviction is what frees unused atlases.
