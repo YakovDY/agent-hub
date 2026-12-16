@@ -68,7 +68,7 @@ export const RULES: readonly Rule[] = [
   {
     name: "web client, docs, art, spikes, planning, tooling",
     match:
-      /^(packages\/web\/|docs\/|spikes\/|_bmad|\.claude\/|\.github\/|scripts\/|skills-lock\.json$|biome\.json$|[^/]+\.md$|packages\/cli\/)/,
+      /^(packages\/web\/|docs\/|spikes\/|_bmad|\.claude\/|\.github\/|scripts\/|skills-lock\.json$|biome\.json$|[^/]+\.md$|packages\/cli\/|e2e\/src\/memory\/)/,
     gate: NONE,
     files: [],
   },

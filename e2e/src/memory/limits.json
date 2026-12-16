@@ -1,0 +1,6 @@
+{
+  "note": "MB of phys_footprint summed over the Chrome process tree, settle 25 s. Measured 2026-12-16 (two runs, Chrome --app 1600x1000): on 552-564, off 288-314, share 259-272. Limits = worst run + ~15%, rounded up to 10. See docs/environment.md (Memory check) to update.",
+  "meadowOnMb": { "typical": 650, "busy": 650 },
+  "meadowOffMb": { "typical": 360, "busy": 360 },
+  "meadowShareMb": { "typical": 310, "busy": 310 }
+}

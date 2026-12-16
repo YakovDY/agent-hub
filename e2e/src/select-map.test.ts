@@ -5,6 +5,7 @@ describe("planFor", () => {
   it("selects nothing for web, docs and unit tests", () => {
     const plan = planFor([
       "packages/web/src/meadow/art/atlas.ts",
+      "e2e/src/memory/run.ts",
       "docs/backlog.md",
       "packages/core/src/providers/claude/roster.test.ts",
     ]);
