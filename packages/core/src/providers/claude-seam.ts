@@ -9,22 +9,15 @@
  * operations (conversation, history, commands, models, steer) and delete this file.
  */
 import { type AdminCensus, DEFAULT_HEALTH, ErrorCodes, type Health } from "@agent-hub/contract";
-import type {
-  LauncherPort,
-  PluginChannel,
-  ProjectModelsPort,
-  SenderPort,
-  SessionCommandsPort,
-} from "../api/steer-ports.ts";
+import type { LauncherPort, PluginChannel, SenderPort } from "../api/steer-ports.ts";
 import type { Config } from "../config.ts";
-import type { ArtifactService } from "../domain/artifacts.ts";
 import type { AttentionRequests } from "../domain/attention/requests.ts";
-import type { ConversationHub } from "../domain/conversation-hub.ts";
+import type { ProjectHistory } from "../domain/history.ts";
 import type { Root } from "../domain/membership.ts";
 import type { Metrics } from "../domain/metrics/index.ts";
 import type { Roster } from "../domain/roster.ts";
 import type { SessionSettings } from "../domain/session-settings.ts";
-import type { ConversationReader, TranscriptReader } from "../domain/transcript.ts";
+import type { TranscriptReader } from "../domain/transcript.ts";
 import type { UploadService } from "../domain/uploads.ts";
 import type { WatchdogApi } from "../domain/watchdog/watchdog.ts";
 import type { EventBus } from "../events/bus.ts";
@@ -48,11 +41,10 @@ export interface ClaudeCoreDeps {
   roots: () => readonly Root[];
   metrics: Metrics;
   uploads: UploadService;
-  artifacts: ArtifactService;
   attentionRequests: AttentionRequests;
   sessionSettings: SessionSettings;
-  /** Late-bound: the conversation hub is built after the reconcile. */
-  conversationHub: () => ConversationHub | null;
+  /** Late-bound: the project history is built after the reconcile (`locate` for the reads). */
+  history: () => ProjectHistory | null;
   /** The plugin hands its wiring back once `prepare` has built it. */
   expose: (wiring: ClaudeWiring) => void;
 }
@@ -74,10 +66,7 @@ export interface ClaudeWiring {
     sender: SenderPort;
     expectInterrupt(sessionId: string): void;
   };
-  readonly commands: SessionCommandsPort;
-  readonly models: ProjectModelsPort;
   readonly transcriptReader: TranscriptReader;
-  readonly conversationReader: ConversationReader;
   /** `Health` as the Claude sessions rules see it (`agentsPoll`, `swttch`, `lastHookAt`, …). */
   health(): Health;
   setRemoteHealth(remote: Health["remote"]): void;
@@ -136,19 +125,7 @@ export function absentClaudeWiring(): ClaudeWiring {
       },
       expectInterrupt: () => {},
     },
-    commands: {
-      get: async () => null,
-      getByCwd: async () => ({ source: "none", fetchedAt: null, commands: [] }),
-    },
-    models: {
-      get: async () => ({ source: "none", fetchedAt: null, models: [], defaultEffort: null }),
-    },
     transcriptReader: { listSessions: async () => [] },
-    conversationReader: {
-      read: async () => [],
-      listSubagents: async () => [],
-      readSubagent: async () => [],
-    },
     health: () => DEFAULT_HEALTH,
     setRemoteHealth: () => {},
     historyHealth: () => {},

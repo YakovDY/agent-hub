@@ -277,6 +277,15 @@ export interface ShareSignal {
   share?: ShareFields;
 }
 
+/** One share as a plugin reports it (`artifact.shared`); `key` makes a replay a no-op. */
+export interface SharedArtifact {
+  sessionId: string;
+  path: string;
+  title: string;
+  note?: string | null;
+  key?: string;
+}
+
 export class ArtifactService {
   private readonly options: ArtifactServiceOptions;
   private readonly now: () => number;
@@ -308,12 +317,41 @@ export class ArtifactService {
   async onHook(signal: ShareSignal): Promise<void> {
     const share = signal.share;
     if (!share || signal.event !== "PostToolUse") return;
+    await this.onShared({
+      sessionId: signal.meta.session_id,
+      path: share.path,
+      title: share.title,
+      note: share.note,
+      key: share.toolUseId,
+    });
+  }
+
+  /**
+   * Records one share (a plugin's `artifact.shared` event, FB-49 P5): idempotent on `key` (a
+   * replayed share adds no second artifact), confined to the session's project root. Resolves
+   * when the share was recorded or refused (never throws).
+   */
+  async onShared(shared: SharedArtifact): Promise<void> {
     const { db, log } = this.options;
-    const sessionId = signal.meta.session_id;
+    const sessionId = shared.sessionId;
+    const share = {
+      path: shared.path,
+      title: shared.title,
+      note: shared.note ?? null,
+      toolUseId: "",
+    };
     // `hookSeen` is reported for hooks of sessions the roster did not create: only known ones.
     const entry = this.options.roster.entry(sessionId);
     if (!entry) return;
     const { record } = entry;
+    // The store's `tool_use_id` is unique: Claude's keys are raw tool-use ids (as before),
+    // another provider's are scoped by their session so two plugins can reuse a key.
+    share.toolUseId =
+      shared.key === undefined
+        ? `share_${this.newId()}`
+        : record.provider === "claude"
+          ? shared.key
+          : `${sessionId}#${shared.key}`;
     const root = this.options.projectRoot(record.projectId);
     if (root === null) return;
     try {

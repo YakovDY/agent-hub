@@ -89,6 +89,8 @@ export const ProviderErrorCodes = [
   "bad_request",
   "not_found",
   "session_not_found",
+  "transcript_unavailable",
+  "subagent_not_found",
   "not_live",
   "busy",
   "not_working",
@@ -451,6 +453,8 @@ export const EventSchemas = {
     path: z.string(),
     title: z.string(),
     note: z.string().optional(),
+    /** Idempotency key (e.g. a tool-use id): a replayed share with the same key adds nothing. */
+    key: z.string().min(1).max(200).optional(),
   }),
   "usage.updated": UsageSnapshot,
   notice: ProviderNotice.extend({ active: z.boolean() }),

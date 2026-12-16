@@ -364,7 +364,7 @@ describe("answers: hub sends on a host session", { timeout: 30_000 }, () => {
     });
     expect(sent.status).toBe(200);
     ctx.api.conversationSdk.append(sessionId, userMessage(sessionId, text));
-    ctx.api.conversationHub.notify(sessionId);
+    ctx.api.conversationHub.changed(sessionId);
     const frame = ConversationFrame.parse(
       await socket.next((f) => (f as { op?: string }).op === "conversation"),
     );

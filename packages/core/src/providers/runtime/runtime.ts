@@ -31,6 +31,8 @@ import {
   EventSchemas,
   HelloMessage,
   type Manifest,
+  type NoteArgs,
+  type NoteName,
   OP_TIMEOUT_MS,
   type OpArgs,
   type OpName,
@@ -1371,6 +1373,18 @@ export class ProviderRuntime {
       throw new ProviderCallError("invalid_result");
     }
     return parsed.data as OpValue<O>;
+  }
+
+  /**
+   * A one-way note to a connected v2 plugin (P5: `conversation.watch`). Core session ids are
+   * the caller's concern: pass the plugin's own id (`ownSessionId`). Silently dropped while the
+   * plugin is off or gone.
+   */
+  note<N extends NoteName>(provider: string, op: N, args: NoteArgs<N>): void {
+    const entry = this.find(provider);
+    if (entry?.protocol !== 2 || entry.off || entry.id === null) return;
+    if (entry.state !== "on" && entry.state !== "starting") return;
+    this.sendNote(entry, op, args as Record<string, unknown>);
   }
 
   /** The projects changed: markers are matched again and every plugin hears `projects.set`. */

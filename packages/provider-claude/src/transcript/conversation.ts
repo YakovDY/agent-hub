@@ -27,12 +27,12 @@
 import { createHash } from "node:crypto";
 import { isAbsolute } from "node:path";
 import { CONVERSATION_LIMITS, type ConversationItem } from "@agent-hub/contract";
-import { defaultTranscriptRoot } from "@agent-hub/core/internal/domain/conversation-hub";
 import {
   type ConversationReader,
   flatItems,
   type MappedMessage,
 } from "@agent-hub/core/internal/domain/transcript";
+import { defaultTranscriptRoot } from "../conversation-watch.ts";
 import { type AttachmentOptions, foldAttachments } from "./attachments.ts";
 import { parseSetModelText } from "./model.ts";
 import { locateTranscript, type SegmentStore, stitchOrphans } from "./stitch.ts";

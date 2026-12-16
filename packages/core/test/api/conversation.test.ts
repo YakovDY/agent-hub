@@ -333,7 +333,7 @@ describe("conversation frames on the event socket", { timeout: 15_000 }, () => {
     });
     const reply = assistantMessage(LIVE, [{ type: "text", text: "live reply" }]);
     api.conversationSdk.append(LIVE, reply);
-    api.conversationHub.notify(LIVE);
+    api.conversationHub.changed(LIVE);
     const frame = ConversationFrame.parse(await socket.next(isOp("conversation")));
     expect(frame.items.map((i) => i.itemId)).toEqual([`${reply.uuid}:0`]);
     expect(frame).toMatchObject({ reset: false, headItemId: `${reply.uuid}:0` });
@@ -434,7 +434,7 @@ describe("conversation frames on the event socket", { timeout: 15_000 }, () => {
       pid: 100,
       at: { wall: Date.now(), mono: Date.now() },
     });
-    api.conversationHub.notify(LIVE, transcriptPath);
+    api.conversationHub.changed(LIVE);
     expect(JSON.stringify(await socket.next(isOp("conversation")))).toContain(MARKER);
     socket.ws.close();
     await socket.closed;

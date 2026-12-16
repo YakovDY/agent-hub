@@ -7,8 +7,10 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ConversationItem } from "@agent-hub/contract";
+import { ClaudeConversation } from "@agent-hub/provider-claude/conversation";
 import { mapMessages } from "@agent-hub/provider-claude/transcript/conversation";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { pluginGateway } from "../../test/support/plugin-gateway.ts";
 import { type Db, openStore } from "../store/db.ts";
 import { ConversationService } from "./conversation.ts";
 import { mergeSettingItems, SessionSettings } from "./session-settings.ts";
@@ -189,13 +191,21 @@ describe("session settings (FB-72)", () => {
     const settings = service();
     clock = Date.parse("2026-12-15T10:03:00.000Z");
     settings.chooseEffort(S, "low", null, null, true);
-    const conversation = new ConversationService({
+    const record = () => ({ provider: "claude", projectId: "prj", cwd: "/p", live: true }) as never;
+    const claude = new ClaudeConversation({
       reader: {
         read: async () => mapMessages(rows),
         listSubagents: async () => [],
         readSubagent: async () => [],
       },
-      session: () => ({ provider: "claude", projectId: "prj", cwd: "/p", live: true }) as never,
+      session: record,
+      project: () => ({ projectId: "prj", rootPath: "/p" }),
+      projects: () => [],
+      history: () => null,
+    });
+    const conversation = new ConversationService({
+      gateway: pluginGateway({ conversation: claude, providerOf: () => "claude" }),
+      session: record,
       project: () => ({ projectId: "prj", rootPath: "/p" }),
       projects: () => [],
       history: {} as never,

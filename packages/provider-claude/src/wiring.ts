@@ -19,11 +19,10 @@ import { HOST_PROTOCOL_VERSION } from "@agent-hub/contract/host";
 import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
 import { buildCensus } from "@agent-hub/core/internal/api/census";
 import { stampOf, systemClock } from "@agent-hub/core/internal/domain/clock";
-import { defaultTranscriptRoot } from "@agent-hub/core/internal/domain/conversation-hub";
 import type { ClaudeCoreDeps, ClaudeWiring } from "@agent-hub/core/internal/providers/claude-seam";
 import { getMeta, setMeta } from "@agent-hub/core/internal/store/db";
 import { endHost, openHosts } from "@agent-hub/core/internal/store/hosts";
-import { listProjects } from "@agent-hub/core/internal/store/projects";
+import { getProject, listProjects } from "@agent-hub/core/internal/store/projects";
 import { loadSessions } from "@agent-hub/core/internal/store/sessions";
 import type { FastifyInstance } from "fastify";
 import { AgentsPoller, runAgentsJson } from "./agents-poller/poller.ts";
@@ -35,6 +34,8 @@ import { ApprovalResponder } from "./control/approval-responder.ts";
 import { Launcher } from "./control/launcher.ts";
 import { MessageSender } from "./control/message-sender.ts";
 import { TakeOver } from "./control/take-over.ts";
+import { ClaudeConversation } from "./conversation.ts";
+import { defaultTranscriptRoot } from "./conversation-watch.ts";
 import { HookCensus } from "./hook-ingress/census.ts";
 import { HeldHooks } from "./hook-ingress/held.ts";
 import { boundPort, startHookIngress } from "./hook-ingress/ingress.ts";
@@ -45,6 +46,7 @@ import { ensureHostToken } from "./host-link/token.ts";
 import { HostWatcher } from "./host-link/watch.ts";
 import { claudeProvider } from "./index.ts";
 import { isAlive, ProcessProbe } from "./process-probe.ts";
+import type { ReadSide } from "./read-ops.ts";
 import { ClaudeReconcileSteps } from "./reconcile-steps.ts";
 import { type Change, ClaudeSessions } from "./sessions.ts";
 import type { HookSignal, HostSignal, Signal } from "./signals.ts";
@@ -84,6 +86,8 @@ export interface ClaudePhases {
   ): Promise<{ poll: "ok" | "failed" | "skipped" }>;
   start(): void;
   stop(): Promise<void>;
+  /** What the read ops answer from (FB-49 P5); null until `prepare` has built the parts. */
+  readSide(): ReadSide | null;
 }
 
 /** The persisted `swttch_holder_pin` meta value, or null when absent or malformed. */
@@ -108,7 +112,21 @@ function errorCode(error: unknown): string {
   return String((error as NodeJS.ErrnoException | null)?.code ?? "unknown");
 }
 
-export function createClaudePhases(deps: ClaudeCoreDeps): ClaudePhases {
+/** What the hook path tells the plugin's event side (FB-49 P5): both go out as v2 events. */
+export interface ClaudePluginEvents {
+  /** A hook or host activity of a session: nudges a watched conversation. */
+  conversationNotify(sessionId: string, transcriptPath?: string | null): void;
+  /** A `share_artifact` hook: becomes an `artifact.shared` event keyed by the tool-use id. */
+  artifactShared(share: {
+    sessionId: string;
+    path: string;
+    title: string;
+    note: string | null;
+    key: string;
+  }): void;
+}
+
+export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEvents): ClaudePhases {
   const {
     config,
     paths,
@@ -120,7 +138,6 @@ export function createClaudePhases(deps: ClaudeCoreDeps): ClaudePhases {
     roots,
     metrics,
     uploads,
-    artifacts,
     attentionRequests,
     sessionSettings,
   } = deps;
@@ -138,6 +155,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps): ClaudePhases {
     titles: TitleRefresher;
     sources: { start(): void; stop(): void };
     wiring: ClaudeWiring;
+    readSide: ReadSide;
   }
 
   /** Stops the sources and gives every held hook 204, once (`core.stop` and the `stop` op both call). */
@@ -272,13 +290,15 @@ export function createClaudePhases(deps: ClaudeCoreDeps): ClaudePhases {
       const admitted = applyAndCommit(sink, signal).some((change) => change.kind === "hookSeen");
       if (admitted) {
         metrics.hookEvent();
-        deps.conversationHub()?.notify(signal.meta.session_id, signal.meta.transcript_path ?? null);
-        if (signal.share) {
-          artifacts
-            .onHook(signal)
-            .catch((error: unknown) =>
-              log.error("artifact_share_failed", { code: errorCode(error) }),
-            );
+        events.conversationNotify(signal.meta.session_id, signal.meta.transcript_path ?? null);
+        if (signal.share && signal.event === "PostToolUse") {
+          events.artifactShared({
+            sessionId: signal.meta.session_id,
+            path: signal.share.path,
+            title: signal.share.title,
+            note: signal.share.note,
+            key: signal.share.toolUseId,
+          });
         }
       }
       return admitted;
@@ -412,7 +432,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps): ClaudePhases {
         log,
         onSignal: hostSignal,
         onPermission: (sessionId, frame) => attention.hostPermission(sessionId, frame),
-        onActivity: (sessionId) => deps.conversationHub()?.notify(sessionId),
+        onActivity: (sessionId) => events.conversationNotify(sessionId),
         onCommands: (sessionId, frame) => commandsRef?.hostReported(sessionId, frame),
         onSettings: (sessionId, applied) =>
           sessionSettings.hostReported(sessionId, {
@@ -609,6 +629,19 @@ export function createClaudePhases(deps: ClaudeCoreDeps): ClaudePhases {
         onUnrecognized: (type, subtype) => unrecognizedCensus.add(type, subtype),
       });
 
+      // FB-49 P5: the conversation reads the plugin serves as `conversation.page` and `.outline`.
+      const conversation = new ClaudeConversation({
+        reader: conversationReader,
+        session: (sessionId) => roster.entry(sessionId)?.record,
+        project: (projectId) => {
+          const row = getProject(db, projectId);
+          return row ? { projectId: row.id, rootPath: row.rootPath } : null;
+        },
+        projects: () => [...roots()],
+        history: () => deps.history(),
+        log,
+      });
+
       const steps = new ClaudeReconcileSteps({
         pollNow: (timeoutMs) => agentsPoller.pollNow(timeoutMs),
         rescanRegistry: () => registry.rescan(),
@@ -630,10 +663,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps): ClaudePhases {
           sender,
           expectInterrupt: (sessionId) => claude.expectInterrupt(sessionId),
         },
-        commands: sessionCommands,
-        models: projectModels,
         transcriptReader,
-        conversationReader,
         health: () => claude.health,
         setRemoteHealth: (remote) => claude.setRemoteHealth(remote),
         historyHealth: (ok) =>
@@ -665,7 +695,20 @@ export function createClaudePhases(deps: ClaudeCoreDeps): ClaudePhases {
         stop: () => stopSources(),
         closeIngress,
       };
-      built = { claude, steps, titles, sources, wiring };
+      built = {
+        claude,
+        steps,
+        titles,
+        sources,
+        wiring,
+        readSide: {
+          conversation,
+          transcriptReader,
+          isLive: (sessionId) => claude.entry(sessionId)?.record.live === true,
+          commands: sessionCommands,
+          models: projectModels,
+        },
+      };
       deps.expose(wiring);
     }
   }
@@ -704,5 +747,5 @@ export function createClaudePhases(deps: ClaudeCoreDeps): ClaudePhases {
     await closeIngress();
   }
 
-  return { prepare, reconcile, start, stop };
+  return { prepare, reconcile, start, stop, readSide: () => built?.readSide ?? null };
 }

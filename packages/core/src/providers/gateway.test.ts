@@ -23,6 +23,8 @@ describe("mapProviderError", () => {
     ["limit", 409, "host_limit_reached"],
     ["unsupported", 422, "unsupported"],
     ["unknown_op", 422, "unsupported"],
+    ["transcript_unavailable", 503, "transcript_unavailable"],
+    ["subagent_not_found", 404, "subagent_not_found"],
     ["launch_failed", 502, "launch_failed"],
     ["timeout", 502, "channel_failed"],
     ["gone", 502, "channel_failed"],

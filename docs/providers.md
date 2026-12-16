@@ -106,7 +106,7 @@ An op your plugin does not define answers `unknown_op`, which the hub treats as 
 | `subagent.upsert` / `subagent.sign` | the subagent's state and its signs of life | `subagents` capability |
 | `attention.open` / `.update` / `.resolved` | an approval or question that blocks a session | `attention`; the open request is the one place content is kept while open |
 | `conversation.changed` | `{sessionId, agentId?, reset?}` | a nudge only; the hub then calls `conversation.page{after}` |
-| `artifact.shared` | `{sessionId, path, title, note?}` | the hub checks the path |
+| `artifact.shared` | `{sessionId, path, title, note?, key?}` | the hub checks the path; a repeated `key` (e.g. a tool-use id) adds no second artifact |
 | `usage.updated` | a `UsageSnapshot` | indicator (share left, tone) and panel rows, already localised by the plugin |
 | `notice` | `{code, tone, active, args?}` | a health message; words come from your `texts` |
 | `capabilities.changed` | `{capabilities}` | the web hides or shows features at run time |
@@ -114,6 +114,16 @@ An op your plugin does not define answers `unknown_op`, which the hub treats as 
 | `load.sample` | `{cpuMs}` | CPU of children the plugin ran, for the hub's load budget |
 
 The hub validates every event and result with the contract's zod schemas (`EventSchemas`, `OpSchemas`). An invalid event is dropped and logged once per plugin and event name (`provider_event_invalid`); an invalid op result is a failed call.
+
+### The read side (conversation, commands, models)
+
+The core reads a conversation only through your ops, never from your files. `conversation.page` answers the newest page, a page `before` an item id, a subagent trace (`agentId`), or the items strictly `after` an item id oldest first. Item ids must be stable across reads; `olderCursor` is any opaque string of yours; `headItemId` is the newest item's id (null only when the page has none). When `after` is not in the conversation any more (a rewrite, a compaction), answer `reset: true` (items may be empty; `headItemId` still names the newest item); the hub then tells its clients to reload. Do the same when more items arrived after `after` than `limit` carries: a page whose last item is not `headItemId` is read by the hub as a gap and treated as a reset. `conversation.outline` lists the user's messages (or the matches of `q`).
+
+Live updates are a nudge: declare `conversation.live`, and while the hub watches a session (`conversation.watch {sessionId, on: true}`, `on: false` when the last client leaves) emit `conversation.changed {sessionId}` whenever it may have changed. The hub debounces (300 ms), then calls `conversation.page {after: <last item it sent>}` and sends the new items to the clients; it also polls every 5 s by itself, so a lost nudge only delays. Subagent traces are not streamed. The hub merges its own records (an effort switch) into pages; you never see them.
+
+`commands.list` with `{sessionId}` serves a session's composer, with `{projectRoot}` a project's (today the project routes and `models.list` are asked of the Claude plugin only). A plugin without the capability answers 422 `unsupported`. `history.list` exists in the contract and the Claude plugin serves it, but the hub does not consume it yet (see `docs/decisions.md`, FB-49 P5).
+
+`examples/provider-reference/plugin.ts` implements all of the above on a fake agent; `e2e/src/providers.e2e.test.ts` ("the read side through the gateway") shows each call from the API's side.
 
 ### Errors
 
@@ -123,6 +133,8 @@ Throw `new ProviderError(code, message?, {details})` from an op. The hub maps th
 |---|---|
 | `bad_request` | 400 `bad_request` |
 | `not_found`, `session_not_found` | 404 `session_not_found` |
+| `subagent_not_found` | 404 `subagent_not_found` |
+| `transcript_unavailable` | 503 `transcript_unavailable` |
 | `not_live` | 409 `session_not_live` |
 | `busy` | 409 `channel_busy` (`details.reason` passed on) |
 | `not_working` | 409 `session_not_working` |

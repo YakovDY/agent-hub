@@ -2,7 +2,8 @@
  * FB-49 (AD-106): the one way API code reaches a provider's ops. It routes by the session's
  * provider, strips and adds the provider's session-id prefix, refuses an op the plugin's
  * capabilities do not offer (422 `unsupported`), and maps a plugin's result code to today's API
- * error codes. Not wired to routes yet (P5 and P6 do that).
+ * error codes. The read side (commands, models, conversation) reaches the API through it since
+ * FB-49 P5; the control side follows in P6.
  */
 import { ErrorCodes, type ProviderCapabilities } from "@agent-hub/contract";
 import type { OpArgs, OpName, OpValue } from "@agent-hub/contract/provider/v2";
@@ -66,6 +67,14 @@ export function mapProviderError(provider: string, error: unknown): ApiError {
         ErrorCodes.hostLimitReached,
         "The provider's session limit is reached.",
       );
+    case "transcript_unavailable":
+      return new ApiError(
+        503,
+        ErrorCodes.transcriptUnavailable,
+        "The session's transcript could not be read.",
+      );
+    case "subagent_not_found":
+      return new ApiError(404, ErrorCodes.subagentNotFound, "Unknown subagent of this session.");
     case "unsupported":
     case "unknown_op":
       return new ApiError(

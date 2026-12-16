@@ -44,6 +44,8 @@ import {
   type ClaudeCoreDeps,
   type ClaudeWiring,
 } from "./providers/claude-seam.ts";
+import { ProviderGateway } from "./providers/gateway.ts";
+import { gatewayCommandsPort, gatewayModelsPort } from "./providers/gateway-reads.ts";
 import { ProviderRuntime, RuntimeBootError } from "./providers/runtime/runtime.ts";
 import { Reconciler } from "./reconcile.ts";
 import { RemoteMonitor } from "./remote-check.ts";
@@ -289,6 +291,8 @@ async function boot(): Promise<Running> {
 
   // Live conversation reads (AD-38), created with the API below; admitted hooks nudge it.
   let conversationHub: ConversationHub | null = null;
+  // The project history the Claude plugin locates sessions with (built below, after `prepare`).
+  let projectHistory: ProjectHistory | null = null;
   // Shared artifacts (AD-45): admitted `PostToolUse` hooks of the share tool record a share.
   // `/file` locates sessions through the conversation service, created with the API below.
   let locateSession: ConversationService["locate"] | null = null;
@@ -371,10 +375,9 @@ async function boot(): Promise<Running> {
     roots,
     metrics,
     uploads,
-    artifacts,
     attentionRequests,
     sessionSettings,
-    conversationHub: () => conversationHub,
+    history: () => projectHistory,
     expose: (wiring) => {
       claudeWiring = wiring;
     },
@@ -407,14 +410,49 @@ async function boot(): Promise<Running> {
       const at = stampOf(systemClock);
       commitChanges(commitSink, { kind: "providerOff", at }, roster.providerOff(provider, at));
     },
-    onProviderUpdated: (provider) => bus.publish(EventTypes.providerUpdated, { provider }),
+    onProviderUpdated: (provider) => {
+      bus.publish(EventTypes.providerUpdated, { provider });
+      // A provider that is on again has lost its watch notes: send them again.
+      if (provider.state === "on") {
+        conversationHub?.rewatch(
+          (sessionId) => (gateway.providerOf(sessionId) ?? CLAUDE_PROVIDER_ID) === provider.id,
+        );
+      }
+    },
     onUsage: (provider, usage) => bus.publish(EventTypes.providerUsage, { provider, usage }),
     registerView: (provider, view) => {
       // Claude's sessions rules register their own richer view in `prepare` (P4).
       if (provider !== CLAUDE_PROVIDER_ID) roster.provider(provider, view);
     },
     knowsSession: (sessionId) => roster.entry(sessionId) !== undefined,
+    // FB-49 P5: events with a session the runtime does not apply itself (core-prefixed ids).
+    onEvent: (_provider, ev, data) => {
+      if (ev === "conversation.changed") {
+        conversationHub?.changed(data.sessionId as string, {
+          ...(typeof data.agentId === "string" ? { agentId: data.agentId } : {}),
+          ...(data.reset === true ? { reset: true } : {}),
+        });
+      } else if (ev === "artifact.shared") {
+        void artifacts
+          .onShared({
+            sessionId: data.sessionId as string,
+            path: data.path as string,
+            title: data.title as string,
+            note: typeof data.note === "string" ? data.note : null,
+            ...(typeof data.key === "string" ? { key: data.key } : {}),
+          })
+          .catch((error: unknown) =>
+            log.error("artifact_share_failed", { code: errorCode(error) }),
+          );
+      }
+    },
   });
+  // FB-49 P5: the one way the API reaches a plugin's read side (commands, models, conversation).
+  const gateway = new ProviderGateway({ runtime, roster });
+  const readsOptions = {
+    gateway,
+    connected: (provider: string) => runtime.capabilities(provider) !== null,
+  };
   bus.subscribe((event) => {
     if (
       event.type === EventTypes.projectRegistered ||
@@ -588,8 +626,9 @@ async function boot(): Promise<Running> {
   });
 
   // Conversations: read on request and while a socket subscribes; never stored (AD-18).
+  projectHistory = history;
   const conversation = new ConversationService({
-    reader: claude.conversationReader,
+    gateway,
     session: (sessionId) => roster.entry(sessionId)?.record,
     project: (projectId) => {
       const row = getProject(db, projectId);
@@ -598,6 +637,7 @@ async function boot(): Promise<Running> {
     projects: roots,
     history,
     settingItems: (sessionId) => sessionSettings.settingItems(sessionId),
+    hasConversation: (provider) => runtime.capabilities(provider)?.conversation !== undefined,
     log,
   });
   // The continue guard (E02 story 4, AD-42): where a session lives, its uncached transcript
@@ -605,7 +645,12 @@ async function boot(): Promise<Running> {
   claude.setContinueLocate((sessionId) => conversation.locate(sessionId));
   const hub = new ConversationHub({
     service: conversation,
-    reader: claude.conversationReader,
+    // The provider nudges (`conversation.changed`) only while someone watches the session.
+    watchNote: (sessionId, on) => {
+      const provider = gateway.providerOf(sessionId) ?? CLAUDE_PROVIDER_ID;
+      const own = runtime.ownSessionId(provider, sessionId);
+      if (own !== null) runtime.note(provider, "conversation.watch", { sessionId: own, on });
+    },
     projectRegistered: (projectId) => getProject(db, projectId) !== null,
     debounceMs: config.conversationReadDebounceMs,
     safetyPollMs: config.conversationSafetyPollMs,
@@ -653,8 +698,8 @@ async function boot(): Promise<Running> {
       steer: { ...claude.steer, settings: sessionSettings },
       attention: attentionRequests,
       watchdog: claude.watchdog,
-      commands: claude.commands,
-      models: claude.models,
+      commands: gatewayCommandsPort(readsOptions),
+      models: gatewayModelsPort(readsOptions),
       artifacts,
       uploads,
       // FB-49 runtime: `Snapshot.providers`.

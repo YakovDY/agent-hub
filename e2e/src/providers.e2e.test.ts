@@ -387,10 +387,9 @@ describe.skipIf(!ENABLED)(
       it.todo("single plugin: launch needs no `provider` (P6)");
       it.todo("message, interrupt, stop, continue from history (P6)");
       it.todo("setModel -> steer and setting_change record (P6)");
-      it.todo("upload attachment delivered to the agent and enriched in the conversation (P5/P6)");
-      it.todo("conversation page, outline, live subscribe with conversation.changed (P5)");
-      it.todo("artifact shared and confined to the project (P5)");
-      it.todo("commands list and models list through the gateway routes (P5)");
+      // The reference plugin has no `uploads` capability (its agent reads text only): the
+      // attachment path needs the P6 control ops and an uploads-capable plugin.
+      it.todo("upload attachment delivered to the agent and enriched in the conversation (P6)");
       it.todo(
         "permission request answered in the hub: CAS, already_resolved on the second answer (P4/P6)",
       );
@@ -406,6 +405,155 @@ describe.skipIf(!ENABLED)(
       it.todo(
         "a second instance of the plugin -> two launch candidates and provider_required (P6)",
       );
+    });
+
+    describe("the read side through the gateway (P5)", () => {
+      let r: Rig;
+      const id = "reference:s1";
+      const get = async (path: string) => {
+        const answer = await r.client.http("GET", path);
+        return answer;
+      };
+      beforeAll(async () => {
+        r = await rig("readside", referenceOnly);
+        await r.agent.emit({
+          ev: "session",
+          id: "s1",
+          cwd: r.root,
+          title: "reads",
+          status: "idle",
+        });
+        await until("session", () => r.session(id));
+        for (const [role, text] of [
+          ["user", "first question"],
+          ["assistant", "first answer"],
+          ["user", "second question"],
+        ] as const) {
+          await r.agent.script("script.line", { session: "s1", role, text });
+        }
+        await r.agent.script("script.line", {
+          session: "s1",
+          role: "tool",
+          text: "ls",
+          tool: { name: "bash", failed: false },
+        });
+      });
+      afterAll(async () => {
+        await r?.dispose();
+      });
+
+      it("serves the conversation page, an older page and the outline from the plugin", async () => {
+        const newest = await get(`/api/v1/sessions/${encodeURIComponent(id)}/conversation`);
+        expect(newest.status).toBe(200);
+        const body = newest.body as {
+          items: Array<{ itemId: string; kind: string; text?: string }>;
+          headItemId: string | null;
+          olderCursor: string | null;
+          live: boolean;
+        };
+        expect(body.items.map((i) => i.itemId)).toEqual(["1:0", "2:0", "3:0", "4:0", "4:1"]);
+        expect(body.items[0]).toMatchObject({ kind: "user_text", text: "first question" });
+        expect(body).toMatchObject({ headItemId: "4:1", olderCursor: null, live: true });
+
+        const small = await get(`/api/v1/sessions/${encodeURIComponent(id)}/conversation?limit=2`);
+        const smallBody = small.body as { items: Array<{ itemId: string }>; olderCursor: string };
+        expect(smallBody.items.map((i) => i.itemId)).toEqual(["4:0", "4:1"]);
+        const older = await get(
+          `/api/v1/sessions/${encodeURIComponent(id)}/conversation?limit=2&before=${encodeURIComponent(smallBody.olderCursor)}`,
+        );
+        expect(
+          (older.body as { items: Array<{ itemId: string }> }).items.map((i) => i.itemId),
+        ).toEqual(["2:0", "3:0"]);
+        expect(
+          (await get(`/api/v1/sessions/${encodeURIComponent(id)}/conversation?before=nope`)).status,
+        ).toBe(400);
+
+        const outline = await get(
+          `/api/v1/sessions/${encodeURIComponent(id)}/conversation/outline`,
+        );
+        expect(outline.status).toBe(200);
+        expect(
+          (outline.body as { entries: Array<{ text: string }> }).entries.map((e) => e.text),
+        ).toEqual(["first question", "second question"]);
+        expect((await get("/api/v1/sessions/reference:nope/conversation")).status).toBe(404);
+      });
+
+      it("streams a new line live from conversation.changed, and resets on an unknown anchor", async () => {
+        const socket = await r.client.frames();
+        try {
+          const isSub = (f: Record<string, unknown>) =>
+            f.op === "subscription" && f.sessionId === id;
+          socket.send({ op: "subscribe", sessionId: id, after: "4:1" });
+          expect((await socket.waitFor(isSub, 5000)).status).toBe("active");
+          const from = socket.frames.length;
+          await r.agent.script("script.line", {
+            session: "s1",
+            role: "assistant",
+            text: "live one",
+          });
+          const live = await socket.waitFor(
+            (f) => f.op === "conversation" && f.sessionId === id,
+            8000,
+            from,
+          );
+          expect(live).toMatchObject({ reset: false, headItemId: "5:0" });
+          expect((live.items as Array<{ itemId: string; text: string }>)[0]).toMatchObject({
+            itemId: "5:0",
+            text: "live one",
+          });
+          // A second socket with an anchor the agent never had gets a reset.
+          const other = await r.client.frames();
+          try {
+            other.send({ op: "subscribe", sessionId: id, after: "99:0" });
+            const reset = await other.waitFor(
+              (f) => f.op === "conversation" && f.sessionId === id,
+              8000,
+            );
+            expect(reset).toMatchObject({ reset: true, items: [] });
+          } finally {
+            await other.close();
+          }
+        } finally {
+          await socket.close();
+        }
+      });
+
+      it("records a shared file once inside the project and refuses one outside", async () => {
+        const inside = join(r.root, "report.md");
+        writeFileSync(inside, "# report\n");
+        const outsideDir = mkdtempSync(join(tmpdir(), "ah-out-"));
+        const outside = join(outsideDir, "secret.md");
+        writeFileSync(outside, "secret\n");
+        try {
+          await r.agent.emit({ ev: "shared", id: "s1", path: outside, title: "Leak" });
+          await r.agent.emit({ ev: "shared", id: "s1", path: inside, title: "Report" });
+          const list = await until("artifact", async () => {
+            const answer = await get(`/api/v1/sessions/${encodeURIComponent(id)}/artifacts`);
+            const items = (answer.body as { items: Array<{ title: string; path: string }> }).items;
+            return items.length > 0 ? items : null;
+          });
+          expect(list.map((a) => a.title)).toEqual(["Report"]);
+          expect(list[0]?.path.endsWith("report.md")).toBe(true);
+          expect(frames(r, "artifact.shared")).toHaveLength(1);
+        } finally {
+          rmSync(outsideDir, { recursive: true, force: true });
+        }
+      });
+
+      it("lists a session's commands through the plugin; project reads stay Claude's", async () => {
+        const commands = await get(`/api/v1/sessions/${encodeURIComponent(id)}/commands`);
+        expect(commands.status).toBe(200);
+        const body = commands.body as { source: string; commands: Array<{ name: string }> };
+        expect(body.source).toBe("listing");
+        expect(body.commands.map((c) => c.name)).toEqual(["review", "clear"]);
+        expect((await get("/api/v1/sessions/reference:nope/commands")).status).toBe(404);
+        // No Claude connected: the project-level lists keep their empty answers.
+        const project = (await r.snapshot()).projects[0]?.projectId;
+        const empty = await get(`/api/v1/projects/${project}/models`);
+        expect(empty.body).toMatchObject({ source: "none", models: [] });
+        const emptyCommands = await get(`/api/v1/projects/${project}/commands`);
+        expect(emptyCommands.body).toMatchObject({ source: "none", commands: [] });
+      });
     });
 
     describe("a crashing plugin", () => {

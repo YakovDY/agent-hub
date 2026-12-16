@@ -10,6 +10,9 @@
  * - `start` starts the schedulers after the API bound; `stop` releases held hooks, stops the
  *   sources and closes the ingress.
  *
+ * P5 read side: `conversation.page`, `conversation.outline`, `history.list`, `commands.list` and
+ * `models.list` (see `read-ops.ts`).
+ *
  * Sessions and activity still reach the roster through `ClaudeSessions` (the shared store view),
  * not through `session.upsert`: moving them is P5/P6 work (conversation, steer and the gateway).
  */
@@ -19,10 +22,13 @@ import {
   type EventData,
   type Manifest,
   type ProviderChannel,
+  type ProviderContext,
   ProviderError,
   type ProviderModule,
 } from "@agent-hub/contract/provider/v2";
 import type { ClaudeCoreDeps } from "@agent-hub/core/internal/providers/claude-seam";
+import { ConversationWatcher } from "./conversation-watch.ts";
+import { createReadOps } from "./read-ops.ts";
 import { ClaudePrepareError, createClaudePhases } from "./wiring.ts";
 
 export const PACKAGE_VERSION = "0.1.0";
@@ -74,7 +80,18 @@ function isDeps(value: unknown): value is ClaudeCoreDeps {
 
 /** The plugin for one set of core services; `connect` of the default export calls it. */
 export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
-  const phases = createClaudePhases(deps);
+  // Events leave through the channel's `ctx.emit`, known once the first op or note arrives.
+  let context: ProviderContext | null = null;
+  const watcher = new ConversationWatcher({
+    emit: (sessionId) => context?.emit("conversation.changed", { sessionId }),
+    log: deps.log,
+  });
+  const phases = createClaudePhases(deps, {
+    conversationNotify: (sessionId, path) => watcher.notify(sessionId, path),
+    artifactShared: ({ note, ...share }) =>
+      context?.emit("artifact.shared", note === null ? share : { ...share, note }),
+  });
+  const read = createReadOps(() => phases.readSide());
   let emitNotice: ((data: EventData<"notice">) => void) | null = null;
   let pollFailing: boolean | null = null;
   // `poll_failing` mirrors `health.agentsPoll`; the v1 banner keeps reading the health field.
@@ -89,7 +106,8 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
   return defineProvider({
     manifest,
     ops: {
-      prepare: async () => {
+      prepare: async (_args, ctx) => {
+        context = ctx;
         try {
           await phases.prepare();
         } catch (error) {
@@ -100,6 +118,7 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
       },
       reconcile: (args) => phases.reconcile(args.trigger, args.budgetMs),
       start: (_args, ctx) => {
+        context = ctx;
         emitNotice = (data) => ctx.emit("notice", data);
         // A poll that began failing during the start reconcile was seen before this op.
         if (pollFailing === true) emitNotice({ code: "poll_failing", tone: "error", active: true });
@@ -107,8 +126,20 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
         return {};
       },
       stop: async () => {
+        watcher.stop();
         await phases.stop();
         return {};
+      },
+      "conversation.page": (args) => read["conversation.page"](args),
+      "conversation.outline": (args) => read["conversation.outline"](args),
+      "history.list": (args) => read["history.list"](args),
+      "commands.list": (args) => read["commands.list"](args),
+      "models.list": (args) => read["models.list"](args),
+    },
+    notes: {
+      "conversation.watch": (args, ctx) => {
+        context = ctx;
+        watcher.watch(args.sessionId, args.on);
       },
     },
   });

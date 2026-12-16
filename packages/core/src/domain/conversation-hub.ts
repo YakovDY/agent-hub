@@ -1,30 +1,34 @@
 /**
- * Live conversation streaming (R1, AD-38): for each session at least one event socket has
- * subscribed to, the hub keeps an in-memory cursor `{knownCount, lastUuid, lastBlocks}` and
- * sends the items written after it in unsequenced `op: "conversation"` frames, straight to the
- * subscribed sockets (never through the event bus or its ring buffer).
+ * Live conversation streaming (R1, AD-38; FB-49 P5): for each session at least one event socket
+ * has subscribed to, the hub keeps one head per subscription (the last itemId that socket has)
+ * and sends the items written after it in unsequenced `op: "conversation"` frames, straight to
+ * the subscribed sockets (never through the event bus or its ring buffer). The hub is
+ * provider-generic: it reads through `ConversationService.pageAfter` (the provider's
+ * `conversation.page{after}`) and holds no transcript path, SDK offset or file watcher.
  *
- * Reads are triggered by a hook of the session (`notify`), by a change of its validated
- * `transcript_path` (fs.watch), and by a safety poll (at most one read per
- * `safetyPollMs` without another trigger). Triggers are debounced (`debounceMs`, 300 ms;
- * 1000 ms once a read took more than 200 ms, OQ-E02-3). Reads of one session never overlap;
- * at most 4 sessions are read at once. Live reads start at `offset: knownCount - 1` (the
- * anchor message); when the anchor's uuid moved (compaction, rewrite) the hub re-reads the
- * whole transcript and sends `reset: true`.
+ * Reads are triggered by the provider's `conversation.changed` nudge (`changed`, which a hook, a
+ * file change or the provider's own poll cause) and by a safety poll in the core (at most one
+ * read per `safetyPollMs` without another trigger). While a session has subscribers the hub
+ * tells the provider so (`watchNote(sessionId, true)`, `false` when the last one leaves).
+ * Triggers are debounced (`debounceMs`, 300 ms; 1000 ms once a read took more than 200 ms,
+ * OQ-E02-3). Reads of one session never overlap; at most 4 sessions are read at once. A read
+ * asks for the items after each distinct head; an anchor the provider no longer knows
+ * (compaction, rewrite) answers `reset`, which the hub forwards as `reset: true`.
  *
  * A subscribe is acknowledged at once (`subscription active`), then gets every item after its
- * `after` (from one full read, shared with the other subscribers' update), or `reset: true`
- * when `after` is unknown or the catch-up exceeds 500 items or 512 KiB. Frames carry at most
- * 256 KiB of serialized items each. The cursor, the watcher and the timers of a session are
- * dropped `dropAfterMs` (60 s) after its last subscriber leaves.
+ * `after`, or `reset: true` when `after` is unknown or the catch-up exceeds 500 items or
+ * 512 KiB. Frames carry at most 256 KiB of serialized items each. The state, the timers and
+ * the provider's watch of a session are dropped `dropAfterMs` (60 s) after its last subscriber
+ * leaves (the watch note goes `off` at once).
  *
- * Content lives only in the frames sent; `transcript_path` stays in this object's memory.
- * Logs carry ids, counts, durations and codes only.
+ * Content lives only in the frames sent. Logs carry ids, counts, durations and codes only.
  */
-import { type FSWatcher, watch as fsWatch } from "node:fs";
-import { homedir } from "node:os";
-import { basename, isAbsolute, join, normalize, sep } from "node:path";
-import type { ConversationFrame, ConversationItem, SubscriptionFrame } from "@agent-hub/contract";
+import type {
+  ConversationFrame,
+  ConversationItem,
+  ConversationPage,
+  SubscriptionFrame,
+} from "@agent-hub/contract";
 import type { Logger } from "../log.ts";
 import {
   type ConversationService,
@@ -32,7 +36,6 @@ import {
   SessionNotFound,
   TranscriptUnavailable,
 } from "./conversation.ts";
-import { type ConversationReader, flatItems, type MappedMessage } from "./transcript.ts";
 
 /** Defaults (arch-epic Config additions and AD-38). */
 export const CONVERSATION_DEFAULTS = {
@@ -48,8 +51,6 @@ export const CONVERSATION_DEFAULTS = {
   /** A catch-up or update above either bound is sent as `reset: true` instead. */
   catchUpBytes: 512 * 1024,
   catchUpItems: 500,
-  /** Remembered `transcript_path`s (sessions seen in hooks, not yet subscribed). */
-  pathMemory: 512,
 } as const;
 
 export type SubscribeOutcome = "active" | "refused" | "superseded";
@@ -60,58 +61,10 @@ export interface ConversationSubscriber {
   send(frame: ConversationFrame | SubscriptionFrame): boolean;
 }
 
-export interface WatchHandle {
-  /** True once closed (a rename or error closes it); `arm` then watches again. */
-  readonly closed: boolean;
-  close(): void;
-}
-
-export type WatchFile = (path: string, onChange: () => void) => WatchHandle;
-
-/**
- * `fs.watch` on the transcript file. A `rename` (the file was moved or replaced) triggers a
- * read and closes the handle; an error closes it. The next hook re-arms a closed handle.
- */
-export const watchTranscriptFile: WatchFile = (path, onChange) => {
-  const watcher: FSWatcher = fsWatch(path, { persistent: false });
-  const handle = { closed: false, close: () => {} };
-  handle.close = () => {
-    if (handle.closed) return;
-    handle.closed = true;
-    watcher.close();
-  };
-  watcher.on("change", (eventType) => {
-    onChange();
-    if (eventType === "rename") handle.close();
-  });
-  watcher.on("error", () => handle.close());
-  return handle;
-};
-
-/** Claude Code's transcript root: `$CLAUDE_CONFIG_DIR/projects`, else `~/.claude/projects`. */
-export function defaultTranscriptRoot(env: NodeJS.ProcessEnv = process.env): string {
-  const config = env.CLAUDE_CONFIG_DIR;
-  return join(config && isAbsolute(config) ? config : join(homedir(), ".claude"), "projects");
-}
-
-/**
- * A hook's `transcript_path` when it can be watched: absolute, normalized, named
- * `<sessionId>.jsonl` and under `root`. Anything else is ignored (the safety poll still runs).
- */
-export function validTranscriptPath(
-  path: string | null | undefined,
-  sessionId: string,
-  root: string,
-): string | null {
-  if (typeof path !== "string" || !isAbsolute(path) || normalize(path) !== path) return null;
-  if (basename(path) !== `${sessionId}.jsonl`) return null;
-  const prefix = root.endsWith(sep) ? root : `${root}${sep}`;
-  return path.startsWith(prefix) ? path : null;
-}
-
 export interface ConversationHubOptions {
-  service: Pick<ConversationService, "locate">;
-  reader: ConversationReader;
+  service: Pick<ConversationService, "locate" | "pageAfter">;
+  /** Tells the session's provider to start or stop nudging (`conversation.watch`). */
+  watchNote?: (sessionId: string, on: boolean) => void;
   /**
    * Whether the project is still registered; checked before every read, so a session whose
    * project was removed is never read again (C5). Default: always.
@@ -123,33 +76,26 @@ export interface ConversationHubOptions {
   slowDebounceMs?: number;
   dropAfterMs?: number;
   maxConcurrentReads?: number;
-  transcriptRoot?: string;
-  watchFile?: WatchFile;
   /** Monotonic ms for read durations. */
   monotonic?: () => number;
   log?: Logger;
 }
 
-interface Cursor {
-  knownCount: number;
-  lastUuid: string | null;
-  lastBlocks: number;
-  headItemId: string | null;
-}
-
 interface Subscription {
-  /** Waiting for its catch-up (from the next full read). */
+  /** Waiting for its catch-up (no read since it subscribed). */
   pending: boolean;
-  after: string | null;
+  /** The last itemId this subscriber has (its `after` until the first read); null = nothing. */
+  head: string | null;
 }
 
 interface Watch {
   sessionId: string;
   located: LocatedSession;
   subs: Map<ConversationSubscriber, Subscription>;
-  cursor: Cursor | null;
-  transcriptPath: string | null;
-  watcher: WatchHandle | null;
+  /** A read completed since the watch was created (diagnostics). */
+  primed: boolean;
+  /** The provider was told to watch (`watchNote(.., true)`). */
+  watching: boolean;
   timer: NodeJS.Timeout | null;
   poll: NodeJS.Timeout | null;
   dropTimer: NodeJS.Timeout | null;
@@ -186,19 +132,15 @@ export function chunkItems(items: readonly ConversationItem[], maxBytes: number)
 export class ConversationHub {
   private readonly options: ConversationHubOptions;
   private readonly watches = new Map<string, Watch>();
-  /** Last valid `transcript_path` per session from hooks (memory only, bounded). */
-  private readonly paths = new Map<string, string>();
   /** Current subscribe intent per (subscriber, session); an unsubscribe or close clears it. */
   private readonly intents = new WeakMap<ConversationSubscriber, Map<string, number>>();
   private intentSeq = 0;
   private activeReads = 0;
   private readonly readQueue: Array<() => void> = [];
   private stopped = false;
-  private readonly transcriptRoot: string;
 
   constructor(options: ConversationHubOptions) {
     this.options = options;
-    this.transcriptRoot = options.transcriptRoot ?? defaultTranscriptRoot();
   }
 
   private get debounceMs(): number {
@@ -242,7 +184,7 @@ export class ConversationHub {
     if (this.stopped || !this.isCurrent(subscriber, sessionId, token)) return "superseded";
     const watch = this.watchOf(sessionId, located);
     watch.located = located;
-    watch.subs.set(subscriber, { pending: true, after });
+    watch.subs.set(subscriber, { pending: true, head: after });
     if (!subscriber.send({ op: "subscription", sessionId, status: "active" })) {
       this.drop(watch, subscriber);
       return "refused";
@@ -271,17 +213,32 @@ export class ConversationHub {
   }
 
   /**
-   * A hook of `sessionId` was admitted: remember its `transcript_path` (when valid), watch it
-   * while the session is subscribed, and schedule a debounced read.
+   * The provider says `sessionId`'s conversation changed (`conversation.changed`): schedules a
+   * debounced read while the session is subscribed. Subagent traces are not streamed.
    */
-  notify(sessionId: string, transcriptPath?: string | null): void {
-    if (this.stopped) return;
-    const path = validTranscriptPath(transcriptPath, sessionId, this.transcriptRoot);
-    if (path !== null) this.remember(sessionId, path);
+  changed(sessionId: string, info?: { agentId?: string; reset?: boolean }): void {
+    if (this.stopped || info?.agentId !== undefined) return;
     const watch = this.watches.get(sessionId);
     if (!watch || watch.disposed || watch.subs.size === 0) return;
-    if (path !== null) this.arm(watch, path);
+    // The provider says the conversation was rewritten: clients reload now; the read follows.
+    if (info?.reset === true) this.reload(sessionId);
     this.trigger(watch, false);
+  }
+
+  /**
+   * A provider came back (its worker restarted): the `conversation.watch` notes it lost are
+   * sent again for every watched session `of` selects. A repeated `on` is harmless.
+   */
+  rewatch(of: (sessionId: string) => boolean): void {
+    if (this.stopped) return;
+    for (const watch of this.watches.values()) {
+      if (!watch.watching || watch.disposed || !of(watch.sessionId)) continue;
+      try {
+        this.options.watchNote?.(watch.sessionId, true);
+      } catch {
+        // a nudge only
+      }
+    }
   }
 
   /** Stops every timer and watcher; later calls do nothing. */
@@ -293,7 +250,7 @@ export class ConversationHub {
 
   /** Sessions with a cursor in memory (tests and diagnostics). */
   cursorSessions(): string[] {
-    return [...this.watches.values()].filter((w) => w.cursor !== null).map((w) => w.sessionId);
+    return [...this.watches.values()].filter((w) => w.primed).map((w) => w.sessionId);
   }
 
   /** Subscribed sessions (at least one socket). */
@@ -301,9 +258,9 @@ export class ConversationHub {
     return [...this.watches.values()].filter((w) => w.subs.size > 0).map((w) => w.sessionId);
   }
 
-  /** Whether a transcript watcher is armed for the session. */
+  /** Whether the provider was told to watch the session. */
   isWatching(sessionId: string): boolean {
-    return this.watches.get(sessionId)?.watcher != null;
+    return this.watches.get(sessionId)?.watching === true;
   }
 
   private intend(subscriber: ConversationSubscriber, sessionId: string): number {
@@ -325,16 +282,6 @@ export class ConversationHub {
     this.intents.get(subscriber)?.delete(sessionId);
   }
 
-  private remember(sessionId: string, path: string): void {
-    this.paths.delete(sessionId);
-    this.paths.set(sessionId, path);
-    while (this.paths.size > CONVERSATION_DEFAULTS.pathMemory) {
-      const oldest = this.paths.keys().next().value;
-      if (oldest === undefined) break;
-      this.paths.delete(oldest);
-    }
-  }
-
   private watchOf(sessionId: string, located: LocatedSession): Watch {
     const existing = this.watches.get(sessionId);
     if (existing && !existing.disposed) return existing;
@@ -342,9 +289,8 @@ export class ConversationHub {
       sessionId,
       located,
       subs: new Map(),
-      cursor: null,
-      transcriptPath: null,
-      watcher: null,
+      primed: false,
+      watching: false,
       timer: null,
       poll: null,
       dropTimer: null,
@@ -370,8 +316,17 @@ export class ConversationHub {
       watch.poll = setInterval(() => this.tick(watch), this.safetyPollMs);
       watch.poll.unref?.();
     }
-    const path = this.paths.get(watch.sessionId);
-    if (path !== undefined) this.arm(watch, path);
+    this.setWatching(watch, true);
+  }
+
+  private setWatching(watch: Watch, on: boolean): void {
+    if (watch.watching === on) return;
+    watch.watching = on;
+    try {
+      this.options.watchNote?.(watch.sessionId, on);
+    } catch {
+      // a note is a nudge only: the safety poll covers a lost one
+    }
   }
 
   /** Safety poll: one read when nothing else read the session since the last tick. */
@@ -384,22 +339,6 @@ export class ConversationHub {
     this.trigger(watch, true);
   }
 
-  private arm(watch: Watch, path: string): void {
-    if (watch.watcher && !watch.watcher.closed && watch.transcriptPath === path) return;
-    watch.watcher?.close();
-    watch.watcher = null;
-    watch.transcriptPath = path;
-    try {
-      const watchFile = this.options.watchFile ?? watchTranscriptFile;
-      watch.watcher = watchFile(path, () => this.trigger(watch, false));
-    } catch (error) {
-      this.options.log?.debug("conversation_watch_failed", {
-        sessionId: watch.sessionId,
-        code: String((error as NodeJS.ErrnoException | null)?.code ?? "unknown"),
-      });
-    }
-  }
-
   private drop(watch: Watch, subscriber: ConversationSubscriber): void {
     if (!watch.subs.delete(subscriber)) return;
     if (watch.subs.size > 0 || watch.disposed) return;
@@ -407,6 +346,7 @@ export class ConversationHub {
     watch.poll = null;
     if (watch.timer) clearTimeout(watch.timer);
     watch.timer = null;
+    this.setWatching(watch, false);
     watch.dropTimer = setTimeout(
       () => this.dispose(watch),
       this.options.dropAfterMs ?? CONVERSATION_DEFAULTS.dropAfterMs,
@@ -436,10 +376,8 @@ export class ConversationHub {
     watch.poll = null;
     watch.timer = null;
     watch.dropTimer = null;
-    watch.watcher?.close();
-    watch.watcher = null;
-    watch.transcriptPath = null;
-    watch.cursor = null;
+    this.setWatching(watch, false);
+    watch.primed = false;
     watch.subs.clear();
     if (this.watches.get(watch.sessionId) === watch) this.watches.delete(watch.sessionId);
     this.options.log?.debug("conversation_cursor_dropped", { sessionId: watch.sessionId });
@@ -454,7 +392,7 @@ export class ConversationHub {
     const watch = this.watches.get(sessionId);
     if (!watch || watch.disposed) return;
     for (const [subscriber, sub] of [...watch.subs.entries()]) {
-      if (!sub.pending) this.sendReset(watch, subscriber, watch.cursor?.headItemId ?? null);
+      if (!sub.pending) this.sendReset(watch, subscriber, sub.head);
     }
   }
 
@@ -527,13 +465,13 @@ export class ConversationHub {
     else this.activeReads = Math.max(0, this.activeReads - 1);
   }
 
-  private async timedRead(watch: Watch, offset: number): Promise<MappedMessage[]> {
+  private async timedRead(watch: Watch, after: string | null): Promise<ConversationPage> {
     const clock = this.options.monotonic ?? performance.now.bind(performance);
     const started = clock();
-    const messages = await this.options.reader.read(
+    const page = await this.options.service.pageAfter(
       watch.sessionId,
-      watch.located.dir,
-      offset > 0 ? { offset } : {},
+      after,
+      CONVERSATION_DEFAULTS.catchUpItems,
     );
     const ms = clock() - started;
     const slow = ms > (this.options.slowReadMs ?? CONVERSATION_DEFAULTS.slowReadMs);
@@ -547,75 +485,42 @@ export class ConversationHub {
     watch.slow = slow;
     this.options.log?.debug("conversation_read", {
       sessionId: watch.sessionId,
-      offset,
-      messages: messages.length,
+      items: page.items.length,
+      reset: page.reset === true,
       ms: Math.round(ms),
     });
-    return messages;
+    return page;
   }
 
-  /** One read: the update for active subscribers and the catch-ups of pending ones. */
+  /** One read round: one `page{after}` per distinct head among the subscriptions. */
   private async readOnce(watch: Watch): Promise<void> {
-    const pending = [...watch.subs.entries()].filter(([, sub]) => sub.pending);
-    const cursor = watch.cursor;
-    let offset = cursor !== null && pending.length === 0 ? Math.max(0, cursor.knownCount - 1) : 0;
-    let messages = await this.timedRead(watch, offset);
-    if (offset > 0 && messages[0]?.uuid !== cursor?.lastUuid) {
-      // The anchor moved (rewrite or compaction): read everything again.
-      offset = 0;
-      messages = await this.timedRead(watch, 0);
+    const groups = new Map<string | null, Array<[ConversationSubscriber, Subscription]>>();
+    for (const entry of watch.subs.entries()) {
+      const group = groups.get(entry[1].head);
+      if (group) group.push(entry);
+      else groups.set(entry[1].head, [entry]);
     }
-    if (watch.disposed) return;
-
-    let reset = false;
-    let fresh: ConversationItem[] = [];
-    if (cursor !== null) {
-      if (cursor.knownCount === 0) {
-        fresh = flatItems(messages);
-      } else {
-        const anchorIndex = cursor.knownCount - 1 - offset;
-        const anchor = messages[anchorIndex];
-        if (!anchor || anchor.uuid !== cursor.lastUuid) {
-          reset = true;
-        } else {
-          fresh = [
-            ...anchor.items.slice(cursor.lastBlocks),
-            ...flatItems(messages.slice(anchorIndex + 1)),
-          ];
-        }
+    for (const [head, members] of groups) {
+      const page = await this.timedRead(watch, head);
+      if (watch.disposed) return;
+      watch.primed = true;
+      // No anchor and more than one page of history: the client reloads (catch-up bound).
+      const tooMuch = head === null && page.olderCursor !== null;
+      // A page whose last item is not its head left a gap (more arrived than it carried).
+      const gap =
+        page.items.length > 0 &&
+        page.headItemId !== null &&
+        page.items[page.items.length - 1]?.itemId !== page.headItemId;
+      const reset = page.reset === true || tooMuch || gap;
+      for (const [subscriber, sub] of members) {
+        if (watch.subs.get(subscriber) !== sub) continue;
+        sub.pending = false;
+        if (page.headItemId !== null) sub.head = page.headItemId;
+        if (reset) this.sendReset(watch, subscriber, page.headItemId);
+        else if (page.items.length > 0)
+          this.sendItems(watch, subscriber, page.items, page.headItemId);
       }
-    }
-    const window = flatItems(messages);
-    const last = messages.at(-1);
-    const headItemId = window.at(-1)?.itemId ?? (offset > 0 ? (cursor?.headItemId ?? null) : null);
-    watch.cursor = {
-      knownCount: offset + messages.length,
-      lastUuid: last?.uuid ?? null,
-      lastBlocks: last?.blocks ?? 0,
-      headItemId,
-    };
-
-    for (const [subscriber, sub] of [...watch.subs.entries()]) {
-      if (sub.pending) continue;
-      if (reset) this.sendReset(watch, subscriber, headItemId);
-      else if (fresh.length > 0) this.sendItems(watch, subscriber, fresh, headItemId);
-    }
-    if (reset) {
-      this.options.log?.info("conversation_reset", { sessionId: watch.sessionId });
-    }
-    // Pending subscriptions only exist on full reads (offset 0): `window` is everything.
-    for (const [subscriber, sub] of pending) {
-      if (watch.subs.get(subscriber) !== sub) continue;
-      sub.pending = false;
-      if (sub.after === null) {
-        if (window.length > 0) this.sendItems(watch, subscriber, window, headItemId);
-        continue;
-      }
-      const index = window.findIndex((item) => item.itemId === sub.after);
-      if (index < 0) this.sendReset(watch, subscriber, headItemId);
-      else if (index < window.length - 1) {
-        this.sendItems(watch, subscriber, window.slice(index + 1), headItemId);
-      }
+      if (reset) this.options.log?.info("conversation_reset", { sessionId: watch.sessionId });
     }
   }
 
