@@ -37,3 +37,44 @@ export const CLAUDE_LEGACY_KEYS: readonly string[] = [
 
 /** The provider id of that package; reserved for it (`docs/providers.md`). */
 export const CLAUDE_PROVIDER_ID = "claude";
+
+/**
+ * FB-49 P6 (AD-117): `agent-hub install` writes the explicit form. A config without
+ * `configVersion: 2` gets `configVersion: 2` and `providers` = the Claude package first, then
+ * the entries it already lists. Every other key stays where it is (the legacy Claude keys keep
+ * working at the top level; the core lowers `providerOptions.claude` onto them). A config that
+ * is already version 2 is returned unchanged (`changed: false`).
+ */
+export function explicitProviderConfig(raw: Record<string, unknown>): {
+  config: Record<string, unknown>;
+  changed: boolean;
+} {
+  if (raw.configVersion === 2) return { config: raw, changed: false };
+  if (Array.isArray(raw.providers) && raw.providers.some((entry) => typeof entry !== "string")) {
+    return { config: raw, changed: false }; // invalid: leave it for the config check to refuse
+  }
+  const listed = Array.isArray(raw.providers) ? (raw.providers as string[]) : [];
+  const providers = [...new Set([CLAUDE_PACKAGE, ...listed])];
+  // In version 2 the top-level Claude keys are no longer lifted, so the gateway (timeouts) reads
+  // them from `providerOptions.claude`: copy them there, the top-level copies keep working.
+  const options =
+    typeof raw.providerOptions === "object" && raw.providerOptions !== null
+      ? (raw.providerOptions as Record<string, unknown>)
+      : {};
+  const written =
+    typeof options.claude === "object" && options.claude !== null
+      ? (options.claude as Record<string, unknown>)
+      : {};
+  const lifted: Record<string, unknown> = {};
+  for (const key of CLAUDE_LEGACY_KEYS) if (Object.hasOwn(raw, key)) lifted[key] = raw[key];
+  const claude = { ...lifted, ...written };
+  return {
+    config: {
+      ...raw,
+      configVersion: 2,
+      providers,
+      ...(Object.keys(claude).length > 0 ? { providerOptions: { ...options, claude } } : {}),
+    },
+    changed: true,
+  };
+}

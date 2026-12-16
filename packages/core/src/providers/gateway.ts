@@ -37,6 +37,13 @@ const GATES: Partial<Record<OpName, (caps: ProviderCapabilities) => boolean>> = 
 
 export type GatewayTarget = { sessionId: string } | { provider: string };
 
+/** Codes a plugin may never put on the wire: they drive the client's sign-in state. */
+const REFUSED_DENIED = new Set<string>([
+  ErrorCodes.unauthenticated,
+  ErrorCodes.tokenExpired,
+  ErrorCodes.deviceUnknown,
+]);
+
 /** AD-106 table: a plugin's result code as the API's error. */
 export function mapProviderError(provider: string, error: unknown): ApiError {
   if (!(error instanceof ProviderCallError)) {
@@ -48,6 +55,35 @@ export function mapProviderError(provider: string, error: unknown): ApiError {
   const { code, details } = error;
   const reason = details && typeof details.reason === "string" ? { reason: details.reason } : {};
   switch (code) {
+    case "refused": {
+      // P6: the plugin carries the API's own refusal (status, closed-list code, message).
+      const status = Number(details?.status);
+      const apiCode = details?.code;
+      if (
+        Number.isInteger(status) &&
+        status >= 400 &&
+        [400, 404, 409, 411, 413, 422, 429, 502, 503, 507].includes(status) &&
+        typeof apiCode === "string" &&
+        !REFUSED_DENIED.has(apiCode) &&
+        (Object.values(ErrorCodes) as string[]).includes(apiCode)
+      ) {
+        const text =
+          typeof details?.message === "string" ? details.message.slice(0, 300) : "Refused.";
+        const inner = details?.details;
+        return new ApiError(
+          status,
+          apiCode,
+          text,
+          typeof inner === "object" && inner !== null && !Array.isArray(inner)
+            ? (inner as Record<string, unknown>)
+            : undefined,
+        );
+      }
+      return new ApiError(502, ErrorCodes.channelFailed, "The provider failed.", {
+        provider,
+        code,
+      });
+    }
     case "bad_request":
       return new ApiError(400, ErrorCodes.badRequest, "The provider refused the request.", details);
     case "not_found":

@@ -249,9 +249,20 @@ describe("agent-hub install and uninstall", { timeout: 120_000 }, () => {
     const token = join(t.stateDir, "hook.token");
     expect(readFileSync(token, "utf8")).toMatch(/^Authorization: Bearer [A-Za-z0-9_-]{43}\n$/);
     expect(modeOf(token)).toBe(0o600);
+    // FB-49 P6: the explicit provider form; the user's own keys stay; the old file is backed up.
     expect(JSON.parse(readFileSync(join(t.stateDir, "config.json"), "utf8"))).toEqual({
       claudeBin: t.claude,
+      configVersion: 2,
+      providers: ["@agent-hub/provider-claude"],
+      providerOptions: { claude: { claudeBin: t.claude } },
     });
+    const backedUp = readdirSync(join(t.stateDir, "backup")).filter((name) =>
+      name.startsWith("config."),
+    );
+    expect(backedUp).toHaveLength(1);
+    expect(
+      JSON.parse(readFileSync(join(t.stateDir, "backup", String(backedUp[0])), "utf8")),
+    ).toEqual({ claudeBin: t.claude });
     expect(readFileSync(shim).equals(readFileSync(ctx.shimSource))).toBe(true);
     expect(modeOf(shim)).toBe(0o755);
     expect(lstatSync(t.link).isSymbolicLink()).toBe(true);
@@ -750,7 +761,11 @@ describe("agent-hub install and uninstall", { timeout: 120_000 }, () => {
     expect(ourGroups(settingsJson())).toHaveLength(events.length);
     expect(existsSync(join(t.stateDir, "install-manifest.json"))).toBe(true);
     expect(readlinkSync(t.link)).toBe(ctx.cliBin);
-    expect(readFileSync(join(t.stateDir, "config.json"), "utf8")).toBe("{}\n");
+    // FB-49 P6: a new config is written in the explicit provider form.
+    expect(JSON.parse(readFileSync(join(t.stateDir, "config.json"), "utf8"))).toEqual({
+      configVersion: 2,
+      providers: ["@agent-hub/provider-claude"],
+    });
     expect(modeOf(join(t.stateDir, "config.json"))).toBe(0o600);
     const token = join(t.stateDir, "hook.token");
     expect(readFileSync(token, "utf8")).toMatch(/^Authorization: Bearer [A-Za-z0-9_-]{43}\n$/);

@@ -1,0 +1,431 @@
+/**
+ * FB-49 P6: how the steer commands reach a session's message, interrupt and stop. `ControlPort`
+ * is the core's own shape; `gatewayControl` serves it through the provider gateway (the Claude
+ * plugin answers `session.message`, `session.interrupt`, `session.stop`), `senderControl` serves
+ * it from a `SenderPort` (kept for the test harness until P6 M3 deletes the sender seam).
+ * Refusals keep the API's status and closed-list codes.
+ */
+import { EffortLevel, ErrorCodes } from "@agent-hub/contract";
+import { hostTakesSettings } from "@agent-hub/contract/host";
+import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
+import type { OpArgs, OpName, OpValue } from "@agent-hub/contract/provider/v2";
+import { ulid } from "ulid";
+import { AttachmentDelivery, uploadRefusal } from "../domain/attachments.ts";
+import { UploadError, type UploadService } from "../domain/uploads.ts";
+import type { GatewayTarget } from "../providers/gateway.ts";
+import type { LaunchService } from "../providers/launch.ts";
+import { ApiError } from "./errors.ts";
+import {
+  type ContinueInput,
+  type LauncherPort,
+  type LaunchInput,
+  type LaunchOutcome,
+  type ProjectModelsPort,
+  SAFE_MODEL,
+  type SenderPort,
+  type SendOrigin,
+  type SendOutcome,
+  type SendRefused,
+} from "./steer-ports.ts";
+
+export type InterruptOutcome = { ok: true; delivery: "host" | "plugin" } | SendRefused;
+export type StopOutcome = { ok: true } | SendRefused;
+
+/** A switch that took: the applied values (`model` is the id the agent reports or was given). */
+export type SetModelOutcome =
+  | {
+      ok: true;
+      delivery: "host" | "plugin";
+      model: string | null;
+      effort: EffortLevel | null;
+    }
+  | SendRefused;
+
+/** A launch or continue as the steer commands ask for it. */
+export interface LaunchRequest extends LaunchInput {
+  /** FB-49: the agent to launch with; absent = the only candidate. */
+  provider?: string | undefined;
+  /** FB-49: launch option values by descriptor id. */
+  options?: Readonly<Record<string, string>> | undefined;
+  deviceId?: string | null | undefined;
+}
+
+export interface ControlPort {
+  launch(input: LaunchRequest): Promise<LaunchOutcome>;
+  continue(input: ContinueInput): Promise<LaunchOutcome>;
+  /** FB-72: switches the model and/or effort of a running session (`null` = the default). */
+  setModel(input: {
+    sessionId: string;
+    model?: string | null | undefined;
+    effort?: EffortLevel | null | undefined;
+  }): Promise<SetModelOutcome>;
+  message(input: {
+    sessionId: string;
+    text: string;
+    attachments?: readonly string[] | undefined;
+    origin?: SendOrigin | undefined;
+    deviceId?: string | null | undefined;
+    /** The id the core minted for the message; default: the sender mints one. */
+    messageId?: string | undefined;
+  }): Promise<SendOutcome>;
+  interrupt(input: {
+    sessionId: string;
+    deviceId?: string | null | undefined;
+  }): Promise<InterruptOutcome>;
+  stop(input: { sessionId: string; interrupt: boolean }): Promise<StopOutcome>;
+}
+
+/** The part of `ProviderGateway` the control port uses. */
+export interface ControlGateway {
+  /** The provider of a session the roster knows, else null (history-only sessions are Claude's). */
+  providerOf?(sessionId: string): string | null;
+  call<O extends OpName>(target: GatewayTarget, op: O, args: OpArgs<O>): Promise<OpValue<O>>;
+}
+
+function refusedOf(error: ApiError): SendRefused {
+  return {
+    ok: false,
+    status: error.statusCode,
+    code: error.code,
+    message: error.message,
+    ...(error.details ? { details: error.details } : {}),
+  };
+}
+
+export function gatewayControl(options: {
+  gateway: ControlGateway;
+  uploads: UploadService;
+  launch: Pick<LaunchService, "pick">;
+  /** A registered project's root, or null. */
+  rootOf: (projectId: string) => string | null;
+}): ControlPort {
+  const { gateway, uploads, rootOf } = options;
+  const delivery = new AttachmentDelivery(uploads);
+  const guard = async <T>(run: () => Promise<T>): Promise<T | SendRefused> => {
+    try {
+      return await run();
+    } catch (error) {
+      if (error instanceof ApiError) return refusedOf(error);
+      throw error;
+    }
+  };
+  /** The checked uploads of a message as the protocol carries them, or the refusal. */
+  const deliverable = async (
+    sessionId: string,
+    ids: readonly string[] | undefined,
+  ): Promise<OpArgs<"session.message">["attachments"] | SendRefused> => {
+    if (ids === undefined || ids.length === 0) return [];
+    try {
+      const rows = await delivery.precheck(sessionId, ids);
+      return rows.map((row) => ({
+        uploadId: row.id,
+        name: row.safeName,
+        kind: row.kind,
+        mime: row.mime,
+        bytes: row.bytes,
+        path: uploads.pathOf(row),
+        expiresAt: new Date(row.expiresAt).toISOString().replace(/\.\d{3}Z$/, "Z"),
+      }));
+    } catch (error) {
+      if (error instanceof UploadError) {
+        const { status, code, message } = uploadRefusal(error);
+        return { ok: false, status, code, message };
+      }
+      throw error;
+    }
+  };
+  const isRefusal = (value: unknown): value is SendRefused =>
+    typeof value === "object" && value !== null && !Array.isArray(value) && "ok" in value;
+  return {
+    async launch(input) {
+      return guard(async () => {
+        const root = rootOf(input.projectId);
+        if (root === null) {
+          return refusedOf(new ApiError(404, ErrorCodes.projectNotFound, "Unknown project."));
+        }
+        const files = await deliverable("", input.attachments);
+        if (isRefusal(files)) return files;
+        const provider = await options.launch.pick(input.projectId, input.provider);
+        const merged: Record<string, string> = { ...input.options };
+        if (input.permissionMode !== undefined && merged.permissions === undefined) {
+          merged.permissions = input.permissionMode;
+        }
+        const value = await gateway.call({ provider }, "session.launch", {
+          projectRoot: root,
+          prompt: input.prompt,
+          attachments: files,
+          ...(input.title !== undefined ? { title: input.title } : {}),
+          ...(input.model !== undefined ? { model: input.model } : {}),
+          ...(input.effort !== undefined ? { effort: input.effort } : {}),
+          options: merged,
+          ...(input.deviceId !== undefined ? { deviceId: input.deviceId } : {}),
+        });
+        return { ok: true, sessionId: value.sessionId, firstUuid: null } as LaunchOutcome;
+      });
+    },
+    async continue(input) {
+      return guard(async () => {
+        const files = await deliverable(input.sessionId, input.attachments);
+        if (isRefusal(files)) return files;
+        // A session only the history knows (not in the roster) is Claude's, the one history source.
+        const known = gateway.providerOf?.(input.sessionId) ?? null;
+        const target: GatewayTarget =
+          known === null ? { provider: CLAUDE_PROVIDER } : { sessionId: input.sessionId };
+        const value = await gateway.call(target, "session.continue", {
+          sessionId: input.sessionId,
+          text: input.text,
+          attachments: files,
+          ...(input.model !== undefined ? { model: input.model } : {}),
+          ...(input.effort !== undefined ? { effort: input.effort } : {}),
+          options: input.permissionMode !== undefined ? { permissions: input.permissionMode } : {},
+          ...(input.takeOver !== undefined ? { takeOver: input.takeOver } : {}),
+          ...(input.deviceId !== undefined ? { deviceId: input.deviceId } : {}),
+        });
+        return { ok: true, sessionId: value.sessionId, firstUuid: null } as LaunchOutcome;
+      });
+    },
+    async message(input) {
+      return guard(async () => {
+        const files = await deliverable(input.sessionId, input.attachments);
+        if (isRefusal(files)) return files;
+        const value = await gateway.call({ sessionId: input.sessionId }, "session.message", {
+          sessionId: input.sessionId,
+          text: input.text,
+          attachments: files,
+          origin: input.origin ?? "user",
+          hubMessageId: `msg_${ulid()}`,
+          ...(input.deviceId !== undefined ? { deviceId: input.deviceId } : {}),
+        });
+        return {
+          ok: true,
+          delivery: value.delivery === "plugin" ? "plugin" : "host",
+          messageId: value.messageId,
+        } as SendOutcome;
+      });
+    },
+    async interrupt(input) {
+      return guard(async () => {
+        const value = await gateway.call({ sessionId: input.sessionId }, "session.interrupt", {
+          sessionId: input.sessionId,
+          ...(input.deviceId !== undefined ? { deviceId: input.deviceId } : {}),
+        });
+        return { ok: true, delivery: value.delivery === "plugin" ? "plugin" : "host" } as const;
+      });
+    },
+    async setModel(input) {
+      return guard(async () => {
+        const value = await gateway.call({ sessionId: input.sessionId }, "session.setModel", {
+          sessionId: input.sessionId,
+          ...(input.model !== undefined ? { model: input.model } : {}),
+          ...(input.effort !== undefined ? { effort: input.effort } : {}),
+        });
+        return {
+          ok: true,
+          delivery: value.delivery === "plugin" ? "plugin" : "host",
+          model: value.model?.value ?? null,
+          effort: value.effort ?? null,
+        } as const;
+      });
+    },
+    async stop(input) {
+      return guard(async () => {
+        await gateway.call({ sessionId: input.sessionId }, "session.stop", {
+          sessionId: input.sessionId,
+          interrupt: input.interrupt,
+        });
+        return { ok: true } as const;
+      });
+    },
+  };
+}
+
+/**
+ * The control port over a `SenderPort` (host links and the Swttch route called in-process): the
+ * pre-P6 path, still used where no gateway exists (the API test harness).
+ */
+export function senderControl(options: {
+  sender: SenderPort;
+  expectInterrupt: (sessionId: string) => void;
+  recordInterrupt: (sessionId: string, channel: "host" | "plugin", deviceId: string | null) => void;
+  /** The project's models (default and effort levels) and a session's working directory. */
+  models: ProjectModelsPort;
+  cwdOf: (sessionId: string) => string | null;
+  /** The in-process launcher (launch and continue only). */
+  launcher?: LauncherPort;
+}): ControlPort {
+  const { sender, expectInterrupt, recordInterrupt, models, cwdOf, launcher } = options;
+  const noLauncher = (): SendRefused => ({
+    ok: false,
+    status: 422,
+    code: ErrorCodes.unsupported,
+    message: "The Claude provider is not connected.",
+  });
+  const failed = (message: string): SendRefused => ({
+    ok: false,
+    status: 502,
+    code: ErrorCodes.channelFailed,
+    message,
+  });
+  const refuse = (
+    status: number,
+    code: string,
+    message: string,
+    details?: Record<string, unknown>,
+  ): SendRefused => ({ ok: false, status, code, message, ...(details ? { details } : {}) });
+  return {
+    launch: async (input) => (launcher ? launcher.launch(input) : noLauncher()),
+    continue: async (input) => (launcher ? launcher.continue(input) : noLauncher()),
+    async setModel(input) {
+      const bad = (message: string, details?: Record<string, unknown>) =>
+        refuse(400, ErrorCodes.badRequest, message, details);
+      const target = sender.channelFor("setModel", input.sessionId);
+      if (!target.ok) return target;
+      const cwd = cwdOf(input.sessionId);
+      if (cwd === null) return refuse(404, ErrorCodes.sessionNotFound, "Unknown session.");
+      if (target.channel === "plugin") {
+        // The Swttch route has a `set_model` action and no effort action.
+        if (input.effort !== undefined) {
+          return refuse(
+            422,
+            ErrorCodes.unsupported,
+            "The IDE plugin has no action to switch the effort.",
+            { reason: "plugin_no_effort" },
+          );
+        }
+        let model: string | undefined;
+        if (input.model === null) {
+          const list = await models.get(cwd);
+          model = list.models.find((row) => row.isDefault)?.value;
+          if (model === undefined) return bad("The project's default model is not known.");
+        } else if (input.model !== undefined) {
+          if (!SAFE_MODEL.test(input.model)) {
+            return bad("The model name has characters a model name never has.");
+          }
+          model = input.model;
+        }
+        if (model === undefined) return bad("Nothing to switch.");
+        const outcome = await sender.viaPlugin(
+          input.sessionId,
+          target.pid,
+          { action: "set_model", model },
+          null,
+        );
+        if (!outcome.ok) return outcome;
+        // The route answers only `ok`: the requested value is the applied one.
+        return { ok: true, delivery: "plugin", model, effort: null };
+      }
+      if (!hostTakesSettings(target.link.hostVersion)) {
+        return refuse(
+          422,
+          ErrorCodes.unsupported,
+          "This session's host is too old to switch the model.",
+          { reason: "host_too_old" },
+        );
+      }
+      // `null` means the project default; the host always gets an explicit value (the SDK's own
+      // reset would fall to the account default, not to the project's).
+      const needsList = input.model === null || input.effort === null || input.model !== undefined;
+      const list = needsList ? await models.get(cwd) : null;
+      let model: string | undefined;
+      if (input.model === null) {
+        model = list?.models.find((row) => row.isDefault)?.value;
+        if (model === undefined) return bad("The project's default model is not known.");
+      } else if (input.model !== undefined) {
+        if (!SAFE_MODEL.test(input.model)) {
+          return bad("The model name has characters a model name never has.");
+        }
+        model = input.model;
+      }
+      let effort: EffortLevel | undefined;
+      if (input.effort === null) {
+        effort = list?.defaultEffort ?? undefined;
+        if (effort === undefined) return bad("The project's default effort is not known.");
+      } else if (input.effort !== undefined) {
+        effort = input.effort;
+      }
+      if (model !== undefined && effort !== undefined) {
+        const row = list?.models.find((item) => item.value === model);
+        if (row && row.effortLevels.length > 0 && !row.effortLevels.includes(effort)) {
+          return bad("The model does not offer this effort.", { effort });
+        }
+      }
+      let appliedModel: string | null = null;
+      let appliedEffort: EffortLevel | null = null;
+      const send = async (frame: Parameters<typeof target.link.command>[0]) => {
+        const result = await target.link.command(frame);
+        if (result.kind === "failed") return failed("The session host did not answer.");
+        if (!result.ack.ok) {
+          if (result.ack.code === "bad_frame") return bad("The agent does not accept this value.");
+          if (result.ack.code === "not_accepting") {
+            return refuse(
+              409,
+              ErrorCodes.channelBusy,
+              "The session host is not accepting commands.",
+            );
+          }
+          return failed("The session host failed the command.");
+        }
+        const detail = result.ack.detail ?? {};
+        if (typeof detail.model === "string") appliedModel = detail.model;
+        const level = EffortLevel.safeParse(detail.effort);
+        if (level.success) appliedEffort = level.data;
+        return null;
+      };
+      if (model !== undefined) {
+        const refused = await send({ t: "set_model", model });
+        if (refused) return refused;
+        appliedModel ??= model;
+      }
+      if (effort !== undefined) {
+        const refused = await send({ t: "set_effort", level: effort });
+        if (refused) return refused;
+        appliedEffort ??= effort;
+      }
+      return { ok: true, delivery: "host", model: appliedModel, effort: appliedEffort };
+    },
+    message: (input) =>
+      sender.send({ ...input, attachments: input.attachments ?? undefined } as never),
+    async interrupt(input) {
+      const target = sender.channelFor("interrupt", input.sessionId);
+      if (!target.ok) return target;
+      const deviceId = input.deviceId ?? null;
+      if (target.channel === "plugin") {
+        const outcome = await sender.viaPlugin(
+          input.sessionId,
+          target.pid,
+          { action: "interrupt" },
+          null,
+        );
+        if (!outcome.ok) return outcome;
+        recordInterrupt(input.sessionId, "plugin", deviceId);
+        return { ok: true, delivery: "plugin" };
+      }
+      expectInterrupt(input.sessionId);
+      const result = await target.link.command({ t: "interrupt" });
+      if (result.kind === "failed") return failed("The session host did not answer.");
+      if (!result.ack.ok) {
+        if (result.ack.code === "not_accepting") {
+          return {
+            ok: false,
+            status: 409,
+            code: ErrorCodes.sessionNotWorking,
+            message: "The session is not working.",
+          };
+        }
+        return failed("The session host failed the command.");
+      }
+      recordInterrupt(input.sessionId, "host", deviceId);
+      return { ok: true, delivery: "host" };
+    },
+    async stop(input) {
+      const target = sender.channelFor("stop", input.sessionId);
+      if (!target.ok) return target;
+      if (target.channel !== "host") return failed("The session host failed the command.");
+      if (input.interrupt) expectInterrupt(input.sessionId);
+      const result = await target.link.command({ t: "stop", interrupt: input.interrupt });
+      if (result.kind === "failed") return failed("The session host did not answer.");
+      if (!result.ack.ok) return failed("The session host failed the command.");
+      return { ok: true };
+    },
+  };
+}

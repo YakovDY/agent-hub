@@ -175,6 +175,8 @@ export interface SenderPort {
     deviceId?: string | null;
     /** FB-62: upload ids; the core composes the paths into the text. */
     attachments?: readonly string[];
+    /** P6: the id the core minted for this message; default: the sender mints one. */
+    messageId?: string;
   }): Promise<SendOutcome>;
 }
 

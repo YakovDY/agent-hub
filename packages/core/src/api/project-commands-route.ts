@@ -4,7 +4,12 @@
  * the session route: one listing run per cwd, cached per cwd, memory only, never logged.
  * 404 `project_not_found` for an unknown project. Same read auth as the other read routes.
  */
-import { ErrorCodes, type ProjectModels, type SessionCommands } from "@agent-hub/contract";
+import {
+  ErrorCodes,
+  type ProjectLaunch,
+  type ProjectModels,
+  type SessionCommands,
+} from "@agent-hub/contract";
 import type { FastifyInstance } from "fastify";
 import { getProject } from "../store/projects.ts";
 import { ApiError } from "./errors.ts";
@@ -36,6 +41,26 @@ export function registerProjectModelsRoute(app: FastifyInstance, ctx: ApiContext
       const project = getProject(ctx.db, request.params.projectId);
       if (project === null) throw new ApiError(404, ErrorCodes.projectNotFound, "Unknown project.");
       return ctx.models.get(project.rootPath);
+    },
+  );
+}
+
+/**
+ * `GET /api/v1/projects/:projectId/launch` (FB-49, AD-111): the agents a project can be launched
+ * with, each with its launch options and whether the root holds the plugin's markers. 404
+ * `project_not_found` for an unknown project.
+ */
+export function registerProjectLaunchRoute(app: FastifyInstance, ctx: ApiContext): void {
+  const launch = ctx.launch;
+  if (!launch) return;
+  app.get<{ Params: { projectId: string } }>(
+    "/api/v1/projects/:projectId/launch",
+    { onRequest: requireToken(ctx.auth.tokens) },
+    async (request): Promise<ProjectLaunch> => {
+      if (getProject(ctx.db, request.params.projectId) === null) {
+        throw new ApiError(404, ErrorCodes.projectNotFound, "Unknown project.");
+      }
+      return launch.candidates(request.params.projectId);
     },
   );
 }

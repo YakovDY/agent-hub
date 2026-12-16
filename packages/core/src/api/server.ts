@@ -40,6 +40,7 @@ import { registerMetricsRoute } from "./metrics-route.ts";
 import { registerProjectCommands } from "./project-commands.ts";
 import {
   registerProjectCommandsRoute,
+  registerProjectLaunchRoute,
   registerProjectModelsRoute,
 } from "./project-commands-route.ts";
 import type { PushSender } from "./push/sender.ts";
@@ -112,6 +113,8 @@ export interface ApiContext {
   push: PushContext;
   /** FB-49 (AD-111): `Snapshot.providers`, from the provider runtime; absent leaves the field out. */
   providers?: () => ProviderInfo[];
+  /** FB-49 P6: launch candidates of a project (`GET /projects/:id/launch`); absent: no route. */
+  launch?: Pick<LaunchService, "candidates">;
 }
 
 export interface PushContext {
@@ -125,6 +128,7 @@ export interface PushContext {
   sender: PushSender;
 }
 
+import type { LaunchService } from "../providers/launch.ts";
 import { CONTENT_SECURITY_POLICY } from "./csp.ts";
 
 export { CONTENT_SECURITY_POLICY };
@@ -226,6 +230,7 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   registerSessionCommandsRoute(app, ctx);
   registerProjectCommandsRoute(app, ctx);
   registerProjectModelsRoute(app, ctx);
+  registerProjectLaunchRoute(app, ctx);
   registerHistoryRoute(app, ctx);
   registerConversationRoutes(app, ctx);
   registerMetricsRoute(app, ctx);

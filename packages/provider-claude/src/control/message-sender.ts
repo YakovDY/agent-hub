@@ -176,6 +176,8 @@ export class MessageSender {
     deviceId?: string | null;
     /** FB-62: upload ids; the core composes the paths into the text. */
     attachments?: readonly string[];
+    /** P6: the id the core minted (`hubMessageId`); default: a fresh one. */
+    messageId?: string;
   }): Promise<SendOutcome> {
     const { answers, roster } = this.deps;
     const { sessionId } = input;
@@ -183,7 +185,7 @@ export class MessageSender {
     const kind = input.origin === "watchdog" ? "watchdog" : "message";
     const target = this.channelFor("sendMessage", sessionId);
     if (!target.ok) return target;
-    const messageId = `msg_${ulid()}`;
+    const messageId = input.messageId ?? `msg_${ulid()}`;
     let prepared: PreparedAttachments | null = null;
     if (input.attachments !== undefined && input.attachments.length > 0) {
       const { attachments } = this;

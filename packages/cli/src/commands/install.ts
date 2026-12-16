@@ -22,6 +22,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { explicitProviderConfig } from "@agent-hub/core/internal/config-defaults";
 import { editAtomically, readState, writeAtomic } from "../install/atomic.ts";
 import {
   type InstallConfig,
@@ -221,6 +222,7 @@ function prepareStateDir(ctx: InstallContext, paths: InstallPaths, rotateToken: 
     chmodSync(paths.hookToken, 0o600);
   }
   if (!existsSync(paths.config)) writeFileAtomic(paths.config, "{}\n", 0o600);
+  makeProviderConfigExplicit(ctx, paths);
   writeFileAtomic(paths.shim, readFileSync(ctx.shimSource), 0o755);
 
   mkdirSync(paths.linkDir, { recursive: true });
@@ -230,6 +232,26 @@ function prepareStateDir(ctx: InstallContext, paths: InstallPaths, rotateToken: 
     symlinkSync(ctx.cliBin, temp);
     renameSync(temp, paths.link);
   }
+}
+
+/**
+ * FB-49 P6 (AD-117): the config names its providers explicitly (`configVersion: 2`, Claude's
+ * package first). The file is backed up once before it changes; an unreadable file is left alone
+ * (preflight already refused it).
+ */
+function makeProviderConfigExplicit(ctx: InstallContext, paths: InstallPaths): void {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(paths.config, "utf8"));
+  } catch {
+    return;
+  }
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return;
+  const { config, changed } = explicitProviderConfig(raw as Record<string, unknown>);
+  if (!changed) return;
+  const stamp = ctx.now().toISOString().replaceAll(":", "-");
+  writeFileAtomic(join(paths.backupDir, `config.${stamp}.json`), readFileSync(paths.config), 0o600);
+  writeFileAtomic(paths.config, `${JSON.stringify(config, null, 2)}\n`, 0o600);
 }
 
 function backupName(ctx: InstallContext, paths: InstallPaths): string {

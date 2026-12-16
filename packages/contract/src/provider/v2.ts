@@ -71,7 +71,7 @@ export const OP_TIMEOUT_MS = Object.freeze({
   "session.stop": null,
   "session.launch": null,
   "session.continue": null,
-  "session.setModel": 5_000,
+  "session.setModel": null,
   "attention.answer": 10_000,
   "conversation.page": 10_000,
   "conversation.outline": 10_000,
@@ -99,6 +99,8 @@ export const ProviderErrorCodes = [
   "unsupported",
   "unknown_op",
   "launch_failed",
+  /** P6: a refusal that carries the API's own status, code and message in `details` (validated by the core). */
+  "refused",
   "lock_held",
   "prepare_failed",
   "internal",
@@ -221,11 +223,13 @@ export const OpSchemas = {
       attachments: Attachments,
       origin: z.enum(["user", "watchdog", "meadow"]),
       hubMessageId: z.string(),
+      /** The device that asked (recorded with the answer entry); P6, additive. */
+      deviceId: z.string().nullable().optional(),
     }),
     value: Delivery,
   },
   "session.interrupt": {
-    args: z.object({ sessionId: OwnSessionId }),
+    args: z.object({ sessionId: OwnSessionId, deviceId: z.string().nullable().optional() }),
     value: z.object({ delivery: z.string() }),
   },
   "session.stop": {
@@ -241,6 +245,8 @@ export const OpSchemas = {
       model: z.string().optional(),
       effort: EffortLevel.optional(),
       options: Options,
+      /** The device that asked (recorded with the answer entry); P6, additive. */
+      deviceId: z.string().nullable().optional(),
     }),
     value: z.object({ sessionId: OwnSessionId }),
   },
@@ -253,6 +259,7 @@ export const OpSchemas = {
       effort: EffortLevel.optional(),
       options: Options,
       takeOver: z.boolean().optional(),
+      deviceId: z.string().nullable().optional(),
     }),
     value: z.object({ sessionId: OwnSessionId }),
   },
@@ -267,6 +274,8 @@ export const OpSchemas = {
     value: z.object({
       model: SessionModel.nullable().optional(),
       effort: EffortLevel.nullable().optional(),
+      /** The channel that took the switch (P6, additive); the core records a plugin-held switch differently. */
+      delivery: z.string().optional(),
     }),
   },
   "attention.answer": { args: AttentionAnswerArgs, value: NoArgs },
