@@ -404,7 +404,10 @@ describe.skipIf(!ENABLED)(
         );
       const send = async (name: string, body: Record<string, unknown>) => {
         const answer = await r.client.command(name, body);
-        return { status: answer.status, body: answer.body as Record<string, any> };
+        return {
+          status: answer.status,
+          body: answer.body as { result?: { sessionId?: string }; sessionId?: string },
+        };
       };
       beforeAll(async () => {
         r = await rig("control", referenceOnly);
