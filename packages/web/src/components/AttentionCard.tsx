@@ -8,6 +8,7 @@ import type {
 import { type CSSProperties, type FormEvent, useEffect, useRef, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { type PlainKey, t } from "../i18n/uk.ts";
+import { LEGACY_PROVIDER, providerText, type WebProvider } from "../providers/capabilities.ts";
 import { DropButton } from "./DropButton.tsx";
 import { Markdown } from "./Markdown.tsx";
 import {
@@ -246,17 +247,23 @@ export interface AttentionCardProps {
   onAnswer: (answers: Record<string, string>) => void;
   /** `pinned`: the card above a conversation's composer, compact (FB-23); default `full`. */
   variant?: "full" | "pinned";
+  /** The session's provider (FB-49): its texts say where a request can be answered. */
+  provider?: WebProvider;
 }
 
 const ANSWER_AT_TEXT: Record<string, PlainKey> = {
   host: "attention.answerAt.host",
-  phpstorm: "attention.answerAt.phpstorm",
   terminal: "attention.answerAt.terminal",
   background: "attention.answerAt.background",
 };
 
-/** Where the user can answer a request the hub cannot (an open enum: unknown as it is). */
-function answerAtText(answerAt: string): string {
+/**
+ * Where the user can answer a request the hub cannot (an open enum): the provider's
+ * `answer_at.<where>`, then the generic table, then the code as it is.
+ */
+function answerAtText(answerAt: string, provider: WebProvider): string {
+  const own = providerText(provider, `answer_at.${answerAt}`);
+  if (own !== null) return own;
   return Object.hasOwn(ANSWER_AT_TEXT, answerAt)
     ? t(ANSWER_AT_TEXT[answerAt] as PlainKey)
     : answerAt;
@@ -483,6 +490,7 @@ export function AttentionCard({
   onDeny,
   onAnswer,
   variant = "full",
+  provider = LEGACY_PROVIDER,
 }: AttentionCardProps) {
   const pinned = variant === "pinned";
   const final = resolved ?? (summary.state === "open" ? null : summary);
@@ -544,7 +552,9 @@ export function AttentionCard({
             <>
               {!summary.answerable && summary.answerAt !== null && (
                 <p className="muted small attention-answer-at">
-                  {t("attention.question.cannotAnswer", { where: answerAtText(summary.answerAt) })}
+                  {t("attention.question.cannotAnswer", {
+                    where: answerAtText(summary.answerAt, provider),
+                  })}
                 </p>
               )}
               {pinned ? (
@@ -571,7 +581,9 @@ export function AttentionCard({
             <>
               {!summary.answerable && summary.answerAt !== null && (
                 <p className="muted small attention-answer-at">
-                  {t("attention.request.cannotAnswer", { where: answerAtText(summary.answerAt) })}
+                  {t("attention.request.cannotAnswer", {
+                    where: answerAtText(summary.answerAt, provider),
+                  })}
                 </p>
               )}
               {/* The preview scrolls by itself, so it takes the keyboard and a name. */}

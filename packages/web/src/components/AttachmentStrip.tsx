@@ -82,9 +82,12 @@ const PAPERCLIP = (
 export function AttachButton({
   onFiles,
   disabled = false,
+  accept,
 }: {
   onFiles: (files: File[]) => void;
   disabled?: boolean;
+  /** FB-49: narrows the picker (`image/*` for an agent that takes images only). */
+  accept?: string;
 }) {
   const input = useRef<HTMLInputElement>(null);
   function picked(event: ChangeEvent<HTMLInputElement>) {
@@ -106,7 +109,15 @@ export function AttachButton({
         {PAPERCLIP}
       </button>
       {/* No `capture`: iOS and Android then offer the library, the camera and files. */}
-      <input ref={input} type="file" multiple hidden tabIndex={-1} onChange={picked} />
+      <input
+        ref={input}
+        type="file"
+        multiple
+        hidden
+        tabIndex={-1}
+        onChange={picked}
+        {...(accept !== undefined ? { accept } : {})}
+      />
     </>
   );
 }

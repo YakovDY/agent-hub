@@ -2,6 +2,7 @@ import { MESSAGE_TEXT_MAX, type Session } from "@agent-hub/contract";
 import { type FormEvent, useState } from "react";
 import { t } from "../i18n/uk.ts";
 import { takeOverFailureText } from "../pages/continueFailure.ts";
+import { LEGACY_PROVIDER, providerText, type WebProvider } from "../providers/capabilities.ts";
 import { navigate } from "../router.ts";
 
 /** "Continue in hub" is offered only while the core's `steer.takeOver` says so (INV-1). */
@@ -44,7 +45,10 @@ export function TakeOverForm({
   onText,
   onSubmit,
   onCancel,
+  provider = LEGACY_PROVIDER,
 }: {
+  /** The session's provider: its texts word the explanation and the progress line (FB-49). */
+  provider?: WebProvider;
   text: string;
   busy: boolean;
   error: string | null;
@@ -52,9 +56,16 @@ export function TakeOverForm({
   onSubmit: (event: FormEvent) => void;
   onCancel: () => void;
 }) {
+  const progress = providerText(provider, "take_over.progress") ?? t("takeOver.progress");
   return (
-    <form className="composer take-over-form" onSubmit={onSubmit} aria-label={t("takeOver.form")}>
-      <p className="muted small">{t("takeOver.explain")}</p>
+    <form
+      className="composer take-over-form"
+      onSubmit={onSubmit}
+      aria-label={providerText(provider, "take_over.form") ?? t("takeOver.form")}
+    >
+      <p className="muted small">
+        {providerText(provider, "take_over.explain") ?? t("takeOver.explain")}
+      </p>
       <textarea
         rows={3}
         value={text}
@@ -66,7 +77,7 @@ export function TakeOverForm({
       />
       <div className="composer-actions">
         <button type="submit" disabled={busy || text.trim().length === 0}>
-          {busy ? t("takeOver.progress") : t("takeOver.confirm")}
+          {busy ? progress : t("takeOver.confirm")}
         </button>
         <button type="button" disabled={busy} onClick={onCancel}>
           {t("takeOver.cancel")}
@@ -74,7 +85,7 @@ export function TakeOverForm({
       </div>
       {busy && (
         <p className="muted small" role="status">
-          {t("takeOver.progress")}
+          {progress}
         </p>
       )}
       {error && (
@@ -97,8 +108,11 @@ export function TakeOverControl({
   onTakeOver,
   onDone,
   initialOpen = false,
+  provider = LEGACY_PROVIDER,
 }: {
   session: Pick<Session, "steer">;
+  /** The session's provider (FB-49): its texts word the confirm step and its failures. */
+  provider?: WebProvider;
   onTakeOver: (text: string) => Promise<{ sessionId: string }>;
   onDone?: (sessionId: string) => void;
   /** The session row's action opens the conversation with the confirm step already open. */
@@ -121,7 +135,7 @@ export function TakeOverControl({
       setOpen(false);
       onDone?.(sessionId);
     } catch (failure) {
-      setError(takeOverFailureText(failure));
+      setError(takeOverFailureText(failure, provider));
     } finally {
       setBusy(false);
     }
@@ -136,6 +150,7 @@ export function TakeOverControl({
   }
   return (
     <TakeOverForm
+      provider={provider}
       text={text}
       busy={busy}
       error={error}

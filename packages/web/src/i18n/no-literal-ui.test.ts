@@ -20,8 +20,6 @@ const SRC = join(import.meta.dirname, "..");
 /** `file:exact string` -> why it may stay. */
 const ALLOWED: Record<string, string> = {
   "api/events.ts:client stop": "WebSocket close reason, never shown",
-  "components/HealthBanner.tsx:claude agents --json": "a shell command in <code>, not prose",
-  "components/HealthBanner.tsx:agent-hub install": "a shell command in <code>, not prose",
   "pages/PairPage.tsx:agent-hub pair": "a shell command in <code>, not prose",
   "pages/PairPage.tsx:K7QM-2XRT": "the shape of a pairing code in a placeholder",
   "auth/session.ts:This browser is not paired.": "an Error message, never shown to the user",
@@ -36,6 +34,9 @@ const UI_PROP =
   /\b(?:title|placeholder|aria-label|alt|label)=(?:"([^"]*)"|\{\s*(["'`])([^"'`]*)\2\s*\})/g;
 const LATIN_WORD = /[A-Za-z]{2,}/;
 
+/** Data files, not component UI text: a provider's own catalogue with its English translations (FB-49). */
+const DATA_FILES = new Set(["providers/legacy-claude.ts"]);
+
 function sourceFiles(dir: string): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -44,7 +45,7 @@ function sourceFiles(dir: string): string[] {
       if (entry.name === "i18n" || entry.name === "testing") continue;
       out.push(...sourceFiles(path));
     } else if (/\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) {
-      out.push(path);
+      if (!DATA_FILES.has(relative(SRC, path))) out.push(path);
     }
   }
   return out;

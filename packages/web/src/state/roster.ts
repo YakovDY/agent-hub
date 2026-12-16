@@ -10,6 +10,8 @@ import {
   ProjectRegisteredData,
   ProjectRemovedData,
   ProjectUpdatedData,
+  type ProviderInfo,
+  ProviderUpdatedData,
   type ReadyFrame,
   type ResyncFrame,
   type Session,
@@ -50,6 +52,11 @@ export interface RosterState {
   attention: readonly AttentionSummary[];
   /** Tracked subagents of the roster sessions (snapshot `subagents`, then `subagent.updated`). */
   subagents: readonly SubagentSummary[];
+  /**
+   * The connected agent providers (snapshot `providers`, then `provider.updated`); null when the
+   * snapshot had none (an older core: the web then runs in legacy mode, FB-49 P7).
+   */
+  providers: readonly ProviderInfo[] | null;
   /**
    * Requests seen leaving `open` since the app loaded (`attention.resolved`), by id, so a card
    * shown at that moment can say who answered. At most `RESOLVED_KEEP`, newest kept.
@@ -101,6 +108,7 @@ const INITIAL: RosterState = {
   coreStartedAt: null,
   attention: [],
   subagents: [],
+  providers: null,
   resolvedAttention: {},
   phase: "idle",
   banner: null,
@@ -271,6 +279,7 @@ export class RosterStore {
       coreStartedAt: snapshot.core.startedAt,
       attention: byOpenedAt([...snapshot.attention]),
       subagents: snapshot.subagents,
+      providers: snapshot.providers ?? null,
       phase: "live",
     });
     for (const event of held) this.apply(event);
@@ -352,6 +361,17 @@ export class RosterStore {
       case EventTypes.subagentUpdated: {
         const parsed = SubagentEventData.safeParse(event.data);
         return parsed.success ? { subagents: upsertSubagent(subagents, parsed.data.subagent) } : {};
+      }
+      case EventTypes.providerUpdated: {
+        const parsed = ProviderUpdatedData.safeParse(event.data);
+        if (!parsed.success) return {};
+        const next = parsed.data.provider;
+        const list = this.state.providers ?? [];
+        return {
+          providers: list.some((p) => p.id === next.id)
+            ? list.map((p) => (p.id === next.id ? next : p))
+            : [...list, next],
+        };
       }
       case EventTypes.healthUpdated: {
         const parsed = HealthUpdatedData.safeParse(event.data);

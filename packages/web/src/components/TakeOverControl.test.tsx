@@ -10,6 +10,7 @@ import { ApiError } from "../api/client.ts";
 import { continueSession, TAKE_OVER_TIMEOUT_MS } from "../api/sessions.ts";
 import { t } from "../i18n/uk.ts";
 import { takeOverFailureText } from "../pages/continueFailure.ts";
+import { LEGACY_PROVIDER, providerText } from "../providers/capabilities.ts";
 import { rowMenuItems, SessionRow } from "./SessionRow.tsx";
 import {
   canTakeOver,
@@ -88,7 +89,7 @@ describe("TakeOverControl", () => {
       <TakeOverControl session={session(true)} onTakeOver={noop} initialOpen />,
     );
     expect(open).toContain("<textarea");
-    expect(open).toContain(t("takeOver.explain"));
+    expect(open).toContain(providerText(LEGACY_PROVIDER, "take_over.explain"));
     // Empty text: the confirm button is disabled.
     expect(open).toMatch(
       new RegExp(`<button type="submit" disabled=""[^>]*>${t("takeOver.confirm")}`),
@@ -179,33 +180,37 @@ describe("take-over error texts", () => {
   it.each([
     [
       err("channel_busy", { reason: "turn_running" }),
-      "takeOver.turn_running",
+      "take_over.error.turn_running",
       "channel_busy: turn_running",
     ],
     [
       err("channel_busy", { reason: "take_over_in_progress" }),
-      "takeOver.take_over_in_progress",
+      "errors.takeOver.take_over_in_progress",
       "channel_busy: take_over_in_progress",
     ],
     [
       err("unsupported", { reason: "release_not_offered" }),
-      "takeOver.release_not_offered",
+      "take_over.error.release_not_offered",
       "unsupported: release_not_offered",
     ],
     [
       err("channel_failed", { stage: "release", status: 500 }),
-      "takeOver.release",
+      "take_over.error.release",
       "channel_failed: release",
     ],
     [
       err("channel_failed", { stage: "release", reason: "timeout" }),
-      "takeOver.release",
+      "take_over.error.release",
       "channel_failed: timeout",
     ],
-    [err("channel_failed", { stage: "exit" }), "takeOver.exit", "channel_failed: exit"],
+    [err("channel_failed", { stage: "exit" }), "take_over.error.exit", "channel_failed: exit"],
   ] as const)("%#", (error, key, code) => {
     const text = takeOverFailureText(error);
-    expect(text).toContain(t(`errors.${key}` as "errors.takeOver.exit"));
+    expect(text).toContain(
+      key.startsWith("errors.")
+        ? t(key as "errors.takeOver.take_over_in_progress")
+        : (providerText(LEGACY_PROVIDER, key) as string),
+    );
     expect(text).toContain(code);
   });
 

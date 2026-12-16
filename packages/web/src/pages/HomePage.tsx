@@ -11,6 +11,13 @@ import { renameFromUi } from "../components/RenameForm.tsx";
 import { orderSessions, SessionRow, useNow } from "../components/SessionRow.tsx";
 import { Toggle } from "../components/Toggle.tsx";
 import { t } from "../i18n/uk.ts";
+import {
+  historyProviders,
+  launchProviders,
+  providerOf,
+  type WebProvider,
+} from "../providers/capabilities.ts";
+import { useProviders } from "../providers/use-providers.ts";
 import { attentionPath, launchPath, linkTo } from "../router.ts";
 import { groupedAsleep } from "../state/idle-settings.ts";
 import { splitByProject } from "../state/inactive.ts";
@@ -93,14 +100,17 @@ export function projectMenuItems(
   own: readonly Session[],
   busy: boolean,
   act: Act,
+  /** FB-49: a provider of the roster can list non-live sessions; without one there is no history entry. */
+  history = true,
 ): DropItem[] {
-  const items: DropItem[] = [
-    {
+  const items: DropItem[] = [];
+  if (history) {
+    items.push({
       label: t("home.history"),
       href: historyPath(project.projectId),
       onClick: linkTo(historyPath(project.projectId)),
-    },
-  ];
+    });
+  }
   if (hasAsleep([...own])) {
     items.push({
       label: t("home.removeAsleep"),
@@ -135,7 +145,9 @@ function ProjectGroup({
   subagents,
   now,
   selectedSessionId,
+  providers,
 }: {
+  providers: readonly WebProvider[];
   project: Project;
   sessions: readonly Session[];
   subagents: readonly SubagentSummary[];
@@ -155,7 +167,9 @@ function ProjectGroup({
       .finally(() => setBusy(false));
   };
 
-  const items = projectMenuItems(project, own, busy, act);
+  const history = historyProviders(providers).length > 0;
+  const launchable = launchProviders(providers).length > 0;
+  const items = projectMenuItems(project, own, busy, act, history);
   // FB-50: the asleep sessions fold into one row at the bottom, unless the project opted out.
   const { shown, asleep } = groupedAsleep(own, project.groupAsleep !== false, selectedSessionId);
   const row = (session: Session) => (
@@ -170,6 +184,7 @@ function ProjectGroup({
       onAskStatus={askFromSidebar}
       onMarkFalseAlarm={markFromSidebar}
       selected={session.sessionId === selectedSessionId}
+      provider={providerOf(providers, session)}
       subagents={subagents.filter((a) => a.sessionId === session.sessionId)}
     />
   );
@@ -193,18 +208,24 @@ function ProjectGroup({
           disabled={busy}
           onChange={(next) => setProjectActiveFromSidebar(project, next, act)}
         />
-        <DropButton
-          className="dropbutton-accent dropbutton-icon"
-          primary={{
-            label: "＋",
-            title: t("home.launch"),
-            href: launchPath(project.projectId),
-            onClick: linkTo(launchPath(project.projectId)),
-            ariaLabel: t("launch.formLabel", { project: project.name }),
-          }}
-          items={items}
-          menuLabel={t("home.moreActions", { project: project.name })}
-        />
+        {(launchable || items.length > 0) && (
+          <DropButton
+            className="dropbutton-accent dropbutton-icon"
+            {...(launchable
+              ? {
+                  primary: {
+                    label: "＋",
+                    title: t("home.launch"),
+                    href: launchPath(project.projectId),
+                    onClick: linkTo(launchPath(project.projectId)),
+                    ariaLabel: t("launch.formLabel", { project: project.name }),
+                  },
+                }
+              : {})}
+            items={items}
+            menuLabel={t("home.moreActions", { project: project.name })}
+          />
+        )}
       </div>
       {error !== null && (
         <p className="group-error small error" role="alert">
@@ -244,6 +265,7 @@ export function HomePage({
 }) {
   const { projects, sessions, phase, attention, subagents } = useRoster();
   const now = useNow(15_000);
+  const providers = useProviders();
   const activeProjects = projects.filter((p) => p.active !== false);
   const inactiveProjects = projects.filter((p) => p.active === false);
   const waiting = splitByProject(attention, projects);
@@ -255,6 +277,7 @@ export function HomePage({
       subagents={subagents}
       now={now}
       selectedSessionId={selectedSessionId}
+      providers={providers}
     />
   );
   return (

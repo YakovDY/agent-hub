@@ -7,13 +7,14 @@ import type { Session } from "@agent-hub/contract";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ApiError, NetworkError } from "../api/client.ts";
-import { PermissionPicker } from "../components/PermissionPicker.tsx";
+import { OptionField } from "../components/OptionField.tsx";
 import { SessionRow, sessionGlyph } from "../components/SessionRow.tsx";
 import { t } from "../i18n/uk.ts";
+import { LEGACY_PROVIDER, providerText } from "../providers/capabilities.ts";
+import { LEGACY_LAUNCH_OPTIONS } from "../providers/legacy-claude.ts";
 import { launchPath, parseLaunchPath } from "../router.ts";
 import { SteerControls, steerFailureText, steerReasonText } from "./ConversationPage.tsx";
 import {
-  LAUNCH_MODES,
   LaunchForm,
   LaunchSkeleton,
   launchFailureText,
@@ -71,17 +72,23 @@ function disabled(html: string, label: string): boolean {
 }
 
 describe("launch page layout and states (FB-73)", () => {
-  it("lists five modes with a line each and never bypass", () => {
-    expect(LAUNCH_MODES).toHaveLength(5);
-    for (const mode of LAUNCH_MODES) {
-      expect(mode.hint.length).toBeGreaterThan(0);
-      expect(mode.value).not.toBe("bypassPermissions");
+  it("lists the default and four modes with a line each and never bypass", () => {
+    const [permissions] = LEGACY_LAUNCH_OPTIONS;
+    expect(permissions?.choices).toHaveLength(4);
+    for (const choice of permissions?.choices ?? []) {
+      expect(choice.helpCode).toBeDefined();
+      expect(choice.value).not.toBe("bypassPermissions");
     }
     const html = renderToStaticMarkup(
-      <PermissionPicker options={LAUNCH_MODES} value="plan" onChange={() => {}} />,
+      <OptionField
+        descriptor={permissions as (typeof LEGACY_LAUNCH_OPTIONS)[number]}
+        provider={LEGACY_PROVIDER}
+        value="plan"
+        onChange={() => {}}
+      />,
     );
-    expect(html).toContain(t("launch.mode.plan"));
-    expect(html).toContain(t("launch.perm.plan"));
+    expect(html).toContain(providerText(LEGACY_PROVIDER, "option.permissions.plan"));
+    expect(html).toContain(providerText(LEGACY_PROVIDER, "option.permissions.plan.help"));
     expect(html).toContain('aria-haspopup="dialog"');
     expect(html).not.toContain('role="dialog"');
   });
@@ -137,9 +144,9 @@ describe("launch route and form", () => {
     expect(html).toContain(t("launch.title"));
     expect(html).toContain(t("launch.model"));
     // The permission field shows the default mode and its line; the popover is closed.
-    expect(html).toContain(t("launch.permLabel"));
-    expect(html).toContain(t("launch.mode.settings"));
-    expect(html).toContain(t("launch.perm.settings"));
+    expect(html).toContain(providerText(LEGACY_PROVIDER, "option.permissions"));
+    expect(html).toContain(providerText(LEGACY_PROVIDER, "option.permissions.default"));
+    expect(html).toContain(providerText(LEGACY_PROVIDER, "option.permissions.default.help"));
     expect(html).not.toContain("bypassPermissions");
     expect(html).toMatch(
       new RegExp(
@@ -195,7 +202,7 @@ describe("launch route and form", () => {
       launchRequest("prj_A", {
         prompt: "Go",
         title: " ",
-        permissionMode: "",
+        options: {},
         model: "",
         effort: "",
       }),
@@ -207,7 +214,7 @@ describe("launch route and form", () => {
       launchRequest("prj_A", {
         prompt: "Go",
         title: " T ",
-        permissionMode: "plan",
+        options: { permissions: "plan" },
         model: "haiku",
         effort: "",
       }),
@@ -282,7 +289,7 @@ describe("model and effort picker on the form (FB-72)", () => {
       launchRequest("prj_A", {
         prompt: "Go",
         title: "",
-        permissionMode: "",
+        options: {},
         model: "alpha",
         effort: "low",
       }),
@@ -310,11 +317,11 @@ describe("steer controls", () => {
   });
 
   it.each([
-    ["terminal_session", t("errors.steerReason.terminal_session")],
-    ["background_session", t("errors.steerReason.background_session")],
+    ["terminal_session", providerText(LEGACY_PROVIDER, "steer_reason.terminal_session")],
+    ["background_session", providerText(LEGACY_PROVIDER, "steer_reason.background_session")],
     ["not_live", t("errors.steerReason.not_live")],
-    ["host_unreachable", t("errors.steerReason.host_unreachable")],
-    ["plugin_route_missing", t("errors.steerReason.plugin_route_missing")],
+    ["host_unreachable", providerText(LEGACY_PROVIDER, "steer_reason.host_unreachable")],
+    ["plugin_route_missing", providerText(LEGACY_PROVIDER, "steer_reason.plugin_route_missing")],
   ])("everything disabled shows steer.reason %s", (reason, text) => {
     const html = controls(
       session({

@@ -1,6 +1,7 @@
-import type { AskReason } from "@agent-hub/contract";
+import type { AskReason, ProviderInfo } from "@agent-hub/contract";
 import { ApiError, NetworkError } from "./api/client.ts";
 import { type PlainKey, t } from "./i18n/uk.ts";
+import { LEGACY_PROVIDER, providerText } from "./providers/capabilities.ts";
 
 // Texts for refused or failed steer and ask commands, shared by the conversation page, the
 // subagent rows and the meadow's bubbles (E05 story 3). They live here so the lazy meadow chunk
@@ -8,18 +9,23 @@ import { type PlainKey, t } from "./i18n/uk.ts";
 
 const STEER_REASON_TEXT: Record<string, PlainKey> = {
   not_live: "errors.steerReason.not_live",
-  terminal_session: "errors.steerReason.terminal_session",
-  background_session: "errors.steerReason.background_session",
-  plugin_route_missing: "errors.steerReason.plugin_route_missing",
-  plugin_route_failing: "errors.steerReason.plugin_route_failing",
-  host_unreachable: "errors.steerReason.host_unreachable",
 };
 
-/** Why the controls are disabled, with the core's reason code. */
-export function steerReasonText(reason: string | null): string | null {
+/**
+ * Why the controls are disabled, with the core's reason code. The words come from the session's
+ * provider (`steer_reason.<code>`), then the generic table, then a generic "cannot steer".
+ */
+export function steerReasonText(
+  reason: string | null,
+  provider: ProviderInfo = LEGACY_PROVIDER,
+): string | null {
   if (reason === null) return null;
+  const fromProvider = providerText(provider, `steer_reason.${reason}`);
   const key = Object.hasOwn(STEER_REASON_TEXT, reason) ? STEER_REASON_TEXT[reason] : undefined;
-  return t("errors.withCode", { text: t(key ?? "errors.steer.cannot"), code: reason });
+  return t("errors.withCode", {
+    text: fromProvider ?? t(key ?? "errors.steer.cannot"),
+    code: reason,
+  });
 }
 
 const STEER_CODE_TEXT: Record<string, PlainKey> = {

@@ -15,6 +15,13 @@ import { setSessionModel } from "../api/sessions.ts";
 import { session as auth } from "../auth/session.ts";
 import { t } from "../i18n/uk.ts";
 import {
+  can,
+  LEGACY_PROVIDER,
+  providerText,
+  requestProviderId,
+  type WebProvider,
+} from "../providers/capabilities.ts";
+import {
   chipMode,
   chipView,
   continueChoice,
@@ -37,7 +44,8 @@ type Listing =
 function useModelList(
   projectId: string,
   enabled: boolean,
-  load: (projectId: string) => Promise<ProjectModels>,
+  load: (projectId: string, provider?: string) => Promise<ProjectModels>,
+  provider: string | undefined,
 ): { listing: Listing; retry: () => void } {
   const [listing, setListing] = useState<Listing>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
@@ -46,7 +54,7 @@ function useModelList(
     if (!enabled) return;
     let live = true;
     setListing({ status: "loading" });
-    load(projectId).then(
+    load(projectId, provider).then(
       (models) =>
         live &&
         setListing(models.source === "none" ? { status: "failed" } : { status: "ready", models }),
@@ -55,7 +63,7 @@ function useModelList(
     return () => {
       live = false;
     };
-  }, [projectId, enabled, load, attempt]);
+  }, [projectId, enabled, load, provider, attempt]);
   return { listing, retry: () => setAttempt((n) => n + 1) };
 }
 
@@ -68,6 +76,8 @@ export interface SessionModelChipProps {
   session: ChipSession;
   /** The composer can continue a resting session (`onContinue` is wired). */
   canContinue: boolean;
+  /** The session's provider (FB-49): no `models` capability, no chip; its texts word the notes. */
+  provider?: WebProvider | undefined;
   /** A phone: the picker opens as a bottom sheet and there is no ⌥M. */
   phone?: boolean;
   /** A change opens the popover (the ⌥M shortcut). */
@@ -78,7 +88,7 @@ export interface SessionModelChipProps {
   onApplied: () => void;
   /** The inline message under the composer; null clears it. */
   onError: (message: string | null) => void;
-  loadModels?: (projectId: string) => Promise<ProjectModels>;
+  loadModels?: (projectId: string, provider?: string) => Promise<ProjectModels>;
   switchModel?: (
     sessionId: string,
     change: { model?: string | null; effort?: EffortLevel | null },
@@ -92,6 +102,7 @@ const switchViaCore = (
 
 export function SessionModelChip({
   session,
+  provider = LEGACY_PROVIDER,
   canContinue,
   phone = false,
   openRequest,
@@ -101,12 +112,15 @@ export function SessionModelChip({
   loadModels = loadProjectModels,
   switchModel = switchViaCore,
 }: SessionModelChipProps) {
-  const mode = chipMode(session.steer, canContinue, session.model != null);
+  const mode = can(provider, "models")
+    ? chipMode(session.steer, canContinue, session.model != null)
+    : "hidden";
   const resting = !session.steer.message;
   const { listing, retry } = useModelList(
     session.projectId,
     mode === "full" || mode === "model",
     loadModels,
+    requestProviderId(provider),
   );
   const models = listing.status === "ready" ? listing.models : EMPTY_MODELS;
 
@@ -157,7 +171,7 @@ export function SessionModelChip({
   if (mode === "hidden") return null;
   const readOnly = mode === "readonly";
   const view = chipView(models, value, known, pending !== null, listing.status === "ready");
-  const reason = readOnly ? settingsReasonText(session.steer.settingsReason) : undefined;
+  const reason = readOnly ? settingsReasonText(session.steer.settingsReason, provider) : undefined;
   const shortcut = phone ? "" : " (⌥M)";
   const title = readOnly
     ? (reason ?? "")
@@ -169,7 +183,7 @@ export function SessionModelChip({
   const note = resting
     ? t("chip.continueHint")
     : mode === "model"
-      ? t("chip.modelOnlyFoot")
+      ? (providerText(provider, "chip.model_only_foot") ?? t("chip.modelOnlyFoot"))
       : t("chip.liveFoot");
 
   return (
@@ -181,10 +195,15 @@ export function SessionModelChip({
         readOnly={readOnly}
         sheet={phone ? true : undefined}
         note={note}
-        {...(mode === "model" ? { effortNote: t("chip.effortElsewhere") } : {})}
+        {...(mode === "model"
+          ? {
+              effortNote:
+                providerText(provider, "chip.effort_elsewhere") ?? t("chip.effortElsewhere"),
+            }
+          : {})}
         listState={listing.status === "ready" ? "ready" : listing.status}
         onRetry={() => {
-          forgetProjectModels(session.projectId);
+          forgetProjectModels(session.projectId, requestProviderId(provider));
           retry();
         }}
         {...(openRequest !== undefined ? { openRequest } : {})}

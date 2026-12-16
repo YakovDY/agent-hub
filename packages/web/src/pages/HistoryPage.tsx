@@ -10,6 +10,15 @@ import { sessionGlyph, titleLabel, useNow } from "../components/SessionRow.tsx";
 import { SettingsCard } from "../components/SettingsCard.tsx";
 import { formatDateTime, formatDayHeading, formatDayMonth, formatTime } from "../i18n/format.ts";
 import { openLabel, t } from "../i18n/uk.ts";
+import {
+  BARE_PROVIDER,
+  historyProviders,
+  LEGACY_PROVIDER,
+  launchProviders,
+  providerText,
+  type WebProvider,
+} from "../providers/capabilities.ts";
+import { useProviders } from "../providers/use-providers.ts";
 import { launchPath, linkTo, navigate, sessionPath } from "../router.ts";
 import { continueAndOpen, continueFailureText } from "./continueFailure.ts";
 
@@ -26,8 +35,14 @@ export function parseHistoryPath(path: string): string | null {
   }
 }
 
-/** What a failed history read means to the user; the core's code is always shown. */
-export function historyFailureText(error: unknown): string {
+/**
+ * What a failed history read means to the user; the core's code is always shown. `provider` is
+ * the project's one history provider (its `error.history_unavailable` text), else generic.
+ */
+export function historyFailureText(
+  error: unknown,
+  provider: WebProvider = LEGACY_PROVIDER,
+): string {
   if (error instanceof ApiError) {
     if (error.code === "project_not_found") {
       return t("errors.withCode", {
@@ -37,7 +52,9 @@ export function historyFailureText(error: unknown): string {
     }
     if (error.code === "history_unavailable") {
       return t("errors.withCode", {
-        text: t("errors.history.history_unavailable"),
+        text:
+          providerText(provider, "error.history_unavailable") ??
+          t("errors.history.history_unavailable"),
         code: error.code,
       });
     }
@@ -403,6 +420,12 @@ export function HistoryPage({
   launchHref?: (projectId: string) => string;
 }) {
   const { projects } = useRoster();
+  const providers = useProviders();
+  const sources = historyProviders(providers);
+  // Words of a failure: the sole history provider's, else the generic ones.
+  const failureProvider = useRef<WebProvider>(BARE_PROVIDER);
+  failureProvider.current = sources.length === 1 ? (sources[0] as WebProvider) : BARE_PROVIDER;
+  const canLaunch = launchProviders(providers).length > 0;
   const now = useNow(15_000);
   const [state, setState] = useState<HistoryState>(EMPTY);
   const [filter, setFilter] = useState<HistoryFilter>("all");
@@ -426,7 +449,11 @@ export function HistoryPage({
         }));
       } catch (failure) {
         if (current.current !== projectId) return;
-        setState((s) => ({ ...s, loading: false, error: historyFailureText(failure) }));
+        setState((s) => ({
+          ...s,
+          loading: false,
+          error: historyFailureText(failure, failureProvider.current),
+        }));
       }
     },
     [projectId],
@@ -535,13 +562,15 @@ export function HistoryPage({
         {empty && (
           <div className="settings-pad history-empty">
             <p className="muted">{t("history.empty")}</p>
-            <a
-              className="btn-ghost"
-              href={launchHref(projectId)}
-              onClick={linkTo(launchHref(projectId))}
-            >
-              {t("history.launchAgent")}
-            </a>
+            {canLaunch && (
+              <a
+                className="btn-ghost"
+                href={launchHref(projectId)}
+                onClick={linkTo(launchHref(projectId))}
+              >
+                {t("history.launchAgent")}
+              </a>
+            )}
           </div>
         )}
         {state.items.length > 0 && narrowed && shown.length === 0 && !hasMore && (

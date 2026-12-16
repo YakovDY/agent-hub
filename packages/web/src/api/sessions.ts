@@ -66,6 +66,10 @@ export interface LaunchRequest {
   effort?: EffortLevel;
   /** FB-62: staged upload ids; `prompt` may then be empty. */
   attachments?: string[];
+  /** FB-49: the agent provider; left out for a core without providers. */
+  provider?: string;
+  /** FB-49: the provider's launch options (`permissions` for Claude). */
+  options?: Record<string, string>;
 }
 
 /** `sessions.launch`: an agent at the project's root with `prompt` as its first message. */

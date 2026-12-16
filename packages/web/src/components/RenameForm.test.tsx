@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { t } from "../i18n/uk.ts";
+import { LEGACY_PROVIDER, providerText } from "../providers/capabilities.ts";
 import { RENAME_MAX, RenameableHeading, RenameForm, renameFailureText } from "./RenameForm.tsx";
 
 const noop = async () => {};
@@ -27,7 +28,7 @@ describe("RenameForm", () => {
     const withHub = renderToStaticMarkup(
       <RenameForm initial="Mine" hasHubTitle onSave={noop} onClose={() => {}} />,
     );
-    expect(withHub).toContain(t("rename.restore"));
+    expect(withHub).toContain(providerText(LEGACY_PROVIDER, "rename.restore"));
   });
 });
 

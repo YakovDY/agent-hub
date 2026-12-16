@@ -4,6 +4,7 @@ import { session } from "../auth/session.ts";
 import { hoverLink } from "../hover-link/store.ts";
 import { t } from "../i18n/uk.ts";
 import { meadowSettings as settings } from "../meadow-settings/store.ts";
+import { effectiveProviders, providerOf, type WebProvider } from "../providers/capabilities.ts";
 import { resizeFreeze } from "../resize-freeze/store.ts";
 import {
   attentionPath,
@@ -19,6 +20,15 @@ import { MeadowEngine } from "./engine.ts";
 import { type PromptCommands, PromptQueue } from "./model/prompt.ts";
 import { Settle } from "./model/settle.ts";
 import type { MeadowRenderer } from "./render/renderer.ts";
+
+/** The provider of a roster session, read when a bubble draws (FB-49: its texts word a refusal). */
+function providerForSession(sessionId: string): WebProvider {
+  const state = roster.getState();
+  return providerOf(
+    effectiveProviders(state.providers),
+    state.sessions.find((s) => s.sessionId === sessionId),
+  );
+}
 
 const HOVER_CLASS = "meadow-canvas-hover";
 const LIFT_CLASS = "meadow-canvas-lifting";
@@ -263,7 +273,11 @@ export default function Meadow() {
         <>
           <canvas ref={canvas} role="img" aria-label={label} />
           {ready ? null : <p className="muted meadow-note">{t("meadow.loading")}</p>}
-          <Bubbles bubbles={bubbles} onCancel={(key) => cancelRef.current(key)} />
+          <Bubbles
+            bubbles={bubbles}
+            onCancel={(key) => cancelRef.current(key)}
+            providerFor={providerForSession}
+          />
         </>
       )}
     </div>

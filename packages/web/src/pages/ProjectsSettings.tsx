@@ -21,6 +21,8 @@ import { SettingsCard } from "../components/SettingsCard.tsx";
 import { Toggle } from "../components/Toggle.tsx";
 import { type PlainKey, t } from "../i18n/uk.ts";
 import { useMeadowSettings } from "../meadow-settings/store.ts";
+import { effectiveProviders, providerOf, type WebProvider } from "../providers/capabilities.ts";
+import { useProviders } from "../providers/use-providers.ts";
 
 /** What the core's rejection codes mean to the user; the code itself is always shown. */
 const CODE_TEXT: Record<string, PlainKey> = {
@@ -233,11 +235,32 @@ function RegisterForm({ shapes }: { shapes: boolean }) {
   );
 }
 
+/**
+ * The agents whose data a removed project leaves alone (FB-49): the providers of its sessions,
+ * else every connected one, named in full; the generic word when none has a name.
+ */
+export function projectAgentNames(
+  project: Pick<Project, "projectId">,
+  sessions: readonly Session[],
+  providers: readonly WebProvider[],
+): string {
+  const own = sessions.filter((s) => s.projectId === project.projectId);
+  const used =
+    own.length > 0
+      ? own.map((s) => providerOf(providers, s))
+      : providers.filter((p) => p.state === "on");
+  const names = [...new Set(used.map((p) => p.name).filter((name) => name !== ""))];
+  return names.length > 0 ? names.join(", ") : t("projects.removeAgentsGeneric");
+}
+
 export function ProjectItem({
   project,
   sessions = [],
   shapes = true,
+  providers = effectiveProviders(null),
 }: {
+  /** The roster's providers (FB-49), for the agent names in the remove confirmation. */
+  providers?: readonly WebProvider[];
   project: Project;
   sessions?: readonly Session[];
   /** The slime shape picker; off on the phone, which has no meadow (AD-96, FB-81). */
@@ -296,7 +319,14 @@ export function ProjectItem({
   }
 
   async function remove() {
-    if (!window.confirm(t("projects.removeConfirm", { name: project.name }))) {
+    if (
+      !window.confirm(
+        t("projects.removeConfirm", {
+          name: project.name,
+          agents: projectAgentNames(project, sessions, providers),
+        }),
+      )
+    ) {
       return;
     }
     setError(null);
@@ -430,6 +460,7 @@ export function ProjectItem({
  */
 export function ProjectsSettings({ shapes = true }: { shapes?: boolean } = {}) {
   const { projects, sessions, phase } = useRoster();
+  const providers = useProviders();
   return (
     <SettingsCard title={t("projects.heading")} flush>
       {phase === "loading" && projects.length === 0 && (
@@ -445,6 +476,7 @@ export function ProjectsSettings({ shapes = true }: { shapes?: boolean } = {}) {
             project={project}
             sessions={sessions}
             shapes={shapes}
+            providers={providers}
           />
         ))}
       </ul>
