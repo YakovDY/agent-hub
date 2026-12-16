@@ -2,6 +2,10 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-16 — FB-46: memory limits lowered after the meadow diet
+
+- `npm run memory` on `master` with FB-46 S1–S3 (two runs): meadow on 417–433 MB (was 530–564 before S2+S3), off 268–290 MB, the meadow's own share 139–150 MB (was 259–272; GPU process ~205–217 MB on, ~50–59 off). Limits in `e2e/src/memory/limits.json` lowered to on 500, share 180; off stays 360 (off was not changed by the diet and reached 314 earlier).
+
 ## 2026-12-16 — FB-46 S3: atlases on demand, eviction grace 120 s
 
 - **Decision:** `ATLAS_EVICT_MS = 120_000` (`meadow/engine.ts`): an atlas part no slime keeps (a colour whose slimes left, a deselected `sel` look, a wait part after its status ended) stays on the GPU for 120 s, then the engine drops it; the frame loop checks every 5 s. A colour a slime comes back to inside the grace is drawn at once, not re-baked. An atlas a slime moved off (colour, shape or translucency change) is dropped without the grace, so a re-skin never holds two sets.
