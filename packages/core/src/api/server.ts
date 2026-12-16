@@ -13,11 +13,11 @@ import type { ProjectHistory } from "../domain/history.ts";
 import type { Metrics } from "../domain/metrics/index.ts";
 import type { Roster } from "../domain/roster.ts";
 import type { UploadService } from "../domain/uploads.ts";
+import type { WatchdogApi } from "../domain/watchdog/watchdog.ts";
 import type { EventBus } from "../events/bus.ts";
 import type { Logger } from "../log.ts";
 import type { ProjectModelsService } from "../providers/claude/commands/models.ts";
 import type { SessionCommandsService } from "../providers/claude/commands/service.ts";
-import type { WatchdogDomain } from "../providers/claude/watchdog/domain.ts";
 import type { Db } from "../store/db.ts";
 import { registerArtifactRoutes } from "./artifact-routes.ts";
 import { registerAttentionCommands } from "./attention-commands.ts";
@@ -94,7 +94,7 @@ export interface ApiContext {
   /** Attention requests (E03): snapshot field, routes and `attention.answer`. */
   attention: AttentionService;
   /** Tracked subagents (E04): snapshot field, `Session.subagentCounts`, `subagent.updated`. */
-  watchdog: WatchdogDomain;
+  watchdog: WatchdogApi;
   /** Session command lists for the composer's autocomplete (FB-24); memory only. */
   commands: SessionCommandsService;
   /** FB-68: models and effort levels per project root. */

@@ -111,7 +111,7 @@ export const RULES: readonly Rule[] = [
   // Subagent watchdog.
   {
     name: "subagent watchdog",
-    match: new RegExp(`^(${CLAUDE}watchdog/|${CORE}api/watchdog-)`),
+    match: new RegExp(`^(${CLAUDE}watchdog/|${CORE}domain/watchdog/|${CORE}api/watchdog-)`),
     gate: ["E04"],
     files: ["watchdog", "subagents"],
   },
