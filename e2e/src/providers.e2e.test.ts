@@ -382,11 +382,6 @@ describe.skipIf(!ENABLED)(
       });
 
       // Needs the API routes of P5 (read side) and P6 (control side) on the plugin ops.
-      it.todo("a session gone asleep is continuable: steer.continue from the plugin (P6)");
-      it.todo("launch with options, model and effort -> session.added (P6)");
-      it.todo("single plugin: launch needs no `provider` (P6)");
-      it.todo("message, interrupt, stop, continue from history (P6)");
-      it.todo("setModel -> steer and setting_change record (P6)");
       // The reference plugin has no `uploads` capability (its agent reads text only): the
       // attachment path needs the P6 control ops and an uploads-capable plugin.
       it.todo("upload attachment delivered to the agent and enriched in the conversation (P6)");
@@ -399,12 +394,155 @@ describe.skipIf(!ENABLED)(
       );
       it.todo("usage refresh throttle and usage routes (P8)");
       it.todo("session context detail route with categories (P11)");
-      it.todo(
-        "project launch candidates and markersMatch from marker files in a project root (P6)",
-      );
-      it.todo(
-        "a second instance of the plugin -> two launch candidates and provider_required (P6)",
-      );
+    });
+
+    describe("the control side through the gateway (P6)", () => {
+      let r: Rig;
+      const inbox = async () =>
+        ((await r.agent.script("script.inbox")).inbox as Array<Record<string, unknown>>).filter(
+          (request) => request.cmd !== "models",
+        );
+      const send = async (name: string, body: Record<string, unknown>) => {
+        const answer = await r.client.command(name, body);
+        return { status: answer.status, body: answer.body as Record<string, any> };
+      };
+      beforeAll(async () => {
+        r = await rig("control", referenceOnly);
+        await until("on", async () => (await r.provider("reference"))?.state === "on");
+      });
+      afterAll(async () => {
+        await r?.dispose();
+      });
+
+      it("lists one launch candidate with its option descriptors and markersMatch", async () => {
+        const project = (await r.snapshot()).projects[0];
+        const answer = await r.client.http("GET", `/api/v1/projects/${project?.projectId}/launch`);
+        expect(answer.status).toBe(200);
+        expect(answer.body).toMatchObject({
+          providers: [
+            {
+              provider: "reference",
+              available: true,
+              markersMatch: false,
+              options: [{ id: "mode", kind: "choice", default: "safe" }],
+            },
+          ],
+        });
+        expect((await r.client.http("GET", "/api/v1/projects/prj_nope/launch")).status).toBe(404);
+      });
+
+      it("launches without `provider` for a single plugin, with options, model and effort", async () => {
+        const project = (await r.snapshot()).projects[0];
+        const launched = await send("sessions.launch", {
+          projectId: project?.projectId,
+          prompt: "build it",
+          model: "smart",
+          effort: "high",
+          options: { mode: "fast" },
+        });
+        expect(launched.status, JSON.stringify(launched.body)).toBe(200);
+        const sessionId = String(launched.body.result?.sessionId ?? launched.body.sessionId);
+        expect(sessionId).toMatch(/^reference:ag-/);
+        const session = await until("launched session", () => r.session(sessionId));
+        expect(session).toMatchObject({ provider: "reference", model: { value: "smart" } });
+        expect(
+          frames(r, "session.added").some((e) => JSON.stringify(e.data).includes(sessionId)),
+        ).toBe(true);
+        expect(await inbox()).toContainEqual(
+          expect.objectContaining({
+            cmd: "launch",
+            prompt: "build it",
+            model: "smart",
+            effort: "high",
+            mode: "fast",
+          }),
+        );
+      });
+
+      it("refuses an unknown project and a provider that cannot launch", async () => {
+        expect((await send("sessions.launch", { projectId: "prj_nope", prompt: "x" })).status).toBe(
+          404,
+        );
+        const project = (await r.snapshot()).projects[0];
+        const bad = await send("sessions.launch", {
+          projectId: project?.projectId,
+          prompt: "x",
+          provider: "ghost",
+        });
+        expect(bad.status).toBe(422);
+      });
+
+      it("sends a message, interrupts the turn, stops and continues from the asleep session", async () => {
+        const project = (await r.snapshot()).projects[0];
+        const launched = await send("sessions.launch", {
+          projectId: project?.projectId,
+          prompt: "one",
+        });
+        const sessionId = String(launched.body.result?.sessionId ?? launched.body.sessionId);
+        // The fake agent's turn stays busy until the hub interrupts it.
+        const interrupted = await send("sessions.interrupt", { sessionId });
+        expect(interrupted.status, JSON.stringify(interrupted.body)).toBe(200);
+        // Not working any more: the plugin's code reaches the client as the API's.
+        const again = await send("sessions.interrupt", { sessionId });
+        expect(again.status).toBe(409);
+        expect(JSON.stringify(again.body)).toContain("session_not_working");
+
+        const message = await send("sessions.sendMessage", { sessionId, text: "second thing" });
+        expect(message.status, JSON.stringify(message.body)).toBe(200);
+        // The v1 wire names two channels: any plugin delivery other than the IDE route is `host`.
+        expect(message.body.result).toMatchObject({
+          delivery: "host",
+          messageId: expect.any(String),
+        });
+        expect(await inbox()).toContainEqual(
+          expect.objectContaining({ cmd: "message", text: "second thing" }),
+        );
+
+        const stopped = await send("sessions.stop", { sessionId });
+        expect(stopped.status, JSON.stringify(stopped.body)).toBe(200);
+        await until("asleep", async () => (await r.session(sessionId))?.state === "asleep");
+        expect(
+          (await send("sessions.sendMessage", { sessionId, text: "x" })).status,
+        ).toBeGreaterThanOrEqual(409);
+
+        const continued = await send("sessions.continue", { sessionId, text: "welcome back" });
+        expect(continued.status, JSON.stringify(continued.body)).toBe(200);
+        await until("live again", async () => (await r.session(sessionId))?.live === true);
+        expect(await inbox()).toContainEqual(
+          expect.objectContaining({ cmd: "continue", text: "welcome back" }),
+        );
+        // A live session cannot be continued: the plugin's `live` is the API's `session_live`.
+        const live = await send("sessions.continue", { sessionId, text: "again" });
+        expect(live.status).toBe(409);
+        expect(JSON.stringify(live.body)).toContain("session_live");
+      });
+
+      it("switches the model: steer, the session's model and a setting_change record", async () => {
+        const project = (await r.snapshot()).projects[0];
+        const launched = await send("sessions.launch", {
+          projectId: project?.projectId,
+          prompt: "m",
+        });
+        const sessionId = String(launched.body.result?.sessionId ?? launched.body.sessionId);
+        await until("session", () => r.session(sessionId));
+        expect((await r.session(sessionId))?.steer.model).toBe(true);
+        const switched = await send("sessions.setModel", {
+          sessionId,
+          model: "smart",
+          effort: "low",
+        });
+        expect(switched.status, JSON.stringify(switched.body)).toBe(200);
+        await until("model", async () => (await r.session(sessionId))?.model?.value === "smart");
+        expect(await inbox()).toContainEqual(
+          expect.objectContaining({ cmd: "set_model", model: "smart", effort: "low" }),
+        );
+        const page = await r.client.http(
+          "GET",
+          `/api/v1/sessions/${encodeURIComponent(sessionId)}/conversation`,
+        );
+        const items = (page.body as { items: Array<{ kind: string }> }).items;
+        expect(items.some((item) => item.kind === "setting_change")).toBe(true);
+      });
     });
 
     describe("the read side through the gateway (P5)", () => {
@@ -666,9 +804,56 @@ describe.skipIf(!ENABLED)(
         });
       });
 
-      it.todo(
-        "GET /projects/:id/launch returns both launch candidates; markersMatch follows marker files (P6)",
-      );
+      it("lists both launch candidates with markersMatch and needs `provider` to launch", async () => {
+        const project = (await r.snapshot()).projects[0];
+        const path = `/api/v1/projects/${project?.projectId}/launch`;
+        const before = await r.client.http("GET", path);
+        expect(before.status).toBe(200);
+        const rows = (
+          before.body as {
+            providers: Array<{
+              provider: string;
+              available: boolean;
+              markersMatch: boolean;
+              options: unknown[];
+            }>;
+          }
+        ).providers;
+        // The v1 plugin cannot launch: it is not a candidate.
+        expect(rows.map((row) => row.provider)).toEqual(["claude", "reference"]);
+        expect(rows.every((row) => row.available)).toBe(true);
+        expect(rows.find((row) => row.provider === "claude")?.options[0]).toMatchObject({
+          id: "permissions",
+        });
+        const ambiguous = await r.client.command("sessions.launch", {
+          projectId: project?.projectId,
+          prompt: "which one",
+        });
+        expect(ambiguous.status).toBe(400);
+        expect(JSON.stringify(ambiguous.body)).toContain("provider_required");
+        const named = await r.client.command("sessions.launch", {
+          projectId: project?.projectId,
+          prompt: "this one",
+          provider: "reference",
+        });
+        expect(named.status, JSON.stringify(named.body)).toBe(200);
+      });
+
+      it("ranks by marker files: CLAUDE.md in a project root sets markersMatch for Claude only", async () => {
+        const marked = e2eDir("providers-markers");
+        writeFileSync(join(marked, "CLAUDE.md"), "# marker\n");
+        const registered = await r.client.command("projects.register", { path: marked });
+        expect(registered.status, JSON.stringify(registered.body)).toBe(200);
+        const projectId = (registered.body as { result: { project: { projectId: string } } }).result
+          .project.projectId;
+        const got = await r.client.http("GET", `/api/v1/projects/${projectId}/launch`);
+        const rows = (got.body as { providers: Array<{ provider: string; markersMatch: boolean }> })
+          .providers;
+        expect(rows.map((row) => [row.provider, row.markersMatch])).toEqual([
+          ["claude", true],
+          ["reference", false],
+        ]);
+      });
     });
   },
 );
