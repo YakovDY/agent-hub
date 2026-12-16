@@ -160,3 +160,17 @@ describe("gatewayControl: launch and continue", () => {
     );
   });
 });
+
+describe("mapProviderError: refused hardening", () => {
+  it("never lets a plugin send an auth code or an odd status", () => {
+    for (const details of [
+      { status: 401, code: ErrorCodes.deviceUnknown, message: "m" },
+      { status: 409, code: ErrorCodes.deviceUnknown, message: "m" },
+      { status: 418, code: ErrorCodes.channelBusy, message: "m" },
+    ]) {
+      expect(mapProviderError("p", new ProviderCallError("refused", "x", { details })).code).toBe(
+        ErrorCodes.channelFailed,
+      );
+    }
+  });
+});

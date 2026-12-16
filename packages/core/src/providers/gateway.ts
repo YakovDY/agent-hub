@@ -37,6 +37,13 @@ const GATES: Partial<Record<OpName, (caps: ProviderCapabilities) => boolean>> = 
 
 export type GatewayTarget = { sessionId: string } | { provider: string };
 
+/** Codes a plugin may never put on the wire: they drive the client's sign-in state. */
+const REFUSED_DENIED = new Set<string>([
+  ErrorCodes.unauthenticated,
+  ErrorCodes.tokenExpired,
+  ErrorCodes.deviceUnknown,
+]);
+
 /** AD-106 table: a plugin's result code as the API's error. */
 export function mapProviderError(provider: string, error: unknown): ApiError {
   if (!(error instanceof ProviderCallError)) {
@@ -55,11 +62,13 @@ export function mapProviderError(provider: string, error: unknown): ApiError {
       if (
         Number.isInteger(status) &&
         status >= 400 &&
-        status <= 599 &&
+        [400, 404, 409, 411, 413, 422, 429, 502, 503, 507].includes(status) &&
         typeof apiCode === "string" &&
+        !REFUSED_DENIED.has(apiCode) &&
         (Object.values(ErrorCodes) as string[]).includes(apiCode)
       ) {
-        const text = typeof details?.message === "string" ? details.message : "Refused.";
+        const text =
+          typeof details?.message === "string" ? details.message.slice(0, 300) : "Refused.";
         const inner = details?.details;
         return new ApiError(
           status,

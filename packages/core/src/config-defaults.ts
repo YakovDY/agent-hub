@@ -50,9 +50,31 @@ export function explicitProviderConfig(raw: Record<string, unknown>): {
   changed: boolean;
 } {
   if (raw.configVersion === 2) return { config: raw, changed: false };
-  const listed = Array.isArray(raw.providers)
-    ? raw.providers.filter((entry): entry is string => typeof entry === "string")
-    : [];
+  if (Array.isArray(raw.providers) && raw.providers.some((entry) => typeof entry !== "string")) {
+    return { config: raw, changed: false }; // invalid: leave it for the config check to refuse
+  }
+  const listed = Array.isArray(raw.providers) ? (raw.providers as string[]) : [];
   const providers = [...new Set([CLAUDE_PACKAGE, ...listed])];
-  return { config: { ...raw, configVersion: 2, providers }, changed: true };
+  // In version 2 the top-level Claude keys are no longer lifted, so the gateway (timeouts) reads
+  // them from `providerOptions.claude`: copy them there, the top-level copies keep working.
+  const options =
+    typeof raw.providerOptions === "object" && raw.providerOptions !== null
+      ? (raw.providerOptions as Record<string, unknown>)
+      : {};
+  const written =
+    typeof options.claude === "object" && options.claude !== null
+      ? (options.claude as Record<string, unknown>)
+      : {};
+  const lifted: Record<string, unknown> = {};
+  for (const key of CLAUDE_LEGACY_KEYS) if (Object.hasOwn(raw, key)) lifted[key] = raw[key];
+  const claude = { ...lifted, ...written };
+  return {
+    config: {
+      ...raw,
+      configVersion: 2,
+      providers,
+      ...(Object.keys(claude).length > 0 ? { providerOptions: { ...options, claude } } : {}),
+    },
+    changed: true,
+  };
 }

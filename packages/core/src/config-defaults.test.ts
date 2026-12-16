@@ -21,7 +21,13 @@ describe("explicitProviderConfig", () => {
       apiPort: 1,
       configVersion: 2,
       providers: [CLAUDE_PACKAGE, "./mine.ts"],
+      providerOptions: { claude: { claudeBin: "/x/claude" } },
     });
+  });
+
+  it("leaves an invalid providers list alone", () => {
+    const raw = { providers: [1] };
+    expect(explicitProviderConfig(raw).changed).toBe(false);
   });
 
   it("leaves a version 2 config alone", () => {

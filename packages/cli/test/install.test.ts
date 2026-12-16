@@ -254,6 +254,7 @@ describe("agent-hub install and uninstall", { timeout: 120_000 }, () => {
       claudeBin: t.claude,
       configVersion: 2,
       providers: ["@agent-hub/provider-claude"],
+      providerOptions: { claude: { claudeBin: t.claude } },
     });
     const backedUp = readdirSync(join(t.stateDir, "backup")).filter((name) =>
       name.startsWith("config."),

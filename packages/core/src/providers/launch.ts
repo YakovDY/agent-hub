@@ -82,6 +82,9 @@ export class LaunchService {
       }
       return named;
     }
+    // One launch-capable plugin: no choice to make; its own launch reports a missing binary.
+    const all = this.launchers();
+    if (all.length === 1 && all[0] !== undefined) return all[0].id;
     const open = (await this.candidates(projectId)).providers.filter((c) => c.available);
     const [only, second] = open;
     if (only === undefined) {

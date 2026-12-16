@@ -1317,9 +1317,13 @@ export class ProviderRuntime {
     if (typeof fixed === "number") return fixed;
     const options = entry.id === null ? undefined : this.options.providerOptions[entry.id];
     if (op === "session.launch" || op === "session.continue") {
-      return numberOption(options, "launchTimeoutMs") ?? DEFAULT_LAUNCH_TIMEOUT_MS;
+      // The plugin's own launch deadline starts after its prechecks and a take-over (up to 15 s).
+      return (numberOption(options, "launchTimeoutMs") ?? DEFAULT_LAUNCH_TIMEOUT_MS) + 20_000;
     }
-    return numberOption(options, "hostCommandTimeoutMs") ?? DEFAULT_HOST_COMMAND_TIMEOUT_MS;
+    // A margin over the plugin's own host timeout, so its answer (not ours) reports the failure.
+    return (
+      (numberOption(options, "hostCommandTimeoutMs") ?? DEFAULT_HOST_COMMAND_TIMEOUT_MS) + 2_000
+    );
   }
 
   /**

@@ -71,7 +71,7 @@ export const OP_TIMEOUT_MS = Object.freeze({
   "session.stop": null,
   "session.launch": null,
   "session.continue": null,
-  "session.setModel": 5_000,
+  "session.setModel": null,
   "attention.answer": 10_000,
   "conversation.page": 10_000,
   "conversation.outline": 10_000,

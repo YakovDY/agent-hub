@@ -58,6 +58,10 @@ describe("LaunchService", () => {
     await expect(
       service([info("a"), info("b")], { a: false }).launch.pick("p1", undefined),
     ).resolves.toBe("b");
+    // One launch-capable plugin: chosen without asking it to describe.
+    const one = service([info("a")], { a: false });
+    await expect(one.launch.pick("p1", undefined)).resolves.toBe("a");
+    expect(one.calls).toEqual([]);
     await expect(
       service([info("a"), info("b")]).launch.pick("p1", undefined),
     ).rejects.toMatchObject({ statusCode: 400, details: { reason: "provider_required" } });
