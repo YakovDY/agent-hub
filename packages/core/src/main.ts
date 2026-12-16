@@ -479,6 +479,8 @@ async function boot(): Promise<Running> {
     specifiers: config.providers,
     providerOptions: config.providerOptions,
     builtins: { [CLAUDE_PACKAGE]: claudeInfo(info.coreVersion) },
+    // FB-49 P9: a dev core (e2e) may shorten the worker restart backoff, e.g. `100,100,100`.
+    restartDelaysMs: devRestartDelays(settings.dev, process.env.AGENT_HUB_PROVIDER_RESTART_MS),
     log,
     coreVersion: info.coreVersion,
     projects: projectInfos,
@@ -1376,3 +1378,9 @@ async function main(): Promise<void> {
 }
 
 await main();
+
+/** FB-49 P9: `AGENT_HUB_PROVIDER_RESTART_MS=100,100,100`, honoured only with `AGENT_HUB_DEV=1`. */
+function devRestartDelays(dev: boolean, raw: string | undefined): number[] | undefined {
+  if (!dev || raw === undefined || !/^\d+(,\d+)*$/.test(raw)) return undefined;
+  return raw.split(",").map(Number);
+}

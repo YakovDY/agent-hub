@@ -1,0 +1,526 @@
+/**
+ * FB-49 P9: provider plugins end to end with the reference plugin (`examples/provider-reference`)
+ * and its fake agent. NO real `claude` runs: the cores below point `claudeBin` at a stub that
+ * lists no agents, so this file may run beside anything and never counts against the
+ * one-real-`claude`-at-a-time rule. Each case starts a dev core on a temp home.
+ *
+ * What the current core can serve is asserted here (hello/negotiation, session upsert/ended into
+ * the roster and snapshot, notices, capability changes, usage, plugin storage, restart policy,
+ * flood, a v1 plugin beside it). Steps that need the API routes of P5 (read side) and P6
+ * (control side) are `it.todo` with the story that enables them.
+ */
+import { type ChildProcess, spawn } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createConnection } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Database } from "node:sqlite";
+import {
+  AdminProviders,
+  type EventEnvelope,
+  ProjectsRegisterAccepted,
+  type ProviderInfo,
+  type Session,
+  type Snapshot,
+} from "@agent-hub/contract";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { type DevCore, startDevCore } from "./support/dev-core.ts";
+import { adminRequest, type EventStream, HubClient } from "./support/hub-client.ts";
+import { e2eDir, REPO_ROOT } from "./support/paths.ts";
+
+const ENABLED = process.env.AGENT_HUB_E2E === "1";
+const PLUGIN = join(REPO_ROOT, "examples", "provider-reference", "plugin.ts");
+const FAKE_AGENT = join(REPO_ROOT, "examples", "provider-reference", "fake-agent.ts");
+/** Restart backoff of the dev cores (the real one is 1 s, 5 s, 30 s). */
+const FAST_RESTARTS = { AGENT_HUB_PROVIDER_RESTART_MS: "600,600,600" };
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+async function until<T>(
+  what: string,
+  probe: () => T | Promise<T>,
+  ms = 15_000,
+): Promise<NonNullable<T>> {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    const value = await probe();
+    if (value) return value as NonNullable<T>;
+    if (Date.now() > deadline) throw new Error(`timed out: ${what}`);
+    await sleep(50);
+  }
+}
+
+/** The fake agent as its own process, plus a script client for `emit`. */
+class FakeAgent {
+  readonly dir = mkdtempSync(join(tmpdir(), "ah-ag-"));
+  readonly socket = join(this.dir, "a.sock");
+  private child: ChildProcess | null = null;
+
+  async start(): Promise<void> {
+    this.child = spawn(
+      process.execPath,
+      [FAKE_AGENT, "--socket", this.socket, "--exit-with-parent"],
+      {
+        stdio: ["pipe", "pipe", "inherit"],
+      },
+    );
+    await new Promise<void>((resolve) => this.child?.stdout?.once("data", () => resolve()));
+  }
+
+  async script(cmd: string, body: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+    const socket = createConnection(this.socket);
+    await new Promise((resolve) => socket.once("connect", resolve));
+    const answer = new Promise<Record<string, unknown>>((resolve) =>
+      socket.once("data", (chunk) => resolve(JSON.parse(String(chunk)))),
+    );
+    socket.write(`${JSON.stringify({ rid: 1, cmd, ...body })}\n`);
+    const reply = await answer;
+    socket.destroy();
+    return reply;
+  }
+
+  emit(event: Record<string, unknown>) {
+    return this.script("script.emit", { event });
+  }
+
+  stop(): void {
+    this.child?.kill();
+    rmSync(this.dir, { recursive: true, force: true });
+  }
+}
+
+/** A `claude` that lists no agents: the hand-wired Claude poller finds nothing and runs nothing. */
+function stubClaude(dir: string): string {
+  const path = join(dir, "claude");
+  writeFileSync(path, "#!/bin/sh\necho '[]'\n");
+  chmodSync(path, 0o755);
+  return path;
+}
+
+/** A v1 (FB-15) plugin: one watch-only session in `root`. */
+function v1Plugin(dir: string, root: string): string {
+  const path = join(dir, "watcher.mjs");
+  writeFileSync(
+    path,
+    `export default { id: "watcher", name: "Watcher", start(ctx) {
+  // Repeated: the project may be registered after the plugin starts (an unknown cwd is dropped).
+  const report = () => ctx.report({ type: "session", sessionId: "w1", cwd: ${JSON.stringify(root)}, state: "working", title: "legacy" });
+  report();
+  setInterval(report, 300).unref();
+} };\n`,
+  );
+  return path;
+}
+
+interface Rig {
+  dir: string;
+  agent: FakeAgent;
+  core: DevCore;
+  client: HubClient;
+  stream: EventStream;
+  root: string;
+  snapshot(): Promise<Snapshot>;
+  session(id: string): Promise<Session | undefined>;
+  provider(id: string): Promise<ProviderInfo | undefined>;
+  admin(): Promise<AdminProviders>;
+  state(provider: string, key: string): unknown;
+  dispose(): Promise<void>;
+}
+
+async function rig(
+  name: string,
+  config: (c: { dir: string; agent: FakeAgent; root: string }) => Record<string, unknown>,
+  env: Record<string, string> = {},
+): Promise<Rig> {
+  const dir = mkdtempSync(join(tmpdir(), "ah-prov-"));
+  const root = e2eDir(`providers-${name}`);
+  const agent = new FakeAgent();
+  await agent.start();
+  const core = await startDevCore(config({ dir, agent, root }), { env });
+  const client = await HubClient.pair(core.baseUrl, core.adminSock);
+  const registered = await client.command("projects.register", { path: root });
+  expect(registered.status, JSON.stringify(registered.body)).toBe(200);
+  ProjectsRegisterAccepted.parse(registered.body);
+  const stream = await client.events();
+  const snapshot = () => client.snapshot();
+  const self: Rig = {
+    dir,
+    agent,
+    core,
+    client,
+    stream,
+    root,
+    snapshot,
+    session: async (id) => (await snapshot()).sessions.find((s) => s.sessionId === id),
+    provider: async (id) => (await snapshot()).providers?.find((p) => p.id === id),
+    admin: async () =>
+      AdminProviders.parse((await adminRequest(core.adminSock, "GET", "/admin/v1/providers")).body),
+    state(provider, key) {
+      const db = new Database(join(core.home, "hub.db"), { readOnly: true });
+      try {
+        const row = db
+          .prepare("SELECT value_json FROM provider_state WHERE provider = ? AND key = ?")
+          .get(provider, key) as { value_json: string } | undefined;
+        return row ? JSON.parse(row.value_json) : undefined;
+      } finally {
+        db.close();
+      }
+    },
+    async dispose() {
+      stream.close();
+      await core.dispose();
+      agent.stop();
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+  return self;
+}
+
+/** The reference plugin in a v2 config; Claude is not connected, its poller runs a stub. */
+const referenceOnly = ({ dir, agent }: { dir: string; agent: FakeAgent }) => ({
+  configVersion: 2,
+  providers: [PLUGIN],
+  providerOptions: {
+    reference: { agentSocket: agent.socket },
+    claude: { claudeBin: stubClaude(dir) },
+  },
+});
+
+const frames = (rig: Rig, type: string): EventEnvelope[] =>
+  rig.stream.events.filter((e) => e.type === type);
+
+describe.skipIf(!ENABLED)(
+  "provider plugins (reference plugin, fake agent)",
+  { timeout: 60_000 },
+  () => {
+    mkdirSync(join(REPO_ROOT, "sandbox", "e2e"), { recursive: true });
+
+    describe("a single plugin: roster, notices, capabilities, usage, storage", () => {
+      let r: Rig;
+      beforeAll(async () => {
+        r = await rig("single", referenceOnly);
+      });
+      afterAll(async () => {
+        await r?.dispose();
+      });
+
+      it("negotiates API v2: one provider, on, with its manifest data", async () => {
+        const info = await until("reference on", async () => {
+          const p = await r.provider("reference");
+          return p?.state === "on" ? p : null;
+        });
+        expect((await r.snapshot()).providers?.map((p) => p.id)).toEqual(["reference"]);
+        expect(info.name).toBe("Reference Agent");
+        expect(info.capabilities).toMatchObject({
+          sessions: true,
+          launch: true,
+          models: { effort: true, switchRunning: true },
+          context: { categories: true },
+          usage: true,
+        });
+        expect(info.texts.held_elsewhere?.en).toBe("Held in the IDE");
+        expect(info.notices).toEqual([]);
+        const admin = await r.admin();
+        expect(admin.providers).toEqual([
+          expect.objectContaining({
+            id: "reference",
+            api: 2,
+            agent: "fake-agent",
+            state: "on",
+            offReason: null,
+          }),
+        ]);
+      });
+
+      it("keeps plugin storage (metadata) in provider_state", async () => {
+        expect(await until("boots", () => r.state("reference", "boots"))).toBe(1);
+      });
+
+      it("admits a session upsert in a registered project, prefixed, with steer and model", async () => {
+        await r.agent.emit({
+          ev: "session",
+          id: "s1",
+          cwd: r.root,
+          title: "first",
+          status: "busy",
+          model: "smart",
+          effort: "high",
+        });
+        const session = await until("session", () => r.session("reference:s1"));
+        expect(session).toMatchObject({
+          provider: "reference",
+          title: "first",
+          state: "working",
+          live: true,
+          steer: { message: true, interrupt: true, stop: true, model: true },
+          model: { value: "smart", displayName: "Smart One" },
+          effort: "high",
+        });
+        expect(session.projectId).toMatch(/^prj_/);
+        expect(frames(r, "session.added").length).toBeGreaterThan(0);
+      });
+
+      it("drops a session outside every registered project", async () => {
+        await r.agent.emit({ ev: "session", id: "stray", cwd: tmpdir(), status: "idle" });
+        await sleep(500);
+        expect(await r.session("reference:stray")).toBeUndefined();
+      });
+
+      it("maps the agent's tool activity to activity kinds", async () => {
+        const kinds: Array<[string, string]> = [
+          ["think", "thinking"],
+          ["write", "writing"],
+          ["search", "searching"],
+          ["run", "running"],
+          ["ask", "calling_user"],
+        ];
+        for (const [kind, expected] of kinds) {
+          await r.agent.emit({ ev: "tool", id: "s1", kind, tool: "t" });
+          await until(`activity ${expected}`, async () => {
+            return (await r.session("reference:s1"))?.activity.kind === expected;
+          });
+        }
+      });
+
+      it("marks a failed tool call (toolErrorAt)", async () => {
+        await r.agent.emit({ ev: "tool", id: "s1", kind: "run", tool: "bash", failed: true });
+        await until("toolErrorAt", async () => (await r.session("reference:s1"))?.toolErrorAt);
+      });
+
+      it("carries the context fill (AD-118)", async () => {
+        await r.agent.emit({ ev: "fill", id: "s1", used: 50_000, limit: 200_000 });
+        const session = await until(
+          "context",
+          async () => (await r.session("reference:s1"))?.context,
+        );
+        expect(session).toMatchObject({ usedTokens: 50_000, limitTokens: 200_000, pct: 25 });
+      });
+
+      it("shows waiting, then idle, and a session held elsewhere as watch-only", async () => {
+        await r.agent.emit({ ev: "session", id: "s1", status: "blocked" });
+        await until("waiting", async () => (await r.session("reference:s1"))?.state === "waiting");
+        expect((await r.session("reference:s1"))?.waitingFor).toBe("permission");
+        await r.agent.emit({ ev: "session", id: "s1", status: "idle", heldBy: "ide" });
+        const held = await until("held", async () => {
+          const s = await r.session("reference:s1");
+          return s?.steer.reason === "held_elsewhere" ? s : null;
+        });
+        expect(held).toMatchObject({
+          state: "idle",
+          holder: "plugin",
+          steer: {
+            message: false,
+            interrupt: false,
+            takeOver: true,
+            settingsReason: "held_elsewhere",
+          },
+        });
+      });
+
+      it("sends sessions asleep when the agent says they are gone", async () => {
+        await r.agent.emit({ ev: "session", id: "s1", heldBy: null, status: "gone" });
+        const gone = await until("asleep", async () => {
+          const s = await r.session("reference:s1");
+          return s?.state === "asleep" ? s : null;
+        });
+        expect(gone).toMatchObject({ live: false, steer: { message: false } });
+      });
+
+      it("turns a notice into provider.updated and back", async () => {
+        await r.agent.emit({ ev: "notice", code: "notice.quota", tone: "warn", active: true });
+        const on = await until("notice on", async () => {
+          const p = await r.provider("reference");
+          return p?.notices.length ? p : null;
+        });
+        expect(on.notices).toEqual([{ code: "notice.quota", tone: "warn" }]);
+        expect(on.texts["notice.quota"]?.en).toBe("Usage limit almost reached");
+        expect(frames(r, "provider.updated").length).toBeGreaterThan(0);
+        await r.agent.emit({ ev: "notice", code: "notice.quota", tone: "warn", active: false });
+        await until(
+          "notice off",
+          async () => (await r.provider("reference"))?.notices.length === 0,
+        );
+      });
+
+      it("applies capabilities.changed to the provider info", async () => {
+        await r.agent.emit({ ev: "caps", patch: { usage: false, commands: false } });
+        const info = await until("caps", async () => {
+          const p = await r.provider("reference");
+          return p?.capabilities.usage === false ? p : null;
+        });
+        expect(info.capabilities.commands).toBe(false);
+        expect(info.capabilities.launch).toBe(true);
+      });
+
+      it("publishes usage.updated as provider.usage", async () => {
+        await r.agent.emit({
+          ev: "usage",
+          plan: "Pro",
+          windows: [
+            {
+              name: "5 hours",
+              usedPct: 40,
+              resetsAt: new Date(Date.now() + 3_600_000).toISOString(),
+            },
+            {
+              name: "Week",
+              usedPct: 85,
+              resetsAt: new Date(Date.now() + 86_400_000).toISOString(),
+            },
+          ],
+        });
+        const frame = await r.stream.waitFor(
+          (e) =>
+            e.type === "provider.usage" &&
+            (e.data as { usage: { indicator?: { valuePct: number } } | null }).usage?.indicator
+              ?.valuePct === 15,
+          8000,
+        );
+        const data = frame.data as { provider: string; usage: { indicator: { tone: string } } };
+        expect(data.provider).toBe("reference");
+        expect(data.usage.indicator.tone).toBe("warn");
+      });
+
+      // Needs the API routes of P5 (read side) and P6 (control side) on the plugin ops.
+      it.todo("a session gone asleep is continuable: steer.continue from the plugin (P6)");
+      it.todo("launch with options, model and effort -> session.added (P6)");
+      it.todo("single plugin: launch needs no `provider` (P6)");
+      it.todo("message, interrupt, stop, continue from history (P6)");
+      it.todo("setModel -> steer and setting_change record (P6)");
+      it.todo("upload attachment delivered to the agent and enriched in the conversation (P5/P6)");
+      it.todo("conversation page, outline, live subscribe with conversation.changed (P5)");
+      it.todo("artifact shared and confined to the project (P5)");
+      it.todo("commands list and models list through the gateway routes (P5)");
+      it.todo(
+        "permission request answered in the hub: CAS, already_resolved on the second answer (P4/P6)",
+      );
+      it.todo("question answered; request answered elsewhere (P4/P6)");
+      it.todo(
+        "subagent start, silence, ask (fixed text reaches the agent), flag, false alarm (P4/P6)",
+      );
+      it.todo("usage refresh throttle and usage routes (P8)");
+      it.todo("session context detail route with categories (P11)");
+      it.todo(
+        "project launch candidates and markersMatch from marker files in a project root (P6)",
+      );
+      it.todo(
+        "a second instance of the plugin -> two launch candidates and provider_required (P6)",
+      );
+    });
+
+    describe("a crashing plugin", () => {
+      let r: Rig;
+      beforeAll(async () => {
+        r = await rig("crash", referenceOnly, FAST_RESTARTS);
+      });
+      afterAll(async () => {
+        await r?.dispose();
+      });
+
+      it("restarts with its sessions asleep meanwhile, then switches off for good: crash_loop", async () => {
+        await until("on", async () => (await r.provider("reference"))?.state === "on");
+        await r.agent.emit({ ev: "session", id: "c1", cwd: r.root, status: "idle" });
+        await until("session", () => r.session("reference:c1"));
+
+        for (let crash = 1; crash <= 3; crash += 1) {
+          await r.agent.emit({ ev: "crash" });
+          await until(
+            `restarting #${crash}`,
+            async () => (await r.provider("reference"))?.state !== "on",
+          );
+          expect((await r.session("reference:c1"))?.state).toBe("asleep");
+          // The plugin welcomes again and re-reads the agent's sessions.
+          await until(`back on #${crash}`, async () => {
+            const s = await r.session("reference:c1");
+            return (await r.provider("reference"))?.state === "on" && s?.state === "idle";
+          });
+          expect(await until("boots", () => r.state("reference", "boots"))).toBeGreaterThanOrEqual(
+            crash,
+          );
+        }
+        // The fourth crash within ten minutes: off.
+        await r.agent.emit({ ev: "crash" });
+        await until("off", async () => (await r.provider("reference"))?.state === "off");
+        expect((await r.admin()).providers[0]).toMatchObject({
+          state: "off",
+          offReason: "crash_loop",
+        });
+        expect((await r.session("reference:c1"))?.state).toBe("asleep");
+        expect(
+          r.core.logs().some((l) => l.event === "provider_off" && l.reason === "crash_loop"),
+        ).toBe(true);
+      });
+    });
+
+    describe("a flooding plugin", () => {
+      let r: Rig;
+      beforeAll(async () => {
+        r = await rig("flood", referenceOnly);
+      });
+      afterAll(async () => {
+        await r?.dispose();
+      });
+
+      it("is switched off for good: flood, sessions asleep", async () => {
+        await until("on", async () => (await r.provider("reference"))?.state === "on");
+        await r.agent.emit({ ev: "session", id: "f1", cwd: r.root, status: "idle" });
+        await until("session", () => r.session("reference:f1"));
+        await r.agent.emit({ ev: "flood", n: 1200 });
+        await until("off", async () => (await r.provider("reference"))?.state === "off");
+        expect((await r.admin()).providers[0]).toMatchObject({ state: "off", offReason: "flood" });
+        expect((await r.session("reference:f1"))?.state).toBe("asleep");
+        // No restart after a flood.
+        await sleep(600);
+        expect((await r.provider("reference"))?.state).toBe("off");
+      });
+    });
+
+    describe("a v1 plugin beside a v2 plugin (and the built-in Claude)", () => {
+      let r: Rig;
+      beforeAll(async () => {
+        r = await rig("v1", ({ dir, agent, root }) => ({
+          // Legacy config: Claude is listed first, `claudeBin` is its old top-level key.
+          claudeBin: stubClaude(dir),
+          providers: [PLUGIN, v1Plugin(dir, root)],
+          providerOptions: { reference: { agentSocket: agent.socket } },
+          configVersion: 1,
+        }));
+      });
+      afterAll(async () => {
+        await r?.dispose();
+      });
+
+      it("lists Claude, the v2 plugin and the v1 plugin; the v1 session is watch-only", async () => {
+        const session = await until("watcher session", () => r.session("watcher:w1"));
+        expect((await r.snapshot()).providers?.map((p) => p.id)).toEqual([
+          "claude",
+          "reference",
+          "watcher",
+        ]);
+        expect(session).toMatchObject({
+          provider: "watcher",
+          state: "working",
+          steer: { message: false, interrupt: false, reason: "watch_only" },
+        });
+        const admin = await r.admin();
+        expect(admin.providers.map((p) => [p.id, p.api])).toEqual([
+          ["claude", 2],
+          ["reference", 2],
+          ["watcher", 1],
+        ]);
+      });
+
+      it("keeps the v2 plugin's sessions beside it", async () => {
+        await r.agent.emit({ ev: "session", id: "v1", cwd: r.root, status: "idle" });
+        expect(await until("reference session", () => r.session("reference:v1"))).toMatchObject({
+          provider: "reference",
+          steer: { message: true },
+        });
+      });
+
+      it.todo(
+        "GET /projects/:id/launch returns both launch candidates; markersMatch follows marker files (P6)",
+      );
+    });
+  },
+);
