@@ -3,14 +3,14 @@ title: 'FB-46 S1: meadow on/off per device, free the meadow while hidden'
 type: feature
 ticket: ''
 created: '2026-12-16'
-status: in-review
+status: done
 baseline_revision: '1f877281a025a927df346f9c2140da89d31477d3'
 route: oneshot
 route_source: pinned
 risk: medium
 review: quick
 review_source: auto
-lenses_ran: []
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
