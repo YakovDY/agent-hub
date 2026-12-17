@@ -11,8 +11,8 @@ import type { SessionRecord } from "@agent-hub/core/internal/store/sessions";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { claudeRoster } from "../../core/test/support/claude-roster.ts";
 import type { AgentRow } from "./agents-poller/row.ts";
-import { ClaudeSessions } from "./sessions.ts";
 import { BatchEmitter, type BatchMemory, persistedOf, type SessionBatchData } from "./batch.ts";
+import { ClaudeSessions } from "./sessions.ts";
 
 const T0 = Date.parse("2026-12-01T10:00:00.000Z");
 const S1 = "11111111-1111-4111-8111-111111111111";
@@ -307,10 +307,13 @@ describe("session batches", () => {
   it("an item over the event limit is dropped and logged, not advanced", () => {
     const warn = vi.fn();
     const emitted: SessionBatchData[] = [];
-    const emitter = new BatchEmitter((batch) => {
-      emitted.push(batch);
-      return undefined;
-    }, { warn } as never);
+    const emitter = new BatchEmitter(
+      (batch) => {
+        emitted.push(batch);
+        return undefined;
+      },
+      { warn } as never,
+    );
     const origin = { source: "poll", at: new Date(T0).toISOString() };
     const at = { wall: T0, mono: 0 };
     const record = recordOf(S1, { title: "x".repeat(PROVIDER_V2_LIMITS.eventBytes + 10) });
