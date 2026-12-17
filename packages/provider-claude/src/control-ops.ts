@@ -49,7 +49,7 @@ export interface ControlOps {
   "launch.describe": (args: OpArgs<"launch.describe">) => Promise<OpValue<"launch.describe">>;
 }
 
-/** The launch option the Claude plugin offers (the permission mode; texts live in the web catalogue). */
+/** The launch option the Claude plugin offers (the permission mode; texts live in `texts.ts`, the manifest catalogue). */
 export const PERMISSIONS_OPTION: OptionDescriptor = {
   id: "permissions",
   kind: "choice",

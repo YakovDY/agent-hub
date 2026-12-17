@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { Manifest, ProviderPackageMeta } from "@agent-hub/contract/provider/v2";
 import { CLAUDE_LEGACY_KEYS } from "@agent-hub/core/internal/config-defaults";
 import { describe, expect, it } from "vitest";
+import { PERMISSIONS_OPTION } from "./control-ops.ts";
 import plugin, { manifest } from "./plugin.ts";
 
 describe("provider-claude plugin", () => {
@@ -17,6 +18,19 @@ describe("provider-claude plugin", () => {
       projectMarkers: [".claude", "CLAUDE.md", "CLAUDE.local.md", ".mcp.json"],
     });
     expect(manifest.capabilities).toMatchObject({ sessions: true, launch: true, attention: {} });
+  });
+
+  it("has a text for every code its launch option and notice name (AD-114)", () => {
+    const option = PERMISSIONS_OPTION;
+    const codes = [
+      option.labelCode,
+      `${option.labelCode}.default`,
+      `${option.labelCode}.default.help`,
+      ...option.choices.flatMap((c) => [c.labelCode, ...(c.helpCode ? [c.helpCode] : [])]),
+      "poll_failing",
+      "poll_failing.body",
+    ];
+    expect(codes.filter((code) => !Object.hasOwn(manifest.texts, code))).toEqual([]);
   });
 
   it("carries the first-party flags and the legacy config keys in package.json", () => {
