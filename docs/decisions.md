@@ -2,6 +2,16 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-17 — FB-49 P4b-2a: Claude shadow batches and parity
+
+- **Shadow mode is off in production.** `ClaudeSessions` takes an optional `onShadowBatch`; `wiring.ts` never passes it, so no projection is computed (chosen over computed-but-unused). With it set, each `finish` builds the `session.batch` the plugin would emit and a test harness applies it to a second plain `Roster` through the runtime's own conversion and view code (`providers/runtime/session-memory.ts`, extracted from `runtime.ts`, behaviour-preserving). Every existing Claude roster suite runs through it via `claudeRoster`, assertions unchanged.
+- **Diff against the last emitted projection**, not a touch-time snapshot: a session's first item carries everything (memory fields included, `toolErrorAt: null` too); later items carry only changed keys; memory keys are sent whole. The state group (`state`, `waitingFor`, `activity`, `stateSince`, `activitySince`, `lastActivityAt`, `lastTurnEndAt`, `prompted`, `removed`, `live`) is sent whole when any member changes, so the core's derived times cannot diverge. No batch when nothing changed; chunks of at most 500 items and `eventBytes`.
+- **Times via `at`:** `removedAt` travels as the item's `at` when `removed` turns true, `firstSeenAt` on a first item. Both on one item with different values would be a gap (never hit in the suites).
+- **`removed: false` also clears a user's removal:** kept (parity: P3 revive and R1 clear any removal today). The user's own removal is core-owned and mirrored onto the shadow by the harness; P4b-2b must not send `removed: false` unless the plugin itself revives.
+- **`StoredOwnSession` gains** optional `removedAt`, `activityKind`, `activitySince`, `currentTool` (the seed P4b-2b reduces from); `storedOwnSession` fills them.
+- **Gaps found and closed:** (1) `steer` key order: the contract schema re-orders keys on a round trip, so `steerOf` now returns the keys in schema order (same keys and values, JSON order only). (2) Sub-millisecond wall times exist only in test clocks (production is `Date.now()`, the wire `Time` has ms precision): the harness compares numbers floored. (3) Tests that write a core-owned field straight onto `entry.record` (`removedAt`, `hubTitle`, `seenTurnEndAt`) stand for the user's removal, title or seen mark: the `claudeRoster` `entry()` mirrors those writes onto the shadow. No gap needed another contract field.
+- **For P4b-2b:** batch `origin` for `probe`, `host`, `title`, `load` is `{source, at}` (`settle` for probe), since `originOf` has no "settle without source" form; metrics then sample these where today they are null (decide there). `endDeadPlugin` and out-of-signal emits (`expectHost`, `forgetExpected`) use source `shadow` and need a real origin. The harness compares after each Claude call that emitted, not per chunk.
+
 ## 2026-12-17 — FB-82 X1: `@agent-hub/platform`
 
 - **New workspace package `packages/platform`** is the one place for OS-specific code (paths, power; more in X2-X12). It imports only `node:*` built-ins (no `@agent-hub/*`, no npm dependencies); `boundary.test.ts` enforces it.

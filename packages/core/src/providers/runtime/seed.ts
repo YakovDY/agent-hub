@@ -29,5 +29,9 @@ export function storedOwnSession(record: SessionRecord, ownId: string): StoredOw
     backgroundState: record.backgroundState,
     prompted: record.prompted,
     firstSeenAt: toTime(record.firstSeenAt),
+    removedAt: record.removedAt === null ? null : toTime(record.removedAt),
+    activityKind: record.activityKind,
+    activitySince: toTime(record.activitySince),
+    currentTool: record.currentTool,
   };
 }

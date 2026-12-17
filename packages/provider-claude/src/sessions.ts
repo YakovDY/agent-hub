@@ -16,6 +16,7 @@
  */
 import {
   DEFAULT_HEALTH,
+  EffortLevel,
   type EndReason,
   type Health,
   type Holder,
@@ -42,6 +43,12 @@ import type { SessionRecord } from "@agent-hub/core/internal/store/sessions";
 import type { AgentRow } from "./agents-poller/row.ts";
 import { type HostView, type PluginRoute, steerOf } from "./control/message-router.ts";
 import type { BackgroundItem, HookEventName } from "./hook-ingress/meta.ts";
+import {
+  type ShadowCallback,
+  ShadowEmitter,
+  type ShadowMemory,
+  type ShadowOrigin,
+} from "./shadow.ts";
 import type {
   HistoryHealthSignal,
   HookSignal,
@@ -219,6 +226,35 @@ export function resolveTitle(
   return record.hubTitle ?? titles.custom ?? record.title ?? titles.hook ?? null;
 }
 
+/**
+ * P4b-2a: the shadow batch's origin for a signal. `hook:<event>`, `poll` and `registry` are what
+ * metrics attribute today; the others carry their signal name (P4b-2b decides their metrics).
+ */
+function shadowOriginOf(signal: Signal): ShadowOrigin {
+  switch (signal.kind) {
+    case "hook":
+      return { source: `hook:${signal.event}`, at: toTime(signal.at.wall) };
+    case "poll":
+      return {
+        source: "poll",
+        at: toTime((signal.previousStartedAt ?? signal.startedAt).wall),
+        settle: true,
+      };
+    case "registry":
+      return { source: "registry", at: toTime((signal.eventAt ?? signal.at).wall), settle: true };
+    case "probe":
+      return { source: "probe", at: toTime(signal.at.wall), settle: true };
+    case "host":
+      return { source: "host", at: toTime(signal.at.wall) };
+    case "title":
+      return { source: "title", at: toTime(signal.at.wall) };
+    case "pollFailed":
+      return { source: "poll", at: toTime(signal.endedAt.wall) };
+    case "historyHealth":
+      return { source: "history", at: toTime(signal.at.wall) };
+  }
+}
+
 /** The store's changes plus the two that only Claude's signals produce. */
 export type Change =
   | StoreChange
@@ -237,6 +273,12 @@ export interface ClaudeSessionsOptions {
   log?: Logger;
   /** Row P5′ (AD-55): the session has an open `question` attention request (late-bound). */
   hasOpenQuestion?: (sessionId: string) => boolean;
+  /**
+   * P4b-2a, tests only: receives the `session.batch` this class would emit for each signal (the
+   * diff of the touched sessions against what it last emitted). Absent in production: no
+   * projection is computed.
+   */
+  onShadowBatch?: ShadowCallback;
 }
 
 /** `busy` → working, `waiting` → waiting, `idle` → idle; anything else is unknown (null). */
@@ -337,12 +379,73 @@ export class ClaudeSessions {
     this.settingsWire = wire;
   }
 
+  /** P4b-2a: the shadow emitter; null (and never consulted) unless `onShadowBatch` is set. */
+  private readonly shadow: ShadowEmitter | null;
+  /** The signal being applied, as the shadow batch's origin. */
+  private shadowOrigin: ShadowOrigin | null = null;
+  /** The latest wall time a signal or finish saw (stamps shadow-only emits). */
+  private shadowNow = 0;
+
   constructor(options: ClaudeSessionsOptions) {
     this.options = options;
-    this.own = options.roster.provider<ClaudeEntry>(CLAUDE_PROVIDER, {
+    const own = options.roster.provider<ClaudeEntry>(CLAUDE_PROVIDER, {
       wire: (record) => this.wireOf(record),
       warning: (record) => this.warningOf(record),
     });
+    this.shadow = options.onShadowBatch ? new ShadowEmitter(options.onShadowBatch) : null;
+    this.own = this.shadow
+      ? {
+          ...own,
+          finish: (touched, now) => {
+            const changes = own.finish(touched, now);
+            this.shadowEmit([...touched.keys()], now);
+            return changes;
+          },
+        }
+      : own;
+  }
+
+  /** P4b-2a: emits the shadow batch of `ids` (a no-op unless the shadow is on). */
+  private shadowEmit(ids: Iterable<string>, now: number, source?: ShadowOrigin): void {
+    if (!this.shadow) return;
+    this.shadowNow = now;
+    const records: { record: SessionRecord; memory: ShadowMemory }[] = [];
+    for (const id of ids) {
+      const entry = this.own.get(id);
+      if (entry) records.push({ record: entry.record, memory: this.shadowMemoryOf(entry) });
+    }
+    this.shadow.emit(
+      records,
+      source ?? this.shadowOrigin ?? { source: "shadow", at: toTime(now) },
+      { wall: now, mono: 0 },
+    );
+  }
+
+  /** The wire fields of a session that are memory, not stored, as the shadow item carries them. */
+  private shadowMemoryOf(entry: ClaudeEntry): ShadowMemory {
+    const { record } = entry;
+    const wire = this.wireOf(record);
+    const display: NonNullable<ShadowMemory["display"]> = {
+      title: entry.titles.custom ?? record.title ?? entry.titles.hook ?? null,
+    };
+    if (wire.state !== undefined) display.state = wire.state;
+    if (wire.waitingFor !== undefined) display.waitingFor = wire.waitingFor;
+    if (wire.stateSince !== undefined) display.stateSince = wire.stateSince;
+    if (wire.activity !== undefined) display.activity = wire.activity;
+    const memory: ShadowMemory = {
+      steer: wire.steer,
+      toolErrorAt: wire.toolErrorAt ?? null,
+      backgroundTasks: wire.backgroundTasks ?? [],
+      warning: record.warning,
+      display,
+    };
+    if (this.settingsWire) {
+      memory.model = entry.modelRead
+        ? { value: entry.modelRead, displayName: entry.modelRead }
+        : null;
+      memory.effort = EffortLevel.safeParse(entry.effortRead).data ?? null;
+    }
+    return memory;
   }
 
   /**
@@ -388,8 +491,15 @@ export class ClaudeSessions {
         });
       }
       entry.record.warning = this.warningOf(entry.record);
+      this.shadow?.seedRaw(record);
     }
     this.options.roster.load(entries, now);
+    // P4b-2a: the load batch carries the holder correction and every session's memory.
+    this.shadowEmit(
+      entries.map((entry) => entry.record.sessionId),
+      now,
+      { source: "load", at: toTime(now) },
+    );
   }
 
   /**
@@ -558,14 +668,15 @@ export class ClaudeSessions {
       view.expected = true;
       view.title = launch.title;
       view.projectId = launch.projectId;
-      return;
+    } else {
+      this.hostViews.set(sessionId, {
+        ...newHostView(),
+        expected: true,
+        title: launch.title,
+        projectId: launch.projectId,
+      });
     }
-    this.hostViews.set(sessionId, {
-      ...newHostView(),
-      expected: true,
-      title: launch.title,
-      projectId: launch.projectId,
-    });
+    this.shadowEmit([sessionId], this.shadowNow);
   }
 
   /** A launch that never reached HL1 gave up: forget the expectation. */
@@ -573,6 +684,7 @@ export class ClaudeSessions {
     const view = this.hostViews.get(sessionId);
     if (view && !view.held) this.hostViews.delete(sessionId);
     else if (view) view.expected = false;
+    this.shadowEmit([sessionId], this.shadowNow);
   }
 
   /** Stores the tunnel check's verdict; the caller publishes `health.updated`. */
@@ -624,6 +736,16 @@ export class ClaudeSessions {
   }
 
   apply(signal: Signal): Change[] {
+    if (!this.shadow) return this.applySignal(signal);
+    this.shadowOrigin = shadowOriginOf(signal);
+    try {
+      return this.applySignal(signal);
+    } finally {
+      this.shadowOrigin = null;
+    }
+  }
+
+  private applySignal(signal: Signal): Change[] {
     switch (signal.kind) {
       case "host":
         return this.applyHost(signal);
