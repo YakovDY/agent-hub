@@ -293,6 +293,12 @@ if (spec.model === "never-ready") {
           if (process.env.FAKE_HOST_NO_DIRS) ack(frame.id, false, "bad_frame");
           else ack(frame.id, true);
         }
+        if (frame.t === "set_model") ack(frame.id, true, null, { model: frame.model });
+        if (frame.t === "set_effort") {
+          // FB-49 P6b: `FAKE_HOST_NO_EFFORT` refuses the effort frame after the model frame took.
+          if (process.env.FAKE_HOST_NO_EFFORT) ack(frame.id, false, "not_accepting");
+          else ack(frame.id, true, null, { effort: frame.level });
+        }
         if (frame.t === "interrupt") {
           if (state !== "working" && state !== "waiting") {
             ack(frame.id, false, "not_accepting");
