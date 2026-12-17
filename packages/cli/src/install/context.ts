@@ -4,9 +4,13 @@
  * core) from this context, so tests run on a temp `HOME` with a recording `launchctl` stub.
  */
 import { accessSync, constants, existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  createPaths,
+  homeDir as platformHomeDir,
+  stateDir as platformStateDir,
+} from "@agent-hub/platform/paths";
 
 export const LAUNCHD_LABEL = "local.agent-hub.core";
 const DEFAULT_API_PORT = 47800;
@@ -29,7 +33,7 @@ export interface InstallContext {
    * `<repo>/packages/mcp-share/dist/main.js`.
    */
   mcpShareMain: string;
-  /** Target of the `~/.local/bin/agent-hub` link: `<repo>/packages/cli/bin/agent-hub`. */
+  /** Target of the `~/.local/bin/agent-hub` link: `<repo>/packages/cli/bin/agent-hub.mjs`. */
   cliBin: string;
   /** Shim source copied to `<stateDir>/bin/agent-hub-hook`. */
   shimSource: string;
@@ -66,7 +70,7 @@ export function defaultInstallContext(): InstallContext {
     repoRoot: REPO_ROOT,
     coreMain: join(REPO_ROOT, "packages", "core", "dist", "main.js"),
     mcpShareMain: join(REPO_ROOT, "packages", "mcp-share", "dist", "main.js"),
-    cliBin: join(REPO_ROOT, "packages", "cli", "bin", "agent-hub"),
+    cliBin: join(REPO_ROOT, "packages", "cli", "bin", "agent-hub.mjs"),
     shimSource: join(REPO_ROOT, "packages", "hook-shim", "agent-hub-hook"),
     eventsPath: join(REPO_ROOT, "packages", "hook-shim", "events.json"),
     supportedVersionsPath: join(
@@ -118,17 +122,12 @@ export interface InstallPaths {
 }
 
 function expandAgainst(path: string, userHome: string): string {
-  if (path === "~") return userHome;
-  return path.startsWith("~/") ? join(userHome, path.slice(2)) : path;
+  return createPaths({ env: {}, homedir: () => userHome }).expandHome(path);
 }
 
 export function installPaths(ctx: InstallContext): InstallPaths {
-  const home = ctx.env.HOME;
-  const userHome = resolve(home && home.length > 0 ? home : homedir());
-  const raw = ctx.env.AGENT_HUB_HOME;
-  const stateDir = resolve(
-    raw && raw.length > 0 ? expandAgainst(raw, userHome) : join(userHome, ".agent-hub"),
-  );
+  const userHome = resolve(platformHomeDir({ env: ctx.env }));
+  const stateDir = platformStateDir({ env: ctx.env });
   const logsDir = join(stateDir, "logs");
   const launchAgentsDir = join(userHome, "Library", "LaunchAgents");
   const linkDir = join(userHome, ".local", "bin");

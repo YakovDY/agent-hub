@@ -7,5 +7,12 @@
   },
   "include": ["src"],
   "exclude": ["src/**/*.test.ts"],
-  "references": [{ "path": "../contract" }]
+  "references": [
+    {
+      "path": "../platform"
+    },
+    {
+      "path": "../contract"
+    }
+  ]
 }

@@ -7,7 +7,12 @@
  * `injectJump(ms)` (the dev-only `POST /admin/v1/debug/clock-jump`) adds `ms` to a wall offset
  * only this detector reads, so the debug route drives the real detection path.
  */
-import { type Clock, systemClock, systemTimers, type Timers } from "./domain/clock.ts";
+import {
+  createWakeDetector,
+  type PlatformWakeDetector,
+  type WakeStrategy,
+} from "@agent-hub/platform/power";
+import type { Clock, Timers } from "./domain/clock.ts";
 import type { Logger } from "./log.ts";
 
 export interface WakeDetectorOptions {
@@ -19,74 +24,47 @@ export interface WakeDetectorOptions {
   log: Logger;
   clock?: Clock;
   timers?: Timers;
+  /** Defaults to the strategy for `process.platform` (win32: drift, else monotonic). */
+  strategy?: WakeStrategy;
 }
 
 export class WakeDetector {
-  private readonly options: WakeDetectorOptions;
-  private readonly clock: Clock;
-  private readonly timers: Timers;
-  private timer: unknown = null;
-  private stopped = true;
-  /** Added to the wall clock by `injectJump` (detector only). */
-  private wallOffset = 0;
-  private lastWall = 0;
-  private lastMono = 0;
+  private readonly inner: PlatformWakeDetector;
 
   constructor(options: WakeDetectorOptions) {
-    this.options = options;
-    this.clock = options.clock ?? systemClock;
-    this.timers = options.timers ?? systemTimers;
+    this.inner = createWakeDetector({
+      jumpMs: options.jumpMs,
+      tickMs: options.tickMs,
+      ...(options.clock ? { clock: options.clock } : {}),
+      ...(options.timers ? { timers: options.timers } : {}),
+      ...(options.strategy ? { strategy: options.strategy } : {}),
+      onWake: (jump) => {
+        options.log.info("wake_detected", { jumpMs: Math.round(jump) });
+        options.onWake();
+      },
+      onError: (error) => {
+        options.log.error("wake_handler_failed", {
+          name: error instanceof Error ? error.name : "unknown",
+        });
+      },
+    });
   }
 
   start(): void {
-    if (!this.stopped) return;
-    this.stopped = false;
-    this.lastWall = this.wall();
-    this.lastMono = this.clock.mono();
-    this.schedule();
+    this.inner.start();
   }
 
   stop(): void {
-    this.stopped = true;
-    if (this.timer !== null) this.timers.clear(this.timer);
-    this.timer = null;
+    this.inner.stop();
   }
 
   /** Makes the next tick see the wall clock `ms` further ahead (dev route). */
   injectJump(ms: number): void {
-    this.wallOffset += ms;
+    this.inner.injectJump(ms);
   }
 
   /** One comparison; true when it detected a wake (and called `onWake`). */
   tick(): boolean {
-    const wall = this.wall();
-    const mono = this.clock.mono();
-    const jump = wall - this.lastWall - (mono - this.lastMono);
-    this.lastWall = wall;
-    this.lastMono = mono;
-    if (!(jump > this.options.jumpMs)) return false;
-    this.options.log.info("wake_detected", { jumpMs: Math.round(jump) });
-    try {
-      this.options.onWake();
-    } catch (error) {
-      this.options.log.error("wake_handler_failed", {
-        name: error instanceof Error ? error.name : "unknown",
-      });
-    }
-    return true;
-  }
-
-  private wall(): number {
-    return this.clock.wall() + this.wallOffset;
-  }
-
-  private schedule(): void {
-    if (this.stopped) return;
-    this.timer = this.timers.set(() => {
-      this.timer = null;
-      if (this.stopped) return;
-      this.tick();
-      this.schedule();
-    }, this.options.tickMs);
+    return this.inner.tick();
   }
 }

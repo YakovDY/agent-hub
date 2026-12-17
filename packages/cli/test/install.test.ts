@@ -648,6 +648,25 @@ describe("agent-hub install and uninstall", { timeout: 120_000 }, () => {
     expect(existsSync(t.stateDir)).toBe(false);
   });
 
+  it("a legacy link to bin/agent-hub is re-pointed on install", async () => {
+    writeSettings("{}");
+    mkdirSync(dirname(t.link), { recursive: true });
+    symlinkSync(join(dirname(ctx.cliBin), "agent-hub"), t.link);
+    await installWithCore();
+    expect(readlinkSync(t.link)).toBe(ctx.cliBin);
+  });
+
+  it("a legacy link to bin/agent-hub is removed on uninstall", async () => {
+    writeSettings("{}");
+    await installWithCore();
+    await stopHubCore();
+    rmSync(t.link, { force: true });
+    symlinkSync(join(dirname(ctx.cliBin), "agent-hub"), t.link);
+    const { code, text } = await cli(["uninstall", "--yes"]);
+    expect(code, text).toBe(0);
+    expect(existsSync(t.link)).toBe(false);
+  });
+
   it("a backup altered after install is not restored exactly (semantic strip instead)", async () => {
     writeSettings(FOREIGN_SETTINGS);
     await installWithCore();

@@ -2,6 +2,15 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-17 — FB-82 X1: `@agent-hub/platform`
+
+- **New workspace package `packages/platform`** is the one place for OS-specific code (paths, power; more in X2-X12). It imports only `node:*` built-ins (no `@agent-hub/*`, no npm dependencies); `boundary.test.ts` enforces it.
+- **Factory and injection rule:** each module exposes `create*({platform, env, ...})` and defaults bound to the real process, read at call time. Tests cover darwin, linux and win32 by injecting `platform`/`env`, never by running on those OSes.
+- **Wake strategies:** darwin and linux keep the wall-minus-monotonic rule (their monotonic clock stops in suspend); win32 uses timer drift (`wall delta - tickMs`) because QPC keeps counting through sleep. `WakeDetector` in core keeps its API and delegates to `createWakeDetector`.
+- **Paths:** home from `HOME` (win32: `USERPROFILE`) else `os.homedir()`; `~/` expands everywhere, `~\` only on win32; `core/settings.ts`, `cli/admin-client.ts` and the install context use it.
+- **CLI launcher:** `packages/cli/bin/agent-hub.mjs` (`#!/usr/bin/env node`) replaces the `sh` launcher as the link target; the old `bin/agent-hub` stays as a legacy target (install re-points such a link, uninstall removes either).
+- **`cross-env`** (exact version) runs the `e2e` script's `AGENT_HUB_E2E=1` on every OS.
+
 ## 2026-12-17 — FB-49 P6b: attention answer and status ask through the gateway
 
 - **`attention.answer` is a real Claude plugin op.** The core's attention store calls it through `ProviderGateway` while it holds the request's `answering` claim; the plugin runs its own checks (bad suggestion, route pins) and the delivery in that one op. The store's `AttentionProducer` lost `vet` and `deliver` and gained `provider`. Reason: one plugin call, no second async vet and no re-check after an await; a concurrent answer still waits on the claim and re-compares, and a refused answer never changed state.

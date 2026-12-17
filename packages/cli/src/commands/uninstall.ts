@@ -22,7 +22,7 @@ import { type HostEntry, listHosts, type StopOutcome, stopHost } from "../instal
 import { bootout, serviceTarget } from "../install/launchd.ts";
 import { type InstallManifest, readManifest, sha256 } from "../install/manifest.ts";
 import { mcpRemove, SHARE_ALLOW_RULE } from "../install/mcp.ts";
-import { linkPointsTo } from "../install/preflight.ts";
+import { linkPointsToCli } from "../install/preflight.ts";
 import {
   formatSettings,
   hasBlock,
@@ -170,7 +170,7 @@ function planText(
         ? `claude mcp remove --scope user agent-hub (with ${manifest.claudeBin ?? "claude"})`
         : "not added by install: leave"
     }`,
-    `Link: ${paths.link} (${linkPointsTo(paths.link, ctx.cliBin) ? "remove" : "not ours or absent: leave"})`,
+    `Link: ${paths.link} (${linkPointsToCli(paths.link, ctx.cliBin) ? "remove" : "not ours or absent: leave"})`,
     ...hostsPlan(hosts, flags),
     `State dir: ${paths.stateDir} (${
       stateProblem !== null
@@ -331,7 +331,7 @@ export async function uninstallCommand(
 
     // 3. Link.
     step = "link";
-    if (linkPointsTo(paths.link, ctx.cliBin)) rmSync(paths.link, { force: true });
+    if (linkPointsToCli(paths.link, ctx.cliBin)) rmSync(paths.link, { force: true });
 
     // 4. Hub agents (the core is stopped: list them, and stop them with --stop-hosts).
     step = "hosts";

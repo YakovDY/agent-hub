@@ -5,7 +5,7 @@
 import { execFile } from "node:child_process";
 import { existsSync, lstatSync, readlinkSync } from "node:fs";
 import { createServer } from "node:net";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { Meta } from "@agent-hub/contract";
 import { readState } from "./atomic.ts";
 import {
@@ -98,6 +98,11 @@ export function linkPointsTo(link: string, target: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** Whether the link targets the CLI launcher or its legacy sh predecessor (`bin/agent-hub`). */
+export function linkPointsToCli(link: string, cliBin: string): boolean {
+  return linkPointsTo(link, cliBin) || linkPointsTo(link, join(dirname(cliBin), "agent-hub"));
 }
 
 export async function preflight(

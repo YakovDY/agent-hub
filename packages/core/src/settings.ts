@@ -1,5 +1,5 @@
-import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { expandHome as platformExpandHome } from "@agent-hub/platform/paths";
 
 /** Process-level settings from the environment (never from `config.json`). */
 export interface Settings {
@@ -48,9 +48,7 @@ export interface HomePaths {
 }
 
 export function expandHome(path: string): string {
-  if (path === "~") return homedir();
-  if (path.startsWith("~/")) return join(homedir(), path.slice(2));
-  return path;
+  return platformExpandHome(path);
 }
 
 export function readSettings(env: NodeJS.ProcessEnv = process.env): Settings {
