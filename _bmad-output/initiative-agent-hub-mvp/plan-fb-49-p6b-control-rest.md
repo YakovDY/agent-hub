@@ -3,7 +3,7 @@ title: 'FB-49 P6b — attention answer and status ask through the gateway, parti
 type: refactor
 ticket: ''
 created: '2026-12-17'
-status: in-review
+status: built
 baseline_revision: 'dc07603c54a21c3240c0ed60490353b61c92dfa0'
 route: full
 route_source: pinned
@@ -72,18 +72,18 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `packages/contract/src/provider/v2.ts` -- extend `attention.answer` value additively: optional `gone: {code (≤64), resolvedBy: "elsewhere"|"session_end"|"interrupt"|"reconcile"}` and optional `failed: {why (≤64)}`; empty object = delivered. Update `contract:check` baseline if it tracks this. -- the op must carry the three delivery outcomes without overloading error codes.
-- [ ] `packages/core/src/domain/attention/requests.ts` -- remove `vet`/`deliver` from `AttentionProducer`, add `readonly provider: string`; add store option `deliver(provider, key, input) => Promise<DeliveryOutcome>` (or a setter) where `DeliveryOutcome` gains `{kind:"refused", outcome: AnswerOutcome}`; in `claimAndSend` a refused outcome clears the claim, applies a held resolution if any (as `resolveNow`, without the lost-answer log being misleading), never calls `deliveryFailed`, returns the refusal. Keep generic checks before the claim. -- vet moves under the claim; races unchanged.
-- [ ] `packages/core/src/domain/attention/gateway-delivery.ts` (new) -- `gatewayDelivery(gateway)` → the store's `deliver`: calls `gateway.call({provider}, "attention.answer", {key, behavior, message?, answers?, suggestionId?})`; maps value → ok/gone/failed; `ApiError` from a `refused` result (4xx) → `refused`; other `ApiError` (502 timeout/gone/channel) → `failed` with `why` = `details.code` or `"error"`. Unit test it with a fake gateway. -- one generic adapter.
-- [ ] `packages/provider-claude/src/attention/domain.ts` -- add public `answerOp(args)` = old vet then deliver, throwing `refusal(...)` (reuse `refusal` from `control-ops.ts`) for vet outcomes and returning `{}`/`{gone}`/`{failed}`; producer gets `provider: "claude"`; standalone store (no `options.requests`) wires `deliver` straight to `answerOp` through the same mapping (shared helper) so the API harness and domain tests keep working.
-- [ ] `packages/provider-claude/src/plugin.ts` -- add `"attention.answer": (args) => phases.attentionAnswer(args)` (or equivalent) to `ops`; nothing else in the file.
-- [ ] `packages/provider-claude/src/wiring.ts` -- expose the attention op on the phases; watchdog `send` uses `deps.watchdogAsk` (late-bound) instead of `messageSender`.
-- [ ] `packages/core/src/providers/claude-seam.ts` -- `ClaudeCoreDeps.watchdogAsk(sessionId, text): Promise<SendOutcome>`.
-- [ ] `packages/core/src/main.ts` -- give the store `gatewayDelivery(gateway)` (late-bound: gateway is built after the store); build the `ControlPort` once (outside `buildApi`) and pass `watchdogAsk: (sessionId, text) => control.message({sessionId, text, origin: "watchdog"})` (late-bound ref).
-- [ ] `packages/core/src/api/steer-control.ts` + `packages/core/src/api/steer-commands.ts` -- in `senderControl.setModel`, an effort-frame refusal after an applied model returns the refusal with `details.applied = {model}`; in `sessionsSetModel`, on a refusal with `details.applied.model` (host delivery, `body.model !== undefined`), `recordModel` + `hostReported({model, effort: before})`, then return the rejection with `applied` removed from details. Add unit/API tests. Shrink `SteerContext.sender` doc and any boundary ratchet entry that no longer offends.
-- [ ] Tests -- update `requests.test.ts` fake; add store tests for refused (no `deliveryFailed`, request open, held applied); keep `attention*.test.ts`, `watchdog-ask.test.ts`, `question-host-e2e` unchanged and green.
-- [ ] `docs/decisions.md` -- 2026-12-17 entry (newest first): attention vet runs under the claim inside the `attention.answer` op; delivery outcomes as op value; status ask goes through gateway `session.message`; partial setModel carries `applied`.
-- [ ] `_bmad-output/initiative-agent-hub-mvp/plan-fb-49-p6-control.md` -- in "Not done", mark the three items done by P6b (pointer to this plan).
+- [x] `packages/contract/src/provider/v2.ts` -- extend `attention.answer` value additively: optional `gone: {code (≤64), resolvedBy: "elsewhere"|"session_end"|"interrupt"|"reconcile"}` and optional `failed: {why (≤64)}`; empty object = delivered. Update `contract:check` baseline if it tracks this. -- the op must carry the three delivery outcomes without overloading error codes.
+- [x] `packages/core/src/domain/attention/requests.ts` -- remove `vet`/`deliver` from `AttentionProducer`, add `readonly provider: string`; add store option `deliver(provider, key, input) => Promise<DeliveryOutcome>` (or a setter) where `DeliveryOutcome` gains `{kind:"refused", outcome: AnswerOutcome}`; in `claimAndSend` a refused outcome clears the claim, applies a held resolution if any (as `resolveNow`, without the lost-answer log being misleading), never calls `deliveryFailed`, returns the refusal. Keep generic checks before the claim. -- vet moves under the claim; races unchanged.
+- [x] `packages/core/src/domain/attention/gateway-delivery.ts` (new) -- `gatewayDelivery(gateway)` → the store's `deliver`: calls `gateway.call({provider}, "attention.answer", {key, behavior, message?, answers?, suggestionId?})`; maps value → ok/gone/failed; `ApiError` from a `refused` result (4xx) → `refused`; other `ApiError` (502 timeout/gone/channel) → `failed` with `why` = `details.code` or `"error"`. Unit test it with a fake gateway. -- one generic adapter.
+- [x] `packages/provider-claude/src/attention/domain.ts` -- add public `answerOp(args)` = old vet then deliver, throwing `refusal(...)` (reuse `refusal` from `control-ops.ts`) for vet outcomes and returning `{}`/`{gone}`/`{failed}`; producer gets `provider: "claude"`; standalone store (no `options.requests`) wires `deliver` straight to `answerOp` through the same mapping (shared helper) so the API harness and domain tests keep working.
+- [x] `packages/provider-claude/src/plugin.ts` -- add `"attention.answer": (args) => phases.attentionAnswer(args)` (or equivalent) to `ops`; nothing else in the file.
+- [x] `packages/provider-claude/src/wiring.ts` -- expose the attention op on the phases; watchdog `send` uses `deps.watchdogAsk` (late-bound) instead of `messageSender`.
+- [x] `packages/core/src/providers/claude-seam.ts` -- `ClaudeCoreDeps.watchdogAsk(sessionId, text): Promise<SendOutcome>`.
+- [x] `packages/core/src/main.ts` -- give the store `gatewayDelivery(gateway)` (late-bound: gateway is built after the store); build the `ControlPort` once (outside `buildApi`) and pass `watchdogAsk: (sessionId, text) => control.message({sessionId, text, origin: "watchdog"})` (late-bound ref).
+- [x] `packages/core/src/api/steer-control.ts` + `packages/core/src/api/steer-commands.ts` -- in `senderControl.setModel`, an effort-frame refusal after an applied model returns the refusal with `details.applied = {model}`; in `sessionsSetModel`, on a refusal with `details.applied.model` (host delivery, `body.model !== undefined`), `recordModel` + `hostReported({model, effort: before})`, then return the rejection with `applied` removed from details. Add unit/API tests. Shrink `SteerContext.sender` doc and any boundary ratchet entry that no longer offends.
+- [x] Tests -- update `requests.test.ts` fake; add store tests for refused (no `deliveryFailed`, request open, held applied); keep `attention*.test.ts`, `watchdog-ask.test.ts`, `question-host-e2e` unchanged and green.
+- [x] `docs/decisions.md` -- 2026-12-17 entry (newest first): attention vet runs under the claim inside the `attention.answer` op; delivery outcomes as op value; status ask goes through gateway `session.message`; partial setModel carries `applied`.
+- [x] `_bmad-output/initiative-agent-hub-mvp/plan-fb-49-p6-control.md` -- in "Not done", mark the three items done by P6b (pointer to this plan).
 
 **Acceptance Criteria:**
 - Given a live core with the Claude plugin, when the web answers a permission request, then the answer reaches the agent via the `attention.answer` op (provider op metrics/log show `attention.answer`) and the API answers exactly as before.
@@ -96,6 +96,15 @@ deferred: []
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-17 — Review pass
+- verdicts: 5 findings — high 0, medium 1, low 3, false 1, maybe-false 0
+- findings:
+  - `[medium]` `[patch]` Standalone store (harness) delivered via `answerDirect`, bypassing `answerOp`, the `refused` mapping and `deliveryOfValue`, so API attention tests never ran the production op path — fixed: standalone store now uses `gatewayDelivery` with an in-process gateway running `answerOp` and `mapProviderError` (ff15812).
+  - `[low]` `[patch]` Production watchdog ask path (origin `watchdog` through the plugin's `session.message` op) had no test — added a control-ops test; main.ts late-binding is three lines of boot glue covered by e2e:changed E04 group.
+  - `[low]` `[patch]` setModel rejection dropped an empty `details: {}` — fixed: `applied` stripped only when present, otherwise `outcomeOf` unchanged.
+  - `[low]` `[patch]` P6 plan "Not done" lines contradicted themselves after the "Done by P6b" prefix — rewritten.
+  - `[false]` `[reject]` Any 400 from the gateway treated as a vet refusal — AD-106 maps a plugin `bad_request` to API 400 `bad_request` anyway, and nothing was delivered, so skipping `deliveryFailed` is correct.
 
 ## Design Notes
 
@@ -112,3 +121,13 @@ deferred: []
 - `npm run contract:check` -- expected: pass
 - `npm test` -- expected: all pass (report count)
 - `npm run e2e:changed` (under the machine-wide e2e lock) -- expected: selected groups pass
+
+## Auto Run Result
+
+Status: built
+
+- Summary: `attention.answer` is now a Claude plugin op reached through `ProviderGateway` (vet + delivery in one op, run under the store's `answering` claim; outcomes `{}`/`gone`/`failed` as the op value, vet refusals as `refused`); the watchdog status ask sends `session.message` origin `watchdog` through the core's gateway control port (`ClaudeCoreDeps.watchdogAsk`); a host setModel whose effort frame fails after the model took records the model (refusal carries `details.applied`, stripped before the API answers).
+- Files: contract `provider/v2.ts` (op value), core `domain/attention/requests.ts` (producer `provider`, `deliver` option, `refused` outcome), new `domain/attention/gateway-delivery.ts` (+test), `main.ts` (late-bound delivery, one control port), `providers/claude-seam.ts` (`watchdogAsk`), `api/steer-control.ts` and `api/steer-commands.ts` (partial setModel), provider-claude `attention/domain.ts` (`answerOp`), `plugin.ts` (op line only), `wiring.ts`; tests in requests, gateway-delivery, steer-control, control-ops, `test/api/steer.test.ts`, `test/support/fake-host.mjs` (acks `set_model`/`set_effort`); docs/decisions.md entry; P6 plan notes.
+- Review: 4 patches (1 medium, 3 low), 0 deferred, 1 rejected (false, see triage). Follow-up review: false (no high patched, one medium).
+- Verification: build, typecheck, biome, contract:check pass; npm test 3355 passed, 1 failed = hook-shim mode 0755 assertion, environmental (umask 077 at checkout makes the tracked 100755 file 0700; untouched file). e2e:changed: gate groups E01, E02, E03, E04, E06 all PASS (54 steps) and vitest e2e 25 files / 95 tests passed.
+- Residual risks: `contract:check` does not track v2 op values; boundary ratchet lists unchanged (nothing shrank); the watchdog still lives in the plugin (P4b). e2e:changed started before the review patches landed; those patches touch only the test-harness attention path and the setModel rejection details, covered by unit/API tests.
