@@ -238,7 +238,16 @@ export async function installCommand(
     // 5. Each plugin's setup (Claude: token, shim, settings + backup, MCP server); its manifest
     // fields are written as they are recorded.
     step = "settings";
+    // What recorded setups that did not run now left in the manifest stays (uninstall needs it).
+    const ranIds = runs.map((run) => run.loaded.specifier);
+    const idle = (previous?.setups ?? []).filter((id) => !ranIds.includes(id));
     const fields: Record<string, unknown> = {};
+    if (previous && idle.length > 0) {
+      for (const [key, value] of Object.entries(previous.record)) {
+        if (!(GENERIC_MANIFEST_KEYS as readonly string[]).includes(key)) fields[key] = value;
+      }
+    }
+    const setups = [...new Set([...ranIds, ...idle])];
     const version = cliVersion(ctx);
     const installedAt = ctx.now().toISOString();
     const writeManifest = () => {
@@ -246,6 +255,7 @@ export async function installCommand(
         version,
         installedAt,
         ...fields,
+        setups,
         plistPath: paths.plist,
         label: LAUNCHD_LABEL,
       };

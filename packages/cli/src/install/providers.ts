@@ -5,6 +5,7 @@
  * never imports a plugin statically.
  */
 import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import type { ProviderSetup, SetupContext } from "@agent-hub/contract/provider/setup";
 import { explicitProviderConfig } from "@agent-hub/core/internal/config-defaults";
 import { editAtomically, readState, writeAtomic } from "./atomic.ts";
@@ -33,7 +34,25 @@ export interface ConnectedSetups {
 /** Loads `<specifier>/setup`; tests inject their own. */
 export type SetupLoader = (specifier: string) => Promise<unknown>;
 
-const defaultLoader: SetupLoader = (specifier) => import(/* @vite-ignore */ `${specifier}/setup`);
+/** What a loader answers for a package that has no `./setup` (not exported, or no such file). */
+export const NO_SETUP = Symbol("no setup");
+
+/**
+ * Resolves `<package>/setup` first: a subpath the package does not export, or one a wildcard
+ * export maps to a file that does not exist, means "no setup". Only then is it imported, and
+ * any error of the import itself is a failure.
+ */
+export const defaultLoader: SetupLoader = async (specifier) => {
+  const target = `${specifier}/setup`;
+  try {
+    const url = import.meta.resolve(target);
+    if (url.startsWith("file:") && !existsSync(fileURLToPath(url))) return NO_SETUP;
+  } catch (error) {
+    if (isNotExported(error)) return NO_SETUP;
+    throw error;
+  }
+  return import(/* @vite-ignore */ target);
+};
 
 const PACKAGE_SPECIFIER = /^(@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~-][a-z0-9._~-]*$/;
 
@@ -60,16 +79,13 @@ export function effectiveProviders(raw: Record<string, unknown>): string[] {
 }
 
 /** True for the error a package without a `./setup` export gives (it has none to run). */
-function isNoSetup(error: unknown, specifier: string): boolean {
+function isNotExported(error: unknown): boolean {
   const code = (error as NodeJS.ErrnoException | null)?.code;
-  const message = String((error as Error | null)?.message).replaceAll("\\", "/");
   if (code === "ERR_PACKAGE_PATH_NOT_EXPORTED") return true;
   // A bundler-style loader (Vitest) words the same refusal without Node's code.
-  if (message.includes(`"./setup" is not exported under the conditions`)) return true;
-  if (code !== "ERR_MODULE_NOT_FOUND") return false;
-  // "Cannot find module '<pkg dir>/setup'", not "Cannot find package" (the package itself is
-  // missing) and not a module the setup itself imports.
-  return message.startsWith("Cannot find module") && message.includes(`${specifier}/setup`);
+  return String((error as Error | null)?.message).includes(
+    `"./setup" is not exported under the conditions`,
+  );
 }
 
 function isSetupModule(value: unknown): value is ProviderSetup {
@@ -87,23 +103,25 @@ function isSetupModule(value: unknown): value is ProviderSetup {
 export async function connectedSetups(
   paths: InstallPaths,
   load: SetupLoader = defaultLoader,
+  /** Packages the manifest says wrote fields: loaded even when the config no longer lists them. */
+  recorded: readonly string[] = [],
 ): Promise<ConnectedSetups> {
   const config = readRawConfig(paths);
   const setups: LoadedSetup[] = [];
   const failures: SetupFailure[] = [];
-  for (const specifier of effectiveProviders(config)) {
+  for (const specifier of new Set([...effectiveProviders(config), ...recorded])) {
     if (!PACKAGE_SPECIFIER.test(specifier)) continue;
     let mod: unknown;
     try {
       mod = await load(specifier);
     } catch (error) {
-      if (isNoSetup(error, specifier)) continue;
       failures.push({
         specifier,
         message: `${specifier}/setup cannot be loaded (${String((error as NodeJS.ErrnoException | null)?.code ?? "error")})`,
       });
       continue;
     }
+    if (mod === NO_SETUP) continue;
     const setup = isObject(mod) ? mod.default : undefined;
     if (!isSetupModule(setup)) {
       failures.push({ specifier, message: `${specifier}/setup does not export a setup module` });
@@ -122,7 +140,10 @@ export function setupContext(
   config: Record<string, unknown>,
   manifest: Record<string, unknown> | null,
 ): SetupContext {
-  const options = isObject(config.providerOptions) ? config.providerOptions[setup.id] : undefined;
+  const effective = config.configVersion === 2 ? config : explicitProviderConfig(config).config;
+  const options = isObject(effective.providerOptions)
+    ? effective.providerOptions[setup.id]
+    : undefined;
   return {
     env: ctx.env,
     platform: ctx.platform ?? process.platform,

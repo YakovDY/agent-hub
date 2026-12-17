@@ -3,14 +3,14 @@ title: 'FB-49 P10: CLI setup through the plugin'
 type: refactor
 ticket: 'P10'
 created: '2026-12-17'
-status: in-progress
+status: in-review
 baseline_revision: '60deb2c1a21fffb9efae7342f074e836387192ec'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:

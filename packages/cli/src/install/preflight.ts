@@ -118,15 +118,13 @@ export async function preflight(
   }
 
   const states: unknown[] = [];
-  if (config) {
-    // Each plugin's own checks (its agent CLI, servers, files it edits).
-    for (const run of runs) {
-      const result = await run.loaded.setup.preflight(run.context);
-      for (const check of result.checks) checks.push(check);
-      states.push(result.state);
-    }
-    for (const failure of failures) add("providers", failure.message, "");
+  // Each plugin's own checks (its agent CLI, servers, files it edits), whatever the config says.
+  for (const run of runs) {
+    const result = await run.loaded.setup.preflight(run.context);
+    for (const check of result.checks) checks.push(check);
+    states.push(result.state);
   }
+  for (const failure of failures) add("providers", failure.message, "");
 
   add(
     "core",

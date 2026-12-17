@@ -44,19 +44,25 @@ export async function statusCommand(io: Io, socketPath?: string): Promise<Exit> 
  */
 async function providersLine(socketPath?: string): Promise<string | null> {
   try {
-    const answer = AdminProviders.parse(
-      await adminRequest("GET", "/admin/v1/providers", socketPath ? { socketPath } : {}),
+    return formatProviders(
+      AdminProviders.parse(
+        await adminRequest("GET", "/admin/v1/providers", socketPath ? { socketPath } : {}),
+      ),
     );
-    if (answer.providers.length === 0) return null;
-    return answer.providers
-      .map((entry) => {
-        const state = entry.state === "off" ? `off: ${entry.offReason ?? "unknown"}` : entry.state;
-        return `${entry.id ?? `#${entry.index}`} ${entry.version ?? "?"} (api ${entry.api ?? "?"}, ${state})`;
-      })
-      .join("; ");
   } catch {
     return null;
   }
+}
+
+/** The entries as `claude 0.1.0 (api 2, on)`, joined by `; `; null when there are none. */
+export function formatProviders(answer: AdminProviders): string | null {
+  if (answer.providers.length === 0) return null;
+  return answer.providers
+    .map((entry) => {
+      const state = entry.state === "off" ? `off: ${entry.offReason ?? "unknown"}` : entry.state;
+      return `${entry.id ?? `#${entry.index}`} ${entry.version ?? "?"} (api ${entry.api ?? "?"}, ${state})`;
+    })
+    .join("; ");
 }
 
 /** A health entry is a word (`store ok`) or a flat object such as `push`: `enabled true, subscriptions 2`. */

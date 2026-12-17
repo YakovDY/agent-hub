@@ -197,13 +197,21 @@ export async function uninstallCommand(
   }
   const paths = installPaths(ctx);
   const manifest = readManifest(paths.manifest);
-  const connected = await connectedSetups(paths);
+  // The setups that wrote the manifest are undone even when the config no longer lists them.
+  const recorded = manifest?.setups ?? [];
+  const connected = await connectedSetups(paths, undefined, recorded);
+  const stuck = connected.failures.filter((failure) => recorded.includes(failure.specifier));
   const runs = connected.setups.map((loaded: LoadedSetup) => ({
     loaded,
     context: setupContext(ctx, paths, loaded.setup, connected.config, manifest?.record ?? null),
   }));
   for (const failure of connected.failures) {
     io.err(`agent-hub uninstall: ${failure.message}; its setup is not undone.\n`);
+  }
+  if (stuck.length > 0) {
+    io.err(
+      "agent-hub uninstall: the manifest and the state dir stay, so the setup above can be undone later.\n",
+    );
   }
 
   try {
@@ -245,7 +253,7 @@ export async function uninstallCommand(
 
     // 5. State dir (what running hosts need stays).
     step = "state dir";
-    if (existsSync(paths.stateDir)) {
+    if (existsSync(paths.stateDir) && stuck.length === 0) {
       const problem = stateDirProblem(paths);
       if (problem) io.err(`agent-hub uninstall: left ${paths.stateDir} in place: ${problem}.\n`);
       else {

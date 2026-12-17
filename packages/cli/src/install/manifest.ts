@@ -4,9 +4,16 @@
  * the CLI validates only its own keys and hands the whole record to the setups.
  */
 import { readFileSync } from "node:fs";
+import { CLAUDE_PACKAGE } from "@agent-hub/core/internal/config-defaults";
 
 /** The keys the CLI writes itself; a setup's fields must not use them. */
-export const GENERIC_MANIFEST_KEYS = ["version", "installedAt", "plistPath", "label"] as const;
+export const GENERIC_MANIFEST_KEYS = [
+  "version",
+  "installedAt",
+  "plistPath",
+  "label",
+  "setups",
+] as const;
 
 export interface InstallManifest {
   /** agent-hub version that wrote it. */
@@ -14,6 +21,11 @@ export interface InstallManifest {
   installedAt: string;
   plistPath: string;
   label: string;
+  /**
+   * The package specifiers whose setups wrote fields into this manifest. A manifest from before
+   * P10 has none listed and counts as Claude's alone (the flat form it always had).
+   */
+  setups: string[];
   /** The whole flat record, for the setups (their keys included). */
   record: Record<string, unknown>;
 }
@@ -43,6 +55,9 @@ export function readManifest(path: string): InstallManifest | null {
     installedAt: m.installedAt,
     plistPath: m.plistPath,
     label: m.label,
+    setups: Array.isArray(m.setups)
+      ? m.setups.filter((entry): entry is string => typeof entry === "string")
+      : [CLAUDE_PACKAGE],
     record: m,
   };
 }

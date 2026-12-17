@@ -252,7 +252,11 @@ export async function claudeInstall(
   const paths = claudePaths(ctx);
   const inputs = claudeInputs(ctx);
   // Token and shim.
-  writeTokenAndShim(ctx, paths, flags.rotateToken === true);
+  try {
+    writeTokenAndShim(ctx, paths, flags.rotateToken === true);
+  } catch (error) {
+    throw new SetupStepError("state dir", error instanceof Error ? error.message : String(error));
+  }
 
   // Settings + backup + manifest fields.
   const fields = installSettings(ctx, paths, state);

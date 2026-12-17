@@ -608,6 +608,55 @@ describe("agent-hub install and uninstall", { timeout: 120_000 }, () => {
     expect(doctor.text()).toContain("@agent-hub/no-such-provider/setup cannot be loaded");
   });
 
+  it("FB-49 P10: uninstall undoes the setups the manifest names, even when the config dropped Claude", async () => {
+    writeSettings(FOREIGN_SETTINGS);
+    await installWithCore();
+    await stopHubCore();
+    expect(manifest().setups).toEqual(["@agent-hub/provider-claude"]);
+    writeFileSync(
+      join(t.stateDir, "config.json"),
+      `${JSON.stringify({ configVersion: 2, providers: [] })}\n`,
+    );
+    const { code, text } = await cli(["uninstall", "--yes"]);
+    expect(code, text).toBe(0);
+    expect(text).toContain("restored exactly");
+    expect(readFileSync(t.settings, "utf8")).toBe(FOREIGN_SETTINGS);
+  });
+
+  it("FB-49 P10: a recorded setup that cannot load keeps the manifest and the state dir", async () => {
+    writeSettings("{}");
+    await installWithCore();
+    await stopHubCore();
+    const path = join(t.stateDir, "install-manifest.json");
+    writeFileSync(
+      path,
+      `${JSON.stringify({ ...manifest(), setups: ["@agent-hub/no-such-provider"] }, null, 2)}\n`,
+    );
+    const { code, text } = await cli(["uninstall", "--yes"]);
+    expect(code, text).toBe(0);
+    expect(text).toContain("@agent-hub/no-such-provider/setup cannot be loaded");
+    expect(text).toContain("the manifest and the state dir stay");
+    expect(readFileSync(path, "utf8")).toContain("no-such-provider");
+  });
+
+  it("FB-49 P10: a re-install with Claude disconnected keeps Claude's manifest keys", async () => {
+    writeSettings("{}");
+    await installWithCore();
+    await stopHubCore();
+    const before = manifest();
+    writeFileSync(
+      join(t.stateDir, "config.json"),
+      `${JSON.stringify({ configVersion: 2, providers: [] })}\n`,
+    );
+    const again = await cli(["install", "--yes"]);
+    expect(again.code, again.text).toBe(1); // no core to answer /api/meta
+    expect(manifest()).toMatchObject({
+      setups: ["@agent-hub/provider-claude"],
+      postSha256: before.postSha256,
+      events: before.events,
+    });
+  });
+
   it("criterion 8: a failing mcp add exits 1 naming the step", async () => {
     writeSettings("{}");
     writeFileSync(t.mcpAddFails, "");
