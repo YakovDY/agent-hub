@@ -1,13 +1,10 @@
 import { request } from "node:http";
-import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
+import { stateDir } from "@agent-hub/platform/paths";
 
 /** `$AGENT_HUB_HOME`, default `~/.agent-hub` (same rule as the core's settings). */
 export function agentHubHome(env: NodeJS.ProcessEnv = process.env): string {
-  const raw = env.AGENT_HUB_HOME;
-  const path = raw && raw.length > 0 ? raw : "~/.agent-hub";
-  if (path === "~") return homedir();
-  return resolve(path.startsWith("~/") ? join(homedir(), path.slice(2)) : path);
+  return stateDir({ env });
 }
 
 export function adminSocketPath(env: NodeJS.ProcessEnv = process.env): string {

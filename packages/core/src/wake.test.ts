@@ -48,7 +48,7 @@ class ManualTimers implements Timers {
   }
 }
 
-function setup() {
+function setup(strategy?: "monotonic" | "drift") {
   const timers = new ManualTimers();
   const lines: string[] = [];
   let wakes = 0;
@@ -61,6 +61,7 @@ function setup() {
     log: createLogger({ dir: null, mirrorToStderr: true, stderr: (l) => lines.push(l) }),
     clock: timers.clock,
     timers,
+    ...(strategy ? { strategy } : {}),
   });
   return {
     timers,
@@ -71,6 +72,23 @@ function setup() {
 }
 
 describe("WakeDetector", () => {
+  it("drift strategy: both clocks advancing 41 s in one tick is a wake; monotonic sees none", () => {
+    const d = setup("drift");
+    d.detector.start();
+    d.timers.wall += 41_000;
+    d.timers.mono += 41_000;
+    d.detector.tick();
+    expect(d.wakes()).toBe(1);
+    d.detector.stop();
+    const m = setup("monotonic");
+    m.detector.start();
+    m.timers.wall += 41_000;
+    m.timers.mono += 41_000;
+    m.detector.tick();
+    expect(m.wakes()).toBe(0);
+    m.detector.stop();
+  });
+
   it("sees no wake while both clocks move together", () => {
     const t = setup();
     t.detector.start();
