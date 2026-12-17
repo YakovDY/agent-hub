@@ -51,6 +51,7 @@ import { gatewayCommandsPort, gatewayModelsPort } from "./providers/gateway-read
 import { LaunchService } from "./providers/launch.ts";
 import { ProviderRuntime, RuntimeBootError } from "./providers/runtime/runtime.ts";
 import { storedOwnSession } from "./providers/runtime/seed.ts";
+import { UsageService } from "./providers/usage.ts";
 import { Reconciler } from "./reconcile.ts";
 import { RemoteMonitor } from "./remote-check.ts";
 import { type HomePaths, homePaths, readSettings, SettingsError } from "./settings.ts";
@@ -120,6 +121,7 @@ interface Running {
   /** FB-49 runtime: provider plugins (built after the store and the bus, workers start after `core_ready`). */
   runtime: ProviderRuntime;
   pushSender: PushSender;
+  usage: UsageService;
 }
 
 /** The port a listening Fastify instance is bound to (0 when it listens on a socket). */
@@ -344,6 +346,8 @@ async function boot(): Promise<Running> {
   // paired-socket count is read once the auth state exists.
   let pairedSockets: () => number = () => 0;
   let gatewayRef: ProviderGateway | null = null;
+  // FB-49 P8: late-bound (needs the runtime and the gateway).
+  let usageRef: UsageService | null = null;
   let controlRef: ControlPort | null = null;
   const attentionRequests = new AttentionRequests({
     db,
@@ -445,6 +449,7 @@ async function boot(): Promise<Running> {
         conversationHub?.rewatch(
           (sessionId) => (gateway.providerOf(sessionId) ?? CLAUDE_PROVIDER_ID) === provider.id,
         );
+        usageRef?.providerOn(provider.id);
       }
     },
     onUsage: (provider, usage) => bus.publish(EventTypes.providerUsage, { provider, usage }),
@@ -483,6 +488,20 @@ async function boot(): Promise<Running> {
   // FB-49 P5: the one way the API reaches a plugin's read side (commands, models, conversation).
   const gateway = new ProviderGateway({ runtime, roster });
   gatewayRef = gateway;
+  // FB-49 P8: usage limits of providers that declare `usage`: first socket, every 5 min, on command.
+  const usageService = new UsageService({
+    providers: () =>
+      runtime.info().map((info) => ({
+        id: info.id,
+        usage: info.capabilities.usage === true,
+        on: info.state === "on",
+      })),
+    cached: (provider) => runtime.usage(provider),
+    call: (provider) => gateway.call({ provider }, "usage.refresh", {}),
+    adopt: (provider, usage) => runtime.setUsage(provider, usage),
+    log,
+  });
+  usageRef = usageService;
   const launchService = new LaunchService({
     gateway,
     providers: () => runtime.info(),
@@ -632,6 +651,7 @@ async function boot(): Promise<Running> {
     pushSender.stop();
     wake.stop();
     reconciler.stop();
+    usageService.stop();
     claude.stop();
   };
 
@@ -646,6 +666,7 @@ async function boot(): Promise<Running> {
   // Step: auth state (memory only: codes, nonces, tokens, sockets).
   const auth = createAuthState({ db, bus, log });
   pairedSockets = () => auth.sockets.count();
+  auth.sockets.onCountChange((count) => usageService.clients(count));
 
   // Project history: read on request only (the SDK loads on the first read); its outcome
   // drives `health.history` through the sink.
@@ -757,6 +778,7 @@ async function boot(): Promise<Running> {
       // FB-49 runtime: `Snapshot.providers`.
       providers: () => runtime.info(),
       launch: launchService,
+      usage: usageService,
       push: {
         enabled: pushEnabled,
         vapidPublicKey,
@@ -864,6 +886,7 @@ async function boot(): Promise<Running> {
     conversationHub: hub,
     runtime,
     pushSender,
+    usage: usageService,
   };
   running.retentionTimer.unref();
   running.sweepTimer.unref();
@@ -921,6 +944,7 @@ async function shutdown(running: Running, signal: string): Promise<never> {
   running.conversationHub.stop();
   // FB-49 runtime: events stop applying now; the plugins end after the listeners close.
   running.runtime.mute();
+  running.usage.stop();
   running.pushSender.stop();
   // Stops the poller, probe, registry and watchdog, closes the host links (hosts keep running,
   // AD-39) and gives every held hook 204 before any listener closes (AD-52).

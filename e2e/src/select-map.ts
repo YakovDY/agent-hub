@@ -121,7 +121,7 @@ export const RULES: readonly Rule[] = [
   {
     name: "provider runtime, v2 contract and reference plugin",
     match: new RegExp(
-      `^(${CORE}providers/(runtime/(markers|v1-adapter)|gateway|plugin-worker)|packages/contract/src/provider/|examples/provider-reference/|e2e/src/providers\\.e2e)`,
+      `^(${CORE}providers/(runtime/(markers|v1-adapter)|gateway|usage|plugin-worker)|${CORE}api/usage-routes|${CLAUDE}usage/|packages/contract/src/provider/|examples/provider-reference/|e2e/src/providers\\.e2e)`,
     ),
     gate: NONE,
     files: ["providers"],

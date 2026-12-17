@@ -25,7 +25,7 @@ import { fetchConversation, fetchOutline, fetchSubagentConversation } from "../a
 import { getSessionCommands } from "../api/session-commands.ts";
 import { continueSession, interruptSession, sendMessage, stopSession } from "../api/sessions.ts";
 import { getWatchdogLog } from "../api/watchdog.ts";
-import { events, useRoster } from "../app-state.ts";
+import { events, usageStore, useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { steerFailureText, steerReasonText } from "../command-text.ts";
 import { AttachmentChips } from "../components/AttachmentChips.tsx";
@@ -74,6 +74,7 @@ import {
   splitMatches,
 } from "../components/search-mark.ts";
 import { TakeOverControl, useTakeOverRequest } from "../components/TakeOverControl.tsx";
+import { UsageIndicator } from "../components/UsageIndicator.tsx";
 import { WatchdogLog } from "../components/WatchdogLog.tsx";
 import { formatShortDateTime, formatTime } from "../i18n/format.ts";
 import { openLabel, type PlainKey, t } from "../i18n/uk.ts";
@@ -774,6 +775,7 @@ export function SteerControls({
             onError={setSettingError}
           />
         )}
+        <UsageIndicator provider={provider} store={usageStore} />
         {showInterrupt && (steer.interrupt || writable) && (
           <ComposerIconButton
             kind="interrupt"

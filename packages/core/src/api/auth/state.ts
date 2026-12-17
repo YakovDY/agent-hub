@@ -26,6 +26,19 @@ export interface RegisteredSocket {
 /** Authenticated event sockets by device, so revocation can close them at once. */
 export class SocketRegistry {
   private readonly byDevice = new Map<string, Set<RegisteredSocket>>();
+  private readonly listeners = new Set<(count: number) => void>();
+
+  /** FB-49 P8: called with the new count after every `add`, `remove` and `closeDevice`. */
+  onCountChange(listener: (count: number) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private notify(): void {
+    if (this.listeners.size === 0) return;
+    const total = this.count();
+    for (const listener of [...this.listeners]) listener(total);
+  }
 
   add(socket: RegisteredSocket): void {
     let set = this.byDevice.get(socket.deviceId);
@@ -34,6 +47,7 @@ export class SocketRegistry {
       this.byDevice.set(socket.deviceId, set);
     }
     set.add(socket);
+    this.notify();
   }
 
   remove(socket: RegisteredSocket): void {
@@ -41,6 +55,7 @@ export class SocketRegistry {
     if (!set) return;
     set.delete(socket);
     if (set.size === 0) this.byDevice.delete(socket.deviceId);
+    this.notify();
   }
 
   closeDevice(deviceId: string, code: number, reason: string): number {
@@ -48,6 +63,7 @@ export class SocketRegistry {
     if (!set) return 0;
     this.byDevice.delete(deviceId);
     for (const socket of set) socket.close(code, reason);
+    this.notify();
     return set.size;
   }
 

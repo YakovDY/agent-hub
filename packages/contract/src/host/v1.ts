@@ -367,11 +367,78 @@ export function parseTerminalCommands(raw: unknown): string[] | null {
     .slice(0, 2000);
 }
 
+/**
+ * FB-49 P8 (additive to protocol v1, host 0.4.0): the plan windows the SDK reports with each
+ * turn (`rate_limit_event`), already converted to the usage request's units: percent 0..100
+ * and an ISO time. Carries no account data. A host that does not know it sends none.
+ */
+export const RateLimitWindow = z.object({
+  type: z.string().min(1).max(64),
+  utilization: z.number().min(0).max(100),
+  resetsAt: Time.nullable(),
+  status: z.string().max(32).nullable(),
+});
+export type RateLimitWindow = z.infer<typeof RateLimitWindow>;
+
+export const RateLimitFrame = z.object({
+  t: z.literal("rate_limit"),
+  windows: z.array(RateLimitWindow).max(16),
+  at: Time,
+});
+export type RateLimitFrame = z.infer<typeof RateLimitFrame>;
+
+function rateLimitWindow(type: string, raw: unknown, fallback?: unknown): RateLimitWindow | null {
+  if (raw === null || typeof raw !== "object") return null;
+  const source = raw as Record<string, unknown>;
+  const utilization = source.utilization;
+  if (typeof utilization !== "number" || !Number.isFinite(utilization)) return null;
+  const resets = source.resetsAt ?? fallback;
+  let resetsAt: string | null = null;
+  if (typeof resets === "number" && Number.isFinite(resets)) {
+    const date = new Date(resets * 1000);
+    if (!Number.isNaN(date.getTime())) resetsAt = date.toISOString();
+  }
+  const parsed = RateLimitWindow.safeParse({
+    type: type.slice(0, 64),
+    // The SDK event carries a fraction 0..1; the frame (like the usage request) a percent.
+    utilization: Math.min(100, Math.max(0, utilization * 100)),
+    resetsAt,
+    status: typeof source.status === "string" ? source.status.slice(0, 32) : null,
+  });
+  return parsed.success ? parsed.data : null;
+}
+
+/**
+ * The windows of an SDK `rate_limit_event`'s `rate_limit_info`: the entries of `unifiedWindows`,
+ * else the top-level `rateLimitType`/`utilization`/`resetsAt`. Fractions become percent, epoch
+ * seconds ISO times; malformed entries are dropped.
+ */
+export function parseRateLimitInfo(info: unknown): RateLimitWindow[] {
+  if (info === null || typeof info !== "object") return [];
+  const source = info as Record<string, unknown>;
+  const out: RateLimitWindow[] = [];
+  const unified = source.unifiedWindows;
+  if (unified !== null && typeof unified === "object" && !Array.isArray(unified)) {
+    for (const [type, raw] of Object.entries(unified as Record<string, unknown>)) {
+      if (out.length >= 16) break;
+      const window = rateLimitWindow(type, raw);
+      if (window !== null) out.push(window);
+    }
+    if (out.length > 0) return out;
+  }
+  if (typeof source.rateLimitType === "string" && source.rateLimitType.length > 0) {
+    const window = rateLimitWindow(source.rateLimitType, source, source.resetsAt);
+    if (window !== null) out.push(window);
+  }
+  return out;
+}
+
 export const HostToCoreFrame = z.discriminatedUnion("t", [
   ReadyFrame,
   StateFrame,
   CommandsFrame,
   SettingsFrame,
+  RateLimitFrame,
   TurnFrame,
   PermissionRequestFrame,
   PermissionClosedFrame,

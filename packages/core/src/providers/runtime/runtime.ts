@@ -164,7 +164,7 @@ export interface RuntimeOptions {
   /** The plugin is off or restarting: its live sessions go asleep. */
   onOff: (provider: string) => void;
   onProviderUpdated?: (info: ProviderInfo) => void;
-  onUsage?: (provider: string, usage: UsageSnapshot) => void;
+  onUsage?: (provider: string, usage: UsageSnapshot | null) => void;
   /** Every event the runtime does not handle itself (turns, subagents, attention…). Absent: dropped. */
   onEvent?: (provider: string, ev: EventName, data: Record<string, unknown>) => void;
   /**
@@ -1587,6 +1587,14 @@ export class ProviderRuntime {
   /** The plugin's last usage snapshot (memory only), or null. */
   usage(provider: string): UsageSnapshot | null {
     return this.find(provider)?.usage ?? null;
+  }
+
+  /** FB-49 P8: adopts a snapshot a refresh op returned (null clears it) and tells `onUsage`. */
+  setUsage(provider: string, usage: UsageSnapshot | null): void {
+    const entry = this.find(provider);
+    if (entry === undefined) return;
+    entry.usage = usage;
+    this.options.onUsage?.(provider, usage);
   }
 
   /** CPU ms the plugin reported for its children (`load.sample`), for the hub load budget. */

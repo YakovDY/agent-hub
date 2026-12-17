@@ -4707,3 +4707,141 @@ a.row-action:hover {
 .phone .chipbtn {
   min-height: 44px;
 }
+
+/* ---------- Usage limits indicator and panel (FB-49 P8) ---------- */
+.usage-chip {
+  flex: none;
+}
+
+.composer-actions .usage-chip {
+  margin-left: auto;
+}
+
+/* After the model chip (which takes the free space) the indicator needs no push. */
+.composer-actions .picker-chip + .usage-chip {
+  margin-left: 0;
+}
+
+.usage-btn svg {
+  flex: none;
+}
+
+.usage-btn.tone-ok {
+  color: var(--ok);
+}
+
+.usage-btn.tone-warn {
+  color: var(--warn);
+}
+
+.usage-btn.tone-critical {
+  color: var(--danger);
+}
+
+.usage-btn .usage-label {
+  color: var(--text-muted);
+}
+
+@media (max-width: 359px) {
+  .usage-btn .usage-label {
+    display: none;
+  }
+}
+
+.usage-pop {
+  padding-bottom: var(--space-2);
+}
+
+.usage-title {
+  margin: var(--space-1) var(--space-3) var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.usage-section h4 {
+  margin: var(--space-2) var(--space-3) var(--space-1);
+}
+
+.usage-rows {
+  margin: 0;
+  padding: 0 var(--space-3);
+}
+
+.usage-text {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 2px 0;
+}
+
+.usage-text dt {
+  color: var(--text-muted);
+}
+
+.usage-text dd {
+  margin: 0;
+}
+
+.usage-bar {
+  display: grid;
+  gap: 2px;
+  padding: var(--space-1) 0;
+}
+
+.usage-bar-head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.usage-bar progress {
+  width: 100%;
+  height: 6px;
+  appearance: none;
+  border: 0;
+  border-radius: 3px;
+  background: var(--surface-sunken);
+  overflow: hidden;
+}
+
+.usage-bar progress::-webkit-progress-bar {
+  background: var(--surface-sunken);
+}
+
+.usage-bar progress::-webkit-progress-value {
+  background: var(--ok);
+  border-radius: 3px;
+}
+
+.usage-bar progress::-moz-progress-bar {
+  background: var(--ok);
+  border-radius: 3px;
+}
+
+.usage-bar.tone-warn progress::-webkit-progress-value {
+  background: var(--warn);
+}
+
+.usage-bar.tone-warn progress::-moz-progress-bar {
+  background: var(--warn);
+}
+
+.usage-bar.tone-critical progress::-webkit-progress-value {
+  background: var(--danger);
+}
+
+.usage-bar.tone-critical progress::-moz-progress-bar {
+  background: var(--danger);
+}
+
+.usage-note {
+  margin: var(--space-1) 0;
+}
+
+.usage-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+  padding: 0 var(--space-2) 0 var(--space-3);
+}
