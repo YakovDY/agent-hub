@@ -8,6 +8,7 @@ Newest first. Each entry: date, decision, reason. Supersede an entry by adding a
 - **Same contract as the POSIX shim:** exit 0 always, no stderr, stdout only a body on status < 400, stdin drained on every path, 1 s connect timeout, `maxTimeSec` total, token only in `hook.token`, never in argv.
 - **`node:http`/`https`, not `fetch`:** `fetch` has no connect timeout without an undici dispatcher, which a standalone file copied into `<stateDir>/bin/` cannot import. The body is buffered whole: it differs from curl only for a body cut by the timeout (curl prints a partial JSON, the Node shim prints nothing; Claude treats both as no hook answer, so fail-open is unchanged).
 - **Recognition accepts both forms on every OS** (a group is ours when its command starts with the POSIX shim path or its `args[0]` is `<shim>.mjs`), so install re-runs, uninstall and doctor work on settings written by either. Doctor compares the block with the form of the running OS, so a moved `node.exe` shows as block drift; on win32 it checks that the `.mjs` is a file.
+- **One intended divergence:** a non-positive or non-numeric `maxTimeSec` makes the Node shim drain stdin and exit 0 without a request, whereas curl treats `--max-time 0` as no limit and fails on a non-numeric value without draining stdin. The installer only writes positive values from `events.json`, so it never happens in practice.
 
 ## 2026-12-17 — FB-82 X1: `@agent-hub/platform`
 

@@ -3,7 +3,7 @@
  * 0, silent stderr, stdout only the core's body on a status < 400, stdin drained, the token
  * never in argv. Temp homes only; the core is a stub HTTP server or a closed port.
  */
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -222,14 +222,25 @@ describe("agent-hub-hook.mjs (Node shim)", { timeout: 20_000 }, () => {
     expect(core.got).toHaveLength(0);
   });
 
-  it("keeps the token out of its own argv", async () => {
-    const core = await stub(204, "");
-    servers.push(core.server);
-    writeHome(core.port);
-    // The shim sees only <Event> <maxTimeSec> <home>; the token lives in the file.
-    const argv = ["PreToolUse", "3", home];
-    expect(argv.join(" ")).not.toContain(TOKEN);
-    expectSilent(await runShim(argv));
-    expect(core.got[0]?.headers.authorization).toBe(`Bearer ${TOKEN}`);
-  });
+  it.skipIf(process.platform === "win32")(
+    "keeps the token out of the running child's real command line",
+    async () => {
+      const core = await stub(200, '{"held":true}', 1500);
+      servers.push(core.server);
+      writeHome(core.port);
+      const child = spawn(process.execPath, [SHIM, "PermissionRequest", "5", home], {
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+      const exited = new Promise((resolve) => child.on("close", resolve));
+      child.stdin.end(PAYLOAD);
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      const args = execFileSync("ps", ["-o", "args=", "-p", String(child.pid)], {
+        encoding: "utf8",
+      });
+      await exited;
+      expect(args).toContain("PermissionRequest");
+      expect(args).not.toContain(TOKEN);
+      expect(core.got[0]?.headers.authorization).toBe(`Bearer ${TOKEN}`);
+    },
+  );
 });
