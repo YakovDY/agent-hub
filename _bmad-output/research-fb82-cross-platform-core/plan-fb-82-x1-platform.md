@@ -131,5 +131,5 @@ Status: built
 - Files: `packages/platform/**` (new), `packages/core/src/{wake,settings}.ts`, `wake.test.ts`, `packages/cli/src/{admin-client,install/context,install/preflight,commands/uninstall}.ts`, `packages/cli/bin/agent-hub.mjs`, `packages/cli/test/install.test.ts`, package.json/tsconfig wiring, `package-lock.json`, `docs/decisions.md`.
 - Review: 3 medium patched, 0 deferred, 0 rejected.
 - Follow-up review recommended: false (no high; patches were test coverage and one latent win32 path, verified).
-- Verification: build, typecheck, biome, contract:check pass; `npm test` 3368 passed, 1 failed (pre-existing worktree file mode of the hook shim, see Implementation Notes); `npm run e2e:changed` run after commit by the orchestrator.
+- Verification: build, typecheck, biome, contract:check pass; `npm test` 3368 passed, 1 failed (pre-existing worktree file mode of the hook shim, see Implementation Notes); `npm run e2e:changed --since <baseline>` selected the full set (shared paths): gate E01-E06 54 steps PASS, vitest e2e all passed, exit 0.
 - Residual risk: launcher and legacy-link handling verified by unit tests and a `--help` diff, not by a real `agent-hub install` on this Mac.
