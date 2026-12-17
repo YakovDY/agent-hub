@@ -107,8 +107,8 @@ export interface ProviderSetup<State = unknown> {
   plan(ctx: SetupContext, state: State, flags: SetupFlags): SetupPlan;
   /**
    * Applies the setup. `io.out` prints a line block as it is done; `io.record` persists the
-   * plugin's manifest fields (flat keys, none of `version`, `installedAt`, `plistPath`,
-   * `label`) and may be called again as more is done, so a failure later still leaves what
+   * plugin's manifest fields (flat keys, none of `version`, `installedAt`, `setups`,
+   * `plistPath`, `label`) and may be called again as more is done, so a failure later still leaves what
    * was done on record. A failure throws (`SetupStepError` names the step).
    */
   install(ctx: SetupContext, state: State, flags: SetupFlags, io: SetupInstallIo): Promise<void>;

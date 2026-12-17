@@ -273,7 +273,7 @@ export async function installCommand(
       });
     }
     // A home with no plugin that records anything still gets its manifest.
-    if (runs.length === 0) writeManifest();
+    writeManifest();
 
     // 6. LaunchAgent.
     step = "LaunchAgent";

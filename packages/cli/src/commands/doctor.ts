@@ -61,9 +61,15 @@ function parseFlags(args: readonly string[]): DoctorFlags | string {
 }
 
 /** Every connected plugin's setup with its context; a package whose setup cannot load stops doctor. */
-async function doctorRuns(ctx: InstallContext) {
+async function doctorRuns(ctx: InstallContext, fixture = false) {
   const paths = installPaths(ctx);
-  const connected: ConnectedSetups = await connectedSetups(paths);
+  // Fixture mode reads only the fixture dir: the default providers, whatever the home's config.
+  const connected: ConnectedSetups = await connectedSetups(
+    paths,
+    undefined,
+    [],
+    fixture ? {} : undefined,
+  );
   const failure = connected.failures[0];
   if (failure) throw new SetupCannotRunError(failure.message);
   const manifest = readManifest(paths.manifest);
@@ -89,7 +95,7 @@ function ordered(checks: readonly Check[], layout: readonly string[]): Check[] {
 }
 
 async function fixtureReport(ctx: InstallContext, dir: string): Promise<DoctorReport> {
-  const runs = await doctorRuns(ctx);
+  const runs = await doctorRuns(ctx, true);
   const checks: Check[] = [];
   for (const run of runs) {
     checks.push(...(await run.setup.diagnose(run.context, { mode: "fixture", fixtureDir: dir })));

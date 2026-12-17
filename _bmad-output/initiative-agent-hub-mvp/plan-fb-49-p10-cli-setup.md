@@ -3,7 +3,7 @@ title: 'FB-49 P10: CLI setup through the plugin'
 type: refactor
 ticket: 'P10'
 created: '2026-12-17'
-status: in-review
+status: built
 baseline_revision: '60deb2c1a21fffb9efae7342f074e836387192ec'
 route: full
 route_source: pinned
@@ -16,7 +16,14 @@ followup_review_recommended: false
 context:
   - '{project-root}/_bmad-output/initiative-agent-hub-mvp/tickets/epic-provider-plugins/arch-epic-provider-plugins/arch-epic-provider-plugins.md'
 warnings: [oversized]
-deferred: []
+deferred:
+  - summary: >-
+      Install preflight prints Claude's settings check before core/ports/link (it used to be last) and runs Claude's claudeBin/mcpServer checks even when config.json is invalid.
+    evidence: |-
+      packages/cli/src/install/preflight.ts runs every setup's preflight right after the config check, ungated. Only the order of several failure lines changes and one extra harmless `claude --version` / `claude mcp get` can run on a broken config; each line's text is unchanged. Restoring the exact order needs a placement hint on the setup interface.
+    location: >-
+      packages/cli/src/install/preflight.ts:120
+    severity: low
 ---
 
 <intent-contract>
@@ -78,14 +85,14 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `packages/contract/src/provider/setup.ts` (+ export) -- types only plus identity `defineSetup()`: `SetupContext`, `SetupFiles`, `PreflightCheck {name, ok, detail}`, `SetupCheck {id, title, status: pass|warn|fail|skip, details[]}` (the CLI's doctor `Check` shape), `ProviderSetup` (see Design Notes) -- generic contract every plugin's setup implements.
-- [ ] `packages/provider-claude/src/setup/` -- move `settings-block.ts`, `mcp.ts`, `hook-form.ts`, Claude checks, fixture reader, Claude sources; add `inputs.ts` (defaults from `repoRoot` + `setupInputs.claude` overrides, `claudeBin` resolution moved from `readInstallConfig`), `install.ts`, `uninstall.ts`, `diagnose.ts`; `packages/provider-claude/src/setup.ts` exports `default defineSetup({...})`.
-- [ ] `packages/cli/src/install/providers.ts` (new) -- `connectedSetups(ctx, paths)`: effective `providers` via `explicitProviderConfig`, dynamic `import(\`${spec}/setup\`)` for package specifiers, "no setup" for not-exported subpaths, typed load error otherwise.
-- [ ] CLI commands, preflight, context, manifest, plist, doctor -- call the setups; remove the moved code.
-- [ ] `packages/cli/src/commands/status.ts` -- `providers` line from `GET /admin/v1/providers` (`AdminProviders`), tolerant of 404/failure; test in `status.test.ts` (new expectations only added).
-- [ ] Tests -- move with code; add tests for `connectedSetups` (no setup, load failure, absolute path) and the status line.
-- [ ] `e2e/src/select-map.ts` + its test -- setup folder unit-only.
-- [ ] `docs/providers.md`, `docs/decisions.md`, `packages/cli/src/main.ts` usage text (doctor line: "Check the connected providers and the install").
+- [x] `packages/contract/src/provider/setup.ts` (+ export) -- types only plus identity `defineSetup()`: `SetupContext`, `SetupFiles`, `PreflightCheck {name, ok, detail}`, `SetupCheck {id, title, status: pass|warn|fail|skip, details[]}` (the CLI's doctor `Check` shape), `ProviderSetup` (see Design Notes) -- generic contract every plugin's setup implements.
+- [x] `packages/provider-claude/src/setup/` -- move `settings-block.ts`, `mcp.ts`, `hook-form.ts`, Claude checks, fixture reader, Claude sources; add `inputs.ts` (defaults from `repoRoot` + `setupInputs.claude` overrides, `claudeBin` resolution moved from `readInstallConfig`), `install.ts`, `uninstall.ts`, `diagnose.ts`; `packages/provider-claude/src/setup.ts` exports `default defineSetup({...})`.
+- [x] `packages/cli/src/install/providers.ts` (new) -- `connectedSetups(ctx, paths)`: effective `providers` via `explicitProviderConfig`, dynamic `import(\`${spec}/setup\`)` for package specifiers, "no setup" for not-exported subpaths, typed load error otherwise.
+- [x] CLI commands, preflight, context, manifest, plist, doctor -- call the setups; remove the moved code.
+- [x] `packages/cli/src/commands/status.ts` -- `providers` line from `GET /admin/v1/providers` (`AdminProviders`), tolerant of 404/failure; test in `status.test.ts` (new expectations only added).
+- [x] Tests -- move with code; add tests for `connectedSetups` (no setup, load failure, absolute path) and the status line.
+- [x] `e2e/src/select-map.ts` + its test -- setup folder unit-only.
+- [x] `docs/providers.md`, `docs/decisions.md`, `packages/cli/src/main.ts` usage text (doctor line: "Check the connected providers and the install").
 
 **Acceptance Criteria:**
 - Given the moved code, when `npm test` runs, then every pre-existing install/uninstall/doctor/settings-block/hook-form assertion passes with its original expected values.
@@ -97,7 +104,23 @@ deferred: []
 
 ## Plan Change Log
 
+- 2026-12-18 (resume after an external stop): the review's fixes add a `setups` key to the manifest (packages whose setups wrote fields; absent = Claude, the pre-P10 form), so uninstall undoes a setup the config no longer lists and keeps the manifest and state dir when a recorded setup cannot load. A package in `providers` that is not installed is a load failure, not "no setup" (deviation from the I/O matrix's `ERR_MODULE_NOT_FOUND` row, kept on purpose: a typo must not silently install nothing); a recorded package or Claude whose `./setup` resolves to a missing file is a failure too. Recorded in `docs/decisions.md`.
+
 ## Review Triage Log
+
+### 2026-12-17 — Review pass (first, quick)
+- Ran before the external stop; its triage rows were lost. The WIP commit 26c0f8c holds its fixes (manifest `setups`, recorded setups undone on uninstall, idle setups' keys kept on re-install, Claude preflight independent of config gating, `writeTokenAndShim` failures named as `state dir`, status `formatProviders` with tests). At least one was high (uninstall losing Claude's restore when the config dropped Claude), so a follow-up pass ran.
+
+### 2026-12-18 — Review pass (follow-up, quick)
+- verdicts: 7 findings — high 1, medium 3, low 3, false 0, maybe-false 0
+- findings:
+  - `[low]` `[patch]` Manifest key order changed and `setups` added; docs and contract comment list only four reserved keys, so a plugin recording `setups` fails install — added `setups` to the reserved keys in docs/providers.md and the contract comment; decisions entry now states the key and order change (readers parse by key).
+  - `[medium]` `[patch]` No manifest written when connected setups record nothing — `writeManifest()` now always runs after the setups loop.
+  - `[high]` `[patch]` A recorded setup (or Claude with an unbuilt dist) resolving to "no setup" is skipped silently; uninstall then deletes the state dir and backups, install exits 0 without hooks — `connectedSetups` now reports a failure when NO_SETUP comes back for a manifest-recorded package or `@agent-hub/provider-claude`; unit test added.
+  - `[low]` `[defer]` Preflight order/gating changed (Claude's settings check before core/ports/link; claude checks run on invalid config) — line text unchanged, only order with several failures; exact order needs new interface surface. Deferred.
+  - `[medium]` `[patch]` `doctor --fixture` depends on the home's config (unloadable provider exits 2; v2 config without Claude gives no Claude checks) — fixture mode now passes an empty config override, so the default providers run; unit test added.
+  - `[medium]` `[patch]` `ERR_MODULE_NOT_FOUND` treated as a failure, contrary to the plan's I/O matrix — kept the behaviour (safer) and recorded the deviation in the Plan Change Log and docs/decisions.md.
+  - `[low]` `[patch]` No test that a pre-P10 manifest (no `setups`) still uninstalls through Claude — added an install.test.ts case that strips `setups` and checks the exact restore.
 
 ## Design Notes
 
@@ -136,3 +159,15 @@ interface ProviderSetup { id: string;
 - `npx vitest run packages/cli packages/provider-claude/src/setup e2e/src/select-map.test.ts` -- expected: all pass
 - `npm test` -- expected: all pass
 - `npm run e2e:changed` (under the e2e lock, after committing) -- expected: pass
+
+## Auto Run Result
+
+Status: built
+
+- **Summary:** Claude's install, uninstall and doctor code moved from `packages/cli` into `packages/provider-claude/src/setup/` behind the new `@agent-hub/contract/provider/setup` interface; the CLI loads each connected package's `<package>/setup` dynamically and keeps the generic shell (state dir, config, link, LaunchAgent/launchctl, manifest, session hosts, remote checks). `agent-hub status` prints a `providers` line.
+- **Files:** `packages/contract/src/provider/setup.ts` (interface); `packages/cli/src/install/providers.ts` (loading); `packages/cli/src/commands/{install,uninstall,doctor,status}.ts`, `install/{context,manifest,plist,preflight}.ts`, `doctor/{checks,sources}.ts` (generic shell); `packages/provider-claude/src/setup/*` (Claude setup, checks, fixtures, hook-form, settings-block, mcp, tests); `e2e/src/select-map.ts`; `docs/providers.md`, `docs/decisions.md`.
+- **Review:** follow-up pass patched 1 high, 2 medium, 2 low plus a recorded deviation (medium); 1 low deferred (preflight order). No rejects.
+- **Follow-up review recommended:** false (follow-up pass; the high it patched is covered by a unit test and the install/uninstall suites).
+- **Verification:** build, typecheck, biome (clean, 1 pre-existing info from master), contract:check (schema unchanged), `npm test` 337 files / 3453 tests passed (run with umask 022; under umask 077 three mode assertions fail, as on master); e2e:changed below.
+- **Residual risks:** preflight line order differs when several checks fail (deferred); the manifest key order changed (parsed by key).
+

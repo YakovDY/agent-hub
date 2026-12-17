@@ -7,7 +7,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { ProviderSetup, SetupContext } from "@agent-hub/contract/provider/setup";
-import { explicitProviderConfig } from "@agent-hub/core/internal/config-defaults";
+import { CLAUDE_PACKAGE, explicitProviderConfig } from "@agent-hub/core/internal/config-defaults";
 import { editAtomically, readState, writeAtomic } from "./atomic.ts";
 import type { InstallContext, InstallPaths } from "./context.ts";
 
@@ -105,8 +105,10 @@ export async function connectedSetups(
   load: SetupLoader = defaultLoader,
   /** Packages the manifest says wrote fields: loaded even when the config no longer lists them. */
   recorded: readonly string[] = [],
+  /** A config to use instead of the home's `config.json` (doctor's fixture mode: the default). */
+  configOverride?: Record<string, unknown>,
 ): Promise<ConnectedSetups> {
-  const config = readRawConfig(paths);
+  const config = configOverride ?? readRawConfig(paths);
   const setups: LoadedSetup[] = [];
   const failures: SetupFailure[] = [];
   for (const specifier of new Set([...effectiveProviders(config), ...recorded])) {
@@ -121,7 +123,14 @@ export async function connectedSetups(
       });
       continue;
     }
-    if (mod === NO_SETUP) continue;
+    if (mod === NO_SETUP) {
+      // A package that wrote manifest fields, or the first-party Claude plugin (it always ships
+      // one), must have a setup: a missing one (e.g. an unbuilt dist) is a failure, never a skip.
+      if (recorded.includes(specifier) || specifier === CLAUDE_PACKAGE) {
+        failures.push({ specifier, message: `${specifier}/setup is missing (run npm run build)` });
+      }
+      continue;
+    }
     const setup = isObject(mod) ? mod.default : undefined;
     if (!isSetupModule(setup)) {
       failures.push({ specifier, message: `${specifier}/setup does not export a setup module` });

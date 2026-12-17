@@ -623,6 +623,19 @@ describe("agent-hub install and uninstall", { timeout: 120_000 }, () => {
     expect(readFileSync(t.settings, "utf8")).toBe(FOREIGN_SETTINGS);
   });
 
+  it("FB-49 P10: a pre-P10 manifest (no setups key) still uninstalls through Claude", async () => {
+    writeSettings(FOREIGN_SETTINGS);
+    await installWithCore();
+    await stopHubCore();
+    const path = join(t.stateDir, "install-manifest.json");
+    const { setups: _setups, ...legacy } = manifest();
+    writeFileSync(path, `${JSON.stringify(legacy, null, 2)}\n`);
+    const { code, text } = await cli(["uninstall", "--yes"]);
+    expect(code, text).toBe(0);
+    expect(text).toContain("restored exactly");
+    expect(readFileSync(t.settings, "utf8")).toBe(FOREIGN_SETTINGS);
+  });
+
   it("FB-49 P10: a recorded setup that cannot load keeps the manifest and the state dir", async () => {
     writeSettings("{}");
     await installWithCore();

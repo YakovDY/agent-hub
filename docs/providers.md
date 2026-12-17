@@ -188,7 +188,7 @@ In `config.json` (`~/.agent-hub/config.json`):
 
 - `preflight(ctx)` returns read-only checks (`{name, ok, detail}`) and a state that comes back into `plan` and `install`.
 - `plan(ctx, state, flags)` returns the plan lines: `settings` (above `Files:`), `filesEarly` (after the state dir line) and `filesLate` (before the manifest line). `flags` is `{ rotateToken }`.
-- `install(ctx, state, flags, io)` applies it. `io.out` prints; `io.record(fields)` writes the plugin's keys into the flat `install-manifest.json` (none of `version`, `installedAt`, `plistPath`, `label`). A failure throws; `SetupStepError(step, message)` names the step in `failed at <step>`.
+- `install(ctx, state, flags, io)` applies it. `io.out` prints; `io.record(fields)` writes the plugin's keys into the flat `install-manifest.json` (none of `version`, `installedAt`, `setups`, `plistPath`, `label`). A failure throws; `SetupStepError(step, message)` names the step in `failed at <step>`.
 - `uninstallPlan(ctx, manifest)` and `uninstall(ctx, manifest, io)` undo it from the manifest record (null when the manifest is missing).
 - `servicePathBin(ctx, state)` gives the first directory of the LaunchAgent PATH (Claude: the directory of `claude`).
 - `diagnose(ctx, {mode, fixtureDir, census, status})` returns doctor checks (`{id, title, status, details}`; names only, never prompts or paths). Throw `SetupCannotRunError` when doctor cannot run (exit 2). `reportLayout` lists the historical check order of the report; the first setup's layout orders the report and other ids follow it.

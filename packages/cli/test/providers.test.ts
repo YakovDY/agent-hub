@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { installPaths } from "../src/install/context.ts";
-import { connectedSetups, effectiveProviders } from "../src/install/providers.ts";
+import { connectedSetups, effectiveProviders, NO_SETUP } from "../src/install/providers.ts";
 import { createTempHome, type TempHome, testContext } from "./install-support.ts";
 
 describe("connected provider setups", () => {
@@ -59,6 +59,22 @@ describe("connected provider setups", () => {
       { specifier: "boom-plugin", message: "boom-plugin/setup cannot be loaded (error)" },
       { specifier: "odd-plugin", message: "odd-plugin/setup does not export a setup module" },
     ]);
+  });
+
+  it("a recorded package or Claude without a setup file is a failure, another is skipped", async () => {
+    config({ configVersion: 2, providers: ["@agent-hub/provider-claude", "x-plugin"] });
+    const found = await connectedSetups(paths(), async () => NO_SETUP, ["y-plugin"]);
+    expect(found.setups).toEqual([]);
+    expect(found.failures.map((f) => f.specifier)).toEqual([
+      "@agent-hub/provider-claude",
+      "y-plugin",
+    ]);
+  });
+
+  it("a config override replaces the home's config (doctor's fixture mode)", async () => {
+    config({ configVersion: 2, providers: [] });
+    const found = await connectedSetups(paths(), undefined, [], {});
+    expect(found.setups.map((s) => s.specifier)).toEqual(["@agent-hub/provider-claude"]);
   });
 
   it("looks up no setup for a path entry", async () => {
