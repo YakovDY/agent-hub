@@ -1,7 +1,10 @@
 // Data file (FB-49 P7): the Claude Code provider the web synthesises when the core's snapshot has no
 // `providers` (every core before P2/P4). Its capabilities are what Claude has today and its text
 // catalogue holds the strings that used to live in `i18n/uk.ts` (Ukrainian verbatim, with an English
-// translation). P4 copies this catalogue into the Claude plugin's manifest; P6 deletes this file.
+// translation). The Claude plugin's manifest carries the same catalogue
+// (`packages/provider-claude/src/texts.ts`, where `agents-poll-failing` is `poll_failing`); this copy
+// stays because the web never imports a provider package at runtime, and
+// `claude-catalogue.test.tsx` keeps the two equal. P6 deletes this file.
 // It is exempt from `i18n/no-literal-ui.test.ts` as data, not component UI text.
 import type {
   Health,

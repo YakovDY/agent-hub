@@ -30,6 +30,7 @@ import type { ClaudeCoreDeps } from "@agent-hub/core/internal/providers/claude-s
 import { createControlOps } from "./control-ops.ts";
 import { ConversationWatcher } from "./conversation-watch.ts";
 import { createReadOps } from "./read-ops.ts";
+import { CLAUDE_TEXTS } from "./texts.ts";
 import { ClaudePrepareError, createClaudePhases } from "./wiring.ts";
 
 export const PACKAGE_VERSION = "0.1.0";
@@ -59,12 +60,7 @@ export const manifest: Manifest = {
     artifacts: true,
     activity: { toolErrors: true, background: true },
   },
-  texts: {
-    poll_failing: {
-      en: "The core's `claude agents --json` polls are failing.",
-      uk: "Опитування `claude agents --json` у ядрі не вдається.",
-    },
-  },
+  texts: CLAUDE_TEXTS,
   // What Claude Code loads from a project root; matched by existence only (AD-111).
   projectMarkers: [".claude", "CLAUDE.md", "CLAUDE.local.md", ".mcp.json"],
 };
