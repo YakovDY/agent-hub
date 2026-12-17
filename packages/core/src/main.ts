@@ -271,12 +271,9 @@ async function boot(): Promise<Running> {
     const ghosts = removePromptlessGhosts(db, now);
     if (ghosts > 0) log.info("promptless_sessions_removed", { count: ghosts });
     const stored = loadSessions(db);
-    // Claude's own rows load in its `prepare` (its sessions rules and open hosts); every other
-    // provider's rows load here.
+    // Every provider's rows load here; Claude's plugin gets its own as `sessions.seed` (P4b-2b).
     roster.load(
-      stored
-        .filter((record) => record.provider !== CLAUDE_PROVIDER_ID)
-        .map((record) => ({ record })),
+      stored.map((record) => ({ record })),
       now,
     );
   } catch (error) {
@@ -419,19 +416,22 @@ async function boot(): Promise<Running> {
               at: { ...at, wall: change.origin.at },
               source: change.origin.source,
               settle: change.origin.settle,
+              ...(change.origin.sampled === false ? { sampled: false } : {}),
             }
           : change.kind === "batch"
             ? { kind: "batch", at }
             : { kind: "provider", at };
-      commitChanges(
-        commitSink,
-        signal,
+      const changes =
         change.kind === "upsert"
           ? roster.upsert(change.provider, change.sessionId, change.data, at, change.apply)
           : change.kind === "ended"
             ? roster.ended(change.provider, change.sessionId, change.data, at, change.apply)
-            : roster.applyBatch(change.provider, change.items, at),
-      );
+            : roster.applyBatch(change.provider, change.items, at);
+      commitChanges(commitSink, signal, changes);
+      // Claude's post-commit observers (prompt ledger, watchdog, attention) run after delivery.
+      if (change.provider === CLAUDE_PROVIDER_ID) {
+        (claudeWiring as ClaudeWiring | null)?.sessionsCommitted(changes);
+      }
     },
     onOff: (provider) => {
       const at = stampOf(systemClock);
@@ -452,9 +452,18 @@ async function boot(): Promise<Running> {
         const own = runtime.ownSessionId(provider, record.sessionId);
         return own === null ? [] : [storedOwnSession(record, own)];
       }),
+    // Settings composition stays Claude-only until a story checks the reference plugin's wire.
+    settings: (provider, coreId, modelRead, effortRead) =>
+      provider === CLAUDE_PROVIDER_ID
+        ? sessionSettings.wire(
+            coreId,
+            modelRead,
+            effortRead,
+            (id) => (claudeWiring as ClaudeWiring | null)?.modelName(coreId, id) ?? id,
+          )
+        : undefined,
     registerView: (provider, view) => {
-      // Claude's sessions rules register their own richer view in `prepare` (P4).
-      if (provider !== CLAUDE_PROVIDER_ID) roster.provider(provider, view);
+      roster.provider(provider, view);
     },
     knowsSession: (sessionId) => roster.entry(sessionId) !== undefined,
     // FB-49 P5: events with a session the runtime does not apply itself (core-prefixed ids).

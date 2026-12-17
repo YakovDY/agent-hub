@@ -133,7 +133,7 @@ export type SessionChange =
       provider: string;
       /** P4b-1: several facts of one signal, applied as one transaction under one origin. */
       kind: "batch";
-      origin: { source: string; at: number; settle: boolean } | null;
+      origin: { source: string; at: number; settle: boolean; sampled?: false } | null;
       items: ProviderBatchItem[];
     };
 
@@ -180,7 +180,7 @@ export interface RuntimeOptions {
     coreSessionId: string,
     modelRead: string | null,
     effortRead: string | null,
-  ) => Partial<Session>;
+  ) => Partial<Session> | undefined;
   /** Hands a provider's `ProviderView` to the roster when its id is accepted. */
   registerView?: (provider: string, view: ProviderView) => void;
   /** Whether the roster holds the session (a rejected first upsert leaves no memory). */
@@ -1189,6 +1189,7 @@ export class ProviderRuntime {
             source: data.origin.source,
             at: Date.parse(data.origin.at),
             settle: data.origin.settle === true,
+            ...(data.origin.sampled === false ? { sampled: false as const } : {}),
           }
         : null,
       items,

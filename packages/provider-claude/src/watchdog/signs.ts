@@ -19,7 +19,6 @@
  * attributed by start time to its own open tool.
  */
 import type { Clock } from "@agent-hub/core/internal/domain/clock";
-import type { Roster } from "@agent-hub/core/internal/domain/roster";
 import type {
   ParentFacts,
   SubagentPort,
@@ -27,6 +26,7 @@ import type {
   WatchdogBatch,
 } from "@agent-hub/core/internal/domain/watchdog/watchdog";
 import type { Logger } from "@agent-hub/core/internal/log";
+import type { SessionRecord } from "@agent-hub/core/internal/store/sessions";
 import { AGENT_TOOL_NAMES } from "../hook-ingress/meta.ts";
 import type { PsRow } from "../process-probe.ts";
 import type { Change } from "../sessions.ts";
@@ -83,9 +83,14 @@ interface ClaudeTracked {
   closedTools: Set<string>;
 }
 
+/** What the watchdog reads of the session store (the core's roster): a session's record. */
+export interface SessionRecords {
+  entry(sessionId: string): { record: SessionRecord } | undefined;
+}
+
 export interface ClaudeSignsOptions {
   log: Logger;
-  roster: Roster;
+  roster: SessionRecords;
   files: SubagentFiles;
   config: WatchdogConfig;
   /** The PID of a session's CLI (`roster.cliPid`); no CPU signs when absent or null. */

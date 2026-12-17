@@ -15,7 +15,7 @@ import type { AttentionRequests } from "../domain/attention/requests.ts";
 import type { ProjectHistory } from "../domain/history.ts";
 import type { Root } from "../domain/membership.ts";
 import type { Metrics } from "../domain/metrics/index.ts";
-import type { Roster } from "../domain/roster.ts";
+import type { Roster, Change as StoreChange } from "../domain/roster.ts";
 import type { SessionSettings } from "../domain/session-settings.ts";
 import type { TranscriptReader } from "../domain/transcript.ts";
 import type { UploadService } from "../domain/uploads.ts";
@@ -85,6 +85,13 @@ export interface ClaudeWiring {
   ): void;
   /** The doctor's census read (`GET /admin/v1/census`). */
   census(): Promise<AdminCensus>;
+  /**
+   * P4b-2b: the core committed a Claude `session.batch` (inside the delivery microtask): its
+   * changes join the plugin's post-commit observers.
+   */
+  sessionsCommitted(changes: readonly StoreChange[]): void;
+  /** P4b-2b: the display name of a model id in the session's project (settings composition). */
+  modelName(sessionId: string, modelId: string): string;
   /** Schedulers start (after the API binds). */
   start(): void;
   /** Sources stop and every held hook is released (before any listener closes, AD-52). */
@@ -135,6 +142,8 @@ export function absentClaudeWiring(): ClaudeWiring {
     setRemoteHealth: () => {},
     historyHealth: () => {},
     memoryTitle: () => null,
+    sessionsCommitted: () => {},
+    modelName: (_sessionId, modelId) => modelId,
     setContinueLocate: () => {},
     census: async () => {
       throw new Error(NOT_CONNECTED);

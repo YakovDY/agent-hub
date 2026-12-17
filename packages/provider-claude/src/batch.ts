@@ -1,9 +1,9 @@
 /**
- * Shadow batches (FB-49 P4b-2a). Claude still writes the shared roster directly; with a shadow
- * callback set, `ClaudeSessions` also builds the `session.batch` it WOULD emit for each signal, by
- * diffing every touched session's persisted fields and memory projection against what it last
- * emitted. A test harness applies those batches to a second, plain core `Roster` and compares.
- * Production never sets the callback, so none of this runs there.
+ * The Claude plugin's session batches (FB-49 P4b-2b; built as a shadow in P4b-2a). `ClaudeSessions`
+ * keeps its sessions in a private store and tells the core about them only through
+ * `session.batch`: after each signal it diffs every touched session's persisted fields and
+ * memory projection against what it last emitted and sends one batch (chunked under the
+ * contract limits), none when nothing changed.
  *
  * Persisted fields are the record's columns the v2 upsert can carry; memory fields are what the
  * session's wire adds (never stored). Both are kept as JSON-ready values so a diff is a string
@@ -16,24 +16,38 @@ import {
   PROVIDER_V2_LIMITS,
 } from "@agent-hub/contract/provider/v2";
 import type { Stamp } from "@agent-hub/core/internal/domain/clock";
+import type { Logger } from "@agent-hub/core/internal/log";
 import type { SessionRecord } from "@agent-hub/core/internal/store/sessions";
 import type { z } from "zod";
+import type { Change } from "./sessions.ts";
 
 export type SessionBatchData = EventData<"session.batch">;
-export type ShadowUpsert = z.infer<(typeof EventSchemas)["session.upsert"]>;
-export type ShadowOrigin = NonNullable<SessionBatchData["origin"]>;
-export type ShadowCallback = (batch: SessionBatchData, at: Stamp) => void;
+export type BatchUpsert = z.infer<(typeof EventSchemas)["session.upsert"]>;
+export type BatchOrigin = NonNullable<SessionBatchData["origin"]>;
+/**
+ * Delivers one batch to the core (`ctx.emit` in production, which returns nothing; the test
+ * harness applies it to a core roster and returns the core's changes, synchronously).
+ */
+export type BatchCallback = (batch: SessionBatchData, at: Stamp) => readonly Change[] | undefined;
 
 /** The wire fields of a session that are not stored: what `memoryView` shows. */
-export interface ShadowMemory {
-  steer: ShadowUpsert["steer"];
-  toolErrorAt: ShadowUpsert["toolErrorAt"];
-  backgroundTasks: ShadowUpsert["backgroundTasks"];
+export interface BatchMemory {
+  steer: BatchUpsert["steer"];
+  toolErrorAt: BatchUpsert["toolErrorAt"];
+  backgroundTasks: BatchUpsert["backgroundTasks"];
   warning: string | null;
-  display: ShadowUpsert["display"];
-  /** Only while the settings wire is set (the real wire has the keys then). */
-  model?: ShadowUpsert["model"];
-  effort?: ShadowUpsert["effort"];
+  display: BatchUpsert["display"];
+  /** The reads; the core composes them with its settings records. */
+  model: BatchUpsert["model"];
+  effort: BatchUpsert["effort"];
+}
+
+/** One touched session as the emitter takes it. */
+export interface BatchInput {
+  record: SessionRecord;
+  memory: BatchMemory;
+  /** The plugin revived the session (clears a removal, user's included): send `removed: false`. */
+  unremove?: boolean;
 }
 
 type Persisted = Record<string, unknown>;
@@ -43,10 +57,14 @@ interface Projection {
   record: SessionRecord;
   persisted: Persisted;
   /** null: nothing sent yet (boot load). */
-  memory: ShadowMemory | null;
+  memory: BatchMemory | null;
 }
 
-/** Sent whole when any member changes: the core's derived times cannot then diverge. */
+/**
+ * Sent whole when any member changes: the core's derived times cannot then diverge. `removed` is
+ * not a member: the plugin decides it (a ghost drop sends `true`, a revive `false`), so a user's
+ * removal, which only the core knows, is never undone by an unrelated hook.
+ */
 const STATE_GROUP = [
   "state",
   "waitingFor",
@@ -56,7 +74,6 @@ const STATE_GROUP = [
   "lastActivityAt",
   "lastTurnEndAt",
   "prompted",
-  "removed",
   "live",
 ] as const;
 
@@ -115,15 +132,17 @@ export function persistedOf(record: SessionRecord): Persisted {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-export class ShadowEmitter {
+export class BatchEmitter {
   private readonly lastSent = new Map<string, Projection>();
-  private readonly callback: ShadowCallback;
+  private readonly callback: BatchCallback;
+  private readonly log: Logger | undefined;
 
-  constructor(callback: ShadowCallback) {
+  constructor(callback: BatchCallback, log?: Logger) {
     this.callback = callback;
+    this.log = log;
   }
 
-  /** Boot: the roster holds the raw records; what is sent is the diff from them. */
+  /** Boot: the core holds the raw records; what is sent is the diff from them. */
   seedRaw(raw: SessionRecord, entryRecord: SessionRecord): void {
     this.lastSent.set(raw.sessionId, {
       record: entryRecord,
@@ -132,22 +151,46 @@ export class ShadowEmitter {
     });
   }
 
+  /** The record was changed outside a signal and the core's copy alike: take it as already sent. */
+  resync(record: SessionRecord): void {
+    const known = this.lastSent.get(record.sessionId);
+    if (known?.record !== record) return;
+    this.lastSent.set(record.sessionId, { ...known, persisted: persistedOf(record) });
+  }
+
+  /** The plugin dropped the session: its next appearance is a first item again. */
+  forget(sessionId: string): void {
+    this.lastSent.delete(sessionId);
+  }
+
   /**
    * Builds the items of `records` against what was last emitted and emits them in chunks
    * (at most `batchItems` items and `eventBytes` bytes each); nothing when nothing changed.
+   * Returns what the callback returned for each chunk, in order.
    */
-  emit(
-    records: readonly { record: SessionRecord; memory: ShadowMemory }[],
-    origin: ShadowOrigin,
-    at: Stamp,
-  ): void {
+  emit(records: readonly BatchInput[], origin: BatchOrigin, at: Stamp): Change[] {
     const items: SessionBatchData["items"] = [];
-    for (const { record, memory } of records) {
-      const item = this.itemOf(record, memory);
-      if (item) items.push({ upsert: item });
-    }
-    if (items.length === 0) return;
     const base = Buffer.byteLength(JSON.stringify({ origin, items: [] }));
+    for (const input of records) {
+      const built = this.itemOf(input);
+      if (!built) continue;
+      const item = { upsert: built.item };
+      // `title` and `backgroundTasks` are uncapped in the record: a lone item over the limit
+      // cannot be sent at all (the core would drop the whole event). Skip it, keep its last
+      // sent projection, and say so.
+      if (base + Buffer.byteLength(JSON.stringify(item)) + 1 > PROVIDER_V2_LIMITS.eventBytes) {
+        this.log?.warn("session_item_too_large", { sessionId: input.record.sessionId });
+        continue;
+      }
+      this.lastSent.set(input.record.sessionId, built.next);
+      items.push(item);
+    }
+    if (items.length === 0) return [];
+    const changes: Change[] = [];
+    const send = (chunk: SessionBatchData["items"]) => {
+      const returned = this.callback({ origin, items: chunk }, at);
+      if (returned) changes.push(...returned);
+    };
     let chunk: SessionBatchData["items"] = [];
     let bytes = base;
     for (const item of items) {
@@ -157,17 +200,19 @@ export class ShadowEmitter {
         (chunk.length >= PROVIDER_V2_LIMITS.batchItems ||
           bytes + size > PROVIDER_V2_LIMITS.eventBytes)
       ) {
-        this.callback({ origin, items: chunk }, at);
+        send(chunk);
         chunk = [];
         bytes = base;
       }
       chunk.push(item);
       bytes += size;
     }
-    this.callback({ origin, items: chunk }, at);
+    send(chunk);
+    return changes;
   }
 
-  private itemOf(record: SessionRecord, memory: ShadowMemory): ShadowUpsert | null {
+  private itemOf(input: BatchInput): { item: BatchUpsert; next: Projection } | null {
+    const { record, memory } = input;
     const id = record.sessionId;
     const persisted = persistedOf(record);
     const known = this.lastSent.get(id);
@@ -202,14 +247,23 @@ export class ShadowEmitter {
         changed = true;
       }
     }
-    // Fact times the core cannot derive from an item's own fields.
+    // Fact times the core cannot derive from an item's own fields; `removed` is the plugin's call.
     const removedNow = persisted.removed === true && before?.persisted.removed !== true;
-    if (removedNow && first && record.removedAt !== record.firstSeenAt) {
-      throw new Error("shadow_gap: removedAt and firstSeenAt differ on a first item");
+    if (removedNow) {
+      item.removed = true;
+      changed = true;
+    } else if (input.unremove === true) {
+      item.removed = false;
+      changed = true;
     }
-    if (removedNow && record.removedAt !== null) item.at = toTime(record.removedAt);
+    if (removedNow && !first && record.removedAt !== null) item.at = toTime(record.removedAt);
     else if (first) item.at = toTime(record.firstSeenAt);
-    this.lastSent.set(id, { record, persisted, memory });
-    return changed ? (item as ShadowUpsert) : null;
+    const next: Projection = { record, persisted, memory };
+    if (!changed) {
+      // Nothing to send, but the projection moves on (the diff base is the last seen state).
+      this.lastSent.set(id, next);
+      return null;
+    }
+    return { item: item as BatchUpsert, next };
   }
 }

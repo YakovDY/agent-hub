@@ -5,7 +5,7 @@
  * - `prepare` — takes the exclusive resource: the hook token, then the hook port (the second
  *   single-instance lock, AD-1); the ingress applies hooks from this moment. A bound port is
  *   `lock_held`. It then builds the attention domain, the host links, the Swttch registry, the
- *   poller, the probe and the rest, and loads Claude's stored sessions into the roster.
+ *   poller, the probe and the rest, and builds its session store from the core's seed.
  * - `reconcile` — the registry rescan, the agents poll, the process probe and the host link
  *   step (`ClaudeReconcileSteps`); the core settles subagents, attention and waits after it.
  * - `start` — the schedulers (registry, poller, probe, watchdog, host watcher, titles).
@@ -16,15 +16,19 @@
 import { existsSync } from "node:fs";
 import { EventTypes, toTime } from "@agent-hub/contract";
 import { HOST_PROTOCOL_VERSION } from "@agent-hub/contract/host";
-import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
-import { type OpArgs, type OpValue, ProviderError } from "@agent-hub/contract/provider/v2";
+import {
+  type EventData,
+  type OpArgs,
+  type OpValue,
+  ProviderError,
+  type StoredOwnSession,
+} from "@agent-hub/contract/provider/v2";
 import { buildCensus } from "@agent-hub/core/internal/api/census";
 import { stampOf, systemClock } from "@agent-hub/core/internal/domain/clock";
 import type { ClaudeCoreDeps, ClaudeWiring } from "@agent-hub/core/internal/providers/claude-seam";
 import { getMeta, setMeta } from "@agent-hub/core/internal/store/db";
 import { endHost, openHosts } from "@agent-hub/core/internal/store/hosts";
 import { getProject, listProjects } from "@agent-hub/core/internal/store/projects";
-import { loadSessions } from "@agent-hub/core/internal/store/sessions";
 import type { FastifyInstance } from "fastify";
 import { AgentsPoller, runAgentsJson } from "./agents-poller/poller.ts";
 import { AttentionDomain } from "./attention/domain.ts";
@@ -52,7 +56,13 @@ import type { ReadSide } from "./read-ops.ts";
 import { ClaudeReconcileSteps } from "./reconcile-steps.ts";
 import { type Change, ClaudeSessions } from "./sessions.ts";
 import type { HookSignal, HostSignal, Signal } from "./signals.ts";
-import { applyAndCommit, commitApplied, type RosterSink } from "./sink.ts";
+import {
+  applyAndCommit,
+  commitApplied,
+  type RosterSink,
+  sessionsCommitted,
+  settled,
+} from "./sink.ts";
 import { type HolderPin, SwttchRegistry } from "./swttch/registry.ts";
 import {
   createSdkConversationReader,
@@ -82,6 +92,8 @@ export class ClaudePrepareError extends Error {
 /** The phases the plugin's ops call; built once per connect, nothing is bound until `prepare`. */
 export interface ClaudePhases {
   prepare(): Promise<void>;
+  /** The registered projects changed: the sessions of a project that is gone leave the store. */
+  projectsSet(registered: readonly string[]): void;
   reconcile(
     trigger: "start" | "wake",
     budgetMs: number,
@@ -120,6 +132,10 @@ function errorCode(error: unknown): string {
 
 /** What the hook path tells the plugin's event side (FB-49 P5): both go out as v2 events. */
 export interface ClaudePluginEvents {
+  /** The batch of one signal goes to the core as a `session.batch` event (P4b-2b). */
+  sessionBatch(batch: EventData<"session.batch">): void;
+  /** The plugin's own stored sessions: every `sessions.seed` chunk received so far (P4b-2b). */
+  seed(): readonly StoredOwnSession[];
   /** A hook or host activity of a session: nudges a watched conversation. */
   conversationNotify(sessionId: string, transcriptPath?: string | null): void;
   /** A `share_artifact` hook: becomes an `artifact.shared` event keyed by the tool-use id. */
@@ -182,7 +198,13 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
 
   async function prepare(): Promise<void> {
     const claude = new ClaudeSessions({
-      roster,
+      roots,
+      membership: roster.membership,
+      historyMs: config.historyDays * 24 * 3_600_000,
+      emit: (batch) => {
+        events.sessionBatch(batch);
+        return undefined;
+      },
       isAlive,
       hookGraceMs: config.hookGraceMs,
       endTombstoneMs: config.endTombstoneMs,
@@ -190,13 +212,10 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
       // The attention domain is created below (AD-55 row P5′).
       hasOpenQuestion: (sessionId) => attentionRef?.hasOpenQuestion(sessionId) ?? false,
     });
-    // Claude's stored sessions load into the roster now that the shared store exists; the open
-    // `hosts` rows keep their sessions held by a (not yet linked) host (E02 story 3).
-    claude.load(
-      loadSessions(db).filter((record) => record.provider === CLAUDE_PROVIDER),
-      Date.now(),
-      openHosts(db),
-    );
+    // The plugin's own stored sessions arrive as `sessions.seed`; the open `hosts` rows keep
+    // their sessions held by a (not yet linked) host (E02 story 3). The corrections go out as
+    // `load` batches.
+    claude.load(events.seed(), Date.now(), openHosts(db));
 
     let hookToken: string;
     try {
@@ -273,7 +292,6 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
     };
     const sink: RosterSink = {
       roster: claude,
-      db,
       bus,
       log,
       census: hookCensus,
@@ -318,9 +336,13 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         onHook: applyHook,
         ignoreSession: (sessionId) => listingSessions.has(sessionId),
         // E03: a `PermissionRequest` is applied here, then held when the attention domain says so.
-        onPermissionRequest: (signal, content, hold) => {
+        onPermissionRequest: async (signal, content, hold) => {
           const admitted = applyHook(signal);
           if (!admitted || attentionRef === null) return { admitted, hold: false };
+          // The core commits the hook's batch in its delivery microtask: the domain decides on
+          // the committed state, after the observers that ran for this signal.
+          await settled(sink);
+          if (attentionRef === null) return { admitted, hold: false };
           const verdict = attentionRef.holdPermission(signal, content, hold.holdId);
           return { admitted, hold: verdict === "hold" };
         },
@@ -366,7 +388,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
           // FB-50: a session inside an ignored folder is not tracked (no requests, no push).
           entry: (sessionId) => {
             const found = claude.entry(sessionId);
-            return found && roster.isIgnored(found.record) ? undefined : found;
+            return found && claude.isIgnored(found.record) ? undefined : found;
           },
           wireIfInRoster: (sessionId, now) => roster.wireIfInRoster(sessionId, now),
         },
@@ -425,12 +447,6 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
       // FB-72: the model and effort each session runs with (host reports, stored effort, switch
       // records). A change re-sends the session; a new record makes open conversations reload.
       let projectModelsRef: ProjectModelsService | null = null;
-      claude.setSettingsWire((sessionId, transcriptModel, transcriptEffort) => {
-        const cwd = claude.entry(sessionId)?.record.cwd ?? null;
-        return sessionSettings.wire(sessionId, transcriptModel, transcriptEffort, (id) =>
-          cwd === null ? id : (projectModelsRef?.displayName(cwd, id) ?? id),
-        );
-      });
       const links = new HostLinks({
         token: hostToken,
         coreEpoch: epoch,
@@ -674,6 +690,11 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         historyHealth: (ok) =>
           void applyAndCommit(sink, { kind: "historyHealth", ok, at: stampOf(systemClock) }),
         memoryTitle: (sessionId) => claude.memoryTitle(sessionId),
+        sessionsCommitted: (changes) => sessionsCommitted(sink, changes),
+        modelName: (sessionId, modelId) => {
+          const cwd = claude.entry(sessionId)?.record.cwd ?? null;
+          return cwd === null ? modelId : (projectModelsRef?.displayName(cwd, modelId) ?? modelId);
+        },
         setContinueLocate: (locate) =>
           launcher.setContinueSources({
             locate,
@@ -767,6 +788,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
 
   return {
     prepare,
+    projectsSet: (registered) => built?.claude.forgetProject(registered),
     reconcile,
     start,
     stop,

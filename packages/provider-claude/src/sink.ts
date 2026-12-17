@@ -1,5 +1,11 @@
 /**
- * Applies one Claude signal to the sessions and commits its changes (`commitChanges`).
+ * Applies one Claude signal to the sessions; the core commits what it emitted (FB-49 P4b-2b).
+ *
+ * `ClaudeSessions.apply` emits the signal's `session.batch`; the core applies and publishes it
+ * in the channel's delivery microtask. What the plugin does besides (its ledgers, heartbeats and
+ * observers) therefore runs in a microtask queued after `apply` returns, so it sees the committed
+ * state: E03's "a request never shows open on a session the reducer has made asleep" holds.
+ * The core hands the committed changes back through `sessionsCommitted`.
  *
  * Hook changes: `hookSeen` feeds the field census; `pollSoon` calls the poller's debounced
  * `requestSoon`; `health.updated` carries a new `lastHookAt` when none was published yet or
@@ -11,10 +17,8 @@
  */
 import { EventTypes } from "@agent-hub/contract";
 import type { Metrics } from "@agent-hub/core/internal/domain/metrics/index";
-import { commitChanges } from "@agent-hub/core/internal/domain/roster-sink";
 import type { EventBus } from "@agent-hub/core/internal/events/bus";
 import type { Logger } from "@agent-hub/core/internal/log";
-import type { Db } from "@agent-hub/core/internal/store/db";
 import type { HookCensus } from "./hook-ingress/census.ts";
 import type { Change, ClaudeSessions } from "./sessions.ts";
 import type { Signal } from "./signals.ts";
@@ -25,7 +29,6 @@ export const HOOK_HEALTH_EVERY_MS = 60_000;
 
 export interface RosterSink {
   roster: ClaudeSessions;
-  db: Db;
   bus: EventBus;
   log: Logger;
   /** Hook field census (`meta.hook_field_census`); absent in tests that need none. */
@@ -34,7 +37,7 @@ export interface RosterSink {
   onPollSoon?: () => void;
   /** `lastHookAt` (wall ms) last published in a `health.updated`; kept by the sink. */
   hookHealth?: { publishedAt: number | null };
-  /** Freshness origins and wait episodes; absent in tests that need none. */
+  /** Freshness origins (the observers' events go out under the signal's origin); absent in tests that need none. */
   metrics?: Metrics;
   /** The subagent watchdog (E04): observes every signal after its changes were published. */
   watchdog?: WatchdogDomain;
@@ -43,6 +46,27 @@ export interface RosterSink {
    * request never shows `open` on a session the reducer has made asleep.
    */
   afterApply?: (signal: Signal, changes: Change[]) => void;
+  /**
+   * Runs the observers once the core has committed the signal's batch. Default `queueMicrotask`
+   * (the inline channel delivers by `queueMicrotask` too, FIFO); tests whose emit applies the
+   * batch synchronously pass a synchronous scheduler.
+   */
+  schedule?: (run: () => void) => void;
+  /** The core's committed changes of Claude batches, waiting for the next observer run. */
+  committed?: Change[];
+}
+
+const schedule = (sink: RosterSink, run: () => void): void =>
+  (sink.schedule ?? queueMicrotask)(run);
+
+/** The core committed a Claude batch: its changes join the next observer run. */
+export function sessionsCommitted(sink: RosterSink, changes: readonly Change[]): void {
+  sink.committed = [...(sink.committed ?? []), ...changes];
+}
+
+/** Resolves after every observer run scheduled so far (a held permission waits for it). */
+export function settled(sink: RosterSink): Promise<void> {
+  return new Promise((resolve) => schedule(sink, resolve));
 }
 
 export function applyAndCommit(sink: RosterSink, signal: Signal): Change[] {
@@ -51,60 +75,88 @@ export function applyAndCommit(sink: RosterSink, signal: Signal): Change[] {
   return changes;
 }
 
-/** Commits changes the roster already produced for `signal` (its own `apply`, or a narrow method). */
+/**
+ * Observes the changes `signal` produced (its own `apply`, or a narrow method) once the core has
+ * committed its batch: health first, then the ledgers, the census, the watchdog and attention.
+ */
 export function commitApplied(sink: RosterSink, signal: Signal, changes: Change[]): void {
-  const { roster, metrics } = sink;
-  commitChanges(sink, signal, changes, () => {
-    if (
-      metrics &&
-      signal.kind === "hook" &&
-      signal.promptSha256 !== undefined &&
-      // FB-54: a task notification is the agent's own wake-up, not a user prompt (AD-46).
-      signal.background?.notification !== true &&
-      changes.some((change) => change.kind === "hookSeen")
-    ) {
-      // AD-46: an admitted prompt is a hub message (matched) or an answer given elsewhere.
-      const record = roster.entry(signal.meta.session_id)?.record;
-      if (record !== undefined) {
-        metrics.answers.prompt(
-          signal.meta.session_id,
-          record.projectId,
-          signal.promptSha256,
-          signal.at.wall,
-          record.holder,
-        );
-      }
-    }
-    if (
-      metrics &&
-      signal.kind === "hook" &&
-      signal.event === "Stop" &&
-      changes.some((change) => change.kind === "hookSeen")
-    ) {
-      // FB-74: a main-agent `Stop` closes one turn.
-      const record = roster.entry(signal.meta.session_id)?.record;
-      if (record !== undefined) {
-        metrics.answers.turnEnd(signal.meta.session_id, record.projectId, signal.at.wall);
-      }
-    }
-    publishHookSide(sink, changes);
+  // Freshness: the observers' events count from the signal's origin, as its session events do.
+  const origin = sink.metrics?.originOf(signal) ?? null;
+  schedule(sink, () => {
     try {
-      sink.watchdog?.observe(signal, changes);
+      sink.bus.withOrigin(origin, () => observe(sink, signal, changes));
     } catch (error) {
-      sink.log.error("watchdog_observe_failed", {
-        signal: signal.kind,
-        name: error instanceof Error ? error.name : "unknown",
-      });
-    }
-    try {
-      sink.afterApply?.(signal, changes);
-    } catch (error) {
-      sink.log.error("after_apply_failed", {
+      sink.log.error("observers_failed", {
         signal: signal.kind,
         name: error instanceof Error ? error.name : "unknown",
       });
     }
   });
+}
+
+function observe(sink: RosterSink, signal: Signal, own: Change[]): void {
+  const { roster, metrics } = sink;
+  const committed = sink.committed ?? [];
+  sink.committed = [];
+  const changes = [...own, ...committed];
+  for (const change of changes) {
+    if (change.kind !== "health") continue;
+    sink.log.info("health_changed", {
+      agentsPoll: change.health.agentsPoll,
+      swttch: change.health.swttch,
+      history: change.health.history,
+    });
+    sink.bus.publish(EventTypes.healthUpdated, { health: change.health });
+  }
+  if (
+    metrics &&
+    signal.kind === "hook" &&
+    signal.promptSha256 !== undefined &&
+    // FB-54: a task notification is the agent's own wake-up, not a user prompt (AD-46).
+    signal.background?.notification !== true &&
+    changes.some((change) => change.kind === "hookSeen")
+  ) {
+    // AD-46: an admitted prompt is a hub message (matched) or an answer given elsewhere.
+    const record = roster.entry(signal.meta.session_id)?.record;
+    if (record !== undefined) {
+      metrics.answers.prompt(
+        signal.meta.session_id,
+        record.projectId,
+        signal.promptSha256,
+        signal.at.wall,
+        record.holder,
+      );
+    }
+  }
+  if (
+    metrics &&
+    signal.kind === "hook" &&
+    signal.event === "Stop" &&
+    changes.some((change) => change.kind === "hookSeen")
+  ) {
+    // FB-74: a main-agent `Stop` closes one turn.
+    const record = roster.entry(signal.meta.session_id)?.record;
+    if (record !== undefined) {
+      metrics.answers.turnEnd(signal.meta.session_id, record.projectId, signal.at.wall);
+    }
+  }
+  publishHookSide(sink, changes);
+  try {
+    sink.watchdog?.observe(signal, changes);
+  } catch (error) {
+    sink.log.error("watchdog_observe_failed", {
+      signal: signal.kind,
+      name: error instanceof Error ? error.name : "unknown",
+    });
+  }
+  try {
+    sink.afterApply?.(signal, changes);
+  } catch (error) {
+    sink.log.error("after_apply_failed", {
+      signal: signal.kind,
+      name: error instanceof Error ? error.name : "unknown",
+    });
+  }
 }
 
 /** The census, the `lastHookAt` heartbeat and the poll request that follow the events. */

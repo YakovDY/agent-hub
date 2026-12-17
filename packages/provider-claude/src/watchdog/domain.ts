@@ -11,7 +11,6 @@ import { type Clock, systemClock, type Timers } from "@agent-hub/core/internal/d
 import type { AskMetricsApi } from "@agent-hub/core/internal/domain/metrics/asks";
 import type { FalseAlarmMetricsApi } from "@agent-hub/core/internal/domain/metrics/false-alarms";
 import type { SilenceEpisodesApi } from "@agent-hub/core/internal/domain/metrics/silence";
-import type { Roster } from "@agent-hub/core/internal/domain/roster";
 import {
   type AskOutcome,
   type MarkOutcome,
@@ -19,6 +18,7 @@ import {
   subagentKey,
   WATCHDOG_TICK_MS,
   type WatchdogApi,
+  type WatchdogCoreOptions,
 } from "@agent-hub/core/internal/domain/watchdog/watchdog";
 import type { EventBus } from "@agent-hub/core/internal/events/bus";
 import type { Logger } from "@agent-hub/core/internal/log";
@@ -37,7 +37,8 @@ export interface WatchdogOptions {
   db: Db;
   bus: EventBus;
   log: Logger;
-  roster: Roster;
+  /** The core's roster: the generic half reads its window and wire, this half only records. */
+  roster: WatchdogCoreOptions["roster"];
   files: SubagentFiles;
   clock?: Clock;
   timers?: Timers;

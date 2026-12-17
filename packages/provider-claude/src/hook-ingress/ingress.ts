@@ -68,7 +68,7 @@ export interface HookIngressOptions {
     signal: HookSignal,
     content: PermissionContent,
     hold: { holdId: string | null },
-  ) => PermissionVerdict;
+  ) => PermissionVerdict | Promise<PermissionVerdict>;
   /**
    * FB-24: true for the session id of a hub listing run (`ListingSessions`). Its hooks are
    * answered 204 like any other and then dropped: not applied, not counted, not recorded.
@@ -221,7 +221,7 @@ export function buildHookIngress(options: HookIngressOptions): FastifyInstance {
     if (canHold) hold = held.create(() => notifyClosed(hold?.id ?? null));
     let verdict: PermissionVerdict;
     try {
-      verdict = options.onPermissionRequest(signal, content, { holdId: hold?.id ?? null });
+      verdict = await options.onPermissionRequest(signal, content, { holdId: hold?.id ?? null });
     } catch (error) {
       log.error("hook_apply_failed", {
         hook: signal.event,

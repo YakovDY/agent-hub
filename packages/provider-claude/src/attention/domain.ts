@@ -21,6 +21,7 @@ import type {
   AttentionChannel,
   AttentionDetail,
   AttentionSummary,
+  Session,
 } from "@agent-hub/contract";
 import { ErrorCodes } from "@agent-hub/contract";
 import type { PermissionClosedFrame, PermissionRequestFrame } from "@agent-hub/contract/host";
@@ -48,7 +49,6 @@ import {
   RECENT_MS,
 } from "@agent-hub/core/internal/domain/attention/requests";
 import type { AnswerLedger } from "@agent-hub/core/internal/domain/metrics/answers";
-import type { Roster } from "@agent-hub/core/internal/domain/roster";
 import type { EventBus } from "@agent-hub/core/internal/events/bus";
 import type { Logger } from "@agent-hub/core/internal/log";
 import { mapProviderError } from "@agent-hub/core/internal/providers/gateway";
@@ -121,7 +121,7 @@ export interface AttentionDomainOptions {
   /** `entry` comes from Claude's sessions (it reads `lastStateHookMono`), the wire form from the store. */
   roster: {
     entry(sessionId: string): ClaudeEntry | undefined;
-    wireIfInRoster: Roster["wireIfInRoster"];
+    wireIfInRoster(sessionId: string, now: number): Session | null;
   };
   responder: Responder;
   /** At least one paired interface is connected now (AD-59 `desk`); only used when `requests` is absent. */

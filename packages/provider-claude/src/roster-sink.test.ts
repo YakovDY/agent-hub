@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { EventEnvelope } from "@agent-hub/contract";
 import { Membership } from "@agent-hub/core/internal/domain/membership";
 import { Metrics } from "@agent-hub/core/internal/domain/metrics/index";
+import { commitChanges } from "@agent-hub/core/internal/domain/roster-sink";
 import { EventBus, type FreshnessSampleEvent } from "@agent-hub/core/internal/events/bus";
 import { createLogger } from "@agent-hub/core/internal/log";
 import { type Db, getMeta, openStore } from "@agent-hub/core/internal/store/db";
@@ -48,10 +49,11 @@ describe("roster sink: hook changes", () => {
         hookGraceMs: 1000,
         rosterWindowMs: 48 * 3_600_000,
         membership: new Membership({ realpath: (path) => path }),
+        onCommit: (signal, changes) => commitChanges({ db, bus, log }, signal, changes),
       }),
-      db,
       bus,
       log,
+      schedule: (run) => run(),
       census: new HookCensus(db, log),
       onPollSoon: () => {
         pollSoon += 1;
@@ -96,12 +98,9 @@ describe("roster sink: hook changes", () => {
     hook("SessionStart", 0, { source: "startup" });
     hook("PermissionRequest", 10);
     expect(pollSoon).toBe(1);
-    const row = db.prepare("SELECT state, waiting_for, last_hook_at FROM sessions").get();
-    expect(row).toEqual({
-      state: "waiting",
-      waiting_for: "permission_prompt",
-      last_hook_at: T0 + 10,
-    });
+    // P4b-2b: `last_hook_at` is no longer written for Claude (design row 27: never read).
+    const row = db.prepare("SELECT state, waiting_for FROM sessions").get();
+    expect(row).toEqual({ state: "waiting", waiting_for: "permission_prompt" });
     const stored = JSON.parse(getMeta(db, CENSUS_META_KEY) ?? "{}");
     expect(stored.v).toBe(2);
     expect(Object.keys(stored.events.PermissionRequest)).toEqual([
@@ -176,11 +175,12 @@ describe("roster sink: metrics (origins and waits)", () => {
         hookGraceMs: 1000,
         rosterWindowMs: 48 * 3_600_000,
         membership: new Membership({ realpath: (path) => path }),
+        onCommit: (signal, changes) => commitChanges({ db, bus, log, metrics }, signal, changes),
       }),
-      db,
       bus,
       log,
       metrics,
+      schedule: (run) => run(),
     };
   });
   afterEach(() => {
@@ -248,6 +248,8 @@ describe("roster sink: metrics (origins and waits)", () => {
       hookGraceMs: 1000,
       rosterWindowMs: 48 * 3_600_000,
       membership: new Membership({ realpath: (path) => path }),
+      onCommit: (signal, changes) =>
+        commitChanges({ db, bus: sink.bus, log: sink.log, metrics }, signal, changes),
     });
     const meta = { hook_event_name: "UserPromptSubmit", session_id: S1, cwd: "/w/a" };
     const changes = applyAndCommit(sink, {

@@ -33,5 +33,8 @@ export function storedOwnSession(record: SessionRecord, ownId: string): StoredOw
     activityKind: record.activityKind,
     activitySince: toTime(record.activitySince),
     currentTool: record.currentTool,
+    projectId: record.projectId,
+    relativeCwd: record.relativeCwd,
+    warning: record.warning,
   };
 }

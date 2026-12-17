@@ -378,6 +378,11 @@ export const StoredOwnSession = z.object({
   activityKind: ActivityKind.optional(),
   activitySince: Time.optional(),
   currentTool: z.string().nullable().optional(),
+  /** P4b-2b: the core's placement of the session, so the plugin rebuilds a full record without membership I/O. */
+  projectId: z.string().optional(),
+  relativeCwd: z.string().optional(),
+  /** P4b-2b: the stored warning (`continued_in_hub`, ...). */
+  warning: z.string().nullable().optional(),
 });
 export type StoredOwnSession = z.infer<typeof StoredOwnSession>;
 
@@ -512,7 +517,13 @@ export const EventSchemas = {
    */
   "session.batch": z.object({
     origin: z
-      .object({ source: z.string().min(1).max(64), at: Time, settle: z.boolean().optional() })
+      .object({
+        source: z.string().min(1).max(64),
+        at: Time,
+        settle: z.boolean().optional(),
+        /** `false`: not freshness-sampled (metrics see the batch as an unsampled signal); P4b-2b. */
+        sampled: z.boolean().optional(),
+      })
       .optional(),
     items: z
       .array(z.union([z.object({ upsert: SessionUpsert }), z.object({ ended: SessionEnded })]))
