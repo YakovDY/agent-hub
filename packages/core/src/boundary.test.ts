@@ -153,8 +153,21 @@ describe("core boundary (AD-115, FB-49 P6)", () => {
     expect(names).toEqual([]);
   });
 
-  // The plugin still imports `@agent-hub/core/internal/*` (the stores, the ports): pending P4b,
-  // which moves sessions (`session.upsert`) and `hosts` into the plugin's own storage.
+  it("4 (P4b-2b part): no non-test file of the Claude package imports the core roster or its sink", () => {
+    const claudeSrc = join(PACKAGES, "provider-claude", "src");
+    const offenders = walk(claudeSrc)
+      .filter((path) => /\.ts$/.test(path) && !isTest(path))
+      .filter((path) =>
+        specifiers(path).some((spec) =>
+          /^@agent-hub\/core\/internal\/domain\/roster(?:-sink)?(?:\.ts)?$/.test(spec),
+        ),
+      )
+      .map((path) => relative(claudeSrc, path));
+    expect(offenders).toEqual([]);
+  });
+
+  // The plugin still imports `@agent-hub/core/internal/*` (the stores, the ports): pending P4b-3,
+  // which moves `hosts` and the hook census into the plugin's own storage.
   it.todo("4. the Claude package imports nothing from packages/core/src (pending P4b)");
 
   it("5. the web names no provider outside providers/ (see web/src/providers/boundary.test.ts)", () => {

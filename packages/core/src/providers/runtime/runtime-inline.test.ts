@@ -333,6 +333,66 @@ export default define({
   });
 });
 
+describe("inline delivery order", () => {
+  it("commits a session.batch before a microtask the plugin queues right after emitting it", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "ah-order-"));
+    let runtime: ProviderRuntime | null = null;
+    try {
+      const base = join(dir, "fp");
+      mkdirSync(base);
+      writeFileSync(
+        join(base, "package.json"),
+        JSON.stringify({ name: "fp", type: "module", agentHub: { firstParty: true } }),
+      );
+      const file = join(base, "index.mjs");
+      writeFileSync(
+        file,
+        `${V2_PRELUDE}
+export default define({
+  manifest: manifest("demo"),
+  ops: { start: () => ({}) },
+  notes: {
+    welcome: (a, ctx) => {
+      ctx.emit("session.batch", { items: [{ upsert: { sessionId: "s1", cwd: ${JSON.stringify(ROOT)}, state: "idle" } }] });
+      queueMicrotask(() => globalThis.__order.push("plugin"));
+    },
+  },
+});`,
+      );
+      const order: string[] = [];
+      (globalThis as unknown as { __order: string[] }).__order = order;
+      const roster = new Roster({
+        roots: () => [{ projectId: "prj_A", rootPath: ROOT }],
+        rosterWindowMs: 48 * 3_600_000,
+        membership: new Membership({ realpath: (path) => path }),
+      });
+      runtime = new ProviderRuntime({
+        specifiers: [file],
+        providerOptions: {},
+        log: recordingLog([]),
+        coreVersion: "1",
+        hubPackagesDir: dir,
+        projects: () => [],
+        knowsSession: (id) => roster.entry(id) !== undefined,
+        registerView: (id, view) => {
+          roster.provider(id, view);
+        },
+        onSession: () => {
+          order.push("core");
+        },
+        onOff: () => {},
+      });
+      await runtime.loadFirstParty();
+      await runtime.startInline();
+      await until("both", () => order.length >= 2);
+      expect(order).toEqual(["core", "plugin"]);
+    } finally {
+      await runtime?.stop();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("inline channel", () => {
   it("delivers asynchronously, one microtask later", async () => {
     const channel = inlineChannel({ strict: false });
