@@ -2,6 +2,13 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-17 — Claude Code 2.1.351 supported
+
+Maintenance story, same procedure as 2.1.348.
+
+- **2.1.351 added to `packages/provider-claude/src/supported-versions.json`** after recording `packages/core/fixtures/claude-2.1.351/`: `agents-json.json`, `hooks.json`, `list-sessions.json`, `conversation/session.json` (`e2e/src/record-fixtures.ts`, `ANTHROPIC_MODEL=haiku`) and `can-use-tool.json` (`AGENT_HUB_RECORD=1 AGENT_HUB_E2E=1 node --conditions=development e2e/src/run.ts --only E03`, 11/11). `subagent-meta.json` was not recorded; the doctor `subagents.trace` warning stays. `packages/cli/test/doctor.test.ts` expectations list 2.1.351.
+- **No drift against 2.1.348.** The key paths (with value types) of the `agents --json` rows, hook payloads, `listSessions` items, SDK conversation messages and blocks, and `can-use-tool.json` are identical; the hook events not observed are the same (`PermissionDenied`, `StopFailure`, `SubagentStart`, `SubagentStop`, `Notification(idle_prompt)`).
+
 ## 2026-12-17 — FB-82 X1: `@agent-hub/platform`
 
 - **New workspace package `packages/platform`** is the one place for OS-specific code (paths, power; more in X2-X12). It imports only `node:*` built-ins (no `@agent-hub/*`, no npm dependencies); `boundary.test.ts` enforces it.
