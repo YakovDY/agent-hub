@@ -14,13 +14,13 @@ import {
   openSync,
   readFileSync,
   readlinkSync,
-  renameSync,
   rmSync,
   statSync,
   unlinkSync,
   writeSync,
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { fileGuard } from "@agent-hub/platform/fs";
 
 export interface FileState {
   /** The path the bytes live at: the input path, or its final symlink target. */
@@ -97,30 +97,10 @@ function writeTemp(target: string, bytes: Buffer, mode: number): string {
   return temp;
 }
 
-function fsyncDir(dir: string): void {
-  try {
-    const fd = openSync(dir, "r");
-    try {
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
-    }
-  } catch {
-    // Best effort: not every file system syncs a directory handle.
-  }
-}
-
 /** Writes `bytes` to `path` atomically (no concurrency check); a symlink is written at its target. */
 export function writeAtomic(path: string, bytes: Buffer, mode: number): void {
   const { target } = resolveTarget(path);
-  const temp = writeTemp(target, bytes, mode);
-  try {
-    renameSync(temp, target);
-  } catch (error) {
-    rmSync(temp, { force: true });
-    throw error;
-  }
-  fsyncDir(dirname(target));
+  fileGuard.writeAtomic(target, bytes, mode);
 }
 
 /** What an edit wants: new bytes, deletion of the file, or no change. */
@@ -168,12 +148,12 @@ export function editAtomically(
       options.beforeCommit?.(attempt);
       if (!sameState(before, readState(path))) continue;
       if (temp !== null) {
-        renameSync(temp, before.target);
+        fileGuard.renameReplace(temp, before.target);
         temp = null;
       } else if (before.bytes !== null) {
         unlinkSync(before.target);
       }
-      fsyncDir(dirname(before.target));
+      fileGuard.fsyncDir(dirname(before.target));
       return { before, result };
     } finally {
       if (temp !== null) rmSync(temp, { force: true });

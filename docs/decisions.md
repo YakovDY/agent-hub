@@ -2,6 +2,14 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-17 — FB-82 X3: FileGuard
+
+- **`@agent-hub/platform/fs`** (`createFileGuard({platform, ...})`, default `fileGuard`): `openConfined`, `secureDir(Sync)`, `secureFile(Sync)`, `hasLooseMode`, `renameReplace`, `fsyncDir`, `writeAtomic`. It is the only place that names `O_NOFOLLOW`.
+- **darwin/linux** keep today's syscalls: `open(flags | O_NOFOLLOW)`, `mkdir 0700` + `chmod 0700`, `chmod 0600`, one `rename`, best-effort directory fsync.
+- **win32:** `openConfined` does `lstat` (refuse symlink/junction with `ELOOP`), open, then compares dev/ino of `fstat` with the lstat (bigint); an exclusive create opens directly. `secureDir` is `mkdir` only, `secureFile` a no-op, `hasLooseMode` false: a documented best effort relying on the profile ACL until X10 adds the `icacls` grant and doctor check. `renameReplace` retries `EPERM`/`EBUSY`/`EACCES` 5 times (10, 20, 40, 80 ms); `fsyncDir` does nothing.
+- **Routed through the guard:** artifacts, uploads (root, `.part` create, self-heal, image open) and session-host image reads; core/session-host chmod sites (home, hosts, db, vapid, admin and host sockets); the installer's atomic write (`fsyncDir`, `renameReplace`, `writeAtomic`). session-host now depends on platform.
+- **Deferred:** `provider-claude` token files (`host-link/token.ts`, `hook-ingress/token.ts`), `session-host/src/swttch-holder.ts` chmods and `cli/commands/install.ts` chmods stay for X7/X8 and the installer stories; `process.umask(0o077)` stays.
+
 ## 2026-12-17 — FB-82 X2: Node hook shim, per-OS settings block
 
 - **AD-23 amendment.** darwin and linux keep the POSIX `sh` + `curl` shim and the same `command` string, byte for byte (proven on the hottest path, no Node start-up per hook event). win32 gets `packages/hook-shim/agent-hub-hook.mjs` in exec form: `{command: <node.exe>, args: [<stateDir>/bin/agent-hub-hook.mjs, Event, maxTimeSec, stateDir]}`. `hookForm({platform, nodePath})` (`packages/cli/src/install/hook-form.ts`) selects the form; tests inject the platform.
