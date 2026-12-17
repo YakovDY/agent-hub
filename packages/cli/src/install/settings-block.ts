@@ -4,6 +4,7 @@
  * shell-quoted). No marker keys. Pure functions over parsed JSON; the caller does the I/O.
  */
 import { readFileSync } from "node:fs";
+import { type HookForm, POSIX_FORM } from "./hook-form.ts";
 
 export interface EventEntry {
   event: string;
@@ -59,22 +60,35 @@ function startsWithShim(command: string, shim: string): boolean {
   return false;
 }
 
-/** True when `group` is part of the `agent-hub` block for this shim path. */
+/** Exec form written on win32: `command` is a string and `args[0]` is the Node shim. */
+function isNodeShimHook(hook: JsonObject, shim: string): boolean {
+  return (
+    typeof hook.command === "string" && Array.isArray(hook.args) && hook.args[0] === `${shim}.mjs`
+  );
+}
+
+/** True when `group` is part of the `agent-hub` block for this shim path (either form). */
 export function isAgentHubGroup(group: unknown, shim: string): boolean {
   if (!isJsonObject(group)) return false;
   const hooks = group.hooks;
   if (!Array.isArray(hooks) || hooks.length === 0) return false;
   return hooks.every(
     (hook) =>
-      isJsonObject(hook) && typeof hook.command === "string" && startsWithShim(hook.command, shim),
+      isJsonObject(hook) &&
+      typeof hook.command === "string" &&
+      (startsWithShim(hook.command, shim) || isNodeShimHook(hook, shim)),
   );
 }
 
-/** One matcher group (no `matcher` key) per events entry: `<shim> <Event> <maxTimeSec> <stateDir>`. */
+/**
+ * One matcher group (no `matcher` key) per events entry: `<shim> <Event> <maxTimeSec> <stateDir>`
+ * as a command string (posix), or exec form `node <shim>.mjs <Event> <maxTimeSec> <stateDir>`.
+ */
 export function buildBlock(
   events: readonly EventEntry[],
   shim: string,
   stateDir: string,
+  form: HookForm = POSIX_FORM,
 ): Array<{ event: string; group: JsonObject }> {
   return events.map((entry) => ({
     event: entry.event,
@@ -82,7 +96,14 @@ export function buildBlock(
       hooks: [
         {
           type: "command",
-          command: `${shellWord(shim)} ${entry.event} ${entry.maxTimeSec} ${shellWord(stateDir)}`,
+          ...(form.kind === "node"
+            ? {
+                command: form.nodePath,
+                args: [`${shim}.mjs`, entry.event, String(entry.maxTimeSec), stateDir],
+              }
+            : {
+                command: `${shellWord(shim)} ${entry.event} ${entry.maxTimeSec} ${shellWord(stateDir)}`,
+              }),
           ...(entry.async ? { async: true } : {}),
           timeout: entry.timeoutSec,
         },
@@ -156,6 +177,7 @@ export function applyBlock(
   events: readonly EventEntry[],
   shim: string,
   stateDir: string,
+  form: HookForm = POSIX_FORM,
 ): StripResult {
   const problem = settingsShapeProblem(settings);
   if (problem) throw new Error(problem);
@@ -163,7 +185,7 @@ export function applyBlock(
   const out = stripped.settings;
   if (!isJsonObject(out.hooks)) out.hooks = {};
   const hooks = out.hooks as JsonObject;
-  for (const { event, group } of buildBlock(events, shim, stateDir)) {
+  for (const { event, group } of buildBlock(events, shim, stateDir, form)) {
     const groups = hooks[event];
     if (Array.isArray(groups)) groups.push(group);
     else hooks[event] = [group];

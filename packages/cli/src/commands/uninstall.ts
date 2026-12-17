@@ -80,6 +80,7 @@ function hostLine(host: HostEntry): string {
 const HUB_FILES = [
   "install-manifest.json",
   join("bin", "agent-hub-hook"),
+  join("bin", "agent-hub-hook.mjs"),
   "hook.token",
   "hub.db",
   // What an uninstall that left hub agents running keeps (with `hosts/` and `logs/`).

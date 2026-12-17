@@ -6,12 +6,12 @@
  * `<ulid>-<safe name>.part` and renamed once complete; a failed or aborted upload leaves nothing.
  * Logs carry ids, kind, byte counts and the outcome, never a name or content (AD-18).
  */
-import { chmodSync, constants, mkdirSync, realpathSync, statfsSync } from "node:fs";
+import { constants, mkdirSync, realpathSync, statfsSync } from "node:fs";
 import {
   chmod,
   lstat,
   mkdir,
-  open,
+  type open,
   readdir,
   realpath,
   rename,
@@ -22,6 +22,7 @@ import {
 import { join } from "node:path";
 import type { Readable } from "node:stream";
 import { toTime, UPLOAD_LIMITS, type Upload, type UploadKind } from "@agent-hub/contract";
+import { fileGuard } from "@agent-hub/platform/fs";
 import { ulid } from "ulid";
 import type { Logger } from "../log.ts";
 import type { Db } from "../store/db.ts";
@@ -190,8 +191,7 @@ export class UploadService {
     this.sessionExists = options.sessionExists;
     this.isLive = options.isLive;
     this.idleMs = options.idleMs ?? IDLE_MS;
-    mkdirSync(options.root, { recursive: true, mode: 0o700 });
-    chmodSync(options.root, 0o700);
+    fileGuard.secureDirSync(options.root);
     this.root = realpathSync(options.root);
     mkdirSync(join(this.root, STAGED), { recursive: true, mode: 0o700 });
   }
@@ -373,9 +373,9 @@ export class UploadService {
     const id = `upl_${fileUlid}`;
     const finalPath = join(dir, `${fileUlid}-${name}`);
     const partPath = join(dir, `${PART_PREFIX}${fileUlid}-${name}`);
-    const handle = await open(
+    const handle = await fileGuard.openConfined(
       partPath,
-      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL,
       0o600,
     );
     setPart(partPath);
@@ -446,7 +446,7 @@ export class UploadService {
       this.log.warn("upload_folder_unsafe", { sessionId: name });
       throw new UploadError("unsafe_folder");
     }
-    if ((info.mode & 0o077) !== 0) await chmod(dir, 0o700);
+    if (fileGuard.hasLooseMode(info.mode)) await chmod(dir, 0o700);
     return dir;
   }
 
@@ -546,7 +546,7 @@ export class UploadService {
     const path = this.pathOf(row);
     let handle: Awaited<ReturnType<typeof open>>;
     try {
-      handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+      handle = await fileGuard.openConfined(path, constants.O_RDONLY);
     } catch (error) {
       if (errnoOf(error) === "ENOENT") throw new UploadError("upload_expired");
       throw error;

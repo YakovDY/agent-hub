@@ -9,9 +9,10 @@
  * Exit codes: 0 clean shutdown, 1 fatal (config, migration, bind), 75 another core,
  * 78 store too new.
  */
-import { chmodSync, lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { EventTypes, type Meta, toTime } from "@agent-hub/contract";
+import { fileGuard } from "@agent-hub/platform/fs";
 import type { FastifyInstance } from "fastify";
 import { ulid } from "ulid";
 import { buildAdmin } from "./api/admin.ts";
@@ -134,12 +135,10 @@ function errorCode(error: unknown): string {
 
 /** Step: state dir with mode 0700, plus `logs/`, `backup/` and `hosts/`. */
 function prepareHome(paths: HomePaths): void {
-  mkdirSync(paths.home, { recursive: true, mode: 0o700 });
-  chmodSync(paths.home, 0o700);
+  fileGuard.secureDirSync(paths.home);
   mkdirSync(paths.logs, { recursive: true, mode: 0o700 });
   mkdirSync(paths.backup, { recursive: true, mode: 0o700 });
-  mkdirSync(paths.hosts, { recursive: true, mode: 0o700 });
-  chmodSync(paths.hosts, 0o700);
+  fileGuard.secureDirSync(paths.hosts);
 }
 
 /**
@@ -162,7 +161,7 @@ async function listenAdmin(admin: FastifyInstance, path: string): Promise<void> 
     if (errorCode(error) !== "ENOENT") throw error;
   }
   await admin.listen({ path });
-  chmodSync(path, 0o600);
+  fileGuard.secureFileSync(path);
 }
 
 /** Step: `hook.url`, written atomically on every start (the shim reads it per hook). */

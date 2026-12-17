@@ -1,3 +1,4 @@
+export * from "./fs.ts";
 export * from "./os.ts";
 export * from "./paths.ts";
 export * from "./power.ts";

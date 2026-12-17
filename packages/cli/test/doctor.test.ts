@@ -469,6 +469,20 @@ describe("doctor checks (pure)", () => {
       "SessionStart: 0 agent-hub groups, expected 1",
       "Notification: agent-hub group for an event not in events.json",
     ]);
+    const nodeForm = { kind: "node" as const, nodePath: "C:\\node\\node.exe" };
+    const nodeHooks = Object.fromEntries(
+      buildBlock(entries, shim, "/h/.agent-hub", nodeForm).map((b) => [b.event, [b.group]]),
+    );
+    expect(blockProblems({ hooks: nodeHooks }, entries, shim, "/h/.agent-hub", nodeForm)).toEqual(
+      [],
+    );
+    // A moved node.exe is block drift.
+    expect(
+      blockProblems({ hooks: nodeHooks }, entries, shim, "/h/.agent-hub", {
+        kind: "node",
+        nodePath: "D:\\node.exe",
+      }),
+    ).not.toEqual([]);
     expect(blockProblems([], entries, shim, "/h")).toEqual([
       "settings.json does not hold a JSON object",
     ]);
@@ -498,6 +512,25 @@ describe("doctor checks (pure)", () => {
       },
     });
     expect(holdProblems(withHook({ timeout: 86400 }), entries)).toEqual([]);
+    const execHook = (hook: Record<string, unknown>) => ({
+      hooks: {
+        PermissionRequest: [
+          {
+            hooks: [
+              {
+                type: "command",
+                command: "C:\\node\\node.exe",
+                args: [`${shim}.mjs`, "PermissionRequest", "86400", "/h/.agent-hub"],
+                ...hook,
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect(holdProblems(execHook({ timeout: 86400 }), entries)).toEqual([]);
+    expect(holdProblems(execHook({ timeout: 86400, async: true }), entries)).toHaveLength(1);
+    expect(holdProblems(execHook({ timeout: 5 }), entries)).toHaveLength(1);
     expect(holdProblems(withHook({ timeout: 600 }), entries)).toEqual([
       "PermissionRequest timeout is 600, events.json says 86400",
     ]);
@@ -756,7 +789,7 @@ describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
     const first = await doctorJson(ctx);
     expect(first.code).toBe(1);
     expect(detailsOf(first.report, "versions")).toEqual([
-      "claude 2.1.400 is not in supported-versions.json (2.1.333, 2.1.334, 2.1.335, 2.1.337, 2.1.339, 2.1.341, 2.1.346, 2.1.347, 2.1.348)",
+      "claude 2.1.400 is not in supported-versions.json (2.1.333, 2.1.334, 2.1.335, 2.1.337, 2.1.339, 2.1.341, 2.1.346, 2.1.347, 2.1.348, 2.1.351)",
       "swttch version unknown",
     ]);
     expect(detailsOf(first.report, "agents.live")).toEqual([
@@ -1141,7 +1174,7 @@ describe("agent-hub doctor --fixture", { timeout: 30_000 }, () => {
       const report = JSON.parse(out) as DoctorReport;
       expect(report.checks.filter((c) => c.status === "fail")).toEqual([]);
       expect(detailsOf(report, "versions")).not.toContain(
-        "claude 2.1.334 is not in supported-versions.json (2.1.333, 2.1.334, 2.1.335, 2.1.337, 2.1.339, 2.1.341, 2.1.346, 2.1.347, 2.1.348)",
+        "claude 2.1.334 is not in supported-versions.json (2.1.333, 2.1.334, 2.1.335, 2.1.337, 2.1.339, 2.1.341, 2.1.346, 2.1.347, 2.1.348, 2.1.351)",
       );
       expect(statusOf(report, "hooks.fields")).not.toBe("fail");
       expect(detailsOf(report, "hooks.fields")).not.toContain("SubagentStart: not observed");
@@ -1237,7 +1270,7 @@ describe("agent-hub doctor --fixture", { timeout: 30_000 }, () => {
     expect(code).toBe(0);
     const report = JSON.parse(out) as DoctorReport;
     expect(detailsOf(report, "versions")).toEqual([
-      "claude 2.1.400 is not in supported-versions.json (2.1.333, 2.1.334, 2.1.335, 2.1.337, 2.1.339, 2.1.341, 2.1.346, 2.1.347, 2.1.348)",
+      "claude 2.1.400 is not in supported-versions.json (2.1.333, 2.1.334, 2.1.335, 2.1.337, 2.1.339, 2.1.341, 2.1.346, 2.1.347, 2.1.348, 2.1.351)",
     ]);
     expect(detailsOf(report, "history.sdk")).toEqual(["not in fixture"]);
   });

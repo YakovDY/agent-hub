@@ -6,7 +6,7 @@
  * either way and a peer silent for 60 s is dropped (the host keeps running).
  */
 import { timingSafeEqual } from "node:crypto";
-import { chmodSync, lstatSync, rmSync } from "node:fs";
+import { lstatSync, rmSync } from "node:fs";
 import { connect, createServer, type Server, type Socket } from "node:net";
 import {
   type AckFrame,
@@ -22,6 +22,7 @@ import {
   LineSplitter,
   type ReadyFrame,
 } from "@agent-hub/contract/host";
+import { fileGuard } from "@agent-hub/platform/fs";
 import type { HostLog } from "./log.ts";
 
 export interface HostServerOptions {
@@ -109,7 +110,7 @@ export class HostServer {
     });
     if (listened === "locked") return "locked";
     this.owned = true;
-    chmodSync(socketPath, 0o600);
+    fileGuard.secureFileSync(socketPath);
     const pingMs = this.options.timings?.pingMs ?? HOST_PING_MS;
     this.lastTick = Date.now();
     this.pingTimer = setInterval(() => this.tick(), pingMs);

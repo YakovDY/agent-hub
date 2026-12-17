@@ -2,12 +2,46 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-17 — FB-49 P4b-2a: Claude shadow batches and parity
+
+- **Shadow mode is off in production.** `ClaudeSessions` takes an optional `onShadowBatch`; `wiring.ts` never passes it, so no projection is computed (chosen over computed-but-unused). With it set, each `finish` builds the `session.batch` the plugin would emit and a test harness applies it to a second plain `Roster` through the runtime's own conversion and view code (`providers/runtime/session-memory.ts`, extracted from `runtime.ts`, behaviour-preserving). Every existing Claude roster suite runs through it via `claudeRoster`, assertions unchanged.
+- **Diff against the last emitted projection**, not a touch-time snapshot: a session's first item carries everything (memory fields included, `toolErrorAt: null` too); later items carry only changed keys; memory keys are sent whole. The state group (`state`, `waitingFor`, `activity`, `stateSince`, `activitySince`, `lastActivityAt`, `lastTurnEndAt`, `prompted`, `removed`, `live`) is sent whole when any member changes, so the core's derived times cannot diverge. No batch when nothing changed; chunks of at most 500 items and `eventBytes`.
+- **Times via `at`:** `removedAt` travels as the item's `at` when `removed` turns true, `firstSeenAt` on a first item. Both on one item with different values would be a gap (never hit in the suites).
+- **`removed: false` also clears a user's removal:** kept (parity: P3 revive and R1 clear any removal today). The user's own removal is core-owned and mirrored onto the shadow by the harness; P4b-2b must not send `removed: false` unless the plugin itself revives.
+- **`StoredOwnSession` gains** optional `removedAt`, `activityKind`, `activitySince`, `currentTool` (the seed P4b-2b reduces from); `storedOwnSession` fills them.
+- **Gaps found and closed:** (1) `steer` key order: the contract schema re-orders keys on a round trip, so `steerOf` now returns the keys in schema order (same keys and values, JSON order only). (2) Sub-millisecond wall times exist only in test clocks (production is `Date.now()`, the wire `Time` has ms precision): the harness compares numbers floored. (3) Tests that write a core-owned field straight onto `entry.record` (`removedAt`, `hubTitle`, `seenTurnEndAt`) stand for the user's removal, title or seen mark: the `claudeRoster` `entry()` mirrors those writes onto the shadow. No gap needed another contract field.
+- **For P4b-2b:** batch `origin` for `probe`, `host`, `title`, `load` is `{source, at}` (`settle` for probe), since `originOf` has no "settle without source" form; metrics then sample these where today they are null (decide there). `endDeadPlugin` and out-of-signal emits (`expectHost`, `forgetExpected`) use source `shadow` and need a real origin. The harness compares after each Claude call that emitted, not per chunk.
+
+## 2026-12-17 — FB-82 X3: FileGuard
+
+- **`@agent-hub/platform/fs`** (`createFileGuard({platform, ...})`, default `fileGuard`): `openConfined`, `secureDir(Sync)`, `secureFile(Sync)`, `hasLooseMode`, `renameReplace`, `fsyncDir`, `writeAtomic`. It is the only place that names `O_NOFOLLOW`.
+- **darwin/linux** keep today's syscalls: `open(flags | O_NOFOLLOW)`, `mkdir 0700` + `chmod 0700`, `chmod 0600`, one `rename`, best-effort directory fsync.
+- **win32:** `openConfined` does `lstat` (refuse symlink/junction with `ELOOP`), open, then compares dev/ino of `fstat` with the lstat (bigint); an exclusive create opens directly. `secureDir` is `mkdir` only, `secureFile` a no-op, `hasLooseMode` false: a documented best effort relying on the profile ACL until X10 adds the `icacls` grant and doctor check. `renameReplace` retries `EPERM`/`EBUSY`/`EACCES` 5 times (10, 20, 40, 80 ms); `fsyncDir` does nothing.
+- **Routed through the guard:** artifacts, uploads (root, `.part` create, self-heal, image open) and session-host image reads; core/session-host chmod sites (home, hosts, db, vapid, admin and host sockets); the installer's atomic write (`fsyncDir`, `renameReplace`, `writeAtomic`). session-host now depends on platform.
+- **Deferred:** `provider-claude` token files (`host-link/token.ts`, `hook-ingress/token.ts`), `session-host/src/swttch-holder.ts` chmods and `cli/commands/install.ts` chmods stay for X7/X8 and the installer stories; `process.umask(0o077)` stays.
+
+## 2026-12-17 — FB-82 X2: Node hook shim, per-OS settings block
+
+- **AD-23 amendment.** darwin and linux keep the POSIX `sh` + `curl` shim and the same `command` string, byte for byte (proven on the hottest path, no Node start-up per hook event). win32 gets `packages/hook-shim/agent-hub-hook.mjs` in exec form: `{command: <node.exe>, args: [<stateDir>/bin/agent-hub-hook.mjs, Event, maxTimeSec, stateDir]}`. `hookForm({platform, nodePath})` (`packages/cli/src/install/hook-form.ts`) selects the form; tests inject the platform.
+- **Same contract as the POSIX shim:** exit 0 always, no stderr, stdout only a body on status < 400, stdin drained on every path, 1 s connect timeout, `maxTimeSec` total, token only in `hook.token`, never in argv.
+- **`node:http`/`https`, not `fetch`:** `fetch` has no connect timeout without an undici dispatcher, which a standalone file copied into `<stateDir>/bin/` cannot import. The body is buffered whole: it differs from curl only for a body cut by the timeout (curl prints a partial JSON, the Node shim prints nothing; Claude treats both as no hook answer, so fail-open is unchanged).
+- **Recognition accepts both forms on every OS** (a group is ours when its command starts with the POSIX shim path or its `args[0]` is `<shim>.mjs`), so install re-runs, uninstall and doctor work on settings written by either. Doctor compares the block with the form of the running OS, so a moved `node.exe` shows as block drift; on win32 it checks that the `.mjs` is a file.
+- **One intended divergence:** a non-positive or non-numeric `maxTimeSec` makes the Node shim drain stdin and exit 0 without a request, whereas curl treats `--max-time 0` as no limit and fails on a non-numeric value without draining stdin. The installer only writes positive values from `events.json`, so it never happens in practice.
+
+## 2026-12-17 — Claude Code 2.1.351 supported
+
+Maintenance story, same procedure as 2.1.348.
+
+- **2.1.351 added to `packages/provider-claude/src/supported-versions.json`** after recording `packages/core/fixtures/claude-2.1.351/`: `agents-json.json`, `hooks.json`, `list-sessions.json`, `conversation/session.json` (`e2e/src/record-fixtures.ts`, `ANTHROPIC_MODEL=haiku`) and `can-use-tool.json` (`AGENT_HUB_RECORD=1 AGENT_HUB_E2E=1 node --conditions=development e2e/src/run.ts --only E03`, 11/11). `subagent-meta.json` was not recorded; the doctor `subagents.trace` warning stays. `packages/cli/test/doctor.test.ts` expectations list 2.1.351.
+- **No drift against 2.1.348.** The key paths (with value types) of the `agents --json` rows, hook payloads, `listSessions` items, SDK conversation messages and blocks, and `can-use-tool.json` are identical; the hook events not observed are the same (`PermissionDenied`, `StopFailure`, `SubagentStart`, `SubagentStop`, `Notification(idle_prompt)`).
+
 ## 2026-12-17 — FB-82 X5: ProcessTable
 
 - **`@agent-hub/platform/process`** exposes `createProcessTable({platform, ...})` with `snapshot()` (rows `{pid, ppid, cpuMs, elapsedMs}`; never throws, resolves `{ok:false, code}`) and `close()`. `provider-claude`'s `ProcessProbe` uses it; `parsePs`, `parsePsTime`, `runPs`, `PsRow` are re-exported from the provider unchanged.
 - **Per OS:** darwin runs the same `ps -A -o pid=,ppid=,time=,etime=` as before (same 5 s timeout, parse and failure codes); linux reads `/proc/<pid>/stat` (split after the last `)`; `CLK_TCK` from `getconf`, default 100; elapsed from `/proc/uptime`); win32 keeps one lazily started, reused PowerShell child that answers a `Win32_Process` CIM query per request (plain lines, end marker, restart after exit or a 5 s timeout, killed by `close()`).
 - **Poll CPU is null off macOS:** `runAgentsJson` spawns `claude agents --json` directly on linux and win32 (no `/usr/bin/time`), so the poll-child CPU metric is `null` there; win32 kill falls back to `child.kill()`.
 - **Windows cost:** run `AGENT_HUB_PROCESS_COST=1 npx vitest run packages/platform/src/process.test.ts --reporter=verbose` (prints wall ms per snapshot and, on win32, the PowerShell helper's CPU ms per snapshot from its own row; `AGENT_HUB_PROCESS_COUNT` sets the run count, default 20; X4 CI runs it on Windows). macOS measured 11-15 ms wall per snapshot (the `ps` child).
+
 
 ## 2026-12-17 — FB-82 X1: `@agent-hub/platform`
 

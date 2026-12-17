@@ -19,9 +19,10 @@
  */
 import { createHash } from "node:crypto";
 import { constants, type Stats } from "node:fs";
-import { type FileHandle, open, realpath, stat } from "node:fs/promises";
+import { type FileHandle, realpath, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { type Artifact, type ArtifactState, EventTypes, toTime } from "@agent-hub/contract";
+import { fileGuard } from "@agent-hub/platform/fs";
 import { monotonicFactory } from "ulid";
 import type { EventBus } from "../events/bus.ts";
 import type { Logger } from "../log.ts";
@@ -177,7 +178,7 @@ export async function openConfined(
   if (!isUnder(real, root)) return { ok: false, code: "path_outside_project" };
   let handle: FileHandle;
   try {
-    handle = await open(real, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    handle = await fileGuard.openConfined(real, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
   } catch (error) {
     const code = errnoOf(error);
     if (code === "ENOENT") return { ok: false, code: "not_found" };

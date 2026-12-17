@@ -2,7 +2,8 @@
  * `vapid.json` (AD-75): the hub's VAPID key pair for Web Push, `{publicKey, privateKey}` as
  * base64url, mode 0600, written atomically like `hook.token`. The private key is never logged.
  */
-import { chmodSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { fileGuard } from "@agent-hub/platform/fs";
 import webpush from "web-push";
 
 export interface VapidKeys {
@@ -52,13 +53,13 @@ export function ensureVapid(path: string): EnsuredVapid {
   }
   const existing = text === null ? null : parseVapid(text);
   if (existing !== null) {
-    chmodSync(path, 0o600);
+    fileGuard.secureFileSync(path);
     return { keys: existing, created: false };
   }
   const keys = webpush.generateVAPIDKeys();
   const tmp = `${path}.${process.pid}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(keys)}\n`, { mode: 0o600 });
-  chmodSync(tmp, 0o600);
+  fileGuard.secureFileSync(tmp);
   renameSync(tmp, path);
   return { keys, created: true };
 }

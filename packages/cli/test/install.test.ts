@@ -442,6 +442,39 @@ describe("agent-hub install and uninstall", { timeout: 120_000 }, () => {
     expect(readFileSync(t.settings, "utf8")).toBe(text);
   });
 
+  it("FB-82 X2: on win32 the block is exec form, the Node shim is copied, and uninstall removes it", async () => {
+    ctx = { ...ctx, platform: "win32" };
+    writeSettings(FOREIGN_SETTINGS, 0o640);
+    const dry = await cli(["install", "--dry-run"]);
+    expect(dry.text).toContain(
+      `${process.execPath} ${shim}.mjs <Event> <maxTimeSec> ${t.stateDir}`,
+    );
+    expect(dry.text).toContain(`${shim}.mjs (0755): copy of`);
+    await installWithCore();
+    expect(existsSync(`${shim}.mjs`)).toBe(true);
+    expect(existsSync(shim)).toBe(false);
+    expect(modeOf(`${shim}.mjs`)).toBe(0o755);
+    const groups = ourGroups(settingsJson());
+    expect(groups).toHaveLength(events.length);
+    const held = settingsJson().hooks.PermissionRequest?.find((g) => isAgentHubGroup(g, shim)) as {
+      hooks: Array<Record<string, unknown>>;
+    };
+    expect(held.hooks[0]).toEqual({
+      type: "command",
+      command: process.execPath,
+      args: [`${shim}.mjs`, "PermissionRequest", "86400", t.stateDir],
+      timeout: 86400,
+    });
+    const again = await cli(["install", "--yes"]);
+    expect(again.code, again.text).toBe(0);
+    expect(ourGroups(settingsJson())).toHaveLength(events.length);
+    await stopHubCore();
+    const removed = await cli(["uninstall", "--yes"]);
+    expect(removed.code, removed.text).toBe(0);
+    expect(readFileSync(t.settings, "utf8")).toBe(FOREIGN_SETTINGS);
+    expect(existsSync(t.stateDir)).toBe(false);
+  });
+
   it("criterion 8: install adds the MCP server and allow rule once; a repeat changes nothing; uninstall removes both", async () => {
     writeSettings(FOREIGN_SETTINGS);
     const first = await installWithCore();

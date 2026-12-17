@@ -1,0 +1,44 @@
+{
+  "claudeVersion": "2.1.351",
+  "sdkVersion": "0.3.333",
+  "recordedWith": "e2e/src/record-fixtures.ts --only list-sessions (SDK listSessions per dir)",
+  "dirs": [
+    {
+      "dir": "$SANDBOX/e2e/record",
+      "sessions": [
+        {
+          "sessionId": "5d52ae6d-7484-4036-ae81-de4987176458",
+          "summary": "Reply with the single word: ok. Do not use any tool.",
+          "lastModified": 1797535489730,
+          "fileSize": 273990,
+          "gitBranch": "worktree-agent-a031937f3f1e84b2a",
+          "cwd": "$SANDBOX/e2e/record",
+          "createdAt": 1797535488640
+        },
+        {
+          "sessionId": "da0ddc2f-6d8c-4812-b101-fa1a8d92aee3",
+          "summary": "Use the AskUserQuestion tool once to ask me whether I prefer red or blue (two options), then reply with my answer in one word.",
+          "lastModified": 1797535484564,
+          "fileSize": 380719,
+          "gitBranch": "worktree-agent-a031937f3f1e84b2a",
+          "cwd": "$SANDBOX/e2e/record",
+          "createdAt": 1797535394794
+        }
+      ]
+    },
+    {
+      "dir": "$SANDBOX/e2e/record/sub",
+      "sessions": [
+        {
+          "sessionId": "65e7d799-a648-4f56-86f5-6d776c894b4b",
+          "summary": "Reply with the single word: ok. Do not use any tool.",
+          "lastModified": 1797535489730,
+          "fileSize": 274079,
+          "gitBranch": "worktree-agent-a031937f3f1e84b2a",
+          "cwd": "$SANDBOX/e2e/record/sub",
+          "createdAt": 1797535488641
+        }
+      ]
+    }
+  ]
+}
