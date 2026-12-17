@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { mapProviderError } from "../providers/gateway.ts";
 import { ProviderCallError } from "../providers/runtime/runtime.ts";
 import { ApiError } from "./errors.ts";
-import { type ControlGateway, gatewayControl } from "./steer-control.ts";
+import { type ControlGateway, gatewayControl, senderControl } from "./steer-control.ts";
 
 const uploads = {} as never;
 
@@ -172,5 +172,49 @@ describe("mapProviderError: refused hardening", () => {
         ErrorCodes.channelFailed,
       );
     }
+  });
+});
+
+describe("gatewayControl: the watchdog's status ask", () => {
+  it("sends session.message with origin watchdog", async () => {
+    const call = vi.fn(async () => ({ delivery: "host", messageId: "m" }));
+    const port = control(call as never);
+    await port.message({ sessionId: "s", text: "status?", origin: "watchdog" });
+    expect(call).toHaveBeenCalledWith(
+      { sessionId: "s" },
+      "session.message",
+      expect.objectContaining({ origin: "watchdog", text: "status?" }),
+    );
+  });
+});
+
+describe("senderControl.setModel: a partial switch", () => {
+  it("carries the applied model when the effort frame fails after the model frame took", async () => {
+    const acks = [
+      { kind: "ack", ack: { ok: true, detail: { model: "claude-sonnet-x" } } },
+      { kind: "ack", ack: { ok: false, code: "bad_frame" } },
+    ];
+    const command = vi.fn(async () => acks.shift());
+    const port = senderControl({
+      sender: {
+        channelFor: () => ({
+          ok: true,
+          channel: "host",
+          link: { hostVersion: "999.0.0", command },
+        }),
+      } as never,
+      expectInterrupt: () => {},
+      recordInterrupt: () => {},
+      models: { get: async () => ({ models: [], defaultEffort: null }) } as never,
+      cwdOf: () => "/p",
+    });
+    await expect(
+      port.setModel({ sessionId: "s", model: "sonnet", effort: "high" }),
+    ).resolves.toMatchObject({
+      ok: false,
+      status: 400,
+      code: ErrorCodes.badRequest,
+      details: { applied: { model: "claude-sonnet-x" } },
+    });
   });
 });

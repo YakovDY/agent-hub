@@ -2,12 +2,20 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-17 — FB-49 P6b: attention answer and status ask through the gateway
+
+- **`attention.answer` is a real Claude plugin op.** The core's attention store calls it through `ProviderGateway` while it holds the request's `answering` claim; the plugin runs its own checks (bad suggestion, route pins) and the delivery in that one op. The store's `AttentionProducer` lost `vet` and `deliver` and gained `provider`. Reason: one plugin call, no second async vet and no re-check after an await; a concurrent answer still waits on the claim and re-compares, and a refused answer never changed state.
+- **Delivery outcomes are the op's value, not error codes.** `{}` = delivered, `{gone: {code, resolvedBy}}` = the plugin no longer holds it (409 `already_resolved`), `{failed: {why}}` = delivery failed (502, `deliveryFailed` with the plugin's `why`). A plugin refusal (400 `bad_request`, 422 `not_answerable` with `answerAt`) is a `refused` result: the claim is cleared, a resolution held during the claim is applied, and `deliveryFailed` is not called. A gateway error (timeout, plugin gone) counts as `failed`.
+- **The watchdog's status ask goes through the gateway** as `session.message` with origin `watchdog` (`ClaudeCoreDeps.watchdogAsk`, backed by the core's one `ControlPort`). The watchdog itself still runs in the plugin until P4b.
+- **A partial setModel is recorded.** When the host took the model frame and refused the effort frame, the refusal carries `details.applied = {model}`; the core records the model switch and strips `applied` before the API answers (the rejection is unchanged).
+
 ## 2026-12-17 — FB-49: the Claude text catalogue lives in the plugin's manifest
 
 User bug: with `providers` in the snapshot the launch form's permissions picker showed raw codes (`option.permissions.ask`, ...), because the Claude plugin's `manifest.texts` held only `poll_failing` while the catalogue stayed in the web's `legacy-claude.ts`.
 
 - **The whole catalogue moved verbatim into `packages/provider-claude/src/texts.ts`** (`CLAUDE_TEXTS`, pure data, type-only import), which `manifest.texts` uses (AD-114). The legacy notice `agents-poll-failing` (+ `.body`) is the plugin's `poll_failing` (+ `.body`), with the legacy words; the old one-line `poll_failing` text is gone. 41 entries, every text within the contract's 160 characters (the existing `Manifest.parse` test checks it).
 - **The web keeps its `legacy-claude.ts` copy for a core without `providers`** instead of importing the provider package: the web learns provider texts only from the snapshot and has no dependency on any provider package (AD-115); the copy goes when P6 deletes the legacy path. `packages/web/src/providers/claude-catalogue.test.tsx` reads the plugin's `texts.ts` (test-only) and fails when the two copies differ, when a code the web passes to `providerText` is missing, or when the launch form, steer/settings reasons, warning, notice toast or take-over form word differently from the legacy provider. `plugin.test.ts` checks every code of `PERMISSIONS_OPTION` and the poll notice.
+
 
 ## 2026-12-16 — Claude Code 2.1.348 supported
 

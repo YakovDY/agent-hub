@@ -85,6 +85,21 @@ describe("control ops", () => {
     );
   });
 
+  it("hands a watchdog status ask to the sender with origin watchdog", async () => {
+    const built = side();
+    const ops = createControlOps(() => built);
+    await ops["session.message"]({
+      sessionId: "s",
+      text: "status?",
+      attachments,
+      origin: "watchdog",
+      hubMessageId: "msg_core",
+    });
+    expect(built.sender.send).toHaveBeenCalledWith(
+      expect.objectContaining({ origin: "watchdog", text: "status?" }),
+    );
+  });
+
   it("carries a sender refusal as `refused` with the API code", async () => {
     const built = side();
     (built.sender.send as ReturnType<typeof vi.fn>).mockResolvedValue({

@@ -24,6 +24,18 @@ import type {
 } from "@agent-hub/contract";
 import { ErrorCodes } from "@agent-hub/contract";
 import type { PermissionClosedFrame, PermissionRequestFrame } from "@agent-hub/contract/host";
+import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
+import {
+  type OpArgs,
+  type OpName,
+  OpSchemas,
+  type OpValue,
+  ProviderError,
+} from "@agent-hub/contract/provider/v2";
+import {
+  type DeliveryGateway,
+  gatewayDelivery,
+} from "@agent-hub/core/internal/domain/attention/gateway-delivery";
 import {
   type AnswerAt,
   type AnswerInput,
@@ -39,12 +51,15 @@ import type { AnswerLedger } from "@agent-hub/core/internal/domain/metrics/answe
 import type { Roster } from "@agent-hub/core/internal/domain/roster";
 import type { EventBus } from "@agent-hub/core/internal/events/bus";
 import type { Logger } from "@agent-hub/core/internal/log";
+import { mapProviderError } from "@agent-hub/core/internal/providers/gateway";
+import { ProviderCallError } from "@agent-hub/core/internal/providers/runtime/runtime";
 import type { ReconcilePoll } from "@agent-hub/core/internal/reconcile";
 import { type AttentionRow, getAttentionByToolUse } from "@agent-hub/core/internal/store/attention";
 import type { Db } from "@agent-hub/core/internal/store/db";
 import { ulid } from "ulid";
 import type { Responder } from "../control/approval-responder.ts";
 import type { PluginRoute } from "../control/message-router.ts";
+import { refusal } from "../control-ops.ts";
 import type { HeldHooks } from "../hook-ingress/held.ts";
 import type { PermissionContent } from "../hook-ingress/ingress.ts";
 import { type ClaudeEntry, mapStatus } from "../sessions.ts";
@@ -193,6 +208,8 @@ export class AttentionDomain {
         bus: options.bus,
         log: options.log,
         roster: options.roster,
+        // The same path the core takes: the op, its value check and the gateway's error map.
+        deliver: gatewayDelivery(() => this.inProcessGateway()),
         desk: options.desk ?? (() => false),
         deviceName: options.deviceName ?? (() => null),
         ...(options.now ? { now: options.now } : {}),
@@ -205,8 +222,7 @@ export class AttentionDomain {
   /** The store's view of this domain: checks, delivery and the Claude rules. */
   private producer(): AttentionProducer {
     return {
-      vet: (key, input) => this.vet(key, input),
-      deliver: (key, input) => this.deliver(key, input),
+      provider: CLAUDE_PROVIDER,
       deliveryFailed: (key, failed) => {
         const live = this.states.get(key);
         // The route failed for any reason but "busy": the request now shows where to answer, and
@@ -415,6 +431,63 @@ export class AttentionDomain {
 
   // --- answers: Claude's checks and delivery -----------------------------------------------
 
+  /**
+   * Op `attention.answer` (FB-49 P6b): the plugin's checks, then the delivery, in one call the
+   * core makes while it holds the request's `answering` claim. A refused answer is a `refused`
+   * result; the three delivery outcomes are the value.
+   */
+  async answerOp(args: OpArgs<"attention.answer">): Promise<OpValue<"attention.answer">> {
+    const outcome = await this.answerDirect(args.key, {
+      attentionId: "",
+      behavior: args.behavior,
+      ...(args.message !== undefined ? { message: args.message } : {}),
+      ...(args.answers !== undefined ? { answers: args.answers } : {}),
+      ...(args.suggestionId !== undefined ? { suggestionId: args.suggestionId } : {}),
+      deviceId: null,
+    });
+    switch (outcome.kind) {
+      case "refused": {
+        const { status, code, message, details } = outcome.outcome;
+        throw refusal({ status, code, message, ...(details ? { details } : {}) });
+      }
+      case "gone": {
+        const known = ["elsewhere", "session_end", "interrupt", "reconcile"] as const;
+        const resolvedBy = known.find((item) => item === outcome.resolvedBy) ?? "session_end";
+        return { gone: { code: outcome.code.slice(0, 64), resolvedBy } };
+      }
+      case "failed":
+        return { failed: { why: outcome.why.slice(0, 64) } };
+      default:
+        return {};
+    }
+  }
+
+  /** The standalone store's gateway: `attention.answer` runs here, errors mapped as the core's gateway does. */
+  private inProcessGateway(): DeliveryGateway {
+    return {
+      call: async <O extends OpName>(_target: { provider: string }, op: O, args: OpArgs<O>) => {
+        try {
+          const value = await this.answerOp(args as OpArgs<"attention.answer">);
+          return OpSchemas[op].value.parse(value) as OpValue<O>;
+        } catch (error) {
+          throw mapProviderError(
+            CLAUDE_PROVIDER,
+            error instanceof ProviderError
+              ? new ProviderCallError(error.code, error.message, { details: error.details })
+              : new ProviderCallError("internal"),
+          );
+        }
+      },
+    };
+  }
+
+  /** The vet, then the delivery, as the store's outcome. */
+  private async answerDirect(key: string, input: AnswerInput): Promise<DeliveryOutcome> {
+    const vetoed = this.vet(key, input);
+    if (vetoed !== null && !vetoed.ok) return { kind: "refused", outcome: vetoed };
+    return this.deliver(key, input);
+  }
+
   private vet(key: string, input: AnswerInput): AnswerOutcome | null {
     const live = this.states.get(key);
     if (!live) return null;
@@ -428,7 +501,8 @@ export class AttentionDomain {
     }
     if (live.row.channel === "route" && !this.routeEligible(live.row, live)) {
       // The pins no longer hold: show where to answer instead of calling the route.
-      this.classify(live);
+      // The answer holds the store's claim, which `classify` otherwise respects.
+      this.classify(live, true);
       return failure(422, ErrorCodes.notAnswerable, "The hub cannot answer this request.", {
         answerAt: this.answerAt(live.row),
       });

@@ -135,6 +135,7 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
       "session.launch": (args) => control["session.launch"](args),
       "session.continue": (args) => control["session.continue"](args),
       "launch.describe": (args) => control["launch.describe"](args),
+      "attention.answer": (args) => phases.attentionAnswer(args),
       "conversation.page": (args) => read["conversation.page"](args),
       "conversation.outline": (args) => read["conversation.outline"](args),
       "history.list": (args) => read["history.list"](args),

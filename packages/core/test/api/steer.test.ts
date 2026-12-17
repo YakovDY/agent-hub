@@ -626,4 +626,25 @@ describe("sessions.sendMessage / interrupt / stop", { timeout: 30_000 }, () => {
       expect(answer.status).toBe(401);
     }
   });
+
+  it("a model switch whose effort frame fails is recorded and rejected as an effort failure was", async () => {
+    const ctx = await setup({
+      hostEnv: { ...process.env, FAKE_HOST_VERSION: "0.3.0", FAKE_HOST_NO_EFFORT: "1" },
+    });
+    const { sessionId } = await launched(ctx);
+    const answer = await ctx.client.command("sessions.setModel", {
+      commandId: newCommandId(),
+      sessionId,
+      model: "alpha",
+      effort: "high",
+    });
+    const refused = rejection(answer);
+    expect(refused).toMatchObject({
+      status: 409,
+      code: "channel_busy",
+      message: "The session host is not accepting commands.",
+    });
+    expect(refused.details ?? {}).not.toHaveProperty("applied");
+    expect(ctx.api.roster.wireSession(sessionId)?.model?.value).toBe("alpha");
+  });
 });
