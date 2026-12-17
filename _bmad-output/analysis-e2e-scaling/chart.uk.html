@@ -50,7 +50,7 @@ const NS='http://www.w3.org/2000/svg';
 const el=(n,a,p)=>{const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e;};
 const fmt=n=>n.toLocaleString('uk-UA');
 const fmtD=t=>new Date(t).toLocaleString('uk-UA',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:'UTC'}).replace(',','');
-function niceTicks(max,n){const raw=max/n,p=Math.pow(10,Math.floor(Math.log10(raw)));const s=[1,2,2.5,5,10].map(m=>m*p).find(v=>v>=raw);const r=[];for(let v=0;v<=max+1e-9;v+=s)r.push(v);return r;}
+function niceTicks(max,n){const raw=max/n,p=Math.pow(10,Math.floor(Math.log10(raw)));const s=[1,2,2.5,5,10].map(m=>m*p).find(v=>v>=raw);const r=[];for(let v=0;;v+=s){r.push(v);if(v>=max-1e-9)break;}return r;}
 function frame(id,h){const box=document.getElementById(id);const W=980,H=h,M={l:56,r:150,t:10,b:28};const svg=el('svg',{viewBox:`0 0 ${W} ${H}`,role:'img'},box);const tip=document.createElement('div');tip.className='tip';box.appendChild(tip);return{box,svg,tip,W,H,M,iw:W-M.l-M.r,ih:H-M.t-M.b};}
 function timeChart(id,h,series,yfmt,ylabel){
   const f=frame(id,h),{svg,M,iw,ih}=f;
@@ -79,9 +79,9 @@ const k=v=>v>=1000?(v/1000).toFixed(v%1000?1:0).replace('.',',')+' тис.':Str
 timeChart('c1',340,[{n:'Продукт',c:'var(--s1)',v:d=>d.product_code},{n:'Модульні тести',c:'var(--s2)',v:d=>d.unit_code},{n:'E2E',c:'var(--s3)',v:d=>d.e2e_code}],k);
 timeChart('c2',220,[{n:'Кейси Vitest',c:'var(--s3)',v:d=>d.e2e_vitest_cases},{n:'Кроки гейту',c:'var(--s3)',dash:'6 4',v:d=>d.e2e_gate_steps}],v=>String(Math.round(v)));
 (function(){
-  const f=frame('c3',380),{svg,M,iw,ih}=f;const xm=70000,ym=16000;const x=v=>M.l+v/xm*iw,y=v=>M.t+ih-v/ym*ih;
-  niceTicks(ym,4).forEach(v=>{el('line',{x1:M.l,x2:M.l+iw,y1:y(v),y2:y(v),stroke:'var(--grid)'},svg);el('text',{x:M.l-6,y:y(v)+4,'text-anchor':'end'},svg).textContent=k(v);});
-  niceTicks(xm,7).forEach(v=>{el('text',{x:x(v),y:M.t+ih+17,'text-anchor':'middle'},svg).textContent=k(v);});
+  const f=frame('c3',380),{svg,M,iw,ih}=f;const xt=niceTicks(Math.max(...D.map(d=>d.product_code)),7),yt=niceTicks(Math.max(...D.map(d=>d.e2e_code)),4),xm=xt[xt.length-1],ym=yt[yt.length-1];const x=v=>M.l+v/xm*iw,y=v=>M.t+ih-v/ym*ih;
+  yt.forEach(v=>{el('line',{x1:M.l,x2:M.l+iw,y1:y(v),y2:y(v),stroke:'var(--grid)'},svg);el('text',{x:M.l-6,y:y(v)+4,'text-anchor':'end'},svg).textContent=k(v);});
+  xt.forEach(v=>{el('text',{x:x(v),y:M.t+ih+17,'text-anchor':'middle'},svg).textContent=k(v);});
   el('line',{x1:M.l,x2:M.l+iw,y1:M.t+ih,y2:M.t+ih,stroke:'var(--axis)'},svg);
   el('text',{x:M.l+iw,y:M.t+ih+17,'text-anchor':'start',dx:30},svg).textContent='рядки продукту';
   el('text',{x:M.l,y:M.t-0,dx:4,dy:10},svg).textContent='рядки e2e';
