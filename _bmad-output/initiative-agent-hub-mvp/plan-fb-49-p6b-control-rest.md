@@ -3,14 +3,14 @@ title: 'FB-49 P6b — attention answer and status ask through the gateway, parti
 type: refactor
 ticket: ''
 created: '2026-12-17'
-status: in-progress
+status: in-review
 baseline_revision: 'dc07603c54a21c3240c0ed60490353b61c92dfa0'
 route: full
 route_source: pinned
 risk: high
 review: quick
 review_source: pinned
-lenses_ran: []
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:

@@ -40,8 +40,8 @@ After P5 the core read Claude through the gateway but still steered it through t
 
 ## Not done (remains)
 
-- Done by P6b (`plan-fb-49-p6b-control-rest.md`): `attention.answer` and the watchdog status ask as gateway ops: the attention store still attaches the Claude producer in-process (`AttentionProducer`: sync `vet`/`settle`/`reconciled`), and the watchdog and its `askStatus` run inside the plugin on the sender; making `deliver` a gateway op needs a gateway-backed producer and an async `vet`.
+- Done by P6b (`plan-fb-49-p6b-control-rest.md`): the attention answer is the `attention.answer` op through the gateway (the plugin's vet runs under the store's claim) and the watchdog's status ask sends through the gateway as `session.message` with origin `watchdog`. The watchdog itself still runs in the plugin until P4b.
 - Core's `senderControl` and `steer-ports.ts` (host frames, Swttch types) still live in the core to serve the API test harness; they move into the plugin when the harness drives the steer commands through a fake gateway. Boundary check 1 lists them.
 - Upload e2e (`it.todo`): the reference plugin has no `uploads` capability.
-- `ClaudeWiring.steer` is still handed to `steer-commands` for the harness path and the watchdog; `ClaudeWiring.setContinueLocate` stays.
-- Done by P6b: partial setModel failure (model switched, effort refused) records the model change only when the whole op succeeds (previously the model record was written before the effort frame).
+- `ClaudeWiring.steer` is still handed to `steer-commands` for the harness path; `ClaudeWiring.setContinueLocate` stays.
+- Done by P6b: a partial setModel failure (model switched, effort refused) records the model change (the refusal carries `details.applied`).

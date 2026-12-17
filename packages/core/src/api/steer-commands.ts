@@ -255,13 +255,11 @@ export function registerSteerCommands(
         // A host switch whose model frame took and whose effort frame failed: the model is
         // applied, so it is recorded; the rejection is the one the effort failure always was.
         const { applied, ...rest } = outcome.details ?? {};
-        const model = (applied as { model?: unknown } | undefined)?.model;
+        if (applied === undefined) return outcomeOf(body.commandId, outcome);
+        const model = (applied as { model?: unknown } | null)?.model;
         if (body.model !== undefined && typeof model === "string") {
           settings.recordModel(body.sessionId, before?.model ?? null, model, call.deviceId);
-          settings.hostReported(body.sessionId, {
-            model,
-            effort: before?.effort ?? null,
-          });
+          settings.hostReported(body.sessionId, { model, effort: before?.effort ?? null });
         }
         return rejected(
           body.commandId,

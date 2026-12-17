@@ -25,7 +25,17 @@ import type {
 import { ErrorCodes } from "@agent-hub/contract";
 import type { PermissionClosedFrame, PermissionRequestFrame } from "@agent-hub/contract/host";
 import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
-import type { OpArgs, OpValue } from "@agent-hub/contract/provider/v2";
+import {
+  type OpArgs,
+  type OpName,
+  OpSchemas,
+  type OpValue,
+  ProviderError,
+} from "@agent-hub/contract/provider/v2";
+import {
+  type DeliveryGateway,
+  gatewayDelivery,
+} from "@agent-hub/core/internal/domain/attention/gateway-delivery";
 import {
   type AnswerAt,
   type AnswerInput,
@@ -41,6 +51,8 @@ import type { AnswerLedger } from "@agent-hub/core/internal/domain/metrics/answe
 import type { Roster } from "@agent-hub/core/internal/domain/roster";
 import type { EventBus } from "@agent-hub/core/internal/events/bus";
 import type { Logger } from "@agent-hub/core/internal/log";
+import { mapProviderError } from "@agent-hub/core/internal/providers/gateway";
+import { ProviderCallError } from "@agent-hub/core/internal/providers/runtime/runtime";
 import type { ReconcilePoll } from "@agent-hub/core/internal/reconcile";
 import { type AttentionRow, getAttentionByToolUse } from "@agent-hub/core/internal/store/attention";
 import type { Db } from "@agent-hub/core/internal/store/db";
@@ -196,7 +208,8 @@ export class AttentionDomain {
         bus: options.bus,
         log: options.log,
         roster: options.roster,
-        deliver: (_provider, key, input) => this.answerDirect(key, input),
+        // The same path the core takes: the op, its value check and the gateway's error map.
+        deliver: gatewayDelivery(() => this.inProcessGateway()),
         desk: options.desk ?? (() => false),
         deviceName: options.deviceName ?? (() => null),
         ...(options.now ? { now: options.now } : {}),
@@ -449,7 +462,26 @@ export class AttentionDomain {
     }
   }
 
-  /** The vet, then the delivery, as the store's outcome (also the standalone store's delivery). */
+  /** The standalone store's gateway: `attention.answer` runs here, errors mapped as the core's gateway does. */
+  private inProcessGateway(): DeliveryGateway {
+    return {
+      call: async <O extends OpName>(_target: { provider: string }, op: O, args: OpArgs<O>) => {
+        try {
+          const value = await this.answerOp(args as OpArgs<"attention.answer">);
+          return OpSchemas[op].value.parse(value) as OpValue<O>;
+        } catch (error) {
+          throw mapProviderError(
+            CLAUDE_PROVIDER,
+            error instanceof ProviderError
+              ? new ProviderCallError(error.code, error.message, { details: error.details })
+              : new ProviderCallError("internal"),
+          );
+        }
+      },
+    };
+  }
+
+  /** The vet, then the delivery, as the store's outcome. */
   private async answerDirect(key: string, input: AnswerInput): Promise<DeliveryOutcome> {
     const vetoed = this.vet(key, input);
     if (vetoed !== null && !vetoed.ok) return { kind: "refused", outcome: vetoed };
