@@ -4,7 +4,7 @@ import { variantCount } from "../art/variants.ts";
 import { playMs } from "./anim.ts";
 import { computeLayout } from "./layout.ts";
 import { Orbit, subInOffset } from "./orbit.ts";
-import { Scene, type Slime, slimeId, subId } from "./scene.ts";
+import { ARRIVAL_WAIT_MS, Scene, type Slime, slimeId, subId } from "./scene.ts";
 import { idleTurnAt, pickVariant } from "./variant.ts";
 
 /** The E05 story 5 rules: variants on entry, idle turns, the arrival, the flinch, the orbit. */
@@ -150,11 +150,45 @@ describe("the arrival (appear)", () => {
     expect(get(scene, "b").anim).toBe("appear");
     scene.apply(live([sess("a"), sess("b", "waiting")]), 1100);
     expect(get(scene, "b").anim).toBe("call");
-    // Atlas not ready: the slime fades in with its status as before.
-    scene.apply(live([sess("a"), sess("b", "waiting"), sess("c")]), 2000, 2000, {
-      canAppear: () => false,
-    });
-    expect(get(scene, "c").anim).toBe("idle");
+  });
+
+  it("waits undrawn for the extra atlas, then plays; a slow bake fades in after the wait", () => {
+    const scene = new Scene();
+    let ready = false;
+    const canAppear = () => ready;
+    scene.apply(live([sess("a")], "loading"), 0);
+    scene.apply(live([sess("a")]), 10);
+    scene.apply(live([sess("a"), sess("b"), sess("c")]), 1000, 2000, { canAppear });
+    const b = get(scene, "b");
+    expect(b.arrivalDeadline).toBe(1000 + ARRIVAL_WAIT_MS);
+    scene.tick(2000, 2000, 1);
+    expect(b.anim).toBe("appear");
+    expect(b.arrivalDeadline).toBeDefined();
+    const c = get(scene, "c");
+    scene.tick(1000 + ARRIVAL_WAIT_MS - 1, 2000, 1);
+    expect(c.anim).toBe("appear");
+    // Never ready: the fade-in with the status once the wait is over.
+    scene.tick(1000 + ARRIVAL_WAIT_MS, 2000, 1);
+    expect(c.arrivalDeadline).toBeUndefined();
+    expect(c.anim).toBe("idle");
+    expect(c.bornAt).toBe(1000 + ARRIVAL_WAIT_MS);
+    // Ready in time: the arrival starts then.
+    scene.apply(live([sess("a"), sess("b"), sess("c"), sess("d")]), 5000, 2000, { canAppear });
+    ready = true;
+    scene.tick(5100, 2000, 1);
+    const d = get(scene, "d");
+    expect(d.arrivalDeadline).toBeUndefined();
+    expect(d.anim).toBe("appear");
+    expect(d.since).toBe(5100);
+  });
+
+  it("plays for a session continued from history (it was ended in the roster)", () => {
+    const scene = new Scene();
+    scene.apply(live([sess("a"), sess("h", "ended")], "loading"), 0);
+    scene.apply(live([sess("a"), sess("h", "ended")]), 10);
+    expect(scene.slimes.has("s:h")).toBe(false);
+    scene.apply(live([sess("a"), sess("h")]), 1000);
+    expect(get(scene, "h").anim).toBe("appear");
   });
 
   it("never plays for a first snapshot of 500 sessions or a resync", () => {

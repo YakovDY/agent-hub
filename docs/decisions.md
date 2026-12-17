@@ -1513,3 +1513,7 @@ Plan `_bmad-output/initiative-agent-hub-mvp/plan-fb-1-ukrainian-interface.md`. W
 ## 2026-12-16 — FB-72: hub model records show standalone until matched
 
 Claude Code buffers the `/model` local-command rows and appends them to the transcript only when the next turn starts (with the switch's timestamp), and never if the CLI ends first (2.1.347, SDK `setModel` and Swttch `set_model`). So `mergeSettingItems` shows an unmatched hub model record as its own item and relabels the transcript row (one-to-one, nearest in time, `to` agreeing) once it appears.
+
+## 2026-12-17 — FB-86: a resumed session's slime plays `appear`
+
+Two causes made a session continued from History fade in instead of arriving. (1) `Scene.#known` counted `ended` roster sessions, and a continue keeps the session id, so the returning session looked "already known"; `known` now holds only non-ended sessions (a project made active again still fades in, a resumed or new session appears). (2) `canAppear` needs the colour's extra atlas, baked on demand since FB-46 S3, so a colour with no variant-needing slime fell back to the fade. A new slime now waits undrawn (`slime.arrivalDeadline`, `ARRIVAL_WAIT_MS` = 1500 ms; `anim` `appear` already puts its colour in `#extraKeys`, so the bake is queued) and plays `appear` when the extra part is ready; at the deadline it fades in as before, so a slow bake never hides a session. First snapshot and resync still fade; `sleep` and `call` arrivals are unchanged.

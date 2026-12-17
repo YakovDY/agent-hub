@@ -711,7 +711,7 @@ export class MeadowEngine {
     const { holdMs, translucency } = this.#deps.settings.get();
     const changed = this.scene.apply(this.#deps.roster.getState(), this.#now(), holdMs, {
       speed: this.#deps.settings.get().animSpeed,
-      // The arrival needs the extra atlas; without it the slime fades in (technical decision 8).
+      // The arrival needs the extra atlas; the slime waits for it, then fades in (FB-86).
       canAppear: (slime) => this.#ready.has(`${atlasKey(slime.shape, slime.color, slime.kind)}|x`),
       // A waiting take's entry part needs the wait part; without it the loop shows at once.
       canWait: (slime) => {
@@ -1096,6 +1096,8 @@ export class MeadowEngine {
       // Until the `sel` atlas is baked the slime is raised without its glow.
       const key = selKey !== null && this.#ready.has(selKey) ? selKey : plain;
       if (!this.#ready.has(key)) continue;
+      // A new slime waits, undrawn, for the art of its arrival (the extra atlas is queued for it).
+      if (slime.arrivalDeadline !== undefined) continue;
       const pos = sub ? this.#orbit.position(slime.id) : this.#motion.position(slime.id);
       if (pos === undefined) continue;
       const lifted = lift !== null && lift.id === slime.id;
