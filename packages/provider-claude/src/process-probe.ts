@@ -206,6 +206,7 @@ export class ProcessProbe {
     const sampledAt = (this.options.clock ?? systemClock).wall();
     const result = await this.table.snapshot();
     if (!result.ok) {
+      if (this.stopped && result.code === "closed") return;
       this.options.log?.warn("ps_failed", { code: result.code });
       return;
     }

@@ -93,6 +93,20 @@ describe("linux", () => {
     ]);
   });
 
+  it("a non-ENOENT read error (EMFILE) fails the snapshot", async () => {
+    const table = createProcessTable({
+      platform: "linux",
+      clockTicks: async () => 100,
+      readDir: async () => ["10", "11"],
+      readText: async (p) => {
+        if (p === "/proc/uptime") return "100 100";
+        if (p === "/proc/11/stat") throw Object.assign(new Error("m"), { code: "EMFILE" });
+        return stat(10, "bash", 1, 1, 1, 1);
+      },
+    });
+    expect(await table.snapshot()).toEqual({ ok: false, code: "EMFILE" });
+  });
+
   it("unreadable /proc resolves a failure", async () => {
     const table = createProcessTable({
       platform: "linux",
@@ -109,9 +123,11 @@ describe("linux", () => {
 class FakeHelper extends EventEmitter {
   requests = 0;
   killed = false;
+  stdinHandlers: ((error: unknown) => void)[] = [];
   stdoutHandlers: ((chunk: string) => void)[] = [];
   stdout = { on: (_e: "data", fn: (chunk: string) => void) => void this.stdoutHandlers.push(fn) };
   stdin = {
+    on: (_e: "error", fn: (error: unknown) => void) => void this.stdinHandlers.push(fn),
     write: (_: string) => {
       this.requests++;
       this.onRequest?.(this);
@@ -215,6 +231,21 @@ describe("win32", () => {
     expect(await table.snapshot()).toEqual({ ok: false, code: "exit_1" });
     expect(await table.snapshot()).toEqual({ ok: true, rows: [] });
     expect(helpers).toHaveLength(2);
+    table.close();
+  });
+
+  it("a stdin error (EPIPE) resolves a failure instead of throwing", async () => {
+    const table = createProcessTable({
+      platform: "win32",
+      spawnHelper: () => {
+        const h = new FakeHelper();
+        h.onRequest = (x) => {
+          for (const fn of x.stdinHandlers) fn(Object.assign(new Error("x"), { code: "EPIPE" }));
+        };
+        return asHelper(h);
+      },
+    });
+    expect(await table.snapshot()).toEqual({ ok: false, code: "EPIPE" });
     table.close();
   });
 

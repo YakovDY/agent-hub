@@ -108,6 +108,8 @@ export function runAgentsJson(
     const timer = setTimeout(() => {
       timedOut = true;
       killGroup(child?.pid, child, platform === "win32");
+      // No tree kill on Windows: a grandchild may hold the pipes and keep `close` from firing.
+      if (platform === "win32") finish({ ok: false, reason: "timeout", cpuMs: null });
     }, timeoutMs);
     try {
       child = spawn(
@@ -133,6 +135,7 @@ export function runAgentsJson(
       if (stdoutBytes > AGENTS_MAX_BUFFER) {
         tooLarge = true;
         killGroup(child?.pid, child, platform === "win32");
+        if (platform === "win32") finish({ ok: false, reason: "output_too_large", cpuMs: null });
         return;
       }
       stdout.push(chunk);

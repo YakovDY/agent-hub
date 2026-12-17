@@ -3,21 +3,28 @@ title: 'FB-82 X5: ProcessTable (macOS ps, Linux /proc, Windows persistent PowerS
 type: feature
 ticket: 'FB-82 X5'
 created: '2026-12-17'
-status: in-progress
+status: in-review
 baseline_revision: 'b8fde1dbd88a5f0f821c7eb7c83346fc24b55c28'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
   - '{project-root}/_bmad-output/research-fb82-cross-platform-core/research-fb82-cross-platform-core.md'
   - '{project-root}/spikes/e04-probe/README.md'
 warnings: [oversized]
-deferred: []
+deferred:
+  - summary: >-
+      On win32 runAgentsJson spawns claudeBin without a shell, so an npm-installed claude.cmd fails with EINVAL.
+    evidence: |-
+      Node refuses .cmd/.bat spawns without shell since CVE-2024-27980; the native installer's claude.exe is unaffected. Settle in X7 (claude.exe resolution).
+    location: >-
+      packages/provider-claude/src/agents-poller/poller.ts
+    severity: medium
 ---
 
 <intent-contract>
@@ -88,6 +95,17 @@ deferred: []
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-17 — Review pass
+- verdicts: 7 findings — high 1, medium 3, low 2, false 0, maybe-false 0; 1 rejected (plan bookkeeping)
+- findings:
+  - `[medium]` `[patch]` win32 poll can hang after a timeout/oversize kill (child.kill is no tree kill; a grandchild holds the pipes, `close` never fires) — win32 now settles `timeout`/`output_too_large` right after the kill.
+  - `[medium]` `[defer]` win32 direct spawn of an npm `claude.cmd` throws EINVAL without `shell` — the default `claudeBin` on Windows is the native `claude.exe`; `.cmd` resolution belongs to X7 (claude.exe resolution, killTree).
+  - `[high]` `[patch]` no `error` listener on the PowerShell helper's stdin: EPIPE on a dead helper becomes an uncaught exception in the core — listener added, drops the helper and settles `{ok:false, code}`; FakeHelper test.
+  - `[medium]` `[patch]` linux: every per-pid read error counted as "vanished", so EMFILE drops live rows with ok:true — only ENOENT/ESRCH skip; other errors fail the snapshot; test added.
+  - `[low]` `[patch]` probe test "closes its own table" asserted nothing — rewritten with a partial `vi.mock` spy: owned table closed on stop, fresh table after restart, given table never closed.
+  - `[low]` `[patch]` win32 `ps_failed {code:closed}` logged on every stop with a sample in flight — skipped when stopped and the code is `closed`.
+  - `[reject]` plan tasks unchecked / no implementation notes — plan bookkeeping, done at Finalize; names no code defect.
 
 ## Design Notes
 

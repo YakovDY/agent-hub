@@ -163,7 +163,10 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
 
 /** The minimal child shape the win32 table uses (a `ChildProcess` fits). */
 export interface HelperProcess {
-  stdin: { write(data: string): unknown } | null;
+  stdin: {
+    write(data: string): unknown;
+    on(event: "error", listener: (error: unknown) => void): unknown;
+  } | null;
   stdout: { on(event: "data", listener: (chunk: Buffer | string) => void): unknown } | null;
   kill(): unknown;
   on(event: "exit" | "error", listener: (...args: never[]) => void): unknown;
@@ -246,6 +249,7 @@ function createLinuxTable(options: ProcessTableOptions): ProcessTable {
         if (!Number.isFinite(uptime)) return { ok: false, code: "bad_uptime" };
         const names = (await readDir("/proc")).filter((n) => /^\d+$/.test(n));
         const rows: ProcessRow[] = [];
+        let failure: string | null = null;
         await Promise.all(
           names.map(async (name) => {
             try {
@@ -255,11 +259,14 @@ function createLinuxTable(options: ProcessTableOptions): ProcessTable {
                 uptime * 1000,
               );
               if (row) rows.push(row);
-            } catch {
-              // The process vanished between readdir and read.
+            } catch (error) {
+              // Only a vanished process is skipped; EMFILE and the like fail the snapshot.
+              const code = errCode(error);
+              if (code !== "ENOENT" && code !== "ESRCH") failure ??= code;
             }
           }),
         );
+        if (failure !== null) return { ok: false, code: failure };
         return { ok: true, rows };
       } catch (error) {
         return { ok: false, code: errCode(error) };
@@ -322,6 +329,11 @@ function createWin32Table(options: ProcessTableOptions): ProcessTable {
         }
         nl = buffer.indexOf("\n");
       }
+    });
+    child.stdin?.on("error", (error: unknown) => {
+      if (helper !== child) return;
+      dropHelper();
+      settle({ ok: false, code: errCode(error) });
     });
     child.on("exit", ((code: number | null) => {
       if (helper !== child) return;
