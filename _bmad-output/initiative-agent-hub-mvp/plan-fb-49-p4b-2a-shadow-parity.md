@@ -3,21 +3,28 @@ title: 'FB-49 P4b-2a: Claude shadow batches and the parity harness'
 type: feature
 ticket: ''
 created: '2026-12-17'
-status: in-progress
+status: built
 baseline_revision: 'b8fde1dbd88a5f0f821c7eb7c83346fc24b55c28'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
   - _bmad-output/initiative-agent-hub-mvp/tickets/epic-provider-plugins/design-fb-49-p4b-sessions-upsert.md
   - _bmad-output/initiative-agent-hub-mvp/plan-fb-49-p4b-1-batch-path.md
 warnings: [oversized]
-deferred: []
+deferred:
+  - summary: >-
+      A single session.batch item larger than eventBytes is emitted alone over the limit.
+    evidence: |-
+      ShadowEmitter.emit splits only when the chunk is non-empty; title and backgroundTasks are uncapped in SessionUpsert. Shadow is test-only today; P4b-2b's real emission must handle it.
+    location: >-
+      packages/provider-claude/src/shadow.ts
+    severity: low
 ---
 
 <intent-contract>
@@ -62,12 +69,12 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `packages/core/src/providers/runtime/session-memory.ts` (new) -- move `SessionMemory`, and export `upsertItemOf(sessions, coreId, data, now)` (conversion + memory `apply` closure, no validation), `endedItemOf(sessions, coreId, data)`, `memoryView(sessions, settings)` where `settings(coreId, modelRead, effortRead)` returns `Partial<Session> | undefined`; `runtime.ts` calls them (passing a closure binding `entry.id` and `this.options.settings`). Pure refactor.
-- [ ] `packages/contract/src/provider/v2.ts` + `runtime/seed.ts` -- `StoredOwnSession` gains optional `removedAt` (Time nullable), `activityKind`, `activitySince` (Time), `currentTool` (string nullable); `storedOwnSession` fills them. Add further additive fields only for gaps the harness proves (record each).
-- [ ] `packages/provider-claude/src/shadow.ts` (new) + `sessions.ts` -- `ClaudeSessionsOptions.onShadowBatch?: (batch: SessionBatchData, at: {wall, mono}) => void`. Wrap `this.own` so `finish` runs the real finish, then (only when the option is set) builds items for the touched ids per Design Notes and emits in chunks. Same in `load` (load batch) and a shadow-only emit for out-of-signal wire changes the harness finds (e.g. `expectHost`, `forgetExpected`) — these must not produce production changes. Batch `origin`: `hook:<event>` at `signal.at`; `poll` at `previousStartedAt ?? startedAt` with `settle: true`; `registry` at `eventAt ?? at` with `settle: true`; others: see Design Notes.
-- [ ] `packages/core/test/support/claude-shadow.ts` (new) + `claude-roster.ts` -- the harness (Design Notes). Default on; `claudeRoster(options)` accepts `shadow?: false` only if a non-roster caller (e.g. `api.ts`) proves unworkable — record why.
-- [ ] `packages/provider-claude/src/shadow.test.ts` (new) -- unit tests for the matrix rows: first item complete, diff-only later item, no empty batch, chunking at 500 items and at the byte limit, load batch, exact `removedAt`, shadow off computes nothing (spy on a projection helper or assert the callback-less path never calls it).
-- [ ] `docs/decisions.md` -- entry `## 2026-12-17 — FB-49 P4b-2a: Claude shadow batches and parity` (newest first, above the FB-82 X1 entry): shadow off in production; diff against last emitted; `removedAt` via `at`; state-group rule; `removed:false` clearing a user removal kept (decision below); `StoredOwnSession` additions; every gap found and its closure; what P4b-2b must do.
+- [x] `packages/core/src/providers/runtime/session-memory.ts` (new) -- move `SessionMemory`, and export `upsertItemOf(sessions, coreId, data, now)` (conversion + memory `apply` closure, no validation), `endedItemOf(sessions, coreId, data)`, `memoryView(sessions, settings)` where `settings(coreId, modelRead, effortRead)` returns `Partial<Session> | undefined`; `runtime.ts` calls them (passing a closure binding `entry.id` and `this.options.settings`). Pure refactor.
+- [x] `packages/contract/src/provider/v2.ts` + `runtime/seed.ts` -- `StoredOwnSession` gains optional `removedAt` (Time nullable), `activityKind`, `activitySince` (Time), `currentTool` (string nullable); `storedOwnSession` fills them. Add further additive fields only for gaps the harness proves (record each).
+- [x] `packages/provider-claude/src/shadow.ts` (new) + `sessions.ts` -- `ClaudeSessionsOptions.onShadowBatch?: (batch: SessionBatchData, at: {wall, mono}) => void`. Wrap `this.own` so `finish` runs the real finish, then (only when the option is set) builds items for the touched ids per Design Notes and emits in chunks. Same in `load` (load batch) and a shadow-only emit for out-of-signal wire changes the harness finds (e.g. `expectHost`, `forgetExpected`) — these must not produce production changes. Batch `origin`: `hook:<event>` at `signal.at`; `poll` at `previousStartedAt ?? startedAt` with `settle: true`; `registry` at `eventAt ?? at` with `settle: true`; others: see Design Notes.
+- [x] `packages/core/test/support/claude-shadow.ts` (new) + `claude-roster.ts` -- the harness (Design Notes). Default on; `claudeRoster(options)` accepts `shadow?: false` only if a non-roster caller (e.g. `api.ts`) proves unworkable — record why.
+- [x] `packages/provider-claude/src/shadow.test.ts` (new) -- unit tests for the matrix rows: first item complete, diff-only later item, no empty batch, chunking at 500 items and at the byte limit, load batch, exact `removedAt`, shadow off computes nothing (spy on a projection helper or assert the callback-less path never calls it).
+- [x] `docs/decisions.md` -- entry `## 2026-12-17 — FB-49 P4b-2a: Claude shadow batches and parity` (newest first, above the FB-82 X1 entry): shadow off in production; diff against last emitted; `removedAt` via `at`; state-group rule; `removed:false` clearing a user removal kept (decision below); `StoredOwnSession` additions; every gap found and its closure; what P4b-2b must do.
 
 **Acceptance Criteria:**
 - Given any test in the listed Claude suites, when it runs through `claudeRoster`, then after every emitted batch the shadow roster's stored records (minus `updatedAt`, `lastHookAt`, compared key-order-insensitively) and `JSON.stringify(wire)` (exact, key order included) equal the real roster's for every Claude session, and the suite passes with no assertion changed.
@@ -82,11 +89,27 @@ deferred: []
 - Deviation: the harness compares after each Claude call that emitted, not after each chunk (chunks of one signal would otherwise be compared half-applied). `claudeRoster` has no `shadow: false` option: none needed.
 - `StoredOwnSession` additions: `removedAt`, `activityKind`, `activitySince`, `currentTool` (optional).
 - Verification: build, typecheck, biome (only the pre-existing info in `runtime-v2.test.ts`), contract:check, `npm test`: 3388 pass; the one failure is `packages/hook-shim` "ships the shim executable (mode 0755)" (the worktree's file mode is 0700, not touched by this change). `agents-poller/poller.test.ts` "/usr/bin/time" CPU test failed once in an isolated run and passed in the full run (not touched, environment). No e2e run (instructed).
+- Accepted exception to "no production behaviour change": the `steerOf` key reorder (JSON key order only; clients parse JSON; P4b-2b's wire built from parsed memory yields schema order anyway).
+- P4b-2b must handle a single item larger than `eventBytes` (`title` and `backgroundTasks` are uncapped); today it is sent alone, over the limit.
+- Review fixes: the emitter treats a new record object for a known id as first-seen (pruned and recreated sessions); `setSettingsWire` emits a shadow batch for all sessions; a first item whose `removedAt` differs from `firstSeenAt` throws `shadow_gap`.
 - Mutation check: dropping `pid` from the projection makes 29 roster tests fail with `record.pid` parity errors, so the harness is live.
 
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-17 — Review pass
+- verdicts: 9 findings — high 0, medium 1, low 8, false 0, maybe-false 0
+- findings:
+  - `[low]` `patch` `steerOf` key reorder changes the production wire's JSON key order despite "no production behaviour change" — kept; recorded in Implementation Notes and decisions as an accepted exception (key order only, clients parse JSON; P4b-2b's parsed memory yields schema order anyway).
+  - `[medium]` `patch` `ShadowEmitter.lastSent` never forgets a session the core pruned/forgot, so a recreated session got no `cwd`/`at` — fixed: first-seen decided by record object identity; unit test added.
+  - `[low]` `patch` `setSettingsWire` changes wire outside a signal without a shadow emit — fixed: emits for all own sessions (no-op when off).
+  - `[low]` `patch` `removedAt` vs `firstSeenAt` conflict on a first item silently resolved — fixed: throws `shadow_gap` (test-only path).
+  - `[low]` `reject` record comparison floors numbers — sub-ms values come only from test clocks; production times are integer `Date.now()`; wire compare stays exact.
+  - `[low]` `reject` comparison per Claude call, not per chunk — a mid-call shadow is half-applied by construction; recorded deviation.
+  - `[low]` `patch` chunking test did not schema-check chunks — fixed: each chunk parsed with `EventSchemas["session.batch"]`.
+  - `[low]` `defer` a single item larger than `eventBytes` goes out alone over the limit — P4b-2b concern (real emission), noted in Implementation Notes.
+  - `[low]` `patch` new seed fields untested — fixed: `runtime/seed.test.ts`.
 
 ## Design Notes
 
@@ -113,3 +136,17 @@ deferred: []
 - `npm run contract:check` -- additive only
 - `npx vitest run packages/provider-claude packages/core/src/providers` -- green, harness active
 - `npm test` -- all green
+
+## Auto Run Result
+
+Status: built
+
+Summary: `ClaudeSessions` builds `session.batch` data (diff against the last emitted projection, state group explicit, `at` for `firstSeenAt`/`removedAt`, chunked at 500 items / `eventBytes`) when `onShadowBatch` is passed (tests only; off in production). `claudeRoster` applies each batch to a plain core `Roster` through the runtime's extracted conversion and view (`session-memory.ts`) and asserts equal records and exact wire JSON across every Claude roster, background and reconcile suite, no assertion changed.
+
+Files: `session-memory.ts` (extracted runtime helpers), `runtime.ts` (uses them), `contract/provider/v2.ts` + `seed.ts` (+ `seed.test.ts`: `StoredOwnSession` removedAt/activity fields), `provider-claude/src/shadow.ts` + `shadow.test.ts` (emitter), `sessions.ts` (hooks), `control/message-router.ts` (steer in schema key order), `core/test/support/claude-shadow.ts` + `claude-roster.ts` (harness), `docs/decisions.md`.
+
+Review: 1 pass (Opus); 6 patched (1 medium, 5 low), 1 deferred (oversized single item), 2 rejected (floored test-clock numbers; per-call comparison). Follow-up review: false (no high, one medium).
+
+Verification: build, typecheck, biome, contract:check (schema unchanged) pass; `npm test` 3391 passed, 0 failed.
+
+Residual risks: batch origins for probe/host/title/load/out-of-signal emits are provisional (P4b-2b decides metrics); harness covers only what existing suites exercise.

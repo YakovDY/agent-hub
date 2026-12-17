@@ -4,7 +4,7 @@
  * split under the contract limits, a boot load carries its corrections, removal times are exact
  * and with the callback absent no projection is computed.
  */
-import { PROVIDER_V2_LIMITS } from "@agent-hub/contract/provider/v2";
+import { EventSchemas, PROVIDER_V2_LIMITS } from "@agent-hub/contract/provider/v2";
 import { Membership } from "@agent-hub/core/internal/domain/membership";
 import { Roster } from "@agent-hub/core/internal/domain/roster";
 import type { SessionRecord } from "@agent-hub/core/internal/store/sessions";
@@ -140,33 +140,16 @@ describe("shadow batches", () => {
     const origin = { source: "poll", at: new Date(T0).toISOString() };
     const at = { wall: T0, mono: 0 };
     emitter.emit([{ record, memory: memory() }], origin, at);
-    emitter.emit(
-      [{ record: { ...record, pid: 99, kind: "background" }, memory: memory() }],
-      origin,
-      at,
-    );
+    Object.assign(record, { pid: 99, kind: "background" });
+    emitter.emit([{ record, memory: memory() }], origin, at);
     const second = emitted[1]?.items[0];
     expect(second && "upsert" in second ? Object.keys(second.upsert).sort() : []).toEqual([
       "kind",
       "pid",
       "sessionId",
     ]);
-    emitter.emit(
-      [
-        {
-          record: {
-            ...record,
-            pid: 99,
-            kind: "background",
-            state: "working",
-            activityKind: "thinking",
-          },
-          memory: memory(),
-        },
-      ],
-      origin,
-      at,
-    );
+    Object.assign(record, { state: "working", activityKind: "thinking" });
+    emitter.emit([{ record, memory: memory() }], origin, at);
     const third = emitted[2]?.items[0];
     const keys = third && "upsert" in third ? Object.keys(third.upsert) : [];
     expect(keys).toEqual(
@@ -197,6 +180,7 @@ describe("shadow batches", () => {
     emitter.emit(many, origin, at);
     expect(emitted.flatMap((batch) => batch.items)).toHaveLength(1200);
     for (const batch of emitted) {
+      EventSchemas["session.batch"].parse(batch);
       expect(batch.items.length).toBeLessThanOrEqual(PROVIDER_V2_LIMITS.batchItems);
       expect(Buffer.byteLength(JSON.stringify(batch))).toBeLessThanOrEqual(
         PROVIDER_V2_LIMITS.eventBytes,
@@ -205,11 +189,8 @@ describe("shadow batches", () => {
     expect(emitted.length).toBeGreaterThan(1);
     // Small diff items are cut by the item count.
     emitted.length = 0;
-    emitter.emit(
-      many.map(({ record, memory }) => ({ record: { ...record, pid: 7 }, memory })),
-      origin,
-      at,
-    );
+    for (const { record } of many) record.pid = 7;
+    emitter.emit(many, origin, at);
     expect(emitted.map((batch) => batch.items.length)).toEqual([500, 500, 200]);
     const big = [0, 1, 2].map((i) => ({
       record: { ...base, sessionId: `b-${i}`, title: "x".repeat(120 * 1024) },
@@ -219,11 +200,26 @@ describe("shadow batches", () => {
     emitter.emit(big, origin, at);
     expect(emitted.length).toBe(2);
     for (const batch of emitted) {
+      EventSchemas["session.batch"].parse(batch);
       expect(Buffer.byteLength(JSON.stringify(batch))).toBeLessThanOrEqual(
         PROVIDER_V2_LIMITS.eventBytes,
       );
     }
     expect(emitted.flatMap((batch) => batch.items)).toHaveLength(3);
+  });
+
+  it("treats a recreated session (a new record object) as first-seen again", () => {
+    const emitted: SessionBatchData[] = [];
+    const emitter = new ShadowEmitter((batch) => emitted.push(batch));
+    const origin = { source: "poll", at: new Date(T0).toISOString() };
+    const at = { wall: T0, mono: 0 };
+    const record = recordOf(S1);
+    emitter.emit([{ record, memory: memory() }], origin, at);
+    emitter.emit([{ record: { ...record }, memory: memory() }], origin, at);
+    const item = emitted[1]?.items[0];
+    const upsert = item && "upsert" in item ? item.upsert : null;
+    expect(upsert?.cwd).toBe(record.cwd);
+    expect(upsert?.at).toBe(new Date(record.firstSeenAt).toISOString());
   });
 
   it("carries the holder correction and every session's memory in the load batch", () => {
@@ -248,7 +244,8 @@ describe("shadow batches", () => {
     const at = { wall: T0 + 5000, mono: 0 };
     const record = recordOf(S1, { live: false, state: "asleep" });
     emitter.emit([{ record, memory: memory() }], origin, at);
-    emitter.emit([{ record: { ...record, removedAt: T0 + 1234 }, memory: memory() }], origin, at);
+    record.removedAt = T0 + 1234;
+    emitter.emit([{ record, memory: memory() }], origin, at);
     const item = emitted[1]?.items[0];
     expect(item && "upsert" in item ? item.upsert.at : null).toBe(
       new Date(T0 + 1234).toISOString(),

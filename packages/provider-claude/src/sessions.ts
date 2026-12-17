@@ -377,6 +377,11 @@ export class ClaudeSessions {
     ) => Partial<Session>,
   ): void {
     this.settingsWire = wire;
+    // Every session's wire changed outside a signal (no-op when the shadow is off).
+    this.shadowEmit(
+      [...this.own.all()].map((entry) => entry.record.sessionId),
+      this.shadowNow,
+    );
   }
 
   /** P4b-2a: the shadow emitter; null (and never consulted) unless `onShadowBatch` is set. */
@@ -491,7 +496,7 @@ export class ClaudeSessions {
         });
       }
       entry.record.warning = this.warningOf(entry.record);
-      this.shadow?.seedRaw(record);
+      this.shadow?.seedRaw(record, entry.record);
     }
     this.options.roster.load(entries, now);
     // P4b-2a: the load batch carries the holder correction and every session's memory.

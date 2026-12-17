@@ -39,6 +39,8 @@ export interface ShadowMemory {
 type Persisted = Record<string, unknown>;
 
 interface Projection {
+  /** The record object last emitted for; another object with the id means the session was recreated. */
+  record: SessionRecord;
   persisted: Persisted;
   /** null: nothing sent yet (boot load). */
   memory: ShadowMemory | null;
@@ -122,8 +124,12 @@ export class ShadowEmitter {
   }
 
   /** Boot: the roster holds the raw records; what is sent is the diff from them. */
-  seedRaw(record: SessionRecord): void {
-    this.lastSent.set(record.sessionId, { persisted: persistedOf(record), memory: null });
+  seedRaw(raw: SessionRecord, entryRecord: SessionRecord): void {
+    this.lastSent.set(raw.sessionId, {
+      record: entryRecord,
+      persisted: persistedOf(raw),
+      memory: null,
+    });
   }
 
   /**
@@ -164,7 +170,9 @@ export class ShadowEmitter {
   private itemOf(record: SessionRecord, memory: ShadowMemory): ShadowUpsert | null {
     const id = record.sessionId;
     const persisted = persistedOf(record);
-    const before = this.lastSent.get(id);
+    const known = this.lastSent.get(id);
+    // A session the core pruned and the plugin recreated is a new record object: first-seen again.
+    const before = known?.record === record ? known : undefined;
     const first = before === undefined;
     const item: Record<string, unknown> = { sessionId: id };
     let changed = first;
@@ -196,9 +204,12 @@ export class ShadowEmitter {
     }
     // Fact times the core cannot derive from an item's own fields.
     const removedNow = persisted.removed === true && before?.persisted.removed !== true;
+    if (removedNow && first && record.removedAt !== record.firstSeenAt) {
+      throw new Error("shadow_gap: removedAt and firstSeenAt differ on a first item");
+    }
     if (removedNow && record.removedAt !== null) item.at = toTime(record.removedAt);
     else if (first) item.at = toTime(record.firstSeenAt);
-    this.lastSent.set(id, { persisted, memory });
+    this.lastSent.set(id, { record, persisted, memory });
     return changed ? (item as ShadowUpsert) : null;
   }
 }
