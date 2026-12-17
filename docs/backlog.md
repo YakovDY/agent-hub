@@ -88,6 +88,7 @@ Feedback the user gave on the running hub. Each item is planned, not built: it i
 | FB-83 | One hub interface over several cores: a core on another machine (first the Windows PC) appears in the Mac hub as a provider plugin | Core-to-core pairing, a remote-core provider plugin on API v2 (FB-49), web machine label and offline states, two-core e2e | After FB-49 and FB-82; design first |
 | FB-84 | Model picker missing on the launch form and read-only in the chat after one failed model listing (seen in Maple Studio 2026-12-17; gone after the session was stopped) | provider-claude `commands/service.ts` + `models.ts` (listing timeout, 30 s backoff), web `LaunchPage` (hides the field, no retry), `project-models.ts` (keeps a `source: "none"` answer 60 s) | Diagnosed 2026-12-17, not built; waits for the user's "continue" |
 | FB-85 | The chat does not show questions the agent asked (`AskUserQuestion`) and what the user chose | provider-claude transcript mapping (`transcript/`), contract conversation items, web conversation view (desktop and `/m/`) | Recorded 2026-12-17; waits for the user's "continue" |
+| FB-86 | Resumed session's slime appears with the arrival animation | web meadow (`model/scene.ts`, `engine.ts`) | Built 2026-12-17; awaiting the user's look |
 
 ## FB-1 — Ukrainian interface (2026-12-02)
 
@@ -659,3 +660,6 @@ Fix ideas: retry the listing once before answering `"none"`, or give the first r
 
 From the user: add to the chat the agent's questions (`AskUserQuestion`) with what the user chose; today they are missing from conversations. Checked (orchestrator): neither the Claude transcript mapping (`packages/provider-claude/src/transcript/`) nor the web conversation components handle `AskUserQuestion`; the question reaches the hub only as an attention card (E03), which goes once it is answered. To build: map the `AskUserQuestion` tool call and its result into a conversation item (each question with its header, the options, the chosen option or options, the user's own text for "Other", and where it was answered: hub, PhpStorm, terminal), show it on desktop and `/m/`, and cover answers given in the hub and elsewhere. Check what the transcript records for a declined or timed-out question. For FB-49: the item belongs to the conversation contract, so other provider plugins can fill it too.
 
+## FB-86 — Resumed session's slime appears with the arrival animation (2026-12-17)
+
+From the user: when a session is continued from History its slime just shows up, without the `appear` animation. Causes: the roster's ended entry made the session "known" (a continue keeps the id), and the colour's extra atlas (holding `appear`) is baked only on demand, so a first arrival fell back to the fade. Built: `known` ignores ended sessions; a new slime waits undrawn up to `ARRIVAL_WAIT_MS` (1.5 s) for the extra atlas, then plays `appear`, else fades in. See `docs/decisions.md` 2026-12-17. No new art.

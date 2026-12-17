@@ -39,7 +39,7 @@ deferred: []
 
 ## Implementation Notes
 
-- Accepted consequence: the first arrival of a colour before any idle turn fades in instead of playing `appear` (the extra is not there yet).
+- Accepted consequence: the first arrival of a colour before any idle turn fades in instead of playing `appear` (the extra is not there yet). Superseded by FB-86 (2026-12-17): a new slime waits undrawn (at most `ARRIVAL_WAIT_MS`) for its extra part, then plays `appear`.
 - `meadow:bench` (browser) not run here.
 
 ## Verification

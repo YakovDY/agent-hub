@@ -77,6 +77,8 @@ export interface Slime extends Smooth {
   bornAt: number;
   /** An end is playing; the slime leaves when it finishes. */
   leaving: boolean;
+  /** Set while the slime waits, undrawn, for the art of its arrival: the time (ms) it fades in instead. */
+  arrivalDeadline?: number;
   /** The latest raw animation, before smoothing and the awake rule. */
   raw: SlimeAnim;
   /** Main slimes: the session has an update nobody has seen (FB-26). */
@@ -167,6 +169,9 @@ export const showsDot = (s: Slime): boolean =>
   s.unseen &&
   (s.anim === "idle" || isWaitStatus(s.anim) || s.anim === "sleep");
 
+/** How long a new slime waits, undrawn, for its arrival art to bake before it fades in instead (ms). */
+export const ARRIVAL_WAIT_MS = 1500;
+
 /** The fade-in of a slime that first shows, ms; also the fade of a far gather walk. */
 export const FADE_MS = 300;
 const AWAKE_MIN_MS = 10_000;
@@ -240,6 +245,7 @@ export class Scene {
   readonly #idleTurnMs: readonly [number, number];
   #speed = 1;
   #canWait: (slime: Slime) => boolean = () => true;
+  #canAppear: (slime: Slime) => boolean = () => true;
 
   constructor(options: SceneOptions = {}) {
     this.#idleTurnMs = options.idleTurnMs ?? IDLE_TURN_MS;
@@ -323,13 +329,17 @@ export class Scene {
   apply(input: SceneInput, now: number, holdMs = 2000, opts: ApplyOptions = {}): boolean {
     this.#speed = opts.speed ?? this.#speed;
     this.#canWait = opts.canWait ?? this.#canWait;
+    this.#canAppear = opts.canAppear ?? this.#canAppear;
     const phase = input.phase ?? "live";
     const observed = this.#prevPhase === "live" && phase === "live";
     this.#prevPhase = phase;
-    // Sessions the roster already held at the last apply: one that only becomes visible now
-    // (its project was made active again) fades in; only a genuinely new session appears.
+    // Sessions the roster already held, live, at the last apply: one that only becomes visible now
+    // (its project was made active again) fades in; a genuinely new or resumed (ended before)
+    // session appears.
     const known = this.#known;
-    this.#known = new Set(input.sessions.map((s) => s.sessionId));
+    this.#known = new Set(
+      input.sessions.filter((s) => s.state !== "ended").map((s) => s.sessionId),
+    );
     let changed = false;
     const born: Slime[] = [];
     const wanted = new Set<string>();
@@ -382,18 +392,14 @@ export class Scene {
         slime.stateSince = stateSince;
         if (raw === "sleep") born.push(slime);
         if (raw === "sleep" && this.#awake(slime, now)) slime.anim = "idle";
-        else if (
-          observed &&
-          !known.has(session.sessionId) &&
-          raw !== "call" &&
-          raw !== "sleep" &&
-          (opts.canAppear?.(slime) ?? true)
-        ) {
+        else if (observed && !known.has(session.sessionId) && raw !== "call" && raw !== "sleep") {
           // A session that arrives while the meadow is open: the slime appears (round 3), then
           // shows its status. A first snapshot or a resync fades in instead (no 500 clouds).
           slime.anim = "appear";
           slime.pending = raw;
           slime.quiet = false;
+          // Not baked yet: stay undrawn until it is (the engine bakes it), or fade in at the deadline.
+          if (!this.#canAppear(slime)) slime.arrivalDeadline = now + ARRIVAL_WAIT_MS;
         }
         this.slimes.set(id, slime);
         this.#touch(slime);
@@ -621,6 +627,18 @@ export class Scene {
         // The awake window is over: a still-asleep session goes back to sleep (normal smoothing).
         slime.awakeUntil = undefined;
         this.#applyRaw(slime, slime.raw, now, holdMs);
+      }
+      if (slime.arrivalDeadline !== undefined) {
+        if (slime.anim !== "appear") slime.arrivalDeadline = undefined;
+        else if (this.#canAppear(slime)) {
+          slime.arrivalDeadline = undefined;
+          slime.since = now;
+        } else if (now >= slime.arrivalDeadline) {
+          // A slow bake never hides a session: the usual fade-in, with its status.
+          slime.arrivalDeadline = undefined;
+          slime.bornAt = now;
+          showNow(slime, slime.raw, now);
+        } else continue;
       }
       tickSmooth(slime, now, this.#hold(slime, holdMs));
       this.#touch(slime);
