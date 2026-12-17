@@ -3,7 +3,7 @@ title: 'FB-82 X3: FileGuard (confined open, private modes, atomic write)'
 type: refactor
 ticket: ''
 created: '2026-12-17'
-status: in-review
+status: built
 baseline_revision: 'b8fde1dbd88a5f0f821c7eb7c83346fc24b55c28'
 route: full
 route_source: pinned
@@ -73,14 +73,14 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `packages/platform/src/fs.ts` -- `createFileGuard(deps)` returning `FileGuard` (`openConfined`, `secureDir`, `secureDirSync`, `secureFile`, `secureFileSync`, `hasLooseMode`, `renameReplace` (sync), `fsyncDir` (sync), `writeAtomic` (sync)); deps: `platform`, fs functions, `sleepSync` (default `Atomics.wait`); export a default `fileGuard` bound to the real process. JSDoc states the win32 best effort and the X10 follow-up.
-- [ ] `packages/platform/src/fs.test.ts` -- every matrix row for darwin, linux, win32 via injection, plus real-fs tests on this Mac: symlink refused with `ELOOP`, 0700/0600 modes applied, `writeAtomic` replaces content and mode.
-- [ ] `packages/platform/package.json`, `src/index.ts` -- export `./fs`.
-- [ ] `packages/core/src/domain/{artifacts,uploads}.ts`, `packages/session-host/src/images.ts` -- use `fileGuard.openConfined`, `secureDirSync`, `hasLooseMode` as in the Code Map.
-- [ ] `packages/core/src/{main.ts,store/db.ts,api/push/vapid.ts}`, `packages/session-host/src/{main.ts,server.ts}` -- chmod sites through the guard.
-- [ ] `packages/session-host/{package.json,tsconfig.json}`, `package-lock.json` -- platform dependency.
-- [ ] `packages/cli/src/install/atomic.ts` -- delegate rename/fsyncDir/write to the guard.
-- [ ] `docs/decisions.md` -- top entry "2026-12-17 — FB-82 X3: FileGuard" (API, win32 semantics, deferred sites and their stories).
+- [x] `packages/platform/src/fs.ts` -- `createFileGuard(deps)` returning `FileGuard` (`openConfined`, `secureDir`, `secureDirSync`, `secureFile`, `secureFileSync`, `hasLooseMode`, `renameReplace` (sync), `fsyncDir` (sync), `writeAtomic` (sync)); deps: `platform`, fs functions, `sleepSync` (default `Atomics.wait`); export a default `fileGuard` bound to the real process. JSDoc states the win32 best effort and the X10 follow-up.
+- [x] `packages/platform/src/fs.test.ts` -- every matrix row for darwin, linux, win32 via injection, plus real-fs tests on this Mac: symlink refused with `ELOOP`, 0700/0600 modes applied, `writeAtomic` replaces content and mode.
+- [x] `packages/platform/package.json`, `src/index.ts` -- export `./fs`.
+- [x] `packages/core/src/domain/{artifacts,uploads}.ts`, `packages/session-host/src/images.ts` -- use `fileGuard.openConfined`, `secureDirSync`, `hasLooseMode` as in the Code Map.
+- [x] `packages/core/src/{main.ts,store/db.ts,api/push/vapid.ts}`, `packages/session-host/src/{main.ts,server.ts}` -- chmod sites through the guard.
+- [x] `packages/session-host/{package.json,tsconfig.json}`, `package-lock.json` -- platform dependency.
+- [x] `packages/cli/src/install/atomic.ts` -- delegate rename/fsyncDir/write to the guard.
+- [x] `docs/decisions.md` -- top entry "2026-12-17 — FB-82 X3: FileGuard" (API, win32 semantics, deferred sites and their stories).
 
 **Acceptance Criteria:**
 - Given the full unit suite, when `npm test` runs, then every pre-existing test passes with no edited assertion and the new `fs.test.ts` passes.
@@ -89,9 +89,21 @@ deferred: []
 
 ## Implementation Notes
 
+- Sonnet implemented; orchestrator kept the uploads self-heal as `chmod(dir, 0o700)` behind `hasLooseMode` (no extra mkdir) and renamed the internal error helper.
+- `npm test` under the worktree's 077 umask failed mode tests (cli install, hook-shim 0755): environment, not code; rerun with `umask 022` after `chmod 755 packages/hook-shim/agent-hub-hook` (git tracks only the x bit, no diff).
+- One load flake: `provider-claude/src/agents-poller/poller.test.ts` `/usr/bin/time` CPU test timed out in the full run (other agents' builds on the machine), passed 31/31 alone; file untouched by this story.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-17 — Review pass
+- verdicts: 4 findings — high 0, medium 0, low 4, false 0, maybe-false 0
+- findings:
+  - `[low]` `[reject]` AC2 grep also hits `platform/src/fs.test.ts` (test title and the assertion of the very flag) — production code names `O_NOFOLLOW` only in `fs.ts`, which is the AC's purpose; hiding the flag name from the assertion would make the test less clear.
+  - `[low]` `[reject]` cli `atomic.ts` `writeTemp` duplicates the guard's temp write — out of the Code Map's scope; consolidating needs a new public temp-writer on the guard; both copies sit in one repo and have one caller each, drift is unlikely to bite.
+  - `[low]` `[patch]` redundant win32 branch in `secureDirSync` — collapsed to one `mkdir` + `if (!win) chmod`.
+  - `[low]` `[patch]` stray blank lines before the first import in `vapid.ts`, core `main.ts`, session-host `main.ts` — removed.
 
 ## Design Notes
 
@@ -110,3 +122,13 @@ handle = await fileGuard.openConfined(real, constants.O_RDONLY | (constants.O_NO
 - `npm run contract:check` -- expected: pass
 - `npm test` -- expected: all green
 - `npm run e2e:changed` (under the e2e lock) -- expected: all selected groups pass
+
+## Auto Run Result
+
+Status: built
+
+- **Change:** `@agent-hub/platform/fs` (`createFileGuard`, default `fileGuard`: `openConfined`, `secureDir(Sync)`, `secureFile(Sync)`, `hasLooseMode`, `renameReplace`, `fsyncDir`, `writeAtomic`); the four `O_NOFOLLOW` opens, uploads modes, core/session-host chmod sites and the installer's atomic write go through it; darwin/linux syscalls unchanged.
+- **Files:** `packages/platform/src/fs.ts` (+ `fs.test.ts`, export), `core/src/domain/{artifacts,uploads}.ts`, `core/src/{main.ts,store/db.ts,api/push/vapid.ts}`, `session-host/src/{images,main,server}.ts` (+ platform dependency), `cli/src/install/atomic.ts`, `docs/decisions.md`.
+- **Review:** 4 low findings: 2 patched, 2 rejected (reasons in the triage log), 0 deferred. Follow-up review: false (no high or medium patched).
+- **Verification:** build, typecheck, biome (937 files clean), contract:check (unchanged), `npm test` 3397 passed / 1 load flake (passes alone); after review fixes: platform, core domain, session-host, cli tests 423/423; `npm run e2e:changed` (full set: shared path changed) result below.
+- **Residual risks:** win32 branches are tested only by injection (CI on Windows is X4/X11); win32 confidentiality is best effort until X10 (`icacls`); win32 path containment stays case-sensitive until X6.
