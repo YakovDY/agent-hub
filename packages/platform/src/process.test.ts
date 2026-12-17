@@ -93,6 +93,21 @@ describe("linux", () => {
     ]);
   });
 
+  it("a pid hidden from us (EACCES, hidepid) is skipped, not a failure", async () => {
+    const table = createProcessTable({
+      platform: "linux",
+      clockTicks: async () => 100,
+      readDir: async () => ["1", "11"],
+      readText: async (p) => {
+        if (p === "/proc/uptime") return "100.00 50.00";
+        if (p === "/proc/11/stat") throw Object.assign(new Error("a"), { code: "EACCES" });
+        return "1 (init) S 0 1 1 0 -1 0 0 0 0 0 100 50 0 0 20 0 1 0 100 0 0";
+      },
+    });
+    const result = await table.snapshot();
+    expect(result.ok && result.rows.map((r) => r.pid)).toEqual([1]);
+  });
+
   it("a non-ENOENT read error (EMFILE) fails the snapshot", async () => {
     const table = createProcessTable({
       platform: "linux",

@@ -236,6 +236,9 @@ function createDarwinTable(options: ProcessTableOptions): ProcessTable {
   };
 }
 
+const PROC_READ_BATCH = 64;
+const SKIPPED_PROC_ERRORS = new Set(["ENOENT", "ESRCH", "EACCES", "EPERM"]);
+
 function createLinuxTable(options: ProcessTableOptions): ProcessTable {
   const readDir = options.readDir ?? ((p: string) => readdir(p));
   const readText = options.readText ?? ((p: string) => readFile(p, "utf8"));
@@ -250,22 +253,25 @@ function createLinuxTable(options: ProcessTableOptions): ProcessTable {
         const names = (await readDir("/proc")).filter((n) => /^\d+$/.test(n));
         const rows: ProcessRow[] = [];
         let failure: string | null = null;
-        await Promise.all(
-          names.map(async (name) => {
-            try {
-              const row = parseProcStat(
-                await readText(`/proc/${name}/stat`),
-                ticks as number,
-                uptime * 1000,
-              );
-              if (row) rows.push(row);
-            } catch (error) {
-              // Only a vanished process is skipped; EMFILE and the like fail the snapshot.
-              const code = errCode(error);
-              if (code !== "ENOENT" && code !== "ESRCH") failure ??= code;
-            }
-          }),
-        );
+        const readOne = async (name: string) => {
+          try {
+            const row = parseProcStat(
+              await readText(`/proc/${name}/stat`),
+              ticks as number,
+              uptime * 1000,
+            );
+            if (row) rows.push(row);
+          } catch (error) {
+            // A vanished process, or one hidden from us (`hidepid`, sandboxes), is skipped;
+            // EMFILE and the like fail the snapshot.
+            const code = errCode(error);
+            if (!SKIPPED_PROC_ERRORS.has(code)) failure ??= code;
+          }
+        };
+        // Bounded parallel reads: one open file per read, never one per process at once.
+        for (let i = 0; i < names.length; i += PROC_READ_BATCH) {
+          await Promise.all(names.slice(i, i + PROC_READ_BATCH).map(readOne));
+        }
         if (failure !== null) return { ok: false, code: failure };
         return { ok: true, rows };
       } catch (error) {

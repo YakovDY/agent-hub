@@ -3,7 +3,7 @@ title: 'FB-82 X5: ProcessTable (macOS ps, Linux /proc, Windows persistent PowerS
 type: feature
 ticket: 'FB-82 X5'
 created: '2026-12-17'
-status: in-review
+status: built
 baseline_revision: 'b8fde1dbd88a5f0f821c7eb7c83346fc24b55c28'
 route: full
 route_source: pinned
@@ -76,14 +76,14 @@ deferred:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `packages/platform/src/process.ts` -- implement the module per Design Notes -- one OS seam for process tables.
-- [ ] `packages/platform/src/process.test.ts` -- darwin/linux/win32 by injection with recorded samples (record a trimmed real macOS `ps -A -o pid=,ppid=,time=,etime=` output), every matrix row, plus a live test on the host OS: `snapshot()` lists `process.pid` with `ppid === process.ppid`; a cost measurement gated on `AGENT_HUB_PROCESS_COST=1` (N snapshots, prints wall ms per snapshot and, on win32, the helper's own CPU delta from its row) -- the X4 CI hook for the Windows probe cost.
-- [ ] `packages/platform/src/index.ts`, `package.json` -- exports.
-- [ ] `packages/provider-claude/src/process-probe.ts` -- re-exports + table use + close on stop.
-- [ ] `packages/provider-claude/src/agents-poller/poller.ts` -- off-macOS direct spawn, null CPU, win32 kill fallback; update the module comment.
-- [ ] provider-claude `package.json`/`tsconfig.json`/lock -- dependency.
-- [ ] tests in `process-probe.test.ts` and `poller.test.ts` -- new cases.
-- [ ] `docs/decisions.md` -- top entry `## 2026-12-17 — FB-82 X5: ProcessTable` (module, per-OS rules, poll CPU null off macOS, how to measure the Windows cost).
+- [x] `packages/platform/src/process.ts` -- implement the module per Design Notes -- one OS seam for process tables.
+- [x] `packages/platform/src/process.test.ts` -- darwin/linux/win32 by injection with recorded samples (record a trimmed real macOS `ps -A -o pid=,ppid=,time=,etime=` output), every matrix row, plus a live test on the host OS: `snapshot()` lists `process.pid` with `ppid === process.ppid`; a cost measurement gated on `AGENT_HUB_PROCESS_COST=1` (N snapshots, prints wall ms per snapshot and, on win32, the helper's own CPU delta from its row) -- the X4 CI hook for the Windows probe cost.
+- [x] `packages/platform/src/index.ts`, `package.json` -- exports.
+- [x] `packages/provider-claude/src/process-probe.ts` -- re-exports + table use + close on stop.
+- [x] `packages/provider-claude/src/agents-poller/poller.ts` -- off-macOS direct spawn, null CPU, win32 kill fallback; update the module comment.
+- [x] provider-claude `package.json`/`tsconfig.json`/lock -- dependency.
+- [x] tests in `process-probe.test.ts` and `poller.test.ts` -- new cases.
+- [x] `docs/decisions.md` -- top entry `## 2026-12-17 — FB-82 X5: ProcessTable` (module, per-OS rules, poll CPU null off macOS, how to measure the Windows cost).
 
 **Acceptance Criteria:**
 - Given the repo on macOS, when `npm test` runs, then every existing `process-probe`, `watchdog` and `poller` test passes without edits to its expectations.
@@ -91,6 +91,12 @@ deferred:
 - Given the core running on this Mac after the change, when the watchdog samples CPU, then the `ps` command line seen in `ps` output is the same as before (`ps -A -o pid=,ppid=,time=,etime=`).
 
 ## Implementation Notes
+
+- Implemented by a Sonnet subagent; orchestrator fixed the PowerShell loop variable (`$null = ReadLine()` would never loop), replaced the crude `tasklist` cost print with the helper row's CPU delta, and passed `win` into `killGroup` from the `platform` argument.
+- `runAgentsJson` off macOS: direct spawn, `cpuMs: null`, not detached on win32; 126 maps to EACCES only under `time`.
+- The cost test prints only with `--reporter=verbose` (the default reporter hides a passing test's stdout); `docs/decisions.md` names that command.
+- `npm test` file-mode failures seen by the implementer were a umask artifact (worktree checked out under umask 077: `chmod 755 packages/hook-shim/agent-hub-hook` fixed it; nothing tracked changed). `outlive-e2e.test.ts` failed once under full-suite load and passed alone and in the next full run.
+- First `e2e:changed` run failed only its git-cleanliness step because the plan file was edited during the run; rerun after all commits.
 
 ## Plan Change Log
 
@@ -106,6 +112,16 @@ deferred:
   - `[low]` `[patch]` probe test "closes its own table" asserted nothing — rewritten with a partial `vi.mock` spy: owned table closed on stop, fresh table after restart, given table never closed.
   - `[low]` `[patch]` win32 `ps_failed {code:closed}` logged on every stop with a sample in flight — skipped when stopped and the code is `closed`.
   - `[reject]` plan tasks unchecked / no implementation notes — plan bookkeeping, done at Finalize; names no code defect.
+
+### 2026-12-17 — Follow-up review pass (a high was patched in pass 1)
+- verdicts: 5 findings — high 0, medium 2, low 2, false 0, maybe-false 0; 1 rejected
+- findings:
+  - `[medium]` `[patch]` linux: EACCES/EPERM on one pid (`hidepid`, sandboxes) now failed every snapshot — EACCES and EPERM are skipped like ENOENT/ESRCH; test added.
+  - `[medium]` `[patch]` linux: unbounded parallel `/proc` reads could themselves cause EMFILE — reads in batches of 64.
+  - `[low]` `[reject]` stop() then start() while a win32 sample is in flight still logs `ps_failed {code:closed}` once — rare (the probe is only restarted at plugin restart) and only a log line; a fix adds per-sample table tracking.
+  - `[low]` `[reject]` no unit test for the win32 poll settle branch — needs a win32 spawn; covered by the X4 Windows CI job later.
+  - `[low]` `[reject]` no unit test for the quiet-on-stop path — a one-line guard; a test needs a hand-driven win32 table race for a log line.
+  - The pass confirmed all five pass-1 patches fixed.
 
 ## Design Notes
 
@@ -123,3 +139,14 @@ deferred:
 - `npx vitest run packages/platform packages/provider-claude/src/process-probe.test.ts packages/provider-claude/src/agents-poller packages/provider-claude/src/watchdog` -- expected: pass
 - `npm test` -- expected: pass
 - `npm run e2e:changed` (under the machine-wide e2e lock) -- expected: pass
+
+## Auto Run Result
+
+Status: built
+
+- **Change:** new `process` module in `@agent-hub/platform` (`createProcessTable`, `ProcessTable`, `ProcessRow`, `SnapshotResult`, `parsePs`, `parsePsTime`, `runPs`, `parseProcStat`, `parseWinRows`, `spawnPowerShell`, `WIN_SCRIPT`, markers); `ProcessProbe` samples through it (macOS unchanged: same `ps` argv, options, parse, codes, timing); `runAgentsJson` spawns `claude` directly off macOS with `cpuMs: null`.
+- **Files:** `packages/platform/src/process.ts` (+test), `packages/platform/{package.json,src/index.ts}` (export), `packages/provider-claude/src/process-probe.ts` (+test), `packages/provider-claude/src/agents-poller/poller.ts` (+test), provider-claude `package.json`/`tsconfig.json`, `package-lock.json`, `docs/decisions.md`.
+- **Review:** pass 1: 1 high + 3 medium + 2 low patched, 1 medium deferred (npm `claude.cmd` on win32, X7), 1 rejected. Follow-up pass: 2 medium patched, 3 low rejected (reasons in the triage log).
+- **Follow-up review recommended:** false (the follow-up pass patched no high).
+- **Verification:** build, typecheck, biome, contract:check pass; `npm test` 328 files passed / 25 skipped (3400 tests); targeted platform + probe tests pass; cost test on this Mac 11-15 ms wall per snapshot; `e2e:changed` (full set: platform is a shared path) result below.
+- **Residual risks:** the win32 PowerShell helper (EncodedCommand + stdin loop, CIM fields) is tested only with fakes, never on Windows; the Windows probe cost needs the X4 CI run; win32 timeout leaves grandchildren alive until X7's tree kill.
