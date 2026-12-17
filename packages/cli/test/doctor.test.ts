@@ -469,6 +469,20 @@ describe("doctor checks (pure)", () => {
       "SessionStart: 0 agent-hub groups, expected 1",
       "Notification: agent-hub group for an event not in events.json",
     ]);
+    const nodeForm = { kind: "node" as const, nodePath: "C:\\node\\node.exe" };
+    const nodeHooks = Object.fromEntries(
+      buildBlock(entries, shim, "/h/.agent-hub", nodeForm).map((b) => [b.event, [b.group]]),
+    );
+    expect(blockProblems({ hooks: nodeHooks }, entries, shim, "/h/.agent-hub", nodeForm)).toEqual(
+      [],
+    );
+    // A moved node.exe is block drift.
+    expect(
+      blockProblems({ hooks: nodeHooks }, entries, shim, "/h/.agent-hub", {
+        kind: "node",
+        nodePath: "D:\\node.exe",
+      }),
+    ).not.toEqual([]);
     expect(blockProblems([], entries, shim, "/h")).toEqual([
       "settings.json does not hold a JSON object",
     ]);
@@ -498,6 +512,25 @@ describe("doctor checks (pure)", () => {
       },
     });
     expect(holdProblems(withHook({ timeout: 86400 }), entries)).toEqual([]);
+    const execHook = (hook: Record<string, unknown>) => ({
+      hooks: {
+        PermissionRequest: [
+          {
+            hooks: [
+              {
+                type: "command",
+                command: "C:\\node\\node.exe",
+                args: [`${shim}.mjs`, "PermissionRequest", "86400", "/h/.agent-hub"],
+                ...hook,
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect(holdProblems(execHook({ timeout: 86400 }), entries)).toEqual([]);
+    expect(holdProblems(execHook({ timeout: 86400, async: true }), entries)).toHaveLength(1);
+    expect(holdProblems(execHook({ timeout: 5 }), entries)).toHaveLength(1);
     expect(holdProblems(withHook({ timeout: 600 }), entries)).toEqual([
       "PermissionRequest timeout is 600, events.json says 86400",
     ]);

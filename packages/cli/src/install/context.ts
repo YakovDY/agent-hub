@@ -37,6 +37,10 @@ export interface InstallContext {
   cliBin: string;
   /** Shim source copied to `<stateDir>/bin/agent-hub-hook`. */
   shimSource: string;
+  /** Node shim source copied to `<stateDir>/bin/agent-hub-hook.mjs` (win32 hook form). */
+  nodeShimSource: string;
+  /** `process.platform` stand-in for the hook form (default: the real one). */
+  platform?: string;
   /** `packages/hook-shim/events.json`. */
   eventsPath: string;
   /** Doctor's version baseline: `packages/provider-claude/src/supported-versions.json`. */
@@ -72,6 +76,7 @@ export function defaultInstallContext(): InstallContext {
     mcpShareMain: join(REPO_ROOT, "packages", "mcp-share", "dist", "main.js"),
     cliBin: join(REPO_ROOT, "packages", "cli", "bin", "agent-hub.mjs"),
     shimSource: join(REPO_ROOT, "packages", "hook-shim", "agent-hub-hook"),
+    nodeShimSource: join(REPO_ROOT, "packages", "hook-shim", "agent-hub-hook.mjs"),
     eventsPath: join(REPO_ROOT, "packages", "hook-shim", "events.json"),
     supportedVersionsPath: join(
       REPO_ROOT,
@@ -105,6 +110,8 @@ export interface InstallPaths {
   logsDir: string;
   backupDir: string;
   shim: string;
+  /** The Node shim (`<shim>.mjs`), used on the exec hook form. */
+  nodeShim: string;
   hookToken: string;
   /** Session host sockets (E02). */
   hostsDir: string;
@@ -138,6 +145,7 @@ export function installPaths(ctx: InstallContext): InstallPaths {
     logsDir,
     backupDir: join(stateDir, "backup"),
     shim: join(stateDir, "bin", "agent-hub-hook"),
+    nodeShim: join(stateDir, "bin", "agent-hub-hook.mjs"),
     hookToken: join(stateDir, "hook.token"),
     hostsDir: join(stateDir, "hosts"),
     hostToken: join(stateDir, "host.token"),

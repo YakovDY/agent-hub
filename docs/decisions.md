@@ -2,12 +2,21 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-17 — FB-82 X2: Node hook shim, per-OS settings block
+
+- **AD-23 amendment.** darwin and linux keep the POSIX `sh` + `curl` shim and the same `command` string, byte for byte (proven on the hottest path, no Node start-up per hook event). win32 gets `packages/hook-shim/agent-hub-hook.mjs` in exec form: `{command: <node.exe>, args: [<stateDir>/bin/agent-hub-hook.mjs, Event, maxTimeSec, stateDir]}`. `hookForm({platform, nodePath})` (`packages/cli/src/install/hook-form.ts`) selects the form; tests inject the platform.
+- **Same contract as the POSIX shim:** exit 0 always, no stderr, stdout only a body on status < 400, stdin drained on every path, 1 s connect timeout, `maxTimeSec` total, token only in `hook.token`, never in argv.
+- **`node:http`/`https`, not `fetch`:** `fetch` has no connect timeout without an undici dispatcher, which a standalone file copied into `<stateDir>/bin/` cannot import. The body is buffered whole: it differs from curl only for a body cut by the timeout (curl prints a partial JSON, the Node shim prints nothing; Claude treats both as no hook answer, so fail-open is unchanged).
+- **Recognition accepts both forms on every OS** (a group is ours when its command starts with the POSIX shim path or its `args[0]` is `<shim>.mjs`), so install re-runs, uninstall and doctor work on settings written by either. Doctor compares the block with the form of the running OS, so a moved `node.exe` shows as block drift; on win32 it checks that the `.mjs` is a file.
+- **One intended divergence:** a non-positive or non-numeric `maxTimeSec` makes the Node shim drain stdin and exit 0 without a request, whereas curl treats `--max-time 0` as no limit and fails on a non-numeric value without draining stdin. The installer only writes positive values from `events.json`, so it never happens in practice.
+
 ## 2026-12-17 — Claude Code 2.1.351 supported
 
 Maintenance story, same procedure as 2.1.348.
 
 - **2.1.351 added to `packages/provider-claude/src/supported-versions.json`** after recording `packages/core/fixtures/claude-2.1.351/`: `agents-json.json`, `hooks.json`, `list-sessions.json`, `conversation/session.json` (`e2e/src/record-fixtures.ts`, `ANTHROPIC_MODEL=haiku`) and `can-use-tool.json` (`AGENT_HUB_RECORD=1 AGENT_HUB_E2E=1 node --conditions=development e2e/src/run.ts --only E03`, 11/11). `subagent-meta.json` was not recorded; the doctor `subagents.trace` warning stays. `packages/cli/test/doctor.test.ts` expectations list 2.1.351.
 - **No drift against 2.1.348.** The key paths (with value types) of the `agents --json` rows, hook payloads, `listSessions` items, SDK conversation messages and blocks, and `can-use-tool.json` are identical; the hook events not observed are the same (`PermissionDenied`, `StopFailure`, `SubagentStart`, `SubagentStop`, `Notification(idle_prompt)`).
+
 
 ## 2026-12-17 — FB-82 X1: `@agent-hub/platform`
 

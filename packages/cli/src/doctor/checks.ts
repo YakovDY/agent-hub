@@ -13,6 +13,7 @@ import {
 } from "@agent-hub/contract";
 import { HOST_PROTOCOL_VERSION } from "@agent-hub/contract/host";
 import { flatItems, mapMessages } from "@agent-hub/provider-claude/transcript/conversation";
+import { type HookForm, POSIX_FORM } from "../install/hook-form.ts";
 import type { McpState } from "../install/mcp.ts";
 import {
   buildBlock,
@@ -608,11 +609,12 @@ export function blockProblems(
   events: readonly EventEntry[],
   shim: string,
   stateDir: string,
+  form: HookForm = POSIX_FORM,
 ): string[] {
   if (!isJsonObject(settings)) return ["settings.json does not hold a JSON object"];
   const hooks = isJsonObject(settings.hooks) ? settings.hooks : {};
   const problems: string[] = [];
-  const expected = buildBlock(events, shim, stateDir);
+  const expected = buildBlock(events, shim, stateDir, form);
   for (const { event, group } of expected) {
     const groups = Array.isArray(hooks[event]) ? (hooks[event] as unknown[]) : [];
     const ours = groups.filter((g) => isAgentHubGroup(g, shim));
@@ -649,7 +651,11 @@ export function holdProblems(settings: unknown, events: readonly EventEntry[]): 
           (hook: unknown) =>
             isJsonObject(hook) &&
             typeof hook.command === "string" &&
-            /agent-hub-hook['"]?\s+PermissionRequest(\s|$)/.test(hook.command),
+            (/agent-hub-hook['"]?\s+PermissionRequest(\s|$)/.test(hook.command) ||
+              (Array.isArray(hook.args) &&
+                typeof hook.args[0] === "string" &&
+                hook.args[0].endsWith("agent-hub-hook.mjs") &&
+                hook.args[1] === "PermissionRequest")),
         )
       : [],
   );
