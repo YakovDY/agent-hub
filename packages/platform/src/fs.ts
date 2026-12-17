@@ -105,12 +105,8 @@ export function createFileGuard(deps: FileGuardDeps = {}): FileGuard {
   };
 
   const secureDirSync = (path: string): void => {
-    if (win) {
-      doMkdir(path, { recursive: true, mode: 0o700 });
-      return;
-    }
     doMkdir(path, { recursive: true, mode: 0o700 });
-    doChmod(path, 0o700);
+    if (!win) doChmod(path, 0o700);
   };
 
   const secureFileSync = (path: string): void => {

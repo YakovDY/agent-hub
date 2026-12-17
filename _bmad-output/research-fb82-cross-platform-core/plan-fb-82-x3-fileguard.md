@@ -8,9 +8,9 @@ baseline_revision: 'b8fde1dbd88a5f0f821c7eb7c83346fc24b55c28'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:

@@ -2,7 +2,6 @@
  * `vapid.json` (AD-75): the hub's VAPID key pair for Web Push, `{publicKey, privateKey}` as
  * base64url, mode 0600, written atomically like `hook.token`. The private key is never logged.
  */
-
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { fileGuard } from "@agent-hub/platform/fs";
 import webpush from "web-push";

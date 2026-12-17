@@ -15,7 +15,6 @@
  * `AGENT_HUB_HOST_IDLE_STOP_MS` overrides the spec's `idleStopMin` in ms (test knob only: the
  * launcher strips every `AGENT_HUB_*` variable, so a production host never sees it).
  */
-
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { HostExitCodes, hostSocketName } from "@agent-hub/contract/host";
