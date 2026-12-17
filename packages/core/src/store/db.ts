@@ -1,5 +1,5 @@
-import { chmodSync } from "node:fs";
 import { Database } from "node:sqlite";
+import { fileGuard } from "@agent-hub/platform/fs";
 import type { Logger } from "../log.ts";
 import { applyMigrations, listMigrations, type MigrationsDir } from "./migrate.ts";
 
@@ -43,7 +43,7 @@ export async function openStore(options: OpenStoreOptions): Promise<Db> {
     const current = readUserVersion(db);
     if (current > highest) throw new StoreTooNewError(current, highest);
 
-    chmodSync(options.path, 0o600);
+    fileGuard.secureFileSync(options.path);
     db.exec("PRAGMA journal_mode = WAL");
     db.exec("PRAGMA synchronous = NORMAL");
     await applyMigrations(db, migrations, {

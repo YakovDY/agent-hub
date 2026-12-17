@@ -138,10 +138,33 @@ export function steerOf(
   registryListed = false,
   plugin?: PluginRoute,
 ): SteerCapabilities {
-  return {
+  return inSchemaOrder({
     ...messageSteerOf(record, view, registryListed, plugin),
     ...settingsOf(record, view, registryListed, plugin),
-  };
+  });
+}
+
+/** `SteerCapabilities` keys in the contract schema's order (the order a v2 event carries them in). */
+const STEER_KEYS = [
+  "message",
+  "interrupt",
+  "continue",
+  "stop",
+  "takeOver",
+  "model",
+  "effort",
+  "settingsReason",
+  "reason",
+] as const;
+
+/**
+ * P4b-2a: the wire's `steer` in schema key order, so it is byte-identical after a round trip
+ * through a `session.batch` (the contract schema re-orders keys). Same keys and values.
+ */
+function inSchemaOrder(steer: SteerCapabilities): SteerCapabilities {
+  const ordered: Record<string, unknown> = {};
+  for (const key of STEER_KEYS) if (key in steer) ordered[key] = steer[key];
+  return ordered as unknown as SteerCapabilities;
 }
 
 function messageSteerOf(

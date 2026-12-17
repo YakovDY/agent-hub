@@ -372,6 +372,12 @@ export const StoredOwnSession = z.object({
   backgroundState: z.string().nullable(),
   prompted: z.boolean().nullable(),
   firstSeenAt: Time,
+  /** P4b-2a: the removal time (a ghost drop or a user removal); null while shown. */
+  removedAt: Time.nullable().optional(),
+  /** P4b-2a: the stored activity (kind, tool, since). */
+  activityKind: ActivityKind.optional(),
+  activitySince: Time.optional(),
+  currentTool: z.string().nullable().optional(),
 });
 export type StoredOwnSession = z.infer<typeof StoredOwnSession>;
 
