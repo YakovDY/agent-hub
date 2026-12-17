@@ -6,8 +6,14 @@ Where work stopped and how the next session resumes. Delete this file once its i
 
 - Guard: `scripts/overnight/overnight.py start "2026-12-18 09:00"` (caffeinate, 5 h floor 30%); weekly cap for this run **40%** (12% at start, 19:59); STOP flag `~/Library/Logs/agent-hub-overnight/STOP`; usage log `~/Library/Logs/agent-hub-overnight/usage-poll.log`. Nothing merges into `main` (after the user's acceptance).
 - Plan: FB-49 P6 rest → P4b-2a → P4b-2b → P4b-3 → P8 → P10 → P11 → epic gate (full `npm run e2e` + full vitest e2e); in parallel FB-82 X1 → X2, X3, X4, X5; plus the Claude text catalogue bug (below, "To check").
-- In flight (20:05): P6 rest, Claude text catalogue fix, FB-82 X1 (one worktree each).
-- Merged: (none yet)
+- In flight: P6 rest, FB-82 X1 (one worktree each). Queued after the 5 h reset (~21:20): Claude Code 2.1.351 support (doctor warns it is not in `supported-versions.json`).
+- Merged:
+  - 20:40 **Claude text catalogue** (107e04e): all 41 `LEGACY_CLAUDE.texts` codes in `packages/provider-claude/src/texts.ts` → manifest; `agents-poll-failing` → `poll_failing`; web test renders the launch form with the plugin manifest. On `master`: build, typecheck, biome, contract, `npm test` 3354; branch `e2e:changed` (full set) gate 54/54, vitest e2e 25 files / 95. Core restarted, `doctor` 0 failed.
+  - Deferred (medium, pre-existing): with `providers` present the "no hooks for 10 min" notice is never raised (only the web's legacy path raised it; the plugin never emits it).
+
+### To check in the morning (this run)
+
+- Launch form ("Запустити"): the "Дозволи" picker shows words (Питати перед інструментами …), not `option.permissions.*` codes.
 
 ## Where things are
 
