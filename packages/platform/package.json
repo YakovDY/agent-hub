@@ -10,6 +10,11 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./fs": {
+      "development": "./src/fs.ts",
+      "types": "./dist/fs.d.ts",
+      "default": "./dist/fs.js"
+    },
     "./paths": {
       "development": "./src/paths.ts",
       "types": "./dist/paths.d.ts",

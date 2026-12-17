@@ -15,9 +15,11 @@
  * `AGENT_HUB_HOST_IDLE_STOP_MS` overrides the spec's `idleStopMin` in ms (test knob only: the
  * launcher strips every `AGENT_HUB_*` variable, so a production host never sees it).
  */
-import { chmodSync, mkdirSync, readFileSync } from "node:fs";
+
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { HostExitCodes, hostSocketName } from "@agent-hub/contract/host";
+import { fileGuard } from "@agent-hub/platform/fs";
 import { SessionHost } from "./host.ts";
 import { createHostLog, type HostLog } from "./log.ts";
 import { HostServer } from "./server.ts";
@@ -65,8 +67,7 @@ async function main(): Promise<void> {
 
   let token: string;
   try {
-    mkdirSync(spec.hostsDir, { recursive: true, mode: 0o700 });
-    chmodSync(spec.hostsDir, 0o700);
+    fileGuard.secureDirSync(spec.hostsDir);
     token = readFileSync(spec.tokenPath, "utf8").trim();
     if (token.length === 0) throw Object.assign(new Error("empty token"), { code: "EMPTY" });
   } catch (error) {

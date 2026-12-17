@@ -5,9 +5,10 @@
  * A file that fails any check is left out: the message text names its path anyway.
  */
 import { constants } from "node:fs";
-import { open, realpath } from "node:fs/promises";
+import { realpath } from "node:fs/promises";
 import { sep } from "node:path";
 import { HOST_IMAGE_MAX_BYTES } from "@agent-hub/contract/host";
+import { fileGuard } from "@agent-hub/platform/fs";
 
 export type ImageMediaType = "image/png" | "image/jpeg" | "image/gif" | "image/webp";
 
@@ -59,7 +60,7 @@ export async function readImageBlock(
       if (under(real, await realpath(dir).catch(() => dir))) inside = true;
     }
     if (!inside) return null;
-    const handle = await open(real, constants.O_RDONLY | constants.O_NOFOLLOW);
+    const handle = await fileGuard.openConfined(real, constants.O_RDONLY);
     try {
       const info = await handle.stat();
       if (!info.isFile() || info.size > HOST_IMAGE_MAX_BYTES || info.size === 0) return null;
