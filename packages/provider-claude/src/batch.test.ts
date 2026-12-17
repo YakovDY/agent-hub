@@ -1,29 +1,31 @@
 /**
- * P4b-2a: the shadow batches `ClaudeSessions` builds for the parity harness: first items are
- * complete, later ones carry only what changed, nothing changed emits nothing, big signals are
- * split under the contract limits, a boot load carries its corrections, removal times are exact
- * and with the callback absent no projection is computed.
+ * P4b-2b: the `session.batch` events `ClaudeSessions` emits: first items are complete, later ones
+ * carry only what changed, nothing changed emits nothing, big signals are split under the contract
+ * limits, a boot load carries its corrections, removal times are exact; and the plugin-decided
+ * `removed`, the lazy prune, `forgetProject` and the oversized-item guard.
  */
 import { EventSchemas, PROVIDER_V2_LIMITS } from "@agent-hub/contract/provider/v2";
 import { Membership } from "@agent-hub/core/internal/domain/membership";
-import { Roster } from "@agent-hub/core/internal/domain/roster";
+import { storedOwnSession } from "@agent-hub/core/internal/providers/runtime/seed";
 import type { SessionRecord } from "@agent-hub/core/internal/store/sessions";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { claudeRoster } from "../../core/test/support/claude-roster.ts";
 import type { AgentRow } from "./agents-poller/row.ts";
 import { ClaudeSessions } from "./sessions.ts";
-import { persistedOf, type SessionBatchData, ShadowEmitter, type ShadowMemory } from "./shadow.ts";
+import { BatchEmitter, type BatchMemory, persistedOf, type SessionBatchData } from "./batch.ts";
 
 const T0 = Date.parse("2026-12-01T10:00:00.000Z");
 const S1 = "11111111-1111-4111-8111-111111111111";
 const S2 = "22222222-2222-4222-8222-222222222222";
 const HOUR = 3_600_000;
 
+let alive = true;
 const options = () => ({
   roots: () => [{ projectId: "prj_A", rootPath: "/w/a" }],
-  isAlive: () => true,
+  isAlive: () => alive,
   hookGraceMs: 1000,
   rosterWindowMs: 48 * HOUR,
+  historyMs: 90 * 24 * HOUR,
   membership: new Membership({ realpath: (path: string) => path }),
 });
 
@@ -48,16 +50,17 @@ const poll = (at: number, rows: AgentRow[]) => ({
 
 function shadowed() {
   const batches: SessionBatchData[] = [];
-  const roster = new Roster(options());
   const sessions = new ClaudeSessions({
     ...options(),
-    roster,
-    onShadowBatch: (batch) => batches.push(batch),
+    emit: (batch) => {
+      batches.push(batch);
+      return undefined;
+    },
   });
-  return { batches, roster, sessions };
+  return { batches, sessions };
 }
 
-const memory = (): ShadowMemory => ({
+const memory = (): BatchMemory => ({
   steer: {
     message: false,
     interrupt: false,
@@ -69,6 +72,8 @@ const memory = (): ShadowMemory => ({
   backgroundTasks: [],
   warning: null,
   display: { title: null },
+  model: null,
+  effort: null,
 });
 
 /** A stored record to feed the emitter directly (taken from a real session). */
@@ -81,10 +86,11 @@ function recordOf(id: string, extra: Partial<SessionRecord> = {}): SessionRecord
 }
 
 afterEach(() => {
+  alive = true;
   vi.restoreAllMocks();
 });
 
-describe("shadow batches", () => {
+describe("session batches", () => {
   it("sends every projected and memory field on a session's first item", () => {
     const { batches, sessions } = shadowed();
     sessions.apply(poll(T0, [row()]));
@@ -104,8 +110,9 @@ describe("shadow batches", () => {
         "lastActivityAt",
         "lastTurnEndAt",
         "prompted",
-        "removed",
         "live",
+        "model",
+        "effort",
         "title",
         "pid",
         "origin",
@@ -135,7 +142,10 @@ describe("shadow batches", () => {
 
   it("sends only the changed fields later, the state group whole", () => {
     const emitted: SessionBatchData[] = [];
-    const emitter = new ShadowEmitter((batch) => emitted.push(batch));
+    const emitter = new BatchEmitter((batch) => {
+      emitted.push(batch);
+      return undefined;
+    });
     const record = recordOf(S1);
     const origin = { source: "poll", at: new Date(T0).toISOString() };
     const at = { wall: T0, mono: 0 };
@@ -153,7 +163,7 @@ describe("shadow batches", () => {
     const third = emitted[2]?.items[0];
     const keys = third && "upsert" in third ? Object.keys(third.upsert) : [];
     expect(keys).toEqual(
-      expect.arrayContaining(["state", "waitingFor", "activity", "stateSince", "removed", "live"]),
+      expect.arrayContaining(["state", "waitingFor", "activity", "stateSince", "live"]),
     );
     expect(keys).not.toContain("pid");
   });
@@ -168,7 +178,10 @@ describe("shadow batches", () => {
 
   it("splits a big signal at 500 items and at the byte limit", () => {
     const emitted: SessionBatchData[] = [];
-    const emitter = new ShadowEmitter((batch) => emitted.push(batch));
+    const emitter = new BatchEmitter((batch) => {
+      emitted.push(batch);
+      return undefined;
+    });
     const origin = { source: "poll", at: new Date(T0).toISOString() };
     const at = { wall: T0, mono: 0 };
     const base = recordOf(S1);
@@ -210,7 +223,10 @@ describe("shadow batches", () => {
 
   it("treats a recreated session (a new record object) as first-seen again", () => {
     const emitted: SessionBatchData[] = [];
-    const emitter = new ShadowEmitter((batch) => emitted.push(batch));
+    const emitter = new BatchEmitter((batch) => {
+      emitted.push(batch);
+      return undefined;
+    });
     const origin = { source: "poll", at: new Date(T0).toISOString() };
     const at = { wall: T0, mono: 0 };
     const record = recordOf(S1);
@@ -226,7 +242,10 @@ describe("shadow batches", () => {
     const { batches, sessions } = shadowed();
     const a = recordOf(S1, { holder: "host", live: true });
     const b = recordOf(S2, { sessionId: S2, state: "asleep", live: false });
-    sessions.load([a, b], T0 + 10);
+    sessions.load(
+      [a, b].map((record) => storedOwnSession(record, record.sessionId)),
+      T0 + 10,
+    );
     expect(batches).toHaveLength(1);
     expect(batches[0]?.origin?.source).toBe("load");
     const items = batches[0]?.items.map((item) => ("upsert" in item ? item.upsert : null));
@@ -239,7 +258,10 @@ describe("shadow batches", () => {
 
   it("sends the removal time through `at`, exactly", () => {
     const emitted: SessionBatchData[] = [];
-    const emitter = new ShadowEmitter((batch) => emitted.push(batch));
+    const emitter = new BatchEmitter((batch) => {
+      emitted.push(batch);
+      return undefined;
+    });
     const origin = { source: "poll", at: new Date(T0).toISOString() };
     const at = { wall: T0 + 5000, mono: 0 };
     const record = recordOf(S1, { live: false, state: "asleep" });
@@ -254,24 +276,116 @@ describe("shadow batches", () => {
     expect(persistedOf({ ...record, removedAt: 1 }).removed).toBe(true);
   });
 
-  it("through the parity harness a session that goes gone stays in parity", () => {
-    const roster = claudeRoster({ ...options(), historyMs: 90 * 24 * HOUR });
-    roster.load([], T0);
-    roster.apply(poll(T0, [row({ pid: 77 })]));
-    roster.apply(poll(T0 + 1000, [])); // missed once
-    roster.apply(poll(T0 + 2000, [])); // X1: gone
-    expect(roster.entry(S1)?.record.live).toBe(false);
+  it("through the harness a session that goes gone stays asleep, no ended item", () => {
+    const { batches, sessions } = shadowed();
+    sessions.apply(poll(T0, [row({ pid: 77 })]));
+    sessions.apply(poll(T0 + 1000, [])); // missed once
+    sessions.apply(poll(T0 + 2000, [])); // X1: gone
+    expect(sessions.entry(S1)?.record.live).toBe(false);
+    const items = batches.flatMap((batch) => batch.items);
+    expect(items.every((item) => "upsert" in item)).toBe(true);
+    const last = items.at(-1);
+    expect(last && "upsert" in last ? last.upsert : null).toMatchObject({
+      state: "asleep",
+      live: false,
+    });
   });
 
-  it("computes nothing without the callback", () => {
-    const emit = vi.spyOn(ShadowEmitter.prototype, "emit");
-    const seed = vi.spyOn(ShadowEmitter.prototype, "seedRaw");
-    const roster = new Roster(options());
-    const sessions = new ClaudeSessions({ ...options(), roster });
-    sessions.load([], T0);
+  it("endDeadPlugin goes out as an upsert with state asleep or ended", () => {
+    const { batches, sessions } = shadowed();
+    sessions.apply(poll(T0, [row({ pid: 77 })]));
+    const held = sessions.entry(S1);
+    if (held) held.record.holder = "plugin";
+    batches.length = 0;
+    alive = false;
+    sessions.endDeadPlugin(S1, 77, T0 + 5000);
+    const item = batches[0]?.items[0];
+    expect(item && "upsert" in item ? item.upsert : null).toMatchObject({ live: false });
+    expect(batches[0]?.origin).toMatchObject({ settle: true, sampled: false });
+  });
+
+  it("an item over the event limit is dropped and logged, not advanced", () => {
+    const warn = vi.fn();
+    const emitted: SessionBatchData[] = [];
+    const emitter = new BatchEmitter((batch) => {
+      emitted.push(batch);
+      return undefined;
+    }, { warn } as never);
+    const origin = { source: "poll", at: new Date(T0).toISOString() };
+    const at = { wall: T0, mono: 0 };
+    const record = recordOf(S1, { title: "x".repeat(PROVIDER_V2_LIMITS.eventBytes + 10) });
+    emitter.emit([{ record, memory: memory() }], origin, at);
+    expect(emitted).toHaveLength(0);
+    expect(warn).toHaveBeenCalledWith("session_item_too_large", { sessionId: S1 });
+    record.title = "ok";
+    emitter.emit([{ record, memory: memory() }], origin, at);
+    const upsert = emitted[0]?.items[0];
+    expect(upsert && "upsert" in upsert ? upsert.upsert.cwd : null).toBe(record.cwd);
+  });
+});
+
+describe("batches against the core roster", () => {
+  const harness = () => {
+    const roster = claudeRoster(options());
+    roster.load([], T0);
+    return roster;
+  };
+  const hook = (event: string, at: number, extra: Record<string, unknown> = {}) => {
+    const meta = { hook_event_name: event, session_id: S1, cwd: "/w/a", ...extra };
+    return {
+      kind: "hook" as const,
+      event,
+      meta,
+      fields: Object.keys(meta),
+      pid: 4242,
+      at: { wall: at, mono: at },
+    } as never;
+  };
+
+  it("a user's removal is not undone by a later idle hook", () => {
+    const roster = harness();
+    roster.apply(poll(T0, [row()]));
+    roster.remove(S1, T0 + 1000);
+    expect(roster.store.entry(S1)?.record.removedAt).toBe(T0 + 1000);
+    roster.apply(hook("Notification", T0 + 2000, { notification_type: "idle_prompt" }));
+    expect(roster.store.entry(S1)?.record.removedAt).toBe(T0 + 1000);
+  });
+
+  it("a plugin revive clears the user's removal (removed: false)", () => {
+    const roster = harness();
+    roster.apply(poll(T0, [row({ status: "idle" })]));
+    roster.apply(poll(T0 + 1000, [])); // missed
+    roster.apply(poll(T0 + 2000, [])); // gone
+    roster.remove(S1, T0 + 3000);
+    expect(roster.store.entry(S1)?.record.removedAt).not.toBeNull();
+    roster.apply(poll(T0 + 4000, [row({ pid: 5555, status: "busy", startedAt: T0 + 3500 })]));
+    expect(roster.store.entry(S1)?.record).toMatchObject({ removedAt: null, live: true });
+  });
+
+  it("a ghost drop keeps an earlier user removal time", () => {
+    const roster = harness();
+    roster.apply(hook("SessionStart", T0, { source: "startup" }));
+    roster.remove(S1, T0 + 1000);
+    roster.apply(hook("SessionEnd", T0 + 5000, { reason: "other" }));
+    expect(roster.store.entry(S1)?.record.removedAt).toBe(T0 + 1000);
+  });
+
+  it("a session the core pruned is re-created by the next hook with its cwd", () => {
+    const { batches, sessions } = shadowed();
+    sessions.apply(hook("SessionStart", T0, { source: "startup" }));
+    sessions.apply(hook("SessionEnd", T0 + 1000, { reason: "other" }));
+    batches.length = 0;
+    const later = T0 + 91 * 24 * HOUR;
+    sessions.apply(hook("SessionStart", later, { source: "startup" }));
+    const item = batches[0]?.items[0];
+    expect(item && "upsert" in item ? item.upsert.cwd : null).toBe("/w/a");
+  });
+
+  it("forgetProject drops the project's sessions from the plugin store", () => {
+    const { sessions } = shadowed();
     sessions.apply(poll(T0, [row()]));
-    sessions.expectHost(S1, { title: null, projectId: "prj_A" });
-    expect(emit).not.toHaveBeenCalled();
-    expect(seed).not.toHaveBeenCalled();
+    expect(sessions.entry(S1)).toBeDefined();
+    sessions.forgetProject(["prj_B"]);
+    expect(sessions.entry(S1)).toBeUndefined();
   });
 });
