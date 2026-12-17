@@ -2,6 +2,13 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-17 — FB-82 X2: Node hook shim, per-OS settings block
+
+- **AD-23 amendment.** darwin and linux keep the POSIX `sh` + `curl` shim and the same `command` string, byte for byte (proven on the hottest path, no Node start-up per hook event). win32 gets `packages/hook-shim/agent-hub-hook.mjs` in exec form: `{command: <node.exe>, args: [<stateDir>/bin/agent-hub-hook.mjs, Event, maxTimeSec, stateDir]}`. `hookForm({platform, nodePath})` (`packages/cli/src/install/hook-form.ts`) selects the form; tests inject the platform.
+- **Same contract as the POSIX shim:** exit 0 always, no stderr, stdout only a body on status < 400, stdin drained on every path, 1 s connect timeout, `maxTimeSec` total, token only in `hook.token`, never in argv.
+- **`node:http`/`https`, not `fetch`:** `fetch` has no connect timeout without an undici dispatcher, which a standalone file copied into `<stateDir>/bin/` cannot import. The body is buffered whole: it differs from curl only for a body cut by the timeout (curl prints a partial JSON, the Node shim prints nothing; Claude treats both as no hook answer, so fail-open is unchanged).
+- **Recognition accepts both forms on every OS** (a group is ours when its command starts with the POSIX shim path or its `args[0]` is `<shim>.mjs`), so install re-runs, uninstall and doctor work on settings written by either. Doctor compares the block with the form of the running OS, so a moved `node.exe` shows as block drift; on win32 it checks that the `.mjs` is a file.
+
 ## 2026-12-17 — FB-82 X1: `@agent-hub/platform`
 
 - **New workspace package `packages/platform`** is the one place for OS-specific code (paths, power; more in X2-X12). It imports only `node:*` built-ins (no `@agent-hub/*`, no npm dependencies); `boundary.test.ts` enforces it.

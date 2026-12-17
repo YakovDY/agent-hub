@@ -6,11 +6,12 @@
  * `install-manifest.json` is a valid manifest (an installed home).
  */
 import { execFile } from "node:child_process";
-import { accessSync, constants, existsSync, readFileSync } from "node:fs";
+import { accessSync, constants, existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { AdminCensus, AdminStatus } from "@agent-hub/contract";
 import { AdminResponseError, adminRequest, CoreUnreachableError } from "../admin-client.ts";
 import type { InstallConfig, InstallContext, InstallPaths } from "../install/context.ts";
+import { hookForm } from "../install/hook-form.ts";
 import { launchctl, serviceTarget } from "../install/launchd.ts";
 import { readManifest } from "../install/manifest.ts";
 import { mcpGet, SHARE_ALLOW_RULE } from "../install/mcp.ts";
@@ -285,6 +286,14 @@ function isExecutable(path: string): boolean {
   }
 }
 
+function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The install facts, or null when `install-manifest.json` is missing or invalid: then
  * `settings.json` is never opened and `launchctl` never called.
@@ -297,12 +306,13 @@ export async function readInstallFacts(
 ): Promise<InstallFacts | null> {
   const manifest = readManifest(paths.manifest);
   if (manifest === null) return null;
+  const form = hookForm({ platform: ctx.platform ?? process.platform, nodePath: ctx.nodePath });
   let problems: string[];
   let hold: string[];
   let allowRulePresent: boolean | null = null;
   try {
     const settings: unknown = JSON.parse(readFileSync(paths.settings, "utf8"));
-    problems = blockProblems(settings, events, paths.shim, paths.stateDir);
+    problems = blockProblems(settings, events, paths.shim, paths.stateDir, form);
     hold = holdProblems(settings, events);
     allowRulePresent = hasAllowRule(settings, SHARE_ALLOW_RULE);
   } catch {
@@ -329,7 +339,7 @@ export async function readInstallFacts(
     launchctlPrintOk: printed.ok,
     nodePathExists,
     metaOk: meta !== null,
-    shimExecutable: isExecutable(paths.shim),
+    shimExecutable: form.kind === "node" ? isFile(paths.nodeShim) : isExecutable(paths.shim),
     mcp: {
       serverExpected: manifest.mcpServerAdded,
       allowRuleExpected: manifest.allowRuleAdded,

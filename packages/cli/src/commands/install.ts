@@ -31,6 +31,7 @@ import {
   installPaths,
   LAUNCHD_LABEL,
 } from "../install/context.ts";
+import { type HookForm, hookForm } from "../install/hook-form.ts";
 import {
   bootout,
   bootstrap,
@@ -100,6 +101,11 @@ function cliVersion(ctx: InstallContext): string {
   }
 }
 
+/** The hook command form for this install's OS (win32: Node shim, exec form). */
+function installHookForm(ctx: InstallContext): HookForm {
+  return hookForm({ platform: ctx.platform ?? process.platform, nodePath: ctx.nodePath });
+}
+
 /** Settings as read now (for the plan only; the edit re-reads). */
 function currentSettings(paths: InstallPaths): Record<string, unknown> | null {
   const state = readState(paths.settings);
@@ -116,6 +122,7 @@ function planText(
   flags: InstallFlags,
   mcp: McpState | null,
 ): string {
+  const form = installHookForm(ctx);
   const settings = currentSettings(paths);
   const existingGroups = settings ? stripBlock(settings, paths.shim, { dropEmptied: false }) : null;
   const tokenAction = !hasValidToken(paths.hookToken)
@@ -139,7 +146,9 @@ function planText(
       ? [`  replace ${existingGroups.removed} existing agent-hub hook group(s)`]
       : []),
     `  add one agent-hub hook group per event: ${events.map((e) => e.event).join(", ")}`,
-    `  hook command: ${paths.shim} <Event> <maxTimeSec> ${paths.stateDir}`,
+    form.kind === "node"
+      ? `  hook command: ${form.nodePath} ${paths.nodeShim} <Event> <maxTimeSec> ${paths.stateDir} (exec form)`
+      : `  hook command: ${paths.shim} <Event> <maxTimeSec> ${paths.stateDir}`,
     `  allow rule ${SHARE_ALLOW_RULE} in permissions.allow (${
       settings && hasAllowRule(settings, SHARE_ALLOW_RULE) ? "keep: already there" : "add"
     })`,
@@ -154,7 +163,9 @@ function planText(
     `  ${paths.stateDir}/ (0700) with bin/, logs/, backup/`,
     `  ${paths.hookToken} (0600): ${tokenAction}`,
     `  ${paths.config}: ${existsSync(paths.config) ? "keep" : "create"}`,
-    `  ${paths.shim} (0755): copy of ${ctx.shimSource}`,
+    form.kind === "node"
+      ? `  ${paths.nodeShim} (0755): copy of ${ctx.nodeShimSource}`
+      : `  ${paths.shim} (0755): copy of ${ctx.shimSource}`,
     `  ${paths.manifest} (0600)`,
     "",
     `LaunchAgent: ${paths.plist}`,
@@ -223,7 +234,11 @@ function prepareStateDir(ctx: InstallContext, paths: InstallPaths, rotateToken: 
   }
   if (!existsSync(paths.config)) writeFileAtomic(paths.config, "{}\n", 0o600);
   makeProviderConfigExplicit(ctx, paths);
-  writeFileAtomic(paths.shim, readFileSync(ctx.shimSource), 0o755);
+  if (installHookForm(ctx).kind === "node") {
+    writeFileAtomic(paths.nodeShim, readFileSync(ctx.nodeShimSource), 0o755);
+  } else {
+    writeFileAtomic(paths.shim, readFileSync(ctx.shimSource), 0o755);
+  }
 
   mkdirSync(paths.linkDir, { recursive: true });
   if (!linkPointsTo(paths.link, ctx.cliBin)) {
@@ -296,7 +311,13 @@ function installSettings(
       }
       if (!isJsonObject(parsed)) throw new Error(`${paths.settings} must hold a JSON object`);
       ourRuleInPlace = hasBlock(parsed, paths.shim) && hasAllowRule(parsed, SHARE_ALLOW_RULE);
-      const withBlock = applyBlock(parsed, events, paths.shim, paths.stateDir).settings;
+      const withBlock = applyBlock(
+        parsed,
+        events,
+        paths.shim,
+        paths.stateDir,
+        installHookForm(ctx),
+      ).settings;
       // The share tool's allow rule rides in the same backed-up atomic write (AD-47).
       const withRule = applyAllowRule(withBlock, SHARE_ALLOW_RULE);
       ruleAdded = withRule.added;

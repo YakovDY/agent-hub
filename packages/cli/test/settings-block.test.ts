@@ -303,3 +303,67 @@ describe("the share tool allow rule (E02 story 6)", () => {
     }
   });
 });
+
+describe("Node hook form (FB-82 X2)", () => {
+  const NODE = "C:\\node\\node.exe";
+  const form = { kind: "node" as const, nodePath: NODE };
+  const nodeOurs = () => buildBlock(events, SHIM, HOME, form)[0]?.group;
+
+  it("builds exec-form hooks: node as command, shim.mjs first in args", () => {
+    const block = buildBlock(events, SHIM, HOME, form);
+    expect(block).toHaveLength(events.length);
+    for (const [i, { event, group }] of block.entries()) {
+      const entry = events[i];
+      expect(event).toBe(entry?.event);
+      expect(group).toEqual({
+        hooks: [
+          {
+            type: "command",
+            command: NODE,
+            args: [`${SHIM}.mjs`, event, String(entry?.maxTimeSec), HOME],
+            ...(entry?.async ? { async: true } : {}),
+            timeout: entry?.timeoutSec,
+          },
+        ],
+      });
+    }
+    const held = block.find((b) => b.event === "PermissionRequest")?.group as {
+      hooks: Array<Record<string, unknown>>;
+    };
+    expect(held.hooks[0]?.timeout).toBe(86400);
+    expect(held.hooks[0]?.async).toBeUndefined();
+  });
+
+  it("keeps the POSIX block unchanged when no form or the posix form is given", () => {
+    expect(buildBlock(events, SHIM, HOME, { kind: "posix" })).toEqual(
+      buildBlock(events, SHIM, HOME),
+    );
+  });
+
+  it("recognises both forms on any platform and leaves foreign hooks alone", () => {
+    expect(isAgentHubGroup(nodeOurs(), SHIM)).toBe(true);
+    const foreignMjs = {
+      hooks: [{ type: "command", command: NODE, args: ["/other/hook.mjs", "Stop", "3", HOME] }],
+    };
+    expect(isAgentHubGroup(foreignMjs, SHIM)).toBe(false);
+    const settings = {
+      hooks: {
+        Stop: [ours(), nodeOurs(), foreignMjs, { hooks: [{ type: "command", command: "x" }] }],
+      },
+    };
+    const stripped = stripBlock(settings, SHIM, { dropEmptied: true });
+    expect(stripped.removed).toBe(2);
+    expect((stripped.settings.hooks as { Stop: unknown[] }).Stop).toEqual([
+      foreignMjs,
+      { hooks: [{ type: "command", command: "x" }] },
+    ]);
+  });
+
+  it("applyBlock with the node form replaces a POSIX block", () => {
+    const first = applyBlock({}, events, SHIM, HOME).settings;
+    const second = applyBlock(first, events, SHIM, HOME, form);
+    expect(second.removed).toBe(events.length);
+    expect(JSON.stringify(second.settings)).not.toContain(`${SHIM} `);
+    expect(JSON.stringify(second.settings)).toContain(`${SHIM}.mjs`);
+  });
+});
