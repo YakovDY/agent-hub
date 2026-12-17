@@ -52,6 +52,18 @@ describe("runAgentsJson with a fake claudeBin", { timeout: 60_000 }, () => {
     expect(result.ok && JSON.parse(result.stdout)).toEqual(ROWS);
   });
 
+  it("X5: off macOS spawns claudeBin directly with null CPU", async () => {
+    const bin = script("direct", `[ "$1" = agents ] && [ "$2" = --json ] || exit 9\necho '[]'`);
+    const result = await runAgentsJson(bin, 15_000, "/nonexistent/time", "linux").result;
+    expect(result).toEqual({ ok: true, stdout: "[]\n", cpuMs: null });
+  });
+
+  it("X5: off macOS a missing claudeBin is spawn ENOENT", async () => {
+    expect(
+      await runAgentsJson(join(dir, "missing"), 15_000, "/nonexistent/time", "linux").result,
+    ).toEqual({ ok: false, reason: "spawn", code: "ENOENT", cpuMs: null });
+  });
+
   it("reports a non-zero exit with its code", async () => {
     const bin = script("fail", "echo oops >&2; exit 3");
     expect(await runAgentsJson(bin, 15_000).result).toEqual({

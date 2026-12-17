@@ -4,7 +4,6 @@
  * each live session's process-tree CPU time with one `ps -A -o pid=,ppid=,time=,etime=` (story
  * 1.8, for E04). CPU numbers stay in this object's memory: never in a signal, the API or the store.
  */
-import { execFile } from "node:child_process";
 import {
   type Clock,
   stampOf,
@@ -13,56 +12,25 @@ import {
   type Timers,
 } from "@agent-hub/core/internal/domain/clock";
 import type { Logger } from "@agent-hub/core/internal/log";
+import {
+  createProcessTable,
+  type ProcessRow,
+  type ProcessTable,
+  PS_TIMEOUT_MS,
+  type PsResult,
+  parsePs,
+  parsePsTime,
+  runPs,
+} from "@agent-hub/platform/process";
 import type { ProbeSignal } from "./signals.ts";
 
 export const PROBE_INTERVAL_MS = 10_000;
-export const PS_TIMEOUT_MS = 5000;
-const PS_MAX_BUFFER = 8 * 1024 * 1024;
+export { PS_TIMEOUT_MS };
 
-/** One `ps` row. */
-export interface PsRow {
-  pid: number;
-  ppid: number;
-  cpuMs: number;
-  /** Elapsed time since the process started (`etime`), whole seconds in ms; null when absent. */
-  elapsedMs: number | null;
-}
+/** One `ps` row (the platform package's process-table row). */
+export type PsRow = ProcessRow;
 
-/**
- * A `ps` `time` value (`[d-][h:]m:s[.ff]`, e.g. `0:07.90`, `113:50.02`, `1:02:03.45`,
- * `2-01:00:00`) in milliseconds; null when it does not parse.
- */
-export function parsePsTime(value: string): number | null {
-  const match = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)(?:\.(\d+))?$/.exec(value.trim());
-  if (!match) return null;
-  const [, days, hours, minutes, seconds, fraction] = match;
-  const ms = fraction === undefined ? 0 : Math.round(Number(`0.${fraction}`) * 1000);
-  return (
-    (((Number(days ?? 0) * 24 + Number(hours ?? 0)) * 60 + Number(minutes)) * 60 +
-      Number(seconds)) *
-      1000 +
-    ms
-  );
-}
-
-/**
- * Rows of `ps -A -o pid=,ppid=,time=,etime=` (`etime` is optional: three columns parse with a
- * null `elapsedMs`); lines that do not parse are skipped.
- */
-export function parsePs(stdout: string): PsRow[] {
-  const rows: PsRow[] = [];
-  for (const line of stdout.split("\n")) {
-    const parts = line.trim().split(/\s+/);
-    if (parts.length !== 3 && parts.length !== 4) continue;
-    const pid = Number(parts[0]);
-    const ppid = Number(parts[1]);
-    const cpuMs = parsePsTime(parts[2] ?? "");
-    if (!Number.isInteger(pid) || !Number.isInteger(ppid) || cpuMs === null) continue;
-    const elapsedMs = parts.length === 4 ? parsePsTime(parts[3] ?? "") : null;
-    rows.push({ pid, ppid, cpuMs, elapsedMs });
-  }
-  return rows;
-}
+export { parsePs, parsePsTime, runPs };
 
 /**
  * CPU ms of each of `pids` plus all its descendants (by `ppid`; cycle-safe). A PID that `ps`
@@ -96,36 +64,7 @@ export function treeCpu(rows: readonly PsRow[], pids: Iterable<number>): Map<num
   return result;
 }
 
-export type PsResult = { ok: true; stdout: string } | { ok: false; code: string };
-
-/** Runs `ps -A -o pid=,ppid=,time=,etime=` once, killed at `timeoutMs`. Never throws. */
-export function runPs(timeoutMs = PS_TIMEOUT_MS): Promise<PsResult> {
-  return new Promise((resolve) => {
-    try {
-      execFile(
-        "ps",
-        ["-A", "-o", "pid=,ppid=,time=,etime="],
-        {
-          encoding: "utf8",
-          timeout: timeoutMs,
-          killSignal: "SIGKILL",
-          maxBuffer: PS_MAX_BUFFER,
-        },
-        (error, stdout) => {
-          if (!error) {
-            resolve({ ok: true, stdout });
-            return;
-          }
-          const err = error as NodeJS.ErrnoException & { killed?: boolean; signal?: string };
-          if (err.killed) resolve({ ok: false, code: "timeout" });
-          else resolve({ ok: false, code: String(err.code ?? err.signal ?? "unknown") });
-        },
-      );
-    } catch (error) {
-      resolve({ ok: false, code: String((error as NodeJS.ErrnoException).code ?? "unknown") });
-    }
-  });
-}
+export type { PsResult };
 
 /**
  * True when a process with `pid` exists: signal 0 succeeds, or fails with EPERM (it exists but
@@ -151,6 +90,8 @@ export interface ProcessProbeOptions {
   isAlive?: (pid: number) => boolean;
   /** Runs `ps` once (tests inject a fake). */
   runPs?: () => Promise<PsResult>;
+  /** The process table to sample (default: this OS's; a `runPs` builds a darwin one). */
+  table?: ProcessTable;
   /**
    * Gets every parsed row of each successful sample with its wall time (E04: per-tool CPU).
    * The same single `ps` call; a throwing listener is logged and never breaks the sample.
@@ -165,6 +106,9 @@ export interface ProcessProbeOptions {
 export class ProcessProbe {
   private readonly options: ProcessProbeOptions;
   private readonly timers: Timers;
+  private table: ProcessTable;
+  private ownsTable = false;
+  private tableClosed = false;
   private timer: unknown = null;
   private stopped = true;
   /** Process-tree CPU ms per live session PID, from the last successful sample. */
@@ -176,10 +120,27 @@ export class ProcessProbe {
   constructor(options: ProcessProbeOptions) {
     this.options = options;
     this.timers = options.timers ?? systemTimers;
+    if (options.table) this.table = options.table;
+    else {
+      this.table = this.buildOwnTable();
+      this.ownsTable = true;
+    }
+  }
+
+  private buildOwnTable(): ProcessTable {
+    const run = this.options.runPs;
+    return run
+      ? createProcessTable({ platform: "darwin", runPs: () => run() })
+      : createProcessTable();
   }
 
   start(): void {
     if (!this.stopped) return;
+    if (this.tableClosed) {
+      // A restart after `stop()` needs a fresh table (the old one is closed for good).
+      this.table = this.buildOwnTable();
+      this.tableClosed = false;
+    }
     this.stopped = false;
     this.schedule();
   }
@@ -188,6 +149,10 @@ export class ProcessProbe {
     this.stopped = true;
     if (this.timer !== null) this.timers.clear(this.timer);
     this.timer = null;
+    if (this.ownsTable) {
+      this.table.close();
+      this.tableClosed = true;
+    }
   }
 
   /** Probes now and returns the signal (also delivered to `onSignal`). */
@@ -239,12 +204,12 @@ export class ProcessProbe {
   private async sample(pids: number[]): Promise<void> {
     // The sample's wall time is taken before `ps` runs: processes start relative to that moment.
     const sampledAt = (this.options.clock ?? systemClock).wall();
-    const result = await (this.options.runPs ?? runPs)();
+    const result = await this.table.snapshot();
     if (!result.ok) {
       this.options.log?.warn("ps_failed", { code: result.code });
       return;
     }
-    const rows = parsePs(result.stdout);
+    const rows = result.rows;
     this.cpu = treeCpu(rows, pids);
     this.cpuSampledAt = sampledAt;
     try {

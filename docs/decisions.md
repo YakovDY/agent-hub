@@ -2,6 +2,13 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-17 — FB-82 X5: ProcessTable
+
+- **`@agent-hub/platform/process`** exposes `createProcessTable({platform, ...})` with `snapshot()` (rows `{pid, ppid, cpuMs, elapsedMs}`; never throws, resolves `{ok:false, code}`) and `close()`. `provider-claude`'s `ProcessProbe` uses it; `parsePs`, `parsePsTime`, `runPs`, `PsRow` are re-exported from the provider unchanged.
+- **Per OS:** darwin runs the same `ps -A -o pid=,ppid=,time=,etime=` as before (same 5 s timeout, parse and failure codes); linux reads `/proc/<pid>/stat` (split after the last `)`; `CLK_TCK` from `getconf`, default 100; elapsed from `/proc/uptime`); win32 keeps one lazily started, reused PowerShell child that answers a `Win32_Process` CIM query per request (plain lines, end marker, restart after exit or a 5 s timeout, killed by `close()`).
+- **Poll CPU is null off macOS:** `runAgentsJson` spawns `claude agents --json` directly on linux and win32 (no `/usr/bin/time`), so the poll-child CPU metric is `null` there; win32 kill falls back to `child.kill()`.
+- **Windows cost:** run `AGENT_HUB_PROCESS_COST=1 npx vitest run packages/platform/src/process.test.ts --reporter=verbose` (prints wall ms per snapshot and, on win32, the PowerShell helper's CPU ms per snapshot from its own row; `AGENT_HUB_PROCESS_COUNT` sets the run count, default 20; X4 CI runs it on Windows). macOS measured 11-15 ms wall per snapshot (the `ps` child).
+
 ## 2026-12-17 — FB-82 X1: `@agent-hub/platform`
 
 - **New workspace package `packages/platform`** is the one place for OS-specific code (paths, power; more in X2-X12). It imports only `node:*` built-ins (no `@agent-hub/*`, no npm dependencies); `boundary.test.ts` enforces it.

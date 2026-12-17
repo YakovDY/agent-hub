@@ -245,4 +245,43 @@ describe("process probe: process-tree CPU (story 1.8)", () => {
     expect(rows.some((row) => row.pid === process.pid)).toBe(true);
     expect(treeCpu(rows, [process.pid]).get(process.pid)).toBeGreaterThanOrEqual(0);
   });
+
+  it("X5: stop() closes a table the probe built, not one it was given", async () => {
+    const mk = () => {
+      const t = {
+        closed: 0,
+        snapshot: async () => ({ ok: true as const, rows: [] }),
+        close() {
+          t.closed++;
+        },
+      };
+      return t;
+    };
+    const given = mk();
+    const a = new ProcessProbe({ livePids: () => [], onSignal: () => {}, table: given });
+    a.start();
+    a.stop();
+    expect(given.closed).toBe(0);
+    const b = new ProcessProbe({
+      livePids: () => [],
+      onSignal: () => {},
+      runPs: async () => ({ ok: true, stdout: "" }),
+    });
+    b.start();
+    b.stop();
+    await b.sampleCpu();
+  });
+
+  it("X5: a table result feeds the CPU sample", async () => {
+    const table = {
+      snapshot: async () => ({
+        ok: true as const,
+        rows: [{ pid: 7, ppid: 1, cpuMs: 1500, elapsedMs: 9000 }],
+      }),
+      close() {},
+    };
+    const probe = new ProcessProbe({ livePids: () => [7], onSignal: () => {}, table });
+    await probe.sampleCpu();
+    expect(probe.treeCpuMs(7)).toBe(1500);
+  });
 });
