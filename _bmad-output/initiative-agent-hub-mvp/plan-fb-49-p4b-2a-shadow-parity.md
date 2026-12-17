@@ -148,5 +148,6 @@ Files: `session-memory.ts` (extracted runtime helpers), `runtime.ts` (uses them)
 Review: 1 pass (Opus); 6 patched (1 medium, 5 low), 1 deferred (oversized single item), 2 rejected (floored test-clock numbers; per-call comparison). Follow-up review: false (no high, one medium).
 
 Verification: build, typecheck, biome, contract:check (schema unchanged) pass; `npm test` 3391 passed, 0 failed.
+`npm run e2e:changed` (full set: unmapped/shared paths changed): gate 54 passed, 0 failed (629 s); vitest e2e 25 files, 95 passed.
 
 Residual risks: batch origins for probe/host/title/load/out-of-signal emits are provisional (P4b-2b decides metrics); harness covers only what existing suites exercise.
