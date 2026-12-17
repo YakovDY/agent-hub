@@ -1,14 +1,12 @@
 /**
  * `agent-hub install [--dry-run] [--yes] [--rotate-token]` (story 1.6; R4, R8; AD-28), run by
- * the user: preflight → plan → confirm → state dir → settings → MCP server → plist →
- * launchctl → meta wait. Output and files hold paths, event names and hashes only.
+ * the user: preflight → plan → confirm → state dir → the connected plugins' setup (Claude: the
+ * hook block, token, shim and MCP server) → plist → launchctl → meta wait. Output and files
+ * hold paths, event names and hashes only.
  *
- * E02 story 6 (R7, AD-47): the settings edit also adds the share tool's allow rule (same
- * backed-up atomic write as the hook block), and the user-scope MCP server `agent-hub` is
- * added through `claude mcp add --scope user` when `claude mcp get` shows it absent; the
- * manifest records what was added so uninstall removes only that.
+ * FB-49 P10 (AD-115): everything Claude-specific lives in `@agent-hub/provider-claude/setup`;
+ * this file keeps the generic shell and calls the setup of every connected provider package.
  */
-import { randomBytes } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -16,14 +14,13 @@ import {
   mkdirSync,
   readFileSync,
   renameSync,
-  rmdirSync,
   rmSync,
   symlinkSync,
-  writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import type { SetupFlags, SetupPlan } from "@agent-hub/contract/provider/setup";
 import { explicitProviderConfig } from "@agent-hub/core/internal/config-defaults";
-import { editAtomically, readState, writeAtomic } from "../install/atomic.ts";
+import { writeAtomic } from "../install/atomic.ts";
 import {
   type InstallConfig,
   type InstallContext,
@@ -31,7 +28,6 @@ import {
   installPaths,
   LAUNCHD_LABEL,
 } from "../install/context.ts";
-import { type HookForm, hookForm } from "../install/hook-form.ts";
 import {
   bootout,
   bootstrap,
@@ -39,21 +35,10 @@ import {
   serviceTarget,
   waitForMeta,
 } from "../install/launchd.ts";
-import { type InstallManifest, readManifest, sha256 } from "../install/manifest.ts";
-import { type McpState, mcpAdd, mcpAddArgs, SHARE_ALLOW_RULE } from "../install/mcp.ts";
+import { GENERIC_MANIFEST_KEYS, readManifest } from "../install/manifest.ts";
 import { buildPlist } from "../install/plist.ts";
-import { linkPointsTo, preflight } from "../install/preflight.ts";
-import {
-  applyAllowRule,
-  applyBlock,
-  type EventEntry,
-  formatSettings,
-  hasAllowRule,
-  hasBlock,
-  isJsonObject,
-  readEvents,
-  stripBlock,
-} from "../install/settings-block.ts";
+import { linkPointsTo, preflight, type SetupRun } from "../install/preflight.ts";
+import { connectedSetups, setupContext } from "../install/providers.ts";
 import { Exit, type Io } from "../io.ts";
 
 export const INSTALL_USAGE = `Usage: agent-hub install [--dry-run] [--yes] [--rotate-token]
@@ -80,16 +65,6 @@ function parseFlags(args: readonly string[]): InstallFlags | string {
   return flags;
 }
 
-const TOKEN_LINE = /^Authorization: Bearer [A-Za-z0-9_-]{43}\r?\n?$/;
-
-function hasValidToken(path: string): boolean {
-  try {
-    return TOKEN_LINE.test(readFileSync(path, "utf8"));
-  } catch {
-    return false;
-  }
-}
-
 function cliVersion(ctx: InstallContext): string {
   try {
     const pkg = JSON.parse(
@@ -101,35 +76,12 @@ function cliVersion(ctx: InstallContext): string {
   }
 }
 
-/** The hook command form for this install's OS (win32: Node shim, exec form). */
-function installHookForm(ctx: InstallContext): HookForm {
-  return hookForm({ platform: ctx.platform ?? process.platform, nodePath: ctx.nodePath });
-}
-
-/** Settings as read now (for the plan only; the edit re-reads). */
-function currentSettings(paths: InstallPaths): Record<string, unknown> | null {
-  const state = readState(paths.settings);
-  if (state.bytes === null) return null;
-  const parsed = JSON.parse(state.bytes.toString("utf8")) as unknown;
-  return isJsonObject(parsed) ? parsed : null;
-}
-
 function planText(
   ctx: InstallContext,
   paths: InstallPaths,
   config: InstallConfig,
-  events: readonly EventEntry[],
-  flags: InstallFlags,
-  mcp: McpState | null,
+  plans: readonly SetupPlan[],
 ): string {
-  const form = installHookForm(ctx);
-  const settings = currentSettings(paths);
-  const existingGroups = settings ? stripBlock(settings, paths.shim, { dropEmptied: false }) : null;
-  const tokenAction = !hasValidToken(paths.hookToken)
-    ? "create"
-    : flags.rotateToken
-      ? "replace (--rotate-token)"
-      : "keep";
   const linkAction = linkPointsTo(paths.link, ctx.cliBin)
     ? "keep"
     : existsSync(paths.link) || isLink(paths.link)
@@ -138,34 +90,12 @@ function planText(
   const lines = [
     "agent-hub install plan",
     "",
-    `Settings: ${paths.settings}${settings ? "" : " (absent: it will be created)"}`,
-    ...(settings
-      ? [`  back up its bytes to ${join(paths.backupDir, "claude-settings.<UTC>.json")} (0600)`]
-      : []),
-    ...(existingGroups && existingGroups.removed > 0
-      ? [`  replace ${existingGroups.removed} existing agent-hub hook group(s)`]
-      : []),
-    `  add one agent-hub hook group per event: ${events.map((e) => e.event).join(", ")}`,
-    form.kind === "node"
-      ? `  hook command: ${form.nodePath} ${paths.nodeShim} <Event> <maxTimeSec> ${paths.stateDir} (exec form)`
-      : `  hook command: ${paths.shim} <Event> <maxTimeSec> ${paths.stateDir}`,
-    `  allow rule ${SHARE_ALLOW_RULE} in permissions.allow (${
-      settings && hasAllowRule(settings, SHARE_ALLOW_RULE) ? "keep: already there" : "add"
-    })`,
-    "  every other key and hook stays unchanged",
-    "",
-    `MCP server (user scope): ${config.claudeBin ?? "claude"} ${mcpAddArgs(ctx).join(" ")} (${
-      mcp === "ours" ? "keep: already registered" : "add"
-    })`,
-    "  claude writes its own config; the installer never edits ~/.claude.json",
-    "",
+    ...plans.flatMap((plan) => plan.settings),
     "Files:",
     `  ${paths.stateDir}/ (0700) with bin/, logs/, backup/`,
-    `  ${paths.hookToken} (0600): ${tokenAction}`,
+    ...plans.flatMap((plan) => plan.filesEarly),
     `  ${paths.config}: ${existsSync(paths.config) ? "keep" : "create"}`,
-    form.kind === "node"
-      ? `  ${paths.nodeShim} (0755): copy of ${ctx.nodeShimSource}`
-      : `  ${paths.shim} (0755): copy of ${ctx.shimSource}`,
+    ...plans.flatMap((plan) => plan.filesLate),
     `  ${paths.manifest} (0600)`,
     "",
     `LaunchAgent: ${paths.plist}`,
@@ -191,6 +121,12 @@ function isLink(path: string): boolean {
   }
 }
 
+/** The step a setup named in its error (`SetupStepError`), else the one the CLI was at. */
+export function stepOf(error: unknown, fallback: string): string {
+  const named = error as { name?: unknown; step?: unknown } | null;
+  return named?.name === "SetupStepError" && typeof named.step === "string" ? named.step : fallback;
+}
+
 /** Asks y/N on a TTY; without `--yes` and without a TTY, refuses. Returns true to proceed. */
 export async function confirm(io: Io, yes: boolean, command: string): Promise<boolean> {
   if (yes) return true;
@@ -204,15 +140,6 @@ export async function confirm(io: Io, yes: boolean, command: string): Promise<bo
   return false;
 }
 
-/** Removes `dir` only when it is empty; never throws. */
-export function removeEmptyDir(dir: string): void {
-  try {
-    rmdirSync(dir);
-  } catch {
-    // Not empty, or already gone.
-  }
-}
-
 function mkdirMode(path: string, mode: number): void {
   mkdirSync(path, { recursive: true, mode });
   chmodSync(path, mode);
@@ -222,23 +149,12 @@ function writeFileAtomic(path: string, bytes: Buffer | string, mode: number): vo
   writeAtomic(path, Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes, "utf8"), mode);
 }
 
-/** Step: state dir, token, config, shim, link. */
-function prepareStateDir(ctx: InstallContext, paths: InstallPaths, rotateToken: boolean): void {
+/** Step: state dir, config and link. */
+function prepareStateDir(ctx: InstallContext, paths: InstallPaths): void {
   mkdirMode(paths.stateDir, 0o700);
   for (const dir of [paths.binDir, paths.logsDir, paths.backupDir]) mkdirMode(dir, 0o700);
-  if (rotateToken || !hasValidToken(paths.hookToken)) {
-    const token = randomBytes(32).toString("base64url");
-    writeFileAtomic(paths.hookToken, `Authorization: Bearer ${token}\n`, 0o600);
-  } else {
-    chmodSync(paths.hookToken, 0o600);
-  }
   if (!existsSync(paths.config)) writeFileAtomic(paths.config, "{}\n", 0o600);
   makeProviderConfigExplicit(ctx, paths);
-  if (installHookForm(ctx).kind === "node") {
-    writeFileAtomic(paths.nodeShim, readFileSync(ctx.nodeShimSource), 0o755);
-  } else {
-    writeFileAtomic(paths.shim, readFileSync(ctx.shimSource), 0o755);
-  }
 
   mkdirSync(paths.linkDir, { recursive: true });
   if (!linkPointsTo(paths.link, ctx.cliBin)) {
@@ -269,104 +185,6 @@ function makeProviderConfigExplicit(ctx: InstallContext, paths: InstallPaths): v
   writeFileAtomic(paths.config, `${JSON.stringify(config, null, 2)}\n`, 0o600);
 }
 
-function backupName(ctx: InstallContext, paths: InstallPaths): string {
-  const stamp = ctx.now().toISOString().replaceAll(":", "-");
-  let path = join(paths.backupDir, `claude-settings.${stamp}.json`);
-  for (let n = 2; existsSync(path); n += 1) {
-    path = join(paths.backupDir, `claude-settings.${stamp}-${n}.json`);
-  }
-  return path;
-}
-
-/** Step: settings edit (hook block and allow rule) with backup, then the manifest. */
-function installSettings(
-  ctx: InstallContext,
-  paths: InstallPaths,
-  events: readonly EventEntry[],
-  mcp: { claudeBin: string | null; state: McpState | null },
-): InstallManifest {
-  let claudeDirCreated = false;
-  if (!existsSync(paths.claudeDir) && !isLink(paths.claudeDir)) {
-    mkdirMode(paths.claudeDir, 0o700);
-    claudeDirCreated = true;
-  }
-  const backupPath = backupName(ctx, paths);
-  let wroteBackup = false;
-  let post: Buffer = Buffer.alloc(0);
-  let ruleAdded = false;
-  // Our install still in place before this edit: the hook block and the rule both there.
-  let ourRuleInPlace = false;
-  let outcome: ReturnType<typeof editAtomically>;
-  try {
-    outcome = editAtomically(paths.settings, (before) => {
-      let parsed: unknown = {};
-      if (before.bytes !== null) {
-        parsed = JSON.parse(before.bytes.toString("utf8"));
-        writeFileSync(backupPath, before.bytes, { mode: 0o600 });
-        chmodSync(backupPath, 0o600);
-        wroteBackup = true;
-      } else if (wroteBackup) {
-        rmSync(backupPath, { force: true });
-        wroteBackup = false;
-      }
-      if (!isJsonObject(parsed)) throw new Error(`${paths.settings} must hold a JSON object`);
-      ourRuleInPlace = hasBlock(parsed, paths.shim) && hasAllowRule(parsed, SHARE_ALLOW_RULE);
-      const withBlock = applyBlock(
-        parsed,
-        events,
-        paths.shim,
-        paths.stateDir,
-        installHookForm(ctx),
-      ).settings;
-      // The share tool's allow rule rides in the same backed-up atomic write (AD-47).
-      const withRule = applyAllowRule(withBlock, SHARE_ALLOW_RULE);
-      ruleAdded = withRule.added;
-      post = formatSettings(withRule.settings);
-      return { write: post };
-    });
-  } catch (error) {
-    if (wroteBackup) rmSync(backupPath, { force: true });
-    if (claudeDirCreated) removeEmptyDir(paths.claudeDir);
-    throw error;
-  }
-  const before = outcome.before;
-  const preSha256 = before.bytes === null ? null : sha256(before.bytes);
-  const manifest: InstallManifest = {
-    version: cliVersion(ctx),
-    installedAt: ctx.now().toISOString(),
-    preSha256,
-    postSha256: sha256(post),
-    backupPath: before.bytes === null ? null : backupPath,
-    settingsWasAbsent: before.bytes === null,
-    claudeDirCreated,
-    events: events.map((e) => e.event),
-    plistPath: paths.plist,
-    label: LAUNCHD_LABEL,
-    mcpServerAdded: false,
-    allowRuleAdded: ruleAdded,
-    claudeBin: mcp.claudeBin,
-  };
-  // A re-install over our own last write keeps pointing at the first pre-install bytes, and
-  // keeps what the first install added.
-  const previous = readManifest(paths.manifest);
-  const carried = previous !== null && preSha256 !== null && previous.postSha256 === preSha256;
-  if (previous && carried) {
-    manifest.preSha256 = previous.preSha256;
-    manifest.backupPath = previous.backupPath;
-    manifest.settingsWasAbsent = previous.settingsWasAbsent;
-    manifest.claudeDirCreated = previous.claudeDirCreated;
-  }
-  // The rule our earlier install added stays ours while that install is still in place, even
-  // when settings.json changed since our last write (else uninstall would leave it behind).
-  if (previous?.allowRuleAdded && (carried || ourRuleInPlace)) manifest.allowRuleAdded = true;
-  // The MCP server lives outside settings.json: also kept while `mcp get` still shows ours.
-  if (previous?.mcpServerAdded && (carried || mcp.state === "ours")) {
-    manifest.mcpServerAdded = true;
-  }
-  writeFileAtomic(paths.manifest, `${JSON.stringify(manifest, null, 2)}\n`, 0o600);
-  return manifest;
-}
-
 export async function installCommand(
   args: readonly string[],
   io: Io,
@@ -379,8 +197,14 @@ export async function installCommand(
   }
   const paths = installPaths(ctx);
 
-  // 1. Preflight (read-only).
-  const result = await preflight(ctx, paths);
+  // 1. Preflight (read-only): the generic checks, then each connected plugin's own.
+  const connected = await connectedSetups(paths);
+  const previous = readManifest(paths.manifest);
+  const runs: SetupRun[] = connected.setups.map((loaded) => ({
+    loaded,
+    context: setupContext(ctx, paths, loaded.setup, connected.config, previous?.record ?? null),
+  }));
+  const result = await preflight(ctx, paths, runs, connected.failures);
   if (!result.ok || result.config === null) {
     for (const check of result.checks.filter((c) => !c.ok)) {
       io.err(`agent-hub install: preflight check "${check.name}" failed: ${check.detail}\n`);
@@ -389,11 +213,17 @@ export async function installCommand(
     return Exit.error;
   }
   const config = result.config;
-  const claudeBin = config.claudeBin ?? "claude";
-  const events = readEvents(ctx.eventsPath);
+  const setupFlags: SetupFlags = { rotateToken: flags.rotateToken };
 
   // 2. Plan, 3. confirm.
-  io.out(planText(ctx, paths, config, events, flags, result.mcp));
+  io.out(
+    planText(
+      ctx,
+      paths,
+      config,
+      runs.map((run, i) => run.loaded.setup.plan(run.context, result.states[i], setupFlags)),
+    ),
+  );
   if (flags.dryRun) {
     io.out("Dry run: nothing changed.\n");
     return Exit.ok;
@@ -402,39 +232,45 @@ export async function installCommand(
 
   let step = "state dir";
   try {
-    // 4. State dir, token, config, shim, link.
-    prepareStateDir(ctx, paths, flags.rotateToken);
+    // 4. State dir, config, link.
+    prepareStateDir(ctx, paths);
 
-    // 5. Settings + backup + manifest.
+    // 5. Each plugin's setup (Claude: token, shim, settings + backup, MCP server); its manifest
+    // fields are written as they are recorded.
     step = "settings";
-    const manifest = installSettings(ctx, paths, events, {
-      claudeBin: config.claudeBin,
-      state: result.mcp,
-    });
-    io.out(
-      `Settings: ${paths.settings} now holds ${manifest.events.length} agent-hub hook group(s)` +
-        ` and the ${SHARE_ALLOW_RULE} allow rule` +
-        `${manifest.backupPath ? `; backup ${manifest.backupPath}` : ""}.\n`,
-    );
-
-    // 5b. The user-scope MCP server, through the CLI (never by editing ~/.claude.json).
-    step = "MCP server";
-    if (result.mcp === "ours") {
-      io.out("MCP server: agent-hub is already registered for this checkout.\n");
-    } else {
-      const added = await mcpAdd(ctx, claudeBin);
-      if (!added.ok) {
-        throw new Error(
-          `claude mcp add exited ${added.code}${added.stderr ? `: ${added.stderr}` : ""}`,
-        );
-      }
-      manifest.mcpServerAdded = true;
+    const fields: Record<string, unknown> = {};
+    const version = cliVersion(ctx);
+    const installedAt = ctx.now().toISOString();
+    const writeManifest = () => {
+      const manifest = {
+        version,
+        installedAt,
+        ...fields,
+        plistPath: paths.plist,
+        label: LAUNCHD_LABEL,
+      };
       writeFileAtomic(paths.manifest, `${JSON.stringify(manifest, null, 2)}\n`, 0o600);
-      io.out(`MCP server: agent-hub added at user scope (${ctx.mcpShareMain}).\n`);
+    };
+    for (const [i, run] of runs.entries()) {
+      await run.loaded.setup.install(run.context, result.states[i], setupFlags, {
+        out: (text) => io.out(text),
+        record: (recorded) => {
+          const clash = GENERIC_MANIFEST_KEYS.find((key) => Object.hasOwn(recorded, key));
+          if (clash) throw new Error(`${run.loaded.specifier} records the reserved key ${clash}`);
+          Object.assign(fields, recorded);
+          writeManifest();
+        },
+      });
     }
+    // A home with no plugin that records anything still gets its manifest.
+    if (runs.length === 0) writeManifest();
 
     // 6. LaunchAgent.
     step = "LaunchAgent";
+    const pathBin =
+      runs
+        .map((run, i) => run.loaded.setup.servicePathBin?.(run.context, result.states[i]) ?? null)
+        .find((bin) => bin !== null) ?? null;
     mkdirSync(paths.launchAgentsDir, { recursive: true });
     writeFileAtomic(
       paths.plist,
@@ -442,7 +278,7 @@ export async function installCommand(
         nodePath: ctx.nodePath,
         coreMain: ctx.coreMain,
         stateDir: paths.stateDir,
-        claudeBin,
+        pathBin,
         portOffset: config.portOffset,
         outLog: paths.launchdOutLog,
         errLog: paths.launchdErrLog,
@@ -463,7 +299,7 @@ export async function installCommand(
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    io.err(`agent-hub install: failed at ${step}: ${message}\n`);
+    io.err(`agent-hub install: failed at ${stepOf(error, step)}: ${message}\n`);
     return Exit.error;
   }
 

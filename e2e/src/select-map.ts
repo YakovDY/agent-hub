@@ -72,6 +72,14 @@ export const RULES: readonly Rule[] = [
     gate: NONE,
     files: [],
   },
+  // FB-49 P10: Claude's setup module runs only inside the CLI (install, uninstall, doctor); the
+  // core never loads it and no real `claude` session notices a change there.
+  {
+    name: "provider setup modules (CLI only)",
+    match: /^packages\/provider-claude\/src\/setup(\/|\.ts$)/,
+    gate: NONE,
+    files: [],
+  },
   // FB-62 uploads: store, routes, delivery into sessions, the attachment block in the reader.
   {
     name: "uploads and attachments",

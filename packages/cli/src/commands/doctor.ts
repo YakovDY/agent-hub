@@ -1,33 +1,17 @@
 /**
  * `agent-hub doctor [--json] [--fixture <dir>]` (story 1.11; R9; AD-35): compares the signals
- * E01 relies on (Claude Code and Swttch versions, `agents --json` rows, hook fields, Swttch
- * actions, SDK `listSessions` keys) and the install with the baseline.
+ * each connected plugin relies on (Claude: Claude Code and Swttch versions, `agents --json`
+ * rows, hook fields, Swttch actions, SDK `listSessions` keys) and the install with the baseline.
+ * The plugin's checks come from its setup module (`diagnose`); the CLI adds the service,
+ * push-delivery and remote checks (FB-49 P10).
  *
  * Exit codes: 0 no `fail` (warnings and skips allowed), 1 any `fail` (drift), 2 doctor itself
  * cannot run (usage, an unreadable baseline, an unusable fixture dir, an unexpected throw).
  * Output holds names only (fields, keys, enum values, actions, versions).
  */
 import { join } from "node:path";
-import {
-  agentsCensusCheck,
-  agentsCheck,
-  conversationCensusCheck,
-  conversationSdkCheck,
-  historyCheck,
-  holdProblems,
-  hookFieldsCheck,
-  hostProtocolCheck,
-  installChecks,
-  permissionPromptCheck,
-  pushDeliveryCheck,
-  sdkVersionCheck,
-  skipped,
-  subagentTraceCheck,
-  swttchCheck,
-  TITLES,
-  versionsCheck,
-} from "../doctor/checks.ts";
-import { FixtureError, readFixture } from "../doctor/fixture.ts";
+import { isSetupCannotRun, SetupCannotRunError } from "@agent-hub/contract/provider/setup";
+import { pushDeliveryCheck, serviceChecks, skipped } from "../doctor/checks.ts";
 import {
   findTailscale,
   REMOTE_IDS,
@@ -36,19 +20,7 @@ import {
   remoteExec,
 } from "../doctor/remote.ts";
 import { buildReport, type Check, type DoctorReport, formatReport } from "../doctor/report.ts";
-import {
-  BaselineError,
-  claudeVersion,
-  readAgents,
-  readCensus,
-  readEventFields,
-  readInstallFacts,
-  readRecordedCanUseTool,
-  readRecordedConversation,
-  readSdkVersion,
-  readStatus,
-  readSupportedVersions,
-} from "../doctor/sources.ts";
+import { readCensus, readServiceFacts, readStatus } from "../doctor/sources.ts";
 import {
   InstallConfigError,
   type InstallContext,
@@ -56,7 +28,8 @@ import {
   readInstallConfig,
   readRemoteOrigin,
 } from "../install/context.ts";
-import { readEvents } from "../install/settings-block.ts";
+import { readManifest } from "../install/manifest.ts";
+import { type ConnectedSetups, connectedSetups, setupContext } from "../install/providers.ts";
 import { Exit, type Io } from "../io.ts";
 
 export const DOCTOR_USAGE = `Usage: agent-hub doctor [--json] [--fixture <dir>]
@@ -64,8 +37,6 @@ export const DOCTOR_USAGE = `Usage: agent-hub doctor [--json] [--fixture <dir>]
   --json            print the report as JSON
   --fixture <dir>   check recorded files instead of live sources
 `;
-
-const NO_RECORDED_PROMPT = "no recorded can_use_tool request for this Claude Code version";
 
 interface DoctorFlags {
   json: boolean;
@@ -89,120 +60,71 @@ function parseFlags(args: readonly string[]): DoctorFlags | string {
   return flags;
 }
 
+/** Every connected plugin's setup with its context; a package whose setup cannot load stops doctor. */
+async function doctorRuns(ctx: InstallContext) {
+  const paths = installPaths(ctx);
+  const connected: ConnectedSetups = await connectedSetups(paths);
+  const failure = connected.failures[0];
+  if (failure) throw new SetupCannotRunError(failure.message);
+  const manifest = readManifest(paths.manifest);
+  return connected.setups.map((loaded) => ({
+    setup: loaded.setup,
+    context: setupContext(ctx, paths, loaded.setup, connected.config, manifest?.record ?? null),
+  }));
+}
+
+/**
+ * The plugins' checks and the CLI's own, in the historical report order: the first setup's
+ * `reportLayout` ranks the ids it names; any other id keeps its place after them.
+ */
+function ordered(checks: readonly Check[], layout: readonly string[]): Check[] {
+  const rank = (check: Check) => {
+    const at = layout.indexOf(check.id);
+    return at === -1 ? layout.length : at;
+  };
+  return checks
+    .map((check, n) => ({ check, n }))
+    .sort((a, b) => rank(a.check) - rank(b.check) || a.n - b.n)
+    .map(({ check }) => check);
+}
+
 async function fixtureReport(ctx: InstallContext, dir: string): Promise<DoctorReport> {
-  const supported = readSupportedVersions(ctx.supportedVersionsPath);
-  const events = readEventFields(ctx.eventsPath);
-  let entries: ReturnType<typeof readEvents>;
-  try {
-    entries = readEvents(ctx.eventsPath);
-  } catch {
-    throw new BaselineError("events.json cannot be read");
+  const runs = await doctorRuns(ctx);
+  const checks: Check[] = [];
+  for (const run of runs) {
+    checks.push(...(await run.setup.diagnose(run.context, { mode: "fixture", fixtureDir: dir })));
   }
-  const fixture = readFixture(dir);
-  const checks: Check[] = [
-    versionsCheck({ claude: fixture.claudeVersion, swttch: fixture.swttchVersion }, supported),
-    agentsCheck("agents.fixture", fixture.agents),
-    hookFieldsCheck(fixture.hookFieldSets, events),
-    swttchCheck(fixture.swttch),
-    historyCheck(fixture.history),
-    subagentTraceCheck(fixture.subagentMeta, "fixture"),
-    permissionPromptCheck(fixture.canUseTool),
-    sdkVersionCheck(fixture.sdkVersion, supported.sdk, "fixture"),
-    conversationSdkCheck(fixture.conversation),
-    skipped("conversation.census", "fixture mode"),
-    skipped("host.protocol", "fixture mode"),
-    skipped("push.delivery", "fixture mode"),
-    ...installChecks(
-      "skip",
-      fixture.settings === null ? null : holdProblems(fixture.settings, entries),
-    ),
+  checks.push(skipped("push.delivery", "fixture mode"), ...serviceChecks("skip"));
+  return buildReport("fixture", [
+    ...ordered(checks, runs[0]?.setup.reportLayout ?? []),
     ...REMOTE_IDS.map((id) => skipped(id, "fixture mode")),
-  ];
-  return buildReport("fixture", checks);
+  ]);
 }
 
 async function liveReport(ctx: InstallContext): Promise<DoctorReport> {
-  const supported = readSupportedVersions(ctx.supportedVersionsPath);
-  const events = readEventFields(ctx.eventsPath);
-  let entries: ReturnType<typeof readEvents>;
-  try {
-    entries = readEvents(ctx.eventsPath);
-  } catch {
-    throw new BaselineError("events.json cannot be read");
-  }
   const paths = installPaths(ctx);
   const config = readInstallConfig(ctx, paths);
+  const runs = await doctorRuns(ctx);
   const socketPath = join(paths.stateDir, "admin.sock");
-  const [version, agents, census, install, status] = await Promise.all([
-    claudeVersion(config.claudeBin),
-    readAgents(config.claudeBin),
+  const [census, status, service] = await Promise.all([
     readCensus(socketPath),
-    readInstallFacts(ctx, paths, config, entries),
     readStatus(socketPath),
+    readServiceFacts(ctx, paths, config),
   ]);
-
-  const recorded = readRecordedConversation(ctx.fixturesDir, version);
-  const recordedPrompt = readRecordedCanUseTool(ctx.fixturesDir, version);
-  const checks: Check[] = [];
-  if (census.ok) {
-    const versions = census.census.swttch.backends
-      .map((backend) => backend.version)
-      .filter((v): v is string => v !== null);
-    checks.push(versionsCheck({ claude: version, swttch: versions[0] ?? null }, supported));
-    checks.push({
-      id: "core",
-      title: TITLES.core,
-      status: "pass",
-      details: ["the census answered over admin.sock"],
-    });
-    checks.push(agentsCheck("agents.live", agents));
-    checks.push(agentsCensusCheck(census.census.poll));
-    checks.push(
-      hookFieldsCheck(
-        Object.fromEntries(
-          Object.entries(census.census.hookFields).map(([event, fields]) => [event, [fields]]),
-        ),
-        events,
-        census.census.hookFieldSeen
-          ? { now: ctx.now().getTime(), times: census.census.hookFieldSeen }
-          : undefined,
-      ),
-    );
-    checks.push(swttchCheck(census.census.swttch));
-    checks.push(historyCheck(census.census.history));
-    checks.push(subagentTraceCheck(census.census.subagentMetaKeys, "live"));
-    checks.push(permissionPromptCheck(recordedPrompt, NO_RECORDED_PROMPT));
-    checks.push(sdkVersionCheck(readSdkVersion(ctx.sdkPackagePath), supported.sdk, "live"));
-    checks.push(
-      conversationSdkCheck(recorded, "no recorded conversation for this Claude Code version"),
-    );
-    checks.push(conversationCensusCheck(census.census.conversation?.unrecognized));
-    checks.push(hostProtocolCheck(census.census.hostProtocol));
-    checks.push(pushDeliveryCheck(status?.health));
-  } else {
-    const why = "core not reachable";
-    checks.push(versionsCheck({ claude: version, swttch: null }, supported));
-    checks.push({ id: "core", title: TITLES.core, status: "fail", details: [census.problem] });
-    checks.push(agentsCheck("agents.live", agents));
-    checks.push(skipped("agents.census", why));
-    checks.push(skipped("hooks.fields", why));
-    checks.push(skipped("swttch.capabilities", why));
-    checks.push(skipped("history.sdk", why));
-    checks.push(skipped("subagents.trace", why));
-    checks.push(permissionPromptCheck(recordedPrompt, NO_RECORDED_PROMPT));
-    checks.push(sdkVersionCheck(readSdkVersion(ctx.sdkPackagePath), supported.sdk, "live"));
-    checks.push(
-      conversationSdkCheck(recorded, "no recorded conversation for this Claude Code version"),
-    );
-    checks.push(skipped("conversation.census", why));
-    checks.push(skipped("host.protocol", why));
-    checks.push(skipped("push.delivery", why));
-  }
-  checks.push(...installChecks(install));
+  const checks: Check[] = (
+    await Promise.all(
+      runs.map((run) => run.setup.diagnose(run.context, { mode: "live", census, status })),
+    )
+  ).flat();
+  checks.push(
+    census.ok ? pushDeliveryCheck(status?.health) : skipped("push.delivery", "core not reachable"),
+    ...serviceChecks(service),
+  );
   const tailscaleBin = findTailscale(ctx);
   const exec: RemoteExec = (role, args) =>
     remoteExec(role, role === "tailscale" ? (tailscaleBin ?? "") : ctx.lsof, args);
-  checks.push(
+  return buildReport("live", [
+    ...ordered(checks, runs[0]?.setup.reportLayout ?? []),
     ...(await remoteChecks({
       tailscaleBin,
       exec,
@@ -212,8 +134,7 @@ async function liveReport(ctx: InstallContext): Promise<DoctorReport> {
       remoteOrigin: readRemoteOrigin(paths),
       projectNames: census.ok ? (census.census.projectNames ?? []) : [],
     })),
-  );
-  return buildReport("live", checks);
+  ]);
 }
 
 export async function doctorCommand(
@@ -231,11 +152,7 @@ export async function doctorCommand(
     report =
       flags.fixture === null ? await liveReport(ctx) : await fixtureReport(ctx, flags.fixture);
   } catch (error) {
-    if (
-      error instanceof BaselineError ||
-      error instanceof FixtureError ||
-      error instanceof InstallConfigError
-    ) {
+    if (isSetupCannotRun(error) || error instanceof InstallConfigError) {
       // Names only: a config path in the message is cut to its file name.
       const message = error.message.split(installPaths(ctx).config).join("config.json");
       io.err(`agent-hub doctor: cannot run: ${message}.\n`);

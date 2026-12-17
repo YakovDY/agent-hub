@@ -1,0 +1,22 @@
+/**
+ * Claude's setup module (FB-49 P10, AD-115): what `agent-hub install`, `uninstall` and `doctor`
+ * do for Claude Code, found by the CLI at `@agent-hub/provider-claude/setup` from the connected
+ * `providers` list. Runs in the CLI process only; nothing here is loaded by the core.
+ */
+import { defineSetup } from "@agent-hub/contract/provider/setup";
+import { claudeDiagnose, REPORT_LAYOUT } from "./setup/diagnose.ts";
+import { claudeInstall, claudePlan } from "./setup/install.ts";
+import { claudePreflight } from "./setup/preflight.ts";
+import { claudeUninstall, claudeUninstallPlan } from "./setup/uninstall.ts";
+
+export default defineSetup({
+  id: "claude",
+  preflight: claudePreflight,
+  plan: claudePlan,
+  install: claudeInstall,
+  uninstallPlan: claudeUninstallPlan,
+  uninstall: claudeUninstall,
+  servicePathBin: (_ctx, state) => state.claudeBin,
+  diagnose: claudeDiagnose,
+  reportLayout: REPORT_LAYOUT,
+});

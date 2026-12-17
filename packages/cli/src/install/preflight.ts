@@ -1,13 +1,13 @@
 /**
  * Install preflight (story 1.6, criterion 2): read-only checks that must all pass before
- * anything changes. Each failure names its check.
+ * anything changes. Each failure names its check. The connected plugins' own checks come from
+ * their setup modules (FB-49 P10).
  */
-import { execFile } from "node:child_process";
 import { existsSync, lstatSync, readlinkSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { Meta } from "@agent-hub/contract";
-import { readState } from "./atomic.ts";
+import type { SetupContext } from "@agent-hub/contract/provider/setup";
 import {
   type InstallConfig,
   InstallConfigError,
@@ -15,8 +15,7 @@ import {
   type InstallPaths,
   readInstallConfig,
 } from "./context.ts";
-import { type McpState, mcpGet } from "./mcp.ts";
-import { settingsShapeProblem } from "./settings-block.ts";
+import type { LoadedSetup, SetupFailure } from "./providers.ts";
 
 export interface Check {
   name: string;
@@ -29,8 +28,14 @@ export interface PreflightResult {
   ok: boolean;
   /** Set when the config check passed. */
   config: InstallConfig | null;
-  /** `claude mcp get agent-hub` (E02 story 6); null when `claude` was not usable. */
-  mcp: McpState | null;
+  /** What each setup's preflight found, by index of `SetupRun`s (empty until the config passed). */
+  states: unknown[];
+}
+
+/** One connected plugin's setup with the context it runs in. */
+export interface SetupRun {
+  loaded: LoadedSetup;
+  context: SetupContext;
 }
 
 function canBind(port: number): Promise<boolean> {
@@ -55,21 +60,6 @@ export async function fetchMeta(apiPort: number, timeoutMs = 1500): Promise<Meta
   } catch {
     return null;
   }
-}
-
-function runVersion(bin: string): Promise<string | null> {
-  return new Promise((done) => {
-    execFile(bin, ["--version"], { timeout: 5000 }, (error) => {
-      if (!error) {
-        done(null);
-        return;
-      }
-      const code = (error as NodeJS.ErrnoException & { killed?: boolean }).killed
-        ? "timed out after 5 s"
-        : `failed (${String((error as NodeJS.ErrnoException).code ?? "error")})`;
-      done(code);
-    });
-  });
 }
 
 function nodeMajor(version: string): number {
@@ -108,6 +98,8 @@ export function linkPointsToCli(link: string, cliBin: string): boolean {
 export async function preflight(
   ctx: InstallContext,
   paths: InstallPaths,
+  runs: readonly SetupRun[],
+  failures: readonly SetupFailure[],
 ): Promise<PreflightResult> {
   const checks: Check[] = [];
   const add = (name: string, problem: string | null, okDetail: string) =>
@@ -125,37 +117,15 @@ export async function preflight(
     add("config", error.message, "");
   }
 
-  let claudeUsable = false;
+  const states: unknown[] = [];
   if (config) {
-    if (config.claudeBin === null) {
-      add("claudeBin", "claude not found (~/.local/bin/claude or PATH); set claudeBin", "");
-    } else {
-      const failure = await runVersion(config.claudeBin);
-      claudeUsable = failure === null;
-      add(
-        "claudeBin",
-        failure === null ? null : `${config.claudeBin} --version ${failure}`,
-        config.claudeBin,
-      );
+    // Each plugin's own checks (its agent CLI, servers, files it edits).
+    for (const run of runs) {
+      const result = await run.loaded.setup.preflight(run.context);
+      for (const check of result.checks) checks.push(check);
+      states.push(result.state);
     }
-  }
-
-  // E02 story 6: the share server is built, and the name `agent-hub` is free or ours.
-  add(
-    "mcpShare",
-    existsSync(ctx.mcpShareMain) ? null : `${ctx.mcpShareMain} is missing; run npm run build`,
-    ctx.mcpShareMain,
-  );
-  let mcp: McpState | null = null;
-  if (config?.claudeBin && claudeUsable) {
-    mcp = await mcpGet(ctx, config.claudeBin);
-    add(
-      "mcpServer",
-      mcp === "foreign"
-        ? "another MCP server named agent-hub is registered (claude mcp get agent-hub); remove it first"
-        : null,
-      mcp === "ours" ? "agent-hub (this checkout)" : "agent-hub: not registered",
-    );
+    for (const failure of failures) add("providers", failure.message, "");
   }
 
   add(
@@ -183,25 +153,5 @@ export async function preflight(
 
   add("link", linkProblem(paths.link), paths.link);
 
-  let settingsProblem: string | null = null;
-  try {
-    const state = readState(paths.settings);
-    if (state.bytes === null && state.viaLink) {
-      settingsProblem = `${paths.settings} is a dangling symlink`;
-    } else if (state.bytes !== null) {
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(state.bytes.toString("utf8"));
-      } catch {
-        parsed = undefined;
-        settingsProblem = `${paths.settings} is not valid JSON`;
-      }
-      if (settingsProblem === null) settingsProblem = settingsShapeProblem(parsed);
-    }
-  } catch (error) {
-    settingsProblem = `${paths.settings} cannot be read (${String((error as NodeJS.ErrnoException).code ?? "error")})`;
-  }
-  add("settings", settingsProblem, paths.settings);
-
-  return { checks, ok: checks.every((check) => check.ok), config, mcp };
+  return { checks, ok: checks.every((check) => check.ok), config, states };
 }

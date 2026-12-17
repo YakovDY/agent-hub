@@ -52,6 +52,14 @@ describe("agent-hub status", { timeout: 60_000 }, () => {
     expect(result.stdout).not.toContain("[object Object]");
   });
 
+  it("FB-49 P10: names the connected providers", async () => {
+    core = startCore(home, offset);
+    await waitForMeta(BASE_API + offset, core);
+    const result = await runCli(["status"], { home, tty: false });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toMatch(/^providers claude \S+ \(api 2, (starting|on)\)$/m);
+  });
+
   it("exits 1 when the core is not running: no socket, or a stale one", async () => {
     const none = await runCli(["status"], { home, tty: false });
     expect(none.status).toBe(1);
