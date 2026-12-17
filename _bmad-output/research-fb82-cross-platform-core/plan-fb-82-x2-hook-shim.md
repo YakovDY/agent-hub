@@ -150,6 +150,6 @@ Status: built
 
 - Summary: Node hook shim (`agent-hub-hook.mjs`) with the POSIX shim's contract; per-OS hook form (darwin/linux POSIX string unchanged, win32 exec form); recognition of both forms in install, uninstall and doctor.
 - Review: 4 findings; 2 medium patched (argv test now reads the live child's command line; POSIX/Node parity test), 2 low rejected (doctor wording on win32; endsWith hold match mirrors the POSIX regex).
-- Verification: build, typecheck, biome, contract:check pass; hook-shim + cli vitest 167/167; full npm test 3399 passed, 1 unrelated flake (poller CPU test, passed on rerun). e2e:changed not run in this story run.
+- Verification: build, typecheck, biome, contract:check pass; hook-shim + cli vitest 167/167; full npm test 3399 passed, 1 unrelated flake (poller CPU test, passed on rerun). e2e:changed passed (gate 54/54, vitest e2e 25 files, 95 passed, 6 todo).
 - Follow-up review: recommended by the workflow rule (2 medium patched); per the orchestrator's rule (second pass only after a high) not needed.
 - Residual risks: win32 path unit-tested only (exec form ppid = claude.exe and Node start-up cost to check on the PC in X12); a moved node.exe shows as doctor block drift until re-install.
