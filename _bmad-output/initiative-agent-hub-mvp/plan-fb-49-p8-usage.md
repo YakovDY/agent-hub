@@ -92,21 +92,21 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `packages/contract/src/host/v1.ts` -- add `RateLimitWindow {type: string 1..64, utilization: number 0..100, resetsAt: Time|null, status: string ≤32 | null}`, `RateLimitFrame {t:"rate_limit", windows ≤16, at}` in `HostToCoreFrame`, and `parseRateLimitInfo(info: unknown): RateLimitWindow[]` (entries of `unifiedWindows`, else the top-level `rateLimitType`/`utilization`/`resetsAt`; fractions ×100 clamped 0–100, epoch seconds → ISO; drops malformed entries) -- one conversion point; unit tests beside the existing host contract tests.
-- [ ] `packages/session-host/src/host.ts` -- on SDK message `rate_limit_event` send a `rate_limit` frame when `parseRateLimitInfo` yields windows; `HOST_VERSION = "0.4.0"` with the comment line `0.4.0: FB-49 P8 rate_limit frame (P11 adds the context frame here).`; test with the host's existing fake-SDK tests.
-- [ ] `packages/provider-claude/src/host-link/link.ts` -- `case "rate_limit"` → new `HostLinksOptions.onRateLimit(sessionId, frame)` (guarded like `commands`); not an activity frame.
-- [ ] `packages/provider-claude/src/usage/source.ts` (new) -- `createSdkUsage({claudeBin, cwd, listing, env?, loadSdk?, timeoutMs = 10_000})` → `() => Promise<RawUsage | null>`: no-turn query as in `listing.ts`, `accountInfo()` then `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({skipBehaviors: true})`; method absent → `null`; error/timeout → throws; always `close()` and `listing.finish(id)`. `RawUsage = {plan, auth, available, windows: {key, usedPct, resetsAt}[], meter?: {warning, critical}, fetchedAt}`; keys `five_hour`, `seven_day`, `seven_day_opus`, `seven_day_sonnet`, `model:<display_name>`.
-- [ ] `packages/provider-claude/src/usage/snapshot.ts` (new) -- pure `buildSnapshot(raw, locale)` and `mergeRateLimit(raw | null, windows, at)` per Design Notes.
-- [ ] `packages/provider-claude/src/usage/service.ts` (new) -- `ClaudeUsage`: `refresh()` (source → raw → snapshot; stores raw via `storage.put` key `usage`; returns snapshot or null), `hostReported(windows, at)` (merge; emit only on change), `restore(stored, now)` (< 6 h), `setLocale`.
-- [ ] `packages/provider-claude/src/wiring.ts` + `plugin.ts` -- build `ClaudeUsage` in `prepare` (cwd `deps.paths` state folder, `listingSessions`), pass `onRateLimit`, expose it from the phases; manifest `capabilities.usage: true`; op `usage.refresh`; note `welcome` (locale, `storage.usage`); `start` re-emits the restored snapshot.
-- [ ] `packages/core/src/providers/runtime/runtime.ts` -- `setUsage(provider, usage | null)` (sets the cache, calls `onUsage`); `onUsage` accepts `null`.
-- [ ] `packages/core/src/providers/usage.ts` (new) -- `UsageService` per Design Notes; tests with fake timers for every core matrix row.
-- [ ] `packages/core/src/api/auth/state.ts` -- `SocketRegistry.onCountChange(listener)` fired after `add`/`remove`/`closeDevice`.
-- [ ] `packages/core/src/api/usage-routes.ts` (new) + `server.ts` -- `ApiContext.usage?`; route `GET /api/v1/providers/:provider/usage` (token, 404 `not_found`); async command `providers.refreshUsage` (422 `unsupported` with `details.reason` `capability_absent` when the provider is absent or lacks `usage`); route tests in `packages/core/test/api/`.
-- [ ] `packages/core/src/main.ts` -- build the service from runtime + gateway, subscribe it to `auth.sockets.onCountChange`, call `providerOn` from `onProviderUpdated` when state is `on`, stop it on shutdown.
-- [ ] `e2e/src/providers.e2e.test.ts` -- with the reference plugin: route 200/404, `providers.refreshUsage` returns the agent's snapshot and a second call within 30 s does not ask the agent again; keep `e2e/src/select-map.ts` in sync for every new path (its test fails otherwise).
-- [ ] `packages/web/src/state/usage.ts` (new) + `app-state.ts` + `api/` helper -- `UsageStore`: `ensure(provider)` GETs once (404 → none), `provider.usage` events replace, socket `ready`/`resync` re-reads ensured providers, `refresh(provider)` posts the command and adopts its result; `useProviderUsage(provider)` hook.
-- [ ] `packages/web/src/components/UsageIndicator.tsx` (new) + `ConversationPage.tsx` + styles -- indicator after the model chip in `SteerControls` (both layouts), popover/sheet per Design Notes; tests for hidden cases, label, rows, reset/updated texts, refresh icon.
+- [x] `packages/contract/src/host/v1.ts` -- add `RateLimitWindow {type: string 1..64, utilization: number 0..100, resetsAt: Time|null, status: string ≤32 | null}`, `RateLimitFrame {t:"rate_limit", windows ≤16, at}` in `HostToCoreFrame`, and `parseRateLimitInfo(info: unknown): RateLimitWindow[]` (entries of `unifiedWindows`, else the top-level `rateLimitType`/`utilization`/`resetsAt`; fractions ×100 clamped 0–100, epoch seconds → ISO; drops malformed entries) -- one conversion point; unit tests beside the existing host contract tests.
+- [x] `packages/session-host/src/host.ts` -- on SDK message `rate_limit_event` send a `rate_limit` frame when `parseRateLimitInfo` yields windows; `HOST_VERSION = "0.4.0"` with the comment line `0.4.0: FB-49 P8 rate_limit frame (P11 adds the context frame here).`; test with the host's existing fake-SDK tests.
+- [x] `packages/provider-claude/src/host-link/link.ts` -- `case "rate_limit"` → new `HostLinksOptions.onRateLimit(sessionId, frame)` (guarded like `commands`); not an activity frame.
+- [x] `packages/provider-claude/src/usage/source.ts` (new) -- `createSdkUsage({claudeBin, cwd, listing, env?, loadSdk?, timeoutMs = 10_000})` → `() => Promise<RawUsage | null>`: no-turn query as in `listing.ts`, `accountInfo()` then `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({skipBehaviors: true})`; method absent → `null`; error/timeout → throws; always `close()` and `listing.finish(id)`. `RawUsage = {plan, auth, available, windows: {key, usedPct, resetsAt}[], meter?: {warning, critical}, fetchedAt}`; keys `five_hour`, `seven_day`, `seven_day_opus`, `seven_day_sonnet`, `model:<display_name>`.
+- [x] `packages/provider-claude/src/usage/snapshot.ts` (new) -- pure `buildSnapshot(raw, locale)` and `mergeRateLimit(raw | null, windows, at)` per Design Notes.
+- [x] `packages/provider-claude/src/usage/service.ts` (new) -- `ClaudeUsage`: `refresh()` (source → raw → snapshot; stores raw via `storage.put` key `usage`; returns snapshot or null), `hostReported(windows, at)` (merge; emit only on change), `restore(stored, now)` (< 6 h), `setLocale`.
+- [x] `packages/provider-claude/src/wiring.ts` + `plugin.ts` -- build `ClaudeUsage` in `prepare` (cwd `deps.paths` state folder, `listingSessions`), pass `onRateLimit`, expose it from the phases; manifest `capabilities.usage: true`; op `usage.refresh`; note `welcome` (locale, `storage.usage`); `start` re-emits the restored snapshot.
+- [x] `packages/core/src/providers/runtime/runtime.ts` -- `setUsage(provider, usage | null)` (sets the cache, calls `onUsage`); `onUsage` accepts `null`.
+- [x] `packages/core/src/providers/usage.ts` (new) -- `UsageService` per Design Notes; tests with fake timers for every core matrix row.
+- [x] `packages/core/src/api/auth/state.ts` -- `SocketRegistry.onCountChange(listener)` fired after `add`/`remove`/`closeDevice`.
+- [x] `packages/core/src/api/usage-routes.ts` (new) + `server.ts` -- `ApiContext.usage?`; route `GET /api/v1/providers/:provider/usage` (token, 404 `not_found`); async command `providers.refreshUsage` (422 `unsupported` with `details.reason` `capability_absent` when the provider is absent or lacks `usage`); route tests in `packages/core/test/api/`.
+- [x] `packages/core/src/main.ts` -- build the service from runtime + gateway, subscribe it to `auth.sockets.onCountChange`, call `providerOn` from `onProviderUpdated` when state is `on`, stop it on shutdown.
+- [x] `e2e/src/providers.e2e.test.ts` -- with the reference plugin: route 200/404, `providers.refreshUsage` returns the agent's snapshot and a second call within 30 s does not ask the agent again; keep `e2e/src/select-map.ts` in sync for every new path (its test fails otherwise).
+- [x] `packages/web/src/state/usage.ts` (new) + `app-state.ts` + `api/` helper -- `UsageStore`: `ensure(provider)` GETs once (404 → none), `provider.usage` events replace, socket `ready`/`resync` re-reads ensured providers, `refresh(provider)` posts the command and adopts its result; `useProviderUsage(provider)` hook.
+- [x] `packages/web/src/components/UsageIndicator.tsx` (new) + `ConversationPage.tsx` + styles -- indicator after the model chip in `SteerControls` (both layouts), popover/sheet per Design Notes; tests for hidden cases, label, rows, reset/updated texts, refresh icon.
 
 **Acceptance Criteria:**
 - Given the hub open on a Claude chat with a Max login, when the page has loaded, then the composer row shows a battery glyph with the share left (e.g. "57%") whose tooltip is "Claude Code", and clicking it opens a panel with Обліковий запис (план, вхід) and Ліміти bars with "скидається через …" and "оновлено … тому", and no e-mail anywhere.
@@ -122,6 +122,22 @@ The code was written by the Sonnet implementer. `ClaudeUsage` is built in `creat
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-17 — Review pass
+- verdicts: 12 findings — high 0, medium 4, low 8, false 0, maybe-false 0
+- findings:
+  - `[low]` `reject` Desktop popover positions itself with an inline `style` (top/left/width/visibility) — same placement mechanism as `ModelEffortPicker.tsx:533`; dynamic anchor coordinates cannot be expressed with classes, and the closed indicator itself carries no `style`.
+  - `[medium]` `patch` Usage chip floats mid-row when the attach button shows and the model chip does not (two `auto` margins) — fixed: `.composer-actions:has(.usage-chip) .attach-button {margin-right: 0}`.
+  - `[low]` `patch` Invalid `<dl>` content (notes as `p`, bars as `div`) — fixed: rows container is a `div`, only text rows are `dl/dt/dd`.
+  - `[low]` `patch` Unit words "хв"/"год"/"д" hardcoded in `usage-model.ts`, unused `usage.panel` key — fixed: `usage.unit.*` keys in `uk.ts`, unused key removed.
+  - `[medium]` `patch` `mergeRateLimit` flips `available: false` to true on a host frame, showing an indicator for plans without limits — fixed: a non-null base keeps `available`; test added.
+  - `[medium]` `patch` `mergeRateLimit` resets `fetchedAt` for the whole snapshot (panel claims "оновлено щойно" for stale windows, core staleness suppressed) — fixed: a non-null base keeps its `fetchedAt`; a null base still uses the frame time (account section appears at the next refresh).
+  - `[medium]` `patch` Frame fractions ×100 vs integer refresh values flip the rounded bar each turn and leak float noise — fixed: frame utilization rounded to one decimal, refresh prefers `utilization_precise`; tests added.
+  - `[low]` `patch` Web `load()` GET can overwrite a newer `provider.usage` event — fixed: per-provider version counter, a stale GET is ignored; test added.
+  - `[low]` `patch` A throwing `onCountChange` listener escapes `SocketRegistry.add/remove/closeDevice` — fixed: each listener call guarded.
+  - `[low]` `reject` `ClaudeUsage` built in `createClaudeModule` and `listingSessions` hoisted out of `prepare` (deviation from the task text) — behaviour is equivalent (ids are random UUIDs with a retention window; a retried `prepare` keeping them is harmless); recorded in Implementation Notes instead.
+  - `[low]` `patch` Implementation Notes named the wrong implementing model — corrected to the Sonnet implementer.
+  - `[low]` `reject` Providers e2e "no second ask within 30 s" does not prove the first command reached the agent — the op path is covered by the core route test with an injected service and by the connect-time refresh; tightening needs timing control the e2e harness lacks.
 
 ## Design Notes
 
