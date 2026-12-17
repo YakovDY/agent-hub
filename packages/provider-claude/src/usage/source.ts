@@ -79,7 +79,8 @@ function isoTime(value: unknown): string | null {
 function window(key: string, raw: unknown): RawWindow | null {
   const source = record(raw);
   if (source === null) return null;
-  const used = source.utilization;
+  const precise = source.utilization_precise;
+  const used = typeof precise === "number" ? precise : source.utilization;
   if (typeof used !== "number" || !Number.isFinite(used)) return null;
   return {
     key,

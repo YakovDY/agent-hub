@@ -401,7 +401,7 @@ function rateLimitWindow(type: string, raw: unknown, fallback?: unknown): RateLi
   const parsed = RateLimitWindow.safeParse({
     type: type.slice(0, 64),
     // The SDK event carries a fraction 0..1; the frame (like the usage request) a percent.
-    utilization: Math.min(100, Math.max(0, utilization * 100)),
+    utilization: Math.min(100, Math.max(0, Math.round(utilization * 1000) / 10)),
     resetsAt,
     status: typeof source.status === "string" ? source.status.slice(0, 32) : null,
   });

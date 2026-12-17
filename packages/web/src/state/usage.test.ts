@@ -97,6 +97,16 @@ describe("UsageStore", () => {
     expect(r.store.getState().get("claude")?.snapshot?.indicator?.valuePct).toBe(40);
   });
 
+  it("ignores a GET that resolves after a newer provider.usage event", async () => {
+    let release: (s: UsageSnapshot) => void = () => {};
+    const r = rig(() => new Promise<UsageSnapshot>((resolve) => (release = resolve)));
+    r.store.ensure("claude");
+    r.event({ provider: "claude", usage: snap(10) });
+    release(snap(90));
+    await flush();
+    expect(r.store.getState().get("claude")?.snapshot?.indicator?.valuePct).toBe(10);
+  });
+
   it("a failed read is tried again on the next ensure", async () => {
     let n = 0;
     const r = rig(async () => {

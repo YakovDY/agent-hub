@@ -37,7 +37,13 @@ export class SocketRegistry {
   private notify(): void {
     if (this.listeners.size === 0) return;
     const total = this.count();
-    for (const listener of [...this.listeners]) listener(total);
+    for (const listener of [...this.listeners]) {
+      try {
+        listener(total);
+      } catch {
+        // A listener must never break the socket registry.
+      }
+    }
   }
 
   add(socket: RegisteredSocket): void {

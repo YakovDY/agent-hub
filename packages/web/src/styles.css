@@ -4717,6 +4717,11 @@ a.row-action:hover {
   margin-left: auto;
 }
 
+/* Beside the attach button (no model chip) the battery sits with the action buttons. */
+.composer-actions:has(.usage-chip) .attach-button {
+  margin-right: 0;
+}
+
 /* After the model chip (which takes the free space) the indicator needs no push. */
 .composer-actions .picker-chip + .usage-chip {
   margin-left: 0;

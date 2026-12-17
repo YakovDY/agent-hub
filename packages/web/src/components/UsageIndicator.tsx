@@ -73,10 +73,10 @@ const REFRESH_ICON = (
 function Row({ row, now }: { row: UsageRow; now: number }) {
   if (row.kind === "text") {
     return (
-      <div className="usage-text">
+      <dl className="usage-text">
         <dt>{row.label}</dt>
         <dd>{row.value}</dd>
-      </div>
+      </dl>
     );
   }
   if (row.kind === "note") return <p className="usage-note muted small">{row.text}</p>;
@@ -122,12 +122,12 @@ export function UsagePanel({
         // biome-ignore lint/suspicious/noArrayIndexKey: sections are a fixed ordered list
         <section key={index} className="usage-section">
           {section.title && <h4>{section.title}</h4>}
-          <dl className="usage-rows">
+          <div className="usage-rows">
             {section.rows.map((row, rowIndex) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: rows are a fixed ordered list
               <Row key={rowIndex} row={row} now={now} />
             ))}
-          </dl>
+          </div>
         </section>
       ))}
       <div className="usage-foot">

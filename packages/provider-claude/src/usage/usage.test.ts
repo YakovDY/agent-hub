@@ -42,6 +42,20 @@ describe("parseUsage", () => {
   });
 });
 
+describe("parseUsage precision", () => {
+  it("prefers utilization_precise", () => {
+    const raw = parseUsage(
+      {
+        rate_limits_available: true,
+        rate_limits: { five_hour: { utilization: 43, utilization_precise: 42.1 } },
+      },
+      null,
+      AT,
+    );
+    expect(raw.windows[0]?.usedPct).toBe(42.1);
+  });
+});
+
 describe("buildSnapshot", () => {
   const raw = parseUsage(ANSWER, ACCOUNT, AT);
   it("shows the share left of the tightest window", () => {
@@ -90,8 +104,15 @@ describe("mergeRateLimit", () => {
     const moved = mergeRateLimit(raw, frame(45), "2026-12-17T21:00:00.000Z");
     expect(moved.changed).toBe(true);
     expect(moved.raw.windows[0]?.usedPct).toBe(45);
-    expect(moved.raw.fetchedAt).toBe("2026-12-17T21:00:00.000Z");
+    expect(moved.raw.fetchedAt).toBe(raw.fetchedAt);
     expect(mergeRateLimit(raw, frame(43, "2026-12-18T05:20:00.000Z"), "t").changed).toBe(true);
+  });
+  it("keeps availability and run time of a known state; an unavailable one stays without indicator", () => {
+    const off = { ...raw, available: false, windows: [], fetchedAt: "2026-12-17T01:00:00.000Z" };
+    const merged = mergeRateLimit(off, frame(42), AT);
+    expect(merged.raw.available).toBe(false);
+    expect(merged.raw.fetchedAt).toBe(off.fetchedAt);
+    expect(buildSnapshot(merged.raw, "uk").indicator).toBeUndefined();
   });
   it("builds a state from nothing and ignores unknown window types", () => {
     const fresh = mergeRateLimit(null, frame(42), AT);

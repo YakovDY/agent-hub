@@ -162,7 +162,9 @@ export function mergeRateLimit(
   }
   if (!changed) return { raw: base, changed: false };
   next.sort((a, b) => orderOf(a.key) - orderOf(b.key));
-  return { raw: { ...base, available: true, windows: next, fetchedAt: at }, changed: true };
+  // A known state keeps its availability and run time; only the windows move.
+  if (raw !== null) return { raw: { ...base, windows: next }, changed: true };
+  return { raw: { ...base, windows: next, fetchedAt: at }, changed: true };
 }
 
 const ORDER = ["five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet"];

@@ -387,7 +387,9 @@ export const messages = {
   "chip.listFailed": "Список моделей недоступний",
   "chip.listRetry": "Спробувати ще",
   "usage.nameOf": (p: { name: string; value: string }) => `${p.name}: залишилось ${p.value}`,
-  "usage.panel": "Використання",
+  "usage.unit.min": "хв",
+  "usage.unit.hour": "год",
+  "usage.unit.day": "д",
   "usage.refresh": "Оновити",
   "usage.resetsIn": (p: { distance: string; when: string }) =>
     `скидається через ${p.distance} · ${p.when}`,

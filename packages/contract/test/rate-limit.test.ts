@@ -21,6 +21,14 @@ describe("parseRateLimitInfo", () => {
       { type: "seven_day", utilization: 100, resetsAt: null, status: null },
     ]);
   });
+  it("rounds to one decimal", () => {
+    expect(
+      parseRateLimitInfo({ unifiedWindows: { a: { utilization: 0.42 } } })[0]?.utilization,
+    ).toBe(42);
+    expect(
+      parseRateLimitInfo({ unifiedWindows: { a: { utilization: 0.4213 } } })[0]?.utilization,
+    ).toBe(42.1);
+  });
   it("falls back to the top-level fields", () => {
     expect(
       parseRateLimitInfo({ rateLimitType: "seven_day", utilization: 0.5, resetsAt: 1797553200 }),

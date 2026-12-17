@@ -37,6 +37,8 @@ const NONE: UsageEntry = { snapshot: null, refreshing: false };
 export class UsageStore {
   private state: UsageState = new Map();
   private readonly ensured = new Set<string>();
+  /** Bumped by every event or refresh result, so an older GET never overwrites a newer value. */
+  private readonly versions = new Map<string, number>();
   private readonly loading = new Map<string, Promise<void>>();
   private readonly listeners = new Set<() => void>();
   private readonly options: UsageStoreOptions;
@@ -48,6 +50,7 @@ export class UsageStore {
       const parsed = ProviderUsageData.safeParse(event.data);
       if (!parsed.success) return;
       this.ensured.add(parsed.data.provider);
+      this.versions.set(parsed.data.provider, (this.versions.get(parsed.data.provider) ?? 0) + 1);
       this.set(parsed.data.provider, { snapshot: parsed.data.usage });
     });
     options.socket.onControl(() => {
@@ -77,6 +80,7 @@ export class UsageStore {
     this.set(provider, { refreshing: true });
     try {
       const snapshot = await this.options.authed((token) => this.options.refresh(token, provider));
+      this.versions.set(provider, (this.versions.get(provider) ?? 0) + 1);
       this.set(provider, { snapshot, refreshing: false });
     } catch {
       this.set(provider, { refreshing: false });
@@ -86,13 +90,16 @@ export class UsageStore {
   private load(provider: string): Promise<void> {
     const running = this.loading.get(provider);
     if (running) return running;
+    const started = this.versions.get(provider) ?? 0;
+    const stale = () => (this.versions.get(provider) ?? 0) !== started;
     const run = (async () => {
       try {
         const snapshot = await this.options.authed((token) => this.options.fetch(token, provider));
-        this.set(provider, { snapshot });
+        if (!stale()) this.set(provider, { snapshot });
       } catch (error) {
-        if (error instanceof ApiError && error.status === 404)
-          this.set(provider, { snapshot: null });
+        if (error instanceof ApiError && error.status === 404) {
+          if (!stale()) this.set(provider, { snapshot: null });
+        }
         // Any other failure: try again at the next `ensure` after a forgetting.
         else this.ensured.delete(provider);
       } finally {

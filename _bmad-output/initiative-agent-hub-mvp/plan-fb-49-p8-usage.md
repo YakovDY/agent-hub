@@ -3,14 +3,14 @@ title: 'FB-49 P8 — usage limits in the chat'
 type: feature
 ticket: ''
 created: '2026-12-17'
-status: done
+status: in-review
 baseline_revision: 'fb133a7803c92a0f74b0ca713423582a84947726'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -117,7 +117,7 @@ deferred: []
 
 ## Implementation Notes
 
-Implemented by Opus (Sonnet 5.5 session). `usage.refresh` of the Claude plugin ends with a thrown error when the SDK run fails or times out (the core logs `usage_refresh_failed` and keeps the cache). `npm test` passes except `hook-shim` mode test (worktree files are 0700 on disk; tracked as 0755, environment only). e2e not run (orchestrator).
+The code was written by the Sonnet implementer. `ClaudeUsage` is built in `createClaudeModule`; `listingSessions` was hoisted to the phases closure (shared by the usage run and the FB-24 listing, not reset on a retried `prepare`). `usage.refresh` of the Claude plugin ends with a thrown error when the SDK run fails or times out (the core logs `usage_refresh_failed` and keeps the cache). `npm test` passes except `hook-shim` mode test (worktree files are 0700 on disk; tracked as 0755, environment only). e2e not run (orchestrator).
 
 ## Plan Change Log
 

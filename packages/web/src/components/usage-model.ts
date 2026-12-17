@@ -21,13 +21,15 @@ function sameDay(a: Date, b: Date): boolean {
 /** "3 год 5 хв" style distance, at least "1 хв". */
 function distance(ms: number): string {
   const minutes = Math.max(1, Math.round(ms / 60_000));
-  if (minutes < 60) return `${minutes} хв`;
+  const min = t("usage.unit.min");
+  const hour = t("usage.unit.hour");
+  if (minutes < 60) return `${minutes} ${min}`;
   const hours = Math.floor(minutes / 60);
   if (hours < 24) {
     const rest = minutes % 60;
-    return rest === 0 || hours >= 10 ? `${hours} год` : `${hours} год ${rest} хв`;
+    return rest === 0 || hours >= 10 ? `${hours} ${hour}` : `${hours} ${hour} ${rest} ${min}`;
   }
-  return `${Math.floor(hours / 24)} д`;
+  return `${Math.floor(hours / 24)} ${t("usage.unit.day")}`;
 }
 
 /** "скидається через 3 год · 07:00" (with the date when it is not today); "" when passed. */
