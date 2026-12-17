@@ -20,11 +20,12 @@ import { endpointProblem } from "./api/push/endpoint.ts";
 import { PushSender, realTimers, webPushSend } from "./api/push/sender.ts";
 import { ensureVapid } from "./api/push/vapid.ts";
 import { buildApi } from "./api/server.ts";
-import { gatewayControl } from "./api/steer-control.ts";
+import { type ControlPort, gatewayControl } from "./api/steer-control.ts";
 import { type Config, ConfigError, loadConfig } from "./config.ts";
 import { CLAUDE_PACKAGE, CLAUDE_PROVIDER_ID } from "./config-defaults.ts";
 import { readCoreInfo } from "./core-info.ts";
 import { ArtifactService } from "./domain/artifacts.ts";
+import { gatewayDelivery } from "./domain/attention/gateway-delivery.ts";
 import { AttentionRequests } from "./domain/attention/requests.ts";
 import { stampOf, systemClock } from "./domain/clock.ts";
 import { ConversationService, SessionNotFound } from "./domain/conversation.ts";
@@ -342,6 +343,8 @@ async function boot(): Promise<Running> {
   // 3.4, AD-56); the Claude plugin is their producer and delivers the answers (AD-54). The
   // paired-socket count is read once the auth state exists.
   let pairedSockets: () => number = () => 0;
+  let gatewayRef: ProviderGateway | null = null;
+  let controlRef: ControlPort | null = null;
   const attentionRequests = new AttentionRequests({
     db,
     bus,
@@ -350,6 +353,11 @@ async function boot(): Promise<Running> {
     desk: () => pairedSockets() > 0,
     answers: metrics.answers,
     deviceName: (deviceId) => getDevice(db, deviceId)?.name ?? null,
+    // FB-49 P6b: answers reach the plugin's `attention.answer` op; the gateway is built later.
+    deliver: gatewayDelivery(() => {
+      if (gatewayRef === null) throw new Error("provider gateway not ready");
+      return gatewayRef;
+    }),
   });
   roster.setAttentionCounter((sessionId) => attentionRequests.count(sessionId));
   // What a plugin's session facts commit through: rows, then events (the roster sink's core).
@@ -380,6 +388,10 @@ async function boot(): Promise<Running> {
     uploads,
     attentionRequests,
     sessionSettings,
+    watchdogAsk: (sessionId, text) =>
+      controlRef
+        ? controlRef.message({ sessionId, text, origin: "watchdog" })
+        : Promise.reject(new Error("control port not ready")),
     history: () => projectHistory,
     expose: (wiring) => {
       claudeWiring = wiring;
@@ -470,6 +482,7 @@ async function boot(): Promise<Running> {
   });
   // FB-49 P5: the one way the API reaches a plugin's read side (commands, models, conversation).
   const gateway = new ProviderGateway({ runtime, roster });
+  gatewayRef = gateway;
   const launchService = new LaunchService({
     gateway,
     providers: () => runtime.info(),
@@ -696,6 +709,14 @@ async function boot(): Promise<Running> {
     epoch,
     remoteOrigin: config.remoteOrigin,
   };
+  // One control port for the API's steer commands and the watchdog's status ask (FB-49 P6b).
+  const control = gatewayControl({
+    gateway,
+    uploads,
+    launch: launchService,
+    rootOf: (projectId) => getProject(db, projectId)?.rootPath ?? null,
+  });
+  controlRef = control;
   let apiPort = config.apiPort;
   let api: FastifyInstance;
   try {
@@ -725,12 +746,7 @@ async function boot(): Promise<Running> {
       steer: {
         ...claude.steer,
         settings: sessionSettings,
-        control: gatewayControl({
-          gateway,
-          uploads,
-          launch: launchService,
-          rootOf: (projectId) => getProject(db, projectId)?.rootPath ?? null,
-        }),
+        control,
       },
       attention: attentionRequests,
       watchdog: claude.watchdog,

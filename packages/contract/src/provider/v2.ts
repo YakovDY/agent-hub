@@ -207,6 +207,22 @@ const AttentionAnswerArgs = z.object({
   updatedInput: z.record(z.string(), z.unknown()).optional(),
 });
 
+/**
+ * `attention.answer` value: an empty object means the decision reached the agent; `gone` means
+ * the plugin no longer holds the request (answered or cancelled there); `failed` means the
+ * delivery did not work and the request is still open. A refused answer (a bad suggestion, pins
+ * that no longer hold) is a `refused` result, not a value.
+ */
+const AttentionAnswerValue = z.object({
+  gone: z
+    .object({
+      code: z.string().max(64),
+      resolvedBy: z.enum(["elsewhere", "session_end", "interrupt", "reconcile"]),
+    })
+    .optional(),
+  failed: z.object({ why: z.string().max(64) }).optional(),
+});
+
 // --- operations (core -> plugin, expect one result) ---------------------------------------
 
 /** Args and value of every op (AD-99). Values are what `result.value` carries on success. */
@@ -280,7 +296,7 @@ export const OpSchemas = {
       delivery: z.string().optional(),
     }),
   },
-  "attention.answer": { args: AttentionAnswerArgs, value: NoArgs },
+  "attention.answer": { args: AttentionAnswerArgs, value: AttentionAnswerValue },
   "conversation.page": {
     args: z.object({
       sessionId: OwnSessionId,

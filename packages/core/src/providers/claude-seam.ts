@@ -9,7 +9,7 @@
  * operations (conversation, history, commands, models, steer) and delete this file.
  */
 import { type AdminCensus, DEFAULT_HEALTH, ErrorCodes, type Health } from "@agent-hub/contract";
-import type { LauncherPort, PluginChannel, SenderPort } from "../api/steer-ports.ts";
+import type { LauncherPort, PluginChannel, SenderPort, SendOutcome } from "../api/steer-ports.ts";
 import type { Config } from "../config.ts";
 import type { AttentionRequests } from "../domain/attention/requests.ts";
 import type { ProjectHistory } from "../domain/history.ts";
@@ -45,6 +45,11 @@ export interface ClaudeCoreDeps {
   sessionSettings: SessionSettings;
   /** Late-bound: the project history is built after the reconcile (`locate` for the reads). */
   history: () => ProjectHistory | null;
+  /**
+   * FB-49 P6b: the watchdog's status ask, sent by the core through the gateway as
+   * `session.message` with origin `watchdog`. Late-bound: the gateway is built after the plugin.
+   */
+  watchdogAsk: (sessionId: string, text: string) => Promise<SendOutcome>;
   /** The plugin hands its wiring back once `prepare` has built it. */
   expose: (wiring: ClaudeWiring) => void;
 }

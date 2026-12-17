@@ -17,6 +17,7 @@ import { existsSync } from "node:fs";
 import { EventTypes, toTime } from "@agent-hub/contract";
 import { HOST_PROTOCOL_VERSION } from "@agent-hub/contract/host";
 import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
+import { type OpArgs, type OpValue, ProviderError } from "@agent-hub/contract/provider/v2";
 import { buildCensus } from "@agent-hub/core/internal/api/census";
 import { stampOf, systemClock } from "@agent-hub/core/internal/domain/clock";
 import type { ClaudeCoreDeps, ClaudeWiring } from "@agent-hub/core/internal/providers/claude-seam";
@@ -91,6 +92,8 @@ export interface ClaudePhases {
   readSide(): ReadSide | null;
   /** What the control ops run on (FB-49 P6); null until `prepare` has built the parts. */
   controlSide(): ControlSide | null;
+  /** Op `attention.answer` (FB-49 P6b): the Claude checks and the delivery. */
+  attentionAnswer(args: OpArgs<"attention.answer">): Promise<OpValue<"attention.answer">>;
 }
 
 /** The persisted `swttch_holder_pin` meta value, or null when absent or malformed. */
@@ -160,6 +163,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
     wiring: ClaudeWiring;
     readSide: ReadSide;
     controlSide: ControlSide;
+    attention: AttentionDomain;
   }
 
   /** Stops the sources and gives every held hook 204, once (`core.stop` and the `stop` op both call). */
@@ -210,7 +214,6 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
     // The roster sink: hooks, polls and probes apply through it.
     let poller: AgentsPoller | null = null;
     let attentionRef: AttentionDomain | null = null;
-    let messageSender: MessageSender | null = null;
     let titlesRef: TitleRefresher | undefined;
     const watchdog = new WatchdogDomain({
       db,
@@ -232,10 +235,9 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
       asks: metrics.asks,
       falseAlarms: metrics.falseAlarms,
       // Late-bound: the sender needs the host links and the plugin registry, created below.
-      send: (sessionId, text) =>
-        messageSender
-          ? messageSender.send({ sessionId, text, origin: "watchdog" })
-          : Promise.reject(new Error("message sender not ready")),
+      // FB-49 P6b: the status ask goes through the core's gateway (`session.message`, origin
+      // `watchdog`), late-bound in the core.
+      send: (sessionId, text) => deps.watchdogAsk(sessionId, text),
       cliPid: (sessionId) => claude.cliPid(sessionId),
       openAgentWaits: () => {
         const waits = new Set<string>();
@@ -607,7 +609,6 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         answers: metrics.answers,
         uploads,
       });
-      messageSender = sender;
 
       // Conversations and history read through the SDK (AD-7: the only SDK callers); the core
       // builds its services around these readers.
@@ -705,6 +706,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         titles,
         sources,
         wiring,
+        attention,
         controlSide: {
           sender,
           answers: metrics.answers,
@@ -770,5 +772,9 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
     stop,
     readSide: () => built?.readSide ?? null,
     controlSide: () => built?.controlSide ?? null,
+    attentionAnswer: async (args) => {
+      if (built === null) throw new ProviderError("not_live", "The Claude provider is not ready.");
+      return built.attention.answerOp(args);
+    },
   };
 }

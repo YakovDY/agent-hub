@@ -378,7 +378,13 @@ export function senderControl(options: {
       }
       if (effort !== undefined) {
         const refused = await send({ t: "set_effort", level: effort });
-        if (refused) return refused;
+        if (refused) {
+          // The model frame took before the effort frame failed: say which model is applied, so
+          // the core records the switch (it strips this before the API answers).
+          return appliedModel === null
+            ? refused
+            : { ...refused, details: { ...refused.details, applied: { model: appliedModel } } };
+        }
         appliedEffort ??= effort;
       }
       return { ok: true, delivery: "host", model: appliedModel, effort: appliedEffort };

@@ -100,17 +100,24 @@ export type AnswerAt = NonNullable<AttentionSummary["answerAt"]>;
 export type DeliveryOutcome =
   | { kind: "ok" }
   | { kind: "gone"; code: string; resolvedBy: NonNullable<ResolvedBy> }
-  | { kind: "failed"; why: string };
-
-/** The plugin side of the store: checks, delivery and the rules only a provider knows. */
-export interface AttentionProducer {
+  | { kind: "failed"; why: string }
   /**
-   * Producer checks after the generic ones, before the claim; a returned outcome answers the
-   * call (400 for a bad suggestion, 422 `not_answerable` with the producer's `answerAt`).
+   * The plugin's own checks refused the answer (400 for a bad suggestion, 422 `not_answerable`
+   * with its `answerAt`): nothing was delivered, the request stays open.
    */
-  vet(key: string, input: AnswerInput): AnswerOutcome | null;
-  /** Delivers the decision to the agent (≈ op `attention.answer`). */
-  deliver(key: string, input: AnswerInput): Promise<DeliveryOutcome>;
+  | { kind: "refused"; outcome: Extract<AnswerOutcome, { ok: false }> };
+
+/** Delivers an answer through the provider's `attention.answer` op (vet and delivery in one). */
+export type AttentionDelivery = (
+  provider: string,
+  key: string,
+  input: AnswerInput,
+) => Promise<DeliveryOutcome>;
+
+/** The plugin side of the store: the rules only a provider knows. */
+export interface AttentionProducer {
+  /** The provider id the store reaches `attention.answer` on. */
+  readonly provider: string;
   /**
    * A delivery failed (the log was written) and the request is still open; `channel` is the
    * one it had when the answer was claimed.
@@ -180,6 +187,8 @@ export interface AttentionRequestsOptions {
   deviceName: (deviceId: string) => string | null;
   now?: () => number;
   newId?: () => string;
+  /** How an answer reaches the producer's plugin (`attention.answer`); required to answer. */
+  deliver?: AttentionDelivery;
   /** The answer metrics' writer (AD-59); absent in tests that read none. */
   answers?: Pick<AnswerLedger, "attention"> & Partial<Pick<AnswerLedger, "attentionWait">>;
 }
@@ -406,8 +415,6 @@ export class AttentionRequests implements AttentionService {
       if (input.suggestionId !== undefined && input.behavior !== "allow") {
         return failure(400, ErrorCodes.badRequest, "A suggestion goes only with allow.");
       }
-      const vetoed = this.producer?.vet(req.key, input) ?? null;
-      if (vetoed !== null) return vetoed;
       return this.claimAndSend(req, input);
     }
   }
@@ -426,14 +433,31 @@ export class AttentionRequests implements AttentionService {
     const started = this.now();
     let outcome: DeliveryOutcome;
     try {
-      if (this.producer === null) throw new Error("no producer");
-      outcome = await this.producer.deliver(req.key, input);
+      if (this.producer === null || this.options.deliver === undefined) {
+        throw new Error("no producer");
+      }
+      outcome = await this.options.deliver(this.producer.provider, req.key, input);
     } catch (error) {
       outcome = { kind: "failed", why: error instanceof Error ? error.name : "error" };
     }
     req.claim = null;
     try {
       const ms = this.now() - started;
+      if (outcome.kind === "refused") {
+        // The plugin's checks refused the answer: nothing was delivered. A resolution that came
+        // while the claim was held applies now; the caller still gets the refusal.
+        const held = claim.held;
+        if (held !== null) {
+          this.resolveNow(req, {
+            state: held.state,
+            resolvedAt: this.now(),
+            resolvedBy: held.resolvedBy,
+            decision: null,
+            deviceId: null,
+          });
+        }
+        return outcome.outcome;
+      }
       if (outcome.kind === "ok") {
         const summary = this.resolveNow(req, {
           state: "answered_in_hub",

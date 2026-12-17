@@ -12,6 +12,7 @@ import { createLogger } from "../../log.ts";
 import { type Db, openStore } from "../../store/db.ts";
 import {
   type AnswerInput,
+  type AnswerOutcome,
   type AttentionOpenInput,
   type AttentionProducer,
   AttentionRequests,
@@ -34,11 +35,11 @@ class FakeProducer implements AttentionProducer {
   forgotten: string[] = [];
   reconciledKeys: string[] = [];
   verdicts = new Map<string, Held>();
-  veto: ReturnType<AttentionProducer["vet"]> = null;
-  vet(): ReturnType<AttentionProducer["vet"]> {
-    return this.veto;
-  }
+  readonly provider = "fake";
+  providers: string[] = [];
+  veto: Extract<AnswerOutcome, { ok: false }> | null = null;
   deliver(key: string, input: AnswerInput): Promise<DeliveryOutcome> {
+    if (this.veto !== null) return Promise.resolve({ kind: "refused", outcome: this.veto });
     return new Promise((settle) => this.deliveries.push({ key, input, settle }));
   }
   deliveryFailed(key: string, failed: { channel: AttentionChannel; why: string }): void {
@@ -126,6 +127,10 @@ beforeEach(async () => {
     desk: () => true,
     deviceName: () => null,
     now: () => T,
+    deliver: (provider, key, input) => {
+      producer.providers.push(provider);
+      return producer.deliver(key, input);
+    },
     newId: () => {
       ids += 1;
       return `att_core${ids}`;
@@ -224,12 +229,30 @@ describe("generic attention store", () => {
     });
   });
 
-  it("a producer veto answers the call without a claim", async () => {
+  it("a refused answer leaves the request open: no delivery failure, claim cleared", async () => {
     const id = requests.open(input("k1"));
     producer.veto = { ok: false, status: 400, code: ErrorCodes.badRequest, message: "no" };
     expect(await answer(id)).toMatchObject({ ok: false, status: 400 });
-    expect(producer.deliveries).toHaveLength(0);
+    expect(producer.providers).toEqual(["fake"]);
+    expect(producer.failed).toEqual([]);
+    expect(logLines.join("")).not.toContain("attention_channel_failed");
     expect(requests.claimed("k1")).toBe(false);
+    expect(requests.count("s1")).toBe(1);
+  });
+
+  it("a refusal while a resolution is held applies the held resolution", async () => {
+    const id = requests.open(input("k1"));
+    const pending = answer(id);
+    requests.resolve("k1", { state: "gone", resolvedBy: "session_end" });
+    expect(requests.count("s1")).toBe(1);
+    producer.deliveries[0]?.settle({
+      kind: "refused",
+      outcome: { ok: false, status: 400, code: ErrorCodes.badRequest, message: "no" },
+    });
+    expect(await pending).toMatchObject({ ok: false, status: 400 });
+    expect(requests.count("s1")).toBe(0);
+    expect(producer.failed).toEqual([]);
+    expect(types()).toContain("attention.resolved");
   });
 
   it("answers about unknown and resolved requests", async () => {

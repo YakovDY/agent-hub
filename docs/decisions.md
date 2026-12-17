@@ -2,6 +2,13 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-17 — FB-49 P6b: attention answer and status ask through the gateway
+
+- **`attention.answer` is a real Claude plugin op.** The core's attention store calls it through `ProviderGateway` while it holds the request's `answering` claim; the plugin runs its own checks (bad suggestion, route pins) and the delivery in that one op. The store's `AttentionProducer` lost `vet` and `deliver` and gained `provider`. Reason: one plugin call, no second async vet and no re-check after an await; a concurrent answer still waits on the claim and re-compares, and a refused answer never changed state.
+- **Delivery outcomes are the op's value, not error codes.** `{}` = delivered, `{gone: {code, resolvedBy}}` = the plugin no longer holds it (409 `already_resolved`), `{failed: {why}}` = delivery failed (502, `deliveryFailed` with the plugin's `why`). A plugin refusal (400 `bad_request`, 422 `not_answerable` with `answerAt`) is a `refused` result: the claim is cleared, a resolution held during the claim is applied, and `deliveryFailed` is not called. A gateway error (timeout, plugin gone) counts as `failed`.
+- **The watchdog's status ask goes through the gateway** as `session.message` with origin `watchdog` (`ClaudeCoreDeps.watchdogAsk`, backed by the core's one `ControlPort`). The watchdog itself still runs in the plugin until P4b.
+- **A partial setModel is recorded.** When the host took the model frame and refused the effort frame, the refusal carries `details.applied = {model}`; the core records the model switch and strips `applied` before the API answers (the rejection is unchanged).
+
 ## 2026-12-16 — Claude Code 2.1.348 supported
 
 Maintenance story, same procedure as 2.1.347.

@@ -29,7 +29,7 @@ import type { LauncherPort, PluginChannel, SenderPort, SendOutcome } from "./ste
 export interface SteerContext {
   launcher: LauncherPort;
   plugin: PluginChannel;
-  /** The router-backed sender (also used by the watchdog's status ask). */
+  /** The router-backed sender (the default control port's; the test harness). */
   sender: SenderPort;
   /**
    * The hub is about to send `interrupt` to the session's host: the turn end that follows is
@@ -251,7 +251,26 @@ export function registerSteerCommands(
         model: body.model,
         effort: body.effort,
       });
-      if (!outcome.ok) return outcomeOf(body.commandId, outcome);
+      if (!outcome.ok) {
+        // A host switch whose model frame took and whose effort frame failed: the model is
+        // applied, so it is recorded; the rejection is the one the effort failure always was.
+        const { applied, ...rest } = outcome.details ?? {};
+        const model = (applied as { model?: unknown } | undefined)?.model;
+        if (body.model !== undefined && typeof model === "string") {
+          settings.recordModel(body.sessionId, before?.model ?? null, model, call.deviceId);
+          settings.hostReported(body.sessionId, {
+            model,
+            effort: before?.effort ?? null,
+          });
+        }
+        return rejected(
+          body.commandId,
+          outcome.status,
+          outcome.code,
+          outcome.message,
+          Object.keys(rest).length > 0 ? rest : undefined,
+        );
+      }
       if (outcome.delivery === "plugin") {
         // The route answers only `ok`: the requested value is the applied one. The CLI's own
         // `/model` rows are the conversation's change item; this record relabels that one as
