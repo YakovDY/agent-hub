@@ -8,11 +8,11 @@ baseline_revision: 'b8fde1dbd88a5f0f821c7eb7c83346fc24b55c28'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - '{project-root}/_bmad-output/research-fb82-cross-platform-core/research-fb82-cross-platform-core.md'
   - '{project-root}/spikes/launch-probe/README.md'
@@ -104,6 +104,14 @@ deferred: []
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-17 — Review pass
+- verdicts: 4 findings — high 0, medium 2, low 2, false 0, maybe-false 0
+- findings:
+  - `[medium]` `[patch]` Node-shim "token not in argv" test asserts on a local array, never the child's real argv — fix sent to the implementer (read the held child's command line with `ps`); NOT yet applied when the run was handed back.
+  - `[medium]` `[patch]` AC4 (POSIX and Node shims match on the same stub cores) has no side-by-side test; bad-maxTimeSec row intentionally diverges and is not recorded — fix sent (parity test + decisions note); NOT yet applied when the run was handed back.
+  - `[low]` `[reject]` Doctor text says "executable" on win32 where only file existence is checked — cosmetic, fixing needs a per-OS message branch; X10 reworks doctor per OS.
+  - `[low]` `[reject]` `holdProblems` exec-form match uses `endsWith` while `isAgentHubGroup` is exact — mirrors the existing POSIX regex rule; the plan asked for it.
 
 ## Design Notes
 
