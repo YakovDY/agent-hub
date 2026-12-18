@@ -4981,3 +4981,104 @@ a.row-action:hover {
   margin-top: var(--space-1);
   padding: 0 var(--space-2) 0 var(--space-3);
 }
+
+/* FB-85: a question the agent asked, with the answer; the other options fold away. */
+.item-question {
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-sunken);
+  border: var(--bw) solid var(--border-subtle);
+  border-left: 3px solid var(--warn);
+  border-radius: var(--radius-m);
+  min-width: 0;
+}
+
+.item-question.question-answered {
+  border-left-color: var(--ok);
+}
+
+.item-question.question-declined,
+.item-question.question-stale {
+  border-left-color: var(--idle);
+}
+
+.state-chip.question-chip-waiting {
+  color: var(--warn);
+  background: var(--warn-soft);
+}
+
+.state-chip.question-chip-answered {
+  color: var(--ok);
+  background: var(--ok-soft);
+}
+
+.state-chip.question-chip-stale,
+.state-chip.question-chip-declined {
+  color: var(--idle);
+  background: var(--idle-soft);
+}
+
+.question-list {
+  list-style: none;
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.question-text,
+.question-answer,
+.question-none {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.question-text {
+  font-weight: 600;
+}
+
+.question-header {
+  margin-left: 0;
+  vertical-align: baseline;
+}
+
+.question-note {
+  margin: var(--space-1) 0 0;
+  overflow-wrap: anywhere;
+}
+
+.question-answer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}
+
+.question-chosen {
+  padding: 1px var(--space-2);
+  color: var(--text);
+  background: var(--accent-soft);
+  border: var(--bw) solid color-mix(in srgb, var(--accent) 35%, transparent);
+  border-radius: var(--radius-s);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.question-options {
+  margin-top: var(--space-1);
+}
+
+.question-options summary {
+  cursor: pointer;
+}
+
+.question-options ul {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-4);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.question-options .question-picked > span:first-child {
+  font-weight: 600;
+}

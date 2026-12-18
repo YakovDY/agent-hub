@@ -488,16 +488,53 @@ function usageOf(raw: Record<string, unknown>): EventData<"usage.updated"> {
 
 interface AgentLine {
   n: number;
-  role: "user" | "assistant" | "tool";
+  role: "user" | "assistant" | "tool" | "question";
   text: string;
   at: string;
   via?: "hub";
   tool?: { name: string; failed: boolean };
+  ask?: { header: string; options: string[]; multi?: boolean };
+  answer?: string;
 }
 
 /** One agent line -> one or two `ConversationItem`s (id `<line>:<block>`, stable across reads). */
 function itemsOf(line: AgentLine): ConversationItem[] {
   const base = { at: line.at, agentId: null, parentToolUseId: null, cut: false };
+  if (line.role === "question") {
+    // FB-85: a question the agent asks the user, then (when answered) its answer: two items with
+    // the same `toolUseId`, which the hub shows as one card.
+    const toolUseId = `q${line.n}`;
+    const ask = {
+      question: line.text,
+      header: line.ask?.header ?? "",
+      multiSelect: line.ask?.multi === true,
+      options: (line.ask?.options ?? []).map((label) => ({ label, description: "" })),
+    };
+    return [
+      {
+        ...base,
+        itemId: `${line.n}:0`,
+        kind: "question" as const,
+        question: { toolUseId, state: "waiting" as const, questions: [ask], answers: [] },
+      },
+      ...(line.answer === undefined
+        ? []
+        : [
+            {
+              ...base,
+              itemId: `${line.n}:1`,
+              kind: "question" as const,
+              question: {
+                toolUseId,
+                state: "answered" as const,
+                questions: [],
+                answers: [{ question: line.text, answer: line.answer }],
+                answeredAt: "elsewhere" as const,
+              },
+            },
+          ]),
+    ];
+  }
   if (line.role === "tool") {
     const toolUseId = `t${line.n}`;
     return [

@@ -9,6 +9,7 @@ import {
   type ReadyFrame,
   type ResyncFrame,
 } from "@agent-hub/contract";
+import { tolerantItems } from "./tolerant-items.ts";
 
 /**
  * `connecting` until the first `ready`; `reconnecting` from a drop until the next `ready`;
@@ -278,7 +279,7 @@ export class EventSocket {
       return;
     }
     this.sawFrame(ws);
-    const conversation = ConversationStreamFrame.safeParse(json);
+    const conversation = ConversationStreamFrame.safeParse(tolerantItems(json));
     if (conversation.success) {
       for (const listener of this.conversationListeners) listener(conversation.data);
       return;

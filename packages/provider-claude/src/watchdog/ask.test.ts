@@ -114,7 +114,7 @@ describe("askText (req 8)", () => {
     expect(
       askText({ agentType: "general-purpose", startedAt: at, silentMs: 7 * 60_000 + 59_000 }),
     ).toBe(
-      "agent-hub status check: your background agent general-purpose (started 09:05) has shown no activity for 7 min. Check on it with your own tools and reply in one line; change nothing else.",
+      "agent-hub status check: your background agent general-purpose (started 09:05) has shown no activity for 7 min. Check on it with your own tools and reply in one line; change nothing else. Answer in the language of this conversation's previous messages.",
     );
   });
 
@@ -161,7 +161,7 @@ describe("watchdog status ask", () => {
     expect(outcome).toEqual(OK);
     expect(s.sent).toHaveLength(1);
     expect(s.sent[0]).toMatch(
-      /^agent-hub status check: your background agent general-purpose \(started \d\d:\d\d\) has shown no activity for 1 min\. Check on it with your own tools and reply in one line; change nothing else\.$/,
+      /^agent-hub status check: your background agent general-purpose \(started \d\d:\d\d\) has shown no activity for 1 min\. Check on it with your own tools and reply in one line; change nothing else\. Answer in the language of this conversation's previous messages\.$/,
     );
     const after = h.one("a1");
     expect(after.state).toBe("status_asked");

@@ -126,7 +126,7 @@ export function isOutlineItem(item: ConversationItem): boolean {
   if (item.agentId !== null || item.parentToolUseId !== null) return false;
   if (item.kind === "assistant_text") return typeof item.text === "string" && item.update !== true;
   if (item.kind !== "user_text" || typeof item.text !== "string") return false;
-  if (item.origin === "agent") return false;
+  if (item.origin === "agent" || item.statusAsk === true) return false;
   const text = item.text.trimStart();
   if (text === "[image]" || text === "[document]") return false;
   return injectedTag(text) === null && !text.startsWith(COMPACTION_SUMMARY_PREFIX);
