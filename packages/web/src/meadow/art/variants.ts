@@ -16,35 +16,54 @@ import { YAWN_VARIANTS } from "./yawn-frames.ts";
  * Animation ids of a main atlas that have variants (the status ones, `appear` and `oops`), and the
  * parts of the waiting takes (FB-54 part 2), which the model sequences (`model/wait.ts`).
  */
-export type MainRowAnim = Exclude<MainAnim, "stuck"> | "appear" | "oops" | "yawn" | WaitPart;
+export type MainRowAnim =
+  | Exclude<MainAnim, "stuck">
+  | "appear"
+  | "oops"
+  | "yawn"
+  | ThinkPart
+  | WaitPart;
+
+/** The exit part of `think` variant 2 (FB-92): the bulb lights up once thinking is over. */
+export type ThinkPart = "think-out";
 
 const w = (i: number, n: number, p = 0): number => Math.sin((i / n + p) * Math.PI * 2);
 const co = (i: number, n: number, p = 0): number => Math.cos((i / n + p) * Math.PI * 2);
 const cl = (x: number): number => Math.max(0, Math.min(1, x));
 
-// Page 1 `think` variant 2 "Лампочка".
+// Page 1 `think` variant 2 "Лампочка", split in two (FB-92). While the agent thinks the slime
+// sweeps its eyes from side to side under the bulb that is not lit (this loop); when the thinking
+// ends, `think-out` lights it. Both halves reuse the frames of the one 8-frame loop the page drew.
+const THINK2_EYES = ["left", "left", "left", "up", "right", "right", "right", "up"] as const;
 const think2: FrameSpec = {
   count: 8,
   fps: 5,
   page: { id: "think", variant: 1 },
   draw: (A, i) => {
-    const on = i >= 5;
-    const E = ["left", "left", "up", "right", "right", "up", "up", "up"][i] as string;
-    const s = A.slime({
-      eye: on ? "happy" : E,
-      mouth: on ? "open" : "flat",
-      sh: on ? 1.08 : 1,
-      sw: on ? 0.95 : 1,
-      dy: i === 5 ? 0.1 : 0,
-    });
-    A.fx("bulb", on ? 1 : 0, A.cx, s.top - 8);
-    if (i >= 6) {
+    const s = A.slime({ eye: THINK2_EYES[i], mouth: "flat" });
+    A.fx("bulb", 0, A.cx, s.top - 8);
+  },
+};
+
+// The lit frames of the old loop, in the order the exit plays them: the stretch and hop (5), the
+// first spark frame (6), the second (7), then the two sparks again, held on the last.
+const THINK_OUT_FRAMES = [5, 6, 7, 6, 7] as const;
+// Page 1 `think-out` "Лампочка спалахує" (FB-92): the exit part of `think` variant 2.
+const thinkOut: FrameSpec = {
+  count: THINK_OUT_FRAMES.length,
+  fps: 5,
+  page: { id: "think-out", variant: 0 },
+  draw: (A, i) => {
+    const f = THINK_OUT_FRAMES[i] as number;
+    const s = A.slime({ eye: "happy", mouth: "open", sh: 1.08, sw: 0.95, dy: f === 5 ? 0.1 : 0 });
+    A.fx("bulb", 1, A.cx, s.top - 8);
+    if (f >= 6) {
       for (const [dx, dy] of [
         [-7, -1],
         [7, -1],
         [0, -9],
       ] as const) {
-        A.fx("spark", i === 6 ? 0 : 1, A.cx + dx, s.top - 8 + dy);
+        A.fx("spark", f === 6 ? 0 : 1, A.cx + dx, s.top - 8 + dy);
       }
     }
   },
@@ -200,6 +219,8 @@ export const VARIANTS: Record<MainRowAnim, FrameSpec[]> = {
   oops: [oops1],
   // FB-58 S3: the yawn before the walk to the dormitory (round 8), one take drawn per yawn.
   yawn: YAWN_VARIANTS,
+  // FB-92: the bulb lights up when thinking ends (the exit of `think` variant 2).
+  "think-out": [thinkOut],
   // FB-54 part 2: the waiting takes (rounds 6 and 7), picked per background task kind.
   "wait-shell": WAIT_VARIANTS["wait-shell"],
   "wait-monitor": WAIT_VARIANTS["wait-monitor"],

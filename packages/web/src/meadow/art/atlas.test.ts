@@ -107,6 +107,19 @@ describe("atlas art (AD-85)", () => {
     expect(alphas.has(230)).toBe(false);
   });
 
+  it("the bulb's exit row lives in the extra part with think.2, never in the base part (FB-92)", () => {
+    const part = (p: "base" | "extra"): string[] =>
+      rowsOf({ shape: 0, color: "#0090FF", translucency: 10, part: p }).map((r) =>
+        rowId(r.id, r.v),
+      );
+    expect(part("extra")).toContain("think-out.1");
+    expect(part("extra")).toContain("think.2");
+    expect(part("base")).not.toContain("think-out.1");
+    expect(isExtraRow("think-out", 1)).toBe(true);
+    const sub = rowsOf({ shape: 0, color: "#0090FF", translucency: 10, size: "sub" });
+    expect(sub.map((r) => r.id)).not.toContain("think-out");
+  });
+
   it("every row of the variant tables exists as <anim>.<n> in the atlas kinds that show it", () => {
     const main = bakeAtlas({ shape: 0, color: "#0090FF", translucency: 10 });
     const sub = bakeAtlas({ shape: 0, color: "#0090FF", translucency: 10, size: "sub" });
@@ -122,6 +135,7 @@ describe("atlas art (AD-85)", () => {
       ["end", 3],
       ["appear", 2],
       ["oops", 1],
+      ["think-out", 1],
       ["lift-in", 3],
       ["lift", 3],
       ["land", 3],

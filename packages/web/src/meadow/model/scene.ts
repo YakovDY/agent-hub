@@ -19,6 +19,7 @@ import {
   advanceWait,
   exitMs,
   hasExit,
+  hasTake,
   resumeWait,
   startExit,
   startWait,
@@ -200,6 +201,8 @@ export interface ApplyOptions {
   canAppear?: (slime: Slime) => boolean;
   /** Whether the entry part of a waiting take can play (the slime's `wait` atlas is baked); default yes. */
   canWait?: (slime: Slime) => boolean;
+  /** Whether the bulb's exit part can play for this slime (its extra atlas is baked); default yes (FB-92). */
+  canExit?: (slime: Slime) => boolean;
 }
 
 /** The animations a flinch may interrupt: the working ones and `idle`. */
@@ -245,6 +248,7 @@ export class Scene {
   readonly #idleTurnMs: readonly [number, number];
   #speed = 1;
   #canWait: (slime: Slime) => boolean = () => true;
+  #canExit: (slime: Slime) => boolean = () => true;
   #canAppear: (slime: Slime) => boolean = () => true;
 
   constructor(options: SceneOptions = {}) {
@@ -266,25 +270,35 @@ export class Scene {
     }
     // A wait animation's exit counts toward the hold: the next status shows when it has played.
     if (slime.wait?.phase === "exit") {
-      return Math.max(holdMs, slime.wait.exitSince - slime.since + exitMs(slime.anim, this.#speed));
+      return Math.max(holdMs, slime.wait.exitSince - slime.since + exitMs(slime.wait, this.#speed));
     }
     return holdMs;
   }
 
   /**
-   * A new raw animation for a main slime. A wait animation with an exit part (the spyglass, the
-   * alarm clock) plays it before the next status shows, unless that status is urgent (`call`,
-   * `end`); the raw status coming back to the same wait cancels the exit. Everything else is
-   * smoothing's plain rule.
+   * Whether the shown animation's exit part plays now that the status moves on to `raw`. Never
+   * for an urgent status (`call`, `end`). The bulb (FB-92, `think` variant 2) is lighter touch
+   * than a waiting take: it also skips the tool-error flinch, a slime that is leaving, a change
+   * that came with a first snapshot or a resync, and an atlas whose extra part is not baked.
+   */
+  #exitPlays(slime: Slime, wait: WaitState, raw: SlimeAnim): boolean {
+    if (wait.phase === "exit" || !hasExit(slime.anim, slime.variant) || isUrgent(raw)) return false;
+    if (wait.take !== "bulb") return true;
+    return raw !== "oops" && !slime.leaving && !slime.quiet && this.#canExit(slime);
+  }
+
+  /**
+   * A new raw animation for a main slime. An animation with an exit part (the spyglass, the
+   * alarm clock, the bulb) plays it before the next status shows (see `#exitPlays`); the raw
+   * status coming back to the same animation cancels the exit. Everything else is smoothing's
+   * plain rule: whatever changes again during the exit shows after it, the latest one.
    */
   #applyRaw(slime: Slime, raw: SlimeAnim, now: number, holdMs: number): void {
     const wait = slime.wait;
     if (wait !== undefined) {
       if (raw === slime.anim) {
         if (wait.phase === "exit") resumeWait(wait, now, this.#speed);
-      } else if (wait.phase !== "exit" && hasExit(slime.anim) && !isUrgent(raw)) {
-        startExit(wait, now);
-      }
+      } else if (this.#exitPlays(slime, wait, raw)) startExit(wait, now);
     }
     applyRaw(slime, raw, now, this.#hold(slime, holdMs));
   }
@@ -308,8 +322,9 @@ export class Scene {
     );
     slime.frameSince = slime.since;
     // A wait animation starts its take; its entry part plays only for a change seen live, and
-    // only once its atlas is baked (the first sight of a slime shows the loop at once).
-    if (!sub && isWaitStatus(slime.anim)) {
+    // only once its atlas is baked (the first sight of a slime shows the loop at once). The bulb
+    // (`think` variant 2) gets a state too, for its exit.
+    if (!sub && hasTake(slime.anim, slime.variant)) {
       slime.wait = startWait(
         slime.anim,
         slime.variant,
@@ -329,6 +344,7 @@ export class Scene {
   apply(input: SceneInput, now: number, holdMs = 2000, opts: ApplyOptions = {}): boolean {
     this.#speed = opts.speed ?? this.#speed;
     this.#canWait = opts.canWait ?? this.#canWait;
+    this.#canExit = opts.canExit ?? this.#canExit;
     this.#canAppear = opts.canAppear ?? this.#canAppear;
     const phase = input.phase ?? "live";
     const observed = this.#prevPhase === "live" && phase === "live";
@@ -426,7 +442,7 @@ export class Scene {
       if (raw === "sleep" && this.#awake(slime, now)) {
         // Selected (or just deselected): the sleeper shows awake at once, no hold.
         if (slime.anim === "idle") slime.pending = null;
-        else if (slime.wait !== undefined && hasExit(slime.anim)) {
+        else if (slime.wait !== undefined && hasExit(slime.anim, slime.variant)) {
           // A wait with an exit part plays it before the awake idle shows.
           this.#applyRaw(slime, "idle", now, holdMs);
         } else showNow(slime, "idle", now);
