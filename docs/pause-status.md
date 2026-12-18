@@ -156,7 +156,7 @@ E05 meadow (gate 19/20, epic closed), FB-20…FB-31, FB-33, FB-37, FB-38, FB-41,
    - **FB-87** — status ask also for an agent waiting on background work (an open permission/question still opens the request); the ask text in English with "answer in this conversation's language" (meadow `STATUS_PROMPT` and watchdog `askText`); status asks hidden from the hub's chat, answers kept.
    - **FB-84** — one failed model listing (5 s timeout) hides the launch form's model field and locks the chat model chip: retry once, no hidden field (show "unavailable · retry"), no web caching of a `none` answer, log the project id.
    - **FB-85** — the agent's `AskUserQuestion` questions and the user's choices shown in the chat (a conversation item in the contract, so other plugins can fill it).
-   - **FB-89** — subagent reports in the chat signed "Субагент" instead of "Ви" and left out of the message navigation; the transcript's `origin.kind: "peer"` marks them and the SDK reader returns it. Touches the same mapping as FB-85 and FB-87: build the three together.
+   - **FB-3 follow-up** — subagent reports show in the chat as "Ви" again and catch the message navigation: hide them (the user's decision) by the transcript's `origin.kind: "peer"`, text rule as the fallback. Touches the same mapping as FB-85 and FB-87: build the three together.
    - **FB-86** built and merged 2026-12-17 (239936e): a session continued from History plays the slime's arrival animation (waits up to 1.5 s for its art, else fades in) — to check: continue an ended session from History with the meadow open.
 
 ## Designs waiting on the user's answers (2026-12-16 night)
