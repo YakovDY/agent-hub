@@ -200,6 +200,20 @@ describe("full lifecycle against a fake hub", { timeout: 40_000 }, () => {
 
     hub.setSession("sess-2", { state: "idle", live: true });
     expect((await runCli(["add-session", "sess-2"], { home, env })).status).toBe(0);
+    // A subagent shares the session id: while any runs, `done` is refused and the guard goes on.
+    hub.setSession("sess-1", {
+      state: "working",
+      live: true,
+      subagentCounts: { running: 1, silent: 0, flagged: 0 },
+    });
+    const early = await runCli(["done", "--session", "sess-1"], { home, env });
+    expect(early.status).toBe(1);
+    expect(early.stderr).toContain("1 running subagent");
+    hub.setSession("sess-1", {
+      state: "working",
+      live: true,
+      subagentCounts: { running: 0, silent: 0, flagged: 0 },
+    });
     expect((await runCli(["done", "--session", "sess-1"], { home, env })).status).toBe(0);
     const stopped = await runCli(["stop"], { home, env });
     expect(stopped.stdout).toContain("guard stopped");

@@ -23,7 +23,7 @@ Personal project: a hub that discovers, monitors, launches and remotely controls
 - Write code, comments, commits and docs (including `docs/` and `_bmad-output/`) in English; talk to the user in Ukrainian.
 - Every agent the hub launches runs the `claude` CLI with its working directory at the target project's root, so it loads that project's own CLAUDE.md/AGENTS.md; a session continued from history starts in its recorded working directory (a folder inside that project). Never launch from this repo or from Claude Desktop.
 - Never pass one session's transcript, memory or context into another session; the hub observes sessions, it never merges them.
-- Every unattended run (overnight, or any run that must outlive a session limit) starts the session guard with the user's stop conditions: `node scripts/guard/guard.mjs start ...` (`docs/environment.md`).
+- Every unattended run (overnight, or any run that must outlive a session limit) starts the session guard with the user's stop conditions: `node scripts/guard/guard.mjs start ...` (`docs/environment.md`). Only the main session runs its `done` or `stop`, when all the work is finished; a subagent never does.
 
 <!-- /bmad:context -->
 

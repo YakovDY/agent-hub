@@ -30,7 +30,8 @@ conditions for an unattended run. State: ~/.agent-hub-guard (AGENT_HUB_GUARD_HOM
   guard.mjs check              CONTINUE / PAUSE / STOP (exit 0 / 4 / 3)
   guard.mjs usage [--fresh]    print the usage windows (probe at most every 10 minutes)
   guard.mjs add-session <id>   also guard this session
-  guard.mjs done [--session id]  the work is finished: stop waking that session
+  guard.mjs done [--session id]  all the work is finished: stop waking that session (the main
+                               session only; refused while its subagents run, see --force)
   guard.mjs stop               stop the guard (wraps the live sessions up first)
   guard.mjs logs [-n N]        last log lines
 
@@ -520,16 +521,49 @@ async function cmdAddSession(home, argv) {
   console.log(`session ${id} will be guarded`);
 }
 
-function cmdDone(home, argv) {
-  const { values } = parseArgs({ args: argv, options: { session: { type: "string" } } });
+/**
+ * Ends the guarding of a session, for its main agent only. A subagent shares the session id, and
+ * one that finished its part once ended the guard for the whole night (2026-12-19), so a session
+ * with running subagents is refused, and so is one the hub cannot tell about.
+ */
+async function cmdDone(home, argv) {
+  const { values } = parseArgs({
+    args: argv,
+    options: { session: { type: "string" }, force: { type: "boolean" } },
+  });
   const id = values.session ?? process.env.CLAUDE_CODE_SESSION_ID;
   if (!id) fail("no session: pass --session <id> (CLAUDE_CODE_SESSION_ID is not set)");
   if (!runningLock(home)) {
     console.log("the guard is not running; nothing to do");
     return;
   }
+  if (!values.force) {
+    const running = await runningSubagents(home, id);
+    if (running !== 0) {
+      fail(
+        `${
+          running === null
+            ? "the hub cannot tell whether this session still has running subagents"
+            : `this session still has ${running} running subagent(s)`
+        }, so the guard goes on. Only the main session ends the guard, when all the work is finished; ` +
+          "a subagent never does: report to the main session instead. The main session can pass --force.",
+      );
+    }
+  }
   home.addMarker("done", id);
   console.log(`session ${id} marked done; the guard stops waking it`);
+}
+
+/** How many subagents of the session run now; 0 for a session the hub does not list; null: unknown. */
+async function runningSubagents(home, id) {
+  const run = home.readJson("run.json");
+  const device = loadDevice(home);
+  if (!run || !device) return null;
+  const hub = new HubClient({ baseUrl: `http://127.0.0.1:${run.port}`, device });
+  const snap = await hub.snapshot();
+  if (!snap.ok) return null;
+  const row = snap.body.sessions.find((session) => session.sessionId === id);
+  return row?.subagentCounts?.running ?? 0;
 }
 
 async function cmdStop(home) {

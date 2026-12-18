@@ -14,7 +14,7 @@ export function wakeText({ reason, cfg, sessionId, guardPath, extra = "" }) {
     `Active stop conditions: ${describeConditions(cfg).join("; ")}.`,
     "Read docs/pause-status.md, continue the planned work, and relaunch or resume any agents that were stopped.",
     `Before each new piece of work run: node ${guardPath} check (CONTINUE: go on; PAUSE: wait; STOP: wrap up).`,
-    `When the work is finished run: node ${guardPath} done --session ${sessionId}`,
+    `When all the work is finished run: node ${guardPath} done --session ${sessionId} (you, the main session; a subagent never runs it).`,
   ];
   if (extra.trim() !== "") lines.push("", extra.trim());
   return lines.join("\n");
