@@ -10,6 +10,7 @@ import {
   homeDir as platformHomeDir,
   stateDir as platformStateDir,
 } from "@agent-hub/platform/paths";
+import type { SetupLoader } from "./providers.ts";
 
 export const LAUNCHD_LABEL = "local.agent-hub.core";
 const DEFAULT_API_PORT = 47800;
@@ -31,6 +32,8 @@ export interface InstallContext {
   cliBin: string;
   /** `process.platform` stand-in for the hook form (default: the real one). */
   platform?: string;
+  /** Loads a package's `./setup`; tests inject their own (default: a dynamic import). */
+  setupLoader?: SetupLoader;
   /**
    * Test overrides for a plugin's setup module, by provider id (`setupInputs.claude`: the repo
    * files it copies and checks, the built share server). The plugin validates its own keys.
