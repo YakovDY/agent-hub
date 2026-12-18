@@ -15,7 +15,7 @@
  */
 import type { ChildProcess } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { accessSync, constants, lstatSync, rmSync } from "node:fs";
+import { accessSync, constants, lstatSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type EffortLevel, ErrorCodes, type PermissionMode } from "@agent-hub/contract";
@@ -45,11 +45,12 @@ import { UploadError, type UploadService } from "@agent-hub/core/internal/domain
 import type { Logger } from "@agent-hub/core/internal/log";
 import type { Db } from "@agent-hub/core/internal/store/db";
 import { getProject } from "@agent-hub/core/internal/store/projects";
+import { ipc as defaultIpc, type Ipc } from "@agent-hub/platform/ipc";
 import { createProcessLifecycle, type ProcessLifecycle } from "@agent-hub/platform/lifecycle";
 import { createPaths, type Paths } from "@agent-hub/platform/paths";
 import { ulid } from "ulid";
 import { type HostLink, type HostLinks, LinkError, type LinkFrame } from "../host-link/link.ts";
-import { probeHostSocket } from "../host-link/probe.ts";
+import { PROBE_TIMEOUT_MS, probeHostSocket, type SocketProbe } from "../host-link/probe.ts";
 import type { HostStore } from "../host-store.ts";
 import type { ClaudeSessions } from "../sessions.ts";
 import type { HostSignal } from "../signals.ts";
@@ -288,6 +289,11 @@ export interface LauncherOptions {
   lifecycle?: ProcessLifecycle;
   /** The OS the launch runs on (default: this one). */
   platform?: string;
+  /**
+   * FB-82 X8: the endpoints (default: the process's own). On pipes (win32) the host gets a random
+   * pipe name in its spec and its record is put before the spec is written.
+   */
+  ipc?: Ipc;
 }
 
 type Stage = "spawn" | "init" | "timeout";
@@ -323,9 +329,11 @@ export class Launcher {
   private readonly delivery: AttachmentDelivery | null;
   private readonly lifecycle: ProcessLifecycle;
   private readonly platform: string;
+  private readonly ipc: Ipc;
 
   constructor(options: LauncherOptions) {
     this.options = options;
+    this.ipc = options.ipc ?? defaultIpc;
     this.platform = options.platform ?? process.platform;
     this.lifecycle = options.lifecycle ?? createProcessLifecycle({ platform: this.platform });
     this.delivery = options.uploads ? new AttachmentDelivery(options.uploads) : null;
@@ -470,8 +478,7 @@ export class Launcher {
       return unavailable;
     }
     if (sources.rescanRegistry) await this.rescanBounded(sources.rescanRegistry);
-    const socketPath = join(paths.hosts, hostSocketName(sessionId));
-    const probe = await probeHostSocket(socketPath);
+    const probe = await this.probeSession(sessionId);
 
     // One step from here: no `await` until the session is reserved as in flight.
     // The take-over's own call is `ownTakeOver`: it ended its hold, so it passes.
@@ -504,6 +511,22 @@ export class Launcher {
       effort,
       title: null,
     });
+  }
+
+  /**
+   * Is a hub host holding the session? POSIX: its socket file accepts connections. Pipes have no
+   * file: the session's record says where the host listens, a record whose pid is dead is stale
+   * without connecting, and only a peer that proved the host token is live.
+   */
+  private async probeSession(sessionId: string): Promise<SocketProbe> {
+    const { paths, hosts, links } = this.options;
+    if (!this.ipc.pipes) {
+      return probeHostSocket(join(paths.hosts, hostSocketName(sessionId)), undefined, this.ipc);
+    }
+    const record = hosts.get(sessionId);
+    if (record === null) return "absent";
+    if (!this.lifecycle.isAlive(record.hostPid)) return "stale";
+    return this.ipc.probe(record.socketPath, links.options.token, PROBE_TIMEOUT_MS);
   }
 
   /**
@@ -671,8 +694,12 @@ export class Launcher {
   private async run(sessionId: string, plan: RunPlan): Promise<void> {
     const { config, paths, log } = this.options;
     const deadline = Date.now() + config.launchTimeoutMs;
-    const socketPath = join(paths.hosts, hostSocketName(sessionId));
-    if (Buffer.byteLength(socketPath, "utf8") > SOCKET_PATH_MAX_BYTES) {
+    const pipes = this.ipc.pipes;
+    // Pipes: a random name per launch (nobody can pre-create it); the length limit is for files.
+    const socketPath = pipes
+      ? this.ipc.newPipeName("host")
+      : join(paths.hosts, hostSocketName(sessionId));
+    if (!pipes && Buffer.byteLength(socketPath, "utf8") > SOCKET_PATH_MAX_BYTES) {
       throw new LaunchFailure("spawn", "socket_path_too_long");
     }
     const claudeBin = resolveClaudeExe(config.claudeBin, {
@@ -701,6 +728,7 @@ export class Launcher {
         ? { devMcpServers: config.devMcpServers }
         : {}),
       ...(holderGate ? { swttchHolder: holderGate } : {}),
+      ...(pipes ? { endpoint: socketPath } : {}),
       ...(plan.permissionMode ? { permissionMode: plan.permissionMode } : {}),
       ...(plan.model ? { model: plan.model } : {}),
       ...(plan.effort ? { effort: plan.effort } : {}),
@@ -730,6 +758,29 @@ export class Launcher {
       spawnError = true;
     });
     child.stdin?.on("error", () => {});
+    // Pipes: the record replaces the socket file as the session's lock, so it exists before the
+    // host can read its spec (a core that dies in between leaves a host that reads an empty spec
+    // and exits).
+    if (pipes && child.pid !== undefined) {
+      try {
+        this.options.hosts.put(sessionId, {
+          hostPid: child.pid,
+          claudePid: null,
+          socketPath,
+          origin: plan.mode,
+          startedAt: Date.now(),
+          startTime: null,
+        });
+      } catch (error) {
+        child.stdin?.end();
+        child.unref();
+        log.error("host_record_failed", {
+          sessionId,
+          code: String((error as { code?: unknown }).code ?? "unknown"),
+        });
+        throw new LaunchFailure("spawn", "host_record_failed");
+      }
+    }
     child.stdin?.end(`${JSON.stringify(spec)}\n`);
     child.unref();
     log.info("host_spawned", { sessionId, hostPid: child.pid ?? null });
@@ -907,7 +958,7 @@ export class Launcher {
     const foreign = link !== null && !ours;
     // A hidden console process ignores the polite `taskkill`: on win32 the host is asked to stop
     // on our own link before it closes (POSIX has SIGTERM).
-    if (this.platform === "win32" && ours) {
+    if ((this.platform === "win32" || this.ipc.pipes) && ours) {
       // The ack is awaited: closing the link at once could drop the frame.
       await link?.command({ t: "stop", interrupt: true }, KILL_GRACE_MS).catch(() => {});
     }
@@ -930,11 +981,12 @@ export class Launcher {
       // The CLI shares the group; make sure nothing of it outlives the host.
       await kill("SIGKILL");
     }
-    const removable = ours || (!foreign && (await probeHostSocket(socketPath)) !== "live");
-    try {
-      if (removable && lstatSync(socketPath).isSocket()) rmSync(socketPath);
-    } catch {
-      // never created, or already removed
+    // A pipe has no file to remove (it went with its host).
+    if (!this.ipc.pipes) {
+      const removable =
+        ours || (!foreign && (await probeHostSocket(socketPath, undefined, this.ipc)) !== "live");
+      // Only a socket file, never throws (never created, or already removed).
+      if (removable) this.ipc.cleanup(socketPath);
     }
     if (ours) {
       const at = stampOf(systemClock);
@@ -944,6 +996,18 @@ export class Launcher {
         frame: { t: "link_lost", hostAlive: false },
         at,
       });
+    }
+    // Pipes: the record was put at spawn, so it goes with a failed launch whenever it names our
+    // child, linked or not.
+    let recordOurs = ours;
+    if (this.ipc.pipes && !ours) {
+      try {
+        recordOurs = this.options.hosts.get(sessionId)?.hostPid === child.pid;
+      } catch {
+        recordOurs = false;
+      }
+    }
+    if (recordOurs) {
       try {
         if (this.options.hosts.end(sessionId)) {
           this.options.log.info("host_record_ended", { sessionId, reason: "launch_failed" });

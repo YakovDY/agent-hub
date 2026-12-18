@@ -33,6 +33,7 @@ import type { ClaudeCoreDeps, ClaudeWiring } from "@agent-hub/core/internal/prov
 import { getAttentionByToolUse } from "@agent-hub/core/internal/store/attention";
 import { getMeta, setMeta } from "@agent-hub/core/internal/store/db";
 import { getProject, listProjects } from "@agent-hub/core/internal/store/projects";
+import { ipc } from "@agent-hub/platform/ipc";
 import type { FastifyInstance } from "fastify";
 import { AgentsPoller, runAgentsJson } from "./agents-poller/poller.ts";
 import { AttentionDomain } from "./attention/domain.ts";
@@ -243,7 +244,11 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
     // (the stand-in for the old foreign-key cascade), and so is a malformed one.
     const seed = events.seed();
     const hostStore = new HostStore(events.storage);
-    const droppedHosts = hostStore.keepOnly(seed.map((row) => row.sessionId));
+    // win32: a record whose host still runs stays, so the watcher can find that host again.
+    const droppedHosts = hostStore.keepOnly(
+      seed.map((row) => row.sessionId),
+      ipc.pipes ? (_sessionId, record) => isAlive(record.hostPid) : undefined,
+    );
     if (droppedHosts > 0) log.info("host_records_dropped", { count: droppedHosts });
     claude.load(seed, Date.now(), hostStore.open());
 
