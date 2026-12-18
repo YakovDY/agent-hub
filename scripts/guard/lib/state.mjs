@@ -38,6 +38,7 @@ export class GuardHome {
   constructor(dir, { now = () => Date.now() } = {}) {
     this.dir = dir;
     this.now = now;
+    this.stuck = new Set();
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     chmodSync(dir, 0o700);
     mkdirSync(this.path("control"), { recursive: true, mode: 0o700 });
@@ -106,13 +107,17 @@ export class GuardHome {
 
   hasMarkers() {
     try {
-      return readdirSync(this.path("control")).length > 0;
+      return readdirSync(this.path("control")).some((name) => !this.stuck.has(name));
     } catch {
       return false;
     }
   }
 
-  /** Reads and removes every marker: `[{kind, sessionId}]`. */
+  /**
+   * Reads and removes every marker: `[{kind, sessionId}]`. Each one is handled on its own: a
+   * name that cannot be decoded is dropped, and one that cannot be removed is reported once and
+   * then ignored (it must not keep waking the loop).
+   */
   takeMarkers() {
     let names = [];
     try {
@@ -122,11 +127,26 @@ export class GuardHome {
     }
     const out = [];
     for (const name of names) {
-      const dash = name.indexOf("-");
-      const kind = dash === -1 ? name : name.slice(0, dash);
-      const sessionId = dash === -1 ? null : decodeURIComponent(name.slice(dash + 1));
-      rmSync(this.path("control", name), { force: true });
-      out.push({ kind, sessionId });
+      if (this.stuck.has(name)) continue;
+      try {
+        const dash = name.indexOf("-");
+        const kind = dash === -1 ? name : name.slice(0, dash);
+        let sessionId = null;
+        try {
+          sessionId = dash === -1 ? null : decodeURIComponent(name.slice(dash + 1));
+        } catch {
+          rmSync(this.path("control", name), { force: true });
+          continue; // an undecodable name is not ours
+        }
+        try {
+          rmSync(this.path("control", name), { force: true });
+        } catch {
+          this.stuck.add(name);
+        }
+        out.push({ kind, sessionId });
+      } catch {
+        this.stuck.add(name);
+      }
     }
     return out;
   }

@@ -331,3 +331,24 @@ describe("review fixes (units)", () => {
     }
   });
 });
+
+describe("second review: markers", () => {
+  it("4: a marker that cannot be decoded is dropped; one that cannot be removed is reported once and then ignored", async () => {
+    const { chmodSync, writeFileSync: write, readdirSync } = await import("node:fs");
+    const home = new GuardHome(tmp());
+    write(home.path("control", "done-%E0%A4%A"), "");
+    write(home.path("control", "done-ok"), "");
+    expect(home.takeMarkers()).toEqual([{ kind: "done", sessionId: "ok" }]);
+    expect(readdirSync(home.path("control"))).toEqual([]);
+
+    write(home.path("control", "stop"), "");
+    chmodSync(home.path("control"), 0o500); // files cannot be unlinked
+    try {
+      expect(home.takeMarkers()).toEqual([{ kind: "stop", sessionId: null }]);
+      expect(home.takeMarkers()).toEqual([]);
+      expect(home.hasMarkers()).toBe(false); // a stuck marker must not cut sleeps short forever
+    } finally {
+      chmodSync(home.path("control"), 0o700);
+    }
+  });
+});

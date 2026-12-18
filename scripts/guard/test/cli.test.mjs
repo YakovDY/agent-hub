@@ -323,6 +323,34 @@ describe("start checks and the stop paths", { timeout: 40_000 }, () => {
     expect(forced.stdout).toContain("usage is unknown");
   });
 
+  it("5: start refuses a usage sample without the windows it needs", async () => {
+    hub = await startFakeHub();
+    hub.setSession("known", { state: "idle", live: true });
+    const env = baseEnv(hub);
+    writeFileSync(
+      join(home, "u.json"),
+      JSON.stringify({ seven_day: { utilization: 0.1, resets_at: 4e9, status: "allowed" } }),
+    );
+    await runCli(["pair", hub.code], { home, env });
+    const noFive = await runCli(["start", "--session", "known", "--max-wakes", "3"], { home, env });
+    expect(noFive.status).toBe(1);
+    expect(noFive.stderr).toContain("five_hour");
+    writeFileSync(
+      join(home, "u.json"),
+      JSON.stringify({ five_hour: { utilization: 0.1, resets_at: 4e9, status: "allowed" } }),
+    );
+    const noWeek = await runCli(["start", "--session", "known", "--weekly-cap", "40%"], {
+      home,
+      env,
+    });
+    expect(noWeek.stderr).toContain("seven_day");
+    const forced = await runCli(
+      ["start", "--session", "known", "--weekly-cap", "40%", "--allow-unknown-usage"],
+      { home, env },
+    );
+    expect(forced.status, forced.stderr).toBe(0);
+  });
+
   it("a SIGTERM leaves a STOP file", async () => {
     hub = await startFakeHub();
     hub.setSession("known", { state: "idle", live: true });

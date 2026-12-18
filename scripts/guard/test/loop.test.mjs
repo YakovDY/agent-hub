@@ -176,17 +176,25 @@ describe("stop conditions", () => {
     expect((await stops(options(0.6))).result.code).toBe("deadline");
   });
 
-  it("max wakes: the wake that would pass the limit is not sent", async () => {
+  it("max wakes: wake N+1 is not sent, and the run ends only once the woken sessions are quiet", async () => {
     const R = START + 20 * MIN;
     const rig = await rigOf({
-      cfg: { maxWakes: 2 },
+      cfg: { maxWakes: 2, stallMinutes: 600 },
       sessions: ["a", "b", "c"].map((id) => ({ id, state: "asleep" })),
       usage: { five_hour: five(1, R, "rejected"), seven_day: week(0.1) },
     });
     rig.at(R, () => rig.setUsage({ five_hour: five(0.01, R + 5 * HOUR) }));
+    // The two woken sessions work for an hour, then go idle.
+    const idleAt = R + 60 * MIN;
+    rig.at(idleAt, () => {
+      for (const id of ["a", "b"]) rig.server.setSession(id, { state: "idle" });
+    });
     const result = await rig.run();
     expect(result.code).toBe("max_wakes");
+    // Not seconds after the wake: only after the sessions went quiet.
+    expect(rig.clock.now()).toBeGreaterThanOrEqual(idleAt);
     expect(commands(rig, "sessions.continue")).toHaveLength(2);
+    expect(rig.log().match(/max_wakes_reached/g)).toHaveLength(1);
     expect(rig.home.readJson("STOP").code).toBe("max_wakes");
     // The two continued sessions are live and get the wrap-up; the third stays asleep.
     expect(wrapUps(rig)).toHaveLength(2);
@@ -293,8 +301,9 @@ describe("stall wakes", () => {
     expect(times[2] - times[1]).toBeGreaterThanOrEqual(60);
     expect(times[2] - times[1]).toBeLessThan(61);
     expect(rig.notes.filter((n) => n.includes("no more stall wakes"))).toHaveLength(1);
-    // Giving up never ends the run: the deadline does.
-    expect(result.code).toBe("deadline");
+    // Giving up does not end the run at once; six hours of it does (nothing is left to wait for).
+    expect(result.code).toBe("all_given_up");
+    expect(rig.notes.some((n) => n.includes("given up for 6 hours"))).toBe(true);
   });
 
   it("keep the base cadence while the session reacts, and never give up", async () => {
@@ -491,9 +500,9 @@ describe("review fixes", () => {
     };
     for (const [name, fields] of Object.entries(variants)) {
       it(`no stall wake for ${name}, but a limit reset still wakes`, async () => {
-        const R = START + 2 * HOUR;
+        const R = START + 40 * MIN;
         const rig = await rigOf({
-          cfg: { until: START + 4 * HOUR },
+          cfg: { until: START + 55 * MIN },
           sessions: [idleWith(fields)],
           usage: { five_hour: five(0.1, START + 5 * HOUR), seven_day: week(0.1) },
         });
@@ -694,7 +703,21 @@ describe("review fixes", () => {
       expect(commands(rig, "sessions.sendMessage")).toHaveLength(2);
     });
 
-    it("busy is fine: no failure, no retry, no notification", async () => {
+    it("busy is fine for a stall wake: no failure, no retry, no notification", async () => {
+      const rig = await rigOf({
+        cfg: { until: START + 40 * MIN },
+        sessions: [{ id: "a", state: "idle" }],
+      });
+      rig.server.refuse = () => ({ status: 409, code: "channel_busy" });
+      await rig.run();
+      // One per stall interval (15 and 30 minutes), not one per tick.
+      expect(rig.server.wakes()).toHaveLength(2);
+      expect(rig.log()).toContain("wake_not_needed");
+      expect(rig.log()).not.toContain("wake_failed");
+      expect(rig.notes.filter((n) => n.includes("could not wake"))).toEqual([]);
+    });
+
+    it("busy keeps a limit-reset wake pending, retried after 60 s until the session is active", async () => {
       const R = START + 10 * MIN;
       const rig = await rigOf({
         cfg: { stallMinutes: 600 },
@@ -703,12 +726,19 @@ describe("review fixes", () => {
       });
       rig.server.refuse = () => ({ status: 409, code: "channel_busy" });
       rig.at(R, () => rig.setUsage({ five_hour: five(0.01, R + 5 * HOUR) }));
-      rig.at(R + 30 * MIN, () => rig.home.addMarker("done", "a"));
+      rig.at(R + 5 * MIN, () => {
+        rig.server.refuse = null;
+        rig.server.setSession("a", { state: "working" });
+      });
+      rig.at(R + 8 * MIN, () => rig.home.addMarker("done", "a"));
       await rig.run();
-      expect(commands(rig, "sessions.sendMessage")).toHaveLength(1);
-      expect(rig.log()).toContain("wake_not_needed");
+      const calls = commands(rig, "sessions.sendMessage");
+      expect(calls.length).toBeGreaterThanOrEqual(4);
+      for (let i = 1; i < calls.length; i += 1)
+        expect(calls[i].at - calls[i - 1].at).toBeGreaterThanOrEqual(60_000);
       expect(rig.log()).not.toContain("wake_failed");
-      expect(rig.notes.filter((n) => n.includes("could not wake"))).toEqual([]);
+      // Once active the wake is dropped, not sent again.
+      expect(calls.at(-1).at).toBeLessThan(R + 5 * MIN + 30_000);
     });
   });
 
@@ -747,3 +777,164 @@ function clockIsNearReset(rig, reset) {
   const t = rig.clock.now();
   return t >= reset && t <= reset + 5 * MIN;
 }
+
+describe("second review", () => {
+  const idle = (extra = {}) => ({ id: "a", state: "idle", ...extra });
+  const tasks = [
+    {
+      id: "dev",
+      kind: "shell",
+      description: "dev server",
+      since: new Date(START).toISOString(),
+      wakeAt: null,
+    },
+  ];
+
+  it("1: a probe that fails from the due reset on gives one notice after 30 minutes, then the wake and the recovery notice", async () => {
+    const R = START + 60 * MIN;
+    const rig = await rigOf({
+      cfg: { stallMinutes: 600 },
+      sessions: [{ id: "a", state: "asleep" }],
+      usage: { five_hour: five(1, R, "rejected"), seven_day: week(0.1) },
+    });
+    rig.at(R - MIN, () => {
+      rig.probeFails = true;
+    });
+    const notices = [];
+    rig.at(R + 100 * MIN, () => {
+      rig.probeFails = false;
+      rig.setUsage({ five_hour: five(0.01, R + 5 * HOUR) });
+    });
+    rig.at(R + 130 * MIN, () => rig.home.addMarker("done", "a"));
+    const origNotify = rig.notes.push.bind(rig.notes);
+    rig.notes.push = (text) => {
+      notices.push([rig.clock.now(), text]);
+      return origNotify(text);
+    };
+    await rig.run();
+    const unknown = notices.filter(([, t]) => t.includes("cannot read usage"));
+    expect(unknown).toHaveLength(1);
+    expect(unknown[0][0]).toBeGreaterThanOrEqual(R + 30 * MIN);
+    expect(unknown[0][0]).toBeLessThan(R + 36 * MIN);
+    expect(notices.filter(([, t]) => t.includes("can read usage again"))).toHaveLength(1);
+    const calls = commands(rig, "sessions.continue");
+    expect(calls).toHaveLength(1);
+    expect(calls[0].at).toBeGreaterThanOrEqual(R + 100 * MIN);
+  });
+
+  it("1: a rejected sample with a past reset does not move the due time either", async () => {
+    const R = START + 30 * MIN;
+    const rig = await rigOf({
+      cfg: { stallMinutes: 600, until: START + 3 * HOUR },
+      sessions: [{ id: "a", state: "asleep" }],
+      usage: { five_hour: five(1, R, "rejected"), seven_day: week(0.1) },
+    });
+    // From the reset on the account still says rejected, with a reset in the past.
+    rig.at(R, () => rig.setUsage({ five_hour: five(1, R - MIN, "rejected") }));
+    await rig.run();
+    expect(rig.notes.filter((n) => n.includes("cannot read usage"))).toHaveLength(1);
+  });
+
+  it("2: with the cap reached and a session still working, the run goes on; it ends once all are quiet", async () => {
+    const R = START + 10 * MIN;
+    const rig = await rigOf({
+      cfg: { maxWakes: 1, stallMinutes: 600 },
+      sessions: ["a", "b"].map((id) => ({ id, state: "asleep" })),
+      usage: { five_hour: five(1, R, "rejected"), seven_day: week(0.1) },
+    });
+    rig.at(R, () => rig.setUsage({ five_hour: five(0.01, R + 5 * HOUR) }));
+    const result = await rig.run();
+    // The woken one stays working for good: the run does not end (until the 24 h deadline).
+    expect(result.code).toBe("deadline");
+    expect(commands(rig, "sessions.continue")).toHaveLength(1);
+  });
+
+  it("3: healthy subagents are never woken; stuck background work is, after an hour", async () => {
+    const healthy = await rigOf({
+      cfg: { until: START + 4 * HOUR },
+      sessions: [idle({ subagentCounts: { running: 2, silent: 0, flagged: 0 } })],
+    });
+    await healthy.run();
+    expect(healthy.server.wakes()).toEqual([]);
+
+    const stuck = await rigOf({
+      cfg: { until: START + 4 * HOUR },
+      sessions: [idle({ backgroundTasks: tasks })],
+    });
+    await stuck.run();
+    const first = stuck.server.wakes()[0];
+    expect(first.at - START).toBeGreaterThanOrEqual(75 * MIN);
+    expect(first.at - START).toBeLessThan(77 * MIN);
+
+    const silentOnly = await rigOf({
+      cfg: { until: START + 3 * HOUR },
+      sessions: [idle({ subagentCounts: { running: 1, silent: 1, flagged: 0 } })],
+    });
+    await silentOnly.run();
+    expect(silentOnly.server.wakes()[0].at - START).toBeGreaterThanOrEqual(75 * MIN);
+
+    // Flagged subagents do not count as work at all.
+    const flagged = await rigOf({
+      cfg: { until: START + 40 * MIN },
+      sessions: [idle({ subagentCounts: { running: 1, silent: 0, flagged: 1 } })],
+    });
+    await flagged.run();
+    expect(flagged.server.wakes()[0].at - START).toBeLessThan(17 * MIN);
+  });
+
+  it("3: background work that changes keeps the exemption going", async () => {
+    const rig = await rigOf({
+      cfg: { until: START + 4 * HOUR },
+      sessions: [idle({ backgroundTasks: tasks })],
+    });
+    let n = 0;
+    const tick = () => {
+      rig.server.setSession("a", { backgroundTasks: [{ ...tasks[0], id: `dev-${n++}` }] });
+      rig.at(rig.clock.now() + 30 * MIN, tick);
+    };
+    rig.at(START + MIN, tick);
+    await rig.run();
+    expect(rig.server.wakes()).toEqual([]);
+  });
+
+  it("4: a repeating fault is notified once and the deadline is still enforced", async () => {
+    const rig = await rigOf({ cfg: { until: START + 2 * HOUR }, sessions: [idle()] });
+    rig.hub.snapshot = async () => {
+      throw new TypeError("always");
+    };
+    const sleeps = [];
+    const sleep = rig.clock.sleep.bind(rig.clock);
+    rig.clock.sleep = (ms, opts) => {
+      sleeps.push(opts?.fixed === true);
+      return sleep(ms);
+    };
+    const result = await rig.run();
+    expect(result.code).toBe("deadline");
+    expect(rig.clock.now()).toBeLessThan(START + 2 * HOUR + 2 * MIN);
+    expect(rig.notes.filter((n) => n.includes("keeps failing"))).toHaveLength(1);
+    expect(sleeps.length).toBeGreaterThan(3);
+    expect(sleeps.every(Boolean)).toBe(true);
+    expect(rig.home.readJson("STOP").code).toBe("deadline");
+  });
+
+  it("5: a sample without five_hour is noticed after 30 minutes; start-side check is in the CLI tests", async () => {
+    const rig = await rigOf({
+      cfg: { until: START + 2 * HOUR, stallMinutes: 600 },
+      sessions: [idle()],
+    });
+    rig.at(START + 5 * MIN, () => {
+      rig.usage = { seven_day: week(0.1) };
+    });
+    await rig.run();
+    expect(rig.notes.filter((n) => n.includes("cannot read usage"))).toHaveLength(1);
+    expect(rig.server.wakes()).toEqual([]);
+  });
+
+  it("6: without a deadline, six hours of every session given up end the run with its own code", async () => {
+    const rig = await rigOf({ cfg: { until: null, weeklyCap: 0.9 }, sessions: [idle()] });
+    const result = await rig.run();
+    expect(result.code).toBe("all_given_up");
+    expect(rig.home.readJson("STOP").code).toBe("all_given_up");
+    expect(rig.notes.some((n) => n.includes("given up for 6 hours"))).toBe(true);
+  });
+});
