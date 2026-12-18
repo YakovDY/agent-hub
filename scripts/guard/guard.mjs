@@ -308,6 +308,19 @@ async function cmdStart(home, argv) {
     }
     console.log("warning: usage is unknown; the guard will not wake sessions until a probe works");
   }
+  if (firstSample) {
+    const norm = normalizeSample(firstSample, Date.now());
+    const missing = [
+      !norm.five && "five_hour",
+      cfg.weeklyCap !== null && !norm.week && "seven_day",
+    ].filter(Boolean);
+    if (missing.length > 0 && !values["allow-unknown-usage"]) {
+      fail(
+        `the usage sample has no ${missing.join(" or ")} window, so the guard could not check its limits or the weekly cap. ` +
+          "Retry later, or pass --allow-unknown-usage to start anyway.",
+      );
+    }
+  }
   if (firstSample) home.writeJson("usage.json", rawOf(normalizeSample(firstSample, Date.now())));
   if (!cfg.permissionMode) {
     console.log(
@@ -374,9 +387,9 @@ async function cmdRun(home) {
     now: () => Date.now(),
     // Slices of one second against the wall clock: right after the Mac sleeps, and a control
     // marker (`done`, `stop`) ends the wait at once.
-    async sleep(ms) {
+    async sleep(ms, { fixed = false } = {}) {
       const end = Date.now() + ms;
-      while (Date.now() < end && !home.hasMarkers()) {
+      while (Date.now() < end && (fixed || !home.hasMarkers())) {
         await new Promise((resolve) =>
           setTimeout(resolve, Math.min(1000, Math.max(1, end - Date.now()))),
         );

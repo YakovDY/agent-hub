@@ -11,7 +11,7 @@ import {
   verdictOf,
 } from "./policy.mjs";
 import { normalizeSample, rawOf } from "./usage.mjs";
-import { MINUTE } from "./util.mjs";
+import { formatLocal, MINUTE } from "./util.mjs";
 
 export const DEFAULT_TIMING = {
   tickMs: 30_000,
@@ -30,6 +30,13 @@ export const DEFAULT_TIMING = {
   hubNotifyAfter: 3,
   /** A session waiting for the user this long is reported once per wait. */
   waitingNotifyMs: 15 * MINUTE,
+  /** Background work with no change at all for this long no longer excuses a stalled session. */
+  backgroundMaxMs: 60 * MINUTE,
+  /** Without a deadline, every open session given up for this long ends the run. */
+  allGaveUpMs: 6 * 60 * MINUTE,
+  /** A pending reset wake that met a busy session is retried after this. */
+  busyRetryMs: 60_000,
+  iterationNotifyAfter: 3,
 };
 
 /** Codes that mean the session is busy or already working: the wake is not needed, not failed. */
@@ -37,13 +44,26 @@ const BUSY_CODES = new Set(["channel_busy", "session_not_working"]);
 
 const isActive = (row) => row && (row.state === "working" || row.state === "waiting");
 /**
- * Idle only because its own background work runs (a task or monitor, or a background subagent,
- * which shows only in \`subagentCounts.running\`): not stalled.
+ * Background work of an idle session: a task or monitor, or a background subagent (which shows
+ * only in `subagentCounts`; `flagged` ones are stuck and do not count). Excuses a stall for at
+ * most `backgroundMaxMs` unless a subagent is healthy (running, not silent, not flagged).
  */
+const subagentsOf = (row) => {
+  const c = row?.subagentCounts;
+  const running = Math.max(0, (c?.running ?? 0) - (c?.flagged ?? 0));
+  return { running, healthy: Math.max(0, running - (c?.silent ?? 0)) };
+};
 const hasBackgroundWork = (row) =>
   row?.activity?.kind === "waiting_background" ||
   (row?.backgroundTasks?.length ?? 0) > 0 ||
-  (row?.subagentCounts?.running ?? 0) > 0;
+  subagentsOf(row).running > 0;
+/** What changes while background work makes progress; the core moves none of it for a quiet subagent. */
+const backgroundSignature = (row) =>
+  JSON.stringify([
+    row?.lastActivityAt,
+    (row?.backgroundTasks ?? []).map((t) => t.id),
+    row?.subagentCounts,
+  ]);
 const isLive = (row) => row?.live && row.state !== "asleep" && row.state !== "ended";
 
 function newSession(id) {
@@ -63,6 +83,8 @@ function newSession(id) {
     lastCode: null,
     waitingSince: null,
     waitNotified: false,
+    bgSig: null,
+    bgChangedAt: null,
   };
 }
 
@@ -88,6 +110,14 @@ export async function runGuard(deps) {
     nextProbeAt: 0,
     exhausted: false,
     resetProbeAt: 0,
+    /** When the exhausted window resets (first seen, or the last good sample's new future reset). */
+    resetDueAt: 0,
+    /** The last sample that could decide the wake gate (five-hour, and weekly when a cap is set). */
+    decisiveAt: null,
+    capLogged: false,
+    allGaveUpSince: null,
+    iterFailures: 0,
+    iterNotified: false,
     manual: false,
     unknownNotified: false,
     lastStopWhenAt: -Infinity,
@@ -103,10 +133,16 @@ export async function runGuard(deps) {
     st.lastGood = sample;
     home.writeJson("usage.json", rawOf(sample));
     const { five, week } = sample;
+    if (five && (cfg.weeklyCap == null || week)) st.decisiveAt = at;
     const blocked = [five, week].filter((w) => w?.exhausted);
     if (blocked.length > 0) {
+      const wasExhausted = st.exhausted;
       st.exhausted = true;
       const known = blocked.every((w) => w.resetsAtMs !== null && w.resetsAtMs > at);
+      // The due time moves only for a good sample with a new future reset: a failing probe or a
+      // sample without a usable reset must not push the 30-minute notice away.
+      if (known) st.resetDueAt = Math.max(...blocked.map((w) => w.resetsAtMs));
+      else if (!wasExhausted) st.resetDueAt = at + timing.probeRetryMs;
       st.resetProbeAt = known
         ? Math.max(...blocked.map((w) => w.resetsAtMs)) + timing.graceMs
         : at + timing.probeRetryMs;
@@ -161,7 +197,7 @@ export async function runGuard(deps) {
   /** Notify once when usage has been unknown for 30 minutes, and once when it is readable again. */
   function watchUnknownUsage() {
     const now = clock.now();
-    const since = st.exhausted ? st.resetProbeAt : (st.lastGood?.sampledAt ?? st.startedAt);
+    const since = st.exhausted ? st.resetDueAt : (st.decisiveAt ?? st.startedAt);
     const unknown = now - since > UNKNOWN_USAGE_MAX_MS;
     if (unknown && !st.unknownNotified) {
       st.unknownNotified = true;
@@ -224,10 +260,22 @@ export async function runGuard(deps) {
     // Idle only because of its own background work: working, as far as stalls go. A reset wake
     // stays pending (the background work may be stuck on the limit too).
     if (hasBackgroundWork(row)) {
-      s.inactiveSince = null;
-      if (s.pendingWake === "stalled") s.pendingWake = null;
-      reacted();
-      return;
+      const sig = backgroundSignature(row);
+      if (sig !== s.bgSig) {
+        s.bgSig = sig;
+        s.bgChangedAt = now;
+      }
+      // Unchanged for an hour and no healthy subagent: stuck (a dev server, a `tail -f`).
+      const stuck = subagentsOf(row).healthy === 0 && now - s.bgChangedAt >= timing.backgroundMaxMs;
+      if (!stuck) {
+        s.inactiveSince = null;
+        if (s.pendingWake === "stalled") s.pendingWake = null;
+        reacted();
+        return;
+      }
+    } else {
+      s.bgSig = null;
+      s.bgChangedAt = null;
     }
     s.inactiveSince ??= now;
     // Any later turn end or activity past the reaction window is a reaction to the wake.
@@ -266,13 +314,6 @@ export async function runGuard(deps) {
   async function wake(s, row) {
     const stop = await checkStops(true);
     if (stop) return stop;
-    // The cap blocks wake N+1: wake N is sent, and the run ends only when another wake is due.
-    if (maxWakesReached(cfg, st.wakes)) {
-      return {
-        code: "max_wakes",
-        reason: `${st.wakes} wakes done (limit ${cfg.maxWakes}) and another is due`,
-      };
-    }
     let kind = isLive(row) ? "message" : "continue";
     let res = await send(kind, s);
     if (!res.ok && kind === "message" && res.code === "session_not_live") {
@@ -300,7 +341,13 @@ export async function runGuard(deps) {
     if (BUSY_CODES.has(res.code)) {
       // Busy or already working: the session needs no wake right now.
       log("wake_not_needed", { session: s.id, code: res.code });
-      s.pendingWake = null;
+      // A limit-reset wake stays pending (the session may only look busy); `observe` clears it
+      // once the session is really active.
+      if (s.pendingWake === "limit_reset") s.nextAttemptAt = now + timing.busyRetryMs;
+      else {
+        s.pendingWake = null;
+        s.inactiveSince = now; // the next stall check starts from here
+      }
       return null;
     }
     s.failures += 1;
@@ -318,6 +365,16 @@ export async function runGuard(deps) {
       notify(`The guard could not wake session ${s.id.slice(0, 12)} (${s.lastCode}).`);
     }
     return null;
+  }
+
+  /** No open session is active, has background work, or is inside its reaction window. */
+  function quiet(open, rows) {
+    const now = clock.now();
+    return open.every((s) => {
+      const row = rows.get(s.id);
+      const inWindow = s.lastWakeAt !== null && now - s.lastWakeAt < timing.reactionMs;
+      return !isActive(row) && !hasBackgroundWork(row) && !inWindow;
+    });
   }
 
   // ---- finishing ----------------------------------------------------------------------------
@@ -423,12 +480,43 @@ export async function runGuard(deps) {
         if (!gate.ok && gate.why !== st.lastGateWhy) log("wake_gated", { why: gate.why });
         st.lastGateWhy = gate.ok ? null : gate.why;
         if (gate.ok) {
+          let capBlocked = false;
           for (const s of open) {
             if (s.gaveUp || !s.pendingWake || clock.now() < s.nextAttemptAt) continue;
+            if (maxWakesReached(cfg, st.wakes)) {
+              // The cap blocks wake N+1; sessions still busy are left to finish first.
+              capBlocked = true;
+              if (!st.capLogged) {
+                st.capLogged = true;
+                log("max_wakes_reached", { wakes: st.wakes });
+              }
+              continue;
+            }
             stop = await wake(s, rows.get(s.id));
             if (stop) return finish(stop);
           }
+          if (capBlocked && quiet(open, rows)) {
+            return finish({
+              code: "max_wakes",
+              reason: `${st.wakes} wakes done (limit ${cfg.maxWakes}) and another is due`,
+            });
+          }
         }
+      }
+
+      // Every open session given up for hours. With a deadline the run goes on to it: the next
+      // limit reset arms the sessions again.
+      if (cfg.until == null && open.every((s) => s.gaveUp)) {
+        st.allGaveUpSince ??= clock.now();
+        if (clock.now() - st.allGaveUpSince >= timing.allGaveUpMs) {
+          notify("Every guarded session was given up for 6 hours; the guard is stopping.");
+          return finish({
+            code: "all_given_up",
+            reason: "every open session has been given up for 6 hours",
+          });
+        }
+      } else {
+        st.allGaveUpSince = null;
       }
 
       st.verdict = verdictOf({
@@ -451,12 +539,37 @@ export async function runGuard(deps) {
       if (cfg.until != null) wakeUps.push(cfg.until);
       wakeUps.push(st.exhausted ? st.resetProbeAt : st.nextProbeAt);
       for (const s of open) if (s.pendingWake) wakeUps.push(s.nextAttemptAt);
+      if (st.allGaveUpSince !== null) wakeUps.push(st.allGaveUpSince + timing.allGaveUpMs);
       const next = Math.min(...wakeUps.filter((w) => w > t));
+      st.iterFailures = 0;
+      st.iterNotified = false;
       await clock.sleep(Math.max(1000, next - t));
     } catch (error) {
-      // One bad iteration (a cut-off answer, a full disk) must not end the guard.
-      log("iteration_failed", { error: String(error?.stack ?? error).slice(0, 300) });
-      await clock.sleep(timing.tickMs);
+      // One bad iteration (a cut-off answer, a full disk) must not end the guard, and a fault
+      // that repeats must not hide the deadline.
+      st.iterFailures += 1;
+      log("iteration_failed", {
+        n: st.iterFailures,
+        error: String(error?.stack ?? error).slice(0, 300),
+      });
+      if (st.iterFailures >= timing.iterationNotifyAfter && !st.iterNotified) {
+        st.iterNotified = true;
+        notify(
+          "The guard keeps failing inside its loop; see its log. It still enforces the deadline.",
+        );
+      }
+      if (cfg.until != null && clock.now() >= cfg.until) {
+        try {
+          return await finish({
+            code: "deadline",
+            reason: `deadline ${formatLocal(cfg.until)} reached`,
+          });
+        } catch {
+          return { code: "deadline", reason: "deadline reached" };
+        }
+      }
+      // A real timer that control markers do not cut short, so a bad marker cannot make it spin.
+      await clock.sleep(timing.tickMs, { fixed: true });
     }
   }
 }
