@@ -37,7 +37,11 @@ const WORKING_STATES: ReadonlySet<SessionState> = new Set(["working", "waiting"]
 export const DEFAULT_HISTORY_MS = 90 * 24 * 3_600_000;
 
 /** What `restore` found: unknown, or the record after clearing a removal (FB-90). */
-export type RestoreResultPrevious = { removedAt: number | null; lastActivityAt: number; stateSince: number };
+export type RestoreResultPrevious = {
+  removedAt: number | null;
+  lastActivityAt: number;
+  stateSince: number;
+};
 export type RestoreResult =
   | "not_found"
   | {

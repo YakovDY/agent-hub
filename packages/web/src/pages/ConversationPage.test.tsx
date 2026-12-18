@@ -25,6 +25,7 @@ import {
   ConversationStatusDetails,
   conversationFailureText,
   PinnedRequests,
+  RestoreNotice,
   streamRefusedText,
 } from "./ConversationPage.tsx";
 import { HistoryList } from "./HistoryPage.tsx";
@@ -607,5 +608,13 @@ describe("setting-change items (FB-72 S2b)", () => {
     );
     expect(named).toContain('<b>Типове</b><span class="setting-note"> (Високе)</span>');
     expect(named).toMatch(/title="Зусилля змінено: Високе → Типове \(Високе\) · [^"]+"/);
+  });
+});
+
+describe("RestoreNotice (FB-90)", () => {
+  it("says the removed session still runs and offers the way back", () => {
+    const html = renderToStaticMarkup(<RestoreNotice sessionId="s1" />);
+    expect(html).toContain(t("conversation.removedLive"));
+    expect(html).toContain(t("history.restore"));
   });
 });

@@ -251,6 +251,41 @@ describe("roster: remove and row R1 (story 1.9)", () => {
     });
   });
 
+  describe("restore (FB-90)", () => {
+    it("clears a removal of a live session; later polls and hooks of the plugin do not bring it back", () => {
+      h.poll([row()]);
+      h.roster.remove(S1, h.clock.wall);
+      const result = h.roster.restore(S1, h.clock.wall);
+      expect(result).toMatchObject({ changed: true });
+      expect(h.record().removedAt).toBeNull();
+      expect(h.roster.rosterSessions(h.clock.wall).map((s) => s.sessionId)).toEqual([S1]);
+      expect(events(h.poll([row()]))).toEqual([]);
+      h.hook("Stop", {}, { pid: PID });
+      expect(h.record().removedAt).toBeNull();
+      // The process ends: the session rests asleep and stays in the roster.
+      h.dead.add(PID);
+      h.poll([]);
+      expect(h.record()).toMatchObject({ removedAt: null, live: false, state: "asleep" });
+      expect(h.roster.rosterSessions(h.clock.wall).map((s) => s.sessionId)).toEqual([S1]);
+    });
+
+    it("an asleep session past the window gets its clocks from the restore; idempotent; unknown", () => {
+      h.roster.load([stored({ lastActivityAt: T0 - 60 * HOUR, removedAt: T0 - 59 * HOUR })], T0);
+      expect(h.roster.rosterSessions(T0)).toEqual([]);
+      const result = h.roster.restore(S1, T0);
+      expect(result).toMatchObject({ changed: true });
+      const core = () => h.roster.store.entry(S1)?.record;
+      expect(core()).toMatchObject({ removedAt: null, lastActivityAt: T0, stateSince: T0 });
+      expect(h.roster.rosterSessions(T0).map((s) => s.sessionId)).toEqual([S1]);
+      expect(h.roster.restore(S1, T0 + 5)).toMatchObject({ changed: false });
+      expect(core()?.lastActivityAt).toBe(T0);
+      expect(h.roster.restore("nope", T0)).toBe("not_found");
+      if (typeof result === "string") throw new Error(result);
+      h.roster.undoRestore(S1, result.previous);
+      expect(core()).toMatchObject({ removedAt: T0 - 59 * HOUR, lastActivityAt: T0 - 60 * HOUR });
+    });
+  });
+
   describe("R1: not live → live: a start keeps a removal, work clears it and sends session.added", () => {
     it("H1 SessionStart of a resumed session keeps the removal until it works (FB-88 follow-up)", () => {
       h.roster.load([stored({ removedAt: T0 })], T0);

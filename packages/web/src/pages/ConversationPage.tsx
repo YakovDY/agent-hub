@@ -1345,7 +1345,7 @@ export function ConversationPanel({
             )}
             {agentId === null &&
               !rosterSession &&
-              rosterPhase === "ready" &&
+              rosterPhase === "live" &&
               state.phase === "ready" &&
               state.live && <RestoreNotice sessionId={sessionId} />}
             {agentId === null && <PinnedRequests sessionId={sessionId} attention={attention} />}

@@ -10,6 +10,7 @@ import {
   groupByDay,
   HistoryList,
   historyFailureText,
+  historyMenu,
   parseHistoryPath,
   rowTime,
 } from "./HistoryPage.tsx";
@@ -155,5 +156,35 @@ describe("history filter and search", () => {
     );
     expect(groups).toHaveLength(1);
     expect(groups[0]?.items).toHaveLength(2);
+  });
+});
+
+describe("history row menu (FB-90)", () => {
+  const actions = { onContinue: () => {}, onRestore: () => {} };
+  const labels = (i: SessionHistoryItem) => historyMenu(i, "/s/x", actions).map((m) => m.label);
+
+  it("offers Open and Continue for a plain session, no restore", () => {
+    expect(labels(item("a"))).toEqual([t("history.open"), t("history.continueMenu")]);
+  });
+
+  it("a removed not-live session also offers the way back", () => {
+    expect(labels(item("a", { removed: true }))).toEqual([
+      t("history.open"),
+      t("history.continueMenu"),
+      t("history.restore"),
+    ]);
+  });
+
+  it("a removed session that still runs has the restore instead of Continue", () => {
+    expect(labels(item("a", { removed: true, live: true }))).toEqual([
+      t("history.open"),
+      t("history.restore"),
+    ]);
+  });
+
+  it("marks a session that still runs discreetly", () => {
+    const html = render([item("a", { removed: true, live: true })]);
+    expect(html).toContain(t("history.stillRuns"));
+    expect(render([item("b", { removed: true })])).not.toContain(t("history.stillRuns"));
   });
 });
