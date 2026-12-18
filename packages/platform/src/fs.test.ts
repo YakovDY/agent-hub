@@ -373,7 +373,7 @@ describe("secrets get their own list before they hold the secret (injected)", ()
   }
   const aclLog = (events: string[], ok = true) =>
     fakeAcl({
-      apply: vi.fn((path: string, kind: string) => {
+      apply: vi.fn((_path: string, kind: string) => {
         events.push(`acl ${kind}`);
         return ok ? { ok: true } : { ok: false, reason: "no SID" };
       }) as never,
