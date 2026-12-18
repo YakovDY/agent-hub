@@ -1,0 +1,62 @@
+# FB-82 X4: build, typecheck, lint, contract check and unit tests on macOS, Windows and Linux.
+# Runs only on a push to master and by hand. No secrets, no real `claude`, no session content:
+# the unit tests use fakes. Windows and Linux are non-blocking (continue-on-error) until X11.
+name: CI
+
+on:
+  push:
+    branches: [master]
+    paths-ignore:
+      - "docs/**"
+      - "_bmad-output/**"
+      - "**/*.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.timeout }}
+    # Only macOS blocks; Windows and Linux report without failing the run until X11.
+    continue-on-error: ${{ !matrix.blocking }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macOS, os: macos-latest, blocking: true, timeout: 20 }
+          - { name: Windows, os: windows-latest, blocking: false, timeout: 25 }
+          - { name: Linux, os: ubuntu-latest, blocking: false, timeout: 20 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26" # package.json engines: >=26
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm run typecheck
+      - run: npx biome check .
+      - run: npm run contract:check
+      - run: npm test
+      # X5: what one ProcessTable snapshot costs on Windows (wall ms, PowerShell helper CPU ms).
+      # Informational: the numbers are in the log; a failure here does not fail the job.
+      - name: Windows process probe cost (X5)
+        if: ${{ always() && runner.os == 'Windows' }}
+        continue-on-error: true
+        env:
+          AGENT_HUB_PROCESS_COST: "1"
+          AGENT_HUB_PROCESS_COUNT: "30"
+        run: npx vitest run packages/platform/src/process.test.ts --reporter=verbose
