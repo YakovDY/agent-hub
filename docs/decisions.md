@@ -2,6 +2,11 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-18 — FB-91: the usage battery sits in the chat header and shows the session window
+
+- **Place:** the indicator left the composer row (it pushed the model chip to "Opu…" at 390 px) for the first line of the chat header, at the right: battery, then the status word (desktop and `/m/`; only a session's main conversation, not a subagent trace). A quiet compact button 18 px high, its click area extended by a pseudo-element to 32 px (desktop) and 44 px (phone), so the line does not grow. Its popover opens downwards (`ChipPopover` got a `direction` prop; the context ring keeps "up"). The ring's percent hides by a container query on the composer (under 400 px), not by viewport width.
+- **Value:** `buildSnapshot` takes the `five_hour` window only (share left and tone); the panel still lists all windows. Without a `five_hour` window it falls back to the tightest one and the label says so (`63% тиж.` / `63% week`), so a weekly number is never taken for the session's. This supersedes the "tightest window" part of the FB-49 P8 entry (not edited). The contract is unchanged (label stays at most 12 characters).
+
 ## 2026-12-18 — FB-49 P4b-3: session hosts and the hook census live in the Claude plugin's storage
 
 - **Keys:** `provider_state('claude', 'host/<sessionId>')` = `{hostPid, claudePid, socketPath, origin, startedAt}` for a host that has not ended (put when the launcher's host says `ready`, deleted when it ends; the old `ended_at`/`exit_reason` are gone: the reason is logged as `host_record_ended {sessionId, reason}`), and `hookFieldCensus` = the same JSON object `meta.hook_field_census` held (v2 or E01 shape). The plugin reads and writes them only through its own storage (`welcome.storage`, `storage.put`, `storage.delete`; `packages/provider-claude/src/{storage,host-store}.ts`). At `prepare`, before `claude.load`, `keepOnly(seed ids)` deletes host keys whose session the core does not hold (the stand-in for the foreign-key cascade) and malformed ones.

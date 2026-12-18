@@ -1,5 +1,5 @@
 /**
- * The popover of a composer-row chip (usage battery, context ring): a floating panel next to the
+ * The popover of a chip (usage battery in the chat header, context ring in the composer row): a floating panel next to the
  * trigger on desktop, a bottom sheet with a "Готово" button on a phone-width screen. Extracted
  * from the usage indicator (FB-49 P11) so both chips open the same way. Closes on an outside
  * pointer press; the caller handles Escape on its panel and trigger.
@@ -23,6 +23,7 @@ export function ChipPopover({
   onClose,
   anchor,
   root,
+  direction = "up",
   children,
 }: {
   open: boolean;
@@ -31,6 +32,8 @@ export function ChipPopover({
   anchor: RefObject<HTMLElement | null>;
   /** The chip's own box: presses inside it are not "outside". */
   root: RefObject<HTMLElement | null>;
+  /** Which side of the trigger it prefers (FB-91: the header's battery opens downwards). */
+  direction?: "up" | "down";
   /** The panel. */
   children: ReactNode;
 }) {
@@ -52,7 +55,7 @@ export function ChipPopover({
           rect,
           { width: POPOVER_WIDTH, height: pop.offsetHeight },
           { width: window.innerWidth, height: window.innerHeight },
-          "up",
+          direction,
         ),
       );
     };
@@ -69,7 +72,7 @@ export function ChipPopover({
       window.removeEventListener("resize", measure);
       window.removeEventListener("scroll", measure, true);
     };
-  }, [open, narrow, anchor]);
+  }, [open, narrow, anchor, direction]);
 
   useEffect(() => {
     if (!open) return;

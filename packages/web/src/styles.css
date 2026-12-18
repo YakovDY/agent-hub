@@ -4725,8 +4725,7 @@ a.row-action:hover {
   margin-left: auto;
 }
 
-.composer-actions .picker-chip + .ctx-chip,
-.composer-actions .ctx-chip + .usage-chip {
+.composer-actions .picker-chip + .ctx-chip {
   margin-left: 0;
 }
 
@@ -4767,7 +4766,9 @@ a.row-action:hover {
   color: var(--text-muted);
 }
 
-@media (max-width: 359px) {
+/* FB-91: on a narrow composer the ring drops its percent (its accessible name keeps it) so the
+   model chip keeps the room; the breakpoint is where "Sonnet 5.5" no longer fits beside it. */
+@container composer (max-width: 399px) {
   .ctx-label {
     display: none;
   }
@@ -4843,19 +4844,42 @@ a.row-action:hover {
   flex: none;
 }
 
-.composer-actions .usage-chip {
-  margin-left: auto;
-}
-
-/* Beside the attach button (no model chip) the battery sits with the action buttons. */
-.composer-actions:has(.usage-chip) .attach-button,
+/* Beside the attach button (no model chip) the ring sits with the action buttons. */
 .composer-actions:has(.ctx-chip) .attach-button {
   margin-right: 0;
 }
 
-/* After the model chip (which takes the free space) the indicator needs no push. */
-.composer-actions .picker-chip + .usage-chip {
-  margin-left: 0;
+/* FB-91: the battery sits at the right of the chat header's first line, left of the status. A
+   quiet compact button the height of the status chip; its click area is extended past its box
+   by a pseudo-element (32 px high on a desktop, 44 px on the phone) so the line stays as tall as
+   it was. */
+.conversation-crumb-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.chipbtn.usage-btn {
+  position: relative;
+  min-height: 0;
+  height: 18px;
+  padding: 0 var(--space-1);
+  gap: 4px;
+}
+
+.usage-btn::after {
+  content: "";
+  position: absolute;
+  inset: -9px -4px -5px;
+}
+
+.phone .chipbtn.usage-btn {
+  min-height: 0;
+}
+
+.phone .usage-btn::after {
+  inset: -14px -6px -12px;
 }
 
 .usage-btn svg {
@@ -4876,12 +4900,6 @@ a.row-action:hover {
 
 .usage-btn .usage-label {
   color: var(--text-muted);
-}
-
-@media (max-width: 359px) {
-  .usage-btn .usage-label {
-    display: none;
-  }
 }
 
 .usage-pop {
