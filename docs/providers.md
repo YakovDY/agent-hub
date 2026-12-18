@@ -87,8 +87,8 @@ Every message is JSON only (no functions, `Date`, `Buffer`). Session ids inside 
 | `conversation.outline` | `{sessionId, q?}` to a `ConversationOutline` | `conversation.outline` | 10 s |
 | `conversation.watch` (note) | `{sessionId, on}` | `conversation.live` | one-way |
 | `history.list` | `{projectRoot, cursor?, limit}` to `{items[], nextCursor}` | `history` | 10 s |
-| `commands.list` | `{sessionId}` or `{projectRoot}` to `SessionCommands` | `commands` | 6 s |
-| `models.list` | `{projectRoot}` to `ProjectModels` | `models` | 6 s |
+| `commands.list` | `{sessionId}` or `{projectRoot}` to `SessionCommands` | `commands` | 25 s |
+| `models.list` | `{projectRoot}` to `ProjectModels` | `models` | 25 s |
 | `launch.describe` | `{projectRoot}` to `{available, reasonCode?, options[]}` | `launch` | 3 s |
 | `usage.refresh` | `{}` to a `UsageSnapshot` or null | `usage` | 15 s |
 | `session.contextDetail` | `{sessionId}` to `{categories[]}` or null | `context.categories` | 5 s |

@@ -1,6 +1,11 @@
 /** FB-68: deriving the picker list from the SDK's model rows, and the per-cwd cache. */
 import { describe, expect, it } from "vitest";
-import { deriveProjectModels, ProjectModelsService, type RawProjectModels } from "./models.ts";
+import {
+  deriveProjectModels,
+  MODELS_CACHE_TTL_MS,
+  ProjectModelsService,
+  type RawProjectModels,
+} from "./models.ts";
 
 const RAW: RawProjectModels = {
   models: [
@@ -86,5 +91,41 @@ describe("ProjectModelsService", () => {
       warm: () => Promise.reject(new Error("boom")),
     });
     expect((await failing.get("/w")).source).toBe("none");
+  });
+
+  it("FB-84: a failed refresh answers the stale list instead of none", async () => {
+    let at = 1_000_000;
+    let fail = false;
+    const holder: { service?: ProjectModelsService } = {};
+    const service = new ProjectModelsService({
+      now: () => at,
+      warm: async () => {
+        if (fail) throw new Error("boom");
+        holder.service?.record("/w", RAW);
+      },
+    });
+    holder.service = service;
+    expect((await service.get("/w")).source).toBe("listing");
+    fail = true;
+    at += MODELS_CACHE_TTL_MS + 1;
+    const answer = await service.get("/w");
+    expect(answer.source).toBe("cache");
+    expect(answer.models.length).toBeGreaterThan(0);
+  });
+
+  it("FB-84: refresh skips a fresh cache and tells the warm-up", async () => {
+    const calls: Array<boolean | undefined> = [];
+    const holder: { service?: ProjectModelsService } = {};
+    const service = new ProjectModelsService({
+      warm: async (_cwd, refresh) => {
+        calls.push(refresh);
+        holder.service?.record("/w", RAW);
+      },
+    });
+    holder.service = service;
+    await service.get("/w");
+    await service.get("/w");
+    await service.get("/w", { refresh: true });
+    expect(calls).toEqual([false, true]);
   });
 });

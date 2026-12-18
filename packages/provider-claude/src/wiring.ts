@@ -467,6 +467,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         }),
         listing: listingSessions,
         log,
+        projectIdOf: (cwd) => listProjects(db).find((row) => row.rootPath === cwd)?.id ?? null,
         onChanged: (sessionId, fetchedAt) =>
           bus.publish(EventTypes.sessionCommandsChanged, {
             sessionId,
@@ -475,7 +476,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
       });
       commandsRef = sessionCommands;
       const projectModels = new ProjectModelsService({
-        warm: (cwd) => sessionCommands.getByCwd(cwd),
+        warm: (cwd, refresh) => sessionCommands.getByCwd(cwd, { refresh: refresh === true }),
       });
       projectModelsRef = projectModels;
 
@@ -709,7 +710,14 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         claude,
         steps,
         titles,
-        sources,
+        // Core shutdown: a hung listing is aborted first (FB-84), it must not delay the API close.
+        sources: {
+          start: () => sources.start(),
+          stop: () => {
+            sessionCommands.stop();
+            sources.stop();
+          },
+        },
         wiring,
         attention,
         controlSide: {

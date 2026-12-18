@@ -495,6 +495,13 @@ export class ClaudeSessions {
           continued: row.origin === "continue" || record.warning === SessionWarning.continuedInHub,
         });
       }
+      // FB-88 / FB-27: `hookIdle` is memory only. A removed idle session that had hooks was
+      // idle by its last hook; without this a restart would read the CLI's `input needed`
+      // as work and clear the removal. Trade-off: a question first asked while the core was
+      // down stays hidden until the next main-agent hook.
+      if (record.removedAt !== null && record.state === "idle" && record.lastHookAt !== null) {
+        entry.hookIdle = true;
+      }
       entry.record.warning = this.warningOf(entry.record);
       this.shadow?.seedRaw(record, entry.record);
     }
@@ -991,6 +998,9 @@ export class ClaudeSessions {
     now: number,
   ): void {
     if (view.secondWriterPid === pid) return;
+    // FB-88: a second process in the session is real work; a removal does not hide it.
+    const entry = this.own.get(sessionId);
+    if (entry) entry.record.removedAt = null;
     view.secondWriterPid = pid;
     view.secondWriterAtMono = mono;
     this.writerStates.set(sessionId, {
@@ -1022,6 +1032,10 @@ export class ClaudeSessions {
   ): boolean {
     const w = this.writerStates.get(sessionId);
     if (!w) return false;
+    if (state === "working" || state === "waiting") {
+      const entry = this.own.get(sessionId);
+      if (entry) entry.record.removedAt = null;
+    }
     const next = state === "waiting" ? waitingFor : null;
     const before = activityKindOf(w.state, w.tool);
     const after = activityKindOf(state, tool);
@@ -1363,6 +1377,8 @@ export class ClaudeSessions {
       touched.set(sessionId, { entry, before: null, wireBefore: null, wasInRoster: false });
     }
     const view: HostView = this.hostViews.get(sessionId) ?? newHostView();
+    // FB-88: read before the reset; a launch or continue through the hub clears a removal.
+    const launchedByHub = view.expected;
     view.held = true;
     view.linked = true;
     view.expected = false;
@@ -1379,7 +1395,15 @@ export class ClaudeSessions {
     // the first hook's PID is adopted (HL6 must not take the host's own CLI for a second one).
     if (!wasLive && frame.claudePid === null) record.pid = null;
     record.live = true;
-    record.removedAt = null;
+    // FB-88: the user's removal holds until the session really works again. A relink of a
+    // still-running idle host (after a core restart) is not that. A launch or continue through
+    // the hub, or a turn that started after the removal (a background wake-up while the link
+    // was down), clears it; a working or waiting frame clears it through R1 in `setState`.
+    const turnAfterRemoval =
+      frame.lastTurn !== null &&
+      record.removedAt !== null &&
+      Date.parse(frame.lastTurn.startedAt) > record.removedAt;
+    if (launchedByHub || turnAfterRemoval) record.removedAt = null;
     record.endReason = null;
     entry.tombstone = null;
     entry.missCount = 0;
@@ -1539,9 +1563,15 @@ export class ClaudeSessions {
     if (event === "SessionStart") {
       if (!created && !record.live) {
         // H1 on a known session: a new process resumed it.
-        this.startProcess(entry, signal.pid, now);
+        // FB-88: a `compact` start of the same process keeps a removal, like H2; any other start
+        // (`startup`, `resume`, `clear`) is a new process or a new conversation.
+        const sameCompact =
+          meta.source === "compact" && signal.pid !== null && signal.pid === record.pid;
+        this.startProcess(entry, signal.pid, now, !sameCompact);
       } else if (!created && signal.pid !== null && signal.pid !== record.pid) {
         // H2: a live session under a new PID; its state is unchanged (e.g. `source=compact`).
+        // FB-88 (c): a new process clears a removal when the old PID was known.
+        if (record.pid !== null) record.removedAt = null;
         record.pid = signal.pid;
         record.startedAt = null;
       }
@@ -1556,7 +1586,10 @@ export class ClaudeSessions {
           record.lastHookAt = now;
           return false;
         }
-        this.startProcess(entry, signal.pid, now); // H5
+        // FB-88: clear only for a different known process (like P3); a hook that starts work
+        // clears through R1 in `hookRow`.
+        const newProcess = signal.pid !== null && record.pid !== null && signal.pid !== record.pid;
+        this.startProcess(entry, signal.pid, now, newProcess);
       }
       // FB-54: a task-notification turn is the agent's own wake-up, not a user prompt.
       const notification = event === "UserPromptSubmit" && signal.background?.notification === true;
@@ -1876,12 +1909,18 @@ export class ClaudeSessions {
 
   /**
    * H1 / H5: a new process runs the session: live, idle, the header PID, a clean slate. R1:
-   * the session was resumed, so a removal clears (`finish` then sends `session.added`).
+   * the session was resumed, so a removal clears (`finish` then sends `session.added`). FB-88:
+   * the rule is the same for a removed session: a genuinely new process clears it.
    */
-  private startProcess(entry: ClaudeEntry, pid: number | null, now: number): void {
+  private startProcess(
+    entry: ClaudeEntry,
+    pid: number | null,
+    now: number,
+    clearRemoval: boolean,
+  ): void {
     const { record } = entry;
     record.live = true;
-    record.removedAt = null;
+    if (clearRemoval) record.removedAt = null;
     if (pid !== record.pid) {
       record.pid = pid;
       record.startedAt = null;
@@ -1996,15 +2035,39 @@ export class ClaudeSessions {
   /** P3: a known session that is not live is listed again (R1 clears a removal). */
   private revive(entry: ClaudeEntry, row: AgentRow, now: number): void {
     const { record } = entry;
-    const mapped = this.mapRow(row) ?? { state: "idle" as const, waitingFor: null };
+    const polledRow = this.mapRow(row);
+    const mapped = polledRow
+      ? this.settledPoll(entry, polledRow)
+      : { state: "idle" as const, waitingFor: null };
+    // FB-88: a removal holds for the same idle process; it clears when the launcher expects a
+    // host, or the row's process differs from the stored one (`followRow`); a working or
+    // waiting row clears it through R1 in `setState`.
+    if (this.hostViews.get(record.sessionId)?.expected === true) record.removedAt = null;
     record.live = true;
-    record.removedAt = null;
     record.endReason = null;
     entry.tombstone = null;
     entry.missCount = 0;
     entry.probeDeadCount = 0;
     this.followRow(record, row);
     this.setState(entry, mapped.state, mapped.waitingFor, now);
+  }
+
+  /**
+   * P5′ / FB-27: the CLI reports an open AskUserQuestion as `input needed`; an open question
+   * request keeps (or sets) `question`, and a session whose last main-agent hook says the turn
+   * is over shows the CLI's idle prompt as idle.
+   */
+  private settledPoll(
+    entry: ClaudeEntry,
+    polled: { state: SessionState; waitingFor: string | null },
+  ): { state: SessionState; waitingFor: string | null } {
+    if (polled.state !== "waiting" || polled.waitingFor !== "input_needed") return polled;
+    if (this.options.hasOpenQuestion?.(entry.record.sessionId) === true) {
+      return { ...polled, waitingFor: "question" };
+    }
+    if (entry.hookIdle && entry.record.holder !== "host")
+      return { state: "idle", waitingFor: null };
+    return polled;
   }
 
   /** P4–P8: a known live session is listed. */
@@ -2014,21 +2077,7 @@ export class ClaudeSessions {
     this.followRow(record, row);
     const polled = this.mapRow(row);
     if (!polled) return; // P8
-    // P5′: the CLI reports an open AskUserQuestion as `input needed`; an open question request
-    // keeps (or sets) `question`.
-    const staleWait =
-      polled.state === "waiting" &&
-      polled.waitingFor === "input_needed" &&
-      entry.hookIdle &&
-      record.holder !== "host";
-    const mapped =
-      polled.state === "waiting" &&
-      polled.waitingFor === "input_needed" &&
-      this.options.hasOpenQuestion?.(record.sessionId) === true
-        ? { ...polled, waitingFor: "question" as const }
-        : staleWait
-          ? { state: "idle" as const, waitingFor: null } // FB-27: the CLI's idle prompt
-          : polled;
+    const mapped = this.settledPoll(entry, polled);
     if (mapped.state === record.state) {
       // P5: the poll agrees; it may refine `waitingFor`.
       // `input_needed` is the CLI's coarser label for an open question; keep `question`.
@@ -2048,6 +2097,8 @@ export class ClaudeSessions {
   private followRow(record: SessionRecord, row: AgentRow): void {
     const pid = row.pid ?? null;
     // A hook-created session (H1, H3) has no `startedAt` until its first row.
+    // FB-88 (c): a known pid that differs from the stored known one is a new process.
+    if (pid !== null && record.pid !== null && pid !== record.pid) record.removedAt = null;
     if (pid !== record.pid || record.startedAt === null) {
       record.pid = pid;
       record.startedAt = row.startedAt;
@@ -2101,7 +2152,10 @@ export class ClaudeSessions {
     entry.background.clear();
     const ended = record.endReason !== null && ENDED_REASONS.has(record.endReason);
     this.setState(entry, ended ? "ended" : "asleep", null, now);
-    this.dropGhost(record, hubOwned, now);
+    // FB-88: a process that still lives (misses only) must not leave a sticky ghost removal.
+    if (record.pid === null || !this.options.isAlive(record.pid)) {
+      this.dropGhost(record, hubOwned, now);
+    }
   }
 
   /**

@@ -8,6 +8,7 @@ import {
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { t } from "../i18n/uk.ts";
 import { commandQuery, insertedText, matchCommands, menuKey } from "./command-complete.ts";
+import { CommandsLoader } from "./commands-loader.ts";
 
 /** Where a composer gets its session's commands (FB-24). */
 export interface CommandsSource {
@@ -26,7 +27,7 @@ export function isCommandsChanged(event: EventEnvelope, sessionId: string): bool
 
 /**
  * The session's command list, fetched once when first `wanted` (the first `/` typed) and again
- * on `session.commands.changed`; memory only. A failed read leaves the list empty and is
+ * on `session.commands.changed`; memory only. A failed read, or a `none` answer, leaves the list empty and is
  * tried again the next time the menu is wanted.
  */
 export function useSessionCommands(
@@ -35,50 +36,32 @@ export function useSessionCommands(
 ): { commands: SessionCommand[]; loading: boolean } {
   const [commands, setCommands] = useState<SessionCommand[]>([]);
   const [loading, setLoading] = useState(false);
-  const loaded = useRef(false);
-  const inFlight = useRef(0);
   const current = useRef(source);
   current.current = source;
   const sessionId = source?.sessionId;
+  const loader = useRef<CommandsLoader | null>(null);
+  if (loader.current === null) {
+    loader.current = new CommandsLoader(() => current.current?.load() ?? null, {
+      commands: setCommands,
+      loading: setLoading,
+    });
+  }
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new session starts over
   useEffect(() => {
-    loaded.current = false;
-    setCommands([]);
+    loader.current?.reset();
   }, [sessionId]);
 
-  function fetchNow() {
-    const active = current.current;
-    if (!active) return;
-    inFlight.current += 1;
-    const mine = inFlight.current;
-    setLoading(true);
-    active.load().then(
-      (answer) => {
-        if (mine !== inFlight.current) return;
-        loaded.current = true;
-        setCommands(answer.commands);
-        setLoading(false);
-      },
-      () => {
-        if (mine !== inFlight.current) return;
-        loaded.current = false;
-        setLoading(false);
-      },
-    );
-  }
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: fetchNow only reads refs
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the loader reads refs
   useEffect(() => {
-    if (wanted && !loaded.current && source) fetchNow();
+    if (wanted && source) loader.current?.want();
   }, [wanted, sessionId]);
 
   const socket = source?.socket;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: fetchNow only reads refs
   useEffect(() => {
     if (!socket || sessionId === undefined) return;
     return socket.onEvent((event) => {
-      if (loaded.current && isCommandsChanged(event, sessionId)) fetchNow();
+      if (isCommandsChanged(event, sessionId)) loader.current?.changed();
     });
   }, [socket, sessionId]);
 

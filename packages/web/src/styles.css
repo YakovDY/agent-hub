@@ -3704,6 +3704,13 @@ a.row-action:hover {
   cursor: default;
 }
 
+/* FB-84: the retry of a failed model list sits at the field's end, centred on both lines. */
+.option-field-retry {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
+}
+
 .option-label {
   grid-column: 1;
   font-size: var(--text-xs);

@@ -151,8 +151,9 @@ export function createReadOps(side: () => ReadSide | null): ReadOps {
         if (found === null) throw new ProviderError("session_not_found");
         return found;
       }
-      return commands.getByCwd(args.projectRoot);
+      return commands.getByCwd(args.projectRoot, { refresh: args.refresh === true });
     },
-    "models.list": async (args) => ready().models.get(args.projectRoot),
+    "models.list": async (args) =>
+      ready().models.get(args.projectRoot, { refresh: args.refresh === true }),
   };
 }

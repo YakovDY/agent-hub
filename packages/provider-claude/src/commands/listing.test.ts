@@ -97,6 +97,47 @@ describe("createSdkListing", () => {
     await expect(list("/w", "id", controller.signal)).rejects.toThrow("aborted");
   });
 
+  it("FB-84: aborting a run that hangs closes its query (no child process is left)", async () => {
+    const { sdk, seen } = fakeSdk([]);
+    sdk.query = (params) => {
+      const entry: Seen = { ...params, closed: 0, promptPending: null };
+      seen.push(entry);
+      return {
+        initializationResult: () => new Promise(() => {}),
+        close: () => {
+          entry.closed += 1;
+        },
+      };
+    };
+    const list = createSdkListing({ claudeBin: "claude", loadSdk: () => Promise.resolve(sdk) });
+    const controller = new AbortController();
+    void list("/w", "id", controller.signal).catch(() => {});
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(seen[0]?.closed).toBe(0);
+    controller.abort();
+    expect(seen[0]?.closed).toBe(1);
+  });
+
+  it("FB-84: an aborted run reports no models (a partial list must not replace a good one)", async () => {
+    const controller = new AbortController();
+    const { sdk } = fakeSdk([]);
+    sdk.query = () => ({
+      initializationResult: async () => {
+        controller.abort();
+        return { commands: [], models: [{ value: "alpha" }] };
+      },
+      close: () => {},
+    });
+    const reported: unknown[] = [];
+    const list = createSdkListing({
+      claudeBin: "claude",
+      loadSdk: () => Promise.resolve(sdk),
+      onProject: (cwd, raw) => reported.push([cwd, raw]),
+    });
+    await expect(list("/w", "id", controller.signal)).rejects.toThrow("aborted");
+    expect(reported).toEqual([]);
+  });
+
   it("returns an empty list when the SDK reports no list", async () => {
     const { sdk } = fakeSdk(undefined);
     const list = createSdkListing({ claudeBin: "claude", loadSdk: () => Promise.resolve(sdk) });
