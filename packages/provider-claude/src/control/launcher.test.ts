@@ -146,6 +146,7 @@ describe("X7: cleanup after a failed launch", () => {
       // win32 runs over pipes (FB-82 X8): nothing here touches a file or a socket.
       ...(platform === "win32" ? { ipc: pipeIpc("/tmp") } : {}),
       lifecycle: {
+        isAlive: () => child.exitCode === null,
         killTree: async (pid: number, signal: string, options: { exited: () => boolean }) => {
           step(`${signal} ${pid}${options.exited() ? " (exited)" : ""}`);
           return true;

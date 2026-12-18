@@ -1018,11 +1018,17 @@ export class Launcher {
       });
     }
     // Pipes: the record was put at spawn, so it goes with a failed launch whenever it names our
-    // child, linked or not.
+    // child, linked or not. A host that survived the kill keeps it: the record is the only way to
+    // find it and what stops a second host for the session (the watcher ends it once it is gone).
     let recordOurs = ours;
-    if (this.ipc.pipes && !ours) {
+    if (this.ipc.pipes) {
+      const gone =
+        child.exitCode !== null ||
+        child.signalCode !== null ||
+        pid === undefined ||
+        !this.lifecycle.isAlive(pid);
       try {
-        recordOurs = this.options.hosts.get(sessionId)?.hostPid === child.pid;
+        recordOurs = gone && (ours || this.options.hosts.get(sessionId)?.hostPid === pid);
       } catch {
         recordOurs = false;
       }

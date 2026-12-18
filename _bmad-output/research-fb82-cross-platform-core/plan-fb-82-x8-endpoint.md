@@ -10,12 +10,19 @@ route_source: 'pinned'
 risk: 'high'
 review: 'quick'
 review_source: 'pinned'
-lenses_ran: ['quick']
+lenses_ran: ['quick', 'quick']
 review_loop_iteration: 0
 followup_review_recommended: false
 context: ['{project-root}/AGENTS.md']
 warnings: [oversized]
-deferred: []
+deferred:
+  - summary: >-
+      On win32 the host record is the session's lock but reaches disk up to 25 ms late, and a refused or failed write is only logged.
+    evidence: |-
+      provider runtime queueStorage/flushStorage (STORAGE_FLUSH_MS, provider_storage_refused, provider_storage_failed); the launcher cannot see either. Needs an acknowledged storage.put in the plugin contract.
+    location: >-
+      packages/core/src/providers/runtime/runtime.ts
+    severity: medium
 ---
 
 <intent-contract>
@@ -89,6 +96,7 @@ deferred: []
 ## Implementation Notes
 
 - Orchestrator, before the review: the continue guard took a probe timeout as `stale`, so a live host with a busy event loop could have got a second host for its session (a flaw of this plan's first text; Design Notes amended). Closing a pipe server no longer waits for unauthenticated connections. The server keeps an `error` listener through the hand-over.
+- Upgrade check with two real builds (30dacd8, the base, and this branch at the first review's fixes; fake `claude`, temp home), all passed: the new core exits 75 beside the old one; after the old core stops, the new one relinks its host A (same pid) and launches B; the old core exits 75 beside the new one; started last, it relinks A and B. `status` of either CLI works on either core. Either CLI lists both hosts; the new one stopped A, the old one stopped B. `admin.sock` and both host sockets 0600, `hosts/` 0700, no `admin.endpoint`, and B's record has the same keys and kind of path as A's. The changes after it touch pipe branches only.
 
 ## Plan Change Log
 
@@ -106,6 +114,13 @@ deferred: []
   - `[low]` `[patch]` uninstall's texts on pipes left out or doubled `hub.db*` — fixed; POSIX text unchanged.
   - `[low]` `[patch]` no decisions entry — added (it was planned for after the review).
   - `[low]` `[patch]` `host-store.ts` header wrong for win32 — corrected.
+
+### 2026-12-18 — Follow-up review pass (after the first pass's high)
+- verdicts: 3 findings — high 0, medium 2, low 1, false 0, maybe-false 0
+- findings:
+  - `[medium]` `[patch]` on pipes a failed launch deleted the record of a host that survived the kill, so a later continue could start a second one — the record goes only when the child is gone; tested both ways.
+  - `[medium]` `[patch]` the decisions entry understated the record's late or refused write — the entry names the refused write and the second host; a confirmed write needs a contract change and is deferred.
+  - `[low]` `[patch]` the two-build evidence was not in the plan — added (the check ran while this pass was reading).
 
 ## Design Notes
 

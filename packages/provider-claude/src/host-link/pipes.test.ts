@@ -359,4 +359,36 @@ describe("Launcher over pipes", () => {
     // No raw socket file is made or looked for.
     expect(pipeDial(dir)(spec.endpoint as string)).toContain(dir);
   });
+
+  it.each([
+    ["survives the kill: its record stays, so no second host starts", true],
+    ["is gone: its record goes", false],
+  ])("a failed launch whose host %s", async (_what, survives) => {
+    const { l, hosts } = launcher({
+      lifecycle: {
+        isAlive: () => survives,
+        identify: async () => "same",
+        killTree: async () => false,
+      },
+    });
+    const socketPath = ipc.newPipeName("host");
+    hosts.put(S1, {
+      hostPid: 31337,
+      claudePid: null,
+      socketPath,
+      origin: "launch",
+      startedAt: 1,
+      startTime: "T9",
+    });
+    const child = { pid: 31337, exitCode: null, signalCode: null };
+    await (l as unknown as { cleanup(...args: unknown[]): Promise<void> }).cleanup(
+      S1,
+      socketPath,
+      child,
+      Promise.resolve(),
+      null,
+    );
+    expect(hosts.get(S1) !== null).toBe(survives);
+    expect(await probeOf(l, S1)).toBe(survives ? "live" : "absent");
+  });
 });
