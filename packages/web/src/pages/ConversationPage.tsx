@@ -6,6 +6,8 @@ import {
   type EffortLevel,
   injectedTag,
   type Session,
+  type SessionContext,
+  type SessionContextDetail,
 } from "@agent-hub/contract";
 import {
   type ComponentProps,
@@ -21,6 +23,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
+import { getSessionContext } from "../api/context.ts";
 import { fetchConversation, fetchOutline, fetchSubagentConversation } from "../api/conversation.ts";
 import { getSessionCommands } from "../api/session-commands.ts";
 import { continueSession, interruptSession, sendMessage, stopSession } from "../api/sessions.ts";
@@ -40,6 +43,7 @@ import { AttentionRequest } from "../components/AttentionRequest.tsx";
 import { AttachmentsFailed } from "../components/attachments-model.ts";
 import { BackgroundTasks } from "../components/BackgroundTasks.tsx";
 import { type CommandsSource, CommandTextarea } from "../components/CommandTextarea.tsx";
+import { ContextRing } from "../components/ContextRing.tsx";
 import { ConversationNav } from "../components/ConversationNav.tsx";
 import {
   ConversationScroll,
@@ -621,6 +625,8 @@ export function SteerControls({
   hideTerminalOnly = false,
   sessionId,
   chipSession,
+  context,
+  loadContext,
   onSettingsApplied,
   phone = false,
   provider = LEGACY_PROVIDER,
@@ -630,6 +636,10 @@ export function SteerControls({
   provider?: WebProvider;
   /** FB-72: the roster session the model chip reads; without it the composer has no chip. */
   chipSession?: ComponentProps<typeof SessionModelChip>["session"] | undefined;
+  /** FB-49 P11: the session's context fill (the ring; none: nothing is drawn). */
+  context?: SessionContext | null | undefined;
+  /** FB-49 P11: reads the category breakdown the ring's popover shows. */
+  loadContext?: () => Promise<SessionContextDetail>;
   /** FB-72: a model or effort switch was applied (the conversation page is read again). */
   onSettingsApplied?: () => void;
   /** The phone: the chip opens as a sheet and ⌥M is off. */
@@ -775,6 +785,12 @@ export function SteerControls({
             onError={setSettingError}
           />
         )}
+        <ContextRing
+          provider={provider}
+          sessionId={sessionId}
+          context={context}
+          {...(loadContext ? { load: loadContext } : {})}
+        />
         <UsageIndicator provider={provider} store={usageStore} />
         {showInterrupt && (steer.interrupt || writable) && (
           <ComposerIconButton
@@ -1324,6 +1340,8 @@ export function ConversationPanel({
                   )
                 }
                 chipSession={rosterSession}
+                context={rosterSession?.context}
+                loadContext={() => session.authed((token) => getSessionContext(token, sessionId))}
                 provider={provider}
                 onSettingsApplied={() => void store.reload()}
               />

@@ -79,7 +79,12 @@ async function main(): Promise<void> {
     token,
     log,
     ready: () => (host as SessionHost).readyFrame(),
-    afterReady: () => (host as SessionHost).commandsFrame(),
+    afterReady: () => {
+      const running = host as SessionHost;
+      return [running.commandsFrame(), running.contextFrame()].filter(
+        (frame): frame is NonNullable<typeof frame> => frame !== null,
+      );
+    },
     onCommand: (frame) => (host as SessionHost).handle(frame),
   });
   process.on("exit", () => server.removeSocket());

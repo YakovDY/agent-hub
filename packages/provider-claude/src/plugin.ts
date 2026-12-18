@@ -29,6 +29,7 @@ import {
   type StoredOwnSession,
 } from "@agent-hub/contract/provider/v2";
 import type { ClaudeCoreDeps } from "@agent-hub/core/internal/providers/claude-seam";
+import { ClaudeContexts } from "./context/service.ts";
 import { createControlOps } from "./control-ops.ts";
 import { ConversationWatcher } from "./conversation-watch.ts";
 import { createReadOps } from "./read-ops.ts";
@@ -64,6 +65,7 @@ export const manifest: Manifest = {
     artifacts: true,
     activity: { toolErrors: true, background: true },
     usage: true,
+    context: { categories: true },
   },
   texts: CLAUDE_TEXTS,
   // What Claude Code loads from a project root; matched by existence only (AD-111).
@@ -92,8 +94,18 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
   const seed: StoredOwnSession[] = [];
   // Late-bound: the usage state needs the phases' listing registry, the phases need `rateLimit`.
   let usage: ClaudeUsage | null = null;
+  const contexts: ClaudeContexts = new ClaudeContexts({
+    // Its own upsert, not a batch field: `ClaudeContexts` spaces the values the way the core
+    // accepts them, and a context change is no fact of the session's state.
+    onChange: (sessionId, value) => context?.emit("session.upsert", { sessionId, context: value }),
+    persistWindows: (value) => context?.emit("storage.put", { key: "contextWindows", value }),
+    log: deps.log,
+  });
   const phases = createClaudePhases(deps, {
     rateLimit: (frame) => usage?.hostReported(frame.windows, frame.at),
+    contextReported: (sessionId, frame) => contexts.hostReported(sessionId, frame),
+    contextHostEnded: (sessionId) => contexts.hostEnded(sessionId),
+    contextRead: (sessionId, reading) => contexts.transcriptRead(sessionId, reading),
     sessionBatch: (batch) => context?.emit("session.batch", batch),
     seed: () => {
       // Handed over once: the store owns the rows from here.
@@ -157,6 +169,7 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
       },
       stop: async () => {
         watcher.stop();
+        contexts.stop();
         await phases.stop();
         return {};
       },
@@ -173,6 +186,7 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
       "history.list": (args) => read["history.list"](args),
       "commands.list": (args) => read["commands.list"](args),
       "models.list": (args) => read["models.list"](args),
+      "session.contextDetail": (args) => contexts.detail(args.sessionId),
       "usage.refresh": async (_args, ctx) => {
         context = ctx;
         return usage?.refresh() ?? null;
@@ -190,7 +204,10 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
         context = ctx;
         usage?.setLocale(args.locale);
         restored = usage?.restore(args.storage.usage) ?? null;
+        contexts.setLocale(args.locale);
+        contexts.restore(args.storage.contextWindows);
       },
+      "session.forget": (args) => contexts.forget(args.sessionId),
       "conversation.watch": (args, ctx) => {
         context = ctx;
         watcher.watch(args.sessionId, args.on);

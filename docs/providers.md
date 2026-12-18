@@ -57,7 +57,7 @@ Three levels; a lower level can only narrow a higher one: plugin (`manifest.capa
 | `uploads` (`images`, `files`) | the attach, drop and paste controls and the accept list |
 | `artifacts` | files the agent shares |
 | `usage` | the usage indicator and panel in the chat's composer row |
-| `context` (`categories`) | the context-window ring in the chat; `categories` makes it clickable |
+| `context` (`categories`) | the context-window ring in the chat (from `session.context`, right after the model chip); `categories` makes an exact value clickable: the popover reads `GET /api/v1/sessions/{id}/context` (op `session.contextDetail`, ids, labels and token counts only, no paths or tool names) on each opening. A value with `approximate: true` (estimated by the plugin from a transcript) shows "≈N%" with a tooltip and is never clickable. A session without `context` shows no ring |
 | `activity` (`toolErrors`, `background`) | the tool-error flinch, background-task markers |
 | `diagnose` | the plugin's checks in `agent-hub doctor` |
 

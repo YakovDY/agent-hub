@@ -18,6 +18,7 @@ describe("provider-claude plugin", () => {
       projectMarkers: [".claude", "CLAUDE.md", "CLAUDE.local.md", ".mcp.json"],
     });
     expect(manifest.capabilities).toMatchObject({ sessions: true, launch: true, attention: {} });
+    expect(manifest.capabilities.context).toEqual({ categories: true });
   });
 
   it("has a text for every code its launch option and notice name (AD-114)", () => {

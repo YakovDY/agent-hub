@@ -8,9 +8,9 @@
 import type { UsageRow, UsageSnapshot } from "@agent-hub/contract";
 import {
   type KeyboardEvent,
+  useCallback,
   useEffect,
   useId,
-  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -18,12 +18,10 @@ import {
 import { t } from "../i18n/uk.ts";
 import { can, type WebProvider } from "../providers/capabilities.ts";
 import type { UsageEntry, UsageStore } from "../state/usage.ts";
-import { Layer, useNarrow } from "./ModelEffortPicker.tsx";
-import { type PopoverPlacement, placePopover } from "./popover-place.ts";
+import { ChipPopover } from "./ChipPopover.tsx";
 import { useNow } from "./SessionRow.tsx";
 import { resetText, updatedText } from "./usage-model.ts";
 
-const POPOVER_WIDTH = 320;
 const EMPTY: UsageEntry = { snapshot: null, refreshing: false };
 
 /** The provider's usage entry; reads the snapshot once while the provider declares `usage`. */
@@ -162,53 +160,13 @@ export function UsageIndicator({
   const entry = useProviderUsage(provider, store);
   const snapshot = entry.snapshot;
   const indicator = snapshot?.indicator;
-  const narrow = useNarrow();
   const now = useNow(30_000);
   const [open, setOpen] = useState(false);
-  const [place, setPlace] = useState<PopoverPlacement | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const layer = useRef<HTMLDivElement>(null);
   const popId = useId();
   const shown = snapshot !== null && indicator !== undefined && provider !== undefined;
-
-  useLayoutEffect(() => {
-    if (!open || narrow || !shown) {
-      setPlace(null);
-      return;
-    }
-    const measure = () => {
-      const anchor = trigger.current?.getBoundingClientRect();
-      const pop = layer.current?.firstElementChild;
-      if (!anchor || !(pop instanceof HTMLElement)) return;
-      setPlace(
-        placePopover(
-          anchor,
-          { width: POPOVER_WIDTH, height: pop.offsetHeight },
-          { width: window.innerWidth, height: window.innerHeight },
-          "up",
-        ),
-      );
-    };
-    measure();
-    window.addEventListener("resize", measure);
-    window.addEventListener("scroll", measure, true);
-    return () => {
-      window.removeEventListener("resize", measure);
-      window.removeEventListener("scroll", measure, true);
-    };
-  }, [open, narrow, shown]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (event: Event) => {
-      if (!(event.target instanceof Node)) return;
-      if (root.current?.contains(event.target) || layer.current?.contains(event.target)) return;
-      setOpen(false);
-    };
-    document.addEventListener("pointerdown", onDown);
-    return () => document.removeEventListener("pointerdown", onDown);
-  }, [open]);
+  const close = useCallback(() => setOpen(false), []);
 
   if (!shown || snapshot === null || indicator === undefined || provider === undefined) {
     return null;
@@ -248,45 +206,9 @@ export function UsageIndicator({
         <Battery valuePct={indicator.valuePct} />
         <span className="usage-label">{label}</span>
       </button>
-      {open && narrow && (
-        <Layer>
-          <div className="picker-scrim" onPointerDown={() => setOpen(false)} aria-hidden="true" />
-          <div className="picker-sheet" ref={layer}>
-            <div className="picker-handle" />
-            {panel}
-            <button
-              type="button"
-              className="btn-primary picker-done"
-              onClick={() => {
-                setOpen(false);
-                trigger.current?.focus();
-              }}
-            >
-              {t("picker.done")}
-            </button>
-          </div>
-        </Layer>
-      )}
-      {open && !narrow && (
-        <Layer>
-          <div
-            className={`picker-popover${place?.up ? " picker-popover-up" : ""}`}
-            ref={layer}
-            style={
-              place
-                ? {
-                    top: place.top,
-                    left: place.left,
-                    width: place.width,
-                    maxHeight: place.maxHeight,
-                  }
-                : { top: 0, left: 0, width: POPOVER_WIDTH, visibility: "hidden" }
-            }
-          >
-            {panel}
-          </div>
-        </Layer>
-      )}
+      <ChipPopover open={open} onClose={close} anchor={trigger} root={root}>
+        {panel}
+      </ChipPopover>
     </div>
   );
 }

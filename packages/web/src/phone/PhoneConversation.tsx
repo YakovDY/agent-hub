@@ -1,5 +1,6 @@
 import type { Session } from "@agent-hub/contract";
 import { useState } from "react";
+import { getSessionContext } from "../api/context.ts";
 import { getSessionCommands } from "../api/session-commands.ts";
 import { continueSession, interruptSession, sendMessage, stopSession } from "../api/sessions.ts";
 import { events, useRoster } from "../app-state.ts";
@@ -204,6 +205,8 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
               )
             }
             chipSession={rosterSession}
+            context={rosterSession?.context}
+            loadContext={() => authSession.authed((token) => getSessionContext(token, sessionId))}
             provider={provider}
             onSettingsApplied={() => void store.reload()}
             phone={true}

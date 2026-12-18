@@ -787,6 +787,8 @@ async function boot(): Promise<Running> {
       providers: () => runtime.info(),
       launch: launchService,
       usage: usageService,
+      sessionContext: (sessionId) =>
+        gateway.call({ sessionId }, "session.contextDetail", { sessionId }),
       push: {
         enabled: pushEnabled,
         vapidPublicKey,

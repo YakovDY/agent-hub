@@ -11,6 +11,7 @@
 import { connect, type Socket } from "node:net";
 import {
   type CommandsFrame,
+  type ContextFrame,
   type EffortLevel,
   encodeFrame,
   HOST_HELLO_TIMEOUT_MS,
@@ -64,6 +65,8 @@ export interface HostLinksOptions {
   onCommands?: (sessionId: string, frame: CommandsFrame) => void;
   /** FB-49 P8: the host reported plan windows (percent and ISO times; no account data). */
   onRateLimit?: (sessionId: string, frame: RateLimitFrame) => void;
+  /** FB-49 P11: the host reported the context fill (ids and numbers only; not an activity frame). */
+  onContext?: (sessionId: string, frame: ContextFrame) => void;
   /**
    * FB-72: what the host's SDK applies (`ready` and `settings` frames, ids and levels only).
    * `effort` is undefined from a host older than 0.3.0 (no report).
@@ -246,6 +249,9 @@ export class HostLink {
       case "rate_limit":
         owner.rateLimit(this.sessionId, frame);
         break;
+      case "context":
+        owner.context(this.sessionId, frame);
+        break;
       case "error":
         owner.log.warn("host_error_frame", { sessionId: this.sessionId, code: frame.code });
         break;
@@ -275,6 +281,7 @@ export class HostLink {
       frame.t !== "ack" &&
       frame.t !== "commands" &&
       frame.t !== "rate_limit" &&
+      frame.t !== "context" &&
       frame.t !== "settings"
     ) {
       owner.options.onActivity?.(this.sessionId);
@@ -439,6 +446,19 @@ export class HostLinks {
       this.options.onRateLimit?.(sessionId, frame);
     } catch (error) {
       this.log.error("host_rate_limit_failed", {
+        sessionId,
+        name: error instanceof Error ? error.name : "unknown",
+      });
+    }
+  }
+
+  /** @internal A `context` frame (FB-49 P11). */
+  context(sessionId: string, frame: ContextFrame): void {
+    if (this.closed) return;
+    try {
+      this.options.onContext?.(sessionId, frame);
+    } catch (error) {
+      this.log.error("host_context_failed", {
         sessionId,
         name: error instanceof Error ? error.name : "unknown",
       });

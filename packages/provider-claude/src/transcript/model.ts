@@ -99,7 +99,7 @@ export async function readLatestEffort(path: string): Promise<string | null> {
   return tail === null ? null : latestEffortOf(tail);
 }
 
-async function readTail(path: string): Promise<string | null> {
+export async function readTail(path: string): Promise<string | null> {
   const handle = await open(path, "r");
   try {
     const { size } = await handle.stat();
@@ -108,21 +108,6 @@ async function readTail(path: string): Promise<string | null> {
     const buffer = Buffer.alloc(length);
     await handle.read(buffer, 0, length, size - length);
     return buffer.toString("utf8");
-  } finally {
-    await handle.close();
-  }
-}
-
-/** Reads the tail of the transcript at `path` and returns its latest model, or null. */
-export async function readLatestModel(path: string): Promise<string | null> {
-  const handle = await open(path, "r");
-  try {
-    const { size } = await handle.stat();
-    const length = Math.min(size, MODEL_TAIL_BYTES);
-    if (length === 0) return null;
-    const buffer = Buffer.alloc(length);
-    await handle.read(buffer, 0, length, size - length);
-    return latestModelOf(buffer.toString("utf8"));
   } finally {
     await handle.close();
   }
