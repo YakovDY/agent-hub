@@ -2,7 +2,8 @@
  * The session hosts the hub started, as the Claude plugin keeps them in its own storage
  * (FB-49 P4b-3, AD-104/105): one key `host/<sessionId>` per host that has not ended, holding
  * `{hostPid, claudePid, socketPath, origin, startedAt, startTime}`. A key is put when the launcher's host
- * says `ready`, deleted when the host ends, and read at boot (relink) and by the host watcher.
+ * says `ready` (on win32 pipes: right after spawn, before the spec is written, with `claudePid`
+ * and `startTime` null, completed later), deleted when the host ends, and read at boot (relink) and by the host watcher.
  * Metadata only (AD-18).
  */
 import type { PluginStorage } from "./storage.ts";
@@ -104,13 +105,22 @@ export class HostStore {
   /**
    * Drops the records of sessions not in `sessionIds` (the core's seed: the stand-in for the old
    * foreign-key cascade) and every malformed one; returns the number of keys deleted.
+   * `stillRuns` (win32): a record of a session the core does not hold is kept while its host
+   * runs, because the record is the only way to find that host again (POSIX finds it by its
+   * socket file).
    */
-  keepOnly(sessionIds: Iterable<string>): number {
+  keepOnly(
+    sessionIds: Iterable<string>,
+    stillRuns?: (sessionId: string, record: HostRecord) => boolean,
+  ): number {
     const keep = new Set(sessionIds);
     let dropped = 0;
     for (const key of this.storage.keys(HOST_KEY_PREFIX)) {
       const sessionId = key.slice(HOST_KEY_PREFIX.length);
-      if (keep.has(sessionId) && parseRecord(this.storage.get(key)) !== null) continue;
+      const record = parseRecord(this.storage.get(key));
+      if (record !== null && (keep.has(sessionId) || stillRuns?.(sessionId, record) === true)) {
+        continue;
+      }
       this.storage.delete(key);
       dropped += 1;
     }

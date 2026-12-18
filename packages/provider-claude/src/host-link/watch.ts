@@ -18,15 +18,22 @@
  *   host record whose host has no link, no socket or a dead `host_pid`, and no matching process
  *   (`vanished`, with HL4 for its session).
  *
+ * FB-82 X8, win32 (pipes): there are no socket files to list or watch. The ids and addresses are
+ * the open host records (`host/<id>`: pid and pipe name); `fs.watch` is not used, every open
+ * record is scanned, a refused or absent record is judged by the host's identity (never `ps`),
+ * and a host without a record is not discovered and nothing of it is touched. Every connect
+ * proves the host token first.
+ *
  * The watcher sends hosts nothing but `hello` (C10, INV-6) and never kills one (AD-47). Logs
  * carry ids, codes, counts and durations only (C9).
  */
 import { execFile } from "node:child_process";
-import { existsSync, type FSWatcher, readdirSync, rmSync, watch } from "node:fs";
+import { type FSWatcher, readdirSync, watch } from "node:fs";
 import { join } from "node:path";
 import { HostSessionId, hostSocketName } from "@agent-hub/contract/host";
 import { type Clock, stampOf, systemClock } from "@agent-hub/core/internal/domain/clock";
 import type { Logger } from "@agent-hub/core/internal/log";
+import { ipc as defaultIpc, type Ipc } from "@agent-hub/platform/ipc";
 import {
   identify as defaultIdentify,
   startTimeOf as defaultStartTimeOf,
@@ -56,12 +63,16 @@ export interface OpenHost {
   hostPid: number;
   /** The host process's start time; null for a record of the previous build. */
   startTime?: string | null;
+  /** Where the host listens (a pipe name on win32, where the record is the only address). */
+  socketPath?: string;
 }
 
 export type ExitReasonOfRow = "link_lost" | "stale_socket" | "vanished";
 
 export interface HostWatcherOptions {
   hostsDir: string;
+  /** FB-82 X8: the endpoints (default: the process's own). On pipes the records give the ids and addresses. */
+  ipc?: Ipc;
   links: HostLinks;
   /** Applies a host signal through the roster sink (HL4 here). */
   onSignal: (signal: HostSignal) => void;
@@ -85,7 +96,7 @@ export interface HostWatcherOptions {
   startTimeOf?: (pid: number) => Promise<string | null>;
   /** Gives a record without a start time the one read (a no-op when the record changed). */
   backfillStartTime?: (sessionId: string, hostPid: number, startTime: string) => void;
-  /** The OS the checks run for: win32 has no `ps` title to look for. Default: this one. */
+  /** The OS the checks run for: win32 has no `ps` title to look for. Default: the `ipc`'s (pipes: win32). */
   platform?: string;
   /**
    * First-8 id prefixes of the running `agent-hub-host <first 8>` processes; null when `ps`
@@ -148,6 +159,7 @@ function sleep(ms: number): Promise<void> {
 export class HostWatcher {
   private readonly options: HostWatcherOptions;
   private readonly clock: Clock;
+  private readonly ipc: Ipc;
   private readonly inFlight = new Set<string>();
   /** Refused connects in a row per session, with the wall time of the last counted one. */
   private readonly refusals = new Map<string, { count: number; at: number }>();
@@ -164,6 +176,7 @@ export class HostWatcher {
   constructor(options: HostWatcherOptions) {
     this.options = options;
     this.clock = options.clock ?? systemClock;
+    this.ipc = options.ipc ?? defaultIpc;
     // HL5 needs no `start`: a link lost during `reconcile(start)` is retried at once.
     this.unsubscribe = options.links.onLinkLost((sessionId, hostPid, hostAlive) => {
       if (hostAlive && hostPid !== null) this.startRetry(sessionId, hostPid);
@@ -182,14 +195,28 @@ export class HostWatcher {
     return (this.options.hostProcesses ?? psHostProcesses)();
   }
 
+  /** win32 has no `ps` title to look for: the open record's identity decides. */
+  private get byIdentity(): boolean {
+    return osKind(this.options.platform ?? (this.ipc.pipes ? "win32" : undefined)) === "win32";
+  }
+
+  /**
+   * Where the session's host listens: `<hostsDir>/<id>.sock`, or on pipes the open record's
+   * name (a host without a record is not discovered, so nothing is touched for it).
+   */
   private socketPath(sessionId: string): string {
+    if (this.ipc.pipes) {
+      const row = this.options.openHosts().find((host) => host.sessionId === sessionId);
+      return row?.socketPath ?? "";
+    }
     return join(this.options.hostsDir, hostSocketName(sessionId));
   }
 
   /** Starts the directory watch and the 10 s rescan. */
   start(): void {
     if (this.stopped) return;
-    if (this.options.watchDir !== false) {
+    // Pipes have no directory to watch: the records and the rescan find the hosts.
+    if (this.options.watchDir !== false && !this.ipc.pipes) {
       try {
         this.fsWatcher = watch(this.options.hostsDir, () => this.scanSoon());
         this.fsWatcher.on("error", (error: NodeJS.ErrnoException) => {
@@ -221,8 +248,11 @@ export class HostWatcher {
     this.unsubscribe = null;
   }
 
-  /** Session ids of the socket files in `hostsDir`. */
+  /** Session ids of the socket files in `hostsDir` (on pipes: of the open host records). */
   socketIds(): string[] {
+    if (this.ipc.pipes) {
+      return this.options.openHosts().map((host) => host.sessionId);
+    }
     let names: string[];
     try {
       names = readdirSync(this.options.hostsDir);
@@ -291,7 +321,10 @@ export class HostWatcher {
     this.inFlight.add(sessionId);
     const started = this.clock.mono();
     try {
-      const link = await links.connect(sessionId, this.socketPath(sessionId), hostPid, helloMs);
+      const address = this.socketPath(sessionId);
+      // Pipes: no record, no address: nothing to connect to.
+      if (address === "") return "absent";
+      const link = await links.connect(sessionId, address, hostPid, helloMs);
       if (this.options.known && !this.options.known(sessionId)) {
         link.close();
         this.refusals.delete(sessionId);
@@ -372,7 +405,7 @@ export class HostWatcher {
    * has no `ps` title: the open record's identity decides, and without a record nothing does.
    */
   private async hostsAliveFor(sessionId: string): Promise<Set<string> | null> {
-    if (osKind(this.options.platform) !== "win32") return this.hostProcesses();
+    if (!this.byIdentity) return this.hostProcesses();
     const row = this.options.openHosts().find((host) => host.sessionId === sessionId);
     if (row === undefined) return null;
     const identity = await this.identity(sessionId, row.hostPid);
@@ -415,7 +448,8 @@ export class HostWatcher {
       return "refused";
     }
     try {
-      rmSync(this.socketPath(sessionId), { force: true });
+      // A socket file only: a pipe has no file, and the record ends below.
+      this.ipc.removeStale(this.socketPath(sessionId));
     } catch (error) {
       this.options.log.warn("host_socket_unlink_failed", {
         sessionId,
@@ -618,11 +652,12 @@ export class HostWatcher {
     const candidates = this.options.openHosts().filter((row) => {
       if (this.options.links.get(row.sessionId)) return false;
       if (this.inFlight.has(row.sessionId) || this.options.isLaunching(row.sessionId)) return false;
-      return !existsSync(this.socketPath(row.sessionId)) || !this.isAlive(row.hostPid);
+      // Pipes: `fileExists` is always false, so an unlinked record is always a candidate.
+      return !this.ipc.fileExists(this.socketPath(row.sessionId)) || !this.isAlive(row.hostPid);
     });
     if (candidates.length === 0) return 0;
     // win32 has no `ps` title: the start-time identity decides (gone or another process: ended).
-    const byIdentity = osKind(this.options.platform) === "win32";
+    const byIdentity = this.byIdentity;
     const identities = new Map<string, Identity>();
     if (byIdentity) {
       for (const row of candidates) {

@@ -8,7 +8,7 @@
  *
  * Nothing here logs frame content: ids, codes and states only (C9).
  */
-import { connect, type Socket } from "node:net";
+import type { Socket } from "node:net";
 import {
   type CommandsFrame,
   type ContextFrame,
@@ -29,6 +29,7 @@ import {
 import type { CommandResult, HostCommand } from "@agent-hub/core/internal/api/steer-ports";
 import { type Clock, stampOf, systemClock } from "@agent-hub/core/internal/domain/clock";
 import type { Logger } from "@agent-hub/core/internal/log";
+import { ipc as defaultIpc, type Ipc } from "@agent-hub/platform/ipc";
 import { isAlive as defaultIsAlive } from "../process-probe.ts";
 import type { HostSignal } from "../signals.ts";
 
@@ -49,6 +50,8 @@ export class LinkError extends Error {
 
 export interface HostLinksOptions {
   token: string;
+  /** FB-82 X8: the endpoints (default: the process's own); win32 proves the token on connect. */
+  ipc?: Ipc;
   coreEpoch: string;
   commandTimeoutMs: number;
   log: Logger;
@@ -497,7 +500,6 @@ export class HostLinks {
     helloMs?: number,
   ): Promise<HostLink> {
     return new Promise((resolve, reject) => {
-      const socket = connect({ path: socketPath });
       let link: HostLink | null = null;
       let settled = false;
       const fail = (error: LinkError) => {
@@ -569,17 +571,24 @@ export class HostLinks {
         },
         () => this.log.warn("host_bad_frame", { sessionId, code: "frame_too_large" }),
       );
-      socket.on("data", (data: Buffer) => splitter.push(data));
-      socket.once("connect", () => {
-        socket.write(
-          encodeFrame({
-            t: "hello",
-            v: HOST_PROTOCOL_VERSION,
-            token: this.options.token,
-            coreEpoch: this.options.coreEpoch,
-          }),
-        );
-      });
+      // POSIX: `onReady` is the socket's `connect`; pipes: the token handshake came first.
+      const helloWaitMs = helloMs ?? this.options.timings?.helloMs ?? HOST_HELLO_TIMEOUT_MS;
+      const socket: Socket = (this.options.ipc ?? defaultIpc).connect(
+        socketPath,
+        this.options.token,
+        () => {
+          socket.on("data", (data: Buffer) => splitter.push(data));
+          socket.write(
+            encodeFrame({
+              t: "hello",
+              v: HOST_PROTOCOL_VERSION,
+              token: this.options.token,
+              coreEpoch: this.options.coreEpoch,
+            }),
+          );
+        },
+        helloWaitMs,
+      );
       socket.on("error", (error: NodeJS.ErrnoException) => {
         if (link !== null) return;
         fail(
@@ -588,7 +597,11 @@ export class HostLinks {
               ? "absent"
               : error.code === "ECONNREFUSED"
                 ? "refused"
-                : "error",
+                : error.code === "EPEERAUTH"
+                  ? "unauthenticated"
+                  : error.code === "ETIMEDOUT"
+                    ? "timeout"
+                    : "error",
             error.code ?? "error",
           ),
         );

@@ -3,6 +3,7 @@
  * pairing and challenge/token, snapshot, commands and the event WebSocket. It deliberately
  * does not import `packages/core/test/support` (story 1.11 extends it).
  */
+
 import { randomBytes, webcrypto } from "node:crypto";
 import { request as httpRequest } from "node:http";
 import {
@@ -14,6 +15,7 @@ import {
   PairResponse,
   Snapshot,
 } from "@agent-hub/contract";
+import { ipc } from "@agent-hub/platform/ipc";
 
 const { subtle } = webcrypto;
 const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -33,7 +35,7 @@ export function newCommandId(): string {
 /** One HTTP request over a Unix socket (the admin socket). */
 function socketRequest(socketPath: string, method: string, path: string): Promise<unknown> {
   return new Promise((resolve, reject) => {
-    const req = httpRequest({ socketPath, method, path }, (response) => {
+    const req = httpRequest({ ...ipc.httpOptions(socketPath), method, path }, (response) => {
       let text = "";
       response.setEncoding("utf8");
       response.on("data", (chunk: string) => {
@@ -70,22 +72,25 @@ export function adminRequest(
   return new Promise((resolve, reject) => {
     const headers: Record<string, string> =
       body === undefined ? {} : { "content-type": "application/json" };
-    const req = httpRequest({ socketPath, method, path, headers }, (response) => {
-      let text = "";
-      response.setEncoding("utf8");
-      response.on("data", (chunk: string) => {
-        text += chunk;
-      });
-      response.on("end", () => {
-        let parsed: unknown = text;
-        try {
-          parsed = JSON.parse(text);
-        } catch {
-          // not JSON
-        }
-        resolve({ status: response.statusCode ?? 0, body: parsed });
-      });
-    });
+    const req = httpRequest(
+      { ...ipc.httpOptions(socketPath), method, path, headers },
+      (response) => {
+        let text = "";
+        response.setEncoding("utf8");
+        response.on("data", (chunk: string) => {
+          text += chunk;
+        });
+        response.on("end", () => {
+          let parsed: unknown = text;
+          try {
+            parsed = JSON.parse(text);
+          } catch {
+            // not JSON
+          }
+          resolve({ status: response.statusCode ?? 0, body: parsed });
+        });
+      },
+    );
     req.on("error", reject);
     req.end(body === undefined ? undefined : JSON.stringify(body));
   });
