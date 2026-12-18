@@ -409,6 +409,7 @@ async function cmdRun(home) {
       runStopWhen: stopWhenRunner(run.cfg, home),
       notify: notifyReal,
       caffeinate: { release: () => caffeinate?.kill() },
+      ownsLock: () => home.ownsLock(),
     });
     home.log("exit", { code: result.code });
   } catch (error) {

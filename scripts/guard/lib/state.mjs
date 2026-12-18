@@ -181,6 +181,16 @@ export class GuardHome {
     return null;
   }
 
+  /**
+   * False when the lock file is gone or names another process: `stop` and `start` can no longer
+   * see this guard, so it must not go on. An unreadable file says nothing and counts as ours.
+   */
+  ownsLock(pid = process.pid) {
+    if (!this.exists("lock")) return false;
+    const lock = this.readJson("lock");
+    return typeof lock?.pid !== "number" || lock.pid === pid;
+  }
+
   releaseLock(pid = process.pid) {
     const lock = this.readJson("lock");
     if (lock?.pid === pid) this.remove("lock");

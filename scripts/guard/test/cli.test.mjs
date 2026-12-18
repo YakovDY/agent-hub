@@ -368,6 +368,35 @@ describe("start checks and the stop paths", { timeout: 40_000 }, () => {
     expect(gh.readJson("STOP").code).toBe("terminated");
   });
 
+  it("a guard whose lock file or state dir is gone stops by itself", async () => {
+    hub = await startFakeHub();
+    hub.setSession("known", { state: "idle", live: true });
+    okUsage();
+    const env = baseEnv(hub);
+    await runCli(["pair", hub.code], { home, env });
+    const start = ["start", "--session", "known", "--max-wakes", "3", "--stall-minutes", "600"];
+    const gone = (pid) => () => {
+      try {
+        process.kill(pid, 0);
+        return false;
+      } catch {
+        return true;
+      }
+    };
+    for (const what of ["lock", "state dir"]) {
+      expect((await runCli(start, { home, env })).status).toBe(0);
+      const { pid } = new GuardHome(home).lockHolder();
+      rmSync(what === "lock" ? join(home, "lock") : home, { recursive: true, force: true });
+      try {
+        await until(`exit without its ${what}`, gone(pid), 5000);
+      } catch (error) {
+        process.kill(pid, "SIGKILL");
+        throw error;
+      }
+      if (what === "lock") expect(new GuardHome(home).exists("STOP")).toBe(false);
+    }
+  });
+
   it("start refuses while the lock file is unreadable and a guard process is alive", async () => {
     hub = await startFakeHub();
     hub.setSession("known", { state: "idle", live: true });

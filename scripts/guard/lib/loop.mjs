@@ -427,6 +427,11 @@ export async function runGuard(deps) {
   // ---- the loop -----------------------------------------------------------------------------
   log("started", { sessions: cfg.sessions.length });
   for (;;) {
+    // Not a stop of the run: no STOP file and no wrap-up, the state dir may have a new owner.
+    if (deps.ownsLock?.() === false) {
+      notify("The guard lost its lock and is stopping, so that two guards never run at once.");
+      return { code: "lock_lost", reason: "the lock file is gone or belongs to another guard" };
+    }
     try {
       for (const m of home.takeMarkers()) {
         if (m.kind === "stop") st.manual = true;
