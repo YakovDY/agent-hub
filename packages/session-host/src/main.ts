@@ -6,6 +6,10 @@
  * failure or unusable spec, 70 uncaught error, 75 another host holds this session. The socket
  * file is removed on every exit but 75 (where it belongs to the other host).
  *
+ * FB-82 X8: on win32 the host listens on a named pipe, `spec.endpoint` (missing: exit 1), and
+ * every connection first proves the host token (see `@agent-hub/platform/ipc`); the pipe name
+ * taken is `EADDRINUSE`, exit 75. There is no socket file to probe or remove.
+ *
  * FB-7: with `spec.swttchHolder` the host also registers as a Swttch holder (see
  * `swttch-holder.ts`) and removes its entry on every exit path.
  *
@@ -19,6 +23,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { HostExitCodes, hostSocketName } from "@agent-hub/contract/host";
 import { fileGuard } from "@agent-hub/platform/fs";
+import { ipc } from "@agent-hub/platform/ipc";
 import { SessionHost } from "./host.ts";
 import { createHostLog, type HostLog } from "./log.ts";
 import { HostServer } from "./server.ts";
@@ -74,19 +79,35 @@ async function main(): Promise<void> {
     process.exit(HostExitCodes.failure);
   }
 
-  const server = new HostServer({
-    socketPath: join(spec.hostsDir, hostSocketName(spec.sessionId)),
-    token,
-    log,
-    ready: () => (host as SessionHost).readyFrame(),
-    afterReady: () => {
-      const running = host as SessionHost;
-      return [running.commandsFrame(), running.contextFrame()].filter(
-        (frame): frame is NonNullable<typeof frame> => frame !== null,
-      );
-    },
-    onCommand: (frame) => (host as SessionHost).handle(frame),
-  });
+  // Pipes (win32): the launcher made the name; a host without one cannot be reached.
+  let address = join(spec.hostsDir, hostSocketName(spec.sessionId));
+  if (ipc.pipes) {
+    if (spec.endpoint === undefined) {
+      log.error("host_setup_failed", { code: "NO_ENDPOINT" });
+      process.exit(HostExitCodes.failure);
+    }
+    address = spec.endpoint;
+  }
+  let server: HostServer;
+  try {
+    server = new HostServer({
+      socketPath: address,
+      token,
+      log,
+      ready: () => (host as SessionHost).readyFrame(),
+      afterReady: () => {
+        const running = host as SessionHost;
+        return [running.commandsFrame(), running.contextFrame()].filter(
+          (frame): frame is NonNullable<typeof frame> => frame !== null,
+        );
+      },
+      onCommand: (frame) => (host as SessionHost).handle(frame),
+    });
+  } catch (error) {
+    // Pipes: a token too short for the handshake.
+    log.error("host_setup_failed", { code: errorCode(error) });
+    process.exit(HostExitCodes.failure);
+  }
   process.on("exit", () => server.removeSocket());
 
   let locked: "ok" | "locked";
