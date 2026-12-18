@@ -20,6 +20,7 @@ import { isAbsolute } from "node:path";
 import type {
   AckFrame,
   CommandsFrame,
+  ContextFrame,
   EffortLevel,
   ExitReason,
   HostCommandFrame,
@@ -35,6 +36,7 @@ import type {
 import {
   HOST_PROTOCOL_VERSION,
   HOST_STOP_GRACE_MS,
+  parseContextUsage,
   parseRateLimitInfo,
   parseSlashCommands,
   parseTerminalCommands,
@@ -59,9 +61,10 @@ import { sdkEnv } from "./spec.ts";
 /**
  * 0.2.0: FB-62 uploads (`images`, `additionalDirectories`, `set_additional_directories`).
  * 0.3.0: FB-72 `set_model`, `set_effort` and `settings` frames.
- * 0.4.0: FB-49 P8 rate_limit frame (P11 adds the context frame here).
+ * 0.4.0: FB-49 P8 rate_limit frame (shipped without the context frame).
+ * 0.5.0: FB-49 P11 `context` frame (window fill from `getContextUsage({detail: "summary"})`).
  */
-export const HOST_VERSION = "0.4.0";
+export const HOST_VERSION = "0.5.0";
 /** Closed request ids remembered for `already_closed` acks. */
 const CLOSED_IDS_MAX = 256;
 /** After SIGTERM, the CLI gets this long before the host gives up waiting. */
@@ -70,6 +73,10 @@ const KILL_GRACE_MS = 2_000;
 const STOP_TERM_RESERVE_MS = 2_500;
 /** … and SIGKILL this long before it, leaving time to send `exiting` and close. */
 const STOP_KILL_RESERVE_MS = 500;
+/** P11: a `getContextUsage` call that takes longer is given up. */
+const CONTEXT_CALL_TIMEOUT_MS = 5_000;
+/** P11: during a turn the fill is read at most this often. */
+const CONTEXT_MIN_INTERVAL_MS = 10_000;
 /** The longest `setTimeout` delay Node honours. */
 const MAX_TIMER_MS = 2_147_483_647;
 
@@ -197,6 +204,13 @@ export class SessionHost {
   /** FB-24: the session's command list (memory only; replaced on `commands_changed`). */
   private commandList: HostSlashCommand[] | null = null;
   private terminalOnly: string[] | null = null;
+  /** P11: the last context frame (replayed to a new connection). */
+  private lastContext: ContextFrame | null = null;
+  /** P11: a turn started or ended in this process (the window settles with it). */
+  private turnSeen = false;
+  private contextBusy = false;
+  private contextAgain = false;
+  private contextCalledAt = Number.NEGATIVE_INFINITY;
   private readyCalled = false;
   private resolveDone: () => void = () => {};
   /** Settles when the host finished (after `exiting` was sent). */
@@ -308,6 +322,60 @@ export class SessionHost {
       terminalOnly: this.terminalOnly,
       at: iso(this.now()),
     };
+  }
+
+  /** P11: the last context frame (replayed to a new connection), or null. */
+  contextFrame(): ContextFrame | null {
+    return this.lastContext;
+  }
+
+  /**
+   * P11: asks the SDK for the context fill (summary detail, no model turn) and sends the numbers.
+   * Never before the first turn (the window settles with it); one call in flight with one
+   * trailing repeat; a call that fails, hangs (5 s) or is absent is only logged by error name.
+   * `interval`: a mid-turn trigger, skipped inside the 10 s window and while a call runs.
+   */
+  private async reportContext(interval = false): Promise<void> {
+    const q = this.q;
+    if (q === null || !this.turnSeen || this.stopping || this.finished) return;
+    if (typeof (q as { getContextUsage?: unknown }).getContextUsage !== "function") return;
+    if (interval) {
+      if (this.contextBusy || this.now() - this.contextCalledAt < CONTEXT_MIN_INTERVAL_MS) return;
+    } else if (this.contextBusy) {
+      this.contextAgain = true;
+      return;
+    }
+    this.contextBusy = true;
+    this.contextCalledAt = this.now();
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const raw = await Promise.race([
+        q.getContextUsage({ detail: "summary" }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(Object.assign(new Error("timeout"), { name: "Timeout" })),
+            CONTEXT_CALL_TIMEOUT_MS,
+          );
+        }),
+      ]);
+      const parsed = parseContextUsage(raw);
+      if (parsed === null) {
+        this.log.warn("context_malformed", {});
+      } else if (!this.stopping && !this.finished) {
+        const frame: ContextFrame = { t: "context", ...parsed, at: iso(this.now()) };
+        this.lastContext = frame;
+        this.options.send(frame);
+      }
+    } catch (error) {
+      this.log.warn("context_failed", { name: errorName(error) });
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+      this.contextBusy = false;
+    }
+    if (this.contextAgain) {
+      this.contextAgain = false;
+      void this.reportContext();
+    }
   }
 
   /** Takes a new full list (replaces the old one) and sends it; logs the count only. */
@@ -566,6 +634,7 @@ export class SessionHost {
     this.appliedModel = model;
     const applied = await this.reportSettings();
     this.log.info("model_set", {});
+    void this.reportContext();
     return ack(id, true, null, { ...applied });
   }
 
@@ -819,7 +888,16 @@ export class SessionHost {
         }
       }
     }
+    if (
+      message.type === "assistant" &&
+      (message as { parent_tool_use_id?: unknown }).parent_tool_use_id == null
+    ) {
+      void this.reportContext(true);
+    }
     if (this.state === "idle" && startsTurn(message)) {
+      this.turnSeen = true;
+      // Mid-turn reads begin 10 s into the turn, so a short turn costs one read (its result).
+      this.contextCalledAt = this.now();
       const at = this.now();
       this.lastTurn = { startedAt: iso(at), endedAt: null, resultSubtype: null };
       this.log.info("turn_started", {});
@@ -852,6 +930,8 @@ export class SessionHost {
       });
       this.setState("idle", null);
       for (const waiter of [...this.turnEndWaiters, ...this.idleWaiters]) waiter();
+      this.turnSeen = true;
+      void this.reportContext();
     }
   }
 

@@ -433,12 +433,92 @@ export function parseRateLimitInfo(info: unknown): RateLimitWindow[] {
   return out;
 }
 
+/**
+ * FB-49 P11 (additive to protocol v1, host 0.5.0): the context-window fill of the session, from
+ * the SDK's `getContextUsage({detail: "summary"})`. Only category ids and numbers: no category
+ * name, file path, MCP tool, skill or agent name ever reaches the frame.
+ */
+export const ContextFrameCategory = z.object({
+  id: z.string().min(1).max(64),
+  tokens: z.number().int().min(0),
+  kind: z.enum(["used", "free", "buffer"]),
+});
+export type ContextFrameCategory = z.infer<typeof ContextFrameCategory>;
+
+export const ContextFrame = z.object({
+  t: z.literal("context"),
+  model: z.string().min(1).max(256).nullable(),
+  usedTokens: z.number().int().min(0),
+  limitTokens: z.number().int().min(1),
+  categories: z.array(ContextFrameCategory).max(32),
+  at: Time,
+});
+export type ContextFrame = z.infer<typeof ContextFrame>;
+
+/** The category ids the SDK documents; any other id (or none) is counted under `other`. */
+const KNOWN_CONTEXT_IDS: ReadonlySet<string> = new Set([
+  "system_prompt",
+  "system_tools",
+  "mcp_tools",
+  "mcp_instructions",
+  "mcp_tools_deferred",
+  "system_tools_deferred",
+  "custom_agents",
+  "memory_files",
+  "skills",
+  "messages",
+  "autocompact_buffer",
+  "compact_buffer",
+  "free_space",
+]);
+
+function wholeTokens(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return null;
+  return Math.round(value);
+}
+
+/**
+ * The numbers of an SDK `getContextUsage()` answer, reduced to the frame's fields (without `t`
+ * and `at`). Null when the totals are malformed. Rows of kind `deferred`, with 0 tokens, with
+ * an unknown kind or malformed tokens are dropped; unknown or missing ids are summed per kind
+ * under `other`. Names, paths and tool lists are never read.
+ */
+export function parseContextUsage(raw: unknown): Omit<ContextFrame, "t" | "at"> | null {
+  if (raw === null || typeof raw !== "object") return null;
+  const source = raw as Record<string, unknown>;
+  const usedTokens = wholeTokens(source.totalTokens);
+  const limit = wholeTokens(source.maxTokens);
+  if (usedTokens === null || limit === null || limit <= 0) return null;
+  const rows: ContextFrameCategory[] = [];
+  const others = new Map<ContextFrameCategory["kind"], number>();
+  if (Array.isArray(source.categories)) {
+    for (const item of source.categories) {
+      if (item === null || typeof item !== "object") continue;
+      const row = item as Record<string, unknown>;
+      const kind = row.kind;
+      if (kind !== "used" && kind !== "free" && kind !== "buffer") continue;
+      const tokens = wholeTokens(row.tokens);
+      if (tokens === null || tokens === 0) continue;
+      if (typeof row.id === "string" && KNOWN_CONTEXT_IDS.has(row.id)) {
+        rows.push({ id: row.id, tokens, kind });
+      } else {
+        others.set(kind, (others.get(kind) ?? 0) + tokens);
+      }
+    }
+  }
+  for (const [kind, tokens] of others) rows.push({ id: "other", tokens, kind });
+  const model =
+    typeof source.model === "string" && source.model.length > 0 ? source.model.slice(0, 256) : null;
+  return { model, usedTokens, limitTokens: limit, categories: rows.slice(0, 32) };
+}
+
 export const HostToCoreFrame = z.discriminatedUnion("t", [
   ReadyFrame,
   StateFrame,
   CommandsFrame,
   SettingsFrame,
   RateLimitFrame,
+  ContextFrame,
   TurnFrame,
   PermissionRequestFrame,
   PermissionClosedFrame,

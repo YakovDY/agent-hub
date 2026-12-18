@@ -22,6 +22,11 @@
  *
  * FB-49 P8: `[[ratelimit]]` makes the turn push a `rate_limit_event` (fractions, epoch seconds).
  *
+ * FB-49 P11: `get_context_usage` answers a synthetic fill (19 210 of 400 000) whose rows carry
+ * names, paths and tool lists the host must not pass on; `FAKE_CLAUDE_CONTEXT` = `hang` (no
+ * answer), `error` (control error), `bad` (maxTokens 0). `[[long-turn]]` pushes assistant
+ * messages 2.2 s apart for 11 s.
+ *
  * FB-62: `FAKE_CLAUDE_LOG` names a file that gets each control request and user message content.
  *
  * When `FAKE_CLAUDE_RECORD` names a file, the fake writes its argv, env, pid and cwd there.
@@ -312,6 +317,12 @@ async function runTurn(text) {
         return result("error_during_execution");
       }
     }
+    if (text.includes("[[long-turn]]")) {
+      for (let i = 0; i < 5; i += 1) {
+        assistant([{ type: "text", text: `step ${i}` }]);
+        await sleep(2200);
+      }
+    }
     const reply = `fake reply (${text.length} chars)`;
     assistant([{ type: "text", text: reply }]);
     result("success", reply);
@@ -415,6 +426,42 @@ function onLine(line) {
     }
     if (request.subtype === "get_settings") {
       respond(message.request_id, { effective: {}, sources: [], applied: { model, effort } });
+      return;
+    }
+    if (request.subtype === "get_context_usage") {
+      const mode = process.env.FAKE_CLAUDE_CONTEXT;
+      if (mode === "hang") return;
+      if (mode === "error") {
+        write({
+          type: "control_response",
+          response: { subtype: "error", request_id: message.request_id, error: "boom SECRET-NAME" },
+        });
+        return;
+      }
+      respond(message.request_id, {
+        totalTokens: 19210,
+        maxTokens: mode === "bad" ? 0 : 400000,
+        rawMaxTokens: 1000000,
+        percentage: 5,
+        model,
+        categories: [
+          {
+            id: "system_prompt",
+            name: "SECRET-NAME prompt",
+            tokens: 5000,
+            color: "x",
+            kind: "used",
+          },
+          { id: "messages", name: "Messages", tokens: 14210, color: "x", kind: "used" },
+          { id: "future_id", name: "SECRET-NAME other", tokens: 4, color: "x", kind: "used" },
+          { name: "SECRET-NAME no id", tokens: 6, color: "x", kind: "used" },
+          { id: "mcp_tools", name: "mcp", tokens: 900, color: "x", kind: "deferred" },
+          { id: "free_space", name: "Free space", tokens: 380790, color: "x", kind: "free" },
+          { id: "autocompact_buffer", name: "Buffer", tokens: 20000, color: "x", kind: "buffer" },
+        ],
+        memoryFiles: [{ path: "/Users/secret/SECRET-NAME/CLAUDE.md", type: "p", tokens: 5 }],
+        mcpTools: [{ name: "SECRET-NAME__tool", serverName: "SECRET-NAME", tokens: 3 }],
+      });
       return;
     }
     if (request.subtype === "interrupt") {
