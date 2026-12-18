@@ -70,6 +70,31 @@ describe("runAgentsJson with a fake claudeBin", { timeout: 60_000 }, () => {
     expect(calls[0]?.[1]).toBe("SIGKILL");
   });
 
+  it("X7: win32 falls back to killing the child itself when the tree kill fails", async () => {
+    const pidFile = join(dir, "fallback.pid");
+    const bin = script(
+      "slow-fallback",
+      `echo $$ > '${pidFile}.tmp'; mv '${pidFile}.tmp' '${pidFile}'; exec sleep 30`,
+    );
+    const lifecycle = { killTree: async () => false };
+    const run = runAgentsJson(bin, 3000, "/nonexistent/time", "win32", lifecycle as never);
+    expect(await run.result).toMatchObject({ ok: false, reason: "timeout" });
+    const pid = Number(readFileSync(pidFile, "utf8").trim());
+    await expect
+      .poll(
+        () => {
+          try {
+            process.kill(pid, 0);
+            return "alive";
+          } catch {
+            return "dead";
+          }
+        },
+        { timeout: 5000 },
+      )
+      .toBe("dead");
+  });
+
   it("X5: off macOS spawns claudeBin directly with null CPU", async () => {
     const bin = script("direct", `[ "$1" = agents ] && [ "$2" = --json ] || exit 9\necho '[]'`);
     const result = await runAgentsJson(bin, 15_000, "/nonexistent/time", "linux").result;

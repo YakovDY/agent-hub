@@ -367,6 +367,19 @@ export class HostWatcher {
     return (this.options.identify ?? defaultIdentify)({ pid: hostPid, startTime });
   }
 
+  /**
+   * The running hosts' id prefixes as far as this session needs them (null: cannot tell). win32
+   * has no `ps` title: the open record's identity decides, and without a record nothing does.
+   */
+  private async hostsAliveFor(sessionId: string): Promise<Set<string> | null> {
+    if (osKind(this.options.platform) !== "win32") return this.hostProcesses();
+    const row = this.options.openHosts().find((host) => host.sessionId === sessionId);
+    if (row === undefined) return null;
+    const identity = await this.identity(sessionId, row.hostPid);
+    if (identity === "unknown") return null;
+    return new Set(identity === "same" ? [titlePrefix(sessionId)] : []);
+  }
+
   /** A refused connect: the second one in a row with no host process makes the file stale. */
   private async refused(sessionId: string): Promise<ConnectResult> {
     const now = this.clock.wall();
@@ -385,7 +398,7 @@ export class HostWatcher {
       return "refused";
     }
     this.refusals.set(sessionId, { count: previous.count + 1, at: now });
-    const processes = await this.hostProcesses();
+    const processes = await this.hostsAliveFor(sessionId);
     if (this.stopped) return "refused";
     // A launch or continue (same session id) may have started during the `ps` await: its host
     // replaces the stale file and listens at this path, so neither unlink it nor end the session.

@@ -82,8 +82,8 @@ deferred: []
 - [x] `packages/session-host/src/host.ts` + test -- `windowsHide: true` for the CLI; `killCli` on win32 goes straight to `killTree(SIGKILL)` (a `SIGTERM` there is already a hard kill that leaves the tools running).
 - [x] `packages/cli/src/install/hosts.ts` + test -- identity read right after `ready`, checked before SIGTERM per matrix; win32 uses `killTree(SIGKILL)`.
 - [x] `launcher.ts` `cleanHostEnv`/`claudeBinUsable`, `core/src/config.ts`, `setup/inputs.ts` + tests -- win32: prefixes matched and `PWD` replaced case-insensitively; the claude binary found as `~/.local/bin/claude.exe`, else `resolveProgram`; the host spec and the poller get the resolved exe. POSIX code paths unchanged.
-- [ ] Swttch gate (`wiring.ts`, `setup/checks.ts`, `setup/diagnose.ts`) + tests -- one `swttchSupported(platform)` (darwin only) in `packages/provider-claude/src/swttch/`; elsewhere the registry is disabled whatever the config says, no `swttchHolder` in a spec, and doctor prints no Swttch check, version or text.
-- [ ] Replace the four `isAlive` copies with the platform one (keep `process-probe.ts`'s export name).
+- [x] Swttch gate (`wiring.ts`, `setup/checks.ts`, `setup/diagnose.ts`) + tests -- one `swttchSupported(platform)` (darwin only) in `packages/provider-claude/src/swttch/`; elsewhere the registry is disabled whatever the config says, no `swttchHolder` in a spec, and doctor prints no Swttch check, version or text.
+- [x] Replace the four `isAlive` copies with the platform one (keep `process-probe.ts`'s export name).
 
 **Acceptance Criteria:**
 - Given a running core, when `POST /admin/v1/shutdown` is sent over `admin.sock`, then the client gets 202, the core exits 0, `core.lock` and `admin.sock` are gone and `last_clean_shutdown_at` is set, as after SIGTERM (real-process test beside `core/test/boot.test.ts`).
@@ -108,6 +108,23 @@ deferred: []
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-18 — Review pass
+- verdicts: 13 findings — high 0, medium 4, low 9, false 0, maybe-false 0
+- findings:
+  - `[medium]` `[patch]` `refused()` still asked `ps` on win32, so a stale endpoint was never ended — now `identify` against the record; tested.
+  - `[medium]` `[patch]` `requestShutdown` answered `not_running` for a core that is there but does not answer — only ENOENT, ECONNREFUSED and ENOTSOCK do now, the rest throws.
+  - `[low]` `[patch]` 503 of a booting core is thrown and undocumented — documented and tested (throwing is right: nothing was stopped).
+  - `[low]` `[patch]` `requestShutdown` comment did not match the code — rewritten.
+  - `[low]` `[patch]` core `readSettings` read `AGENT_HUB_HOME` case-sensitively — uses `envValue`.
+  - `[low]` `[patch]` stale comment in the poller timeout — rewritten.
+  - `[medium]` `[patch]` a failed `taskkill` left the poll child running — falls back to `child.kill()`; tested.
+  - `[low]` `[patch]` misplaced comment in the launcher's `cleanup` — moved back.
+  - `[low]` `[patch]` no test of the win32 branches of `setup/inputs.ts` — added `inputs.test.ts`.
+  - `[low]` `[patch]` no test of the launcher's stop sequence — added for win32 and macOS.
+  - `[medium]` `[patch]` the wiring part of the Swttch gate could not be tested — one injectable `swttchConfigFor`, tested.
+  - `[low]` `[patch]` no decisions entry — added.
+  - `[low]` `[patch]` two finished tasks unticked — ticked.
 
 ## Design Notes
 

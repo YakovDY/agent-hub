@@ -768,6 +768,37 @@ describe("X7: identity by start time", () => {
     ]);
   });
 
+  it.each([
+    ["other", true],
+    ["same", false],
+    ["unknown", false],
+  ])(
+    "win32: a refused socket with identity %s is stale: %s (never ps)",
+    async (identity, stale) => {
+      const path = join(dir, `${S1}.sock`);
+      await staleSocket(path);
+      let asked = 0;
+      const h = harness({
+        openHosts: [{ sessionId: S1, hostPid: process.pid, startTime: "T" }],
+        extra: {
+          platform: "win32",
+          hostProcesses: async () => {
+            throw new Error("ps must not run on win32");
+          },
+          identify: async () => {
+            asked += 1;
+            return identity as never;
+          },
+        },
+      });
+      await h.watcher.scan();
+      await until("asked", () => asked > 0, 5000);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(h.ended).toEqual(stale ? [{ sessionId: S1, reason: "stale_socket" }] : []);
+      expect(existsSync(path)).toBe(!stale);
+    },
+  );
+
   it("backfills a missing start time after a relink, once the link is open and the pid agrees", async () => {
     const host = await fake(S1, (f) => {
       f.pid = 4242;

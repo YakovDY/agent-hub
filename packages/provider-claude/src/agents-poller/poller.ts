@@ -73,11 +73,16 @@ function killGroup(
   pid: number | undefined,
   child: ChildProcess | null,
   lifecycle: ProcessLifecycle,
+  fallback: boolean,
 ): void {
   if (pid === undefined) return;
   void lifecycle
     .killTree(pid, "SIGKILL", {
       exited: () => child === null || child.exitCode !== null || child.signalCode !== null,
+    })
+    .then((killed) => {
+      // `taskkill` failed: end at least the child itself (a no-op once it exited).
+      if (!killed && fallback) child?.kill();
     })
     .catch(() => {});
 }
@@ -114,8 +119,8 @@ export function runAgentsJson(
     };
     const timer = setTimeout(() => {
       timedOut = true;
-      killGroup(child?.pid, child, lifecycle);
-      // No tree kill on Windows: a grandchild may hold the pipes and keep `close` from firing.
+      killGroup(child?.pid, child, lifecycle, platform === "win32");
+      // Windows: do not wait for `taskkill`, and `close` may never come if it fails.
       if (platform === "win32") finish({ ok: false, reason: "timeout", cpuMs: null });
     }, timeoutMs);
     try {
@@ -141,7 +146,7 @@ export function runAgentsJson(
       stdoutBytes += chunk.length;
       if (stdoutBytes > AGENTS_MAX_BUFFER) {
         tooLarge = true;
-        killGroup(child?.pid, child, lifecycle);
+        killGroup(child?.pid, child, lifecycle, platform === "win32");
         if (platform === "win32") finish({ ok: false, reason: "output_too_large", cpuMs: null });
         return;
       }
@@ -156,7 +161,7 @@ export function runAgentsJson(
       }
     });
     child.once("error", (error: NodeJS.ErrnoException) => {
-      killGroup(child?.pid, child, lifecycle);
+      killGroup(child?.pid, child, lifecycle, platform === "win32");
       finish({ ok: false, reason: "spawn", code: String(error.code ?? "unknown"), cpuMs: null });
     });
     child.once("close", (code: number | null, signal: NodeJS.Signals | null) => {
@@ -174,7 +179,7 @@ export function runAgentsJson(
   return {
     result,
     kill() {
-      killGroup(child?.pid, child, lifecycle);
+      killGroup(child?.pid, child, lifecycle, platform === "win32");
     },
   };
 }

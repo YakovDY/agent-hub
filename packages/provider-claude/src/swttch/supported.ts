@@ -6,3 +6,11 @@
 export function swttchSupported(platform: string = process.platform): boolean {
   return platform === "darwin";
 }
+
+/** The `swttch` config as it applies on this OS: both switches are off where Swttch does not exist. */
+export function swttchConfigFor<T extends { enabled: boolean; holder: boolean }>(
+  config: T,
+  platform: string = process.platform,
+): T {
+  return swttchSupported(platform) ? config : { ...config, enabled: false, holder: false };
+}

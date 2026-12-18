@@ -71,7 +71,7 @@ import {
 } from "./sink.ts";
 import type { PluginStorage } from "./storage.ts";
 import { type HolderPin, SwttchRegistry } from "./swttch/registry.ts";
-import { swttchSupported } from "./swttch/supported.ts";
+import { swttchConfigFor } from "./swttch/supported.ts";
 import {
   createSdkConversationReader,
   createSdkTranscriptReader,
@@ -526,9 +526,10 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
       projectModelsRef = projectModels;
 
       // The Swttch registry (created before the launcher, which reads its pin).
+      const swttch = swttchConfigFor(config.swttch);
       const registry = new SwttchRegistry({
-        enabled: config.swttch.enabled && swttchSupported(),
-        dir: config.swttch.registryDir,
+        enabled: swttch.enabled,
+        dir: swttch.registryDir,
         roots,
         onSignal: (signal) => applyAndCommit(sink, signal),
         onCapabilities: (backends) => {
@@ -578,12 +579,11 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         // FB-7: hosts announce themselves to Swttch only with the switch on, the registry dir
         // present and a Swttch of the pinned series seen (now or last time).
         swttchHolder: () =>
-          swttchSupported() &&
-          config.swttch.enabled &&
-          config.swttch.holder &&
-          existsSync(config.swttch.registryDir) &&
+          swttch.enabled &&
+          swttch.holder &&
+          existsSync(swttch.registryDir) &&
           registry.holderPinned()
-            ? { registryDir: config.swttch.registryDir }
+            ? { registryDir: swttch.registryDir }
             : null,
         // FB-7 part 2: "Continue in hub" releases a plugin-held session through Swttch's route.
         takeOver: {

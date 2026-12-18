@@ -46,6 +46,13 @@ describe("requestShutdown", () => {
     expect(await requestShutdown(opts(["gone"]))).toBe("not_running");
   });
 
+  it("throws, never not_running, when a core is there but still boots or does not answer well", async () => {
+    await serve((_m, url) =>
+      url.endsWith("status") ? [200, { pid: 4242 }] : [503, { error: { code: "internal" } }],
+    );
+    await expect(requestShutdown(opts(["same"]))).rejects.toMatchObject({ status: 503 });
+  });
+
   it("sends the request and waits until the pid is gone", async () => {
     await serve((_m, url) => (url.endsWith("status") ? [200, { pid: 4242 }] : [202, {}]));
     expect(await requestShutdown(opts(["same", "unknown", "gone"]))).toBe("stopped");

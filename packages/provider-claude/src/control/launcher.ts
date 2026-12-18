@@ -905,14 +905,14 @@ export class Launcher {
   ): Promise<void> {
     const ours = link !== null && link.hostPid === child.pid;
     const foreign = link !== null && !ours;
-    // A link to another host stays open: HL1 made that host the session's holder, and the
-    // roster and `links` must agree on it.
     // A hidden console process ignores the polite `taskkill`: on win32 the host is asked to stop
     // on our own link before it closes (POSIX has SIGTERM).
     if (this.platform === "win32" && ours) {
       // The ack is awaited: closing the link at once could drop the frame.
       await link?.command({ t: "stop", interrupt: true }, KILL_GRACE_MS).catch(() => {});
     }
+    // A link to another host stays open: HL1 made that host the session's holder, and the
+    // roster and `links` must agree on it.
     if (!foreign) link?.close();
     const pid = child.pid;
     if (pid !== undefined) {

@@ -105,6 +105,9 @@ export function adminRequest(
   });
 }
 
+/** Nothing listens there; any other failure may come from a core that is alive. */
+const NOT_LISTENING = new Set(["ENOENT", "ECONNREFUSED", "ENOTSOCK"]);
+
 export type ShutdownOutcome = "stopped" | "not_running" | "unsupported" | "timeout";
 
 export interface RequestShutdownOptions {
@@ -121,8 +124,9 @@ export interface RequestShutdownOptions {
 /**
  * Asks the running core to stop (`POST /admin/v1/shutdown`) and waits until that core's
  * process is gone. The core's pid and start time are read first (status, then the OS), so a
- * reused pid is never taken for it. Never signals. `unsupported`: the core is an older build
- * (404) or its identity cannot be read; `timeout`: still running after `timeoutMs`.
+ * reused pid is never taken for it. Never signals. `not_running`: nothing listens on the
+ * socket; `unsupported`: an older build (404); `timeout`: still running after `timeoutMs`.
+ * Throws when a core is there but does not answer, or still boots (`AdminResponseError` 503).
  */
 export async function requestShutdown(
   options: RequestShutdownOptions = {},
@@ -142,7 +146,9 @@ export async function requestShutdown(
     }
     pid = status.pid;
   } catch (error) {
-    if (error instanceof CoreUnreachableError) return "not_running";
+    if (error instanceof CoreUnreachableError && NOT_LISTENING.has(error.code)) {
+      return "not_running";
+    }
     throw error;
   }
   const startTime = await readStart(pid);
