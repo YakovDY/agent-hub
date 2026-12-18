@@ -16,6 +16,7 @@ import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { CLAUDE_PACKAGE } from "@agent-hub/core/internal/config-defaults";
 import { ipc as defaultIpc } from "@agent-hub/platform/ipc";
+import type { ServiceManager } from "@agent-hub/platform/service";
 import { type InstallContext, type InstallPaths, installPaths } from "../install/context.ts";
 import {
   type HostEntry,
@@ -24,10 +25,10 @@ import {
   type StopOutcome,
   stopHost,
 } from "../install/hosts.ts";
-import { bootout, serviceTarget } from "../install/launchd.ts";
+import { isOurLink } from "../install/link.ts";
 import { readManifest } from "../install/manifest.ts";
-import { linkPointsToCli } from "../install/preflight.ts";
 import { connectedSetups, type LoadedSetup, setupContext } from "../install/providers.ts";
+import { buildService } from "../install/service.ts";
 import { Exit, type Io } from "../io.ts";
 import { confirm, stepOf } from "./install.ts";
 
@@ -124,6 +125,7 @@ function hostsPlan(hosts: readonly HostEntry[], flags: UninstallFlags): string[]
 function planText(
   ctx: InstallContext,
   paths: InstallPaths,
+  service: ServiceManager,
   setupLines: readonly string[],
   flags: UninstallFlags,
   hosts: readonly HostEntry[],
@@ -135,10 +137,9 @@ function planText(
   return [
     "agent-hub uninstall plan",
     "",
-    `launchctl bootout ${serviceTarget(ctx)} (errors ignored)`,
-    `LaunchAgent: ${paths.plist} (${existsSync(paths.plist) ? "delete" : "absent"})`,
+    ...service.planUninstall(),
     ...setupLines,
-    `Link: ${paths.link} (${linkPointsToCli(paths.link, ctx.cliBin) ? "remove" : "not ours or absent: leave"})`,
+    `Link: ${paths.link} (${isOurLink(ctx, paths) ? "remove" : "not ours or absent: leave"})`,
     ...hostsPlan(hosts, flags),
     `State dir: ${paths.stateDir} (${
       stateProblem !== null
@@ -244,6 +245,7 @@ export async function uninstallCommand(
   // The setups that wrote the manifest are undone even when the config no longer lists them.
   // Without a readable manifest nothing says what was set up, so Claude's setup must be tried: a
   // failure to load it then keeps the state dir with the backups instead of deleting them.
+  const service = await buildService(ctx, paths, manifest);
   const recorded = manifest?.setups ?? [CLAUDE_PACKAGE];
   const connected = await connectedSetups(paths, ctx.setupLoader, recorded);
   const stuck = connected.failures.filter((failure) => recorded.includes(failure.specifier));
@@ -266,19 +268,21 @@ export async function uninstallCommand(
     const setupLines = runs.flatMap((run) =>
       run.loaded.setup.uninstallPlan(run.context, manifest?.record ?? null),
     );
-    io.out(planText(ctx, paths, setupLines, flags, hosts, stuck.length > 0));
+    io.out(planText(ctx, paths, service, setupLines, flags, hosts, stuck.length > 0));
   } catch (error) {
     io.err(`agent-hub uninstall: ${error instanceof Error ? error.message : String(error)}\n`);
     return Exit.error;
   }
   if (!(await confirm(io, flags.yes, "uninstall"))) return Exit.error;
 
-  let step = "launchctl";
+  let step = "service";
   try {
-    // 1. Stop the core and delete the plist.
-    await bootout(ctx);
-    step = "LaunchAgent";
-    rmSync(paths.plist, { force: true });
+    // 1. Stop the core and delete the service definition (launchd: bootout, then the plist).
+    for (const note of await service.uninstall((name) => {
+      step = name;
+    })) {
+      io.out(`${note}\n`);
+    }
 
     // 2. Each plugin's own undo (Claude: the settings restore and the MCP server it added).
     step = "settings";
@@ -291,7 +295,7 @@ export async function uninstallCommand(
 
     // 3. Link.
     step = "link";
-    if (linkPointsToCli(paths.link, ctx.cliBin)) rmSync(paths.link, { force: true });
+    if (isOurLink(ctx, paths)) rmSync(paths.link, { force: true });
 
     // 4. Hub agents (the core is stopped: list them, and stop them with --stop-hosts).
     step = "hosts";

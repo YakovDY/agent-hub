@@ -7,13 +7,17 @@ import { accessSync, constants, existsSync, readFileSync } from "node:fs";
 import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Ipc } from "@agent-hub/platform/ipc";
+import { osKind } from "@agent-hub/platform/os";
 import {
   homeDir as platformHomeDir,
   stateDir as platformStateDir,
 } from "@agent-hub/platform/paths";
+import type { ServiceDeps } from "@agent-hub/platform/service";
+import { LAUNCHD_LABEL } from "@agent-hub/platform/service";
 import type { SetupLoader } from "./providers.ts";
 
-export const LAUNCHD_LABEL = "local.agent-hub.core";
+export { LAUNCHD_LABEL };
+
 const DEFAULT_API_PORT = 47800;
 const DEFAULT_HOOK_PORT = 47801;
 
@@ -33,6 +37,12 @@ export interface InstallContext {
   cliBin: string;
   /** `process.platform` stand-in for the hook form (default: the real one). */
   platform?: string;
+  /**
+   * Injects the service host (FB-82 X9): `platform` picks the service kind and the link form
+   * (never `platform` above, which is only the hook form), `run` records the tool calls, and so
+   * on. Tests set `platform: "darwin"` so text tests read the same on every CI system.
+   */
+  service?: Partial<ServiceDeps>;
   /** Loads a package's `./setup`; tests inject their own (default: a dynamic import). */
   setupLoader?: SetupLoader;
   /**
@@ -90,10 +100,18 @@ export interface InstallPaths {
   manifest: string;
   launchdErrLog: string;
   launchdOutLog: string;
+  /** Logs of every service kind but launchd. */
+  serviceErrLog: string;
+  serviceOutLog: string;
   launchAgentsDir: string;
   plist: string;
   linkDir: string;
   link: string;
+}
+
+/** The OS the service and the link are made for (`ctx.service.platform`, else the real one). */
+export function hostPlatform(ctx: InstallContext): "darwin" | "linux" | "win32" {
+  return osKind(ctx.service?.platform ?? process.platform);
 }
 
 export function installPaths(ctx: InstallContext): InstallPaths {
@@ -114,10 +132,12 @@ export function installPaths(ctx: InstallContext): InstallPaths {
     manifest: join(stateDir, "install-manifest.json"),
     launchdOutLog: join(logsDir, "launchd.out.log"),
     launchdErrLog: join(logsDir, "launchd.err.log"),
+    serviceOutLog: join(logsDir, "service.out.log"),
+    serviceErrLog: join(logsDir, "service.err.log"),
     launchAgentsDir,
     plist: join(launchAgentsDir, `${LAUNCHD_LABEL}.plist`),
     linkDir,
-    link: join(linkDir, "agent-hub"),
+    link: join(linkDir, hostPlatform(ctx) === "win32" ? "agent-hub.cmd" : "agent-hub"),
   };
 }
 

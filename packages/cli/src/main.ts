@@ -1,7 +1,7 @@
 /**
  * `agent-hub` CLI. `pair` and `status` talk to the core over the local admin socket
  * (`$AGENT_HUB_HOME/admin.sock`, AD-29). `install` and `uninstall` set up and remove the hook
- * block, the LaunchAgent and the state dir (AD-28). `doctor` compares the signals and the
+ * block, the service that starts the core and the state dir (AD-28). `doctor` compares the signals and the
  * install with the drift baseline (AD-35).
  *
  * Exit codes: 0 ok, 1 core not reachable or error (doctor: drift), 2 usage or no TTY (doctor:
@@ -11,6 +11,7 @@ import { doctorCommand } from "./commands/doctor.ts";
 import { installCommand } from "./commands/install.ts";
 import { pairCommand } from "./commands/pair.ts";
 import { remoteCommand } from "./commands/remote.ts";
+import { restartCommand } from "./commands/restart.ts";
 import { statusCommand } from "./commands/status.ts";
 import { uninstallCommand } from "./commands/uninstall.ts";
 import { defaultInstallContext, type InstallContext } from "./install/context.ts";
@@ -19,7 +20,7 @@ import { Exit, type Io, processIo } from "./io.ts";
 const USAGE = `Usage: agent-hub <command>
 
 Commands:
-  install    Set up the hook block, the LaunchAgent and the state dir
+  install    Set up the hook block, the service that starts the core and the state dir
              [--dry-run] [--yes] [--rotate-token]
   uninstall  Remove them and restore ~/.claude/settings.json [--yes] [--keep-data]
              [--stop-hosts] (hub agents keep running unless --stop-hosts)
@@ -28,6 +29,7 @@ Commands:
   remote     set-origin <https-url>   Save the tunnel's HTTPS origin in config.json
              (takes effect on the next core restart)
              setup   Print the steps and commands to set up the Tailscale tunnel
+  restart    Restart the core through its service (all session agents keep running)
   status     Show the running core's version, epoch, ports, counts and health
   doctor     Check the connected providers and the install
              [--json] [--fixture <dir>]
@@ -48,7 +50,9 @@ export async function run(
     return Exit.usage;
   }
   if (command === "pair") return pairCommand(io, rest);
-  if (command === "status") return statusCommand(io);
+  if (command === "status")
+    return statusCommand(io, undefined, ctx?.ipc, ctx ?? defaultInstallContext());
+  if (command === "restart") return restartCommand(rest, io, ctx ?? defaultInstallContext());
   if (command === "remote") return remoteCommand(rest, io, ctx ?? defaultInstallContext());
   if (command === "install") return installCommand(rest, io, ctx ?? defaultInstallContext());
   if (command === "uninstall") return uninstallCommand(rest, io, ctx ?? defaultInstallContext());

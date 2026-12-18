@@ -339,6 +339,7 @@ gated.describe("agent-hub install and uninstall", { timeout: 120_000 }, () => {
       events,
       plistPath: t.plist,
       label: "local.agent-hub.core",
+      service: { kind: "launchd", path: t.plist },
       mcpServerAdded: true,
       allowRuleAdded: true,
       claudeBin: t.claude,

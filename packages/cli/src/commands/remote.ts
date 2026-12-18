@@ -6,9 +6,9 @@ import {
   InstallConfigError,
   type InstallContext,
   installPaths,
-  LAUNCHD_LABEL,
   readInstallConfig,
 } from "../install/context.ts";
+import { restartCommands } from "../install/service.ts";
 import { Exit, type Io } from "../io.ts";
 
 const USAGE = "usage: agent-hub remote set-origin <https-url> | agent-hub remote setup\n";
@@ -72,7 +72,7 @@ export async function remoteCommand(
     [
       `remoteOrigin is ${origin} in ${config}.`,
       "The core reads its config at start. Restart it to apply the change:",
-      `  launchctl kickstart -k gui/${ctx.uid}/${LAUNCHD_LABEL}`,
+      ...(await restartCommands(ctx)).map((command) => `  ${command}`),
       "",
     ].join("\n"),
   );
@@ -80,7 +80,7 @@ export async function remoteCommand(
 }
 
 /** `agent-hub remote setup`: prints the steps with the configured ports; runs nothing (AD-78). */
-function setupSteps(io: Io, ctx: InstallContext): Exit {
+async function setupSteps(io: Io, ctx: InstallContext): Promise<Exit> {
   let apiPort: number;
   let hookPort: number;
   try {
@@ -104,7 +104,7 @@ function setupSteps(io: Io, ctx: InstallContext): Exit {
       `5. Never run \`tailscale funnel\`, and never map the hook port ${hookPort}.`,
       "6. Save the origin, then restart the core:",
       "     agent-hub remote set-origin https://<name>.<tailnet>.ts.net:47843",
-      `     launchctl kickstart -k gui/${ctx.uid}/${LAUNCHD_LABEL}`,
+      ...(await restartCommands(ctx)).map((command) => `     ${command}`),
       "7. Check the setup:",
       "     agent-hub doctor",
       "8. Pair a device over the tunnel:",

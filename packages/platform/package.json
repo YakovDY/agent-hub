@@ -40,6 +40,11 @@
       "types": "./dist/process.d.ts",
       "default": "./dist/process.js"
     },
+    "./service": {
+      "development": "./src/service.ts",
+      "types": "./dist/service.d.ts",
+      "default": "./dist/service.js"
+    },
     "./power": {
       "development": "./src/power.ts",
       "types": "./dist/power.d.ts",

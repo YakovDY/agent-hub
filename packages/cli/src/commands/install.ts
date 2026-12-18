@@ -7,38 +7,23 @@
  * FB-49 P10 (AD-115): everything Claude-specific lives in `@agent-hub/provider-claude/setup`;
  * this file keeps the generic shell and calls the setup of every connected provider package.
  */
-import {
-  chmodSync,
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  symlinkSync,
-} from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SetupFlags, SetupPlan } from "@agent-hub/contract/provider/setup";
 import { explicitProviderConfig } from "@agent-hub/core/internal/config-defaults";
+import type { ServiceManager, ServiceSpec } from "@agent-hub/platform/service";
 import { writeAtomic } from "../install/atomic.ts";
 import {
   type InstallConfig,
   type InstallContext,
   type InstallPaths,
   installPaths,
-  LAUNCHD_LABEL,
 } from "../install/context.ts";
-import {
-  bootout,
-  bootstrap,
-  domainTarget,
-  serviceTarget,
-  waitForMeta,
-} from "../install/launchd.ts";
+import { linkPlanLine, makeLink } from "../install/link.ts";
 import { GENERIC_MANIFEST_KEYS, readManifest } from "../install/manifest.ts";
-import { buildPlist } from "../install/plist.ts";
-import { linkPointsTo, preflight, type SetupRun } from "../install/preflight.ts";
+import { preflight, type SetupRun, servicePathBin } from "../install/preflight.ts";
 import { connectedSetups, setupContext } from "../install/providers.ts";
+import { buildService, serviceSpec, waitForMeta } from "../install/service.ts";
 import { Exit, type Io } from "../io.ts";
 
 export const INSTALL_USAGE = `Usage: agent-hub install [--dry-run] [--yes] [--rotate-token]
@@ -81,12 +66,9 @@ function planText(
   paths: InstallPaths,
   config: InstallConfig,
   plans: readonly SetupPlan[],
+  service: ServiceManager,
+  spec: ServiceSpec,
 ): string {
-  const linkAction = linkPointsTo(paths.link, ctx.cliBin)
-    ? "keep"
-    : existsSync(paths.link) || isLink(paths.link)
-      ? "replace"
-      : "create";
   const lines = [
     "agent-hub install plan",
     "",
@@ -98,27 +80,13 @@ function planText(
     ...plans.flatMap((plan) => plan.filesLate),
     `  ${paths.manifest} (0600)`,
     "",
-    `LaunchAgent: ${paths.plist}`,
-    `  label ${LAUNCHD_LABEL}, runs ${ctx.nodePath} ${ctx.coreMain}`,
-    `  logs ${paths.launchdOutLog}, ${paths.launchdErrLog}`,
-    "",
-    "launchctl:",
-    `  launchctl bootout ${serviceTarget(ctx)} (errors ignored)`,
-    `  launchctl bootstrap ${domainTarget(ctx)} ${paths.plist}`,
+    ...service.planInstall(spec),
     `  then wait up to ${Math.round(ctx.metaTimeoutMs / 1000)} s for http://127.0.0.1:${config.apiPort}/api/meta`,
     "",
-    `Link: ${paths.link} -> ${ctx.cliBin} (${linkAction})`,
+    linkPlanLine(ctx, paths),
     "",
   ];
   return lines.join("\n");
-}
-
-function isLink(path: string): boolean {
-  try {
-    return lstatSync(path).isSymbolicLink();
-  } catch {
-    return false;
-  }
 }
 
 /** The step a setup named in its error (`SetupStepError`), else the one the CLI was at. */
@@ -150,19 +118,13 @@ function writeFileAtomic(path: string, bytes: Buffer | string, mode: number): vo
 }
 
 /** Step: state dir, config and link. */
-function prepareStateDir(ctx: InstallContext, paths: InstallPaths): void {
+function prepareStateDir(ctx: InstallContext, paths: InstallPaths): string | null {
   mkdirMode(paths.stateDir, 0o700);
   for (const dir of [paths.binDir, paths.logsDir, paths.backupDir]) mkdirMode(dir, 0o700);
   if (!existsSync(paths.config)) writeFileAtomic(paths.config, "{}\n", 0o600);
   makeProviderConfigExplicit(ctx, paths);
 
-  mkdirSync(paths.linkDir, { recursive: true });
-  if (!linkPointsTo(paths.link, ctx.cliBin)) {
-    const temp = `${paths.link}.agent-hub-${process.pid}.tmp`;
-    rmSync(temp, { force: true });
-    symlinkSync(ctx.cliBin, temp);
-    renameSync(temp, paths.link);
-  }
+  return makeLink(ctx, paths);
 }
 
 /**
@@ -205,7 +167,20 @@ export async function installCommand(
     context: setupContext(ctx, paths, loaded.setup, connected.config, previous?.record ?? null),
   }));
   const result = await preflight(ctx, paths, runs, connected.failures);
-  if (!result.ok || result.config === null) {
+  const service = await buildService(ctx, paths, previous);
+  // For the plan and the service check only; step 6 reads it again, after the setups ran.
+  let earlyPathBin: string | null = null;
+  try {
+    earlyPathBin = result.ok ? servicePathBin(runs, result.states) : null;
+  } catch {
+    earlyPathBin = null;
+  }
+  const earlySpec = serviceSpec(ctx, paths, result.config, earlyPathBin, service.kind);
+  if (result.ok) {
+    const problem = await service.problem(earlySpec);
+    if (problem !== null) result.checks.push({ name: "service", ok: false, detail: problem });
+  }
+  if (!result.ok || result.config === null || result.checks.some((check) => !check.ok)) {
     for (const check of result.checks.filter((c) => !c.ok)) {
       io.err(`agent-hub install: preflight check "${check.name}" failed: ${check.detail}\n`);
     }
@@ -222,6 +197,8 @@ export async function installCommand(
       paths,
       config,
       runs.map((run, i) => run.loaded.setup.plan(run.context, result.states[i], setupFlags)),
+      service,
+      earlySpec,
     ),
   );
   if (flags.dryRun) {
@@ -233,7 +210,8 @@ export async function installCommand(
   let step = "state dir";
   try {
     // 4. State dir, config, link.
-    prepareStateDir(ctx, paths);
+    const linkNote = prepareStateDir(ctx, paths);
+    if (linkNote !== null) io.out(linkNote);
 
     // 5. Each plugin's setup (Claude: token, shim, settings + backup, MCP server); its manifest
     // fields are written as they are recorded.
@@ -257,8 +235,9 @@ export async function installCommand(
         installedAt,
         ...fields,
         setups,
-        plistPath: paths.plist,
-        label: LAUNCHD_LABEL,
+        ...(service.kind === "launchd" ? { plistPath: service.path } : {}),
+        label: service.label,
+        service: { kind: service.kind, path: service.path, portOffset: config.portOffset },
       };
       writeFileAtomic(paths.manifest, `${JSON.stringify(manifest, null, 2)}\n`, 0o600);
     };
@@ -276,35 +255,17 @@ export async function installCommand(
     // A home with no plugin that records anything still gets its manifest.
     writeManifest();
 
-    // 6. LaunchAgent.
-    step = "LaunchAgent";
-    const pathBin =
-      runs
-        .map((run, i) => run.loaded.setup.servicePathBin?.(run.context, result.states[i]) ?? null)
-        .find((bin) => bin !== null) ?? null;
-    mkdirSync(paths.launchAgentsDir, { recursive: true });
-    writeFileAtomic(
-      paths.plist,
-      buildPlist({
-        nodePath: ctx.nodePath,
-        coreMain: ctx.coreMain,
-        stateDir: paths.stateDir,
-        pathBin,
-        portOffset: config.portOffset,
-        outLog: paths.launchdOutLog,
-        errLog: paths.launchdErrLog,
-      }),
-      0o644,
-    );
-
-    step = "launchctl";
-    await bootout(ctx);
-    const loaded = await bootstrap(ctx, paths.plist);
-    if (!loaded.ok) {
+    // 6. The service (launchd: plist then launchctl; the others: see the manager).
+    step = service.kind === "launchd" ? "LaunchAgent" : "service";
+    const spec = serviceSpec(ctx, paths, config, servicePathBin(runs, result.states), service.kind);
+    const installed = await service.install(spec, (name) => {
+      step = name;
+    });
+    if (!installed.ok) {
       io.err(
-        `agent-hub install: launchctl bootstrap failed (${loaded.code})` +
-          `${loaded.stderr ? `: ${loaded.stderr}` : ""}. Read ${paths.launchdErrLog}; ` +
-          "the installed files stay in place.\n",
+        `agent-hub install: ${installed.action} failed (${installed.code})` +
+          `${installed.stderr ? `: ${installed.stderr}` : ""}. Read ${spec.errLog}; ` +
+          `the installed files stay in place.${installed.hint ? ` ${installed.hint}` : ""}\n`,
       );
       return Exit.error;
     }
@@ -319,14 +280,15 @@ export async function installCommand(
   if (!meta) {
     io.err(
       `agent-hub install: the core did not answer http://127.0.0.1:${config.apiPort}/api/meta ` +
-        `within ${Math.round(ctx.metaTimeoutMs / 1000)} s. Read ${paths.launchdErrLog}; ` +
+        `within ${Math.round(ctx.metaTimeoutMs / 1000)} s. Read ${earlySpec.errLog}; ` +
         "the installed files stay in place.\n",
     );
     return Exit.error;
   }
+  const notes = (await service.notes()).map((note) => `${note}\n`).join("");
   io.out(
     `agent-hub core ${meta.coreVersion} is running at http://localhost:${config.apiPort}.\n` +
-      "Next step: agent-hub pair\n",
+      `${notes}Next step: agent-hub pair\n`,
   );
   return Exit.ok;
 }

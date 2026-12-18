@@ -3,9 +3,8 @@
  * anything changes. Each failure names its check. The connected plugins' own checks come from
  * their setup modules (FB-49 P10).
  */
-import { existsSync, lstatSync, readlinkSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { createServer } from "node:net";
-import { dirname, join, resolve } from "node:path";
 import { Meta } from "@agent-hub/contract";
 import type { SetupContext } from "@agent-hub/contract/provider/setup";
 import {
@@ -15,6 +14,7 @@ import {
   type InstallPaths,
   readInstallConfig,
 } from "./context.ts";
+import { linkProblemFor } from "./link.ts";
 import type { LoadedSetup, SetupFailure } from "./providers.ts";
 
 export interface Check {
@@ -65,34 +65,6 @@ export async function fetchMeta(apiPort: number, timeoutMs = 1500): Promise<Meta
 function nodeMajor(version: string): number {
   const match = /^v?(\d+)\./.exec(version);
   return match ? Number(match[1]) : 0;
-}
-
-/** Whether `~/.local/bin/agent-hub` may be (re)placed: absent or a symlink, never a file. */
-export function linkProblem(link: string): string | null {
-  try {
-    const stat = lstatSync(link);
-    if (stat.isSymbolicLink()) return null;
-    return `${link} exists and is not a symlink; move it away first`;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw error;
-  }
-}
-
-export function linkPointsTo(link: string, target: string): boolean {
-  try {
-    return (
-      lstatSync(link).isSymbolicLink() &&
-      resolve(dirname(link), readlinkSync(link)) === resolve(target)
-    );
-  } catch {
-    return false;
-  }
-}
-
-/** Whether the link targets the CLI launcher or its legacy sh predecessor (`bin/agent-hub`). */
-export function linkPointsToCli(link: string, cliBin: string): boolean {
-  return linkPointsTo(link, cliBin) || linkPointsTo(link, join(dirname(cliBin), "agent-hub"));
 }
 
 export async function preflight(
@@ -149,7 +121,19 @@ export async function preflight(
     }
   }
 
-  add("link", linkProblem(paths.link), paths.link);
+  add("link", linkProblemFor(ctx, paths), paths.link);
 
   return { checks, ok: checks.every((check) => check.ok), config, states };
+}
+
+/** Where the plugins' setups want the service PATH to start (the first one that names a binary). */
+export function servicePathBin(
+  runs: readonly SetupRun[],
+  states: readonly unknown[],
+): string | null {
+  return (
+    runs
+      .map((run, i) => run.loaded.setup.servicePathBin?.(run.context, states[i]) ?? null)
+      .find((bin) => bin !== null) ?? null
+  );
 }

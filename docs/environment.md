@@ -71,6 +71,11 @@ Files the user attaches in the hub (composer, launch form, phone) are kept on th
 - **Logs:** no file name or content is logged (ids, kinds, sizes and outcomes only); `e2e/src/uploads.e2e.test.ts` checks this against the real core log.
 - **E2e:** `AGENT_HUB_E2E=1 npx vitest run e2e/src/uploads.e2e.test.ts` (real `claude`, haiku, 2 turns, about 12 s): launch with a text file and a PNG, a second file sent with a message, no approval card, chips on hub-origin messages, delete rules, sweep with a lowered `ttlHours`.
 
+## Service and restart (FB-82 X9, 2026-12-18)
+
+- `agent-hub install` registers what starts the core by itself, per OS and per user (no admin, no stored password): a LaunchAgent (macOS), a Task Scheduler logon task (Windows, running `service-runner`), a systemd user unit (Linux) or a Windows logon task that runs the core inside the WSL distro. The manifest records `service {kind, path}`; uninstall undoes the recorded kind. Logs: `logs/launchd.*.log` on macOS, `logs/service.out.log` and `service.err.log` elsewhere.
+- `agent-hub restart` restarts the core through that service on every OS and waits for `/api/meta`; session hosts keep running. On macOS `launchctl kickstart -k gui/<uid>/local.agent-hub.core` still works.
+
 ## CI (FB-82 X4, 2026-12-18)
 
 `.github/workflows/ci.yml` runs on a push to `master` (docs-only pushes excluded) and by manual dispatch (Actions tab, "Run workflow"). Jobs: macOS (blocking), Windows and Linux (non-blocking until X11). Each runs `npm ci`, build, typecheck, `npx biome check .`, `npm run contract:check` and `npm test` (the e2e project stays off: no `AGENT_HUB_E2E`). No secrets, no real `claude`. The Windows job ends with the X5 process-probe cost (`AGENT_HUB_PROCESS_COST=1`); read its `process table: ... ms/snapshot` line in the log. Tests tied to macOS or POSIX use `test-support/platform.ts` (`macOnly`, `posixOnly`) and show as skipped with the reason in the title. Locally, run the same commands; the cost of one push is estimated in `docs/decisions.md` (2026-12-18).

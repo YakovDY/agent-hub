@@ -8,9 +8,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { AdminCensus, AdminStatus } from "@agent-hub/contract";
 import { AdminResponseError, adminRequest, CoreUnreachableError } from "../admin-client.ts";
 import type { InstallConfig, InstallContext, InstallPaths } from "../install/context.ts";
-import { launchctl, serviceTarget } from "../install/launchd.ts";
 import { readManifest } from "../install/manifest.ts";
 import { fetchMeta } from "../install/preflight.ts";
+import { buildService } from "../install/service.ts";
 import type { ServiceFacts } from "./checks.ts";
 
 export type CensusRead =
@@ -68,14 +68,16 @@ export function plistNodePath(plist: string): string | null {
 
 /**
  * The service install facts, or null when `install-manifest.json` is missing or invalid: then
- * `launchctl` is never called.
+ * the service is never asked.
  */
 export async function readServiceFacts(
   ctx: InstallContext,
   paths: InstallPaths,
   config: InstallConfig,
 ): Promise<ServiceFacts | null> {
-  if (readManifest(paths.manifest) === null) return null;
+  const manifest = readManifest(paths.manifest);
+  if (manifest === null) return null;
+  const service = await buildService(ctx, paths, manifest);
   let nodePathExists: boolean | null = null;
   try {
     const node = plistNodePath(readFileSync(paths.plist, "utf8"));
@@ -83,9 +85,6 @@ export async function readServiceFacts(
   } catch {
     nodePathExists = null;
   }
-  const [printed, meta] = await Promise.all([
-    launchctl(ctx, ["print", serviceTarget(ctx)]),
-    fetchMeta(config.apiPort),
-  ]);
-  return { launchctlPrintOk: printed.ok, nodePathExists, metaOk: meta !== null };
+  const [printed, meta] = await Promise.all([service.status(), fetchMeta(config.apiPort)]);
+  return { launchctlPrintOk: printed.loaded, nodePathExists, metaOk: meta !== null };
 }
