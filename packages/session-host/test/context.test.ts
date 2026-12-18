@@ -6,7 +6,7 @@
 import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { type HostClient, startHost, type TestHost } from "./support.ts";
+import { type HostClient, reconnect, startHost, type TestHost } from "./support.ts";
 
 const hosts: TestHost[] = [];
 const clients: HostClient[] = [];
@@ -112,8 +112,7 @@ describe("session host context fill (FB-49 P11)", { timeout: 60_000 }, () => {
     await client.command({ t: "message", text: "hi", msgId: "msg_1" });
     await client.waitFor((f) => f.t === "context", SLOW_MS);
     await client.close();
-    const second = await h.connect();
-    clients.push(second);
+    const second = await reconnect(h, clients);
     await second.waitFor((f) => f.t === "context", SLOW_MS);
     const order = second.frames.map((f) => f.t);
     expect(order.indexOf("ready")).toBeLessThan(order.indexOf("context"));

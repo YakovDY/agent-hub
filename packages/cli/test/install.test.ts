@@ -22,7 +22,8 @@ import { createServer, type Server, type Socket } from "node:net";
 import { dirname, join } from "node:path";
 import type { ProviderSetup } from "@agent-hub/contract/provider/setup";
 import { isAgentHubGroup, readEvents } from "@agent-hub/provider-claude/setup/settings-block";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { macOnly } from "../../../test-support/platform.ts";
 import {
   BASE_API,
   type CoreProcess,
@@ -50,11 +51,13 @@ import {
   writeConfig,
 } from "./install-support.ts";
 
+const gated = macOnly("launchctl stub, plist and shell stubs");
+
 const sha = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
 const uid = process.getuid?.() ?? 0;
 const RULE = "mcp__agent-hub__share_artifact";
 
-describe("agent-hub install and uninstall", { timeout: 120_000 }, () => {
+gated.describe("agent-hub install and uninstall", { timeout: 120_000 }, () => {
   let t: TempHome;
   let offset: number;
   let core: CoreProcess | null = null;

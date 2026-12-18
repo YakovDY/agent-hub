@@ -8,6 +8,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { macOnly } from "../../../test-support/platform.ts";
 import {
   isAllowedRemoteArgv,
   parseFunnelStatus,
@@ -29,6 +30,8 @@ import {
   testContext,
   writeConfig,
 } from "./install-support.ts";
+
+const gated = macOnly("lsof and shell stubs on PATH");
 
 const FIX = new URL("./fixtures/remote/", import.meta.url);
 const fx = (name: string) => readFileSync(new URL(name, FIX), "utf8");
@@ -312,7 +315,7 @@ function stub(path: string, body: string): void {
   chmodSync(path, 0o755);
 }
 
-describe("remote doctor at the process boundary", { timeout: 60_000 }, () => {
+gated.describe("remote doctor at the process boundary", { timeout: 60_000 }, () => {
   let t: TempHome;
   let admin: Server | null = null;
   let log: string;

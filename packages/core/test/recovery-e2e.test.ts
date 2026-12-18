@@ -27,7 +27,8 @@ import {
   Snapshot,
   type Snapshot as SnapshotType,
 } from "@agent-hub/contract";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { posixOnly } from "../../../test-support/platform.ts";
 import {
   adminRequest,
   BASE_API,
@@ -39,6 +40,8 @@ import {
 } from "./support/core-process.ts";
 import { DeviceClient, fetchHttp, newCommandId } from "./support/device-client.ts";
 import { createSandbox, type Sandbox } from "./support/sandbox.ts";
+
+const gated = posixOnly("sh claude stub, POSIX signals and modes");
 
 const S1 = "cccccccc-3333-4333-8333-333333333333";
 
@@ -124,7 +127,7 @@ async function openSocket(
 
 const isOp = (op: string) => (frame: unknown) => (frame as { op?: string }).op === op;
 
-describe("recovery in a spawned core (fake claudeBin)", { timeout: 60_000 }, () => {
+gated.describe("recovery in a spawned core (fake claudeBin)", { timeout: 60_000 }, () => {
   let root: string;
   let home: string;
   let sandbox: Sandbox;

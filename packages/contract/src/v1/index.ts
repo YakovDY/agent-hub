@@ -63,6 +63,8 @@ import {
   SessionsRemoveAsleepAccepted,
   SessionsRename,
   SessionsRenameAccepted,
+  SessionsRestore,
+  SessionsRestoreAccepted,
   SessionsSendMessage,
   SessionsSendMessageAccepted,
   SessionsSetModel,
@@ -156,6 +158,7 @@ import {
   ConversationOutline,
   ConversationOutlineEntry,
   ConversationPage,
+  ConversationQuestion,
   ConversationSettingChange,
   PermissionMode,
   SendResult,
@@ -262,6 +265,8 @@ export {
   SessionsRemoveAsleepAccepted,
   SessionsRename,
   SessionsRenameAccepted,
+  SessionsRestore,
+  SessionsRestoreAccepted,
   SessionsSendMessage,
   SessionsSendMessageAccepted,
   SessionsSetModel,
@@ -332,6 +337,7 @@ export {
   WaitsByWaitingFor,
   WeeklyMetrics,
 } from "./metrics.ts";
+export { absolutePath, baseNameAnyOs, isAbsoluteAnyOs, isWindowsDrivePath } from "./paths.ts";
 export { EffortLevel, ProjectModel, ProjectModels } from "./project-models.ts";
 export {
   Color,
@@ -408,6 +414,13 @@ export {
 } from "./sessions.ts";
 export { Snapshot } from "./snapshot.ts";
 export {
+  isStatusAsk,
+  LEGACY_STATUS_PROMPT_UK,
+  STATUS_LANGUAGE_CLAUSE,
+  STATUS_PROMPT,
+  watchdogAskText,
+} from "./status-ask.ts";
+export {
   CONVERSATION_LIMITS,
   CONVERSATION_OUTLINE_LIMITS,
   CONVERSATION_PAGE_LIMIT,
@@ -419,6 +432,10 @@ export {
   ConversationOutline,
   ConversationOutlineEntry,
   ConversationPage,
+  ConversationQuestion,
+  ConversationQuestionAnswer,
+  ConversationQuestionAsk,
+  ConversationQuestionOption,
   ConversationSettingChange,
   ConversationStreamFrame,
   MAX_SUBSCRIPTIONS_PER_SOCKET,
@@ -543,12 +560,15 @@ export const v1Schemas = {
   SessionsMarkSeenAccepted,
   SessionsRename,
   SessionsRenameAccepted,
+  SessionsRestore,
+  SessionsRestoreAccepted,
   ConversationItemKind,
   ConversationOrigin,
   SubagentStatus,
   ConversationAttachment,
   ConversationItem,
   ConversationSettingChange,
+  ConversationQuestion,
   ConversationPage,
   ConversationOutline,
   ConversationOutlineEntry,
@@ -644,3 +664,4 @@ export const v1Schemas = {
   ProvidersRefreshUsage,
   ProvidersRefreshUsageAccepted,
 };
+export { type ResolvedQuestion, resolveQuestion } from "./question-answers.ts";

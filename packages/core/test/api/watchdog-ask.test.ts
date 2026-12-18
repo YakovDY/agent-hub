@@ -65,7 +65,7 @@ describe("subagents.askStatus over the host channel", () => {
     expect(texts).toHaveLength(2); // the launch prompt and the ask
     const text = texts[1] ?? "";
     expect(text).toMatch(
-      /^agent-hub status check: your background agent general-purpose \(started \d\d:\d\d\) has shown no activity for 1 min\. Check on it with your own tools and reply in one line; change nothing else\.$/,
+      /^agent-hub status check: your background agent general-purpose \(started \d\d:\d\d\) has shown no activity for 1 min\. Check on it with your own tools and reply in one line; change nothing else\. Answer in the language of this conversation's previous messages\.$/,
     );
     const after = h.one("a1");
     expect(after).toMatchObject({ state: "status_asked", lastSignAt: before.lastSignAt });

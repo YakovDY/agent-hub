@@ -12,6 +12,8 @@ import {
   Attention,
   AttentionAnswerAccepted,
   type AttentionEventData,
+  type ConversationItem,
+  ConversationPage,
   type EventEnvelope,
   ProjectsRegisterAccepted,
 } from "@agent-hub/contract";
@@ -190,6 +192,69 @@ describe.skipIf(!ENABLED)(
       });
       await until("the held shim gone", 5000, () => heldShims(core.home).length === 0);
       await session.waitForResult(TURN_MS);
+      await session.close();
+    });
+
+    /** FB-85: the card's items of a session, read through the core's conversation route. */
+    async function questionItems(
+      session: HarnessSession,
+      done: (items: ConversationItem[]) => boolean,
+    ): Promise<ConversationItem[]> {
+      return until("the question items in the conversation", 30_000, async () => {
+        const answer = await client.http(
+          "GET",
+          `/api/v1/sessions/${session.sessionId}/conversation?limit=500`,
+        );
+        if (answer.status !== 200) return null;
+        const items = ConversationPage.parse(answer.body).items.filter(
+          (i) => i.kind === "question",
+        );
+        return done(items) ? items : null;
+      });
+    }
+
+    it("FB-85: a question answered with the user's own text reads as answered, with that text", async () => {
+      const session = start();
+      const from = lastSeq();
+      session.send(PROMPT);
+      const prompt = await askPrompt(session);
+      const summary = summaryOf(await opened(session, from));
+      const OWN = "Teal, with a hint of grey";
+      const answered = await client.command("attention.answer", {
+        attentionId: summary.id,
+        behavior: "allow",
+        answers: { [QUESTION]: OWN },
+      });
+      expect(answered.status, JSON.stringify(answered.body)).toBe(200);
+      await until("control_cancel_request", 5000, () =>
+        session.cancels.find((c) => c.requestId === prompt.requestId),
+      );
+      await session.waitForResult(TURN_MS);
+      const items = await questionItems(session, (list) =>
+        list.some((i) => i.question?.state === "answered"),
+      );
+      expect(items[0]?.question).toMatchObject({ state: "waiting" });
+      expect(items[0]?.question?.questions[0]?.question).toBe(QUESTION);
+      const result = items.find((i) => i.question?.state === "answered");
+      expect(result?.question?.answers).toEqual([{ question: QUESTION, answer: OWN }]);
+      expect(result?.question?.answeredAt).toBe("hub");
+      await session.close();
+    });
+
+    it("FB-85: a refused question reads as declined, never as an answer", async () => {
+      const session = start();
+      const from = lastSeq();
+      session.send(PROMPT);
+      const prompt = await askPrompt(session);
+      await opened(session, from);
+      session.answer(prompt, { behavior: "deny", message: "The user declined to answer." });
+      await session.waitForResult(TURN_MS);
+      const items = await questionItems(session, (list) =>
+        list.some((i) => i.question?.state !== "waiting"),
+      );
+      const result = items.find((i) => i.question?.state !== "waiting");
+      expect(result?.question).toMatchObject({ state: "declined", answers: [] });
+      await until("the held shim gone", 5000, () => heldShims(core.home).length === 0);
       await session.close();
     });
   },

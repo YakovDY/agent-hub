@@ -26,7 +26,13 @@ import { ApiError, NetworkError } from "../api/client.ts";
 import { getSessionContext } from "../api/context.ts";
 import { fetchConversation, fetchOutline, fetchSubagentConversation } from "../api/conversation.ts";
 import { getSessionCommands } from "../api/session-commands.ts";
-import { continueSession, interruptSession, sendMessage, stopSession } from "../api/sessions.ts";
+import {
+  continueSession,
+  interruptSession,
+  restoreSession,
+  sendMessage,
+  stopSession,
+} from "../api/sessions.ts";
 import { getWatchdogLog } from "../api/watchdog.ts";
 import { events, usageStore, useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
@@ -67,6 +73,7 @@ import {
   useProjectSettingNames,
   useSettingNames,
 } from "../components/project-models.ts";
+import { QuestionCard } from "../components/QuestionCard.tsx";
 import { RenameableHeading } from "../components/RenameForm.tsx";
 import { SessionModelChip } from "../components/SessionModelChip.tsx";
 import { fallbackLabel, relativeSince, sessionLabel, useNow } from "../components/SessionRow.tsx";
@@ -96,13 +103,18 @@ import { ProviderContext, useConversationProvider } from "../providers/context.t
 import { useProviders } from "../providers/use-providers.ts";
 import { linkTo, sessionFilePath, sessionPath, subagentPath } from "../router.ts";
 import { type ConversationState, ConversationStore } from "../state/conversation.ts";
-import { groupItems } from "../state/conversation-groups.ts";
+import {
+  groupItems,
+  indexQuestions,
+  type QuestionOutcome,
+  visibleItems,
+} from "../state/conversation-groups.ts";
 import { loadDraft, removeDraft } from "../state/drafts.ts";
 import { useMarkSeen } from "../state/seen.ts";
 import { useDraftSaver } from "../state/use-draft-saver.ts";
 import { ArtifactsPanel } from "./ArtifactPage.tsx";
-import { useCloseOnRemoval } from "./closeOnRemoval.ts";
-import { continueFailureText } from "./continueFailure.ts";
+import { useCloseOnRemoval, useRefreshStatusOnLeave } from "./closeOnRemoval.ts";
+import { continueFailureText, runRestoreAction } from "./continueFailure.ts";
 
 export { steerFailureText, steerReasonText };
 
@@ -248,11 +260,17 @@ export function ConversationItemView({
   item,
   sessionId,
   results,
+  questions,
+  staleQuestions,
 }: {
   item: ConversationItem;
   sessionId: string;
   /** `isError` of the held `tool_result` items by `toolUseId` (a link's later status). */
   results?: ReadonlyMap<string, boolean>;
+  /** FB-85: how each held question call ended, by `toolUseId`. */
+  questions?: ReadonlyMap<string, QuestionOutcome>;
+  /** FB-85: question calls with no result that the conversation has moved past. */
+  staleQuestions?: ReadonlySet<string>;
 }) {
   const cut = item.cut ? <span className="tag">{t("conversation.cut")}</span> : null;
   const found = useContext(SearchMarkContext);
@@ -379,6 +397,15 @@ export function ConversationItemView({
         </div>
       );
     }
+    case "question":
+      return (
+        <QuestionCard
+          item={item}
+          outcome={item.question ? questions?.get(item.question.toolUseId) : undefined}
+          stale={item.question ? staleQuestions?.has(item.question.toolUseId) === true : false}
+          time={time(item.at)}
+        />
+      );
     case "setting_change":
       return item.setting ? (
         <SettingChangeView item={item} setting={item.setting} highlight={highlight} />
@@ -490,13 +517,18 @@ export function ConversationItems({
   hasEarlier,
   loadingEarlier,
   onLoadEarlier,
+  live,
 }: {
   items: readonly ConversationItem[];
   sessionId: string;
   hasEarlier: boolean;
   loadingEarlier: boolean;
   onLoadEarlier: () => void;
+  /** Whether the session is live; a question with no result of one that is not is "no answer". */
+  live?: boolean;
 }) {
+  const index = indexQuestions(items, live === undefined ? {} : { live });
+  const questions = index.outcomes;
   const results = new Map<string, boolean>();
   for (const held of items) {
     if (held.kind === "tool_result" && held.result) {
@@ -518,7 +550,13 @@ export function ConversationItems({
               data-item-id={group.item.itemId}
               data-kind={group.item.kind}
             >
-              <ConversationItemView item={group.item} sessionId={sessionId} results={results} />
+              <ConversationItemView
+                item={group.item}
+                sessionId={sessionId}
+                results={results}
+                questions={questions}
+                staleQuestions={index.stale}
+              />
             </li>
           ) : (
             // Keyed by the first item so a group that grows while streaming keeps its open state.
@@ -532,7 +570,13 @@ export function ConversationItems({
                 <ol>
                   {group.items.map((item) => (
                     <li key={item.itemId} data-item-id={item.itemId} data-kind={item.kind}>
-                      <ConversationItemView item={item} sessionId={sessionId} results={results} />
+                      <ConversationItemView
+                        item={item}
+                        sessionId={sessionId}
+                        results={results}
+                        questions={questions}
+                        staleQuestions={index.stale}
+                      />
                     </li>
                   ))}
                 </ol>
@@ -542,6 +586,56 @@ export function ConversationItems({
         )}
       </ol>
     </>
+  );
+}
+
+/**
+ * FB-90: a live session that the roster lacks was removed from the list (the page says it
+ * runs): offers the way back. The session then arrives as `session.added` and its composer.
+ */
+export function restoreNoticeShown(
+  rosterSession: Session | undefined,
+  rosterPhase: string,
+  page: Pick<ConversationState, "phase" | "live" | "removed">,
+): boolean {
+  return (
+    !rosterSession && rosterPhase === "live" && page.phase === "ready" && page.live && page.removed
+  );
+}
+
+export function RestoreNotice({
+  sessionId,
+  onRestored,
+}: {
+  sessionId: string;
+  onRestored?: () => void;
+}) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <p className="muted small restore-notice">
+      {t("conversation.removedLive")}{" "}
+      <button
+        type="button"
+        className="btn-ghost"
+        onClick={() =>
+          runRestoreAction(
+            () =>
+              session
+                .authed((token) => restoreSession(token, sessionId))
+                .then(() => onRestored?.()),
+            setFailed,
+          )
+        }
+      >
+        {t("history.restore")}
+      </button>
+      {failed && (
+        <span className="error" role="alert">
+          {" "}
+          {t("history.restoreFailed")}
+        </span>
+      )}
+    </p>
   );
 }
 
@@ -968,6 +1062,19 @@ export function useConversation(
 }
 
 /**
+ * FB-85: whether the session is live for its question cards. The roster follows the session as it
+ * is continued or stops, the page flag is only as old as the newest page; a subagent trace and a
+ * session the roster lacks keep the page flag.
+ */
+export function questionsLive(
+  agentId: string | null,
+  rosterSession: Pick<Session, "live"> | undefined,
+  pageLive: boolean,
+): boolean {
+  return agentId === null && rosterSession ? rosterSession.live : pageLive;
+}
+
+/**
  * The conversation proper, shared by the desktop panel and the phone page: status line, the
  * error, anchors and search (a session's own conversation only), and the scroll area with the
  * items. The caller puts it in a column whose height is bounded; the area scrolls by itself.
@@ -983,7 +1090,10 @@ export function ConversationView({
   statusInHeader = false,
   projectId,
   provider = LEGACY_PROVIDER,
+  rosterSession,
 }: {
+  /** FB-85: the roster's session; its `live` decides which questions are still open. */
+  rosterSession?: Pick<Session, "live"> | undefined;
   /** FB-49: the session's provider: the outline, search and texts follow its capabilities. */
   provider?: WebProvider;
   store: ConversationStore;
@@ -1002,6 +1112,7 @@ export function ConversationView({
   statusInHeader?: boolean;
 }) {
   const scroll = useRef<ConversationScrollHandle>(null);
+  const shown = useMemo(() => visibleItems(state.items), [state.items]);
   const jumps = useRef(0);
   const [mark, setMark] = useState<SearchMark>(NO_MARK);
   const jump = useCallback(
@@ -1091,7 +1202,7 @@ export function ConversationView({
           </p>
         )}
         <SearchMarkContext.Provider value={mark}>
-          <ConversationScroll ref={scroll} items={state.items}>
+          <ConversationScroll ref={scroll} items={shown}>
             {state.phase === "loading" && <p className="muted">{t("common.loading")}</p>}
             {state.phase === "ready" && state.items.length === 0 && (
               <p className="muted">{t("conversation.empty")}</p>
@@ -1102,6 +1213,7 @@ export function ConversationView({
               hasEarlier={state.olderCursor !== null}
               loadingEarlier={state.loadingEarlier}
               onLoadEarlier={() => void store.loadEarlier()}
+              live={questionsLive(agentId, rosterSession, state.live)}
             />
           </ConversationScroll>
         </SearchMarkContext.Provider>
@@ -1198,6 +1310,12 @@ export function ConversationPanel({
   );
   // FB-16: the conversation closes with its session (also from one of its subagent traces).
   useCloseOnRemoval(sessionId, "/");
+  useRefreshStatusOnLeave(
+    sessionId,
+    rosterSession !== undefined,
+    () => void store.refreshStatus(),
+    agentId === null,
+  );
 
   return (
     <section className="conversation-panel" aria-label={t("conversation.panelLabel")}>
@@ -1287,6 +1405,7 @@ export function ConversationPanel({
               agentId={agentId}
               statusInHeader={true}
               projectId={rosterSession?.projectId}
+              rosterSession={rosterSession}
               provider={provider}
               navStart={
                 agentId === null && hasWatchdog ? (
@@ -1314,6 +1433,9 @@ export function ConversationPanel({
           <div className="panel-foot">
             {controls.warning !== null && (
               <SessionWarning warning={controls.warning} provider={provider} />
+            )}
+            {agentId === null && restoreNoticeShown(rosterSession, rosterPhase, state) && (
+              <RestoreNotice sessionId={sessionId} onRestored={() => void store.refreshStatus()} />
             )}
             {agentId === null && <PinnedRequests sessionId={sessionId} attention={attention} />}
             {controls.composer !== null && (

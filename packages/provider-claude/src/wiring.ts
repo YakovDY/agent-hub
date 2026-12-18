@@ -30,6 +30,7 @@ import {
 import { buildCensus } from "@agent-hub/core/internal/api/census";
 import { stampOf, systemClock } from "@agent-hub/core/internal/domain/clock";
 import type { ClaudeCoreDeps, ClaudeWiring } from "@agent-hub/core/internal/providers/claude-seam";
+import { getAttentionByToolUse } from "@agent-hub/core/internal/store/attention";
 import { getMeta, setMeta } from "@agent-hub/core/internal/store/db";
 import { getProject, listProjects } from "@agent-hub/core/internal/store/projects";
 import type { FastifyInstance } from "fastify";
@@ -686,6 +687,12 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
             expiresAt: row.expiresAt,
             gone: row.deletedAt !== null || !existsSync(uploads.pathOf(row)),
           };
+        },
+        // FB-85: a question answered through the hub's request, or elsewhere (hook census).
+        answeredAt: (sessionId, toolUseId) => {
+          const state = getAttentionByToolUse(db, sessionId, toolUseId)?.state;
+          if (state === "answered_in_hub") return "hub";
+          return state === "answered_elsewhere" ? "elsewhere" : null;
         },
         onHubOriginError: (error) => log.error("hub_origin_failed", { code: errorCode(error) }),
         onUnrecognized: (type, subtype) => unrecognizedCensus.add(type, subtype),

@@ -10,8 +10,12 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { macOnly, posixOnly } from "../../../test-support/platform.ts";
 import { ConcurrentEditError, editAtomically } from "../src/install/atomic.ts";
 import { buildPlist } from "../src/install/plist.ts";
+
+const mac = macOnly("LaunchAgent plist");
+const posix = posixOnly("POSIX mode bits and symlinks");
 
 describe("atomic settings edit", () => {
   let dir: string;
@@ -20,7 +24,7 @@ describe("atomic settings edit", () => {
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-  it("keeps the mode, creates a missing file 0600, and edits a symlink at its target", () => {
+  posix.it("keeps the mode, creates a missing file 0600, and edits a symlink at its target", () => {
     const file = join(dir, "s.json");
     writeFileSync(file, "{}\n", { mode: 0o640 });
     editAtomically(file, () => ({ write: Buffer.from("[1]\n") }));
@@ -72,7 +76,7 @@ describe("atomic settings edit", () => {
   });
 });
 
-describe("LaunchAgent plist", () => {
+mac.describe("LaunchAgent plist", () => {
   it("escapes values and adds the port offset only when non-zero", () => {
     const input = {
       nodePath: "/opt/node/bin/node",

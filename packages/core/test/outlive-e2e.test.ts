@@ -109,16 +109,28 @@ function hostLog(home: string, sessionId: string): Array<Record<string, unknown>
 }
 
 /** Says hello with the token and sends `stop` (the test stops a host itself). */
-function stopHostDirectly(socketPath: string, token: string): Promise<void> {
+/** Retries while the host still holds the killed core's connection (`error: busy`). */
+async function stopHostDirectly(socketPath: string, token: string): Promise<void> {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    if ((await stopHostOnce(socketPath, token)) !== "busy") return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error("the host stayed busy");
+}
+
+function stopHostOnce(socketPath: string, token: string): Promise<"sent" | "busy"> {
   return new Promise((resolve, reject) => {
+    let received = "";
     const socket = connect({ path: socketPath });
     socket.once("error", reject);
     socket.once("connect", () => {
       socket.write(`${JSON.stringify({ t: "hello", v: 1, token, coreEpoch: "test" })}\n`);
       socket.write(`${JSON.stringify({ t: "stop", id: "s1", interrupt: true })}\n`);
     });
-    socket.on("data", () => {});
-    socket.on("close", () => resolve());
+    socket.on("data", (data: Buffer) => {
+      received += data.toString();
+    });
+    socket.on("close", () => resolve(/"code":"busy"/.test(received) ? "busy" : "sent"));
   });
 }
 

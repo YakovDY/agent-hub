@@ -26,6 +26,7 @@ import { HOST_PROTOCOL_VERSION } from "@agent-hub/contract/host";
 import { readEvents } from "@agent-hub/provider-claude/setup/settings-block";
 import { readEventFields } from "@agent-hub/provider-claude/setup/sources";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { macOnly } from "../../../test-support/platform.ts";
 import { serviceChecks } from "../src/doctor/checks.ts";
 import { type DoctorReport, formatReport } from "../src/doctor/report.ts";
 import { plistNodePath } from "../src/doctor/sources.ts";
@@ -41,6 +42,8 @@ import {
   withClaudeInputs,
   writeConfig,
 } from "./install-support.ts";
+
+const gated = macOnly("launchctl stub, shell claude stub and macOS paths");
 
 const ALL_ACTIONS = ["interrupt", "send_message", "answer_tool", "activity", "set_model"];
 const ROW = {
@@ -202,7 +205,7 @@ const statusOf = (report: DoctorReport, id: string) =>
 const detailsOf = (report: DoctorReport, id: string) =>
   report.checks.find((c) => c.id === id)?.details ?? [];
 
-describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
+gated.describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
   let t: TempHome;
   let ctx: InstallContext;
   let admin: Server | null = null;
@@ -342,7 +345,7 @@ describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
     const first = await doctorJson(ctx);
     expect(first.code).toBe(1);
     expect(detailsOf(first.report, "versions")).toEqual([
-      "claude 2.1.400 is not in supported-versions.json (2.1.333, 2.1.334, 2.1.335, 2.1.337, 2.1.339, 2.1.341, 2.1.346, 2.1.347, 2.1.348, 2.1.351)",
+      "claude 2.1.400 is not in supported-versions.json (2.1.333, 2.1.334, 2.1.335, 2.1.337, 2.1.339, 2.1.341, 2.1.346, 2.1.347, 2.1.348, 2.1.351, 2.1.352)",
       "swttch version unknown",
     ]);
     expect(detailsOf(first.report, "agents.live")).toEqual([
@@ -529,7 +532,7 @@ describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
   });
 });
 
-describe("agent-hub doctor --fixture", { timeout: 30_000 }, () => {
+gated.describe("agent-hub doctor --fixture", { timeout: 30_000 }, () => {
   let dir: string;
   let ctx: InstallContext;
   let t: TempHome;
@@ -729,7 +732,7 @@ describe("agent-hub doctor --fixture", { timeout: 30_000 }, () => {
       const report = JSON.parse(out) as DoctorReport;
       expect(report.checks.filter((c) => c.status === "fail")).toEqual([]);
       expect(detailsOf(report, "versions")).not.toContain(
-        "claude 2.1.334 is not in supported-versions.json (2.1.333, 2.1.334, 2.1.335, 2.1.337, 2.1.339, 2.1.341, 2.1.346, 2.1.347, 2.1.348, 2.1.351)",
+        "claude 2.1.334 is not in supported-versions.json (2.1.333, 2.1.334, 2.1.335, 2.1.337, 2.1.339, 2.1.341, 2.1.346, 2.1.347, 2.1.348, 2.1.351, 2.1.352)",
       );
       expect(statusOf(report, "hooks.fields")).not.toBe("fail");
       expect(detailsOf(report, "hooks.fields")).not.toContain("SubagentStart: not observed");
@@ -825,7 +828,7 @@ describe("agent-hub doctor --fixture", { timeout: 30_000 }, () => {
     expect(code).toBe(0);
     const report = JSON.parse(out) as DoctorReport;
     expect(detailsOf(report, "versions")).toEqual([
-      "claude 2.1.400 is not in supported-versions.json (2.1.333, 2.1.334, 2.1.335, 2.1.337, 2.1.339, 2.1.341, 2.1.346, 2.1.347, 2.1.348, 2.1.351)",
+      "claude 2.1.400 is not in supported-versions.json (2.1.333, 2.1.334, 2.1.335, 2.1.337, 2.1.339, 2.1.341, 2.1.346, 2.1.347, 2.1.348, 2.1.351, 2.1.352)",
     ]);
     expect(detailsOf(report, "history.sdk")).toEqual(["not in fixture"]);
   });

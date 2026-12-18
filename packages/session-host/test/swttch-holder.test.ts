@@ -15,8 +15,11 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { macOnly } from "../../../test-support/platform.ts";
 import { SwttchHolder } from "../src/swttch-holder.ts";
 import { alive, type HostClient, startHost, type TestHost, until } from "./support.ts";
+
+const gated = macOnly("Swttch holder protocol is macOS-only (U5)");
 
 const hosts: TestHost[] = [];
 const clients: HostClient[] = [];
@@ -101,7 +104,7 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-describe("holder entry", { timeout: 30_000 }, () => {
+gated.describe("holder entry", { timeout: 30_000 }, () => {
   it("is written after ready with Swttch's shape, mode 0600 and the host's owner title", async () => {
     const dir = registryDir();
     const h = await host(dir);
@@ -227,7 +230,7 @@ describe("holder entry", { timeout: 30_000 }, () => {
   });
 });
 
-describe("holder route", { timeout: 40_000 }, () => {
+gated.describe("holder route", { timeout: 40_000 }, () => {
   it("answers capabilities with the supported actions", async () => {
     const dir = registryDir();
     const h = await host(dir);

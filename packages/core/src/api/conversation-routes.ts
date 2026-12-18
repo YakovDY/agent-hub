@@ -91,7 +91,9 @@ export function registerConversationRoutes(app: FastifyInstance, ctx: ApiContext
     async (request): Promise<ConversationPage> => {
       const page = pageRequest(request.query);
       try {
-        return await ctx.conversation.page(request.params.sessionId, page);
+        const result = await ctx.conversation.page(request.params.sessionId, page);
+        const record = ctx.roster.entry(request.params.sessionId)?.record;
+        return record && record.removedAt !== null ? { ...result, removed: true } : result;
       } catch (error) {
         throw toApiError(error);
       }

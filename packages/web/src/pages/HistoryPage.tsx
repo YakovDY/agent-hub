@@ -2,7 +2,7 @@ import { MESSAGE_TEXT_MAX, type SessionHistoryItem } from "@agent-hub/contract";
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, NetworkError } from "../api/client.ts";
 import { fetchHistory } from "../api/history.ts";
-import { continueSession } from "../api/sessions.ts";
+import { continueSession, restoreSession } from "../api/sessions.ts";
 import { useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
 import { DropButton, type DropItem } from "../components/DropButton.tsx";
@@ -20,7 +20,12 @@ import {
 } from "../providers/capabilities.ts";
 import { useProviders } from "../providers/use-providers.ts";
 import { launchPath, linkTo, navigate, sessionPath } from "../router.ts";
-import { continueAndOpen, continueFailureText } from "./continueFailure.ts";
+import {
+  continueAndOpen,
+  continueFailureText,
+  restoreAndOpen,
+  runRestoreAction,
+} from "./continueFailure.ts";
 
 const HISTORY_ROUTE = /^\/projects\/([^/]+)\/history\/?$/;
 
@@ -211,6 +216,25 @@ export function HistoryContinue({
   );
 }
 
+/**
+ * FB-90: the "⋯" menu of a history row. A removed session offers "Повернути в список"; one
+ * that still runs (`live`) has it instead of "Продовжити…" (a continue is refused as live).
+ */
+export function historyMenu(
+  item: SessionHistoryItem,
+  href: string,
+  actions: { onContinue?: () => void; onRestore?: () => void },
+): DropItem[] {
+  const menu: DropItem[] = [{ label: t("history.open"), href, onClick: linkTo(href) }];
+  if (actions.onContinue && item.live !== true) {
+    menu.push({ label: t("history.continueMenu"), onClick: actions.onContinue });
+  }
+  if (actions.onRestore && item.removed) {
+    menu.push({ label: t("history.restore"), onClick: actions.onRestore });
+  }
+  return menu;
+}
+
 function HistoryRow({
   item,
   now,
@@ -218,6 +242,7 @@ function HistoryRow({
   continuing,
   onToggleContinue,
   onContinue,
+  onRestore,
   sessionHref,
 }: {
   item: SessionHistoryItem;
@@ -227,18 +252,20 @@ function HistoryRow({
   continuing: boolean;
   onToggleContinue: (open: boolean) => void;
   onContinue?: (sessionId: string, text: string) => Promise<unknown>;
+  onRestore?: (sessionId: string) => Promise<unknown>;
 }) {
+  const [restoreError, setRestoreError] = useState(false);
   const name = titleLabel(item.title, item.sessionId, projectName);
   const folder = item.relativeCwd === "" ? "./" : item.relativeCwd;
   const tooltip = item.relativeCwd === "" ? name : `${name}\n${item.relativeCwd}`;
   const href = sessionHref(item.sessionId);
   const glyph = item.origin === null ? null : sessionGlyph({ holder: "none", origin: item.origin });
-  const menu: DropItem[] = [
-    { label: t("history.open"), href, onClick: linkTo(href) },
-    ...(onContinue
-      ? [{ label: t("history.continueMenu"), onClick: () => onToggleContinue(true) }]
-      : []),
-  ];
+  const menu = historyMenu(item, href, {
+    onContinue: onContinue ? () => onToggleContinue(true) : undefined,
+    onRestore: onRestore
+      ? () => runRestoreAction(() => onRestore(item.sessionId), setRestoreError)
+      : undefined,
+  });
   return (
     <li
       className={`session history-row${continuing ? " selected" : ""}`}
@@ -258,6 +285,11 @@ function HistoryRow({
       <span className="session-meta">
         <span className={`state-chip state-${item.state}`}>{openLabel("state", item.state)}</span>
         {item.removed && <span className="tag removed">{t("history.removed")}</span>}
+        {item.live === true && (
+          <span className="tag" title={t("history.stillRunsHint")}>
+            {t("history.stillRuns")}
+          </span>
+        )}
         <span className="path">
           {folder}
           {item.gitBranch ? ` · ${item.gitBranch}` : ""}
@@ -275,6 +307,11 @@ function HistoryRow({
           </span>
         )}
       </span>
+      {restoreError && (
+        <p className="error small" role="alert">
+          {t("history.restoreFailed")}
+        </p>
+      )}
       {continuing && onContinue && (
         <div className="history-continue-slot">
           <HistoryContinue
@@ -303,6 +340,7 @@ export function HistoryList({
   loading,
   onLoadMore,
   onContinue,
+  onRestore,
   projectName,
   sessionHref = sessionPath,
 }: {
@@ -314,6 +352,8 @@ export function HistoryList({
   loading: boolean;
   onLoadMore: () => void;
   onContinue?: (sessionId: string, text: string) => Promise<unknown>;
+  /** FB-90: "Повернути в список" of a removed session. */
+  onRestore?: (sessionId: string) => Promise<unknown>;
   /** For the title fallback `<project> · <short id>` (FB-5). */
   projectName?: string;
 }) {
@@ -353,6 +393,7 @@ export function HistoryList({
                 continuing={continuing === item.sessionId}
                 onToggleContinue={(open) => setContinuing(open ? item.sessionId : null)}
                 onContinue={onContinue}
+                onRestore={onRestore}
                 sessionHref={sessionHref}
               />
             ))}
@@ -589,6 +630,12 @@ export function HistoryPage({
           hasMore={hasMore}
           loading={state.loading}
           onLoadMore={() => void load(state.nextCursor)}
+          onRestore={(sessionId) =>
+            restoreAndOpen(
+              () => session.authed((token) => restoreSession(token, sessionId)),
+              () => navigate(sessionHref(sessionId)),
+            )
+          }
           onContinue={(sessionId, text) =>
             continueAndOpen(
               () => session.authed((token) => continueSession(token, { sessionId, text })),

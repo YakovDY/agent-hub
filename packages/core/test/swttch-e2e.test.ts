@@ -29,7 +29,8 @@ import {
   type Session,
   Snapshot,
 } from "@agent-hub/contract";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { macOnly } from "../../../test-support/platform.ts";
 import {
   adminRequest,
   BASE_API,
@@ -41,6 +42,8 @@ import {
 } from "./support/core-process.ts";
 import { DeviceClient, fetchHttp, newCommandId } from "./support/device-client.ts";
 import { createSandbox, type Sandbox } from "./support/sandbox.ts";
+
+const gated = macOnly("Swttch (PhpStorm) sharing is macOS-only (U5), sh stub");
 
 const INSIDE_ID = "cccccccc-1111-4111-8111-111111111111";
 const FOREIGN_ID = "dddddddd-2222-4222-8222-222222222222";
@@ -139,7 +142,7 @@ function openEvents(apiPort: number, token: string): Promise<{ frames: string[];
   });
 }
 
-describe("Swttch registry in a spawned core", { timeout: 90_000 }, () => {
+gated.describe("Swttch registry in a spawned core", { timeout: 90_000 }, () => {
   let root: string;
   let sandbox: Sandbox;
   let sleeper: ChildProcess;

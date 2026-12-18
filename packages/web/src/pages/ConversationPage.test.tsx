@@ -25,8 +25,12 @@ import {
   ConversationStatusDetails,
   conversationFailureText,
   PinnedRequests,
+  questionsLive,
+  RestoreNotice,
+  restoreNoticeShown,
   streamRefusedText,
 } from "./ConversationPage.tsx";
+import { leftRoster, shouldReloadOnAgedOut } from "./closeOnRemoval.ts";
 import { HistoryList } from "./HistoryPage.tsx";
 
 const T = "2026-12-01T10:00:00.000Z";
@@ -607,5 +611,63 @@ describe("setting-change items (FB-72 S2b)", () => {
     );
     expect(named).toContain('<b>Типове</b><span class="setting-note"> (Високе)</span>');
     expect(named).toMatch(/title="Зусилля змінено: Високе → Типове \(Високе\) · [^"]+"/);
+  });
+});
+
+describe("RestoreNotice (FB-90)", () => {
+  it("says the removed session still runs and offers the way back", () => {
+    const html = renderToStaticMarkup(<RestoreNotice sessionId="s1" />);
+    expect(html).toContain(t("conversation.removedLive"));
+    expect(html).toContain(t("history.restore"));
+  });
+});
+
+describe("restoreNoticeShown (FB-90)", () => {
+  const page = { phase: "ready", live: true, removed: true } as const;
+  const roster = { sessionId: "s" } as Session;
+
+  it("shows only for a removed live session the live roster lacks", () => {
+    expect(restoreNoticeShown(undefined, "live", page)).toBe(true);
+    expect(restoreNoticeShown(roster, "live", page)).toBe(false);
+    expect(restoreNoticeShown(undefined, "loading", page)).toBe(false);
+    expect(restoreNoticeShown(undefined, "live", { ...page, removed: false })).toBe(false);
+    expect(restoreNoticeShown(undefined, "live", { ...page, live: false })).toBe(false);
+    expect(restoreNoticeShown(undefined, "live", { ...page, phase: "loading" })).toBe(false);
+  });
+});
+
+describe("shouldReloadOnAgedOut (FB-90)", () => {
+  const removed = (sessionId: string, reason: string) => ({
+    type: "session.removed",
+    data: { sessionId, projectId: "p", reason },
+  });
+  it("reloads only for the open session leaving with aged_out", () => {
+    expect(shouldReloadOnAgedOut(removed("s", "aged_out"), "s")).toBe(true);
+    expect(shouldReloadOnAgedOut(removed("s", "user"), "s")).toBe(false);
+    expect(shouldReloadOnAgedOut(removed("x", "aged_out"), "s")).toBe(false);
+    expect(shouldReloadOnAgedOut({ type: "session.added", data: {} }, "s")).toBe(false);
+  });
+});
+
+describe("leftRoster (FB-90)", () => {
+  it("is true only when the session goes from present to absent", () => {
+    expect(leftRoster(true, false)).toBe(true);
+    expect(leftRoster(true, true)).toBe(false);
+    expect(leftRoster(false, false)).toBe(false);
+    expect(leftRoster(false, true)).toBe(false);
+  });
+});
+
+describe("questionsLive (FB-85)", () => {
+  it("follows the roster: loaded not live, then continued", () => {
+    expect(questionsLive(null, { live: true }, false)).toBe(true);
+  });
+  it("follows the roster: loaded live, then stopped", () => {
+    expect(questionsLive(null, { live: false }, true)).toBe(false);
+  });
+  it("falls back to the page flag without a roster session and for a subagent trace", () => {
+    expect(questionsLive(null, undefined, true)).toBe(true);
+    expect(questionsLive(null, undefined, false)).toBe(false);
+    expect(questionsLive("agent-1", { live: true }, false)).toBe(false);
   });
 });

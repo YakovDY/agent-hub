@@ -3,6 +3,7 @@ import { ConversationItem } from "@agent-hub/contract";
 import { composeMessageText } from "@agent-hub/core/internal/domain/attachments";
 import type { UploadRow } from "@agent-hub/core/internal/store/uploads";
 import { describe, expect, it } from "vitest";
+import { parseAttachmentBlock } from "./attachments.ts";
 import { flatItems, mapMessages } from "./conversation.ts";
 
 const SESSION = "11111111-2222-4333-8444-555555555555";
@@ -179,5 +180,36 @@ describe("hub attachments in the conversation", () => {
     );
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ text: "", attachments: [{ name: "shot (1).png" }] });
+  });
+});
+
+describe("X6 F4: Windows attachment lines", () => {
+  const block = (dir: string, sep: string) =>
+    `hi\n\n<hub-attachments expires="2026-12-15T10:00:00Z">\n- ${dir}${sep}${SESSION}${sep}${ULID_A}-a.png (image/png, 1.0 KB)\n</hub-attachments>`;
+  const opts = { sessionId: SESSION, uploads: () => null, now: () => NOW };
+
+  it("win32 reads a drive path with either separator and compares the root case-insensitively", () => {
+    for (const sep of ["\\", "/"]) {
+      const parsed = parseAttachmentBlock(block("C:\\Users\\Me\\.agent-hub\\uploads", sep), {
+        ...opts,
+        platform: "win32",
+        root: "c:\\users\\me\\.agent-hub\\uploads",
+      });
+      expect(parsed?.attachments[0]?.expired, sep).toBe(true);
+    }
+  });
+
+  it("POSIX reads exactly what it read before", () => {
+    const text = block("/h/.agent-hub/uploads", "/");
+    expect(
+      parseAttachmentBlock(text, { ...opts, platform: "darwin", root: "/h/.agent-hub/uploads" })
+        ?.attachments,
+    ).toHaveLength(1);
+    expect(
+      parseAttachmentBlock(text, { ...opts, platform: "darwin", root: "/H/.agent-hub/uploads" }),
+    ).toBeNull();
+    expect(
+      parseAttachmentBlock(block("C:\\u", "\\"), { ...opts, platform: "darwin", root: "C:\\u" }),
+    ).toBeNull();
   });
 });

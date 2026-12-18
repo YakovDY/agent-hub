@@ -9,7 +9,8 @@
  *    accepted, `session.removed {user}`, gone from the snapshot, the live process still runs
  *    and the asleep transcript keeps its SHA-256 (the live one keeps its earlier bytes as a prefix).
  * 2. The core is killed and restarted; polls run; neither returns.
- * 3. History lists the asleep one as removed (title, `lastActivityAt`), not the live one.
+ * 3. History lists the asleep one as removed (title, `lastActivityAt`) and the live one as removed
+ *    with `live: true` (FB-90: it has no other way back).
  * 4. Resuming the asleep one (`--resume`) alone keeps it removed (FB-88); a turn in it and a new
  *    turn in the live one bring both back through `session.added`.
  */
@@ -205,18 +206,23 @@ describe.skipIf(!ENABLED)("remove and history (harness, real claude)", { timeout
     expect(item).toMatchObject({ projectId, state: "asleep", removed: true, relativeCwd: "" });
     expect(item?.title).toBeTruthy();
     expect(Date.parse(item?.lastActivityAt ?? "")).toBeGreaterThan(Date.now() - 3_600_000);
-    expect(history.items.map((i) => i.sessionId)).not.toContain(live.sessionId);
+    expect(history.items.find((i) => i.sessionId === live.sessionId)).toMatchObject({
+      removed: true,
+      live: true,
+    });
     untouched();
 
     // Criterion 3, second half: resume the asleep one, start a turn in the live one.
     const resumed = HarnessSession.start({ cwd: dir, settingsPath, resume: asleep.sessionId });
     sessions.push(resumed);
-    // The history list skips live records: the asleep one leaves it once its process is seen.
+    // FB-90: a removed live record stays listed, marked `live`: the asleep one is flagged once its process is seen.
     const seenBy = Date.now() + STATE_MS;
     for (;;) {
       const now = await client.http("GET", `/api/v1/projects/${projectId}/history`);
-      const ids = ProjectHistory.parse(now.body).items.map((i) => i.sessionId);
-      if (!ids.includes(asleep.sessionId)) break;
+      const seen = ProjectHistory.parse(now.body).items.find(
+        (i) => i.sessionId === asleep.sessionId,
+      );
+      if (seen?.live === true) break;
       expect(Date.now(), "the resumed process was not seen").toBeLessThan(seenBy);
       await new Promise((resolve) => setTimeout(resolve, 250));
     }

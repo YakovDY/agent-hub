@@ -264,6 +264,14 @@ describe("conversation routes", () => {
       "subagent_not_found",
     );
   });
+  it("flags the page of a removed session (FB-90): `removed` only then", async () => {
+    liveFromFixture();
+    expect(ConversationPage.parse((await conversation(LIVE)).body).removed).toBeUndefined();
+    await client.command("sessions.remove", { commandId: newCommandId(), sessionId: LIVE });
+    expect(ConversationPage.parse((await conversation(LIVE)).body).removed).toBe(true);
+    await client.command("sessions.restore", { commandId: newCommandId(), sessionId: LIVE });
+    expect(ConversationPage.parse((await conversation(LIVE)).body).removed).toBeUndefined();
+  });
 });
 
 describe("conversation frames on the event socket", { timeout: 15_000 }, () => {

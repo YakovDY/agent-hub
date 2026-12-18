@@ -5,12 +5,15 @@
 import { realpathSync, statSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import {
+  baseNameAnyOs,
   Color,
   ErrorCodes,
+  isWindowsDrivePath,
   MAX_IGNORED_FOLDER_LENGTH,
   MAX_IGNORED_FOLDERS,
   PALETTE,
 } from "@agent-hub/contract";
+import { isAbsoluteAnyOs, isFilesystemRoot, nests, samePath } from "./paths.ts";
 
 export type PathRejection =
   | typeof ErrorCodes.pathNotFound
@@ -31,9 +34,15 @@ export const fsProbe: PathProbe = {
 };
 
 /** `~` and `~/…` against `homeDir`; anything else unchanged. */
-export function expandUserPath(input: string, homeDir: string): string {
+export function expandUserPath(
+  input: string,
+  homeDir: string,
+  platform: string = process.platform,
+): string {
   if (input === "~") return homeDir;
-  if (input.startsWith("~/")) return join(homeDir, input.slice(2));
+  if (input.startsWith("~/") || (platform === "win32" && input.startsWith("~\\"))) {
+    return join(homeDir, input.slice(2));
+  }
   return input;
 }
 
@@ -46,9 +55,12 @@ export function resolveProjectRoot(
   input: string,
   homeDir: string,
   probe: PathProbe = fsProbe,
+  platform: string = process.platform,
 ): { ok: true; rootPath: string } | { ok: false; code: PathRejection } {
-  const expanded = expandUserPath(input, homeDir);
-  if (!isAbsolute(expanded)) return { ok: false, code: ErrorCodes.pathNotFound };
+  const expanded = expandUserPath(input, homeDir, platform);
+  if (!isAbsolute(expanded) && !(platform === "win32" && isAbsoluteAnyOs(expanded))) {
+    return { ok: false, code: ErrorCodes.pathNotFound };
+  }
   let rootPath: string;
   try {
     rootPath = probe.realpath(expanded);
@@ -66,7 +78,15 @@ export function resolveProjectRoot(
   } catch {
     // An unresolvable home still forbids its literal path.
   }
-  if (rootPath === "/" || rootPath === realHome || rootPath === homeDir) {
+  // A UNC or device root (directly or through a mapped drive) is not a path the contract accepts.
+  if (platform === "win32" && !isAbsoluteAnyOs(rootPath)) {
+    return { ok: false, code: ErrorCodes.pathForbidden };
+  }
+  if (
+    isFilesystemRoot(rootPath, platform) ||
+    samePath(rootPath, realHome, platform) ||
+    samePath(rootPath, homeDir, platform)
+  ) {
     return { ok: false, code: ErrorCodes.pathForbidden };
   }
   return { ok: true, rootPath };
@@ -76,12 +96,16 @@ export function resolveProjectRoot(
  * Against the registered roots: the same root → `path_already_registered`; inside or above
  * one → `path_overlaps`; otherwise null.
  */
-export function rootConflict(rootPath: string, roots: readonly string[]): PathRejection | null {
-  if (roots.includes(rootPath)) return ErrorCodes.pathAlreadyRegistered;
+export function rootConflict(
+  rootPath: string,
+  roots: readonly string[],
+  platform: string = process.platform,
+): PathRejection | null {
+  if (roots.some((root) => samePath(root, rootPath, platform))) {
+    return ErrorCodes.pathAlreadyRegistered;
+  }
   for (const root of roots) {
-    if (rootPath.startsWith(`${root}/`) || root.startsWith(`${rootPath}/`)) {
-      return ErrorCodes.pathOverlaps;
-    }
+    if (nests(rootPath, root, platform)) return ErrorCodes.pathOverlaps;
   }
   return null;
 }
@@ -143,7 +167,9 @@ export const PROJECT_NAME_MAX = 64;
 /** The root's basename, cut to 64 characters without splitting a code point. */
 export function defaultProjectName(rootPath: string): string {
   let name = "";
-  for (const char of basename(rootPath)) {
+  // A Windows drive path keeps its name on a POSIX core too (a remote core's project, FB-83).
+  const base = isWindowsDrivePath(rootPath) ? baseNameAnyOs(rootPath) : basename(rootPath);
+  for (const char of base) {
     if (name.length + char.length > PROJECT_NAME_MAX) break;
     name += char;
   }

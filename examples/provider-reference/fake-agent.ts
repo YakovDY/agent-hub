@@ -26,11 +26,14 @@ export type Status = "busy" | "blocked" | "idle" | "gone";
 /** One line of a session's conversation, in the agent's own shape. */
 interface Line {
   n: number;
-  role: "user" | "assistant" | "tool";
+  role: "user" | "assistant" | "tool" | "question";
   text: string;
   at: string;
   via?: "hub";
   tool?: { name: string; failed: boolean };
+  /** A `question` line: the options offered, and the answer once given (labels or own text). */
+  ask?: { header: string; options: string[]; multi?: boolean };
+  answer?: string;
 }
 
 interface Sess {
@@ -260,6 +263,8 @@ function handle(socket: Socket, request: Record<string, unknown>): Record<string
       if (!target) return fail("not_found");
       say(target, request.role as Line["role"], String(request.text), {
         ...(request.tool ? { tool: request.tool as Line["tool"] } : {}),
+        ...(request.ask ? { ask: request.ask as Line["ask"] } : {}),
+        ...(typeof request.answer === "string" ? { answer: request.answer } : {}),
       });
       broadcast({ ev: "changed", id: target.id });
       return { ok: true };

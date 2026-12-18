@@ -638,14 +638,15 @@ export function e03Steps(g: E03Run): StepDef[] {
           answers: { [QUESTION]: "Blue" },
         });
         check(blue.status === 200, `answer answered ${blue.status}`);
-        await until("the Blue tool_result", TURN_MS, async () => {
+        // FB-85: the answer is the chat's question item, not a plain tool result.
+        await until("the question item answered Blue", TURN_MS, async () => {
           const read = await g.conversation(second);
           return read?.some(
             (item) =>
-              item.kind === "tool_result" &&
-              item.result?.toolUseId === question.toolUseId &&
-              !item.result.isError &&
-              item.result.summary.includes("Blue"),
+              item.kind === "question" &&
+              item.question?.toolUseId === question.toolUseId &&
+              item.question.state === "answered" &&
+              item.question.answers.some((given) => given.answer === "Blue"),
           )
             ? true
             : null;

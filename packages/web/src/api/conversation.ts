@@ -1,5 +1,13 @@
 import { ConversationOutline, ConversationPage } from "@agent-hub/contract";
+import { z } from "zod";
 import { requestJson } from "./client.ts";
+import { tolerantItems } from "./tolerant-items.ts";
+
+/** The page schema, tolerant of item kinds a newer core adds. */
+const TolerantPage = z.preprocess(
+  tolerantItems,
+  ConversationPage,
+) as unknown as typeof ConversationPage;
 
 export interface PageQuery {
   /** `olderCursor` of a previous page, passed back unchanged; null = the newest page. */
@@ -22,7 +30,7 @@ export function fetchConversation(
 ): Promise<ConversationPage> {
   return requestJson(
     `/api/v1/sessions/${encodeURIComponent(sessionId)}/conversation${search(page)}`,
-    { token, schema: ConversationPage },
+    { token, schema: TolerantPage },
   );
 }
 
@@ -35,7 +43,7 @@ export function fetchSubagentConversation(
 ): Promise<ConversationPage> {
   return requestJson(
     `/api/v1/sessions/${encodeURIComponent(sessionId)}/subagents/${encodeURIComponent(agentId)}/conversation${search(page)}`,
-    { token, schema: ConversationPage },
+    { token, schema: TolerantPage },
   );
 }
 

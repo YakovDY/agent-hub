@@ -196,6 +196,12 @@ export const SessionHistoryItem = z.object({
   relativeCwd: z.string(),
   state: z.enum(["asleep", "ended"]),
   removed: z.boolean(),
+  /**
+   * FB-90: a removed session whose process or host still runs is listed too; true means it
+   * still works, so the client offers "return to the list" instead of "continue" (409
+   * `session_live`). Absent means false.
+   */
+  live: z.boolean().optional(),
   /** The later of the transcript's last change and the hub's `lastActivityAt`. */
   lastActivityAt: Time,
   createdAt: Time.nullable(),
