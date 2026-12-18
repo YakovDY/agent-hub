@@ -17,6 +17,7 @@ import { Database } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { AdminStatus, Meta } from "@agent-hub/contract";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { listeningAddresses } from "../../../test-support/listening.ts";
 import { adminRequest, freeOffset } from "./support/core-process.ts";
 
 const MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
@@ -87,21 +88,6 @@ function canBind(port: number): Promise<boolean> {
     server.once("error", () => resolve(false));
     server.listen({ port, host: "127.0.0.1" }, () => server.close(() => resolve(true)));
   });
-}
-
-function listeningAddresses(pid: number): string[] {
-  const out = execFileSync(
-    "/usr/sbin/lsof",
-    ["-nP", "-a", "-p", String(pid), "-iTCP", "-sTCP:LISTEN"],
-    {
-      encoding: "utf8",
-    },
-  );
-  return out
-    .split("\n")
-    .slice(1)
-    .filter(Boolean)
-    .map((line) => line.split(/\s+/).at(-2) ?? "");
 }
 
 function readLogLines(home: string): Array<Record<string, unknown>> {

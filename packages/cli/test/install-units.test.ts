@@ -10,11 +10,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { macOnly, posixOnly } from "../../../test-support/platform.ts";
+import { posixOnly } from "../../../test-support/platform.ts";
 import { ConcurrentEditError, editAtomically } from "../src/install/atomic.ts";
 import { buildPlist } from "../src/install/plist.ts";
 
-const mac = macOnly("LaunchAgent plist");
+const mac = posixOnly("LaunchAgent plist");
 const posix = posixOnly("POSIX mode bits and symlinks");
 
 describe("atomic settings edit", () => {

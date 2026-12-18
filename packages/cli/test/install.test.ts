@@ -23,7 +23,7 @@ import { dirname, join } from "node:path";
 import type { ProviderSetup } from "@agent-hub/contract/provider/setup";
 import { isAgentHubGroup, readEvents } from "@agent-hub/provider-claude/setup/settings-block";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { macOnly } from "../../../test-support/platform.ts";
+import { posixOnly } from "../../../test-support/platform.ts";
 import {
   BASE_API,
   type CoreProcess,
@@ -51,7 +51,7 @@ import {
   writeConfig,
 } from "./install-support.ts";
 
-const gated = macOnly("launchctl stub, plist and shell stubs");
+const gated = posixOnly("launchctl stub, plist and shell stubs");
 
 const sha = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
 const uid = process.getuid?.() ?? 0;
@@ -352,28 +352,31 @@ gated.describe("agent-hub install and uninstall", { timeout: 120_000 }, () => {
     expect(modeOf(backup)).toBe(0o600);
 
     // Criterion 5: LaunchAgent and launchctl.
-    execFileSync("/usr/bin/plutil", ["-lint", t.plist]);
-    const plist = JSON.parse(
-      execFileSync("/usr/bin/plutil", ["-convert", "json", "-o", "-", t.plist], {
-        encoding: "utf8",
-      }),
-    );
-    expect(plist).toEqual({
-      Label: "local.agent-hub.core",
-      ProgramArguments: [process.execPath, t.coreMain],
-      RunAtLoad: true,
-      KeepAlive: true,
-      // E02 story 3 criterion 3: launchd leaves the session hosts' groups alone.
-      AbandonProcessGroup: true,
-      ThrottleInterval: 10,
-      EnvironmentVariables: {
-        AGENT_HUB_HOME: t.stateDir,
-        AGENT_HUB_PORT_OFFSET: String(offset),
-        PATH: `${dirname(t.claude)}:/usr/bin:/bin:/usr/sbin:/sbin`,
-      },
-      StandardOutPath: join(t.stateDir, "logs", "launchd.out.log"),
-      StandardErrorPath: join(t.stateDir, "logs", "launchd.err.log"),
-    });
+    // `plutil` is macOS-only: on other systems the XML position check below stands alone.
+    if (process.platform === "darwin") {
+      execFileSync("/usr/bin/plutil", ["-lint", t.plist]);
+      const plist = JSON.parse(
+        execFileSync("/usr/bin/plutil", ["-convert", "json", "-o", "-", t.plist], {
+          encoding: "utf8",
+        }),
+      );
+      expect(plist).toEqual({
+        Label: "local.agent-hub.core",
+        ProgramArguments: [process.execPath, t.coreMain],
+        RunAtLoad: true,
+        KeepAlive: true,
+        // E02 story 3 criterion 3: launchd leaves the session hosts' groups alone.
+        AbandonProcessGroup: true,
+        ThrottleInterval: 10,
+        EnvironmentVariables: {
+          AGENT_HUB_HOME: t.stateDir,
+          AGENT_HUB_PORT_OFFSET: String(offset),
+          PATH: `${dirname(t.claude)}:/usr/bin:/bin:/usr/sbin:/sbin`,
+        },
+        StandardOutPath: join(t.stateDir, "logs", "launchd.out.log"),
+        StandardErrorPath: join(t.stateDir, "logs", "launchd.err.log"),
+      });
+    }
     // Deterministic position: right after KeepAlive.
     expect(readFileSync(t.plist, "utf8")).toContain(
       "\t<key>KeepAlive</key>\n\t<true/>\n\t<key>AbandonProcessGroup</key>\n\t<true/>\n",

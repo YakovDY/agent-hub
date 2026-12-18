@@ -1,4 +1,6 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { serviceManager } from "./service.ts";
 import { buildUnit } from "./service-systemd.ts";
@@ -182,3 +184,36 @@ describe("systemd user unit", () => {
     );
   });
 });
+
+// FB-82 X11: when `systemd-analyze` is installed (Linux CI, a container with systemd), the unit
+// is checked by systemd itself: syntax, keys and values. `verify` needs no rights and starts nothing.
+const analyze = spawnSync("systemd-analyze", ["--version"], { stdio: "ignore" });
+describe.skipIf(analyze.error !== undefined || process.platform !== "linux")(
+  "systemd user unit, verified by systemd-analyze",
+  () => {
+    it("is a valid unit file, also with special characters in its paths", () => {
+      const dir = tempDir();
+      for (const spec of [
+        specOf(dir),
+        specOf(dir, {
+          nodePath: process.execPath,
+          coreMain: process.execPath,
+          stateDir: "/home/u/50%/.agent-hub",
+          portOffset: 5,
+          outLog: "/home/u/a b/out%.log",
+          pathBin: "/home/u/.local/bin/claude",
+        }),
+      ]) {
+        const file = join(dir, "agent-hub-core.service");
+        writeFileSync(file, buildUnit(spec));
+        const result = spawnSync("systemd-analyze", ["--user", "verify", file], {
+          encoding: "utf8",
+        });
+        // A missing ExecStart binary is reported too: the fixtures point at real files.
+        expect(`${result.stdout}${result.stderr}`.trim(), "systemd-analyze output").not.toMatch(
+          /Unknown key|Unknown section|Invalid|not valid|Failed to parse/i,
+        );
+      }
+    });
+  },
+);
