@@ -3,7 +3,7 @@ title: 'FB-82 X8: Endpoint, named pipes with a token handshake'
 type: feature
 ticket: ''
 created: '2026-12-18'
-status: in-review
+status: built
 baseline_revision: '30dacd8190d9f31d9d1cebc65d2f63790858f4b8'
 route: 'full'
 route_source: 'pinned'
@@ -76,16 +76,16 @@ deferred:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `packages/platform/src/ipc.ts`, `ipc.test.ts`, `index.ts`, `package.json` -- the module of Design Notes and a test for every matrix row it owns.
-- [ ] `test-support/pipe-ipc.ts` -- `pipeIpc(dir)`: a win32 `Ipc` whose `dial` maps a pipe name to a short socket path in `dir`; no `dial` on a real win32.
-- [ ] `packages/contract/src/host/v1.ts` -- optional `endpoint` in `HostSpec`; comments.
-- [ ] `packages/session-host/src/{server,main}.ts` -- `HostServer` takes `ipc`; on pipes the address is `spec.endpoint` (missing: exit 1), no probe and no file removal. Unauthenticated pipe connections never take the core slot.
-- [ ] `packages/core/src/api/admin-listen.ts` (new) + test, `main.ts` -- `listenAdmin(admin, adminSock, ipc)` returning `{removeFile(), close()}`; the test proves on pipes that every registered admin route, `shutdown` included, does nothing for an unauthenticated client and works for an authenticated one, and on POSIX that the file is 0600 and no `admin.endpoint` appears.
-- [ ] `packages/cli/src/admin-client.ts` -- requests through `ipc.httpOptions`; `EPEERAUTH` is unreachable but never `not_running`.
-- [ ] `packages/cli/src/install/hosts.ts`, `commands/uninstall.ts` -- host addresses from an `ipc`-aware lister: POSIX the `*.sock` listing, win32 the `host/*` rows of `provider_state` in `hub.db` (read-only; missing file: none; unreadable file: an error, never "no hosts"). On win32 running hosts also keep `hub.db*`.
-- [ ] `packages/provider-claude/src/host-link/*`, `host-store.ts`, `control/launcher.ts`, `wiring.ts` -- see Design Notes.
-- [ ] `e2e/src/support/hub-client.ts`, `packages/core/test/support/core-process.ts` (and `package.json` dependencies plus lock file where `@agent-hub/platform` is missing) -- use `httpOptions`.
-- [ ] an in-process test in `provider-claude` -- the real `HostServer` is not importable there, so test `HostLinks` + `HostWatcher` + `Launcher` against a small pipe server from `ipc.createServer`; in `session-host/test` test `HostServer` over `pipeIpc`.
+- [x] `packages/platform/src/ipc.ts`, `ipc.test.ts`, `index.ts`, `package.json` -- the module of Design Notes and a test for every matrix row it owns.
+- [x] `test-support/pipe-ipc.ts` -- `pipeIpc(dir)`: a win32 `Ipc` whose `dial` maps a pipe name to a short socket path in `dir`; no `dial` on a real win32.
+- [x] `packages/contract/src/host/v1.ts` -- optional `endpoint` in `HostSpec`; comments.
+- [x] `packages/session-host/src/{server,main}.ts` -- `HostServer` takes `ipc`; on pipes the address is `spec.endpoint` (missing: exit 1), no probe and no file removal. Unauthenticated pipe connections never take the core slot.
+- [x] `packages/core/src/api/admin-listen.ts` (new) + test, `main.ts` -- `listenAdmin(admin, adminSock, ipc)` returning `{removeFile(), close()}`; the test proves on pipes that every registered admin route, `shutdown` included, does nothing for an unauthenticated client and works for an authenticated one, and on POSIX that the file is 0600 and no `admin.endpoint` appears.
+- [x] `packages/cli/src/admin-client.ts` -- requests through `ipc.httpOptions`; `EPEERAUTH` is unreachable but never `not_running`.
+- [x] `packages/cli/src/install/hosts.ts`, `commands/uninstall.ts` -- host addresses from an `ipc`-aware lister: POSIX the `*.sock` listing, win32 the `host/*` rows of `provider_state` in `hub.db` (read-only; missing file: none; unreadable file: an error, never "no hosts"). On win32 running hosts also keep `hub.db*`.
+- [x] `packages/provider-claude/src/host-link/*`, `host-store.ts`, `control/launcher.ts`, `wiring.ts` -- see Design Notes.
+- [x] `e2e/src/support/hub-client.ts`, `packages/core/test/support/core-process.ts` (and `package.json` dependencies plus lock file where `@agent-hub/platform` is missing) -- use `httpOptions`.
+- [x] an in-process test in `provider-claude` -- the real `HostServer` is not importable there, so test `HostLinks` + `HostWatcher` + `Launcher` against a small pipe server from `ipc.createServer`; in `session-host/test` test `HostServer` over `pipeIpc`.
 
 **Acceptance Criteria:**
 - Given POSIX, when the existing tests run, then they pass with unchanged expectations.
@@ -167,3 +167,13 @@ The client sends application data only after `OK`, so client bytes beyond a line
 - `npm run build` -- expected: exit 0
 - `npm run typecheck`, `npx biome check .`, `npm run contract:check` (in parallel) -- expected: exit 0
 - `npx vitest run packages/platform packages/session-host packages/provider-claude packages/cli packages/core/src/api packages/core/test/boot.test.ts packages/core/test/launch-e2e.test.ts packages/core/test/outlive-e2e.test.ts` -- expected: all pass. The full `npm test` and `e2e:changed` run on the orchestrator's side under the machine-wide lock.
+
+## Auto Run Result
+
+- Status: built
+- Summary: `@agent-hub/platform/ipc` (Unix sockets as before on POSIX; random named pipes behind a mutual HMAC handshake on win32), used by the admin API, CLI, session host, Claude plugin and test clients; host discovery and the session lock on win32 from the plugin's `host/<id>` record.
+- Files: `platform/src/ipc.ts`; `core/src/api/admin-listen.ts`, `core/src/main.ts`; `session-host/src/{server,main}.ts`; `contract/src/host/v1.ts`; `provider-claude/src/{host-store,wiring}.ts`, `host-link/{link,probe,watch}.ts`, `control/launcher.ts`; `cli/src/{admin-client,commands/{status,pair,uninstall},install/{hosts,context}}.ts`; `e2e/src/support/hub-client.ts`, `core/test/support/core-process.ts`, `test-support/pipe-ipc.ts`; tests beside them; `docs/decisions.md`.
+- Review: two Opus passes (the second because the first patched a high). 12 findings, all patched (1 high, 6 medium, 5 low), none rejected; the remaining half of one (an unconfirmed storage write) is deferred.
+- Follow-up review: false (the follow-up pass patched no high).
+- Verification on edae761f: build, typecheck, biome, `contract:check` exit 0; `npm test` 4091 passed, 104 skipped, 4 todo; `e2e:changed --since integrate-night`: gate 54 passed, 0 failed (E01, E02, E03, E04, E06), vitest e2e 25 files, 101 passed, 4 todo. Two-build upgrade check: all passed.
+- Residual risks: no pipe ran on a real Windows. The win32 host record may be missing after a core crash within 25 ms of a launch or a refused storage write.
