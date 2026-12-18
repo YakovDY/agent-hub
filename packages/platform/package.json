@@ -15,6 +15,11 @@
       "types": "./dist/fs.d.ts",
       "default": "./dist/fs.js"
     },
+    "./os": {
+      "development": "./src/os.ts",
+      "types": "./dist/os.d.ts",
+      "default": "./dist/os.js"
+    },
     "./paths": {
       "development": "./src/paths.ts",
       "types": "./dist/paths.d.ts",

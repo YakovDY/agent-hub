@@ -42,6 +42,7 @@ import {
   parseTerminalCommands,
   previewJson,
 } from "@agent-hub/contract/host";
+import { createProcessLifecycle, type ProcessLifecycle } from "@agent-hub/platform/lifecycle";
 import {
   type CanUseTool,
   type Options,
@@ -79,6 +80,8 @@ const CONTEXT_CALL_TIMEOUT_MS = 5_000;
 const CONTEXT_MIN_INTERVAL_MS = 10_000;
 /** The longest `setTimeout` delay Node honours. */
 const MAX_TIMER_MS = 2_147_483_647;
+
+const systemLifecycle = createProcessLifecycle();
 
 /** The SDK input: user messages pushed by the core, closed by `stop`. */
 export class InputQueue implements AsyncIterable<SDKUserMessage> {
@@ -137,6 +140,9 @@ export interface SessionHostOptions {
   idleStopMs?: number;
   /** Called once when the SDK is initialized and the CLI's pid is known (FB-7 holder). */
   onReady?: (claudePid: number) => void;
+  /** The OS the host runs on, and its process lifecycle (tests); default: this one's. */
+  platform?: string;
+  lifecycle?: ProcessLifecycle;
 }
 
 /** Why the host stops through `runStop`. */
@@ -762,6 +768,14 @@ export class SessionHost {
     const child = this.child;
     if (child === null || this.childExited) return;
     const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+    if ((this.options.platform ?? process.platform) === "win32") {
+      // `SIGTERM` is already a hard kill there that leaves the tools running: end the whole tree.
+      await (this.options.lifecycle ?? systemLifecycle).killTree(child.pid ?? 0, "SIGKILL", {
+        exited: () => this.childExited,
+      });
+      await withTimeout(exited, graceMs);
+      return;
+    }
     try {
       child.kill("SIGTERM");
     } catch {
@@ -786,6 +800,8 @@ export class SessionHost {
       env: options.env as NodeJS.ProcessEnv,
       stdio: ["pipe", "pipe", "pipe"],
       signal: options.signal,
+      // The detached host has no console on win32: a console child would open a window.
+      windowsHide: true,
     });
     this.child = child;
     this.claudePid = child.pid ?? null;

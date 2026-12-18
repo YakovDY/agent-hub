@@ -8,6 +8,7 @@ const record = (startedAt: number, extra: Record<string, unknown> = {}) => ({
   socketPath: "/h/x.sock",
   origin: "launch" as const,
   startedAt,
+  startTime: null,
   ...extra,
 });
 
@@ -23,6 +24,38 @@ describe("HostStore", () => {
     expect(hosts.end("a")).toBe(true);
     expect(hosts.end("a")).toBe(false);
     expect(hosts.get("a")).toBeNull();
+  });
+
+  it("keeps the start time additive: a record without one reads null, a malformed one too", () => {
+    const storage = memoryStorage({
+      "host/old": {
+        hostPid: 10,
+        claudePid: null,
+        socketPath: "/h/x.sock",
+        origin: "launch",
+        startedAt: 1,
+      },
+      "host/bad": record(2, { startTime: 5 }),
+      "host/empty": record(3, { startTime: "" }),
+    });
+    const hosts = new HostStore(storage);
+    expect(hosts.get("old")?.startTime).toBeNull();
+    expect(hosts.get("bad")?.startTime).toBeNull();
+    expect(hosts.get("empty")?.startTime).toBeNull();
+    hosts.put("new", record(4, { startTime: "T1" }));
+    expect(storage.get("host/new")).toMatchObject({ startTime: "T1" });
+    expect(hosts.get("new")?.startTime).toBe("T1");
+  });
+
+  it("backfills a missing start time only for the same pid and only once", () => {
+    const hosts = new HostStore(memoryStorage());
+    hosts.put("a", record(1));
+    expect(hosts.backfillStartTime("a", 99, "T9")).toBe(false);
+    expect(hosts.backfillStartTime("a", 10, "T1")).toBe(true);
+    expect(hosts.get("a")?.startTime).toBe("T1");
+    expect(hosts.backfillStartTime("a", 10, "T2")).toBe(false);
+    expect(hosts.get("a")?.startTime).toBe("T1");
+    expect(hosts.backfillStartTime("missing", 10, "T1")).toBe(false);
   });
 
   it("ignores malformed records and keepOnly drops them with the unknown sessions", () => {

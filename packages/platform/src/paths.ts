@@ -1,7 +1,7 @@
 import { accessSync, constants, readFileSync, statSync } from "node:fs";
 import { homedir as osHomedir } from "node:os";
 import { posix, win32 } from "node:path";
-import { type OsKind, osKind } from "./os.ts";
+import { osKind } from "./os.ts";
 
 export interface PathsDeps {
   platform?: string;

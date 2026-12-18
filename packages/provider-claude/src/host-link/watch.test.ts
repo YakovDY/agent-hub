@@ -219,6 +219,8 @@ function harness(
     rescanMs?: number;
     /** Runs while the stale rule awaits `ps` (a launch or continue may start then). */
     duringPs?: () => void;
+    /** Extra watcher options (X7: identity, start time, platform). */
+    extra?: Partial<ConstructorParameters<typeof HostWatcher>[0]>;
   } = {},
 ) {
   const log = createLogger({ dir: null, stderr: () => {} });
@@ -262,6 +264,7 @@ function harness(
       return options.processes === undefined ? new Set() : (options.processes ?? null);
     },
     watchDir: false,
+    ...options.extra,
     ...(options.rescanMs !== undefined ? { timings: { rescanMs: options.rescanMs } } : {}),
     log,
   });
@@ -700,5 +703,114 @@ describe("parseHostProcesses", () => {
       "  104 agent-hub-host",
     ].join("\n");
     expect([...parseHostProcesses(out)].sort()).toEqual(["0b5f6c2e", "2d7b8e40"]);
+  });
+});
+
+describe("X7: identity by start time", () => {
+  it("HL5: a pid reused by another process ends the session, no signal needed", async () => {
+    const pidHolder = sleeper();
+    children.push(pidHolder);
+    const host = await fake(S1, (h) => {
+      h.pid = pidHolder.pid as number;
+    });
+    const asked: Array<{ pid: number; startTime: string | null }> = [];
+    const h = harness({
+      openHosts: [{ sessionId: S1, hostPid: pidHolder.pid as number, startTime: "T1" }],
+      extra: {
+        identify: async (record) => {
+          asked.push(record);
+          return "other";
+        },
+      },
+    });
+    await h.watcher.reconcileHosts("start", 5000);
+    await host.close();
+    await until("ended", () => h.ended.length > 0, 3000);
+    expect(h.ended).toEqual([{ sessionId: S1, reason: "link_lost" }]);
+    expect(asked).toEqual([{ pid: pidHolder.pid as number, startTime: "T1" }]);
+    // The reused pid is alive and was never signalled.
+    expect(pidHolder.exitCode).toBeNull();
+    expect(pidHolder.signalCode).toBeNull();
+  });
+
+  it("win32: a vanished check uses the identity, never ps", async () => {
+    const identities = new Map([
+      [S1, "gone"],
+      [S2, "other"],
+      [S3, "same"],
+    ]);
+    let psCalls = 0;
+    const open: OpenHost[] = [S1, S2, S3].map((sessionId, i) => ({
+      sessionId,
+      hostPid: 2 ** 22 + i,
+      startTime: "T",
+    }));
+    const h = harness({
+      openHosts: open,
+      extra: {
+        platform: "win32",
+        isAlive: () => false,
+        hostProcesses: async () => {
+          psCalls += 1;
+          return new Set();
+        },
+        identify: async (record) => {
+          const row = open.find((r) => r.hostPid === record.pid);
+          return (identities.get(row?.sessionId ?? "") ?? "unknown") as never;
+        },
+      },
+    });
+    await h.watcher.rescan();
+    expect(psCalls).toBe(0);
+    expect(h.ended).toEqual([
+      { sessionId: S1, reason: "vanished" },
+      { sessionId: S2, reason: "vanished" },
+    ]);
+  });
+
+  it("backfills a missing start time after a relink, once the link is open and the pid agrees", async () => {
+    const host = await fake(S1, (f) => {
+      f.pid = 4242;
+    });
+    const stored: unknown[] = [];
+    const h = harness({
+      openHosts: [{ sessionId: S1, hostPid: 4242, startTime: null }],
+      extra: {
+        startTimeOf: async () => "T5",
+        backfillStartTime: (...args) => stored.push(args),
+      },
+    });
+    await h.watcher.reconcileHosts("start", 5000);
+    await until("backfilled", () => stored.length > 0, 3000);
+    expect(stored).toEqual([[S1, 4242, "T5"]]);
+    void host;
+  });
+
+  it("leaves the record as it is when the start time cannot be read", async () => {
+    await fake(S1, (f) => {
+      f.pid = 4242;
+    });
+    const stored: unknown[] = [];
+    const h = harness({
+      openHosts: [{ sessionId: S1, hostPid: 4242, startTime: null }],
+      extra: { startTimeOf: async () => null, backfillStartTime: (...a) => stored.push(a) },
+    });
+    await h.watcher.reconcileHosts("start", 5000);
+    await sleep(100);
+    expect(stored).toEqual([]);
+  });
+
+  it("does not backfill a record that already has a start time", async () => {
+    await fake(S1, (f) => {
+      f.pid = 4242;
+    });
+    const stored: unknown[] = [];
+    const h = harness({
+      openHosts: [{ sessionId: S1, hostPid: 4242, startTime: "T1" }],
+      extra: { startTimeOf: async () => "T5", backfillStartTime: (...a) => stored.push(a) },
+    });
+    await h.watcher.reconcileHosts("start", 5000);
+    await sleep(100);
+    expect(stored).toEqual([]);
   });
 });

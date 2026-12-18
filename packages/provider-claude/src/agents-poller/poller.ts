@@ -22,6 +22,7 @@ import {
   type Timers,
 } from "@agent-hub/core/internal/domain/clock";
 import type { Logger } from "@agent-hub/core/internal/log";
+import { createProcessLifecycle, type ProcessLifecycle } from "@agent-hub/platform/lifecycle";
 import type { PollFailedSignal, PollFailure, PollSignal } from "../signals.ts";
 import { parseAgentsJson } from "./row.ts";
 
@@ -64,16 +65,21 @@ export function parseTimeOutput(stderr: string): number | null {
   return Math.round((user + sys) * 1000);
 }
 
-/** Kills a detached child's process group (`time` and `claude` together); never throws. */
-function killGroup(pid: number | undefined, child: ChildProcess | null, win: boolean): void {
+/**
+ * Kills a detached child's process tree (`time` and `claude` together; a process group on
+ * POSIX, `taskkill /T /F` on Windows); never throws. The POSIX signal is sent before this returns.
+ */
+function killGroup(
+  pid: number | undefined,
+  child: ChildProcess | null,
+  lifecycle: ProcessLifecycle,
+): void {
   if (pid === undefined) return;
-  try {
-    // Windows has no process groups: a negative pid throws there, so kill the child itself.
-    if (win) child?.kill();
-    else process.kill(-pid, "SIGKILL");
-  } catch {
-    // Already gone.
-  }
+  void lifecycle
+    .killTree(pid, "SIGKILL", {
+      exited: () => child === null || child.exitCode !== null || child.signalCode !== null,
+    })
+    .catch(() => {});
 }
 
 /**
@@ -87,6 +93,7 @@ export function runAgentsJson(
   timeoutMs: number,
   timeBin: string = TIME_BIN,
   platform: string = process.platform,
+  lifecycle: ProcessLifecycle = createProcessLifecycle({ platform }),
 ): RunHandle {
   // `/usr/bin/time -p` is BSD/macOS: elsewhere spawn `claude` directly and report no CPU.
   const timed = platform === "darwin";
@@ -107,7 +114,7 @@ export function runAgentsJson(
     };
     const timer = setTimeout(() => {
       timedOut = true;
-      killGroup(child?.pid, child, platform === "win32");
+      killGroup(child?.pid, child, lifecycle);
       // No tree kill on Windows: a grandchild may hold the pipes and keep `close` from firing.
       if (platform === "win32") finish({ ok: false, reason: "timeout", cpuMs: null });
     }, timeoutMs);
@@ -134,7 +141,7 @@ export function runAgentsJson(
       stdoutBytes += chunk.length;
       if (stdoutBytes > AGENTS_MAX_BUFFER) {
         tooLarge = true;
-        killGroup(child?.pid, child, platform === "win32");
+        killGroup(child?.pid, child, lifecycle);
         if (platform === "win32") finish({ ok: false, reason: "output_too_large", cpuMs: null });
         return;
       }
@@ -149,7 +156,7 @@ export function runAgentsJson(
       }
     });
     child.once("error", (error: NodeJS.ErrnoException) => {
-      killGroup(child?.pid, child, platform === "win32");
+      killGroup(child?.pid, child, lifecycle);
       finish({ ok: false, reason: "spawn", code: String(error.code ?? "unknown"), cpuMs: null });
     });
     child.once("close", (code: number | null, signal: NodeJS.Signals | null) => {
@@ -167,7 +174,7 @@ export function runAgentsJson(
   return {
     result,
     kill() {
-      killGroup(child?.pid, child, platform === "win32");
+      killGroup(child?.pid, child, lifecycle);
     },
   };
 }
