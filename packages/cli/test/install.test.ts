@@ -20,6 +20,7 @@ import {
 } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { dirname, join } from "node:path";
+import type { ProviderSetup } from "@agent-hub/contract/provider/setup";
 import { isAgentHubGroup, readEvents } from "@agent-hub/provider-claude/setup/settings-block";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -30,6 +31,7 @@ import {
   waitForMeta,
 } from "../../core/test/support/core-process.ts";
 import type { InstallContext } from "../src/install/context.ts";
+import { defaultLoader, type SetupLoader } from "../src/install/providers.ts";
 import { run } from "../src/main.ts";
 import {
   createTempHome,
@@ -646,10 +648,94 @@ describe("agent-hub install and uninstall", { timeout: 120_000 }, () => {
       `${JSON.stringify({ ...manifest(), setups: ["@agent-hub/no-such-provider"] }, null, 2)}\n`,
     );
     const { code, text } = await cli(["uninstall", "--yes"]);
-    expect(code, text).toBe(0);
+    expect(code, text).toBe(1);
     expect(text).toContain("@agent-hub/no-such-provider/setup cannot be loaded");
     expect(text).toContain("the manifest and the state dir stay");
+    expect(text).toContain("partly uninstalled");
+    expect(text).not.toContain("agent-hub is uninstalled.");
     expect(readFileSync(path, "utf8")).toContain("no-such-provider");
+  });
+
+  it("FB-49 P10: no readable manifest and a Claude setup that cannot load keeps the state dir and backups", async () => {
+    writeSettings(FOREIGN_SETTINGS);
+    await installWithCore();
+    await stopHubCore();
+    writeFileSync(join(t.stateDir, "install-manifest.json"), "not json");
+    const backups = tree(join(t.stateDir, "backup"));
+    const installed = readFileSync(t.settings, "utf8");
+    const io = fakeIo();
+    const code = await run(["uninstall", "--yes"], io.io, {
+      ...ctx,
+      setupLoader: async () => {
+        throw new Error("unbuilt");
+      },
+    });
+    expect(code, io.text()).toBe(1);
+    expect(io.text()).toContain("partly uninstalled");
+    expect(tree(join(t.stateDir, "backup"))).toEqual(backups);
+    expect(readFileSync(t.settings, "utf8")).toBe(installed);
+  });
+
+  it("FB-49 P10: no readable manifest and a config without Claude still strips Claude's hooks", async () => {
+    writeSettings(FOREIGN_SETTINGS);
+    await installWithCore();
+    await stopHubCore();
+    writeFileSync(join(t.stateDir, "install-manifest.json"), "not json");
+    writeFileSync(
+      join(t.stateDir, "config.json"),
+      `${JSON.stringify({ configVersion: 2, providers: [] })}\n`,
+    );
+    const { code, text } = await cli(["uninstall", "--yes"]);
+    expect(code, text).toBe(0);
+    expect(readFileSync(t.settings, "utf8")).not.toContain("agent-hub-hook");
+  });
+
+  it("FB-49 P10: a re-install that fails in one setup keeps that setup's recorded fields", async () => {
+    writeSettings(FOREIGN_SETTINGS);
+    await installWithCore();
+    await stopHubCore();
+    const before = manifest();
+    const configPath = join(t.stateDir, "config.json");
+    const config = JSON.parse(readFileSync(configPath, "utf8")) as Record<string, unknown>;
+    writeFileSync(
+      configPath,
+      `${JSON.stringify({ ...config, providers: ["x-plugin", "@agent-hub/provider-claude"] })}\n`,
+    );
+    const setupLoader: SetupLoader = async (specifier) => {
+      const claude = (await defaultLoader("@agent-hub/provider-claude")) as {
+        default: ProviderSetup;
+      };
+      const fake: ProviderSetup =
+        specifier === "x-plugin"
+          ? {
+              ...claude.default,
+              id: "x-plugin",
+              preflight: async () => ({ checks: [], state: null }),
+              plan: () => [],
+              install: async (_ctx, _state, _flags, io) => io.record({ xField: true }),
+            }
+          : {
+              ...claude.default,
+              install: async () => {
+                throw new Error("edited meanwhile");
+              },
+            };
+      return { default: fake };
+    };
+    const io = fakeIo();
+    expect(await run(["install", "--yes"], io.io, { ...ctx, setupLoader }), io.text()).toBe(1);
+    expect(io.text()).toContain("edited meanwhile");
+    expect(manifest()).toMatchObject({
+      xField: true,
+      preSha256: before.preSha256,
+      postSha256: before.postSha256,
+      backupPath: before.backupPath,
+      allowRuleAdded: before.allowRuleAdded,
+      mcpServerAdded: before.mcpServerAdded,
+    });
+    const removed = await cli(["uninstall", "--yes"]);
+    expect(removed.text).toContain("restored exactly");
+    expect(readFileSync(t.settings, "utf8")).toBe(FOREIGN_SETTINGS);
   });
 
   it("FB-49 P10: a re-install with Claude disconnected keeps Claude's manifest keys", async () => {

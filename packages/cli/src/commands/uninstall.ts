@@ -11,8 +11,10 @@
  *
  * FB-49 P10 (AD-115): the Claude-specific restore lives in `@agent-hub/provider-claude/setup`.
  */
+
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join, relative, sep } from "node:path";
+import { CLAUDE_PACKAGE } from "@agent-hub/core/internal/config-defaults";
 import { type InstallContext, type InstallPaths, installPaths } from "../install/context.ts";
 import { type HostEntry, listHosts, type StopOutcome, stopHost } from "../install/hosts.ts";
 import { bootout, serviceTarget } from "../install/launchd.ts";
@@ -107,6 +109,7 @@ function planText(
   setupLines: readonly string[],
   flags: UninstallFlags,
   hosts: readonly HostEntry[],
+  stuck: boolean,
 ): string {
   const { keepData } = flags;
   const keepHosts = hosts.length > 0 && !flags.stopHosts;
@@ -122,12 +125,14 @@ function planText(
     `State dir: ${paths.stateDir} (${
       stateProblem !== null
         ? `leave: ${stateProblem}`
-        : keepData || keepHosts
-          ? `remove all but ${[
-              ...(keepData ? ["hub.db*", "backup/"] : []),
-              ...(keepHosts ? ["hosts/", "host.token", "logs/"] : []),
-            ].join(", ")}`
-          : "remove"
+        : stuck
+          ? "leave: a setup above cannot be undone now"
+          : keepData || keepHosts
+            ? `remove all but ${[
+                ...(keepData ? ["hub.db*", "backup/"] : []),
+                ...(keepHosts ? ["hosts/", "host.token", "logs/"] : []),
+              ].join(", ")}`
+            : "remove"
     })`,
     "",
   ].join("\n");
@@ -198,8 +203,10 @@ export async function uninstallCommand(
   const paths = installPaths(ctx);
   const manifest = readManifest(paths.manifest);
   // The setups that wrote the manifest are undone even when the config no longer lists them.
-  const recorded = manifest?.setups ?? [];
-  const connected = await connectedSetups(paths, undefined, recorded);
+  // Without a readable manifest nothing says what was set up, so Claude's setup must be tried: a
+  // failure to load it then keeps the state dir with the backups instead of deleting them.
+  const recorded = manifest?.setups ?? [CLAUDE_PACKAGE];
+  const connected = await connectedSetups(paths, ctx.setupLoader, recorded);
   const stuck = connected.failures.filter((failure) => recorded.includes(failure.specifier));
   const runs = connected.setups.map((loaded: LoadedSetup) => ({
     loaded,
@@ -210,7 +217,7 @@ export async function uninstallCommand(
   }
   if (stuck.length > 0) {
     io.err(
-      "agent-hub uninstall: the manifest and the state dir stay, so the setup above can be undone later.\n",
+      `agent-hub uninstall: the manifest and the state dir stay, so the setup above can be undone later (fix it, then run node ${ctx.cliBin} uninstall).\n`,
     );
   }
 
@@ -220,7 +227,7 @@ export async function uninstallCommand(
     const setupLines = runs.flatMap((run) =>
       run.loaded.setup.uninstallPlan(run.context, manifest?.record ?? null),
     );
-    io.out(planText(ctx, paths, setupLines, flags, hosts));
+    io.out(planText(ctx, paths, setupLines, flags, hosts, stuck.length > 0));
   } catch (error) {
     io.err(`agent-hub uninstall: ${error instanceof Error ? error.message : String(error)}\n`);
     return Exit.error;
@@ -268,6 +275,12 @@ export async function uninstallCommand(
   } catch (error) {
     io.err(
       `agent-hub uninstall: failed at ${stepOf(error, step)}: ${error instanceof Error ? error.message : String(error)}\n`,
+    );
+    return Exit.error;
+  }
+  if (stuck.length > 0) {
+    io.err(
+      `agent-hub uninstall: partly uninstalled; not undone: ${stuck.map((failure) => failure.specifier).join(", ")}. ${paths.stateDir} is kept.\n`,
     );
     return Exit.error;
   }

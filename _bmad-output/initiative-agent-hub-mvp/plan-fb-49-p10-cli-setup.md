@@ -173,3 +173,12 @@ Status: built
 - **E2E:** the first `e2e:changed` (2026-12-18 00:59, before the merge) failed E01 step 5, "timed out: A's permission prompt" after 180 s, with 48 steps not run; cause not established. The re-run after the merge (`e2e:changed -- --since master`, under the lock, 10:18-10:32) ran the full set and passed: gate 54/54 steps, 0 not run (E01 step 5 included), vitest e2e 25 files / 95 tests passed, 6 todo.
 - **Residual risks:** preflight line order differs when several checks fail (deferred); the manifest key order changed (parsed by key).
 
+## Follow-up review (2026-12-18, one pass on the high fix only)
+
+The high is fixed for every readable manifest. Found and fixed:
+
+- **Medium:** with no readable manifest the guard was off (state dir and backups deleted, hooks left). Claude's setup is now always tried then, and a failure to load it keeps the state dir.
+- **Medium:** a re-install that failed in one of several setups dropped that setup's recorded fields. The previous fields now stay until each setup records again.
+- **Low:** an uninstall that could not undo a setup said "agent-hub is uninstalled." with exit 0. It now says "partly uninstalled", names the setup and how to retry, and exits 1.
+
+Tests inject a setup loader (`InstallContext.setupLoader`).

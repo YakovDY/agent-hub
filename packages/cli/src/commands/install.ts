@@ -198,7 +198,7 @@ export async function installCommand(
   const paths = installPaths(ctx);
 
   // 1. Preflight (read-only): the generic checks, then each connected plugin's own.
-  const connected = await connectedSetups(paths);
+  const connected = await connectedSetups(paths, ctx.setupLoader);
   const previous = readManifest(paths.manifest);
   const runs: SetupRun[] = connected.setups.map((loaded) => ({
     loaded,
@@ -238,11 +238,12 @@ export async function installCommand(
     // 5. Each plugin's setup (Claude: token, shim, settings + backup, MCP server); its manifest
     // fields are written as they are recorded.
     step = "settings";
-    // What recorded setups that did not run now left in the manifest stays (uninstall needs it).
+    // What the last install recorded stays until each setup records again: a setup that is idle
+    // now, or one that fails before its own record, must still be undoable by uninstall.
     const ranIds = runs.map((run) => run.loaded.specifier);
     const idle = (previous?.setups ?? []).filter((id) => !ranIds.includes(id));
     const fields: Record<string, unknown> = {};
-    if (previous && idle.length > 0) {
+    if (previous) {
       for (const [key, value] of Object.entries(previous.record)) {
         if (!(GENERIC_MANIFEST_KEYS as readonly string[]).includes(key)) fields[key] = value;
       }
