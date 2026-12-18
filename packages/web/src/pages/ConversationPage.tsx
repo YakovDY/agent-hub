@@ -67,6 +67,7 @@ import {
   useProjectSettingNames,
   useSettingNames,
 } from "../components/project-models.ts";
+import { QuestionCard } from "../components/QuestionCard.tsx";
 import { RenameableHeading } from "../components/RenameForm.tsx";
 import { SessionModelChip } from "../components/SessionModelChip.tsx";
 import { fallbackLabel, relativeSince, sessionLabel, useNow } from "../components/SessionRow.tsx";
@@ -96,7 +97,7 @@ import { ProviderContext, useConversationProvider } from "../providers/context.t
 import { useProviders } from "../providers/use-providers.ts";
 import { linkTo, sessionFilePath, sessionPath, subagentPath } from "../router.ts";
 import { type ConversationState, ConversationStore } from "../state/conversation.ts";
-import { groupItems } from "../state/conversation-groups.ts";
+import { groupItems, indexQuestions, type QuestionOutcome } from "../state/conversation-groups.ts";
 import { loadDraft, removeDraft } from "../state/drafts.ts";
 import { useMarkSeen } from "../state/seen.ts";
 import { useDraftSaver } from "../state/use-draft-saver.ts";
@@ -248,11 +249,14 @@ export function ConversationItemView({
   item,
   sessionId,
   results,
+  questions,
 }: {
   item: ConversationItem;
   sessionId: string;
   /** `isError` of the held `tool_result` items by `toolUseId` (a link's later status). */
   results?: ReadonlyMap<string, boolean>;
+  /** FB-85: how each held question call ended, by `toolUseId`. */
+  questions?: ReadonlyMap<string, QuestionOutcome>;
 }) {
   const cut = item.cut ? <span className="tag">{t("conversation.cut")}</span> : null;
   const found = useContext(SearchMarkContext);
@@ -379,6 +383,14 @@ export function ConversationItemView({
         </div>
       );
     }
+    case "question":
+      return (
+        <QuestionCard
+          item={item}
+          outcome={item.question ? questions?.get(item.question.toolUseId) : undefined}
+          time={time(item.at)}
+        />
+      );
     case "setting_change":
       return item.setting ? (
         <SettingChangeView item={item} setting={item.setting} highlight={highlight} />
@@ -497,6 +509,7 @@ export function ConversationItems({
   loadingEarlier: boolean;
   onLoadEarlier: () => void;
 }) {
+  const questions = indexQuestions(items).outcomes;
   const results = new Map<string, boolean>();
   for (const held of items) {
     if (held.kind === "tool_result" && held.result) {
@@ -518,7 +531,12 @@ export function ConversationItems({
               data-item-id={group.item.itemId}
               data-kind={group.item.kind}
             >
-              <ConversationItemView item={group.item} sessionId={sessionId} results={results} />
+              <ConversationItemView
+                item={group.item}
+                sessionId={sessionId}
+                results={results}
+                questions={questions}
+              />
             </li>
           ) : (
             // Keyed by the first item so a group that grows while streaming keeps its open state.
@@ -532,7 +550,12 @@ export function ConversationItems({
                 <ol>
                   {group.items.map((item) => (
                     <li key={item.itemId} data-item-id={item.itemId} data-kind={item.kind}>
-                      <ConversationItemView item={item} sessionId={sessionId} results={results} />
+                      <ConversationItemView
+                        item={item}
+                        sessionId={sessionId}
+                        results={results}
+                        questions={questions}
+                      />
                     </li>
                   ))}
                 </ol>

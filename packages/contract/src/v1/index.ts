@@ -156,6 +156,7 @@ import {
   ConversationOutline,
   ConversationOutlineEntry,
   ConversationPage,
+  ConversationQuestion,
   ConversationSettingChange,
   PermissionMode,
   SendResult,
@@ -426,6 +427,10 @@ export {
   ConversationOutline,
   ConversationOutlineEntry,
   ConversationPage,
+  ConversationQuestion,
+  ConversationQuestionAnswer,
+  ConversationQuestionAsk,
+  ConversationQuestionOption,
   ConversationSettingChange,
   ConversationStreamFrame,
   MAX_SUBSCRIPTIONS_PER_SOCKET,
@@ -556,6 +561,7 @@ export const v1Schemas = {
   ConversationAttachment,
   ConversationItem,
   ConversationSettingChange,
+  ConversationQuestion,
   ConversationPage,
   ConversationOutline,
   ConversationOutlineEntry,
@@ -651,3 +657,4 @@ export const v1Schemas = {
   ProvidersRefreshUsage,
   ProvidersRefreshUsageAccepted,
 };
+export { type ResolvedQuestion, resolveQuestion } from "./question-answers.ts";

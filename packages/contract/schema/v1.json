@@ -2200,6 +2200,7 @@
                   "subagent_link",
                   "system_notice",
                   "setting_change",
+                  "question",
                   "unrecognized"
                 ]
               },
@@ -2460,6 +2461,101 @@
                   "source"
                 ]
               },
+              "question": {
+                "type": "object",
+                "properties": {
+                  "toolUseId": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "waiting",
+                      "answered",
+                      "declined"
+                    ]
+                  },
+                  "questions": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "question": {
+                          "type": "string"
+                        },
+                        "header": {
+                          "type": "string"
+                        },
+                        "multiSelect": {
+                          "type": "boolean"
+                        },
+                        "options": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "label": {
+                                "type": "string"
+                              },
+                              "description": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "label",
+                              "description"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "question",
+                        "header",
+                        "multiSelect",
+                        "options"
+                      ]
+                    }
+                  },
+                  "answers": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "question": {
+                          "type": "string"
+                        },
+                        "answer": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "question",
+                        "answer"
+                      ]
+                    }
+                  },
+                  "answeredAt": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "hub",
+                          "elsewhere"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "toolUseId",
+                  "state",
+                  "questions",
+                  "answers"
+                ]
+              },
               "raw": {
                 "type": "object",
                 "properties": {
@@ -2524,6 +2620,7 @@
             "subagent_link",
             "system_notice",
             "setting_change",
+            "question",
             "unrecognized"
           ]
         },
@@ -2784,6 +2881,101 @@
             "source"
           ]
         },
+        "question": {
+          "type": "object",
+          "properties": {
+            "toolUseId": {
+              "type": "string"
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "waiting",
+                "answered",
+                "declined"
+              ]
+            },
+            "questions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "question": {
+                    "type": "string"
+                  },
+                  "header": {
+                    "type": "string"
+                  },
+                  "multiSelect": {
+                    "type": "boolean"
+                  },
+                  "options": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "label": {
+                          "type": "string"
+                        },
+                        "description": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "label",
+                        "description"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "question",
+                  "header",
+                  "multiSelect",
+                  "options"
+                ]
+              }
+            },
+            "answers": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "question": {
+                    "type": "string"
+                  },
+                  "answer": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "question",
+                  "answer"
+                ]
+              }
+            },
+            "answeredAt": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "hub",
+                    "elsewhere"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "toolUseId",
+            "state",
+            "questions",
+            "answers"
+          ]
+        },
         "raw": {
           "type": "object",
           "properties": {
@@ -2823,6 +3015,7 @@
         "subagent_link",
         "system_notice",
         "setting_change",
+        "question",
         "unrecognized"
       ]
     },
@@ -2956,6 +3149,7 @@
                   "subagent_link",
                   "system_notice",
                   "setting_change",
+                  "question",
                   "unrecognized"
                 ]
               },
@@ -3216,6 +3410,101 @@
                   "source"
                 ]
               },
+              "question": {
+                "type": "object",
+                "properties": {
+                  "toolUseId": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "waiting",
+                      "answered",
+                      "declined"
+                    ]
+                  },
+                  "questions": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "question": {
+                          "type": "string"
+                        },
+                        "header": {
+                          "type": "string"
+                        },
+                        "multiSelect": {
+                          "type": "boolean"
+                        },
+                        "options": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "label": {
+                                "type": "string"
+                              },
+                              "description": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "label",
+                              "description"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "question",
+                        "header",
+                        "multiSelect",
+                        "options"
+                      ]
+                    }
+                  },
+                  "answers": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "question": {
+                          "type": "string"
+                        },
+                        "answer": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "question",
+                        "answer"
+                      ]
+                    }
+                  },
+                  "answeredAt": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "hub",
+                          "elsewhere"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "toolUseId",
+                  "state",
+                  "questions",
+                  "answers"
+                ]
+              },
               "raw": {
                 "type": "object",
                 "properties": {
@@ -3275,6 +3564,101 @@
         "headItemId",
         "live",
         "truncated"
+      ]
+    },
+    "ConversationQuestion": {
+      "type": "object",
+      "properties": {
+        "toolUseId": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "waiting",
+            "answered",
+            "declined"
+          ]
+        },
+        "questions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "question": {
+                "type": "string"
+              },
+              "header": {
+                "type": "string"
+              },
+              "multiSelect": {
+                "type": "boolean"
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "description"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "question",
+              "header",
+              "multiSelect",
+              "options"
+            ]
+          }
+        },
+        "answers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "question": {
+                "type": "string"
+              },
+              "answer": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "question",
+              "answer"
+            ]
+          }
+        },
+        "answeredAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "hub",
+                "elsewhere"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "toolUseId",
+        "state",
+        "questions",
+        "answers"
       ]
     },
     "ConversationSettingChange": {

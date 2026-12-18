@@ -3,7 +3,12 @@
  * results, thinking, command echoes) fold into one "Actions" group; machine-injected notes
  * are dropped. Pure; the core's items are untouched.
  */
-import { COMPACTION_SUMMARY_PREFIX, type ConversationItem, injectedTag } from "@agent-hub/contract";
+import {
+  COMPACTION_SUMMARY_PREFIX,
+  type ConversationItem,
+  type ConversationQuestion,
+  injectedTag,
+} from "@agent-hub/contract";
 
 /** Injected texts that are noise to the reader: not shown at all. */
 const HIDDEN_TAGS: ReadonlySet<string> = new Set([
@@ -16,8 +21,60 @@ const HIDDEN_TAGS: ReadonlySet<string> = new Set([
 
 export type ItemClass = "message" | "action" | "hidden";
 
-export function classifyItem(item: ConversationItem): ItemClass {
+/** FB-85: how a held question card ends, by the call's `toolUseId`. */
+export interface QuestionOutcome {
+  state: "answered" | "declined";
+  answers: ConversationQuestion["answers"];
+  answeredAt: "hub" | "elsewhere" | null;
+}
+
+/** FB-85: the question calls held, and what ended each of them (the result's item, or a plain result). */
+export interface QuestionIndex {
+  calls: ReadonlySet<string>;
+  outcomes: ReadonlyMap<string, QuestionOutcome>;
+}
+
+export function indexQuestions(items: readonly ConversationItem[]): QuestionIndex {
+  const calls = new Set<string>();
+  for (const item of items) {
+    if (item.kind === "question" && item.question && item.question.questions.length > 0) {
+      calls.add(item.question.toolUseId);
+    }
+  }
+  const outcomes = new Map<string, QuestionOutcome>();
+  for (const item of items) {
+    const q = item.question;
+    if (item.kind === "question" && q && q.state !== "waiting") {
+      outcomes.set(q.toolUseId, {
+        state: q.state,
+        answers: q.answers,
+        answeredAt: q.answeredAt ?? null,
+      });
+    } else if (item.kind === "tool_result" && item.result && calls.has(item.result.toolUseId)) {
+      // A result the mapping did not recognise as an answer: an error is a refusal.
+      outcomes.set(item.result.toolUseId, {
+        state: item.result.isError ? "declined" : "answered",
+        answers: [],
+        answeredAt: null,
+      });
+    }
+  }
+  return { calls, outcomes };
+}
+
+export function classifyItem(item: ConversationItem, questions?: QuestionIndex): ItemClass {
   switch (item.kind) {
+    case "question":
+      // The result's item is part of its call's card when the call is held.
+      return item.question !== undefined &&
+        item.question.questions.length === 0 &&
+        questions?.calls.has(item.question.toolUseId) === true
+        ? "hidden"
+        : "message";
+    case "tool_result":
+      return item.result !== undefined && questions?.calls.has(item.result.toolUseId) === true
+        ? "hidden"
+        : "action";
     case "user_text": {
       if (item.statusAsk === true) return "hidden";
       const text = item.text ?? "";
@@ -26,7 +83,6 @@ export function classifyItem(item: ConversationItem): ItemClass {
       return text.trimStart().startsWith(COMPACTION_SUMMARY_PREFIX) ? "action" : "message";
     }
     case "tool_call":
-    case "tool_result":
     case "thinking":
     case "unrecognized":
       return "action";
@@ -47,8 +103,9 @@ export type ItemGroup =
 export function groupItems(items: readonly ConversationItem[]): ItemGroup[] {
   const groups: ItemGroup[] = [];
   let run: ConversationItem[] | null = null;
+  const questions = indexQuestions(items);
   for (const item of items) {
-    const kind = classifyItem(item);
+    const kind = classifyItem(item, questions);
     if (kind === "hidden") continue;
     if (kind === "action") {
       if (run === null) {

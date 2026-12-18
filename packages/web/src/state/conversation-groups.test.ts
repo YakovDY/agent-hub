@@ -1,6 +1,6 @@
 import type { ConversationItem } from "@agent-hub/contract";
 import { describe, expect, it } from "vitest";
-import { classifyItem, groupItems } from "./conversation-groups.ts";
+import { classifyItem, groupItems, indexQuestions } from "./conversation-groups.ts";
 
 function item(itemId: string, extra: Partial<ConversationItem>): ConversationItem {
   return {
@@ -121,5 +121,71 @@ describe("setting changes (FB-72)", () => {
       "c2",
     ]);
     expect(groups[2]?.type === "actions" && groups[2].items.map((i) => i.itemId)).toEqual(["c3"]);
+  });
+});
+
+describe("question items (FB-85)", () => {
+  const ask = {
+    question: "Colour?",
+    header: "Colour",
+    multiSelect: false,
+    options: [{ label: "Red", description: "Warm" }],
+  };
+  const call = (id: string) =>
+    item(`c-${id}`, {
+      kind: "question",
+      question: { toolUseId: id, state: "waiting", questions: [ask], answers: [] },
+    });
+  const answer = (id: string) =>
+    item(`a-${id}`, {
+      kind: "question",
+      question: {
+        toolUseId: id,
+        state: "answered",
+        questions: [],
+        answers: [{ question: "Colour?", answer: "Red" }],
+        answeredAt: "hub",
+      },
+    });
+
+  it("shows the call as a message and folds its result into the same card", () => {
+    const groups = groupItems([
+      user("u", "hi"),
+      call("t1"),
+      answer("t1"),
+      item("n", { text: "ok" }),
+    ]);
+    expect(groups.map((g) => (g.type === "item" ? g.item.itemId : g.type))).toEqual([
+      "u",
+      "c-t1",
+      "n",
+    ]);
+    const index = indexQuestions([call("t1"), answer("t1")]);
+    expect(index.outcomes.get("t1")).toMatchObject({ state: "answered", answeredAt: "hub" });
+  });
+
+  it("keeps a waiting card without an outcome, and a result whose call is not held", () => {
+    expect(indexQuestions([call("t2")]).outcomes.size).toBe(0);
+    expect(groupItems([call("t2")]).map((g) => g.type)).toEqual(["item"]);
+    expect(groupItems([answer("t3")]).map((g) => g.type)).toEqual(["item"]);
+  });
+
+  it("does not show a plain tool result of a question as a raw action, and reads it as declined", () => {
+    const result = item("r", {
+      kind: "tool_result",
+      result: { toolUseId: "t4", isError: true, summary: "refused" },
+    });
+    expect(groupItems([call("t4"), result]).map((g) => g.type)).toEqual(["item"]);
+    expect(indexQuestions([call("t4"), result]).outcomes.get("t4")?.state).toBe("declined");
+    // Another tool's result stays an action.
+    expect(
+      classifyItem(
+        item("r2", {
+          kind: "tool_result",
+          result: { toolUseId: "x", isError: false, summary: "" },
+        }),
+        indexQuestions([call("t4")]),
+      ),
+    ).toBe("action");
   });
 });

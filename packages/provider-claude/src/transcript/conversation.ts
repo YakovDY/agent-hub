@@ -26,7 +26,12 @@
  */
 import { createHash } from "node:crypto";
 import { isAbsolute } from "node:path";
-import { CONVERSATION_LIMITS, type ConversationItem, isStatusAsk } from "@agent-hub/contract";
+import {
+  CONVERSATION_LIMITS,
+  type ConversationItem,
+  type ConversationQuestionAsk,
+  isStatusAsk,
+} from "@agent-hub/contract";
 import {
   type ConversationReader,
   flatItems,
@@ -35,6 +40,12 @@ import {
 import { defaultTranscriptRoot } from "../conversation-watch.ts";
 import { type AttachmentOptions, foldAttachments } from "./attachments.ts";
 import { parseSetModelText } from "./model.ts";
+import {
+  looksAnswered,
+  parseQuestionAnswers,
+  parseQuestionInput,
+  QUESTION_TOOL,
+} from "./question.ts";
 import { locateTranscript, type SegmentStore, stitchOrphans } from "./stitch.ts";
 
 export { type ConversationReader, flatItems, type MappedMessage };
@@ -56,6 +67,13 @@ export interface MapOptions {
   hubOrigin?: HubOrigin;
   /** FB-62: reads a hub-sent `<hub-attachments>` block into `attachments` (hub origin only). */
   attachments?: AttachmentOptions;
+  /**
+   * FB-85: `AskUserQuestion` calls seen in earlier reads of this session (by `tool_use` id), so a
+   * result in a later, partial read still maps to its question. Read, and filled with this read's.
+   */
+  questionCalls?: Map<string, ConversationQuestionAsk[]>;
+  /** FB-85: where the user answered the question of a call (`hub` or `elsewhere`), when known. */
+  answeredAt?: (toolUseId: string) => "hub" | "elsewhere" | null;
 }
 
 export interface HubOrigin {
@@ -154,6 +172,54 @@ function collectResults(messages: readonly unknown[]): Map<string, ResultInfo> {
   return results;
 }
 
+/** FB-85: the `AskUserQuestion` calls of the read, by `tool_use` id. */
+function collectQuestionCalls(
+  messages: readonly unknown[],
+  into: Map<string, ConversationQuestionAsk[]>,
+): void {
+  for (const message of messages) {
+    if (!isObject(message) || message.type !== "assistant" || !isObject(message.message)) continue;
+    const content = message.message.content;
+    if (!Array.isArray(content)) continue;
+    for (const block of content) {
+      if (!isObject(block) || block.type !== "tool_use" || block.name !== QUESTION_TOOL) continue;
+      const id = str(block.id);
+      const parsed = parseQuestionInput(block.input);
+      if (id !== null && parsed !== null) into.set(id, parsed.questions);
+    }
+  }
+}
+
+/** What the mapping knows about questions while it maps a read (FB-85). */
+interface QuestionCtx {
+  calls: ReadonlyMap<string, readonly ConversationQuestionAsk[]>;
+  answeredAt?: (toolUseId: string) => "hub" | "elsewhere" | null;
+}
+
+function questionResult(base: Base, block: Json, ctx: QuestionCtx): ConversationItem | null {
+  const toolUseId = str(block.tool_use_id) ?? "";
+  const asks = ctx.calls.get(toolUseId) ?? null;
+  const result = resultText(block.content);
+  const isError = block.is_error === true;
+  const answered = !isError && looksAnswered(result);
+  if (asks === null && !answered) return null;
+  const answers = answered ? parseQuestionAnswers(result, asks) : [];
+  // An answer with no pair to read is a refusal (or an interrupted ask), not an answer.
+  const state = answers.length > 0 ? "answered" : "declined";
+  let answeredAt: "hub" | "elsewhere" | null = null;
+  try {
+    answeredAt = ctx.answeredAt?.(toolUseId) ?? null;
+  } catch {
+    answeredAt = null;
+  }
+  return {
+    ...base,
+    kind: "question",
+    cut: false,
+    question: { toolUseId, state, questions: [], answers, answeredAt },
+  };
+}
+
 interface Base {
   itemId: string;
   at: string | null;
@@ -180,13 +246,20 @@ type OriginOf = (text: string | null) => "agent" | "elsewhere" | "hub";
 
 const sha256Hex = (text: string): string => createHash("sha256").update(text, "utf8").digest("hex");
 
-function mapUserBlock(base: Base, block: unknown, originOf: OriginOf): ConversationItem {
+function mapUserBlock(
+  base: Base,
+  block: unknown,
+  originOf: OriginOf,
+  questions: QuestionCtx,
+): ConversationItem {
   if (typeof block === "string") return userText(base, block, originOf(block));
   if (!isObject(block)) return unrecognized(base, "user", null);
   switch (block.type) {
     case "text":
       return userText(base, str(block.text) ?? "", originOf(str(block.text) ?? ""));
     case "tool_result": {
+      const asked = questionResult(base, block, questions);
+      if (asked !== null) return asked;
       const summary = cutUtf8(resultText(block.content), CONVERSATION_LIMITS.summaryBytes);
       return {
         ...base,
@@ -277,6 +350,17 @@ function mapAssistantBlock(
           },
         };
       }
+      if (name === QUESTION_TOOL) {
+        const parsed = parseQuestionInput(input);
+        if (parsed !== null) {
+          return {
+            ...base,
+            kind: "question",
+            cut: parsed.cut,
+            question: { toolUseId, state: "waiting", questions: parsed.questions, answers: [] },
+          };
+        }
+      }
       const preview = cutUtf8(inputPreview(input), CONVERSATION_LIMITS.previewBytes);
       return {
         ...base,
@@ -347,6 +431,7 @@ function mapOne(
   results: ReadonlyMap<string, ResultInfo>,
   options: MapOptions,
   settings: SettingState,
+  questions: QuestionCtx,
 ): MappedMessage {
   const source = isObject(message) ? message : {};
   const uuid = str(source.uuid) ?? `noid-${(options.baseIndex ?? 0) + index}`;
@@ -417,7 +502,7 @@ function mapOne(
     };
     const items =
       type === "user"
-        ? blocks.map((block, i) => mapUserBlock(base(i), block, originOf))
+        ? blocks.map((block, i) => mapUserBlock(base(i), block, originOf, questions))
         : blocks.map((block, i) =>
             mapAssistantBlock(
               base(i),
@@ -454,7 +539,18 @@ export function mapMessages(
 ): MappedMessage[] {
   const results = collectResults(messages);
   const settings: SettingState = { model: null, effort: null };
-  return messages.map((message, index) => mapOne(message, index, results, options, settings));
+  const calls = new Map(options.questionCalls ?? []);
+  collectQuestionCalls(messages, calls);
+  if (options.questionCalls) {
+    for (const [id, asks] of calls) options.questionCalls.set(id, asks);
+  }
+  const questions: QuestionCtx = {
+    calls,
+    ...(options.answeredAt ? { answeredAt: options.answeredAt } : {}),
+  };
+  return messages.map((message, index) =>
+    mapOne(message, index, results, options, settings, questions),
+  );
 }
 
 /** `subagent_link` items whose `agentId` is still unknown. */
@@ -517,7 +613,16 @@ export interface ConversationReaderOptions {
   onUnrecognized?: (type: string, subtype: string | null) => void;
   /** Claude Code's transcript root (FB-52 orphan check); default `~/.claude/projects`. */
   transcriptRoot?: string;
+  /**
+   * FB-85: where the user answered a question of a session (the hub's attention row of that
+   * `tool_use`: `hub` or `elsewhere`), null when unknown. A throwing lookup counts as null.
+   */
+  answeredAt?: (sessionId: string, toolUseId: string) => "hub" | "elsewhere" | null;
 }
+
+/** FB-85: sessions whose question calls are remembered, and calls per session. */
+const QUESTION_MEMORY_SESSIONS = 64;
+const QUESTION_MEMORY_CALLS = 64;
 
 /** Loads the SDK on first use (one shared import). */
 function lazySdk(): ConversationSdk {
@@ -596,6 +701,26 @@ export function createSdkConversationReader(
     return byToolUse;
   }
 
+  /** FB-85: a result in a partial read still finds its call (memory only, bounded). */
+  const questionMemory = new Map<string, Map<string, ConversationQuestionAsk[]>>();
+  function questionCallsOf(sessionId: string): Map<string, ConversationQuestionAsk[]> {
+    let calls = questionMemory.get(sessionId);
+    if (calls === undefined) {
+      if (questionMemory.size >= QUESTION_MEMORY_SESSIONS) {
+        const oldest = questionMemory.keys().next().value;
+        if (oldest !== undefined) questionMemory.delete(oldest);
+      }
+      calls = new Map();
+      questionMemory.set(sessionId, calls);
+    } else if (calls.size > QUESTION_MEMORY_CALLS) {
+      for (const id of [...calls.keys()].slice(0, calls.size - QUESTION_MEMORY_CALLS)) {
+        calls.delete(id);
+      }
+    }
+    return calls;
+  }
+  const answeredLookup = readerOptions.answeredAt;
+
   const transcriptRoot = readerOptions.transcriptRoot ?? defaultTranscriptRoot();
   /** Sessions whose last whole read was stitched (bounded). */
   const stitched = new Set<string>();
@@ -636,6 +761,10 @@ export function createSdkConversationReader(
       const uploads = readerOptions.uploads;
       const base: MapOptions = {
         baseIndex: offset,
+        questionCalls: questionCallsOf(sessionId),
+        ...(answeredLookup
+          ? { answeredAt: (toolUseId: string) => answeredLookup(sessionId, toolUseId) }
+          : {}),
         ...(hubOrigin
           ? {
               hubOrigin,

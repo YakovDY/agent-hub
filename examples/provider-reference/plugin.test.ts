@@ -174,6 +174,20 @@ describe("reference plugin", { timeout: 30_000 }, () => {
     const outline = await call("conversation.outline", { sessionId, q: "haiku" });
     expect(outline.ok && outline.value.entries).toHaveLength(1);
 
+    // FB-85: a question line becomes a waiting item, and an answered one adds the answer item.
+    await script("script.line", {
+      session: sessionId,
+      role: "question",
+      text: "Pick one?",
+      ask: { header: "Pick", options: ["A", "B"] },
+      answer: "A",
+    });
+    const asked = await call("conversation.page", { sessionId, limit: 2 });
+    expect(asked.ok && asked.value.items.map((i) => i.question?.state)).toEqual([
+      "waiting",
+      "answered",
+    ]);
+
     // Live nudges only for a watched session.
     handler?.({ t: "note", op: "conversation.watch", args: { sessionId, on: true } });
     const before = events("conversation.changed").length;

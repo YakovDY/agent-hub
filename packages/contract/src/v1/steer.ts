@@ -33,6 +33,8 @@ export const ConversationItemKind = z.enum([
   "system_notice",
   /** FB-72: the user switched the model or the effort (see `ConversationSettingChange`). */
   "setting_change",
+  /** FB-85: a question the agent asked the user (`AskUserQuestion`) and, later, its answer. */
+  "question",
   "unrecognized",
 ]);
 export type ConversationItemKind = z.infer<typeof ConversationItemKind>;
@@ -79,6 +81,48 @@ export const ConversationSettingChange = z.object({
   deviceId: z.string().nullable().optional(),
 });
 export type ConversationSettingChange = z.infer<typeof ConversationSettingChange>;
+
+/** FB-85: one option of a question. */
+export const ConversationQuestionOption = z.object({
+  label: z.string(),
+  description: z.string(),
+});
+export type ConversationQuestionOption = z.infer<typeof ConversationQuestionOption>;
+
+/** FB-85: one question of an `AskUserQuestion` call. */
+export const ConversationQuestionAsk = z.object({
+  question: z.string(),
+  header: z.string(),
+  multiSelect: z.boolean(),
+  options: z.array(ConversationQuestionOption),
+});
+export type ConversationQuestionAsk = z.infer<typeof ConversationQuestionAsk>;
+
+/** FB-85: the answer to one question, as the agent received it (the labels, or the user's own text). */
+export const ConversationQuestionAnswer = z.object({
+  question: z.string(),
+  answer: z.string(),
+});
+export type ConversationQuestionAnswer = z.infer<typeof ConversationQuestionAnswer>;
+
+/**
+ * FB-85: a question the agent asked the user, one item per phase, both with the same `toolUseId`.
+ * The call's item (`state: waiting`) carries `questions`; the result's item (`answered` with
+ * `answers`, or `declined`: the user refused or the question was interrupted) is sent when the
+ * answer arrives (a streamed item is never re-sent), and a client shows the pair as one card
+ * (`resolveQuestion` in `question-answers.ts`). A result item may have no `questions` when the
+ * call is not part of the read. `answeredAt` says where the user answered when the provider
+ * knows it (`hub`: through the hub's request; `elsewhere`: the terminal or the IDE), else null.
+ * Other providers fill the same item for their own ask-the-user tool.
+ */
+export const ConversationQuestion = z.object({
+  toolUseId: z.string(),
+  state: z.enum(["waiting", "answered", "declined"]),
+  questions: z.array(ConversationQuestionAsk),
+  answers: z.array(ConversationQuestionAnswer),
+  answeredAt: z.enum(["hub", "elsewhere"]).nullable().optional(),
+});
+export type ConversationQuestion = z.infer<typeof ConversationQuestion>;
 
 /**
  * The hub's own model of one transcript unit (spine AD-7, AD-38): one item per content block
@@ -155,6 +199,8 @@ export const ConversationItem = z.object({
     .optional(),
   /** `setting_change` only (FB-72). */
   setting: ConversationSettingChange.optional(),
+  /** `question` only (FB-85). */
+  question: ConversationQuestion.optional(),
   /** `unrecognized` only: the SDK message type and the subtype (or block type). */
   raw: z
     .object({
