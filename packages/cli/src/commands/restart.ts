@@ -29,7 +29,13 @@ export async function restartCommand(
   }
   let apiPort: number;
   try {
-    ({ apiPort } = readInstallConfig(ctx, paths));
+    // The core runs with the offset the service was installed with, not this shell's.
+    const offset = manifest.service.portOffset;
+    const configCtx =
+      offset === undefined
+        ? ctx
+        : { ...ctx, env: { ...ctx.env, AGENT_HUB_PORT_OFFSET: String(offset) } };
+    ({ apiPort } = readInstallConfig(configCtx, paths));
   } catch (error) {
     if (!(error instanceof InstallConfigError)) throw error;
     io.err(`agent-hub restart: ${error.message}.\n`);

@@ -19,7 +19,14 @@ context:
   - '{project-root}/packages/cli/src/commands/uninstall.ts'
   - '{project-root}/packages/cli/test/install-support.ts'
 warnings: [oversized]
-deferred: []
+deferred:
+  - summary: >-
+      A service runner inside WSL may outlive schtasks /End while it waits to start the core again
+    evidence: |-
+      Cannot be settled without Windows: check step 10 of the manual list (pgrep -fc service-runner prints 1).
+    location: >-
+      packages/platform/src/service-task.ts
+    severity: medium (unverified)
 ---
 
 <intent-contract>
@@ -142,7 +149,7 @@ About 30 minutes, as a standard user (not "Run as administrator"), in PowerShell
 7. **Logon.** Sign out, sign in, wait 30 s, open http://localhost:47800. Expected: the hub answers and no console window appeared. Repeat once on battery if it is a laptop.
 8. **Logs.** `Get-Content $HOME\.agent-hub\logs\service.err.log -Tail 20` shows no repeating error.
 9. **Remove.** `node packages\cli\bin\agent-hub.mjs uninstall --yes; Get-ScheduledTask agent-hub-core* -ErrorAction SilentlyContinue`. Expected: "agent-hub is uninstalled." and no task.
-10. **WSL (only if agents run there).** In the distro, in its own checkout: `npm ci && npm run build && node packages/cli/bin/agent-hub.mjs install --yes`. Then in PowerShell `wsl --shutdown`, sign out, sign in, wait 60 s, and `wsl -- curl -s http://127.0.0.1:47800/api/meta`. Expected: JSON with `coreVersion`. A native and a WSL core at once need different ports (`AGENT_HUB_PORT_OFFSET`).
+10. **WSL (only if agents run there).** In the distro, in its own checkout: `npm ci && npm run build && node packages/cli/bin/agent-hub.mjs install --yes`. Then in PowerShell `wsl --shutdown`, sign out, sign in, wait 60 s, and `wsl -- curl -s http://127.0.0.1:47800/api/meta`. Expected: JSON with `coreVersion`. Then in the distro: `kill -9 $(node -p 'JSON.parse(require("fs").readFileSync(process.env.HOME+"/.agent-hub/core.lock")).pid'); node packages/cli/bin/agent-hub.mjs restart; sleep 15; pgrep -fc service-runner`. Expected: `1` (two mean that `/End` does not reach the runner). A native and a WSL core at once need different ports (`AGENT_HUB_PORT_OFFSET`).
 
 The install needs the Windows named pipes of X8 and may meet gaps that X10 closes; run this list after both are merged.
 
@@ -159,3 +166,17 @@ The install needs the Windows named pipes of X8 and may meet gaps that X10 close
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-18 — Review pass
+- verdicts: 10 findings — high 0, medium 6, low 3, false 0, maybe-false 1
+- findings:
+  - `[medium]` `[patch]` a task that could not be deleted counts as uninstalled — the task state now tells "no such task" from "cannot tell"; a failed `/Delete` throws; WSL without interop removes the definition and names the Windows command.
+  - `[medium]` `[patch]` the runner checks the task file only after the first exit — checked before every start.
+  - `[medium]` `[patch]` stop reports success although the task never went idle — stop fails then; the limit is real time.
+  - `[medium]` `[patch]` systemd uninstall ignores every `disable` failure — the core is asked to stop over its own socket; if it does not, uninstall throws.
+  - `[medium]` `[patch]` restart waits on the port of the current shell's offset — the manifest records `service.portOffset`.
+  - `[low]` `[patch]` no test runs `wsl-task` through `run()` — added.
+  - `[medium]` `[patch]` reinstall of a `wsl-task` home with interop off is refused without saying what to do — the text names both ways out. The recorded kind still wins: a silent switch would leave the Windows task behind.
+  - `[low]` `[patch]` "failed at LaunchAgent" became "failed at service" when a plugin's `servicePathBin` throws — old step name restored.
+  - `[low]` `[patch]` the command to start the core by hand lacks the offset and quotes — both added.
+  - `[maybe-false]` `[defer]` a runner inside WSL may outlive `/End` while it waits for its next start, so a second one runs beside it — settled only on the PC: step 10 of the check list.

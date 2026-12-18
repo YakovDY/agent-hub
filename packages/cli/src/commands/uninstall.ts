@@ -239,9 +239,11 @@ export async function uninstallCommand(
   let step = "service";
   try {
     // 1. Stop the core and delete the service definition (launchd: bootout, then the plist).
-    await service.uninstall((name) => {
+    for (const note of await service.uninstall((name) => {
       step = name;
-    });
+    })) {
+      io.out(`${note}\n`);
+    }
 
     // 2. Each plugin's own undo (Claude: the settings restore and the MCP server it added).
     step = "settings";

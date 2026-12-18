@@ -123,6 +123,7 @@ export function launchdManager(deps: ResolvedDeps): ServiceManager {
       await call("bootout", target);
       onStep("LaunchAgent");
       rmSync(path, { force: true });
+      return [];
     },
     async start() {
       const result = await bootstrap();

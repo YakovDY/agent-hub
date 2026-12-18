@@ -90,6 +90,7 @@ export async function runService(
   const env = runnerEnv(base, options);
   try {
     for (;;) {
+      if (options.whileFile !== null && !existsSync(options.whileFile)) return 0;
       mkdirSync(dirname(options.out), { recursive: true });
       mkdirSync(dirname(options.err), { recursive: true });
       const outFd = openSync(options.out, "a");

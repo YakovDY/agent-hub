@@ -263,3 +263,101 @@ describe("WSL logon task", () => {
     expect(result.ok === false && result.hint).toContain(`/Create /TN ${manager.label} /XML`);
   });
 });
+
+describe("task state, stop and uninstall edge cases", () => {
+  const winDeps = (rec: ReturnType<typeof native>, extra = {}) =>
+    depsOf(tempDir(), {
+      platform: "win32",
+      run: rec.run,
+      env: { SystemRoot: "C:\\Windows", USER: "u" },
+      requestShutdown: async () => "not_running",
+      idleWaitMs: 30,
+      ...extra,
+    });
+
+  it("status: none is not loaded; an unreadable state is not loaded and running unknown", async () => {
+    const none = await serviceManager(
+      "task-scheduler",
+      winDeps(native((f) => (f === "powershell.exe" ? { stdout: "none\r\n" } : undefined))),
+    );
+    expect(await none.status()).toEqual({ loaded: false, running: false });
+    const broken = await serviceManager(
+      "task-scheduler",
+      winDeps(native((f) => (f === "powershell.exe" ? failure("1", "x") : undefined))),
+    );
+    expect(await broken.status()).toEqual({ loaded: false, running: null });
+  });
+
+  it("stop fails when the task never goes idle", async () => {
+    const manager = await serviceManager(
+      "task-scheduler",
+      winDeps(native((f) => (f === "powershell.exe" ? { stdout: "4\n" } : undefined))),
+    );
+    const result = await manager.stop();
+    expect(result).toMatchObject({ ok: false, stderr: "the task did not end" });
+  });
+
+  it("an unreadable state sleeps one second and goes on", async () => {
+    const sleeps: number[] = [];
+    let calls = 0;
+    const rec = native((f) => {
+      if (f !== "powershell.exe") return undefined;
+      calls += 1;
+      return calls === 1 ? failure("1", "x") : { stdout: "3\n" };
+    });
+    const manager = await serviceManager(
+      "task-scheduler",
+      winDeps(rec, { sleep: async (ms: number) => void sleeps.push(ms) }),
+    );
+    expect(await manager.stop()).toEqual({ ok: true });
+    expect(sleeps).toEqual([1000]);
+  });
+
+  it("a failed /Delete throws unless the task is known to be gone", async () => {
+    const del = (state: string | null) =>
+      native((f, args) => {
+        if (args[0] === "/Delete") return failure("1", "denied");
+        if (f === "powershell.exe") return state === null ? failure("1", "x") : { stdout: state };
+        return undefined;
+      });
+    const unknown = await serviceManager("task-scheduler", winDeps(del(null)));
+    await expect(unknown.uninstall(() => undefined)).rejects.toThrow(/Delete failed/);
+    const gone = await serviceManager("task-scheduler", winDeps(del("none")));
+    expect(await gone.uninstall(() => undefined)).toEqual([]);
+    const present = await serviceManager("task-scheduler", winDeps(del("3")));
+    await expect(present.uninstall(() => undefined)).rejects.toThrow(/Delete failed/);
+  });
+
+  it("wsl-task without callable Windows programs: the XML goes, the note names the Windows command", async () => {
+    const dir = tempDir();
+    const rec = recorder((file, args) => {
+      if (file === "wslpath") return failure("1", "no");
+      if (file.endsWith("whoami.exe")) return WHOAMI;
+      if (args[0] === "/Delete") return failure("1", "no");
+      if (file.endsWith("powershell.exe")) return failure("1", "no");
+      return undefined;
+    });
+    const manager = await serviceManager("wsl-task", {
+      ...depsOf(dir),
+      platform: "linux",
+      run: rec.run,
+      release: () => "5.15-microsoft",
+      exists: () => false,
+      env: { USER: "u", WSL_DISTRO_NAME: "Ubuntu" },
+      requestShutdown: async () => "not_running",
+      idleWaitMs: 10,
+    });
+    mkdirSync(`${dir}/.agent-hub`, { recursive: true });
+    const { writeFileSync } = await import("node:fs");
+    writeFileSync(manager.path, "x");
+    const notes = await manager.uninstall(() => undefined);
+    expect(existsSync(manager.path)).toBe(false);
+    expect(notes.join("\n")).toContain(`schtasks /Delete /TN ${manager.label} /F`);
+    const problem = await manager.problem();
+    expect(problem).toContain("[interop]");
+    expect(problem).toContain("enabled=true");
+    expect(problem).toContain("wsl --shutdown");
+    expect(problem).toContain("agent-hub uninstall");
+    expect(problem).toContain("[boot] systemd=true");
+  });
+});

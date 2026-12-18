@@ -92,7 +92,7 @@ describe("systemd user unit", () => {
     );
     const problem = await manager.problem(specOf(dir));
     expect(problem).toContain("no bus");
-    expect(problem).toContain(`AGENT_HUB_HOME=${specOf(dir).stateDir}`);
+    expect(problem).toContain(`AGENT_HUB_HOME='${specOf(dir).stateDir}'`);
     expect(await manager.problem(specOf(dir, { coreMain: "/a\nb" }))).toContain(
       "control character",
     );
@@ -137,5 +137,48 @@ describe("systemd user unit", () => {
       depsOf(tempDir(), { run: rec.run, release: () => "6.1" }),
     );
     expect(await manager.status()).toEqual({ loaded: true, running: true });
+  });
+
+  it("a failed disable --now needs the core gone; then the wants link goes too", async () => {
+    const dir = tempDir();
+    const run = (answer: "stopped" | "timeout") => {
+      const rec = recorder((_f, args) =>
+        args[1] === "disable" ? failure("1", "busy") : undefined,
+      );
+      return serviceManager(
+        "systemd-user",
+        depsOf(dir, {
+          run: rec.run,
+          release: () => "6.1",
+          requestShutdown: async () => answer,
+        }),
+      );
+    };
+    const stuck = await run("timeout");
+    await expect(stuck.uninstall(() => undefined)).rejects.toThrow(/disable --now failed.*busy/);
+    const { mkdirSync, writeFileSync } = await import("node:fs");
+    const wants = `${dir}/.config/systemd/user/default.target.wants/agent-hub-core.service`;
+    mkdirSync(`${dir}/.config/systemd/user/default.target.wants`, { recursive: true });
+    writeFileSync(wants, "x");
+    writeFileSync(stuck.path, "x");
+    expect(existsSync(stuck.path)).toBe(true);
+    const gone = await run("stopped");
+    expect(await gone.uninstall(() => undefined)).toEqual([]);
+    expect(existsSync(wants)).toBe(false);
+    expect(existsSync(gone.path)).toBe(false);
+  });
+
+  it("the by-hand command quotes the paths and carries the port offset", async () => {
+    const rec = recorder((_f, args) => (args[1] === "show-environment" ? failure() : undefined));
+    const manager = await serviceManager(
+      "systemd-user",
+      depsOf(tempDir(), { run: rec.run, release: () => "6.1" }),
+    );
+    const problem = await manager.problem(
+      specOf("/h", { stateDir: "/s p/it's", portOffset: 4, coreMain: "/c d/main.js" }),
+    );
+    expect(problem).toContain(
+      "AGENT_HUB_HOME='/s p/it'\\''s' AGENT_HUB_PORT_OFFSET=4 '/opt/node/bin/node' '/c d/main.js'",
+    );
   });
 });

@@ -237,7 +237,7 @@ export async function installCommand(
         setups,
         ...(service.kind === "launchd" ? { plistPath: service.path } : {}),
         label: service.label,
-        service: { kind: service.kind, path: service.path },
+        service: { kind: service.kind, path: service.path, portOffset: config.portOffset },
       };
       writeFileAtomic(paths.manifest, `${JSON.stringify(manifest, null, 2)}\n`, 0o600);
     };
@@ -256,7 +256,7 @@ export async function installCommand(
     writeManifest();
 
     // 6. The service (launchd: plist then launchctl; the others: see the manager).
-    step = "service";
+    step = service.kind === "launchd" ? "LaunchAgent" : "service";
     const spec = serviceSpec(ctx, paths, config, servicePathBin(runs, result.states), service.kind);
     const installed = await service.install(spec, (name) => {
       step = name;

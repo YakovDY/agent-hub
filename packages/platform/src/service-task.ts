@@ -242,25 +242,40 @@ export async function taskManager(
     };
   }
 
-  /** `[int]State`: 4 = running (the words of `schtasks` are localised). Null: no such task. */
-  async function taskState(): Promise<number | null> {
+  /**
+   * `[int]State` (4 = running; the words of `schtasks` are localised), "none" when it was asked
+   * and there is no such task, null when it cannot be told (PowerShell failed).
+   */
+  async function taskState(): Promise<number | "none" | null> {
     const result = await deps.run(powershell, [
       "-NoProfile",
       "-NonInteractive",
       "-Command",
-      `[int](Get-ScheduledTask -TaskName '${label}' -ErrorAction Stop).State`,
+      `$t = Get-ScheduledTask -TaskName '${label}' -ErrorAction SilentlyContinue; if ($t) {[int]$t.State} else {'none'}`,
     ]);
-    const state = Number.parseInt(result.stdout.trim(), 10);
-    return result.ok && Number.isInteger(state) ? state : null;
+    if (!result.ok) return null;
+    const text = result.stdout.trim();
+    if (text === "none") return "none";
+    const state = Number.parseInt(text, 10);
+    return Number.isInteger(state) ? state : null;
   }
 
-  /** `IgnoreNew` drops a `/Run` that comes while the old instance still ends: wait for idle. */
-  async function waitIdle(): Promise<void> {
+  /**
+   * `IgnoreNew` drops a `/Run` that comes while the old instance still ends: wait for idle.
+   * False when the task still runs at the deadline (real clock, and a cap on the polls).
+   */
+  async function waitIdle(): Promise<boolean> {
     const limit = deps.idleWaitMs ?? 5000;
-    for (let waited = 0; waited <= limit; waited += IDLE_POLL_MS) {
-      if ((await taskState()) !== 4) return;
-      await deps.sleep(IDLE_POLL_MS);
+    const deadline = Date.now() + limit;
+    const maxPolls = Math.ceil(limit / IDLE_POLL_MS) + 1;
+    for (let poll = 0; poll < maxPolls; poll += 1) {
+      const state = await taskState();
+      if (state === null) await deps.sleep(1000);
+      else if (state !== 4) return true;
+      else await deps.sleep(IDLE_POLL_MS);
+      if (Date.now() > deadline) break;
     }
+    return (await taskState()) !== 4;
   }
 
   async function stop(): Promise<ServiceResult> {
@@ -271,17 +286,15 @@ export async function taskManager(
         return "error";
       }
     };
+    const idle = async (): Promise<ServiceResult> =>
+      (await waitIdle())
+        ? { ok: true }
+        : { ok: false, action: "stop the core", code: "busy", stderr: "the task did not end" };
     const first = await ask();
     await call("/End", "/TN", label);
-    if (first === "stopped" || first === "not_running") {
-      await waitIdle();
-      return { ok: true };
-    }
+    if (first === "stopped" || first === "not_running") return idle();
     const second = await ask();
-    if (second === "stopped" || second === "not_running") {
-      await waitIdle();
-      return { ok: true };
-    }
+    if (second === "stopped" || second === "not_running") return idle();
     return {
       ok: false,
       action: "stop the core",
@@ -308,7 +321,13 @@ export async function taskManager(
         return `cannot read the user's SID with whoami /user (${whoami.stderr || `exit ${whoami.code}`})`;
       }
       if (wsl) {
-        if (tools === null) return "Windows programs are not callable from this distro";
+        if (tools === null) {
+          return (
+            "Windows programs are not callable from this distro. Turn interop on: put [interop] " +
+            'enabled=true into /etc/wsl.conf and run "wsl --shutdown" in Windows. Or run ' +
+            "agent-hub uninstall and install again, which then uses systemd ([boot] systemd=true in /etc/wsl.conf)."
+          );
+        }
         if (distro === "") return "cannot tell the WSL distro name";
       }
       return spec === undefined ? null : taskSpecProblem(spec);
@@ -361,11 +380,20 @@ export async function taskManager(
       const stopped = await stop();
       if (!stopped.ok) throw new Error(`${stopped.action}: ${stopped.stderr} (${stopped.code})`);
       const deleted = await call("/Delete", "/TN", label, "/F");
-      if (!deleted.ok && (await taskState()) !== null) {
+      if (!deleted.ok && (await taskState()) !== "none") {
+        if (wsl && tools === null) {
+          // The runner does nothing once the file is gone; Windows keeps the registration.
+          onStep("task file");
+          rmSync(path, { force: true });
+          return [
+            `The Windows task ${label} is still registered (Windows programs are not callable from this distro). Delete it in Windows: schtasks /Delete /TN ${label} /F`,
+          ];
+        }
         throw new Error(`schtasks /Delete failed (${deleted.code}): ${deleted.stderr}`);
       }
       onStep("task file");
       rmSync(path, { force: true });
+      return [];
     },
     start: run,
     stop,
@@ -375,7 +403,8 @@ export async function taskManager(
     },
     async status() {
       const state = await taskState();
-      return { loaded: state !== null, running: state === null ? false : state === 4 };
+      if (state === null) return { loaded: false, running: null };
+      return { loaded: state !== "none", running: state === "none" ? false : state === 4 };
     },
     notes: async () => [],
   };

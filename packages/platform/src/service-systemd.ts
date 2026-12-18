@@ -85,10 +85,13 @@ export function systemdManager(deps: ResolvedDeps): ServiceManager {
   });
   const wsl = isWsl(deps);
   const user = deps.env.USER ?? deps.env.LOGNAME ?? "";
+  const sh = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
   const handRun = (spec?: ServiceSpec) =>
     spec === undefined
       ? "start the core by hand: node packages/core/dist/main.js"
-      : `start the core by hand: AGENT_HUB_HOME=${spec.stateDir} ${spec.nodePath} ${spec.coreMain}`;
+      : `start the core by hand: AGENT_HUB_HOME=${sh(spec.stateDir)}${
+          spec.portOffset === 0 ? "" : ` AGENT_HUB_PORT_OFFSET=${spec.portOffset}`
+        } ${sh(spec.nodePath)} ${sh(spec.coreMain)}`;
 
   async function simple(action: string): Promise<ServiceResult> {
     const result = await systemctl(action, SYSTEMD_UNIT);
@@ -147,10 +150,26 @@ export function systemdManager(deps: ResolvedDeps): ServiceManager {
     },
     async uninstall(onStep) {
       onStep("systemctl");
-      await systemctl("disable", "--now", SYSTEMD_UNIT);
+      const disabled = await systemctl("disable", "--now", SYSTEMD_UNIT);
+      if (!disabled.ok) {
+        // The core may still run: only a core that is gone lets the unit be removed.
+        let answer: string;
+        try {
+          answer = (await deps.requestShutdown?.()) ?? "unsupported";
+        } catch {
+          answer = "error";
+        }
+        if (answer !== "stopped" && answer !== "not_running") {
+          throw new Error(
+            `systemctl --user disable --now failed (${disabled.code}): ${disabled.stderr}`,
+          );
+        }
+        rmSync(join(dirname(path), "default.target.wants", SYSTEMD_UNIT), { force: true });
+      }
       onStep("unit file");
       rmSync(path, { force: true });
       await systemctl("daemon-reload");
+      return [];
     },
     start: () => simple("start"),
     stop: () => simple("stop"),

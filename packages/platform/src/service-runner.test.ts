@@ -124,7 +124,7 @@ process.exit(n === 0 ? 1 : 0);
       script,
     ]);
     expect(code).toBe(0);
-    expect(existsSync(join(dir, "o"))).toBe(true);
+    expect(existsSync(join(dir, "o"))).toBe(false);
   });
 
   it("SIGTERM goes on to the core and ends the runner without a restart", async () => {

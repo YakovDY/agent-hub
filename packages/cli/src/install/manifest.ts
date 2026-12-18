@@ -21,6 +21,8 @@ export const GENERIC_MANIFEST_KEYS = [
 export interface ManifestService {
   kind: ServiceKind;
   path: string;
+  /** The port offset the service was installed with; absent in older manifests. */
+  portOffset?: number;
 }
 
 const SERVICE_KINDS: readonly string[] = [
@@ -70,14 +72,25 @@ export function readManifest(path: string): InstallManifest | null {
     return null;
   }
   const plistPath = typeof m.plistPath === "string" ? m.plistPath : null;
-  const recorded = m.service as { kind?: unknown; path?: unknown } | null | undefined;
+  const recorded = m.service as
+    | { kind?: unknown; path?: unknown; portOffset?: unknown }
+    | null
+    | undefined;
   const service: ManifestService | null =
     typeof recorded === "object" &&
     recorded !== null &&
     typeof recorded.kind === "string" &&
     SERVICE_KINDS.includes(recorded.kind) &&
     typeof recorded.path === "string"
-      ? { kind: recorded.kind as ServiceKind, path: recorded.path }
+      ? {
+          kind: recorded.kind as ServiceKind,
+          path: recorded.path,
+          ...(typeof recorded.portOffset === "number" &&
+          Number.isInteger(recorded.portOffset) &&
+          recorded.portOffset >= 0
+            ? { portOffset: recorded.portOffset }
+            : {}),
+        }
       : plistPath === null
         ? null
         : { kind: "launchd", path: plistPath };

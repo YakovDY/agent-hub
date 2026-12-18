@@ -51,7 +51,8 @@ export interface ServiceManager {
   /** `onStep` names the step about to run, for "failed at <step>". */
   install(spec: ServiceSpec, onStep: (step: string) => void): Promise<ServiceResult>;
   /** Errors of "not loaded" are ignored; anything else throws. */
-  uninstall(onStep: (step: string) => void): Promise<void>;
+  /** Returns notes to print (normally none). */
+  uninstall(onStep: (step: string) => void): Promise<string[]>;
   start(): Promise<ServiceResult>;
   stop(): Promise<ServiceResult>;
   restart(): Promise<ServiceResult>;

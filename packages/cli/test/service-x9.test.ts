@@ -5,6 +5,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { ProviderSetup } from "@agent-hub/contract/provider/setup";
 import type { ToolResult, ToolRunner } from "@agent-hub/platform/service";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { macOnly } from "../../../test-support/platform.ts";
@@ -24,6 +25,7 @@ import {
   makeLink,
 } from "../src/install/link.ts";
 import { readManifest } from "../src/install/manifest.ts";
+import { defaultLoader, type SetupLoader } from "../src/install/providers.ts";
 import { buildService } from "../src/install/service.ts";
 import { run } from "../src/main.ts";
 import {
@@ -357,5 +359,92 @@ gated.describe("install, restart and uninstall on an injected host", { timeout: 
     expect(result.text).toContain(
       `  agent-hub restart\n  launchctl kickstart -k gui/${uid}/local.agent-hub.core`,
     );
+  });
+
+  it("wsl-task: install, restart and uninstall run through the Windows tools of the distro", async () => {
+    const sys32 = "/mnt/c/Windows/System32";
+    const label = `agent-hub-core-wsl-Ubuntu-${SID}`;
+    const rec = recorder((file, args) => {
+      if (file === "wslpath") {
+        if (args[0] === "-u") return { stdout: `${sys32}\n` };
+        return {
+          stdout:
+            args[1] === sys32 ? "C:\\Windows\\System32\n" : `\\\\wsl.localhost\\Ubuntu${args[1]}\n`,
+        };
+      }
+      if (file.endsWith("whoami.exe")) return { stdout: `"PC\\\\u","${SID}"\n` };
+      if (file.endsWith("powershell.exe")) return { stdout: "3\n" };
+      return {};
+    });
+    const ctx = testContext(t, offset, {
+      service: {
+        platform: "linux",
+        release: () => "5.15-microsoft-standard-WSL2",
+        exists: (p) => p === `${sys32}/schtasks.exe`,
+        run: rec.run,
+        env: { USER: "u", WSL_DISTRO_NAME: "Ubuntu" },
+        runnerPath: "/hub/service-runner.js",
+        requestShutdown: async () => "not_running",
+        sleep: async () => undefined,
+      },
+    });
+    const installed = await withCore(ctx, ["install", "--yes"]);
+    expect(installed.code, installed.text).toBe(0);
+    const taskFile = join(t.stateDir, "agent-hub-core.task.xml");
+    expect(existsSync(taskFile)).toBe(true);
+    expect(manifest()).toMatchObject({ label, service: { kind: "wsl-task", path: taskFile } });
+    const schtasks = () => rec.calls.filter((c) => c.startsWith(`${sys32}/schtasks.exe`));
+    expect(schtasks().map((c) => c.split(" ").slice(1, 4).join(" "))).toEqual([
+      `/End /TN ${label}`,
+      `/Create /TN ${label}`,
+      `/Run /TN ${label}`,
+    ]);
+    rec.calls.length = 0;
+    expect((await cli(ctx, ["restart"])).code).toBe(0);
+    expect(schtasks().map((c) => c.split(" ").slice(1, 4).join(" "))).toEqual([
+      `/End /TN ${label}`,
+      `/Run /TN ${label}`,
+    ]);
+    if (core) expect(await stopCore(core)).toBe(0);
+    core = null;
+    const removed = await cli(ctx, ["uninstall", "--yes"]);
+    expect(removed.code, removed.text).toBe(0);
+    expect(existsSync(taskFile)).toBe(false);
+    expect(rec.calls).toContain(`${sys32}/schtasks.exe /Delete /TN ${label} /F`);
+  });
+
+  it("restart waits on the port the service was installed with, not this shell's offset", async () => {
+    const rec = recorder();
+    const service = { platform: "linux", release: () => "6.1.0", run: rec.run };
+    const ctx = testContext(t, offset, { service });
+    expect((await withCore(ctx, ["install", "--yes"])).code).toBe(0);
+    expect(manifest()).toMatchObject({ service: { portOffset: offset } });
+    const { AGENT_HUB_PORT_OFFSET: _drop, ...env } = ctx.env;
+    const bare = { ...ctx, env };
+    const restarted = await cli(bare, ["restart"]);
+    expect(restarted.code, restarted.text).toBe(0);
+    expect(restarted.text).toContain(`http://localhost:${BASE_API + offset}`);
+  });
+
+  it("macOS: a plugin's servicePathBin that throws fails at LaunchAgent", async () => {
+    const ctx = testContext(t, offset);
+    const setupLoader: SetupLoader = async () => {
+      const claude = (await defaultLoader("@agent-hub/provider-claude")) as {
+        default: ProviderSetup;
+      };
+      return {
+        default: {
+          ...claude.default,
+          servicePathBin: () => {
+            throw new Error("no bin");
+          },
+        },
+      };
+    };
+    core = startCore(t.stateDir, offset);
+    await waitForMeta(BASE_API + offset, core);
+    const result = await cli({ ...ctx, setupLoader }, ["install", "--yes"]);
+    expect(result.code).toBe(1);
+    expect(result.text).toContain("failed at LaunchAgent: no bin");
   });
 });
