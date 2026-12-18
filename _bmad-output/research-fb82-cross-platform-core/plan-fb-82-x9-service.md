@@ -3,7 +3,7 @@ title: 'FB-82 X9: ServiceManager'
 type: feature
 ticket: ''
 created: '2026-12-18'
-status: in-review
+status: built
 baseline_revision: 'e575d57eab3b1c5b7c0e4546e4126e3bc7c43d2f'
 route: full
 route_source: pinned
@@ -81,15 +81,15 @@ deferred:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `packages/platform/src/service.ts` -- types, `runTool` (execFile, 30 s, never throws, `{ok, code, stdout, stderr}`, code and stderr exactly as `launchctl()` makes them today), `escapeXml`, `serviceManager(kind, deps)`, `detectServiceKind(deps)`; export `./service` in `package.json` and `index.ts`.
-- [ ] `service-launchd.ts`, `service-task.ts` (native and WSL), `service-systemd.ts`, `service-runner.ts` in the same folder + tests per file -- see Design Notes.
-- [ ] `packages/cli/src/install/service.ts` + test -- builds the manager from ctx, paths and the manifest; `waitForMeta`.
-- [ ] `packages/cli/src/install/manifest.ts` + test -- `service`; `plistPath` still written on launchd (an older build can then uninstall) and left out elsewhere.
-- [ ] `commands/install.ts`, `uninstall.ts`, `remote.ts`, `status.ts`, new `restart.ts`, `main.ts`, `doctor/sources.ts` + tests -- use the manager only.
-- [ ] `packages/cli/src/install/link.ts` + test -- POSIX functions moved unchanged (re-exported where tests import them); win32 writes `agent-hub.cmd`.
-- [ ] `packages/core/src/store/retention.ts` + test -- also truncates `service.out.log`, `service.err.log`.
-- [ ] `packages/contract/src/provider/setup.ts` comment, `docs/providers.md` 7a -- `service` is a reserved manifest key; "LaunchAgent" becomes "service" where it means any OS. `docs/environment.md` -- a short line on `agent-hub restart`.
-- [ ] A golden test with the full literal plist for one input, and one that compares the recorded `launchctl` calls of install, reinstall, restart and uninstall in order.
+- [x] `packages/platform/src/service.ts` -- types, `runTool` (execFile, 30 s, never throws, `{ok, code, stdout, stderr}`, code and stderr exactly as `launchctl()` makes them today), `escapeXml`, `serviceManager(kind, deps)`, `detectServiceKind(deps)`; export `./service` in `package.json` and `index.ts`.
+- [x] `service-launchd.ts`, `service-task.ts` (native and WSL), `service-systemd.ts`, `service-runner.ts` in the same folder + tests per file -- see Design Notes.
+- [x] `packages/cli/src/install/service.ts` + test -- builds the manager from ctx, paths and the manifest; `waitForMeta`.
+- [x] `packages/cli/src/install/manifest.ts` + test -- `service`; `plistPath` still written on launchd (an older build can then uninstall) and left out elsewhere.
+- [x] `commands/install.ts`, `uninstall.ts`, `remote.ts`, `status.ts`, new `restart.ts`, `main.ts`, `doctor/sources.ts` + tests -- use the manager only.
+- [x] `packages/cli/src/install/link.ts` + test -- POSIX functions moved unchanged (re-exported where tests import them); win32 writes `agent-hub.cmd`.
+- [x] `packages/core/src/store/retention.ts` + test -- also truncates `service.out.log`, `service.err.log`.
+- [x] `packages/contract/src/provider/setup.ts` comment, `docs/providers.md` 7a -- `service` is a reserved manifest key; "LaunchAgent" becomes "service" where it means any OS. `docs/environment.md` -- a short line on `agent-hub restart`.
+- [x] A golden test with the full literal plist for one input, and one that compares the recorded `launchctl` calls of install, reinstall, restart and uninstall in order.
 
 **Acceptance Criteria:**
 - Given macOS and stubs, when the recorded scenarios of the baseline run again, then output, calls, files and modes differ only in the manifest's `service` key and the added restart hint (the orchestrator runs this comparison).
@@ -163,6 +163,12 @@ The install needs the Windows named pipes of X8 and may meet gaps that X10 close
 
 ## Implementation Notes
 
+- `serviceManager(kind, deps)` is async: a task needs the user's SID and the WSL tools first. A failed result may carry a `hint`; `uninstall` returns notes to print.
+- The preflight check `service` runs in `install.ts` after `preflight()` and is added only when it fails.
+- The manifest's `service` has an additive `portOffset`, so `restart` waits on the port the service was installed with.
+- The runner checks the task file before every start, the first one too, so a task that outlives its definition does nothing. It logs each restart to `service.err.log`.
+- macOS proof: one script ran six scenarios (full cycle, full cycle in a home named `h & "Їжак' 100% <x>`, bootstrap failing twice, bootstrap failing for good, silent core, `~/Library` blocked) on fixed temp homes with stubs, on the baseline and on this code. It recorded output, exit codes, `launchctl` arguments, and the bytes and modes of all files. The differences are the manifest's `service` key and the `agent-hub restart` line in the two `remote` texts.
+
 ## Plan Change Log
 
 ## Review Triage Log
@@ -180,3 +186,12 @@ The install needs the Windows named pipes of X8 and may meet gaps that X10 close
   - `[low]` `[patch]` "failed at LaunchAgent" became "failed at service" when a plugin's `servicePathBin` throws — old step name restored.
   - `[low]` `[patch]` the command to start the core by hand lacks the offset and quotes — both added.
   - `[maybe-false]` `[defer]` a runner inside WSL may outlive `/End` while it waits for its next start, so a second one runs beside it — settled only on the PC: step 10 of the check list.
+
+## Auto Run Result
+
+- Status: built
+- Summary: `ServiceManager` in `packages/platform` (launchd, Task Scheduler, systemd user, WSL task), used by install, uninstall, restart, status, doctor and the hints; manifest `service`; new `agent-hub restart`; `agent-hub.cmd` on Windows.
+- Files: `platform/src/service{,-launchd,-task,-systemd,-runner}.ts`; `cli/src/install/{service,link,manifest,context,preflight,plist}.ts`, `cli/src/commands/{install,uninstall,restart,remote,status}.ts`, `cli/src/doctor/sources.ts`, `cli/src/main.ts`; `core/src/store/retention.ts`; `contract/src/provider/setup.ts` (comment); `docs/{decisions,environment,providers}.md`; tests beside them.
+- Review: one Opus pass, 10 findings: 9 patched (6 medium, 3 low), 1 deferred (unverified, needs the PC), none rejected. The workflow's count rule (two or more patched mediums) would recommend a follow-up; the brief allows one only after a high finding, so none was run.
+- Verification: build, typecheck, biome, `contract:check` exit 0; `npm test` 4089 passed, 104 skipped, 4 todo; e2e: E2E_RESULT
+- Residual risks: nothing ran on Windows, WSL or Linux; see "Unproven until then" above.
