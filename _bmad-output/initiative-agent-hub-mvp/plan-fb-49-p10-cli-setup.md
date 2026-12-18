@@ -109,7 +109,7 @@ deferred:
 ## Review Triage Log
 
 ### 2026-12-17 — Review pass (first, quick)
-- Ran before the external stop; its triage rows were lost. The WIP commit 26c0f8c holds its fixes (manifest `setups`, recorded setups undone on uninstall, idle setups' keys kept on re-install, Claude preflight independent of config gating, `writeTokenAndShim` failures named as `state dir`, status `formatProviders` with tests). At least one was high (uninstall losing Claude's restore when the config dropped Claude), so a follow-up pass ran.
+- Inferred from `lenses_ran: [quick]` at the external stop: a pass ran and its triage rows were lost. The WIP commit 26c0f8c appears to hold its fixes (manifest `setups`, recorded setups undone on uninstall, idle setups' keys kept on re-install, Claude preflight independent of config gating, `writeTokenAndShim` failures named as `state dir`, status `formatProviders` with tests). At least one was high (uninstall losing Claude's restore when the config dropped Claude), so a follow-up pass ran.
 
 ### 2026-12-18 — Review pass (follow-up, quick)
 - verdicts: 7 findings — high 1, medium 3, low 3, false 0, maybe-false 0
@@ -170,6 +170,6 @@ Status: built
 - **Follow-up review recommended:** false (follow-up pass; the high it patched is covered by a unit test and the install/uninstall suites).
 - **Verification (2026-12-18, after merging master with FB-82 X5):** build, typecheck, biome (1 info), contract:check (schema unchanged) pass; `npm test` under the machine lock: 338 files / 3472 tests passed, 25 files / 97 tests skipped (umask 022; under umask 077 three file-mode assertions fail).
 - **Against the installed hub (read-only):** `status` equals master's plus the new `providers claude 0.1.0 (api 2, on)` line. `doctor` run with the installed checkout as `repoRoot` is byte-identical to master's (0 failed, 5 warnings). Run from this worktree it reports `install.mcp` FAIL ("foreign"), because the check compares the registered server path with the CLI's own checkout; pre-P10 code run from another worktree reports the same FAIL.
-- **E2E:** the first `e2e:changed` (2026-12-18 00:59, before the merge) failed E01 step 5, "timed out: A's permission prompt" after 180 s, with 48 steps not run; cause not established. The re-run is recorded below.
+- **E2E:** the first `e2e:changed` (2026-12-18 00:59, before the merge) failed E01 step 5, "timed out: A's permission prompt" after 180 s, with 48 steps not run; cause not established. The re-run after the merge (`e2e:changed -- --since master`, under the lock, 10:18-10:32) ran the full set and passed: gate 54/54 steps, 0 not run (E01 step 5 included), vitest e2e 25 files / 95 tests passed, 6 todo.
 - **Residual risks:** preflight line order differs when several checks fail (deferred); the manifest key order changed (parsed by key).
 
