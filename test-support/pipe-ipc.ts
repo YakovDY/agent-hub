@@ -16,9 +16,16 @@ export function pipeDial(dir: string): (address: string) => string {
 
 export function pipeIpc(dir: string, deps: Omit<IpcDeps, "platform" | "dial"> = {}): Ipc {
   if (process.platform === "win32") return createIpc({ platform: "win32", ...deps });
+  // A Unix temp path is no Windows path: the access-list tool is a stub that accepts everything.
+  const acl = {
+    userSid: () => "S-1-5-21-1-2-3-1001",
+    apply: () => ({ ok: true }) as const,
+    inspect: () => ({ ok: true, protectedDacl: true }) as const,
+  };
   return createIpc({
     platform: "win32",
     dial: pipeDial(dir),
+    acl,
     ...deps,
   });
 }

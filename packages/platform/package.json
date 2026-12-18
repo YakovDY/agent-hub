@@ -49,6 +49,16 @@
       "development": "./src/power.ts",
       "types": "./dist/power.d.ts",
       "default": "./dist/power.js"
+    },
+    "./acl": {
+      "development": "./src/acl.ts",
+      "types": "./dist/acl.d.ts",
+      "default": "./dist/acl.js"
+    },
+    "./tailscale": {
+      "development": "./src/tailscale.ts",
+      "types": "./dist/tailscale.d.ts",
+      "default": "./dist/tailscale.js"
     }
   }
 }

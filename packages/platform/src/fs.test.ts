@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { WinAcl } from "./acl.ts";
 import { createFileGuard, fileGuard } from "./fs.ts";
 
 const code = (c: string) => Object.assign(new Error(c), { code: c });
@@ -113,12 +114,112 @@ describe("modes (injected)", () => {
   it("win32: mkdir only, no chmod, never loose", async () => {
     const chmod = vi.fn();
     const mkdir = vi.fn();
-    const g = createFileGuard({ platform: "win32", chmodSync: chmod, mkdirSync: mkdir });
+    const acl = fakeAcl();
+    const g = createFileGuard({ platform: "win32", chmodSync: chmod, mkdirSync: mkdir, acl });
     expect(g.hasLooseMode(0o777)).toBe(false);
     await g.secureDir("C:\\d");
     await g.secureFile("C:\\f");
     expect(mkdir).toHaveBeenCalledTimes(1);
     expect(chmod).not.toHaveBeenCalled();
+  });
+});
+
+function fakeAcl(over: Partial<WinAcl> = {}): WinAcl & {
+  apply: ReturnType<typeof vi.fn>;
+  inspect: ReturnType<typeof vi.fn>;
+} {
+  return {
+    userSid: () => "S-1-5-21-1-2-3-1001",
+    apply: vi.fn(() => ({ ok: true })),
+    inspect: vi.fn(() => ({ ok: true, protectedDacl: true })),
+    ...over,
+  } as never;
+}
+
+describe("win32 access lists (injected, FB-82 X10)", () => {
+  const base = { platform: "win32", mkdirSync: vi.fn(), chmodSync: vi.fn() } as const;
+
+  it("secureFile sets the list on the file; POSIX never calls the tool", () => {
+    const acl = fakeAcl();
+    createFileGuard({ ...base, acl }).secureFileSync("C:\\Users\\Ірина\\a b\\host.token");
+    expect(acl.apply).toHaveBeenCalledWith("C:\\Users\\Ірина\\a b\\host.token", "file");
+    const posix = fakeAcl();
+    const chmod = vi.fn();
+    const g = createFileGuard({
+      platform: "linux",
+      chmodSync: chmod,
+      mkdirSync: vi.fn(),
+      acl: posix,
+    });
+    g.secureFileSync("/f");
+    g.secureDirSync("/d");
+    expect(g.restrictAcl("/f", "file")).toEqual({ ok: true });
+    expect(posix.apply).not.toHaveBeenCalled();
+    expect(posix.inspect).not.toHaveBeenCalled();
+    expect(chmod).toHaveBeenCalledWith("/f", 0o600);
+  });
+
+  it("secureDir leaves a list that names nobody else and repairs one that does", () => {
+    const fine = fakeAcl();
+    createFileGuard({ ...base, acl: fine }).secureDirSync("C:\\d");
+    expect(fine.inspect).toHaveBeenCalledWith("C:\\d");
+    expect(fine.apply).not.toHaveBeenCalled();
+    const open = fakeAcl({
+      inspect: vi.fn(() => ({ ok: false, reason: "open", foreign: ["Users"] })) as never,
+    });
+    createFileGuard({ ...base, acl: open }).secureDirSync("C:\\d");
+    expect(open.apply).toHaveBeenCalledWith("C:\\d", "dir");
+    const unreadable = fakeAcl({
+      inspect: vi.fn(() => ({ ok: false, reason: "unreadable", detail: "x" })) as never,
+    });
+    createFileGuard({ ...base, acl: unreadable }).secureDirSync("C:\\d");
+    expect(unreadable.apply).toHaveBeenCalledWith("C:\\d", "dir");
+  });
+
+  it("a failure never throws and is reported once per path, so a running core goes on", () => {
+    const acl = fakeAcl({
+      apply: vi.fn(() => ({ ok: false, reason: "icacls /grant exited 5" })) as never,
+    });
+    const seen: string[] = [];
+    const g = createFileGuard({
+      ...base,
+      acl,
+      onAclFailure: (path, reason) => seen.push(`${path}: ${reason}`),
+    });
+    expect(() => {
+      g.secureFileSync("C:\\f");
+      g.secureFileSync("C:\\f");
+      g.secureFileSync("C:\\g");
+    }).not.toThrow();
+    expect(seen).toEqual(["C:\\f: icacls /grant exited 5", "C:\\g: icacls /grant exited 5"]);
+    const loud = createFileGuard({
+      ...base,
+      acl,
+      onAclFailure: () => {
+        throw new Error("reporter broke");
+      },
+    });
+    expect(() => loud.secureFileSync("C:\\h")).not.toThrow();
+  });
+
+  it("a tool that throws is a failure result too", () => {
+    const acl = fakeAcl({
+      apply: vi.fn(() => {
+        throw new Error("spawn EPERM");
+      }) as never,
+    });
+    expect(createFileGuard({ ...base, acl }).restrictAcl("C:\\f", "file")).toEqual({
+      ok: false,
+      reason: "spawn EPERM",
+    });
+  });
+
+  it("restrictAcl returns the failure for the installer", () => {
+    const acl = fakeAcl({ apply: vi.fn(() => ({ ok: false, reason: "no SID" })) as never });
+    expect(createFileGuard({ ...base, acl }).restrictAcl("C:\\d", "dir")).toEqual({
+      ok: false,
+      reason: "no SID",
+    });
   });
 });
 
@@ -239,5 +340,128 @@ describe("real file system", () => {
     fileGuard.writeAtomic(f, Buffer.from("new"), 0o600);
     expect(readFileSync(f, "utf8")).toBe("new");
     if (process.platform !== "win32") expect(statSync(f).mode & 0o777).toBe(0o600);
+  });
+});
+
+describe("secrets get their own list before they hold the secret (injected)", () => {
+  function log() {
+    const events: string[] = [];
+    let n = 10;
+    const deps = {
+      openSync: vi.fn((path: string, flags: string) => {
+        events.push(
+          `open ${flags} ${path
+            .split(/[\\/]/)
+            .pop()
+            ?.replace(/\.agent-hub-.*/, "")
+            .replace(/^\.+/, "")}`,
+        );
+        n += 1;
+        return n;
+      }),
+      writeSync: vi.fn((_fd: number, buffer: Buffer, offset: number) => {
+        events.push("write");
+        return buffer.length - offset;
+      }),
+      fsyncSync: vi.fn(() => events.push("fsync")),
+      closeSync: vi.fn(() => events.push("close")),
+      renameSync: vi.fn(() => events.push("rename")),
+      rmSync: vi.fn(() => events.push("rm")),
+      chmodSync: vi.fn((_p: string, mode: number) => events.push(`chmod ${mode.toString(8)}`)),
+    };
+    return { events, deps };
+  }
+  const aclLog = (events: string[], ok = true) =>
+    fakeAcl({
+      apply: vi.fn((_path: string, kind: string) => {
+        events.push(`acl ${kind}`);
+        return ok ? { ok: true } : { ok: false, reason: "no SID" };
+      }) as never,
+    });
+
+  it("win32 writeAtomic: empty file, its list, then the bytes", () => {
+    const { events, deps } = log();
+    const g = createFileGuard({ platform: "win32", ...deps, acl: aclLog(events) });
+    g.writeAtomic("C:\\d\\host.token", Buffer.from("secret"), 0o600);
+    expect(events.slice(0, 7)).toEqual([
+      "open wx host.token",
+      "close",
+      "acl file",
+      "open r+ host.token",
+      "write",
+      "fsync",
+      "close",
+    ]);
+    expect(events).toContain("rename");
+  });
+
+  it("win32 writeAtomic: a list that cannot be set throws and the secret is never written", () => {
+    const { events, deps } = log();
+    const g = createFileGuard({ platform: "win32", ...deps, acl: aclLog(events, false) });
+    expect(() => g.writeAtomic("C:\\d\\host.token", Buffer.from("secret"), 0o600)).toThrow(
+      /could not make C:\\d\\host.token private: no SID/,
+    );
+    expect(events).not.toContain("write");
+    expect(events).not.toContain("rename");
+    expect(events).toContain("rm");
+  });
+
+  it("win32 writeAtomic: a mode with group or other bits takes the old path (no list)", () => {
+    const { events, deps } = log();
+    const acl = aclLog(events);
+    createFileGuard({ platform: "win32", ...deps, acl }).writeAtomic(
+      "C:\\d\\f",
+      Buffer.from("x"),
+      0o644,
+    );
+    expect(events[0]).toBe("open wx f");
+    expect(events).not.toContain("acl file");
+  });
+
+  it("POSIX writeAtomic keeps its order exactly: one exclusive open with the mode, write, chmod, rename", () => {
+    const { events, deps } = log();
+    const acl = aclLog(events);
+    for (const platform of ["darwin", "linux"]) {
+      events.length = 0;
+      createFileGuard({ platform, ...deps, acl }).writeAtomic(
+        "/d/host.token",
+        Buffer.from("s"),
+        0o600,
+      );
+      expect(events.slice(0, 7), platform).toEqual([
+        "open wx host.token",
+        "write",
+        "fsync",
+        "close",
+        "chmod 600",
+        "rename",
+        "open r d",
+      ]);
+    }
+    expect(acl.apply).not.toHaveBeenCalled();
+  });
+
+  it("prepareSecretSync: win32 creates it empty and sets its list, or throws and removes it; POSIX does nothing", () => {
+    const { events, deps } = log();
+    createFileGuard({ platform: "win32", ...deps, acl: aclLog(events) }).prepareSecretSync(
+      "C:\\d\\t.tmp",
+    );
+    expect(events).toEqual(["open w t.tmp", "close", "acl file"]);
+    const failed = log();
+    expect(() =>
+      createFileGuard({
+        platform: "win32",
+        ...failed.deps,
+        acl: aclLog(failed.events, false),
+      }).prepareSecretSync("C:\\d\\t.tmp"),
+    ).toThrow(/private: no SID/);
+    expect(failed.events).toContain("rm");
+    const posix = log();
+    createFileGuard({
+      platform: "linux",
+      ...posix.deps,
+      acl: aclLog(posix.events),
+    }).prepareSecretSync("/d/t.tmp");
+    expect(posix.events).toEqual([]);
   });
 });

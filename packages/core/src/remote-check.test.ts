@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { checkRemote, RemoteMonitor, type TailscaleExec } from "./remote-check.ts";
+import {
+  checkRemote,
+  findTailscaleBin,
+  RemoteMonitor,
+  type TailscaleExec,
+} from "./remote-check.ts";
 
 const HOST = "desk.tail1234.ts.net";
 const ORIGIN = `https://${HOST}:47843`;
@@ -138,5 +143,73 @@ describe("RemoteMonitor", () => {
     release();
     await first;
     expect(calls).toBe(1);
+  });
+});
+
+describe("the printed command follows the CLI that was found (FB-82 X10)", () => {
+  const fixOf = async (bin: string) => {
+    let fix: string | null | undefined;
+    const monitor = new RemoteMonitor({
+      remoteOrigin: ORIGIN,
+      apiPort: () => 47800,
+      pathEnv: "",
+      findBin: () => bin,
+      now: NOW,
+      onChange: (health) => {
+        fix = health.fix;
+      },
+    });
+    await monitor.tick();
+    return fix;
+  };
+
+  it("tailscale.exe when the Windows host's CLI is the one found (WSL)", async () => {
+    expect(await fixOf("/mnt/c/Program Files/Tailscale/tailscale.exe")).toBe("tailscale.exe up");
+  });
+
+  it("tailscale otherwise", async () => {
+    expect(await fixOf("/nonexistent/bin/tailscale")).toBe("tailscale up");
+  });
+});
+
+describe("findTailscaleBin per OS (FB-82 X10)", () => {
+  const only = (...known: string[]) => ({
+    isExecutable: (p: string) => known.includes(p),
+    isFile: (p: string) => known.includes(p),
+  });
+
+  it("macOS: PATH first (relative entries included, as before), then the Standalone app", () => {
+    expect(
+      findTailscaleBin("/usr/bin:/opt/bin", { platform: "darwin", ...only("/opt/bin/tailscale") }),
+    ).toBe("/opt/bin/tailscale");
+    expect(findTailscaleBin("rel", { platform: "darwin", ...only("rel/tailscale") })).toBe(
+      "rel/tailscale",
+    );
+    const app = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
+    expect(findTailscaleBin("/usr/bin", { platform: "darwin", ...only(app) })).toBe(app);
+    expect(findTailscaleBin(undefined, { platform: "darwin", ...only() })).toBeNull();
+  });
+
+  it("Windows: the injected PATH is the one read, with PATHEXT; then the installer's folder", () => {
+    expect(
+      findTailscaleBin("C:\\Tools;C:\\Program Files\\Tailscale", {
+        platform: "win32",
+        env: { Path: "C:\\Other", PATHEXT: ".EXE" },
+        ...only("C:\\Program Files\\Tailscale\\tailscale.exe"),
+      }),
+    ).toBe("C:\\Program Files\\Tailscale\\tailscale.exe");
+    expect(
+      findTailscaleBin("", {
+        platform: "win32",
+        env: { ProgramFiles: "C:\\Program Files" },
+        ...only("C:\\Program Files\\Tailscale\\tailscale.exe"),
+      }),
+    ).toBe("C:\\Program Files\\Tailscale\\tailscale.exe");
+  });
+
+  it("Linux: the package folders when PATH has none", () => {
+    expect(findTailscaleBin("/nowhere", { platform: "linux", ...only("/usr/bin/tailscale") })).toBe(
+      "/usr/bin/tailscale",
+    );
   });
 });

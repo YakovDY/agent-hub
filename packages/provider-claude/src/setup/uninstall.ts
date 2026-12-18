@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { SetupContext, SetupUninstallIo } from "@agent-hub/contract/provider/setup";
-import { type ClaudePaths, claudePaths, mcpEnv } from "./inputs.ts";
+import { type ClaudePaths, claudePaths, mcpEnv, resolveClaudeBin } from "./inputs.ts";
 import { removeEmptyDir, sha256 } from "./install.ts";
 import { mcpRemove, SHARE_ALLOW_RULE } from "./mcp.ts";
 import {
@@ -136,7 +136,16 @@ export async function claudeUninstall(
 
   // The user-scope MCP server, only when install added it; a failure does not stop us.
   if (manifest?.mcpServerAdded) {
-    const removed = await mcpRemove(mcpEnv(ctx), manifest.claudeBin ?? "claude");
+    let bin: string | null;
+    try {
+      bin = manifest.claudeBin ?? resolveClaudeBin(ctx);
+    } catch {
+      bin = null;
+    }
+    const removed =
+      bin === null
+        ? { ok: false, code: "ENOENT", stdout: "", stderr: "claude was not found" }
+        : await mcpRemove(mcpEnv(ctx), bin);
     if (removed.ok) io.out("MCP server: agent-hub removed (user scope).\n");
     else {
       io.err(

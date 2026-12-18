@@ -6,6 +6,8 @@
 import { accessSync, constants, existsSync, readFileSync } from "node:fs";
 import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { WinAcl } from "@agent-hub/platform/acl";
+import type { FileGuard } from "@agent-hub/platform/fs";
 import type { Ipc } from "@agent-hub/platform/ipc";
 import { osKind } from "@agent-hub/platform/os";
 import {
@@ -14,6 +16,7 @@ import {
 } from "@agent-hub/platform/paths";
 import type { ServiceDeps } from "@agent-hub/platform/service";
 import { LAUNCHD_LABEL } from "@agent-hub/platform/service";
+import type { TailscaleDeps } from "@agent-hub/platform/tailscale";
 import type { SetupLoader } from "./providers.ts";
 
 export { LAUNCHD_LABEL };
@@ -54,8 +57,16 @@ export interface InstallContext {
   launchctl: string;
   /** The Tailscale Standalone app's CLI, tried after PATH (E06 doctor). */
   tailscaleAppPath: string;
-  /** The `lsof` executable (E06 doctor's listener check). */
+  /** The `lsof` executable (E06 doctor's listener check, macOS only). */
   lsof: string;
+  /** The `netstat` executable (doctor's listener check on win32); default `%SystemRoot%\System32`. */
+  netstat?: string;
+  /** Test overrides of the Tailscale CLI lookup (`isExecutable`, `isFile`, `release`). */
+  tailscaleFinder?: Partial<TailscaleDeps>;
+  /** FB-82 X10: the win32 access-list tool (default: `icacls` and PowerShell). */
+  acl?: WinAcl;
+  /** FB-82 X10: the file guard the installer sets access lists through (default: the real one). */
+  fileGuard?: FileGuard;
   now: () => Date;
   /** How long install waits for `GET /api/meta` after `bootstrap` (10 s). */
   metaTimeoutMs: number;

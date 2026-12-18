@@ -24,7 +24,7 @@ export interface ClaudeState {
 
 function runVersion(bin: string): Promise<string | null> {
   return new Promise((done) => {
-    execFile(bin, ["--version"], { timeout: 5000 }, (error) => {
+    execFile(bin, ["--version"], { timeout: 5000, shell: false, windowsHide: true }, (error) => {
       if (!error) {
         done(null);
         return;

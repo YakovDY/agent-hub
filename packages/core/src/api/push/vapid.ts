@@ -58,6 +58,8 @@ export function ensureVapid(path: string): EnsuredVapid {
   }
   const keys = webpush.generateVAPIDKeys();
   const tmp = `${path}.${process.pid}.tmp`;
+  // win32: the file gets its own private list before the secret is in it (no-op elsewhere).
+  fileGuard.prepareSecretSync(tmp);
   writeFileSync(tmp, `${JSON.stringify(keys)}\n`, { mode: 0o600 });
   fileGuard.secureFileSync(tmp);
   renameSync(tmp, path);
