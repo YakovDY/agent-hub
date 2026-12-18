@@ -136,9 +136,24 @@ describe.skipIf(!ENABLED)("hooks fast path (harness, real claude)", { timeout: 4
       ].join("\n"),
     );
     await session.waitForResult(TURN_MS);
-    const isIdle = (e: EventEnvelope) =>
-      e.type === "session.updated" && ofSession(e) && sessionOf(e)?.state === "idle";
-    await until("idle after the turn", 10_000, () => events.events.slice(from).some(isIdle));
+    // Other facts of the session (its context fill, FB-49 P11; the model) are published in their
+    // own `session.updated`, at any time. Only an event that changes the state or the activity
+    // belongs to a hook.
+    const stateOf = (s: Session | null) =>
+      s && JSON.stringify([s.state, s.activity.kind, s.activity.tool, s.waitingFor]);
+    const stateChanges = () => {
+      let last: string | null = null;
+      return events.events.flatMap((event, index) => {
+        if (!ofSession(event)) return [];
+        const now = stateOf(sessionOf(event));
+        if (now === last) return [];
+        last = now;
+        return index >= from && event.type === "session.updated" ? [index] : [];
+      });
+    };
+    await until("idle after the turn", 10_000, () =>
+      stateChanges().some((i) => sessionOf(events.events[i] as EventEnvelope)?.state === "idle"),
+    );
 
     const steps: Array<[string, (s: Session) => boolean]> = [
       ["working/thinking", (s) => s.state === "working" && s.activity.kind === "thinking"],
@@ -168,16 +183,11 @@ describe.skipIf(!ENABLED)("hooks fast path (harness, real claude)", { timeout: 4
     const hooks = hookLogs(core, sid);
     let cursor = from;
     for (const [name, matches] of steps) {
-      let index = -1;
-      for (let i = cursor; i < events.events.length; i += 1) {
-        const event = events.events[i];
-        const s =
-          event && event.type === "session.updated" && ofSession(event) ? sessionOf(event) : null;
-        if (s && matches(s)) {
-          index = i;
-          break;
-        }
-      }
+      const index =
+        stateChanges().find((i) => {
+          const s = i >= cursor ? sessionOf(events.events[i] as EventEnvelope) : null;
+          return s !== null && matches(s);
+        }) ?? -1;
       const seen = events.events
         .slice(from)
         .filter((e) => e.type === "session.updated" && ofSession(e))
