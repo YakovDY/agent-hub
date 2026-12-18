@@ -6,6 +6,7 @@ import {
   type Health,
   type Meta,
   type ProviderInfo,
+  type SessionContextDetail,
   type Snapshot,
 } from "@agent-hub/contract";
 import fastifyStatic from "@fastify/static";
@@ -117,6 +118,11 @@ export interface ApiContext {
   launch?: Pick<LaunchService, "candidates">;
   /** FB-49 P8: usage limits of providers (`GET /providers/:id/usage`, `providers.refreshUsage`). */
   usage?: Pick<UsageService, "get" | "has" | "refresh">;
+  /**
+   * FB-49 P11: the category breakdown of a session's context window, through the provider
+   * gateway (`GET /sessions/:id/context`); null: the provider has none now. Absent: no route.
+   */
+  sessionContext?: (sessionId: string) => Promise<SessionContextDetail | null>;
 }
 
 export interface PushContext {
@@ -133,6 +139,7 @@ export interface PushContext {
 import type { LaunchService } from "../providers/launch.ts";
 import type { UsageService } from "../providers/usage.ts";
 import { CONTENT_SECURITY_POLICY } from "./csp.ts";
+import { registerSessionContextRoute } from "./session-context-route.ts";
 import { registerUsageRoutes } from "./usage-routes.ts";
 
 export { CONTENT_SECURITY_POLICY };
@@ -236,6 +243,7 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   registerProjectModelsRoute(app, ctx);
   registerProjectLaunchRoute(app, ctx);
   registerUsageRoutes(app, ctx);
+  registerSessionContextRoute(app, ctx);
   registerHistoryRoute(app, ctx);
   registerConversationRoutes(app, ctx);
   registerMetricsRoute(app, ctx);
