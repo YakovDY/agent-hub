@@ -20,6 +20,8 @@
  * `FAKE_CLAUDE_TERMINAL` (JSON) the init message's `terminal_slash_commands`; `[[cmds]]` makes
  * the turn push `system/commands_changed` with that list plus `late-skill`.
  *
+ * FB-49 P8: `[[ratelimit]]` makes the turn push a `rate_limit_event` (fractions, epoch seconds).
+ *
  * FB-62: `FAKE_CLAUDE_LOG` names a file that gets each control request and user message content.
  *
  * When `FAKE_CLAUDE_RECORD` names a file, the fake writes its argv, env, pid and cwd there.
@@ -190,6 +192,21 @@ async function runTurn(text) {
       return;
     }
     init();
+    if (text.includes("[[ratelimit]]")) {
+      write({
+        type: "rate_limit_event",
+        rate_limit_info: {
+          status: "allowed",
+          resetsAt: 1797553200,
+          rateLimitType: "five_hour",
+          unifiedWindows: {
+            five_hour: { utilization: 0.42, resetsAt: 1797553200, status: "allowed" },
+            seven_day: { utilization: 0.18, resetsAt: 1798002000, status: "allowed" },
+          },
+        },
+        ...base(),
+      });
+    }
     if (text.includes("[[cmds]]")) {
       const listed = process.env.FAKE_CLAUDE_COMMANDS
         ? JSON.parse(process.env.FAKE_CLAUDE_COMMANDS)

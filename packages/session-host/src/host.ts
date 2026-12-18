@@ -35,6 +35,7 @@ import type {
 import {
   HOST_PROTOCOL_VERSION,
   HOST_STOP_GRACE_MS,
+  parseRateLimitInfo,
   parseSlashCommands,
   parseTerminalCommands,
   previewJson,
@@ -58,8 +59,9 @@ import { sdkEnv } from "./spec.ts";
 /**
  * 0.2.0: FB-62 uploads (`images`, `additionalDirectories`, `set_additional_directories`).
  * 0.3.0: FB-72 `set_model`, `set_effort` and `settings` frames.
+ * 0.4.0: FB-49 P8 rate_limit frame (P11 adds the context frame here).
  */
-export const HOST_VERSION = "0.3.0";
+export const HOST_VERSION = "0.4.0";
 /** Closed request ids remembered for `already_closed` acks. */
 const CLOSED_IDS_MAX = 256;
 /** After SIGTERM, the CLI gets this long before the host gives up waiting. */
@@ -791,6 +793,15 @@ export class SessionHost {
   }
 
   private onMessage(message: SDKMessage): void {
+    if ((message as { type: string }).type === "rate_limit_event") {
+      const windows = parseRateLimitInfo(
+        (message as { rate_limit_info?: unknown }).rate_limit_info,
+      );
+      if (windows.length > 0) {
+        this.options.send({ t: "rate_limit", windows, at: iso(this.now()) });
+      }
+      return;
+    }
     if (message.type === "system") {
       const system = message as { subtype?: string; commands?: unknown };
       if (system.subtype === "commands_changed") {

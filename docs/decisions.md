@@ -2,6 +2,14 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-17 — FB-49 P8: usage limits in the chat
+
+- **Source (spike `spikes/p8-probe`):** the SDK's experimental `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({skipBehaviors: true})` plus `accountInfo()` in a no-turn run works on Claude Code 2.1.351 / SDK 0.3.333: no stream message, `total_cost_usd: 0`, ~0.3 s for the call, ~0.5 s for the whole run. The run starts in the hub's state folder with `settingSources: []` (no hooks load) and its id is registered as a listing id. A missing method or a thrown call is "no data", never a crash; `rate_limits_available: false` gives an account-only snapshot without an indicator (hidden in the chat).
+- **Free updates:** session host 0.4.0 sends an additive `rate_limit` frame for every SDK `rate_limit_event`, converted to the usage request's units (the event carries fractions 0–1 and epoch seconds; the frame carries percent 0–100 and ISO times). P11 adds its `context` frame to the same host version.
+- **Scheduling lives in the core, generic for every plugin with `capabilities.usage`:** `usage.refresh` runs when the first event socket connects and the snapshot is missing or older than 5 min, then every 5 min while at least one socket is connected, and on the `providers.refreshUsage` command; at most one op per plugin per 30 s (later calls get the cached value) and one in flight. A thrown refresh keeps the last snapshot; a `null` answer clears it (`provider.usage` with `usage: null`). The op's returned snapshot is adopted like a `usage.updated` event.
+- **Indicator value and tone:** share left of the tightest window (min over five-hour, seven-day and per-model windows); tone from the server's `meter` thresholds on the used share when present (fallback warn ≥ 75 %, critical ≥ 90 %). Plan and auth method only; e-mail and organisation are dropped inside the plugin and nothing from `AccountInfo` is logged.
+- **Cold start:** the Claude plugin keeps its last raw usage (percentages, times, plan; metadata) in plugin storage and re-emits it at `start` when it is younger than 6 h; the core itself persists nothing.
+
 ## 2026-12-17 — FB-49 P4b-2a: Claude shadow batches and parity
 
 - **Shadow mode is off in production.** `ClaudeSessions` takes an optional `onShadowBatch`; `wiring.ts` never passes it, so no projection is computed (chosen over computed-but-unused). With it set, each `finish` builds the `session.batch` the plugin would emit and a test harness applies it to a second plain `Roster` through the runtime's own conversion and view code (`providers/runtime/session-memory.ts`, extracted from `runtime.ts`, behaviour-preserving). Every existing Claude roster suite runs through it via `claudeRoster`, assertions unchanged.
