@@ -261,7 +261,7 @@ describe("sessions.launch", { timeout: 30_000 }, () => {
       links: ctx.api.links,
       log: ctx.api.log,
       config: {
-        claudeBin: "/bin/sh",
+        claudeBin: process.platform === "win32" ? process.execPath : "/bin/sh",
         maxHosts: 12,
         launchTimeoutMs: 5000,
         allowBypassLaunch: false,

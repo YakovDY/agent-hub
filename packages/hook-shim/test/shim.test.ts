@@ -11,7 +11,10 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { posixOnly } from "../../../test-support/platform.ts";
+
+const gated = posixOnly("tests the POSIX sh + curl shim; win32 uses the Node shim");
 
 const SHIM = fileURLToPath(new URL("../agent-hub-hook", import.meta.url));
 const TOKEN = "Zm9vYmFyYmF6cXV4cXV1eGNvcmdlZ3JhdWx0Z2FycGx5";
@@ -98,7 +101,7 @@ function expectSilent(run: Run): void {
   expect(run.stderr).toBe("");
 }
 
-describe("agent-hub-hook shim", { timeout: 15_000 }, () => {
+gated.describe("agent-hub-hook shim", { timeout: 15_000 }, () => {
   let dir: string;
   let home: string;
   const servers: Server[] = [];

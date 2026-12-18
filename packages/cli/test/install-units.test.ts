@@ -9,11 +9,14 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { macOnly } from "../../../test-support/platform.ts";
 import { ConcurrentEditError, editAtomically } from "../src/install/atomic.ts";
 import { buildPlist } from "../src/install/plist.ts";
 
-describe("atomic settings edit", () => {
+const gated = macOnly("LaunchAgent plist and POSIX mode bits");
+
+gated.describe("atomic settings edit", () => {
   let dir: string;
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "ahs-"));
@@ -72,7 +75,7 @@ describe("atomic settings edit", () => {
   });
 });
 
-describe("LaunchAgent plist", () => {
+gated.describe("LaunchAgent plist", () => {
   it("escapes values and adds the port offset only when non-zero", () => {
     const input = {
       nodePath: "/opt/node/bin/node",
