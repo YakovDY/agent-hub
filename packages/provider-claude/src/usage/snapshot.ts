@@ -26,6 +26,7 @@ const STRINGS = {
     limits: "Ліміти",
     unavailable: "Ліміти плану недоступні для цього входу",
     five_hour: "Сесія (5 год)",
+    weekShort: "тиж.",
     seven_day: "Тиждень",
     seven_day_opus: "Тиждень · Opus",
     seven_day_sonnet: "Тиждень · Sonnet",
@@ -41,6 +42,7 @@ const STRINGS = {
     limits: "Limits",
     unavailable: "Plan limits are not available for this sign-in",
     five_hour: "Session (5 h)",
+    weekShort: "week",
     seven_day: "Week",
     seven_day_opus: "Week · Opus",
     seven_day_sonnet: "Week · Sonnet",
@@ -112,10 +114,17 @@ export function buildSnapshot(raw: RawUsage, locale: string): UsageSnapshot {
       return row;
     });
     sections.push({ title: t.limits, rows: rows.slice(0, 12) });
-    let tight: RawWindow = raw.windows[0] as RawWindow;
-    for (const window of raw.windows) if (window.usedPct > tight.usedPct) tight = window;
-    const left = Math.min(100, Math.max(0, Math.round(100 - tight.usedPct)));
-    indicator = { valuePct: left, label: `${left}%`, tone: toneOf(tight.usedPct, meter) };
+    // FB-91: the indicator is the session (five-hour) window, whatever the week says. Only when
+    // the data has no such window does it fall back to the tightest one, and then the label says
+    // so ("63% тиж.") so a weekly number is never taken for the session's.
+    const session = raw.windows.find((window) => window.key === "five_hour");
+    let basis: RawWindow = session ?? (raw.windows[0] as RawWindow);
+    if (session === undefined) {
+      for (const window of raw.windows) if (window.usedPct > basis.usedPct) basis = window;
+    }
+    const left = Math.min(100, Math.max(0, Math.round(100 - basis.usedPct)));
+    const label = session === undefined ? `${left}% ${t.weekShort}` : `${left}%`;
+    indicator = { valuePct: left, label, tone: toneOf(basis.usedPct, meter) };
   }
   const snapshot: UsageSnapshot = {
     panel: { title: t.title, sections },

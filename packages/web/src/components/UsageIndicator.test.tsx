@@ -1,4 +1,6 @@
 /** FB-49 P8: the indicator is hidden without a snapshot, an indicator or the capability. */
+
+import { readFileSync } from "node:fs";
 import type { UsageSnapshot } from "@agent-hub/contract";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -72,6 +74,17 @@ describe("UsageIndicator", () => {
     const noCap = { ...provider(BARE_INFO), id: "alpha" };
     expect(hidden(<UsageIndicator provider={noCap} store={store(SNAPSHOT)} />)).toBe("");
     expect(hidden(<UsageIndicator provider={undefined} store={store(SNAPSHOT)} />)).toBe("");
+  });
+});
+
+describe("UsageIndicator popover (FB-91)", () => {
+  it("opens downwards from the header; the context ring keeps the default (up)", () => {
+    const usage = readFileSync(new URL("./UsageIndicator.tsx", import.meta.url), "utf8");
+    expect(usage).toContain('direction="down"');
+    const ring = readFileSync(new URL("./ContextRing.tsx", import.meta.url), "utf8");
+    expect(ring).not.toContain("direction=");
+    const pop = readFileSync(new URL("./ChipPopover.tsx", import.meta.url), "utf8");
+    expect(pop).toContain('direction = "up"');
   });
 });
 
