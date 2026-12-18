@@ -151,6 +151,12 @@ E05 meadow (gate 19/20, epic closed), FB-20…FB-31, FB-33, FB-37, FB-38, FB-41,
 1. The 2026-12-14 queue, FB-62 (S0–S5), FB-58 S2, FB-69, FB-71 and the FB-55 puddle fix are built and merged; they wait only on the user's look (lists above).
 2. FB-58 S3 and FB-70 S1–S7 built overnight 2026-12-15 (list above).
 3. **FB-49** full provider plugins (the big epic; its own session, design by the Opus architect first), then FB-64; FB-46 app optimisation; FB-10, FB-11 after the MVP.
+4. **User bug reports of 2026-12-17 (diagnosed, details in `docs/backlog.md`), to build when the user says continue:**
+   - **FB-88** (first: it loses sessions) — a removed hub-hosted session comes back after a core restart: `sessions.remove` leaves its host running and the host relink clears `removedAt` (`provider-claude/src/sessions.ts` ~1255); part 2 open: the bug-report session missing from the sidebar after its host idle-stopped and the core restarted (reproduce first).
+   - **FB-87** — status ask also for an agent waiting on background work (an open permission/question still opens the request); the ask text in English with "answer in this conversation's language" (meadow `STATUS_PROMPT` and watchdog `askText`); status asks hidden from the hub's chat, answers kept.
+   - **FB-84** — one failed model listing (5 s timeout) hides the launch form's model field and locks the chat model chip: retry once, no hidden field (show "unavailable · retry"), no web caching of a `none` answer, log the project id.
+   - **FB-85** — the agent's `AskUserQuestion` questions and the user's choices shown in the chat (a conversation item in the contract, so other plugins can fill it).
+   - **FB-86** built and merged 2026-12-17 (239936e): a session continued from History plays the slime's arrival animation (waits up to 1.5 s for its art, else fades in) — to check: continue an ended session from History with the meadow open.
 
 ## Designs waiting on the user's answers (2026-12-16 night)
 
