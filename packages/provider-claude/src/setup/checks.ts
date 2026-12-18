@@ -647,6 +647,8 @@ export interface InstallFacts {
   /** `holdProblems`, or the reason settings.json could not be read. */
   holdProblems: string[];
   shimExecutable: boolean;
+  /** The shim is the node script (Windows): a file to run through node, so "present", not "executable". */
+  shimIsNodeScript?: boolean;
   mcp: McpFacts;
 }
 
@@ -708,10 +710,15 @@ export function installChecks(
       fails: facts.blockProblems,
       passes: ["one agent-hub group per events.json event"],
     }),
-    checkFrom(shim[0], shim[1], {
-      fails: facts.shimExecutable ? [] : ["the hook shim is missing or not executable"],
-      passes: ["the hook shim is executable"],
-    }),
+    facts.shimIsNodeScript === true
+      ? checkFrom(shim[0], "Hook shim is installed", {
+          fails: facts.shimExecutable ? [] : ["the hook shim script is missing"],
+          passes: ["the hook shim script is present"],
+        })
+      : checkFrom(shim[0], shim[1], {
+          fails: facts.shimExecutable ? [] : ["the hook shim is missing or not executable"],
+          passes: ["the hook shim is executable"],
+        }),
     checkFrom(mcp[0], mcp[1], {
       fails: mcpFails,
       warns: mcpNone ? ["the manifest records no MCP server or allow rule"] : [],

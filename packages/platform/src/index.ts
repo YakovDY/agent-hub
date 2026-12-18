@@ -1,3 +1,4 @@
+export * from "./acl.ts";
 export * from "./fs.ts";
 export * from "./ipc.ts";
 export * from "./lifecycle.ts";
@@ -6,3 +7,4 @@ export * from "./paths.ts";
 export * from "./power.ts";
 export * from "./process.ts";
 export * from "./service.ts";
+export * from "./tailscale.ts";

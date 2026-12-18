@@ -6,6 +6,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { AdminCensus, AdminStatus } from "@agent-hub/contract";
+import { definitionNodePath, type ServiceKind } from "@agent-hub/platform/service";
 import { AdminResponseError, adminRequest, CoreUnreachableError } from "../admin-client.ts";
 import type { InstallConfig, InstallContext, InstallPaths } from "../install/context.ts";
 import { readManifest } from "../install/manifest.ts";
@@ -66,6 +67,14 @@ export function plistNodePath(plist: string): string | null {
     .replaceAll("&amp;", "&");
 }
 
+/** The kind of service this home uses: the recorded one, else the one this host would pick. */
+export async function readServiceKind(
+  ctx: InstallContext,
+  paths: InstallPaths,
+): Promise<ServiceKind> {
+  return (await buildService(ctx, paths, readManifest(paths.manifest))).kind;
+}
+
 /**
  * The service install facts, or null when `install-manifest.json` is missing or invalid: then
  * the service is never asked.
@@ -80,7 +89,11 @@ export async function readServiceFacts(
   const service = await buildService(ctx, paths, manifest);
   let nodePathExists: boolean | null = null;
   try {
-    const node = plistNodePath(readFileSync(paths.plist, "utf8"));
+    // launchd reads the plist it always read; the other kinds read their own definition file.
+    const node =
+      service.kind === "launchd"
+        ? plistNodePath(readFileSync(paths.plist, "utf8"))
+        : definitionNodePath(service.kind, readFileSync(service.path));
     nodePathExists = node === null ? null : existsSync(node);
   } catch {
     nodePathExists = null;

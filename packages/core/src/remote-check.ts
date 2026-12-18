@@ -7,31 +7,27 @@
  * except the verdict.
  */
 import { execFile } from "node:child_process";
-import { accessSync, constants } from "node:fs";
-import { delimiter, join } from "node:path";
 import type { RemoteHealth } from "@agent-hub/contract";
+import { findTailscale, type TailscaleDeps } from "@agent-hub/platform/tailscale";
 
-const TS_APP = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
 const EXEC_TIMEOUT_MS = 5000;
 export const REMOTE_CHECK_INTERVAL_MS = 60_000;
 
 export type TailscaleExec = (args: readonly string[]) => Promise<{ code: number; stdout: string }>;
 
-/** The Tailscale CLI: PATH first, then the Standalone app's binary; null when neither runs. */
-export function findTailscaleBin(pathEnv: string | undefined): string | null {
-  const candidates = (pathEnv ?? "")
-    .split(delimiter)
-    .filter((dir) => dir.length > 0)
-    .map((dir) => join(dir, "tailscale"));
-  for (const candidate of [...candidates, TS_APP]) {
-    try {
-      accessSync(candidate, constants.X_OK);
-      return candidate;
-    } catch {
-      // try the next one
-    }
-  }
-  return null;
+/**
+ * The Tailscale CLI, looked up per OS (`@agent-hub/platform/tailscale`): on macOS PATH first,
+ * then the Standalone app's binary, as before. The core never skipped a relative PATH entry.
+ */
+export function findTailscaleBin(
+  pathEnv: string | undefined,
+  deps: TailscaleDeps = {},
+): string | null {
+  // One PATH key (win32 spells it `Path`), so the injected value is the one that is read.
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  for (const key of Object.keys(env)) if (key.toLowerCase() === "path") delete env[key];
+  env.PATH = pathEnv ?? "";
+  return findTailscale({ env, absoluteOnly: false, ...deps });
 }
 
 const ALLOWED = [

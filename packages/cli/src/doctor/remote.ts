@@ -6,12 +6,28 @@
  * report `drift:` (the check fails). Never printed: project names, peer data, tokens.
  */
 import { execFile } from "node:child_process";
-import { accessSync, constants } from "node:fs";
-import { findOnPath, type InstallContext } from "../install/context.ts";
+import type { OsKind } from "@agent-hub/platform/os";
+import {
+  findTailscale as findTailscaleCli,
+  isWindowsHostCli,
+  LINUX_OPERATOR_HINT,
+} from "@agent-hub/platform/tailscale";
+import { hostPlatform, type InstallContext } from "../install/context.ts";
 import { skipped, TITLES } from "./checks.ts";
+import {
+  type ConnectIo,
+  connectProbe,
+  type Listener,
+  type ListenerRead,
+  type ProcIo,
+  parseNetstat,
+  readProcListeners,
+  realConnectIo,
+  realProcIo,
+} from "./listeners.ts";
 import { type Check, checkFrom } from "./report.ts";
 
-export type RemoteRole = "tailscale" | "lsof";
+export type RemoteRole = "tailscale" | "lsof" | "netstat";
 
 /** The only argvs the hub runs for the remote section (lsof's `-p` takes a numeric pid). */
 export const REMOTE_ALLOWED: ReadonlyArray<{
@@ -21,6 +37,7 @@ export const REMOTE_ALLOWED: ReadonlyArray<{
   { role: "tailscale", args: ["status", "--json"] },
   { role: "tailscale", args: ["serve", "status", "--json"] },
   { role: "tailscale", args: ["funnel", "status"] },
+  { role: "netstat", args: ["-ano"] },
 ];
 
 const LSOF_ARGS = ["-nP", "-iTCP", "-sTCP:LISTEN", "-a", "-p"] as const;
@@ -81,16 +98,18 @@ export function remoteExec(
   });
 }
 
-/** The Tailscale CLI: PATH first, then the Standalone app's binary; null when neither runs. */
+/**
+ * The Tailscale CLI for this OS (`@agent-hub/platform/tailscale`): macOS PATH then the
+ * Standalone app; Linux PATH and the package folders (WSL: also the Windows host's
+ * `tailscale.exe`); Windows PATH with PATHEXT, then `%ProgramFiles%\\Tailscale`.
+ */
 export function findTailscale(ctx: InstallContext): string | null {
-  const onPath = findOnPath("tailscale", ctx.env.PATH);
-  if (onPath !== null) return onPath;
-  try {
-    accessSync(ctx.tailscaleAppPath, constants.X_OK);
-    return ctx.tailscaleAppPath;
-  } catch {
-    return null;
-  }
+  return findTailscaleCli({
+    platform: hostPlatform(ctx),
+    env: ctx.env,
+    appPath: ctx.tailscaleAppPath,
+    ...(ctx.tailscaleFinder ?? {}),
+  });
 }
 
 // ---- parsers -----------------------------------------------------------------------------
@@ -237,11 +256,7 @@ export function parseFunnelStatus(text: string): "on" | "off" | "drift" {
   return "drift";
 }
 
-export interface Listener {
-  addr: string;
-  port: number;
-  loopback: boolean;
-}
+export type { Listener };
 
 export type LsofParse = { ok: true; listeners: Listener[] } | { ok: false; drift: string };
 
@@ -280,6 +295,12 @@ export interface RemoteInput {
   remoteOrigin: string | null;
   /** Registered project names from the census; empty when the core is down. Never printed. */
   projectNames: readonly string[];
+  /** The OS the doctor runs on; picks how the core's listeners are read (default macOS). */
+  platform?: OsKind;
+  /** Linux: reads `/proc` (tests inject a table). */
+  procIo?: ProcIo;
+  /** The connect probe's network (tests inject addresses and answers). */
+  connectIo?: ConnectIo;
 }
 
 const T = TITLES;
@@ -337,6 +358,12 @@ async function tailscaleChecks(input: RemoteInput): Promise<Check[]> {
   }
   const tsNetOrigin = originHost?.toLowerCase().endsWith(".ts.net") ?? false;
   const otherTunnel = originSet && !tsNetOrigin;
+  // The command to print: `tailscale.exe` when only the Windows host's CLI is reachable (WSL).
+  const cmd =
+    input.tailscaleBin !== null && isWindowsHostCli(input.tailscaleBin)
+      ? "tailscale.exe"
+      : "tailscale";
+  const operator = (input.platform ?? "darwin") === "linux" && cmd === "tailscale";
   const status = await input.exec("tailscale", ["status", "--json"]);
   let parsed: TailscaleStatus | null = null;
   if (status.code === 0) parsed = parseTailscaleStatus(status.stdout);
@@ -347,7 +374,7 @@ async function tailscaleChecks(input: RemoteInput): Promise<Check[]> {
     ];
   }
   if (parsed === null || parsed.backendState !== "Running") {
-    const detail = "installed but not running; fix: tailscale up";
+    const detail = `installed but not running; fix: ${cmd} up`;
     return [
       checkFrom(id, T[id], originSet ? { fails: [detail] } : { warns: [detail] }),
       ...skipRest("tailscale is not running", 1),
@@ -368,7 +395,10 @@ async function tailscaleChecks(input: RemoteInput): Promise<Check[]> {
   if (serve.code !== 0) {
     checks.push(
       checkFrom("remote.serve", T["remote.serve"], {
-        fails: [`drift: tailscale serve status exited with code ${serve.code}`],
+        fails: [
+          `drift: tailscale serve status exited with code ${serve.code}` +
+            (operator ? `; if access is denied, run once: ${LINUX_OPERATOR_HINT}` : ""),
+        ],
       }),
     );
   } else {
@@ -396,7 +426,8 @@ async function tailscaleChecks(input: RemoteInput): Promise<Check[]> {
       const wantPort = originSet && originPort !== null ? originPort : null;
       const missing =
         `no serve mapping of https://${dnsName ?? "<name>"}${portSuffix(wantPort)} to 127.0.0.1:${input.apiPort}` +
-        `; fix: tailscale serve --bg --https=${wantPort ?? 47843} http://127.0.0.1:${input.apiPort}`;
+        `; fix: ${cmd} serve --bg --https=${wantPort ?? 47843} http://127.0.0.1:${input.apiPort}` +
+        (operator ? ` (once, so serve runs without sudo: ${LINUX_OPERATOR_HINT})` : "");
       if (!serveResult.findings.apiMapped && !otherTunnel) {
         if (tsNetOrigin) fails.push(missing);
         else warns.push(`${missing} (remoteOrigin not set)`);
@@ -498,23 +529,81 @@ async function tailscaleChecks(input: RemoteInput): Promise<Check[]> {
   return checks;
 }
 
+/** The verdict over a listener list, the same words whichever tool produced it. */
+function listenVerdict(id: "remote.listen", listeners: readonly Listener[]): Check {
+  if (listeners.length === 0) {
+    return checkFrom(id, T[id], { warns: ["no listening sockets found for the core"] });
+  }
+  return checkFrom(id, T[id], {
+    fails: listeners
+      .filter((listener) => !listener.loopback)
+      .map((listener) => `the core listens on ${listener.addr}:${listener.port}`),
+    passes: [`${listeners.length} listener(s), all on loopback`],
+  });
+}
+
+/**
+ * macOS: `lsof` names every listener of the pid, so it stays (a connect probe could only test
+ * the two known ports). Linux reads `/proc`; Windows reads `netstat -ano`. If that cannot be
+ * read, the connect probe asks the API and hook ports on every non-loopback address and says it
+ * is partial.
+ */
 async function listenCheck(input: RemoteInput): Promise<Check> {
   const id = "remote.listen";
   if (input.corePid === null) return skipped(id, "core not reachable");
-  const result = await input.exec("lsof", [...LSOF_ARGS, String(input.corePid)]);
+  const os = input.platform ?? "darwin";
+  if (os === "darwin") return lsofListenCheck(input, input.corePid);
+  let read: ListenerRead;
+  if (os === "linux") {
+    read = await readProcListeners(input.corePid, input.procIo ?? realProcIo);
+  } else {
+    const result = await input.exec("netstat", ["-ano"]);
+    read =
+      result.code === 0
+        ? parseNetstat(result.stdout, input.corePid)
+        : {
+            ok: false,
+            why:
+              result.code === -1
+                ? "netstat could not run"
+                : `netstat exited with code ${result.code}`,
+          };
+  }
+  if (read.ok) return listenVerdict(id, read.listeners);
+  const outcome = await connectProbe(
+    [input.apiPort, input.hookPort],
+    input.connectIo ?? realConnectIo,
+  );
+  if (outcome.open.length > 0) {
+    return checkFrom(id, T[id], {
+      fails: outcome.open.map((where) => `the core answers on ${where}`),
+    });
+  }
+  if (outcome.probed === 0) {
+    return checkFrom(id, T[id], {
+      warns: [
+        `the listener list cannot be read (${read.why}) and this machine has no other address to probe`,
+      ],
+    });
+  }
+  return checkFrom(id, T[id], {
+    warns: [
+      `the listener list cannot be read (${read.why}); partial proof only: the API and hook ports refuse connections on ${outcome.probed} non-loopback address(es)` +
+        (outcome.unknown > 0
+          ? `, ${outcome.unknown} probe(s) got no answer (a firewall may hide a listener)`
+          : ""),
+    ],
+  });
+}
+
+async function lsofListenCheck(input: RemoteInput, corePid: number): Promise<Check> {
+  const id = "remote.listen";
+  const result = await input.exec("lsof", [...LSOF_ARGS, String(corePid)]);
   if (result.code === -1) return skipped(id, "lsof could not run");
   if (result.code !== 0 && !(result.code === 1 && result.stdout.trim().length === 0)) {
     return checkFrom(id, T[id], { fails: [`drift: lsof exited with code ${result.code}`] });
   }
   const parsed = parseLsofListen(result.stdout);
   if (!parsed.ok) return checkFrom(id, T[id], { fails: [parsed.drift] });
-  if (parsed.listeners.length === 0) {
-    return checkFrom(id, T[id], { warns: ["no listening sockets found for the core"] });
-  }
-  return checkFrom(id, T[id], {
-    fails: parsed.listeners
-      .filter((listener) => !listener.loopback)
-      .map((listener) => `the core listens on ${listener.addr}:${listener.port}`),
-    passes: [`${parsed.listeners.length} listener(s), all on loopback`],
-  });
+  return listenVerdict(id, parsed.listeners);
 }
