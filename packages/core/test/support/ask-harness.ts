@@ -134,6 +134,21 @@ export async function createAskHarness(
     }
   }
   await untilState("idle");
+  // The host reports `idle` when it is ready, then for the launch prompt's turn `working`, a
+  // `turn` ended frame and a separate `state idle` frame (the fake host ends the turn 50 ms after
+  // it starts). Stopping at the first `idle` lets those late frames land over the hooks the test
+  // applies next. Wait for the turn end (the roster stamps `lastTurnEndAt` on `working` ->
+  // `idle`), then for a round trip on the link: the host answers an `interrupt` of an idle
+  // session with a refusal, and its ack follows every frame the host sent before it.
+  {
+    const deadline = Date.now() + 5000;
+    while (api.roster.entry(sessionId)?.record.lastTurnEndAt == null) {
+      if (Date.now() > deadline) throw new Error(`launch turn never ended, state is ${state()}`);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    await api.links.get(sessionId)?.command({ t: "interrupt" });
+    await untilState("idle");
+  }
 
   const hook: AskHarness["hook"] = (event, meta = {}, subagent, advanceMs = 10) => {
     wall += advanceMs;
