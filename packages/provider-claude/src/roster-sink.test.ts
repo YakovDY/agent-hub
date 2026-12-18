@@ -98,9 +98,12 @@ describe("roster sink: hook changes", () => {
     hook("SessionStart", 0, { source: "startup" });
     hook("PermissionRequest", 10);
     expect(pollSoon).toBe(1);
-    // P4b-2b: `last_hook_at` is no longer written for Claude (design row 27: never read).
-    const row = db.prepare("SELECT state, waiting_for FROM sessions").get();
-    expect(row).toEqual({ state: "waiting", waiting_for: "permission_prompt" });
+    const row = db.prepare("SELECT state, waiting_for, last_hook_at FROM sessions").get();
+    expect(row).toEqual({
+      state: "waiting",
+      waiting_for: "permission_prompt",
+      last_hook_at: T0 + 10,
+    });
     const stored = JSON.parse(getMeta(db, CENSUS_META_KEY) ?? "{}");
     expect(stored.v).toBe(2);
     expect(Object.keys(stored.events.PermissionRequest)).toEqual([

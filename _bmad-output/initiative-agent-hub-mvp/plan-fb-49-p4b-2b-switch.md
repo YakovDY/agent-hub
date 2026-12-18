@@ -83,7 +83,7 @@ deferred: []
 - [x] `packages/core/test/support/claude-roster.ts` (+ delete `claude-shadow.ts`) + `api.ts` + `hook-replay.ts` and other `claudeRoster`/`onShadowBatch` users -- the harness (Design Notes).
 - [x] `packages/core/src/boundary.test.ts` -- add a real check "4 (P4b-2b part): no non-test file of packages/provider-claude/src imports `@agent-hub/core/internal/domain/roster` or `.../domain/roster-sink`"; keep the `it.todo` for the rest (P4b-3).
 - [x] `packages/core/src/providers/runtime/runtime-inline.test.ts` -- case: an inline plugin emits a `session.batch` then queues a microtask; the core's `onSession` has run (change committed) before that microtask runs.
-- [ ] Unit tests (`batch.test.ts`, a `sessions`/roster test file) for the matrix rows: user removal not undone by an idle hook, plugin revive sends `removed:false`, ghost drop keeps earlier user `removedAt`, lazy prune re-creates with `cwd`, `forgetProject`, oversized item, X1 gone as upsert (no `ended` item), boot `load` batches carry holder correction.
+- [x] Unit tests (`batch.test.ts`, a `sessions`/roster test file) for the matrix rows: user removal not undone by an idle hook, plugin revive sends `removed:false`, ghost drop keeps earlier user `removedAt`, lazy prune re-creates with `cwd`, `forgetProject`, oversized item, X1 gone as upsert (no `ended` item), boot `load` batches carry holder correction.
 - [x] `docs/decisions.md` -- entry `## 2026-12-17 — FB-49 P4b-2b: Claude sessions through session.batch` at the top (newest first): what switched, batch origins and `sampled`, `removed` rule, lazy prune / `projects.set`, seed fields, observers after delivery + `settled()` for held permissions, settings composer Claude-only, oversized rule, boot writes, every wire/behaviour exception, what P4b-3 and P11 must know.
 
 **Acceptance Criteria:**
@@ -98,6 +98,15 @@ Resumed after an external stop: the earlier partial work (store, emitter, sink, 
 ## Plan Change Log
 
 ## Review Triage Log
+
+One Opus pass, 2026-12-18. All six findings fixed.
+
+- High: a hub-continued session in an ignored folder was refused by the core's own placement: `hubOwned` on the first item.
+- Medium: host permission frames could overtake the observers of a `ready` of the same read: `afterObservers`.
+- Medium: one invalid field lost the whole batch for good: caps, and a check per item.
+- Low: an error while applying an event ended the core: caught in the runtime.
+- Low: a hook admitted at shutdown was dropped by `mute()`: inline batches apply until `stop()`.
+- Low: the `last_hook_at` assertion of `roster-sink.test.ts` is restored.
 
 ## Design Notes
 
@@ -115,7 +124,7 @@ Resumed after an external stop: the earlier partial work (store, emitter, sink, 
 
 **Harness (`claudeRoster`).** One core `Roster` (`roster.provider("claude", memoryView(memory, settings))`) and `ClaudeSessions({roots, membership: roster.membership, historyMs, emit})`; `emit(batch)` validates (`EventSchemas["session.batch"]`, `eventBytes`), converts with `upsertItemOf`/`endedItemOf`, runs `roster.applyBatch`, then the optional `onCommit(signal, changes)` (api.ts passes `commitChanges(commitSink, batchSignal, changes)` built like `main.ts`'s `onSession`), and returns the core changes. Without a settings composer the harness view deletes `model`/`effort` from the wire (Claude had none before `setSettingsWire`); the proxy keeps a test-only `setSettingsWire(fn)` that installs the composer. Proxy routing as today (`apply`/Claude methods → plugin, the rest → core, `sweep` → core only, `load(records, now, openHosts)` → core `load` of raw records then plugin `load` of `storedOwnSession` rows). `entry(id)` returns the plugin entry whose `record` proxy reads `removedAt`, `hubTitle`, `seenTurnEndAt`, `warning`, `updatedAt` from the core record and the rest from the plugin's, and writes every field to both. `api.ts` uses a synchronous scheduler.
 
-**Accepted behaviour changes (record each).** (1) `expectHost`/`forgetExpected` now publish a `session.updated` for the steer change (before: shown on the next read only). (2) Boot writes the corrected rows of the `load` batches (before: memory only). (3) `sessions.last_hook_at` is no longer written for Claude (design row 27). (4) Health events may come after the signal's session events instead of in `finish` order. (5) Settings composition stays Claude-only in `main.ts` until a story checks the reference plugin's wire (AD-112 for every provider later).
+**Accepted behaviour changes (record each).** (1) `expectHost`/`forgetExpected` now publish a `session.updated` for the steer change (before: shown on the next read only). (2) Boot writes the corrected rows of the `load` batches (before: memory only). (3) dropped at the FB-88 merge: `sessions.last_hook_at` is still written (the restart rule reads it). (4) Health events may come after the signal's session events instead of in `finish` order. (5) Settings composition stays Claude-only in `main.ts` until a story checks the reference plugin's wire (AD-112 for every provider later).
 
 ## Verification
 

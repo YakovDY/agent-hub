@@ -143,6 +143,8 @@ export interface ProviderUpsert {
   removed?: boolean;
   /** P4b-2b: the agent started work then: clears a removal older than it. */
   workedAt?: number;
+  /** P4b-2b: placed at first sight even inside an ignored folder (FB-50). */
+  hubOwned?: boolean;
   lastHookAt?: number | null;
 }
 
@@ -668,7 +670,7 @@ export class Roster {
       own.touch(entry, touched, wall);
     } else {
       if (data.cwd === undefined || data.state === undefined) return;
-      const place = this.membership.admit(data.cwd, this.roots());
+      const place = this.membership.admit(data.cwd, this.roots(), data.hubOwned !== true);
       if (!place) return;
       entry = this.createFromProvider(coreSessionId, provider, place, now);
       own.add(entry);

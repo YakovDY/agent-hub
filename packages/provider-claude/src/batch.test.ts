@@ -468,4 +468,53 @@ describe("batches against the core roster", () => {
     expect(record.lastHookAt).toBe(T0 + 1000);
     expect(storedOwnSession(record, S1).lastHookAt).toBe(new Date(T0 + 1000).toISOString());
   });
+
+  it("FB-50: a hub-continued session inside an ignored folder reaches the core", () => {
+    const roots = () => [{ projectId: "prj_A", rootPath: "/w/a", ignoredFolders: ["wt"] }];
+    const hosted = claudeRoster({ ...options(), roots });
+    hosted.expectHost(S1, { title: null, projectId: "prj_A" });
+    // A poll may list it before the host's `ready`.
+    hosted.apply(poll(T0, [row({ cwd: "/w/a/wt/x" })]));
+    expect(hosted.store.entry(S1)).toBeDefined();
+    hosted.apply(ready(T0 + 1000, { cwd: "/w/a/wt/x" }));
+    expect(hosted.store.entry(S1)?.record).toMatchObject({ holder: "host", live: true });
+    const other = claudeRoster({ ...options(), roots });
+    other.apply(poll(T0, [row({ cwd: "/w/a/wt/x" })]));
+    expect(other.store.entry(S1)).toBeUndefined();
+  });
+
+  it("a row over the contract's caps does not cost the batch its other sessions", () => {
+    const { batches, sessions } = shadowed();
+    sessions.apply(
+      poll(T0, [row({ pid: 0, kind: "k".repeat(80) }), row({ sessionId: S2, pid: 77 })]),
+    );
+    expect(batches).toHaveLength(1);
+    EventSchemas["session.batch"].parse(batches[0]);
+    expect(batches[0]?.items).toHaveLength(2);
+  });
+
+  it("an invalid item is left out alone, logged once and sent whole once valid", () => {
+    const warn = vi.fn();
+    const emitted: SessionBatchData[] = [];
+    const emitter = new BatchEmitter(
+      (batch) => {
+        emitted.push(batch);
+        return undefined;
+      },
+      { warn } as never,
+    );
+    const origin = { source: "poll", at: new Date(T0).toISOString() };
+    const at = { wall: T0, mono: 0 };
+    const good = { record: recordOf(S2), memory: memory() };
+    const bad = { record: recordOf(S1, { pid: 1.5 }), memory: memory() };
+    emitter.emit([bad, good], origin, at);
+    emitter.emit([bad, good], origin, at);
+    const ids = () =>
+      emitted.flatMap((b) => b.items.map((i) => ("upsert" in i ? i.upsert.sessionId : "")));
+    expect(ids()).toEqual([S2]);
+    expect(warn.mock.calls).toEqual([["session_item_invalid", { sessionId: S1, field: "pid" }]]);
+    bad.record.pid = 5;
+    emitter.emit([bad], origin, at);
+    expect(ids()).toEqual([S2, S1]);
+  });
 });

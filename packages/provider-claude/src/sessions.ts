@@ -460,7 +460,12 @@ export class ClaudeSessions {
   }
 
   private inputOf(entry: ClaudeEntry): BatchInput {
-    const input: BatchInput = { record: entry.record, memory: this.memoryOf(entry) };
+    const input: BatchInput = {
+      record: entry.record,
+      memory: this.memoryOf(entry),
+      // The same rule `admit` was called with: the core places a first item by it.
+      hubOwned: this.hostViews.has(entry.record.sessionId),
+    };
     if (entry.unremove) {
       input.unremove = true;
       entry.unremove = false;

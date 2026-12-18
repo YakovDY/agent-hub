@@ -393,6 +393,67 @@ export default define({
   });
 });
 
+describe("inline events at shutdown and on errors", () => {
+  it("applies a session.batch between mute and stop, and survives an error while applying", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "ah-mute-"));
+    const lines: Line[] = [];
+    const seen: string[] = [];
+    let fail = false;
+    const base = join(dir, "fp");
+    mkdirSync(base);
+    writeFileSync(
+      join(base, "package.json"),
+      JSON.stringify({ name: "fp", type: "module", agentHub: { firstParty: true } }),
+    );
+    const file = join(base, "index.mjs");
+    writeFileSync(
+      file,
+      `${V2_PRELUDE}
+export default define({
+  manifest: manifest("demo"),
+  ops: { start: () => ({}) },
+  notes: { welcome: (a, ctx) => { globalThis.__emit = (ev, data) => ctx.emit(ev, data); } },
+});`,
+    );
+    const runtime = new ProviderRuntime({
+      specifiers: [file],
+      providerOptions: {},
+      log: recordingLog(lines),
+      coreVersion: "1",
+      hubPackagesDir: dir,
+      projects: () => [],
+      onSession: (change) => {
+        if (fail) throw new Error("disk");
+        seen.push(change.kind);
+      },
+      onOff: () => {},
+    });
+    try {
+      await runtime.loadFirstParty();
+      await runtime.startInline();
+      const emit = (globalThis as unknown as { __emit: (ev: string, data: unknown) => void })
+        .__emit;
+      const upsert = { sessionId: "s1", cwd: ROOT, state: "idle" };
+      const batch = { items: [{ upsert }] };
+      fail = true;
+      emit("session.batch", batch);
+      await until("logged", () => lines.some((line) => line.event === "provider_event_failed"));
+      fail = false;
+      runtime.mute();
+      emit("session.upsert", upsert);
+      emit("session.batch", batch);
+      await until("applied", () => seen.length > 0);
+      await runtime.stop();
+      emit("session.batch", batch);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(seen).toEqual(["batch"]);
+    } finally {
+      await runtime.stop();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("inline channel", () => {
   it("delivers asynchronously, one microtask later", async () => {
     const channel = inlineChannel({ strict: false });

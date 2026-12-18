@@ -543,7 +543,10 @@ export class ProviderRuntime {
     }
   }
 
-  /** Stops applying events (shutdown has begun); `stop()` still ends the plugins. */
+  /**
+   * Stops applying events (shutdown has begun); `stop()` still ends the plugins. An inline
+   * plugin's `session.batch` applies until then: its hook listener is still closing.
+   */
   mute(): void {
     this.muted = true;
   }
@@ -743,7 +746,12 @@ export class ProviderRuntime {
       this.onResult(entry, message);
       return;
     }
-    if (this.muted) return;
+    // A hook admitted before the ingress closed still stores its session's last state.
+    const lastBatch =
+      !this.stopping &&
+      entry.transport === "inline" &&
+      (message as { ev?: unknown }).ev === "session.batch";
+    if (this.muted && !lastBatch) return;
     if (t === "hello") {
       this.onHello(entry, message);
     } else if (t === "event" || t === "report") {
@@ -1050,7 +1058,16 @@ export class ProviderRuntime {
       this.invalid(entry, name);
       return;
     }
-    this.apply(entry, name, parsed.data as Record<string, unknown>);
+    try {
+      this.apply(entry, name, parsed.data as Record<string, unknown>);
+    } catch (error) {
+      // Delivery runs in a bare microtask: an error here would end the core.
+      this.log.error("provider_event_failed", {
+        provider: entry.id,
+        ev: name,
+        name: error instanceof Error ? error.name : "unknown",
+      });
+    }
   }
 
   private apply(entry: Entry, ev: EventName, data: Record<string, unknown>): void {

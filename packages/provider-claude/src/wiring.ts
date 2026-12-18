@@ -57,6 +57,7 @@ import { ClaudeReconcileSteps } from "./reconcile-steps.ts";
 import { type Change, ClaudeSessions } from "./sessions.ts";
 import type { HookSignal, HostSignal, Signal } from "./signals.ts";
 import {
+  afterObservers,
   applyAndCommit,
   commitApplied,
   type RosterSink,
@@ -457,7 +458,9 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         commandTimeoutMs: config.hostCommandTimeoutMs,
         log,
         onSignal: hostSignal,
-        onPermission: (sessionId, frame) => attention.hostPermission(sessionId, frame),
+        // After the observers of a `ready` read from the socket in the same chunk.
+        onPermission: (sessionId, frame) =>
+          afterObservers(sink, () => attention.hostPermission(sessionId, frame)),
         onActivity: (sessionId) => events.conversationNotify(sessionId),
         onCommands: (sessionId, frame) => commandsRef?.hostReported(sessionId, frame),
         onRateLimit: (_sessionId, frame) => events.rateLimit(frame),

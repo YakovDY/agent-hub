@@ -480,6 +480,11 @@ const SessionUpsert = z.object({
    * removal older than it is cleared; a newer one, which the plugin cannot know of, stays.
    */
   workedAt: Time.optional(),
+  /**
+   * P4b-2b: the hub launched, continued or hosts this session (FB-50: the user chose it), so a
+   * first upsert is placed even inside an ignored folder. Read only at first sight.
+   */
+  hubOwned: z.boolean().optional(),
   /** P4b-2b: when the plugin last got a hook of the session; stored, handed back in the seed. */
   lastHookAt: Time.nullable().optional(),
   /** Shown on the wire, never stored; `null` clears it. */

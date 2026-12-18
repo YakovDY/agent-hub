@@ -10,11 +10,7 @@
  * comparison per key.
  */
 import { toTime } from "@agent-hub/contract";
-import {
-  type EventData,
-  type EventSchemas,
-  PROVIDER_V2_LIMITS,
-} from "@agent-hub/contract/provider/v2";
+import { type EventData, EventSchemas, PROVIDER_V2_LIMITS } from "@agent-hub/contract/provider/v2";
 import type { Stamp } from "@agent-hub/core/internal/domain/clock";
 import type { Logger } from "@agent-hub/core/internal/log";
 import type { SessionRecord } from "@agent-hub/core/internal/store/sessions";
@@ -50,6 +46,8 @@ export interface BatchInput {
   unremove?: boolean;
   /** The agent started work at this time (ms): the core clears an older removal (FB-88). */
   workedAt?: number;
+  /** The hub launched or hosts it: a first item says so, and ignored folders do not apply. */
+  hubOwned?: boolean;
 }
 
 type Persisted = Record<string, unknown>;
@@ -104,14 +102,18 @@ const MEMORY_KEYS = [
   "effort",
 ] as const;
 
+/** The CLI's own strings and PIDs are unchecked; the contract caps them, so the batch does too. */
+const capped = (value: string | null, max: number): string | null =>
+  value === null ? null : value.slice(0, max);
+
 const orNull = (ms: number | null): string | null => (ms === null ? null : toTime(ms));
 
 /** The persisted part of a record, as the upsert's wire form. */
 export function persistedOf(record: SessionRecord): Persisted {
   return {
     state: record.state,
-    waitingFor: record.waitingFor,
-    activity: { kind: record.activityKind, tool: record.currentTool },
+    waitingFor: capped(record.waitingFor, 64),
+    activity: { kind: record.activityKind, tool: capped(record.currentTool, 256) },
     stateSince: toTime(record.stateSince),
     activitySince: toTime(record.activitySince),
     lastActivityAt: toTime(record.lastActivityAt),
@@ -120,17 +122,17 @@ export function persistedOf(record: SessionRecord): Persisted {
     removed: record.removedAt !== null,
     live: record.live,
     title: record.title,
-    pid: record.pid,
+    pid: record.pid !== null && record.pid > 0 ? record.pid : null,
     origin: record.origin,
     holder: record.holder,
     endReason: record.endReason,
     startedAt: orNull(record.startedAt),
-    alert: record.alert,
+    alert: capped(record.alert, 64),
     alertAt: orNull(record.alertAt),
     lastHookAt: orNull(record.lastHookAt),
-    kind: record.kind,
-    backgroundId: record.backgroundId,
-    backgroundState: record.backgroundState,
+    kind: capped(record.kind, 64),
+    backgroundId: capped(record.backgroundId, 256),
+    backgroundState: capped(record.backgroundState, 64),
   };
 }
 
@@ -140,6 +142,8 @@ export class BatchEmitter {
   private readonly lastSent = new Map<string, Projection>();
   private readonly callback: BatchCallback;
   private readonly log: Logger | undefined;
+  /** Sessions with a dropped item already logged (until one goes through). */
+  private readonly dropped = new Set<string>();
 
   constructor(callback: BatchCallback, log?: Logger) {
     this.callback = callback;
@@ -165,6 +169,7 @@ export class BatchEmitter {
   /** The plugin dropped the session: its next appearance is a first item again. */
   forget(sessionId: string): void {
     this.lastSent.delete(sessionId);
+    this.dropped.delete(sessionId);
   }
 
   /**
@@ -183,9 +188,18 @@ export class BatchEmitter {
       // cannot be sent at all (the core would drop the whole event). Skip it, keep its last
       // sent projection, and say so.
       if (base + Buffer.byteLength(JSON.stringify(item)) + 1 > PROVIDER_V2_LIMITS.eventBytes) {
-        this.log?.warn("session_item_too_large", { sessionId: input.record.sessionId });
+        this.drop("session_item_too_large", input.record.sessionId);
         continue;
       }
+      // One invalid field would make the core refuse every item of the batch: leave only this
+      // one out, unsent, so a later valid state goes through whole.
+      const checked = EventSchemas["session.upsert"].safeParse(built.item);
+      if (!checked.success) {
+        const field = String(checked.error.issues[0]?.path[0] ?? "");
+        this.drop("session_item_invalid", input.record.sessionId, { field });
+        continue;
+      }
+      this.dropped.delete(input.record.sessionId);
       this.lastSent.set(input.record.sessionId, built.next);
       items.push(item);
     }
@@ -215,6 +229,12 @@ export class BatchEmitter {
     return changes;
   }
 
+  private drop(event: string, sessionId: string, fields: Record<string, string> = {}): void {
+    if (this.dropped.has(sessionId)) return;
+    this.dropped.add(sessionId);
+    this.log?.warn(event, { sessionId, ...fields });
+  }
+
   private itemOf(input: BatchInput): { item: BatchUpsert; next: Projection } | null {
     const { record, memory } = input;
     const id = record.sessionId;
@@ -225,7 +245,10 @@ export class BatchEmitter {
     const first = before === undefined;
     const item: Record<string, unknown> = { sessionId: id };
     let changed = first;
-    if (first) item.cwd = record.cwd;
+    if (first) {
+      item.cwd = record.cwd;
+      if (input.hubOwned === true) item.hubOwned = true;
+    }
     for (const key of PLAIN) {
       if (first || !same(before.persisted[key], persisted[key])) {
         item[key] = persisted[key];

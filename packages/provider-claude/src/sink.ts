@@ -69,6 +69,23 @@ export function settled(sink: RosterSink): Promise<void> {
   return new Promise((resolve) => schedule(sink, resolve));
 }
 
+/**
+ * Runs `run` after every observer run scheduled so far. A source that tells the attention domain
+ * something directly goes through here, so it cannot overtake a signal of the same socket read.
+ */
+export function afterObservers(sink: RosterSink, run: () => void): void {
+  schedule(sink, () => {
+    try {
+      run();
+    } catch (error) {
+      sink.log.error("observers_failed", {
+        signal: "direct",
+        name: error instanceof Error ? error.name : "unknown",
+      });
+    }
+  });
+}
+
 export function applyAndCommit(sink: RosterSink, signal: Signal): Change[] {
   const changes = sink.roster.apply(signal);
   commitApplied(sink, signal, changes);
