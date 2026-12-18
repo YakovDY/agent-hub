@@ -17,6 +17,7 @@ import {
   LineSplitter,
   type ReadyFrame,
 } from "@agent-hub/contract/host";
+import { createProcessLifecycle, type ProcessLifecycle } from "@agent-hub/platform/lifecycle";
 
 /** How long `busy` is retried before a host counts as unreachable. */
 export const HOST_BUSY_WINDOW_MS = 3_000;
@@ -192,16 +193,11 @@ export async function listHosts(
   return found.filter((entry): entry is HostEntry => entry !== null);
 }
 
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
-}
-
-async function waitGone(pid: number, ms: number): Promise<boolean> {
+async function waitGone(
+  pid: number,
+  ms: number,
+  alive: (pid: number) => boolean,
+): Promise<boolean> {
   const deadline = Date.now() + ms;
   while (alive(pid)) {
     if (Date.now() >= deadline) return false;
@@ -221,6 +217,8 @@ export async function stopHost(
   tokenPath: string,
   entry: HostEntry,
   graceMs = HOST_STOP_GRACE_MS,
+  lifecycle: ProcessLifecycle = createProcessLifecycle(),
+  platform: string = process.platform,
 ): Promise<StopOutcome> {
   const token = readHostToken(tokenPath) ?? "";
   const result = await probe(
@@ -231,6 +229,9 @@ export async function stopHost(
   if (result.kind === "stale") return "stopped";
   if (result.kind === "unreachable") return "unreachable";
   const pid = result.ready.pid;
+  // Whose process is on this pid, read right after `ready`: a host that ends and a pid that is
+  // reused during the grace must never get a signal.
+  const startTime = await lifecycle.startTimeOf(pid);
   result.send({ t: "stop", id: "uninstall_stop", interrupt: true });
   // The grace runs from the `stop`: the ack wait comes out of it.
   const graceDeadline = Date.now() + graceMs;
@@ -241,15 +242,25 @@ export async function stopHost(
     const frame = await Promise.race([result.next(), sleep(left).then(() => null)]);
     if (frame === null || (frame.t === "ack" && frame.id === "uninstall_stop")) break;
   }
-  if (await waitGone(pid, Math.max(0, graceDeadline - Date.now()))) {
+  const alive = (p: number) => lifecycle.isAlive(p);
+  if (await waitGone(pid, Math.max(0, graceDeadline - Date.now()), alive)) {
     result.close();
     return "stopped";
   }
   result.close();
-  try {
-    process.kill(pid, "SIGTERM");
-  } catch {
-    return "stopped";
+  const identity = await lifecycle.identify({ pid, startTime });
+  if (identity === "gone" || identity === "other") return "stopped";
+  // `unknown`: cannot tell whose process this is, so none is signalled.
+  if (identity === "unknown") return "still_running";
+  if (platform === "win32") {
+    // No SIGTERM there: the whole tree goes at once; whether it went is checked below.
+    await lifecycle.killTree(pid, "SIGKILL");
+  } else {
+    try {
+      process.kill(pid, "SIGTERM");
+    } catch {
+      return "stopped";
+    }
   }
-  return (await waitGone(pid, TERM_WAIT_MS)) ? "terminated" : "still_running";
+  return (await waitGone(pid, TERM_WAIT_MS, alive)) ? "terminated" : "still_running";
 }

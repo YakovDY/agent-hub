@@ -48,6 +48,14 @@ describe("doctor checks (pure)", () => {
     { event: "Stop", requiredFields: ["session_id", "prompt_id"] },
   ];
 
+  it("X7: leaves Swttch out entirely when swttch is undefined", () => {
+    const check = versionsCheck({ claude: "2.1.333" }, SUPPORTED);
+    expect(check.status).toBe("pass");
+    expect(JSON.stringify(check).toLowerCase()).not.toContain("swttch");
+    const unknown = versionsCheck({ claude: null, swttch: undefined }, SUPPORTED);
+    expect(JSON.stringify(unknown).toLowerCase()).not.toContain("swttch");
+  });
+
   it("versions: supported pass; another version or an unknown one warns", () => {
     expect(versionsCheck({ claude: "2.1.333", swttch: "0.39.1" }, SUPPORTED).status).toBe("pass");
     expect(versionsCheck({ claude: "2.1.333", swttch: "0.39.2" }, SUPPORTED).status).toBe("pass");

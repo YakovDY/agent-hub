@@ -6,7 +6,7 @@
 import { accessSync, constants, existsSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 import { SetupCannotRunError, type SetupContext } from "@agent-hub/contract/provider/setup";
-import { createPaths } from "@agent-hub/platform/paths";
+import { createPaths, isAbsoluteAnyOs } from "@agent-hub/platform/paths";
 import type { McpEnv } from "./mcp.ts";
 
 export interface ClaudeInputs {
@@ -90,6 +90,11 @@ export function findOnPath(name: string, pathVar: string | undefined): string | 
   return null;
 }
 
+/** Path lookups with the Windows rules (`PATHEXT`, case-insensitive names, `.cmd` shims). */
+function winPaths(ctx: SetupContext) {
+  return createPaths({ platform: "win32", env: ctx.env, homedir: () => ctx.userHome });
+}
+
 /**
  * The `claude` binary: `claudeBin` of the provider options (or the legacy top-level key),
  * expanded and resolved on PATH, else `~/.local/bin/claude`, else `claude` on PATH. Null when
@@ -102,7 +107,16 @@ export function resolveClaudeBin(ctx: SetupContext): string | null {
       throw new SetupCannotRunError("config.json claudeBin must be a non-empty string");
     }
     const expanded = createPaths({ env: {}, homedir: () => ctx.userHome }).expandHome(configured);
+    if (ctx.platform === "win32") {
+      // An absolute path stays as configured, but an npm `.cmd` shim is unwrapped to its exe.
+      if (isAbsoluteAnyOs(expanded) && !/\.(cmd|bat)$/i.test(expanded)) return expanded;
+      return winPaths(ctx).resolveProgram(expanded);
+    }
     return isAbsolute(expanded) ? expanded : findOnPath(expanded, ctx.env.PATH);
+  }
+  if (ctx.platform === "win32") {
+    const exe = join(ctx.userHome, ".local", "bin", "claude.exe");
+    return existsSync(exe) ? exe : winPaths(ctx).resolveProgram("claude");
   }
   const local = join(ctx.userHome, ".local", "bin", "claude");
   return existsSync(local) ? local : findOnPath("claude", ctx.env.PATH);

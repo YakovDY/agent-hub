@@ -1,7 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, posix, win32 } from "node:path";
 import { RemoteOrigin, UPLOAD_LIMITS } from "@agent-hub/contract";
+import { resolveProgram } from "@agent-hub/platform/paths";
 import { z } from "zod";
 import { CLAUDE_LEGACY_KEYS, CLAUDE_PACKAGE } from "./config-defaults.ts";
 import { expandHome } from "./settings.ts";
@@ -172,9 +173,30 @@ function findUnknownKeys(raw: Record<string, unknown>): string[] {
   return unknown;
 }
 
-function defaultClaudeBin(): string {
-  const local = join(homedir(), ".local", "bin", "claude");
-  return existsSync(local) ? local : "claude";
+/**
+ * Where the `claude` binary is when `config.json` does not say: `~/.local/bin/claude` (win32:
+ * `claude.exe`) when it exists; on win32 else what `PATH` resolves to (an npm `claude.cmd` shim
+ * is unwrapped to its exe); else the bare name.
+ */
+export function defaultClaudeBin(
+  deps: {
+    platform?: string;
+    home?: string;
+    exists?: (path: string) => boolean;
+    resolveProgram?: (name: string) => string | null;
+  } = {},
+): string {
+  const win = (deps.platform ?? process.platform) === "win32";
+  const exists = deps.exists ?? existsSync;
+  const local = (win ? win32 : posix).join(
+    deps.home ?? homedir(),
+    ".local",
+    "bin",
+    win ? "claude.exe" : "claude",
+  );
+  if (exists(local)) return local;
+  if (!win) return "claude";
+  return (deps.resolveProgram ?? ((name: string) => resolveProgram(name)))("claude") ?? "claude";
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

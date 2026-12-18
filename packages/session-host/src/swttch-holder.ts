@@ -19,6 +19,7 @@ import { readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { SWTTCH_HOLDER_OWNER_PREFIX } from "@agent-hub/contract/host";
+import { isAlive as platformIsAlive } from "@agent-hub/platform/lifecycle";
 import type { HolderActivity } from "./host.ts";
 import type { HostLog } from "./log.ts";
 
@@ -64,15 +65,6 @@ function psArgs(pid: number): Promise<string | null> {
       resolve(error ? null : stdout.trim());
     });
   });
-}
-
-function pidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
 }
 
 function digest(value: string): Buffer {
@@ -196,7 +188,7 @@ export class SwttchHolder {
   /** Removes the entries of dead session hosts (a crashed host leaves one behind). */
   private sweepStale(): void {
     const { registryDir, log } = this.options;
-    const isAlive = this.options.isAlive ?? pidAlive;
+    const isAlive = this.options.isAlive ?? platformIsAlive;
     let names: string[];
     try {
       names = readdirSync(registryDir).filter((name) => name.endsWith(".json"));

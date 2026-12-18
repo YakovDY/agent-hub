@@ -192,6 +192,7 @@ export {
   AdminPairingRequest,
   AdminProviderEntry,
   AdminProviders,
+  AdminShutdown,
   AdminStatus,
 } from "./admin.ts";
 export {

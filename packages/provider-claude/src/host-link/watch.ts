@@ -27,6 +27,12 @@ import { join } from "node:path";
 import { HostSessionId, hostSocketName } from "@agent-hub/contract/host";
 import { type Clock, stampOf, systemClock } from "@agent-hub/core/internal/domain/clock";
 import type { Logger } from "@agent-hub/core/internal/log";
+import {
+  identify as defaultIdentify,
+  startTimeOf as defaultStartTimeOf,
+  type Identity,
+} from "@agent-hub/platform/lifecycle";
+import { osKind } from "@agent-hub/platform/os";
 import { isAlive as defaultIsAlive } from "../process-probe.ts";
 import type { HostSignal } from "../signals.ts";
 import { type HostLinks, LinkError } from "./link.ts";
@@ -48,6 +54,8 @@ const SOCKET_SUFFIX = ".sock";
 export interface OpenHost {
   sessionId: string;
   hostPid: number;
+  /** The host process's start time; null for a record of the previous build. */
+  startTime?: string | null;
 }
 
 export type ExitReasonOfRow = "link_lost" | "stale_socket" | "vanished";
@@ -71,6 +79,14 @@ export interface HostWatcherOptions {
   known?: (sessionId: string) => boolean;
   log: Logger;
   isAlive?: (pid: number) => boolean;
+  /** Whose process is on a pid (default: the platform's start-time identity). */
+  identify?: (record: { pid: number; startTime: string | null }) => Promise<Identity>;
+  /** The start time of a pid (default: the platform's); null when unreadable. */
+  startTimeOf?: (pid: number) => Promise<string | null>;
+  /** Gives a record without a start time the one read (a no-op when the record changed). */
+  backfillStartTime?: (sessionId: string, hostPid: number, startTime: string) => void;
+  /** The OS the checks run for: win32 has no `ps` title to look for. Default: this one. */
+  platform?: string;
   /**
    * First-8 id prefixes of the running `agent-hub-host <first 8>` processes; null when `ps`
    * failed (the watcher then keeps every file).
@@ -289,6 +305,7 @@ export class HostWatcher {
       this.warned.delete(sessionId);
       this.stopRetry(sessionId);
       log.info("host_relinked", { sessionId, ms: Math.round(this.clock.mono() - started) });
+      void this.backfill(sessionId, link.hostPid);
       return "linked";
     } catch (error) {
       if (!(error instanceof LinkError)) {
@@ -312,6 +329,57 @@ export class HostWatcher {
     }
   }
 
+  /**
+   * A record of the previous build has no start time: read the host's now and store it, only
+   * while the link is still open and the record, the link and the probed pid agree.
+   */
+  private async backfill(sessionId: string, hostPid: number | null): Promise<void> {
+    const { backfillStartTime, links } = this.options;
+    if (!backfillStartTime || hostPid === null) return;
+    const same = (): boolean => {
+      const row = this.options.openHosts().find((host) => host.sessionId === sessionId);
+      const link = links.get(sessionId);
+      return (
+        row !== undefined &&
+        (row.startTime ?? null) === null &&
+        row.hostPid === hostPid &&
+        link !== undefined &&
+        link.hostPid === hostPid
+      );
+    };
+    try {
+      if (!same()) return;
+      const startTime = await (this.options.startTimeOf ?? defaultStartTimeOf)(hostPid);
+      if (startTime === null || this.stopped || !same()) return;
+      backfillStartTime(sessionId, hostPid, startTime);
+    } catch (error) {
+      this.options.log.error("host_record_failed", {
+        sessionId,
+        code: String((error as { code?: unknown }).code ?? "unknown"),
+      });
+    }
+  }
+
+  /** What process the pid names now, against the open record's start time. */
+  private identity(sessionId: string, hostPid: number): Promise<Identity> {
+    const row = this.options.openHosts().find((host) => host.sessionId === sessionId);
+    const startTime = row !== undefined && row.hostPid === hostPid ? (row.startTime ?? null) : null;
+    return (this.options.identify ?? defaultIdentify)({ pid: hostPid, startTime });
+  }
+
+  /**
+   * The running hosts' id prefixes as far as this session needs them (null: cannot tell). win32
+   * has no `ps` title: the open record's identity decides, and without a record nothing does.
+   */
+  private async hostsAliveFor(sessionId: string): Promise<Set<string> | null> {
+    if (osKind(this.options.platform) !== "win32") return this.hostProcesses();
+    const row = this.options.openHosts().find((host) => host.sessionId === sessionId);
+    if (row === undefined) return null;
+    const identity = await this.identity(sessionId, row.hostPid);
+    if (identity === "unknown") return null;
+    return new Set(identity === "same" ? [titlePrefix(sessionId)] : []);
+  }
+
   /** A refused connect: the second one in a row with no host process makes the file stale. */
   private async refused(sessionId: string): Promise<ConnectResult> {
     const now = this.clock.wall();
@@ -330,7 +398,7 @@ export class HostWatcher {
       return "refused";
     }
     this.refusals.set(sessionId, { count: previous.count + 1, at: now });
-    const processes = await this.hostProcesses();
+    const processes = await this.hostsAliveFor(sessionId);
     if (this.stopped) return "refused";
     // A launch or continue (same session id) may have started during the `ps` await: its host
     // replaces the stale file and listens at this path, so neither unlink it nor end the session.
@@ -398,13 +466,21 @@ export class HostWatcher {
   private startRetry(sessionId: string, hostPid: number): void {
     if (this.stopped || this.retries.has(sessionId)) return;
     const retryMs = this.timing("retryMs", HOST_RETRY_MS);
+    let ticks = 0;
     const tick = async () => {
       if (this.stopped || !this.retries.has(sessionId)) return;
       if (this.options.links.get(sessionId)) {
         this.stopRetry(sessionId);
         return;
       }
-      if (!this.isAlive(hostPid)) {
+      let gone = !this.isAlive(hostPid);
+      // The first tick and every 10th ask whose process it is: a reused pid is not our host.
+      if (!gone && ticks++ % 10 === 0) {
+        const identity = await this.identity(sessionId, hostPid);
+        if (this.stopped || !this.retries.has(sessionId)) return;
+        gone = identity === "gone" || identity === "other";
+      }
+      if (gone) {
         this.options.log.info("host_gone_while_unlinked", { sessionId });
         this.ended(sessionId, "link_lost");
         return;
@@ -545,7 +621,15 @@ export class HostWatcher {
       return !existsSync(this.socketPath(row.sessionId)) || !this.isAlive(row.hostPid);
     });
     if (candidates.length === 0) return 0;
-    const processes = await this.hostProcesses();
+    // win32 has no `ps` title: the start-time identity decides (gone or another process: ended).
+    const byIdentity = osKind(this.options.platform) === "win32";
+    const identities = new Map<string, Identity>();
+    if (byIdentity) {
+      for (const row of candidates) {
+        identities.set(row.sessionId, await this.identity(row.sessionId, row.hostPid));
+      }
+    }
+    const processes = byIdentity ? new Set<string>() : await this.hostProcesses();
     if (this.stopped) return 0;
     if (processes === null) {
       this.options.log.warn("hosts_vanished_skipped", { candidates: candidates.length });
@@ -553,7 +637,13 @@ export class HostWatcher {
     }
     let closed = 0;
     for (const row of candidates) {
-      if (processes.has(titlePrefix(row.sessionId))) continue;
+      if (byIdentity) {
+        const identity = identities.get(row.sessionId);
+        if (identity !== "gone" && identity !== "other") continue;
+      } else if (processes.has(titlePrefix(row.sessionId))) continue;
+      // A link or a launch may have appeared during the awaits above.
+      if (this.options.links.get(row.sessionId) || this.options.isLaunching(row.sessionId))
+        continue;
       this.options.log.info("host_vanished", { sessionId: row.sessionId });
       this.ended(row.sessionId, "vanished");
       closed += 1;

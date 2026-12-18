@@ -1,7 +1,7 @@
 /**
  * The session hosts the hub started, as the Claude plugin keeps them in its own storage
  * (FB-49 P4b-3, AD-104/105): one key `host/<sessionId>` per host that has not ended, holding
- * `{hostPid, claudePid, socketPath, origin, startedAt}`. A key is put when the launcher's host
+ * `{hostPid, claudePid, socketPath, origin, startedAt, startTime}`. A key is put when the launcher's host
  * says `ready`, deleted when the host ends, and read at boot (relink) and by the host watcher.
  * Metadata only (AD-18).
  */
@@ -15,6 +15,12 @@ export interface HostRecord {
   socketPath: string;
   origin: "launch" | "continue";
   startedAt: number;
+  /**
+   * The host process's start time (opaque, compared by equality only): with `hostPid` it
+   * identifies the process, since a bare pid can be reused. Null in a record of the previous
+   * build or when the OS would not say; the field is additive, the previous build ignores it.
+   */
+  startTime: string | null;
 }
 
 export interface OpenHostRecord extends HostRecord {
@@ -38,7 +44,9 @@ function parseRecord(value: unknown): HostRecord | null {
   if (typeof socketPath !== "string" || socketPath.length === 0) return null;
   if (origin !== "launch" && origin !== "continue") return null;
   if (typeof startedAt !== "number" || !Number.isFinite(startedAt)) return null;
-  return { hostPid, claudePid, socketPath, origin, startedAt };
+  const startTime =
+    typeof raw.startTime === "string" && raw.startTime.length > 0 ? raw.startTime : null;
+  return { hostPid, claudePid, socketPath, origin, startedAt, startTime };
 }
 
 export class HostStore {
@@ -56,7 +64,19 @@ export class HostStore {
       socketPath: record.socketPath,
       origin: record.origin,
       startedAt: record.startedAt,
+      startTime: record.startTime,
     });
+  }
+
+  /**
+   * Gives a record without a start time the one just read. Does nothing when the record is
+   * gone, already has one, or no longer names `hostPid` (a newer host replaced it).
+   */
+  backfillStartTime(sessionId: string, hostPid: number, startTime: string): boolean {
+    const record = this.get(sessionId);
+    if (!record || record.startTime !== null || record.hostPid !== hostPid) return false;
+    this.put(sessionId, { ...record, startTime });
+    return true;
   }
 
   get(sessionId: string): HostRecord | null {

@@ -163,7 +163,8 @@ export function parseVersion(output: string): string | null {
 }
 
 export function versionsCheck(
-  found: { claude: string | null; swttch: string | null },
+  /** `swttch: undefined` leaves Swttch out (an OS without it). */
+  found: { claude: string | null; swttch?: string | null | undefined },
   supported: SupportedVersions,
 ): Check {
   const warns: string[] = [];
@@ -175,8 +176,9 @@ export function versionsCheck(
     } else passes.push(`${name} ${version} is supported`);
   };
   one("claude", found.claude, supported.claude);
-  one("swttch", found.swttch, supported.swttch);
-  return checkFrom("versions", TITLES.versions, { warns, passes });
+  if (found.swttch !== undefined) one("swttch", found.swttch, supported.swttch);
+  const title = found.swttch === undefined ? "Claude Code version" : TITLES.versions;
+  return checkFrom("versions", title, { warns, passes });
 }
 
 /**

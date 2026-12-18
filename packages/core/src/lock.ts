@@ -1,6 +1,6 @@
-import { execFileSync } from "node:child_process";
 import { readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
+import { createProcessLifecycle } from "@agent-hub/platform/lifecycle";
 
 /** Name every agent-hub-core sets as `process.title`; `ps -o comm=` shows it. */
 export const CORE_PROCESS_TITLE = "agent-hub-core";
@@ -11,38 +11,30 @@ export interface LockInfo {
   epoch: string;
   /** UTC ISO 8601 with milliseconds. */
   startedAt: string;
+  /**
+   * The process's start time (opaque, compared by equality only): a reused pid has another one.
+   * Absent in a lock of the previous build, which is still recognised by its title.
+   */
+  startTime?: string;
 }
 
 export interface LockProbes {
   /** True when a process with this PID exists. */
   isAlive(pid: number): boolean;
-  /** `ps -o comm= -p <pid>`, trimmed; null when it cannot be read. */
-  commandName(pid: number): string | null;
+  /** `ps -o comm= -p <pid>`, trimmed; null when it cannot be read (always null on win32). */
+  commandName(pid: number): Promise<string | null> | string | null;
+  /** The pid's start time (an opaque string); null when it cannot be read. */
+  startTimeOf?(pid: number): Promise<string | null> | string | null;
+  /** The OS the probes read; win32 has no process title. Default: this process's. */
+  platform?: string;
 }
 
+const lifecycle = createProcessLifecycle();
+
 export const systemProbes: LockProbes = {
-  isAlive(pid) {
-    try {
-      process.kill(pid, 0);
-      return true;
-    } catch (error) {
-      // EPERM: the process exists but belongs to someone else.
-      return (error as NodeJS.ErrnoException).code === "EPERM";
-    }
-  },
-  commandName(pid) {
-    try {
-      const out = execFileSync("/bin/ps", ["-o", "comm=", "-p", String(pid)], {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-        timeout: 2000,
-      });
-      const name = out.trim();
-      return name.length > 0 ? name : null;
-    } catch {
-      return null;
-    }
-  },
+  isAlive: (pid) => lifecycle.isAlive(pid),
+  commandName: (pid) => lifecycle.commandNameOf(pid),
+  startTimeOf: (pid) => lifecycle.startTimeOf(pid),
 };
 
 export type LockState =
@@ -60,7 +52,16 @@ function parseLock(text: string): LockInfo | null {
       typeof value.epoch === "string" &&
       typeof value.startedAt === "string"
     ) {
-      return { pid: value.pid as number, epoch: value.epoch, startedAt: value.startedAt };
+      const startTime =
+        typeof value.startTime === "string" && value.startTime.length > 0
+          ? { startTime: value.startTime }
+          : {};
+      return {
+        pid: value.pid as number,
+        epoch: value.epoch,
+        startedAt: value.startedAt,
+        ...startTime,
+      };
     }
   } catch {
     // Unparseable lock: treated as stale.
@@ -80,20 +81,42 @@ export function readLock(path: string): LockInfo | null | undefined {
 }
 
 /**
- * Another core holds the lock only when its PID is alive, is not this process, and runs
- * as `agent-hub-core`. Anything else (dead PID, reused PID, garbage) is stale.
+ * Another core holds the lock only when its PID is alive, is not this process, and is the
+ * process that wrote it: the recorded start time equals the PID's now. A lock without a start
+ * time (previous build), or one whose start time cannot be read now, falls back to the
+ * title rule (`agent-hub-core`); win32 has no title, so an unreadable start time counts as held.
+ * Anything else (dead PID, reused PID, garbage) is stale.
  */
-export function checkLock(
+export async function checkLock(
   path: string,
   probes: LockProbes = systemProbes,
   selfPid = process.pid,
-): LockState {
+): Promise<LockState> {
   const lock = readLock(path);
   if (lock === undefined) return { status: "free" };
   if (lock === null || lock.pid === selfPid || !probes.isAlive(lock.pid)) {
     return { status: "stale", lock };
   }
-  const name = probes.commandName(lock.pid);
+  let now: string | null = null;
+  if (lock.startTime !== undefined && probes.startTimeOf) {
+    try {
+      now = (await probes.startTimeOf(lock.pid)) ?? null;
+    } catch {
+      now = null;
+    }
+  }
+  if (lock.startTime !== undefined && now !== null) {
+    return now === lock.startTime ? { status: "held", lock } : { status: "stale", lock };
+  }
+  if (lock.startTime !== undefined && (probes.platform ?? process.platform) === "win32") {
+    return { status: "held", lock };
+  }
+  let name: string | null = null;
+  try {
+    name = (await probes.commandName(lock.pid)) ?? null;
+  } catch {
+    name = null;
+  }
   if (name !== null && basename(name) === CORE_PROCESS_TITLE) return { status: "held", lock };
   return { status: "stale", lock };
 }

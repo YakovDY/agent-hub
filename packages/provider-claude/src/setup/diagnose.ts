@@ -11,6 +11,7 @@ import {
   type SetupCheck,
   type SetupContext,
 } from "@agent-hub/contract/provider/setup";
+import { swttchSupported } from "../swttch/supported.ts";
 import {
   agentsCensusCheck,
   agentsCheck,
@@ -72,6 +73,11 @@ export const REPORT_LAYOUT = [
   "install.hold",
 ] as const;
 
+/** Swttch is a macOS tool: elsewhere doctor prints no Swttch check, version or text. */
+function withSwttch<T>(ctx: SetupContext, value: T): T | undefined {
+  return swttchSupported(ctx.platform) ? value : undefined;
+}
+
 function fixtureChecks(ctx: SetupContext, dir: string): SetupCheck[] {
   const inputs = claudeInputs(ctx);
   const supported = readSupportedVersions(inputs.supportedVersionsPath);
@@ -84,10 +90,13 @@ function fixtureChecks(ctx: SetupContext, dir: string): SetupCheck[] {
   }
   const fixture = readFixture(dir);
   return [
-    versionsCheck({ claude: fixture.claudeVersion, swttch: fixture.swttchVersion }, supported),
+    versionsCheck(
+      { claude: fixture.claudeVersion, swttch: withSwttch(ctx, fixture.swttchVersion) },
+      supported,
+    ),
     agentsCheck("agents.fixture", fixture.agents),
     hookFieldsCheck(fixture.hookFieldSets, events),
-    swttchCheck(fixture.swttch),
+    ...(swttchSupported(ctx.platform) ? [swttchCheck(fixture.swttch)] : []),
     historyCheck(fixture.history),
     subagentTraceCheck(fixture.subagentMeta, "fixture"),
     permissionPromptCheck(fixture.canUseTool),
@@ -128,7 +137,9 @@ async function liveChecks(ctx: SetupContext, input: DiagnoseInput): Promise<Setu
     const versions = census.census.swttch.backends
       .map((backend) => backend.version)
       .filter((v): v is string => v !== null);
-    checks.push(versionsCheck({ claude: version, swttch: versions[0] ?? null }, supported));
+    checks.push(
+      versionsCheck({ claude: version, swttch: withSwttch(ctx, versions[0] ?? null) }, supported),
+    );
     checks.push({
       id: "core",
       title: TITLES.core,
@@ -148,7 +159,7 @@ async function liveChecks(ctx: SetupContext, input: DiagnoseInput): Promise<Setu
           : undefined,
       ),
     );
-    checks.push(swttchCheck(census.census.swttch));
+    if (swttchSupported(ctx.platform)) checks.push(swttchCheck(census.census.swttch));
     checks.push(historyCheck(census.census.history));
     checks.push(subagentTraceCheck(census.census.subagentMetaKeys, "live"));
     checks.push(permissionPromptCheck(recordedPrompt, NO_RECORDED_PROMPT));
@@ -160,12 +171,12 @@ async function liveChecks(ctx: SetupContext, input: DiagnoseInput): Promise<Setu
     checks.push(hostProtocolCheck(census.census.hostProtocol));
   } else {
     const why = "core not reachable";
-    checks.push(versionsCheck({ claude: version, swttch: null }, supported));
+    checks.push(versionsCheck({ claude: version, swttch: withSwttch(ctx, null) }, supported));
     checks.push({ id: "core", title: TITLES.core, status: "fail", details: [census.problem] });
     checks.push(agentsCheck("agents.live", agents));
     checks.push(skipped("agents.census", why));
     checks.push(skipped("hooks.fields", why));
-    checks.push(skipped("swttch.capabilities", why));
+    if (swttchSupported(ctx.platform)) checks.push(skipped("swttch.capabilities", why));
     checks.push(skipped("history.sdk", why));
     checks.push(skipped("subagents.trace", why));
     checks.push(permissionPromptCheck(recordedPrompt, NO_RECORDED_PROMPT));
