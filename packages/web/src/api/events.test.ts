@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { FakeSocket, tick } from "../testing/fake-socket.ts";
 import { EventSocket, type EventSocketOptions, type SocketSession } from "./events.ts";
 
@@ -143,49 +143,66 @@ describe("event socket client", () => {
     socket.stop();
   });
 
-  it("goes stale after silence, pings, recovers on a frame, and redials a dead link", async () => {
-    const { socket } = setup({ staleMs: 30, staleGraceMs: 30 });
-    socket.start();
-    await tick();
-    const ws = FakeSocket.last();
-    ws.open();
-    ws.receive({ op: "ready", epoch: EPOCH, seq: 0, replayed: 0 });
-    await new Promise((resolve) => setTimeout(resolve, 40));
-    expect(socket.getStatus()).toBe("stale");
-    expect(ws.sent.at(-1)).toEqual({ op: "ping" });
-    ws.receive({ op: "pong" });
-    expect(socket.getStatus()).toBe("live");
+  // The stale and dead timers are real `setTimeout`s: with real sleeps a load spike that delays
+  // the stale callback pushes the dead timer past the test's own sleep (stale fires at 55 ms
+  // instead of 30, the redial at 85 instead of 60, and the test checks at 80). A fake clock makes
+  // the order exact.
+  describe("with a fake clock", () => {
+    afterEach(() => vi.useRealTimers());
+    const settle = () => vi.advanceTimersByTimeAsync(5);
 
-    await new Promise((resolve) => setTimeout(resolve, 80));
-    expect(ws.closed).toBe(1000);
-    expect(FakeSocket.instances.length).toBe(2);
-    socket.stop();
-  });
+    it("goes stale after silence, pings, recovers on a frame, and redials a dead link", async () => {
+      vi.useFakeTimers();
+      const { socket } = setup({ staleMs: 30, staleGraceMs: 30 });
+      socket.start();
+      await settle();
+      const ws = FakeSocket.last();
+      ws.open();
+      ws.receive({ op: "ready", epoch: EPOCH, seq: 0, replayed: 0 });
+      await vi.advanceTimersByTimeAsync(30);
+      expect(socket.getStatus()).toBe("stale");
+      expect(ws.sent.at(-1)).toEqual({ op: "ping" });
+      ws.receive({ op: "pong" });
+      expect(socket.getStatus()).toBe("live");
 
-  it("records the last frame time and checkNow pings at once, redialling when nothing answers", async () => {
-    let clock = 1_000;
-    const { socket } = setup({ staleMs: 10_000, staleGraceMs: 30, now: () => clock });
-    expect(socket.getLastFrameAt()).toBeNull();
-    socket.start();
-    await tick();
-    const ws = FakeSocket.last();
-    ws.open();
-    ws.receive({ op: "ready", epoch: EPOCH, seq: 0, replayed: 0 });
-    expect(socket.getLastFrameAt()).toBe(1_000);
-    clock = 5_000;
-    socket.checkNow();
-    expect(ws.sent.at(-1)).toEqual({ op: "ping" });
-    // An answer within the grace keeps the link.
-    ws.receive({ op: "pong" });
-    expect(socket.getLastFrameAt()).toBe(5_000);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(ws.closed).toBeNull();
-    // No answer: dropped and redialled.
-    socket.checkNow();
-    await new Promise((resolve) => setTimeout(resolve, 60));
-    expect(ws.closed).toBe(1000);
-    expect(FakeSocket.instances.length).toBe(2);
-    socket.stop();
+      await vi.advanceTimersByTimeAsync(59); // stale again at 30, the dead timer at 60
+      expect(ws.closed).toBeNull();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(ws.closed).toBe(1000);
+      await settle();
+      expect(FakeSocket.instances.length).toBe(2);
+      socket.stop();
+    });
+
+    it("records the last frame time and checkNow pings at once, redialling when nothing answers", async () => {
+      vi.useFakeTimers();
+      let clock = 1_000;
+      const { socket } = setup({ staleMs: 10_000, staleGraceMs: 30, now: () => clock });
+      expect(socket.getLastFrameAt()).toBeNull();
+      socket.start();
+      await settle();
+      const ws = FakeSocket.last();
+      ws.open();
+      ws.receive({ op: "ready", epoch: EPOCH, seq: 0, replayed: 0 });
+      expect(socket.getLastFrameAt()).toBe(1_000);
+      clock = 5_000;
+      socket.checkNow();
+      expect(ws.sent.at(-1)).toEqual({ op: "ping" });
+      // An answer within the grace keeps the link.
+      ws.receive({ op: "pong" });
+      expect(socket.getLastFrameAt()).toBe(5_000);
+      await vi.advanceTimersByTimeAsync(50);
+      expect(ws.closed).toBeNull();
+      // No answer: dropped and redialled.
+      socket.checkNow();
+      await vi.advanceTimersByTimeAsync(29);
+      expect(ws.closed).toBeNull();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(ws.closed).toBe(1000);
+      await settle();
+      expect(FakeSocket.instances.length).toBe(2);
+      socket.stop();
+    });
   });
 
   it("checkNow redials now while waiting on backoff and is a no-op when stopped", async () => {

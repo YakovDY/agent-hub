@@ -153,7 +153,10 @@ describe("runAgentsJson with a fake claudeBin", { timeout: 60_000 }, () => {
   });
 
   it("reports the child's user+sys CPU from /usr/bin/time -p", async () => {
-    const bin = script("burn", `i=0\nwhile [ $i -lt 600000 ]; do i=$((i+1)); done\necho '[]'`);
+    // About 0.1 s of CPU: `time -p` prints hundredths, so it only has to be well above 0.01 s. A
+    // longer burn (600000 rounds, 1.5 s of CPU) stretches to over the 10 s kill timeout when the
+    // machine is shared by many busy processes, and the poll then reports `timeout`.
+    const bin = script("burn", `i=0\nwhile [ $i -lt 30000 ]; do i=$((i+1)); done\necho '[]'`);
     const result = await runAgentsJson(bin, 10_000).result;
     expect(result).toMatchObject({ ok: true, stdout: "[]\n" });
     expect(result.cpuMs).toBeGreaterThan(0);
