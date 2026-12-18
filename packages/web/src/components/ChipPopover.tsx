@@ -59,7 +59,13 @@ export function ChipPopover({
     measure();
     window.addEventListener("resize", measure);
     window.addEventListener("scroll", measure, true);
+    // The panel grows when its rows arrive: place it again for the new height.
+    const panel = layer.current?.firstElementChild;
+    const observer =
+      typeof ResizeObserver === "undefined" || !panel ? null : new ResizeObserver(measure);
+    if (observer && panel) observer.observe(panel);
     return () => {
+      observer?.disconnect();
       window.removeEventListener("resize", measure);
       window.removeEventListener("scroll", measure, true);
     };

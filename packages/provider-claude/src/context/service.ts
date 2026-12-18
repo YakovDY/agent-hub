@@ -238,8 +238,9 @@ export class ClaudeContexts {
     if (hostValue !== null && host !== null) {
       if (host.alive) return { value: hostValue, fromHost: true };
       if (reading !== null && Date.parse(reading.at) > host.at) {
+        // Newer than the host value but not estimable: the host value is stale, show nothing.
         const estimated = this.estimate(reading);
-        if (estimated !== null) return { value: estimated, fromHost: false };
+        return estimated === null ? null : { value: estimated, fromHost: false };
       }
       return { value: hostValue, fromHost: true };
     }

@@ -4740,7 +4740,7 @@ a.row-action:hover {
 .ctx-static {
   min-height: var(--control-h);
   padding: 0 var(--space-2);
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
 }
 
 .ctx-btn svg,

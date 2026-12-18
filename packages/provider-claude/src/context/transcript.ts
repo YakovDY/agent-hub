@@ -23,11 +23,11 @@ function count(value: unknown): number | null {
 }
 
 /**
- * The reading of the newest usable assistant row of `tail` (rows newest last), or null when
- * there is none or a compaction came after it. Skipped: sidechain (subagent) rows, synthetic and
+ * The reading of the newest usable assistant row of `tail` (rows newest last); null when a
+ * compaction came after it; undefined when the tail holds no usable row (say nothing then). Skipped: sidechain (subagent) rows, synthetic and
  * API-error rows, rows without usage or time. A cut first line of a tail read is ignored.
  */
-export function contextReadingOf(tail: string): ContextReading | null {
+export function contextReadingOf(tail: string): ContextReading | null | undefined {
   const lines = tail.split("\n");
   for (let i = lines.length - 1; i >= 0; i -= 1) {
     const line = lines[i]?.trim();
@@ -58,5 +58,5 @@ export function contextReadingOf(tail: string): ContextReading | null {
     if (time === null || Number.isNaN(time.getTime())) continue;
     return { model, usedTokens: Math.round(input + created + read), at: time.toISOString() };
   }
-  return null;
+  return undefined;
 }

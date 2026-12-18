@@ -1,5 +1,5 @@
 /** FB-49 P11: the context ring's texts, tone and geometry (pure; the strings are Ukrainian). */
-import type { ContextCategory, SessionContext } from "@agent-hub/contract";
+import type { SessionContext } from "@agent-hub/contract";
 import { t } from "../i18n/uk.ts";
 
 export type ContextTone = "normal" | "warn" | "critical";
@@ -54,9 +54,4 @@ export const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
 export function ringDash(pct: number): string {
   const filled = (Math.max(0, Math.min(100, pct)) / 100) * RING_LENGTH;
   return `${filled.toFixed(2)} ${RING_LENGTH.toFixed(2)}`;
-}
-
-/** A category row's token count, formatted. */
-export function rowTokensText(row: ContextCategory): string {
-  return formatTokens(row.tokens);
 }

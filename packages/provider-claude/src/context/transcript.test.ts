@@ -47,9 +47,9 @@ describe("contextReadingOf", () => {
   });
   it("ignores a cut first line, malformed numbers and rows without a time", () => {
     expect(contextReadingOf(`{"cut":\n${assistant()}`)?.usedTokens).toBe(18872);
-    expect(contextReadingOf(assistant({}, { input_tokens: -1 }))).toBeNull();
-    expect(contextReadingOf(assistant({}, { input_tokens: "x" }))).toBeNull();
-    expect(contextReadingOf(assistant({ timestamp: "nope" }))).toBeNull();
-    expect(contextReadingOf("")).toBeNull();
+    expect(contextReadingOf(assistant({}, { input_tokens: -1 }))).toBeUndefined();
+    expect(contextReadingOf(assistant({}, { input_tokens: "x" }))).toBeUndefined();
+    expect(contextReadingOf(assistant({ timestamp: "nope" }))).toBeUndefined();
+    expect(contextReadingOf("")).toBeUndefined();
   });
 });

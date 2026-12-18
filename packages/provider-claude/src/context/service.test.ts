@@ -76,6 +76,24 @@ describe("ClaudeContexts", () => {
     expect(persisted).toHaveLength(2);
   });
 
+  it("chain: a host frame gives localised detail and a stored window that a fresh instance restores", () => {
+    // The plugin harness cannot link a fake host (needs the core's services); this is the closest seam.
+    contexts.hostReported("s1", frame(19210));
+    expect(contexts.detail("s1")?.categories.map((row) => row.label)).toEqual([
+      "Повідомлення",
+      "Вільно",
+    ]);
+    expect(persisted.at(-1)).toEqual([["claude-haiku-5-5", 400000]]);
+    const fresh = new ClaudeContexts({
+      onChange: () => {},
+      persistWindows: () => {},
+      log,
+    });
+    fresh.restore(JSON.parse(JSON.stringify(persisted.at(-1))));
+    fresh.transcriptRead("s2", reading(18872, T0));
+    expect(fresh.get("s2")).toMatchObject({ limitTokens: 400000, approximate: true });
+  });
+
   it("estimates from the transcript against the learned window, hidden when unknown", () => {
     contexts.transcriptRead("s2", reading(18872, T0));
     expect(contexts.get("s2")).toBeNull();
@@ -109,6 +127,19 @@ describe("ClaudeContexts", () => {
     contexts.transcriptRead("s1", reading(900, T0 - 60_000));
     expect(contexts.get("s1")).toMatchObject({ usedTokens: 1000, approximate: false });
     expect(contexts.detail("s1")).not.toBeNull();
+  });
+
+  it("a dead host's value is hidden when a newer row cannot be estimated", () => {
+    contexts.hostReported("u", frame(1000, {}, T0));
+    contexts.hostEnded("u");
+    contexts.transcriptRead("u", reading(5000, T0 + 60_000, "unknown-model"));
+    expect(contexts.get("u")).toBeNull();
+    expect(contexts.detail("u")).toBeNull();
+    contexts.hostReported("v", frame(1000, { limitTokens: 4000 }, T0));
+    contexts.hostEnded("v");
+    contexts.transcriptRead("v", reading(5000, T0 + 60_000, "claude-haiku-5-5"));
+    expect(contexts.get("v")).toBeNull();
+    expect(contexts.detail("v")).toBeNull();
   });
 
   it("a null reading clears only sessions without a host value", () => {

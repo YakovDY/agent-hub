@@ -3,17 +3,19 @@
  * switch, at most every 10 s mid-turn, never before the first turn, and replays it to a new
  * connection after `commands`.
  */
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { type HostClient, startHost, type TestHost } from "./support.ts";
 
 const hosts: TestHost[] = [];
 const clients: HostClient[] = [];
+const logFiles: string[] = [];
 
 afterEach(async () => {
   for (const client of clients.splice(0)) await client.close().catch(() => {});
   for (const target of hosts.splice(0)) await target.dispose();
+  for (const file of logFiles.splice(0)) rmSync(file, { force: true });
 });
 
 const SLOW_MS = 25_000;
@@ -22,6 +24,7 @@ async function open(
   env: Record<string, string> = {},
 ): Promise<{ h: TestHost; client: HostClient; callsFile: string }> {
   const callsFile = join("/tmp", `ctx-${process.pid}-${Math.random().toString(36).slice(2)}`);
+  logFiles.push(callsFile);
   const h = await startHost({ env: { FAKE_CLAUDE_LOG: callsFile, ...env } });
   hosts.push(h);
   const client = await h.connect();

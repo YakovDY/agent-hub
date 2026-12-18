@@ -129,6 +129,15 @@ export function ContextRing({
     setOpen(false);
   }, [sessionId]);
 
+  const canClick = context ? clickable(context, can(provider, "context.categories")) : false;
+  // A ring that stops being clickable (estimate, no value, capability withdrawn) closes the popover.
+  useEffect(() => {
+    if (!canClick) {
+      generation.current += 1;
+      setOpen(false);
+    }
+  }, [canClick]);
+
   const openIt = () => {
     if (open) {
       setOpen(false);
@@ -161,7 +170,7 @@ export function ContextRing({
       <span className="ctx-label">{label}</span>
     </>
   );
-  if (!clickable(context, can(provider, "context.categories"))) {
+  if (!canClick) {
     return (
       <div className="ctx-chip" ref={root}>
         <span

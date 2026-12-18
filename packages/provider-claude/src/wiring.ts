@@ -602,7 +602,8 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
           // FB-49 P11: the same tail also gives the context estimate of a host-less session.
           const tail = await readTail(file);
           if (tail === null) return null;
-          events.contextRead(sessionId, contextReadingOf(tail));
+          const reading = contextReadingOf(tail);
+          if (reading !== undefined) events.contextRead(sessionId, reading);
           return latestModelOf(tail);
         },
         readEffort: async (sessionId, dir) => {
