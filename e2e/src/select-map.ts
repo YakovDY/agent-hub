@@ -72,6 +72,14 @@ export const RULES: readonly Rule[] = [
     gate: NONE,
     files: [],
   },
+  // FB-49 P10: Claude's setup module runs only inside the CLI (install, uninstall, doctor); the
+  // core never loads it and no real `claude` session notices a change there.
+  {
+    name: "provider setup modules (CLI only)",
+    match: /^packages\/provider-claude\/src\/setup(\/|\.ts$)/,
+    gate: NONE,
+    files: [],
+  },
   // FB-62 uploads: store, routes, delivery into sessions, the attachment block in the reader.
   {
     name: "uploads and attachments",
@@ -121,7 +129,7 @@ export const RULES: readonly Rule[] = [
   {
     name: "provider runtime, v2 contract and reference plugin",
     match: new RegExp(
-      `^(${CORE}providers/(runtime/(markers|v1-adapter)|gateway|plugin-worker)|packages/contract/src/provider/|examples/provider-reference/|e2e/src/providers\\.e2e)`,
+      `^(${CORE}providers/(runtime/(markers|v1-adapter)|gateway|usage|plugin-worker)|${CORE}api/usage-routes|${CLAUDE}usage/|packages/contract/src/provider/|examples/provider-reference/|e2e/src/providers\\.e2e)`,
     ),
     gate: NONE,
     files: ["providers"],

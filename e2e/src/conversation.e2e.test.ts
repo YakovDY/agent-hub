@@ -223,10 +223,15 @@ describe.skipIf(!ENABLED)(
           [...lags].sort((a, b) => a - b)[Math.floor(lags.length / 2)]
         }\n`,
       );
-      // Criterion 9 (no-spawn part): reads spawned nothing; every child was a logged poll.
+      // Criterion 9 (no-spawn part): reads spawned nothing; every child was a logged poll, or the
+      // one no-turn usage run a connected client starts (FB-49 P8; the next is due after 5 min).
       const calls = new Map(claude.calls());
       expect(calls.size).toBeGreaterThan(0);
-      for (const args of calls.values()) expect(args).toBe("agents --json");
+      const isUsageRun = (args: string | undefined) =>
+        args?.includes("--setting-sources= ") === true && args.includes("--no-session-persistence");
+      const others = [...calls.values()].filter((args) => args !== "agents --json");
+      expect(others.filter((args) => !isUsageRun(args))).toEqual([]);
+      expect(others.length).toBeLessThanOrEqual(1);
       // A poll runs as `/usr/bin/time -p <claude> agents --json` (E01 story 10 counts its CPU), so a
       // direct child is either the logged claude itself or that `time` wrapper around it.
       for (const [pid, comm] of children) {
@@ -237,6 +242,7 @@ describe.skipIf(!ENABLED)(
         if (name.endsWith("/ps") || name === "ps") continue;
         // A zombie sampled after exit has lost its name ("<defunct>"); its live samples were checked.
         if (name === "<defunct>") continue;
+        if (isUsageRun(calls.get(pid))) continue;
         expect(calls.get(pid), `child ${pid} (${comm})`).toBe("agents --json");
       }
 

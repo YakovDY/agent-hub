@@ -115,6 +115,8 @@ export interface ApiContext {
   providers?: () => ProviderInfo[];
   /** FB-49 P6: launch candidates of a project (`GET /projects/:id/launch`); absent: no route. */
   launch?: Pick<LaunchService, "candidates">;
+  /** FB-49 P8: usage limits of providers (`GET /providers/:id/usage`, `providers.refreshUsage`). */
+  usage?: Pick<UsageService, "get" | "has" | "refresh">;
 }
 
 export interface PushContext {
@@ -129,7 +131,9 @@ export interface PushContext {
 }
 
 import type { LaunchService } from "../providers/launch.ts";
+import type { UsageService } from "../providers/usage.ts";
 import { CONTENT_SECURITY_POLICY } from "./csp.ts";
+import { registerUsageRoutes } from "./usage-routes.ts";
 
 export { CONTENT_SECURITY_POLICY };
 
@@ -231,6 +235,7 @@ export async function buildApi(ctx: ApiContext): Promise<FastifyInstance> {
   registerProjectCommandsRoute(app, ctx);
   registerProjectModelsRoute(app, ctx);
   registerProjectLaunchRoute(app, ctx);
+  registerUsageRoutes(app, ctx);
   registerHistoryRoute(app, ctx);
   registerConversationRoutes(app, ctx);
   registerMetricsRoute(app, ctx);

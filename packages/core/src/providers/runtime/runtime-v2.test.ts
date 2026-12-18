@@ -499,6 +499,14 @@ describe("ProviderRuntime with v2 workers", { timeout: 30_000 }, () => {
     expect(r.info()[0]?.capabilities).toEqual({ sessions: true, message: true });
     expect(r.usage("demo")).toEqual(usage);
     expect(usages).toEqual([["demo", usage]]);
+    // FB-49 P8: a refresh result is adopted (and null clears it) through `setUsage`.
+    r.setUsage("demo", null);
+    expect(r.usage("demo")).toBeNull();
+    r.setUsage("demo", usage as never);
+    expect(r.usage("demo")).toEqual(usage);
+    expect(usages).toHaveLength(3);
+    r.setUsage("unknown", null);
+    expect(usages).toHaveLength(3);
     expect(updates.length).toBeGreaterThan(0);
   });
 

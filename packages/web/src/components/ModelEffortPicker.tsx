@@ -44,13 +44,13 @@ const POPOVER_WIDTH = 320;
  * conversation panel's clipping, its scrolling foot and the composer's container query (which
  * makes the composer the containing block of fixed descendants) cannot cut or misplace it.
  */
-function Layer({ children }: { children: ReactNode }) {
+export function Layer({ children }: { children: ReactNode }) {
   if (typeof document === "undefined") return null;
   return createPortal(children, document.body);
 }
 
 /** True on a phone-width screen; false while rendering on the server. */
-function useNarrow(): boolean {
+export function useNarrow(): boolean {
   return useSyncExternalStore(
     (notify) => {
       if (typeof window === "undefined" || !window.matchMedia) return () => {};

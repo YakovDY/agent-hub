@@ -15,7 +15,7 @@
  */
 import { existsSync } from "node:fs";
 import { EventTypes, toTime } from "@agent-hub/contract";
-import { HOST_PROTOCOL_VERSION } from "@agent-hub/contract/host";
+import { HOST_PROTOCOL_VERSION, type RateLimitFrame } from "@agent-hub/contract/host";
 import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
 import { type OpArgs, type OpValue, ProviderError } from "@agent-hub/contract/provider/v2";
 import { buildCensus } from "@agent-hub/core/internal/api/census";
@@ -92,6 +92,8 @@ export interface ClaudePhases {
   readSide(): ReadSide | null;
   /** What the control ops run on (FB-49 P6); null until `prepare` has built the parts. */
   controlSide(): ControlSide | null;
+  /** FB-49 P8: ids of the no-turn runs (commands listing, usage); shared with the usage source. */
+  listing: ListingSessions;
   /** Op `attention.answer` (FB-49 P6b): the Claude checks and the delivery. */
   attentionAnswer(args: OpArgs<"attention.answer">): Promise<OpValue<"attention.answer">>;
 }
@@ -130,6 +132,8 @@ export interface ClaudePluginEvents {
     note: string | null;
     key: string;
   }): void;
+  /** FB-49 P8: a hosted session's `rate_limit` frame (plan windows, percent and ISO times). */
+  rateLimit(frame: RateLimitFrame): void;
 }
 
 export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEvents): ClaudePhases {
@@ -148,6 +152,8 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
     sessionSettings,
   } = deps;
 
+  // FB-24 / FB-49 P8: ids of the short no-turn runs; their hooks and poll rows are dropped.
+  const listingSessions = new ListingSessions();
   // Built in `prepare`, in the order `main.ts` used to build them.
   let built: Built | null = null;
   // Set when the hook ingress is bound; `stop` and a failed `prepare` close it.
@@ -289,8 +295,6 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
 
     const heldHooks = new HeldHooks();
     held = heldHooks;
-    // FB-24: ids of the short command-listing runs; their hooks and poll rows are dropped.
-    const listingSessions = new ListingSessions();
     /** Applies one admitted-or-not hook; true when admitted. */
     const applyHook = (signal: HookSignal): boolean => {
       const admitted = applyAndCommit(sink, signal).some((change) => change.kind === "hookSeen");
@@ -440,6 +444,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         onPermission: (sessionId, frame) => attention.hostPermission(sessionId, frame),
         onActivity: (sessionId) => events.conversationNotify(sessionId),
         onCommands: (sessionId, frame) => commandsRef?.hostReported(sessionId, frame),
+        onRateLimit: (_sessionId, frame) => events.rateLimit(frame),
         onSettings: (sessionId, applied) =>
           sessionSettings.hostReported(sessionId, {
             model: applied.model,
@@ -766,6 +771,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
   }
 
   return {
+    listing: listingSessions,
     prepare,
     reconcile,
     start,

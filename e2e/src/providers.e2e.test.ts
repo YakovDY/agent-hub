@@ -422,8 +422,51 @@ describe.skipIf(!ENABLED)(
       it.todo(
         "subagent start, silence, ask (fixed text reaches the agent), flag, false alarm (P4/P6)",
       );
-      it.todo("usage refresh throttle and usage routes (P8)");
       it.todo("session context detail route with categories (P11)");
+    });
+
+    describe("usage routes and the refresh throttle (P8)", () => {
+      let r: Rig;
+      const usageAsks = async () =>
+        ((await r.agent.script("script.inbox")).inbox as Array<Record<string, unknown>>).filter(
+          (request) => request.cmd === "usage",
+        ).length;
+      beforeAll(async () => {
+        r = await rig("usage", referenceOnly);
+        await until("on", async () => (await r.provider("reference"))?.state === "on");
+      });
+      afterAll(async () => {
+        await r?.dispose();
+      });
+
+      it("serves the snapshot of a usage provider and 404 for an unknown one", async () => {
+        // The paired events socket made the core refresh once at connect.
+        const got = await until("usage route", async () => {
+          const answer = await r.client.http("GET", "/api/v1/providers/reference/usage");
+          return answer.status === 200 ? answer : null;
+        });
+        expect(got.body).toMatchObject({ refreshable: true, panel: { title: expect.any(String) } });
+        expect((await r.client.http("GET", "/api/v1/providers/nope/usage")).status).toBe(404);
+      });
+
+      it("providers.refreshUsage answers the agent's snapshot and does not ask again within 30 s", async () => {
+        const before = await usageAsks();
+        const first = await r.client.command("providers.refreshUsage", { provider: "reference" });
+        expect(first.status, JSON.stringify(first.body)).toBe(200);
+        // The first command asks only when the connect did not (a snapshot the agent pushed before
+        // the socket opened is fresh, so connecting asks nothing).
+        const asked = await usageAsks();
+        expect(asked - before).toBeLessThanOrEqual(1);
+        expect(asked).toBeGreaterThanOrEqual(1);
+        const second = await r.client.command("providers.refreshUsage", { provider: "reference" });
+        expect(second.status).toBe(200);
+        const usage = (first.body as { result: { usage: unknown } }).result.usage;
+        expect(usage).toMatchObject({ refreshable: true });
+        expect((second.body as { result: { usage: unknown } }).result.usage).toEqual(usage);
+        expect(await usageAsks()).toBe(asked);
+        const unknown = await r.client.command("providers.refreshUsage", { provider: "nope" });
+        expect(unknown.status).toBe(422);
+      });
     });
 
     describe("the control side through the gateway (P6)", () => {

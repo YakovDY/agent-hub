@@ -22,6 +22,7 @@ import {
   LineSplitter,
   type PermissionClosedFrame,
   type PermissionRequestFrame,
+  type RateLimitFrame,
   type ReadyFrame,
 } from "@agent-hub/contract/host";
 import type { CommandResult, HostCommand } from "@agent-hub/core/internal/api/steer-ports";
@@ -61,6 +62,8 @@ export interface HostLinksOptions {
   onPermission?: (sessionId: string, frame: PermissionRequestFrame | PermissionClosedFrame) => void;
   /** FB-24: the host reported its session's command list (memory only; never logged). */
   onCommands?: (sessionId: string, frame: CommandsFrame) => void;
+  /** FB-49 P8: the host reported plan windows (percent and ISO times; no account data). */
+  onRateLimit?: (sessionId: string, frame: RateLimitFrame) => void;
   /**
    * FB-72: what the host's SDK applies (`ready` and `settings` frames, ids and levels only).
    * `effort` is undefined from a host older than 0.3.0 (no report).
@@ -240,6 +243,9 @@ export class HostLink {
       case "settings":
         owner.settings(this.sessionId, { model: frame.model, effort: frame.effort });
         break;
+      case "rate_limit":
+        owner.rateLimit(this.sessionId, frame);
+        break;
       case "error":
         owner.log.warn("host_error_frame", { sessionId: this.sessionId, code: frame.code });
         break;
@@ -268,6 +274,7 @@ export class HostLink {
       frame.t !== "pong" &&
       frame.t !== "ack" &&
       frame.t !== "commands" &&
+      frame.t !== "rate_limit" &&
       frame.t !== "settings"
     ) {
       owner.options.onActivity?.(this.sessionId);
@@ -419,6 +426,19 @@ export class HostLinks {
       this.options.onCommands?.(sessionId, frame);
     } catch (error) {
       this.log.error("host_commands_failed", {
+        sessionId,
+        name: error instanceof Error ? error.name : "unknown",
+      });
+    }
+  }
+
+  /** @internal A `rate_limit` frame (FB-49 P8). */
+  rateLimit(sessionId: string, frame: RateLimitFrame): void {
+    if (this.closed) return;
+    try {
+      this.options.onRateLimit?.(sessionId, frame);
+    } catch (error) {
+      this.log.error("host_rate_limit_failed", {
         sessionId,
         name: error instanceof Error ? error.name : "unknown",
       });
