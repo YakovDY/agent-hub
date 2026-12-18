@@ -92,17 +92,17 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `packages/contract/src/host/v1.ts` + test -- `ContextFrame {t: "context", model: string|null, usedTokens, limitTokens, categories ≤ 32 of {id ≤ 64, tokens, kind: used|free|buffer}, at}` and pure `parseContextUsage(raw): Omit<ContextFrame, "t"|"at"> | null` per the matrix (known ids = the SDK's list in `sdk.d.ts` `SDKControlGetContextUsageResponse`; several `other` rows are summed per kind).
-- [ ] `packages/session-host/src/host.ts`, `server.ts`, `main.ts` + `test/context.test.ts`, `fake-claude.mjs` -- `reportContext()` (optional method, summary detail, one in flight with one trailing repeat, 5 s cut), its three triggers, `HOST_VERSION = "0.5.0"` with a comment line (0.4.0 shipped without the frame), `contextFrame()` replay via `afterReady` returning a list. The fake answers `get_context_usage` with a synthetic answer that includes names and paths, so the test proves they do not leave.
-- [ ] `packages/provider-claude/src/host-link/link.ts` + test -- `case "context"` → `onContext(sessionId, frame)`; not an activity frame.
-- [ ] `packages/provider-claude/src/context/transcript.ts` + test -- pure `contextReadingOf(tail: string): {model, usedTokens, at} | null`.
-- [ ] `packages/provider-claude/src/context/windows.ts` + test -- `ContextWindows`: `learn(model, tokens): boolean`, `get(model)`, `restore(stored)`, `toJSON()`; key = model id without a `[…]` suffix; at most 32 models, oldest dropped.
-- [ ] `packages/provider-claude/src/context/service.ts` + test -- `ClaudeContexts` per Design Notes, fake timers for the throttle.
-- [ ] `packages/provider-claude/src/transcript/model.ts`, `wiring.ts`, `plugin.ts` -- export the tail reader; `readModel` in the wiring reads the tail once and feeds both `latestModelOf` and `events.contextRead(sessionId, contextReadingOf(tail))`; `onContext` → `events.contextReported`; `onEnded` → `events.contextHostEnded`; the module builds `ClaudeContexts`, restores on `welcome`, persists with `storage.put` key `contextWindows`, answers `session.contextDetail`, stops its timers on `stop`; manifest `context: {categories: true}`; `onChange` is an explicit no-op with a comment naming the remaining step.
-- [ ] `packages/core/src/api/session-context-route.ts`, `server.ts`, `main.ts`, `test/support/api.ts` + `test/api/session-context.test.ts` -- `GET /api/v1/sessions/:sessionId/context` through the gateway.
-- [ ] `packages/web/src/components/ChipPopover.tsx` (extracted from `UsageIndicator.tsx`, which then uses it, behaviour unchanged), `ContextRing.tsx`, `context-model.ts`, `api/context.ts`, `ConversationPage.tsx`, `styles.css`, `i18n/uk.ts` + tests -- per Design Notes.
-- [ ] `e2e/src/providers.e2e.test.ts`, `e2e/src/select-map.ts` -- replace the `it.todo` with real steps (200 with categories and a `free` row, 404 unknown session, 422 after the capability is withdrawn); map every new path.
-- [ ] `docs/providers.md`, `docs/decisions.md` -- the route and the `approximate` rule; a decisions entry at the top dated 2026-12-18.
+- [x] `packages/contract/src/host/v1.ts` + test -- `ContextFrame {t: "context", model: string|null, usedTokens, limitTokens, categories ≤ 32 of {id ≤ 64, tokens, kind: used|free|buffer}, at}` and pure `parseContextUsage(raw): Omit<ContextFrame, "t"|"at"> | null` per the matrix (known ids = the SDK's list in `sdk.d.ts` `SDKControlGetContextUsageResponse`; several `other` rows are summed per kind).
+- [x] `packages/session-host/src/host.ts`, `server.ts`, `main.ts` + `test/context.test.ts`, `fake-claude.mjs` -- `reportContext()` (optional method, summary detail, one in flight with one trailing repeat, 5 s cut), its three triggers, `HOST_VERSION = "0.5.0"` with a comment line (0.4.0 shipped without the frame), `contextFrame()` replay via `afterReady` returning a list. The fake answers `get_context_usage` with a synthetic answer that includes names and paths, so the test proves they do not leave.
+- [x] `packages/provider-claude/src/host-link/link.ts` + test -- `case "context"` → `onContext(sessionId, frame)`; not an activity frame.
+- [x] `packages/provider-claude/src/context/transcript.ts` + test -- pure `contextReadingOf(tail: string): {model, usedTokens, at} | null`.
+- [x] `packages/provider-claude/src/context/windows.ts` + test -- `ContextWindows`: `learn(model, tokens): boolean`, `get(model)`, `restore(stored)`, `toJSON()`; key = model id without a `[…]` suffix; at most 32 models, oldest dropped.
+- [x] `packages/provider-claude/src/context/service.ts` + test -- `ClaudeContexts` per Design Notes, fake timers for the throttle.
+- [x] `packages/provider-claude/src/transcript/model.ts`, `wiring.ts`, `plugin.ts` -- export the tail reader; `readModel` in the wiring reads the tail once and feeds both `latestModelOf` and `events.contextRead(sessionId, contextReadingOf(tail))`; `onContext` → `events.contextReported`; `onEnded` → `events.contextHostEnded`; the module builds `ClaudeContexts`, restores on `welcome`, persists with `storage.put` key `contextWindows`, answers `session.contextDetail`, stops its timers on `stop`; manifest `context: {categories: true}`; `onChange` is an explicit no-op with a comment naming the remaining step.
+- [x] `packages/core/src/api/session-context-route.ts`, `server.ts`, `main.ts`, `test/support/api.ts` + `test/api/session-context.test.ts` -- `GET /api/v1/sessions/:sessionId/context` through the gateway.
+- [x] `packages/web/src/components/ChipPopover.tsx` (extracted from `UsageIndicator.tsx`, which then uses it, behaviour unchanged), `ContextRing.tsx`, `context-model.ts`, `api/context.ts`, `ConversationPage.tsx`, `styles.css`, `i18n/uk.ts` + tests -- per Design Notes.
+- [x] `e2e/src/providers.e2e.test.ts`, `e2e/src/select-map.ts` -- replace the `it.todo` with real steps (200 with categories and a `free` row, 404 unknown session, 422 after the capability is withdrawn); map every new path.
+- [x] `docs/providers.md`, `docs/decisions.md` -- the route and the `approximate` rule; a decisions entry at the top dated 2026-12-18.
 
 **Acceptance Criteria:**
 - Given the reference plugin reports a fill, when its chat is open on desktop or `/m/`, then the ring and percent stand right after the model chip and before the battery, and a click lists the categories.
@@ -115,6 +115,20 @@ deferred: []
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-18 — Review pass
+- verdicts: 10 findings — high 0, medium 4, low 6, false 0, maybe-false 0
+- findings:
+  - `[medium]` `patch` Desktop popover placed for its loading height, then grows over the composer — a `ResizeObserver` re-places it; checked in Chrome in all three themes.
+  - `[medium]` `patch` Dead host's stale value shown as exact when the newer reading cannot be estimated — `current()` returns null; two tests.
+  - `[low]` `patch` Popover could reopen by itself after the ring had stopped being clickable — it closes and the generation moves on.
+  - `[medium]` `patch` No usable row in the 512 KB tail treated as a compaction — `undefined` (keep) against `null` (compacted).
+  - `[medium]` `patch` No test through the plugin — a `providers` e2e step launches through the real host with the fake `claude` and reads the route and the stored window.
+  - `[low]` `reject` Click, late-answer and failure flow of the ring has no unit test — the web package has no DOM test library and one story does not justify adding it; opening and the loaded rows were exercised in Chrome, the failed read and late answers were not.
+  - `[low]` `patch` Estimate drawn larger than the exact value — same font size.
+  - `[low]` `patch` `readLatestModel` dead — deleted.
+  - `[low]` `patch` `rowTokensText` unused — deleted.
+  - `[low]` `patch` Host test left logs in `/tmp` — removed in `afterEach`.
 
 ## Design Notes
 
@@ -144,7 +158,7 @@ onChange: (sessionId, value) => context?.emit("session.upsert", { sessionId, con
 
 `context` there is the module's `ProviderContext`. The core's runtime already takes an upsert that carries only `context` for a session it knows: memory only, evented, nothing persisted, no derived time moves. It needs no change in the batch emitter, because the emitter diffs its own keys and never sends `context`. It must wait for P4b-2b, because until then Claude's records are not driven through the runtime.
 
-**Test it:** (1) `packages/provider-claude/src/plugin.test.ts`: feed a `context` frame through a linked fake host and expect one `session.upsert` with `context` and no other key than `sessionId`; (2) a live check on a throwaway haiku session: after its first answer the ring shows the percent, `GET /api/v1/sessions/<id>/context` answers 200, and after a core restart the ring is back (the host replays its frame); (3) a PhpStorm-held session on the same model shows "≈N%" after its next answer; (4) `lastActivityAt` of the session does not move when only the context changes.
+**Test it:** (1) `e2e/src/providers.e2e.test.ts`, "Claude's context fill through its session host (P11)": after the detail, also expect `(await r.session(sessionId))?.context` to match `{usedTokens: 19210, limitTokens: 400000, pct: 4.8, approximate: false}` (no tokens spent: the fake `claude` runs behind the real host); (2) a live check on a throwaway haiku session: after its first answer the ring shows the percent, `GET /api/v1/sessions/<id>/context` answers 200, and after a core restart the ring is back (the host replays its frame); (3) a PhpStorm-held session on the same model shows "≈N%" after its next answer; (4) `lastActivityAt` of the session does not move when only the context changes.
 
 ## Verification
 

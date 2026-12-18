@@ -30,6 +30,8 @@ import { e2eDir, REPO_ROOT } from "./support/paths.ts";
 
 const ENABLED = process.env.AGENT_HUB_E2E === "1";
 const PLUGIN = join(REPO_ROOT, "examples", "provider-reference", "plugin.ts");
+/** A fake `claude` behind the real session host (no model, no tokens). */
+const FAKE_CLAUDE = join(REPO_ROOT, "packages", "session-host", "test", "fake-claude.mjs");
 const FAKE_AGENT = join(REPO_ROOT, "examples", "provider-reference", "fake-agent.ts");
 /** Restart backoff of the dev cores (the real one is 1 s, 5 s, 30 s). */
 const FAST_RESTARTS = { AGENT_HUB_PROVIDER_RESTART_MS: "600,600,600" };
@@ -131,12 +133,16 @@ async function rig(
   name: string,
   config: (c: { dir: string; agent: FakeAgent; root: string }) => Record<string, unknown>,
   env: Record<string, string> = {},
+  home?: string,
 ): Promise<Rig> {
   const dir = mkdtempSync(join(tmpdir(), "ah-prov-"));
   const root = e2eDir(`providers-${name}`);
   const agent = new FakeAgent();
   await agent.start();
-  const core = await startDevCore(config({ dir, agent, root }), { env });
+  const core = await startDevCore(config({ dir, agent, root }), {
+    env,
+    ...(home === undefined ? {} : { home }),
+  });
   const client = await HubClient.pair(core.baseUrl, core.adminSock);
   const registered = await client.command("projects.register", { path: root });
   expect(registered.status, JSON.stringify(registered.body)).toBe(200);
@@ -446,6 +452,60 @@ describe.skipIf(!ENABLED)(
       it.todo(
         "subagent start, silence, ask (fixed text reaches the agent), flag, false alarm (P4/P6)",
       );
+    });
+
+    describe("Claude's context fill through its session host (P11)", () => {
+      let r: Rig;
+      beforeAll(async () => {
+        // A host's socket path must fit 103 bytes: the macOS temp folder is too long for it.
+        const home = mkdtempSync("/tmp/ahp-");
+        r = await rig(
+          "claude-context",
+          () => ({
+            configVersion: 2,
+            providers: ["@agent-hub/provider-claude"],
+            providerOptions: { claude: { claudeBin: FAKE_CLAUDE } },
+          }),
+          {},
+          home,
+        );
+      });
+      afterAll(async () => {
+        await r?.dispose();
+      });
+
+      it("answers the last turn's categories, labelled by the plugin, and learns the window", async () => {
+        const { projectId } = (await r.snapshot()).projects[0] as { projectId: string };
+        const launched = await r.client.command("sessions.launch", { projectId, prompt: "hello" });
+        expect(launched.status, JSON.stringify(launched.body)).toBe(200);
+        const { sessionId } = (launched.body as { result: { sessionId: string } }).result;
+        try {
+          const detail = await until("context detail", async () => {
+            const answer = await r.client.http("GET", `/api/v1/sessions/${sessionId}/context`);
+            return answer.status === 200 ? answer.body : null;
+          });
+          expect(detail).toEqual({
+            categories: [
+              { id: "system_prompt", label: "Системний промпт", tokens: 5000, kind: "used" },
+              { id: "messages", label: "Повідомлення", tokens: 14_210, kind: "used" },
+              { id: "free_space", label: "Вільно", tokens: 380_790, kind: "free" },
+              {
+                id: "autocompact_buffer",
+                label: "Резерв стиснення",
+                tokens: 20_000,
+                kind: "buffer",
+              },
+              { id: "other", label: "Інше", tokens: 10, kind: "used" },
+            ],
+          });
+          const windows = await until("stored window", () => r.state("claude", "contextWindows"));
+          expect(JSON.stringify(windows)).toContain("400000");
+        } finally {
+          // The host outlives its core by design: stop it here.
+          await r.client.command("sessions.stop", { sessionId, interrupt: true });
+          await until("stopped", async () => !(await r.session(sessionId))?.live);
+        }
+      });
     });
 
     describe("usage routes and the refresh throttle (P8)", () => {
