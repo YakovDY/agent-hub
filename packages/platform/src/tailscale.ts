@@ -14,7 +14,7 @@ import { accessSync, constants, statSync } from "node:fs";
 import { release as osRelease } from "node:os";
 import { delimiter, isAbsolute, join, win32 } from "node:path";
 import { osKind } from "./os.ts";
-import { createPaths, envValue } from "./paths.ts";
+import { createPaths, envValue, isAbsoluteAnyOs } from "./paths.ts";
 
 export const TAILSCALE_MAC_APP = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
 /** The Windows installer's folder as WSL sees it. */
@@ -84,13 +84,23 @@ export function findTailscale(deps: TailscaleDeps = {}): string | null {
   const absoluteOnly = deps.absoluteOnly ?? true;
   const executable = deps.isExecutable ?? canExecute;
   if (kind === "win32") {
+    // Only absolute PATH entries (a folder named by the current directory is never searched), and
+    // only a real `.exe`: a `.cmd` shim is unwrapped to its exe by `resolveProgram`, else refused.
+    const pathKey = Object.keys(env).find((k) => k.toLowerCase() === "path");
+    const winEnv: NodeJS.ProcessEnv = { ...env };
+    if (pathKey !== undefined) {
+      winEnv[pathKey] = (env[pathKey] ?? "")
+        .split(";")
+        .filter((dir) => dir.length > 0 && (!absoluteOnly || isAbsoluteAnyOs(dir)))
+        .join(";");
+    }
     const paths = createPaths({
       platform: "win32",
-      env,
+      env: winEnv,
       ...(deps.isFile === undefined ? {} : { isFile: deps.isFile }),
     });
-    const onPath = paths.resolveExecutable("tailscale");
-    if (onPath !== null) return onPath;
+    const onPath = paths.resolveProgram("tailscale");
+    if (onPath !== null && /\.exe$/i.test(onPath)) return onPath;
     const isFile = deps.isFile ?? canStat;
     const roots = [
       envValue(env, "ProgramFiles", "win32"),

@@ -36,7 +36,13 @@ function dialIn(address: string): string {
 }
 
 function pipes(deps: Parameters<typeof createIpc>[0] = {}): Ipc {
-  return createIpc({ platform: "win32", dial: dialIn, ...deps });
+  // A Unix temp dir is no Windows path: the access-list tool is a stub that accepts everything.
+  const acl = {
+    userSid: () => "S-1-5-21-1-2-3-1001",
+    apply: () => ({ ok: true }) as const,
+    inspect: () => ({ ok: true, protectedDacl: true }) as const,
+  };
+  return createIpc({ platform: "win32", dial: dialIn, acl, ...deps });
 }
 
 interface Served {

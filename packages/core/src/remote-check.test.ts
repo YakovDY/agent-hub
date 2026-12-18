@@ -146,6 +146,32 @@ describe("RemoteMonitor", () => {
   });
 });
 
+describe("the printed command follows the CLI that was found (FB-82 X10)", () => {
+  const fixOf = async (bin: string) => {
+    let fix: string | null | undefined;
+    const monitor = new RemoteMonitor({
+      remoteOrigin: ORIGIN,
+      apiPort: () => 47800,
+      pathEnv: "",
+      findBin: () => bin,
+      now: NOW,
+      onChange: (health) => {
+        fix = health.fix;
+      },
+    });
+    await monitor.tick();
+    return fix;
+  };
+
+  it("tailscale.exe when the Windows host's CLI is the one found (WSL)", async () => {
+    expect(await fixOf("/mnt/c/Program Files/Tailscale/tailscale.exe")).toBe("tailscale.exe up");
+  });
+
+  it("tailscale otherwise", async () => {
+    expect(await fixOf("/nonexistent/bin/tailscale")).toBe("tailscale up");
+  });
+});
+
 describe("findTailscaleBin per OS (FB-82 X10)", () => {
   const only = (...known: string[]) => ({
     isExecutable: (p: string) => known.includes(p),

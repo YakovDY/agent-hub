@@ -79,22 +79,27 @@ export function remoteExec(
     return Promise.reject(new Error(`remote doctor refuses to run ${role} with that argv`));
   }
   return new Promise((done) => {
-    execFile(
-      bin,
-      [...args],
-      { timeout: EXEC_TIMEOUT_MS, maxBuffer: EXEC_MAX_BUFFER, windowsHide: true },
-      (error, stdout) => {
-        if (!error) {
-          done({ code: 0, stdout: String(stdout) });
-          return;
-        }
-        const failure = error as NodeJS.ErrnoException & { killed?: boolean };
-        done({
-          code: typeof failure.code === "number" && !failure.killed ? failure.code : -1,
-          stdout: typeof failure.code === "number" && !failure.killed ? String(stdout) : "",
-        });
-      },
-    );
+    try {
+      execFile(
+        bin,
+        [...args],
+        { timeout: EXEC_TIMEOUT_MS, maxBuffer: EXEC_MAX_BUFFER, windowsHide: true, shell: false },
+        (error, stdout) => {
+          if (!error) {
+            done({ code: 0, stdout: String(stdout) });
+            return;
+          }
+          const failure = error as NodeJS.ErrnoException & { killed?: boolean };
+          done({
+            code: typeof failure.code === "number" && !failure.killed ? failure.code : -1,
+            stdout: typeof failure.code === "number" && !failure.killed ? String(stdout) : "",
+          });
+        },
+      );
+    } catch {
+      // A synchronous spawn error (EINVAL for a .cmd, a bad path) is a program that could not run.
+      done({ code: -1, stdout: "" });
+    }
   });
 }
 
@@ -588,10 +593,8 @@ async function listenCheck(input: RemoteInput): Promise<Check> {
   }
   return checkFrom(id, T[id], {
     warns: [
-      `the listener list cannot be read (${read.why}); partial proof only: the API and hook ports refuse connections on ${outcome.probed} non-loopback address(es)` +
-        (outcome.unknown > 0
-          ? `, ${outcome.unknown} probe(s) got no answer (a firewall may hide a listener)`
-          : ""),
+      `the listener list cannot be read (${read.why}); partial proof only: on ${outcome.probed} non-loopback address(es) the API and hook ports gave ${outcome.refused} refused and ${outcome.unknown} unanswered probe(s)` +
+        (outcome.unknown > 0 ? " (a firewall may hide a listener)" : ""),
     ],
   });
 }

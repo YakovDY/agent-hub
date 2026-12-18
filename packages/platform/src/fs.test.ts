@@ -342,3 +342,126 @@ describe("real file system", () => {
     if (process.platform !== "win32") expect(statSync(f).mode & 0o777).toBe(0o600);
   });
 });
+
+describe("secrets get their own list before they hold the secret (injected)", () => {
+  function log() {
+    const events: string[] = [];
+    let n = 10;
+    const deps = {
+      openSync: vi.fn((path: string, flags: string) => {
+        events.push(
+          `open ${flags} ${path
+            .split(/[\\/]/)
+            .pop()
+            ?.replace(/\.agent-hub-.*/, "")
+            .replace(/^\.+/, "")}`,
+        );
+        n += 1;
+        return n;
+      }),
+      writeSync: vi.fn((_fd: number, buffer: Buffer, offset: number) => {
+        events.push("write");
+        return buffer.length - offset;
+      }),
+      fsyncSync: vi.fn(() => events.push("fsync")),
+      closeSync: vi.fn(() => events.push("close")),
+      renameSync: vi.fn(() => events.push("rename")),
+      rmSync: vi.fn(() => events.push("rm")),
+      chmodSync: vi.fn((_p: string, mode: number) => events.push(`chmod ${mode.toString(8)}`)),
+    };
+    return { events, deps };
+  }
+  const aclLog = (events: string[], ok = true) =>
+    fakeAcl({
+      apply: vi.fn((path: string, kind: string) => {
+        events.push(`acl ${kind}`);
+        return ok ? { ok: true } : { ok: false, reason: "no SID" };
+      }) as never,
+    });
+
+  it("win32 writeAtomic: empty file, its list, then the bytes", () => {
+    const { events, deps } = log();
+    const g = createFileGuard({ platform: "win32", ...deps, acl: aclLog(events) });
+    g.writeAtomic("C:\\d\\host.token", Buffer.from("secret"), 0o600);
+    expect(events.slice(0, 7)).toEqual([
+      "open wx host.token",
+      "close",
+      "acl file",
+      "open r+ host.token",
+      "write",
+      "fsync",
+      "close",
+    ]);
+    expect(events).toContain("rename");
+  });
+
+  it("win32 writeAtomic: a list that cannot be set throws and the secret is never written", () => {
+    const { events, deps } = log();
+    const g = createFileGuard({ platform: "win32", ...deps, acl: aclLog(events, false) });
+    expect(() => g.writeAtomic("C:\\d\\host.token", Buffer.from("secret"), 0o600)).toThrow(
+      /could not make C:\\d\\host.token private: no SID/,
+    );
+    expect(events).not.toContain("write");
+    expect(events).not.toContain("rename");
+    expect(events).toContain("rm");
+  });
+
+  it("win32 writeAtomic: a mode with group or other bits takes the old path (no list)", () => {
+    const { events, deps } = log();
+    const acl = aclLog(events);
+    createFileGuard({ platform: "win32", ...deps, acl }).writeAtomic(
+      "C:\\d\\f",
+      Buffer.from("x"),
+      0o644,
+    );
+    expect(events[0]).toBe("open wx f");
+    expect(events).not.toContain("acl file");
+  });
+
+  it("POSIX writeAtomic keeps its order exactly: one exclusive open with the mode, write, chmod, rename", () => {
+    const { events, deps } = log();
+    const acl = aclLog(events);
+    for (const platform of ["darwin", "linux"]) {
+      events.length = 0;
+      createFileGuard({ platform, ...deps, acl }).writeAtomic(
+        "/d/host.token",
+        Buffer.from("s"),
+        0o600,
+      );
+      expect(events.slice(0, 7), platform).toEqual([
+        "open wx host.token",
+        "write",
+        "fsync",
+        "close",
+        "chmod 600",
+        "rename",
+        "open r d",
+      ]);
+    }
+    expect(acl.apply).not.toHaveBeenCalled();
+  });
+
+  it("prepareSecretSync: win32 creates it empty and sets its list, or throws and removes it; POSIX does nothing", () => {
+    const { events, deps } = log();
+    createFileGuard({ platform: "win32", ...deps, acl: aclLog(events) }).prepareSecretSync(
+      "C:\\d\\t.tmp",
+    );
+    expect(events).toEqual(["open w t.tmp", "close", "acl file"]);
+    const failed = log();
+    expect(() =>
+      createFileGuard({
+        platform: "win32",
+        ...failed.deps,
+        acl: aclLog(failed.events, false),
+      }).prepareSecretSync("C:\\d\\t.tmp"),
+    ).toThrow(/private: no SID/);
+    expect(failed.events).toContain("rm");
+    const posix = log();
+    createFileGuard({
+      platform: "linux",
+      ...posix.deps,
+      acl: aclLog(posix.events),
+    }).prepareSecretSync("/d/t.tmp");
+    expect(posix.events).toEqual([]);
+  });
+});

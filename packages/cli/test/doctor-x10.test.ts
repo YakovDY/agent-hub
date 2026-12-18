@@ -26,6 +26,7 @@ import {
   type RemoteExec,
   type RemoteInput,
   remoteChecks,
+  remoteExec,
 } from "../src/doctor/remote.ts";
 import { secureStateAcl } from "../src/install/acl.ts";
 import { type InstallContext, installPaths } from "../src/install/context.ts";
@@ -211,9 +212,35 @@ describe("/proc parsing (linux)", () => {
       ok: false,
       why: "/proc cannot be read (EACCES)",
     });
-    expect(await readProcListeners(4321, procIo({ tcp: "garbage\nrow" }))).toMatchObject({
-      ok: true,
+    // A short non-empty row is a format problem, not "no listeners".
+    expect(await readProcListeners(4321, procIo({ tcp: "header\ngarbage row" }))).toEqual({
+      ok: false,
+      why: "/proc/net/tcp has an unknown row format",
     });
+    expect(parseProcNetTcp(`${PROC_TCP_HEADER}\nshort row\n`, false).bad).toBe(true);
+  });
+
+  it("an fd that cannot be read (not one that closed meanwhile) makes the list partial", async () => {
+    const io = procIo();
+    const denied: ProcIo = {
+      ...io,
+      readLink: async (path) => {
+        if (path.endsWith("/4")) throw Object.assign(new Error("denied"), { code: "EACCES" });
+        return io.readLink(path);
+      },
+    };
+    expect(await readProcListeners(4321, denied)).toEqual({
+      ok: false,
+      why: "/proc cannot be read (EACCES)",
+    });
+    const gone: ProcIo = {
+      ...io,
+      readLink: async (path) => {
+        if (path.endsWith("/4")) throw Object.assign(new Error("gone"), { code: "ENOENT" });
+        return io.readLink(path);
+      },
+    };
+    expect((await readProcListeners(4321, gone)).ok).toBe(true);
   });
 });
 
@@ -237,6 +264,7 @@ describe("connectProbe", () => {
     expect(out).toEqual({
       open: ["192.168.1.20:47325", "[2001:db8::2]:47324"],
       probed: 3,
+      refused: 3,
       unknown: 1,
     });
   });
@@ -361,13 +389,17 @@ describe("remote.listen per OS", () => {
     expect(partial.check?.status).toBe("warn");
     expect(partial.check?.details[0]).toContain("/proc cannot be read (EACCES)");
     expect(partial.check?.details[0]).toContain("partial proof only");
-    expect(partial.check?.details[0]).toContain("2 non-loopback address(es)");
+    expect(partial.check?.details[0]).toContain(
+      "on 2 non-loopback address(es) the API and hook ports gave 4 refused and 0 unanswered probe(s)",
+    );
+    expect(partial.check?.details[0]).not.toContain("firewall");
     const hidden = await listen({
       platform: "win32",
       connectIo: { addresses: () => ["192.168.1.20"], connect: async () => "unknown" },
     });
     expect(hidden.calls).toEqual(["netstat -ano"]);
     expect(hidden.check?.details[0]).toContain("netstat could not run");
+    expect(hidden.check?.details[0]).toContain("gave 0 refused and 2 unanswered probe(s)");
     expect(hidden.check?.details[0]).toContain("a firewall may hide a listener");
   });
 
@@ -423,6 +455,19 @@ describe("remote.listen per OS", () => {
     expect(isAllowedRemoteArgv("netstat", ["-ano"])).toBe(true);
     expect(isAllowedRemoteArgv("netstat", ["-ano", "-b"])).toBe(false);
     expect(isAllowedRemoteArgv("netstat", [])).toBe(false);
+  });
+});
+
+describe("remoteExec", () => {
+  it("a synchronous spawn error is a program that could not run, not a rejected report", async () => {
+    expect(await remoteExec("tailscale", "", ["status", "--json"])).toEqual({
+      code: -1,
+      stdout: "",
+    });
+    expect(await remoteExec("tailscale", "/nonexistent/tailscale", ["status", "--json"])).toEqual({
+      code: -1,
+      stdout: "",
+    });
   });
 });
 
@@ -762,6 +807,44 @@ describe("secureStateAcl and install on win32", () => {
     expect(message).toContain("hook.token");
     expect(message).toContain("icacls /grant exited 5");
     expect(message).toContain("the service was not registered");
+  });
+
+  it("the second call (after the setups wrote hook.token) stops the install too, before the service", async () => {
+    const offset = await freeInstallOffset();
+    writeConfig(t);
+    const tools: string[] = [];
+    const g = guardWith((path) =>
+      path.endsWith("hook.token")
+        ? { ok: false, reason: "set access list exited 1" }
+        : { ok: true },
+    );
+    const ctx: InstallContext = testContext(t, offset, {
+      fileGuard: g.fileGuard,
+      service: {
+        platform: "win32",
+        env: { SystemRoot: "C:\\Windows", USER: "u" },
+        runnerPath: "C:\\hub\\service-runner.js",
+        run: async (file, args) => {
+          tools.push([file, ...args].join(" "));
+          return {
+            ok: true,
+            code: "0",
+            stdout: file === "whoami.exe" ? '"PC\\\\u","S-1-5-21-1-2-3-1001"\n' : "",
+            stderr: "",
+          };
+        },
+      },
+    });
+    const io = fakeIo();
+    expect(await run(["install", "--yes"], io.io, ctx)).toBe(1);
+    expect(io.text()).toContain("failed at access list");
+    expect(io.text()).toContain("hook.token");
+    expect(io.text()).toContain("set access list exited 1");
+    // The first call passed (state dir only: no hook.token yet), the second named the token.
+    expect(g.calls[0]).toBe(`dir ${installPaths(ctx).stateDir}`);
+    expect(g.calls.filter((c) => c.startsWith("dir "))).toHaveLength(2);
+    expect(g.calls.some((c) => c.endsWith("hook.token"))).toBe(true);
+    expect(tools.some((c) => c.startsWith("schtasks"))).toBe(false);
   });
 
   it("agent-hub install stops at the access list, registers nothing and exits 1", async () => {

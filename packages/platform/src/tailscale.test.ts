@@ -133,6 +133,39 @@ describe("Windows", () => {
     ).toBe("D:\\Програми\\Tailscale\\tailscale.exe");
   });
 
+  it("a relative PATH entry is never searched (unless the core's lookup asks for it)", () => {
+    const env = { Path: "bin;tools\\x", PATHEXT: ".exe" };
+    const known = files("bin\\tailscale.exe");
+    expect(findTailscale({ platform: "win32", env, ...known })).toBeNull();
+    expect(findTailscale({ platform: "win32", env, ...known, absoluteOnly: false })).toBe(
+      "bin\\tailscale.exe",
+    );
+  });
+
+  it("only a real .exe: a .cmd shim that cannot be unwrapped is no CLI; one that unwraps gives its exe", () => {
+    const env = { Path: "C:\\Tools", PATHEXT: ".cmd;.exe" };
+    expect(
+      findTailscale({ platform: "win32", env, ...files("C:\\Tools\\tailscale.cmd") }),
+    ).toBeNull();
+    expect(
+      findTailscale({
+        platform: "win32",
+        env: { Path: "C:\\Tools", PATHEXT: ".cmd" },
+        ...files("C:\\Tools\\tailscale.bat", "C:\\Tools\\tailscale.cmd"),
+      }),
+    ).toBeNull();
+  });
+
+  it("a .com or .bat hit is no CLI either", () => {
+    const env = { Path: "C:\\Tools", PATHEXT: ".com;.bat;.exe" };
+    expect(
+      findTailscale({ platform: "win32", env, ...files("C:\\Tools\\tailscale.com") }),
+    ).toBeNull();
+    expect(findTailscale({ platform: "win32", env, ...files("C:\\Tools\\tailscale.exe") })).toBe(
+      "C:\\Tools\\tailscale.exe",
+    );
+  });
+
   it("none: null; a folder named tailscale.exe is not a CLI", () => {
     expect(findTailscale({ platform: "win32", env: { Path: "C:\\Tools" }, ...files() })).toBeNull();
   });

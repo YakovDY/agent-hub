@@ -33,6 +33,8 @@ export function ensureHookToken(path: string): string {
   }
   const token = randomBytes(32).toString("base64url");
   const tmp = `${path}.${process.pid}.tmp`;
+  // win32: the file gets its own private list before the secret is in it (no-op elsewhere).
+  fileGuard.prepareSecretSync(tmp);
   writeFileSync(tmp, `Authorization: Bearer ${token}\n`, { mode: 0o600 });
   fileGuard.secureFileSync(tmp);
   renameSync(tmp, path);

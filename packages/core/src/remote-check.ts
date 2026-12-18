@@ -8,7 +8,7 @@
  */
 import { execFile } from "node:child_process";
 import type { RemoteHealth } from "@agent-hub/contract";
-import { findTailscale, type TailscaleDeps } from "@agent-hub/platform/tailscale";
+import { findTailscale, isWindowsHostCli, type TailscaleDeps } from "@agent-hub/platform/tailscale";
 
 const EXEC_TIMEOUT_MS = 5000;
 export const REMOTE_CHECK_INTERVAL_MS = 60_000;
@@ -172,6 +172,8 @@ export interface RemoteMonitorOptions {
   pathEnv: string | undefined;
   /** Tests inject the exec; production builds it from the found binary. */
   exec?: TailscaleExec | null;
+  /** Tests inject where the CLI is found (default: `findTailscaleBin`). */
+  findBin?: (pathEnv: string | undefined) => string | null;
   intervalMs?: number;
   now?: () => Date;
   /** Called after each check whose verdict differs from the previous one (first check included). */
@@ -214,14 +216,21 @@ export class RemoteMonitor {
     try {
       const o = this.options;
       let exec = o.exec;
+      let cli = "tailscale";
       if (exec === undefined) {
-        const bin = findTailscaleBin(o.pathEnv);
+        const bin = (o.findBin ?? findTailscaleBin)(o.pathEnv);
         exec = bin === null ? null : tailscaleExecFor(bin);
+        // WSL with only the Windows host's CLI: the command to print is `tailscale.exe`.
+        if (bin !== null && isWindowsHostCli(bin)) cli = "tailscale.exe";
       }
-      const next = await checkRemote(
+      const checked = await checkRemote(
         { remoteOrigin: o.remoteOrigin, apiPort: o.apiPort(), exec },
         o.now ?? (() => new Date()),
       );
+      const next =
+        cli !== "tailscale" && checked.fix !== null
+          ? { ...checked, fix: checked.fix.replace(/^tailscale\b/, cli) }
+          : checked;
       const prev = this.last;
       this.last = next;
       if (

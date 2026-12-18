@@ -105,8 +105,12 @@ export function parseProcNetTcp(
   const out: Array<Listener & { inode: string }> = [];
   let bad = false;
   for (const line of text.split("\n").slice(1)) {
+    if (line.trim().length === 0) continue;
     const parts = line.trim().split(/\s+/);
-    if (parts.length < 10) continue;
+    if (parts.length < 10) {
+      bad = true;
+      continue;
+    }
     const match = /^([0-9A-Fa-f]+):([0-9A-Fa-f]{4})$/.exec(parts[1] ?? "");
     const wanted = v6 ? 32 : 8;
     if (!match?.[1] || !match[2] || match[1].length !== wanted) {
@@ -144,8 +148,10 @@ export async function readProcListeners(
         const target = await io.readLink(`/proc/${pid}/fd/${fd}`);
         const inode = /^socket:\[(\d+)\]$/.exec(target)?.[1];
         if (inode !== undefined) inodes.add(inode);
-      } catch {
-        // an fd that closed meanwhile
+      } catch (error) {
+        // An fd that closed meanwhile is fine; anything else (EACCES) means the list is partial.
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code !== "ENOENT" && code !== "ESRCH") throw error;
       }
     }
     const listeners: Listener[] = [];
@@ -225,6 +231,8 @@ export interface ProbeOutcome {
   open: string[];
   /** Addresses probed; zero means the machine has none besides loopback. */
   probed: number;
+  /** Probes that were refused (the port is closed there). */
+  refused: number;
   /** Probes that neither connected nor were refused (a firewall may drop them). */
   unknown: number;
 }
@@ -234,7 +242,7 @@ export async function connectProbe(
   io: ConnectIo = realConnectIo,
 ): Promise<ProbeOutcome> {
   const addresses = io.addresses();
-  const out: ProbeOutcome = { open: [], probed: addresses.length, unknown: 0 };
+  const out: ProbeOutcome = { open: [], probed: addresses.length, refused: 0, unknown: 0 };
   const tasks: Promise<void>[] = [];
   for (const address of addresses) {
     for (const port of new Set(ports)) {
@@ -244,6 +252,7 @@ export async function connectProbe(
           if (result === "open")
             out.open.push(address.includes(":") ? `[${address}]:${port}` : `${address}:${port}`);
           else if (result === "unknown") out.unknown += 1;
+          else out.refused += 1;
         }),
       );
     }
