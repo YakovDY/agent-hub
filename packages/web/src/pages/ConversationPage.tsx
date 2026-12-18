@@ -97,7 +97,12 @@ import { ProviderContext, useConversationProvider } from "../providers/context.t
 import { useProviders } from "../providers/use-providers.ts";
 import { linkTo, sessionFilePath, sessionPath, subagentPath } from "../router.ts";
 import { type ConversationState, ConversationStore } from "../state/conversation.ts";
-import { groupItems, indexQuestions, type QuestionOutcome } from "../state/conversation-groups.ts";
+import {
+  groupItems,
+  indexQuestions,
+  type QuestionOutcome,
+  visibleItems,
+} from "../state/conversation-groups.ts";
 import { loadDraft, removeDraft } from "../state/drafts.ts";
 import { useMarkSeen } from "../state/seen.ts";
 import { useDraftSaver } from "../state/use-draft-saver.ts";
@@ -250,6 +255,7 @@ export function ConversationItemView({
   sessionId,
   results,
   questions,
+  staleQuestions,
 }: {
   item: ConversationItem;
   sessionId: string;
@@ -257,6 +263,8 @@ export function ConversationItemView({
   results?: ReadonlyMap<string, boolean>;
   /** FB-85: how each held question call ended, by `toolUseId`. */
   questions?: ReadonlyMap<string, QuestionOutcome>;
+  /** FB-85: question calls with no result that the conversation has moved past. */
+  staleQuestions?: ReadonlySet<string>;
 }) {
   const cut = item.cut ? <span className="tag">{t("conversation.cut")}</span> : null;
   const found = useContext(SearchMarkContext);
@@ -388,6 +396,7 @@ export function ConversationItemView({
         <QuestionCard
           item={item}
           outcome={item.question ? questions?.get(item.question.toolUseId) : undefined}
+          stale={item.question ? staleQuestions?.has(item.question.toolUseId) === true : false}
           time={time(item.at)}
         />
       );
@@ -502,14 +511,18 @@ export function ConversationItems({
   hasEarlier,
   loadingEarlier,
   onLoadEarlier,
+  live,
 }: {
   items: readonly ConversationItem[];
   sessionId: string;
   hasEarlier: boolean;
   loadingEarlier: boolean;
   onLoadEarlier: () => void;
+  /** Whether the session is live; a question with no result of one that is not is "no answer". */
+  live?: boolean;
 }) {
-  const questions = indexQuestions(items).outcomes;
+  const index = indexQuestions(items, live === undefined ? {} : { live });
+  const questions = index.outcomes;
   const results = new Map<string, boolean>();
   for (const held of items) {
     if (held.kind === "tool_result" && held.result) {
@@ -536,6 +549,7 @@ export function ConversationItems({
                 sessionId={sessionId}
                 results={results}
                 questions={questions}
+                staleQuestions={index.stale}
               />
             </li>
           ) : (
@@ -555,6 +569,7 @@ export function ConversationItems({
                         sessionId={sessionId}
                         results={results}
                         questions={questions}
+                        staleQuestions={index.stale}
                       />
                     </li>
                   ))}
@@ -1026,6 +1041,7 @@ export function ConversationView({
   statusInHeader?: boolean;
 }) {
   const scroll = useRef<ConversationScrollHandle>(null);
+  const shown = useMemo(() => visibleItems(state.items), [state.items]);
   const jumps = useRef(0);
   const [mark, setMark] = useState<SearchMark>(NO_MARK);
   const jump = useCallback(
@@ -1115,7 +1131,7 @@ export function ConversationView({
           </p>
         )}
         <SearchMarkContext.Provider value={mark}>
-          <ConversationScroll ref={scroll} items={state.items}>
+          <ConversationScroll ref={scroll} items={shown}>
             {state.phase === "loading" && <p className="muted">{t("common.loading")}</p>}
             {state.phase === "ready" && state.items.length === 0 && (
               <p className="muted">{t("conversation.empty")}</p>
@@ -1126,6 +1142,7 @@ export function ConversationView({
               hasEarlier={state.olderCursor !== null}
               loadingEarlier={state.loadingEarlier}
               onLoadEarlier={() => void store.loadEarlier()}
+              live={state.live}
             />
           </ConversationScroll>
         </SearchMarkContext.Provider>

@@ -51,18 +51,17 @@ describe("prompt outcome table (AD-92)", () => {
       kind: "open",
       attentionId: "new",
     });
-    // FB-87: no open request and a message channel: the status ask is sent.
-    expect(decide(main, roster([waiting]))).toEqual({
+    // FB-87: without a request row the conversation opens; the ask is never sent to a session
+    // that holds a prompt (the row may only be late), also when it has a message channel.
+    expect(decide(main, roster([waiting]))).toEqual({ kind: "open", attentionId: null });
+  });
+
+  it("an idle session waiting on background work still gets the status ask", () => {
+    expect(decide(main, roster([session({ state: "idle" })]))).toEqual({
       kind: "send",
       command: "message",
       title: "Звіт",
     });
-    // No channel: the conversation opens.
-    const noChannel = session({
-      state: "waiting",
-      steer: { message: false, continue: false, reason: "terminal_session" },
-    });
-    expect(decide(main, roster([noChannel]))).toEqual({ kind: "open", attentionId: null });
   });
 
   it("the status ask is English with the language clause", () => {

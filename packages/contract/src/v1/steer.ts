@@ -101,14 +101,19 @@ export type ConversationQuestionAsk = z.infer<typeof ConversationQuestionAsk>;
 /** FB-85: the answer to one question, as the agent received it (the labels, or the user's own text). */
 export const ConversationQuestionAnswer = z.object({
   question: z.string(),
+  /** The chosen label(s), or the user's own text; "" when no option was selected. */
   answer: z.string(),
+  /** The user's notes on the question, shown as the user's own text. */
+  notes: z.string().optional(),
+  /** The user skipped this question. */
+  skipped: z.boolean().optional(),
 });
 export type ConversationQuestionAnswer = z.infer<typeof ConversationQuestionAnswer>;
 
 /**
  * FB-85: a question the agent asked the user, one item per phase, both with the same `toolUseId`.
  * The call's item (`state: waiting`) carries `questions`; the result's item (`answered` with
- * `answers`, or `declined`: the user refused or the question was interrupted) is sent when the
+ * `answers`, or `declined`: an error result, or "The user did not answer the questions.") is sent when the
  * answer arrives (a streamed item is never re-sent), and a client shows the pair as one card
  * (`resolveQuestion` in `question-answers.ts`). A result item may have no `questions` when the
  * call is not part of the read. `answeredAt` says where the user answered when the provider
@@ -121,6 +126,14 @@ export const ConversationQuestion = z.object({
   questions: z.array(ConversationQuestionAsk),
   answers: z.array(ConversationQuestionAnswer),
   answeredAt: z.enum(["hub", "elsewhere"]).nullable().optional(),
+  /**
+   * Result item only: a form the mapping did not split into per-question answers, kept as the
+   * raw text (`The user responded: ...`, a text it does not know) or the text the user wrote
+   * with a request for more questions; never claims `declined`.
+   */
+  note: z.string().optional(),
+  /** Result item only: the user asked for more questions, or did not answer in time (away). */
+  mode: z.enum(["more_questions", "no_response"]).optional(),
 });
 export type ConversationQuestion = z.infer<typeof ConversationQuestion>;
 

@@ -16,6 +16,9 @@ export interface ResolvedQuestion {
   chosen: string[];
   other: string | null;
   answer: string | null;
+  /** The user's notes on the question (their own text). */
+  notes: string | null;
+  skipped: boolean;
 }
 
 /**
@@ -30,10 +33,13 @@ function splitByLabels(
   const chosen: string[] = [];
   let rest = answer;
   while (rest.length > 0) {
-    const label = sorted.find((l) => rest === l || rest.startsWith(`${l}, `));
+    // Claude Code joins the labels with ", " (an array answer, templated, with ",").
+    const label = sorted.find(
+      (l) => rest === l || (/^,\s?/.test(rest.slice(l.length)) && rest.startsWith(l)),
+    );
     if (label === undefined) break;
     chosen.push(label);
-    rest = rest === label ? "" : rest.slice(label.length + 2);
+    rest = rest === label ? "" : rest.slice(label.length).replace(/^,\s?/, "");
   }
   return { chosen, rest };
 }
@@ -52,26 +58,27 @@ export function resolveQuestion(
   return asks.map((ask) => {
     const found =
       state === "answered" ? answers.find((a) => a.question === ask.question) : undefined;
-    if (found === undefined) {
-      return { ask, answered: false, chosen: [], other: null, answer: null };
-    }
+    const none: ResolvedQuestion = {
+      ask,
+      answered: false,
+      chosen: [],
+      other: null,
+      answer: null,
+      notes: null,
+      skipped: false,
+    };
+    if (found === undefined) return none;
+    const notes = found.notes ?? null;
+    const skipped = found.skipped === true;
+    const base = { ...none, answered: !skipped, answer: found.answer, notes, skipped };
+    if (found.answer === "") return base;
     const labels = ask.options.map((o) => o.label);
     const whole = labels.find((l) => l === found.answer);
-    if (whole !== undefined) {
-      return { ask, answered: true, chosen: [whole], other: null, answer: found.answer };
-    }
+    if (whole !== undefined) return { ...base, chosen: [whole] };
     if (ask.multiSelect) {
       const { chosen, rest } = splitByLabels(found.answer, labels);
-      if (chosen.length > 0) {
-        return {
-          ask,
-          answered: true,
-          chosen,
-          other: rest === "" ? null : rest,
-          answer: found.answer,
-        };
-      }
+      if (chosen.length > 0) return { ...base, chosen, other: rest === "" ? null : rest };
     }
-    return { ask, answered: true, chosen: [], other: found.answer, answer: found.answer };
+    return { ...base, other: found.answer };
   });
 }

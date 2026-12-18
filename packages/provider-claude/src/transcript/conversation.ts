@@ -41,9 +41,9 @@ import { defaultTranscriptRoot } from "../conversation-watch.ts";
 import { type AttachmentOptions, foldAttachments } from "./attachments.ts";
 import { parseSetModelText } from "./model.ts";
 import {
-  looksAnswered,
-  parseQuestionAnswers,
+  looksLikeQuestionResult,
   parseQuestionInput,
+  parseQuestionResult,
   QUESTION_TOOL,
 } from "./question.ts";
 import { locateTranscript, type SegmentStore, stitchOrphans } from "./stitch.ts";
@@ -201,11 +201,9 @@ function questionResult(base: Base, block: Json, ctx: QuestionCtx): Conversation
   const asks = ctx.calls.get(toolUseId) ?? null;
   const result = resultText(block.content);
   const isError = block.is_error === true;
-  const answered = !isError && looksAnswered(result);
-  if (asks === null && !answered) return null;
-  const answers = answered ? parseQuestionAnswers(result, asks) : [];
-  // An answer with no pair to read is a refusal (or an interrupted ask), not an answer.
-  const state = answers.length > 0 ? "answered" : "declined";
+  if (asks === null && (isError || !looksLikeQuestionResult(result))) return null;
+  const parsed = parseQuestionResult(result, isError, asks);
+  const { state, answers, note, mode } = parsed;
   let answeredAt: "hub" | "elsewhere" | null = null;
   try {
     answeredAt = ctx.answeredAt?.(toolUseId) ?? null;
@@ -215,8 +213,16 @@ function questionResult(base: Base, block: Json, ctx: QuestionCtx): Conversation
   return {
     ...base,
     kind: "question",
-    cut: false,
-    question: { toolUseId, state, questions: [], answers, answeredAt },
+    cut: parsed.cut,
+    question: {
+      toolUseId,
+      state,
+      questions: [],
+      answers,
+      answeredAt,
+      ...(note !== undefined ? { note } : {}),
+      ...(mode !== undefined ? { mode } : {}),
+    },
   };
 }
 

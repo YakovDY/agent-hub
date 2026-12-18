@@ -84,12 +84,11 @@ export function decide(target: PromptTarget, roster: PromptRoster): Outcome {
       if (a.sessionId !== session.sessionId) continue;
       if (newest === null || Date.parse(a.openedAt) >= Date.parse(newest.openedAt)) newest = a;
     }
-    // An open permission or question holds the turn: a message cannot reach the agent before it
-    // is answered, so the request opens. With no open request (FB-87) the agent waits on
-    // something else and the status ask is queued for it like any other message.
-    if (newest !== null) return { kind: "open", attentionId: newest.id };
-    if (!session.steer.message) return { kind: "open", attentionId: null };
-    return { kind: "send", command: "message", title: session.title };
+    // A waiting session always has a held permission, question or input prompt (every source of
+    // `waiting` sets one), even when its attention row is late: a message cannot reach the agent
+    // before it is answered, and nobody would see the ask. So it opens (FB-87 decision 1: waiting
+    // on background work is `idle`, which already takes the message branch below).
+    return { kind: "open", attentionId: newest?.id ?? null };
   }
   const { steer } = session;
   if ((session.state === "idle" || session.state === "asleep") && steer.message) {

@@ -4996,7 +4996,8 @@ a.row-action:hover {
   border-left-color: var(--ok);
 }
 
-.item-question.question-declined {
+.item-question.question-declined,
+.item-question.question-stale {
   border-left-color: var(--idle);
 }
 
@@ -5010,6 +5011,7 @@ a.row-action:hover {
   background: var(--ok-soft);
 }
 
+.state-chip.question-chip-stale,
 .state-chip.question-chip-declined {
   color: var(--idle);
   background: var(--idle-soft);
@@ -5036,7 +5038,13 @@ a.row-action:hover {
 }
 
 .question-header {
+  margin-left: 0;
   vertical-align: baseline;
+}
+
+.question-note {
+  margin: var(--space-1) 0 0;
+  overflow-wrap: anywhere;
 }
 
 .question-answer {

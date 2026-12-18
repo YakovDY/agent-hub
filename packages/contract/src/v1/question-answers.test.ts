@@ -61,4 +61,23 @@ describe("resolveQuestion (FB-85)", () => {
         ?.answered,
     ).toBe(false);
   });
+
+  it("keeps the notes, an unselected option, a skip, and reads a comma-only join", () => {
+    const r = resolveQuestion(
+      [single, multi],
+      [
+        { question: "Colour?", answer: "", notes: "neither" },
+        { question: "Parts?", answer: "API,Docs", notes: "soon" },
+      ],
+      "answered",
+    );
+    expect(r[0]).toMatchObject({ answered: true, chosen: [], other: null, notes: "neither" });
+    expect(r[1]).toMatchObject({ chosen: ["API", "Docs"], other: null, notes: "soon" });
+    const skipped = resolveQuestion(
+      [single],
+      [{ question: "Colour?", answer: "", skipped: true }],
+      "answered",
+    );
+    expect(skipped[0]).toMatchObject({ skipped: true, answered: false });
+  });
 });

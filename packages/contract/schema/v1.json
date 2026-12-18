@@ -2526,6 +2526,12 @@
                         },
                         "answer": {
                           "type": "string"
+                        },
+                        "notes": {
+                          "type": "string"
+                        },
+                        "skipped": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -2546,6 +2552,16 @@
                       {
                         "type": "null"
                       }
+                    ]
+                  },
+                  "note": {
+                    "type": "string"
+                  },
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "more_questions",
+                      "no_response"
                     ]
                   }
                 },
@@ -2946,6 +2962,12 @@
                   },
                   "answer": {
                     "type": "string"
+                  },
+                  "notes": {
+                    "type": "string"
+                  },
+                  "skipped": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -2966,6 +2988,16 @@
                 {
                   "type": "null"
                 }
+              ]
+            },
+            "note": {
+              "type": "string"
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "more_questions",
+                "no_response"
               ]
             }
           },
@@ -3475,6 +3507,12 @@
                         },
                         "answer": {
                           "type": "string"
+                        },
+                        "notes": {
+                          "type": "string"
+                        },
+                        "skipped": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -3495,6 +3533,16 @@
                       {
                         "type": "null"
                       }
+                    ]
+                  },
+                  "note": {
+                    "type": "string"
+                  },
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "more_questions",
+                      "no_response"
                     ]
                   }
                 },
@@ -3631,6 +3679,12 @@
               },
               "answer": {
                 "type": "string"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "skipped": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -3651,6 +3705,16 @@
             {
               "type": "null"
             }
+          ]
+        },
+        "note": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "more_questions",
+            "no_response"
           ]
         }
       },

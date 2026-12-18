@@ -9,7 +9,7 @@ import type { ConversationItem } from "@agent-hub/contract";
 import { describe, expect, it } from "vitest";
 import { isOutlineItem } from "../conversation.ts";
 import { flatItems, mapMessages } from "./conversation.ts";
-import { parseQuestionAnswers, parseQuestionInput } from "./question.ts";
+import { parseQuestionInput, parseQuestionResult } from "./question.ts";
 
 type Raw = Record<string, unknown>;
 const SESSION = "11111111-1111-4111-8111-111111111111";
@@ -125,12 +125,12 @@ describe("question call and result items (FB-85)", () => {
     ]);
   });
 
-  it("maps an error result, or an answer with no pair, to a declined item", () => {
+  it("maps an error result, or the did-not-answer text, to a declined item and nothing else", () => {
     const refused = items([call(), result("The user doesn't want to proceed.", { error: true })]);
     expect(refused[1]?.question).toMatchObject({ state: "declined", answers: [] });
     expect(refused.map((i) => i.kind)).toEqual(["question", "question"]);
-    const empty = items([call(), result("The user answered: . Read the answers carefully")]);
-    expect(empty[1]?.question?.state).toBe("declined");
+    const none = items([call(), result("The user did not answer the questions.")]);
+    expect(none[1]?.question).toMatchObject({ state: "declined", answers: [] });
   });
 
   it("leaves an unanswered call waiting (no result yet)", () => {
@@ -201,15 +201,122 @@ describe("question parsing", () => {
     expect(parseQuestionInput(many)?.questions).toHaveLength(8);
   });
 
-  it("reads pairs without the call too (generic form)", () => {
-    expect(
-      parseQuestionAnswers(
-        'The user answered: "a b"="x", "c"="y z". Read the answers carefully',
-        null,
+  it("marks a cut when an option or a field is dropped or cut", () => {
+    const opts = {
+      questions: [
+        { question: "q", options: Array.from({ length: 20 }, (_, i) => ({ label: `o${i}` })) },
+      ],
+    };
+    expect(parseQuestionInput(opts)).toMatchObject({ cut: true });
+    expect(parseQuestionInput({ questions: [{ question: "x".repeat(3000) }] })).toMatchObject({
+      cut: true,
+    });
+    expect(parseQuestionInput(input)).toMatchObject({ cut: false });
+  });
+});
+
+/** The exact forms of Claude Code's result builder (CLI 2.1.333 and 2.1.352). */
+describe("question result forms (real builder text)", () => {
+  const asks = parseQuestionInput(input)?.questions ?? [];
+  const Q1 = "Which colour should we use?";
+  const Q2 = "Which parts to ship?";
+  const parse = (text: string, error = false) => parseQuestionResult(text, error, asks);
+
+  it("a pair with a selected preview and notes: the answer is the label, the preview dump is dropped", () => {
+    const r = parse(
+      answeredText(
+        `"${Q1}"="Red" selected preview:\n<div>big <b>mock-up</b>, "x"="y"</div> notes: make it softer, please`,
       ),
-    ).toEqual([
-      { question: "a b", answer: "x" },
-      { question: "c", answer: "y z" },
+    );
+    expect(r.state).toBe("answered");
+    expect(r.answers).toEqual([{ question: Q1, answer: "Red", notes: "make it softer, please" }]);
+    expect(JSON.stringify(r)).not.toContain("mock-up");
+  });
+
+  it("a preview without notes, and notes without an option selected", () => {
+    expect(parse(answeredText(`"${Q1}"="Blue" selected preview:\n<p>hi</p>`)).answers).toEqual([
+      { question: Q1, answer: "Blue" },
     ]);
+    expect(
+      parse(answeredText(`"${Q1}"=(no option selected) notes: neither, I want green`)).answers,
+    ).toEqual([{ question: Q1, answer: "", notes: "neither, I want green" }]);
+  });
+
+  it("a skipped or left-out question does not break the others", () => {
+    // Only the second question has a pair; the first was skipped (no pair, named in the tail).
+    const r = parse(
+      `The user answered: "${Q2}"="API, Docs". ${TAIL} The user skipped question 1; a skip is not a yes.`,
+    );
+    expect(r.answers).toEqual([
+      { question: Q1, answer: "", skipped: true },
+      { question: Q2, answer: "API, Docs" },
+    ]);
+    // A left-out question with no skip note: the found one is read by its position, not the regex.
+    const left = parse(answeredText(`"${Q1}"="He said "hi", then left"`));
+    expect(left.answers).toEqual([{ question: Q1, answer: 'He said "hi", then left' }]);
+    const both = parse(answeredText(`"${Q1}"="Red", "${Q2}"="Docs" notes: later`));
+    expect(both.answers).toEqual([
+      { question: Q1, answer: "Red" },
+      { question: Q2, answer: "Docs", notes: "later" },
+    ]);
+  });
+
+  it("free text: The user responded", () => {
+    const r = parse("The user responded: Let us talk about it first.");
+    expect(r).toMatchObject({
+      state: "answered",
+      answers: [],
+      note: "Let us talk about it first.",
+    });
+  });
+
+  it("a request for more questions, with and without what the user wrote", () => {
+    const text = `The user asked for more questions before you proceed. So far they answered: "${Q1}"="Red". The user skipped question 2; a skip is not a yes. They also wrote: "ask about money, too". Call AskUserQuestion again with follow-up questions that build on these answers (do not repeat these); do not start the task yet.`;
+    expect(parse(text)).toMatchObject({
+      state: "answered",
+      mode: "more_questions",
+      note: "ask about money, too",
+      answers: [
+        { question: Q1, answer: "Red" },
+        { question: Q2, answer: "", skipped: true },
+      ],
+    });
+    const bare = parse(
+      "The user asked for more questions before answering. Call AskUserQuestion again now with further questions about this decision (do not repeat these); do not proceed with the task yet.",
+    );
+    expect(bare).toMatchObject({ state: "answered", mode: "more_questions", answers: [] });
+  });
+
+  it("no response (the user is away), with what was selected before", () => {
+    const away =
+      "No response after 120s \u2014 the user may be away from the keyboard. Make a safe choice.";
+    expect(parse(away)).toMatchObject({ state: "answered", mode: "no_response", answers: [] });
+    const picked = parse(`${away}\n\nBefore going idle the user had selected: "${Q1}"="Blue".`);
+    expect(picked).toMatchObject({
+      mode: "no_response",
+      answers: [{ question: Q1, answer: "Blue" }],
+    });
+  });
+
+  it("an unknown non-error text is kept raw and never declined", () => {
+    expect(parse("Some future wording of the result.")).toMatchObject({
+      state: "answered",
+      answers: [],
+      note: "Some future wording of the result.",
+    });
+    expect(parse("The user did not answer the questions.").state).toBe("declined");
+    expect(parse("anything", true).state).toBe("declined");
+  });
+
+  it("the older wording, with a user's text that contains quotes", () => {
+    const text = `Your questions have been answered: "${Q1}"="Red". You can now continue with these answers in mind.`;
+    expect(parse(text).answers).toEqual([{ question: Q1, answer: "Red" }]);
+  });
+
+  it("cuts a very long answer at the text limit and says so", () => {
+    const long = "x".repeat(70 * 1024);
+    const r = parse(answeredText(`"${Q1}"="${long}"`));
+    expect(r.cut).toBe(true);
+    expect(r.answers[0]?.answer.length).toBeLessThanOrEqual(64 * 1024);
   });
 });
