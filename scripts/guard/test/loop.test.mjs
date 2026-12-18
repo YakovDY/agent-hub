@@ -899,7 +899,8 @@ describe("second review", () => {
 
   it("4: a repeating fault is notified once and the deadline is still enforced", async () => {
     const rig = await rigOf({ cfg: { until: START + 2 * HOUR }, sessions: [idle()] });
-    rig.hub.snapshot = async () => {
+    // The fault comes before any stop check, so only the catch can enforce the deadline.
+    rig.home.takeMarkers = () => {
       throw new TypeError("always");
     };
     const sleeps = [];
