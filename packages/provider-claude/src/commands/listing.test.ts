@@ -118,6 +118,26 @@ describe("createSdkListing", () => {
     expect(seen[0]?.closed).toBe(1);
   });
 
+  it("FB-84: an aborted run reports no models (a partial list must not replace a good one)", async () => {
+    const controller = new AbortController();
+    const { sdk } = fakeSdk([]);
+    sdk.query = () => ({
+      initializationResult: async () => {
+        controller.abort();
+        return { commands: [], models: [{ value: "alpha" }] };
+      },
+      close: () => {},
+    });
+    const reported: unknown[] = [];
+    const list = createSdkListing({
+      claudeBin: "claude",
+      loadSdk: () => Promise.resolve(sdk),
+      onProject: (cwd, raw) => reported.push([cwd, raw]),
+    });
+    await expect(list("/w", "id", controller.signal)).rejects.toThrow("aborted");
+    expect(reported).toEqual([]);
+  });
+
   it("returns an empty list when the SDK reports no list", async () => {
     const { sdk } = fakeSdk(undefined);
     const list = createSdkListing({ claudeBin: "claude", loadSdk: () => Promise.resolve(sdk) });

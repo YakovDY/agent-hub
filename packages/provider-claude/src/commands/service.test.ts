@@ -1,11 +1,15 @@
 /** FB-24: sources, cache, timeout, one run per cwd, fallback and privacy of the command lists. */
 import type { CommandsFrame } from "@agent-hub/contract/host";
+import { OP_TIMEOUT_MS } from "@agent-hub/contract/provider/v2";
 import { createLogger } from "@agent-hub/core/internal/log";
 import { describe, expect, it } from "vitest";
 import { ListingSessions } from "./listing.ts";
 import {
+  COMMANDS_ABORT_SETTLE_MS,
   COMMANDS_CACHE_TTL_MS,
   COMMANDS_FAILURE_BACKOFF_MS,
+  COMMANDS_LISTING_RETRY_TIMEOUT_MS,
+  COMMANDS_LISTING_TIMEOUT_MS,
   SessionCommandsService,
 } from "./service.ts";
 
@@ -33,6 +37,7 @@ function setup(
     alive?: Set<string>;
     timeoutMs?: number;
     retryTimeoutMs?: number;
+    abortSettleMs?: number;
     projectIdOf?: (cwd: string) => string | null;
   } = {},
 ) {
@@ -59,6 +64,7 @@ function setup(
     onChanged: (sessionId, fetchedAt) => changed.push({ sessionId, fetchedAt }),
     now: () => clock.now,
     ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+    abortSettleMs: options.abortSettleMs ?? 5,
     ...(options.retryTimeoutMs === undefined ? {} : { retryTimeoutMs: options.retryTimeoutMs }),
     ...(options.projectIdOf === undefined ? {} : { projectIdOf: options.projectIdOf }),
   });
@@ -241,5 +247,87 @@ describe("SessionCommandsService", () => {
     expect(log).toContain("session_commands");
     expect(log).not.toContain("synthetic");
     expect(log).not.toContain("built-in");
+  });
+
+  it("FB-84: the worst case of a run (attempts plus the settle wait) fits the gateway's op limit", () => {
+    const worst =
+      COMMANDS_LISTING_TIMEOUT_MS + COMMANDS_ABORT_SETTLE_MS + COMMANDS_LISTING_RETRY_TIMEOUT_MS;
+    expect(worst).toBeLessThan(OP_TIMEOUT_MS["commands.list"]);
+    expect(worst).toBeLessThan(OP_TIMEOUT_MS["models.list"]);
+  });
+
+  it("FB-84: stop() ends a hung listing at once, skips the retry and refuses new runs", async () => {
+    const t = setup({ list: () => new Promise<unknown[]>(() => {}) });
+    const started = Date.now();
+    const pending = t.service.get("s1");
+    await Promise.resolve();
+    t.service.stop();
+    const answer = await pending;
+    expect(Date.now() - started).toBeLessThan(500);
+    expect(answer?.source).toBe("none");
+    expect(t.calls).toHaveLength(1);
+    expect(t.calls[0]?.signal.aborted).toBe(true);
+    expect((await t.service.get("s3"))?.source).toBe("none");
+    expect(t.calls).toHaveLength(1);
+  });
+
+  it("FB-84: a user's retry (refresh) lists again during the back-off, and still joins a run", async () => {
+    let n = 0;
+    const t = setup({
+      list: () => (++n <= 2 ? Promise.reject(new Error("boom")) : Promise.resolve(SYNTH)),
+      abortSettleMs: 1,
+    });
+    expect((await t.service.get("s1"))?.source).toBe("none");
+    expect(t.calls).toHaveLength(2);
+    expect((await t.service.get("s1"))?.source).toBe("none");
+    expect(t.calls).toHaveLength(2);
+    expect((await t.service.get("s1", { refresh: true }))?.source).toBe("listing");
+    expect(t.calls).toHaveLength(3);
+
+    let release: (v: unknown[]) => void = () => {};
+    const joined = setup({ list: () => new Promise<unknown[]>((r) => (release = r)) });
+    const a = joined.service.getByCwd("/w/a", { refresh: true });
+    const b = joined.service.getByCwd("/w/a", { refresh: true });
+    release(SYNTH);
+    await Promise.all([a, b]);
+    expect(joined.calls).toHaveLength(1);
+  });
+
+  it("FB-84: the retry waits for the aborted first attempt to end (at most the settle limit)", async () => {
+    const order: string[] = [];
+    let n = 0;
+    const t = setup({
+      timeoutMs: 10,
+      abortSettleMs: 1000,
+      list: (_cwd, _id, signal) => {
+        const mine = ++n;
+        if (mine === 2) {
+          order.push("second-start");
+          return Promise.resolve(SYNTH);
+        }
+        return new Promise<unknown[]>((_, reject) => {
+          signal.addEventListener("abort", () =>
+            setTimeout(() => {
+              order.push("first-ended");
+              reject(new Error("aborted"));
+            }, 50),
+          );
+        });
+      },
+    });
+    await t.service.get("s1");
+    expect(order).toEqual(["first-ended", "second-start"]);
+
+    // A child that never ends is waited for no longer than the limit.
+    const hung = setup({
+      timeoutMs: 10,
+      abortSettleMs: 30,
+      retryTimeoutMs: 10,
+      list: () => new Promise<unknown[]>(() => {}),
+    });
+    const began = Date.now();
+    await hung.service.get("s1");
+    expect(Date.now() - began).toBeLessThan(500);
+    expect(hung.calls).toHaveLength(2);
   });
 });

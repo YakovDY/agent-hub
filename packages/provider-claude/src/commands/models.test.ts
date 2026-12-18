@@ -112,4 +112,20 @@ describe("ProjectModelsService", () => {
     expect(answer.source).toBe("cache");
     expect(answer.models.length).toBeGreaterThan(0);
   });
+
+  it("FB-84: refresh skips a fresh cache and tells the warm-up", async () => {
+    const calls: Array<boolean | undefined> = [];
+    const holder: { service?: ProjectModelsService } = {};
+    const service = new ProjectModelsService({
+      warm: async (_cwd, refresh) => {
+        calls.push(refresh);
+        holder.service?.record("/w", RAW);
+      },
+    });
+    holder.service = service;
+    await service.get("/w");
+    await service.get("/w");
+    await service.get("/w", { refresh: true });
+    expect(calls).toEqual([false, true]);
+  });
 });

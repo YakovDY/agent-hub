@@ -33,7 +33,12 @@ import {
 } from "./composer-chip-model.ts";
 import { ModelEffortPicker } from "./ModelEffortPicker.tsx";
 import { effortWord, type PickerValue } from "./model-effort-picker-model.ts";
-import { armAutoRetry, forgetProjectModels, loadProjectModels } from "./project-models.ts";
+import {
+  forgetProjectModels,
+  loadProjectModels,
+  retryOnOpen,
+  watchFailedList,
+} from "./project-models.ts";
 
 type Listing =
   | { status: "loading" }
@@ -41,36 +46,45 @@ type Listing =
   | { status: "ready"; models: ProjectModels };
 
 /**
- * Loads the project's model list once per project; `retry` reads it again. A failed list is
- * also retried by itself (FB-84) after the core's back-off, only while the page is visible and
- * at most `AUTO_RETRY_MAX` times; opening the picker retries it too (`onOpen`).
+ * Loads the project's model list once per project; `retry` is the user's "Спробувати ще" and
+ * lists again past the core's back-off. A failed list is also retried by itself (FB-84) after
+ * the back-off, only while the page is visible and at most a few times (`watchFailedList`);
+ * opening the picker retries it too (`retryQuietly`).
  */
 function useModelList(
   projectId: string,
   enabled: boolean,
-  load: (projectId: string, provider?: string) => Promise<ProjectModels>,
+  load: (projectId: string, provider?: string, refresh?: boolean) => Promise<ProjectModels>,
   provider: string | undefined,
 ): { listing: Listing; retry: () => void; retryQuietly: () => void } {
   const [listing, setListing] = useState<Listing>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [autoTries, setAutoTries] = useState(0);
+  const refreshNext = useRef(false);
   const failed = listing.status === "failed";
-  useEffect(() => {
-    if (!enabled || !failed) return;
-    return (
-      armAutoRetry(autoTries, () => {
-        setAutoTries((n) => n + 1);
-        forgetProjectModels(projectId, provider);
-        setAttempt((n) => n + 1);
-      }) ?? undefined
-    );
-  }, [enabled, failed, autoTries, projectId, provider]);
+  const reload = () => setAttempt((n) => n + 1);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `reload` only sets state
+  useEffect(
+    () =>
+      watchFailedList({
+        enabled,
+        failed,
+        tries: autoTries,
+        projectId,
+        provider,
+        countTry: () => setAutoTries((n) => n + 1),
+        reload,
+      }),
+    [enabled, failed, autoTries, projectId, provider],
+  );
   // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` re-runs the load
   useEffect(() => {
     if (!enabled) return;
     let live = true;
+    const refresh = refreshNext.current;
+    refreshNext.current = false;
     setListing({ status: "loading" });
-    load(projectId, provider).then(
+    load(projectId, provider, refresh).then(
       (models) =>
         live &&
         setListing(models.source === "none" ? { status: "failed" } : { status: "ready", models }),
@@ -82,13 +96,12 @@ function useModelList(
   }, [projectId, enabled, load, provider, attempt]);
   return {
     listing,
-    retry: () => setAttempt((n) => n + 1),
-    // Opening the picker on a failed list asks again (not counted as an automatic try).
-    retryQuietly: () => {
-      if (!failed) return;
+    retry: () => {
+      refreshNext.current = true;
       forgetProjectModels(projectId, provider);
-      setAttempt((n) => n + 1);
+      reload();
     },
+    retryQuietly: () => retryOnOpen({ failed, projectId, provider, reload }),
   };
 }
 
@@ -113,7 +126,7 @@ export interface SessionModelChipProps {
   onApplied: () => void;
   /** The inline message under the composer; null clears it. */
   onError: (message: string | null) => void;
-  loadModels?: (projectId: string, provider?: string) => Promise<ProjectModels>;
+  loadModels?: (projectId: string, provider?: string, refresh?: boolean) => Promise<ProjectModels>;
   switchModel?: (
     sessionId: string,
     change: { model?: string | null; effort?: EffortLevel | null },
@@ -228,10 +241,7 @@ export function SessionModelChip({
           : {})}
         listState={listing.status === "ready" ? "ready" : listing.status}
         onOpen={retryQuietly}
-        onRetry={() => {
-          forgetProjectModels(session.projectId, requestProviderId(provider));
-          retry();
-        }}
+        onRetry={retry}
         {...(openRequest !== undefined ? { openRequest } : {})}
         chip={{ view, busy: pending !== null, title, ...(reason ? { reason } : {}) }}
       />

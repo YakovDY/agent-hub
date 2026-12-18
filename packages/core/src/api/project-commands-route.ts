@@ -17,13 +17,13 @@ import { requireToken } from "./request-auth.ts";
 import type { ApiContext } from "./server.ts";
 
 export function registerProjectCommandsRoute(app: FastifyInstance, ctx: ApiContext): void {
-  app.get<{ Params: { projectId: string } }>(
+  app.get<{ Params: { projectId: string }; Querystring: { refresh?: string } }>(
     "/api/v1/projects/:projectId/commands",
     { onRequest: requireToken(ctx.auth.tokens) },
     async (request): Promise<SessionCommands> => {
       const project = getProject(ctx.db, request.params.projectId);
       if (project === null) throw new ApiError(404, ErrorCodes.projectNotFound, "Unknown project.");
-      return ctx.commands.getByCwd(project.rootPath);
+      return ctx.commands.getByCwd(project.rootPath, { refresh: request.query.refresh === "1" });
     },
   );
 }
@@ -31,16 +31,17 @@ export function registerProjectCommandsRoute(app: FastifyInstance, ctx: ApiConte
 /**
  * `GET /api/v1/projects/:projectId/models` (FB-68): the models and effort levels Claude Code
  * offers at the project's root, with the project's default marked. Same listing run and cache
- * as the commands route; `source: "none"` when the list could not be read.
+ * as the commands route; `source: "none"` when the list could not be read. `?refresh=1` (FB-84,
+ * the user's retry) lists again at once, past the failure back-off (both routes).
  */
 export function registerProjectModelsRoute(app: FastifyInstance, ctx: ApiContext): void {
-  app.get<{ Params: { projectId: string } }>(
+  app.get<{ Params: { projectId: string }; Querystring: { refresh?: string } }>(
     "/api/v1/projects/:projectId/models",
     { onRequest: requireToken(ctx.auth.tokens) },
     async (request): Promise<ProjectModels> => {
       const project = getProject(ctx.db, request.params.projectId);
       if (project === null) throw new ApiError(404, ErrorCodes.projectNotFound, "Unknown project.");
-      return ctx.models.get(project.rootPath);
+      return ctx.models.get(project.rootPath, { refresh: request.query.refresh === "1" });
     },
   );
 }

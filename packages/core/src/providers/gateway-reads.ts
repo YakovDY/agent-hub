@@ -36,9 +36,12 @@ export function gatewayCommandsPort(options: GatewayReadsOptions): SessionComman
         throw error;
       }
     },
-    async getByCwd(cwd): Promise<SessionCommands> {
+    async getByCwd(cwd, options): Promise<SessionCommands> {
       if (!connected(CLAUDE_PROVIDER)) return { source: "none", fetchedAt: null, commands: [] };
-      return gateway.call({ provider: CLAUDE_PROVIDER }, "commands.list", { projectRoot: cwd });
+      return gateway.call({ provider: CLAUDE_PROVIDER }, "commands.list", {
+        projectRoot: cwd,
+        ...(options?.refresh ? { refresh: true } : {}),
+      });
     },
   };
 }
@@ -46,11 +49,14 @@ export function gatewayCommandsPort(options: GatewayReadsOptions): SessionComman
 export function gatewayModelsPort(options: GatewayReadsOptions): ProjectModelsPort {
   const { gateway, connected } = options;
   return {
-    async get(cwd): Promise<ProjectModels> {
+    async get(cwd, options): Promise<ProjectModels> {
       if (!connected(CLAUDE_PROVIDER)) {
         return { source: "none", fetchedAt: null, models: [], defaultEffort: null };
       }
-      return gateway.call({ provider: CLAUDE_PROVIDER }, "models.list", { projectRoot: cwd });
+      return gateway.call({ provider: CLAUDE_PROVIDER }, "models.list", {
+        projectRoot: cwd,
+        ...(options?.refresh ? { refresh: true } : {}),
+      });
     },
   };
 }

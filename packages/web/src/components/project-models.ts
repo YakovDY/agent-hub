@@ -23,36 +23,133 @@ const cacheKey = (projectId: string, provider: string | undefined) =>
  * (the core's failed listing, FB-84) are not kept. `provider` (FB-49)
  * picks the agent; absent for a core without providers (the request is then unchanged).
  */
-export function loadProjectModels(projectId: string, provider?: string): Promise<ProjectModels> {
+export function loadProjectModels(
+  projectId: string,
+  provider?: string,
+  refresh = false,
+): Promise<ProjectModels> {
   const key = cacheKey(projectId, provider);
   const held = cache.get(key);
-  if (held && Date.now() - held.at < KEEP_MS) return held.promise;
-  const promise = auth.authed((token) => getProjectModels(token, projectId, undefined, provider));
+  if (!refresh && held && Date.now() - held.at < KEEP_MS) return held.promise;
+  const promise = auth.authed((token) =>
+    getProjectModels(token, projectId, undefined, provider, refresh),
+  );
   cache.set(key, { at: Date.now(), promise });
   const drop = () => {
     if (cache.get(key)?.promise === promise) cache.delete(key);
   };
   promise.then((list) => {
     if (list.source === "none") drop();
+    else announce(key, list);
   }, drop);
   return promise;
 }
 
+const listeners = new Map<string, Set<(list: ProjectModels) => void>>();
+
+/** FB-84: calls `fn` when a good list of the project arrives (any reader's retry recovers all). */
+export function subscribeProjectModels(
+  projectId: string,
+  provider: string | undefined,
+  fn: (list: ProjectModels) => void,
+): () => void {
+  const key = cacheKey(projectId, provider);
+  const set = listeners.get(key) ?? new Set();
+  set.add(fn);
+  listeners.set(key, set);
+  return () => {
+    set.delete(fn);
+    if (set.size === 0 && listeners.get(key) === set) listeners.delete(key);
+  };
+}
+
+function announce(key: string, list: ProjectModels): void {
+  for (const fn of [...(listeners.get(key) ?? [])]) fn(list);
+}
+
+/** What the retry timer needs from the page; the default is the document. */
+export interface RetryEnv {
+  isVisible: () => boolean;
+  /** Calls `fn` once when the page becomes visible; returns the cancel function. */
+  onceVisible: (fn: () => void) => () => void;
+}
+
+const documentEnv: RetryEnv = {
+  isVisible: () => document.visibilityState !== "hidden",
+  onceVisible: (fn) => {
+    const listener = () => {
+      if (document.visibilityState === "hidden") return;
+      document.removeEventListener("visibilitychange", listener);
+      fn();
+    };
+    document.addEventListener("visibilitychange", listener);
+    return () => document.removeEventListener("visibilitychange", listener);
+  },
+};
+
 /**
  * FB-84: arms one automatic retry of a failed list, `AUTO_RETRY_MS` from now, unless `tries`
- * reached `AUTO_RETRY_MAX`. A timer that fires while the page is hidden retries nothing. Returns
- * the cancel function, or null when no retry is armed.
+ * reached `AUTO_RETRY_MAX`. A timer that fires while the page is hidden waits for the page to
+ * become visible, then retries. Returns the cancel function (timer and listener), or null when
+ * no retry is armed.
  */
 export function armAutoRetry(
   tries: number,
   retry: () => void,
-  isVisible: () => boolean = () => document.visibilityState !== "hidden",
+  env: RetryEnv = documentEnv,
 ): (() => void) | null {
   if (tries >= AUTO_RETRY_MAX) return null;
+  let cancelVisible: (() => void) | null = null;
   const timer = setTimeout(() => {
-    if (isVisible()) retry();
+    if (env.isVisible()) retry();
+    else cancelVisible = env.onceVisible(retry);
   }, AUTO_RETRY_MS);
-  return () => clearTimeout(timer);
+  return () => {
+    clearTimeout(timer);
+    cancelVisible?.();
+  };
+}
+
+/**
+ * The chip's automatic retry as a plain function (the effect body): while the list is `failed`
+ * and the chip is `enabled`, arms one retry that counts a try, drops the kept answer and asks
+ * again. The returned cleanup runs on unmount, on a change of project or provider and when the
+ * list stops being failed.
+ */
+export function watchFailedList(options: {
+  enabled: boolean;
+  failed: boolean;
+  tries: number;
+  projectId: string;
+  provider: string | undefined;
+  countTry: () => void;
+  reload: () => void;
+  env?: RetryEnv;
+}): (() => void) | undefined {
+  if (!options.enabled || !options.failed) return undefined;
+  return (
+    armAutoRetry(
+      options.tries,
+      () => {
+        options.countTry();
+        forgetProjectModels(options.projectId, options.provider);
+        options.reload();
+      },
+      options.env,
+    ) ?? undefined
+  );
+}
+
+/** Opening the picker on a failed list asks again (not counted as an automatic try). */
+export function retryOnOpen(options: {
+  failed: boolean;
+  projectId: string;
+  provider: string | undefined;
+  reload: () => void;
+}): void {
+  if (!options.failed) return;
+  forgetProjectModels(options.projectId, options.provider);
+  options.reload();
 }
 
 /** Drops the kept list (the chip's "Спробувати ще"). */
@@ -70,7 +167,11 @@ export function useSettingNames(): SettingNames {
 /** The names for a project's items; plain ids until (or unless) its list arrives. */
 export function useProjectSettingNames(
   projectId: string | undefined,
-  load: (projectId: string, provider?: string) => Promise<ProjectModels> = loadProjectModels,
+  load: (
+    projectId: string,
+    provider?: string,
+    refresh?: boolean,
+  ) => Promise<ProjectModels> = loadProjectModels,
   provider?: string,
 ): SettingNames {
   const [models, setModels] = useState<ProjectModels | null>(null);
@@ -81,8 +182,11 @@ export function useProjectSettingNames(
       (list) => live && setModels(list.source === "none" ? null : list),
       () => {},
     );
+    // A later good answer (the chip's retry, another reader) reaches these names too (FB-84).
+    const off = subscribeProjectModels(projectId, provider, (list) => live && setModels(list));
     return () => {
       live = false;
+      off();
     };
   }, [projectId, load, provider]);
   return settingNamesOf(models);

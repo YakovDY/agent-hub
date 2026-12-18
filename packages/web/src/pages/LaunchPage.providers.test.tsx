@@ -148,13 +148,41 @@ describe("a failed model list (FB-84)", () => {
         state="failed"
         values={values}
         onChange={() => {}}
-        unavailable={{ onRetry: () => {} }}
+        unavailable={{ onRetry: () => {}, retrying: false }}
       />,
     );
     expect(html).toContain(t("launch.model"));
     expect(html).toContain("Список моделей недоступний");
     expect(html).toContain("Спробувати ще");
     expect(html).not.toContain("<input");
+  });
+
+  it("FB-84: while retrying the button stays mounted (aria-disabled) and the status wrapper is the same", () => {
+    const view = (state: "failed" | null) =>
+      renderToStaticMarkup(
+        <ModelPickers
+          state={state}
+          values={values}
+          onChange={() => {}}
+          unavailable={{ onRetry: () => {}, retrying: true }}
+        />,
+      );
+    const loading = view(null);
+    expect(loading).toContain("Спробувати ще");
+    expect(loading).toContain('aria-disabled="true"');
+    expect(loading).toContain('role="status"');
+    expect(loading).not.toMatch(/\sdisabled/);
+    expect(view("failed")).not.toContain("aria-disabled");
+    // A first load (not a retry) still shows the plain loading field.
+    const first = renderToStaticMarkup(
+      <ModelPickers
+        state={null}
+        values={values}
+        onChange={() => {}}
+        unavailable={{ onRetry: () => {}, retrying: false }}
+      />,
+    );
+    expect(first).toContain(t("picker.loading"));
   });
 
   it("shows the field for a provider with the models capability even when the list failed", () => {

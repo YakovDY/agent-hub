@@ -322,12 +322,13 @@ export const OpSchemas = {
   "commands.list": {
     args: z.union([
       z.object({ sessionId: OwnSessionId }),
-      z.object({ projectRoot: z.string().startsWith("/") }),
+      // `refresh` (FB-84): a user's retry lists again at once, past the back-off.
+      z.object({ projectRoot: z.string().startsWith("/"), refresh: z.boolean().optional() }),
     ]),
     value: SessionCommands,
   },
   "models.list": {
-    args: z.object({ projectRoot: z.string().startsWith("/") }),
+    args: z.object({ projectRoot: z.string().startsWith("/"), refresh: z.boolean().optional() }),
     value: ProjectModels,
   },
   "launch.describe": {

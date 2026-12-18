@@ -77,7 +77,7 @@ export function deriveProjectModels(raw: RawProjectModels): {
 
 export interface ProjectModelsServiceOptions {
   /** Starts (or reuses) the listing run at `cwd`; it reports through `record`. */
-  warm: (cwd: string) => Promise<unknown>;
+  warm: (cwd: string, refresh?: boolean) => Promise<unknown>;
   ttlMs?: number;
   now?: () => number;
 }
@@ -93,7 +93,7 @@ export class ProjectModelsService {
   private readonly cache = new Map<string, Held>();
   private readonly now: () => number;
   private readonly ttl: number;
-  private readonly warm: (cwd: string) => Promise<unknown>;
+  private readonly warm: (cwd: string, refresh?: boolean) => Promise<unknown>;
 
   constructor(options: ProjectModelsServiceOptions) {
     this.warm = options.warm;
@@ -125,15 +125,17 @@ export class ProjectModelsService {
     );
   }
 
-  async get(cwd: string): Promise<ProjectModels> {
+  /** `refresh` (FB-84, a user's retry): list again now, whatever the cache or back-off hold. */
+  async get(cwd: string, options: { refresh?: boolean } = {}): Promise<ProjectModels> {
+    const refresh = options.refresh === true;
     const fresh = (): Held | null => {
       const held = this.cache.get(cwd);
       return held !== undefined && this.now() - held.fetchedAt < this.ttl ? held : null;
     };
-    let held = fresh();
+    let held = refresh ? null : fresh();
     let source: "cache" | "listing" = "cache";
     if (held === null) {
-      await this.warm(cwd).catch(() => undefined);
+      await this.warm(cwd, refresh).catch(() => undefined);
       held = fresh();
       source = "listing";
       // FB-84: a failed listing run answers the stale list (good, only old) instead of none.

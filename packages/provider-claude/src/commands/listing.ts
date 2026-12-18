@@ -130,6 +130,8 @@ export function createSdkListing(options: SdkListingOptions): ListCommands {
     signal.addEventListener("abort", onAbort, { once: true });
     try {
       const init = await q.initializationResult();
+      // FB-84: an attempt that timed out must not report: its partial list would overwrite a good one.
+      if (signal.aborted) throw new Error("aborted");
       if (options.onProject && Array.isArray(init.models)) {
         let applied: unknown;
         try {
@@ -137,6 +139,7 @@ export function createSdkListing(options: SdkListingOptions): ListCommands {
         } catch {
           applied = undefined;
         }
+        if (signal.aborted) throw new Error("aborted");
         options.onProject(cwd, { models: init.models, applied });
       }
       return Array.isArray(init.commands) ? (init.commands as unknown[]) : [];

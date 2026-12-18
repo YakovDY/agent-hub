@@ -583,7 +583,10 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
   roster.setSettingsWire((sessionId, transcriptModel, transcriptEffort) =>
     settings.wire(sessionId, transcriptModel, transcriptEffort, (id) => id),
   );
-  const models = new ProjectModelsService({ warm: (cwd) => commands.getByCwd(cwd), now });
+  const models = new ProjectModelsService({
+    warm: (cwd, refresh) => commands.getByCwd(cwd, { refresh: refresh === true }),
+    now,
+  });
   modelsRef = models;
   let port = FAKE_API_PORT;
   const app = await buildApi({

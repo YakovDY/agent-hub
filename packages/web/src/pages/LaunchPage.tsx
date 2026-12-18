@@ -30,6 +30,7 @@ import { AttachmentsFailed } from "../components/attachments-model.ts";
 import { type CommandsSource, CommandTextarea } from "../components/CommandTextarea.tsx";
 import { ModelEffortPicker } from "../components/ModelEffortPicker.tsx";
 import { OptionField, optionInitial } from "../components/OptionField.tsx";
+import { armAutoRetry } from "../components/project-models.ts";
 import { type PlainKey, t } from "../i18n/uk.ts";
 import {
   can,
@@ -204,24 +205,29 @@ export function ModelPickers({
    * FB-84: a provider that offers models whose list could not be read: the field stays, says so
    * and offers a retry; launching without a model uses the project default.
    */
-  unavailable?: { onRetry: () => void };
+  unavailable?: { onRetry: () => void; retrying: boolean };
   /** FB-81: force the bottom sheet (the phone shell); default follows the screen width. */
   sheet?: boolean;
   values: Pick<LaunchFormValues, "model" | "effort">;
   onChange: (patch: Partial<Pick<LaunchFormValues, "model" | "effort">>) => void;
 }) {
-  if (state === "failed" && unavailable) {
+  if (unavailable && (state === "failed" || (state === null && unavailable.retrying))) {
+    // One stable status wrapper and a button that stays mounted (aria-disabled while loading),
+    // so a screen reader hears the change and the focus stays on the retry.
     return (
       <div className="picker">
         <div className="option-field ro">
           <span className="option-label">{t("launch.model")}</span>
           <span className="option-value muted" role="status">
-            {t("launch.model.unavailable")}
+            {state === null ? t("chip.listLoading") : t("launch.model.unavailable")}
           </span>
           <button
             type="button"
             className="btn-ghost option-field-retry"
-            onClick={unavailable.onRetry}
+            aria-disabled={state === null || undefined}
+            onClick={() => {
+              if (state !== null) unavailable.onRetry();
+            }}
           >
             {t("launch.model.retry")}
           </button>
@@ -293,7 +299,7 @@ export function LaunchForm({
    * FB-68: loads the project's models for the chosen provider. Without it a legacy form has the
    * free-text model field and any other provider no model field.
    */
-  models?: (provider: WebProvider) => Promise<ProjectModels>;
+  models?: (provider: WebProvider, refresh?: boolean) => Promise<ProjectModels>;
   /** Commands that need the terminal are left out (the phone). */
   hideTerminalOnly?: boolean;
   projectName: string;
@@ -337,6 +343,28 @@ export function LaunchForm({
     models && wantsModels ? null : "failed",
   );
   const [modelsTry, setModelsTry] = useState(0);
+  const [autoTries, setAutoTries] = useState(0);
+  const [everFailed, setEverFailed] = useState(false);
+  const refreshNext = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new agent starts the retry state over
+  useEffect(() => {
+    setEverFailed(false);
+    setAutoTries(0);
+  }, [models, provider]);
+  useEffect(() => {
+    if (modelsState === "failed") setEverFailed(true);
+  }, [modelsState]);
+  // The list is also asked again by itself after the core's back-off (visible page, few tries).
+  const listFailedHere = modelsState === "failed" && !!models && wantsModels && !provider.legacy;
+  useEffect(() => {
+    if (!listFailedHere) return;
+    return (
+      armAutoRetry(autoTries, () => {
+        setAutoTries((n) => n + 1);
+        setModelsTry((n) => n + 1);
+      }) ?? undefined
+    );
+  }, [listFailedHere, autoTries]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `modelsTry` re-runs the load (FB-84)
   useEffect(() => {
     if (!models || !wantsModels) {
@@ -345,7 +373,9 @@ export function LaunchForm({
     }
     let live = true;
     setModelsState(null);
-    models(provider).then(
+    const refresh = refreshNext.current;
+    refreshNext.current = false;
+    models(provider, refresh).then(
       (result) => live && setModelsState(modelsStateOf(result)),
       () => live && setModelsState("failed"),
     );
@@ -506,7 +536,15 @@ export function LaunchForm({
               onChange={set}
               {...(provider.legacy
                 ? {}
-                : { unavailable: { onRetry: () => setModelsTry((n) => n + 1) } })}
+                : {
+                    unavailable: {
+                      onRetry: () => {
+                        refreshNext.current = true;
+                        setModelsTry((n) => n + 1);
+                      },
+                      retrying: modelsState === null && everFailed,
+                    },
+                  })}
               sheet={phone ? true : undefined}
             />
           )}
@@ -615,9 +653,9 @@ export function LaunchPage({
 
   // Stable per project so the form loads the list once per agent.
   const loadModels = useCallback(
-    (provider: WebProvider) =>
+    (provider: WebProvider, refresh = false) =>
       session.authed((token) =>
-        getProjectModels(token, projectId, undefined, requestProviderId(provider)),
+        getProjectModels(token, projectId, undefined, requestProviderId(provider), refresh),
       ),
     [projectId],
   );
