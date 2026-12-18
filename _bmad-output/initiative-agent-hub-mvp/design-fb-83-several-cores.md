@@ -94,6 +94,23 @@ All are additive to v1 and v2. Older web clients ignore unknown fields.
 - **The same project on two machines** stays two projects. They are two working copies with two states, and G4 forbids mixing their sessions. At first sight the remote one takes the colour and shape of a local project of the same name (Q2).
 - **One Claude account on both.** The battery sits in the chat of one session (AD-113), so it is never shown twice on one page. Both cores read the same account, but at different times. When two snapshots have equal reset times in every bar row, the web shows the newer one in both chats. No account identifier is exchanged; the SDK offers only the e-mail and the organisation, and those must not leave the plugin (AD-105).
 
+### 2.5 Owner routing: the places to change
+
+Every place below treats a project as local or an unknown session as Claude's. R3 changes all of them through one function, `ownerOf(projectId | sessionId)`, and a unit test fails when a new use of `rootPath` or `CLAUDE_PROVIDER` appears outside an allowed list.
+
+| Place | Today | With a foreign owner |
+|---|---|---|
+| `main.ts:351` `projectInfos` | every plugin gets every project | each plugin gets the local projects, a machine's plugin only its own |
+| `domain/membership.ts:117` `admit` | any root may match | foreign roots are left out; a machine's session is placed by `projectRoot` |
+| `store/sessions.ts:113` | `relativeCwd` from the local path rules | cut after the stored root, either separator |
+| `domain/projects.ts` `rootConflict` | against all roots | against roots of the same owner |
+| `providers/launch.ts:35`, `providers/runtime/markers.ts` | all launchers, `lstat` in the root | only the owner; no file check |
+| `providers/gateway-reads.ts:40,53` | Claude | the owner |
+| `api/history-route.ts`, `domain/history.ts` | Claude's transcript reader | the owner's `history.list`, joined with the main core's removals and titles |
+| `domain/conversation.ts:206`, `main.ts:437,713`, `api/steer-control.ts:173` | unknown session means Claude | the id prefix names the provider |
+| `domain/artifacts.ts:370,480` | opens the path on this disk | `artifacts.list` and `bytes.open` |
+| `domain/uploads.ts:272` | UUID folder on this disk | streamed on, nothing local |
+
 ## 3. The connection
 
 ### 3.1 Who calls whom
@@ -179,6 +196,16 @@ Session titles are the one stored field written from conversation content by the
 - **Second safeguard:** the plugin refuses a machine whose `coreId` is its own or is already connected under another id, and drops any session whose remote provider has `machine`.
 - **More than two machines:** a star. Every machine is one instance with its own worker, link and key; one that is down does not affect the others. Native Windows and WSL on one PC are two cores and therefore two machines. Nothing limits the number; the design is meant for up to about five.
 - **Changing the main core** means pairing from the new one. Titles, removals and metrics do not move. Accepted.
+
+### Decisions in one place
+
+- **AD-119** A foreign path is an opaque string (2.4).
+- **AD-120** Only the main core dials (3.1).
+- **AD-121** A `core` device has fewer rights than a person's device (3.2).
+- **AD-122** The machine owns facts, the main core owns the user's view (4).
+- **AD-123** Content of a machine is in the main core's memory only, on request (5).
+- **AD-124** Bytes go through `bytes.open`, never through the envelope or the disk (5).
+- **AD-125** Depth one: a core never passes on another machine's sessions (6).
 
 ## 7. Rejected alternatives
 
