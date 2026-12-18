@@ -18,6 +18,12 @@
  *   host record whose host has no link, no socket or a dead `host_pid`, and no matching process
  *   (`vanished`, with HL4 for its session).
  *
+ * FB-82 X8, win32 (pipes): there are no socket files to list or watch. The ids and addresses are
+ * the open host records (`host/<id>`: pid and pipe name); `fs.watch` is not used, every open
+ * record is scanned, a refused or absent record is judged by the host's identity (never `ps`),
+ * and a host without a record is not discovered and nothing of it is touched. Every connect
+ * proves the host token first.
+ *
  * The watcher sends hosts nothing but `hello` (C10, INV-6) and never kills one (AD-47). Logs
  * carry ids, codes, counts and durations only (C9).
  */

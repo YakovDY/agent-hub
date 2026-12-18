@@ -103,14 +103,6 @@ function makeLinks(token = TOKEN) {
   return links;
 }
 
-const until = async (check: () => boolean, ms = 3000): Promise<void> => {
-  const deadline = Date.now() + ms;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error("timed out");
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-};
-
 describe("HostLinks over pipes", () => {
   it("links a host that proves the token", async () => {
     const host = await pipeHost(S1, 4242);

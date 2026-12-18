@@ -405,7 +405,7 @@ export class Launcher {
    * launch or the host watcher) never start two hosts for one session.
    */
   async continue(input: ContinueInput): Promise<LaunchOutcome> {
-    const { db, paths } = this.options;
+    const { db } = this.options;
     const { sessionId } = input;
     if (input.model !== undefined && !SAFE_MODEL.test(input.model)) {
       return {
