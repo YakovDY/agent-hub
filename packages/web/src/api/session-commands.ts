@@ -2,12 +2,17 @@ import { ProjectModels, SessionCommands } from "@agent-hub/contract";
 import { requestJson } from "./client.ts";
 
 /** FB-49: `?provider=<id>` picks the agent; absent (legacy core, one agent) leaves the URL as it was. */
-function providerQuery(provider: string | undefined): string {
-  return provider === undefined ? "" : `?provider=${encodeURIComponent(provider)}`;
+function providerQuery(provider: string | undefined, refresh = false): string {
+  const parts = [
+    ...(provider === undefined ? [] : [`provider=${encodeURIComponent(provider)}`]),
+    // FB-84: a user's retry lists again at once, past the core's failure back-off.
+    ...(refresh ? ["refresh=1"] : []),
+  ];
+  return parts.length === 0 ? "" : `?${parts.join("&")}`;
 }
 
-/** The core's listing run is cut at 5 s; the read gets a little more. */
-export const COMMANDS_TIMEOUT_MS = 8_000;
+/** FB-84: a core listing run is two attempts (5 s + 15 s) within the gateway's 25 s; the read gets a little more. */
+export const COMMANDS_TIMEOUT_MS = 30_000;
 
 /**
  * `GET /api/v1/projects/{projectId}/commands` (FB-45): the commands and skills at a project's
@@ -18,9 +23,10 @@ export function getProjectCommands(
   projectId: string,
   signal?: AbortSignal,
   provider?: string,
+  refresh = false,
 ): Promise<SessionCommands> {
   return requestJson(
-    `/api/v1/projects/${encodeURIComponent(projectId)}/commands${providerQuery(provider)}`,
+    `/api/v1/projects/${encodeURIComponent(projectId)}/commands${providerQuery(provider, refresh)}`,
     {
       token,
       schema: SessionCommands,
@@ -56,9 +62,10 @@ export function getProjectModels(
   projectId: string,
   signal?: AbortSignal,
   provider?: string,
+  refresh = false,
 ): Promise<ProjectModels> {
   return requestJson(
-    `/api/v1/projects/${encodeURIComponent(projectId)}/models${providerQuery(provider)}`,
+    `/api/v1/projects/${encodeURIComponent(projectId)}/models${providerQuery(provider, refresh)}`,
     {
       token,
       schema: ProjectModels,

@@ -23,40 +23,25 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AdminCensus } from "@agent-hub/contract";
 import { HOST_PROTOCOL_VERSION } from "@agent-hub/contract/host";
+import { readEvents } from "@agent-hub/provider-claude/setup/settings-block";
+import { readEventFields } from "@agent-hub/provider-claude/setup/sources";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  agentsCensusCheck,
-  agentsCheck,
-  blockProblems,
-  conversationCensusCheck,
-  conversationSdkCheck,
-  historyCheck,
-  holdProblems,
-  hookFieldsCheck,
-  hostProtocolCheck,
-  installChecks,
-  permissionPromptCheck,
-  rowCensusOf,
-  sdkVersionCheck,
-  subagentTraceCheck,
-  swttchCheck,
-  versionsCheck,
-} from "../src/doctor/checks.ts";
+import { serviceChecks } from "../src/doctor/checks.ts";
 import { type DoctorReport, formatReport } from "../src/doctor/report.ts";
-import { plistNodePath, readEventFields } from "../src/doctor/sources.ts";
+import { plistNodePath } from "../src/doctor/sources.ts";
 import type { InstallContext } from "../src/install/context.ts";
-import { buildBlock, readEvents } from "../src/install/settings-block.ts";
 import { run } from "../src/main.ts";
 import {
   createTempHome,
+  EVENTS_PATH,
   fakeIo,
   readCalls,
   type TempHome,
   testContext,
+  withClaudeInputs,
   writeConfig,
 } from "./install-support.ts";
 
-const SUPPORTED = { claude: ["2.1.333"], swttch: ["0.39.1", "0.39.2"], sdk: ["0.3.333"] };
 const ALL_ACTIONS = ["interrupt", "send_message", "answer_tool", "activity", "set_model"];
 const ROW = {
   pid: 4242,
@@ -75,8 +60,8 @@ const META = {
   epoch: "ep_01J9Z3K5V7X8Y9Z0A1B2C3D4E5",
 };
 
-function census(ctx: InstallContext, overrides: Partial<AdminCensus> = {}): AdminCensus {
-  const events = readEventFields(ctx.eventsPath);
+function census(overrides: Partial<AdminCensus> = {}): AdminCensus {
+  const events = readEventFields(EVENTS_PATH);
   return {
     hookFields: Object.fromEntries(events.map((e) => [e.event, [...e.requiredFields, "extra"]])),
     poll: {
@@ -93,458 +78,26 @@ function census(ctx: InstallContext, overrides: Partial<AdminCensus> = {}): Admi
   };
 }
 
-const RECORDED = JSON.parse(
-  readFileSync(new URL("claude-2.1.333/conversation/session.json", FIXTURES), "utf8"),
-) as { messages: Array<Record<string, unknown>>; subagents: unknown[] };
-
-describe("doctor checks (pure)", () => {
-  const events = [
-    { event: "SessionStart", requiredFields: ["hook_event_name", "session_id", "cwd"] },
-    { event: "Stop", requiredFields: ["session_id", "prompt_id"] },
-  ];
-
-  it("versions: supported pass; another version or an unknown one warns", () => {
-    expect(versionsCheck({ claude: "2.1.333", swttch: "0.39.1" }, SUPPORTED).status).toBe("pass");
-    expect(versionsCheck({ claude: "2.1.333", swttch: "0.39.2" }, SUPPORTED).status).toBe("pass");
-    const other = versionsCheck({ claude: "2.1.400", swttch: null }, SUPPORTED);
-    expect(other.status).toBe("warn");
-    expect(other.details).toEqual([
-      "claude 2.1.400 is not in supported-versions.json (2.1.333)",
-      "swttch version unknown",
-    ]);
-  });
-
-  it("versions: a swttch version of 0.39.4 is named, never reported unknown", () => {
-    const check = versionsCheck({ claude: "2.1.333", swttch: "0.39.4" }, SUPPORTED);
-    expect(check.status).toBe("warn");
-    expect(check.details).toEqual([
-      "swttch 0.39.4 is not in supported-versions.json (0.39.1, 0.39.2)",
-    ]);
-    expect(check.details.join(" ")).not.toContain("unknown");
-  });
-
-  it("agents rows: a missing required key fails naming it; unknown keys and values warn", () => {
-    for (const key of ["cwd", "kind", "startedAt"]) {
-      const { [key as keyof typeof ROW]: _gone, ...rest } = ROW;
-      const check = agentsCheck("agents.live", { ok: true, census: rowCensusOf([rest]) });
-      expect(check.status).toBe("fail");
-      expect(check.details).toContain(`row missing required key ${key}`);
-    }
-    const odd = agentsCheck("agents.live", {
-      ok: true,
-      census: rowCensusOf([
-        { ...ROW, foo: 1 },
-        { ...ROW, status: "blocked" },
-        { ...ROW, kind: "sdk" },
-      ]),
-    });
-    expect(odd.status).toBe("warn");
-    expect(odd.details).toEqual([
-      "unknown row key foo",
-      "unknown kind value sdk",
-      "unknown status value blocked",
-    ]);
-    const good = agentsCheck("agents.fixture", { ok: true, census: rowCensusOf([ROW]) });
-    expect(good.status).toBe("pass");
-    expect(JSON.stringify([odd, good])).not.toMatch(/private-client|Private chat title/);
-    expect(agentsCheck("agents.live", { ok: false, problem: "x failed" })).toMatchObject({
+describe("doctor checks (CLI)", () => {
+  it("service install: facts pass or fail each; no manifest warns each; fixture mode skips each", () => {
+    expect(
+      serviceChecks({ launchctlPrintOk: true, nodePathExists: true, metaOk: true }).map(
+        (c) => c.status,
+      ),
+    ).toEqual(Array(3).fill("pass"));
+    const bad = serviceChecks({ launchctlPrintOk: false, nodePathExists: false, metaOk: false });
+    expect(bad.map((c) => c.status)).toEqual(Array(3).fill("fail"));
+    expect(
+      serviceChecks({ launchctlPrintOk: true, nodePathExists: null, metaOk: true })[1],
+    ).toMatchObject({
+      id: "install.node",
       status: "fail",
-      details: ["x failed"],
+      details: ["the plist's ProgramArguments cannot be read"],
     });
-    expect(agentsCheck("agents.fixture", null)).toMatchObject({ status: "warn" });
-  });
-
-  it("agents rows: a required field with a changed type fails naming the field, not its value", () => {
-    const typed = agentsCheck("agents.live", {
-      ok: true,
-      census: rowCensusOf([{ ...ROW, startedAt: "2026-12-01T10:00:00Z" }, ROW]),
-    });
-    expect(typed.status).toBe("fail");
-    expect(typed.details).toEqual(["row field startedAt does not match AgentRow"]);
-    expect(JSON.stringify(typed)).not.toContain("2026-12-01T10:00:00Z");
-  });
-
-  it("agents census: no rows warns not observed; unknown statuses warn; a missing key fails", () => {
-    expect(agentsCensusCheck({ rowKeySets: [], unknownStatuses: [] })).toMatchObject({
-      status: "warn",
-      details: ["not observed"],
-    });
-    expect(
-      agentsCensusCheck({ rowKeySets: [Object.keys(ROW)], unknownStatuses: ["blocked"] }),
-    ).toMatchObject({ status: "warn", details: ["unknown status value blocked"] });
-    expect(
-      agentsCensusCheck({ rowKeySets: [["kind", "startedAt"]], unknownStatuses: [] }),
-    ).toMatchObject({ status: "fail", details: ["row missing required key cwd"] });
-  });
-
-  it("hook fields: a missing required field fails `<Event>: missing <field>`; unseen warns", () => {
-    const drift = hookFieldsCheck(
-      {
-        SessionStart: [
-          ["hook_event_name", "session_id", "cwd"],
-          ["hook_event_name", "sessionId", "cwd"],
-        ],
-      },
-      events,
+    expect(serviceChecks(null).map((c) => [c.status, c.details])).toEqual(
+      Array(3).fill(["warn", ["not installed in this home"]]),
     );
-    expect(drift.status).toBe("fail");
-    expect(drift.details).toEqual(["SessionStart: missing session_id", "Stop: not observed"]);
-    const ok = hookFieldsCheck(
-      {
-        SessionStart: [["hook_event_name", "session_id", "cwd", "x"]],
-        Stop: [["session_id", "prompt_id"]],
-      },
-      events,
-    );
-    expect(ok.status).toBe("pass");
-    expect(hookFieldsCheck(null, events).status).toBe("warn");
-  });
-
-  it("subagents.trace: key sets against toolUseId and requestShape; none observed warns", () => {
-    const full = ["agentType", "finished", "requestShape", "toolUseId"];
-    expect(subagentTraceCheck([full], "live").status).toBe("pass");
-    expect(subagentTraceCheck(null, "fixture")).toMatchObject({
-      status: "warn",
-      details: ["not in fixture"],
-    });
-    expect(subagentTraceCheck([], "live")).toMatchObject({ status: "warn" });
-    expect(subagentTraceCheck([["agentType", "finished", "requestShape"]], "live")).toMatchObject({
-      status: "fail",
-      details: ["meta.json: missing toolUseId"],
-    });
-    const noFinished = subagentTraceCheck([["requestShape", "toolUseId"]], "fixture");
-    expect(noFinished).toMatchObject({ status: "warn" });
-  });
-
-  it("req 4: permission.prompt: a recorded can_use_tool request without tool_use_id fails naming E03; none recorded warns", () => {
-    const full = ["input", "tool_name", "tool_use_id", "permission_suggestions"];
-    expect(permissionPromptCheck({ ok: true, keySets: [full] }).status).toBe("pass");
-    const drift = permissionPromptCheck({ ok: true, keySets: [["input", "tool_name"]] });
-    expect(drift).toMatchObject({
-      status: "fail",
-      details: ["can_use_tool: missing tool_use_id (E03)"],
-    });
-    expect(permissionPromptCheck(null).status).toBe("warn");
-    expect(permissionPromptCheck({ ok: true, keySets: [] }).status).toBe("warn");
-    expect(permissionPromptCheck({ ok: false, problem: "bad" }).status).toBe("fail");
-  });
-
-  it("req 4: a capabilities list without answer_tool warns naming E03", () => {
-    const check = swttchCheck({
-      health: "ok",
-      backends: [{ actions: ["interrupt", "send_message", "activity"], version: null }],
-    });
-    expect(check).toMatchObject({
-      status: "warn",
-      details: ["answer_tool missing (needed by E03)"],
-    });
-  });
-
-  it("swttch: a missing action warns naming its epic; no backend warns with health.swttch", () => {
-    const gap = swttchCheck({
-      health: "ok",
-      backends: [{ actions: ["interrupt", "send_message", "activity"], version: null }],
-    });
-    expect(gap).toMatchObject({ status: "warn", details: ["answer_tool missing (needed by E03)"] });
-    // An E02 action missing fails (steering through the plugin would not work).
-    const noSend = swttchCheck({
-      health: "ok",
-      backends: [{ actions: ["interrupt", "answer_tool", "activity"], version: null }],
-    });
-    expect(noSend).toMatchObject({
-      status: "fail",
-      details: ["send_message missing (needed by E02)"],
-    });
-    expect(
-      swttchCheck({
-        health: "ok",
-        backends: [{ actions: ["send_message", "activity"], version: null }],
-      }).details,
-    ).toEqual(["interrupt missing (needed by E02)", "answer_tool missing (needed by E03)"]);
-    expect(swttchCheck({ health: "absent", backends: [] })).toMatchObject({
-      status: "warn",
-      details: ["no backend answered capabilities (health.swttch=absent)"],
-    });
-    expect(
-      swttchCheck({ health: "ok", backends: [{ actions: ALL_ACTIONS, version: null }] }).status,
-    ).toBe("pass");
-  });
-
-  it("history: keys pass or fail; no project or no session warns; an SDK failure fails", () => {
-    expect(
-      historyCheck({ status: "ok", keys: ["lastModified", "sessionId", "summary"] }).status,
-    ).toBe("pass");
-    expect(historyCheck({ status: "ok", keys: ["sessionId", "lastModified"] })).toMatchObject({
-      status: "fail",
-      details: ["listSessions item missing summary"],
-    });
-    expect(historyCheck({ status: "no_project", keys: [] }).status).toBe("warn");
-    expect(historyCheck({ status: "empty", keys: [] }).status).toBe("warn");
-    expect(historyCheck({ status: "failing", keys: [] }).status).toBe("fail");
-  });
-
-  it("install: facts pass or fail each; no manifest warns each; fixture mode skips each", () => {
-    const good = installChecks({
-      blockProblems: [],
-      holdProblems: [],
-      launchctlPrintOk: true,
-      nodePathExists: true,
-      metaOk: true,
-      shimExecutable: true,
-      mcp: {
-        serverExpected: true,
-        allowRuleExpected: true,
-        serverState: "ours",
-        allowRulePresent: true,
-      },
-    });
-    expect(good.map((c) => c.status)).toEqual(Array(7).fill("pass"));
-    const bad = installChecks({
-      blockProblems: ["Stop: 0 agent-hub groups, expected 1"],
-      holdProblems: ["no agent-hub PermissionRequest hook is installed"],
-      launchctlPrintOk: false,
-      nodePathExists: false,
-      metaOk: false,
-      shimExecutable: false,
-      mcp: {
-        serverExpected: true,
-        allowRuleExpected: true,
-        serverState: "foreign",
-        allowRulePresent: false,
-      },
-    });
-    expect(bad.map((c) => c.status)).toEqual(Array(7).fill("fail"));
-    expect(bad[6]).toMatchObject({
-      id: "install.hold",
-      details: ["no agent-hub PermissionRequest hook is installed"],
-    });
-    expect(bad[5]?.details).toEqual([
-      "MCP server agent-hub is foreign, not ours",
-      "the share tool's allow rule is missing from settings.json",
-    ]);
-    const none = installChecks({
-      blockProblems: [],
-      holdProblems: [],
-      launchctlPrintOk: true,
-      nodePathExists: true,
-      metaOk: true,
-      shimExecutable: true,
-      mcp: {
-        serverExpected: false,
-        allowRuleExpected: false,
-        serverState: null,
-        allowRulePresent: true,
-      },
-    });
-    expect(none[5]).toMatchObject({
-      id: "install.mcp",
-      status: "warn",
-      details: ["the manifest records no MCP server or allow rule"],
-    });
-    expect(installChecks(null).map((c) => [c.status, c.details])).toEqual(
-      Array(7).fill(["warn", ["not installed in this home"]]),
-    );
-    expect(installChecks("skip").map((c) => c.status)).toEqual(Array(7).fill("skip"));
-  });
-
-  it("hook fields: a stale field fails when required, warns otherwise; unknown times give no verdict", () => {
-    const now = Date.parse("2026-12-10T00:00:00.000Z");
-    const day = 24 * 3_600_000;
-    const iso = (ms: number) => new Date(ms).toISOString();
-    const sets = { Stop: [["session_id", "prompt_id", "extra"]] };
-    const fresh = iso(now - day);
-    const old = iso(now - 8 * day);
-    const check = (times: Record<string, string | null>, at = now) =>
-      hookFieldsCheck(sets, events.slice(1), { now: at, times: { Stop: times } });
-    expect(check({ session_id: fresh, prompt_id: fresh, extra: fresh }).status).toBe("pass");
-    expect(check({ session_id: fresh, prompt_id: old, extra: fresh })).toMatchObject({
-      status: "fail",
-      details: ["Stop: prompt_id not seen in 7 days"],
-    });
-    expect(check({ session_id: fresh, prompt_id: fresh, extra: old })).toMatchObject({
-      status: "warn",
-      details: ["Stop: extra not seen in 7 days"],
-    });
-    // The whole event is idle (nothing seen for 7 days): no verdict. Null times: none either.
-    expect(check({ session_id: old, prompt_id: old, extra: old }).status).toBe("pass");
-    expect(check({ session_id: fresh, prompt_id: null, extra: null }).status).toBe("pass");
-  });
-
-  it("hook fields: a stale required field of a later epic's event names the epic", () => {
-    const now = Date.parse("2026-12-10T00:00:00.000Z");
-    const day = 24 * 3_600_000;
-    const iso = (ms: number) => new Date(ms).toISOString();
-    const e04 = [{ event: "SubagentStart", requiredFields: ["agent_id", "extra"], epic: "E04" }];
-    const check = hookFieldsCheck({ SubagentStart: [["agent_id", "extra"]] }, e04 as never, {
-      now,
-      times: {
-        SubagentStart: { agent_id: iso(now - day), extra: iso(now - 8 * day) },
-      },
-    });
-    expect(check).toMatchObject({
-      status: "fail",
-      details: ["SubagentStart: extra not seen in 7 days (E04)"],
-    });
-  });
-
-  it("sdk.version: live fails when unreadable or unsupported; a fixture only warns", () => {
-    expect(sdkVersionCheck("0.3.333", ["0.3.333"], "live").status).toBe("pass");
-    expect(sdkVersionCheck("0.4.0", ["0.3.333"], "live")).toMatchObject({
-      status: "fail",
-      details: ["sdk 0.4.0 is not in supported-versions.json (0.3.333)"],
-    });
-    expect(sdkVersionCheck(null, ["0.3.333"], "live").status).toBe("fail");
-    expect(sdkVersionCheck("0.4.0", ["0.3.333"], "fixture").status).toBe("warn");
-    expect(sdkVersionCheck(null, ["0.3.333"], "fixture")).toMatchObject({
-      status: "warn",
-      details: ["not in fixture"],
-    });
-  });
-
-  it("conversation.sdk: the recorded messages pass; a renamed or missing key fails naming it", () => {
-    const read = (messages: unknown[]) => conversationSdkCheck({ ok: true, messages });
-    expect(read(structuredClone(RECORDED.messages)).status).toBe("pass");
-    const renamed = structuredClone(RECORDED.messages);
-    for (const message of renamed) {
-      const content = (message.message as { content?: unknown }).content;
-      if (!Array.isArray(content)) continue;
-      for (const block of content as Array<Record<string, unknown>>) {
-        if (block.type === "tool_use") {
-          block.inputs = block.input;
-          delete block.input;
-        }
-      }
-    }
-    expect(read(renamed)).toMatchObject({ status: "fail", details: ["tool_use: missing input"] });
-    const noParent = structuredClone(RECORDED.messages);
-    delete noParent[0]?.parent_tool_use_id;
-    expect(read(noParent).details).toEqual(["user: missing parent_tool_use_id"]);
-    const mystery = [...structuredClone(RECORDED.messages), { type: "hologram", subtype: "x" }];
-    expect(read(mystery).details).toEqual(["unrecognized hologram/x"]);
-    expect(conversationSdkCheck({ ok: false, problem: "bad" }).status).toBe("fail");
-    expect(conversationSdkCheck(null)).toMatchObject({
-      status: "warn",
-      details: ["not in fixture"],
-    });
-    expect(JSON.stringify(read(renamed))).not.toContain("Reply with");
-  });
-
-  it("conversation.census and host.protocol: unrecognized items and a protocol mismatch fail", () => {
-    expect(conversationCensusCheck([]).status).toBe("pass");
-    expect(conversationCensusCheck([{ type: "hologram", subtype: "x" }])).toMatchObject({
-      status: "fail",
-      details: ["unrecognized hologram/x"],
-    });
-    expect(conversationCensusCheck(undefined).status).toBe("warn");
-    expect(hostProtocolCheck(HOST_PROTOCOL_VERSION).status).toBe("pass");
-    expect(hostProtocolCheck(HOST_PROTOCOL_VERSION + 1).status).toBe("fail");
-    expect(hostProtocolCheck(undefined).status).toBe("warn");
-  });
-
-  it("block equality: exactly one equal agent-hub group per event, none elsewhere", () => {
-    const entries = [
-      { event: "SessionStart", async: true, timeoutSec: 10, maxTimeSec: 3 },
-      { event: "Stop", async: true, timeoutSec: 10, maxTimeSec: 3 },
-    ];
-    const shim = "/h/.agent-hub/bin/agent-hub-hook";
-    const hooks = Object.fromEntries(
-      buildBlock(entries, shim, "/h/.agent-hub").map(({ event, group }) => [event, [group]]),
-    );
-    const foreign = { hooks: [{ type: "command", command: "/usr/local/bin/guard.sh" }] };
-    expect(
-      blockProblems({ hooks: { ...hooks, PreToolUse: [foreign] } }, entries, shim, "/h/.agent-hub"),
-    ).toEqual([]);
-    const edited = structuredClone(hooks) as Record<
-      string,
-      Array<{ hooks: Array<{ timeout: number }> }>
-    >;
-    const stopHook = edited.Stop?.[0]?.hooks[0];
-    if (!stopHook) throw new Error("no Stop group");
-    stopHook.timeout = 99;
-    expect(blockProblems({ hooks: edited }, entries, shim, "/h/.agent-hub")).toEqual([
-      "Stop: agent-hub group differs from events.json",
-    ]);
-    const extra = { ...hooks, Notification: hooks.Stop, SessionStart: [] };
-    expect(blockProblems({ hooks: extra }, entries, shim, "/h/.agent-hub")).toEqual([
-      "SessionStart: 0 agent-hub groups, expected 1",
-      "Notification: agent-hub group for an event not in events.json",
-    ]);
-    const nodeForm = { kind: "node" as const, nodePath: "C:\\node\\node.exe" };
-    const nodeHooks = Object.fromEntries(
-      buildBlock(entries, shim, "/h/.agent-hub", nodeForm).map((b) => [b.event, [b.group]]),
-    );
-    expect(blockProblems({ hooks: nodeHooks }, entries, shim, "/h/.agent-hub", nodeForm)).toEqual(
-      [],
-    );
-    // A moved node.exe is block drift.
-    expect(
-      blockProblems({ hooks: nodeHooks }, entries, shim, "/h/.agent-hub", {
-        kind: "node",
-        nodePath: "D:\\node.exe",
-      }),
-    ).not.toEqual([]);
-    expect(blockProblems([], entries, shim, "/h")).toEqual([
-      "settings.json does not hold a JSON object",
-    ]);
-  });
-
-  it("hold: the installed PermissionRequest hook needs events.json's timeout and no async (E03)", () => {
-    const entries = [
-      { event: "PermissionRequest", async: false, timeoutSec: 86400, maxTimeSec: 86400 },
-    ];
-    const shim = "/h/.agent-hub/bin/agent-hub-hook";
-    const withHook = (hook: Record<string, unknown>, foreign = true) => ({
-      hooks: {
-        PermissionRequest: [
-          ...(foreign
-            ? [{ hooks: [{ type: "command", command: "/usr/local/bin/guard.sh" }] }]
-            : []),
-          {
-            hooks: [
-              {
-                type: "command",
-                command: `${shim} PermissionRequest 86400 /h/.agent-hub`,
-                ...hook,
-              },
-            ],
-          },
-        ],
-      },
-    });
-    expect(holdProblems(withHook({ timeout: 86400 }), entries)).toEqual([]);
-    const execHook = (hook: Record<string, unknown>) => ({
-      hooks: {
-        PermissionRequest: [
-          {
-            hooks: [
-              {
-                type: "command",
-                command: "C:\\node\\node.exe",
-                args: [`${shim}.mjs`, "PermissionRequest", "86400", "/h/.agent-hub"],
-                ...hook,
-              },
-            ],
-          },
-        ],
-      },
-    });
-    expect(holdProblems(execHook({ timeout: 86400 }), entries)).toEqual([]);
-    expect(holdProblems(execHook({ timeout: 86400, async: true }), entries)).toHaveLength(1);
-    expect(holdProblems(execHook({ timeout: 5 }), entries)).toHaveLength(1);
-    expect(holdProblems(withHook({ timeout: 600 }), entries)).toEqual([
-      "PermissionRequest timeout is 600, events.json says 86400",
-    ]);
-    expect(holdProblems(withHook({ timeout: 86400, async: true }), entries)).toEqual([
-      "PermissionRequest is async: true (a held hook must be synchronous)",
-    ]);
-    expect(holdProblems(withHook({ timeout: 30 }), entries)).toHaveLength(1);
-    expect(holdProblems({ hooks: {} }, entries)).toEqual([
-      "no agent-hub PermissionRequest hook is installed",
-    ]);
-    expect(holdProblems([], entries)).toEqual(["settings.json does not hold a JSON object"]);
-    expect(holdProblems(withHook({ timeout: 86400 }), [])).toEqual([
-      "events.json has no PermissionRequest entry",
-    ]);
+    expect(serviceChecks("skip").map((c) => c.status)).toEqual(Array(3).fill("skip"));
   });
 
   it("plist node path: the first ProgramArguments string, unescaped", () => {
@@ -659,7 +212,7 @@ describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
   beforeEach(() => {
     t = createTempHome();
     ctx = testContext(t, 0);
-    body = census(ctx);
+    body = census();
   });
   afterEach(async () => {
     await close(admin);
@@ -758,7 +311,7 @@ describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
 
   it("a census backend version of 0.39.4 is named in the versions line, never unknown", async () => {
     writeConfig(t, { claudeBin: writeClaude(t, "2.1.333", [ROW]) });
-    body = census(ctx, {
+    body = census({
       swttch: { health: "ok", backends: [{ actions: ALL_ACTIONS, version: "0.39.4" }] },
     });
     await startAdmin();
@@ -776,7 +329,7 @@ describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
         { ...ROW, kind: "sdk" },
       ]),
     });
-    body = census(ctx, {
+    body = census({
       poll: { at: null, rowKeySets: [], unknownStatuses: ["blocked"] },
       swttch: {
         health: "ok",
@@ -814,7 +367,7 @@ describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
     ]);
 
     writeConfig(t, { claudeBin: writeClaude(t, "2.1.333", [ROW, noCwd]) });
-    body = census(ctx);
+    body = census();
     const second = await doctorJson(ctx);
     expect(second.code).toBe(1);
     expect(statusOf(second.report, "agents.live")).toBe("fail");
@@ -833,7 +386,7 @@ describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
       ]),
     );
     times.Stop = { ...times.Stop, prompt_id: stamp(now - 9 * day), extra: stamp(now - 9 * day) };
-    body = census(ctx, {
+    body = census({
       hookFieldSeen: times,
       conversation: { unrecognized: [{ type: "hologram", subtype: "x", count: 2 }] },
       hostProtocol: HOST_PROTOCOL_VERSION + 1,
@@ -853,11 +406,13 @@ describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
     // An SDK the baseline does not list fails.
     const other = join(t.root, "sdk-package.json");
     writeFileSync(other, JSON.stringify({ version: "9.9.9" }));
-    const second = await doctorJson({ ...ctx, sdkPackagePath: other });
+    const second = await doctorJson(withClaudeInputs(ctx, { sdkPackagePath: other }));
     expect(detailsOf(second.report, "sdk.version")).toEqual([
       "sdk 9.9.9 is not in supported-versions.json (0.3.333)",
     ]);
-    const unreadable = await doctorJson({ ...ctx, sdkPackagePath: join(t.root, "missing.json") });
+    const unreadable = await doctorJson(
+      withClaudeInputs(ctx, { sdkPackagePath: join(t.root, "missing.json") }),
+    );
     expect(statusOf(unreadable.report, "sdk.version")).toBe("fail");
   });
 
@@ -1294,12 +849,12 @@ describe("agent-hub doctor --fixture", { timeout: 30_000 }, () => {
       expect(bad.code, args.join(" ")).toBe(2);
       expect(bad.err).toContain("Usage: agent-hub doctor");
     }
-    const baseline = await doctor(["--fixture", dir], {
-      ...ctx,
-      supportedVersionsPath: join(dir, "missing.json"),
-    });
+    const baseline = await doctor(
+      ["--fixture", dir],
+      withClaudeInputs(ctx, { supportedVersionsPath: join(dir, "missing.json") }),
+    );
     expect(baseline.code).toBe(2);
     expect(baseline.err).toContain("supported-versions.json cannot be read");
-    expect(readEvents(ctx.eventsPath).length).toBeGreaterThan(0);
+    expect(readEvents(EVENTS_PATH).length).toBeGreaterThan(0);
   });
 });

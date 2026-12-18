@@ -212,7 +212,7 @@ describe("roster reducer: hook path", () => {
       expect(h.record()).toMatchObject({ live: true, state: "idle", pid: null });
     });
 
-    it("H1 revives a session that is not live: new PID, idle, a clean slate (R1 clears removed)", () => {
+    it("H1 revives a session that is not live: new PID, idle, a clean slate (a removal stays: no work yet)", () => {
       h.hook("SessionStart");
       h.hook("UserPromptSubmit", { prompt_id: "p1" });
       h.hook("PreToolUse", { tool_name: "Bash", tool_use_id: "t1", prompt_id: "p1" });
@@ -229,7 +229,7 @@ describe("roster reducer: hook path", () => {
         state: "idle",
         pid: NEW_PID,
         endReason: null,
-        removedAt: null,
+        removedAt: T0,
         activityKind: "idle",
       });
       expect(entry.openTools.size).toBe(0);

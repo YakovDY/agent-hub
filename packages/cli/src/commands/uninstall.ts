@@ -1,37 +1,28 @@
 /**
  * `agent-hub uninstall [--yes] [--keep-data] [--stop-hosts]` (story 1.6; R8; AD-28): bootout
- * and delete the plist, restore `settings.json` (byte-exact when the manifest's post-install
- * hash still matches, else only the `agent-hub` groups are removed), remove our link and the
- * state dir.
+ * and delete the plist, undo each connected plugin's setup (Claude: restore `settings.json`
+ * byte-exact when the manifest's post-install hash still matches, else remove only the
+ * `agent-hub` groups; remove the MCP server it added), remove our link and the state dir.
  *
  * Live hub agents (E02 AD-47, story 3): the plan and the output list every live session host
  * (session id, pid, project root). Without `--stop-hosts` they keep running and the state
  * dir keeps `hosts/`, `host.token` and `logs/` for them; with it each gets
  * `stop {interrupt: true}` and SIGTERM after 10 s if still alive, then the normal removal.
  *
- * E02 story 6 (AD-47): `claude mcp remove --scope user agent-hub` runs only when the manifest
- * says install added the server (a failure is printed and uninstall goes on); the share tool's
- * allow rule goes with the byte-exact restore, or is stripped semantically only when install
- * added it.
+ * FB-49 P10 (AD-115): the Claude-specific restore lives in `@agent-hub/provider-claude/setup`.
  */
-import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { dirname, join, relative, sep } from "node:path";
-import { editAtomically, readState } from "../install/atomic.ts";
+
+import { existsSync, readdirSync, rmSync } from "node:fs";
+import { join, relative, sep } from "node:path";
+import { CLAUDE_PACKAGE } from "@agent-hub/core/internal/config-defaults";
 import { type InstallContext, type InstallPaths, installPaths } from "../install/context.ts";
 import { type HostEntry, listHosts, type StopOutcome, stopHost } from "../install/hosts.ts";
 import { bootout, serviceTarget } from "../install/launchd.ts";
-import { type InstallManifest, readManifest, sha256 } from "../install/manifest.ts";
-import { mcpRemove, SHARE_ALLOW_RULE } from "../install/mcp.ts";
+import { readManifest } from "../install/manifest.ts";
 import { linkPointsToCli } from "../install/preflight.ts";
-import {
-  formatSettings,
-  hasBlock,
-  isJsonObject,
-  stripAllowRule,
-  stripBlock,
-} from "../install/settings-block.ts";
+import { connectedSetups, type LoadedSetup, setupContext } from "../install/providers.ts";
 import { Exit, type Io } from "../io.ts";
-import { confirm, removeEmptyDir } from "./install.ts";
+import { confirm, stepOf } from "./install.ts";
 
 export const UNINSTALL_USAGE = `Usage: agent-hub uninstall [--yes] [--keep-data] [--stop-hosts]
 
@@ -102,31 +93,6 @@ function stateDirProblem(paths: InstallPaths): string | null {
   return null;
 }
 
-/** True when the backup still holds the pre-install bytes and no agent-hub group. */
-function backupRestorable(path: string, preSha256: string | null, shim: string): boolean {
-  try {
-    const bytes = readFileSync(path);
-    if (sha256(bytes) !== preSha256) return false;
-    return !hasBlock(JSON.parse(bytes.toString("utf8")), shim);
-  } catch {
-    return false; // unreadable: no exact restore
-  }
-}
-
-/** True when an exact restore is possible for `current` bytes under `manifest`. */
-function canRestoreExactly(
-  manifest: InstallManifest | null,
-  current: Buffer | null,
-  viaLink: boolean,
-  shim: string,
-): manifest is InstallManifest {
-  if (!manifest || current === null || sha256(current) !== manifest.postSha256) return false;
-  if (manifest.settingsWasAbsent) return !viaLink;
-  return (
-    manifest.backupPath !== null && backupRestorable(manifest.backupPath, manifest.preSha256, shim)
-  );
-}
-
 function hostsPlan(hosts: readonly HostEntry[], flags: UninstallFlags): string[] {
   if (hosts.length === 0) return ["Hub agents: none running"];
   return [
@@ -140,87 +106,36 @@ function hostsPlan(hosts: readonly HostEntry[], flags: UninstallFlags): string[]
 function planText(
   ctx: InstallContext,
   paths: InstallPaths,
-  manifest: InstallManifest | null,
+  setupLines: readonly string[],
   flags: UninstallFlags,
   hosts: readonly HostEntry[],
+  stuck: boolean,
 ): string {
   const { keepData } = flags;
   const keepHosts = hosts.length > 0 && !flags.stopHosts;
-  const state = readState(paths.settings);
-  const ruleAdded = manifest?.allowRuleAdded === true;
-  const exact = canRestoreExactly(manifest, state.bytes, state.viaLink, paths.shim);
-  const settingsLine =
-    state.bytes === null
-      ? "absent: nothing to restore"
-      : exact
-        ? manifest?.settingsWasAbsent
-          ? "delete it (it was absent before install)"
-          : `restore the pre-install bytes from ${manifest?.backupPath}`
-        : ruleAdded
-          ? `remove only the agent-hub hook groups and the ${SHARE_ALLOW_RULE} allow rule`
-          : "remove only the agent-hub hook groups";
   const stateProblem = existsSync(paths.stateDir) ? stateDirProblem(paths) : "absent";
   return [
     "agent-hub uninstall plan",
     "",
     `launchctl bootout ${serviceTarget(ctx)} (errors ignored)`,
     `LaunchAgent: ${paths.plist} (${existsSync(paths.plist) ? "delete" : "absent"})`,
-    `Settings: ${paths.settings} (${settingsLine})`,
-    `MCP server: ${
-      manifest?.mcpServerAdded
-        ? `claude mcp remove --scope user agent-hub (with ${manifest.claudeBin ?? "claude"})`
-        : "not added by install: leave"
-    }`,
+    ...setupLines,
     `Link: ${paths.link} (${linkPointsToCli(paths.link, ctx.cliBin) ? "remove" : "not ours or absent: leave"})`,
     ...hostsPlan(hosts, flags),
     `State dir: ${paths.stateDir} (${
       stateProblem !== null
         ? `leave: ${stateProblem}`
-        : keepData || keepHosts
-          ? `remove all but ${[
-              ...(keepData ? ["hub.db*", "backup/"] : []),
-              ...(keepHosts ? ["hosts/", "host.token", "logs/"] : []),
-            ].join(", ")}`
-          : "remove"
+        : stuck
+          ? "leave: a setup above cannot be undone now"
+          : keepData || keepHosts
+            ? `remove all but ${[
+                ...(keepData ? ["hub.db*", "backup/"] : []),
+                ...(keepHosts ? ["hosts/", "host.token", "logs/"] : []),
+              ].join(", ")}`
+            : "remove"
     })`,
     "",
   ].join("\n");
-}
-
-type SettingsOutcome = "absent" | "exact" | "deleted" | "semantic" | "no-block";
-
-function restoreSettings(paths: InstallPaths, manifest: InstallManifest | null): SettingsOutcome {
-  let outcome = "absent" as SettingsOutcome;
-  const ruleAdded = manifest?.allowRuleAdded === true;
-  editAtomically(paths.settings, (before) => {
-    if (before.bytes === null) {
-      outcome = "absent";
-      return null;
-    }
-    if (canRestoreExactly(manifest, before.bytes, before.viaLink, paths.shim)) {
-      if (manifest.settingsWasAbsent) {
-        outcome = "deleted";
-        return { delete: true };
-      }
-      outcome = "exact";
-      return { write: readFileSync(manifest.backupPath as string) };
-    }
-    const parsed: unknown = JSON.parse(before.bytes.toString("utf8"));
-    if (!isJsonObject(parsed)) throw new Error(`${paths.settings} must hold a JSON object`);
-    const stripped = stripBlock(parsed, paths.shim, { dropEmptied: true });
-    // The allow rule goes only when install added it (a rule the user had stays).
-    const rule = ruleAdded
-      ? stripAllowRule(stripped.settings, SHARE_ALLOW_RULE)
-      : { settings: stripped.settings, removed: false };
-    if (stripped.removed === 0 && !rule.removed) {
-      outcome = "no-block";
-      return null;
-    }
-    outcome = "semantic";
-    return { write: formatSettings(rule.settings) };
-  });
-  if (outcome === "deleted" && manifest?.claudeDirCreated) removeEmptyDir(dirname(paths.settings));
-  return outcome;
 }
 
 function removeStateDir(paths: InstallPaths, keepData: boolean, keepHosts: boolean): void {
@@ -287,11 +202,32 @@ export async function uninstallCommand(
   }
   const paths = installPaths(ctx);
   const manifest = readManifest(paths.manifest);
+  // The setups that wrote the manifest are undone even when the config no longer lists them.
+  // Without a readable manifest nothing says what was set up, so Claude's setup must be tried: a
+  // failure to load it then keeps the state dir with the backups instead of deleting them.
+  const recorded = manifest?.setups ?? [CLAUDE_PACKAGE];
+  const connected = await connectedSetups(paths, ctx.setupLoader, recorded);
+  const stuck = connected.failures.filter((failure) => recorded.includes(failure.specifier));
+  const runs = connected.setups.map((loaded: LoadedSetup) => ({
+    loaded,
+    context: setupContext(ctx, paths, loaded.setup, connected.config, manifest?.record ?? null),
+  }));
+  for (const failure of connected.failures) {
+    io.err(`agent-hub uninstall: ${failure.message}; its setup is not undone.\n`);
+  }
+  if (stuck.length > 0) {
+    io.err(
+      `agent-hub uninstall: the manifest and the state dir stay, so the setup above can be undone later (fix it, then run node ${ctx.cliBin} uninstall).\n`,
+    );
+  }
 
   try {
     // No busy retry here: while the core runs it holds every host's one connection.
     const hosts = await listHosts(paths.hostsDir, paths.hostToken, 0);
-    io.out(planText(ctx, paths, manifest, flags, hosts));
+    const setupLines = runs.flatMap((run) =>
+      run.loaded.setup.uninstallPlan(run.context, manifest?.record ?? null),
+    );
+    io.out(planText(ctx, paths, setupLines, flags, hosts, stuck.length > 0));
   } catch (error) {
     io.err(`agent-hub uninstall: ${error instanceof Error ? error.message : String(error)}\n`);
     return Exit.error;
@@ -305,29 +241,13 @@ export async function uninstallCommand(
     step = "LaunchAgent";
     rmSync(paths.plist, { force: true });
 
-    // 2. Settings.
+    // 2. Each plugin's own undo (Claude: the settings restore and the MCP server it added).
     step = "settings";
-    const outcome = restoreSettings(paths, manifest);
-    const messages: Record<SettingsOutcome, string> = {
-      absent: "absent; nothing to restore",
-      exact: "restored exactly (byte-identical to before install)",
-      deleted: "deleted (it did not exist before install)",
-      semantic: "agent-hub entries removed, other changes kept (restored semantically)",
-      "no-block": "holds no agent-hub hook group; left unchanged",
-    };
-    io.out(`Settings: ${paths.settings} ${messages[outcome]}.\n`);
-
-    // 2b. The user-scope MCP server, only when install added it; a failure does not stop us.
-    step = "MCP server";
-    if (manifest?.mcpServerAdded) {
-      const removed = await mcpRemove(ctx, manifest.claudeBin ?? "claude");
-      if (removed.ok) io.out("MCP server: agent-hub removed (user scope).\n");
-      else {
-        io.err(
-          `agent-hub uninstall: claude mcp remove --scope user agent-hub exited ${removed.code}` +
-            `${removed.stderr ? `: ${removed.stderr}` : ""}; remove it by hand.\n`,
-        );
-      }
+    for (const run of runs) {
+      await run.loaded.setup.uninstall(run.context, manifest?.record ?? null, {
+        out: (text) => io.out(text),
+        err: (text) => io.err(text),
+      });
     }
 
     // 3. Link.
@@ -340,7 +260,7 @@ export async function uninstallCommand(
 
     // 5. State dir (what running hosts need stays).
     step = "state dir";
-    if (existsSync(paths.stateDir)) {
+    if (existsSync(paths.stateDir) && stuck.length === 0) {
       const problem = stateDirProblem(paths);
       if (problem) io.err(`agent-hub uninstall: left ${paths.stateDir} in place: ${problem}.\n`);
       else {
@@ -354,7 +274,13 @@ export async function uninstallCommand(
     }
   } catch (error) {
     io.err(
-      `agent-hub uninstall: failed at ${step}: ${error instanceof Error ? error.message : String(error)}\n`,
+      `agent-hub uninstall: failed at ${stepOf(error, step)}: ${error instanceof Error ? error.message : String(error)}\n`,
+    );
+    return Exit.error;
+  }
+  if (stuck.length > 0) {
+    io.err(
+      `agent-hub uninstall: partly uninstalled; not undone: ${stuck.map((failure) => failure.specifier).join(", ")}. ${paths.stateDir} is kept.\n`,
     );
     return Exit.error;
   }

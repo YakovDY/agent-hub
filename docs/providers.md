@@ -87,8 +87,8 @@ Every message is JSON only (no functions, `Date`, `Buffer`). Session ids inside 
 | `conversation.outline` | `{sessionId, q?}` to a `ConversationOutline` | `conversation.outline` | 10 s |
 | `conversation.watch` (note) | `{sessionId, on}` | `conversation.live` | one-way |
 | `history.list` | `{projectRoot, cursor?, limit}` to `{items[], nextCursor}` | `history` | 10 s |
-| `commands.list` | `{sessionId}` or `{projectRoot}` to `SessionCommands` | `commands` | 6 s |
-| `models.list` | `{projectRoot}` to `ProjectModels` | `models` | 6 s |
+| `commands.list` | `{sessionId}` or `{projectRoot}` to `SessionCommands` | `commands` | 25 s |
+| `models.list` | `{projectRoot}` to `ProjectModels` | `models` | 25 s |
 | `launch.describe` | `{projectRoot}` to `{available, reasonCode?, options[]}` | `launch` | 3 s |
 | `usage.refresh` | `{}` to a `UsageSnapshot` or null | `usage` | 15 s |
 | `session.contextDetail` | `{sessionId}` to `{categories[]}` or null | `context.categories` | 5 s |
@@ -181,6 +181,19 @@ In `config.json` (`~/.agent-hub/config.json`):
 - **Crash.** A v2 worker is restarted after 1 s, 5 s and 30 s, its sessions asleep meanwhile (state `restarting`). A fourth crash within 10 minutes switches it off with `crash_loop`.
 - **Switch-off for good** (one `provider_off {index, provider, reason}` log line, its sessions go asleep, restart the core to try again): `bad_hello` (invalid manifest), `id_taken` (id already used by an earlier entry, or `claude`), `api_unsupported`, `flood` (more than 1000 events within 10 s; the rest is dropped unparsed), `crash_loop`, `start_timeout`, `start_failed` (the plugin answered `start` with an error).
 - **Stop.** The hub sends `stop {graceMs}`, then ends the worker after 1 s.
+
+## 7a. Set up and check the agent from the CLI (optional setup module)
+
+`agent-hub install`, `uninstall` and `doctor` set up what the hub itself owns (the state dir, `config.json`, the link, the LaunchAgent, session hosts, remote checks). Anything a plugin owns (hooks in the agent's settings, a token, an MCP server, drift checks) goes into an optional **setup module**: the package exports `<package>/setup` (a default export of `defineSetup({...})` from `@agent-hub/contract/provider/setup`). The CLI reads the effective `providers` list of `config.json`, imports `<package>/setup` of every package entry (an absolute-path entry has none) and calls it. A package without a `./setup` export is skipped; one whose module cannot be loaded stops install (preflight check `providers`), uninstall prints it, and doctor exits 2.
+
+- `preflight(ctx)` returns read-only checks (`{name, ok, detail}`) and a state that comes back into `plan` and `install`.
+- `plan(ctx, state, flags)` returns the plan lines: `settings` (above `Files:`), `filesEarly` (after the state dir line) and `filesLate` (before the manifest line). `flags` is `{ rotateToken }`.
+- `install(ctx, state, flags, io)` applies it. `io.out` prints; `io.record(fields)` writes the plugin's keys into the flat `install-manifest.json` (none of `version`, `installedAt`, `setups`, `plistPath`, `label`). A failure throws; `SetupStepError(step, message)` names the step in `failed at <step>`.
+- `uninstallPlan(ctx, manifest)` and `uninstall(ctx, manifest, io)` undo it from the manifest record (null when the manifest is missing).
+- `servicePathBin(ctx, state)` gives the first directory of the LaunchAgent PATH (Claude: the directory of `claude`).
+- `diagnose(ctx, {mode, fixtureDir, census, status})` returns doctor checks (`{id, title, status, details}`; names only, never prompts or paths). Throw `SetupCannotRunError` when doctor cannot run (exit 2). `reportLayout` lists the historical check order of the report; the first setup's layout orders the report and other ids follow it.
+- `ctx` carries `env`, `platform`, `nodePath`, `userHome`, `stateDir`, `binDir`, `backupDir`, `options` (the effective `providerOptions.<id>`), `config` (the parsed `config.json`), `manifest` and `files`: `readState`, `editAtomically` and `writeAtomic`, the CLI's atomic file helpers. Use them for every edit of a user file; never re-implement them.
+- A setup module runs only in the CLI. It imports nothing from `packages/cli` or `packages/core/src`. `packages/provider-claude/src/setup/` is the reference.
 
 ## 8. Test your plugin
 

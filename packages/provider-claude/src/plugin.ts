@@ -17,6 +17,7 @@
  * private store, boots from the core's `sessions.seed` notes and follows `projects.set`.
  */
 
+import type { UsageSnapshot } from "@agent-hub/contract";
 import {
   defineProvider,
   type EventData,
@@ -32,6 +33,8 @@ import { createControlOps } from "./control-ops.ts";
 import { ConversationWatcher } from "./conversation-watch.ts";
 import { createReadOps } from "./read-ops.ts";
 import { CLAUDE_TEXTS } from "./texts.ts";
+import { ClaudeUsage } from "./usage/service.ts";
+import { createSdkUsage } from "./usage/source.ts";
 import { ClaudePrepareError, createClaudePhases } from "./wiring.ts";
 
 export const PACKAGE_VERSION = "0.1.0";
@@ -60,6 +63,7 @@ export const manifest: Manifest = {
     uploads: { images: true, files: true },
     artifacts: true,
     activity: { toolErrors: true, background: true },
+    usage: true,
   },
   texts: CLAUDE_TEXTS,
   // What Claude Code loads from a project root; matched by existence only (AD-111).
@@ -86,7 +90,10 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
   });
   // `sessions.seed` chunks arrive before `prepare` (the runtime sends them right after `welcome`).
   const seed: StoredOwnSession[] = [];
+  // Late-bound: the usage state needs the phases' listing registry, the phases need `rateLimit`.
+  let usage: ClaudeUsage | null = null;
   const phases = createClaudePhases(deps, {
+    rateLimit: (frame) => usage?.hostReported(frame.windows, frame.at),
     sessionBatch: (batch) => context?.emit("session.batch", batch),
     seed: () => {
       // Handed over once: the store owns the rows from here.
@@ -98,6 +105,20 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
     artifactShared: ({ note, ...share }) =>
       context?.emit("artifact.shared", note === null ? share : { ...share, note }),
   });
+  usage = new ClaudeUsage({
+    read: createSdkUsage({
+      claudeBin: deps.config.claudeBin,
+      cwd: deps.paths.home,
+      listing: phases.listing,
+    }),
+    emit: (snapshot) => context?.emit("usage.updated", snapshot),
+    persist: (raw) =>
+      raw === null
+        ? context?.emit("storage.delete", { key: "usage" })
+        : context?.emit("storage.put", { key: "usage", value: raw }),
+    log: deps.log,
+  });
+  let restored: UsageSnapshot | null = null;
   const read = createReadOps(() => phases.readSide());
   const control = createControlOps(() => phases.controlSide());
   let emitNotice: ((data: EventData<"notice">) => void) | null = null;
@@ -131,6 +152,7 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
         // A poll that began failing during the start reconcile was seen before this op.
         if (pollFailing === true) emitNotice({ code: "poll_failing", tone: "error", active: true });
         phases.start();
+        if (restored !== null) ctx.emit("usage.updated", restored);
         return {};
       },
       stop: async () => {
@@ -151,6 +173,10 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
       "history.list": (args) => read["history.list"](args),
       "commands.list": (args) => read["commands.list"](args),
       "models.list": (args) => read["models.list"](args),
+      "usage.refresh": async (_args, ctx) => {
+        context = ctx;
+        return usage?.refresh() ?? null;
+      },
     },
     notes: {
       "sessions.seed": (args, ctx) => {
@@ -159,6 +185,11 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
       },
       "projects.set": (args) => {
         phases.projectsSet(args.projects.map((project) => project.projectId));
+      },
+      welcome: (args, ctx) => {
+        context = ctx;
+        usage?.setLocale(args.locale);
+        restored = usage?.restore(args.storage.usage) ?? null;
       },
       "conversation.watch": (args, ctx) => {
         context = ctx;

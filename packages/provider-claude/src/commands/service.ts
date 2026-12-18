@@ -3,9 +3,14 @@
  *
  * Sources, best first: the session's own host (a hub-hosted session reports its list after
  * init and replaces it on `commands_changed`); a listing process at the session's recorded
- * cwd (`listing.ts`; one run per cwd at a time, 5 s timeout, result cached per cwd for about
- * 10 minutes, fetched lazily on the first request); when listing fails, the last list a
- * hosted session with the same cwd reported; else an empty list.
+ * cwd (`listing.ts`; one run per cwd at a time, result cached per cwd for about 10 minutes,
+ * fetched lazily on the first request); when listing fails, the newest of the stale listing
+ * and the last list a hosted session with the same cwd reported; else an empty list.
+ *
+ * FB-84: a run tries twice (5 s, then 15 s, each attempt with its own process and abort) before
+ * it counts as failed, so one slow start under load no longer hides the lists; callers that
+ * joined the run share the outcome and the 30 s back-off starts only after the retry failed.
+ * The whole run (at most 20 s) must fit the gateway's `commands.list`/`models.list` limit.
  *
  * Memory only: the lists hold private skill names and descriptions (AD-18), so nothing here
  * stores, logs or counts anything but sizes and sources.
@@ -21,6 +26,14 @@ import { deriveCommands } from "./derive.ts";
 import type { ListCommands, ListingSessions } from "./listing.ts";
 
 export const COMMANDS_LISTING_TIMEOUT_MS = 5_000;
+/** FB-84: the second attempt of a failed run; the worst case of a run is the sum of both. */
+export const COMMANDS_LISTING_RETRY_TIMEOUT_MS = 15_000;
+/**
+ * FB-84: after an attempt failed, the run waits this long for its aborted process to end before
+ * the retry starts, so two `claude` processes rarely live side by side. The worst case of a run
+ * is 5 + 2 + 15 s = 22 s, inside the gateway's 25 s `commands.list` / `models.list` limit.
+ */
+export const COMMANDS_ABORT_SETTLE_MS = 2_000;
 export const COMMANDS_CACHE_TTL_MS = 10 * 60_000;
 /** After a failed listing the same cwd is not tried again for this long. */
 export const COMMANDS_FAILURE_BACKOFF_MS = 30_000;
@@ -43,7 +56,11 @@ export interface CommandsServiceOptions {
   log: Logger;
   /** A hosted session's list was replaced (`session.commands.changed`). */
   onChanged: (sessionId: string, fetchedAt: number) => void;
+  /** FB-84: the project id of a root, for the failure log (never the path); null when unknown. */
+  projectIdOf?: (cwd: string) => string | null;
   timeoutMs?: number;
+  retryTimeoutMs?: number;
+  abortSettleMs?: number;
   ttlMs?: number;
   now?: () => number;
 }
@@ -60,6 +77,11 @@ function capped<T>(map: Map<string, T>): void {
   }
 }
 
+/** FB-84: an explicit retry lists again at once (no back-off, no cache), still joining a run. */
+export interface ListOptions {
+  refresh?: boolean;
+}
+
 export class SessionCommandsService {
   private readonly options: CommandsServiceOptions;
   private readonly now: () => number;
@@ -69,10 +91,23 @@ export class SessionCommandsService {
   private readonly listed = new Map<string, Held>();
   private readonly inFlight = new Map<string, Promise<Held | null>>();
   private readonly failedUntil = new Map<string, number>();
+  /** `stop()` was called: no attempt runs or starts any more (core shutdown). */
+  private stopped = false;
+  /** Aborts of the attempts running now. */
+  private readonly active = new Set<() => void>();
 
   constructor(options: CommandsServiceOptions) {
     this.options = options;
     this.now = options.now ?? Date.now;
+  }
+
+  /**
+   * Core shutdown (FB-84): aborts the running attempt and resolves it as failed, skips the retry
+   * and refuses new runs, so a hung listing never delays the shutdown or spawns a new `claude`.
+   */
+  stop(): void {
+    this.stopped = true;
+    for (const abort of [...this.active]) abort();
   }
 
   /** A `commands` frame from a session's host: replaces that session's list. */
@@ -103,36 +138,42 @@ export class SessionCommandsService {
   }
 
   /** The commands of a session, or null when the roster does not know it. */
-  async get(sessionId: string): Promise<SessionCommands | null> {
+  async get(sessionId: string, options: ListOptions = {}): Promise<SessionCommands | null> {
     const cwd = this.options.cwdOf(sessionId);
     if (cwd === null) return null;
     const hosted = this.hosted.get(sessionId);
     if (hosted !== undefined && this.options.hostAlive(sessionId)) {
       return this.answer("host", hosted);
     }
-    return this.forCwd(cwd);
+    return this.forCwd(cwd, options.refresh === true);
   }
 
   /**
    * FB-45: the commands at a folder with no session yet (a project root, for the launch form):
    * the same per-cwd cache, listing run and hosted fallback as a session without a live host.
    */
-  async getByCwd(cwd: string): Promise<SessionCommands> {
-    return this.forCwd(cwd);
+  async getByCwd(cwd: string, options: ListOptions = {}): Promise<SessionCommands> {
+    return this.forCwd(cwd, options.refresh === true);
   }
 
-  private async forCwd(cwd: string): Promise<SessionCommands> {
+  private async forCwd(cwd: string, refresh: boolean): Promise<SessionCommands> {
     const cached = this.listed.get(cwd);
     if (
+      !refresh &&
       cached !== undefined &&
       this.now() - cached.fetchedAt < (this.options.ttlMs ?? COMMANDS_CACHE_TTL_MS)
     ) {
       return this.answer("cache", cached);
     }
-    const fresh = await this.listNow(cwd);
+    const fresh = await this.listNow(cwd, refresh);
     if (fresh.held !== null) return this.answer(fresh.ran ? "listing" : "cache", fresh.held);
+    // A stale but good list beats none (FB-84); the newer of it and a hosted session's list.
     const fallback = this.lastHostedByCwd.get(cwd);
-    if (fallback !== undefined) return this.answer("cache", fallback);
+    const best =
+      fallback !== undefined && (!cached || fallback.fetchedAt > cached.fetchedAt)
+        ? fallback
+        : cached;
+    if (best !== undefined) return this.answer("cache", best);
     return { source: "none", fetchedAt: null, commands: [] };
   }
 
@@ -145,12 +186,16 @@ export class SessionCommandsService {
   }
 
   /** One listing run per cwd at a time; callers that join a running one share its result. */
-  private async listNow(cwd: string): Promise<{ held: Held | null; ran: boolean }> {
+  private async listNow(
+    cwd: string,
+    refresh: boolean,
+  ): Promise<{ held: Held | null; ran: boolean }> {
     const running = this.inFlight.get(cwd);
     if (running !== undefined) return { held: await running, ran: true };
+    if (this.stopped) return { held: null, ran: false };
     const backoff = this.failedUntil.get(cwd);
     if (backoff !== undefined) {
-      if (backoff > this.now()) return { held: null, ran: false };
+      if (backoff > this.now() && !refresh) return { held: null, ran: false };
       this.failedUntil.delete(cwd);
     }
     const run = this.run(cwd);
@@ -162,31 +207,63 @@ export class SessionCommandsService {
     }
   }
 
+  /** A run: one attempt, and one retry with a longer limit when it timed out or errored. */
   private async run(cwd: string): Promise<Held | null> {
+    const { options } = this;
+    const limits = [
+      options.timeoutMs ?? COMMANDS_LISTING_TIMEOUT_MS,
+      options.retryTimeoutMs ?? COMMANDS_LISTING_RETRY_TIMEOUT_MS,
+    ];
+    for (const [index, limit] of limits.entries()) {
+      if (this.stopped) return null;
+      const held = await this.attempt(cwd, limit, index + 1, index < limits.length - 1);
+      if (held !== null) return held;
+    }
+    if (this.stopped) return null;
+    this.failedUntil.set(cwd, this.now() + COMMANDS_FAILURE_BACKOFF_MS);
+    capped(this.failedUntil);
+    return null;
+  }
+
+  private async attempt(
+    cwd: string,
+    limitMs: number,
+    attempt: number,
+    settleAfter: boolean,
+  ): Promise<Held | null> {
     const { options } = this;
     const id = options.listing.register();
     const controller = new AbortController();
     const started = this.now();
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<"timeout">((resolve) => {
-      timer = setTimeout(
-        () => resolve("timeout"),
-        options.timeoutMs ?? COMMANDS_LISTING_TIMEOUT_MS,
-      );
+      timer = setTimeout(() => resolve("timeout"), limitMs);
     });
-    try {
-      const outcome = await Promise.race([
-        options.list(cwd, id, controller.signal).then(
-          (raw) => ({ raw }),
-          () => "error" as const,
-        ),
-        timeout,
-      ]);
-      if (outcome === "timeout" || outcome === "error") {
+    let stopNow: () => void = () => {};
+    const stopped = new Promise<"stopped">((resolve) => {
+      stopNow = () => {
         controller.abort();
-        this.failedUntil.set(cwd, this.now() + COMMANDS_FAILURE_BACKOFF_MS);
-        capped(this.failedUntil);
-        options.log.warn("commands_listing_failed", { reason: outcome });
+        resolve("stopped");
+      };
+    });
+    this.active.add(stopNow);
+    const running = options.list(cwd, id, controller.signal).then(
+      (raw) => ({ raw }),
+      () => "error" as const,
+    );
+    try {
+      const outcome = await Promise.race([running, timeout, stopped]);
+      if (outcome === "timeout" || outcome === "error" || outcome === "stopped") {
+        controller.abort();
+        if (outcome !== "stopped") {
+          options.log.warn("commands_listing_failed", {
+            reason: outcome,
+            attempt,
+            projectId: options.projectIdOf?.(cwd) ?? null,
+          });
+          // The aborted process gets a moment to end before a retry starts its own.
+          if (settleAfter && !this.stopped) await this.settle(running);
+        }
         return null;
       }
       const held: Held = {
@@ -201,11 +278,26 @@ export class SessionCommandsService {
         source: "listing",
         count: held.items.length,
         ms: this.now() - started,
+        attempt,
       });
       return held;
     } finally {
+      this.active.delete(stopNow);
       clearTimeout(timer);
       options.listing.finish(id);
+    }
+  }
+
+  /** Waits for an aborted attempt to end, at most `abortSettleMs`. */
+  private async settle(running: Promise<unknown>): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    const limit = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, this.options.abortSettleMs ?? COMMANDS_ABORT_SETTLE_MS);
+    });
+    try {
+      await Promise.race([running, limit]);
+    } finally {
+      clearTimeout(timer);
     }
   }
 }

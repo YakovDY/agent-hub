@@ -135,10 +135,16 @@ export interface ClaudeEntry {
   /** The plugin's copy of the session's persisted fields. */
   record: SessionRecord;
   /**
-   * A plugin revive (P3, H1/H5, HL1) cleared the removal: the next item sends `removed: false`
-   * (R1, the core's own move to working, needs no mark). Cleared when emitted.
+   * A plugin rule cleared the removal (FB-88: a host the hub expected, a second writer at work):
+   * the next item sends `removed: false`. R1, the core's own move to working, needs no mark, and
+   * a kept removal sends nothing. Cleared when emitted.
    */
   unremove: boolean;
+  /**
+   * FB-88: the start of a turn that ran while the host link was down; the next item sends it as
+   * `workedAt` and the core clears a removal that is older. Cleared when emitted.
+   */
+  workedAt: number | null;
   /** Successful polls in a row that did not list the session (X1). */
   missCount: number;
   /** Probe ticks in a row with a dead PID while polls fail (X2). */
@@ -189,6 +195,27 @@ export interface ClaudeEntry {
   background: Map<string, BackgroundEntry>;
   /** FB-54: when `background` last went from empty to non-empty (wall ms). */
   backgroundSince: number;
+  /**
+   * FB-88 follow-up (memory only, never stored): the record's times before a process started on
+   * a resting (not live) session, kept until the process does work. A process that starts and
+   * ends with no work (the IDE plugin's short `claude` for an old tab) must not move
+   * `lastActivityAt` (so the 24 h window and the list order) or `stateSince` (the sleep sweep):
+   * `settleNoWork` writes them back when it ends. Dropped on the first work (the session turns
+   * working or waiting, or a hook other than `SessionStart` or `SessionEnd` arrives) and on a
+   * host link. After the end it stays with `ended: true` so a late `SessionEnd` of that process
+   * (H4) does not move the time either. `firstSight`: the hub first saw the session through this
+   * start (`source=resume`), so there are no times to restore: it leaves the roster like a
+   * prompt-less ghost. Lost on a core restart: a process that started before it and
+   * ends after leaves the stored (start) time, so the session may stay visible for up to the
+   * window. That is the safe side: a session that worked is never hidden.
+   */
+  rest: {
+    lastActivityAt: number;
+    stateSince: number;
+    state: SessionState;
+    firstSight: boolean;
+    ended: boolean;
+  } | null;
 }
 
 /** FB-54: one pending background item of a session. */
@@ -438,6 +465,10 @@ export class ClaudeSessions {
       input.unremove = true;
       entry.unremove = false;
     }
+    if (entry.workedAt !== null) {
+      input.workedAt = entry.workedAt;
+      entry.workedAt = null;
+    }
     return input;
   }
 
@@ -548,6 +579,13 @@ export class ClaudeSessions {
           continued: row.origin === "continue" || record.warning === SessionWarning.continuedInHub,
         });
       }
+      // FB-88 / FB-27: `hookIdle` is memory only. A removed idle session that had hooks was
+      // idle by its last hook; without this a restart would read the CLI's `input needed`
+      // as work and clear the removal. Trade-off: a question first asked while the core was
+      // down stays hidden until the next main-agent hook.
+      if (record.removedAt !== null && record.state === "idle" && record.lastHookAt !== null) {
+        entry.hookIdle = true;
+      }
       entry.record.warning = this.warningOf(entry.record);
       this.emitter.seedRaw(record, entry.record);
     }
@@ -594,7 +632,7 @@ export class ClaudeSessions {
       firstSeenAt: Date.parse(row.firstSeenAt),
       startedAt: row.startedAt === null ? null : Date.parse(row.startedAt),
       lastActivityAt,
-      lastHookAt: null,
+      lastHookAt: row.lastHookAt == null ? null : Date.parse(row.lastHookAt),
       alert: row.alert,
       alertAt: row.alertAt === null ? null : Date.parse(row.alertAt),
       lastTurnEndAt: row.lastTurnEndAt === null ? null : Date.parse(row.lastTurnEndAt),
@@ -1094,6 +1132,8 @@ export class ClaudeSessions {
     now: number,
   ): void {
     if (view.secondWriterPid === pid) return;
+    // FB-88 follow-up: merely attaching is not work and keeps a removal; the writer turning
+    // working or waiting clears it (`setWriterState`).
     view.secondWriterPid = pid;
     view.secondWriterAtMono = mono;
     this.writerStates.set(sessionId, {
@@ -1125,6 +1165,10 @@ export class ClaudeSessions {
   ): boolean {
     const w = this.writerStates.get(sessionId);
     if (!w) return false;
+    if (state === "working" || state === "waiting") {
+      const entry = this.own.get(sessionId);
+      if (entry) clearRemoval(entry);
+    }
     const next = state === "waiting" ? waitingFor : null;
     const before = activityKindOf(w.state, w.tool);
     const after = activityKindOf(state, tool);
@@ -1462,6 +1506,8 @@ export class ClaudeSessions {
       touched.set(sessionId, entry);
     }
     const view: HostView = this.hostViews.get(sessionId) ?? newHostView();
+    // FB-88: read before the reset; a launch or continue through the hub clears a removal.
+    const launchedByHub = view.expected;
     view.held = true;
     view.linked = true;
     view.expected = false;
@@ -1473,13 +1519,22 @@ export class ClaudeSessions {
 
     const { record } = entry;
     record.prompted = true; // FB-34: a hub-hosted or continued session is never a ghost
+    entry.rest = null; // a hosted session keeps its times (FB-88 follow-up)
     const wasLive = record.live;
     // A revived session's stored PID is its last, gone process: without the host's CLI PID
     // the first hook's PID is adopted (HL6 must not take the host's own CLI for a second one).
     if (!wasLive && frame.claudePid === null) record.pid = null;
     record.live = true;
-    record.removedAt = null;
-    entry.unremove = true;
+    // FB-88: the user's removal holds until the session really works again. A relink of a
+    // still-running idle host (after a core restart) is not that. A launch or continue through
+    // the hub, or a turn that started after the removal (a background wake-up while the link
+    // was down), clears it; a working or waiting frame clears it through R1 in `setState`.
+    // Only the core knows when the user removed it, so the turn's start goes out as `workedAt`.
+    if (launchedByHub) clearRemoval(entry);
+    else if (frame.lastTurn !== null) entry.workedAt = Date.parse(frame.lastTurn.startedAt);
+    if (entry.workedAt !== null && record.removedAt !== null && entry.workedAt > record.removedAt) {
+      record.removedAt = null;
+    }
     record.endReason = null;
     entry.tombstone = null;
     entry.missCount = 0;
@@ -1642,7 +1697,9 @@ export class ClaudeSessions {
     let pollSoon = false;
     if (event === "SessionStart") {
       if (!created && !record.live) {
-        // H1 on a known session: a new process resumed it.
+        // H1 on a known session: a new process resumed it. FB-88 follow-up: a start is not work,
+        // so it keeps a removal (a prompt, a tool, a permission or a question clears it through
+        // R1) and the session's times (`settleNoWork`).
         this.startProcess(entry, signal.pid, now);
       } else if (!created && signal.pid !== null && signal.pid !== record.pid) {
         // H2: a live session under a new PID; its state is unchanged (e.g. `source=compact`).
@@ -1651,21 +1708,31 @@ export class ClaudeSessions {
       }
       // FB-34: a resumed or compacted session has a transcript, so it is not a prompt-less ghost.
       if (meta.source === "resume" || meta.source === "compact") record.prompted = true;
+      if (created && meta.source === "resume" && !this.hubOwned(record)) {
+        this.markRest(entry, true);
+      }
     } else {
       if (!created && !record.live) {
         const tombstoned = entry.tombstone !== null && at.mono < entry.tombstone.untilMono;
         if (event === "SessionEnd" || tombstoned || !this.pidAlive(signal.pid)) {
-          // H4: a late hook of a process that is gone only marks activity.
-          record.lastActivityAt = now;
+          // H4: a late hook of a process that is gone only marks activity. Its `SessionEnd`
+          // after a start with no work does not (`settleNoWork` put the times back); any other
+          // hook shows that the process did work.
+          if (event !== "SessionEnd") entry.rest = null;
+          if (entry.rest?.ended !== true) record.lastActivityAt = now;
           record.lastHookAt = now;
           return false;
         }
-        this.startProcess(entry, signal.pid, now); // H5
+        // FB-88: a hook that starts work clears a removal through R1 in `hookRow`.
+        this.startProcess(entry, signal.pid, now);
       }
       // FB-54: a task-notification turn is the agent's own wake-up, not a user prompt.
       const notification = event === "UserPromptSubmit" && signal.background?.notification === true;
       const promptedBefore = record.prompted;
-      if (event !== "SessionEnd") record.prompted = true; // FB-34: any other hook means work
+      if (event !== "SessionEnd") {
+        record.prompted = true; // FB-34: any other hook means work
+        entry.rest = null;
+      }
       pollSoon = this.hookRow(entry, signal);
       if (notification && !created) record.prompted = promptedBefore;
       this.trackHookIdle(entry, signal);
@@ -1676,6 +1743,7 @@ export class ClaudeSessions {
     if (title !== null) entry.titles.hook = title;
     record.lastActivityAt = now;
     record.lastHookAt = now;
+    if (event === "SessionEnd") this.settleNoWork(entry, now);
     if (record.state !== stateBefore || record.waitingFor !== waitingForBefore) {
       entry.lastStateHookMono = at.mono;
     }
@@ -1904,6 +1972,7 @@ export class ClaudeSessions {
     entry.openTools.clear();
     entry.background.clear();
     this.setState(entry, ENDED_REASONS.has(reason) ? "ended" : "asleep", null, now);
+    this.settleNoWork(entry, now);
     entry.tombstone = {
       pid,
       untilMono: signal.at.mono + (this.options.endTombstoneMs ?? END_TOMBSTONE_MS),
@@ -1916,6 +1985,38 @@ export class ClaudeSessions {
     return (
       record.origin === "hub" || record.holder === "host" || this.hostViews.has(record.sessionId)
     );
+  }
+
+  /** FB-88 follow-up: a process starts on a resting session; remember the times to restore. */
+  private markRest(entry: ClaudeEntry, firstSight = false): void {
+    const { record } = entry;
+    if (record.live && !firstSight) return;
+    entry.rest = {
+      lastActivityAt: record.lastActivityAt,
+      stateSince: record.stateSince,
+      state: record.state,
+      firstSight,
+      ended: false,
+    };
+  }
+
+  /**
+   * FB-88 follow-up: the process ended with no work since its start: `lastActivityAt` (and
+   * `stateSince`, when the resting state is the same) go back to what they were, so `finish`
+   * announces the session's leaving the roster when it is outside the window again. A session
+   * first seen through that start is flagged removed instead, like a ghost (`dropGhost`).
+   */
+  private settleNoWork(entry: ClaudeEntry, now: number): void {
+    const rest = entry.rest;
+    if (!rest) return;
+    const { record } = entry;
+    if (rest.firstSight) {
+      if (!record.live) record.removedAt ??= now;
+      return;
+    }
+    record.lastActivityAt = rest.lastActivityAt;
+    if (record.state === rest.state) record.stateSince = rest.stateSince;
+    rest.ended = true;
   }
 
   /**
@@ -1979,14 +2080,14 @@ export class ClaudeSessions {
   }
 
   /**
-   * H1 / H5: a new process runs the session: live, idle, the header PID, a clean slate. R1:
-   * the session was resumed, so a removal clears (`finish` then sends `session.added`).
+   * H1 / H5: a new process runs the session: live, idle, the header PID, a clean slate. FB-88
+   * follow-up: starting is not work, so a removal stays (R1 clears it when the session turns
+   * working or waiting) and the times before the start are kept for `settleNoWork`.
    */
   private startProcess(entry: ClaudeEntry, pid: number | null, now: number): void {
     const { record } = entry;
+    this.markRest(entry);
     record.live = true;
-    record.removedAt = null;
-    entry.unremove = true;
     if (pid !== record.pid) {
       record.pid = pid;
       record.startedAt = null;
@@ -2101,16 +2202,41 @@ export class ClaudeSessions {
   /** P3: a known session that is not live is listed again (R1 clears a removal). */
   private revive(entry: ClaudeEntry, row: AgentRow, now: number): void {
     const { record } = entry;
-    const mapped = this.mapRow(row) ?? { state: "idle" as const, waitingFor: null };
+    const polledRow = this.mapRow(row);
+    const mapped = polledRow
+      ? this.settledPoll(entry, polledRow)
+      : { state: "idle" as const, waitingFor: null };
+    // FB-88: a removal holds for an idle process, also a new one; it clears when the launcher
+    // expects a host, and a working or waiting row clears it through R1 in `setState`. The
+    // times before the start are kept for `settleNoWork` unless the hub starts it.
+    const expected = this.hostViews.get(record.sessionId)?.expected === true;
+    if (expected) clearRemoval(entry);
+    else this.markRest(entry);
     record.live = true;
-    record.removedAt = null;
-    entry.unremove = true;
     record.endReason = null;
     entry.tombstone = null;
     entry.missCount = 0;
     entry.probeDeadCount = 0;
     this.followRow(record, row);
     this.setState(entry, mapped.state, mapped.waitingFor, now);
+  }
+
+  /**
+   * P5′ / FB-27: the CLI reports an open AskUserQuestion as `input needed`; an open question
+   * request keeps (or sets) `question`, and a session whose last main-agent hook says the turn
+   * is over shows the CLI's idle prompt as idle.
+   */
+  private settledPoll(
+    entry: ClaudeEntry,
+    polled: { state: SessionState; waitingFor: string | null },
+  ): { state: SessionState; waitingFor: string | null } {
+    if (polled.state !== "waiting" || polled.waitingFor !== "input_needed") return polled;
+    if (this.options.hasOpenQuestion?.(entry.record.sessionId) === true) {
+      return { ...polled, waitingFor: "question" };
+    }
+    if (entry.hookIdle && entry.record.holder !== "host")
+      return { state: "idle", waitingFor: null };
+    return polled;
   }
 
   /** P4–P8: a known live session is listed. */
@@ -2120,21 +2246,7 @@ export class ClaudeSessions {
     this.followRow(record, row);
     const polled = this.mapRow(row);
     if (!polled) return; // P8
-    // P5′: the CLI reports an open AskUserQuestion as `input needed`; an open question request
-    // keeps (or sets) `question`.
-    const staleWait =
-      polled.state === "waiting" &&
-      polled.waitingFor === "input_needed" &&
-      entry.hookIdle &&
-      record.holder !== "host";
-    const mapped =
-      polled.state === "waiting" &&
-      polled.waitingFor === "input_needed" &&
-      this.options.hasOpenQuestion?.(record.sessionId) === true
-        ? { ...polled, waitingFor: "question" as const }
-        : staleWait
-          ? { state: "idle" as const, waitingFor: null } // FB-27: the CLI's idle prompt
-          : polled;
+    const mapped = this.settledPoll(entry, polled);
     if (mapped.state === record.state) {
       // P5: the poll agrees; it may refine `waitingFor`.
       // `input_needed` is the CLI's coarser label for an open question; keep `question`.
@@ -2207,7 +2319,12 @@ export class ClaudeSessions {
     entry.background.clear();
     const ended = record.endReason !== null && ENDED_REASONS.has(record.endReason);
     this.setState(entry, ended ? "ended" : "asleep", null, now);
-    this.dropGhost(record, hubOwned, now);
+    // FB-88: a process that still lives (misses only) must not leave a sticky ghost removal.
+    const processGone = record.pid === null || !this.options.isAlive(record.pid);
+    if (processGone || entry.rest?.firstSight !== true) this.settleNoWork(entry, now);
+    if (processGone) {
+      this.dropGhost(record, hubOwned, now);
+    }
   }
 
   /**
@@ -2222,6 +2339,7 @@ export class ClaudeSessions {
     now: number,
   ): void {
     moveState(entry.record, state, waitingFor, now);
+    if (state === "working" || state === "waiting") entry.rest = null; // work
     if (state !== "waiting") entry.waitOwner = null;
     this.refreshActivity(entry, now);
   }
@@ -2256,6 +2374,12 @@ export class ClaudeSessions {
 
 const RESTING_STATES: ReadonlySet<SessionState> = new Set(["idle", "asleep", "ended"]);
 const WORKING_STATES: ReadonlySet<SessionState> = new Set(["working", "waiting"]);
+
+/** FB-88: a rule other than R1 clears the removal, the user's (known only to the core) included. */
+function clearRemoval(entry: ClaudeEntry): void {
+  entry.record.removedAt = null;
+  entry.unremove = true;
+}
 
 /**
  * R1 and the state fields of a state change: a move from idle, asleep or ended to working or
@@ -2313,6 +2437,7 @@ function newHostView(): HostView {
 function newEntry(record: SessionRecord): ClaudeEntry {
   return {
     unremove: false,
+    workedAt: null,
     titles: { hook: null, custom: null },
     modelRead: null,
     effortRead: null,
@@ -2330,5 +2455,6 @@ function newEntry(record: SessionRecord): ClaudeEntry {
     toolErrorAt: null,
     background: new Map(),
     backgroundSince: 0,
+    rest: null,
   };
 }

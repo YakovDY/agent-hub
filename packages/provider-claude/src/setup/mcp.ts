@@ -4,7 +4,14 @@
  * paths come from). Claude Code owns `~/.claude.json`; the installer never edits it.
  */
 import { execFile } from "node:child_process";
-import type { InstallContext } from "./context.ts";
+
+/** What the `claude mcp` calls need from the setup context. */
+export interface McpEnv {
+  env: Record<string, string | undefined>;
+  nodePath: string;
+  /** The built share server registered as the MCP server. */
+  mcpShareMain: string;
+}
 
 export const MCP_SERVER_NAME = "agent-hub";
 /** The allow rule for the share tool in `~/.claude/settings.json` `permissions.allow`. */
@@ -21,7 +28,7 @@ export interface ClaudeResult {
 
 /** Runs `claudeBin args…` with `ctx.env`; never throws. */
 export function runClaude(
-  ctx: InstallContext,
+  ctx: McpEnv,
   claudeBin: string,
   args: readonly string[],
 ): Promise<ClaudeResult> {
@@ -29,7 +36,7 @@ export function runClaude(
     execFile(
       claudeBin,
       [...args],
-      { env: ctx.env, timeout: CLAUDE_TIMEOUT_MS, maxBuffer: 1024 * 1024 },
+      { env: ctx.env as NodeJS.ProcessEnv, timeout: CLAUDE_TIMEOUT_MS, maxBuffer: 1024 * 1024 },
       (error, stdout, stderr) => {
         done({
           ok: !error,
@@ -48,21 +55,21 @@ export function runClaude(
  */
 export type McpState = "absent" | "ours" | "foreign";
 
-export async function mcpGet(ctx: InstallContext, claudeBin: string): Promise<McpState> {
+export async function mcpGet(ctx: McpEnv, claudeBin: string): Promise<McpState> {
   const result = await runClaude(ctx, claudeBin, ["mcp", "get", MCP_SERVER_NAME]);
   if (!result.ok) return "absent";
   return result.stdout.includes(ctx.mcpShareMain) ? "ours" : "foreign";
 }
 
 /** The `claude mcp add` argv: user scope, stdio, this node and this checkout's built server. */
-export function mcpAddArgs(ctx: InstallContext): string[] {
+export function mcpAddArgs(ctx: McpEnv): string[] {
   return ["mcp", "add", "--scope", "user", MCP_SERVER_NAME, "--", ctx.nodePath, ctx.mcpShareMain];
 }
 
-export function mcpAdd(ctx: InstallContext, claudeBin: string): Promise<ClaudeResult> {
+export function mcpAdd(ctx: McpEnv, claudeBin: string): Promise<ClaudeResult> {
   return runClaude(ctx, claudeBin, mcpAddArgs(ctx));
 }
 
-export function mcpRemove(ctx: InstallContext, claudeBin: string): Promise<ClaudeResult> {
+export function mcpRemove(ctx: McpEnv, claudeBin: string): Promise<ClaudeResult> {
   return runClaude(ctx, claudeBin, ["mcp", "remove", "--scope", "user", MCP_SERVER_NAME]);
 }

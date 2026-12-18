@@ -7,10 +7,10 @@ import { accessSync, constants, existsSync, readFileSync } from "node:fs";
 import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  createPaths,
   homeDir as platformHomeDir,
   stateDir as platformStateDir,
 } from "@agent-hub/platform/paths";
+import type { SetupLoader } from "./providers.ts";
 
 export const LAUNCHD_LABEL = "local.agent-hub.core";
 const DEFAULT_API_PORT = 47800;
@@ -28,27 +28,17 @@ export interface InstallContext {
   repoRoot: string;
   /** The built core the LaunchAgent runs: `<repo>/packages/core/dist/main.js`. */
   coreMain: string;
-  /**
-   * The built share server registered as the user-scope MCP server `agent-hub` (E02 story 6):
-   * `<repo>/packages/mcp-share/dist/main.js`.
-   */
-  mcpShareMain: string;
   /** Target of the `~/.local/bin/agent-hub` link: `<repo>/packages/cli/bin/agent-hub.mjs`. */
   cliBin: string;
-  /** Shim source copied to `<stateDir>/bin/agent-hub-hook`. */
-  shimSource: string;
-  /** Node shim source copied to `<stateDir>/bin/agent-hub-hook.mjs` (win32 hook form). */
-  nodeShimSource: string;
   /** `process.platform` stand-in for the hook form (default: the real one). */
   platform?: string;
-  /** `packages/hook-shim/events.json`. */
-  eventsPath: string;
-  /** Doctor's version baseline: `packages/provider-claude/src/supported-versions.json`. */
-  supportedVersionsPath: string;
-  /** The installed Agent SDK's `package.json` (doctor's `sdk.version`). */
-  sdkPackagePath: string;
-  /** Recorded fixtures by Claude version: `<repo>/packages/core/fixtures/claude-<version>/…`. */
-  fixturesDir: string;
+  /** Loads a package's `./setup`; tests inject their own (default: a dynamic import). */
+  setupLoader?: SetupLoader;
+  /**
+   * Test overrides for a plugin's setup module, by provider id (`setupInputs.claude`: the repo
+   * files it copies and checks, the built share server). The plugin validates its own keys.
+   */
+  setupInputs?: Record<string, Record<string, unknown>>;
   /** The `launchctl` executable. */
   launchctl: string;
   /** The Tailscale Standalone app's CLI, tried after PATH (E06 doctor). */
@@ -73,26 +63,7 @@ export function defaultInstallContext(): InstallContext {
     uid: process.getuid?.() ?? 0,
     repoRoot: REPO_ROOT,
     coreMain: join(REPO_ROOT, "packages", "core", "dist", "main.js"),
-    mcpShareMain: join(REPO_ROOT, "packages", "mcp-share", "dist", "main.js"),
     cliBin: join(REPO_ROOT, "packages", "cli", "bin", "agent-hub.mjs"),
-    shimSource: join(REPO_ROOT, "packages", "hook-shim", "agent-hub-hook"),
-    nodeShimSource: join(REPO_ROOT, "packages", "hook-shim", "agent-hub-hook.mjs"),
-    eventsPath: join(REPO_ROOT, "packages", "hook-shim", "events.json"),
-    supportedVersionsPath: join(
-      REPO_ROOT,
-      "packages",
-      "provider-claude",
-      "src",
-      "supported-versions.json",
-    ),
-    sdkPackagePath: join(
-      REPO_ROOT,
-      "node_modules",
-      "@anthropic-ai",
-      "claude-agent-sdk",
-      "package.json",
-    ),
-    fixturesDir: join(REPO_ROOT, "packages", "core", "fixtures"),
     launchctl: "/bin/launchctl",
     tailscaleAppPath: "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
     lsof: "/usr/sbin/lsof",
@@ -109,10 +80,6 @@ export interface InstallPaths {
   binDir: string;
   logsDir: string;
   backupDir: string;
-  shim: string;
-  /** The Node shim (`<shim>.mjs`), used on the exec hook form. */
-  nodeShim: string;
-  hookToken: string;
   /** Session host sockets (E02). */
   hostsDir: string;
   hostToken: string;
@@ -120,16 +87,10 @@ export interface InstallPaths {
   manifest: string;
   launchdErrLog: string;
   launchdOutLog: string;
-  claudeDir: string;
-  settings: string;
   launchAgentsDir: string;
   plist: string;
   linkDir: string;
   link: string;
-}
-
-function expandAgainst(path: string, userHome: string): string {
-  return createPaths({ env: {}, homedir: () => userHome }).expandHome(path);
 }
 
 export function installPaths(ctx: InstallContext): InstallPaths {
@@ -144,17 +105,12 @@ export function installPaths(ctx: InstallContext): InstallPaths {
     binDir: join(stateDir, "bin"),
     logsDir,
     backupDir: join(stateDir, "backup"),
-    shim: join(stateDir, "bin", "agent-hub-hook"),
-    nodeShim: join(stateDir, "bin", "agent-hub-hook.mjs"),
-    hookToken: join(stateDir, "hook.token"),
     hostsDir: join(stateDir, "hosts"),
     hostToken: join(stateDir, "host.token"),
     config: join(stateDir, "config.json"),
     manifest: join(stateDir, "install-manifest.json"),
     launchdOutLog: join(logsDir, "launchd.out.log"),
     launchdErrLog: join(logsDir, "launchd.err.log"),
-    claudeDir: join(userHome, ".claude"),
-    settings: join(userHome, ".claude", "settings.json"),
     launchAgentsDir,
     plist: join(launchAgentsDir, `${LAUNCHD_LABEL}.plist`),
     linkDir,
@@ -163,15 +119,13 @@ export function installPaths(ctx: InstallContext): InstallPaths {
 }
 
 /**
- * The three `config.json` keys the installer needs, with the core's defaults (mirrored here:
- * the CLI does not import the core). Ports include `AGENT_HUB_PORT_OFFSET`.
+ * The `config.json` keys the installer needs, with the core's defaults (mirrored here: the CLI
+ * does not import the core). Ports include `AGENT_HUB_PORT_OFFSET`.
  */
 export interface InstallConfig {
   apiPort: number;
   hookPort: number;
   portOffset: number;
-  /** Absolute path, or null when no `claude` was found. */
-  claudeBin: string | null;
 }
 
 export class InstallConfigError extends Error {
@@ -208,7 +162,7 @@ function readPort(raw: Record<string, unknown>, key: string, fallback: number): 
   return value;
 }
 
-/** Reads ports, offset and `claudeBin`; throws `InstallConfigError` on an unusable value. */
+/** Reads ports and the offset; throws `InstallConfigError` on an unusable value. */
 export function readInstallConfig(ctx: InstallContext, paths: InstallPaths): InstallConfig {
   const rawOffset = ctx.env.AGENT_HUB_PORT_OFFSET;
   let portOffset = 0;
@@ -238,20 +192,7 @@ export function readInstallConfig(ctx: InstallContext, paths: InstallPaths): Ins
   if (apiPort > 65535 || hookPort > 65535) {
     throw new InstallConfigError("a port plus AGENT_HUB_PORT_OFFSET is above 65535");
   }
-
-  let claudeBin: string | null;
-  const configured = raw.claudeBin;
-  if (configured !== undefined) {
-    if (typeof configured !== "string" || configured.length === 0) {
-      throw new InstallConfigError("config.json claudeBin must be a non-empty string");
-    }
-    const expanded = expandAgainst(configured, paths.userHome);
-    claudeBin = isAbsolute(expanded) ? expanded : findOnPath(expanded, ctx.env.PATH);
-  } else {
-    const local = join(paths.userHome, ".local", "bin", "claude");
-    claudeBin = existsSync(local) ? local : findOnPath("claude", ctx.env.PATH);
-  }
-  return { apiPort, hookPort, portOffset, claudeBin };
+  return { apiPort, hookPort, portOffset };
 }
 
 /** `remoteOrigin` of `config.json` when it is a string, else null (a missing or odd file too). */

@@ -20,6 +20,11 @@
       "types": "./dist/provider/v1.d.ts",
       "default": "./dist/provider/v1.js"
     },
+    "./provider/setup": {
+      "development": "./src/provider/setup.ts",
+      "types": "./dist/provider/setup.d.ts",
+      "default": "./dist/provider/setup.js"
+    },
     "./provider/v2": {
       "development": "./src/provider/v2.ts",
       "types": "./dist/provider/v2.d.ts",

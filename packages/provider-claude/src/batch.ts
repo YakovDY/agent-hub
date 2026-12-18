@@ -48,6 +48,8 @@ export interface BatchInput {
   memory: BatchMemory;
   /** The plugin revived the session (clears a removal, user's included): send `removed: false`. */
   unremove?: boolean;
+  /** The agent started work at this time (ms): the core clears an older removal (FB-88). */
+  workedAt?: number;
 }
 
 type Persisted = Record<string, unknown>;
@@ -86,6 +88,7 @@ const PLAIN = [
   "startedAt",
   "alert",
   "alertAt",
+  "lastHookAt",
   "kind",
   "backgroundId",
   "backgroundState",
@@ -124,6 +127,7 @@ export function persistedOf(record: SessionRecord): Persisted {
     startedAt: orNull(record.startedAt),
     alert: record.alert,
     alertAt: orNull(record.alertAt),
+    lastHookAt: orNull(record.lastHookAt),
     kind: record.kind,
     backgroundId: record.backgroundId,
     backgroundState: record.backgroundState,
@@ -254,6 +258,10 @@ export class BatchEmitter {
       changed = true;
     } else if (input.unremove === true) {
       item.removed = false;
+      changed = true;
+    }
+    if (input.workedAt !== undefined) {
+      item.workedAt = toTime(input.workedAt);
       changed = true;
     }
     if (removedNow && !first && record.removedAt !== null) item.at = toTime(record.removedAt);

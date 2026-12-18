@@ -36,5 +36,6 @@ export function storedOwnSession(record: SessionRecord, ownId: string): StoredOw
     projectId: record.projectId,
     relativeCwd: record.relativeCwd,
     warning: record.warning,
+    lastHookAt: record.lastHookAt === null ? null : toTime(record.lastHookAt),
   };
 }

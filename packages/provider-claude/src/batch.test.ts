@@ -121,6 +121,7 @@ describe("session batches", () => {
         "startedAt",
         "alert",
         "alertAt",
+        "lastHookAt",
         "kind",
         "backgroundId",
         "backgroundState",
@@ -390,5 +391,81 @@ describe("batches against the core roster", () => {
     expect(sessions.entry(S1)).toBeDefined();
     sessions.forgetProject(["prj_B"]);
     expect(sessions.entry(S1)).toBeUndefined();
+  });
+
+  const ready = (at: number, extra: Record<string, unknown> = {}) =>
+    ({
+      kind: "host",
+      sessionId: S1,
+      frame: {
+        t: "ready",
+        v: 1,
+        hostVersion: "0.1.0",
+        sessionId: S1,
+        pid: 900,
+        claudePid: 4242,
+        projectRoot: "/w/a",
+        cwd: "/w/a",
+        origin: "continue",
+        startedAt: new Date(T0).toISOString(),
+        state: "idle",
+        waitingFor: null,
+        permissionMode: null,
+        model: null,
+        pending: [],
+        lastTurn: null,
+        ...extra,
+      },
+      at: { wall: at, mono: at },
+    }) as never;
+  const removedSent = (batches: SessionBatchData[]) =>
+    batches.flatMap((batch) =>
+      batch.items.flatMap((item) =>
+        "upsert" in item && item.upsert.removed !== undefined ? [item.upsert.removed] : [],
+      ),
+    );
+
+  it("FB-88: a kept removal sends no `removed`, a cleared one sends false exactly once", () => {
+    const stored = recordOf(S1, { removedAt: T0 - 1000, live: true, lastHookAt: T0 - 5000 });
+    const kept = shadowed();
+    kept.sessions.load([storedOwnSession(stored, S1)], T0);
+    kept.sessions.apply(ready(T0 + 10)); // an idle relink
+    kept.sessions.apply(poll(T0 + 1000, [row()]));
+    kept.sessions.apply(hook("SessionStart", T0 + 2000, { source: "resume" }));
+    expect(removedSent(kept.batches)).toEqual([]);
+
+    const cleared = shadowed();
+    cleared.sessions.load([storedOwnSession(stored, S1)], T0);
+    cleared.sessions.expectHost(S1, { title: null, projectId: "prj_A" });
+    cleared.sessions.apply(ready(T0 + 10));
+    cleared.sessions.apply(ready(T0 + 20));
+    cleared.sessions.apply(poll(T0 + 1000, [row()]));
+    expect(removedSent(cleared.batches)).toEqual([false]);
+  });
+
+  it("FB-88: a turn during a link gap clears only an older removal of the same core run", () => {
+    for (const [turnAt, removedAt] of [
+      [T0 + 2000, null],
+      [T0 + 500, T0 + 1000],
+    ] as const) {
+      const roster = harness();
+      roster.apply(ready(T0));
+      // The user's removal is the core's alone: the plugin's copy stays shown.
+      roster.remove(S1, T0 + 1000);
+      const startedAt = new Date(turnAt).toISOString();
+      roster.apply(
+        ready(T0 + 3000, { lastTurn: { startedAt, endedAt: null, resultSubtype: null } }),
+      );
+      expect(roster.store.entry(S1)?.record.removedAt).toBe(removedAt);
+    }
+  });
+
+  it("FB-88: the last hook time reaches the core's record, so the next boot's seed has it", () => {
+    const roster = harness();
+    roster.apply(hook("SessionStart", T0, { source: "startup" }));
+    roster.apply(hook("UserPromptSubmit", T0 + 1000));
+    const record = roster.store.entry(S1)?.record as SessionRecord;
+    expect(record.lastHookAt).toBe(T0 + 1000);
+    expect(storedOwnSession(record, S1).lastHookAt).toBe(new Date(T0 + 1000).toISOString());
   });
 });

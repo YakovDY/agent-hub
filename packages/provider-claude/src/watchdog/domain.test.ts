@@ -519,7 +519,8 @@ describe("watchdog domain", () => {
     });
 
     it("ends the subagents of a session that is no longer live as session_gone", () => {
-      hook("SessionStart", { source: "resume" }, undefined, S2); // FB-34: not a ghost
+      hook("SessionStart", { source: "resume" }, undefined, S2);
+      hook("UserPromptSubmit", { prompt_id: "p1" }, undefined, S2); // it worked: not a ghost
       hook("SessionEnd", { reason: "other" }, undefined, S2);
       upsertSubagent(api.db, {
         sessionId: S2,

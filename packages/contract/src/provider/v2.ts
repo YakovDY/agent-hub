@@ -78,8 +78,8 @@ export const OP_TIMEOUT_MS = Object.freeze({
   "conversation.page": 10_000,
   "conversation.outline": 10_000,
   "history.list": 10_000,
-  "commands.list": 6_000,
-  "models.list": 6_000,
+  "commands.list": 25_000,
+  "models.list": 25_000,
   "launch.describe": 3_000,
   "usage.refresh": 15_000,
   "session.contextDetail": 5_000,
@@ -322,12 +322,13 @@ export const OpSchemas = {
   "commands.list": {
     args: z.union([
       z.object({ sessionId: OwnSessionId }),
-      z.object({ projectRoot: z.string().startsWith("/") }),
+      // `refresh` (FB-84): a user's retry lists again at once, past the back-off.
+      z.object({ projectRoot: z.string().startsWith("/"), refresh: z.boolean().optional() }),
     ]),
     value: SessionCommands,
   },
   "models.list": {
-    args: z.object({ projectRoot: z.string().startsWith("/") }),
+    args: z.object({ projectRoot: z.string().startsWith("/"), refresh: z.boolean().optional() }),
     value: ProjectModels,
   },
   "launch.describe": {
@@ -383,6 +384,8 @@ export const StoredOwnSession = z.object({
   relativeCwd: z.string().optional(),
   /** P4b-2b: the stored warning (`continued_in_hub`, ...). */
   warning: z.string().nullable().optional(),
+  /** P4b-2b: when the plugin last heard of the session from its hooks, as `lastHookAt` stored it. */
+  lastHookAt: Time.nullable().optional(),
 });
 export type StoredOwnSession = z.infer<typeof StoredOwnSession>;
 
@@ -472,6 +475,13 @@ const SessionUpsert = z.object({
   prompted: z.boolean().optional(),
   /** `true`: hide a not-live session as a ghost (ignored while live); `false`: un-remove it. */
   removed: z.boolean().optional(),
+  /**
+   * P4b-2b: the agent started work at this time, learnt late (a turn while the link was down). A
+   * removal older than it is cleared; a newer one, which the plugin cannot know of, stays.
+   */
+  workedAt: Time.optional(),
+  /** P4b-2b: when the plugin last got a hook of the session; stored, handed back in the seed. */
+  lastHookAt: Time.nullable().optional(),
   /** Shown on the wire, never stored; `null` clears it. */
   display: SessionDisplay.nullable().optional(),
 });

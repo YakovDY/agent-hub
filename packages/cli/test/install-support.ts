@@ -26,8 +26,30 @@ import {
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { defaultInstallContext, type InstallContext } from "../src/install/context.ts";
+import { defaultInstallContext, type InstallContext, REPO_ROOT } from "../src/install/context.ts";
 import type { Io } from "../src/io.ts";
+
+/** Claude's repo files, as its setup defaults to them (tests read them directly). */
+export const EVENTS_PATH = join(REPO_ROOT, "packages", "hook-shim", "events.json");
+export const SHIM_SOURCE = join(REPO_ROOT, "packages", "hook-shim", "agent-hub-hook");
+export const SUPPORTED_VERSIONS_PATH = join(
+  REPO_ROOT,
+  "packages",
+  "provider-claude",
+  "src",
+  "supported-versions.json",
+);
+
+/** `ctx` with extra test inputs for Claude's setup (`setupInputs.claude`) merged over its own. */
+export function withClaudeInputs(
+  ctx: InstallContext,
+  inputs: Record<string, unknown>,
+): InstallContext {
+  return {
+    ...ctx,
+    setupInputs: { ...ctx.setupInputs, claude: { ...ctx.setupInputs?.claude, ...inputs } },
+  };
+}
 
 export interface TempHome {
   /** Temp root holding everything below. */
@@ -160,7 +182,7 @@ export function testContext(
     nodeVersion: "v26.13.0",
     nodePath: process.execPath,
     coreMain: t.coreMain,
-    mcpShareMain: t.mcpShareMain,
+    setupInputs: { claude: { mcpShareMain: t.mcpShareMain } },
     launchctl: t.launchctl,
     lsof: t.lsof,
     tailscaleAppPath: t.tailscaleAppPath,

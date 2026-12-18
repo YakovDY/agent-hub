@@ -41,7 +41,7 @@ import { AuthState } from "../../src/api/auth/state.ts";
 import type { WsTimings } from "../../src/api/events-socket.ts";
 import { endpointProblem } from "../../src/api/push/endpoint.ts";
 import { PushSender } from "../../src/api/push/sender.ts";
-import { buildApi } from "../../src/api/server.ts";
+import { type ApiContext, buildApi } from "../../src/api/server.ts";
 import type { PluginChannel } from "../../src/api/steer-commands.ts";
 import { ArtifactService } from "../../src/domain/artifacts.ts";
 import type { Clock } from "../../src/domain/clock.ts";
@@ -225,6 +225,8 @@ export interface TestApiOptions {
   listCommands?: ListCommands;
   /** FB-68: what the fake listing run reports as models (default: a synthetic list); null = none. */
   listModels?: RawProjectModels | null;
+  /** FB-49 P8: the usage service behind the usage route and `providers.refreshUsage`. */
+  usage?: NonNullable<ApiContext["usage"]>;
   /** Web Push config over the defaults: `enabled`, `endpointHosts`, `delayMs`. */
   push?: { enabled?: boolean; endpointHosts?: string[]; delayMs?: number };
   /**
@@ -586,7 +588,10 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
   roster.setSettingsWire((sessionId, transcriptModel, transcriptEffort) =>
     settings.wire(sessionId, transcriptModel, transcriptEffort, (id) => id),
   );
-  const models = new ProjectModelsService({ warm: (cwd) => commands.getByCwd(cwd), now });
+  const models = new ProjectModelsService({
+    warm: (cwd, refresh) => commands.getByCwd(cwd, { refresh: refresh === true }),
+    now,
+  });
   modelsRef = models;
   let port = FAKE_API_PORT;
   const app = await buildApi({
@@ -631,6 +636,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     models,
     artifacts,
     uploads,
+    ...(options.usage ? { usage: options.usage } : {}),
     push: {
       enabled: options.push?.enabled ?? true,
       vapidPublicKey: "B".padEnd(87, "A"),

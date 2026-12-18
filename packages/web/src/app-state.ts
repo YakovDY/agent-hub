@@ -4,6 +4,7 @@ import { listDevices } from "./api/devices.ts";
 import { EventSocket } from "./api/events.ts";
 import { fetchSnapshot } from "./api/projects.ts";
 import { fetchPushKey, pushSubscribe, pushTest, pushUnsubscribe } from "./api/push.ts";
+import { getProviderUsage, refreshProviderUsage } from "./api/usage.ts";
 import { type SessionState, session } from "./auth/session.ts";
 import { browserNotifierDeps, DesktopNotifier } from "./notify/desktop.ts";
 import { browserPushApi, PushAlerts } from "./notify/push.ts";
@@ -11,6 +12,7 @@ import { isPhonePath } from "./phone/routes.ts";
 import { navigate } from "./router.ts";
 import { isProjectActive } from "./state/inactive.ts";
 import { type RosterState, RosterStore } from "./state/roster.ts";
+import { UsageStore } from "./state/usage.ts";
 
 /** The one event socket of the app; it resumes from the roster store's position. */
 export const events = new EventSocket({ session, resume: () => roster.position() });
@@ -32,6 +34,14 @@ export const roster: RosterStore = new RosterStore({
       .catch(() => {});
     return snapshot;
   },
+});
+
+/** FB-49 P8: usage snapshots per provider (memory only), for the composer's indicator. */
+export const usageStore = new UsageStore({
+  socket: events,
+  authed: (action) => session.authed(action),
+  fetch: getProviderUsage,
+  refresh: refreshProviderUsage,
 });
 
 /**

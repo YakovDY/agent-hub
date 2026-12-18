@@ -12,6 +12,15 @@ describe("planFor", () => {
     expect(plan).toMatchObject({ gate: [], files: [], all: false });
   });
 
+  it("FB-49 P10: Claude's setup module (CLI code) selects no e2e", () => {
+    const plan = planFor([
+      "packages/provider-claude/src/setup.ts",
+      "packages/provider-claude/src/setup/install.ts",
+      "packages/provider-claude/src/setup/hook-form.ts",
+    ]);
+    expect(plan).toMatchObject({ gate: [], files: [], all: false });
+  });
+
   it("maps hook ingress to hooks, held-hook, attention and gate E01/E03", () => {
     const plan = planFor(["packages/provider-claude/src/hook-ingress/ingress.ts"]);
     expect(plan.gate).toEqual(["E01", "E03"]);
@@ -62,6 +71,9 @@ describe("planFor", () => {
       "packages/core/src/providers/runtime/markers.ts",
       "packages/core/src/providers/gateway.ts",
       "packages/core/src/providers/plugin-worker.ts",
+      "packages/core/src/providers/usage.ts",
+      "packages/core/src/api/usage-routes.ts",
+      "packages/provider-claude/src/usage/service.ts",
       "packages/contract/src/provider/v2.ts",
       "examples/provider-reference/plugin.ts",
       "e2e/src/providers.e2e.test.ts",

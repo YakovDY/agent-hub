@@ -251,12 +251,12 @@ describe("roster: remove and row R1 (story 1.9)", () => {
     });
   });
 
-  describe("R1: not live → live clears removed and sends session.added", () => {
-    it("H1 SessionStart of a resumed session", () => {
+  describe("R1: not live → live: a start keeps a removal, work clears it and sends session.added", () => {
+    it("H1 SessionStart of a resumed session keeps the removal until it works (FB-88 follow-up)", () => {
       h.roster.load([stored({ removedAt: T0 })], T0);
       const changes = h.hook("SessionStart", { source: "resume" }, { pid: NEW_PID });
-      expect(events(changes)).toEqual([["added", S1]]);
-      expect(h.record()).toMatchObject({ removedAt: null, live: true, pid: NEW_PID });
+      expect(events(changes)).toEqual([]);
+      expect(h.record()).toMatchObject({ removedAt: T0, live: true, pid: NEW_PID });
     });
 
     it("H5 any hook with a live PID", () => {
@@ -266,11 +266,13 @@ describe("roster: remove and row R1 (story 1.9)", () => {
       expect(h.record()).toMatchObject({ removedAt: null, live: true, state: "working" });
     });
 
-    it("P3 a poll row lists it again", () => {
+    it("P3 an idle poll row keeps the removal; a busy one lists it again (FB-88 follow-up)", () => {
       h.roster.load([stored({ removedAt: T0, state: "ended", endReason: "clear" })], T0);
       const changes = h.poll([row({ pid: NEW_PID, status: "idle" })]);
-      expect(events(changes)).toEqual([["added", S1]]);
-      expect(h.record()).toMatchObject({ removedAt: null, live: true, state: "idle" });
+      expect(events(changes)).toEqual([]);
+      expect(h.record()).toMatchObject({ removedAt: T0, live: true, state: "idle" });
+      expect(events(h.poll([row({ pid: NEW_PID, status: "busy" })]))).toEqual([["added", S1]]);
+      expect(h.record()).toMatchObject({ removedAt: null, state: "working" });
     });
   });
 

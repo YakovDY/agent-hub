@@ -9,8 +9,8 @@
  * `pollNow` (the reconcile, story 1.7) runs one poll at once with its own timeout through the
  * same delivery path, before `start()` too; the schedule then continues from its start.
  *
- * Metrics (story 1.10): each child runs under `/usr/bin/time -p`, and its user+sys CPU goes
- * to `onRun`; each signal carries the previous attempt's start (`previousStartedAt`).
+ * Metrics (story 1.10): on macOS each child runs under `/usr/bin/time -p`, and its user+sys
+ * CPU goes to `onRun` (elsewhere the child is spawned directly and the CPU is null); each signal carries the previous attempt's start (`previousStartedAt`).
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import {
@@ -65,10 +65,12 @@ export function parseTimeOutput(stderr: string): number | null {
 }
 
 /** Kills a detached child's process group (`time` and `claude` together); never throws. */
-function killGroup(pid: number | undefined): void {
+function killGroup(pid: number | undefined, child: ChildProcess | null, win: boolean): void {
   if (pid === undefined) return;
   try {
-    process.kill(-pid, "SIGKILL");
+    // Windows has no process groups: a negative pid throws there, so kill the child itself.
+    if (win) child?.kill();
+    else process.kill(-pid, "SIGKILL");
   } catch {
     // Already gone.
   }
@@ -84,7 +86,10 @@ export function runAgentsJson(
   claudeBin: string,
   timeoutMs: number,
   timeBin: string = TIME_BIN,
+  platform: string = process.platform,
 ): RunHandle {
+  // `/usr/bin/time -p` is BSD/macOS: elsewhere spawn `claude` directly and report no CPU.
+  const timed = platform === "darwin";
   let child: ChildProcess | null = null;
   const result = new Promise<RunResult>((resolve) => {
     let settled = false;
@@ -102,14 +107,20 @@ export function runAgentsJson(
     };
     const timer = setTimeout(() => {
       timedOut = true;
-      killGroup(child?.pid);
+      killGroup(child?.pid, child, platform === "win32");
+      // No tree kill on Windows: a grandchild may hold the pipes and keep `close` from firing.
+      if (platform === "win32") finish({ ok: false, reason: "timeout", cpuMs: null });
     }, timeoutMs);
     try {
-      child = spawn(timeBin, ["-p", claudeBin, "agents", "--json"], {
-        stdio: ["ignore", "pipe", "pipe"],
-        detached: true,
-        windowsHide: true,
-      });
+      child = spawn(
+        timed ? timeBin : claudeBin,
+        timed ? ["-p", claudeBin, "agents", "--json"] : ["agents", "--json"],
+        {
+          stdio: ["ignore", "pipe", "pipe"],
+          detached: platform !== "win32",
+          windowsHide: true,
+        },
+      );
     } catch (error) {
       finish({
         ok: false,
@@ -123,7 +134,8 @@ export function runAgentsJson(
       stdoutBytes += chunk.length;
       if (stdoutBytes > AGENTS_MAX_BUFFER) {
         tooLarge = true;
-        killGroup(child?.pid);
+        killGroup(child?.pid, child, platform === "win32");
+        if (platform === "win32") finish({ ok: false, reason: "output_too_large", cpuMs: null });
         return;
       }
       stdout.push(chunk);
@@ -137,17 +149,17 @@ export function runAgentsJson(
       }
     });
     child.once("error", (error: NodeJS.ErrnoException) => {
-      killGroup(child?.pid);
+      killGroup(child?.pid, child, platform === "win32");
       finish({ ok: false, reason: "spawn", code: String(error.code ?? "unknown"), cpuMs: null });
     });
     child.once("close", (code: number | null, signal: NodeJS.Signals | null) => {
-      const cpuMs = parseTimeOutput(Buffer.concat(stderr).toString("utf8"));
+      const cpuMs = timed ? parseTimeOutput(Buffer.concat(stderr).toString("utf8")) : null;
       if (timedOut) finish({ ok: false, reason: "timeout", cpuMs });
       else if (tooLarge) finish({ ok: false, reason: "output_too_large", cpuMs });
       else if (code === 0) {
         finish({ ok: true, stdout: Buffer.concat(stdout).toString("utf8"), cpuMs });
       } else if (code === 127) finish({ ok: false, reason: "spawn", code: "ENOENT", cpuMs });
-      else if (code === 126) finish({ ok: false, reason: "spawn", code: "EACCES", cpuMs });
+      else if (timed && code === 126) finish({ ok: false, reason: "spawn", code: "EACCES", cpuMs });
       else if (code !== null) finish({ ok: false, reason: "exit", code: String(code), cpuMs });
       else finish({ ok: false, reason: "exit", code: signal ?? "unknown", cpuMs });
     });
@@ -155,7 +167,7 @@ export function runAgentsJson(
   return {
     result,
     kill() {
-      killGroup(child?.pid);
+      killGroup(child?.pid, child, platform === "win32");
     },
   };
 }

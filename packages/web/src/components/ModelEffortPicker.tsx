@@ -44,13 +44,13 @@ const POPOVER_WIDTH = 320;
  * conversation panel's clipping, its scrolling foot and the composer's container query (which
  * makes the composer the containing block of fixed descendants) cannot cut or misplace it.
  */
-function Layer({ children }: { children: ReactNode }) {
+export function Layer({ children }: { children: ReactNode }) {
   if (typeof document === "undefined") return null;
   return createPortal(children, document.body);
 }
 
 /** True on a phone-width screen; false while rendering on the server. */
-function useNarrow(): boolean {
+export function useNarrow(): boolean {
   return useSyncExternalStore(
     (notify) => {
       if (typeof window === "undefined" || !window.matchMedia) return () => {};
@@ -92,6 +92,8 @@ export interface ModelEffortPickerProps {
   /** The model list is still loading or failed: the popover says so instead of the groups. */
   listState?: "ready" | "loading" | "failed";
   onRetry?: () => void;
+  /** The popover was opened (FB-84: the chip asks a failed list again). */
+  onOpen?: () => void;
   /** A change of this number opens the popover (the ⌥M shortcut). */
   openRequest?: number;
 }
@@ -130,6 +132,7 @@ export function ModelEffortPicker({
   effortNote,
   listState = "ready",
   onRetry,
+  onOpen,
   openRequest,
 }: ModelEffortPickerProps) {
   const narrow = useNarrow();
@@ -174,6 +177,12 @@ export function ModelEffortPicker({
     lastRequest.current = openRequest;
     if (!readOnly && !disabled) setOpen(true);
   }, [openRequest, readOnly, disabled]);
+
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (open && !wasOpen.current) onOpen?.();
+    wasOpen.current = open;
+  }, [open, onOpen]);
 
   function close(returnFocus: boolean) {
     setOpen(false);

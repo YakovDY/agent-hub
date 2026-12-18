@@ -33,28 +33,58 @@ import {
 } from "./composer-chip-model.ts";
 import { ModelEffortPicker } from "./ModelEffortPicker.tsx";
 import { effortWord, type PickerValue } from "./model-effort-picker-model.ts";
-import { forgetProjectModels, loadProjectModels } from "./project-models.ts";
+import {
+  forgetProjectModels,
+  loadProjectModels,
+  retryOnOpen,
+  watchFailedList,
+} from "./project-models.ts";
 
 type Listing =
   | { status: "loading" }
   | { status: "failed" }
   | { status: "ready"; models: ProjectModels };
 
-/** Loads the project's model list once per project; `retry` reads it again. */
+/**
+ * Loads the project's model list once per project; `retry` is the user's "Спробувати ще" and
+ * lists again past the core's back-off. A failed list is also retried by itself (FB-84) after
+ * the back-off, only while the page is visible and at most a few times (`watchFailedList`);
+ * opening the picker retries it too (`retryQuietly`).
+ */
 function useModelList(
   projectId: string,
   enabled: boolean,
-  load: (projectId: string, provider?: string) => Promise<ProjectModels>,
+  load: (projectId: string, provider?: string, refresh?: boolean) => Promise<ProjectModels>,
   provider: string | undefined,
-): { listing: Listing; retry: () => void } {
+): { listing: Listing; retry: () => void; retryQuietly: () => void } {
   const [listing, setListing] = useState<Listing>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
+  const [autoTries, setAutoTries] = useState(0);
+  const refreshNext = useRef(false);
+  const failed = listing.status === "failed";
+  const reload = () => setAttempt((n) => n + 1);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `reload` only sets state
+  useEffect(
+    () =>
+      watchFailedList({
+        enabled,
+        failed,
+        tries: autoTries,
+        projectId,
+        provider,
+        countTry: () => setAutoTries((n) => n + 1),
+        reload,
+      }),
+    [enabled, failed, autoTries, projectId, provider],
+  );
   // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` re-runs the load
   useEffect(() => {
     if (!enabled) return;
     let live = true;
+    const refresh = refreshNext.current;
+    refreshNext.current = false;
     setListing({ status: "loading" });
-    load(projectId, provider).then(
+    load(projectId, provider, refresh).then(
       (models) =>
         live &&
         setListing(models.source === "none" ? { status: "failed" } : { status: "ready", models }),
@@ -64,7 +94,15 @@ function useModelList(
       live = false;
     };
   }, [projectId, enabled, load, provider, attempt]);
-  return { listing, retry: () => setAttempt((n) => n + 1) };
+  return {
+    listing,
+    retry: () => {
+      refreshNext.current = true;
+      forgetProjectModels(projectId, provider);
+      reload();
+    },
+    retryQuietly: () => retryOnOpen({ failed, projectId, provider, reload }),
+  };
 }
 
 type ChipSession = Pick<
@@ -88,7 +126,7 @@ export interface SessionModelChipProps {
   onApplied: () => void;
   /** The inline message under the composer; null clears it. */
   onError: (message: string | null) => void;
-  loadModels?: (projectId: string, provider?: string) => Promise<ProjectModels>;
+  loadModels?: (projectId: string, provider?: string, refresh?: boolean) => Promise<ProjectModels>;
   switchModel?: (
     sessionId: string,
     change: { model?: string | null; effort?: EffortLevel | null },
@@ -116,7 +154,7 @@ export function SessionModelChip({
     ? chipMode(session.steer, canContinue, session.model != null)
     : "hidden";
   const resting = !session.steer.message;
-  const { listing, retry } = useModelList(
+  const { listing, retry, retryQuietly } = useModelList(
     session.projectId,
     mode === "full" || mode === "model",
     loadModels,
@@ -202,10 +240,8 @@ export function SessionModelChip({
             }
           : {})}
         listState={listing.status === "ready" ? "ready" : listing.status}
-        onRetry={() => {
-          forgetProjectModels(session.projectId, requestProviderId(provider));
-          retry();
-        }}
+        onOpen={retryQuietly}
+        onRetry={retry}
         {...(openRequest !== undefined ? { openRequest } : {})}
         chip={{ view, busy: pending !== null, title, ...(reason ? { reason } : {}) }}
       />

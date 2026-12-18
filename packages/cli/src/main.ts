@@ -29,7 +29,7 @@ Commands:
              (takes effect on the next core restart)
              setup   Print the steps and commands to set up the Tailscale tunnel
   status     Show the running core's version, epoch, ports, counts and health
-  doctor     Check Claude Code, Swttch and the install against the drift baseline
+  doctor     Check the connected providers and the install
              [--json] [--fixture <dir>]
 `;
 

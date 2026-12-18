@@ -11,7 +11,8 @@ export interface PlistInput {
   nodePath: string;
   coreMain: string;
   stateDir: string;
-  claudeBin: string;
+  /** A binary whose directory leads the service PATH (a plugin's agent CLI); null for none. */
+  pathBin: string | null;
   portOffset: number;
   outLog: string;
   errLog: string;
@@ -26,10 +27,11 @@ function escapeXml(text: string): string {
     .replaceAll("'", "&apos;");
 }
 
-/** `<dir of claudeBin>:/usr/bin:/bin:/usr/sbin:/sbin`, without repeating a system dir. */
-export function launchdPath(claudeBin: string): string {
+/** `<dir of pathBin>:/usr/bin:/bin:/usr/sbin:/sbin`, without repeating a system dir. */
+export function launchdPath(pathBin: string | null): string {
   const system = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
-  const dir = dirname(claudeBin);
+  if (pathBin === null) return system.join(":");
+  const dir = dirname(pathBin);
   return (system.includes(dir) ? system : [dir, ...system]).join(":");
 }
 
@@ -37,7 +39,7 @@ export function buildPlist(input: PlistInput): string {
   const s = (value: string) => `<string>${escapeXml(value)}</string>`;
   const env: Array<[string, string]> = [["AGENT_HUB_HOME", input.stateDir]];
   if (input.portOffset !== 0) env.push(["AGENT_HUB_PORT_OFFSET", String(input.portOffset)]);
-  env.push(["PATH", launchdPath(input.claudeBin)]);
+  env.push(["PATH", launchdPath(input.pathBin)]);
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',

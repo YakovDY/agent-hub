@@ -2,7 +2,7 @@
   "name": "@agent-hub/platform",
   "version": "0.1.0",
   "private": true,
-  "description": "OS-specific building blocks (paths, power) behind injectable factories; imports only node built-ins.",
+  "description": "OS-specific building blocks (paths, power, process table) behind injectable factories; imports only node built-ins.",
   "type": "module",
   "exports": {
     ".": {
@@ -19,6 +19,11 @@
       "development": "./src/paths.ts",
       "types": "./dist/paths.d.ts",
       "default": "./dist/paths.js"
+    },
+    "./process": {
+      "development": "./src/process.ts",
+      "types": "./dist/process.d.ts",
+      "default": "./dist/process.js"
     },
     "./power": {
       "development": "./src/power.ts",
