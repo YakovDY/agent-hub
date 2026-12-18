@@ -310,7 +310,8 @@ describe.skipIf(!BUILT || process.platform === "win32")(
       const parsed = JSON.parse(json.stdout) as { checks: Array<{ id: string; status: string }> };
       const status = (id: string) => parsed.checks.find((c) => c.id === id)?.status;
       expect(status("core")).toBe("pass");
-      expect(status("versions")).toBe("pass");
+      // macOS also looks for Swttch (version unknown is a warning); the claude version is supported.
+      expect(["pass", "warn"]).toContain(status("versions"));
       // This home has no hook block, shim or service: a pass there would be a false report.
       for (const id of ["install.block", "install.shim", "install.mcp"]) {
         expect(status(id), id).toBe("warn");
