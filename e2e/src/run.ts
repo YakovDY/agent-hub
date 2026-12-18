@@ -538,16 +538,24 @@ function steps(g: GateRun): StepDef[] {
         check(item.removed && item.state === "asleep", "B is not listed as removed and asleep");
         check(item.title, "B has no title in history");
         check(Date.parse(item.lastActivityAt) > Date.now() - 3_600_000, "B's last activity is old");
-        // FB-88: a resumed process that has done no work keeps the removal. The history list
-        // skips live records, so B leaving it shows that the core saw the new process.
+        // FB-88: a resumed process that has done no work keeps the removal. FB-90: the history
+        // lists it with `live`, which shows that the core saw the new process.
         const resumed = g.start(g.projB, { resume: b.sessionId });
         await until("the core sees B's new process", 30_000, async () => {
           const now = await client1.http("GET", `/api/v1/projects/${projectB.projectId}/history`);
-          const items = ProjectHistory.parse(now.body).items;
-          return items.some((i) => i.sessionId === b.sessionId) ? null : true;
+          const row = ProjectHistory.parse(now.body).items.find((i) => i.sessionId === b.sessionId);
+          return row?.live === true && row.removed ? true : null;
         });
-        const idle = await g.snapshot();
-        check(!idle.sessions.some((s) => s.sessionId === b.sessionId), "B is back with no work");
+        const inRoster = async () =>
+          (await g.snapshot()).sessions.some((s) => s.sessionId === b.sessionId);
+        check(!(await inRoster()), "B is back with no work");
+        // FB-90: the user brings it back, then removes it again; both hold without any work.
+        const restored = await client1.command("sessions.restore", { sessionId: b.sessionId });
+        check(restored.status === 200, `sessions.restore answered ${restored.status}`);
+        check(await inRoster(), "B is not back after sessions.restore");
+        const again = await client1.command("sessions.remove", { sessionId: b.sessionId });
+        check(again.status === 200, `the second sessions.remove answered ${again.status}`);
+        check(!(await inRoster()), "B is still in the snapshot after the second removal");
         resumed.send(TURN_PROMPT);
         await g.settle("B back with its turn", Date.now() + 30_000, {
           [b.sessionId]: (s) => s?.live === true,
