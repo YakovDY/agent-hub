@@ -69,3 +69,21 @@ export function takeOverFailureText(
   }
   return continueFailureText(error);
 }
+
+/** FB-90: "Повернути в список": the command first, then the session opens; a refusal opens nothing. */
+export async function restoreAndOpen(
+  send: () => Promise<unknown>,
+  open: () => void,
+): Promise<void> {
+  await send();
+  open();
+}
+
+/** Runs a restore from a menu or notice: the failure flag is cleared first and set on a refusal. */
+export function runRestoreAction(
+  action: () => Promise<unknown>,
+  setFailed: (failed: boolean) => void,
+): void {
+  setFailed(false);
+  action().catch(() => setFailed(true));
+}

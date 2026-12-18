@@ -107,8 +107,8 @@ import { loadDraft, removeDraft } from "../state/drafts.ts";
 import { useMarkSeen } from "../state/seen.ts";
 import { useDraftSaver } from "../state/use-draft-saver.ts";
 import { ArtifactsPanel } from "./ArtifactPage.tsx";
-import { useCloseOnRemoval } from "./closeOnRemoval.ts";
-import { continueFailureText } from "./continueFailure.ts";
+import { useCloseOnRemoval, useReloadOnAgedOut } from "./closeOnRemoval.ts";
+import { continueFailureText, runRestoreAction } from "./continueFailure.ts";
 
 export { steerFailureText, steerReasonText };
 
@@ -555,6 +555,16 @@ export function ConversationItems({
  * FB-90: a live session that the roster lacks was removed from the list (the page says it
  * runs): offers the way back. The session then arrives as `session.added` and its composer.
  */
+export function restoreNoticeShown(
+  rosterSession: Session | undefined,
+  rosterPhase: string,
+  page: Pick<ConversationState, "phase" | "live" | "removed">,
+): boolean {
+  return (
+    !rosterSession && rosterPhase === "live" && page.phase === "ready" && page.live && page.removed
+  );
+}
+
 export function RestoreNotice({ sessionId }: { sessionId: string }) {
   const [failed, setFailed] = useState(false);
   return (
@@ -563,14 +573,21 @@ export function RestoreNotice({ sessionId }: { sessionId: string }) {
       <button
         type="button"
         className="btn-ghost"
-        onClick={() => {
-          setFailed(false);
-          session.authed((token) => restoreSession(token, sessionId)).catch(() => setFailed(true));
-        }}
+        onClick={() =>
+          runRestoreAction(
+            () => session.authed((token) => restoreSession(token, sessionId)),
+            setFailed,
+          )
+        }
       >
         {t("history.restore")}
       </button>
-      {failed && <span className="error"> {t("history.restoreFailed")}</span>}
+      {failed && (
+        <span className="error" role="alert">
+          {" "}
+          {t("history.restoreFailed")}
+        </span>
+      )}
     </p>
   );
 }
@@ -1229,6 +1246,7 @@ export function ConversationPanel({
   );
   // FB-16: the conversation closes with its session (also from one of its subagent traces).
   useCloseOnRemoval(sessionId, "/");
+  useReloadOnAgedOut(sessionId, () => void store.reload());
 
   return (
     <section className="conversation-panel" aria-label={t("conversation.panelLabel")}>
@@ -1343,11 +1361,9 @@ export function ConversationPanel({
             {controls.warning !== null && (
               <SessionWarning warning={controls.warning} provider={provider} />
             )}
-            {agentId === null &&
-              !rosterSession &&
-              rosterPhase === "live" &&
-              state.phase === "ready" &&
-              state.live && <RestoreNotice sessionId={sessionId} />}
+            {agentId === null && restoreNoticeShown(rosterSession, rosterPhase, state) && (
+              <RestoreNotice sessionId={sessionId} />
+            )}
             {agentId === null && <PinnedRequests sessionId={sessionId} attention={attention} />}
             {controls.composer !== null && (
               <SteerControls

@@ -20,7 +20,12 @@ import {
 } from "../providers/capabilities.ts";
 import { useProviders } from "../providers/use-providers.ts";
 import { launchPath, linkTo, navigate, sessionPath } from "../router.ts";
-import { continueAndOpen, continueFailureText } from "./continueFailure.ts";
+import {
+  continueAndOpen,
+  continueFailureText,
+  restoreAndOpen,
+  runRestoreAction,
+} from "./continueFailure.ts";
 
 const HISTORY_ROUTE = /^\/projects\/([^/]+)\/history\/?$/;
 
@@ -258,10 +263,7 @@ function HistoryRow({
   const menu = historyMenu(item, href, {
     onContinue: onContinue ? () => onToggleContinue(true) : undefined,
     onRestore: onRestore
-      ? () => {
-          setRestoreError(false);
-          onRestore(item.sessionId).catch(() => setRestoreError(true));
-        }
+      ? () => runRestoreAction(() => onRestore(item.sessionId), setRestoreError)
       : undefined,
   });
   return (
@@ -628,10 +630,12 @@ export function HistoryPage({
           hasMore={hasMore}
           loading={state.loading}
           onLoadMore={() => void load(state.nextCursor)}
-          onRestore={async (sessionId) => {
-            await session.authed((token) => restoreSession(token, sessionId));
-            navigate(sessionHref(sessionId));
-          }}
+          onRestore={(sessionId) =>
+            restoreAndOpen(
+              () => session.authed((token) => restoreSession(token, sessionId)),
+              () => navigate(sessionHref(sessionId)),
+            )
+          }
           onContinue={(sessionId, text) =>
             continueAndOpen(
               () => session.authed((token) => continueSession(token, { sessionId, text })),

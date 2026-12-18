@@ -18,11 +18,13 @@ import {
   PinnedRequests,
   panelControls,
   RenameItem,
+  RestoreNotice,
+  restoreNoticeShown,
   SteerControls,
   steerFailureText,
   useConversation,
 } from "../pages/ConversationPage.tsx";
-import { useCloseOnRemoval } from "../pages/closeOnRemoval.ts";
+import { useCloseOnRemoval, useReloadOnAgedOut } from "../pages/closeOnRemoval.ts";
 import { can, providerOf } from "../providers/capabilities.ts";
 import { useProviders } from "../providers/use-providers.ts";
 import { linkTo, sessionPath } from "../router.ts";
@@ -94,7 +96,7 @@ export function DesktopLink({ sessionId }: { sessionId: string }) {
 
 /** `/m/s/:id`: the conversation of a session in one column. */
 export function PhoneConversation({ sessionId }: { sessionId: string }) {
-  const { sessions, attention, projects } = useRoster();
+  const { sessions, attention, projects, phase: rosterPhase } = useRoster();
   const { live } = useLink();
   const { store, state } = useConversation(sessionId, null);
   const rosterSession = sessions.find((s) => s.sessionId === sessionId);
@@ -111,6 +113,7 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
   useMarkSeen(sessionId, rosterSession?.unseenTurnEndAt);
   // FB-16: the conversation closes with its session.
   useCloseOnRemoval(sessionId, "/m/sessions");
+  useReloadOnAgedOut(sessionId, () => void store.reload());
   const interrupt = () => authSession.authed((token) => interruptSession(token, sessionId));
   return (
     <section className="conversation-panel" aria-label={t("conversation.panelLabel")}>
@@ -171,6 +174,9 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
       <div className="panel-foot">
         {controls.warning !== null && (
           <SessionWarning warning={controls.warning} provider={provider} />
+        )}
+        {restoreNoticeShown(rosterSession, rosterPhase, state) && (
+          <RestoreNotice sessionId={sessionId} />
         )}
         <PinnedRequests
           sessionId={sessionId}

@@ -14,7 +14,7 @@ import {
 } from "@agent-hub/contract";
 import type { AgentRow } from "@agent-hub/provider-claude/agents-poller/row";
 import type { HistoryEntry } from "@agent-hub/provider-claude/transcript/index";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadSessions } from "../../src/store/sessions.ts";
 import { createTestApi, pairedDevice, type TestApi } from "../support/api.ts";
 import { type DeviceClient, newCommandId } from "../support/device-client.ts";
@@ -118,23 +118,27 @@ describe("sessions.restore", () => {
     expect(CommandRejected.parse(unknown.body).error.code).toBe("session_not_found");
   });
 
-  it("a hub-hosted or IDE-held removed session is restored the same way", async () => {
+  it("later plugin polls and the process ending do not undo a restore of two live sessions", async () => {
     poll([
-      { sessionId: "s-host", pid: 101 },
-      { sessionId: "s-ide", pid: 102 },
+      { sessionId: "s-a", pid: 101 },
+      { sessionId: "s-b", pid: 102 },
     ]);
-    const host = api.roster.entry("s-host");
-    const ide = api.roster.entry("s-ide");
-    if (!host || !ide) throw new Error("sessions missing");
-    host.record.holder = "host";
-    ide.record.holder = "plugin";
-    await remove("s-host");
-    await remove("s-ide");
+    await remove("s-a");
+    await remove("s-b");
     events.length = 0;
-    expect((await restore("s-host")).status).toBe(200);
-    expect((await restore("s-ide")).status).toBe(200);
+    expect((await restore("s-a")).status).toBe(200);
+    expect((await restore("s-b")).status).toBe(200);
     expect(events.map((e) => e.type)).toEqual(["session.added", "session.added"]);
-    expect((await snapshotIds()).sort()).toEqual(["s-host", "s-ide"]);
+    // The plugin keeps polling the same processes, then one of them ends without work.
+    poll([
+      { sessionId: "s-a", pid: 101 },
+      { sessionId: "s-b", pid: 102 },
+    ]);
+    api.deadPids.add(102);
+    poll([{ sessionId: "s-a", pid: 101 }]);
+    expect((await snapshotIds()).sort()).toEqual(["s-a", "s-b"]);
+    expect(api.roster.entry("s-b")?.record).toMatchObject({ live: false, removedAt: null });
+    expect(api.roster.sweepAsleep(api.clock.now + 60_000, () => 0)).toEqual([]);
   });
 
   it("a restored asleep session older than the window is visible and is not swept at once", async () => {
@@ -210,5 +214,62 @@ describe("sessions.restore", () => {
     expect(page.items.map((i) => [i.sessionId, i.removed, i.live])).toEqual([
       ["s-run", true, true],
     ]);
+  });
+
+  it("the same commandId answers the stored result and announces nothing again", async () => {
+    poll([{ sessionId: "s-live" }]);
+    await remove("s-live");
+    const commandId = newCommandId();
+    const first = await restore("s-live", commandId);
+    events.length = 0;
+    const repeat = await restore("s-live", commandId);
+    expect(repeat.body).toEqual(first.body);
+    expect(events).toEqual([]);
+  });
+
+  it("a failed write undoes the restore (flag, times) and sends nothing; a retry works", async () => {
+    const now = api.clock.now;
+    seedSession(api.db, {
+      sessionId: "s-old",
+      projectId,
+      cwd: root,
+      lastActivityAt: now - 60 * HOUR,
+      removedAt: now - 59 * HOUR,
+    });
+    api.roster.load(loadSessions(api.db), now);
+    api.db.exec(
+      `CREATE TRIGGER fail_update BEFORE UPDATE ON sessions WHEN NEW.session_id = 's-old'
+       BEGIN SELECT RAISE(ABORT, 'write failed'); END;`,
+    );
+    events.length = 0;
+    expect((await restore("s-old")).status).toBe(500);
+    expect(events).toEqual([]);
+    expect(api.roster.entry("s-old")?.record).toMatchObject({
+      removedAt: now - 59 * HOUR,
+      lastActivityAt: now - 60 * HOUR,
+    });
+    expect(await snapshotIds()).toEqual([]);
+    api.db.exec("DROP TRIGGER fail_update");
+    expect((await restore("s-old")).status).toBe(200);
+    expect(await snapshotIds()).toEqual(["s-old"]);
+  });
+
+  it("a restored session gets its subagents published again", async () => {
+    poll([{ sessionId: "s-live" }]);
+    await remove("s-live");
+    const republish = vi.spyOn(api.watchdog, "republish");
+    await restore("s-live");
+    expect(republish).toHaveBeenCalledWith("s-live");
+    republish.mockClear();
+    await restore("s-live");
+    expect(republish).not.toHaveBeenCalled();
+  });
+
+  it("a restore after a core restart of a live session keeps its time (stored, not memory)", async () => {
+    poll([{ sessionId: "s-live" }]);
+    await remove("s-live");
+    api.clock.now += 10 * HOUR;
+    await restore("s-live");
+    expect(stored("s-live").last_activity_at).toBe(api.clock.now);
   });
 });

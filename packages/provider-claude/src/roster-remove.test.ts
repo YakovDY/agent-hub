@@ -45,7 +45,7 @@ function setup(): Harness {
   const dead = new Set<number>([DEAD_PID]);
   const logLines: string[] = [];
   const roster = claudeRoster({
-    roots: () => [{ projectId: "prj_A", rootPath: "/w/a" }],
+    roots: () => [{ projectId: "prj_A", rootPath: "/w/a", sleepSweepMs: 2 * HOUR }],
     isAlive: (pid) => !dead.has(pid),
     hookGraceMs: 1000,
     rosterWindowMs: 48 * HOUR,
@@ -283,6 +283,89 @@ describe("roster: remove and row R1 (story 1.9)", () => {
       if (typeof result === "string") throw new Error(result);
       h.roster.undoRestore(S1, result.previous);
       expect(core()).toMatchObject({ removedAt: T0 - 59 * HOUR, lastActivityAt: T0 - 60 * HOUR });
+    });
+  });
+
+  describe("restore survives a later start and end with no work (FB-90 review)", () => {
+    const core = () => h.roster.store.entry(S1)?.record;
+    /** Nothing is flagged by the project's sleep sweep a minute later; the session is in the roster. */
+    function stillShown(): void {
+      expect(core()?.removedAt).toBeNull();
+      expect(h.roster.rosterSessions(h.clock.wall).map((x) => x.sessionId)).toEqual([S1]);
+      expect(h.roster.sweepAsleep(h.clock.wall + 60_000, () => 0)).toEqual([]);
+    }
+    function startAndEnd(): void {
+      h.hook("SessionStart", { source: "resume" }, { pid: NEW_PID });
+      h.advance(2000);
+      h.hook("SessionEnd", { reason: "other" }, { pid: NEW_PID });
+    }
+
+    it("A: an old asleep session, restored, then opened and closed in an IDE", () => {
+      h.roster.load([stored({ lastActivityAt: T0 - 60 * HOUR, removedAt: T0 - 59 * HOUR })], T0);
+      h.roster.restore(S1, T0);
+      startAndEnd();
+      stillShown();
+    });
+
+    it("B: a removed live session that never worked, restored, then its process ends", () => {
+      h.roster.load([stored({ lastActivityAt: T0 - 60 * HOUR, removedAt: T0 - 59 * HOUR })], T0);
+      h.hook("SessionStart", { source: "resume" }, { pid: NEW_PID });
+      expect(core()).toMatchObject({ live: true });
+      expect(core()?.removedAt).not.toBeNull();
+      h.roster.restore(S1, h.clock.wall);
+      h.hook("SessionEnd", { reason: "other" }, { pid: NEW_PID });
+      stillShown();
+    });
+
+    it("C: inside the window the old stateSince does not let the sleep sweep take it again", () => {
+      h.roster.load(
+        [
+          stored({
+            lastActivityAt: T0 - HOUR,
+            stateSince: T0 - 3 * HOUR,
+            removedAt: T0 - 30 * 60_000,
+          }),
+        ],
+        T0,
+      );
+      h.roster.restore(S1, T0);
+      startAndEnd();
+      stillShown();
+    });
+
+    it("D: first seen through a resume start, removed, restored, then the process ends", () => {
+      h.hook("SessionStart", { source: "resume" }, { pid: NEW_PID });
+      expect(h.roster.remove(S1, h.clock.wall)).toMatchObject({ previousRemovedAt: null });
+      h.roster.restore(S1, h.clock.wall);
+      h.hook("SessionEnd", { reason: "other" }, { pid: NEW_PID });
+      stillShown();
+    });
+
+    it("a resent item carrying an old removed: true does not undo the restore", () => {
+      h.roster.load([stored({ lastActivityAt: T0 - HOUR, removedAt: T0 - 1000 })], T0);
+      h.roster.restore(S1, T0);
+      h.roster.store.applyBatch(
+        "claude",
+        [
+          {
+            kind: "upsert",
+            sessionId: S1,
+            data: { removed: true, lastActivityAt: T0 - 5 * HOUR, stateSince: T0 - 5 * HOUR },
+          },
+        ],
+        { wall: T0 + 10, mono: 10 },
+      );
+      stillShown();
+      expect(core()?.lastActivityAt).toBeGreaterThanOrEqual(T0);
+    });
+
+    it("the user's next remove clears the guard: a later ghost signal may flag it", () => {
+      h.roster.load([stored({ lastActivityAt: T0 - HOUR })], T0);
+      h.roster.restore(S1, T0);
+      h.roster.remove(S1, T0 + 5);
+      expect(h.roster.rosterSessions(T0 + 6)).toEqual([]);
+      h.roster.restore(S1, T0 + 7);
+      expect(h.roster.rosterSessions(T0 + 8)).toHaveLength(1);
     });
   });
 

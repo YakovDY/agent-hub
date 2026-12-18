@@ -85,7 +85,11 @@ export function registerSessionCommands(app: FastifyInstance, ctx: ApiContext): 
           if (!result.changed) return;
           log.info("session_restored", { sessionId: body.sessionId });
           const session = roster.wireIfInRoster(body.sessionId, auth.now());
-          if (session) bus.publish(EventTypes.sessionAdded, { session });
+          if (session) {
+            bus.publish(EventTypes.sessionAdded, { session });
+            // FB-59: the client dropped the session's subagents when it left.
+            ctx.watchdog.republish(body.sessionId);
+          }
         },
       };
     },

@@ -41,6 +41,7 @@ export type RestoreResultPrevious = {
   removedAt: number | null;
   lastActivityAt: number;
   stateSince: number;
+  restoredAt: number | undefined;
 };
 export type RestoreResult =
   | "not_found"
@@ -49,7 +50,7 @@ export type RestoreResult =
       /** Nothing was removed: the call changed nothing. */
       changed: boolean;
       /** The fields `restore` moved, as they were (for `undoRestore`). */
-      previous: { removedAt: number | null; lastActivityAt: number; stateSince: number };
+      previous: RestoreResultPrevious;
     };
 
 /** One session flagged by `removeAsleep`. */
@@ -78,6 +79,13 @@ export type RemoveResult =
 /** A stored session: the record plus whatever memory-only fields its provider keeps. */
 export interface RosterEntry {
   record: SessionRecord;
+  /**
+   * FB-90, memory only: when the user restored the session. A provider's later item may carry
+   * older times or a ghost `removed: true` from before the restore (a start and end with no work
+   * puts the old times back); they are clamped to this time and the removal is ignored, until
+   * the user removes the session again or the sweep does.
+   */
+  restoredAt?: number;
 }
 
 export type Change =
@@ -453,7 +461,8 @@ export class Roster {
       if (typeof root.sleepSweepMs === "number") limits.set(root.projectId, root.sleepSweepMs);
     }
     const flagged: RemoveAsleepEntry[] = [];
-    for (const { record } of this.entries.values()) {
+    for (const entry of this.entries.values()) {
+      const { record } = entry;
       const limit = limits.get(record.projectId);
       if (limit === undefined || record.live || record.state !== "asleep") continue;
       if (record.removedAt !== null || now - record.stateSince < limit) continue;
@@ -462,6 +471,7 @@ export class Roster {
         this.inRoster(record, now) ||
         (this.lastSweepWall !== null && this.inRoster(record, this.lastSweepWall));
       record.removedAt = now;
+      entry.restoredAt = undefined;
       record.updatedAt = now;
       flagged.push({ record: { ...record }, previousRemovedAt: null, visible });
     }
@@ -509,6 +519,7 @@ export class Roster {
       record.removedAt = now;
       record.updatedAt = now;
     }
+    entry.restoredAt = undefined;
     return { record: { ...record }, wasInRoster, previousRemovedAt };
   }
 
@@ -527,13 +538,16 @@ export class Roster {
       removedAt: record.removedAt,
       lastActivityAt: record.lastActivityAt,
       stateSince: record.stateSince,
+      restoredAt: entry.restoredAt,
     };
     if (record.removedAt === null) return { record: { ...record }, changed: false, previous };
     record.removedAt = null;
-    if (!record.live) {
-      record.lastActivityAt = Math.max(record.lastActivityAt, now);
-      if (record.state === "asleep") record.stateSince = Math.max(record.stateSince, now);
+    // Live sessions too: the stored time then carries the restore across a core restart.
+    record.lastActivityAt = Math.max(record.lastActivityAt, now);
+    if (!record.live && record.state === "asleep") {
+      record.stateSince = Math.max(record.stateSince, now);
     }
+    entry.restoredAt = now;
     record.updatedAt = now;
     return { record: { ...record }, changed: true, previous };
   }
@@ -542,6 +556,7 @@ export class Roster {
   undoRestore(sessionId: string, previous: RestoreResultPrevious): void {
     const entry = this.entries.get(sessionId);
     if (!entry) return;
+    entry.restoredAt = previous.restoredAt;
     entry.record.removedAt = previous.removedAt;
     entry.record.lastActivityAt = previous.lastActivityAt;
     entry.record.stateSince = previous.stateSince;
@@ -555,7 +570,8 @@ export class Roster {
    */
   removeAsleep(projectId: string, now: number): RemoveAsleepEntry[] {
     const flagged: RemoveAsleepEntry[] = [];
-    for (const { record } of this.entries.values()) {
+    for (const entry of this.entries.values()) {
+      const { record } = entry;
       if (record.projectId !== projectId || record.live) continue;
       if (record.state !== "asleep" && record.state !== "ended") continue;
       if (record.removedAt !== null) continue;
@@ -563,6 +579,7 @@ export class Roster {
         this.inRoster(record, now) ||
         (this.lastSweepWall !== null && this.inRoster(record, this.lastSweepWall));
       record.removedAt = now;
+      entry.restoredAt = undefined;
       record.updatedAt = now;
       flagged.push({ record: { ...record }, previousRemovedAt: null, visible });
     }
@@ -809,10 +826,19 @@ export class Roster {
     if (data.stateSince !== undefined) record.stateSince = data.stateSince;
     if (data.activitySince !== undefined) record.activitySince = data.activitySince;
     if (data.lastActivityAt !== undefined) record.lastActivityAt = data.lastActivityAt;
+    // FB-90: times from before the user's restore do not undo it (a start and end with no work
+    // puts the old ones back).
+    if (entry.restoredAt !== undefined) {
+      record.lastActivityAt = Math.max(record.lastActivityAt, entry.restoredAt);
+      if (record.state === "asleep") {
+        record.stateSince = Math.max(record.stateSince, entry.restoredAt);
+      }
+    }
     if (data.lastTurnEndAt !== undefined) record.lastTurnEndAt = data.lastTurnEndAt;
     // A live session is never ghost-removed; `finish` turns a new removal into `removed`.
-    if (data.removed === true && !record.live) record.removedAt ??= now;
-    else if (data.removed === false) record.removedAt = null;
+    if (data.removed === true && !record.live && entry.restoredAt === undefined) {
+      record.removedAt ??= now;
+    } else if (data.removed === false) record.removedAt = null;
     if (
       data.workedAt !== undefined &&
       record.removedAt !== null &&

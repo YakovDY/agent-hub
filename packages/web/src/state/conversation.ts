@@ -46,6 +46,8 @@ export interface ConversationState {
   items: readonly ConversationItem[];
   olderCursor: string | null;
   live: boolean;
+  /** FB-90: the hub's list does not hold the session (it was removed). */
+  removed: boolean;
   truncated: boolean;
   phase: ConversationPhase;
   error: string | null;
@@ -61,6 +63,7 @@ function initial(deps: ConversationDeps): ConversationState {
     items: [],
     olderCursor: null,
     live: false,
+    removed: false,
     truncated: false,
     phase: "loading",
     error: null,
@@ -270,6 +273,7 @@ export class ConversationStore {
         items,
         olderCursor: page.olderCursor,
         live: page.live,
+        removed: page.removed === true,
         truncated: page.truncated,
         phase: "ready",
         error: null,

@@ -3251,6 +3251,9 @@
         "live": {
           "type": "boolean"
         },
+        "removed": {
+          "type": "boolean"
+        },
         "truncated": {
           "type": "boolean"
         },

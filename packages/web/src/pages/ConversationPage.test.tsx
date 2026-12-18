@@ -26,8 +26,10 @@ import {
   conversationFailureText,
   PinnedRequests,
   RestoreNotice,
+  restoreNoticeShown,
   streamRefusedText,
 } from "./ConversationPage.tsx";
+import { shouldReloadOnAgedOut } from "./closeOnRemoval.ts";
 import { HistoryList } from "./HistoryPage.tsx";
 
 const T = "2026-12-01T10:00:00.000Z";
@@ -616,5 +618,32 @@ describe("RestoreNotice (FB-90)", () => {
     const html = renderToStaticMarkup(<RestoreNotice sessionId="s1" />);
     expect(html).toContain(t("conversation.removedLive"));
     expect(html).toContain(t("history.restore"));
+  });
+});
+
+describe("restoreNoticeShown (FB-90)", () => {
+  const page = { phase: "ready", live: true, removed: true } as const;
+  const roster = { sessionId: "s" } as Session;
+
+  it("shows only for a removed live session the live roster lacks", () => {
+    expect(restoreNoticeShown(undefined, "live", page)).toBe(true);
+    expect(restoreNoticeShown(roster, "live", page)).toBe(false);
+    expect(restoreNoticeShown(undefined, "loading", page)).toBe(false);
+    expect(restoreNoticeShown(undefined, "live", { ...page, removed: false })).toBe(false);
+    expect(restoreNoticeShown(undefined, "live", { ...page, live: false })).toBe(false);
+    expect(restoreNoticeShown(undefined, "live", { ...page, phase: "loading" })).toBe(false);
+  });
+});
+
+describe("shouldReloadOnAgedOut (FB-90)", () => {
+  const removed = (sessionId: string, reason: string) => ({
+    type: "session.removed",
+    data: { sessionId, projectId: "p", reason },
+  });
+  it("reloads only for the open session leaving with aged_out", () => {
+    expect(shouldReloadOnAgedOut(removed("s", "aged_out"), "s")).toBe(true);
+    expect(shouldReloadOnAgedOut(removed("s", "user"), "s")).toBe(false);
+    expect(shouldReloadOnAgedOut(removed("x", "aged_out"), "s")).toBe(false);
+    expect(shouldReloadOnAgedOut({ type: "session.added", data: {} }, "s")).toBe(false);
   });
 });
