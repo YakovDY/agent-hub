@@ -1,0 +1,382 @@
+/**
+ * Windows Task Scheduler logon task, native (`task-scheduler`) or running the core inside a WSL
+ * distro (`wsl-task`). Per user, no admin rights: the trigger and the principal carry the user's
+ * SID (a trigger with no `UserId` means any user, which needs admin). A task has no environment
+ * block and no log files, so it runs `service-runner.js`, which sets them and restarts the core.
+ */
+import { mkdirSync, rmSync } from "node:fs";
+import { dirname, posix, win32 } from "node:path";
+import { fileURLToPath } from "node:url";
+import { fileGuard } from "./fs.ts";
+import {
+  escapeXml,
+  hasControlChar,
+  type ResolvedDeps,
+  type ServiceKind,
+  type ServiceManager,
+  type ServiceResult,
+  type ServiceSpec,
+  type ToolResult,
+} from "./service.ts";
+
+export const TASK_FILE = "agent-hub-core.task.xml";
+
+/** True in a WSL distro (the kernel release names `microsoft`). */
+export function isWsl(deps: ResolvedDeps): boolean {
+  try {
+    return /microsoft/i.test(deps.release());
+  } catch {
+    return false;
+  }
+}
+
+export interface WslTools {
+  /** `/mnt/c/Windows/System32` */
+  sys32: string;
+  /** `C:\Windows\System32` */
+  sys32Win: string;
+}
+
+/** Where the Windows programs are, or null when WSL interop is off. */
+export async function wslTools(deps: ResolvedDeps): Promise<WslTools | null> {
+  const unix = await deps.run("wslpath", ["-u", "C:\\Windows\\System32"]);
+  const sys32 = unix.stdout.trim();
+  if (!unix.ok || sys32 === "" || !deps.exists(posix.join(sys32, "schtasks.exe"))) return null;
+  const win = await deps.run("wslpath", ["-w", sys32]);
+  const sys32Win = win.stdout.trim();
+  return win.ok && sys32Win !== "" ? { sys32, sys32Win } : null;
+}
+
+/** MSVC command-line quoting; `force` quotes a word that needs none (paths). */
+export function quoteArg(value: string, force = false): string {
+  if (!force && value !== "" && !/[\s"]/.test(value)) return value;
+  let out = '"';
+  let slashes = 0;
+  for (const ch of value) {
+    if (ch === "\\") slashes += 1;
+    else if (ch === '"') {
+      out += `${"\\".repeat(slashes * 2 + 1)}"`;
+      slashes = 0;
+    } else {
+      out += "\\".repeat(slashes) + ch;
+      slashes = 0;
+    }
+  }
+  return `${out}${"\\".repeat(slashes * 2)}"`;
+}
+
+const isWindowsPath = (path: string): boolean => /^[A-Za-z]:|^\\\\/.test(path);
+const joinLike = (base: string, name: string): string =>
+  isWindowsPath(base) ? win32.join(base, name) : posix.join(base, name);
+
+export interface TaskXmlInput {
+  sid: string;
+  command: string;
+  args: string;
+  description: string;
+}
+
+/** The task definition; written as UTF-16LE with a BOM (`taskBytes`). */
+export function buildTaskXml(input: TaskXmlInput): string {
+  const sid = escapeXml(input.sid);
+  return [
+    '<?xml version="1.0" encoding="UTF-16"?>',
+    '<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">',
+    "  <RegistrationInfo>",
+    `    <Description>${escapeXml(input.description)}</Description>`,
+    "  </RegistrationInfo>",
+    "  <Triggers>",
+    "    <LogonTrigger>",
+    "      <Enabled>true</Enabled>",
+    `      <UserId>${sid}</UserId>`,
+    "    </LogonTrigger>",
+    "  </Triggers>",
+    "  <Principals>",
+    '    <Principal id="Author">',
+    `      <UserId>${sid}</UserId>`,
+    "      <LogonType>InteractiveToken</LogonType>",
+    "      <RunLevel>LeastPrivilege</RunLevel>",
+    "    </Principal>",
+    "  </Principals>",
+    "  <Settings>",
+    "    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>",
+    "    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>",
+    "    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>",
+    "    <AllowHardTerminate>true</AllowHardTerminate>",
+    "    <StartWhenAvailable>true</StartWhenAvailable>",
+    "    <AllowStartOnDemand>true</AllowStartOnDemand>",
+    "    <Enabled>true</Enabled>",
+    "    <Hidden>false</Hidden>",
+    "    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>",
+    "    <Priority>5</Priority>",
+    "    <RestartOnFailure>",
+    "      <Interval>PT1M</Interval>",
+    "      <Count>10</Count>",
+    "    </RestartOnFailure>",
+    "  </Settings>",
+    '  <Actions Context="Author">',
+    "    <Exec>",
+    `      <Command>${escapeXml(input.command)}</Command>`,
+    `      <Arguments>${escapeXml(input.args)}</Arguments>`,
+    "    </Exec>",
+    "  </Actions>",
+    "</Task>",
+    "",
+  ].join("\r\n");
+}
+
+export function taskBytes(xml: string): Buffer {
+  return Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(xml, "utf16le")]);
+}
+
+const runnerDefault = (): string => {
+  const self = import.meta.url;
+  return fileURLToPath(new URL(`./service-runner${self.endsWith(".ts") ? ".ts" : ".js"}`, self));
+};
+
+/** The runner's command line after `node <runner>`. */
+export function runnerArgs(spec: ServiceSpec, taskFile: string): string[] {
+  return [
+    "--home",
+    spec.stateDir,
+    "--offset",
+    String(spec.portOffset),
+    ...(spec.pathBin === null ? [] : ["--path-bin", spec.pathBin]),
+    "--out",
+    spec.outLog,
+    "--err",
+    spec.errLog,
+    "--while",
+    taskFile,
+    "--",
+    spec.nodePath,
+    spec.coreMain,
+  ];
+}
+
+/** Why the spec cannot go into a task definition, or null. */
+export function taskSpecProblem(spec: ServiceSpec): string | null {
+  for (const [key, value] of Object.entries(spec)) {
+    if (typeof value !== "string") continue;
+    if (hasControlChar(value)) return `${key} holds a control character`;
+    if (/%[^%]+%/.test(value)) return `${key} holds a %name% that the Task Scheduler would expand`;
+    if (value.includes("$(")) return `${key} holds "$("`;
+  }
+  return null;
+}
+
+const sanitize = (text: string): string => text.replaceAll(/[^A-Za-z0-9._-]/g, "_");
+const IDLE_POLL_MS = 250;
+
+export async function taskManager(
+  kind: Extract<ServiceKind, "task-scheduler" | "wsl-task">,
+  deps: ResolvedDeps,
+): Promise<ServiceManager> {
+  const wsl = kind === "wsl-task";
+  const tools = wsl ? await wslTools(deps) : null;
+  const sys32 = tools?.sys32 ?? null;
+  const exe = (name: string): string => {
+    if (wsl) return posix.join(sys32 ?? "/mnt/c/Windows/System32", `${name}.exe`);
+    return `${name}.exe`;
+  };
+  const schtasks = exe("schtasks");
+  const powershell = wsl
+    ? posix.join(sys32 ?? "/mnt/c/Windows/System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+    : "powershell.exe";
+  const distro = wsl
+    ? (deps.env.WSL_DISTRO_NAME ??
+      /^\\\\wsl[.$a-z]*\\([^\\]+)/i.exec(
+        (await deps.run("wslpath", ["-w", "/"])).stdout.trim(),
+      )?.[1] ??
+      "")
+    : "";
+  const user = deps.env.USER ?? deps.env.LOGNAME ?? "";
+
+  // The user's SID, from ASCII output (no code-page trouble).
+  const whoami = await deps.run(exe("whoami"), ["/user", "/fo", "csv", "/nh"]);
+  const sid = /S-1-[\d-]+/.exec(whoami.stdout)?.[0] ?? "";
+  const label =
+    deps.recordedLabel ??
+    (wsl ? `agent-hub-core-wsl-${sanitize(distro)}-${sid}` : `agent-hub-core-${sid}`);
+  const path = deps.recordedPath ?? joinLike(deps.stateDir, TASK_FILE);
+  const write = deps.writeFile ?? ((p, bytes, mode) => fileGuard.writeAtomic(p, bytes, mode));
+  const runner = deps.runnerPath ?? runnerDefault();
+
+  const winPath = async (p: string): Promise<string> => {
+    if (!wsl) return p;
+    const converted = await deps.run("wslpath", ["-w", p]);
+    return converted.ok && converted.stdout.trim() !== "" ? converted.stdout.trim() : p;
+  };
+  const call = (...args: string[]): Promise<ToolResult> => deps.run(schtasks, args);
+  const failed = (action: string, result: ToolResult, hint?: string): ServiceResult => ({
+    ok: false,
+    action: `schtasks ${action}`,
+    code: result.code,
+    stderr: result.stderr,
+    ...(hint === undefined ? {} : { hint }),
+  });
+
+  function action(spec: ServiceSpec): { command: string; args: string } {
+    const inner = [spec.nodePath, runner].map((word) => quoteArg(word, true));
+    const rest = runnerArgs(spec, path).map((word) => quoteArg(word));
+    if (!wsl) {
+      const root = deps.env.SystemRoot ?? deps.env.SYSTEMROOT ?? "C:\\Windows";
+      return {
+        command: win32.join(root, "System32", "conhost.exe"),
+        args: ["--headless", ...inner, ...rest].join(" "),
+      };
+    }
+    const sys = tools?.sys32Win ?? "C:\\Windows\\System32";
+    return {
+      command: `${sys}\\conhost.exe`,
+      args: [
+        "--headless",
+        quoteArg(`${sys}\\wsl.exe`, true),
+        "-d",
+        quoteArg(distro),
+        ...(user === "" ? [] : ["-u", quoteArg(user)]),
+        "--exec",
+        ...inner,
+        ...rest,
+      ].join(" "),
+    };
+  }
+
+  /** `[int]State`: 4 = running (the words of `schtasks` are localised). Null: no such task. */
+  async function taskState(): Promise<number | null> {
+    const result = await deps.run(powershell, [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      `[int](Get-ScheduledTask -TaskName '${label}' -ErrorAction Stop).State`,
+    ]);
+    const state = Number.parseInt(result.stdout.trim(), 10);
+    return result.ok && Number.isInteger(state) ? state : null;
+  }
+
+  /** `IgnoreNew` drops a `/Run` that comes while the old instance still ends: wait for idle. */
+  async function waitIdle(): Promise<void> {
+    const limit = deps.idleWaitMs ?? 5000;
+    for (let waited = 0; waited <= limit; waited += IDLE_POLL_MS) {
+      if ((await taskState()) !== 4) return;
+      await deps.sleep(IDLE_POLL_MS);
+    }
+  }
+
+  async function stop(): Promise<ServiceResult> {
+    const ask = async () => {
+      try {
+        return (await deps.requestShutdown?.()) ?? "unsupported";
+      } catch {
+        return "error";
+      }
+    };
+    const first = await ask();
+    await call("/End", "/TN", label);
+    if (first === "stopped" || first === "not_running") {
+      await waitIdle();
+      return { ok: true };
+    }
+    const second = await ask();
+    if (second === "stopped" || second === "not_running") {
+      await waitIdle();
+      return { ok: true };
+    }
+    return {
+      ok: false,
+      action: "stop the core",
+      code: second,
+      stderr: "the core still answers after the task was ended",
+    };
+  }
+
+  async function run(): Promise<ServiceResult> {
+    const result = await call("/Run", "/TN", label);
+    return result.ok ? { ok: true } : failed("/Run", result);
+  }
+
+  const retry = async (): Promise<string> =>
+    `${schtasks} /Create /TN ${label} /XML ${await winPath(path)} /F`;
+
+  return {
+    kind,
+    label,
+    path,
+    restartHint: null,
+    async problem(spec) {
+      if (sid === "") {
+        return `cannot read the user's SID with whoami /user (${whoami.stderr || `exit ${whoami.code}`})`;
+      }
+      if (wsl) {
+        if (tools === null) return "Windows programs are not callable from this distro";
+        if (distro === "") return "cannot tell the WSL distro name";
+      }
+      return spec === undefined ? null : taskSpecProblem(spec);
+    },
+    planInstall(spec) {
+      const { command, args } = action(spec);
+      return [
+        `Task Scheduler logon task: ${label}`,
+        `  definition ${path} (UTF-16)`,
+        `  runs ${command} ${args}`,
+        `  logs ${spec.outLog}, ${spec.errLog}`,
+        "",
+        "schtasks:",
+        "  stop a running instance of the task",
+        `  schtasks /Create /TN ${label} /XML ${path} /F`,
+        `  schtasks /Run /TN ${label}`,
+      ];
+    },
+    planUninstall: () => [
+      `stop the core, then schtasks /End /TN ${label}`,
+      `schtasks /Delete /TN ${label} /F (errors ignored)`,
+      `Task definition: ${path} (${deps.exists(path) ? "delete" : "absent"})`,
+    ],
+    async install(spec, onStep) {
+      onStep("task file");
+      mkdirSync(dirname(path), { recursive: true });
+      const { command, args } = action(spec);
+      write(
+        path,
+        taskBytes(buildTaskXml({ sid, command, args, description: "agent-hub core" })),
+        0o600,
+      );
+      onStep("schtasks");
+      const stopped = await stop();
+      if (!stopped.ok) return stopped;
+      const created = await call("/Create", "/TN", label, "/XML", await winPath(path), "/F");
+      if (!created.ok) {
+        return failed(
+          "/Create",
+          created,
+          wsl
+            ? `Windows refused the task. To retry by hand, run this in the distro: ${await retry()}`
+            : undefined,
+        );
+      }
+      return run();
+    },
+    async uninstall(onStep) {
+      onStep("service");
+      const stopped = await stop();
+      if (!stopped.ok) throw new Error(`${stopped.action}: ${stopped.stderr} (${stopped.code})`);
+      const deleted = await call("/Delete", "/TN", label, "/F");
+      if (!deleted.ok && (await taskState()) !== null) {
+        throw new Error(`schtasks /Delete failed (${deleted.code}): ${deleted.stderr}`);
+      }
+      onStep("task file");
+      rmSync(path, { force: true });
+    },
+    start: run,
+    stop,
+    async restart() {
+      const stopped = await stop();
+      return stopped.ok ? run() : stopped;
+    },
+    async status() {
+      const state = await taskState();
+      return { loaded: state !== null, running: state === null ? false : state === 4 };
+    },
+    notes: async () => [],
+  };
+}

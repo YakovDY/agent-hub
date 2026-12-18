@@ -108,8 +108,8 @@ export interface ProviderSetup<State = unknown> {
   /**
    * Applies the setup. `io.out` prints a line block as it is done; `io.record` persists the
    * plugin's manifest fields (flat keys, none of `version`, `installedAt`, `setups`,
-   * `plistPath`, `label`) and may be called again as more is done, so a failure later still leaves what
-   * was done on record. A failure throws (`SetupStepError` names the step).
+   * `plistPath`, `label`, `service`) and may be called again as more is done, so a failure later still
+   * leaves what was done on record. A failure throws (`SetupStepError` names the step).
    */
   install(ctx: SetupContext, state: State, flags: SetupFlags, io: SetupInstallIo): Promise<void>;
   /** Plan lines for uninstall (`manifest` null: nothing valid recorded). */

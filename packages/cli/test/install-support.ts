@@ -184,6 +184,8 @@ export function testContext(
     coreMain: t.coreMain,
     setupInputs: { claude: { mcpShareMain: t.mcpShareMain } },
     launchctl: t.launchctl,
+    // The service kind and the link form follow this, not the real OS (FB-82 X9).
+    service: { platform: "darwin" },
     lsof: t.lsof,
     tailscaleAppPath: t.tailscaleAppPath,
     metaTimeoutMs: 10_000,

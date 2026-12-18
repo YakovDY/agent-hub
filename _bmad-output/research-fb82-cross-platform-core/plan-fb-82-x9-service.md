@@ -3,7 +3,7 @@ title: 'FB-82 X9: ServiceManager'
 type: feature
 ticket: ''
 created: '2026-12-18'
-status: ready-for-dev
+status: in-progress
 baseline_revision: 'e575d57eab3b1c5b7c0e4546e4126e3bc7c43d2f'
 route: full
 route_source: pinned

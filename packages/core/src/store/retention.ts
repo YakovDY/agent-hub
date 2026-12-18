@@ -190,7 +190,12 @@ export async function runRetention(options: RetentionOptions): Promise<Retention
   });
 
   await step("truncate_launchd_logs", () => {
-    for (const name of ["launchd.out.log", "launchd.err.log"]) {
+    for (const name of [
+      "launchd.out.log",
+      "launchd.err.log",
+      "service.out.log",
+      "service.err.log",
+    ]) {
       const path = join(options.logsDir, name);
       if (existsSync(path) && statSync(path).size > RETENTION.launchdLogMaxBytes) {
         truncateSync(path, 0);

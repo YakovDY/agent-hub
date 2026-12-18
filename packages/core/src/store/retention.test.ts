@@ -282,6 +282,25 @@ describe("retention job", () => {
     expect(statSync(join(logsDir, "launchd.err.log")).size).toBe(6);
   });
 
+  it("FB-82 X9: truncates the service logs of the other service kinds too", async () => {
+    for (const name of ["service.out.log", "service.err.log"]) {
+      writeFileSync(join(logsDir, name), "");
+    }
+    truncateSync(join(logsDir, "service.out.log"), RETENTION.launchdLogMaxBytes + 1);
+    writeFileSync(join(logsDir, "service.err.log"), "small\n");
+    const result = await runRetention({
+      db,
+      backupDir,
+      logsDir,
+      historyDays: 90,
+      now: () => NOW,
+      log,
+    });
+    expect(result.logsTruncated).toBe(1);
+    expect(statSync(join(logsDir, "service.out.log")).size).toBe(0);
+    expect(statSync(join(logsDir, "service.err.log")).size).toBe(6);
+  });
+
   it("logs a failing step and carries on", async () => {
     rmSync(logsDir, { recursive: true });
     const lines: string[] = [];

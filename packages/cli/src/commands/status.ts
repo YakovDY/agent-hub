@@ -1,9 +1,17 @@
 import { AdminProviders, AdminStatus } from "@agent-hub/contract";
 import { adminRequest, CoreUnreachableError } from "../admin-client.ts";
+import type { InstallContext } from "../install/context.ts";
+import { installPaths } from "../install/context.ts";
+import { readManifest } from "../install/manifest.ts";
+import { buildService } from "../install/service.ts";
 import { Exit, type Io } from "../io.ts";
 
 /** `agent-hub status`: version, epoch, ports, counts and health from `GET /admin/v1/status`. */
-export async function statusCommand(io: Io, socketPath?: string): Promise<Exit> {
+export async function statusCommand(
+  io: Io,
+  socketPath?: string,
+  ctx?: InstallContext,
+): Promise<Exit> {
   let status: AdminStatus;
   try {
     status = AdminStatus.parse(
@@ -12,6 +20,7 @@ export async function statusCommand(io: Io, socketPath?: string): Promise<Exit> 
   } catch (error) {
     if (error instanceof CoreUnreachableError) {
       io.err("agent-hub status: the core is not running.\n");
+      if (ctx) await serviceLine(io, ctx);
     } else {
       io.err(`agent-hub status: ${error instanceof Error ? error.message : String(error)}\n`);
     }
@@ -35,6 +44,27 @@ export async function statusCommand(io: Io, socketPath?: string): Promise<Exit> 
     ].join("\n"),
   );
   return Exit.ok;
+}
+
+/** The core is down: one more stderr line with what the OS says about its service. */
+async function serviceLine(io: Io, ctx: InstallContext): Promise<void> {
+  try {
+    const paths = installPaths(ctx);
+    const manifest = readManifest(paths.manifest);
+    if (manifest === null) return;
+    const service = await buildService(ctx, paths, manifest);
+    const state = await service.status();
+    const words = !state.loaded
+      ? "is not loaded"
+      : state.running === null
+        ? "is loaded"
+        : state.running
+          ? "is loaded and running"
+          : "is loaded but not running";
+    io.err(`agent-hub status: the service (${service.kind}, ${service.label}) ${words}.\n`);
+  } catch {
+    // The hint is best effort.
+  }
 }
 
 /**

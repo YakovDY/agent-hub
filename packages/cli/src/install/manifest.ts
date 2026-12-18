@@ -5,6 +5,7 @@
  */
 import { readFileSync } from "node:fs";
 import { CLAUDE_PACKAGE } from "@agent-hub/core/internal/config-defaults";
+import type { ServiceKind } from "@agent-hub/platform/service";
 
 /** The keys the CLI writes itself; a setup's fields must not use them. */
 export const GENERIC_MANIFEST_KEYS = [
@@ -13,14 +14,33 @@ export const GENERIC_MANIFEST_KEYS = [
   "plistPath",
   "label",
   "setups",
+  "service",
 ] as const;
+
+/** What starts the core by itself: the manager's kind and its definition file. */
+export interface ManifestService {
+  kind: ServiceKind;
+  path: string;
+}
+
+const SERVICE_KINDS: readonly string[] = [
+  "launchd",
+  "task-scheduler",
+  "systemd-user",
+  "wsl-task",
+] satisfies ServiceKind[];
 
 export interface InstallManifest {
   /** agent-hub version that wrote it. */
   version: string;
   installedAt: string;
-  plistPath: string;
+  /** Only a launchd install writes it (an older build can then uninstall); else null. */
+  plistPath: string | null;
   label: string;
+  /**
+   * `service {kind, path}`; a manifest from before X9 has only `plistPath` and reads as launchd.
+   */
+  service: ManifestService;
   /**
    * The package specifiers whose setups wrote fields into this manifest. A manifest from before
    * P10 has none listed and counts as Claude's alone (the flat form it always had).
@@ -45,16 +65,29 @@ export function readManifest(path: string): InstallManifest | null {
     Array.isArray(m) ||
     typeof m.version !== "string" ||
     typeof m.installedAt !== "string" ||
-    typeof m.plistPath !== "string" ||
     typeof m.label !== "string"
   ) {
     return null;
   }
+  const plistPath = typeof m.plistPath === "string" ? m.plistPath : null;
+  const recorded = m.service as { kind?: unknown; path?: unknown } | null | undefined;
+  const service: ManifestService | null =
+    typeof recorded === "object" &&
+    recorded !== null &&
+    typeof recorded.kind === "string" &&
+    SERVICE_KINDS.includes(recorded.kind) &&
+    typeof recorded.path === "string"
+      ? { kind: recorded.kind as ServiceKind, path: recorded.path }
+      : plistPath === null
+        ? null
+        : { kind: "launchd", path: plistPath };
+  if (service === null) return null;
   return {
     version: m.version,
     installedAt: m.installedAt,
-    plistPath: m.plistPath,
+    plistPath,
     label: m.label,
+    service,
     setups: Array.isArray(m.setups)
       ? m.setups.filter((entry): entry is string => typeof entry === "string")
       : [CLAUDE_PACKAGE],
