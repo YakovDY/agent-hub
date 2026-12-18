@@ -38,4 +38,58 @@ describe("ConversationTitle", () => {
       expect(source).toContain("projectColor={project?.color}");
     }
   });
+
+  it("FB-91: puts the usage chip on the crumb line, left of the status; alone it sits at the right", () => {
+    const both = renderToStaticMarkup(
+      <ConversationTitle
+        title="T"
+        projectName="Shop"
+        usage={<button type="button">USAGE</button>}
+        status={<span>STATUS</span>}
+      />,
+    );
+    const tools = both.slice(both.indexOf("conversation-crumb-tools"));
+    expect(tools.indexOf("USAGE")).toBeLessThan(tools.indexOf("STATUS"));
+    expect(both.indexOf("conversation-crumb-name")).toBeLessThan(both.indexOf("USAGE"));
+    const alone = renderToStaticMarkup(
+      <ConversationTitle
+        title="T"
+        projectName="Shop"
+        usage={<button type="button">USAGE</button>}
+      />,
+    );
+    expect(alone).toContain("conversation-crumb-tools");
+    expect(alone).toContain("USAGE");
+  });
+
+  it("FB-91: draws no tools box without a usage chip or a status (no empty gap)", () => {
+    const html = renderToStaticMarkup(<ConversationTitle title="T" projectName="Shop" />);
+    expect(html).not.toContain("conversation-crumb-tools");
+    const noData = renderToStaticMarkup(
+      <ConversationTitle title="T" projectName="Shop" usage={null} />,
+    );
+    expect(noData).not.toContain("conversation-crumb-tools");
+  });
+
+  it("FB-91: the main conversation of both layouts passes the indicator, a subagent trace not", () => {
+    const desktop = readFileSync(new URL("../pages/ConversationPage.tsx", import.meta.url), "utf8");
+    expect(desktop).toMatch(/usage=\{\s*agentId === null \? <UsageIndicator/);
+    const phone = readFileSync(new URL("../phone/PhoneConversation.tsx", import.meta.url), "utf8");
+    expect(phone).toContain("usage={<UsageIndicator");
+  });
+
+  it("FB-91: the composer row no longer renders the indicator", () => {
+    const source = readFileSync(new URL("../pages/ConversationPage.tsx", import.meta.url), "utf8");
+    const steer = source.slice(source.indexOf("export function SteerControls"));
+    const end = steer.indexOf("\nexport ", 10);
+    expect(steer.slice(0, end === -1 ? undefined : end)).not.toContain("<UsageIndicator");
+  });
+
+  it("FB-91: the battery and status are centred in a box one crumb line high", () => {
+    const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+    const block = (selector: string) =>
+      css.slice(css.indexOf(`\n${selector} {`), css.indexOf("}", css.indexOf(`\n${selector} {`)));
+    expect(block(".conversation-crumb-tools")).toContain("align-items: center");
+    expect(block(".conversation-crumb-tools")).toContain("height: 1.2em");
+  });
 });

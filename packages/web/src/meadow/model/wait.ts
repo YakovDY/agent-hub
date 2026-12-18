@@ -1,4 +1,5 @@
-import type { WaitAnim, WaitPart } from "../art/wait-frames.ts";
+import type { ThinkPart } from "../art/variants.ts";
+import { isWaitStatus, type WaitAnim, type WaitPart } from "../art/wait-frames.ts";
 import { playMs, type ShownAnim } from "./anim.ts";
 import { fnv1a } from "./prng.ts";
 
@@ -10,31 +11,51 @@ import { fnv1a } from "./prng.ts";
  *
  * - shell pool, variant order: fish, watch, sprout, snail (the user's picks);
  * - `wait-monitor`: the spyglass, `wait-wakeup`: the alarm clock.
+ *
+ * The same state also carries a take that is only a loop with an exit (FB-92): `think` variant 2,
+ * the bulb ("bulb"), whose loop is the unlit eye sweep and whose exit, `think-out`, lights the
+ * bulb once thinking is over. It has no entry and no cycle.
  */
-export type WaitTake = "fish" | "watch" | "sprout" | "snail" | "spyglass" | "alarm";
+export type WaitTake = "fish" | "watch" | "sprout" | "snail" | "spyglass" | "alarm" | "bulb";
+
+/** A status animation a `WaitState` can be made for: the waiting ones, and `think` (variant 2 only has an exit). */
+export type TakeAnim = WaitAnim | "think";
+
+/** The 0-based variant of `think` that has an exit part: the bulb, page 1 variant 2. */
+export const BULB_VARIANT = 1;
 
 /** The takes of the shell pool, by variant (0-based): the row `wait-shell.<n>`. */
 export const SHELL_TAKES: readonly WaitTake[] = ["fish", "watch", "sprout", "snail"];
 
-export const takeOf = (anim: WaitAnim, variant: number): WaitTake =>
-  anim === "wait-monitor"
-    ? "spyglass"
-    : anim === "wait-wakeup"
-      ? "alarm"
-      : (SHELL_TAKES[variant] ?? "fish");
+export const takeOf = (anim: TakeAnim, variant: number): WaitTake =>
+  anim === "think"
+    ? "bulb"
+    : anim === "wait-monitor"
+      ? "spyglass"
+      : anim === "wait-wakeup"
+        ? "alarm"
+        : (SHELL_TAKES[variant] ?? "fish");
 
 /** The part a take enters with and leaves with, when it has one. */
 const ENTRY: Partial<Record<WaitTake, WaitPart>> = {
   spyglass: "wait-monitor-in",
   alarm: "wait-wakeup-in",
 };
-const EXIT: Partial<Record<WaitTake, WaitPart>> = {
+const EXIT: Partial<Record<WaitTake, WaitPart | ThinkPart>> = {
   spyglass: "wait-monitor-out",
   alarm: "wait-wakeup-out",
+  bulb: "think-out",
 };
 
-/** Whether a wait animation has an exit part to play before the next status shows. */
-export const hasExit = (anim: string): boolean => anim === "wait-monitor" || anim === "wait-wakeup";
+/** Whether a shown status animation (and variant, 0-based) has an exit part to play before the next status shows. */
+export const hasExit = (anim: string, variant: number): boolean =>
+  anim === "wait-monitor" ||
+  anim === "wait-wakeup" ||
+  (anim === "think" && variant === BULB_VARIANT);
+
+/** Whether the shown animation gets a `WaitState`: a waiting take, or the bulb (an exit only). */
+export const hasTake = (anim: string, variant: number): anim is TakeAnim =>
+  isWaitStatus(anim) || hasExit(anim, variant);
 
 /** One part being drawn: the row, its 0-based variant, when it began and when it ends (ms). */
 export interface WaitPlay {
@@ -52,7 +73,7 @@ export interface WaitState {
   /** The slime's seed for this entry (`<slime id>:wait:<n>`). */
   key: string;
   /** The status animation and variant the state belongs to. */
-  anim: WaitAnim;
+  anim: TakeAnim;
   variant: number;
   phase: WaitPhase;
   /** Position in the repeating timeline: the cycle and the part inside it. */
@@ -62,6 +83,11 @@ export interface WaitState {
   play: WaitPlay;
   /** Exit only: when it began (ms). */
   exitSince: number;
+  /**
+   * The bulb only (FB-92): the status left `think` early in the hold, so the loop plays on and
+   * the exit begins then (ms), to end with the hold instead of freezing on its last frame.
+   */
+  exitDue?: number;
 }
 
 interface Segment {
@@ -104,7 +130,7 @@ export function waitSequence(take: WaitTake, key: string, parts: number): ShownA
 }
 
 /** The status animation's own row for a take that has no cycle (a plain loop). */
-function loopOf(take: WaitTake, anim?: WaitAnim, variant = 0): Segment {
+function loopOf(take: WaitTake, anim?: TakeAnim, variant = 0): Segment {
   if (anim !== undefined) return { anim, variant };
   if (take === "spyglass") return { anim: "wait-monitor", variant: 0 };
   if (take === "alarm") return { anim: "wait-wakeup", variant: 0 };
@@ -131,7 +157,7 @@ function segmentAt(st: WaitState, since: number, speed: number): WaitPlay {
  * or an atlas that is not baked yet). `variant` is the pool's pick, 0-based.
  */
 export function startWait(
-  anim: WaitAnim,
+  anim: TakeAnim,
   variant: number,
   key: string,
   since: number,
@@ -190,10 +216,10 @@ export function advanceWait(st: WaitState, now: number, speed: number): void {
   }
 }
 
-/** How long the exit part of a wait animation plays, ms (0 when it has none). */
-export function exitMs(anim: string, speed: number): number {
-  const part = EXIT[takeOf(anim as WaitAnim, 0)];
-  return part === undefined || !hasExit(anim) ? 0 : playMs(part, speed);
+/** How long the exit part of a take plays, ms (0 when it has none). */
+export function exitMs(st: WaitState, speed: number): number {
+  const part = EXIT[st.take];
+  return part === undefined ? 0 : playMs(part, speed);
 }
 
 /** The raw status left the wait: plays the exit part, once, holding its last frame. */
@@ -202,6 +228,7 @@ export function startExit(st: WaitState, now: number): void {
   if (part === undefined) return;
   st.phase = "exit";
   st.exitSince = now;
+  st.exitDue = undefined;
   st.play = { anim: part, variant: 0, since: now, end: Number.POSITIVE_INFINITY };
 }
 

@@ -1,7 +1,7 @@
 import { type AnimId, type AtlasKind, type BakedAtlas, bakeSteps } from "./art/bake.ts";
 import type { GestureAnim } from "./art/gesture-frames.ts";
 import { grass } from "./art/grass.ts";
-import { isWaitStatus } from "./art/wait-frames.ts";
+import { isWaitRow, isWaitStatus } from "./art/wait-frames.ts";
 import { WALK_FRAMES, type WalkAnim } from "./art/walk-frames.ts";
 import { frameAt, isEnd, playMs, type ShownAnim } from "./model/anim.ts";
 import { Carry, type Pt } from "./model/carry.ts";
@@ -719,6 +719,12 @@ export class MeadowEngine {
         const shown = this.#ready.has(wanted) ? wanted : (this.#shown.get(slime.id) ?? wanted);
         return this.#ready.has(`${shown}|w`);
       },
+      // The bulb's exit part (`think-out`) lives in the extra part, with `think.2` (FB-92).
+      canExit: (slime) => {
+        const wanted = atlasKey(slime.shape, slime.color, slime.kind);
+        const shown = this.#ready.has(wanted) ? wanted : (this.#shown.get(slime.id) ?? wanted);
+        return this.#ready.has(`${shown}|x`);
+      },
     });
     this.#lists();
     if (translucency !== this.#bakedTranslucency) {
@@ -1119,13 +1125,22 @@ export class MeadowEngine {
       // A waiting take draws the part its sequence is on (FB-54 part 2); until the wait part of
       // its atlas is baked the slime stands idle, never blinks out.
       let part = over === undefined && walk === null ? slime.wait?.play : undefined;
+      // The bulb draws its own row until its exit (`think-out`) plays (FB-92).
+      if (slime.wait?.take === "bulb" && slime.wait.phase !== "exit") part = undefined;
       // The selected atlas without its wait part yet draws the wait frame from the plain one.
       let atlasOf = key;
-      if (part !== undefined && !this.#ready.has(`${key}|w`)) {
-        if (key !== plain && this.#ready.has(`${plain}|w`)) atlasOf = plain;
+      // A waiting take's parts live in the wait part of the atlas, the bulb's exit in the extra part.
+      const partSuffix = part !== undefined && isWaitRow(part.anim) ? "|w" : "|x";
+      if (part !== undefined && !this.#ready.has(`${key}${partSuffix}`)) {
+        if (key !== plain && this.#ready.has(`${plain}${partSuffix}`)) atlasOf = plain;
         else part = undefined;
       }
-      const idleFor = slime.wait !== undefined && part === undefined && over === undefined;
+      // Only a waiting take stands idle without its part; the bulb falls back to its own loop row.
+      const idleFor =
+        slime.wait !== undefined &&
+        isWaitStatus(slime.anim) &&
+        part === undefined &&
+        over === undefined;
       // A gatherer yawns in place before its walk (FB-58 S3), holding the last frame until it
       // moves; the selected atlas without its extra part draws the yawn from the plain one.
       const dorm = slime.dorm;

@@ -1,7 +1,7 @@
 import type { MainAnim } from "../art/frames.ts";
 import type { GestureAnim } from "../art/gesture-frames.ts";
 import type { SubAnim } from "../art/sub-frames.ts";
-import { specOf } from "../art/variants.ts";
+import { specOf, type ThinkPart } from "../art/variants.ts";
 import type { WaitPart } from "../art/wait-frames.ts";
 
 /** What a main slime shows besides its status: the arrival and the tool-error flinch. */
@@ -18,7 +18,7 @@ export const isEnd = (anim: SlimeAnim): boolean => ENDS.has(anim);
  * What is drawn for a slime: its status animation, a hand gesture over it (AD-91), or a part of a
  * waiting take (FB-54 part 2: the entry, the glance, the look at the user, the exit).
  */
-export type ShownAnim = SlimeAnim | GestureAnim | WaitPart | "yawn";
+export type ShownAnim = SlimeAnim | GestureAnim | WaitPart | ThinkPart | "yawn";
 
 /** Animations that play once and hold their last frame. */
 const ONCE: ReadonlySet<ShownAnim> = new Set([
@@ -28,6 +28,7 @@ const ONCE: ReadonlySet<ShownAnim> = new Set([
   "appear",
   "oops",
   "yawn",
+  "think-out",
   "wait-monitor-in",
   "wait-monitor-out",
   "wait-wakeup-in",

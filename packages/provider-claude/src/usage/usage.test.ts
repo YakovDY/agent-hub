@@ -58,7 +58,7 @@ describe("parseUsage precision", () => {
 
 describe("buildSnapshot", () => {
   const raw = parseUsage(ANSWER, ACCOUNT, AT);
-  it("shows the share left of the tightest window", () => {
+  it("shows the share left of the session window", () => {
     const snapshot = buildSnapshot(raw, "uk");
     expect(UsageSnapshot.safeParse(snapshot).success).toBe(true);
     expect(snapshot.indicator).toEqual({ valuePct: 57, label: "57%", tone: "ok" });
@@ -77,6 +77,41 @@ describe("buildSnapshot", () => {
     ]);
     expect(snapshot.fetchedAt).toBe(AT);
     expect(snapshot.refreshable).toBe(true);
+  });
+  it("takes the session window only: 8% used and a 37% week gives 92%", () => {
+    const calm = {
+      ...raw,
+      windows: [
+        { key: "five_hour", usedPct: 8, resetsAt: null },
+        { key: "seven_day", usedPct: 37, resetsAt: null },
+      ],
+    };
+    expect(buildSnapshot(calm, "uk").indicator).toEqual({ valuePct: 92, label: "92%", tone: "ok" });
+  });
+  it("a critical week changes neither the session value nor its tone; the panel lists both", () => {
+    const hotWeek = {
+      ...raw,
+      windows: [
+        { key: "five_hour", usedPct: 8, resetsAt: null },
+        { key: "seven_day", usedPct: 95, resetsAt: null },
+      ],
+    };
+    const snapshot = buildSnapshot(hotWeek, "uk");
+    expect(snapshot.indicator).toEqual({ valuePct: 92, label: "92%", tone: "ok" });
+    expect(snapshot.panel.sections.at(-1)?.rows).toHaveLength(2);
+  });
+  it("falls back to the tightest window with a labelled value when there is no session window", () => {
+    const weekOnly = {
+      ...raw,
+      windows: [
+        { key: "seven_day", usedPct: 37, resetsAt: null },
+        { key: "model:Fable", usedPct: 20, resetsAt: null },
+      ],
+    };
+    const uk = buildSnapshot(weekOnly, "uk");
+    expect(uk.indicator).toEqual({ valuePct: 63, label: "63% тиж.", tone: "ok" });
+    expect(UsageSnapshot.safeParse(uk).success).toBe(true);
+    expect(buildSnapshot(weekOnly, "en").indicator?.label).toBe("63% week");
   });
   it("uses English for an en locale and the server meter for tones", () => {
     const hot = { ...raw, windows: [{ key: "five_hour", usedPct: 92, resetsAt: null }] };
