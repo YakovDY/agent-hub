@@ -36,6 +36,18 @@ const WORKING_STATES: ReadonlySet<SessionState> = new Set(["working", "waiting"]
 /** `historyDays` default (arch-epic Config), as ms. */
 export const DEFAULT_HISTORY_MS = 90 * 24 * 3_600_000;
 
+/** What `restore` found: unknown, or the record after clearing a removal (FB-90). */
+export type RestoreResultPrevious = { removedAt: number | null; lastActivityAt: number; stateSince: number };
+export type RestoreResult =
+  | "not_found"
+  | {
+      record: SessionRecord;
+      /** Nothing was removed: the call changed nothing. */
+      changed: boolean;
+      /** The fields `restore` moved, as they were (for `undoRestore`). */
+      previous: { removedAt: number | null; lastActivityAt: number; stateSince: number };
+    };
+
 /** One session flagged by `removeAsleep`. */
 export interface RemoveAsleepEntry {
   record: SessionRecord;
@@ -494,6 +506,41 @@ export class Roster {
       record.updatedAt = now;
     }
     return { record: { ...record }, wasInRoster, previousRemovedAt };
+  }
+
+  /**
+   * `sessions.restore` (FB-90): clears the removal of a session the hub holds, live or not;
+   * idempotent. A not-live session gets `lastActivityAt` = `now` (its window is counted from
+   * it, so a restored session older than the window is visible), and a not-live asleep one
+   * also `stateSince` = `now` (the project's sleep sweep counts from it, so it stays at least
+   * `sleepSweepMs` before it is swept again). A live session keeps its times.
+   */
+  restore(sessionId: string, now: number): RestoreResult {
+    const entry = this.entries.get(sessionId);
+    if (!entry) return "not_found";
+    const { record } = entry;
+    const previous = {
+      removedAt: record.removedAt,
+      lastActivityAt: record.lastActivityAt,
+      stateSince: record.stateSince,
+    };
+    if (record.removedAt === null) return { record: { ...record }, changed: false, previous };
+    record.removedAt = null;
+    if (!record.live) {
+      record.lastActivityAt = Math.max(record.lastActivityAt, now);
+      if (record.state === "asleep") record.stateSince = Math.max(record.stateSince, now);
+    }
+    record.updatedAt = now;
+    return { record: { ...record }, changed: true, previous };
+  }
+
+  /** Undoes `restore` when its write-through failed. */
+  undoRestore(sessionId: string, previous: RestoreResultPrevious): void {
+    const entry = this.entries.get(sessionId);
+    if (!entry) return;
+    entry.record.removedAt = previous.removedAt;
+    entry.record.lastActivityAt = previous.lastActivityAt;
+    entry.record.stateSince = previous.stateSince;
   }
 
   /**

@@ -11,6 +11,7 @@ import {
   SessionsRemoveAccepted,
   SessionsRemoveAsleepAccepted,
   SessionsRenameAccepted,
+  SessionsRestoreAccepted,
   SessionsSendMessageAccepted,
   SessionsSetModelAccepted,
   SessionsStopAccepted,
@@ -26,6 +27,15 @@ export async function removeSession(token: string, sessionId: string): Promise<v
     CommandNames.sessionsRemove,
     { sessionId },
     { token, schema: SessionsRemoveAccepted },
+  );
+}
+
+/** `sessions.restore` (FB-90): the hub brings a removed session back to the sidebar. */
+export async function restoreSession(token: string, sessionId: string): Promise<void> {
+  await sendCommand(
+    CommandNames.sessionsRestore,
+    { sessionId },
+    { token, schema: SessionsRestoreAccepted },
   );
 }
 

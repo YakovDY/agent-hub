@@ -26,7 +26,13 @@ import { ApiError, NetworkError } from "../api/client.ts";
 import { getSessionContext } from "../api/context.ts";
 import { fetchConversation, fetchOutline, fetchSubagentConversation } from "../api/conversation.ts";
 import { getSessionCommands } from "../api/session-commands.ts";
-import { continueSession, interruptSession, sendMessage, stopSession } from "../api/sessions.ts";
+import {
+  continueSession,
+  interruptSession,
+  restoreSession,
+  sendMessage,
+  stopSession,
+} from "../api/sessions.ts";
 import { getWatchdogLog } from "../api/watchdog.ts";
 import { events, usageStore, useRoster } from "../app-state.ts";
 import { session } from "../auth/session.ts";
@@ -542,6 +548,30 @@ export function ConversationItems({
         )}
       </ol>
     </>
+  );
+}
+
+/**
+ * FB-90: a live session that the roster lacks was removed from the list (the page says it
+ * runs): offers the way back. The session then arrives as `session.added` and its composer.
+ */
+export function RestoreNotice({ sessionId }: { sessionId: string }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <p className="muted small restore-notice">
+      {t("conversation.removedLive")}{" "}
+      <button
+        type="button"
+        className="btn-ghost"
+        onClick={() => {
+          setFailed(false);
+          session.authed((token) => restoreSession(token, sessionId)).catch(() => setFailed(true));
+        }}
+      >
+        {t("history.restore")}
+      </button>
+      {failed && <span className="error"> {t("history.restoreFailed")}</span>}
+    </p>
   );
 }
 
@@ -1313,6 +1343,11 @@ export function ConversationPanel({
             {controls.warning !== null && (
               <SessionWarning warning={controls.warning} provider={provider} />
             )}
+            {agentId === null &&
+              !rosterSession &&
+              rosterPhase === "ready" &&
+              state.phase === "ready" &&
+              state.live && <RestoreNotice sessionId={sessionId} />}
             {agentId === null && <PinnedRequests sessionId={sessionId} attention={attention} />}
             {controls.composer !== null && (
               <SteerControls
