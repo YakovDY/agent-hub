@@ -326,6 +326,30 @@ describe.skipIf(!ENABLED)(
         expect(session).toMatchObject({ usedTokens: 50_000, limitTokens: 200_000, pct: 25 });
       });
 
+      it("serves the context categories route: 200 with a free row, 404 unknown, 422 withdrawn (P11)", async () => {
+        const ok = await r.client.http("GET", "/api/v1/sessions/reference:s1/context");
+        expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+        const rows = (ok.body as { categories: Array<{ kind: string; label: string }> }).categories;
+        expect(rows.length).toBeGreaterThan(1);
+        expect(rows.some((row) => row.kind === "free")).toBe(true);
+        expect(rows.every((row) => row.label.length > 0)).toBe(true);
+        const unknown = await r.client.http("GET", "/api/v1/sessions/reference:nope/context");
+        expect(unknown.status).toBe(404);
+        expect(unknown.body).toMatchObject({ error: { code: "session_not_found" } });
+        await r.agent.emit({ ev: "caps", patch: { context: { categories: false } } });
+        try {
+          await until("context withdrawn", async () => {
+            const p = await r.provider("reference");
+            return p?.capabilities.context?.categories === false ? p : null;
+          });
+          const refused = await r.client.http("GET", "/api/v1/sessions/reference:s1/context");
+          expect(refused.status).toBe(422);
+          expect(refused.body).toMatchObject({ error: { code: "unsupported" } });
+        } finally {
+          await r.agent.emit({ ev: "caps", patch: { context: { categories: true } } });
+        }
+      });
+
       it("shows waiting, then idle, and a session held elsewhere as watch-only", async () => {
         await r.agent.emit({ ev: "session", id: "s1", status: "blocked" });
         await until("waiting", async () => (await r.session("reference:s1"))?.state === "waiting");
@@ -422,7 +446,6 @@ describe.skipIf(!ENABLED)(
       it.todo(
         "subagent start, silence, ask (fixed text reaches the agent), flag, false alarm (P4/P6)",
       );
-      it.todo("session context detail route with categories (P11)");
     });
 
     describe("usage routes and the refresh throttle (P8)", () => {
