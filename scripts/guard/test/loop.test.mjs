@@ -525,6 +525,23 @@ describe("review fixes", () => {
     expect(rig.log()).not.toContain("session_given_up");
   });
 
+  it("H1: the third wake gets its reaction window before the session is given up", async () => {
+    const rig = await rigOf({ cfg: { until: START + 115 * MIN }, sessions: [idleWith({})] });
+    let wakes = 0;
+    rig.server.onAccepted = (_n, body) => {
+      wakes += 1;
+      if (wakes < 3) return;
+      // Slower than one 30 s tick, inside the 60 s window.
+      rig.at(rig.clock.now() + 45_000, () =>
+        rig.server.setSession(body.sessionId, { state: "working" }),
+      );
+    };
+    const result = await rig.run();
+    expect(result.code).toBe("deadline");
+    expect(wakeReasons(rig)).toHaveLength(3); // the fourth message is the wrap-up
+    expect(rig.log()).not.toContain("session_given_up");
+  });
+
   it("H1: give-up silences stall wakes only; the next reset re-arms the session and the guard keeps running", async () => {
     const R = START + 4 * HOUR;
     const rig = await rigOf({ cfg: { until: START + 8 * HOUR }, sessions: [idleWith({})] });
