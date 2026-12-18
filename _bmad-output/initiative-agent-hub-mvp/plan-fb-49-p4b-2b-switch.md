@@ -3,14 +3,14 @@ title: 'FB-49 P4b-2b: the switch — Claude sessions through session.batch'
 type: refactor
 ticket: ''
 created: '2026-12-17'
-status: in-progress
+status: in-review
 baseline_revision: 'abd3dc73581fb4acc9b656fafa5ff7e8a3a2ca55'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
