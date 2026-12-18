@@ -40,7 +40,7 @@ import { ProjectModelsService } from "./commands/models.ts";
 import { SessionCommandsService } from "./commands/service.ts";
 import { type ContextReading, contextReadingOf } from "./context/transcript.ts";
 import { ApprovalResponder } from "./control/approval-responder.ts";
-import { claudeBinUsable, Launcher } from "./control/launcher.ts";
+import { claudeExe, Launcher, resolveClaudeExe } from "./control/launcher.ts";
 import { MessageSender } from "./control/message-sender.ts";
 import { TakeOver } from "./control/take-over.ts";
 import type { ControlSide } from "./control-ops.ts";
@@ -71,6 +71,7 @@ import {
 } from "./sink.ts";
 import type { PluginStorage } from "./storage.ts";
 import { type HolderPin, SwttchRegistry } from "./swttch/registry.ts";
+import { swttchSupported } from "./swttch/supported.ts";
 import {
   createSdkConversationReader,
   createSdkTranscriptReader,
@@ -526,7 +527,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
 
       // The Swttch registry (created before the launcher, which reads its pin).
       const registry = new SwttchRegistry({
-        enabled: config.swttch.enabled,
+        enabled: config.swttch.enabled && swttchSupported(),
         dir: config.swttch.registryDir,
         roots,
         onSignal: (signal) => applyAndCommit(sink, signal),
@@ -577,6 +578,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         // FB-7: hosts announce themselves to Swttch only with the switch on, the registry dir
         // present and a Swttch of the pinned series seen (now or last time).
         swttchHolder: () =>
+          swttchSupported() &&
           config.swttch.enabled &&
           config.swttch.holder &&
           existsSync(config.swttch.registryDir) &&
@@ -595,12 +597,14 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         onSignal: hostSignal,
         endHost: (sessionId, reason) => endHostRecord(sessionId, reason),
         openHosts: () => hostStore.open(),
+        backfillStartTime: (sessionId, hostPid, startTime) =>
+          hostStore.backfillStartTime(sessionId, hostPid, startTime),
         isLaunching: (sessionId) => launcher.isLaunching(sessionId),
         known: (sessionId) => claude.entry(sessionId) !== undefined,
         log,
       });
       const agentsPoller = new AgentsPoller({
-        run: (timeoutMs) => runAgentsJson(config.claudeBin, timeoutMs),
+        run: (timeoutMs) => runAgentsJson(claudeExe(config.claudeBin), timeoutMs),
         timeoutMs: config.pollTimeoutMs,
         hasProjects: () => roots().length > 0,
         anyBusy: () => claude.anyBusy(),
@@ -786,7 +790,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
           launcher,
           projectIdOf: (root) => listProjects(db).find((row) => row.rootPath === root)?.id ?? null,
           rosterHas: (sessionId) => roster.entry(sessionId) !== undefined,
-          claudeUsable: () => claudeBinUsable(config.claudeBin),
+          claudeUsable: () => resolveClaudeExe(config.claudeBin) !== null,
         },
         readSide: {
           conversation,

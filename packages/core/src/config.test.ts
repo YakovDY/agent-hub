@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ConfigError, loadConfig, parseConfig } from "./config.ts";
+import { ConfigError, defaultClaudeBin, loadConfig, parseConfig } from "./config.ts";
 import { readSettings, SettingsError } from "./settings.ts";
 
 function failingKey(fn: () => unknown): string {
@@ -356,5 +356,34 @@ describe("uploads config (FB-62)", () => {
     );
     expect(() => parseConfig({ uploads: { maxTotalBytes: 3 * 1024 ** 3 } }, 0)).toThrow();
     expect(parseConfig({ uploads: { nope: 1 } }, 0).unknownKeys).toEqual(["uploads.nope"]);
+  });
+});
+
+describe("X7: defaultClaudeBin", () => {
+  it("POSIX: ~/.local/bin/claude when it exists, else the bare name", () => {
+    expect(defaultClaudeBin({ platform: "darwin", home: "/h", exists: () => true })).toBe(
+      "/h/.local/bin/claude",
+    );
+    expect(defaultClaudeBin({ platform: "darwin", home: "/h", exists: () => false })).toBe(
+      "claude",
+    );
+  });
+  it("win32: claude.exe in ~/.local/bin, else what resolveProgram finds, else the bare name", () => {
+    const home = "C:\\Users\\u";
+    expect(defaultClaudeBin({ platform: "win32", home, exists: () => true })).toBe(
+      "C:\\Users\\u\\.local\\bin\\claude.exe",
+    );
+    const resolveProgram = (name: string) => (name === "claude" ? "C:\\npm\\claude.exe" : null);
+    expect(defaultClaudeBin({ platform: "win32", home, exists: () => false, resolveProgram })).toBe(
+      "C:\\npm\\claude.exe",
+    );
+    expect(
+      defaultClaudeBin({
+        platform: "win32",
+        home,
+        exists: () => false,
+        resolveProgram: () => null,
+      }),
+    ).toBe("claude");
   });
 });

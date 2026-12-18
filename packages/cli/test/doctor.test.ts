@@ -309,6 +309,19 @@ describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
     expect(detailsOf(report, "agents.live")).toEqual(["unknown row key foo"]);
   });
 
+  it("X7: off macOS doctor prints no Swttch check, version or text", async () => {
+    writeConfig(t, { claudeBin: writeClaude(t, "2.1.333", [ROW]) });
+    body = census({
+      swttch: { health: "ok", backends: [{ actions: ALL_ACTIONS, version: "0.39.4" }] },
+    });
+    await startAdmin();
+    const { report } = await doctorJson({ ...ctx, platform: "linux" });
+    const ids = (report as { checks: Array<{ id: string }> }).checks.map((check) => check.id);
+    expect(ids).not.toContain("swttch.capabilities");
+    expect(ids).toContain("versions");
+    expect(JSON.stringify(report).toLowerCase()).not.toContain("swttch");
+  });
+
   it("a census backend version of 0.39.4 is named in the versions line, never unknown", async () => {
     writeConfig(t, { claudeBin: writeClaude(t, "2.1.333", [ROW]) });
     body = census({
