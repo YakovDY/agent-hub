@@ -39,6 +39,7 @@ import { inTransaction } from "../store/commands.ts";
 import type { Db } from "../store/db.ts";
 import { SessionNotFound } from "./conversation.ts";
 import { isUnder } from "./membership.ts";
+import { relativeForDisplay } from "./paths.ts";
 import type { Roster } from "./roster.ts";
 
 /** Why a path was not accepted (logged as `code`; never the path). */
@@ -382,7 +383,7 @@ export class ArtifactService {
         projectId: record.projectId,
         toolUseId: share.toolUseId,
         path: real,
-        relPath: relative(root, real),
+        relPath: relativeForDisplay(relative(root, real)),
         title: share.title,
         note: share.note,
         mime: mimeOf(real).mime,

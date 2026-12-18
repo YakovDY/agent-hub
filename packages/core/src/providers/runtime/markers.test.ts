@@ -95,10 +95,10 @@ describe("MarkerMatcher", () => {
     expect(seen).toEqual([join(root, "ok.md")]);
     seen.length = 0;
     // POSIX: a backslash is an ordinary file-name character, as before.
-    matcher(["/etc/x", "C:\\x", "..\\x"], () => root, { exists, platform: "darwin" }).matches(
-      "prj_A",
-      "demo",
-    );
-    expect(seen).toEqual([join(root, "..\\x")]);
+    matcher(["/etc/x", "C:\\x", "C:/x", "..\\x"], () => root, {
+      exists,
+      platform: "darwin",
+    }).matches("prj_A", "demo");
+    expect(seen).toEqual([join(root, "C:\\x"), join(root, "C:/x"), join(root, "..\\x")]);
   });
 });

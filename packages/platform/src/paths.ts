@@ -49,6 +49,25 @@ function envValue(env: NodeJS.ProcessEnv, key: string, kind: OsKind): string | u
   return found === undefined ? undefined : env[found];
 }
 
+/**
+ * Case fold for win32 comparison: each code point goes to its simple one-to-one upper case, the
+ * way NTFS compares names. Cyrillic (`ї`/`Ї`, `є`/`Є`, `ґ`/`Ґ`), Greek and Latin letters match
+ * their case variants; a letter whose upper case is more than one code point (`ß`) or is an ASCII
+ * letter of another script (`ı` U+0131, `ſ` U+017F) stays as it is, so the fold never admits
+ * what NTFS keeps apart. The Kelvin sign (U+212A) is already upper case and stays distinct from
+ * `k`/`K`. Normal forms are not touched (NFC and NFD names stay different).
+ */
+export function foldCase(text: string): string {
+  let out = "";
+  for (const ch of text) {
+    const up = ch.toUpperCase();
+    const single = [...up].length === 1;
+    const asciiFromOther = (ch.codePointAt(0) as number) > 127 && up.length === 1 && up < "\u0080";
+    out += single && !asciiFromOther ? up : ch;
+  }
+  return out;
+}
+
 export function createPaths(deps: PathsDeps = {}): Paths {
   const kind = osKind(deps.platform);
   const env = deps.env ?? process.env;
@@ -78,10 +97,7 @@ export function createPaths(deps: PathsDeps = {}): Paths {
 
   const norm = (path: string): string => {
     if (!win) return p.normalize(path).replace(/(.)\/+$/, "$1");
-    return p
-      .normalize(path)
-      .replace(/(.)\\+$/, "$1")
-      .toLowerCase();
+    return foldCase(p.normalize(path).replace(/(.)\\+$/, "$1"));
   };
 
   const samePath = (a: string, b: string): boolean => norm(a) === norm(b);

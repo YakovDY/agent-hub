@@ -1,10 +1,11 @@
 /** FB-82 X6: path comparison on POSIX is the old rule, on win32 the platform package's. */
 
-import { relative, sep } from "node:path";
+import { readFileSync } from "node:fs";
+import { isAbsolute, relative, sep } from "node:path";
 import { isAbsoluteAnyOs as contractAbsolute } from "@agent-hub/contract";
-import { isAbsoluteAnyOs as platformAbsolute } from "@agent-hub/platform/paths";
+import { createPaths, isAbsoluteAnyOs as platformAbsolute } from "@agent-hub/platform/paths";
 import { describe, expect, it } from "vitest";
-import { isInIgnoredFolder, relativeCwdOf } from "./membership.ts";
+import { isInIgnoredFolder, Membership, relativeCwdOf } from "./membership.ts";
 import { isFilesystemRoot, isUnder, nests, relativeForDisplay, samePath } from "./paths.ts";
 import {
   defaultProjectName,
@@ -191,5 +192,149 @@ describe("the contract and the platform package agree on absolute paths", () => 
     ]) {
       expect(contractAbsolute(p), p).toBe(platformAbsolute(p));
     }
+  });
+});
+
+describe("X6 review fixes", () => {
+  const root = process.cwd();
+  const ids = (rootPath: string) => [{ projectId: "prj_A", rootPath }];
+  const failing = () => {
+    throw new Error("ENOENT");
+  };
+
+  it("F1: a foreign-OS or relative cwd is never admitted, even with the core cwd inside a root", () => {
+    const m = new Membership({ realpath: failing, platform: "darwin" });
+    for (const cwd of ["C:\\x", "C:/x", "C:/../" + root, "src", "./src", "", "..", "c:\\"]) {
+      expect(m.admit(cwd, ids(root)), cwd).toBeNull();
+    }
+    expect(m.admit(`${root}/src`, ids(root))?.relativeCwd).toBe("src");
+    // the fallback keeps an unresolvable absolute cwd comparable, as before
+    expect(m.resolveCwd("/a/../b")).toBe("/b");
+    expect(m.resolveCwd("rel")).toBe("rel");
+    const w = new Membership({ realpath: (p) => p, platform: "win32" });
+    expect(w.admit("/work/app", ids("C:\\work"))).toBeNull();
+    expect(w.admit("\\\\srv\\share\\x", ids("C:\\work"))).toBeNull();
+    expect(w.admit("rel", ids("C:\\work"))).toBeNull();
+  });
+
+  it("F1: a relative cwd is not resolved against the core's own cwd by the real realpath", () => {
+    const m = new Membership({ platform: "darwin" }); // native realpath
+    expect(m.admit("src", ids(root), false)).toBeNull();
+    expect(m.admit(".", ids(root), false)).toBeNull();
+    expect(m.admit(root, ids(root), false)?.relativeCwd).toBe("");
+  });
+
+  it("F1: macOS admit equals the old rule for absolute cwds (generated set)", () => {
+    const real = (p: string) => p;
+    const m = new Membership({ realpath: real, platform: "darwin" });
+    const roots = ["/a", "/a b", "/Users/\u00fc"];
+    for (const cwd of BASES.filter((b) => b.startsWith("/"))) {
+      const old = roots.filter((r) => oldIsUnder(cwd, r));
+      const got = roots.filter((r) => m.admit(cwd, ids(r), false) !== null);
+      expect(got, cwd).toEqual(old);
+    }
+  });
+
+  it("F3: a UNC or device root is path_forbidden on win32", () => {
+    const probe = (real: string): PathProbe => ({
+      realpath: (p) => (p === "Z:\\x" ? real : p),
+      isDirectory: () => true,
+    });
+    for (const real of ["\\\\srv\\share\\x", "\\\\?\\UNC\\srv\\share"]) {
+      expect(resolveProjectRoot("Z:\\x", "C:\\Users\\Me", probe(real), "win32")).toEqual({
+        ok: false,
+        code: "path_forbidden",
+      });
+    }
+    expect(
+      resolveProjectRoot(
+        "Z:\\x",
+        "C:\\Users\\Me",
+        { realpath: (p) => (p === "Z:\\x" ? "D:\\x" : p), isDirectory: () => true },
+        "win32",
+      ).ok,
+    ).toBe(true);
+  });
+
+  it("F2: macOS refuses a Windows or `~\\` path cleanly as path_not_found", () => {
+    const probe = { realpath: (p: string) => p, isDirectory: () => true };
+    for (const input of ["C:\\work", "C:/work", "~\\w", "rel"]) {
+      expect(resolveProjectRoot(input, "/h", probe, "darwin"), input).toEqual({
+        ok: false,
+        code: "path_not_found",
+      });
+    }
+  });
+
+  it("macOS equality: resolveProjectRoot matches the old function over a generated set", () => {
+    const homes = ["/Users/me", "/Users/\u00fc"];
+    const realOf = (p: string) => (p === "/link" ? "/Users/me" : p);
+    const probe = { realpath: realOf, isDirectory: (p: string) => p !== "/file" };
+    const old = (input: string, home: string) => {
+      const expanded =
+        input === "~" ? home : input.startsWith("~/") ? `${home}/${input.slice(2)}` : input;
+      if (!isAbsolute(expanded)) return "path_not_found";
+      const rp = realOf(expanded);
+      if (!probe.isDirectory(rp)) return "path_not_directory";
+      if (rp === "/" || rp === realOf(home) || rp === home) return "path_forbidden";
+      return rp;
+    };
+    const inputs = [
+      ...BASES,
+      "~",
+      "~/x",
+      "/link",
+      "/file",
+      "/Users/me",
+      "/Users/\u00fc",
+      "/Users/me/",
+      "C:\\x",
+    ];
+    for (const home of homes) {
+      for (const input of inputs) {
+        const got = resolveProjectRoot(input, home, probe, "darwin");
+        const exp = old(input, home);
+        const flat = got.ok ? got.rootPath : got.code;
+        const expNorm =
+          exp === "path_forbidden" || exp.startsWith("path_") ? exp : exp.replace(/^\/\/+/, "/");
+        if (got.ok) {
+          // join() normalises only the `~/x` expansion; plain absolute inputs come back verbatim
+          expect(flat === exp || input.startsWith("~/")).toBe(true);
+        } else {
+          expect(flat, input).toBe(expNorm);
+        }
+      }
+    }
+  });
+
+  it("the core and platform predicates differ off win32 on purpose: platform normalises, core does not", () => {
+    const pp = createPaths({ platform: "darwin" });
+    expect(pp.isUnder("/a/../b", "/b")).toBe(true);
+    expect(isUnder("/a/../b", "/b", "darwin")).toBe(false);
+    expect(pp.samePath("/a//b/", "/a/b")).toBe(true);
+    expect(samePath("/a//b/", "/a/b", "darwin")).toBe(false);
+    expect(pp.samePath("/A", "/a")).toBe(false);
+    expect(samePath("/A", "/a", "darwin")).toBe(false);
+  });
+
+  it("F6: artifact relPath goes through relativeForDisplay", () => {
+    const source = readFileSync(new URL("./artifacts.ts", import.meta.url), "utf8");
+    expect(source).toContain("relPath: relativeForDisplay(relative(root, real))");
+  });
+
+  it("F7: win32 fold is a simple one-to-one upper case", () => {
+    const w = createPaths({ platform: "win32" });
+    expect(w.samePath("C:\\Users\\\u0406\u0457\u0454", "c:\\users\\\u0456\u0407\u0404")).toBe(true); // Cyrillic
+    expect(w.samePath("C:\\\u212a", "C:\\k")).toBe(false); // Kelvin sign
+    expect(w.samePath("C:\\\u017f", "C:\\s")).toBe(false); // long s
+    expect(w.samePath("C:\\\u0131", "C:\\i")).toBe(false); // dotless i
+    expect(w.samePath("C:\\stra\u00dfe", "C:\\STRASSE")).toBe(false);
+    expect(w.samePath("C:\\\u00e9", "C:\\e\u0301")).toBe(false); // NFC vs NFD stay apart
+    expect(
+      w.isUnder(
+        "C:\\\u041f\u0440\u043e\u0454\u043a\u0442\\src",
+        "c:\\\u043f\u0440\u043e\u0454\u043a\u0442",
+      ),
+    ).toBe(true);
   });
 });

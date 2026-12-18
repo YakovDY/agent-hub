@@ -78,6 +78,10 @@ export function resolveProjectRoot(
   } catch {
     // An unresolvable home still forbids its literal path.
   }
+  // A UNC or device root (directly or through a mapped drive) is not a path the contract accepts.
+  if (platform === "win32" && !isAbsoluteAnyOs(rootPath)) {
+    return { ok: false, code: ErrorCodes.pathForbidden };
+  }
   if (
     isFilesystemRoot(rootPath, platform) ||
     samePath(rootPath, realHome, platform) ||

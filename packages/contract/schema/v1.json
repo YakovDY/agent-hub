@@ -5067,7 +5067,7 @@
         },
         "path": {
           "type": "string",
-          "pattern": "^(?:\\/|~$|~\\/)"
+          "pattern": "^(?:\\/|[A-Za-z]:[\\\\/]|~$|~[\\\\/])"
         },
         "name": {
           "type": "string",

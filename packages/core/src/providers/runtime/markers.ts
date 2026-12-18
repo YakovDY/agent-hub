@@ -61,6 +61,7 @@ export class MarkerMatcher {
   private readonly exists: (path: string) => boolean;
   private readonly names: (dir: string) => string[];
   private readonly separators: RegExp;
+  private readonly win: boolean;
 
   constructor(options: MarkerMatcherOptions) {
     this.options = options;
@@ -68,7 +69,8 @@ export class MarkerMatcher {
     this.exists = options.exists ?? defaultExists;
     this.names = options.names ?? defaultNames;
     // A marker is `/`-separated; on win32 a backslash is a separator too.
-    this.separators = (options.platform ?? process.platform) === "win32" ? /[\\/]/ : /\//;
+    this.win = (options.platform ?? process.platform) === "win32";
+    this.separators = this.win ? /[\\/]/ : /\//;
   }
 
   /** True when the project's root holds one of the provider's markers; false for an unknown project. */
@@ -98,7 +100,11 @@ export class MarkerMatcher {
   private scan(root: string, markers: readonly string[]): boolean {
     let listing: string[] | null = null;
     for (const marker of markers) {
-      if (isAbsoluteAnyOs(marker) || marker.split(this.separators).includes("..")) continue;
+      if (
+        (this.win ? isAbsoluteAnyOs(marker) : marker.startsWith("/")) ||
+        marker.split(this.separators).includes("..")
+      )
+        continue;
       if (/[*?]/.test(marker)) {
         // One level only: a glob naming a directory separator never matches.
         if (this.separators.test(marker)) continue;

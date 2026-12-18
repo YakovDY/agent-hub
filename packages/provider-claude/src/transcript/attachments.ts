@@ -6,6 +6,7 @@
  * Pure: the upload rows come in through `UploadLookup`.
  */
 import type { ConversationAttachment, ConversationItem, UploadKind } from "@agent-hub/contract";
+import { createPaths } from "@agent-hub/platform/paths";
 
 /** What the core knows of one upload (null: no row, or a row of another session). */
 export interface UploadInfo {
@@ -26,12 +27,17 @@ export interface AttachmentOptions {
   root?: string;
   /** Epoch ms, for `expired`. */
   now?: () => number;
+  /** Injectable for tests; default `process.platform`. */
+  platform?: string;
 }
 
 const OPEN = '<hub-attachments expires="';
 const CLOSE = "</hub-attachments>";
 const LINE =
   /^- (\/.+)\/([0-9a-f-]{36})\/([0-9A-HJKMNP-TV-Z]{26})-(.+) \(([^(),]+), (\d+(?:\.\d)? (?:B|KB|MB|GB))\)$/;
+/** win32: a drive path and either separator (the hub on Windows writes its own native paths). */
+const LINE_WIN32 =
+  /^- ((?:\/|[A-Za-z]:[\\/]).+)[\\/]([0-9a-f-]{36})[\\/]([0-9A-HJKMNP-TV-Z]{26})-(.+) \(([^(),]+), (\d+(?:\.\d)? (?:B|KB|MB|GB))\)$/;
 const UNITS: Record<string, number> = { B: 1, KB: 1024, MB: 1024 ** 2, GB: 1024 ** 3 };
 
 function kindOfMime(mime: string): UploadKind {
@@ -45,6 +51,11 @@ function kindOfMime(mime: string): UploadKind {
 function bytesOf(size: string): number {
   const [value, unit] = size.split(" ");
   return Math.round(Number(value) * (UNITS[unit ?? "B"] ?? 1));
+}
+
+function sameDir(a: string | undefined, b: string, win: boolean): boolean {
+  if (a === undefined) return false;
+  return win ? createPaths({ platform: "win32" }).samePath(a, b) : a === b;
 }
 
 export interface ParsedBlock {
@@ -69,8 +80,9 @@ export function parseAttachmentBlock(
   const inner = head.slice(quote + 3, trimmed.length - start - OPEN.length - CLOSE.length);
   const now = options.now?.() ?? Date.now();
   const attachments: ConversationAttachment[] = [];
+  const win = (options.platform ?? process.platform) === "win32";
   for (const line of inner.split("\n")) {
-    const m = LINE.exec(line);
+    const m = (win ? LINE_WIN32 : LINE).exec(line);
     if (!m) continue;
     const [, dirOf, sessionDir, ulid, name, mime, size] = m;
     if (options.sessionId !== undefined && sessionDir !== options.sessionId) continue;
@@ -78,7 +90,8 @@ export function parseAttachmentBlock(
     const info = options.uploads?.(uploadId) ?? null;
     const known = options.uploads !== undefined;
     // A hand-written block in a hub-sent text names no upload row of this session: plain text.
-    const purged = known && info === null && options.root !== undefined && dirOf === options.root;
+    const purged =
+      known && info === null && options.root !== undefined && sameDir(dirOf, options.root, win);
     if (known && info === null && !purged) return null;
     const kind = info?.kind ?? kindOfMime(mime ?? "");
     const expiresAtMs = info?.expiresAt ?? expiresMs;

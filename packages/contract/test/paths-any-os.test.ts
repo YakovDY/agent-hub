@@ -1,6 +1,12 @@
 /** FB-82 X6: `absolutePath` and the any-OS path helpers. */
 import { describe, expect, it } from "vitest";
-import { absolutePath, baseNameAnyOs, isAbsoluteAnyOs, isWindowsDrivePath } from "../src/index.ts";
+import {
+  absolutePath,
+  baseNameAnyOs,
+  isAbsoluteAnyOs,
+  isWindowsDrivePath,
+  ProjectsRegister,
+} from "../src/index.ts";
 import { SessionReport } from "../src/provider/v1.ts";
 import { EventSchemas, ProjectInfo } from "../src/provider/v2.ts";
 
@@ -90,5 +96,18 @@ describe("baseNameAnyOs", () => {
   it("detects drive paths", () => {
     expect(isWindowsDrivePath("C:\\a")).toBe(true);
     expect(isWindowsDrivePath("/a")).toBe(false);
+  });
+});
+
+describe("F2: ProjectsRegister.path", () => {
+  it.each(["/a", "~", "~/w", "~\\w", "C:\\work", "c:/work"])("accepts %s", (path) => {
+    expect(
+      ProjectsRegister.safeParse({ commandId: "cmd_00000000000000000000000000", path }).success,
+    ).toBe(true);
+  });
+  it.each(["", "w", "~x", "C:", "\\\\srv\\x", "C:w"])("refuses %j", (path) => {
+    expect(
+      ProjectsRegister.safeParse({ commandId: "cmd_00000000000000000000000000", path }).success,
+    ).toBe(false);
   });
 });

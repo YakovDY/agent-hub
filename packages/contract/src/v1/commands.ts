@@ -116,13 +116,13 @@ export const PushTestAccepted = CommandAccepted(z.object({ delivered: z.boolean(
 export type PushTestAccepted = z.infer<typeof PushTestAccepted>;
 
 /**
- * `projects.register`. `path` is absolute or `~`-prefixed (any other shape is 400
- * `bad_request`); the core stores its realpath. `name` defaults to the realpath's basename.
+ * `projects.register`. `path` is absolute (POSIX or a Windows drive path) or `~`-prefixed (any other shape is 400
+ * `bad_request`; a shape of the other OS is refused by the core as `path_not_found`); the core stores its realpath. `name` defaults to the realpath's basename.
  * `color` is a plain string here so a malformed value reaches the core and is rejected with
  * `color_invalid`; without it the core picks the palette colour (AD-34).
  */
 export const ProjectsRegister = CommandBase.extend({
-  path: z.string().regex(/^(?:\/|~$|~\/)/),
+  path: z.string().regex(/^(?:\/|[A-Za-z]:[\\/]|~$|~[\\/])/),
   name: ProjectName.optional(),
   color: z.string().optional(),
   /** E05 (AD-93): the slime shape; omitted means `dome`. */

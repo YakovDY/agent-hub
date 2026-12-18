@@ -5,9 +5,9 @@
  * `realpath`s it; nothing inside is read.
  */
 import { realpathSync } from "node:fs";
-import { relative, resolve, sep } from "node:path";
+import { relative, resolve, sep, win32 } from "node:path";
 import { isIgnoredByAny } from "@agent-hub/contract";
-import { isUnder, relativeForDisplay } from "./paths.ts";
+import { isAbsoluteAnyOs, isUnder, relativeForDisplay } from "./paths.ts";
 
 export { isUnder };
 
@@ -43,6 +43,12 @@ export function isInIgnoredFolder(
   return isIgnoredByAny(relativeCwd.split(sep).join("/"), ignored);
 }
 
+/** An absolute `cwd` of this OS: `/…` off win32, a drive path on win32 (no UNC, no `/…`). */
+function cwdFitsPlatform(cwd: string, platform: string): boolean {
+  if (platform === "win32") return isAbsoluteAnyOs(cwd) && !cwd.startsWith("/");
+  return cwd.startsWith("/");
+}
+
 export interface Admitted {
   projectId: string;
   /** realpath of the session's `cwd`. */
@@ -60,6 +66,8 @@ export interface MembershipOptions {
   realpath?: (path: string) => string;
   /** Cached `cwd` strings; the oldest is dropped beyond this. */
   maxCache?: number;
+  /** Injectable for tests; default `process.platform`. */
+  platform?: string;
 }
 
 export const MEMBERSHIP_CACHE_MAX = 512;
@@ -67,12 +75,14 @@ export const MEMBERSHIP_CACHE_MAX = 512;
 export class Membership {
   private readonly realpath: (path: string) => string;
   private readonly maxCache: number;
+  private readonly platform: string;
   /** realpath per raw `cwd` string (the only place a foreign `cwd` may live, AD-4). */
   private readonly cache = new Map<string, string>();
 
   constructor(options: MembershipOptions = {}) {
     this.realpath = options.realpath ?? ((path) => realpathSync.native(path));
     this.maxCache = options.maxCache ?? MEMBERSHIP_CACHE_MAX;
+    this.platform = options.platform ?? process.platform;
   }
 
   /** The realpath of `cwd`, cached per string; a path that cannot be resolved is normalised. */
@@ -84,7 +94,12 @@ export class Membership {
       real = this.realpath(cwd);
     } catch {
       // Gone or unreadable: compare the normalised string, and look again next time.
-      return resolve(cwd);
+      // Never resolve a non-absolute `cwd` against the core's own working directory.
+      return cwdFitsPlatform(cwd, this.platform)
+        ? this.platform === "win32"
+          ? win32.resolve(cwd)
+          : resolve(cwd)
+        : cwd;
     }
     if (this.cache.size >= this.maxCache) {
       const oldest = this.cache.keys().next();
@@ -101,6 +116,8 @@ export class Membership {
    */
   admit(cwd: string, roots: readonly Root[], honorIgnored = true): Admitted | null {
     if (roots.length === 0) return null;
+    // A `C:\x` cwd on macOS, or `/x` on Windows, belongs to another OS: no project is its own.
+    if (!cwdFitsPlatform(cwd, this.platform)) return null;
     const real = this.resolveCwd(cwd);
     let match: Root | null = null;
     for (const root of roots) {

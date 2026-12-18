@@ -5,7 +5,7 @@
  */
 import { appendFileSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, isAbsolute, join, normalize, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ConversationWatcher,
@@ -142,4 +142,33 @@ it("FB-82 X6: on win32 a transcript path is under the root case-insensitively wi
   expect(validTranscriptPath(file, "s2", root, "win32")).toBeNull();
   expect(validTranscriptPath(file, "s1", root, "darwin")).toBeNull();
   expect(validTranscriptPath("/x/p/s1.jsonl", "s1", "/x", "linux")).toBe("/x/p/s1.jsonl");
+});
+
+it("X6: validTranscriptPath on macOS equals the old rule over a generated set", () => {
+  const old = (path: string, id: string, root: string): string | null => {
+    if (!isAbsolute(path) || normalize(path) !== path) return null;
+    if (basename(path) !== `${id}.jsonl`) return null;
+    const prefix = root.endsWith(sep) ? root : `${root}${sep}`;
+    return path.startsWith(prefix) ? path : null;
+  };
+  const roots = ["/r", "/r/", "/R", "/r b", "/Users/\u00fc"];
+  const dirs = [
+    "/r/p",
+    "/r//p",
+    "/r/../x",
+    "/R/p",
+    "/r b/p",
+    "/Users/\u00fc/p",
+    "/Users/u\u0308/p",
+    "/rp",
+    "r/p",
+    "C:\\r\\p",
+    "/r/p/",
+  ];
+  for (const dir of dirs) {
+    for (const r of roots) {
+      const path = `${dir}/s1.jsonl`;
+      expect(validTranscriptPath(path, "s1", r, "darwin"), path).toBe(old(path, "s1", r));
+    }
+  }
 });
