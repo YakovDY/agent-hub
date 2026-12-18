@@ -30,6 +30,11 @@
       "types": "./dist/lifecycle.d.ts",
       "default": "./dist/lifecycle.js"
     },
+    "./ipc": {
+      "development": "./src/ipc.ts",
+      "types": "./dist/ipc.d.ts",
+      "default": "./dist/ipc.js"
+    },
     "./process": {
       "development": "./src/process.ts",
       "types": "./dist/process.d.ts",
