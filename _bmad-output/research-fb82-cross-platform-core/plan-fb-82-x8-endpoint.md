@@ -3,7 +3,7 @@ title: 'FB-82 X8: Endpoint, named pipes with a token handshake'
 type: feature
 ticket: ''
 created: '2026-12-18'
-status: ready-for-dev
+status: in-progress
 baseline_revision: '30dacd8190d9f31d9d1cebc65d2f63790858f4b8'
 route: 'full'
 route_source: 'pinned'

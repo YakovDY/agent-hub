@@ -88,7 +88,7 @@ function until(check: () => boolean, ms = 3000): Promise<void> {
   });
 }
 
-function raw(ipc: Ipc, address: string): Socket {
+function raw(address: string): Socket {
   const socket = connect({ path: dialIn(address) });
   socket.on("error", () => {});
   socket.resume();
@@ -157,7 +157,7 @@ describe("pipes: handshake", () => {
   it("a raw HTTP client is destroyed, nothing runs, no answer", async () => {
     const ipc = pipes();
     const served = await serve(ipc);
-    const socket = raw(ipc, served.address);
+    const socket = raw(served.address);
     const seen: Buffer[] = [];
     socket.on("data", (data) => seen.push(data));
     socket.write("POST /admin/v1/shutdown HTTP/1.1\r\nHost: x\r\n\r\n");
@@ -165,7 +165,7 @@ describe("pipes: handshake", () => {
     expect(Buffer.concat(seen).length).toBe(0);
     expect(served.connections).toEqual([]);
     expect(served.refused).toEqual(["extra_bytes"]);
-    const lone = raw(ipc, served.address);
+    const lone = raw(served.address);
     lone.write("GET / HTTP/1.1\n");
     await until(() => lone.destroyed);
     expect(served.refused).toEqual(["extra_bytes", "bad_hello"]);
@@ -175,18 +175,18 @@ describe("pipes: handshake", () => {
     const ipc = pipes();
     const served = await serve(ipc);
     const nonce = "A".repeat(43);
-    const bad = raw(ipc, served.address);
+    const bad = raw(served.address);
     bad.write(`AHP1 ${nonce}\n`);
     await until(() => bad.bytesRead > 0);
     bad.write(`${"B".repeat(43)}\n`);
     await until(() => bad.destroyed);
-    const more = raw(ipc, served.address);
+    const more = raw(served.address);
     more.write(`AHP1 ${nonce}\nextra`);
     await until(() => more.destroyed);
-    const more2 = raw(ipc, served.address);
+    const more2 = raw(served.address);
     more2.write(`AHP1 ${nonce}\nextra`);
     await until(() => more2.destroyed);
-    const big = raw(ipc, served.address);
+    const big = raw(served.address);
     big.write("x".repeat(300));
     await until(() => big.destroyed);
     expect(served.refused).toEqual(["bad_proof", "extra_bytes", "overflow"]);
@@ -196,8 +196,8 @@ describe("pipes: handshake", () => {
   it("a silent client and a dripping client are dropped at the total deadline", async () => {
     const ipc = pipes({ handshakeMs: 150 });
     const served = await serve(ipc);
-    const silent = raw(ipc, served.address);
-    const drip = raw(ipc, served.address);
+    const silent = raw(served.address);
+    const drip = raw(served.address);
     const timer = setInterval(() => drip.write("A"), 30);
     await until(() => silent.destroyed && drip.destroyed);
     clearInterval(timer);
@@ -211,7 +211,7 @@ describe("pipes: handshake", () => {
     const first = await ready(ipc, served.address, TOKEN);
     expect(first.error).toBeNull();
     await until(() => served.connections.length === 1);
-    const idle = Array.from({ length: 6 }, () => raw(ipc, served.address));
+    const idle = Array.from({ length: 6 }, () => raw(served.address));
     await until(() => idle[0]?.destroyed === true && idle[1]?.destroyed === true);
     expect(idle[5]?.destroyed).toBe(false);
     expect(first.socket.destroyed).toBe(false);

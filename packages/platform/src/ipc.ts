@@ -198,13 +198,22 @@ export function createIpc(deps: IpcDeps = {}): Ipc {
         buffer = buffer.length === 0 ? data : Buffer.concat([buffer, data]);
         const taken = takeLine(buffer);
         if (taken === null) return;
-        if (taken === "overflow") return drop("overflow");
+        if (taken === "overflow") {
+          drop("overflow");
+          return;
+        }
         // The client sends nothing past a line until it has seen the server's answer.
-        if (taken.rest.length > 0) return drop("extra_bytes");
+        if (taken.rest.length > 0) {
+          drop("extra_bytes");
+          return;
+        }
         buffer = Buffer.alloc(0);
         if (stage === "hello") {
           const hello = CLIENT_HELLO.exec(taken.line);
-          if (!hello) return drop("bad_hello");
+          if (!hello) {
+            drop("bad_hello");
+            return;
+          }
           cn = hello[1] as string;
           sn = b64url(random(32));
           const mine = b64url(proof(token, "server", address, cn, sn));
@@ -214,7 +223,8 @@ export function createIpc(deps: IpcDeps = {}): Ipc {
         }
         const given = CLIENT_PROOF.exec(taken.line);
         if (!given || !sameBytes(given[1] as string, proof(token, "client", address, cn, sn))) {
-          return drop("bad_proof");
+          drop("bad_proof");
+          return;
         }
         stage = "done";
         detach();
@@ -287,10 +297,16 @@ export function createIpc(deps: IpcDeps = {}): Ipc {
       buffer = buffer.length === 0 ? data : Buffer.concat([buffer, data]);
       const taken = takeLine(buffer);
       if (taken === null) return;
-      if (taken === "overflow") return fail(coded("EPEERAUTH"));
+      if (taken === "overflow") {
+        fail(coded("EPEERAUTH"));
+        return;
+      }
       if (stage === "server") {
         // The server speaks again only after it has our proof.
-        if (taken.rest.length > 0) return fail(coded("EPEERAUTH"));
+        if (taken.rest.length > 0) {
+          fail(coded("EPEERAUTH"));
+          return;
+        }
         const answer = SERVER_LINE.exec(taken.line);
         const sn = answer?.[1];
         const theirs = answer?.[2];
@@ -300,14 +316,18 @@ export function createIpc(deps: IpcDeps = {}): Ipc {
           sn === cn ||
           !sameBytes(theirs, proof(token, "server", address, cn, sn))
         ) {
-          return fail(coded("EPEERAUTH"));
+          fail(coded("EPEERAUTH"));
+          return;
         }
         buffer = Buffer.alloc(0);
         stage = "ok";
         socket.write(`${b64url(proof(token, "client", address, cn, sn))}\n`);
         return;
       }
-      if (taken.line !== "OK") return fail(coded("EPEERAUTH"));
+      if (taken.line !== "OK") {
+        fail(coded("EPEERAUTH"));
+        return;
+      }
       stage = "done";
       detach();
       socket.pause();
