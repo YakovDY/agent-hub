@@ -453,12 +453,17 @@ describe.skipIf(!ENABLED)(
         const before = await usageAsks();
         const first = await r.client.command("providers.refreshUsage", { provider: "reference" });
         expect(first.status, JSON.stringify(first.body)).toBe(200);
+        // The first command asks only when the connect did not (a snapshot the agent pushed before
+        // the socket opened is fresh, so connecting asks nothing).
+        const asked = await usageAsks();
+        expect(asked - before).toBeLessThanOrEqual(1);
+        expect(asked).toBeGreaterThanOrEqual(1);
         const second = await r.client.command("providers.refreshUsage", { provider: "reference" });
         expect(second.status).toBe(200);
         const usage = (first.body as { result: { usage: unknown } }).result.usage;
         expect(usage).toMatchObject({ refreshable: true });
         expect((second.body as { result: { usage: unknown } }).result.usage).toEqual(usage);
-        expect(await usageAsks()).toBe(before);
+        expect(await usageAsks()).toBe(asked);
         const unknown = await r.client.command("providers.refreshUsage", { provider: "nope" });
         expect(unknown.status).toBe(422);
       });
