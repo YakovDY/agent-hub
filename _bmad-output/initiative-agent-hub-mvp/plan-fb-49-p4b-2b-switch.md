@@ -3,7 +3,7 @@ title: 'FB-49 P4b-2b: the switch — Claude sessions through session.batch'
 type: refactor
 ticket: ''
 created: '2026-12-17'
-status: in-review
+status: done
 baseline_revision: 'abd3dc73581fb4acc9b656fafa5ff7e8a3a2ca55'
 route: full
 route_source: pinned
@@ -141,3 +141,5 @@ Follow-up pass on the fixes (the first pass had a high finding), 2026-12-18: not
 - `npx vitest run packages/provider-claude packages/core/src/providers packages/core/src/boundary.test.ts` -- green
 - `npm test` -- all green
 - Full gate (orchestrator runs, under the e2e lock): `npm run e2e` and the full vitest e2e per `docs/environment.md` -- green
+
+**Result (2026-12-18, code at `ed656f2`):** build, typecheck, Biome and `contract:check` clean; `npm test` 3703 passed; full gate 54/54; full vitest e2e 34 files, 150 passed.
