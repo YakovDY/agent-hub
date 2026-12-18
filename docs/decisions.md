@@ -2,6 +2,19 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-18 — FB-82 X9: ServiceManager
+
+- **`@agent-hub/platform/service`**: `serviceManager(kind, deps)` with `install`, `uninstall`, `start`, `stop`, `restart`, `status`, `problem`, `notes` and plan lines; kinds `launchd`, `task-scheduler`, `systemd-user`, `wsl-task`. The CLI calls no OS service tool itself. Supersedes AD-1's "LaunchAgent on the Mac" with a per-user service on each OS.
+- **macOS is unchanged**: install, reinstall, uninstall, failed and retried bootstrap, a silent core and a blocked `~/Library` were recorded before and after on fixed temp homes; output, `launchctl` calls, files and modes differ only in the new manifest key and the added hint line.
+- **Manifest `service {kind, path}`.** launchd also keeps writing `plistPath`, so an older build can uninstall; a manifest without `service` reads as launchd. Uninstall and restart use the recorded kind, not the detected one. launchd computes its path from `HOME` as before and never takes it from the manifest, so a copied manifest cannot delete the real plist.
+- **`agent-hub restart`** works on every OS, only in a home with a valid manifest: a dev or test home never restarts the installed core. Hints name it first; on macOS the `launchctl kickstart -k` line stays.
+- **Windows task:** logon trigger with the user's own SID (a trigger for any user needs admin), interactive token, least privilege, no time limit, runs on battery. It starts `conhost.exe --headless node service-runner.js`. The runner exists because a task has no environment block and no log files, and Microsoft does not say whether a non-zero exit counts as a failure: it sets the environment, appends `logs/service.*.log` and starts the core again 10 s after a failure. A clean stop stays stopped.
+- **Task stop:** X7's `requestShutdown` first, then `schtasks /End`, then waiting until the task is idle (an early `/Run` would be dropped). When the core still answers, uninstall stops at that step and undoes nothing else.
+- **systemd unit:** `Restart=on-failure` every 10 s, `KillMode=process` so session hosts survive. Without a reachable `systemctl --user` the install is refused before any change, with the command to start the core by hand; linger off is a note.
+- **WSL uses a Windows logon task even when systemd is on** (orchestrator, technical; refines U1): Microsoft's WSL page says systemd services do not keep an instance alive, and nothing starts a distro at Windows logon. One task covers systemd on and off. The systemd unit is the fallback when Windows programs cannot be called from the distro.
+- **`agent-hub` on Windows** is `~/.local/bin/agent-hub.cmd`, because a standard user may not create symlinks. A checkout path outside ASCII gets no file and the full command is printed.
+- **Not verified:** nothing ran on Windows, WSL or Linux; the tool calls are tested with recorders. The check list for the PC is in `plan-fb-82-x9-service.md`.
+
 ## 2026-12-18 — FB-82 X7: ProcessLifecycle
 
 - **`@agent-hub/platform/lifecycle`** (`createProcessLifecycle({platform, kill, exec, readText, spawn})`, plus functions bound to the real OS): `isAlive`, `startTimeOf`, `identify`, `commandNameOf`, `killTree`, `spawnDetached`. None throws, except `spawnDetached` (as `spawn` does). `paths` gained `envValue` (case-insensitive on win32) and `resolveProgram`.

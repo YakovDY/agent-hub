@@ -9,7 +9,7 @@
  *        --while <task file> [--retry-ms <n>] -- <node> <core> [args]
  */
 import { type ChildProcess, spawn } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync } from "node:fs";
 import { delimiter, dirname } from "node:path";
 
 export interface RunnerOptions {
@@ -112,6 +112,10 @@ export async function runService(
       closeSync(outFd);
       closeSync(errFd);
       if (stopping || exit.code === 0) return 0;
+      appendFileSync(
+        options.err,
+        `service-runner: the core ended (${exit.code ?? "signal"}); next start in ${options.retryMs} ms\n`,
+      );
       if (options.whileFile !== null && !existsSync(options.whileFile)) return 0;
       await new Promise<void>((resume) => {
         const timer = setTimeout(resume, options.retryMs);

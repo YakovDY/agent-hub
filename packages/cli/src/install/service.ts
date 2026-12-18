@@ -14,12 +14,13 @@ import {
 import { adminSocketPath, requestShutdown } from "../admin-client.ts";
 import { writeAtomic } from "./atomic.ts";
 import {
+  hostPlatform,
   type InstallConfig,
   type InstallContext,
   type InstallPaths,
   installPaths,
 } from "./context.ts";
-import { type InstallManifest, readManifest } from "./manifest.ts";
+import type { InstallManifest } from "./manifest.ts";
 import { fetchMeta } from "./preflight.ts";
 
 function depsOf(ctx: InstallContext, paths: InstallPaths, manifest: InstallManifest | null) {
@@ -96,9 +97,9 @@ export async function waitForMeta(apiPort: number, timeoutMs: number): Promise<M
   }
 }
 
-/** The restart commands to print: `agent-hub restart`, then the OS's own (macOS only). */
+/** The restart commands to print: `agent-hub restart`, then launchd's own (macOS only). */
 export async function restartCommands(ctx: InstallContext): Promise<string[]> {
-  const paths = installPaths(ctx);
-  const service = await buildService(ctx, paths, readManifest(paths.manifest));
+  if (hostPlatform(ctx) !== "darwin") return ["agent-hub restart"];
+  const service = await buildService(ctx, installPaths(ctx), null);
   return ["agent-hub restart", ...(service.restartHint === null ? [] : [service.restartHint])];
 }

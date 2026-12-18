@@ -296,7 +296,7 @@ export async function taskManager(
   }
 
   const retry = async (): Promise<string> =>
-    `${schtasks} /Create /TN ${label} /XML ${await winPath(path)} /F`;
+    `${schtasks} /Create /TN ${label} /XML '${(await winPath(path)).replaceAll("'", `'\\''`)}' /F`;
 
   return {
     kind,
