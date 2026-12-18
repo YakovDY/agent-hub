@@ -3,14 +3,14 @@ title: 'FB-49 P11 — context-window fill ring'
 type: feature
 ticket: ''
 created: '2026-12-18'
-status: in-progress
+status: in-review
 baseline_revision: 'a85e9ce9a9d373667d8ca683293fd18bcf2804c0'
 route: full
 route_source: pinned
 risk: medium
 review: quick
 review_source: pinned
-lenses_ran: []
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
