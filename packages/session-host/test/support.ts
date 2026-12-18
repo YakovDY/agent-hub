@@ -243,6 +243,24 @@ export function openClient(socketPath: string): Promise<HostClient> {
   });
 }
 
+/**
+ * Connects after an earlier client closed. The host frees its single core slot only when it sees
+ * the old socket close; a connection made before that gets `error: busy`, so retry until `ready`
+ * (the core and the CLI do the same).
+ */
+export async function reconnect(host: TestHost, clients: HostClient[]): Promise<HostClient> {
+  for (let attempt = 0; ; attempt += 1) {
+    const next = await host.connect();
+    clients.push(next);
+    const first = await next.waitFor((f) => f.t === "ready" || f.t === "error");
+    if (first.t === "ready") return next;
+    if (first.code !== "busy" || attempt >= 100) {
+      throw new Error(`host refused the connection: ${JSON.stringify(first)}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
 /** Whether `pid` is alive (`kill(pid, 0)`). */
 export function alive(pid: number): boolean {
   try {
