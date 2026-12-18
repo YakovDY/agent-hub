@@ -6,8 +6,7 @@
  * either way and a peer silent for 60 s is dropped (the host keeps running).
  */
 import { timingSafeEqual } from "node:crypto";
-import { lstatSync, rmSync } from "node:fs";
-import { connect, createServer, type Server, type Socket } from "node:net";
+import type { Server, Socket } from "node:net";
 import {
   type AckFrame,
   CoreToHostFrame,
@@ -22,11 +21,14 @@ import {
   LineSplitter,
   type ReadyFrame,
 } from "@agent-hub/contract/host";
-import { fileGuard } from "@agent-hub/platform/fs";
+import { ipc as defaultIpc, type Ipc } from "@agent-hub/platform/ipc";
 import type { HostLog } from "./log.ts";
 
 export interface HostServerOptions {
+  /** The socket file; on win32 (pipes) the pipe name, `spec.endpoint`. */
   socketPath: string;
+  /** Default: the process's own. Tests inject a win32 one (`pipeIpc`). */
+  ipc?: Ipc;
   token: string;
   log: HostLog;
   /** The `ready` frame for an authenticated connection. */
@@ -35,26 +37,6 @@ export interface HostServerOptions {
   afterReady?: () => HostToCoreFrame[];
   onCommand: (frame: HostCommandFrame) => Promise<AckFrame> | AckFrame;
   timings?: Partial<{ helloMs: number; pingMs: number; peerTimeoutMs: number }>;
-}
-
-/** What is at the socket path: a live host, a stale file, or nothing. */
-export function probeSocket(path: string): Promise<"live" | "stale" | "absent"> {
-  try {
-    lstatSync(path);
-  } catch {
-    return Promise.resolve("absent");
-  }
-  return new Promise((resolve) => {
-    const socket = connect({ path });
-    socket.once("connect", () => {
-      socket.destroy();
-      resolve("live");
-    });
-    socket.once("error", (error: NodeJS.ErrnoException) => {
-      socket.destroy();
-      resolve(error.code === "ENOENT" ? "absent" : "stale");
-    });
-  });
 }
 
 function sameToken(given: string, expected: string): boolean {
@@ -77,12 +59,21 @@ export class HostServer {
   private core: Connection | null = null;
   private pingTimer: NodeJS.Timeout | null = null;
   private lastTick = Date.now();
+  private readonly ipc: Ipc;
   /** The socket file is ours: remove it on exit. */
   owned = false;
 
   constructor(options: HostServerOptions) {
     this.options = options;
-    this.server = createServer((socket) => this.accept(socket));
+    this.ipc = options.ipc ?? defaultIpc;
+    // Pipes: a connection reaches `accept` only after the mutual token proof, so an
+    // unauthenticated one never takes the core slot.
+    this.server = this.ipc.createServer({
+      address: options.socketPath,
+      token: options.token,
+      onConnection: (socket) => this.accept(socket),
+      onRefused: (reason) => options.log.warn("pipe_refused", { reason }),
+    });
   }
 
   /**
@@ -91,26 +82,22 @@ export class HostServer {
    */
   async listen(): Promise<"ok" | "locked"> {
     const { socketPath, log } = this.options;
-    const found = await probeSocket(socketPath);
-    if (found === "live") return "locked";
-    if (found === "stale") {
-      log.info("stale_socket_removed", {});
-      rmSync(socketPath, { force: true });
+    // Pipes have no file to look at or remove: a taken name is `EADDRINUSE`.
+    if (!this.ipc.pipes) {
+      const found = await this.ipc.probe(socketPath, "");
+      if (found === "live") return "locked";
+      if (found === "stale") {
+        log.info("stale_socket_removed", {});
+        this.ipc.removeStale(socketPath);
+      }
     }
-    const listened = await new Promise<"ok" | "locked">((resolve, reject) => {
-      const onError = (error: NodeJS.ErrnoException) => {
-        if (error.code === "EADDRINUSE") resolve("locked");
-        else reject(error);
-      };
-      this.server.once("error", onError);
-      this.server.listen({ path: socketPath }, () => {
-        this.server.off("error", onError);
-        resolve("ok");
-      });
-    });
-    if (listened === "locked") return "locked";
+    try {
+      await this.ipc.listen(this.server, socketPath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EADDRINUSE") return "locked";
+      throw error;
+    }
     this.owned = true;
-    fileGuard.secureFileSync(socketPath);
     const pingMs = this.options.timings?.pingMs ?? HOST_PING_MS;
     this.lastTick = Date.now();
     this.pingTimer = setInterval(() => this.tick(), pingMs);
@@ -148,11 +135,7 @@ export class HostServer {
   removeSocket(): void {
     if (!this.owned) return;
     this.owned = false;
-    try {
-      if (lstatSync(this.options.socketPath).isSocket()) rmSync(this.options.socketPath);
-    } catch {
-      // gone already
-    }
+    this.ipc.cleanup(this.options.socketPath);
   }
 
   /**
