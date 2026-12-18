@@ -62,8 +62,8 @@ Newest first. Each entry: date, decision, reason. Supersede an entry by adding a
 
 Maintenance story, same procedure as 2.1.351.
 
-- **2.1.352 added to `packages/provider-claude/src/supported-versions.json`** after recording `packages/core/fixtures/claude-2.1.352/`: `agents-json.json`, `hooks.json`, `list-sessions.json`, `conversation/session.json` (`e2e/src/record-fixtures.ts`, `ANTHROPIC_MODEL=haiku`; the untracked `sandbox/e2e` folder must exist in a fresh worktree) and `can-use-tool.json` (`AGENT_HUB_RECORD=1 AGENT_HUB_E2E=1 node --conditions=development e2e/src/run.ts --only E03`). `subagent-meta.json` was not recorded; the doctor `subagents.trace` warning stays. `packages/cli/test/doctor.test.ts` expectations list 2.1.352.
-- **No drift against 2.1.351.** The key paths (with value types) of the `agents --json` rows, hook payloads, `listSessions` items and SDK conversation messages are identical; the hook events not observed are the same (`PermissionDenied`, `StopFailure`, `SubagentStart`, `SubagentStop`, `Notification(idle_prompt)`).
+- **2.1.352 added to `packages/provider-claude/src/supported-versions.json`** after recording `packages/core/fixtures/claude-2.1.352/`: `agents-json.json`, `hooks.json`, `list-sessions.json`, `conversation/session.json` (`e2e/src/record-fixtures.ts`, `ANTHROPIC_MODEL=haiku`; the untracked `sandbox/e2e` folder must exist in a fresh worktree) and `can-use-tool.json` (`AGENT_HUB_RECORD=1 AGENT_HUB_E2E=1 node --conditions=development e2e/src/run.ts --only E03`, 11/11). `subagent-meta.json` was not recorded; the doctor `subagents.trace` warning stays. `packages/cli/test/doctor.test.ts` expectations list 2.1.352.
+- **No drift against 2.1.351.** The key paths (with value types) of the `agents --json` rows, hook payloads, `listSessions` items, SDK conversation messages and `can-use-tool.json` are identical; the hook events not observed are the same (`PermissionDenied`, `StopFailure`, `SubagentStart`, `SubagentStop`, `Notification(idle_prompt)`).
 
 ## 2026-12-17 — FB-49 P8: usage limits in the chat
 
