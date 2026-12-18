@@ -1,11 +1,11 @@
+import { STATUS_PROMPT } from "@agent-hub/contract";
 import { slimeId, subId } from "./select.ts";
 
 /**
- * The one text the meadow ever sends to a main agent (R8, C2; OQ-E05-4, approved 2026-12-07). A
- * message to the agent, not an interface string; nothing from a session is ever added to it.
+ * The one text the meadow ever sends to a main agent (R8, C2; OQ-E05-4, English with a language
+ * clause since FB-87). Lives in the contract so the transcript mapping can recognise it.
  */
-export const STATUS_PROMPT =
-  "Перевірка статусу з хабу: який твій статус і статус твоїх субагентів? Чи всі зараз працюють? Чи є застряглі? Відповідай коротко.";
+export { STATUS_PROMPT };
 
 /** How long a send waits behind its "Cancel" bubble (ms). */
 export const CONFIRM_MS = 3000;
@@ -84,7 +84,12 @@ export function decide(target: PromptTarget, roster: PromptRoster): Outcome {
       if (a.sessionId !== session.sessionId) continue;
       if (newest === null || Date.parse(a.openedAt) >= Date.parse(newest.openedAt)) newest = a;
     }
-    return { kind: "open", attentionId: newest?.id ?? null };
+    // An open permission or question holds the turn: a message cannot reach the agent before it
+    // is answered, so the request opens. With no open request (FB-87) the agent waits on
+    // something else and the status ask is queued for it like any other message.
+    if (newest !== null) return { kind: "open", attentionId: newest.id };
+    if (!session.steer.message) return { kind: "open", attentionId: null };
+    return { kind: "send", command: "message", title: session.title };
   }
   const { steer } = session;
   if ((session.state === "idle" || session.state === "asleep") && steer.message) {

@@ -26,7 +26,7 @@
  */
 import { createHash } from "node:crypto";
 import { isAbsolute } from "node:path";
-import { CONVERSATION_LIMITS, type ConversationItem } from "@agent-hub/contract";
+import { CONVERSATION_LIMITS, type ConversationItem, isStatusAsk } from "@agent-hub/contract";
 import {
   type ConversationReader,
   flatItems,
@@ -220,6 +220,10 @@ function userText(
 ): ConversationItem {
   if (text.startsWith(INTERRUPTED_PREFIX)) {
     return textItem(base, "system_notice", text, { notice: { subtype: "interrupted" } });
+  }
+  // FB-87: a status ask the hub sent is marked, so the hub's own view can leave it out.
+  if (origin === "hub" && isStatusAsk(text)) {
+    return textItem(base, "user_text", text, { origin, statusAsk: true });
   }
   return textItem(base, "user_text", text, { origin });
 }

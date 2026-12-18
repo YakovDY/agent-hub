@@ -2248,6 +2248,9 @@
               "text": {
                 "type": "string"
               },
+              "statusAsk": {
+                "type": "boolean"
+              },
               "attachments": {
                 "type": "array",
                 "items": {
@@ -2568,6 +2571,9 @@
         },
         "text": {
           "type": "string"
+        },
+        "statusAsk": {
+          "type": "boolean"
         },
         "attachments": {
           "type": "array",
@@ -2997,6 +3003,9 @@
               },
               "text": {
                 "type": "string"
+              },
+              "statusAsk": {
+                "type": "boolean"
               },
               "attachments": {
                 "type": "array",

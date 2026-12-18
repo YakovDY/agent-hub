@@ -39,6 +39,23 @@ describe("classifyItem", () => {
     }
   });
 
+  it("hides the hub's status asks (FB-87) but keeps the agent's answer", () => {
+    const ask = item("ask", {
+      kind: "user_text",
+      text: "Status check",
+      origin: "hub",
+      statusAsk: true,
+    });
+    const answer = item("ans", { text: "All fine." });
+    expect(classifyItem(ask)).toBe("hidden");
+    expect(groupItems([user("u0", "hi"), ask, answer]).map((g) => g.type)).toEqual([
+      "item",
+      "item",
+    ]);
+    // The same text typed by a person is not marked, so it stays.
+    expect(classifyItem(user("u", "Status check"))).toBe("message");
+  });
+
   it("folds command echoes and the compaction summary into actions", () => {
     expect(classifyItem(user("u", "<command-name>/clear</command-name>"))).toBe("action");
     expect(classifyItem(user("u", "<local-command-stdout>x"))).toBe("action");

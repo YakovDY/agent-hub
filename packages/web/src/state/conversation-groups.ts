@@ -19,6 +19,7 @@ export type ItemClass = "message" | "action" | "hidden";
 export function classifyItem(item: ConversationItem): ItemClass {
   switch (item.kind) {
     case "user_text": {
+      if (item.statusAsk === true) return "hidden";
       const text = item.text ?? "";
       const tag = injectedTag(text);
       if (tag !== null) return HIDDEN_TAGS.has(tag) ? "hidden" : "action";

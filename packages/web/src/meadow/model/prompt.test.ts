@@ -51,7 +51,23 @@ describe("prompt outcome table (AD-92)", () => {
       kind: "open",
       attentionId: "new",
     });
-    expect(decide(main, roster([waiting]))).toEqual({ kind: "open", attentionId: null });
+    // FB-87: no open request and a message channel: the status ask is sent.
+    expect(decide(main, roster([waiting]))).toEqual({
+      kind: "send",
+      command: "message",
+      title: "Звіт",
+    });
+    // No channel: the conversation opens.
+    const noChannel = session({
+      state: "waiting",
+      steer: { message: false, continue: false, reason: "terminal_session" },
+    });
+    expect(decide(main, roster([noChannel]))).toEqual({ kind: "open", attentionId: null });
+  });
+
+  it("the status ask is English with the language clause", () => {
+    expect(STATUS_PROMPT).toMatch(/^Status check from agent-hub:/);
+    expect(STATUS_PROMPT).toContain("language of this conversation's previous messages");
   });
 
   it("idle and asleep with a message channel send a message", () => {

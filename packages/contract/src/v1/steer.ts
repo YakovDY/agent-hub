@@ -100,6 +100,11 @@ export const ConversationItem = z.object({
   origin: ConversationOrigin.nullable().optional(),
   /** `user_text`, `assistant_text`, `system_notice`. */
   text: z.string().optional(),
+  /**
+   * `user_text` the hub sent as one of its fixed status asks (FB-87); the hub's own conversation
+   * view leaves it out, the agent's answer stays. Absent otherwise.
+   */
+  statusAsk: z.boolean().optional(),
   /** `user_text` the hub sent with files (FB-62): the attachments its block named. */
   attachments: z.array(ConversationAttachment).optional(),
   /**

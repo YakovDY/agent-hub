@@ -9,6 +9,9 @@ import {
   CONVERSATION_LIMITS,
   ConversationItem,
   type ConversationItemKind,
+  LEGACY_STATUS_PROMPT_UK,
+  STATUS_LANGUAGE_CLAUSE,
+  STATUS_PROMPT,
 } from "@agent-hub/contract";
 import { describe, expect, it } from "vitest";
 import {
@@ -333,6 +336,25 @@ describe("hub origin and the unrecognized census (AD-46)", () => {
     expect(origins(list)).toEqual(["elsewhere", "elsewhere", "elsewhere", "elsewhere", "agent"]);
     const items = flatItems(mapMessages(list, { hubOrigin }));
     expect(items[2]).toMatchObject({ origin: "hub", cut: true });
+  });
+
+  it("marks the hub's status asks (FB-87), only when the hub sent them", () => {
+    const watchdog =
+      "agent-hub status check: your background agent general-purpose (started 09:05) has shown no activity for 7 min. Check on it with your own tools and reply in one line; change nothing else.";
+    const list = [
+      typed("a1", STATUS_PROMPT),
+      typed("a2", LEGACY_STATUS_PROMPT_UK),
+      typed("a3", watchdog),
+      typed("a4", `${watchdog} ${STATUS_LANGUAGE_CLAUSE}`),
+      typed("a5", "Status check from agent-hub: typed by a person"),
+      typed("a6", STATUS_PROMPT),
+    ];
+    const hubOrigin = {
+      uuids: new Set(["a1", "a2", "a3", "a4", "a5"]),
+      hashes: new Set<string>(),
+    };
+    const flags = flatItems(mapMessages(list, { hubOrigin })).map((item) => item.statusAsk);
+    expect(flags).toEqual([true, true, true, true, undefined, undefined]);
   });
 
   it("falls back to the old origins when the lookup throws, and counts unrecognized shapes", async () => {

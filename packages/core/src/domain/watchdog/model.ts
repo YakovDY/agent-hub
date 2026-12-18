@@ -4,7 +4,13 @@
  * clock, no I/O: every time is passed in, so each rule is tested with injected time. What decides
  * that a subagent is the same one (linking, `meta.json`) is a provider's and lives with it.
  */
-import type { AskReason, SubagentCounts, SubagentShape, SubagentState } from "@agent-hub/contract";
+import {
+  type AskReason,
+  type SubagentCounts,
+  type SubagentShape,
+  type SubagentState,
+  watchdogAskText,
+} from "@agent-hub/contract";
 
 /** The thresholds the pure rules read; the config's `watchdog*` keys (AD-65). */
 export interface WatchdogConfig {
@@ -169,8 +175,9 @@ function localClock(wall: number): string {
 
 /** The fixed AD-66 text: names only the subagent's type, its local start time and the silent minutes. */
 export function askText(input: { agentType: string; startedAt: number; silentMs: number }): string {
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what is stripped
-  const type = input.agentType.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").slice(0, 128);
-  const minutes = Math.max(1, Math.floor(input.silentMs / 60_000));
-  return `agent-hub status check: your background agent ${type} (started ${localClock(input.startedAt)}) has shown no activity for ${minutes} min. Check on it with your own tools and reply in one line; change nothing else.`;
+  return watchdogAskText({
+    agentType: input.agentType,
+    clock: localClock(input.startedAt),
+    silentMinutes: Math.max(1, Math.floor(input.silentMs / 60_000)),
+  });
 }

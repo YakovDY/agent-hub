@@ -408,6 +408,13 @@ export {
 } from "./sessions.ts";
 export { Snapshot } from "./snapshot.ts";
 export {
+  isStatusAsk,
+  LEGACY_STATUS_PROMPT_UK,
+  STATUS_LANGUAGE_CLAUSE,
+  STATUS_PROMPT,
+  watchdogAskText,
+} from "./status-ask.ts";
+export {
   CONVERSATION_LIMITS,
   CONVERSATION_OUTLINE_LIMITS,
   CONVERSATION_PAGE_LIMIT,
