@@ -7,8 +7,9 @@
  * adds the session host rows HL1–HL5, P1′ and (story 4) HL6 with the derived `warning`
  * (`continued_in_hub`, `second_writer`).
  *
- * The store every provider shares (the map of sessions, the roster window, removal, the sweep)
- * is `domain/roster.ts`; this class sees only its own sessions through `OwnSessions` (FB-15).
+ * The sessions live in a plugin-private store (`ClaudeStore`, FB-49 P4b-2b). The core's shared
+ * roster (window, removal, sweep, wire) learns about them only through `session.batch`, which
+ * `finish` emits after each signal (`batch.ts`).
  *
  * Rows and hooks whose `cwd` is under no registered root (and whose `sessionId` is unknown)
  * are dropped here in the same tick: they are never stored, logged, evented, counted or kept,
@@ -28,27 +29,26 @@ import {
   toTime,
 } from "@agent-hub/contract";
 import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
+import type { StoredOwnSession } from "@agent-hub/contract/provider/v2";
 import { activityKindOf, deriveActivity } from "@agent-hub/core/internal/domain/activity";
-import type { Membership } from "@agent-hub/core/internal/domain/membership";
 import {
-  moveState,
-  type OwnSessions,
-  type Roster,
-  type RosterEntry,
-  type Change as StoreChange,
-  type TouchedSessions,
-} from "@agent-hub/core/internal/domain/roster";
+  isInIgnoredFolder,
+  type Membership,
+  type Root,
+} from "@agent-hub/core/internal/domain/membership";
 import type { Logger } from "@agent-hub/core/internal/log";
 import type { SessionRecord } from "@agent-hub/core/internal/store/sessions";
 import type { AgentRow } from "./agents-poller/row.ts";
+import {
+  type BatchCallback,
+  BatchEmitter,
+  type BatchInput,
+  type BatchMemory,
+  type BatchOrigin,
+  reportedTime,
+} from "./batch.ts";
 import { type HostView, type PluginRoute, steerOf } from "./control/message-router.ts";
 import type { BackgroundItem, HookEventName } from "./hook-ingress/meta.ts";
-import {
-  type ShadowCallback,
-  ShadowEmitter,
-  type ShadowMemory,
-  type ShadowOrigin,
-} from "./shadow.ts";
 import type {
   HistoryHealthSignal,
   HookSignal,
@@ -60,6 +60,7 @@ import type {
   Signal,
   TitleSignal,
 } from "./signals.ts";
+import { ClaudeStore, type TouchedSessions } from "./store.ts";
 
 /** Two failed polls in a row set `agentsPoll` to `failing`; one success sets `ok`. */
 export const FAILED_POLLS_TO_FAIL = 2;
@@ -131,7 +132,20 @@ export class RecentIds {
 }
 
 /** Per-session reducer state: the stored record plus Claude's memory-only fields. */
-export interface ClaudeEntry extends RosterEntry {
+export interface ClaudeEntry {
+  /** The plugin's copy of the session's persisted fields. */
+  record: SessionRecord;
+  /**
+   * A plugin rule cleared the removal (FB-88: a host the hub expected, a second writer at work):
+   * the next item sends `removed: false`. R1, the core's own move to working, needs no mark, and
+   * a kept removal sends nothing. Cleared when emitted.
+   */
+  unremove: boolean;
+  /**
+   * FB-88: the start of a turn that ran while the host link was down; the next item sends it as
+   * `workedAt` and the core clears a removal that is older. Cleared when emitted.
+   */
+  workedAt: number | null;
   /** Successful polls in a row that did not list the session (X1). */
   missCount: number;
   /** Probe ticks in a row with a dead PID while polls fail (X2). */
@@ -248,10 +262,11 @@ export function resolveTitle(
 }
 
 /**
- * P4b-2a: the shadow batch's origin for a signal. `hook:<event>`, `poll` and `registry` are what
- * metrics attribute today; the others carry their signal name (P4b-2b decides their metrics).
+ * The batch origin of a signal. `hook:<event>`, `poll` and `registry` are what metrics sample
+ * (`settle` ones count from the reconcile start while it runs); `probe` settles but is not
+ * sampled, and the other kinds are not sampled at all: their waits count from `{kind, at}`.
  */
-function shadowOriginOf(signal: Signal): ShadowOrigin {
+function originOf(signal: Signal): BatchOrigin {
   switch (signal.kind) {
     case "hook":
       return { source: `hook:${signal.event}`, at: toTime(signal.at.wall) };
@@ -264,29 +279,70 @@ function shadowOriginOf(signal: Signal): ShadowOrigin {
     case "registry":
       return { source: "registry", at: toTime((signal.eventAt ?? signal.at).wall), settle: true };
     case "probe":
-      return { source: "probe", at: toTime(signal.at.wall), settle: true };
+      return { source: "probe", at: toTime(signal.at.wall), settle: true, sampled: false };
     case "host":
-      return { source: "host", at: toTime(signal.at.wall) };
+      return { source: "host", at: toTime(signal.at.wall), sampled: false };
     case "title":
-      return { source: "title", at: toTime(signal.at.wall) };
+      return { source: "title", at: toTime(signal.at.wall), sampled: false };
     case "pollFailed":
-      return { source: "poll", at: toTime(signal.endedAt.wall) };
+      return { source: "poll", at: toTime(signal.endedAt.wall), settle: true };
     case "historyHealth":
-      return { source: "history", at: toTime(signal.at.wall) };
+      return { source: "history", at: toTime(signal.at.wall), sampled: false };
   }
 }
 
-/** The store's changes plus the two that only Claude's signals produce. */
+/** The origin of a change outside any signal (a launch expectation): not sampled. */
+function hostOrigin(now: number): BatchOrigin {
+  return { source: "host", at: toTime(now), sampled: false };
+}
+
+/** The wall time a signal was applied at (the store's clock). */
+function wallOf(signal: Signal): number {
+  switch (signal.kind) {
+    case "poll":
+    case "pollFailed":
+      return signal.endedAt.wall;
+    default:
+      return signal.at.wall;
+  }
+}
+
+/**
+ * What applying a signal reports: the core's committed session changes (only when the emit
+ * callback returns them: the test harness), the health, and the two kinds only Claude's signals
+ * produce.
+ */
 export type Change =
-  | StoreChange
+  | {
+      kind: "session";
+      record: SessionRecord;
+      session: Session;
+      event: "added" | "updated" | "none";
+    }
+  | { kind: "health"; health: Health }
+  | {
+      kind: "removed";
+      sessionId: string;
+      projectId: string;
+      reason: "user" | "aged_out";
+    }
   /** H7 `AskUserQuestion`, H10, H11, H13: bring the next poll forward (debounced). */
   | { kind: "pollSoon" }
   /** An admitted hook (not dropped as outside): its top-level field names, for the census. */
   | { kind: "hookSeen"; event: HookEventName; fields: string[] };
 
 export interface ClaudeSessionsOptions {
-  /** The shared store; Claude's sessions live in it under `CLAUDE_PROVIDER`. */
-  roster: Roster;
+  /** Registered roots, read when a signal is applied (never cached across signals). */
+  roots: () => readonly Root[];
+  /** Placement of a `cwd` under the roots (the core's, so the realpath cache is shared). */
+  membership: Membership;
+  /** `historyDays` as ms: the store's lazy prune (the core's sweep rule). Default 90 days. */
+  historyMs?: number;
+  /**
+   * Delivers a `session.batch` to the core (`ctx.emit` in production). It may return the core's
+   * changes (tests apply the batch synchronously); production returns nothing.
+   */
+  emit: BatchCallback;
   isAlive: (pid: number) => boolean;
   hookGraceMs: number;
   /** H15 tombstone length (`endTombstoneMs`, default 10 000). */
@@ -294,12 +350,6 @@ export interface ClaudeSessionsOptions {
   log?: Logger;
   /** Row P5′ (AD-55): the session has an open `question` attention request (late-bound). */
   hasOpenQuestion?: (sessionId: string) => boolean;
-  /**
-   * P4b-2a, tests only: receives the `session.batch` this class would emit for each signal (the
-   * diff of the touched sessions against what it last emitted). Absent in production: no
-   * projection is computed.
-   */
-  onShadowBatch?: ShadowCallback;
 }
 
 /** `busy` → working, `waiting` → waiting, `idle` → idle; anything else is unknown (null). */
@@ -358,7 +408,13 @@ interface WriterState {
 
 export class ClaudeSessions {
   private readonly options: ClaudeSessionsOptions;
-  private readonly own: OwnSessions<ClaudeEntry>;
+  /** The reducer's sessions (plugin-private copies; the core's roster is fed by batches). */
+  private readonly own: ClaudeStore<ClaudeEntry>;
+  private readonly emitter: BatchEmitter;
+  /** The origin of the signal being applied; `finish` stamps its batch with it. */
+  private signalOrigin: BatchOrigin | null = null;
+  /** The latest wall time a signal or load saw (stamps out-of-signal emits). */
+  private lastNow = 0;
   private agentsPoll: Health["agentsPoll"] = "ok";
   private failedPolls = 0;
   private lastPollAt: number | null = null;
@@ -380,104 +436,111 @@ export class ClaudeSessions {
   private readonly hostViews = new Map<string, HostView>();
   /** FB-8: the second writer's state per session; shown on the wire while the host is idle. */
   private readonly writerStates = new Map<string, WriterState>();
-  /** FB-72: the model/effort wire fields (set once at boot; absent in tests that need none). */
-  private settingsWire:
-    | ((
-        sessionId: string,
-        transcriptModel: string | null,
-        transcriptEffort: string | null,
-      ) => Partial<Session>)
-    | null = null;
-
-  /** FB-72: gives `wireOf` the model and effort fields of a session. */
-  setSettingsWire(
-    wire: (
-      sessionId: string,
-      transcriptModel: string | null,
-      transcriptEffort: string | null,
-    ) => Partial<Session>,
-  ): void {
-    this.settingsWire = wire;
-    // Every session's wire changed outside a signal (no-op when the shadow is off).
-    this.shadowEmit(
-      [...this.own.all()].map((entry) => entry.record.sessionId),
-      this.shadowNow,
-    );
-  }
-
-  /** P4b-2a: the shadow emitter; null (and never consulted) unless `onShadowBatch` is set. */
-  private readonly shadow: ShadowEmitter | null;
-  /** The signal being applied, as the shadow batch's origin. */
-  private shadowOrigin: ShadowOrigin | null = null;
-  /** The latest wall time a signal or finish saw (stamps shadow-only emits). */
-  private shadowNow = 0;
 
   constructor(options: ClaudeSessionsOptions) {
     this.options = options;
-    const own = options.roster.provider<ClaudeEntry>(CLAUDE_PROVIDER, {
-      wire: (record) => this.wireOf(record),
-      warning: (record) => this.warningOf(record),
+    this.emitter = new BatchEmitter(options.emit, options.log);
+    this.own = new ClaudeStore<ClaudeEntry>({
+      ...(options.historyMs === undefined ? {} : { historyMs: options.historyMs }),
+      onDrop: (sessionId) => this.emitter.forget(sessionId),
     });
-    this.shadow = options.onShadowBatch ? new ShadowEmitter(options.onShadowBatch) : null;
-    this.own = this.shadow
-      ? {
-          ...own,
-          finish: (touched, now) => {
-            const changes = own.finish(touched, now);
-            this.shadowEmit([...touched.keys()], now);
-            return changes;
-          },
-        }
-      : own;
   }
 
-  /** P4b-2a: emits the shadow batch of `ids` (a no-op unless the shadow is on). */
-  private shadowEmit(ids: Iterable<string>, now: number, source?: ShadowOrigin): void {
-    if (!this.shadow) return;
-    this.shadowNow = now;
-    const records: { record: SessionRecord; memory: ShadowMemory }[] = [];
+  /**
+   * Emits the batch of `ids` (a no-op for unknown ids and when nothing changed). Out-of-signal
+   * callers pass an origin; a signal's own `finish` uses the signal's.
+   */
+  private emitIds(ids: Iterable<string>, now: number, origin: BatchOrigin): Change[] {
+    this.lastNow = now;
+    const inputs: BatchInput[] = [];
     for (const id of ids) {
       const entry = this.own.get(id);
-      if (entry) records.push({ record: entry.record, memory: this.shadowMemoryOf(entry) });
+      if (entry) inputs.push(this.inputOf(entry));
     }
-    this.shadow.emit(
-      records,
-      source ?? this.shadowOrigin ?? { source: "shadow", at: toTime(now) },
-      { wall: now, mono: 0 },
-    );
+    return this.emitter.emit(inputs, origin, { wall: now, mono: 0 });
   }
 
-  /** The wire fields of a session that are memory, not stored, as the shadow item carries them. */
-  private shadowMemoryOf(entry: ClaudeEntry): ShadowMemory {
+  private inputOf(entry: ClaudeEntry): BatchInput {
+    const input: BatchInput = {
+      record: entry.record,
+      memory: this.memoryOf(entry),
+      // The same rule `admit` was called with: the core places a first item by it.
+      hubOwned: this.hostViews.has(entry.record.sessionId),
+    };
+    if (entry.unremove) input.unremove = true;
+    if (entry.workedAt !== null) input.workedAt = entry.workedAt;
+    input.accepted = () => {
+      entry.unremove = false;
+      entry.workedAt = null;
+    };
+    return input;
+  }
+
+  /**
+   * One signal's end: the warning of every touched session (E02 story 4), then one batch with
+   * exactly what changed since the last one. Returns what the emit callback returned.
+   */
+  private finish(touched: TouchedSessions<ClaudeEntry>, now: number): Change[] {
+    this.lastNow = now;
+    const inputs: BatchInput[] = [];
+    for (const entry of touched.values()) {
+      entry.record.warning = this.warningOf(entry.record);
+      inputs.push(this.inputOf(entry));
+    }
+    const origin = this.signalOrigin ?? { source: "plugin", at: toTime(now), sampled: false };
+    return this.emitter.emit(inputs, origin, { wall: now, mono: 0 });
+  }
+
+  /** The wire fields of a session that are memory, not stored, as the batch item carries them. */
+  private memoryOf(entry: ClaudeEntry): BatchMemory {
     const { record } = entry;
     const wire = this.wireOf(record);
-    const display: NonNullable<ShadowMemory["display"]> = {
+    const display: NonNullable<BatchMemory["display"]> = {
       title: entry.titles.custom ?? record.title ?? entry.titles.hook ?? null,
     };
     if (wire.state !== undefined) display.state = wire.state;
     if (wire.waitingFor !== undefined) display.waitingFor = wire.waitingFor;
     if (wire.stateSince !== undefined) display.stateSince = wire.stateSince;
     if (wire.activity !== undefined) display.activity = wire.activity;
-    const memory: ShadowMemory = {
+    return {
       steer: wire.steer,
       toolErrorAt: wire.toolErrorAt ?? null,
       backgroundTasks: wire.backgroundTasks ?? [],
       warning: record.warning,
       display,
+      model: entry.modelRead ? { value: entry.modelRead, displayName: entry.modelRead } : null,
+      effort: EffortLevel.safeParse(entry.effortRead).data ?? null,
     };
-    if (this.settingsWire) {
-      memory.model = entry.modelRead
-        ? { value: entry.modelRead, displayName: entry.modelRead }
-        : null;
-      memory.effort = EffortLevel.safeParse(entry.effortRead).data ?? null;
-    }
-    return memory;
+  }
+
+  /** `session.removed`'s ignore rule (FB-50): the session lies inside an ignored folder of its project. */
+  isIgnored(record: SessionRecord): boolean {
+    if (record.origin === "hub" || record.holder === "host") return false;
+    const root = this.options.roots().find((candidate) => candidate.projectId === record.projectId);
+    return isInIgnoredFolder(record.relativeCwd, root?.ignoredFolders ?? []);
   }
 
   /**
-   * Loads stored Claude sessions (boot). Memory-only fields start fresh. `now` starts the
-   * store's sweep bookkeeping: a session already outside the window at load is not in the
-   * snapshot and gets no `aged_out` event.
+   * Tests only: a field of the session's record was set directly and the core's copy was set
+   * alike (a stored row's state): the next batch diffs from the record as it is now.
+   */
+  resync(sessionId: string): void {
+    const entry = this.own.get(sessionId);
+    if (entry) this.emitter.resync(entry.record);
+  }
+
+  /**
+   * The registered projects changed (`projects.set`): the sessions of a project that is gone are
+   * dropped from the store (its rows went with it; what is reported about them later lies outside
+   * every root).
+   */
+  forgetProject(registered: readonly string[]): void {
+    this.own.keepProjects(new Set(registered));
+  }
+
+  /**
+   * Builds the store from the plugin's own stored sessions (`sessions.seed`, boot) and sends the
+   * corrections as `load` batches. Memory-only fields start fresh. `now` starts the lazy prune.
    *
    * A live session stored with holder `host` whose `hosts` row is still open (`openHosts`)
    * keeps holder `host` with a held, unlinked host view (E02 story 3): `steer` says
@@ -489,7 +552,7 @@ export class ClaudeSessions {
    * dropped and re-detected by HL6; every other session's warning is null.
    */
   load(
-    records: readonly SessionRecord[],
+    rows: readonly StoredOwnSession[],
     now: number,
     openHosts: ReadonlyArray<{
       sessionId: string;
@@ -499,13 +562,17 @@ export class ClaudeSessions {
     }> = [],
   ): void {
     const open = new Map(openHosts.map((row) => [row.sessionId, row]));
-    const entries: ClaudeEntry[] = [];
-    for (const record of records) {
+    this.own.at(now);
+    const ids: string[] = [];
+    for (const stored of rows) {
+      const record = this.recordOfSeed(stored, now);
+      if (record === null || this.own.get(record.sessionId) !== undefined) continue;
       const row = open.get(record.sessionId);
       const held = record.holder === "host" && record.live && row !== undefined;
       const holder: Holder = record.holder === "host" && !held ? "none" : record.holder;
       const entry = newEntry({ ...record, holder });
-      entries.push(entry);
+      this.own.add(entry);
+      ids.push(record.sessionId);
       if (held && row !== undefined) {
         this.hostViews.set(record.sessionId, {
           ...newHostView(),
@@ -524,15 +591,60 @@ export class ClaudeSessions {
         entry.hookIdle = true;
       }
       entry.record.warning = this.warningOf(entry.record);
-      this.shadow?.seedRaw(record, entry.record);
+      this.emitter.seedRaw(record, entry.record);
     }
-    this.options.roster.load(entries, now);
-    // P4b-2a: the load batch carries the holder correction and every session's memory.
-    this.shadowEmit(
-      entries.map((entry) => entry.record.sessionId),
-      now,
-      { source: "load", at: toTime(now) },
-    );
+    // The load batch carries the holder correction and every session's memory.
+    this.emitIds(ids, now, { source: "load", at: toTime(now), sampled: false });
+  }
+
+  /** A stored row as a full record; null when its `cwd` lies under no registered root any more. */
+  private recordOfSeed(row: StoredOwnSession, now: number): SessionRecord | null {
+    let projectId = row.projectId;
+    let relativeCwd = row.relativeCwd;
+    if (projectId === undefined || relativeCwd === undefined) {
+      const place = this.options.membership.admit(row.cwd, this.options.roots(), false);
+      if (!place) return null;
+      projectId = place.projectId;
+      relativeCwd = place.relativeCwd;
+    }
+    const activity = activityKindOf(row.state, row.currentTool ?? null);
+    const lastActivityAt = Date.parse(row.lastActivityAt);
+    return {
+      sessionId: row.sessionId,
+      provider: CLAUDE_PROVIDER,
+      projectId,
+      cwd: row.cwd,
+      relativeCwd,
+      title: row.title,
+      hubTitle: null,
+      origin: row.origin,
+      kind: row.kind,
+      state: row.state,
+      stateSince: Date.parse(row.stateSince),
+      waitingFor: row.waitingFor,
+      activityKind: row.activityKind ?? activity.kind,
+      activitySince:
+        row.activitySince === undefined ? lastActivityAt : Date.parse(row.activitySince),
+      currentTool: row.currentTool === undefined ? activity.tool : row.currentTool,
+      live: row.live,
+      pid: row.pid,
+      backgroundId: row.backgroundId,
+      backgroundState: row.backgroundState,
+      holder: row.holder,
+      endReason: row.endReason,
+      removedAt: row.removedAt == null ? null : Date.parse(row.removedAt),
+      firstSeenAt: Date.parse(row.firstSeenAt),
+      startedAt: row.startedAt === null ? null : Date.parse(row.startedAt),
+      lastActivityAt,
+      lastHookAt: row.lastHookAt == null ? null : Date.parse(row.lastHookAt),
+      alert: row.alert,
+      alertAt: row.alertAt === null ? null : Date.parse(row.alertAt),
+      lastTurnEndAt: row.lastTurnEndAt === null ? null : Date.parse(row.lastTurnEndAt),
+      seenTurnEndAt: null,
+      prompted: row.prompted,
+      warning: row.warning ?? null,
+      updatedAt: now,
+    };
   }
 
   /**
@@ -570,8 +682,6 @@ export class ClaudeSessions {
     return {
       ...(titles && { title: resolveTitle(record, titles) }),
       toolErrorAt: own?.toolErrorAt == null ? null : toTime(own.toolErrorAt),
-      ...(this.settingsWire?.(record.sessionId, own?.modelRead ?? null, own?.effortRead ?? null) ??
-        {}),
       ...(own && record.live && own.background.size > 0 && this.backgroundWire(own, record, w)),
       ...(w && {
         state: w.state,
@@ -606,7 +716,7 @@ export class ClaudeSessions {
       kind: item.kind,
       description: item.description,
       since: toTime(item.since),
-      wakeAt: item.wakeAt === null ? null : toTime(item.wakeAt),
+      wakeAt: reportedTime(item.wakeAt),
     }));
     if (writer !== null || record.state !== "idle") return { backgroundTasks };
     return {
@@ -661,14 +771,21 @@ export class ClaudeSessions {
    * is not alive: the hub never ends a session that still has a process.
    */
   endDeadPlugin(sessionId: string, pid: number, now: number): Change[] {
+    this.own.at(now);
     const entry = this.own.get(sessionId);
     if (!entry?.record.live || entry.record.holder !== "plugin") return [];
     if (entry.record.pid !== null && entry.record.pid !== pid) return [];
     if (this.options.isAlive(pid)) return [];
-    const touched: TouchedSessions = new Map();
+    const touched: TouchedSessions<ClaudeEntry> = new Map();
     this.own.touch(entry, touched, now);
     this.gone(entry, now);
-    return this.own.finish(touched, now);
+    // As a probe finding the process gone (X2): not freshness-sampled, settles in a reconcile.
+    this.signalOrigin = { source: "probe", at: toTime(now), settle: true, sampled: false };
+    try {
+      return this.finish(touched, now);
+    } finally {
+      this.signalOrigin = null;
+    }
   }
 
   /** The last Swttch registry signal lists the session's id (continue guard, AD-42). */
@@ -709,7 +826,7 @@ export class ClaudeSessions {
         projectId: launch.projectId,
       });
     }
-    this.shadowEmit([sessionId], this.shadowNow);
+    this.emitIds([sessionId], this.lastNow, hostOrigin(this.lastNow));
   }
 
   /** A launch that never reached HL1 gave up: forget the expectation. */
@@ -717,7 +834,7 @@ export class ClaudeSessions {
     const view = this.hostViews.get(sessionId);
     if (view && !view.held) this.hostViews.delete(sessionId);
     else if (view) view.expected = false;
-    this.shadowEmit([sessionId], this.shadowNow);
+    this.emitIds([sessionId], this.lastNow, hostOrigin(this.lastNow));
   }
 
   /** Stores the tunnel check's verdict; the caller publishes `health.updated`. */
@@ -769,12 +886,12 @@ export class ClaudeSessions {
   }
 
   apply(signal: Signal): Change[] {
-    if (!this.shadow) return this.applySignal(signal);
-    this.shadowOrigin = shadowOriginOf(signal);
+    this.signalOrigin = originOf(signal);
+    this.own.at(wallOf(signal));
     try {
       return this.applySignal(signal);
     } finally {
-      this.shadowOrigin = null;
+      this.signalOrigin = null;
     }
   }
 
@@ -811,7 +928,7 @@ export class ClaudeSessions {
       changes.push({ kind: "health", health: this.health });
     }
 
-    const touched: TouchedSessions = new Map();
+    const touched: TouchedSessions<ClaudeEntry> = new Map();
     // HL6 first, on the raw rows: another process's rows of a host-held session never reach
     // P9's dedupe or `followRow`; they only count as listing the session (X1).
     const writers = this.pollSecondWriters(signal, touched);
@@ -851,7 +968,7 @@ export class ClaudeSessions {
       if (entry.missCount >= MISSES_TO_GONE || dead) this.gone(entry, now);
     }
 
-    changes.push(...this.own.finish(touched, now));
+    changes.push(...this.finish(touched, now));
     return changes;
   }
 
@@ -867,7 +984,7 @@ export class ClaudeSessions {
   }
 
   private applyProbe(signal: ProbeSignal): Change[] {
-    const touched: TouchedSessions = new Map();
+    const touched: TouchedSessions<ClaudeEntry> = new Map();
     const now = signal.at.wall;
     for (const entry of this.own.all()) {
       const { record } = entry;
@@ -899,7 +1016,7 @@ export class ClaudeSessions {
       if (entry) this.own.touch(entry, touched, now);
       this.clearSecondWriter(sessionId, view, "probe");
     }
-    return this.own.finish(touched, now);
+    return this.finish(touched, now);
   }
 
   /**
@@ -910,7 +1027,7 @@ export class ClaudeSessions {
   private applyRegistry(signal: RegistrySignal): Change[] {
     const changes: Change[] = [];
     const now = signal.at.wall;
-    const touched: TouchedSessions = new Map();
+    const touched: TouchedSessions<ClaudeEntry> = new Map();
     const sessionIds = new Set(signal.entries.map((entry) => entry.sessionId));
     // `steer.continue` of a not-live session follows whether the registry lists it (AD-42),
     // and `steer` of a plugin-held session follows its route (story 2.5): touch those before
@@ -938,7 +1055,7 @@ export class ClaudeSessions {
       this.own.touch(entry, touched, now);
       this.followRegistry(record);
     }
-    changes.push(...this.own.finish(touched, now));
+    changes.push(...this.finish(touched, now));
     return changes;
   }
 
@@ -1054,7 +1171,7 @@ export class ClaudeSessions {
     if (!w) return false;
     if (state === "working" || state === "waiting") {
       const entry = this.own.get(sessionId);
-      if (entry) entry.record.removedAt = null;
+      if (entry) clearRemoval(entry);
     }
     const next = state === "waiting" ? waitingFor : null;
     const before = activityKindOf(w.state, w.tool);
@@ -1157,7 +1274,7 @@ export class ClaudeSessions {
    */
   private pollSecondWriters(
     signal: PollSignal,
-    touched: TouchedSessions,
+    touched: TouchedSessions<ClaudeEntry>,
   ): { rows: AgentRow[]; listed: Set<string> } {
     const now = signal.endedAt.wall;
     const rows: AgentRow[] = [];
@@ -1278,13 +1395,13 @@ export class ClaudeSessions {
     ) {
       return [];
     }
-    const touched: TouchedSessions = new Map();
+    const touched: TouchedSessions<ClaudeEntry> = new Map();
     const now = signal.at.wall;
     this.own.touch(entry, touched, now);
     entry.titles.custom = custom;
     entry.modelRead = model;
     entry.effortRead = effort;
-    return this.own.finish(touched, now);
+    return this.finish(touched, now);
   }
 
   /** The hub launch title or the hook title of a session, for history (never SDK sources). */
@@ -1314,7 +1431,7 @@ export class ClaudeSessions {
     if (signal.sessionId.includes(":")) return [];
     const { sessionId, frame, at } = signal;
     const now = at.wall;
-    const touched: TouchedSessions = new Map();
+    const touched: TouchedSessions<ClaudeEntry> = new Map();
     const entry = this.own.get(sessionId);
     switch (frame.t) {
       case "ready":
@@ -1369,7 +1486,7 @@ export class ClaudeSessions {
         break;
       }
     }
-    return this.own.finish(touched, now);
+    return this.finish(touched, now);
   }
 
   /** HL1: the host said `ready` (on every new link). */
@@ -1377,7 +1494,7 @@ export class ClaudeSessions {
     sessionId: string,
     frame: Extract<HostSignal["frame"], { t: "ready" }>,
     signal: HostSignal,
-    touched: TouchedSessions,
+    touched: TouchedSessions<ClaudeEntry>,
   ): void {
     const { at } = signal;
     const now = at.wall;
@@ -1387,14 +1504,10 @@ export class ClaudeSessions {
       this.own.touch(entry, touched, now);
     } else {
       // FB-50: a hub-launched or continued session is never ignored.
-      const place = this.options.roster.membership.admit(
-        frame.cwd,
-        this.options.roster.roots(),
-        false,
-      );
+      const place = this.options.membership.admit(frame.cwd, this.options.roots(), false);
       if (!place) return;
       entry = this.createFromHost(sessionId, place, now);
-      touched.set(sessionId, { entry, before: null, wireBefore: null, wasInRoster: false });
+      touched.set(sessionId, entry);
     }
     const view: HostView = this.hostViews.get(sessionId) ?? newHostView();
     // FB-88: read before the reset; a launch or continue through the hub clears a removal.
@@ -1420,11 +1533,12 @@ export class ClaudeSessions {
     // still-running idle host (after a core restart) is not that. A launch or continue through
     // the hub, or a turn that started after the removal (a background wake-up while the link
     // was down), clears it; a working or waiting frame clears it through R1 in `setState`.
-    const turnAfterRemoval =
-      frame.lastTurn !== null &&
-      record.removedAt !== null &&
-      Date.parse(frame.lastTurn.startedAt) > record.removedAt;
-    if (launchedByHub || turnAfterRemoval) record.removedAt = null;
+    // Only the core knows when the user removed it, so the turn's start goes out as `workedAt`.
+    if (launchedByHub) clearRemoval(entry);
+    else if (frame.lastTurn !== null) entry.workedAt = Date.parse(frame.lastTurn.startedAt);
+    if (entry.workedAt !== null && record.removedAt !== null && entry.workedAt > record.removedAt) {
+      record.removedAt = null;
+    }
     record.endReason = null;
     entry.tombstone = null;
     entry.missCount = 0;
@@ -1455,7 +1569,11 @@ export class ClaudeSessions {
   }
 
   /** HL4: the host is gone; the CLI with it (a later poll or hook may revive the session). */
-  private hostEnded(sessionId: string, signal: HostSignal, touched: TouchedSessions): void {
+  private hostEnded(
+    sessionId: string,
+    signal: HostSignal,
+    touched: TouchedSessions<ClaudeEntry>,
+  ): void {
     const entry = this.own.get(sessionId);
     const view = this.hostViews.get(sessionId);
     if (entry && (entry.record.holder === "host" || view?.held)) {
@@ -1538,21 +1656,21 @@ export class ClaudeSessions {
     if (signal.meta.session_id.includes(":")) return [];
     const { meta, event, at } = signal;
     const now = at.wall;
-    const touched: TouchedSessions = new Map();
+    const touched: TouchedSessions<ClaudeEntry> = new Map();
     let entry = this.own.get(meta.session_id);
     let created = false;
     // FB-50: a hook of a known session inside an ignored folder is dropped with no trace
     // (no `hookSeen`: no census, metrics or attention).
-    if (entry && this.options.roster.isIgnored(entry.record)) return [];
+    if (entry && this.isIgnored(entry.record)) return [];
     if (entry) {
       this.own.touch(entry, touched, now);
     } else {
       const place =
         meta.cwd === undefined
           ? null
-          : this.options.roster.membership.admit(
+          : this.options.membership.admit(
               meta.cwd,
-              this.options.roster.roots(),
+              this.options.roots(),
               this.hostViews.has(meta.session_id) === false,
             );
       if (!place) return [];
@@ -1560,12 +1678,12 @@ export class ClaudeSessions {
       if (event === "SessionStart" || (event !== "SessionEnd" && this.pidAlive(signal.pid))) {
         entry = this.createFromHook(meta.session_id, place, signal);
         created = true;
-        touched.set(meta.session_id, { entry, before: null, wireBefore: null, wasInRoster: false });
+        touched.set(meta.session_id, entry);
       }
     }
     this.lastHookAt = now;
     const pollSoon = entry ? this.hookRows(entry, signal, created) : false;
-    const changes: Change[] = this.own.finish(touched, now);
+    const changes: Change[] = this.finish(touched, now);
     if (pollSoon) changes.push({ kind: "pollSoon" });
     changes.push({ kind: "hookSeen", event, fields: [...signal.fields] });
     return changes;
@@ -2003,7 +2121,7 @@ export class ClaudeSessions {
     sessionId: string;
     place: ReturnType<Membership["admit"]>;
   }> {
-    const roots = this.options.roster.roots();
+    const roots = this.options.roots();
     const bySession = new Map<
       string,
       { row: AgentRow; sessionId: string; place: ReturnType<Membership["admit"]> }
@@ -2016,7 +2134,7 @@ export class ClaudeSessions {
       const known = this.own.get(sessionId) !== undefined;
       const place = known
         ? null
-        : this.options.roster.membership.admit(row.cwd, roots, !this.hostViews.has(sessionId));
+        : this.options.membership.admit(row.cwd, roots, !this.hostViews.has(sessionId));
       if (!known && !place) continue;
       const previous = bySession.get(sessionId);
       if (previous) {
@@ -2037,7 +2155,7 @@ export class ClaudeSessions {
     row: AgentRow,
     place: NonNullable<ReturnType<Membership["admit"]>>,
     now: number,
-    touched: TouchedSessions,
+    touched: TouchedSessions<ClaudeEntry>,
   ): void {
     if (typeof row.pid === "number" && !this.options.isAlive(row.pid)) return;
     const mapped = this.mapRow(row) ?? { state: "idle" as const, waitingFor: null };
@@ -2082,7 +2200,7 @@ export class ClaudeSessions {
     this.followRegistry(record);
     const entry = newEntry(record);
     this.own.add(entry);
-    touched.set(sessionId, { entry, before: null, wireBefore: null, wasInRoster: false });
+    touched.set(sessionId, entry);
   }
 
   /** P3: a known session that is not live is listed again (R1 clears a removal). */
@@ -2096,7 +2214,7 @@ export class ClaudeSessions {
     // expects a host, and a working or waiting row clears it through R1 in `setState`. The
     // times before the start are kept for `settleNoWork` unless the hub starts it.
     const expected = this.hostViews.get(record.sessionId)?.expected === true;
-    if (expected) record.removedAt = null;
+    if (expected) clearRemoval(entry);
     else this.markRest(entry);
     record.live = true;
     record.endReason = null;
@@ -2258,6 +2376,43 @@ export class ClaudeSessions {
   }
 }
 
+const RESTING_STATES: ReadonlySet<SessionState> = new Set(["idle", "asleep", "ended"]);
+const WORKING_STATES: ReadonlySet<SessionState> = new Set(["working", "waiting"]);
+
+/** FB-88: a rule other than R1 clears the removal, the user's (known only to the core) included. */
+function clearRemoval(entry: ClaudeEntry): void {
+  entry.record.removedAt = null;
+  entry.unremove = true;
+}
+
+/**
+ * R1 and the state fields of a state change: a move from idle, asleep or ended to working or
+ * waiting clears a removal; `stateSince` and `lastActivityAt` move on a change; `waitingFor`
+ * is kept only while waiting. (The core applies the same rule to its own copy when the state
+ * group arrives, so a user's removal clears on the same move.)
+ */
+function moveState(
+  record: SessionRecord,
+  state: SessionState,
+  waitingFor: string | null,
+  now: number,
+): void {
+  if (RESTING_STATES.has(record.state) && WORKING_STATES.has(state)) record.removedAt = null;
+  // FB-34: working or waiting means the session got a prompt.
+  if (WORKING_STATES.has(state)) record.prompted = true;
+  // FB-26: a main agent's turn ends when it goes from working to idle (not to waiting).
+  if (record.state === "working" && state === "idle") {
+    record.lastTurnEndAt = now;
+    record.prompted = true;
+  }
+  if (record.state !== state) {
+    record.state = state;
+    record.stateSince = now;
+    record.lastActivityAt = now;
+  }
+  record.waitingFor = state === "waiting" ? waitingFor : null;
+}
+
 /** FB-80: when a freshly started background item ends by itself; null when it never does. */
 function endsAtOf(item: BackgroundItem, now: number): number | null {
   if (item.type === "monitor") return item.timeoutMs === undefined ? null : now + item.timeoutMs;
@@ -2285,6 +2440,8 @@ function newHostView(): HostView {
 
 function newEntry(record: SessionRecord): ClaudeEntry {
   return {
+    unremove: false,
+    workedAt: null,
     titles: { hook: null, custom: null },
     modelRead: null,
     effortRead: null,

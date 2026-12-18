@@ -54,6 +54,8 @@ export interface MeasuredSignal {
   /** `batch` (P4b-1): the plugin's origin source (`hook:Stop`, `poll`…) and whether it settles in a reconcile. */
   source?: string;
   settle?: boolean;
+  /** `batch` (P4b-2b): false = not freshness-sampled (its waits still count from `source`). */
+  sampled?: boolean;
 }
 
 function wallOf(stamp: Stamp | null | undefined): number {
@@ -178,6 +180,7 @@ export class Metrics {
         if (signal.settle && reconcile) {
           return { source: "reconcile", sourceAt: reconcile.startedAt.wall };
         }
+        if (signal.sampled === false) return null;
         return signal.source ? { source: signal.source, sourceAt: wallOf(signal.at) } : null;
       case "probe":
         if (reconcile) return { source: "reconcile", sourceAt: reconcile.startedAt.wall };
@@ -192,7 +195,7 @@ export class Metrics {
     const origin = this.originOf(signal);
     if (origin) return origin;
     return {
-      source: signal.kind,
+      source: signal.source ?? signal.kind,
       sourceAt: wallOf(signal.at ?? signal.startedAt),
     };
   }

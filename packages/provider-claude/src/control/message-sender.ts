@@ -23,8 +23,8 @@ import {
   uploadRefusal,
 } from "@agent-hub/core/internal/domain/attachments";
 import type { AnswerLedger } from "@agent-hub/core/internal/domain/metrics/answers";
-import type { Roster } from "@agent-hub/core/internal/domain/roster";
 import { UploadError, type UploadService } from "@agent-hub/core/internal/domain/uploads";
+import type { SessionRecord } from "@agent-hub/core/internal/store/sessions";
 import { ulid } from "ulid";
 import type { HostLinks } from "../host-link/link.ts";
 import type { ClaudeSessions } from "../sessions.ts";
@@ -59,7 +59,7 @@ export type { ChannelTarget } from "@agent-hub/core/internal/api/steer-ports";
 export interface MessageSenderDeps {
   roster: ClaudeSessions;
   /** The session store: every provider's sessions, so a watch-only one is refused as such. */
-  store: Pick<Roster, "entry">;
+  store: { entry(sessionId: string): { record: SessionRecord } | undefined };
   links: HostLinks;
   plugin: PluginChannel;
   answers: AnswerLedger;

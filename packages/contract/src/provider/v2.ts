@@ -379,6 +379,13 @@ export const StoredOwnSession = z.object({
   activityKind: ActivityKind.optional(),
   activitySince: Time.optional(),
   currentTool: z.string().nullable().optional(),
+  /** P4b-2b: the core's placement of the session, so the plugin rebuilds a full record without membership I/O. */
+  projectId: z.string().optional(),
+  relativeCwd: z.string().optional(),
+  /** P4b-2b: the stored warning (`continued_in_hub`, ...). */
+  warning: z.string().nullable().optional(),
+  /** P4b-2b: when the plugin last heard of the session from its hooks, as `lastHookAt` stored it. */
+  lastHookAt: Time.nullable().optional(),
 });
 export type StoredOwnSession = z.infer<typeof StoredOwnSession>;
 
@@ -468,6 +475,18 @@ const SessionUpsert = z.object({
   prompted: z.boolean().optional(),
   /** `true`: hide a not-live session as a ghost (ignored while live); `false`: un-remove it. */
   removed: z.boolean().optional(),
+  /**
+   * P4b-2b: the agent started work at this time, learnt late (a turn while the link was down). A
+   * removal older than it is cleared; a newer one, which the plugin cannot know of, stays.
+   */
+  workedAt: Time.optional(),
+  /**
+   * P4b-2b: the hub launched, continued or hosts this session (FB-50: the user chose it), so a
+   * first upsert is placed even inside an ignored folder. Read only at first sight.
+   */
+  hubOwned: z.boolean().optional(),
+  /** P4b-2b: when the plugin last got a hook of the session; stored, handed back in the seed. */
+  lastHookAt: Time.nullable().optional(),
   /** Shown on the wire, never stored; `null` clears it. */
   display: SessionDisplay.nullable().optional(),
 });
@@ -513,7 +532,13 @@ export const EventSchemas = {
    */
   "session.batch": z.object({
     origin: z
-      .object({ source: z.string().min(1).max(64), at: Time, settle: z.boolean().optional() })
+      .object({
+        source: z.string().min(1).max(64),
+        at: Time,
+        settle: z.boolean().optional(),
+        /** `false`: not freshness-sampled (metrics see the batch as an unsampled signal); P4b-2b. */
+        sampled: z.boolean().optional(),
+      })
       .optional(),
     items: z
       .array(z.union([z.object({ upsert: SessionUpsert }), z.object({ ended: SessionEnded })]))

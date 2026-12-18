@@ -49,7 +49,10 @@ describe("provider reports in the roster", () => {
       membership: new Membership({ realpath: (path) => path }),
     });
     claude = new ClaudeSessions({
-      roster,
+      roots: roster.roots,
+      membership: roster.membership,
+      // Claude's batches are not under test here: they would only reach the core's roster.
+      emit: () => undefined,
       isAlive: (pid) => alive.has(pid),
       hookGraceMs: 1000,
     });

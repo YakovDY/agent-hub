@@ -45,6 +45,9 @@ describe("storedOwnSession", () => {
     expect(stored.activityKind).toBe("idle");
     expect(stored.activitySince).toBe(new Date(2_000).toISOString());
     expect(stored.currentTool).toBe("Bash");
+    expect(stored.projectId).toBe("prj_A");
+    expect(stored.relativeCwd).toBe("");
+    expect(stored.warning).toBeNull();
     expect(StoredOwnSession.safeParse(stored).success).toBe(true);
     expect(storedOwnSession({ ...record, removedAt: null }, "s1").removedAt).toBeNull();
   });

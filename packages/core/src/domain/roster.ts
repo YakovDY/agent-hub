@@ -141,6 +141,11 @@ export interface ProviderUpsert {
   prompted?: boolean;
   /** `true`: ghost-remove a not-live session; `false`: clear the removal. */
   removed?: boolean;
+  /** P4b-2b: the agent started work then: clears a removal older than it. */
+  workedAt?: number;
+  /** P4b-2b: placed at first sight even inside an ignored folder (FB-50). */
+  hubOwned?: boolean;
+  lastHookAt?: number | null;
 }
 
 /** One item of `applyBatch`: the upsert or ended fact, with its memory-only part. */
@@ -665,7 +670,7 @@ export class Roster {
       own.touch(entry, touched, wall);
     } else {
       if (data.cwd === undefined || data.state === undefined) return;
-      const place = this.membership.admit(data.cwd, this.roots());
+      const place = this.membership.admit(data.cwd, this.roots(), data.hubOwned !== true);
       if (!place) return;
       entry = this.createFromProvider(coreSessionId, provider, place, now);
       own.add(entry);
@@ -721,6 +726,14 @@ export class Roster {
     // A live session is never ghost-removed; `finish` turns a new removal into `removed`.
     if (data.removed === true && !record.live) record.removedAt ??= now;
     else if (data.removed === false) record.removedAt = null;
+    if (
+      data.workedAt !== undefined &&
+      record.removedAt !== null &&
+      data.workedAt > record.removedAt
+    ) {
+      record.removedAt = null;
+    }
+    if (data.lastHookAt !== undefined) record.lastHookAt = data.lastHookAt;
   }
 
   /**

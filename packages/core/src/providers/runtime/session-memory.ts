@@ -98,6 +98,9 @@ export function upsertItemOf(
   if (data.backgroundState !== undefined) upsert.backgroundState = data.backgroundState;
   if (data.prompted !== undefined) upsert.prompted = data.prompted;
   if (data.removed !== undefined) upsert.removed = data.removed;
+  if (data.hubOwned !== undefined) upsert.hubOwned = data.hubOwned;
+  if (data.workedAt !== undefined) upsert.workedAt = ms(data.workedAt);
+  if (data.lastHookAt !== undefined) upsert.lastHookAt = msOrNull(data.lastHookAt);
   return { kind: "upsert", sessionId: coreId, data: upsert, apply };
 }
 

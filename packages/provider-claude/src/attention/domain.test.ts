@@ -25,6 +25,7 @@ import type {
 } from "../control/approval-responder.ts";
 import type { ClaudeEntry as RosterEntry } from "../sessions.ts";
 import type { HostSignal } from "../signals.ts";
+import { afterObservers, commitApplied, type RosterSink } from "../sink.ts";
 import { type AnswerOutcome, AttentionDomain, suggestionShapes } from "./domain.ts";
 
 const T = Date.parse("2026-12-01T10:00:00.000Z");
@@ -265,6 +266,38 @@ describe("attention domain: opening", () => {
         subject: null,
       },
     ]);
+  });
+});
+
+describe("attention domain: frames of one socket read (production scheduler)", () => {
+  const sinkOf = (): RosterSink => ({
+    roster: {} as never,
+    bus,
+    log: createLogger({ dir: null }),
+    afterApply: (signal) => domain.signal(signal),
+  });
+
+  it("a request right after `ready` stays open", async () => {
+    const sink = sinkOf();
+    commitApplied(sink, hostSignal(ready([])), []);
+    afterObservers(sink, () => domain.hostPermission(SESSION, request()));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(domain.count(SESSION)).toBe(1);
+  });
+
+  it("a close right after a `ready` that lists the request leaves nothing open", async () => {
+    const sink = sinkOf();
+    commitApplied(sink, hostSignal(ready([request()])), []);
+    afterObservers(sink, () =>
+      domain.hostPermission(SESSION, {
+        t: "permission.closed",
+        requestId: "req_1",
+        reason: "aborted",
+      } as never),
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(events.map((event) => event.type)).toContain("attention.opened");
+    expect(domain.count(SESSION)).toBe(0);
   });
 });
 
