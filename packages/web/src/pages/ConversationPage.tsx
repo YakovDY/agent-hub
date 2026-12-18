@@ -107,7 +107,7 @@ import { loadDraft, removeDraft } from "../state/drafts.ts";
 import { useMarkSeen } from "../state/seen.ts";
 import { useDraftSaver } from "../state/use-draft-saver.ts";
 import { ArtifactsPanel } from "./ArtifactPage.tsx";
-import { useCloseOnRemoval, useReloadOnAgedOut } from "./closeOnRemoval.ts";
+import { useCloseOnRemoval, useRefreshStatusOnLeave } from "./closeOnRemoval.ts";
 import { continueFailureText, runRestoreAction } from "./continueFailure.ts";
 
 export { steerFailureText, steerReasonText };
@@ -565,7 +565,13 @@ export function restoreNoticeShown(
   );
 }
 
-export function RestoreNotice({ sessionId }: { sessionId: string }) {
+export function RestoreNotice({
+  sessionId,
+  onRestored,
+}: {
+  sessionId: string;
+  onRestored?: () => void;
+}) {
   const [failed, setFailed] = useState(false);
   return (
     <p className="muted small restore-notice">
@@ -575,7 +581,10 @@ export function RestoreNotice({ sessionId }: { sessionId: string }) {
         className="btn-ghost"
         onClick={() =>
           runRestoreAction(
-            () => session.authed((token) => restoreSession(token, sessionId)),
+            () =>
+              session
+                .authed((token) => restoreSession(token, sessionId))
+                .then(() => onRestored?.()),
             setFailed,
           )
         }
@@ -1246,7 +1255,12 @@ export function ConversationPanel({
   );
   // FB-16: the conversation closes with its session (also from one of its subagent traces).
   useCloseOnRemoval(sessionId, "/");
-  useReloadOnAgedOut(sessionId, () => void store.reload());
+  useRefreshStatusOnLeave(
+    sessionId,
+    rosterSession !== undefined,
+    () => void store.refreshStatus(),
+    agentId === null,
+  );
 
   return (
     <section className="conversation-panel" aria-label={t("conversation.panelLabel")}>
@@ -1362,7 +1376,7 @@ export function ConversationPanel({
               <SessionWarning warning={controls.warning} provider={provider} />
             )}
             {agentId === null && restoreNoticeShown(rosterSession, rosterPhase, state) && (
-              <RestoreNotice sessionId={sessionId} />
+              <RestoreNotice sessionId={sessionId} onRestored={() => void store.refreshStatus()} />
             )}
             {agentId === null && <PinnedRequests sessionId={sessionId} attention={attention} />}
             {controls.composer !== null && (

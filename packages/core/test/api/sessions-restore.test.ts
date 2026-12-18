@@ -15,7 +15,7 @@ import {
 import type { AgentRow } from "@agent-hub/provider-claude/agents-poller/row";
 import type { HistoryEntry } from "@agent-hub/provider-claude/transcript/index";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadSessions } from "../../src/store/sessions.ts";
+import { loadSessions, removePromptlessGhosts } from "../../src/store/sessions.ts";
 import { createTestApi, pairedDevice, type TestApi } from "../support/api.ts";
 import { type DeviceClient, newCommandId } from "../support/device-client.ts";
 import { createSandbox, type Sandbox } from "../support/sandbox.ts";
@@ -271,5 +271,39 @@ describe("sessions.restore", () => {
     api.clock.now += 10 * HOUR;
     await restore("s-live");
     expect(stored("s-live").last_activity_at).toBe(api.clock.now);
+  });
+
+  it("a failed remove, removeAsleep or sweep write puts restoredAt back with removedAt", async () => {
+    poll([{ sessionId: "s-live" }]);
+    await remove("s-live");
+    await restore("s-live");
+    const restoredAt = api.roster.store.entry("s-live")?.restoredAt;
+    expect(restoredAt).toBeDefined();
+    api.db.exec(
+      `CREATE TRIGGER fail_update BEFORE UPDATE ON sessions WHEN NEW.session_id = 's-live'
+       BEGIN SELECT RAISE(ABORT, 'write failed'); END;`,
+    );
+    expect((await remove("s-live")).status).toBe(500);
+    expect(api.roster.store.entry("s-live")?.restoredAt).toBe(restoredAt);
+    expect(api.roster.store.entry("s-live")?.record.removedAt).toBeNull();
+  });
+
+  it("a restored prompt-less session is not a ghost for the start-up cleanup", async () => {
+    const now = api.clock.now;
+    seedSession(api.db, {
+      sessionId: "s-ghost",
+      projectId,
+      cwd: root,
+      lastActivityAt: now - 3 * HOUR,
+      removedAt: now - HOUR,
+    });
+    api.db
+      .prepare("UPDATE sessions SET prompted = 0, provider = 'claude' WHERE session_id = 's-ghost'")
+      .run();
+    api.roster.load(loadSessions(api.db), now);
+    expect((await restore("s-ghost")).status).toBe(200);
+    expect(api.roster.store.entry("s-ghost")?.record.prompted).toBeNull();
+    expect(removePromptlessGhosts(api.db, now + 1000)).toBe(0);
+    expect(stored("s-ghost").removed_at).toBeNull();
   });
 });

@@ -45,7 +45,11 @@ export function registerSessionCommands(app: FastifyInstance, ctx: ApiContext): 
       try {
         upsertSession(db, result.record);
       } catch (error) {
-        roster.restoreRemovedAt(body.sessionId, result.previousRemovedAt);
+        roster.restoreRemovedAt(
+          body.sessionId,
+          result.previousRemovedAt,
+          result.previousRestoredAt,
+        );
         throw error;
       }
       const { sessionId, projectId } = result.record;
@@ -156,7 +160,11 @@ export function registerSessionCommands(app: FastifyInstance, ctx: ApiContext): 
         }
       } catch (error) {
         for (const entry of flagged) {
-          roster.restoreRemovedAt(entry.record.sessionId, entry.previousRemovedAt);
+          roster.restoreRemovedAt(
+            entry.record.sessionId,
+            entry.previousRemovedAt,
+            entry.previousRestoredAt,
+          );
         }
         throw error;
       }

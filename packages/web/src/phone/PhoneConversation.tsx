@@ -24,7 +24,7 @@ import {
   steerFailureText,
   useConversation,
 } from "../pages/ConversationPage.tsx";
-import { useCloseOnRemoval, useReloadOnAgedOut } from "../pages/closeOnRemoval.ts";
+import { useCloseOnRemoval, useRefreshStatusOnLeave } from "../pages/closeOnRemoval.ts";
 import { can, providerOf } from "../providers/capabilities.ts";
 import { useProviders } from "../providers/use-providers.ts";
 import { linkTo, sessionPath } from "../router.ts";
@@ -113,7 +113,12 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
   useMarkSeen(sessionId, rosterSession?.unseenTurnEndAt);
   // FB-16: the conversation closes with its session.
   useCloseOnRemoval(sessionId, "/m/sessions");
-  useReloadOnAgedOut(sessionId, () => void store.reload());
+  useRefreshStatusOnLeave(
+    sessionId,
+    rosterSession !== undefined,
+    () => void store.refreshStatus(),
+    true,
+  );
   const interrupt = () => authSession.authed((token) => interruptSession(token, sessionId));
   return (
     <section className="conversation-panel" aria-label={t("conversation.panelLabel")}>
@@ -176,7 +181,7 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
           <SessionWarning warning={controls.warning} provider={provider} />
         )}
         {restoreNoticeShown(rosterSession, rosterPhase, state) && (
-          <RestoreNotice sessionId={sessionId} />
+          <RestoreNotice sessionId={sessionId} onRestored={() => void store.refreshStatus()} />
         )}
         <PinnedRequests
           sessionId={sessionId}

@@ -31,16 +31,40 @@ export function shouldReloadOnAgedOut(
   return parsed.success && parsed.data.sessionId === sessionId && parsed.data.reason === "aged_out";
 }
 
-/** Reads the page state again when the open session leaves the roster with `aged_out`. */
-export function useReloadOnAgedOut(sessionId: string, reload: () => void): void {
-  const latest = useRef(reload);
-  latest.current = reload;
+/**
+ * Whether the session just left the roster (it was there before, is not now): an `aged_out`
+ * event, a reconnect from a snapshot without it, or any other way out.
+ */
+export function leftRoster(wasPresent: boolean, isPresent: boolean): boolean {
+  return wasPresent && !isPresent;
+}
+
+/**
+ * Refreshes the page's `live`/`removed` (`refreshStatus`, not a reload: the items and the scroll
+ * stay) when the open session leaves the roster with `aged_out` or goes from present to absent.
+ * Never for a subagent trace (`enabled` false).
+ */
+export function useRefreshStatusOnLeave(
+  sessionId: string,
+  present: boolean,
+  refresh: () => void,
+  enabled: boolean,
+): void {
+  const latest = useRef(refresh);
+  latest.current = refresh;
+  const was = useRef(present);
+  useEffect(() => {
+    if (enabled && leftRoster(was.current, present)) latest.current();
+    was.current = present;
+  }, [present, enabled]);
   useEffect(
     () =>
-      events.onEvent((event) => {
-        if (shouldReloadOnAgedOut(event, sessionId)) latest.current();
-      }),
-    [sessionId],
+      enabled
+        ? events.onEvent((event) => {
+            if (shouldReloadOnAgedOut(event, sessionId)) latest.current();
+          })
+        : undefined,
+    [sessionId, enabled],
   );
 }
 

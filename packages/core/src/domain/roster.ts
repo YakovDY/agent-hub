@@ -42,6 +42,7 @@ export type RestoreResultPrevious = {
   lastActivityAt: number;
   stateSince: number;
   restoredAt: number | undefined;
+  prompted: boolean | null;
 };
 export type RestoreResult =
   | "not_found"
@@ -57,6 +58,8 @@ export type RestoreResult =
 export interface RemoveAsleepEntry {
   record: SessionRecord;
   previousRemovedAt: number | null;
+  /** `restoredAt` before the flag (for the rollback). */
+  previousRestoredAt: number | undefined;
   visible: boolean;
 }
 
@@ -74,6 +77,7 @@ export type RemoveResult =
        * `session.removed {user}` is sent; it also undoes a failed write.
        */
       previousRemovedAt: number | null;
+      previousRestoredAt: number | undefined;
     };
 
 /** A stored session: the record plus whatever memory-only fields its provider keeps. */
@@ -470,10 +474,11 @@ export class Roster {
       const visible =
         this.inRoster(record, now) ||
         (this.lastSweepWall !== null && this.inRoster(record, this.lastSweepWall));
+      const previousRestoredAt = entry.restoredAt;
       record.removedAt = now;
       entry.restoredAt = undefined;
       record.updatedAt = now;
-      flagged.push({ record: { ...record }, previousRemovedAt: null, visible });
+      flagged.push({ record: { ...record }, previousRemovedAt: null, previousRestoredAt, visible });
     }
     return flagged;
   }
@@ -519,16 +524,18 @@ export class Roster {
       record.removedAt = now;
       record.updatedAt = now;
     }
+    const previousRestoredAt = entry.restoredAt;
     entry.restoredAt = undefined;
-    return { record: { ...record }, wasInRoster, previousRemovedAt };
+    return { record: { ...record }, wasInRoster, previousRemovedAt, previousRestoredAt };
   }
 
   /**
    * `sessions.restore` (FB-90): clears the removal of a session the hub holds, live or not;
-   * idempotent. A not-live session gets `lastActivityAt` = `now` (its window is counted from
-   * it, so a restored session older than the window is visible), and a not-live asleep one
-   * also `stateSince` = `now` (the project's sleep sweep counts from it, so it stays at least
-   * `sleepSweepMs` before it is swept again). A live session keeps its times.
+   * idempotent. `lastActivityAt` becomes at least `now` for every session (the window is counted
+   * from it, so a session older than the window is visible; for a live one the stored time also
+   * carries the restore across a core restart). A not-live asleep session also gets `stateSince`
+   * of at least `now` (the project's sleep sweep counts from it). A session that never prompted
+   * gets `prompted` unknown, so the start-up ghost cleanup does not remove it again.
    */
   restore(sessionId: string, now: number): RestoreResult {
     const entry = this.entries.get(sessionId);
@@ -539,6 +546,7 @@ export class Roster {
       lastActivityAt: record.lastActivityAt,
       stateSince: record.stateSince,
       restoredAt: entry.restoredAt,
+      prompted: record.prompted,
     };
     if (record.removedAt === null) return { record: { ...record }, changed: false, previous };
     record.removedAt = null;
@@ -547,6 +555,9 @@ export class Roster {
     if (!record.live && record.state === "asleep") {
       record.stateSince = Math.max(record.stateSince, now);
     }
+    // A prompt-less session is a ghost to the start-up cleanup (`removePromptlessGhosts`); unknown
+    // (null) is not, unless it also lived under a minute, which the bumped time rules out.
+    if (record.prompted === false) record.prompted = null;
     entry.restoredAt = now;
     record.updatedAt = now;
     return { record: { ...record }, changed: true, previous };
@@ -557,6 +568,7 @@ export class Roster {
     const entry = this.entries.get(sessionId);
     if (!entry) return;
     entry.restoredAt = previous.restoredAt;
+    entry.record.prompted = previous.prompted;
     entry.record.removedAt = previous.removedAt;
     entry.record.lastActivityAt = previous.lastActivityAt;
     entry.record.stateSince = previous.stateSince;
@@ -578,10 +590,11 @@ export class Roster {
       const visible =
         this.inRoster(record, now) ||
         (this.lastSweepWall !== null && this.inRoster(record, this.lastSweepWall));
+      const previousRestoredAt = entry.restoredAt;
       record.removedAt = now;
       entry.restoredAt = undefined;
       record.updatedAt = now;
-      flagged.push({ record: { ...record }, previousRemovedAt: null, visible });
+      flagged.push({ record: { ...record }, previousRemovedAt: null, previousRestoredAt, visible });
     }
     return flagged;
   }
@@ -641,9 +654,11 @@ export class Roster {
   }
 
   /** Undoes `remove` when its write-through failed (memory stays equal to the store). */
-  restoreRemovedAt(sessionId: string, removedAt: number | null): void {
+  restoreRemovedAt(sessionId: string, removedAt: number | null, restoredAt?: number): void {
     const entry = this.entries.get(sessionId);
-    if (entry) entry.record.removedAt = removedAt;
+    if (!entry) return;
+    entry.record.removedAt = removedAt;
+    entry.restoredAt = restoredAt;
   }
 
   /**
@@ -807,7 +822,11 @@ export class Roster {
     if (data.kind !== undefined) record.kind = data.kind;
     if (data.backgroundId !== undefined) record.backgroundId = data.backgroundId;
     if (data.backgroundState !== undefined) record.backgroundState = data.backgroundState;
-    if (data.prompted !== undefined) record.prompted = data.prompted;
+    // A restored session's `prompted` is unknown on purpose (see `restore`); the plugin's older
+    // "never prompted" does not set it back.
+    const keepUnknown =
+      entry.restoredAt !== undefined && record.prompted === null && data.prompted === false;
+    if (data.prompted !== undefined && !keepUnknown) record.prompted = data.prompted;
     let activity: { kind: ActivityKind; tool: string | null } | null = null;
     if (data.activity) activity = data.activity;
     else if (data.activity === null || record.state !== stateBefore) {

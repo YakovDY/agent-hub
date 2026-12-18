@@ -242,6 +242,20 @@ export class ConversationStore {
     }
   }
 
+  /**
+   * FB-90: reads one item of the newest page and takes only `live` and `removed` from it; items,
+   * cursor, scroll and the running loads stay as they are. A failed read changes nothing.
+   */
+  async refreshStatus(): Promise<void> {
+    try {
+      const page = await this.deps.loadPage(null, 1);
+      if (this.stopped) return;
+      this.set({ live: page.live, removed: page.removed === true });
+    } catch {
+      // The page keeps what it showed.
+    }
+  }
+
   /** Reads the newest page again (after a reset, or the user's retry). */
   reload(): Promise<void> {
     return this.loadNewest(false);

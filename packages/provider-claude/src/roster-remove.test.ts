@@ -359,6 +359,21 @@ describe("roster: remove and row R1 (story 1.9)", () => {
       expect(core()?.lastActivityAt).toBeGreaterThanOrEqual(T0);
     });
 
+    it("the plugin's older never-prompted flag does not set prompted back after a restore", () => {
+      h.roster.load(
+        [stored({ prompted: false, lastActivityAt: T0 - HOUR, removedAt: T0 - 1000 })],
+        T0,
+      );
+      h.roster.restore(S1, T0);
+      expect(core()?.prompted).toBeNull();
+      h.roster.store.applyBatch(
+        "claude",
+        [{ kind: "upsert", sessionId: S1, data: { prompted: false } }],
+        { wall: T0 + 10, mono: 10 },
+      );
+      expect(core()?.prompted).toBeNull();
+    });
+
     it("the user's next remove clears the guard: a later ghost signal may flag it", () => {
       h.roster.load([stored({ lastActivityAt: T0 - HOUR })], T0);
       h.roster.restore(S1, T0);

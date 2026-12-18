@@ -29,7 +29,7 @@ import {
   restoreNoticeShown,
   streamRefusedText,
 } from "./ConversationPage.tsx";
-import { shouldReloadOnAgedOut } from "./closeOnRemoval.ts";
+import { leftRoster, shouldReloadOnAgedOut } from "./closeOnRemoval.ts";
 import { HistoryList } from "./HistoryPage.tsx";
 
 const T = "2026-12-01T10:00:00.000Z";
@@ -645,5 +645,14 @@ describe("shouldReloadOnAgedOut (FB-90)", () => {
     expect(shouldReloadOnAgedOut(removed("s", "user"), "s")).toBe(false);
     expect(shouldReloadOnAgedOut(removed("x", "aged_out"), "s")).toBe(false);
     expect(shouldReloadOnAgedOut({ type: "session.added", data: {} }, "s")).toBe(false);
+  });
+});
+
+describe("leftRoster (FB-90)", () => {
+  it("is true only when the session goes from present to absent", () => {
+    expect(leftRoster(true, false)).toBe(true);
+    expect(leftRoster(true, true)).toBe(false);
+    expect(leftRoster(false, false)).toBe(false);
+    expect(leftRoster(false, true)).toBe(false);
   });
 });
