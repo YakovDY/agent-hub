@@ -43,6 +43,13 @@ Maintenance story, same procedure as 2.1.348.
 - **2.1.351 added to `packages/provider-claude/src/supported-versions.json`** after recording `packages/core/fixtures/claude-2.1.351/`: `agents-json.json`, `hooks.json`, `list-sessions.json`, `conversation/session.json` (`e2e/src/record-fixtures.ts`, `ANTHROPIC_MODEL=haiku`) and `can-use-tool.json` (`AGENT_HUB_RECORD=1 AGENT_HUB_E2E=1 node --conditions=development e2e/src/run.ts --only E03`, 11/11). `subagent-meta.json` was not recorded; the doctor `subagents.trace` warning stays. `packages/cli/test/doctor.test.ts` expectations list 2.1.351.
 - **No drift against 2.1.348.** The key paths (with value types) of the `agents --json` rows, hook payloads, `listSessions` items, SDK conversation messages and blocks, and `can-use-tool.json` are identical; the hook events not observed are the same (`PermissionDenied`, `StopFailure`, `SubagentStart`, `SubagentStop`, `Notification(idle_prompt)`).
 
+## 2026-12-17 — FB-82 X5: ProcessTable
+
+- **`@agent-hub/platform/process`** exposes `createProcessTable({platform, ...})` with `snapshot()` (rows `{pid, ppid, cpuMs, elapsedMs}`; never throws, resolves `{ok:false, code}`) and `close()`. `provider-claude`'s `ProcessProbe` uses it; `parsePs`, `parsePsTime`, `runPs`, `PsRow` are re-exported from the provider unchanged.
+- **Per OS:** darwin runs the same `ps -A -o pid=,ppid=,time=,etime=` as before (same 5 s timeout, parse and failure codes); linux reads `/proc/<pid>/stat` (split after the last `)`; `CLK_TCK` from `getconf`, default 100; elapsed from `/proc/uptime`); win32 keeps one lazily started, reused PowerShell child that answers a `Win32_Process` CIM query per request (plain lines, end marker, restart after exit or a 5 s timeout, killed by `close()`).
+- **Poll CPU is null off macOS:** `runAgentsJson` spawns `claude agents --json` directly on linux and win32 (no `/usr/bin/time`), so the poll-child CPU metric is `null` there; win32 kill falls back to `child.kill()`.
+- **Windows cost:** run `AGENT_HUB_PROCESS_COST=1 npx vitest run packages/platform/src/process.test.ts --reporter=verbose` (prints wall ms per snapshot and, on win32, the PowerShell helper's CPU ms per snapshot from its own row; `AGENT_HUB_PROCESS_COUNT` sets the run count, default 20; X4 CI runs it on Windows). macOS measured 11-15 ms wall per snapshot (the `ps` child).
+
 
 ## 2026-12-17 — FB-82 X1: `@agent-hub/platform`
 

@@ -1,6 +1,27 @@
 import { spawnSync } from "node:child_process";
 import { createLogger } from "@agent-hub/core/internal/log";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+const created = vi.hoisted(() => [] as { closed: number }[]);
+vi.mock("@agent-hub/platform/process", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@agent-hub/platform/process")>();
+  return {
+    ...actual,
+    createProcessTable: (...args: Parameters<typeof actual.createProcessTable>) => {
+      const real = actual.createProcessTable(...args);
+      const entry = { closed: 0 };
+      created.push(entry);
+      return {
+        snapshot: () => real.snapshot(),
+        close() {
+          entry.closed++;
+          real.close();
+        },
+      };
+    },
+  };
+});
+
 import {
   isAlive,
   ProcessProbe,
@@ -244,5 +265,47 @@ describe("process probe: process-tree CPU (story 1.8)", () => {
     expect(rows.find((row) => row.pid === process.pid)?.elapsedMs).not.toBeNull();
     expect(rows.some((row) => row.pid === process.pid)).toBe(true);
     expect(treeCpu(rows, [process.pid]).get(process.pid)).toBeGreaterThanOrEqual(0);
+  });
+
+  it("X5: stop() closes a table the probe built (and rebuilds on start), not one it was given", () => {
+    const given = {
+      closed: 0,
+      snapshot: async () => ({ ok: true as const, rows: [] }),
+      close() {
+        given.closed++;
+      },
+    };
+    const a = new ProcessProbe({ livePids: () => [], onSignal: () => {}, table: given });
+    a.start();
+    a.stop();
+    expect(given.closed).toBe(0);
+
+    created.length = 0;
+    const b = new ProcessProbe({
+      livePids: () => [],
+      onSignal: () => {},
+      runPs: async () => ({ ok: true, stdout: "" }),
+    });
+    expect(created).toHaveLength(1);
+    b.start();
+    b.stop();
+    expect(created[0]?.closed).toBe(1);
+    b.start();
+    expect(created).toHaveLength(2);
+    b.stop();
+    expect(created[1]?.closed).toBe(1);
+  });
+
+  it("X5: a table result feeds the CPU sample", async () => {
+    const table = {
+      snapshot: async () => ({
+        ok: true as const,
+        rows: [{ pid: 7, ppid: 1, cpuMs: 1500, elapsedMs: 9000 }],
+      }),
+      close() {},
+    };
+    const probe = new ProcessProbe({ livePids: () => [7], onSignal: () => {}, table });
+    await probe.sampleCpu();
+    expect(probe.treeCpuMs(7)).toBe(1500);
   });
 });
