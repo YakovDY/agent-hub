@@ -864,11 +864,13 @@ export class Roster {
       changes.push({ kind: "session", record: { ...record }, session, event });
       // FB-34: a roster session that a signal flagged removed (a prompt-less ghost whose process
       // ended) leaves the roster like a swept one.
+      // FB-88 follow-up: so does a session whose process ended with no work and whose
+      // `lastActivityAt` went back outside the window (it was shown only while it ran).
       if (
         before !== null &&
         wasInRoster &&
-        record.removedAt !== null &&
-        (JSON.parse(before) as { removedAt: number | null }).removedAt === null
+        !isIn &&
+        (record.removedAt !== null || !this.isIgnored(record))
       ) {
         changes.push({
           kind: "removed",

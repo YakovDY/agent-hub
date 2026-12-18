@@ -1,7 +1,8 @@
 /**
  * FB-88: the user's removal holds until the session really works again. A relink of a
  * still-running idle host (after a core restart) and a poll of the same idle process keep it;
- * a hub launch or continue, a working or waiting session, a new process, or R1 clear it.
+ * a hub launch or continue, a working or waiting session, or R1 clear it. FB-88 follow-up: a new
+ * process that only starts (a SessionStart, a poll row with another pid) keeps it too.
  */
 import type { ReadyFrame } from "@agent-hub/contract/host";
 import { Membership } from "@agent-hub/core/internal/domain/membership";
@@ -221,11 +222,14 @@ describe("FB-88: a removal holds until the session really works again", () => {
     expect(w.record().removedAt).toBeNull();
   });
 
-  it("(c) a poll row with a different pid, or a SessionStart, clears it", () => {
-    expect(added(h.poll({ pid: 777 }))).toBe(1);
-    expect(h.record().removedAt).toBeNull();
+  it("(c) dropped: a poll row with a different pid, or a SessionStart, keeps it", () => {
+    expect(added(h.poll({ pid: 777 }))).toBe(0);
+    expect(h.record().removedAt).toBe(T0 - 1000);
     const s = setup();
-    expect(added(s.hook("SessionStart", 778))).toBe(1);
+    expect(added(s.hook("SessionStart", 778))).toBe(0);
+    expect(s.record().removedAt).toBe(T0 - 1000);
+    // The same start followed by a prompt (R1) brings it back.
+    expect(added(s.hook("UserPromptSubmit", 778))).toBe(1);
     expect(s.record().removedAt).toBeNull();
   });
 });
@@ -253,16 +257,18 @@ describe("FB-88 review fixes: live rows after a restart", () => {
     expect(added(h.poll(waitingRow))).toBe(1);
   });
 
-  it("2: a second writer attaching to a removed hub session clears the removal", () => {
+  it("2: a second writer merely attaching to a removed hub session keeps the removal", () => {
     const h = setup({ ...LIVE, holder: "host" }, true);
     h.host(ready());
     expect(h.record().removedAt).toBe(T0 - 1000);
-    expect(added(h.poll({ pid: 777 }))).toBe(1);
-    expect(h.record().removedAt).toBeNull();
-    // Its own hook as the attaching process does the same.
+    expect(added(h.poll({ pid: 777 }))).toBe(0);
+    expect(h.record().removedAt).toBe(T0 - 1000);
+    // Its own SessionStart as the attaching process does the same; its prompt clears it.
     const k = setup({ ...LIVE, holder: "host" }, true);
     k.host(ready());
-    expect(added(k.hook("SessionStart", 778))).toBe(1);
+    expect(added(k.hook("SessionStart", 778))).toBe(0);
+    expect(k.record().removedAt).toBe(T0 - 1000);
+    expect(added(k.hook("UserPromptSubmit", 778))).toBe(1);
     expect(k.record().removedAt).toBeNull();
   });
 
@@ -276,22 +282,19 @@ describe("FB-88 review fixes: live rows after a restart", () => {
     expect(h.record().removedAt).toBeNull();
   });
 
-  it("3: a live record polled with a different known pid clears; the same pid keeps", () => {
+  it("3: a live record polled with the same or a different pid keeps the removal", () => {
     const same = setup(LIVE);
     expect(added(same.poll({}))).toBe(0);
     expect(same.record().removedAt).toBe(T0 - 1000);
     const other = setup(LIVE);
-    expect(added(other.poll({ pid: 777 }))).toBe(1);
-    expect(other.record().removedAt).toBeNull();
+    expect(added(other.poll({ pid: 777 }))).toBe(0);
+    expect(other.record()).toMatchObject({ removedAt: T0 - 1000, pid: 777 });
   });
 
-  it("3: H2 (a live session under a new pid) clears when the old pid was known", () => {
+  it("3: H2 (a live session under a new pid) keeps the removal", () => {
     const h = setup(LIVE);
-    expect(added(h.hook("SessionStart", 779, { source: "startup" } as never))).toBe(1);
-    expect(h.record().removedAt).toBeNull();
-    const n = setup({ ...LIVE, pid: null });
-    n.hook("SessionStart", 779, { source: "startup" } as never);
-    expect(n.record().removedAt).toBe(T0 - 1000);
+    expect(added(h.hook("SessionStart", 779, { source: "startup" } as never))).toBe(0);
+    expect(h.record()).toMatchObject({ removedAt: T0 - 1000, pid: 779 });
   });
 
   it("4: a turn that started after the removal clears it on relink; an older one does not", () => {
@@ -350,23 +353,22 @@ describe("FB-88 review fixes: live rows after a restart", () => {
     expect(dead.record().removedAt).not.toBeNull();
   });
 
-  it("6: H5 clears only for a different pid; hooks that start work clear through R1", () => {
+  it("6: H5 keeps the removal for any pid; hooks that start work clear through R1", () => {
     const same = setup();
     expect(added(same.hook("Stop", CLAUDE_PID))).toBe(0);
     expect(same.record()).toMatchObject({ live: true, removedAt: T0 - 1000 });
     const other = setup();
-    expect(added(other.hook("Stop", 779))).toBe(1);
+    expect(added(other.hook("Stop", 779))).toBe(0);
+    expect(other.record().removedAt).toBe(T0 - 1000);
     const work = setup();
     expect(added(work.hook("UserPromptSubmit", CLAUDE_PID))).toBe(1);
   });
 
-  it("6: H1 of the same pid keeps a removal on `compact`, clears on `startup` and `clear`", () => {
-    const compact = setup();
-    expect(added(compact.hook("SessionStart", CLAUDE_PID, { source: "compact" } as never))).toBe(0);
-    expect(compact.record().removedAt).toBe(T0 - 1000);
-    for (const source of ["startup", "clear"]) {
+  it("6: H1 of the same pid keeps a removal for every source", () => {
+    for (const source of ["compact", "startup", "clear", "resume"]) {
       const h = setup();
-      expect(added(h.hook("SessionStart", CLAUDE_PID, { source } as never))).toBe(1);
+      expect(added(h.hook("SessionStart", CLAUDE_PID, { source } as never))).toBe(0);
+      expect(h.record().removedAt).toBe(T0 - 1000);
     }
   });
 
