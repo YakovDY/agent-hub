@@ -7,6 +7,9 @@
 import { realpathSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
 import { isIgnoredByAny } from "@agent-hub/contract";
+import { isUnder, relativeForDisplay } from "./paths.ts";
+
+export { isUnder };
 
 export interface Root {
   projectId: string;
@@ -22,8 +25,18 @@ export interface Root {
  * FB-50: true when the session's `relativeCwd` equals or lies under an ignored folder. FB-66:
  * an entry may carry `*` / `**` glob segments (`matchesIgnoredFolder`).
  */
-export function isInIgnoredFolder(relativeCwd: string, ignored: readonly string[]): boolean {
+export function isInIgnoredFolder(
+  relativeCwd: string,
+  ignored: readonly string[],
+  platform: string = process.platform,
+): boolean {
   if (relativeCwd === "" || ignored.length === 0) return false;
+  // win32: relative paths are already `/`-separated (`relativeCwdOf`); folder names compare
+  // case-insensitively there, as the filesystem does.
+  if (platform === "win32") {
+    const rel = relativeCwd.replaceAll("\\", "/").toLowerCase();
+    return isIgnoredByAny(rel, ignored.map((entry) => entry.toLowerCase()));
+  }
   return isIgnoredByAny(relativeCwd.split(sep).join("/"), ignored);
 }
 
@@ -35,16 +48,9 @@ export interface Admitted {
   relativeCwd: string;
 }
 
-/** True when `path` equals `root` or lies under it. */
-export function isUnder(path: string, root: string): boolean {
-  if (path === root) return true;
-  const prefix = root.endsWith(sep) ? root : `${root}${sep}`;
-  return path.startsWith(prefix);
-}
-
 /** `cwd` relative to `rootPath` (`""` at the root). */
 export function relativeCwdOf(rootPath: string, cwd: string): string {
-  return relative(rootPath, cwd);
+  return relativeForDisplay(relative(rootPath, cwd));
 }
 
 export interface MembershipOptions {

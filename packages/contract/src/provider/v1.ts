@@ -5,6 +5,7 @@
  * session id it reports (`demo:s1`).
  */
 import { z } from "zod";
+import { absolutePath } from "../v1/paths.ts";
 import { ActivityKind } from "../v1/sessions.ts";
 
 /** The built-in provider. Its session ids carry no prefix. */
@@ -16,7 +17,7 @@ const OwnSessionId = z.string().regex(/^[A-Za-z0-9._-]{1,90}$/);
 export const SessionReport = z.object({
   type: z.literal("session"),
   sessionId: OwnSessionId,
-  cwd: z.string().max(4096).startsWith("/"),
+  cwd: absolutePath().max(4096),
   state: z.enum(["working", "waiting", "idle"]),
   title: z
     .string()

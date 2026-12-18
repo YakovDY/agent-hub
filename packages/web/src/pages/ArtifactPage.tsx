@@ -1,4 +1,4 @@
-import type { Artifact, ArtifactState } from "@agent-hub/contract";
+import { type Artifact, type ArtifactState, baseNameAnyOs } from "@agent-hub/contract";
 import { useCallback, useEffect, useState } from "react";
 import {
   artifactContentUrl,
@@ -215,7 +215,7 @@ export function ArtifactView({
 }
 
 function baseName(path: string): string {
-  return path.split("/").filter(Boolean).at(-1) ?? "file";
+  return baseNameAnyOs(path) || "file";
 }
 
 /**

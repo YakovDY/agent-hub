@@ -34,6 +34,7 @@ import {
   SessionState,
 } from "../v1/sessions.ts";
 import { ConversationOutline, ConversationPage, SteerCapabilities } from "../v1/steer.ts";
+import { absolutePath } from "../v1/paths.ts";
 import { UploadId, UploadKind } from "../v1/uploads.ts";
 import { SubagentEndReason, SubagentShape } from "../v1/watchdog.ts";
 
@@ -158,7 +159,7 @@ export const DeliveredAttachment = z.object({
   kind: UploadKind,
   mime: z.string(),
   bytes: z.number().int().min(0),
-  path: z.string().startsWith("/"),
+  path: absolutePath(),
   expiresAt: Time,
 });
 export type DeliveredAttachment = z.infer<typeof DeliveredAttachment>;
@@ -171,7 +172,7 @@ const NoArgs = z.object({});
 /** The hub's projects as a plugin sees them (`projects.set`). */
 export const ProjectInfo = z.object({
   projectId: z.string(),
-  root: z.string().startsWith("/"),
+  root: absolutePath(),
   ignoredFolders: z.array(z.string()),
   active: z.boolean(),
 });
@@ -180,7 +181,7 @@ export type ProjectInfo = z.infer<typeof ProjectInfo>;
 /** A non-live session as a plugin lists it; the core derives project, relativeCwd, origin. */
 export const HistoryEntry = z.object({
   sessionId: OwnSessionId,
-  cwd: z.string().startsWith("/"),
+  cwd: absolutePath(),
   title: z.string().nullable(),
   state: z.enum(["asleep", "ended"]),
   lastActivityAt: Time,
@@ -256,7 +257,7 @@ export const OpSchemas = {
   },
   "session.launch": {
     args: z.object({
-      projectRoot: z.string().startsWith("/"),
+      projectRoot: absolutePath(),
       prompt: z.string(),
       attachments: Attachments,
       title: z.string().optional(),
@@ -313,7 +314,7 @@ export const OpSchemas = {
   },
   "history.list": {
     args: z.object({
-      projectRoot: z.string().startsWith("/"),
+      projectRoot: absolutePath(),
       cursor: z.string().optional(),
       limit: z.number().int().min(1).max(200),
     }),
@@ -323,16 +324,16 @@ export const OpSchemas = {
     args: z.union([
       z.object({ sessionId: OwnSessionId }),
       // `refresh` (FB-84): a user's retry lists again at once, past the back-off.
-      z.object({ projectRoot: z.string().startsWith("/"), refresh: z.boolean().optional() }),
+      z.object({ projectRoot: absolutePath(), refresh: z.boolean().optional() }),
     ]),
     value: SessionCommands,
   },
   "models.list": {
-    args: z.object({ projectRoot: z.string().startsWith("/"), refresh: z.boolean().optional() }),
+    args: z.object({ projectRoot: absolutePath(), refresh: z.boolean().optional() }),
     value: ProjectModels,
   },
   "launch.describe": {
-    args: z.object({ projectRoot: z.string().startsWith("/") }),
+    args: z.object({ projectRoot: absolutePath() }),
     value: z.object({
       available: z.boolean(),
       reasonCode: TextCode.optional(),
@@ -445,7 +446,7 @@ const SessionDisplay = z.object({
  */
 const SessionUpsert = z.object({
   sessionId: OwnSessionId,
-  cwd: z.string().startsWith("/").max(4096).optional(),
+  cwd: absolutePath().max(4096).optional(),
   state: SessionState.optional(),
   waitingFor: z.string().max(64).nullable().optional(),
   activity: z

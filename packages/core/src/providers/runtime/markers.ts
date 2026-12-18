@@ -7,6 +7,7 @@
  */
 import { lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { isAbsoluteAnyOs } from "../../domain/paths.ts";
 
 export const MARKER_MAX_AGE_MS = 10 * 60_000;
 
@@ -24,6 +25,8 @@ export interface MarkerMatcherOptions {
   exists?: (path: string) => boolean;
   /** Injectable for tests; default `readdirSync` of names, [] on any failure. */
   names?: (dir: string) => string[];
+  /** Injectable for tests; default `process.platform`. */
+  platform?: string;
 }
 
 function defaultExists(path: string): boolean {
@@ -57,12 +60,15 @@ export class MarkerMatcher {
   private readonly now: () => number;
   private readonly exists: (path: string) => boolean;
   private readonly names: (dir: string) => string[];
+  private readonly separators: RegExp;
 
   constructor(options: MarkerMatcherOptions) {
     this.options = options;
     this.now = options.now ?? Date.now;
     this.exists = options.exists ?? defaultExists;
     this.names = options.names ?? defaultNames;
+    // A marker is `/`-separated; on win32 a backslash is a separator too.
+    this.separators = (options.platform ?? process.platform) === "win32" ? /[\\/]/ : /\//;
   }
 
   /** True when the project's root holds one of the provider's markers; false for an unknown project. */
@@ -92,10 +98,10 @@ export class MarkerMatcher {
   private scan(root: string, markers: readonly string[]): boolean {
     let listing: string[] | null = null;
     for (const marker of markers) {
-      if (marker.startsWith("/") || marker.split("/").includes("..")) continue;
+      if (isAbsoluteAnyOs(marker) || marker.split(this.separators).includes("..")) continue;
       if (/[*?]/.test(marker)) {
         // One level only: a glob naming a directory separator never matches.
-        if (marker.includes("/")) continue;
+        if (this.separators.test(marker)) continue;
         listing ??= this.names(root);
         const pattern = globToRegExp(marker);
         if (listing.some((name) => pattern.test(name))) return true;

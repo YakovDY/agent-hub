@@ -9,6 +9,7 @@
 import { type FSWatcher, watch as fsWatch } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, normalize, sep } from "node:path";
+import { createPaths } from "@agent-hub/platform/paths";
 import type { Logger } from "@agent-hub/core/internal/log";
 
 /** Remembered `transcript_path`s (sessions seen in hooks, not yet watched). */
@@ -56,9 +57,12 @@ export function validTranscriptPath(
   path: string | null | undefined,
   sessionId: string,
   root: string,
+  platform: string = process.platform,
 ): string | null {
   if (typeof path !== "string" || !isAbsolute(path) || normalize(path) !== path) return null;
   if (basename(path) !== `${sessionId}.jsonl`) return null;
+  // win32: case-insensitive, either separator (the platform package); elsewhere the plain prefix.
+  if (platform === "win32") return createPaths({ platform }).isUnder(path, root) ? path : null;
   const prefix = root.endsWith(sep) ? root : `${root}${sep}`;
   return path.startsWith(prefix) ? path : null;
 }
