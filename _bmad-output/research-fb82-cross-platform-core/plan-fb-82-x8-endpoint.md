@@ -3,14 +3,14 @@ title: 'FB-82 X8: Endpoint, named pipes with a token handshake'
 type: feature
 ticket: ''
 created: '2026-12-18'
-status: in-progress
+status: in-review
 baseline_revision: '30dacd8190d9f31d9d1cebc65d2f63790858f4b8'
 route: 'full'
 route_source: 'pinned'
 risk: 'high'
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'quick'
+review_source: 'pinned'
+lenses_ran: ['quick']
 review_loop_iteration: 0
 followup_review_recommended: false
 context: ['{project-root}/AGENTS.md']
@@ -93,6 +93,19 @@ deferred: []
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-18 — Review pass
+- verdicts: 9 findings — high 1, medium 4, low 4, false 0, maybe-false 0
+- findings:
+  - `[high]` `[patch]` on pipes a live recorded host whose pipe does not exist yet counted as `absent`, so a continue after a core restart could start a second host for the session — the pid's identity decides now for every answer but `live`; the early record gets its start time at once; tested for all four identities.
+  - `[medium]` `[patch]` `listHosts` on pipes with a missing or short `host.token` counted dead records as running hosts, so uninstall never cleared the state dir — records with a dead pid are left out; tested.
+  - `[low]` `[patch]` a failing chmod left the new socket file behind on POSIX — `listen` removes it and rethrows; tested.
+  - `[medium]` `[patch]` raw net errors carried the pipe name into CLI output — pipe errors keep only their code; tested.
+  - `[medium]` `[patch]` `status` and `pair` called a failed proof "not running" — own text through one helper; tested.
+  - `[medium]` `[patch]` uninstall's pipe branches had no test — added, with and without `--stop-hosts`.
+  - `[low]` `[patch]` uninstall's texts on pipes left out or doubled `hub.db*` — fixed; POSIX text unchanged.
+  - `[low]` `[patch]` no decisions entry — added (it was planned for after the review).
+  - `[low]` `[patch]` `host-store.ts` header wrong for win32 — corrected.
 
 ## Design Notes
 
