@@ -136,9 +136,9 @@ describe.skipIf(!ENABLED)("hooks fast path (harness, real claude)", { timeout: 4
       ].join("\n"),
     );
     await session.waitForResult(TURN_MS);
-    // Other facts of the session (its context fill, FB-49 P11; the model) are published in their
-    // own `session.updated`, at any time. Only an event that changes the state or the activity
-    // belongs to a hook.
+    // Other facts of the session (measured here: model and effort, origin and start time, the
+    // attention count) are published in their own `session.updated`, at any time. Only an event
+    // that changes the state or the activity belongs to a hook.
     const stateOf = (s: Session | null) =>
       s && JSON.stringify([s.state, s.activity.kind, s.activity.tool, s.waitingFor]);
     const stateChanges = () => {
