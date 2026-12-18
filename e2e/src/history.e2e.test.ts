@@ -1,6 +1,6 @@
 /**
  * Harness check for story 9, criteria 1, 3 and 5 (gated: `AGENT_HUB_E2E=1`). It runs the real
- * `claude` as stream-json sessions under `<repo>/sandbox/e2e/history-b` (three short model
+ * `claude` as stream-json sessions under `<repo>/sandbox/e2e/history-b` (four short model
  * turns and one resume), hooks only through the harness `--settings` file pointing at the
  * repo's dev shim, and a dev core on a temp home. Ports use `AGENT_HUB_PORT_OFFSET` when set
  * (1900–1999), else a free random offset; never 47800/47801.
@@ -10,8 +10,8 @@
  *    and the asleep transcript keeps its SHA-256 (the live one keeps its earlier bytes as a prefix).
  * 2. The core is killed and restarted; polls run; neither returns.
  * 3. History lists the asleep one as removed (title, `lastActivityAt`), not the live one.
- * 4. Resuming the asleep one (`--resume`) and a new turn in the live one bring both back
- *    through `session.added`.
+ * 4. Resuming the asleep one (`--resume`) alone keeps it removed (FB-88); a turn in it and a new
+ *    turn in the live one bring both back through `session.added`.
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
@@ -114,7 +114,7 @@ describe.skipIf(!ENABLED)("remove and history (harness, real claude)", { timeout
     }
   }
 
-  it("removes asleep and live idle sessions; they stay off across a restart until resumed", async () => {
+  it("removes asleep and live idle sessions; they stay off across a restart and a resume until they work", async () => {
     if (!core) throw new Error("no core");
     const dir = e2eDir("history-b");
     const registered = await client.command("projects.register", { path: dir });
@@ -211,11 +211,23 @@ describe.skipIf(!ENABLED)("remove and history (harness, real claude)", { timeout
     // Criterion 3, second half: resume the asleep one, start a turn in the live one.
     const resumed = HarnessSession.start({ cwd: dir, settingsPath, resume: asleep.sessionId });
     sessions.push(resumed);
+    // The history list skips live records: the asleep one leaves it once its process is seen.
+    const seenBy = Date.now() + STATE_MS;
+    for (;;) {
+      const now = await client.http("GET", `/api/v1/projects/${projectId}/history`);
+      const ids = ProjectHistory.parse(now.body).items.map((i) => i.sessionId);
+      if (!ids.includes(asleep.sessionId)) break;
+      expect(Date.now(), "the resumed process was not seen").toBeLessThan(seenBy);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    expect((await snapshot()).sessions.map((s) => s.sessionId)).not.toContain(asleep.sessionId);
+    resumed.send(PROMPT);
     const back = await after.waitFor(
       (e) => e.type === "session.added" && sessionOf(e)?.sessionId === asleep.sessionId,
       STATE_MS,
     );
     expect(sessionOf(back)).toMatchObject({ live: true, projectId });
+    await resumed.waitForResult(TURN_MS);
     live.send(PROMPT);
     const working = await after.waitFor(
       (e) => e.type === "session.added" && sessionOf(e)?.sessionId === live.sessionId,

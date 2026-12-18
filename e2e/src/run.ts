@@ -517,7 +517,7 @@ function steps(g: GateRun): StepDef[] {
     },
     {
       n: 8,
-      name: "Remove and history: B removed, listed as removed, back on resume",
+      name: "Remove and history: B removed, listed as removed, back once it works again",
       async run() {
         const { b, client1, projectB } = g;
         check(b && client1 && projectB, "state missing");
@@ -536,10 +536,21 @@ function steps(g: GateRun): StepDef[] {
         check(item.removed && item.state === "asleep", "B is not listed as removed and asleep");
         check(item.title, "B has no title in history");
         check(Date.parse(item.lastActivityAt) > Date.now() - 3_600_000, "B's last activity is old");
-        g.start(g.projB, { resume: b.sessionId });
-        await g.settle("B back after its resume", Date.now() + 30_000, {
+        // FB-88: a resumed process that has done no work keeps the removal. The history list
+        // skips live records, so B leaving it shows that the core saw the new process.
+        const resumed = g.start(g.projB, { resume: b.sessionId });
+        await until("the core sees B's new process", 30_000, async () => {
+          const now = await client1.http("GET", `/api/v1/projects/${projectB.projectId}/history`);
+          const items = ProjectHistory.parse(now.body).items;
+          return items.some((i) => i.sessionId === b.sessionId) ? null : true;
+        });
+        const idle = await g.snapshot();
+        check(!idle.sessions.some((s) => s.sessionId === b.sessionId), "B is back with no work");
+        resumed.send(TURN_PROMPT);
+        await g.settle("B back with its turn", Date.now() + 30_000, {
           [b.sessionId]: (s) => s?.live === true,
         });
+        await resumed.waitForResult(TURN_MS);
       },
     },
     {
