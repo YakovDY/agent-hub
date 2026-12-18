@@ -88,6 +88,8 @@ deferred: []
 
 ## Implementation Notes
 
+- Orchestrator, before the review: the continue guard took a probe timeout as `stale`, so a live host with a busy event loop could have got a second host for its session (a flaw of this plan's first text; Design Notes amended). Closing a pipe server no longer waits for unauthenticated connections. The server keeps an `error` listener through the hand-over.
+
 ## Plan Change Log
 
 ## Review Triage Log
@@ -129,7 +131,7 @@ The client sends application data only after `OK`, so client bytes beyond a line
 
 **Admin, win32.** Token and name are fresh per start, in one file `admin.endpoint` (`{v:1, address, token}`, `writeAtomic`, 0600) beside `admin.sock`'s path; written after `listen`, removed on stop only while it names our address. One file, so a reader never pairs an old token with a new name. The guarded `net.Server` hands sockets to `admin.server` after `admin.ready()`; `close()` ends both and destroys what is left.
 
-**Hosts, win32.** The launcher makes the name and passes `spec.endpoint`; the handshake key is `host.token` and the `hello` frame stays as it is. The record is put right after `spawn`, before the spec goes to stdin (a core that dies in between leaves a host that reads an empty spec and exits). That replaces the socket file as the session's lock: the continue guard probes the record's address, and takes a record whose pid is dead as `stale` without connecting. The watcher's ids are the records'; `fs.watch` is not used on pipes; an unlinked record is always a vanish candidate and X7's identity decides. `EPEERAUTH` maps to `LinkError("unauthenticated")`. X7's `stop` over the link before closing it stays. `SOCKET_PATH_MAX_BYTES` is checked for socket files only.
+**Hosts, win32.** The launcher makes the name and passes `spec.endpoint`; the handshake key is `host.token` and the `hello` frame stays as it is. The record is put right after `spawn`, before the spec goes to stdin (a core that dies in between leaves a host that reads an empty spec and exits). That replaces the socket file as the session's lock: the continue guard probes the record's address, and takes a record whose pid is dead as `stale` without connecting. A pipe that exists but does not prove the token in time counts as held unless the pid's identity is `gone` or `other`: a busy host must never get a second one beside it. The watcher's ids are the records'; `fs.watch` is not used on pipes; an unlinked record is always a vanish candidate and X7's identity decides. `EPEERAUTH` maps to `LinkError("unauthenticated")`. X7's `stop` over the link before closing it stays. `SOCKET_PATH_MAX_BYTES` is checked for socket files only.
 
 ## Verification
 

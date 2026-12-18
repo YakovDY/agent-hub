@@ -182,7 +182,8 @@ export function createIpc(deps: IpcDeps = {}): Ipc {
         pending.delete(socket);
         socket.off("data", onData);
         socket.off("close", onClose);
-        socket.off("error", onError);
+        // `onError` stays: after the handshake it does nothing, and no moment is left without a
+        // listener (an unheard `error` would end the process).
       };
       const drop = (reason: string): void => {
         if (stage === "done") return;
@@ -237,10 +238,13 @@ export function createIpc(deps: IpcDeps = {}): Ipc {
       socket.on("data", onData);
       socket.on("close", onClose);
     });
-    server.on("close", () => {
+    // `close` waits for every connection: one that never proved the token must not delay it.
+    const close = server.close.bind(server);
+    server.close = (callback) => {
+      close(callback);
       for (const socket of [...pending]) socket.destroy();
-      pending.clear();
-    });
+      return server;
+    };
     return server;
   };
 

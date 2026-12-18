@@ -259,19 +259,29 @@ describe("Launcher over pipes", () => {
     expect(await probeOf(l, S1)).toBe("live");
   });
 
-  it("a record whose pipe is held by a peer without the token is not live", async () => {
-    const squatter = await pipeHost(S1, 4242, "q".repeat(43));
-    const { l, hosts } = launcher({ lifecycle: { isAlive: () => true } });
-    hosts.put(S1, {
-      hostPid: 4242,
-      claudePid: null,
-      socketPath: squatter.address,
-      origin: "launch",
-      startedAt: 1,
-      startTime: null,
-    });
-    expect(await probeOf(l, S1)).toBe("stale");
-  });
+  it.each([
+    ["other", "stale"],
+    ["gone", "stale"],
+    ["same", "live"],
+    ["unknown", "live"],
+  ])(
+    "a pipe whose peer does not prove the token: pid identity %s is %s",
+    async (identity, result) => {
+      const squatter = await pipeHost(S1, 4242, "q".repeat(43));
+      const { l, hosts } = launcher({
+        lifecycle: { isAlive: () => true, identify: async () => identity },
+      });
+      hosts.put(S1, {
+        hostPid: 4242,
+        claudePid: null,
+        socketPath: squatter.address,
+        origin: "launch",
+        startedAt: 1,
+        startTime: null,
+      });
+      expect(await probeOf(l, S1)).toBe(result);
+    },
+  );
 
   it("puts the record before the spec reaches the host's stdin, and a failed launch deletes it", async () => {
     const stdin = new PassThrough();

@@ -205,6 +205,18 @@ describe("pipes: handshake", () => {
     expect(served.connections).toEqual([]);
   });
 
+  it("closing the server does not wait for a connection that never proved the token", async () => {
+    const ipc = pipes({ handshakeMs: 60_000 });
+    const address = ipc.newPipeName("host");
+    const server = ipc.createServer({ address, token: TOKEN, onConnection: () => {} });
+    await ipc.listen(server, address);
+    const accepted = new Promise((resolve) => server.once("connection", resolve));
+    const silent = raw(address);
+    await accepted;
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await until(() => silent.destroyed);
+  });
+
   it("a flood drops the oldest unauthenticated connection; a right client still gets in", async () => {
     const ipc = pipes({ maxUnauthenticated: 4 });
     const served = await serve(ipc);

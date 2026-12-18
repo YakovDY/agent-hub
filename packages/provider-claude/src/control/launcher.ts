@@ -516,7 +516,9 @@ export class Launcher {
   /**
    * Is a hub host holding the session? POSIX: its socket file accepts connections. Pipes have no
    * file: the session's record says where the host listens, a record whose pid is dead is stale
-   * without connecting, and only a peer that proved the host token is live.
+   * without connecting, and a peer that proved the host token is live. A pipe that exists but
+   * did not answer in time may be a busy host: unless the pid is known to be another process, it
+   * still holds the session (two hosts must never run one session).
    */
   private async probeSession(sessionId: string): Promise<SocketProbe> {
     const { paths, hosts, links } = this.options;
@@ -526,7 +528,11 @@ export class Launcher {
     const record = hosts.get(sessionId);
     if (record === null) return "absent";
     if (!this.lifecycle.isAlive(record.hostPid)) return "stale";
-    return this.ipc.probe(record.socketPath, links.options.token, PROBE_TIMEOUT_MS);
+    const probe = await this.ipc.probe(record.socketPath, links.options.token, PROBE_TIMEOUT_MS);
+    if (probe !== "stale") return probe;
+    const { hostPid: pid, startTime } = record;
+    const identity = await this.lifecycle.identify({ pid, startTime });
+    return identity === "gone" || identity === "other" ? "stale" : "live";
   }
 
   /**

@@ -7,8 +7,9 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { createIpc, type Ipc, type IpcDeps } from "../packages/platform/src/ipc.ts";
 
-/** Where `pipeIpc(dir)` dials a pipe name: a short Unix socket path in `dir`. */
+/** Where `pipeIpc(dir)` dials a pipe name: a short Unix socket path in `dir` (win32: the name). */
 export function pipeDial(dir: string): (address: string) => string {
+  if (process.platform === "win32") return (address) => address;
   return (address) =>
     join(dir, `${createHash("sha256").update(address).digest("hex").slice(0, 12)}.sock`);
 }
