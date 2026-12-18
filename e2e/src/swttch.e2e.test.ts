@@ -160,9 +160,11 @@ describe.skipIf(!ENABLED)("Swttch degrade (harness, real claude)", { timeout: 72
         .slice(from)
         .filter((e) => e.type === "session.updated" && ofSession(e))
         .map((e) => sessionOf(e) as Session);
-    await until(`${mode}: idle after the turn`, 20_000, async () =>
-      states().some((s) => s.state === "idle") ? true : null,
-    );
+    // An idle update may still arrive before the turn starts: wait for the one after the work.
+    await until(`${mode}: idle after the turn`, 20_000, async () => {
+      const last = states().at(-1);
+      return last?.state === "idle" && states().some((s) => s.state === "working") ? true : null;
+    });
     const walk = states();
     const waitingAt = walk.findIndex(
       (s) => s.state === "waiting" && s.waitingFor === "permission_prompt",

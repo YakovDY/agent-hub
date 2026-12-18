@@ -261,9 +261,11 @@ class GateRun {
       `Use the Bash tool to run exactly: touch ${file}\nThen reply with the single word: done.`,
     );
     await session.waitFor((m) => m.type === "result", TURN_MS, fromMessage);
-    await until("idle after the turn", 20_000, async () =>
-      this.walk(session.sessionId, from).some((s) => s.state === "idle") ? true : null,
-    );
+    // An idle update may still arrive before the turn starts: wait for the one after the work.
+    await until("idle after the turn", 20_000, async () => {
+      const states = this.walk(session.sessionId, from).map((s) => s.state);
+      return states.at(-1) === "idle" && states.includes("working") ? true : null;
+    });
     const walk = this.walk(session.sessionId, from);
     const seen = JSON.stringify(walk.map((s) => `${s.state}/${s.waitingFor ?? ""}`));
     const waitingAt = walk.findIndex(
