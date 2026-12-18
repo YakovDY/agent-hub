@@ -4,7 +4,7 @@ Setup: Claude Code 2.1.352, `@anthropic-ai/claude-agent-sdk@0.3.333`, a Claude M
 
 ## Q1. Does it cost a model turn?
 
-No. No stream message arrived during any of the 12 calls, idle or mid-turn. Before the first turn the stream was still empty after three calls. After seven more calls between the two turns, the second turn's result added only its own tokens (2 input, 4 output, 338 cache write, 18 870 cache read).
+No. No stream message arrived during any of the 12 calls, idle or mid-turn. Before the first turn the stream was still empty after three calls. After three calls during the first turn and five between the turns, the second turn's result added only its own tokens (2 input, 4 output, 338 cache write, 18 870 cache read).
 
 ## Q2. How long does it take?
 
@@ -15,7 +15,7 @@ No. No stream message arrived during any of the 12 calls, idle or mid-turn. Befo
 | idle, after a turn | 3–6 ms | 206 ms |
 | after `setModel` | 3–4 ms | not measured |
 
-One run, one sample per cell or two. `full` (the default) asks the token-count API per category; after a turn it gave the same `totalTokens` as `summary`, and category rows a few percent apart. **Always pass `detail: "summary"`.**
+One run, one or two samples per cell. `full` (the default) asks the token-count API per category; after a turn it gave the same `totalTokens` as `summary`, and category rows a few percent apart. **Always pass `detail: "summary"`.**
 
 ## Q3. Shape
 

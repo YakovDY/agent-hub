@@ -153,5 +153,9 @@ onChange: (sessionId, value) => context?.emit("session.upsert", { sessionId, con
 - `npm test` -- expected: all pass (under the machine-wide lock)
 - `AGENT_HUB_E2E=1 npx vitest run e2e/src/providers.e2e.test.ts` -- expected: all pass, the P11 todo gone (under the lock)
 
-**Manual checks:**
+The lock: run the last two through `/tmp/claude-501/locked.sh <command…>` (waits for `~/Library/Logs/agent-hub-overnight/e2e.lock`, always releases it), in the background when the wait may be long. Targeted `npx vitest run <files>` needs no lock. No real `claude`, no `npm run e2e`. Run `umask 022` first; never `git stash`, never touch the running hub.
+
+Commit after each finished milestone (host and contract; plugin; route; web; e2e and docs) on the current branch, messages ending with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`; no push, no merge.
+
+**Manual checks (orchestrator):**
 - Screenshots of the ring and popover, desktop and phone width, light, dark and contrast.
