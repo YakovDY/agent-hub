@@ -3,7 +3,7 @@ title: 'FB-49 P4b-3: hosts and the hook census in plugin storage'
 type: refactor
 ticket: ''
 created: '2026-12-18'
-status: in-review
+status: built
 baseline_revision: '6ab5cb2be1a4135a20581d23616ffa33318b4a47'
 route: full
 route_source: pinned
@@ -16,7 +16,14 @@ followup_review_recommended: false
 context:
   - _bmad-output/initiative-agent-hub-mvp/tickets/epic-provider-plugins/design-fb-49-p4b-sessions-upsert.md
 warnings: [oversized]
-deferred: []
+deferred:
+  - summary: >-
+      One-shot marks (`removed: false`, `workedAt`) are lost on a re-send when a second batch for the session was emitted before the note arrived.
+    evidence: |-
+      `BatchEmitter` keeps the marks of the last sent item only; two host frames in one socket chunk emit two batches in one synchronous run. Needs a throwing core item as well.
+    location: >-
+      packages/provider-claude/src/batch.ts
+    severity: low
 ---
 
 <intent-contract>
@@ -67,17 +74,17 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `packages/core/migrations/0025-fb49-p4b-plugin-storage.sql` -- upsert open hosts (`json_object`) and the census (`json_valid` only) into `provider_state`; `prompted = 1` for sessions with any `hosts` row and `prompted IS NOT 1`. Update the version and table expectations that name 24.
-- [ ] `packages/core/src/store/migrate.test.ts` -- build a real v24 store (migrations dir with 0001–0024), fill it, open with the current code: every matrix row on migration, `hosts`/meta unchanged, ghost rule keeps hosted sessions, second run after `PRAGMA user_version = 24`.
-- [ ] `packages/provider-claude/src/storage.ts` (+ test) -- `PluginStorage {get, keys(prefix), put, delete}` over a local map filled from `welcome.storage` (reads see own writes at once); writes also emit `storage.put`/`storage.delete`. Export an in-memory variant for tests.
-- [ ] `packages/provider-claude/src/host-store.ts` (+ test) -- host records over `PluginStorage`: put, get, end (delete), open (valid ones, oldest first), `keepOnly(sessionIds)` (also drops malformed keys).
-- [ ] `packages/provider-claude/src/{plugin,wiring}.ts`, `control/launcher.ts`, `hook-ingress/census.ts`, `sink.ts`, `host-link/watch.ts` -- use them instead of `db`; at `prepare`, `keepOnly` the seed's ids before `claude.load`; log `host_record_ended {sessionId, reason}` (the reason was a column). The census keeps its JSON shape (an object value, not a string).
-- [ ] `packages/core/src/main.ts`, `store/retention.ts`, `store/sessions.ts`, remove `store/hosts.ts` -- `isLive: record.live || holder === "host"`; drop the two clauses; fix their tests and the API test harness.
-- [ ] `packages/core/src/providers/runtime/runtime.ts` -- an inline plugin's `storage.put`/`storage.delete` also apply between `mute()` and `stop()`.
-- [ ] re-send: `contract/provider/v2.ts` note `sessions.resend {sessionIds: OwnSessionId[] (1..batchItems)}`; `Roster.applyBatch` isolates a throwing item, always finishes, and reports failed ids (`onError` callback); `onSession` may return failed core ids; the runtime asks with the note for those (all of the batch's ids when `onSession` throws), once per session until an apply of it succeeds, never while stopping or muted; `ClaudeSessions.resend(ids)` sends full items with the marks of the last sent item; tests at each layer; `docs/providers.md` row.
-- [ ] `packages/core/src/boundary.test.ts` -- replace the `it.todo` with a ratchet like checks 1 and 2: `KNOWN_CLAUDE_IMPORTS` lists the core modules non-test files of the package still import; a new one fails, a stale entry fails; `store/hosts` and relative imports into `packages/core` are refused outright. Remove `store/hosts.ts` from `KNOWN_NAMES`.
-- [ ] `packages/core/test/outlive-e2e.test.ts` -- read keys instead of rows; add the upgrade case: after `kill -9`, turn the store back into v24 (open rows into `hosts` from the keys, keys deleted, `user_version` 24) with one running idle host whose session the user removed, one running waiting host, one dead; restart; the running ones relink, the removal holds, the dead one is asleep and its key gone.
-- [ ] `docs/decisions.md` -- entry at the top dated 2026-12-18: keys, migration and real rollback steps, replaced readers, re-send, check 4 as a ratchet and what is left, settings composition left and why, what the cleanup migration drops.
+- [x] `packages/core/migrations/0025-fb49-p4b-plugin-storage.sql` -- upsert open hosts (`json_object`) and the census (`json_valid` only) into `provider_state`; `prompted = 1` for sessions with any `hosts` row and `prompted IS NOT 1`. Update the version and table expectations that name 24.
+- [x] `packages/core/src/store/migrate.test.ts` -- build a real v24 store (migrations dir with 0001–0024), fill it, open with the current code: every matrix row on migration, `hosts`/meta unchanged, ghost rule keeps hosted sessions, second run after `PRAGMA user_version = 24`.
+- [x] `packages/provider-claude/src/storage.ts` (+ test) -- `PluginStorage {get, keys(prefix), put, delete}` over a local map filled from `welcome.storage` (reads see own writes at once); writes also emit `storage.put`/`storage.delete`. Export an in-memory variant for tests.
+- [x] `packages/provider-claude/src/host-store.ts` (+ test) -- host records over `PluginStorage`: put, get, end (delete), open (valid ones, oldest first), `keepOnly(sessionIds)` (also drops malformed keys).
+- [x] `packages/provider-claude/src/{plugin,wiring}.ts`, `control/launcher.ts`, `hook-ingress/census.ts`, `sink.ts`, `host-link/watch.ts` -- use them instead of `db`; at `prepare`, `keepOnly` the seed's ids before `claude.load`; log `host_record_ended {sessionId, reason}` (the reason was a column). The census keeps its JSON shape (an object value, not a string).
+- [x] `packages/core/src/main.ts`, `store/retention.ts`, `store/sessions.ts`, remove `store/hosts.ts` -- `isLive: record.live || holder === "host"`; drop the two clauses; fix their tests and the API test harness.
+- [x] `packages/core/src/providers/runtime/runtime.ts` -- an inline plugin's `storage.put`/`storage.delete` also apply between `mute()` and `stop()`.
+- [x] re-send: `contract/provider/v2.ts` note `sessions.resend {sessionIds: OwnSessionId[] (1..batchItems)}`; `Roster.applyBatch` isolates a throwing item, always finishes, and reports failed ids (`onError` callback); `onSession` may return failed core ids; the runtime asks with the note for those (all of the batch's ids when `onSession` throws), once per session until an apply of it succeeds, never while stopping or muted; `ClaudeSessions.resend(ids)` sends full items with the marks of the last sent item; tests at each layer; `docs/providers.md` row.
+- [x] `packages/core/src/boundary.test.ts` -- replace the `it.todo` with a ratchet like checks 1 and 2: `KNOWN_CLAUDE_IMPORTS` lists the core modules non-test files of the package still import; a new one fails, a stale entry fails; `store/hosts` and relative imports into `packages/core` are refused outright. Remove `store/hosts.ts` from `KNOWN_NAMES`.
+- [x] `packages/core/test/outlive-e2e.test.ts` -- read keys instead of rows; add the upgrade case: after `kill -9`, turn the store back into v24 (open rows into `hosts` from the keys, keys deleted, `user_version` 24) with one running idle host whose session the user removed, one running waiting host, one dead; restart; the running ones relink, the removal holds, the dead one is asleep and its key gone.
+- [x] `docs/decisions.md` -- entry at the top dated 2026-12-18: keys, migration and real rollback steps, replaced readers, re-send, check 4 as a ratchet and what is left, settings composition left and why, what the cleanup migration drops.
 
 **Acceptance Criteria:**
 - Given a store and a running host made by the previous build, when the new core starts, then the session is live with holder `host` and takes a message.
@@ -101,7 +108,7 @@ deferred: []
   - `[low]` `[patch]` the runtime's catch comment names a refused commit, which `commitChanges` handles itself — comment fixed.
   - `[medium]` `[patch]` a failed item could go out half applied — the failed session leaves the batch and goes out only with its re-send; the test now checks the exact ids.
   - `[medium]` `[patch]` a re-sent removal carried the first-seen time — it carries `removedAt`; tested.
-  - `[low]` `[reject]` a second batch emitted before the note arrives replaces the one-shot marks — needs a throwing item and two frames in one socket chunk; the fix would add a time window or acknowledgements for a removal the user can undo by a prompt.
+  - `[low]` `[defer]` a second batch emitted before the note arrives replaces the one-shot marks — needs a throwing item and two frames in one socket chunk; the fix would add a time window or acknowledgements for a removal the user can undo by a prompt.
   - `[medium]` `[patch]` the upgrade test does not send a message — it now does, to the relinked removed session.
   - `[low]` `[patch]` the relink of the removed host was not proven — the test waits for the second `core_connected` in the host's log.
   - `[low]` `[patch]` the ghost rule was not run on a migrated store — added to `migrate.test.ts`.
@@ -122,3 +129,14 @@ deferred: []
 - `npm run typecheck`, `npx biome check .`, `npm run contract:check` (at the same time) -- expected: clean, additive
 - `npm test` (under the machine lock) -- expected: all pass, no new todo
 - `npm run e2e:changed -- --since master` (under the machine lock, after a commit) -- expected: green
+
+## Auto Run Result
+
+Status: built
+
+- Summary: session hosts and the hook census live in the Claude plugin's storage (migration 0025); the core no longer reads `hosts`; failed batch items are asked for again; boundary check 4 is a ratchet test.
+- Files: the migration, `provider-claude/src/{storage,host-store}.ts` (new), `plugin.ts`, `wiring.ts`, `launcher.ts`, `census.ts`, `batch.ts`, `sessions.ts`; core `roster.ts`, `runtime.ts`, `main.ts`, `retention.ts`, `sessions.ts`, `store/hosts.ts` (deleted); the additive note in `contract/provider/v2.ts`.
+- Review: 10 findings, 9 patched (4 medium, 5 low), 1 low deferred, none rejected.
+- Follow-up review recommended: false. The formula (two or more medium patches) says true, but the run pins a second pass to a high finding and there was none; the patched paths have tests and the full gate ran after them.
+- Verification (after the review fixes): build, typecheck, biome and contract check clean; `npm test` 3722 passed, 0 failed; `e2e:changed` (full set) gate 54/54 and vitest e2e 25 files, 97 passed; the two-build upgrade and rollback check was repeated on the final build with the same result.
+- Residual risks: a core killed within 25 ms of a host's `ready` loses the host's key (the socket still relinks it); a census over 16 KiB stops persisting, with a log line; a refused store write inside `commitChanges` is still only logged.
