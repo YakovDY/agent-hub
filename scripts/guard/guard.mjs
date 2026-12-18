@@ -24,7 +24,7 @@ const HELP = `agent-hub session guard
 Wakes agent sessions through the hub when the five-hour limit resets and enforces stop
 conditions for an unattended run. State: ~/.agent-hub-guard (AGENT_HUB_GUARD_HOME).
 
-  guard.mjs pair <CODE>        pair once with a code from the hub settings or \`agent-hub pair\`
+  guard.mjs pair <CODE>        pair once with a local code (settings button «Спарити пристрій» or \`agent-hub pair\`)
   guard.mjs start [options]    start the detached guard (needs at least one stop condition)
   guard.mjs status             what is running, the sessions, the last usage sample
   guard.mjs check              CONTINUE / PAUSE / STOP (exit 0 / 4 / 3)
@@ -162,7 +162,7 @@ async function cmdPair(home, argv) {
   const code = positionals[0];
   if (!code)
     fail(
-      "usage: guard.mjs pair <CODE>  (create the code in the hub settings, or run `agent-hub pair`)",
+      "usage: guard.mjs pair <CODE>  (a local code: the hub settings button «Спарити пристрій», or run `agent-hub pair`)",
     );
   const baseUrl = `http://127.0.0.1:${hubPort(values.port)}`;
   let device;
@@ -184,7 +184,7 @@ async function cmdPair(home, argv) {
 function notPaired() {
   fail(
     "the guard is not paired with the hub.\n" +
-      "Create a pairing code in the hub settings (or run `agent-hub pair` in a terminal), then run:\n" +
+      "Create a local pairing code (the hub settings button «Спарити пристрій», not «Спарити інший пристрій», or run `agent-hub pair` in a terminal), then run:\n" +
       "  node scripts/guard/guard.mjs pair <CODE>",
   );
 }

@@ -163,6 +163,8 @@ describe("full lifecycle against a fake hub", { timeout: 40_000 }, () => {
     const bad = await runCli(["pair", "WRONGCODE"], { home, env });
     expect(bad.status).toBe(1);
     expect(bad.stderr).toContain("pairing_code_invalid");
+    // A code for the remote address is refused the same way: the message names the right button.
+    expect(`${bad.stdout}${bad.stderr}`).toContain("Спарити пристрій");
     const paired = await runCli(["pair", "k7qm-2xrt"], { home, env });
     expect(paired.status, paired.stderr).toBe(0);
 

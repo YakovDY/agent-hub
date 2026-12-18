@@ -59,7 +59,13 @@ export async function pairDevice({ baseUrl, code, name, fetchFn = fetch }) {
   if (res.status === 0) throw new Error(`the hub is not reachable at ${baseUrl}`);
   if (res.status !== 200) {
     const { code: errCode } = errorOf(res.status, res.body);
-    throw new Error(`pairing refused (${errCode}); create a new pairing code and retry`);
+    // A code for another device (`target: remote`) is bound to the tunnel origin, so here it
+    // looks like a wrong one.
+    const hint =
+      errCode === "pairing_code_invalid"
+        ? "the guard needs a local code: use the settings button «Спарити пристрій» (codes from «Спарити інший пристрій» work only through the remote address) or `agent-hub pair`"
+        : "create a new pairing code and retry";
+    throw new Error(`pairing refused (${errCode}); ${hint}`);
   }
   return { deviceId: res.body.device.deviceId, name, privateKey, pairedAt: Date.now() };
 }
