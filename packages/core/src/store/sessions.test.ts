@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { Session } from "@agent-hub/contract";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Db, openStore } from "./db.ts";
-import { insertHost } from "./hosts.ts";
 import { insertProject } from "./projects.ts";
 import {
   loadSessions,
@@ -298,15 +297,7 @@ describe("sessions store", () => {
       db.prepare(
         "INSERT INTO metric_events (name, session_id, started_at) VALUES ('wait', ?, ?)",
       ).run(ID(7), T);
-      upsertSession(db, ghost(8));
-      insertHost(db, {
-        sessionId: ID(8),
-        hostPid: 1,
-        claudePid: null,
-        socketPath: "/x",
-        origin: "launch",
-        startedAt: T,
-      });
+      // A legacy row with a `hosts` row is kept by migration 0025 (`prompted = 1`; migrate.test.ts).
       upsertSession(db, ghost(9, { prompted: true }));
       upsertSession(db, ghost(10, { prompted: false, lastTurnEndAt: T + 1 }));
       upsertSession(db, ghost(11, { removedAt: T + 5 }));

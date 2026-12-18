@@ -1,7 +1,7 @@
 /** FB-49 P4b-1: `Roster.applyBatch`, the extra `ProviderUpsert` fields and `recordsOf`. */
 import { beforeEach, describe, expect, it } from "vitest";
 import { Membership } from "./membership.ts";
-import { Roster } from "./roster.ts";
+import { Roster, WATCH_ONLY } from "./roster.ts";
 
 const T0 = Date.parse("2026-12-16T10:00:00.000Z");
 const at = (wall = T0) => ({ wall, mono: wall });
@@ -51,6 +51,81 @@ describe("applyBatch", () => {
     );
     expect(changes).toEqual([]);
     expect(roster.size).toBe(0);
+  });
+});
+
+describe("applyBatch with a throwing item (P4b-3)", () => {
+  it("applies the other items, finishes, and reports the failed session", () => {
+    const failed: Array<[string, unknown]> = [];
+    const boom = new Error("boom");
+    const changes = roster.applyBatch(
+      "demo",
+      [
+        first("a"),
+        {
+          ...first("b"),
+          apply: () => {
+            throw boom;
+          },
+        },
+        first("c"),
+      ],
+      at(),
+      (sessionId, error) => failed.push([sessionId, error]),
+    );
+    expect(failed).toEqual([["demo:b", boom]]);
+    const ids = changes.filter((c) => c.kind === "session").map((c) => c.record.sessionId);
+    // Nothing of the failed session goes out half applied; its whole re-send does.
+    expect(ids).toEqual(["demo:a", "demo:c"]);
+    const again = roster.applyBatch("demo", [first("b")], at(T0 + 1));
+    expect(again).toMatchObject([{ event: "added", record: { sessionId: "demo:b" } }]);
+    expect(roster.applyBatch("demo", [first("b")], at(T0 + 1))).toEqual([]);
+    expect(roster.wireSession("demo:a")).toMatchObject({ state: "working" });
+    expect(roster.wireSession("demo:c")).toMatchObject({ state: "working" });
+  });
+
+  it("a session whose wire fails keeps the others, and the same item sent again goes out", () => {
+    let broken = false;
+    roster.provider("demo", {
+      wire: (record) => {
+        if (broken && record.sessionId === "demo:b" && record.title === "new") throw new Error("w");
+        return { steer: WATCH_ONLY };
+      },
+      warning: () => null,
+    });
+    roster.applyBatch("demo", [first("a"), first("b")], at());
+    const items = ["demo:a", "demo:b"].map((sessionId) => ({
+      kind: "upsert" as const,
+      sessionId,
+      data: { title: "new" },
+    }));
+    const failed: string[] = [];
+    broken = true;
+    const changes = roster.applyBatch("demo", items, at(T0 + 1), (id) => failed.push(id));
+    expect(failed).toEqual(["demo:b"]);
+    expect(changes).toMatchObject([{ event: "updated", record: { sessionId: "demo:a" } }]);
+    broken = false;
+    const again = roster.applyBatch("demo", items.slice(1), at(T0 + 2));
+    expect(again).toMatchObject([
+      { event: "updated", record: { sessionId: "demo:b", title: "new" } },
+    ]);
+  });
+
+  it("still throws nothing without an onError callback", () => {
+    const changes = roster.applyBatch(
+      "demo",
+      [
+        {
+          ...first("b"),
+          apply: () => {
+            throw new Error("x");
+          },
+        },
+        first("c"),
+      ],
+      at(),
+    );
+    expect(changes.some((c) => c.kind === "session" && c.record.sessionId === "demo:c")).toBe(true);
   });
 });
 

@@ -5,7 +5,7 @@
  * - **Triggers.** `fs.watch(hostsDir)` and a 10 s rescan connect every `<sessionId>.sock` that
  *   has no link, no connect in flight and no launch in flight (the launcher links its own
  *   hosts). Row HL5: after `link_lost {hostAlive: true}` the watcher retries every 1 s while
- *   `kill(hostPid, 0)` succeeds; when the host is gone it applies HL4 and closes the `hosts` row
+ *   `kill(hostPid, 0)` succeeds; when the host is gone it applies HL4 and ends the host record
  *   (`link_lost`).
  * - **Stale sockets.** Two refused connections in a row (at least 1 s apart) and no process
  *   `agent-hub-host <first 8 of the id>` in `ps -A -o pid=,command=`: the file is unlinked, HL4
@@ -15,7 +15,7 @@
  *   `min(1000 ms, budget)`. `wake`: re-read every linked host (the protocol has no state query,
  *   so `ready` is the re-read: close the link without a signal and connect again, retrying
  *   `busy` every 100 ms within the budget), then the start scan. Both then close every open
- *   `hosts` row whose host has no link, no socket or a dead `host_pid`, and no matching process
+ *   host record whose host has no link, no socket or a dead `host_pid`, and no matching process
  *   (`vanished`, with HL4 for its session).
  *
  * The watcher sends hosts nothing but `hello` (C10, INV-6) and never kills one (AD-47). Logs
@@ -44,7 +44,7 @@ const PS_TIMEOUT_MS = 2_000;
 const PS_MAX_BUFFER = 8 * 1024 * 1024;
 const SOCKET_SUFFIX = ".sock";
 
-/** An open `hosts` row, as far as the watcher reads it. */
+/** An open host record (plugin storage key `host/<id>`), as far as the watcher reads it. */
 export interface OpenHost {
   sessionId: string;
   hostPid: number;
@@ -57,9 +57,9 @@ export interface HostWatcherOptions {
   links: HostLinks;
   /** Applies a host signal through the roster sink (HL4 here). */
   onSignal: (signal: HostSignal) => void;
-  /** Closes the session's open `hosts` row. */
+  /** Deletes the session's host record (its storage key). */
   endHost: (sessionId: string, reason: ExitReasonOfRow, at: number) => void;
-  /** The open `hosts` rows. */
+  /** The open host records. */
   openHosts: () => OpenHost[];
   /** A launch for this session is in flight (the launcher links its own host). */
   isLaunching: (sessionId: string) => boolean;
@@ -365,7 +365,7 @@ export class HostWatcher {
     setTimeout(() => void this.connectOne(sessionId, null), ms + REFUSED_RETRY_SLACK_MS).unref();
   }
 
-  /** HL4 for the session and its open `hosts` row closed with `reason`. */
+  /** HL4 for the session and its host record ended with `reason`. */
   private ended(sessionId: string, reason: ExitReasonOfRow): void {
     this.stopRetry(sessionId);
     const at = stampOf(this.clock);
@@ -385,7 +385,7 @@ export class HostWatcher {
     try {
       this.options.endHost(sessionId, reason, at.wall);
     } catch (error) {
-      this.options.log.error("host_row_failed", {
+      this.options.log.error("host_record_failed", {
         sessionId,
         code: String((error as { code?: unknown }).code ?? "unknown"),
       });
@@ -535,7 +535,7 @@ export class HostWatcher {
   }
 
   /**
-   * Closes every open `hosts` row whose host has no link, no socket or a dead `host_pid`, and
+   * Closes every open host record whose host has no link, no socket or a dead `host_pid`, and
    * no matching process (`vanished`, with HL4). Returns how many rows it closed.
    */
   private async closeVanished(): Promise<number> {

@@ -4,6 +4,7 @@
  * limits, a boot load carries its corrections, removal times are exact; and the plugin-decided
  * `removed`, the lazy prune, `forgetProject` and the oversized-item guard.
  */
+import { toTime } from "@agent-hub/contract";
 import { EventSchemas, PROVIDER_V2_LIMITS } from "@agent-hub/contract/provider/v2";
 import { Membership } from "@agent-hub/core/internal/domain/membership";
 import { storedOwnSession } from "@agent-hub/core/internal/providers/runtime/seed";
@@ -541,5 +542,77 @@ describe("batches against the core roster", () => {
     entry.record.pid = 5;
     sessions.apply(ready(T0 + 20, { claudePid: null }));
     expect(removedSent(batches)).toEqual([false]);
+  });
+
+  it("sessions.resend carries the marks of the last sent item (a cleared removal)", () => {
+    const upserts = (batches: SessionBatchData[]) =>
+      batches.flatMap((batch) =>
+        batch.items.flatMap((item) => ("upsert" in item ? [item.upsert] : [])),
+      );
+    const stored = recordOf(S1, { removedAt: T0 - 1000, live: true, lastHookAt: T0 - 5000 });
+    const { batches, sessions } = shadowed();
+    sessions.load([storedOwnSession(stored, S1)], T0);
+    sessions.expectHost(S1, { title: null, projectId: "prj_A" });
+    sessions.apply(ready(T0 + 10));
+    sessions.apply(ready(T0 + 20));
+    sessions.apply(poll(T0 + 1000, [row()]));
+    expect(removedSent(batches)).toEqual([false]);
+    batches.length = 0;
+    sessions.resend([S1], T0 + 1100);
+    expect(upserts(batches)[0]?.removed).toBe(false);
+    // A later ordinary item replaces the marks: the next resend no longer clears a removal.
+    sessions.apply(poll(T0 + 2000, [row({ status: "busy" })]));
+    batches.length = 0;
+    sessions.resend([S1], T0 + 2100);
+    expect(upserts(batches)[0]?.removed).toBeUndefined();
+  });
+});
+
+describe("sessions.resend (P4b-3)", () => {
+  const upserts = (batches: SessionBatchData[]) =>
+    batches.flatMap((batch) =>
+      batch.items.flatMap((item) => ("upsert" in item ? [item.upsert] : [])),
+    );
+
+  it("sends a session whole again, as a first item, with the origin `resend`", () => {
+    const { batches, sessions } = shadowed();
+    sessions.apply(poll(T0, [row()]));
+    sessions.apply(poll(T0 + 10_000, [row({ status: "busy" })]));
+    batches.length = 0;
+    sessions.resend([S1, "unknown"], T0 + 20_000);
+    expect(batches).toHaveLength(1);
+    expect(batches[0]?.origin).toMatchObject({ source: "resend", sampled: false });
+    const [item] = upserts(batches);
+    expect(item).toMatchObject({ sessionId: S1, cwd: "/w/a", state: "working", live: true });
+    expect(Object.keys(item ?? {})).toEqual(
+      expect.arrayContaining([
+        "cwd",
+        "state",
+        "stateSince",
+        "activity",
+        "holder",
+        "steer",
+        "model",
+      ]),
+    );
+    EventSchemas["session.batch"].parse(batches[0]);
+    // The next ordinary signal diffs from the resent item: nothing new, nothing sent.
+    sessions.apply(poll(T0 + 30_000, [row({ status: "busy" })]));
+    expect(batches).toHaveLength(1);
+  });
+
+  it("a resent removal keeps the time of the removal", () => {
+    const record = recordOf(S1, { live: false, state: "asleep", removedAt: T0 + 500 });
+    const sent: SessionBatchData[] = [];
+    const origin = { source: "poll", at: new Date(T0).toISOString() };
+    const at = { wall: T0, mono: 0 };
+    const emitter = new BatchEmitter((batch) => {
+      sent.push(batch);
+      return undefined;
+    });
+    const input = { record, memory: memory() };
+    emitter.emit([input], origin, at);
+    emitter.emit([input], origin, at, true);
+    expect(upserts(sent)[1]).toMatchObject({ removed: true, at: toTime(T0 + 500) });
   });
 });

@@ -413,6 +413,14 @@ export const NoteSchemas = {
     sessions: z.array(StoredOwnSession).max(PROVIDER_V2_LIMITS.batchItems),
     done: z.boolean(),
   }),
+  /**
+   * P4b-3: the core could not apply these sessions' last `session.batch` items (a throwing item,
+   * or the whole batch): send each of them again, whole. Asked once per session until an apply of
+   * it succeeds, never while the core stops. A plugin may ignore it.
+   */
+  "sessions.resend": z.object({
+    sessionIds: z.array(OwnSessionId).min(1).max(PROVIDER_V2_LIMITS.batchItems),
+  }),
 } as const;
 export type NoteName = keyof typeof NoteSchemas;
 export type NoteArgs<N extends NoteName> = z.infer<(typeof NoteSchemas)[N]>;

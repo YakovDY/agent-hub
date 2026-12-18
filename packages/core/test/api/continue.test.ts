@@ -21,7 +21,6 @@ import {
 import type { HookEventName, HookMeta } from "@agent-hub/provider-claude/hook-ingress/meta";
 import type { HistoryEntry } from "@agent-hub/provider-claude/transcript/index";
 import { afterEach, describe, expect, it } from "vitest";
-import { getHost } from "../../src/store/hosts.ts";
 import { createTestApi, pairedDevice, type TestApi, type TestApiOptions } from "../support/api.ts";
 import { type DeviceClient, newCommandId } from "../support/device-client.ts";
 import { createSandbox, type Sandbox } from "../support/sandbox.ts";
@@ -383,7 +382,7 @@ describe("sessions.continue", { timeout: 30_000 }, () => {
       warning: null,
       steer: { message: true, continue: false, stop: true },
     });
-    expect(getHost(ctx.api.db, sessionId)).toMatchObject({ origin: "continue", endedAt: null });
+    expect(ctx.api.hosts.get(sessionId)).toMatchObject({ origin: "continue" });
     const { spec, cwd, pwd } = startedWith(ctx, sessionId);
     expect(spec).toMatchObject({
       mode: "continue",
@@ -640,8 +639,8 @@ describe("sessions.continue", { timeout: 30_000 }, () => {
       code: "session_live",
       details: { holder: "host" },
     });
-    // Not our host: no `hosts` row of ours.
-    expect(getHost(ctx.api.db, id)).toBeNull();
+    // Not our host: no host record of ours.
+    expect(ctx.api.hosts.get(id)).toBeNull();
   });
 
   it("refuses at maxHosts and bypassPermissions without allowBypassLaunch", async () => {

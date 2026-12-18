@@ -363,4 +363,14 @@ describe("P4b-1 additions", () => {
     expect(roundTrip(NoteSchemas["sessions.seed"].parse(seed))).toEqual(seed);
     expect(NoteSchemas["sessions.seed"].parse({ sessions: [], done: true }).done).toBe(true);
   });
+
+  it("sessions.resend names 1 to 500 own session ids", () => {
+    const note = NoteSchemas["sessions.resend"];
+    expect(note.parse({ sessionIds: ["a", "b"] })).toEqual({ sessionIds: ["a", "b"] });
+    expect(note.safeParse({ sessionIds: [] }).success).toBe(false);
+    expect(note.safeParse({ sessionIds: ["bad id"] }).success).toBe(false);
+    expect(
+      note.safeParse({ sessionIds: Array.from({ length: 501 }, (_, i) => `s${i}`) }).success,
+    ).toBe(false);
+  });
 });

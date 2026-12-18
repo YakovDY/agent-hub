@@ -60,6 +60,8 @@ interface Projection {
   persisted: Persisted;
   /** null: nothing sent yet (boot load). */
   memory: BatchMemory | null;
+  /** The one-shot marks of the last item sent (`removed: false`, `workedAt`), for a resend (P4b-3). */
+  marks: { unremove: boolean; workedAt: number | undefined };
 }
 
 /**
@@ -143,6 +145,8 @@ export function persistedOf(record: SessionRecord): Persisted {
   };
 }
 
+const NO_MARKS = { unremove: false, workedAt: undefined } as const;
+
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 export class BatchEmitter {
@@ -163,6 +167,7 @@ export class BatchEmitter {
       record: entryRecord,
       persisted: persistedOf(raw),
       memory: null,
+      marks: NO_MARKS,
     });
   }
 
@@ -184,11 +189,17 @@ export class BatchEmitter {
    * (at most `batchItems` items and `eventBytes` bytes each); nothing when nothing changed.
    * Returns what the callback returned for each chunk, in order.
    */
-  emit(records: readonly BatchInput[], origin: BatchOrigin, at: Stamp): Change[] {
+  emit(
+    records: readonly BatchInput[],
+    origin: BatchOrigin,
+    at: Stamp,
+    /** P4b-3 (`sessions.resend`): every item whole, as a first item, with the last sent marks. */
+    whole = false,
+  ): Change[] {
     const items: SessionBatchData["items"] = [];
     const base = Buffer.byteLength(JSON.stringify({ origin, items: [] }));
     for (const input of records) {
-      const built = this.itemOf(input);
+      const built = this.itemOf(input, whole);
       if (!built) continue;
       const item = { upsert: built.item };
       // `title` and `backgroundTasks` are uncapped in the record: a lone item over the limit
@@ -243,14 +254,21 @@ export class BatchEmitter {
     this.log?.warn(event, { sessionId, ...fields });
   }
 
-  private itemOf(input: BatchInput): { item: BatchUpsert; next: Projection } | null {
+  private itemOf(
+    input: BatchInput,
+    whole: boolean,
+  ): { item: BatchUpsert; next: Projection } | null {
     const { record, memory } = input;
     const id = record.sessionId;
     const persisted = persistedOf(record);
     const known = this.lastSent.get(id);
     // A session the core pruned and the plugin recreated is a new record object: first-seen again.
-    const before = known?.record === record ? known : undefined;
+    // A resend treats it so too: the core lost the item, so nothing sent before can be assumed.
+    const before = whole || known?.record !== record ? undefined : known;
     const first = before === undefined;
+    // A resend carries the marks of the last sent item along with this one's own.
+    const unremove = input.unremove === true || (whole && known?.marks.unremove === true);
+    const workedAt = input.workedAt ?? (whole ? known?.marks.workedAt : undefined);
     const item: Record<string, unknown> = { sessionId: id };
     let changed = first;
     if (first) {
@@ -287,20 +305,22 @@ export class BatchEmitter {
     if (removedNow) {
       item.removed = true;
       changed = true;
-    } else if (input.unremove === true) {
+    } else if (unremove) {
       item.removed = false;
       changed = true;
     }
-    if (input.workedAt !== undefined) {
-      item.workedAt = toTime(input.workedAt);
+    if (workedAt !== undefined) {
+      item.workedAt = toTime(workedAt);
       changed = true;
     }
-    if (removedNow && !first && record.removedAt !== null) item.at = toTime(record.removedAt);
+    // A resent removal keeps its own time too.
+    if (removedNow && (whole || !first) && record.removedAt !== null)
+      item.at = toTime(record.removedAt);
     else if (first) item.at = toTime(record.firstSeenAt);
-    const next: Projection = { record, persisted, memory };
+    const next: Projection = { record, persisted, memory, marks: { unremove, workedAt } };
     if (!changed) {
       // Nothing to send, but the projection moves on (the diff base is the last seen state).
-      this.lastSent.set(id, next);
+      this.lastSent.set(id, { ...next, marks: known?.marks ?? NO_MARKS });
       return null;
     }
     return { item: item as BatchUpsert, next };
