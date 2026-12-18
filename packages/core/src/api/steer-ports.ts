@@ -184,9 +184,10 @@ export interface SenderPort {
 
 export interface SessionCommandsPort {
   get(sessionId: string): Promise<SessionCommands | null>;
-  getByCwd(cwd: string): Promise<SessionCommands>;
+  /** `refresh` (FB-84): a user's retry lists again at once, past the back-off. */
+  getByCwd(cwd: string, options?: { refresh?: boolean }): Promise<SessionCommands>;
 }
 
 export interface ProjectModelsPort {
-  get(cwd: string): Promise<ProjectModels>;
+  get(cwd: string, options?: { refresh?: boolean }): Promise<ProjectModels>;
 }

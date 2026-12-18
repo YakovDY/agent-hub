@@ -353,6 +353,8 @@ export const messages = {
   "launch.modelPlaceholder": "Із ваших налаштувань",
   "launch.model.fallbackHint":
     "Не вдалося отримати список моделей; введіть назву вручну або залиште порожнім (модель проєкту).",
+  "launch.model.unavailable": "Список моделей недоступний",
+  "launch.model.retry": "Спробувати ще",
   "picker.title": "Модель і зусилля",
   "picker.model": "Модель",
   "picker.effort": "Зусилля",

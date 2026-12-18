@@ -1,7 +1,14 @@
 /** `getSessionCommands` (FB-24): the route and the contract parse. */
+
+import { OP_TIMEOUT_MS } from "@agent-hub/contract/provider/v2";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "./client.ts";
-import { getProjectCommands, getProjectModels, getSessionCommands } from "./session-commands.ts";
+import {
+  COMMANDS_TIMEOUT_MS,
+  getProjectCommands,
+  getProjectModels,
+  getSessionCommands,
+} from "./session-commands.ts";
 
 function stubFetch(status: number, body: unknown) {
   const calls: string[] = [];
@@ -65,5 +72,27 @@ describe("getSessionCommands", () => {
     await expect(getSessionCommands("tok", "x")).rejects.toBeInstanceOf(ApiError);
     stubFetch(200, { source: "weird", fetchedAt: null, commands: [] });
     await expect(getSessionCommands("tok", "x")).rejects.toBeDefined();
+  });
+});
+
+describe("FB-84", () => {
+  it("a user's retry asks the core to list again (?refresh=1), with the agent when given", async () => {
+    const body = { source: "none", fetchedAt: null, models: [], defaultEffort: null };
+    const calls = stubFetch(200, body);
+    await getProjectModels("tok", "p", undefined, undefined, true);
+    await getProjectModels("tok", "p", undefined, "claude", true);
+    await getProjectModels("tok", "p");
+    await getProjectCommands("tok", "p", undefined, undefined, true).catch(() => {});
+    expect(calls).toEqual([
+      "/api/v1/projects/p/models?refresh=1",
+      "/api/v1/projects/p/models?provider=claude&refresh=1",
+      "/api/v1/projects/p/models",
+      "/api/v1/projects/p/commands?refresh=1",
+    ]);
+  });
+
+  it("the web read outlasts the gateway's op limit for both listings", () => {
+    expect(COMMANDS_TIMEOUT_MS).toBeGreaterThan(OP_TIMEOUT_MS["commands.list"]);
+    expect(COMMANDS_TIMEOUT_MS).toBeGreaterThan(OP_TIMEOUT_MS["models.list"]);
   });
 });

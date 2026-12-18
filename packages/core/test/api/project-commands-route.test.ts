@@ -83,5 +83,13 @@ describe("project commands route (FB-45)", () => {
     expect(SessionCommands.parse((await get(projectId)).body).source).toBe("cache");
     expect(ProjectModels.parse((await getModels(projectId)).body).source).toBe("cache");
     expect(api.listCalls).toHaveLength(1);
+    // FB-84: ?refresh=1 (a user's retry) lists again at once, through the op to the service.
+    const again = await client.http({
+      method: "GET",
+      url: `/api/v1/projects/${projectId}/models?refresh=1`,
+      token: client.token,
+    });
+    expect(ProjectModels.parse(again.body).source).toBe("listing");
+    expect(api.listCalls).toHaveLength(2);
   });
 });

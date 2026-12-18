@@ -78,8 +78,8 @@ export const OP_TIMEOUT_MS = Object.freeze({
   "conversation.page": 10_000,
   "conversation.outline": 10_000,
   "history.list": 10_000,
-  "commands.list": 6_000,
-  "models.list": 6_000,
+  "commands.list": 25_000,
+  "models.list": 25_000,
   "launch.describe": 3_000,
   "usage.refresh": 15_000,
   "session.contextDetail": 5_000,
@@ -322,12 +322,13 @@ export const OpSchemas = {
   "commands.list": {
     args: z.union([
       z.object({ sessionId: OwnSessionId }),
-      z.object({ projectRoot: z.string().startsWith("/") }),
+      // `refresh` (FB-84): a user's retry lists again at once, past the back-off.
+      z.object({ projectRoot: z.string().startsWith("/"), refresh: z.boolean().optional() }),
     ]),
     value: SessionCommands,
   },
   "models.list": {
-    args: z.object({ projectRoot: z.string().startsWith("/") }),
+    args: z.object({ projectRoot: z.string().startsWith("/"), refresh: z.boolean().optional() }),
     value: ProjectModels,
   },
   "launch.describe": {
