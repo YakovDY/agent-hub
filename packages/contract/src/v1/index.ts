@@ -336,6 +336,7 @@ export {
   WaitsByWaitingFor,
   WeeklyMetrics,
 } from "./metrics.ts";
+export { absolutePath, baseNameAnyOs, isAbsoluteAnyOs, isWindowsDrivePath } from "./paths.ts";
 export { EffortLevel, ProjectModel, ProjectModels } from "./project-models.ts";
 export {
   Color,

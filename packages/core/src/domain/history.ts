@@ -16,11 +16,10 @@
  *
  * Logs carry ids and counts only: no titles, paths or SDK messages.
  */
-import { relative, sep } from "node:path";
 import { type SessionHistoryItem, toTime } from "@agent-hub/contract";
 import type { Logger } from "../log.ts";
 import type { SessionRecord } from "../store/sessions.ts";
-import { isInIgnoredFolder } from "./membership.ts";
+import { isInIgnoredFolder, isUnder, relativeCwdOf } from "./membership.ts";
 import type { HistoryEntry, TranscriptReader } from "./transcript.ts";
 
 /** How long a project's merged SDK list is reused. */
@@ -113,10 +112,6 @@ interface Cached {
   merged: Merged[];
 }
 
-function isUnder(path: string, root: string): boolean {
-  return path === root || path.startsWith(root.endsWith(sep) ? root : `${root}${sep}`);
-}
-
 export class ProjectHistory {
   private readonly options: ProjectHistoryOptions;
   private readonly cache = new Map<string, Cached>();
@@ -197,7 +192,7 @@ export class ProjectHistory {
       if (
         isUnder(cwd, project.rootPath) &&
         !dirs.includes(cwd) &&
-        !isInIgnoredFolder(relative(project.rootPath, cwd), project.ignoredFolders ?? [])
+        !isInIgnoredFolder(relativeCwdOf(project.rootPath, cwd), project.ignoredFolders ?? [])
       ) {
         dirs.push(cwd);
       }
@@ -320,5 +315,5 @@ export class ProjectHistory {
  */
 function relativeOf(rootPath: string, entry: HistoryEntry, dir: string): string {
   const cwd = entry.cwd !== null && isUnder(entry.cwd, rootPath) ? entry.cwd : dir;
-  return relative(rootPath, cwd);
+  return relativeCwdOf(rootPath, cwd);
 }

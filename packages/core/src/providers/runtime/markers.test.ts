@@ -81,4 +81,24 @@ describe("MarkerMatcher", () => {
     expect(m.matches("prj_A", "demo")).toBe(false);
     expect(listings).toBe(1);
   });
+
+  it("skips an absolute marker of either OS and, on win32, a backslash escape", () => {
+    const seen: string[] = [];
+    const exists = (path: string) => {
+      seen.push(path);
+      return false;
+    };
+    matcher(["/etc/x", "C:\\x", "c:/x", "..\\x", "a\\..\\b", "ok.md"], () => root, {
+      exists,
+      platform: "win32",
+    }).matches("prj_A", "demo");
+    expect(seen).toEqual([join(root, "ok.md")]);
+    seen.length = 0;
+    // POSIX: a backslash is an ordinary file-name character, as before.
+    matcher(["/etc/x", "C:\\x", "C:/x", "..\\x"], () => root, {
+      exists,
+      platform: "darwin",
+    }).matches("prj_A", "demo");
+    expect(seen).toEqual([join(root, "C:\\x"), join(root, "C:/x"), join(root, "..\\x")]);
+  });
 });
