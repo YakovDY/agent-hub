@@ -2,6 +2,14 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-18 — Session guard replaces the overnight script
+
+- **Decision:** `scripts/guard/guard.mjs` (Node, `node:*` only) replaces `scripts/overnight/overnight.py`. It is an independent detached process that wakes the guarded sessions through the hub's API (`sessions.sendMessage` for a live idle session, `sessions.continue` without `takeOver` for an asleep or ended one) at every five-hour reset (+60 s, confirmed by a fresh probe), and enforces the user's stop conditions (`--until`, `--weekly-cap`, `--session-floor`, `--max-wakes`, `--stop-when`, weekly limit exhausted, `done`). Every unattended run starts it (`AGENTS.md`, `docs/environment.md`).
+- **Reason:** on the night of 2026-12-17 the agents hit the limit at 00:50, the session host closed the idle session at 01:57 (`idle_stop`), the limit reset at 02:20 and nothing woke the session: 6.5 hours lost. In-session timers and background shells die with the session, so only a separate process can wake it. No existing tool fits (`_bmad-output/research-session-guard/research-session-guard.md`: they type into panes or `--resume` a second writer).
+- **Through the API, never `claude --resume`:** the hub knows who holds a session; a raw resume would be a second writer. The guard is a paired device with its own P-256 key (`guard.mjs pair <CODE>`, code made by the user; the admin socket's code command needs a TTY on purpose, so the guard never mints one). It signs in again on token expiry and after a core restart.
+- **Safety rules:** a run needs at least one stop condition; unknown usage never permits a wake (last good sample kept, no wake after 30 minutes unknown); stop conditions are evaluated again right before each wake; the limit is not probed between its detection and its reset; stall wakes back off (15, 30, 60 minutes) and a session is given up after 3 wakes with no activity; the guard never kills a session and never chooses or raises a permission mode.
+- **Old rule kept:** the 30% floor is now `--session-floor 30%` (no default; the caller passes it). Sessions, once `done`, are not woken; with none left the guard exits.
+
 ## 2026-12-17 — FB-49 P4b-2a: Claude shadow batches and parity
 
 - **Shadow mode is off in production.** `ClaudeSessions` takes an optional `onShadowBatch`; `wiring.ts` never passes it, so no projection is computed (chosen over computed-but-unused). With it set, each `finish` builds the `session.batch` the plugin would emit and a test harness applies it to a second plain `Roster` through the runtime's own conversion and view code (`providers/runtime/session-memory.ts`, extracted from `runtime.ts`, behaviour-preserving). Every existing Claude roster suite runs through it via `claudeRoster`, assertions unchanged.
