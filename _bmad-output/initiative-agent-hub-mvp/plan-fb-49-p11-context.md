@@ -187,3 +187,7 @@ Status: built
 - Verification: see the final commit of this branch and the orchestrator's report. The gate and the full vitest e2e were not run.
 - Residual risks: one learned window per model id, so a `[1m]` variant or a project with its own auto-compact window makes the estimate of other sessions on that model wrong (it is marked "≈"); compacted sessions, 200K models and API-key logins were not probed; hosts started before this build (0.4.0) send no frame, so their sessions show the estimate until they restart.
 - Screenshots: `/Users/someone/Library/Logs/agent-hub-overnight/p11-shots/`.
+
+## Wiring done (2026-12-18, orchestrator)
+
+`plugin.ts` sends each value with its own `session.upsert {sessionId, context}`; `ClaudeContexts` already spaces non-null values by 10 s plus a margin, so the core drops none. The `providers` e2e step asserts the exact value on the session.

@@ -95,10 +95,9 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
   // Late-bound: the usage state needs the phases' listing registry, the phases need `rateLimit`.
   let usage: ClaudeUsage | null = null;
   const contexts: ClaudeContexts = new ClaudeContexts({
-    // FB-49 P11, remaining step (orchestrator, after P4b-2b): send the value to the core with
-    // `context?.emit("session.upsert", { sessionId, context: value })`. Until Claude's records are
-    // driven through the runtime, the values stay in this module (`session.contextDetail`).
-    onChange: () => {},
+    // Its own upsert, not a batch field: `ClaudeContexts` spaces the values the way the core
+    // accepts them, and a context change is no fact of the session's state.
+    onChange: (sessionId, value) => context?.emit("session.upsert", { sessionId, context: value }),
     persistWindows: (value) => context?.emit("storage.put", { key: "contextWindows", value }),
     log: deps.log,
   });

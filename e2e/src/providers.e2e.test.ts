@@ -500,6 +500,17 @@ describe.skipIf(!ENABLED)(
           });
           const windows = await until("stored window", () => r.state("claude", "contextWindows"));
           expect(JSON.stringify(windows)).toContain("400000");
+          // The ring's value on the session itself: exact, from the host.
+          const session = await until("context on the session", async () => {
+            const row = await r.session(sessionId);
+            return row?.context ? row : null;
+          });
+          expect(session.context).toMatchObject({
+            usedTokens: 19_210,
+            limitTokens: 400_000,
+            pct: 4.8,
+            approximate: false,
+          });
         } finally {
           // The host outlives its core by design: stop it here.
           await r.client.command("sessions.stop", { sessionId, interrupt: true });
