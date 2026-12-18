@@ -1,15 +1,8 @@
 /** Runs the session host from source against the fake CLI, on a short temp dir under /tmp. */
+
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,6 +13,7 @@ import {
   type HostSpec,
   LineSplitter,
 } from "@agent-hub/contract/host";
+import { shortTmpDir } from "../../../test-support/platform.ts";
 
 export const HOST_MAIN = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 export const FAKE_CLAUDE = fileURLToPath(new URL("./fake-claude.mjs", import.meta.url));
@@ -69,7 +63,7 @@ export interface StartHostOptions {
 
 export async function startHost(options: StartHostOptions = {}): Promise<TestHost> {
   const same = options.same;
-  const dir = same?.dir ?? realpathSync(mkdtempSync("/tmp/ah-h-"));
+  const dir = same?.dir ?? realpathSync(shortTmpDir("ah-h-"));
   const projectDir = join(dir, "proj");
   const hostsDir = join(dir, "hosts");
   const logDir = join(dir, "logs");

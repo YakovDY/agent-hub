@@ -1,5 +1,8 @@
 import { readFileSync, statSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { posixOnly } from "../../../test-support/platform.ts";
+
+const posix = posixOnly("no POSIX mode bits on Windows");
 
 const EVENTS = new URL("../events.json", import.meta.url);
 const SHIM = new URL("../agent-hub-hook", import.meta.url);
@@ -115,7 +118,7 @@ describe("events.json", () => {
     expect(sync).toEqual([expect.objectContaining({ event: "PermissionRequest" })]);
   });
 
-  it("ships the shim executable (mode 0755)", () => {
+  posix.it("ships the shim executable (mode 0755)", () => {
     expect(statSync(SHIM).mode & 0o777).toBe(0o755);
   });
 });

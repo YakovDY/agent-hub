@@ -1,4 +1,5 @@
 /** Builds the interface API on a temp store for `inject` and listened-server tests. */
+
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -39,6 +40,7 @@ import {
   WatchdogDomain,
 } from "@agent-hub/provider-claude/watchdog/domain";
 import type { FastifyInstance } from "fastify";
+import { shortTmpDir } from "../../../../test-support/platform.ts";
 import { AuthState } from "../../src/api/auth/state.ts";
 import type { WsTimings } from "../../src/api/events-socket.ts";
 import { endpointProblem } from "../../src/api/push/endpoint.ts";
@@ -391,7 +393,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     log: capture,
     ...options.conversation,
   });
-  const hostDir = realpathSync(mkdtempSync("/tmp/ah-s-"));
+  const hostDir = realpathSync(shortTmpDir("ah-s-"));
   const hostHome = {
     dir: hostDir,
     hosts: join(hostDir, "hosts"),
@@ -484,7 +486,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     links,
     log: capture,
     config: {
-      claudeBin: "/bin/sh",
+      claudeBin: process.platform === "win32" ? process.execPath : "/bin/sh",
       maxHosts: 12,
       launchTimeoutMs: 20_000,
       allowBypassLaunch: false,

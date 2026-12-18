@@ -26,6 +26,7 @@ import { HOST_PROTOCOL_VERSION } from "@agent-hub/contract/host";
 import { readEvents } from "@agent-hub/provider-claude/setup/settings-block";
 import { readEventFields } from "@agent-hub/provider-claude/setup/sources";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { macOnly } from "../../../test-support/platform.ts";
 import { serviceChecks } from "../src/doctor/checks.ts";
 import { type DoctorReport, formatReport } from "../src/doctor/report.ts";
 import { plistNodePath } from "../src/doctor/sources.ts";
@@ -41,6 +42,8 @@ import {
   withClaudeInputs,
   writeConfig,
 } from "./install-support.ts";
+
+const gated = macOnly("launchctl stub, shell claude stub and macOS paths");
 
 const ALL_ACTIONS = ["interrupt", "send_message", "answer_tool", "activity", "set_model"];
 const ROW = {
@@ -202,7 +205,7 @@ const statusOf = (report: DoctorReport, id: string) =>
 const detailsOf = (report: DoctorReport, id: string) =>
   report.checks.find((c) => c.id === id)?.details ?? [];
 
-describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
+gated.describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
   let t: TempHome;
   let ctx: InstallContext;
   let admin: Server | null = null;
@@ -529,7 +532,7 @@ describe("agent-hub doctor (live)", { timeout: 60_000 }, () => {
   });
 });
 
-describe("agent-hub doctor --fixture", { timeout: 30_000 }, () => {
+gated.describe("agent-hub doctor --fixture", { timeout: 30_000 }, () => {
   let dir: string;
   let ctx: InstallContext;
   let t: TempHome;

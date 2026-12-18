@@ -18,10 +18,13 @@ import {
 } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { macOnly } from "../../../test-support/platform.ts";
 import type { InstallContext } from "../src/install/context.ts";
 import { run } from "../src/main.ts";
 import { createTempHome, fakeIo, type TempHome, testContext } from "./install-support.ts";
+
+const gated = macOnly("launchctl stub and shell stubs");
 
 const TOKEN = "t".repeat(43);
 const ROOT = "/w/proj-a";
@@ -161,7 +164,7 @@ async function until(what: string, check: () => boolean, ms = 5000): Promise<voi
   }
 }
 
-describe("agent-hub uninstall and live hub agents", { timeout: 30_000 }, () => {
+gated.describe("agent-hub uninstall and live hub agents", { timeout: 30_000 }, () => {
   let t: TempHome;
   let stateDir: string;
   let hostsDir: string;

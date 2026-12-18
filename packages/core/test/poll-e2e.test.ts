@@ -11,7 +11,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "node:sqlite";
 import { AdminPairingCode, ProjectsRegisterAccepted, Snapshot } from "@agent-hub/contract";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { posixOnly } from "../../../test-support/platform.ts";
 import {
   adminRequest,
   BASE_API,
@@ -23,6 +24,8 @@ import {
 } from "./support/core-process.ts";
 import { DeviceClient, fetchHttp, newCommandId } from "./support/device-client.ts";
 import { createSandbox, type Sandbox } from "./support/sandbox.ts";
+
+const gated = posixOnly("sh claude stub, POSIX modes");
 
 const INSIDE_ID = "aaaaaaaa-1111-4111-8111-111111111111";
 const OUTSIDE_ID = "bbbbbbbb-2222-4222-8222-222222222222";
@@ -44,7 +47,7 @@ async function until<T>(what: string, ms: number, probe: () => Promise<T | null>
   }
 }
 
-describe("agents poll in a spawned core (fake claudeBin)", { timeout: 60_000 }, () => {
+gated.describe("agents poll in a spawned core (fake claudeBin)", { timeout: 60_000 }, () => {
   let root: string;
   let home: string;
   let sandbox: Sandbox;
