@@ -105,6 +105,9 @@ deferred: []
 - `setup/inputs.ts` win32 branch is covered only through the launcher and config tests (the checks need real `C:\` paths); a configured absolute path stays as configured unless it is a `.cmd`/`.bat`.
 - Tests added: platform (lifecycle, paths), lock, admin shutdown route, `boot.test.ts` (shutdown, start time), `identity-e2e.test.ts` (acceptance 2), admin-client, host-store, watcher, launcher helpers, poller, config, `kill-cli`, `stopHost` matrix, doctor off macOS. Existing tests changed only for the additive `startTime` field and awaited `checkLock`.
 
+- After the review: `swttchConfigFor(config, platform)` replaced the two direct `swttchSupported()` calls in `wiring.ts`, so the gate is tested by injection; `setup/inputs.test.ts` covers the win32 lookup.
+- Upgrade check with two real builds (the one of `579b2ed` and this one, fake `claude`, temp home): the new core exits 75 beside the old one; after the old core stops the new one relinks the old host (same pid) and adds `startTime`, equal to `ps lstart`; the old core exits 75 beside the new one; the old core, started last, relinks the same host. Stop to exit: 8 ms by request, 8 ms by SIGTERM.
+
 ## Plan Change Log
 
 ## Review Triage Log
