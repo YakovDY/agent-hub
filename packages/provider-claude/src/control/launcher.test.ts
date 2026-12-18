@@ -1,7 +1,15 @@
 /** The launch spec (E02 story 6): `devMcpServers` reaches a host only from a dev core. */
 import { HostSpec } from "@agent-hub/contract/host";
+import { createPaths } from "@agent-hub/platform/paths";
 import { describe, expect, it } from "vitest";
-import { launchSpecOf, SAFE_MODEL } from "./launcher.ts";
+import {
+  claudeExe,
+  cleanHostEnv,
+  Launcher,
+  launchSpecOf,
+  resolveClaudeExe,
+  SAFE_MODEL,
+} from "./launcher.ts";
 
 const SERVERS = {
   "agent-hub": { type: "stdio", command: "/usr/local/bin/node", args: ["main.ts"] },
@@ -68,5 +76,122 @@ describe("FB-68 model and effort", () => {
     for (const bad of ["", "-x", "a b", "a;b", "a\nb", "$(x)", "x".repeat(101)]) {
       expect(SAFE_MODEL.test(bad), bad).toBe(false);
     }
+  });
+});
+
+describe("X7: host environment and the claude program on win32", () => {
+  it("matches the prefixes and PWD case-insensitively on win32 only", () => {
+    const env = {
+      Claude_Code_X: "1",
+      claudecode: "1",
+      agent_hub_home: "/h",
+      Pwd: "/old",
+      Path: "C:\\bin",
+    };
+    expect(cleanHostEnv(env, "C:\\w", "win32")).toEqual({ Path: "C:\\bin", PWD: "C:\\w" });
+    expect(cleanHostEnv(env, "/w", "darwin")).toEqual({ ...env, PWD: "/w" });
+    expect(
+      cleanHostEnv(
+        { CLAUDE_X: "1", CLAUDECODE: "1", AGENT_HUB_X: "1", A: "b", PWD: "/o" },
+        "/w",
+        "darwin",
+      ),
+    ).toEqual({ A: "b", PWD: "/w" });
+  });
+
+  it("resolves a claude.cmd shim to its exe; the host spec and the poller get the exe", () => {
+    const dir = "C:\\npm";
+    const exe = `${dir}\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe`;
+    const paths = createPaths({
+      platform: "win32",
+      env: { PATH: dir },
+      isFile: (f) => f.toLowerCase() === `${dir}\\claude.cmd`.toLowerCase() || f === exe,
+      readText: () =>
+        `"%_prog%" "%dp0%\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe" %*`,
+    });
+    const options = { platform: "win32", paths };
+    expect(resolveClaudeExe("claude", options)).toBe(exe);
+    expect(claudeExe("claude", options)).toBe(exe);
+    const none = createPaths({ platform: "win32", env: { PATH: dir }, isFile: () => false });
+    expect(resolveClaudeExe("claude", { platform: "win32", paths: none })).toBeNull();
+    expect(claudeExe("claude", { platform: "win32", paths: none })).toBe("claude");
+  });
+
+  it("POSIX: claudeBin is returned as it is, or null when unusable", () => {
+    expect(resolveClaudeExe("/bin/sh", { platform: "darwin" })).toBe("/bin/sh");
+    expect(resolveClaudeExe("/nonexistent/claude", { platform: "darwin" })).toBeNull();
+    expect(claudeExe("claude", { platform: "darwin" })).toBe("claude");
+  });
+});
+
+describe("X7: cleanup after a failed launch", () => {
+  /** Runs the private cleanup with fakes; `exitOn` is the step after which the host is gone. */
+  async function cleanup(platform: string, exitOn: string | null) {
+    const steps: string[] = [];
+    const child = { pid: 4242, exitCode: null as number | null, signalCode: null };
+    let gone = () => {};
+    const exit = new Promise<void>((resolve) => {
+      gone = resolve;
+    });
+    const step = (name: string) => {
+      steps.push(name);
+      if (name === exitOn) {
+        child.exitCode = 0;
+        gone();
+      }
+    };
+    const launcher = new Launcher({
+      platform,
+      lifecycle: {
+        killTree: async (pid: number, signal: string, options: { exited: () => boolean }) => {
+          step(`${signal} ${pid}${options.exited() ? " (exited)" : ""}`);
+          return true;
+        },
+      },
+      onSignal: () => steps.push("link_lost"),
+      hosts: { end: () => false },
+    } as never);
+    const link = {
+      hostPid: 4242,
+      command: async (frame: { t: string }) => step(`ask ${frame.t}`),
+      close: () => step("close"),
+    };
+    await (launcher as unknown as { cleanup: (...args: unknown[]) => Promise<void> }).cleanup(
+      "s",
+      "/nonexistent/s.sock",
+      child,
+      exit,
+      link,
+    );
+    return steps;
+  }
+
+  it("win32: asks the host to stop before closing the link, then kills the tree", async () => {
+    expect(await cleanup("win32", null)).toEqual([
+      "ask stop",
+      "close",
+      "SIGTERM 4242",
+      "SIGKILL 4242",
+      "SIGKILL 4242",
+      "link_lost",
+    ]);
+  });
+
+  it("win32: a host that stopped when asked gets no kill of its (reusable) pid", async () => {
+    expect(await cleanup("win32", "ask stop")).toEqual([
+      "ask stop",
+      "close",
+      "SIGKILL 4242 (exited)",
+      "link_lost",
+    ]);
+  });
+
+  it("macOS: the signals and their order are the old ones, nothing is asked", async () => {
+    expect(await cleanup("darwin", "SIGTERM 4242")).toEqual([
+      "close",
+      "SIGTERM 4242",
+      "SIGKILL 4242 (exited)",
+      "link_lost",
+    ]);
   });
 });

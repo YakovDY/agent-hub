@@ -13,7 +13,7 @@
  * in-flight reservation are one synchronous step: nothing live, no registry entry, no live
  * host socket, no launch or continue in flight.
  */
-import { type ChildProcess, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { accessSync, constants, lstatSync, rmSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
@@ -45,6 +45,8 @@ import { UploadError, type UploadService } from "@agent-hub/core/internal/domain
 import type { Logger } from "@agent-hub/core/internal/log";
 import type { Db } from "@agent-hub/core/internal/store/db";
 import { getProject } from "@agent-hub/core/internal/store/projects";
+import { createProcessLifecycle, type ProcessLifecycle } from "@agent-hub/platform/lifecycle";
+import { createPaths, type Paths } from "@agent-hub/platform/paths";
 import { ulid } from "ulid";
 import { type HostLink, type HostLinks, LinkError, type LinkFrame } from "../host-link/link.ts";
 import { probeHostSocket } from "../host-link/probe.ts";
@@ -85,12 +87,20 @@ export function hostExecArgv(entry: string): string[] {
  * `CLAUDE_*` variable, `CLAUDECODE` and every `AGENT_HUB_*` variable, `PWD` = the host's
  * working directory (the project root for a launch, the session's recorded cwd for a continue).
  */
-export function cleanHostEnv(env: NodeJS.ProcessEnv, cwd: string): NodeJS.ProcessEnv {
+export function cleanHostEnv(
+  env: NodeJS.ProcessEnv,
+  cwd: string,
+  platform: string = process.platform,
+): NodeJS.ProcessEnv {
+  // Windows matches environment names case-insensitively (`Claude_...`, `Pwd`).
+  const win = platform === "win32";
   const out: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(env)) {
-    if (key.startsWith("CLAUDE_") || key === "CLAUDECODE" || key.startsWith("AGENT_HUB_")) {
+    const name = win ? key.toUpperCase() : key;
+    if (name.startsWith("CLAUDE_") || name === "CLAUDECODE" || name.startsWith("AGENT_HUB_")) {
       continue;
     }
+    if (win && name === "PWD") continue;
     out[key] = value;
   }
   out.PWD = cwd;
@@ -113,6 +123,32 @@ export function claudeBinUsable(claudeBin: string, path = process.env.PATH ?? ""
     .split(delimiter)
     .filter((dir) => dir.length > 0)
     .some((dir) => executable(join(dir, claudeBin)));
+}
+
+/**
+ * The program to run for `claudeBin`, or null when there is none. POSIX: `claudeBin` itself
+ * when `claudeBinUsable`. win32: a bare name or path is looked up with `PATHEXT`, and an npm
+ * `claude.cmd` shim is unwrapped to the `claude.exe` it runs (a `.cmd` cannot be spawned
+ * without a shell), so the host spec and the poller get a real exe.
+ */
+export function resolveClaudeExe(
+  claudeBin: string,
+  options: { platform?: string; env?: NodeJS.ProcessEnv; paths?: Paths } = {},
+): string | null {
+  const platform = options.platform ?? process.platform;
+  const env = options.env ?? process.env;
+  if (platform !== "win32") return claudeBinUsable(claudeBin, env.PATH ?? "") ? claudeBin : null;
+  const paths = options.paths ?? createPaths({ platform, env });
+  return paths.resolveProgram(claudeBin);
+}
+
+/** What the poller and the setup checks run: the resolved exe on win32, `claudeBin` elsewhere. */
+export function claudeExe(
+  claudeBin: string,
+  options: { platform?: string; env?: NodeJS.ProcessEnv; paths?: Paths } = {},
+): string {
+  if ((options.platform ?? process.platform) !== "win32") return claudeBin;
+  return resolveClaudeExe(claudeBin, options) ?? claudeBin;
 }
 
 /**
@@ -248,6 +284,10 @@ export interface LauncherOptions {
   /** Records the first message as a hub launch or continue (AD-46). */
   answers?: AnswerLedger;
   env?: NodeJS.ProcessEnv;
+  /** Process lifecycle (tests inject a fake); default: this OS's. */
+  lifecycle?: ProcessLifecycle;
+  /** The OS the launch runs on (default: this one). */
+  platform?: string;
 }
 
 type Stage = "spawn" | "init" | "timeout";
@@ -281,9 +321,13 @@ export class Launcher {
   private readonly inFlight = new Set<string>();
   private sources: ContinueSources | null = null;
   private readonly delivery: AttachmentDelivery | null;
+  private readonly lifecycle: ProcessLifecycle;
+  private readonly platform: string;
 
   constructor(options: LauncherOptions) {
     this.options = options;
+    this.platform = options.platform ?? process.platform;
+    this.lifecycle = options.lifecycle ?? createProcessLifecycle({ platform: this.platform });
     this.delivery = options.uploads ? new AttachmentDelivery(options.uploads) : null;
   }
 
@@ -631,7 +675,11 @@ export class Launcher {
     if (Buffer.byteLength(socketPath, "utf8") > SOCKET_PATH_MAX_BYTES) {
       throw new LaunchFailure("spawn", "socket_path_too_long");
     }
-    if (!claudeBinUsable(config.claudeBin)) throw new LaunchFailure("spawn", "claude_bin_missing");
+    const claudeBin = resolveClaudeExe(config.claudeBin, {
+      platform: this.platform,
+      env: this.options.env ?? process.env,
+    });
+    if (claudeBin === null) throw new LaunchFailure("spawn", "claude_bin_missing");
 
     // A continue passes no `title` and, unless the user picked one (FB-72), no `model` (the
     // transcript keeps the session's own, which survives a resume); the host
@@ -643,7 +691,7 @@ export class Launcher {
       mode: plan.mode,
       projectRoot: plan.projectRoot,
       cwd: plan.cwd,
-      claudeBin: config.claudeBin,
+      claudeBin,
       hostsDir: paths.hosts,
       tokenPath: paths.hostToken,
       idleStopMin: config.hostIdleStopMin,
@@ -662,11 +710,10 @@ export class Launcher {
     const entry = config.sessionHostEntry ?? defaultHostEntry();
     let child: ChildProcess;
     try {
-      child = spawn(process.execPath, [...hostExecArgv(entry), entry], {
+      child = this.lifecycle.spawnDetached(process.execPath, [...hostExecArgv(entry), entry], {
         cwd: plan.cwd,
-        detached: true,
         stdio: ["pipe", "ignore", "ignore"],
-        env: cleanHostEnv(this.options.env ?? process.env, plan.cwd),
+        env: cleanHostEnv(this.options.env ?? process.env, plan.cwd, this.platform),
       });
     } catch {
       throw new LaunchFailure("spawn", "spawn_threw");
@@ -686,6 +733,16 @@ export class Launcher {
     child.stdin?.end(`${JSON.stringify(spec)}\n`);
     child.unref();
     log.info("host_spawned", { sessionId, hostPid: child.pid ?? null });
+    // The host's start time is read while the link is being made, never waited for: a record
+    // put before it is known is completed when it arrives.
+    let startTime: string | null = null;
+    const startTimeRead =
+      child.pid === undefined
+        ? Promise.resolve(null)
+        : this.lifecycle.startTimeOf(child.pid).then((value) => {
+            startTime = value;
+            return value;
+          });
 
     let link: HostLink | null = null;
     let unsubscribe: (() => void) | null = null;
@@ -714,7 +771,19 @@ export class Launcher {
           socketPath,
           origin: plan.mode,
           startedAt: readyAt,
+          startTime,
         });
+        if (startTime === null) {
+          const hostPid = child.pid;
+          void startTimeRead.then((value) => {
+            if (value === null) return;
+            try {
+              this.options.hosts.backfillStartTime(sessionId, hostPid, value);
+            } catch {
+              // the record may have ended
+            }
+          });
+        }
       } catch (error) {
         log.error("host_record_failed", {
           sessionId,
@@ -836,28 +905,30 @@ export class Launcher {
   ): Promise<void> {
     const ours = link !== null && link.hostPid === child.pid;
     const foreign = link !== null && !ours;
+    // A hidden console process ignores the polite `taskkill`: on win32 the host is asked to stop
+    // on our own link before it closes (POSIX has SIGTERM).
+    if (this.platform === "win32" && ours) {
+      // The ack is awaited: closing the link at once could drop the frame.
+      await link?.command({ t: "stop", interrupt: true }, KILL_GRACE_MS).catch(() => {});
+    }
     // A link to another host stays open: HL1 made that host the session's holder, and the
     // roster and `links` must agree on it.
     if (!foreign) link?.close();
     const pid = child.pid;
     if (pid !== undefined) {
-      const kill = (signal: NodeJS.Signals) => {
-        try {
-          process.kill(-pid, signal);
-        } catch {
-          // the group is gone
-        }
-      };
-      if (child.exitCode === null && child.signalCode === null) {
-        kill("SIGTERM");
+      const hasExited = () => child.exitCode !== null || child.signalCode !== null;
+      const kill = (signal: NodeJS.Signals) =>
+        this.lifecycle.killTree(pid, signal, { exited: hasExited });
+      if (!hasExited()) {
+        await kill("SIGTERM");
         const done = await Promise.race([
           exit.then(() => true),
           new Promise<boolean>((resolve) => setTimeout(() => resolve(false), KILL_GRACE_MS)),
         ]);
-        if (!done) kill("SIGKILL");
+        if (!done) await kill("SIGKILL");
       }
       // The CLI shares the group; make sure nothing of it outlives the host.
-      kill("SIGKILL");
+      await kill("SIGKILL");
     }
     const removable = ours || (!foreign && (await probeHostSocket(socketPath)) !== "live");
     try {

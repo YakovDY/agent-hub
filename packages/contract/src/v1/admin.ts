@@ -44,6 +44,13 @@ export const AdminStatus = z.object({
 });
 export type AdminStatus = z.infer<typeof AdminStatus>;
 
+/** `POST /admin/v1/shutdown` answer (202): the core that is stopping. */
+export const AdminShutdown = z.object({
+  pid: z.number().int(),
+  epoch: Epoch,
+});
+export type AdminShutdown = z.infer<typeof AdminShutdown>;
+
 /**
  * `GET /admin/v1/census` (AD-29, AD-35): what doctor compares with its baseline. Names only:
  * field and key names, unmapped `status` values (≤32 printable characters), Swttch action

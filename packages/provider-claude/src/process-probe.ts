@@ -12,6 +12,7 @@ import {
   type Timers,
 } from "@agent-hub/core/internal/domain/clock";
 import type { Logger } from "@agent-hub/core/internal/log";
+import { isAlive as platformIsAlive } from "@agent-hub/platform/lifecycle";
 import {
   createProcessTable,
   type ProcessRow,
@@ -67,18 +68,11 @@ export function treeCpu(rows: readonly PsRow[], pids: Iterable<number>): Map<num
 export type { PsResult };
 
 /**
- * True when a process with `pid` exists: signal 0 succeeds, or fails with EPERM (it exists but
- * belongs to someone else). ESRCH, or a PID that is not a positive integer, is dead. PIDs 0
- * and below are refused before the call: they address process groups, not one process.
+ * True when a process with `pid` exists (the platform's liveness rule: signal 0 succeeds, or
+ * fails with EPERM; PIDs that are not positive integers are dead).
  */
 export function isAlive(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
+  return platformIsAlive(pid);
 }
 
 export interface ProcessProbeOptions {

@@ -176,7 +176,12 @@ describe("agent-hub-core boot (real process)", { timeout: 30_000 }, () => {
     expect(existsSync(join(home, "backup", "hub-pre-0001.db"))).toBe(true);
 
     const lock = JSON.parse(readFileSync(join(home, "core.lock"), "utf8"));
-    expect(lock).toEqual({ pid: core.child.pid, epoch: meta.epoch, startedAt: expect.any(String) });
+    expect(lock).toEqual({
+      pid: core.child.pid,
+      epoch: meta.epoch,
+      startedAt: expect.any(String),
+      startTime: expect.any(String),
+    });
     expect(
       execFileSync("/bin/ps", ["-o", "comm=", "-p", String(core.child.pid)], {
         encoding: "utf8",
@@ -386,6 +391,39 @@ describe("agent-hub-core boot (real process)", { timeout: 30_000 }, () => {
       expect(lock).toMatchObject({ pid: core.child.pid, epoch: meta.epoch });
       expect(await stop(core)).toBe(0);
     }
+  });
+
+  it("stops cleanly on POST /admin/v1/shutdown like on SIGTERM (X7)", async () => {
+    const core = launch();
+    const meta = await waitForMeta(BASE_API + offset, core);
+    const sock = join(home, "admin.sock");
+    const stoppedAfter = Date.now();
+    const answer = await adminRequest(sock, "POST", "/admin/v1/shutdown");
+    expect(answer.status).toBe(202);
+    expect(answer.body).toEqual({ pid: core.child.pid, epoch: meta.epoch });
+    expect(await withTimeout(core.exit, 5000, "core exit after shutdown")).toBe(0);
+    expect(existsSync(join(home, "core.lock"))).toBe(false);
+    expect(existsSync(sock)).toBe(false);
+    const db = new Database(join(home, "hub.db"), { readOnly: true });
+    try {
+      const row = db
+        .prepare("SELECT value FROM meta WHERE key = 'last_clean_shutdown_at'")
+        .get() as { value: string };
+      expect(Number(row.value)).toBeGreaterThanOrEqual(stoppedAfter);
+    } finally {
+      db.close();
+    }
+    const stopping = readLogLines(home).filter((line) => line.event === "core_stopping");
+    expect(stopping).toHaveLength(1);
+    expect(stopping[0]).toMatchObject({ signal: "admin" });
+  });
+
+  it("writes the start time into the lock (X7)", async () => {
+    const first = launch();
+    await waitForMeta(BASE_API + offset, first);
+    const lock = JSON.parse(readFileSync(join(home, "core.lock"), "utf8"));
+    expect(typeof lock.startTime).toBe("string");
+    expect(lock.startTime.length).toBeGreaterThan(0);
   });
 
   it("stops cleanly on SIGTERM and gets a new epoch on restart", async () => {

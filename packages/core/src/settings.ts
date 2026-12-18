@@ -1,5 +1,5 @@
 import { join, resolve } from "node:path";
-import { expandHome as platformExpandHome } from "@agent-hub/platform/paths";
+import { envValue, expandHome as platformExpandHome } from "@agent-hub/platform/paths";
 
 /** Process-level settings from the environment (never from `config.json`). */
 export interface Settings {
@@ -52,7 +52,7 @@ export function expandHome(path: string): string {
 }
 
 export function readSettings(env: NodeJS.ProcessEnv = process.env): Settings {
-  const rawHome = env.AGENT_HUB_HOME;
+  const rawHome = envValue(env, "AGENT_HUB_HOME");
   const home = resolve(expandHome(rawHome && rawHome.length > 0 ? rawHome : "~/.agent-hub"));
 
   const rawOffset = env.AGENT_HUB_PORT_OFFSET;

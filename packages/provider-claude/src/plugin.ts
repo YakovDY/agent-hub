@@ -30,6 +30,7 @@ import {
 } from "@agent-hub/contract/provider/v2";
 import type { ClaudeCoreDeps } from "@agent-hub/core/internal/providers/claude-seam";
 import { ClaudeContexts } from "./context/service.ts";
+import { claudeExe } from "./control/launcher.ts";
 import { createControlOps } from "./control-ops.ts";
 import { ConversationWatcher } from "./conversation-watch.ts";
 import { createReadOps } from "./read-ops.ts";
@@ -127,7 +128,7 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
   });
   usage = new ClaudeUsage({
     read: createSdkUsage({
-      claudeBin: deps.config.claudeBin,
+      claudeBin: claudeExe(deps.config.claudeBin),
       cwd: deps.paths.home,
       listing: phases.listing,
     }),
