@@ -1,4 +1,4 @@
-import { accessSync, constants, statSync } from "node:fs";
+import { accessSync, constants, readFileSync, statSync } from "node:fs";
 import { homedir as osHomedir } from "node:os";
 import { posix, win32 } from "node:path";
 import { type OsKind, osKind } from "./os.ts";
@@ -9,6 +9,8 @@ export interface PathsDeps {
   homedir?: () => string;
   isFile?: (path: string) => boolean;
   isExecutable?: (path: string) => boolean;
+  /** Reads a small text file (a `.cmd` shim); null when it cannot be read. */
+  readText?: (path: string) => string | null;
 }
 
 export interface Paths {
@@ -18,6 +20,8 @@ export interface Paths {
   samePath(a: string, b: string): boolean;
   isUnder(child: string, parent: string): boolean;
   resolveExecutable(name: string): string | null;
+  /** Like `resolveExecutable`, but on win32 a `.cmd`/`.bat` shim is unwrapped to the `.exe` it runs (else null). */
+  resolveProgram(name: string): string | null;
 }
 
 /** True for `/a`, `C:\a`, `c:/a`; false for UNC, `\\?\` paths, drive-relative `C:a` and relative paths. */
@@ -43,8 +47,21 @@ function defaultIsExecutable(path: string): boolean {
   }
 }
 
-function envValue(env: NodeJS.ProcessEnv, key: string, kind: OsKind): string | undefined {
-  if (kind !== "win32") return env[key];
+function defaultReadText(path: string): string | null {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+/** An environment value; win32 matches the key case-insensitively, as Windows does. */
+export function envValue(
+  env: NodeJS.ProcessEnv,
+  key: string,
+  platform: string = process.platform,
+): string | undefined {
+  if (osKind(platform) !== "win32") return env[key];
   const found = Object.keys(env).find((k) => k.toLowerCase() === key.toLowerCase());
   return found === undefined ? undefined : env[found];
 }
@@ -55,6 +72,7 @@ export function createPaths(deps: PathsDeps = {}): Paths {
   const homedir = deps.homedir ?? osHomedir;
   const isFile = deps.isFile ?? defaultIsFile;
   const isExecutable = deps.isExecutable ?? defaultIsExecutable;
+  const readText = deps.readText ?? defaultReadText;
   const p = kind === "win32" ? win32 : posix;
   const win = kind === "win32";
 
@@ -72,7 +90,7 @@ export function createPaths(deps: PathsDeps = {}): Paths {
   };
 
   const stateDir = (): string => {
-    const raw = env.AGENT_HUB_HOME;
+    const raw = envValue(env, "AGENT_HUB_HOME", kind);
     return p.resolve(expandHome(raw && raw.length > 0 ? raw : "~/.agent-hub"));
   };
 
@@ -114,7 +132,20 @@ export function createPaths(deps: PathsDeps = {}): Paths {
     return null;
   };
 
-  return { homeDir, stateDir, expandHome, samePath, isUnder, resolveExecutable };
+  const resolveProgram = (name: string): string | null => {
+    const hit = resolveExecutable(name);
+    if (!win || hit === null || !/\.(cmd|bat)$/i.test(hit)) return hit;
+    const text = readText(hit);
+    if (text === null) return null;
+    // npm's shim names its target relative to the shim's own folder: `%dp0%\...\x.exe`.
+    for (const m of text.matchAll(/%~?dp0%?[\\/]*([^"\r\n%*]+?\.exe)(?![\w.])/gi)) {
+      const target = p.join(p.dirname(hit), m[1] as string);
+      if (p.basename(target).toLowerCase() !== "node.exe" && isFile(target)) return target;
+    }
+    return null;
+  };
+
+  return { homeDir, stateDir, expandHome, samePath, isUnder, resolveExecutable, resolveProgram };
 }
 
 type EnvOpt = { env?: NodeJS.ProcessEnv };
@@ -127,3 +158,5 @@ export const samePath = (a: string, b: string): boolean => real().samePath(a, b)
 export const isUnder = (child: string, parent: string): boolean => real().isUnder(child, parent);
 export const resolveExecutable = (name: string, o?: EnvOpt): string | null =>
   real(o).resolveExecutable(name);
+export const resolveProgram = (name: string, o?: EnvOpt): string | null =>
+  real(o).resolveProgram(name);

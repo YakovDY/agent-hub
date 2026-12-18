@@ -20,6 +20,11 @@
       "types": "./dist/paths.d.ts",
       "default": "./dist/paths.js"
     },
+    "./lifecycle": {
+      "development": "./src/lifecycle.ts",
+      "types": "./dist/lifecycle.d.ts",
+      "default": "./dist/lifecycle.js"
+    },
     "./process": {
       "development": "./src/process.ts",
       "types": "./dist/process.d.ts",
