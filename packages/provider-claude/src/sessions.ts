@@ -1363,6 +1363,8 @@ export class ClaudeSessions {
       touched.set(sessionId, { entry, before: null, wireBefore: null, wasInRoster: false });
     }
     const view: HostView = this.hostViews.get(sessionId) ?? newHostView();
+    // FB-88: read before the reset; a launch or continue through the hub clears a removal.
+    const launchedByHub = view.expected;
     view.held = true;
     view.linked = true;
     view.expected = false;
@@ -1379,7 +1381,17 @@ export class ClaudeSessions {
     // the first hook's PID is adopted (HL6 must not take the host's own CLI for a second one).
     if (!wasLive && frame.claudePid === null) record.pid = null;
     record.live = true;
-    record.removedAt = null;
+    // FB-88: the user's removal holds until the session really works again. A relink of a
+    // still-running idle host (after a core restart) is not that; a launch or continue
+    // through the hub, or a working, waiting or request-holding host, is.
+    if (
+      launchedByHub ||
+      frame.state === "working" ||
+      frame.state === "waiting" ||
+      frame.pending.length > 0
+    ) {
+      record.removedAt = null;
+    }
     record.endReason = null;
     entry.tombstone = null;
     entry.missCount = 0;
@@ -1876,7 +1888,8 @@ export class ClaudeSessions {
 
   /**
    * H1 / H5: a new process runs the session: live, idle, the header PID, a clean slate. R1:
-   * the session was resumed, so a removal clears (`finish` then sends `session.added`).
+   * the session was resumed, so a removal clears (`finish` then sends `session.added`). FB-88:
+   * the rule is the same for a removed session: a genuinely new process clears it.
    */
   private startProcess(entry: ClaudeEntry, pid: number | null, now: number): void {
     const { record } = entry;
@@ -1997,8 +2010,19 @@ export class ClaudeSessions {
   private revive(entry: ClaudeEntry, row: AgentRow, now: number): void {
     const { record } = entry;
     const mapped = this.mapRow(row) ?? { state: "idle" as const, waitingFor: null };
+    // FB-88: a removal holds for the same idle process; it clears when the row works or
+    // waits, the launcher expects a host, or the row's process differs from the stored one.
+    const newProcess =
+      record.pid !== null && row.pid !== undefined && row.pid !== null && row.pid !== record.pid;
+    if (
+      newProcess ||
+      mapped.state === "working" ||
+      mapped.state === "waiting" ||
+      this.hostViews.get(record.sessionId)?.expected === true
+    ) {
+      record.removedAt = null;
+    }
     record.live = true;
-    record.removedAt = null;
     record.endReason = null;
     entry.tombstone = null;
     entry.missCount = 0;

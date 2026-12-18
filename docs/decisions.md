@@ -2,6 +2,13 @@
 
 Newest first. Each entry: date, decision, reason. Supersede an entry by adding a new one that names it; do not edit history.
 
+## 2026-12-18 — A removal holds until the session really works again (FB-88)
+
+- **Decision:** `sessions.remove` stays a hub-only flag (no host or process is stopped), and `removedAt` now clears only when (a) a launch or continue through the hub started the host (the launcher's `expectHost`, read from the host view before HL1 resets it), (b) the linked host or the polled row is working or waiting, or the host has pending requests, (c) a genuinely new process starts (SessionStart H1, a late live hook H5, or a poll row whose pid differs from the stored one), or (d) row R1: a resting session starts working. A relink of the same idle host (HL1 after a core restart) and a poll of the same idle process (P3) keep the removal: `live`, `holder`, `pid` and the other fields update, no `session.added` goes out and the roster stays without it. This covers removed idle hub, terminal and PhpStorm sessions alike.
+- **Reason:** after the overnight core restarts the still-running idle host of a removed session relinked and HL1 cleared the removal (confirmed for `4b654fdb`); P3 did the same for a still-listed CLI.
+- **Not done:** hosts are not stopped on removal (the session can still be continued, and a removed live session keeps its host until idle stop). A removed live session is also absent from the history list (the history join skips live records); acceptable because it ends up asleep and listed there after its host stops.
+- **Part 2 (a hub session missing from the sidebar, `f9ed277d`):** no defect found. Two designed rules hide an asleep session: the project's sleep sweep (`agent-hub` has `sleep_sweep_ms` 7 200 000, i.e. 2 h; the core log shows one `sessions_swept_asleep` at 19:53:32Z, the only candidate being this session once its turn end was seen) and the web sidebar's collapsed "Сплячі (N)" group for a seen, not-live asleep session. See `docs/backlog.md` FB-88.
+
 ## 2026-12-18 — Session guard replaces the overnight script
 
 - **Decision:** `scripts/guard/guard.mjs` (Node, `node:*` only) replaces `scripts/overnight/overnight.py`. It is an independent detached process that wakes the guarded sessions through the hub's API (`sessions.sendMessage` for a live idle session, `sessions.continue` without `takeOver` for an asleep or ended one) at every five-hour reset (+60 s, confirmed by a fresh probe), and enforces the user's stop conditions (`--until`, `--weekly-cap`, `--session-floor`, `--max-wakes`, `--stop-when`, weekly limit exhausted, `done`). Every unattended run starts it (`AGENTS.md`, `docs/environment.md`).
