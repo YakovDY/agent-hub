@@ -15,7 +15,11 @@
  */
 import { existsSync } from "node:fs";
 import { EventTypes, toTime } from "@agent-hub/contract";
-import { HOST_PROTOCOL_VERSION, type RateLimitFrame } from "@agent-hub/contract/host";
+import {
+  type ContextFrame,
+  HOST_PROTOCOL_VERSION,
+  type RateLimitFrame,
+} from "@agent-hub/contract/host";
 import { CLAUDE_PROVIDER } from "@agent-hub/contract/provider";
 import { type OpArgs, type OpValue, ProviderError } from "@agent-hub/contract/provider/v2";
 import { buildCensus } from "@agent-hub/core/internal/api/census";
@@ -31,6 +35,7 @@ import { AttentionDomain } from "./attention/domain.ts";
 import { createSdkListing, ListingSessions, withoutListingRows } from "./commands/listing.ts";
 import { ProjectModelsService } from "./commands/models.ts";
 import { SessionCommandsService } from "./commands/service.ts";
+import { type ContextReading, contextReadingOf } from "./context/transcript.ts";
 import { ApprovalResponder } from "./control/approval-responder.ts";
 import { claudeBinUsable, Launcher } from "./control/launcher.ts";
 import { MessageSender } from "./control/message-sender.ts";
@@ -61,7 +66,7 @@ import {
   sessionKeys,
   UnrecognizedCensus,
 } from "./transcript/index.ts";
-import { readLatestEffort, readLatestModel } from "./transcript/model.ts";
+import { latestModelOf, readLatestEffort, readTail } from "./transcript/model.ts";
 import { locateTranscript } from "./transcript/stitch.ts";
 import { TitleRefresher } from "./transcript/titles.ts";
 import { subagentKey, WatchdogDomain } from "./watchdog/domain.ts";
@@ -134,6 +139,12 @@ export interface ClaudePluginEvents {
   }): void;
   /** FB-49 P8: a hosted session's `rate_limit` frame (plan windows, percent and ISO times). */
   rateLimit(frame: RateLimitFrame): void;
+  /** FB-49 P11: a hosted session's `context` frame (window fill; ids and numbers only). */
+  contextReported(sessionId: string, frame: ContextFrame): void;
+  /** FB-49 P11: the session's host is gone. */
+  contextHostEnded(sessionId: string): void;
+  /** FB-49 P11: the transcript tail's reading (null: none usable); estimate for host-less sessions. */
+  contextRead(sessionId: string, reading: ContextReading | null): void;
 }
 
 export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEvents): ClaudePhases {
@@ -445,6 +456,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         onActivity: (sessionId) => events.conversationNotify(sessionId),
         onCommands: (sessionId, frame) => commandsRef?.hostReported(sessionId, frame),
         onRateLimit: (_sessionId, frame) => events.rateLimit(frame),
+        onContext: (sessionId, frame) => events.contextReported(sessionId, frame),
         onSettings: (sessionId, applied) =>
           sessionSettings.hostReported(sessionId, {
             model: applied.model,
@@ -452,6 +464,7 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
           }),
         onEnded: (sessionId, reason, at) => {
           commandsRef?.forget(sessionId);
+          events.contextHostEnded(sessionId);
           sessionSettings.hostEnded(sessionId);
           endHostRow(sessionId, reason, at);
         },
@@ -585,7 +598,12 @@ export function createClaudePhases(deps: ClaudeCoreDeps, events: ClaudePluginEve
         // FB-72: the model of the transcript's latest assistant message (tail read, id only).
         readModel: async (sessionId, dir) => {
           const file = locateTranscript(defaultTranscriptRoot(), sessionId, dir);
-          return file === null ? null : readLatestModel(file);
+          if (file === null) return null;
+          // FB-49 P11: the same tail also gives the context estimate of a host-less session.
+          const tail = await readTail(file);
+          if (tail === null) return null;
+          events.contextRead(sessionId, contextReadingOf(tail));
+          return latestModelOf(tail);
         },
         readEffort: async (sessionId, dir) => {
           const file = locateTranscript(defaultTranscriptRoot(), sessionId, dir);

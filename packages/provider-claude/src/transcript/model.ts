@@ -99,7 +99,7 @@ export async function readLatestEffort(path: string): Promise<string | null> {
   return tail === null ? null : latestEffortOf(tail);
 }
 
-async function readTail(path: string): Promise<string | null> {
+export async function readTail(path: string): Promise<string | null> {
   const handle = await open(path, "r");
   try {
     const { size } = await handle.stat();
