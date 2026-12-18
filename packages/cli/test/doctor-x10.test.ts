@@ -4,7 +4,7 @@
  * Windows exists here. Samples marked "from knowledge" are written from the documented formats,
  * not recorded on that OS (no Windows PC or Linux host was available).
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AclInspect, WinAcl } from "@agent-hub/platform/acl";
 import { createFileGuard } from "@agent-hub/platform/fs";
@@ -793,6 +793,9 @@ describe("secureStateAcl and install on win32", () => {
     expect(io.text()).toContain("whoami /user failed");
     expect(tools.some((c) => c.startsWith("schtasks"))).toBe(false);
     expect(g.calls[0]).toBe(`dir ${installPaths(ctx).stateDir}`);
+    // It stopped before the plugins touched ~/.claude and before the manifest or the service.
+    expect(existsSync(t.settings)).toBe(false);
+    expect(existsSync(installPaths(ctx).manifest)).toBe(false);
   });
 
   it("the plan names the access list on Windows only", async () => {
