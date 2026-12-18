@@ -4,10 +4,14 @@
  * is retried up to 3 s, e.g. while a core still holds the link) and, with `--stop-hosts`,
  * stops it: `stop {interrupt: true}`, then SIGTERM to its pid after 10 s if still alive.
  * Stale sockets (refused, absent) are ignored. Nothing is sent but `hello` and `stop`.
+ *
+ * FB-82 X8, win32: there is no `*.sock` listing; the addresses are the `host/*` records of
+ * `provider_state` in `hub.db` (read-only), and every connection first proves the host token.
  */
-import { readdirSync, readFileSync } from "node:fs";
-import { connect } from "node:net";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import type { Socket } from "node:net";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import {
   encodeFrame,
   HOST_PROTOCOL_VERSION,
@@ -17,6 +21,7 @@ import {
   LineSplitter,
   type ReadyFrame,
 } from "@agent-hub/contract/host";
+import { ipc as defaultIpc, type Ipc } from "@agent-hub/platform/ipc";
 import { createProcessLifecycle, type ProcessLifecycle } from "@agent-hub/platform/lifecycle";
 
 /** How long `busy` is retried before a host counts as unreachable. */
@@ -31,6 +36,8 @@ const TERM_WAIT_MS = 2_000;
 
 export interface HostEntry {
   sessionId: string;
+  /** The socket file, or on win32 the pipe name of the host's record. */
+  address?: string;
   /** From `ready`; null when the host could not be reached. */
   pid: number | null;
   projectRoot: string | null;
@@ -66,6 +73,66 @@ export function hostSocketIds(hostsDir: string): string[] {
     .sort();
 }
 
+/** Where the hosts are found and which transport reaches them. */
+export interface HostSource {
+  ipc?: Ipc;
+  /** win32: the core's `hub.db`, whose `host/*` rows of `provider_state` hold the addresses. */
+  hubDb?: string;
+}
+
+/**
+ * The `host/*` records of the Claude plugin in `hub.db`, read-only: session id to pipe name.
+ * A missing file is no hosts; a file that cannot be read is an error, never "no hosts".
+ */
+export function recordedHostAddresses(
+  hubDb: string,
+): Array<{ sessionId: string; address: string }> {
+  if (!existsSync(hubDb)) return [];
+  let db: DatabaseSync;
+  try {
+    db = new DatabaseSync(hubDb, { readOnly: true });
+  } catch (error) {
+    throw new Error(`cannot read ${hubDb} to find the hub agents: ${(error as Error).message}`);
+  }
+  try {
+    const rows = db
+      .prepare(
+        "SELECT key, value_json FROM provider_state WHERE provider = 'claude' AND key LIKE 'host/%'",
+      )
+      .all() as Array<{ key: string; value_json: string }>;
+    const found: Array<{ sessionId: string; address: string }> = [];
+    for (const row of rows) {
+      const sessionId = row.key.slice("host/".length);
+      if (!HostSessionId.safeParse(sessionId).success) continue;
+      let address: unknown;
+      try {
+        address = (JSON.parse(row.value_json) as { socketPath?: unknown }).socketPath;
+      } catch {
+        continue;
+      }
+      if (typeof address === "string" && address.length > 0) found.push({ sessionId, address });
+    }
+    return found.sort((a, b) => (a.sessionId < b.sessionId ? -1 : 1));
+  } catch (error) {
+    throw new Error(`cannot read ${hubDb} to find the hub agents: ${(error as Error).message}`);
+  } finally {
+    db.close();
+  }
+}
+
+/** Every host's session id and address: the `*.sock` listing on POSIX, the records on pipes. */
+export function hostAddresses(
+  hostsDir: string,
+  source: HostSource = {},
+): Array<{ sessionId: string; address: string }> {
+  const ipc = source.ipc ?? defaultIpc;
+  if (ipc.pipes) return source.hubDb === undefined ? [] : recordedHostAddresses(source.hubDb);
+  return hostSocketIds(hostsDir).map((sessionId) => ({
+    sessionId,
+    address: join(hostsDir, hostSocketName(sessionId)),
+  }));
+}
+
 /** The host token, or null when the file is missing or empty. */
 export function readHostToken(path: string): string | null {
   try {
@@ -77,9 +144,8 @@ export function readHostToken(path: string): string | null {
 }
 
 /** One connection: `hello` → `ready`, or why not. Keeps the connection open on `ready`. */
-function probeOnce(socketPath: string, token: string): Promise<Probe> {
+function probeOnce(socketPath: string, token: string, ipc: Ipc): Promise<Probe> {
   return new Promise((resolve) => {
-    const socket = connect({ path: socketPath });
     const frames: HostToCoreFrame[] = [];
     const waiters: Array<(frame: HostToCoreFrame | null) => void> = [];
     let settled = false;
@@ -135,14 +201,16 @@ function probeOnce(socketPath: string, token: string): Promise<Probe> {
       },
       () => {},
     );
-    socket.on("data", (data: Buffer) => splitter.push(data));
-    socket.once("connect", () => {
+    // Pipes: `onReady` comes after the token handshake; POSIX: on `connect`.
+    const socket: Socket = ipc.connect(socketPath, token, () => {
+      socket.on("data", (data: Buffer) => splitter.push(data));
       socket.write(
         encodeFrame({ t: "hello", v: HOST_PROTOCOL_VERSION, token, coreEpoch: "uninstall" }),
       );
     });
     socket.on("error", (error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT" || error.code === "ECONNREFUSED") finish({ kind: "stale" });
+      else if (error.code === "EPEERAUTH") finish({ kind: "unreachable", why: "unauthenticated" });
       else finish({ kind: "unreachable", why: "error" });
     });
     socket.on("close", () => {
@@ -154,10 +222,15 @@ function probeOnce(socketPath: string, token: string): Promise<Probe> {
 }
 
 /** `probeOnce`, retrying `busy` every 100 ms within `busyWindowMs`. */
-async function probe(socketPath: string, token: string, busyWindowMs: number): Promise<Probe> {
+async function probe(
+  socketPath: string,
+  token: string,
+  busyWindowMs: number,
+  ipc: Ipc,
+): Promise<Probe> {
   const deadline = Date.now() + busyWindowMs;
   for (;;) {
-    const result = await probeOnce(socketPath, token);
+    const result = await probeOnce(socketPath, token, ipc);
     if (result.kind !== "unreachable" || result.why !== "busy") return result;
     if (Date.now() + BUSY_RETRY_MS > deadline) return result;
     await sleep(BUSY_RETRY_MS);
@@ -172,23 +245,28 @@ export async function listHosts(
   hostsDir: string,
   tokenPath: string,
   busyWindowMs = HOST_BUSY_WINDOW_MS,
+  source: HostSource = {},
 ): Promise<HostEntry[]> {
   const token = readHostToken(tokenPath) ?? "";
+  const ipc = source.ipc ?? defaultIpc;
   const found = await Promise.all(
-    hostSocketIds(hostsDir).map(async (sessionId): Promise<HostEntry | null> => {
-      const result = await probe(join(hostsDir, hostSocketName(sessionId)), token, busyWindowMs);
-      if (result.kind === "stale") return null;
-      if (result.kind === "unreachable") {
-        return { sessionId, pid: null, projectRoot: null, unreachable: result.why };
-      }
-      result.close();
-      return {
-        sessionId,
-        pid: result.ready.pid,
-        projectRoot: result.ready.projectRoot,
-        unreachable: null,
-      };
-    }),
+    hostAddresses(hostsDir, source).map(
+      async ({ sessionId, address }): Promise<HostEntry | null> => {
+        const result = await probe(address, token, busyWindowMs, ipc);
+        if (result.kind === "stale") return null;
+        if (result.kind === "unreachable") {
+          return { sessionId, address, pid: null, projectRoot: null, unreachable: result.why };
+        }
+        result.close();
+        return {
+          sessionId,
+          address,
+          pid: result.ready.pid,
+          projectRoot: result.ready.projectRoot,
+          unreachable: null,
+        };
+      },
+    ),
   );
   return found.filter((entry): entry is HostEntry => entry !== null);
 }
@@ -219,12 +297,14 @@ export async function stopHost(
   graceMs = HOST_STOP_GRACE_MS,
   lifecycle: ProcessLifecycle = createProcessLifecycle(),
   platform: string = process.platform,
+  ipc: Ipc = defaultIpc,
 ): Promise<StopOutcome> {
   const token = readHostToken(tokenPath) ?? "";
   const result = await probe(
-    join(hostsDir, hostSocketName(entry.sessionId)),
+    entry.address ?? join(hostsDir, hostSocketName(entry.sessionId)),
     token,
     HOST_BUSY_WINDOW_MS,
+    ipc,
   );
   if (result.kind === "stale") return "stopped";
   if (result.kind === "unreachable") return "unreachable";
