@@ -3,7 +3,7 @@ title: 'FB-49 P11 — context-window fill ring'
 type: feature
 ticket: ''
 created: '2026-12-18'
-status: in-review
+status: built
 baseline_revision: 'a85e9ce9a9d373667d8ca683293fd18bcf2804c0'
 route: full
 route_source: pinned
@@ -112,6 +112,10 @@ deferred: []
 
 ## Implementation Notes
 
+- Implemented by the Sonnet implementer; one Opus review pass. `master` with P4b-2b was merged into the branch on 2026-12-18 (two trivial conflicts in `plugin.ts` and `wiring.ts`, both sides kept).
+- The remaining line was tried on the merged tree, uncommitted: the session then carried `{usedTokens: 19210, limitTokens: 400000, pct: 4.8, approximate: false}`, the event differed from the one before it only by `context`, `lastActivityAt` did not move, and the core logged no warning. The fake `claude` ran behind the real host; no real session was tried.
+- At 320 px the row fits only because the model chip shrinks to its first letter ("S…"); the full name is in its picker.
+
 ## Plan Change Log
 
 ## Review Triage Log
@@ -173,3 +177,13 @@ Commit after each finished milestone (host and contract; plugin; route; web; e2e
 
 **Manual checks (orchestrator):**
 - Screenshots of the ring and popover, desktop and phone width, light, dark and contrast.
+
+## Auto Run Result
+
+Status: built
+
+- Everything except the one line under "Remaining wiring" is in. Until it is added no Claude session shows a ring; the reference plugin's does, and `GET /api/v1/sessions/:id/context` already answers for hosted Claude sessions.
+- Review: 10 findings, 9 patched (4 medium, 5 low), 1 low rejected (no DOM test library in the web package). No follow-up pass: no high finding, and the user's rule allows a second pass only after one.
+- Verification: see the final commit of this branch and the orchestrator's report. The gate and the full vitest e2e were not run.
+- Residual risks: one learned window per model id, so a `[1m]` variant or a project with its own auto-compact window makes the estimate of other sessions on that model wrong (it is marked "≈"); compacted sessions, 200K models and API-key logins were not probed; hosts started before this build (0.4.0) send no frame, so their sessions show the estimate until they restart.
+- Screenshots: `/Users/someone/Library/Logs/agent-hub-overnight/p11-shots/`.
