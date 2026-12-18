@@ -3,6 +3,7 @@ import {
   type AdminPairingCode,
   AdminPairingRequest,
   type AdminProviders,
+  type AdminShutdown,
   type AdminStatus,
   ErrorCodes,
   type Meta,
@@ -38,6 +39,12 @@ export interface AdminContext {
   remote?: () => RemoteHealth | null;
   /** FB-49: `GET /admin/v1/providers` for `status` and `doctor`; the route is 404 without it. */
   providers?: () => AdminProviders;
+  /**
+   * `POST /admin/v1/shutdown` (FB-82 X7): `ready` is false until boot finished (503); `run` is
+   * called once the 202 response has been written and starts the same clean stop as SIGTERM
+   * (a stop already under way ignores it). The route is 404 without it.
+   */
+  shutdown?: { ready: () => boolean; run: () => void };
 }
 
 /** A subscription that has failed for this long makes doctor warn (AD-74). */
@@ -125,6 +132,19 @@ export function buildAdmin(ctx: AdminContext): FastifyInstance {
   const providers = ctx.providers;
   if (providers) {
     app.get("/admin/v1/providers", async (): Promise<AdminProviders> => providers());
+  }
+
+  const shutdown = ctx.shutdown;
+  if (shutdown) {
+    app.post("/admin/v1/shutdown", async (_request, reply) => {
+      if (!shutdown.ready()) {
+        throw new ApiError(503, ErrorCodes.internal, "The core is still starting.");
+      }
+      const body: AdminShutdown = { pid: ctx.pid, epoch: ctx.meta().epoch };
+      // The stop closes this listener: it starts only once the answer has been written.
+      reply.raw.once("finish", () => shutdown.run());
+      return reply.code(202).header("connection", "close").send(body);
+    });
   }
 
   if (ctx.dev) {

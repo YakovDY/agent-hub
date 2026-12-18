@@ -1,5 +1,6 @@
 import { request } from "node:http";
 import { join } from "node:path";
+import { identify, startTimeOf } from "@agent-hub/platform/lifecycle";
 import { stateDir } from "@agent-hub/platform/paths";
 
 /** `$AGENT_HUB_HOME`, default `~/.agent-hub` (same rule as the core's settings). */
@@ -102,4 +103,62 @@ export function adminRequest(
     });
     req.end(payload ?? undefined);
   });
+}
+
+export type ShutdownOutcome = "stopped" | "not_running" | "unsupported" | "timeout";
+
+export interface RequestShutdownOptions {
+  socketPath?: string;
+  /** How long to wait for the core to be gone after the request (default 15 s). */
+  timeoutMs?: number;
+  /** Test seams. */
+  identify?: typeof identify;
+  startTimeOf?: typeof startTimeOf;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+}
+
+/**
+ * Asks the running core to stop (`POST /admin/v1/shutdown`) and waits until that core's
+ * process is gone. The core's pid and start time are read first (status, then the OS), so a
+ * reused pid is never taken for it. Never signals. `unsupported`: the core is an older build
+ * (404) or its identity cannot be read; `timeout`: still running after `timeoutMs`.
+ */
+export async function requestShutdown(
+  options: RequestShutdownOptions = {},
+): Promise<ShutdownOutcome> {
+  const socketPath = options.socketPath ?? adminSocketPath();
+  const identifyPid = options.identify ?? identify;
+  const readStart = options.startTimeOf ?? startTimeOf;
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const now = options.now ?? Date.now;
+  let pid: number;
+  try {
+    const status = (await adminRequest("GET", "/admin/v1/status", { socketPath })) as {
+      pid?: unknown;
+    };
+    if (typeof status.pid !== "number" || !Number.isInteger(status.pid) || status.pid <= 0) {
+      return "unsupported";
+    }
+    pid = status.pid;
+  } catch (error) {
+    if (error instanceof CoreUnreachableError) return "not_running";
+    throw error;
+  }
+  const startTime = await readStart(pid);
+  try {
+    await adminRequest("POST", "/admin/v1/shutdown", { socketPath });
+  } catch (error) {
+    if (error instanceof CoreUnreachableError) return "not_running";
+    if (error instanceof AdminResponseError && error.status === 404) return "unsupported";
+    throw error;
+  }
+  const deadline = now() + (options.timeoutMs ?? 15_000);
+  for (;;) {
+    const identity = await identifyPid({ pid, startTime });
+    // `other`: the pid was reused, so the core is gone. `unknown`: cannot tell, keep waiting.
+    if (identity === "gone" || identity === "other") return "stopped";
+    if (now() >= deadline) return "timeout";
+    await sleep(100);
+  }
 }

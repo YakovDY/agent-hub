@@ -13,6 +13,7 @@ import { lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs
 import { homedir } from "node:os";
 import { EventTypes, type Meta, toTime } from "@agent-hub/contract";
 import { fileGuard } from "@agent-hub/platform/fs";
+import { startTimeOf } from "@agent-hub/platform/lifecycle";
 import type { FastifyInstance } from "fastify";
 import { ulid } from "ulid";
 import { buildAdmin } from "./api/admin.ts";
@@ -200,7 +201,7 @@ async function boot(): Promise<Running> {
   const info = readCoreInfo();
 
   // Step: single instance, part 1 (lock file). The loser writes nothing to the home.
-  const lockState = checkLock(paths.lock);
+  const lockState = await checkLock(paths.lock);
   if (lockState.status === "held") {
     log.stderrOnly("warn", "another_core_running", { pid: lockState.lock.pid });
     throw new BootExit(ExitCode.anotherCore);
@@ -553,7 +554,14 @@ async function boot(): Promise<Running> {
   // agent that can launch or steer (AD-117: connecting is the only switch).
   const claude: ClaudeWiring = claudeWiring ?? absentClaudeWiring();
   const hookPort = claude.hookPort;
-  const lock: LockInfo = { pid: process.pid, epoch, startedAt: new Date().toISOString() };
+  // Own start time, read right after the lock check; omitted when it cannot be read.
+  const ownStartTime = await startTimeOf(process.pid);
+  const lock: LockInfo = {
+    pid: process.pid,
+    epoch,
+    startedAt: new Date().toISOString(),
+    ...(ownStartTime === null ? {} : { startTime: ownStartTime }),
+  };
   writeLock(paths.lock, lock);
   if (claudeWiring !== null) writeHookUrl(paths, hookPort);
   roster.setSubagentCounter((sessionId) => claude.watchdog.counts(sessionId));
@@ -826,6 +834,10 @@ async function boot(): Promise<Running> {
     providers: () => ({ providers: runtime.adminInfo() }),
     onClockJump: (ms) => wake.injectJump(ms),
     census: () => claude.census(),
+    shutdown: {
+      ready: () => requestStop !== null,
+      run: () => requestStop?.("admin"),
+    },
   });
   try {
     await listenAdmin(admin, paths.adminSock);
@@ -985,6 +997,9 @@ async function shutdown(running: Running, signal: string): Promise<never> {
   process.exit(exitCode);
 }
 
+/** Set once boot finished: the one `stopping`-guarded stop that a signal or the admin route runs. */
+let requestStop: ((signal: string) => void) | null = null;
+
 async function main(): Promise<void> {
   let running: Running;
   try {
@@ -1000,6 +1015,7 @@ async function main(): Promise<void> {
     stopping = true;
     void shutdown(running, signal);
   };
+  requestStop = onSignal;
   process.on("SIGTERM", () => onSignal("SIGTERM"));
   process.on("SIGINT", () => onSignal("SIGINT"));
   process.on("uncaughtException", (error) => {
