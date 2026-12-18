@@ -83,6 +83,11 @@ export interface WaitState {
   play: WaitPlay;
   /** Exit only: when it began (ms). */
   exitSince: number;
+  /**
+   * The bulb only (FB-92): the status left `think` early in the hold, so the loop plays on and
+   * the exit begins then (ms), to end with the hold instead of freezing on its last frame.
+   */
+  exitDue?: number;
 }
 
 interface Segment {
@@ -223,6 +228,7 @@ export function startExit(st: WaitState, now: number): void {
   if (part === undefined) return;
   st.phase = "exit";
   st.exitSince = now;
+  st.exitDue = undefined;
   st.play = { anim: part, variant: 0, since: now, end: Number.POSITIVE_INFINITY };
 }
 

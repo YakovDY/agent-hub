@@ -296,9 +296,15 @@ export class Scene {
   #applyRaw(slime: Slime, raw: SlimeAnim, now: number, holdMs: number): void {
     const wait = slime.wait;
     if (wait !== undefined) {
+      wait.exitDue = undefined;
       if (raw === slime.anim) {
         if (wait.phase === "exit") resumeWait(wait, now, this.#speed);
-      } else if (this.#exitPlays(slime, wait, raw)) startExit(wait, now);
+      } else if (this.#exitPlays(slime, wait, raw)) {
+        // The bulb's exit ends with the hold (FB-92); a wait's exit begins at once.
+        const due = slime.since + holdMs - exitMs(wait, this.#speed);
+        if (wait.take === "bulb" && due > now) wait.exitDue = due;
+        else startExit(wait, now);
+      }
     }
     applyRaw(slime, raw, now, this.#hold(slime, holdMs));
   }
@@ -655,6 +661,10 @@ export class Scene {
           slime.bornAt = now;
           showNow(slime, slime.raw, now);
         } else continue;
+      }
+      if (slime.wait?.exitDue !== undefined && now >= slime.wait.exitDue) {
+        slime.wait.exitDue = undefined;
+        if (this.#canExit(slime)) startExit(slime.wait, now);
       }
       tickSmooth(slime, now, this.#hold(slime, holdMs));
       this.#touch(slime);

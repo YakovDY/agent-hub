@@ -73,16 +73,41 @@ describe("the bulb's exit (FB-92)", () => {
     expect(s.wait).toBeUndefined();
   });
 
-  it("the exit counts toward the hold: a status that left early still waits out the hold", () => {
+  it("a status that left early: the loop plays on and the exit ends with the hold", () => {
     const scene = thinking0();
     const s = get(scene, BULB);
-    scene.apply(live([idle(BULB)]), 500, HOLD);
-    expect(s.wait?.phase).toBe("exit");
-    scene.tick(1900, HOLD, 1);
+    scene.apply(live([idle(BULB)]), 300, HOLD);
+    // Shown since 0: the hold ends at 2000, so the 1 s exit begins at 1000, not at 300.
+    expect(s.wait?.phase).toBe("loop");
+    scene.tick(990, HOLD, 1);
+    expect(s.wait?.phase).toBe("loop");
+    scene.tick(1000, HOLD, 1);
+    expect(s.wait).toMatchObject({ phase: "exit", exitSince: 1000 });
+    scene.tick(1990, HOLD, 1);
     expect(s.anim).toBe("think");
-    // Shown at 10: the hold ends at 2010, later than the exit (500 + 1000).
-    scene.tick(2011, HOLD, 1);
+    scene.tick(2000, HOLD, 1);
     expect(s.anim).toBe("idle");
+  });
+
+  it("an exit that is due is dropped when think comes back, and for the flinch or a call", () => {
+    const back = thinking0();
+    back.apply(live([idle(BULB)]), 300, HOLD);
+    back.apply(live([thinking(BULB)]), 600, HOLD);
+    back.tick(1500, HOLD, 1);
+    expect(get(back, BULB).wait?.phase).toBe("loop");
+    back.tick(2500, HOLD, 1);
+    expect(get(back, BULB).anim).toBe("think");
+
+    const flinch = thinking0();
+    flinch.apply(live([writing(BULB, { toolErrorAt: iso(T0) })]), 300, HOLD);
+    flinch.apply(live([writing(BULB, { toolErrorAt: iso(T0 + 400) })]), 400, HOLD);
+    expect(get(flinch, BULB).raw).toBe("oops");
+    expect(get(flinch, BULB).wait?.exitDue).toBeUndefined();
+
+    const call = thinking0();
+    call.apply(live([idle(BULB)]), 300, HOLD);
+    call.apply(live([sess(BULB, "waiting")]), 600, HOLD);
+    expect(get(call, BULB).anim).toBe("call");
   });
 
   it("the cloud (variant 1) has no exit", () => {
