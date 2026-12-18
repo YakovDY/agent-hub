@@ -313,7 +313,9 @@ export class BatchEmitter {
       item.workedAt = toTime(workedAt);
       changed = true;
     }
-    if (removedNow && !first && record.removedAt !== null) item.at = toTime(record.removedAt);
+    // A resent removal keeps its own time too.
+    if (removedNow && (whole || !first) && record.removedAt !== null)
+      item.at = toTime(record.removedAt);
     else if (first) item.at = toTime(record.firstSeenAt);
     const next: Projection = { record, persisted, memory, marks: { unremove, workedAt } };
     if (!changed) {

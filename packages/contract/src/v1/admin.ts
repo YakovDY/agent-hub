@@ -51,7 +51,7 @@ export type AdminStatus = z.infer<typeof AdminStatus>;
  * (registered project names, E06 AD-78) is for doctor's local machine-name comparison, never printed.
  */
 export const AdminCensus = z.object({
-  /** Union of top-level hook field names per event (`meta.hook_field_census`). */
+  /** Union of top-level hook field names per event (Claude's `hookFieldCensus` storage key). */
   hookFields: z.record(z.string(), z.array(z.string())),
   poll: z.object({
     /** When the last parsed `claude agents --json` poll ended; null before the first. */

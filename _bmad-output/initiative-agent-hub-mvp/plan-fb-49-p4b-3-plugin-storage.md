@@ -3,14 +3,14 @@ title: 'FB-49 P4b-3: hosts and the hook census in plugin storage'
 type: refactor
 ticket: ''
 created: '2026-12-18'
-status: in-progress
+status: in-review
 baseline_revision: '6ab5cb2be1a4135a20581d23616ffa33318b4a47'
 route: full
 route_source: pinned
 risk: high
 review: quick
 review_source: pinned
-lenses_ran: []
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -86,9 +86,27 @@ deferred: []
 
 ## Implementation Notes
 
+- Schema facts: the store was at `user_version` 24 (now 25). `provider_state` has no size check in SQL; the runtime refuses a put over 16 KiB a value, 1 MiB or 10 000 keys a plugin.
+- `host_row_failed` is now `host_record_failed`; the end reason is logged (`host_record_ended`), no longer stored.
+- Real two-build check (2026-12-18, temp home, fake CLI, production `dist` of 6ab5cb2 and of this branch, real session hosts): previous build started two hosts, one session removed by the user; this build migrated 24 to 25, relinked the host with the same pid, took a message (200), kept the removal; the previous build refused the v25 store with exit 78; after `PRAGMA user_version = 24` it booted, relinked both the old host and one started by this build, messages 200, removal kept; this build upgraded the same store again and relinked both.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-18 — Review pass
+- verdicts: 10 findings — high 0, medium 4, low 6, false 0, maybe-false 0
+- findings:
+  - `[medium]` `[patch]` a throw inside `finish` loses the whole batch and the re-send then finds no difference — `finish` is guarded per session; a failed session is remembered (`Roster.unsent`) and its next touch always counts as a change; tested with a failing wire.
+  - `[low]` `[patch]` the runtime's catch comment names a refused commit, which `commitChanges` handles itself — comment fixed.
+  - `[medium]` `[patch]` a failed item could go out half applied — the failed session leaves the batch and goes out only with its re-send; the test now checks the exact ids.
+  - `[medium]` `[patch]` a re-sent removal carried the first-seen time — it carries `removedAt`; tested.
+  - `[low]` `[reject]` a second batch emitted before the note arrives replaces the one-shot marks — needs a throwing item and two frames in one socket chunk; the fix would add a time window or acknowledgements for a removal the user can undo by a prompt.
+  - `[medium]` `[patch]` the upgrade test does not send a message — it now does, to the relinked removed session.
+  - `[low]` `[patch]` the relink of the removed host was not proven — the test waits for the second `core_connected` in the host's log.
+  - `[low]` `[patch]` the ghost rule was not run on a migrated store — added to `migrate.test.ts`.
+  - `[low]` `[patch]` no evidence for the previous build on the store put back to 24 — checked with the two real builds (Implementation Notes).
+  - `[low]` `[patch]` stale doc comment on `AdminCensus.hookFields` — fixed.
 
 ## Design Notes
 

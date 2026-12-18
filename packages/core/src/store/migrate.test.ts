@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { getMeta, openStore, readUserVersion, StoreTooNewError, setMeta } from "./db.ts";
 import { DEFAULT_MIGRATIONS_DIR, listMigrations, MigrationError } from "./migrate.ts";
+import { removePromptlessGhosts } from "./sessions.ts";
 
 const E01_TABLES = [
   "artifacts",
@@ -330,6 +331,11 @@ describe("store and migration runner", () => {
           { session_id: "s_prompted", prompted: 1 },
           { session_id: "s_zero", prompted: 1 },
         ]);
+        // The ghost rule reads only that mark now: just the never-hosted legacy row goes.
+        expect(removePromptlessGhosts(db, 1_000_000)).toBe(1);
+        expect(
+          db.prepare("SELECT session_id FROM sessions WHERE removed_at IS NOT NULL").all(),
+        ).toEqual([{ session_id: "s_none" }]);
         // Nothing dropped: the table and the meta key stay as they were.
         expect(db.prepare("SELECT COUNT(*) AS n FROM hosts").get()).toEqual({ n: 3 });
         expect(db.prepare("SELECT COUNT(*) AS n FROM hosts WHERE ended_at IS NULL").get()).toEqual({

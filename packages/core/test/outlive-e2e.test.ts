@@ -526,6 +526,11 @@ describe("hub agents outlive the core (spawned core, real host, fake CLI)", {
     // The removal survived the relink: the idle session is still hidden, and its host still runs.
     expect(snap.sessions.find((s) => s.sessionId === idling)).toBeUndefined();
     expect(alive(hostPidOf(idling))).toBe(true);
+    await until("the removed session's host is linked again", 8000, () => {
+      const linked = hostLog(home, idling).filter((line) => line.event === "core_connected");
+      return linked.length === 2;
+    });
+    expect(await session(idling)).toBeUndefined();
 
     await until("host keys settled", 5000, () => {
       const db = new DatabaseSync(join(home, "hub.db"), { readOnly: true });
@@ -556,6 +561,18 @@ describe("hub agents outlive the core (spawned core, real host, fake CLI)", {
     } finally {
       db.close();
     }
+
+    // The relinked host takes a message; the prompt is work, so the removed session comes back.
+    const sent = await client.command("sessions.sendMessage", {
+      commandId: newCommandId(),
+      sessionId: idling,
+      text: "Again",
+    });
+    expect(sent.status, JSON.stringify(sent.body)).toBe(200);
+    await until("the removed session works again", 5000, async () => {
+      const again = await session(idling);
+      return again?.holder === "host" && again.live === true;
+    });
   });
 
   it("a wake during a launch in flight leaves the launch's link alone", async () => {

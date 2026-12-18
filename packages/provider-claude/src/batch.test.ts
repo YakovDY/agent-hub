@@ -4,6 +4,7 @@
  * limits, a boot load carries its corrections, removal times are exact; and the plugin-decided
  * `removed`, the lazy prune, `forgetProject` and the oversized-item guard.
  */
+import { toTime } from "@agent-hub/contract";
 import { EventSchemas, PROVIDER_V2_LIMITS } from "@agent-hub/contract/provider/v2";
 import { Membership } from "@agent-hub/core/internal/domain/membership";
 import { storedOwnSession } from "@agent-hub/core/internal/providers/runtime/seed";
@@ -598,5 +599,20 @@ describe("sessions.resend (P4b-3)", () => {
     // The next ordinary signal diffs from the resent item: nothing new, nothing sent.
     sessions.apply(poll(T0 + 30_000, [row({ status: "busy" })]));
     expect(batches).toHaveLength(1);
+  });
+
+  it("a resent removal keeps the time of the removal", () => {
+    const record = recordOf(S1, { live: false, state: "asleep", removedAt: T0 + 500 });
+    const sent: SessionBatchData[] = [];
+    const origin = { source: "poll", at: new Date(T0).toISOString() };
+    const at = { wall: T0, mono: 0 };
+    const emitter = new BatchEmitter((batch) => {
+      sent.push(batch);
+      return undefined;
+    });
+    const input = { record, memory: memory() };
+    emitter.emit([input], origin, at);
+    emitter.emit([input], origin, at, true);
+    expect(upserts(sent)[1]).toMatchObject({ removed: true, at: toTime(T0 + 500) });
   });
 });

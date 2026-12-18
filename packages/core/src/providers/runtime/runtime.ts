@@ -1227,7 +1227,7 @@ export class ProviderRuntime {
           items,
         }) ?? [];
     } catch (error) {
-      // The whole batch is lost (e.g. the store refused the commit): every item is asked again.
+      // The whole batch failed (a refused store write is not this: `commitChanges` logs it).
       thrown = { error };
       failed = items.map((item) => item.sessionId);
     }
