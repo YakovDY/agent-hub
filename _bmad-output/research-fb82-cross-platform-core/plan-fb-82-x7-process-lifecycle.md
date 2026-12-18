@@ -3,7 +3,7 @@ title: 'FB-82 X7: ProcessLifecycle'
 type: feature
 ticket: ''
 created: '2026-12-18'
-status: in-review
+status: built
 baseline_revision: '579b2ed0ff4621c634768e24460bc11effc19e15'
 route: full
 route_source: pinned
@@ -143,3 +143,13 @@ deferred: []
 - `npm run build` -- expected: exit 0
 - `npm run typecheck`, `npx biome check .`, `npm run contract:check` -- expected: exit 0
 - `npx vitest run <affected files>` while developing -- expected: pass. The orchestrator runs the full `npm test` and e2e.
+
+## Auto Run Result
+
+- Status: built
+- Summary: process lifecycle primitives in `packages/platform`, pid plus start time as the identity of the core lock and the session hosts, the admin `shutdown` request, `claude.exe`/`claude.cmd` resolution, Swttch gated to macOS.
+- Files: `platform/src/{lifecycle,paths}.ts`; `core/src/{lock,main,config,settings}.ts`, `core/src/api/admin.ts`; `contract/src/v1/admin.ts`; `provider-claude/src/{host-store,wiring,plugin,process-probe}.ts`, `control/launcher.ts`, `host-link/watch.ts`, `agents-poller/poller.ts`, `swttch/supported.ts`, `setup/{inputs,checks,diagnose}.ts`; `session-host/src/{host,swttch-holder}.ts`; `cli/src/{admin-client,install/hosts}.ts`; tests beside them and `core/test/identity-e2e.test.ts`.
+- Review: one Opus pass, 13 findings, all patched (4 medium, 9 low), none deferred or rejected. Follow-up review: the workflow's count rule (two or more patched mediums) would recommend one; the brief allows a second pass only after a high finding, so none was run.
+- Verification: build, typecheck, biome, `contract:check` exit 0; `npm test` 3835 passed, 102 skipped, 4 todo; `e2e:changed --since master` selected the full set: gate 54 passed, 0 failed (E01, E02, E03, E04, E06), vitest e2e 25 files, 99 passed, 4 todo.
+- Earlier failures: `session-host/test/context.test.ts` "replays the last frame" failed in two full runs and passed alone (a known reconnect race, fixed on `integrate-evening` in d6708fb; X7 does not touch the host's socket server); the shim mode test failed until the worktree's checkout mode was set to 0755.
+- Residual risks: no win32 or linux branch ran on a real machine. `taskkill`, the PowerShell start time and the `.cmd` unwrapping are tested with fakes only.
