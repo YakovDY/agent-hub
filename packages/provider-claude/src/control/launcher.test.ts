@@ -2,6 +2,7 @@
 import { HostSpec } from "@agent-hub/contract/host";
 import { createPaths } from "@agent-hub/platform/paths";
 import { describe, expect, it } from "vitest";
+import { pipeIpc } from "../../../../test-support/pipe-ipc.ts";
 import {
   claudeExe,
   cleanHostEnv,
@@ -142,6 +143,8 @@ describe("X7: cleanup after a failed launch", () => {
     };
     const launcher = new Launcher({
       platform,
+      // win32 runs over pipes (FB-82 X8): nothing here touches a file or a socket.
+      ...(platform === "win32" ? { ipc: pipeIpc("/tmp") } : {}),
       lifecycle: {
         killTree: async (pid: number, signal: string, options: { exited: () => boolean }) => {
           step(`${signal} ${pid}${options.exited() ? " (exited)" : ""}`);
@@ -149,7 +152,7 @@ describe("X7: cleanup after a failed launch", () => {
         },
       },
       onSignal: () => steps.push("link_lost"),
-      hosts: { end: () => false },
+      hosts: { end: () => false, get: () => null },
     } as never);
     const link = {
       hostPid: 4242,
