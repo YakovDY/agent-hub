@@ -84,4 +84,12 @@ describe("ConversationTitle", () => {
     const end = steer.indexOf("\nexport ", 10);
     expect(steer.slice(0, end === -1 ? undefined : end)).not.toContain("<UsageIndicator");
   });
+
+  it("FB-91: the battery and status are centred in a box one crumb line high", () => {
+    const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+    const block = (selector: string) =>
+      css.slice(css.indexOf(`\n${selector} {`), css.indexOf("}", css.indexOf(`\n${selector} {`)));
+    expect(block(".conversation-crumb-tools")).toContain("align-items: center");
+    expect(block(".conversation-crumb-tools")).toContain("height: 1.2em");
+  });
 });

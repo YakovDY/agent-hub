@@ -1,8 +1,8 @@
 /**
- * The popover of a chip (usage battery in the chat header, context ring in the composer row): a floating panel next to the
- * trigger on desktop, a bottom sheet with a "Готово" button on a phone-width screen. Extracted
- * from the usage indicator (FB-49 P11) so both chips open the same way. Closes on an outside
- * pointer press; the caller handles Escape on its panel and trigger.
+ * The popover of a chip (the usage battery in the chat header, the context ring in the composer
+ * row): a floating panel next to the trigger on desktop, a bottom sheet with a "Готово" button on
+ * a phone-width screen. Extracted from the usage indicator (FB-49 P11) so both chips open the same
+ * way. Closes on an outside pointer press; the caller handles Escape on its panel and trigger.
  */
 import {
   type ReactNode,

@@ -10,8 +10,22 @@ describe("context ring css (FB-49 P11)", () => {
   });
   it("hides the percent on a narrow composer (container query), not by viewport", () => {
     expect(css).toMatch(
-      /@container composer \(max-width: 399px\) \{\n {2}\.ctx-label \{\n {4}display: none;/,
+      /@container composer \(max-width: 339px\) \{\n {2}\.ctx-label \{\n {4}display: none;/,
     );
+  });
+  it("gives way in order: effort text, then percent, then gaps; never the model name", () => {
+    const at = (selector: string) => {
+      const found = [
+        ...css.matchAll(/@container composer \(max-width: (\d+)px\) \{\n {2}([^{]+)\{/g),
+      ];
+      return found.find((m) => m[2]?.includes(selector))?.[1];
+    };
+    const effort = Number(at(".chip-effort"));
+    const percent = Number(at(".ctx-label"));
+    const gaps = Number(at(".composer-actions"));
+    expect(effort).toBeGreaterThan(percent);
+    expect(percent).toBeGreaterThan(gaps);
+    expect(css).not.toMatch(/@container composer[^{]*\{\n {2}\.chip-text \{\n {4}display: none/);
   });
   it("leaves no composer-row rule for the battery", () => {
     expect(css).not.toMatch(/\.composer-actions[^{]*\.usage-chip/);

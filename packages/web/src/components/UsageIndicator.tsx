@@ -1,9 +1,10 @@
 /**
  * FB-49 P8 (AD-113), moved by FB-91: the usage-limits indicator at the right of the chat header's
- * first line (left of the status). A battery glyph and the share left of the session window; a click opens the provider's panel (a popover, a bottom sheet on a phone-width
- * screen) with the account rows, the limit bars and a refresh icon. Nothing is drawn unless the
- * provider declares `usage` and has a snapshot with an `indicator` (rule "nothing, hidden").
- * The snapshot's strings are the plugin's; only the times are formatted here.
+ * first line, left of the status. A battery glyph and the share left of the session window; a
+ * click opens the provider's panel (a popover, a bottom sheet on a phone-width screen) with the
+ * account rows, the limit bars and a refresh icon. Nothing is drawn unless the provider declares
+ * `usage` and has a snapshot with an `indicator` (rule "nothing, hidden"). The snapshot's strings
+ * are the plugin's; only the times are formatted here.
  */
 import type { UsageRow, UsageSnapshot } from "@agent-hub/contract";
 import {
