@@ -70,10 +70,9 @@ export function buildUnit(spec: ServiceSpec): string {
 }
 
 export function systemdManager(deps: ResolvedDeps): ServiceManager {
-  const configHome =
-    deps.env.XDG_CONFIG_HOME && deps.env.XDG_CONFIG_HOME.startsWith("/")
-      ? deps.env.XDG_CONFIG_HOME
-      : join(deps.homeDir, ".config");
+  const configHome = deps.env.XDG_CONFIG_HOME?.startsWith("/")
+    ? deps.env.XDG_CONFIG_HOME
+    : join(deps.homeDir, ".config");
   const path = deps.recordedPath ?? join(configHome, "systemd", "user", SYSTEMD_UNIT);
   const write = deps.writeFile ?? ((p, bytes, mode) => fileGuard.writeAtomic(p, bytes, mode));
   const systemctl = (...args: string[]): Promise<ToolResult> =>
