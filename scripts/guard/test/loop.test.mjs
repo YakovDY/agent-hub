@@ -301,9 +301,9 @@ describe("stall wakes", () => {
     expect(times[2] - times[1]).toBeGreaterThanOrEqual(60);
     expect(times[2] - times[1]).toBeLessThan(61);
     expect(rig.notes.filter((n) => n.includes("no more stall wakes"))).toHaveLength(1);
-    // Giving up does not end the run at once; six hours of it does (nothing is left to wait for).
-    expect(result.code).toBe("all_given_up");
-    expect(rig.notes.some((n) => n.includes("given up for 6 hours"))).toBe(true);
+    // Giving up never ends a run that has a deadline, however long it lasts.
+    expect(result.code).toBe("deadline");
+    expect(rig.notes.some((n) => n.includes("given up for 6 hours"))).toBe(false);
   });
 
   it("keep the base cadence while the session reacts, and never give up", async () => {
@@ -833,6 +833,18 @@ describe("second review", () => {
     rig.at(R, () => rig.setUsage({ five_hour: five(1, R - MIN, "rejected") }));
     await rig.run();
     expect(rig.notes.filter((n) => n.includes("cannot read usage"))).toHaveLength(1);
+  });
+
+  it("1: a first rejected sample without a usable reset is not reported as unknown at once", async () => {
+    const rig = await rigOf({
+      cfg: { stallMinutes: 600, until: START + 2 * HOUR },
+      sessions: [{ id: "a", state: "asleep" }],
+      usage: { five_hour: five(1, START - MIN, "rejected"), seven_day: week(0.1) },
+    });
+    rig.at(START + 10 * MIN, () => rig.setUsage({ five_hour: five(0.01, START + 5 * HOUR) }));
+    await rig.run();
+    expect(rig.notes.filter((n) => n.includes("cannot read usage"))).toEqual([]);
+    expect(commands(rig, "sessions.continue")).toHaveLength(1);
   });
 
   it("2: with the cap reached and a session still working, the run goes on; it ends once all are quiet", async () => {

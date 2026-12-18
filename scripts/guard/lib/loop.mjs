@@ -32,7 +32,7 @@ export const DEFAULT_TIMING = {
   waitingNotifyMs: 15 * MINUTE,
   /** Background work with no change at all for this long no longer excuses a stalled session. */
   backgroundMaxMs: 60 * MINUTE,
-  /** Every open session given up for this long ends the run. */
+  /** Without a deadline, every open session given up for this long ends the run. */
   allGaveUpMs: 6 * 60 * MINUTE,
   /** A pending reset wake that met a busy session is retried after this. */
   busyRetryMs: 60_000,
@@ -136,12 +136,13 @@ export async function runGuard(deps) {
     if (five && (cfg.weeklyCap == null || week)) st.decisiveAt = at;
     const blocked = [five, week].filter((w) => w?.exhausted);
     if (blocked.length > 0) {
+      const wasExhausted = st.exhausted;
       st.exhausted = true;
       const known = blocked.every((w) => w.resetsAtMs !== null && w.resetsAtMs > at);
       // The due time moves only for a good sample with a new future reset: a failing probe or a
       // sample without a usable reset must not push the 30-minute notice away.
       if (known) st.resetDueAt = Math.max(...blocked.map((w) => w.resetsAtMs));
-      else if (!st.exhausted) st.resetDueAt = at + timing.probeRetryMs;
+      else if (!wasExhausted) st.resetDueAt = at + timing.probeRetryMs;
       st.resetProbeAt = known
         ? Math.max(...blocked.map((w) => w.resetsAtMs)) + timing.graceMs
         : at + timing.probeRetryMs;
@@ -503,8 +504,9 @@ export async function runGuard(deps) {
         }
       }
 
-      // Every open session given up for hours: nothing is left to wait for.
-      if (open.every((s) => s.gaveUp)) {
+      // Every open session given up for hours. With a deadline the run goes on to it: the next
+      // limit reset arms the sessions again.
+      if (cfg.until == null && open.every((s) => s.gaveUp)) {
         st.allGaveUpSince ??= clock.now();
         if (clock.now() - st.allGaveUpSince >= timing.allGaveUpMs) {
           notify("Every guarded session was given up for 6 hours; the guard is stopping.");
