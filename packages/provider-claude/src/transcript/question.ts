@@ -59,15 +59,27 @@ class Cutter {
   }
 }
 
+/**
+ * What the provider keeps of one asked question to read its answer: the client's (cut) ask, the
+ * question's full text (the result carries it uncut) and the options' previews (the result repeats
+ * the chosen one). The full text and the previews never go to the client.
+ */
+export interface QuestionSource {
+  ask: ConversationQuestionAsk;
+  full: string;
+  previews: string[];
+}
+
 /** The questions of a call's input, or null when the input is not a question list. */
 export function parseQuestionInput(
   input: unknown,
-): { questions: ConversationQuestionAsk[]; cut: boolean } | null {
+): { questions: ConversationQuestionAsk[]; sources: QuestionSource[]; cut: boolean } | null {
   if (!isObject(input) || !Array.isArray(input.questions)) return null;
   const c = new Cutter();
   const field = (value: unknown): string =>
     typeof value === "string" ? c.to(value, FIELD_BYTES) : "";
   const questions: ConversationQuestionAsk[] = [];
+  const sources: QuestionSource[] = [];
   for (const raw of input.questions) {
     if (!isObject(raw) || typeof raw.question !== "string") continue;
     if (questions.length >= MAX_QUESTIONS) {
@@ -76,7 +88,12 @@ export function parseQuestionInput(
     }
     const options = Array.isArray(raw.options) ? raw.options : [];
     if (options.length > MAX_OPTIONS) c.cut = true;
-    questions.push({
+    const previews = options.flatMap((option) =>
+      isObject(option) && typeof option.preview === "string" && option.preview !== ""
+        ? [option.preview]
+        : [],
+    );
+    const ask: ConversationQuestionAsk = {
       question: field(raw.question),
       header: field(raw.header),
       multiSelect: raw.multiSelect === true,
@@ -87,10 +104,12 @@ export function parseQuestionInput(
             ? [{ label: field(option.label), description: field(option.description) }]
             : [],
         ),
-    });
+    };
+    questions.push(ask);
+    sources.push({ ask, full: raw.question, previews });
   }
   if (questions.length === 0) return null;
-  return { questions, cut: c.cut };
+  return { questions, sources, cut: c.cut };
 }
 
 /** Whether a result's text is one of Claude Code's question forms (for a result whose call is unknown). */
@@ -110,7 +129,10 @@ interface Segment {
 }
 
 /** One pair's text after `"<q>"=`: the answer, and the notes (the preview dump is dropped). */
-function readPair(rest: string): { answer: string; notes: string | null } {
+function readPair(
+  rest: string,
+  previews: readonly string[],
+): { answer: string; notes: string | null } {
   let answer = "";
   let after = "";
   if (rest.startsWith(NO_OPTION)) {
@@ -129,23 +151,50 @@ function readPair(rest: string): { answer: string; notes: string | null } {
     }
   }
   let notes: string | null = null;
-  if (after.startsWith(" selected preview:\n")) {
-    const at = after.indexOf(" notes: ");
-    notes = at >= 0 ? after.slice(at + " notes: ".length) : null;
+  const PREVIEW = " selected preview:\n";
+  if (after.startsWith(PREVIEW)) {
+    // The preview is the call's own text: strip that exact string, so a " notes: " inside it is not
+    // read as the user's notes.
+    const body = after.slice(PREVIEW.length);
+    const known = [...previews]
+      .sort((a, b) => b.length - a.length)
+      .find(
+        (p) =>
+          body.startsWith(p) && (body.length === p.length || body.startsWith(" notes: ", p.length)),
+      );
+    if (known !== undefined) {
+      const tail = body.slice(known.length);
+      notes = tail.startsWith(" notes: ") ? tail.slice(" notes: ".length) : null;
+    } else {
+      const at = after.indexOf(" notes: ");
+      notes = at >= 0 ? after.slice(at + " notes: ".length) : null;
+    }
   } else if (after.startsWith(" notes: ")) {
     notes = after.slice(" notes: ".length);
   }
   return { answer, notes };
 }
 
+/** The first place at or after `from` where `marker` starts a pair: the list start or right after ", ". */
+function findPair(text: string, marker: string, from: number): number {
+  let at = text.indexOf(marker, from);
+  while (at >= 0) {
+    if (at === 0 || text.slice(Math.max(0, at - 2), at) === ", ") return at;
+    at = text.indexOf(marker, at + 1);
+  }
+  return -1;
+}
+
 /**
- * The pairs of a result, matched to the known questions by their position in the text. A question
- * the user left out simply has no pair; the generic pattern is used only when no known question
- * is found (or the call is unknown).
+ * The pairs of a result, matched to the known questions by their position in the text. Claude Code
+ * writes the pairs in the question order, so the questions are searched in that order, each only at
+ * the start of the list or right after ", " (typed text that looks like a pair is not one). A
+ * question the user left out simply has no pair; the generic pattern is used only when no known
+ * question is found (or the call is unknown).
  */
 function parsePairs(
   text: string,
-  asks: readonly ConversationQuestionAsk[] | null,
+  sources: readonly QuestionSource[] | null,
   c: Cutter,
 ): ConversationQuestionAnswer[] {
   const limit = CONVERSATION_LIMITS.textBytes;
@@ -154,29 +203,28 @@ function parsePairs(
     answer: c.to(answer, limit),
     ...(notes !== null && notes !== "" ? { notes: c.to(notes, limit) } : {}),
   });
-  if (asks !== null) {
-    const found: Array<Segment & { ask: ConversationQuestionAsk }> = [];
-    asks.forEach((ask, index) => {
-      const marks = [`"${ask.question}"="`, `"${ask.question}"=${NO_OPTION}`]
-        .map((m) => text.indexOf(m))
+  if (sources !== null) {
+    const found: Array<Segment & { source: QuestionSource; head: number }> = [];
+    let cursor = 0;
+    sources.forEach((source, index) => {
+      const marks = [`"${source.full}"="`, `"${source.full}"=${NO_OPTION}`]
+        .map((m) => findPair(text, m, cursor))
         .filter((i) => i >= 0);
       if (marks.length > 0) {
         const start = Math.min(...marks);
-        found.push({ ask, index, start });
+        const head = source.full.length + 3;
+        found.push({ source, index, start, head });
+        cursor = start + head;
       }
     });
     if (found.length > 0) {
-      found.sort((a, b) => a.start - b.start);
-      return found
-        .map((entry, k) => {
-          const from = entry.start + entry.ask.question.length + 3;
-          let chunk = text.slice(from, found[k + 1]?.start ?? text.length);
-          if (k + 1 < found.length) chunk = chunk.replace(/,\s*$/, "");
-          const { answer, notes } = readPair(chunk);
-          return { index: entry.index, pair: make(entry.ask.question, answer, notes) };
-        })
-        .sort((a, b) => a.index - b.index)
-        .map((entry) => entry.pair);
+      return found.map((entry, k) => {
+        const from = entry.start + entry.head;
+        let chunk = text.slice(from, found[k + 1]?.start ?? text.length);
+        if (k + 1 < found.length) chunk = chunk.replace(/,\s*$/, "");
+        const { answer, notes } = readPair(chunk, entry.source.previews);
+        return make(entry.source.ask.question, answer, notes);
+      });
     }
   }
   const pairs: ConversationQuestionAnswer[] = [];
@@ -198,8 +246,9 @@ export interface ParsedQuestionResult {
 export function parseQuestionResult(
   result: string,
   isError: boolean,
-  asks: readonly ConversationQuestionAsk[] | null,
+  sources: readonly QuestionSource[] | null,
 ): ParsedQuestionResult {
+  const asks = sources === null ? null : sources.map((source) => source.ask);
   const c = new Cutter();
   const limit = CONVERSATION_LIMITS.textBytes;
   const text = result.trim();
@@ -248,7 +297,7 @@ export function parseQuestionResult(
   if (!known) {
     return { state: "answered", answers: [], note: c.to(text, limit), cut: c.cut };
   }
-  const answers = parsePairs(pairsText, asks, c);
+  const answers = parsePairs(pairsText, sources, c);
   const skipped = SKIPPED.exec(skippedText);
   if (skipped?.[1] && asks !== null) {
     for (const n of skipped[1].matchAll(/question (\d+)/g)) {

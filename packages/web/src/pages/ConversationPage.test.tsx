@@ -25,6 +25,7 @@ import {
   ConversationStatusDetails,
   conversationFailureText,
   PinnedRequests,
+  questionsLive,
   RestoreNotice,
   restoreNoticeShown,
   streamRefusedText,
@@ -654,5 +655,19 @@ describe("leftRoster (FB-90)", () => {
     expect(leftRoster(true, true)).toBe(false);
     expect(leftRoster(false, false)).toBe(false);
     expect(leftRoster(false, true)).toBe(false);
+  });
+});
+
+describe("questionsLive (FB-85)", () => {
+  it("follows the roster: loaded not live, then continued", () => {
+    expect(questionsLive(null, { live: true }, false)).toBe(true);
+  });
+  it("follows the roster: loaded live, then stopped", () => {
+    expect(questionsLive(null, { live: false }, true)).toBe(false);
+  });
+  it("falls back to the page flag without a roster session and for a subagent trace", () => {
+    expect(questionsLive(null, undefined, true)).toBe(true);
+    expect(questionsLive(null, undefined, false)).toBe(false);
+    expect(questionsLive("agent-1", { live: true }, false)).toBe(false);
   });
 });

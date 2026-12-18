@@ -163,6 +163,7 @@ export function PhoneConversation({ sessionId }: { sessionId: string }) {
           sessionId={sessionId}
           agentId={null}
           projectId={rosterSession?.projectId}
+          rosterSession={rosterSession}
           provider={provider}
           navActions={
             rosterSession && <InterruptButton steer={rosterSession.steer} onInterrupt={interrupt} />

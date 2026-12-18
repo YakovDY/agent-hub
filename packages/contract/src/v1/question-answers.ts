@@ -29,17 +29,29 @@ function splitByLabels(
   answer: string,
   labels: readonly string[],
 ): { chosen: string[]; rest: string } {
-  const sorted = [...labels].sort((a, b) => b.length - a.length);
+  // Claude Code JSON-quotes a label that contains ", " or a double quote, so match both forms.
+  const forms = labels
+    .flatMap((label) => {
+      const quoted = JSON.stringify(label);
+      return quoted === label
+        ? [{ form: label, label }]
+        : [
+            { form: label, label },
+            { form: quoted, label },
+          ];
+    })
+    .sort((a, b) => b.form.length - a.form.length);
   const chosen: string[] = [];
   let rest = answer;
   while (rest.length > 0) {
     // Claude Code joins the labels with ", " (an array answer, templated, with ",").
-    const label = sorted.find(
-      (l) => rest === l || (/^,\s?/.test(rest.slice(l.length)) && rest.startsWith(l)),
+    const hit = forms.find(
+      (f) =>
+        rest === f.form || (rest.startsWith(f.form) && /^,\s?/.test(rest.slice(f.form.length))),
     );
-    if (label === undefined) break;
-    chosen.push(label);
-    rest = rest === label ? "" : rest.slice(label.length).replace(/^,\s?/, "");
+    if (hit === undefined) break;
+    chosen.push(hit.label);
+    rest = rest === hit.form ? "" : rest.slice(hit.form.length).replace(/^,\s?/, "");
   }
   return { chosen, rest };
 }

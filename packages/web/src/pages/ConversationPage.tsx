@@ -1063,6 +1063,19 @@ export function useConversation(
 }
 
 /**
+ * FB-85: whether the session is live for its question cards. The roster follows the session as it
+ * is continued or stops, the page flag is only as old as the newest page; a subagent trace and a
+ * session the roster lacks keep the page flag.
+ */
+export function questionsLive(
+  agentId: string | null,
+  rosterSession: Pick<Session, "live"> | undefined,
+  pageLive: boolean,
+): boolean {
+  return agentId === null && rosterSession ? rosterSession.live : pageLive;
+}
+
+/**
  * The conversation proper, shared by the desktop panel and the phone page: status line, the
  * error, anchors and search (a session's own conversation only), and the scroll area with the
  * items. The caller puts it in a column whose height is bounded; the area scrolls by itself.
@@ -1078,7 +1091,10 @@ export function ConversationView({
   statusInHeader = false,
   projectId,
   provider = LEGACY_PROVIDER,
+  rosterSession,
 }: {
+  /** FB-85: the roster's session; its `live` decides which questions are still open. */
+  rosterSession?: Pick<Session, "live"> | undefined;
   /** FB-49: the session's provider: the outline, search and texts follow its capabilities. */
   provider?: WebProvider;
   store: ConversationStore;
@@ -1198,7 +1214,7 @@ export function ConversationView({
               hasEarlier={state.olderCursor !== null}
               loadingEarlier={state.loadingEarlier}
               onLoadEarlier={() => void store.loadEarlier()}
-              live={state.live}
+              live={questionsLive(agentId, rosterSession, state.live)}
             />
           </ConversationScroll>
         </SearchMarkContext.Provider>
@@ -1387,6 +1403,7 @@ export function ConversationPanel({
               agentId={agentId}
               statusInHeader={true}
               projectId={rosterSession?.projectId}
+              rosterSession={rosterSession}
               provider={provider}
               navStart={
                 agentId === null && hasWatchdog ? (

@@ -217,7 +217,7 @@ describe("question parsing", () => {
 
 /** The exact forms of Claude Code's result builder (CLI 2.1.333 and 2.1.352). */
 describe("question result forms (real builder text)", () => {
-  const asks = parseQuestionInput(input)?.questions ?? [];
+  const asks = parseQuestionInput(input)?.sources ?? [];
   const Q1 = "Which colour should we use?";
   const Q2 = "Which parts to ship?";
   const parse = (text: string, error = false) => parseQuestionResult(text, error, asks);
@@ -318,5 +318,72 @@ describe("question result forms (real builder text)", () => {
     const r = parse(answeredText(`"${Q1}"="${long}"`));
     expect(r.cut).toBe(true);
     expect(r.answers[0]?.answer.length).toBeLessThanOrEqual(64 * 1024);
+  });
+});
+
+describe("question result review fixes", () => {
+  const ask = (question: string, previews: string[] = []) => ({
+    questions: [
+      {
+        question,
+        header: "H",
+        multiSelect: false,
+        options: [
+          { label: "A", description: "a", ...(previews[0] ? { preview: previews[0] } : {}) },
+        ],
+      },
+    ],
+  });
+  const sources = (...qs: string[]) =>
+    parseQuestionInput({
+      questions: qs.map((question) => ({ question, header: "H", options: [{ label: "A" }] })),
+    })?.sources ?? [];
+
+  it("a preview that contains ' notes: ' is not the user's notes; the preview never goes to the client", () => {
+    const preview = "text notes: not mine";
+    const parsed = parseQuestionInput(ask("Q?", [preview]));
+    expect(JSON.stringify(parsed?.questions)).not.toContain(preview);
+    const src = parsed?.sources ?? [];
+    expect(
+      parseQuestionResult(answeredText(`"Q?"="A" selected preview:\n${preview}`), false, src)
+        .answers,
+    ).toEqual([{ question: "Q?", answer: "A" }]);
+    expect(
+      parseQuestionResult(
+        answeredText(`"Q?"="A" selected preview:\n${preview} notes: really mine`),
+        false,
+        src,
+      ).answers,
+    ).toEqual([{ question: "Q?", answer: "A", notes: "really mine" }]);
+  });
+
+  it("typed text that looks like the next pair is not split; pairs are read in question order", () => {
+    const src = sources("Q1?", "Q2?");
+    const typed = parseQuestionResult(
+      answeredText(`"Q1?"="see "Q2?"="B" there", "Q2?"="A"`),
+      false,
+      src,
+    );
+    expect(typed.answers).toEqual([
+      { question: "Q1?", answer: 'see "Q2?"="B" there' },
+      { question: "Q2?", answer: "A" },
+    ]);
+  });
+
+  it("a question longer than 2 KiB still finds its answer, with the cut question for the client", () => {
+    const long = "L".repeat(3000);
+    const parsed = parseQuestionInput({
+      questions: [{ question: long, options: [{ label: "A" }] }],
+    });
+    expect(parsed?.cut).toBe(true);
+    const r = parseQuestionResult(
+      answeredText(`"${long}"="A" notes: kept`),
+      false,
+      parsed?.sources ?? null,
+    );
+    expect(r.answers).toHaveLength(1);
+    expect(r.answers[0]).toMatchObject({ answer: "A", notes: "kept" });
+    expect(r.answers[0]?.question).toBe(parsed?.questions[0]?.question);
+    expect(r.answers[0]?.question.length).toBeLessThan(long.length);
   });
 });

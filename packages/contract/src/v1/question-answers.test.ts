@@ -80,4 +80,23 @@ describe("resolveQuestion (FB-85)", () => {
     );
     expect(skipped[0]).toMatchObject({ skipped: true, answered: false });
   });
+
+  it("reads labels Claude Code JSON-quoted (a label with ', ' or a double quote)", () => {
+    const ask = {
+      question: "Parts?",
+      header: "P",
+      multiSelect: true,
+      options: [
+        { label: "Web, mobile", description: "" },
+        { label: 'The "big" one', description: "" },
+        { label: "Docs", description: "" },
+      ],
+    };
+    const answer = `${JSON.stringify("Web, mobile")}, ${JSON.stringify('The "big" one')}, Docs`;
+    const [r] = resolveQuestion([ask], [{ question: "Parts?", answer }], "answered");
+    expect(r).toMatchObject({
+      chosen: ["Web, mobile", 'The "big" one', "Docs"],
+      other: null,
+    });
+  });
 });
