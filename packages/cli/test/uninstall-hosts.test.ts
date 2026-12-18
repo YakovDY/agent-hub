@@ -19,13 +19,14 @@ import {
 import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { macOnly } from "../../../test-support/platform.ts";
+import { macOnly, posixOnly } from "../../../test-support/platform.ts";
 import type { InstallContext } from "../src/install/context.ts";
 import { stopHost } from "../src/install/hosts.ts";
 import { run } from "../src/main.ts";
 import { createTempHome, fakeIo, type TempHome, testContext } from "./install-support.ts";
 
 const gated = macOnly("launchctl stub and shell stubs");
+const posix = posixOnly("Unix sockets and signals");
 
 const TOKEN = "t".repeat(43);
 const ROOT = "/w/proj-a";
@@ -282,73 +283,77 @@ gated.describe("agent-hub uninstall and live hub agents", { timeout: 30_000 }, (
   });
 });
 
-describe("X7: stopHost checks whose process it is before it signals", { timeout: 30_000 }, () => {
-  let dir: string;
-  let hosts: string;
-  let token: string;
-  const fakes: FakeHost[] = [];
+posix.describe(
+  "X7: stopHost checks whose process it is before it signals",
+  { timeout: 30_000 },
+  () => {
+    let dir: string;
+    let hosts: string;
+    let token: string;
+    const fakes: FakeHost[] = [];
 
-  beforeEach(() => {
-    dir = realpathSync(mkdtempSync("/tmp/ahs-"));
-    hosts = join(dir, "hosts");
-    mkdirSync(hosts, { mode: 0o700 });
-    token = join(dir, "host.token");
-    writeFileSync(token, `${TOKEN}\n`, { mode: 0o600 });
-  });
-  afterEach(async () => {
-    for (const fake of fakes.splice(0)) await fake.close();
-    rmSync(dir, { recursive: true, force: true });
-  });
+    beforeEach(() => {
+      dir = realpathSync(mkdtempSync("/tmp/ahs-"));
+      hosts = join(dir, "hosts");
+      mkdirSync(hosts, { mode: 0o700 });
+      token = join(dir, "host.token");
+      writeFileSync(token, `${TOKEN}\n`, { mode: 0o600 });
+    });
+    afterEach(async () => {
+      for (const fake of fakes.splice(0)) await fake.close();
+      rmSync(dir, { recursive: true, force: true });
+    });
 
-  async function run(identity: string, platform = "darwin") {
-    const host = new FakeHost(join(hosts, `${A}.sock`), A, "ignore-stop");
-    fakes.push(host);
-    await host.listen();
-    const trees: Array<[number, string]> = [];
-    const outcome = await stopHost(
-      hosts,
-      token,
-      { sessionId: A, pid: host.pid, projectRoot: ROOT, unreachable: null },
-      100,
-      {
-        isAlive: (pid: number) => alive(pid),
-        startTimeOf: async () => "T1",
-        identify: async () => identity,
-        killTree: async (pid: number, signal: string) => {
-          trees.push([pid, signal]);
-          return true;
-        },
-      } as never,
-      platform,
-    );
-    return { host, outcome, trees };
-  }
-
-  it("same: SIGTERM as before", async () => {
-    const { host, outcome } = await run("same");
-    expect(outcome).toBe("terminated");
-    expect(host.proc.signalCode).toBe("SIGTERM");
-  });
-
-  it("other or gone: stopped, no signal", async () => {
-    for (const identity of ["other", "gone"]) {
-      const { host, outcome } = await run(identity);
-      expect(outcome).toBe("stopped");
-      expect(host.proc.signalCode).toBeNull();
-      await host.close();
+    async function run(identity: string, platform = "darwin") {
+      const host = new FakeHost(join(hosts, `${A}.sock`), A, "ignore-stop");
+      fakes.push(host);
+      await host.listen();
+      const trees: Array<[number, string]> = [];
+      const outcome = await stopHost(
+        hosts,
+        token,
+        { sessionId: A, pid: host.pid, projectRoot: ROOT, unreachable: null },
+        100,
+        {
+          isAlive: (pid: number) => alive(pid),
+          startTimeOf: async () => "T1",
+          identify: async () => identity,
+          killTree: async (pid: number, signal: string) => {
+            trees.push([pid, signal]);
+            return true;
+          },
+        } as never,
+        platform,
+      );
+      return { host, outcome, trees };
     }
-  });
 
-  it("unknown: still_running, no signal", async () => {
-    const { host, outcome } = await run("unknown");
-    expect(outcome).toBe("still_running");
-    expect(host.proc.signalCode).toBeNull();
-  });
+    it("same: SIGTERM as before", async () => {
+      const { host, outcome } = await run("same");
+      expect(outcome).toBe("terminated");
+      expect(host.proc.signalCode).toBe("SIGTERM");
+    });
 
-  it("win32: the tree is killed with SIGKILL instead of SIGTERM", async () => {
-    const { host, outcome, trees } = await run("same", "win32");
-    expect(trees).toEqual([[host.pid, "SIGKILL"]]);
-    expect(host.proc.signalCode).toBeNull();
-    expect(outcome).toBe("still_running");
-  });
-});
+    it("other or gone: stopped, no signal", async () => {
+      for (const identity of ["other", "gone"]) {
+        const { host, outcome } = await run(identity);
+        expect(outcome).toBe("stopped");
+        expect(host.proc.signalCode).toBeNull();
+        await host.close();
+      }
+    });
+
+    it("unknown: still_running, no signal", async () => {
+      const { host, outcome } = await run("unknown");
+      expect(outcome).toBe("still_running");
+      expect(host.proc.signalCode).toBeNull();
+    });
+
+    it("win32: the tree is killed with SIGKILL instead of SIGTERM", async () => {
+      const { host, outcome, trees } = await run("same", "win32");
+      expect(trees).toEqual([[host.pid, "SIGKILL"]]);
+      expect(host.proc.signalCode).toBeNull();
+      expect(outcome).toBe("still_running");
+    });
+  },
+);
