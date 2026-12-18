@@ -171,7 +171,7 @@ export function createIpc(deps: IpcDeps = {}): Ipc {
         oldest.destroy();
       }
       pending.add(socket);
-      let buffer = Buffer.alloc(0);
+      let buffer: Buffer = Buffer.alloc(0);
       let stage: "hello" | "proof" | "done" = "hello";
       let cn = "";
       let sn = "";
@@ -272,7 +272,7 @@ export function createIpc(deps: IpcDeps = {}): Ipc {
       return socket;
     }
     const socket = netConnect({ path: dial(address) });
-    let buffer = Buffer.alloc(0);
+    let buffer: Buffer = Buffer.alloc(0);
     let stage: "server" | "ok" | "done" = "server";
     let cn = "";
     const timer = setTimeout(() => fail(coded("ETIMEDOUT")), timeoutMs ?? handshakeMs);
