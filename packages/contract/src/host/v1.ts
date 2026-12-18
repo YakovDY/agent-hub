@@ -5,7 +5,9 @@
  *
  * Transport: a Unix stream socket `<hostsDir>/<sessionId>.sock` (dir 0700, socket 0600) that
  * the host creates and serves; newline-delimited JSON, UTF-8, at most `HOST_MAX_LINE_BYTES`
- * per line; one core connection at a time. Permission input (`input`) lives in host and core
+ * per line; one core connection at a time. On win32 (FB-82 X8) the same frames run over a
+ * named pipe, `HostSpec.endpoint`, after a mutual token handshake the transport owns
+ * (`@agent-hub/platform/ipc`); the `hello` frame and the protocol version are unchanged. Permission input (`input`) lives in host and core
  * memory only and is never logged (C9).
  */
 import { z } from "zod";
@@ -153,6 +155,12 @@ export const HostSpec = z.object({
    * state dir. Real paths. The host also reads inline images only from under these.
    */
   additionalDirectories: z.array(z.string().min(1)).max(8).optional(),
+  /**
+   * FB-82 X8, win32 only: the named pipe the host listens on (random per launch, made by the
+   * core's launcher). POSIX hosts ignore it and use `<hostsDir>/<sessionId>.sock`; a win32
+   * host without it exits 1. Not a secret: the host token is the handshake key.
+   */
+  endpoint: z.string().min(1).optional(),
 });
 export type HostSpec = z.infer<typeof HostSpec>;
 

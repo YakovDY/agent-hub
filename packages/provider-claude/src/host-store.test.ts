@@ -74,3 +74,19 @@ describe("HostStore", () => {
     expect(storage.get("usage")).toEqual({ keep: true });
   });
 });
+
+describe("HostStore.keepOnly with a still-running test (win32)", () => {
+  it("keeps the record of a session the core does not hold while its host runs", () => {
+    const storage = memoryStorage();
+    const hosts = new HostStore(storage);
+    hosts.put("held", record(1));
+    hosts.put("alive", record(2, { hostPid: 11 }));
+    hosts.put("dead", record(3, { hostPid: 12 }));
+    storage.put("host/bad", { nope: true });
+    const dropped = hosts.keepOnly(["held"], (_id, rec) => rec.hostPid === 11);
+    expect(dropped).toBe(2);
+    expect(hosts.open().map((row) => row.sessionId)).toEqual(["held", "alive"]);
+    expect(hosts.keepOnly(["held"])).toBe(1);
+    expect(hosts.open().map((row) => row.sessionId)).toEqual(["held"]);
+  });
+});

@@ -1,5 +1,6 @@
 import { AdminProviders, AdminStatus } from "@agent-hub/contract";
-import { adminRequest, CoreUnreachableError } from "../admin-client.ts";
+import type { Ipc } from "@agent-hub/platform/ipc";
+import { adminRequest, CoreUnreachableError, unreachableText } from "../admin-client.ts";
 import type { InstallContext } from "../install/context.ts";
 import { installPaths } from "../install/context.ts";
 import { readManifest } from "../install/manifest.ts";
@@ -10,16 +11,20 @@ import { Exit, type Io } from "../io.ts";
 export async function statusCommand(
   io: Io,
   socketPath?: string,
+  ipc?: Ipc,
   ctx?: InstallContext,
 ): Promise<Exit> {
   let status: AdminStatus;
   try {
     status = AdminStatus.parse(
-      await adminRequest("GET", "/admin/v1/status", socketPath ? { socketPath } : {}),
+      await adminRequest("GET", "/admin/v1/status", {
+        ...(socketPath ? { socketPath } : {}),
+        ...(ipc ? { ipc } : {}),
+      }),
     );
   } catch (error) {
     if (error instanceof CoreUnreachableError) {
-      io.err("agent-hub status: the core is not running.\n");
+      io.err(unreachableText("status", error));
       if (ctx) await serviceLine(io, ctx);
     } else {
       io.err(`agent-hub status: ${error instanceof Error ? error.message : String(error)}\n`);
@@ -27,7 +32,7 @@ export async function statusCommand(
     return Exit.error;
   }
   const { counts, ports } = status;
-  const providers = await providersLine(socketPath);
+  const providers = await providersLine(socketPath, ipc);
   const health = Object.entries(status.health)
     .map(([key, value]) => `${key} ${healthValue(value)}`)
     .join(", ");
@@ -72,11 +77,14 @@ async function serviceLine(io: Io, ctx: InstallContext): Promise<void> {
  * (an off one: `(api 2, off: crash_loop)`). Null when the core has no such route (404) or the
  * answer is unusable: the line is left out and `status` still exits 0.
  */
-async function providersLine(socketPath?: string): Promise<string | null> {
+async function providersLine(socketPath?: string, ipc?: Ipc): Promise<string | null> {
   try {
     return formatProviders(
       AdminProviders.parse(
-        await adminRequest("GET", "/admin/v1/providers", socketPath ? { socketPath } : {}),
+        await adminRequest("GET", "/admin/v1/providers", {
+          ...(socketPath ? { socketPath } : {}),
+          ...(ipc ? { ipc } : {}),
+        }),
       ),
     );
   } catch {

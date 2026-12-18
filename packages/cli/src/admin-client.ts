@@ -1,5 +1,6 @@
 import { request } from "node:http";
 import { join } from "node:path";
+import { ipc as defaultIpc, type Ipc } from "@agent-hub/platform/ipc";
 import { identify, startTimeOf } from "@agent-hub/platform/lifecycle";
 import { stateDir } from "@agent-hub/platform/paths";
 
@@ -35,12 +36,28 @@ export class AdminResponseError extends Error {
   }
 }
 
+/** What `status` and `pair` print for an unreachable core; `EPEERAUTH` is not "not running". */
+export function unreachableText(command: string, error: CoreUnreachableError): string {
+  if (error.code === "EPEERAUTH") {
+    return `agent-hub ${command}: the core's pipe could not be verified (wrong or unreadable endpoint, or something else holds it).\n`;
+  }
+  return `agent-hub ${command}: the core is not running.\n`;
+}
+
 function errorCodeOf(body: unknown): string | undefined {
   const code = (body as { error?: { code?: unknown } } | null)?.error?.code;
   return typeof code === "string" ? code : undefined;
 }
 
-const UNREACHABLE = new Set(["ENOENT", "ECONNREFUSED", "ENOTSOCK", "EACCES", "ECONNRESET"]);
+/** `EPEERAUTH` (win32): the pipe's peer or the endpoint file failed the token check. */
+const UNREACHABLE = new Set([
+  "ENOENT",
+  "ECONNREFUSED",
+  "ENOTSOCK",
+  "EACCES",
+  "ECONNRESET",
+  "EPEERAUTH",
+]);
 
 /**
  * One HTTP request over the local admin socket (AD-29; never TCP). Resolves the parsed JSON
@@ -49,14 +66,16 @@ const UNREACHABLE = new Set(["ENOENT", "ECONNREFUSED", "ENOTSOCK", "EACCES", "EC
 export function adminRequest(
   method: "GET" | "POST",
   path: string,
-  options: { socketPath?: string; timeoutMs?: number; body?: unknown } = {},
+  options: { socketPath?: string; timeoutMs?: number; body?: unknown; ipc?: Ipc } = {},
 ): Promise<unknown> {
   const socketPath = options.socketPath ?? adminSocketPath();
   const payload = options.body === undefined ? null : JSON.stringify(options.body);
+  // POSIX: the Unix socket; win32: the admin pipe named by `admin.endpoint`, after the handshake.
+  const transport = (options.ipc ?? defaultIpc).httpOptions(socketPath, options.timeoutMs ?? 5000);
   return new Promise((resolvePromise, reject) => {
     const req = request(
       {
-        socketPath,
+        ...transport,
         method,
         path,
         headers: {
@@ -105,13 +124,17 @@ export function adminRequest(
   });
 }
 
-/** Nothing listens there; any other failure may come from a core that is alive. */
+/**
+ * Nothing listens there; any other failure may come from a core that is alive (so a malformed
+ * endpoint file or a peer that failed the handshake, `EPEERAUTH`, is never "not running").
+ */
 const NOT_LISTENING = new Set(["ENOENT", "ECONNREFUSED", "ENOTSOCK"]);
 
 export type ShutdownOutcome = "stopped" | "not_running" | "unsupported" | "timeout";
 
 export interface RequestShutdownOptions {
   socketPath?: string;
+  ipc?: Ipc;
   /** How long to wait for the core to be gone after the request (default 15 s). */
   timeoutMs?: number;
   /** Test seams. */
@@ -132,13 +155,17 @@ export async function requestShutdown(
   options: RequestShutdownOptions = {},
 ): Promise<ShutdownOutcome> {
   const socketPath = options.socketPath ?? adminSocketPath();
+  const ipc = options.ipc;
   const identifyPid = options.identify ?? identify;
   const readStart = options.startTimeOf ?? startTimeOf;
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const now = options.now ?? Date.now;
   let pid: number;
   try {
-    const status = (await adminRequest("GET", "/admin/v1/status", { socketPath })) as {
+    const status = (await adminRequest("GET", "/admin/v1/status", {
+      socketPath,
+      ...(ipc ? { ipc } : {}),
+    })) as {
       pid?: unknown;
     };
     if (typeof status.pid !== "number" || !Number.isInteger(status.pid) || status.pid <= 0) {
@@ -153,7 +180,7 @@ export async function requestShutdown(
   }
   const startTime = await readStart(pid);
   try {
-    await adminRequest("POST", "/admin/v1/shutdown", { socketPath });
+    await adminRequest("POST", "/admin/v1/shutdown", { socketPath, ...(ipc ? { ipc } : {}) });
   } catch (error) {
     if (error instanceof AdminResponseError && error.status === 404) return "unsupported";
     // It answered a moment ago, so it is stopping already: wait for it like after a 202.

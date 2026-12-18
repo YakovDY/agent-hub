@@ -6,6 +6,7 @@
 import { accessSync, constants, existsSync, readFileSync } from "node:fs";
 import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { Ipc } from "@agent-hub/platform/ipc";
 import { osKind } from "@agent-hub/platform/os";
 import {
   homeDir as platformHomeDir,
@@ -58,6 +59,8 @@ export interface InstallContext {
   now: () => Date;
   /** How long install waits for `GET /api/meta` after `bootstrap` (10 s). */
   metaTimeoutMs: number;
+  /** FB-82 X8: the endpoints (default: the process's own); tests inject a win32 one. */
+  ipc?: Ipc;
   /** `uninstall --stop-hosts`: SIGTERM a host this long after `stop` (default 10 s; tests). */
   hostStopGraceMs?: number;
 }

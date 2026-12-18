@@ -1,6 +1,12 @@
 import { AdminPairingCode } from "@agent-hub/contract";
+import type { Ipc } from "@agent-hub/platform/ipc";
 import QRCode from "qrcode";
-import { AdminResponseError, adminRequest, CoreUnreachableError } from "../admin-client.ts";
+import {
+  AdminResponseError,
+  adminRequest,
+  CoreUnreachableError,
+  unreachableText,
+} from "../admin-client.ts";
 import { Exit, type Io } from "../io.ts";
 
 /**
@@ -12,6 +18,7 @@ export async function pairCommand(
   io: Io,
   args: readonly string[] = [],
   socketPath?: string,
+  ipc?: Ipc,
 ): Promise<Exit> {
   const flags = new Set(args);
   const unknown = args.filter((arg) => arg !== "--remote" && arg !== "--phone");
@@ -33,6 +40,7 @@ export async function pairCommand(
     code = AdminPairingCode.parse(
       await adminRequest("POST", "/admin/v1/pairing-codes", {
         ...(socketPath ? { socketPath } : {}),
+        ...(ipc ? { ipc } : {}),
         ...(remote
           ? { body: { target: "remote", formFactor: flags.has("--phone") ? "phone" : "desktop" } }
           : {}),
@@ -40,7 +48,7 @@ export async function pairCommand(
     );
   } catch (error) {
     if (error instanceof CoreUnreachableError) {
-      io.err("agent-hub pair: the core is not running.\n");
+      io.err(unreachableText("pair", error));
     } else if (error instanceof AdminResponseError && error.code === "remote_origin_unset") {
       io.err(
         "agent-hub pair: no remote origin is configured. Run `agent-hub remote set-origin <https-url>` and restart the core.\n",

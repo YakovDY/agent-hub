@@ -50,7 +50,8 @@ export async function run(
     return Exit.usage;
   }
   if (command === "pair") return pairCommand(io, rest);
-  if (command === "status") return statusCommand(io, undefined, ctx ?? defaultInstallContext());
+  if (command === "status")
+    return statusCommand(io, undefined, ctx?.ipc, ctx ?? defaultInstallContext());
   if (command === "restart") return restartCommand(rest, io, ctx ?? defaultInstallContext());
   if (command === "remote") return remoteCommand(rest, io, ctx ?? defaultInstallContext());
   if (command === "install") return installCommand(rest, io, ctx ?? defaultInstallContext());

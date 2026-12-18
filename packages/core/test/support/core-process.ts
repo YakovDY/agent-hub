@@ -1,4 +1,5 @@
 /** Spawns a real agent-hub-core from sources on a temp home and offset ports (tests only). */
+
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
@@ -7,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Meta } from "@agent-hub/contract";
+import { ipc } from "@agent-hub/platform/ipc";
 
 export const CORE_MAIN = fileURLToPath(new URL("../../src/main.ts", import.meta.url));
 export const BASE_API = 47800;
@@ -191,15 +193,18 @@ export function adminRequest(
   return new Promise((resolve, reject) => {
     const headers: Record<string, string> =
       body === undefined ? {} : { "content-type": "application/json" };
-    const request = httpRequest({ socketPath, method, path, headers }, (response) => {
-      let text = "";
-      response.on("data", (chunk) => {
-        text += String(chunk);
-      });
-      response.on("end", () =>
-        resolve({ status: response.statusCode ?? 0, body: JSON.parse(text) }),
-      );
-    });
+    const request = httpRequest(
+      { ...ipc.httpOptions(socketPath), method, path, headers },
+      (response) => {
+        let text = "";
+        response.on("data", (chunk) => {
+          text += String(chunk);
+        });
+        response.on("end", () =>
+          resolve({ status: response.statusCode ?? 0, body: JSON.parse(text) }),
+        );
+      },
+    );
     request.on("error", reject);
     request.end(body === undefined ? undefined : JSON.stringify(body));
   });

@@ -15,9 +15,16 @@
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { CLAUDE_PACKAGE } from "@agent-hub/core/internal/config-defaults";
+import { ipc as defaultIpc } from "@agent-hub/platform/ipc";
 import type { ServiceManager } from "@agent-hub/platform/service";
 import { type InstallContext, type InstallPaths, installPaths } from "../install/context.ts";
-import { type HostEntry, listHosts, type StopOutcome, stopHost } from "../install/hosts.ts";
+import {
+  type HostEntry,
+  type HostSource,
+  listHosts,
+  type StopOutcome,
+  stopHost,
+} from "../install/hosts.ts";
 import { isOurLink } from "../install/link.ts";
 import { readManifest } from "../install/manifest.ts";
 import { connectedSetups, type LoadedSetup, setupContext } from "../install/providers.ts";
@@ -56,8 +63,19 @@ function isKeptData(name: string): boolean {
 }
 
 /** Files and dirs running hub agents need (kept while any still runs). */
-function isHostFile(name: string): boolean {
-  return name === "hosts" || name === "host.token" || name === "logs";
+function isHostFile(name: string, pipes: boolean): boolean {
+  if (name === "hosts" || name === "host.token" || name === "logs") return true;
+  // win32: the hosts' pipe names live in hub.db, so a running host needs it to stay findable.
+  return pipes && (name === "hub.db" || name.startsWith("hub.db-"));
+}
+
+/** win32 hosts are found by their records in `hub.db`, not by socket files. */
+function hostSource(ctx: InstallContext, paths: InstallPaths): HostSource {
+  return { ...(ctx.ipc ? { ipc: ctx.ipc } : {}), hubDb: join(paths.stateDir, "hub.db") };
+}
+
+function pipes(ctx: InstallContext): boolean {
+  return (ctx.ipc ?? defaultIpc).pipes;
 }
 
 /** One host as printed: session id, pid and project root (or why it could not be read). */
@@ -131,7 +149,15 @@ function planText(
           : keepData || keepHosts
             ? `remove all but ${[
                 ...(keepData ? ["hub.db*", "backup/"] : []),
-                ...(keepHosts ? ["hosts/", "host.token", "logs/"] : []),
+                ...(keepHosts
+                  ? [
+                      "hosts/",
+                      "host.token",
+                      "logs/",
+                      // win32: the records in hub.db, unless --keep-data already lists it.
+                      ...(pipes(ctx) && !keepData ? ["hub.db*"] : []),
+                    ]
+                  : []),
               ].join(", ")}`
             : "remove"
     })`,
@@ -139,14 +165,19 @@ function planText(
   ].join("\n");
 }
 
-function removeStateDir(paths: InstallPaths, keepData: boolean, keepHosts: boolean): void {
+function removeStateDir(
+  paths: InstallPaths,
+  keepData: boolean,
+  keepHosts: boolean,
+  hostPipes: boolean,
+): void {
   if (!keepData && !keepHosts) {
     rmSync(paths.stateDir, { recursive: true, force: true });
     return;
   }
   for (const name of readdirSync(paths.stateDir)) {
     if (keepData && isKeptData(name)) continue;
-    if (keepHosts && isHostFile(name)) continue;
+    if (keepHosts && isHostFile(name, hostPipes)) continue;
     rmSync(join(paths.stateDir, name), { recursive: true, force: true });
   }
 }
@@ -168,7 +199,7 @@ async function handleHosts(
   paths: InstallPaths,
   stop: boolean,
 ): Promise<number> {
-  const hosts = await listHosts(paths.hostsDir, paths.hostToken);
+  const hosts = await listHosts(paths.hostsDir, paths.hostToken, undefined, hostSource(ctx, paths));
   if (hosts.length === 0) return 0;
   if (!stop) {
     const lines = hosts.map((host) => `  ${hostLine(host)}\n`).join("");
@@ -179,7 +210,15 @@ async function handleHosts(
     hosts.map(
       async (host): Promise<StopOutcome> =>
         host.unreachable === null
-          ? stopHost(paths.hostsDir, paths.hostToken, host, ctx.hostStopGraceMs)
+          ? stopHost(
+              paths.hostsDir,
+              paths.hostToken,
+              host,
+              ctx.hostStopGraceMs,
+              undefined,
+              undefined,
+              ctx.ipc,
+            )
           : "unreachable",
     ),
   );
@@ -225,7 +264,7 @@ export async function uninstallCommand(
 
   try {
     // No busy retry here: while the core runs it holds every host's one connection.
-    const hosts = await listHosts(paths.hostsDir, paths.hostToken, 0);
+    const hosts = await listHosts(paths.hostsDir, paths.hostToken, 0, hostSource(ctx, paths));
     const setupLines = runs.flatMap((run) =>
       run.loaded.setup.uninstallPlan(run.context, manifest?.record ?? null),
     );
@@ -268,10 +307,10 @@ export async function uninstallCommand(
       const problem = stateDirProblem(paths);
       if (problem) io.err(`agent-hub uninstall: left ${paths.stateDir} in place: ${problem}.\n`);
       else {
-        removeStateDir(paths, flags.keepData, running > 0);
+        removeStateDir(paths, flags.keepData, running > 0, pipes(ctx));
         if (running > 0) {
           io.out(
-            `Kept hosts/, host.token and logs/ in ${paths.stateDir}: ${running} hub agent(s) still run.\n`,
+            `Kept ${pipes(ctx) ? "hosts/, host.token, logs/ and hub.db*" : "hosts/, host.token and logs/"} in ${paths.stateDir}: ${running} hub agent(s) still run.\n`,
           );
         }
       }

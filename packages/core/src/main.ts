@@ -9,14 +9,16 @@
  * Exit codes: 0 clean shutdown, 1 fatal (config, migration, bind), 75 another core,
  * 78 store too new.
  */
-import { lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { EventTypes, type Meta, toTime } from "@agent-hub/contract";
 import { fileGuard } from "@agent-hub/platform/fs";
+import { ipc } from "@agent-hub/platform/ipc";
 import { startTimeOf } from "@agent-hub/platform/lifecycle";
 import type { FastifyInstance } from "fastify";
 import { ulid } from "ulid";
 import { buildAdmin } from "./api/admin.ts";
+import { type AdminListener, listenAdmin } from "./api/admin-listen.ts";
 import { type AuthState, createAuthState } from "./api/auth/state.ts";
 import { endpointProblem } from "./api/push/endpoint.ts";
 import { PushSender, realTimers, webPushSend } from "./api/push/sender.ts";
@@ -102,7 +104,7 @@ interface Running {
   db: Db;
   lock: LockInfo;
   api: FastifyInstance;
-  admin: FastifyInstance;
+  admin: AdminListener;
   auth: AuthState;
   retentionTimer: NodeJS.Timeout;
   /** FB-62: the upload store; its sweep runs from start and every 10 min. */
@@ -141,29 +143,6 @@ function prepareHome(paths: HomePaths): void {
   mkdirSync(paths.logs, { recursive: true, mode: 0o700 });
   mkdirSync(paths.backup, { recursive: true, mode: 0o700 });
   fileGuard.secureDirSync(paths.hosts);
-}
-
-/**
- * Step: admin socket. The lock check and the exclusive hook port already passed, so a file
- * left at the path is stale: unlink it, listen, then restrict the socket to the user.
- */
-/** Removes `path` only when it is a socket; never throws (cleanup paths). */
-function removeSocketFile(path: string): void {
-  try {
-    if (lstatSync(path).isSocket()) rmSync(path);
-  } catch {
-    // Gone already, or not ours to remove.
-  }
-}
-
-async function listenAdmin(admin: FastifyInstance, path: string): Promise<void> {
-  try {
-    if (lstatSync(path).isSocket()) rmSync(path);
-  } catch (error) {
-    if (errorCode(error) !== "ENOENT") throw error;
-  }
-  await admin.listen({ path });
-  fileGuard.secureFileSync(path);
 }
 
 /** Step: `hook.url`, written atomically on every start (the shim reads it per hook). */
@@ -840,15 +819,18 @@ async function boot(): Promise<Running> {
       run: () => requestStop?.("admin"),
     },
   });
+  let adminListener: AdminListener;
   try {
-    await listenAdmin(admin, paths.adminSock);
+    adminListener = await listenAdmin(admin, paths.adminSock, {
+      onRefused: (reason) => log.warn("admin_pipe_refused", { reason }),
+    });
     // Logged before the API binds: the boot order the boot test pins (admin first).
     log.info("admin_listening");
   } catch (error) {
     log.error("admin_bind_failed", { code: errorCode(error) });
     stopSources();
     await admin.close();
-    removeSocketFile(paths.adminSock);
+    ipc.cleanup(paths.adminSock);
     await api.close();
     await closeIngress();
     db.close();
@@ -862,8 +844,8 @@ async function boot(): Promise<Running> {
     log.error("api_bind_failed", { port: config.apiPort, code: errorCode(error) });
     stopSources();
     await api.close();
-    await admin.close();
-    removeSocketFile(paths.adminSock);
+    await adminListener.close();
+    adminListener.removeFile();
     await closeIngress();
     db.close();
     removeLock(paths.lock, lock);
@@ -880,7 +862,7 @@ async function boot(): Promise<Running> {
     db,
     lock,
     api,
-    admin,
+    admin: adminListener,
     auth,
     uploads,
     retentionInFlight: null,
@@ -982,7 +964,7 @@ async function shutdown(running: Running, signal: string): Promise<never> {
   try {
     running.auth.sockets.closeAll(1001, "core stopping");
     await Promise.all([running.admin.close(), running.api.close(), running.claude.closeIngress()]);
-    removeSocketFile(running.paths.adminSock);
+    running.admin.removeFile();
     await running.runtime.stop();
     await running.retentionInFlight;
     // Freshness of the last minutes (store errors are logged inside, never thrown).
@@ -1021,7 +1003,7 @@ async function main(): Promise<void> {
   process.on("SIGINT", () => onSignal("SIGINT"));
   process.on("uncaughtException", (error) => {
     running.log.error("uncaught_exception", { code: errorCode(error), name: error.name });
-    removeSocketFile(running.paths.adminSock);
+    running.admin.removeFile();
     removeLock(running.paths.lock, running.lock);
     process.exit(ExitCode.fatal);
   });
