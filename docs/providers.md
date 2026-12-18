@@ -56,7 +56,7 @@ Three levels; a lower level can only narrow a higher one: plugin (`manifest.capa
 | `models` (`effort`, `switchRunning`) | the model and effort pickers (launch form, chat chip); `switchRunning` allows changing them in a running session. An empty or absent list hides the pickers |
 | `uploads` (`images`, `files`) | the attach, drop and paste controls and the accept list |
 | `artifacts` | files the agent shares |
-| `usage` | the usage indicator and panel in the chat's composer row |
+| `usage` | the usage indicator (a battery and a short label at the right of the chat header's first line, left of the status) and its panel. The indicator should be the session-limit share; when it is another window, say so in the label (at most 12 characters, e.g. `63% week`) |
 | `context` (`categories`) | the context-window ring in the chat (from `session.context`, right after the model chip); `categories` makes an exact value clickable: the popover reads `GET /api/v1/sessions/{id}/context` (op `session.contextDetail`, ids, labels and token counts only, no paths or tool names) on each opening. A value with `approximate: true` (estimated by the plugin from a transcript) shows "≈N%" with a tooltip and is never clickable. A session without `context` shows no ring |
 | `activity` (`toolErrors`, `background`) | the tool-error flinch, background-task markers |
 | `diagnose` | the plugin's checks in `agent-hub doctor` |

@@ -4613,7 +4613,13 @@ a.row-action:hover {
   margin: 0 var(--space-3);
 }
 
-@container composer (max-width: 360px) {
+/* FB-91: as the composer narrows, what gives way is, in order: the chip's effort text (the glyph
+   says it; the accessible name and the tooltip keep it), the context ring's percent, then the
+   gaps and the chip's padding; the model name never does. Breakpoints are composer content
+   widths measured with the longest case ("Sonnet 5.5 · високе", "≈100%", three icon buttons):
+   the full row needs 384 px, without the effort text 333 px, without the percent 294 px (302 px
+   with 44 px buttons), each plus a few px of slack. */
+@container composer (max-width: 388px) {
   .chip-effort {
     display: none;
   }
@@ -4725,8 +4731,7 @@ a.row-action:hover {
   margin-left: auto;
 }
 
-.composer-actions .picker-chip + .ctx-chip,
-.composer-actions .ctx-chip + .usage-chip {
+.composer-actions .picker-chip + .ctx-chip {
   margin-left: 0;
 }
 
@@ -4767,9 +4772,22 @@ a.row-action:hover {
   color: var(--text-muted);
 }
 
-@media (max-width: 359px) {
+/* FB-91: on a narrow composer the ring drops its percent (its accessible name keeps it) after
+   the chip's effort text has gone (see `.chip-effort` for the order and the measurements). */
+@container composer (max-width: 339px) {
   .ctx-label {
     display: none;
+  }
+}
+
+@container composer (max-width: 305px) {
+  .composer-actions {
+    gap: 2px;
+  }
+
+  .composer-actions .picker-chip .chipbtn {
+    gap: 4px;
+    padding: 0 4px;
   }
 }
 
@@ -4843,19 +4861,47 @@ a.row-action:hover {
   flex: none;
 }
 
-.composer-actions .usage-chip {
-  margin-left: auto;
-}
-
-/* Beside the attach button (no model chip) the battery sits with the action buttons. */
-.composer-actions:has(.usage-chip) .attach-button,
+/* Beside the attach button (no model chip) the ring sits with the action buttons. */
 .composer-actions:has(.ctx-chip) .attach-button {
   margin-right: 0;
 }
 
-/* After the model chip (which takes the free space) the indicator needs no push. */
-.composer-actions .picker-chip + .usage-chip {
-  margin-left: 0;
+/* FB-91: the battery sits at the right of the chat header's first line, left of the status. A
+   quiet compact button the height of the status chip; its click area is extended past its box
+   by a pseudo-element (32 px high on a desktop, 44 px on the phone) so the line stays as tall as
+   it was. */
+.conversation-crumb-tools {
+  display: flex;
+  flex: none;
+  /* FB-91: exactly one crumb line high (the crumb's size and line height), its items centred in
+     it, so the battery and the status sit on the name's first line and never make it taller;
+     a wrapped name keeps them at the top. */
+  align-items: center;
+  height: 1.2em;
+  font-size: var(--text-sm);
+  gap: var(--space-1);
+}
+
+.chipbtn.usage-btn {
+  position: relative;
+  min-height: 0;
+  height: 18px;
+  padding: 0 var(--space-1);
+  gap: 4px;
+}
+
+.usage-btn::after {
+  content: "";
+  position: absolute;
+  inset: -9px -4px -5px;
+}
+
+.phone .chipbtn.usage-btn {
+  min-height: 0;
+}
+
+.phone .usage-btn::after {
+  inset: -14px -6px -12px;
 }
 
 .usage-btn svg {
@@ -4876,12 +4922,10 @@ a.row-action:hover {
 
 .usage-btn .usage-label {
   color: var(--text-muted);
-}
-
-@media (max-width: 359px) {
-  .usage-btn .usage-label {
-    display: none;
-  }
+  /* The small text sits about a pixel above the crumb's baseline when centred; this puts the
+     three (name, percent, status) on one baseline within half a pixel. */
+  position: relative;
+  top: 1px;
 }
 
 .usage-pop {

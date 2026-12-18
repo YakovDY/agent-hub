@@ -23,6 +23,8 @@ const live = (sessions: Session[], phase = "live", subagents: unknown[] = []) =>
 const at = (ms: number) => new Date(ms).toISOString() as Session["toolErrorAt"];
 const get = (scene: Scene, id: string): Slime => scene.slimes.get(slimeId(id)) as Slime;
 
+// The tests below that watch a `think` slime for the next status use the id `b`: it draws the cloud
+// (variant 1), which has no exit part (FB-92); the bulb of the id `a` holds its exit first.
 describe("pickVariant (AD-86)", () => {
   it("is seeded: the same slime, state and entry give the same variant", () => {
     const run = () => Array.from({ length: 50 }, (_, n) => pickVariant("s:a", "think", n, 2));
@@ -59,18 +61,18 @@ describe("pickVariant (AD-86)", () => {
 
   it("a state entered again draws afresh, and the variant stays until the next entry", () => {
     const scene = new Scene();
-    scene.apply(live([sess("a", "working", "thinking")], "loading"), 0);
-    const first = get(scene, "a");
+    scene.apply(live([sess("b", "working", "thinking")], "loading"), 0);
+    const first = get(scene, "b");
     expect(first.anim).toBe("think");
     const v = first.variant;
     // The same state shown again does not redraw.
-    scene.apply(live([sess("a", "working", "thinking")]), 10);
+    scene.apply(live([sess("b", "working", "thinking")]), 10);
     expect(first.variant).toBe(v);
     expect(first.entries).toBe(1);
     // Thinking, writing, thinking: each entry counts.
-    scene.apply(live([sess("a", "working", "writing")]), 5000);
+    scene.apply(live([sess("b", "working", "writing")]), 5000);
     expect(first.anim).toBe("write");
-    scene.apply(live([sess("a", "working", "thinking")]), 10000);
+    scene.apply(live([sess("b", "working", "thinking")]), 10000);
     expect(first.anim).toBe("think");
     expect(first.entries).toBe(3);
     expect(first.variant).toBe(pickVariant(first.id, "think", 2, 2));
@@ -246,18 +248,18 @@ describe("the tool-error flinch (oops)", () => {
 
   it("waits inside the hold and is replaced by a later raw", () => {
     const scene = new Scene();
-    scene.apply(live([sess("a", "working", "thinking")], "loading"), 0);
-    scene.apply(live([sess("a", "working", "thinking")]), 10);
+    scene.apply(live([sess("b", "working", "thinking")], "loading"), 0);
+    scene.apply(live([sess("b", "working", "thinking")]), 10);
     scene.tick(3000, 2000, 1);
     // `write` shows at 5000 (a new status), then an error 0.5 s in, inside its hold.
-    scene.apply(live([sess("a", "working", "writing")]), 5000);
-    const a = get(scene, "a");
+    scene.apply(live([sess("b", "working", "writing")]), 5000);
+    const a = get(scene, "b");
     expect(a.anim).toBe("write");
-    scene.apply(live([sess("a", "working", "writing", { toolErrorAt: at(5500) })]), 5500);
+    scene.apply(live([sess("b", "working", "writing", { toolErrorAt: at(5500) })]), 5500);
     expect(a.anim).toBe("write");
     expect(a.pending).toBe("oops");
     // A raw `think` 0.3 s later replaces the pending flinch.
-    scene.apply(live([sess("a", "working", "thinking", { toolErrorAt: at(5500) })]), 5800);
+    scene.apply(live([sess("b", "working", "thinking", { toolErrorAt: at(5500) })]), 5800);
     expect(a.pending).toBe("think");
     scene.tick(8000, 2000, 1);
     expect(a.anim).toBe("think");
@@ -265,12 +267,12 @@ describe("the tool-error flinch (oops)", () => {
 
   it("is dropped when its own window ends before the hold does", () => {
     const scene = new Scene();
-    scene.apply(live([sess("a", "working", "thinking")], "loading"), 0);
-    scene.apply(live([sess("a", "working", "thinking")]), 10);
-    scene.apply(live([sess("a", "working", "writing")]), 5000);
-    const a = get(scene, "a");
+    scene.apply(live([sess("b", "working", "thinking")], "loading"), 0);
+    scene.apply(live([sess("b", "working", "thinking")]), 10);
+    scene.apply(live([sess("b", "working", "writing")]), 5000);
+    const a = get(scene, "b");
     expect(a.anim).toBe("write");
-    scene.apply(live([sess("a", "working", "writing", { toolErrorAt: at(5100) })]), 5100);
+    scene.apply(live([sess("b", "working", "writing", { toolErrorAt: at(5100) })]), 5100);
     expect(a.pending).toBe("oops");
     scene.tick(5100 + 900, 2000, 1);
     expect(a.pending).toBeNull();

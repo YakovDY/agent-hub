@@ -11,6 +11,7 @@ export function ConversationTitle({
   projectName,
   projectColor,
   status,
+  usage,
   children,
 }: {
   title: string;
@@ -18,11 +19,13 @@ export function ConversationTitle({
   projectColor?: string;
   /** FB-70: the short live-status chip, at the end of the crumb line. */
   status?: ReactNode;
+  /** FB-91: the usage indicator (battery), left of the status; it draws nothing without data. */
+  usage?: ReactNode;
   children?: ReactNode;
 }) {
   return (
     <div className="conversation-titles">
-      {(projectName || status) && (
+      {(projectName || status || usage) && (
         <div className="conversation-crumb-line">
           {projectName && (
             <div
@@ -36,7 +39,12 @@ export function ConversationTitle({
               <span className="conversation-crumb-name">{projectName}</span>
             </div>
           )}
-          {status}
+          {(status || usage) && (
+            <div className="conversation-crumb-tools">
+              {usage}
+              {status}
+            </div>
+          )}
         </div>
       )}
       {children ? (

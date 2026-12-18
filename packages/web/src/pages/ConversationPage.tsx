@@ -885,7 +885,6 @@ export function SteerControls({
           context={context}
           {...(loadContext ? { load: loadContext } : {})}
         />
-        <UsageIndicator provider={provider} store={usageStore} />
         {showInterrupt && (steer.interrupt || writable) && (
           <ComposerIconButton
             kind="interrupt"
@@ -1346,6 +1345,9 @@ export function ConversationPanel({
           title={fullTitle}
           projectName={projectName}
           projectColor={project?.color}
+          usage={
+            agentId === null ? <UsageIndicator provider={provider} store={usageStore} /> : undefined
+          }
           status={
             agentId === null ? (
               <ConversationStatus state={state} onReload={() => void store.reload()} inline short />

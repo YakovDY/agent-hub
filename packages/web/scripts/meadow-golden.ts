@@ -184,7 +184,14 @@ interface Row {
 function rows(): Row[] {
   const out: Row[] = [];
   const base = { R: 9, sr: 5, dx: 0, dy: 0, isolate: false, pin: false, follow: false, from: 0 };
-  for (const id of [...ANIM_ORDER, "appear", "oops", "yawn", ...WAIT_PART_ORDER] as const) {
+  for (const id of [
+    ...ANIM_ORDER,
+    "appear",
+    "oops",
+    "yawn",
+    "think-out",
+    ...WAIT_PART_ORDER,
+  ] as const) {
     VARIANTS[id].forEach((d, k) => {
       out.push({
         ...base,

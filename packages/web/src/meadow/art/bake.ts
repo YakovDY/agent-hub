@@ -6,7 +6,7 @@ import { PixelBuffer } from "./pixels.ts";
 import { selSparks } from "./sel.ts";
 import { sprite } from "./sprite.ts";
 import { SUB_ORDER, type SubAnim } from "./sub-frames.ts";
-import { type SUB_VARIANTS, specOf, variantCount } from "./variants.ts";
+import { type SUB_VARIANTS, specOf, type ThinkPart, variantCount } from "./variants.ts";
 import { isWaitRow, WAIT_PART_ORDER, type WaitPart } from "./wait-frames.ts";
 import { isWalkAnim, WALK_ORDER, WALK_STAND_IN, type WalkAnim } from "./walk-frames.ts";
 
@@ -19,6 +19,7 @@ export type AnimId =
   | GestureAnim
   | WalkAnim
   | WaitPart
+  | ThinkPart
   | "dot"
   | "appear"
   | "oops"
@@ -31,7 +32,7 @@ const isGesture = (id: AnimId): id is GestureAnim => Object.hasOwn(GESTURE_VARIA
 
 /**
  * Which rows an atlas holds: `base` (variant 1 of every animation, the gestures, the walk rows,
- * `oops` and the dot: what first paint needs), `extra` (the other variants and `appear`), `wait`
+ * `oops` and the dot: what first paint needs), `extra` (the other variants, `appear`, the yawn and `think-out`), `wait`
  * (the waiting takes and their parts, FB-54 part 2: about as many frames as the other two
  * together, so it is baked only for an atlas whose slime waits on background work), or `all`.
  * The parts have the same cell and anchor (AD-85, technical decision 2).
@@ -93,7 +94,11 @@ const plans = (id: AnimId, sub: boolean): Plan[] => {
 
 /** The part of an atlas a row lives in. */
 export const partOfRow = (id: AnimId, v: number): Exclude<AtlasPart, "all"> =>
-  isWaitRow(id) ? "wait" : id === "appear" || id === "yawn" || v > 1 ? "extra" : "base";
+  isWaitRow(id)
+    ? "wait"
+    : id === "appear" || id === "yawn" || id === "think-out" || v > 1
+      ? "extra"
+      : "base";
 
 /** Whether a row lives in the extra part of an atlas. */
 export const isExtraRow = (id: AnimId, v: number): boolean => partOfRow(id, v) === "extra";
@@ -118,6 +123,7 @@ export function rowsOf(spec: AtlasSpec): Plan[] {
       ...plans("appear", false),
       ...plans("oops", false),
       ...plans("yawn", false),
+      ...plans("think-out", false),
       ...WAIT_PART_ORDER.flatMap((id) => plans(id, false)),
       ...gestures,
       ...WALK_ORDER.map((id) => ({

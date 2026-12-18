@@ -1612,6 +1612,81 @@ describe("lift variants (E05 story 5)", () => {
   });
 });
 
+describe("the bulb's exit (FB-92)", () => {
+  const projects = [project("a", "#E5484D")];
+  // The id `a` draws `think` variant 2 on its first entry (the bulb), `b` the cloud.
+  const working = (id = "a"): Session => ({ ...session(id, "a"), state: "working" }) as Session;
+  const base = atlasKey(0, "#E5484D");
+  const drain = (h: ReturnType<typeof setup>, n = 12) => {
+    for (let k = 0; k < n; k++) h.runIdle();
+  };
+  const last = (h: ReturnType<typeof setup>): SlimeDraw =>
+    (h.renderer.draws.at(-1) as SlimeDraw[])[0] as SlimeDraw;
+
+  async function bulb(sel = false) {
+    const h = setup({ projects, sessions: [working()] });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.frame(0);
+    if (sel) h.engine.select({ sessionId: "a", agentId: null });
+    drain(h);
+    let t = 0;
+    const run = (ms: number) => {
+      const end = t + ms;
+      while (t < end) {
+        t += 16;
+        h.frame(t);
+      }
+    };
+    run(3000);
+    return { h, run };
+  }
+
+  it("bakes think-out in the extra part with think.2 and draws it once, holding the last frame, then the next status", async () => {
+    const { h, run } = await bulb();
+    const extra = h.renderer.atlases.get(`${base}|x`) as BakedAtlas;
+    expect(Object.keys(extra.anims)).toContain("think-out.1");
+    expect(Object.keys(extra.anims)).toContain("think.2");
+    expect(Object.keys(h.renderer.atlases.get(base)?.anims ?? {})).not.toContain("think-out.1");
+    expect(last(h)).toMatchObject({ anim: "think", variant: 2 });
+    h.set({ projects, sessions: [session("a", "a")] });
+    run(100);
+    expect(last(h)).toMatchObject({ anim: "think-out", variant: 1, frame: 0 });
+    run(500);
+    const mid = last(h);
+    expect(mid.anim).toBe("think-out");
+    expect(mid.frame).toBeGreaterThan(0);
+    run(300);
+    expect(last(h).anim).toBe("think-out");
+    expect(last(h).frame).toBe(4);
+    run(200);
+    expect(last(h).anim).toBe("idle");
+  });
+
+  it("keeps the selection glow and the plain atlas fallback while the exit plays", async () => {
+    const { h, run } = await bulb(true);
+    expect(h.renderer.atlases.has(`${base}|sel|x`)).toBe(true);
+    h.set({ projects, sessions: [session("a", "a")] });
+    run(100);
+    expect(last(h)).toMatchObject({ anim: "think-out", atlas: `${base}|sel`, glow: true });
+  });
+
+  it("plays no exit while the extra part is not baked: the next status shows by the plain rule", async () => {
+    const h = setup({ projects, sessions: [working()] });
+    await h.engine.start({} as HTMLCanvasElement, size);
+    h.frame(0);
+    h.runIdle(); // the base only
+    let t = 0;
+    while (t < 3000) {
+      t += 16;
+      h.frame(t);
+    }
+    expect(h.renderer.atlases.has(`${base}|x`)).toBe(false);
+    h.set({ projects, sessions: [session("a", "a")] });
+    h.frame(t + 16);
+    expect(last(h).anim).toBe("idle");
+  });
+});
+
 describe("waiting takes (FB-54 part 2)", () => {
   const projects = [project("a", "#E5484D")];
   const waiting = (kind: string): Session =>

@@ -6,6 +6,7 @@ import { waitSequence } from "./wait.ts";
 
 /** FB-54 part 2: the waiting takes per task kind, their entry and exit parts and sub-sequences. */
 
+// The slime id `b` draws the cloud (think variant 1), which has no exit; `a` draws the bulb (FB-92).
 const HOLD = 2000;
 const projects = [{ projectId: "p", name: "p", color: "#E5484D", active: true }] as Project[];
 const T0 = Date.parse("2026-12-12T10:00:00.000Z");
@@ -37,7 +38,7 @@ const live = (sessions: Session[], phase = "live") =>
 const get = (scene: Scene, id: string): Slime => scene.slimes.get(slimeId(id)) as Slime;
 
 /** A scene whose slime `id` has been shown working since 0, on a live roster. */
-function working0(id = "a"): Scene {
+function working0(id = "b"): Scene {
   const scene = new Scene();
   scene.apply(live([working(id)], "loading"), 0);
   scene.apply(live([working(id)]), 10);
@@ -47,8 +48,8 @@ function working0(id = "a"): Scene {
 describe("the wait take of a status (AD-86, FB-54 part 2)", () => {
   it("a monitor shows the spyglass: entry, the look-around loop, then the exit before the next status", () => {
     const scene = working0();
-    scene.apply(live([waiting("a", "monitor")]), 3000, HOLD);
-    const s = get(scene, "a");
+    scene.apply(live([waiting("b", "monitor")]), 3000, HOLD);
+    const s = get(scene, "b");
     expect(s.anim).toBe("wait-monitor");
     expect(s.wait?.phase).toBe("entry");
     expect(s.wait?.play.anim).toBe("wait-monitor-in");
@@ -59,7 +60,7 @@ describe("the wait take of a status (AD-86, FB-54 part 2)", () => {
     expect(s.wait?.phase).toBe("loop");
     expect(s.wait?.play.anim).toBe("wait-monitor");
     // The raw status leaves for `working`: the exit plays, the next status waits for it.
-    scene.apply(live([working("a")]), 20_000, HOLD);
+    scene.apply(live([working("b")]), 20_000, HOLD);
     expect(s.anim).toBe("wait-monitor");
     expect(s.wait?.phase).toBe("exit");
     expect(s.wait?.play.anim).toBe("wait-monitor-out");
@@ -72,8 +73,8 @@ describe("the wait take of a status (AD-86, FB-54 part 2)", () => {
 
   it("a wakeup shows the alarm clock: entry, waiting loop, exit (1.5 s each side)", () => {
     const scene = working0();
-    scene.apply(live([waiting("a", "wakeup")]), 3000, HOLD);
-    const s = get(scene, "a");
+    scene.apply(live([waiting("b", "wakeup")]), 3000, HOLD);
+    const s = get(scene, "b");
     expect(s.anim).toBe("wait-wakeup");
     expect(s.wait?.play.anim).toBe("wait-wakeup-in");
     scene.tick(4400, HOLD, 1);
@@ -81,7 +82,7 @@ describe("the wait take of a status (AD-86, FB-54 part 2)", () => {
     scene.tick(4501, HOLD, 1);
     expect(s.wait?.play.anim).toBe("wait-wakeup");
     expect(s.wait?.play.end).toBe(Number.POSITIVE_INFINITY);
-    scene.apply(live([working("a")]), 30_000, HOLD);
+    scene.apply(live([working("b")]), 30_000, HOLD);
     expect(s.wait?.play.anim).toBe("wait-wakeup-out");
     scene.tick(31_400, HOLD, 1);
     expect(s.anim).toBe("wait-wakeup");
@@ -91,9 +92,9 @@ describe("the wait take of a status (AD-86, FB-54 part 2)", () => {
 
   it("the exit counts toward the hold: a status that left early still waits out the hold", () => {
     const scene = working0();
-    scene.apply(live([waiting("a", "wakeup")]), 3000, HOLD);
-    scene.apply(live([working("a")]), 3100, HOLD);
-    const s = get(scene, "a");
+    scene.apply(live([waiting("b", "wakeup")]), 3000, HOLD);
+    scene.apply(live([working("b")]), 3100, HOLD);
+    const s = get(scene, "b");
     // Shown at 3000: the hold ends at 5000, later than the exit (3100 + 1500).
     scene.tick(4900, HOLD, 1);
     expect(s.anim).toBe("wait-wakeup");
@@ -103,46 +104,46 @@ describe("the wait take of a status (AD-86, FB-54 part 2)", () => {
 
   it("the exit is skipped for an urgent status (call, end) and for a removed slime", () => {
     for (const [session, anim] of [
-      [{ ...working("a"), state: "waiting", activity: undefined }, "call"],
-      [{ ...working("a"), state: "ended", activity: undefined }, "end"],
+      [{ ...working("b"), state: "waiting", activity: undefined }, "call"],
+      [{ ...working("b"), state: "ended", activity: undefined }, "end"],
     ] as const) {
       const scene = working0();
-      scene.apply(live([waiting("a", "monitor")]), 3000, HOLD);
+      scene.apply(live([waiting("b", "monitor")]), 3000, HOLD);
       scene.tick(5000, HOLD, 1);
       scene.apply(live([session as unknown as Session]), 6000, HOLD);
-      const s = get(scene, "a");
+      const s = get(scene, "b");
       expect(s.anim, anim).toBe(anim);
       expect(s.wait, anim).toBeUndefined();
     }
     const scene = working0();
-    scene.apply(live([waiting("a", "monitor")]), 3000, HOLD);
+    scene.apply(live([waiting("b", "monitor")]), 3000, HOLD);
     scene.apply(live([]), 6000, HOLD);
-    expect(get(scene, "a").anim).toBe("end");
-    expect(get(scene, "a").wait).toBeUndefined();
+    expect(get(scene, "b").anim).toBe("end");
+    expect(get(scene, "b").wait).toBeUndefined();
     // A resync drops the slime at once.
     const gone = working0();
-    gone.apply(live([waiting("a", "monitor")]), 3000, HOLD);
+    gone.apply(live([waiting("b", "monitor")]), 3000, HOLD);
     gone.apply(live([], "resyncing"), 6000, HOLD);
     expect(gone.slimes.size).toBe(0);
   });
 
   it("no entry part on a first snapshot or a resync: the loop shows at once", () => {
     const first = new Scene();
-    first.apply(live([waiting("a", "monitor")], "loading"), 0, HOLD);
-    expect(get(first, "a").anim).toBe("wait-monitor");
-    expect(get(first, "a").wait?.phase).toBe("loop");
-    expect(get(first, "a").wait?.play.anim).toBe("wait-monitor");
+    first.apply(live([waiting("b", "monitor")], "loading"), 0, HOLD);
+    expect(get(first, "b").anim).toBe("wait-monitor");
+    expect(get(first, "b").wait?.phase).toBe("loop");
+    expect(get(first, "b").wait?.play.anim).toBe("wait-monitor");
 
     const resync = working0();
-    resync.apply(live([waiting("a", "wakeup")], "resyncing"), 5000, HOLD);
-    expect(get(resync, "a").anim).toBe("wait-wakeup");
-    expect(get(resync, "a").wait?.phase).toBe("loop");
+    resync.apply(live([waiting("b", "wakeup")], "resyncing"), 5000, HOLD);
+    expect(get(resync, "b").anim).toBe("wait-wakeup");
+    expect(get(resync, "b").wait?.phase).toBe("loop");
   });
 
   it("the entry waits for smoothing: nothing plays while the hold keeps the old status", () => {
     const scene = working0();
-    scene.apply(live([waiting("a", "monitor")]), 500, HOLD);
-    const s = get(scene, "a");
+    scene.apply(live([waiting("b", "monitor")]), 500, HOLD);
+    const s = get(scene, "b");
     expect(s.anim).toBe("think");
     expect(s.wait).toBeUndefined();
     scene.tick(2100, HOLD, 1);
@@ -152,11 +153,11 @@ describe("the wait take of a status (AD-86, FB-54 part 2)", () => {
 
   it("a kind change plays the old take's exit, then the new take's entry", () => {
     const scene = working0();
-    scene.apply(live([waiting("a", "monitor")]), 3000, HOLD);
+    scene.apply(live([waiting("b", "monitor")]), 3000, HOLD);
     scene.tick(6000, HOLD, 1);
-    const s = get(scene, "a");
+    const s = get(scene, "b");
     expect(s.wait?.phase).toBe("loop");
-    scene.apply(live([waiting("a", "monitor", "wakeup")]), 10_000, HOLD);
+    scene.apply(live([waiting("b", "monitor", "wakeup")]), 10_000, HOLD);
     // The newest task decides; both tasks share `since`, the later one in the list wins the tie.
     expect(s.anim).toBe("wait-monitor");
     expect(s.wait?.play.anim).toBe("wait-monitor-out");
@@ -168,12 +169,12 @@ describe("the wait take of a status (AD-86, FB-54 part 2)", () => {
 
   it("a status that returns while the exit plays cancels it", () => {
     const scene = working0();
-    scene.apply(live([waiting("a", "wakeup")]), 3000, HOLD);
+    scene.apply(live([waiting("b", "wakeup")]), 3000, HOLD);
     scene.tick(6000, HOLD, 1);
-    scene.apply(live([working("a")]), 10_000, HOLD);
-    const s = get(scene, "a");
+    scene.apply(live([working("b")]), 10_000, HOLD);
+    const s = get(scene, "b");
     expect(s.wait?.phase).toBe("exit");
-    scene.apply(live([waiting("a", "wakeup")]), 10_200, HOLD);
+    scene.apply(live([waiting("b", "wakeup")]), 10_200, HOLD);
     expect(s.anim).toBe("wait-wakeup");
     expect(s.wait?.phase).toBe("loop");
     scene.tick(12_000, HOLD, 1);
@@ -182,11 +183,11 @@ describe("the wait take of a status (AD-86, FB-54 part 2)", () => {
 
   it("an awake-idle override of a sleeper still plays the exit of a wait first", () => {
     const scene = working0();
-    scene.apply(live([waiting("a", "monitor")]), 3000, HOLD);
+    scene.apply(live([waiting("b", "monitor")]), 3000, HOLD);
     scene.tick(6000, HOLD, 1);
-    const s = get(scene, "a");
-    scene.select({ sessionId: "a", agentId: null }, 6500);
-    const asleep = { ...working("a"), state: "asleep", activity: undefined } as unknown as Session;
+    const s = get(scene, "b");
+    scene.select({ sessionId: "b", agentId: null }, 6500);
+    const asleep = { ...working("b"), state: "asleep", activity: undefined } as unknown as Session;
     scene.apply(live([asleep]), 7000, HOLD);
     expect(s.anim).toBe("wait-monitor");
     expect(s.wait?.phase).toBe("exit");
@@ -196,11 +197,11 @@ describe("the wait take of a status (AD-86, FB-54 part 2)", () => {
 
   it("shell takes have no entry or exit: they switch like any status", () => {
     const scene = working0();
-    scene.apply(live([waiting("a", "shell")]), 3000, HOLD);
-    const s = get(scene, "a");
+    scene.apply(live([waiting("b", "shell")]), 3000, HOLD);
+    const s = get(scene, "b");
     expect(s.anim).toBe("wait-shell");
     expect(s.wait?.phase).toBe("loop");
-    scene.apply(live([working("a")]), 9000, HOLD);
+    scene.apply(live([working("b")]), 9000, HOLD);
     expect(s.anim).toBe("think");
     expect(s.wait).toBeUndefined();
   });
