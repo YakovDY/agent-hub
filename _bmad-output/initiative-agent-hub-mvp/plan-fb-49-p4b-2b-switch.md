@@ -108,6 +108,11 @@ One Opus pass, 2026-12-18. All six findings fixed.
 - Low: a hook admitted at shutdown was dropped by `mute()`: inline batches apply until `stop()`.
 - Low: the `last_hook_at` assertion of `roster-sink.test.ts` is restored.
 
+Follow-up pass on the fixes (the first pass had a high finding), 2026-12-18: nothing high or medium.
+
+- Low, fixed: an out-of-range `startedAt` or `wakeAt` kept a session's items refused; it is sent as null. `unremove` and `workedAt` are cleared only when the item is accepted.
+- Low, deferred to P4b-3: after a caught error while the core applies a batch, the emitter still counts it as sent; a re-send request from the core would repair it.
+
 ## Design Notes
 
 **ClaudeStore.** `Map<string, ClaudeEntry>` inside `sessions.ts` (or `store.ts`): `get(id, now)` and `all(now)` lazily delete an entry with `!record.live && record.lastActivityAt < now − historyMs` (the core sweep's prune rule, so a core-pruned session is never "known" to the plugin); `add`, `delete`, `touch(entry, touched)` (a `Map<id, entry>`), `forgetProject`. Records are plugin copies; `hubTitle`/`seenTurnEndAt` stay null there. First-seen in the emitter stays record identity (a re-created entry is a new object).

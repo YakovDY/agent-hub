@@ -517,4 +517,29 @@ describe("batches against the core roster", () => {
     emitter.emit([bad], origin, at);
     expect(ids()).toEqual([S2, S1]);
   });
+
+  it("a start time out of the contract's range is sent as none and freezes nothing", () => {
+    const { batches, sessions } = shadowed();
+    const startedAt = (T0 - 60_000) * 1000; // microseconds
+    sessions.apply(poll(T0, [row({ startedAt })]));
+    sessions.apply(poll(T0 + 10_000, [row({ startedAt, status: "busy" })]));
+    expect(batches).toHaveLength(2);
+    for (const batch of batches) EventSchemas["session.batch"].parse(batch);
+    const last = batches[1]?.items[0];
+    expect(last && "upsert" in last ? last.upsert.state : null).toBe("working");
+  });
+
+  it("a cleared removal on a dropped item goes out with the next accepted one", () => {
+    const { batches, sessions } = shadowed();
+    sessions.load([storedOwnSession(recordOf(S1, { removedAt: T0 - 1000 }), S1)], T0);
+    const entry = sessions.entry(S1);
+    if (!entry) throw new Error("no entry");
+    sessions.expectHost(S1, { title: null, projectId: "prj_A" });
+    entry.record.pid = 1.5;
+    sessions.apply(ready(T0 + 10, { claudePid: null }));
+    expect(removedSent(batches)).toEqual([]);
+    entry.record.pid = 5;
+    sessions.apply(ready(T0 + 20, { claudePid: null }));
+    expect(removedSent(batches)).toEqual([false]);
+  });
 });

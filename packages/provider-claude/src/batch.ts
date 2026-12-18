@@ -48,6 +48,8 @@ export interface BatchInput {
   workedAt?: number;
   /** The hub launched or hosts it: a first item says so, and ignored folders do not apply. */
   hubOwned?: boolean;
+  /** Called when the item is accepted for sending (not when it is dropped). */
+  accepted?: () => void;
 }
 
 type Persisted = Record<string, unknown>;
@@ -106,6 +108,11 @@ const MEMORY_KEYS = [
 const capped = (value: string | null, max: number): string | null =>
   value === null ? null : value.slice(0, max);
 
+/** Past year 9999 `toISOString` leaves the contract's date form: a time the CLI garbled is none. */
+const MAX_TIME_MS = Date.parse("9999-12-31T23:59:59.999Z");
+export const reportedTime = (ms: number | null): string | null =>
+  ms === null || !(ms >= 0 && ms <= MAX_TIME_MS) ? null : toTime(ms);
+
 const orNull = (ms: number | null): string | null => (ms === null ? null : toTime(ms));
 
 /** The persisted part of a record, as the upsert's wire form. */
@@ -126,7 +133,7 @@ export function persistedOf(record: SessionRecord): Persisted {
     origin: record.origin,
     holder: record.holder,
     endReason: record.endReason,
-    startedAt: orNull(record.startedAt),
+    startedAt: reportedTime(record.startedAt),
     alert: capped(record.alert, 64),
     alertAt: orNull(record.alertAt),
     lastHookAt: orNull(record.lastHookAt),
@@ -200,6 +207,7 @@ export class BatchEmitter {
         continue;
       }
       this.dropped.delete(input.record.sessionId);
+      input.accepted?.();
       this.lastSent.set(input.record.sessionId, built.next);
       items.push(item);
     }

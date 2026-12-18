@@ -45,6 +45,7 @@ import {
   type BatchInput,
   type BatchMemory,
   type BatchOrigin,
+  reportedTime,
 } from "./batch.ts";
 import { type HostView, type PluginRoute, steerOf } from "./control/message-router.ts";
 import type { BackgroundItem, HookEventName } from "./hook-ingress/meta.ts";
@@ -466,14 +467,12 @@ export class ClaudeSessions {
       // The same rule `admit` was called with: the core places a first item by it.
       hubOwned: this.hostViews.has(entry.record.sessionId),
     };
-    if (entry.unremove) {
-      input.unremove = true;
+    if (entry.unremove) input.unremove = true;
+    if (entry.workedAt !== null) input.workedAt = entry.workedAt;
+    input.accepted = () => {
       entry.unremove = false;
-    }
-    if (entry.workedAt !== null) {
-      input.workedAt = entry.workedAt;
       entry.workedAt = null;
-    }
+    };
     return input;
   }
 
@@ -717,7 +716,7 @@ export class ClaudeSessions {
       kind: item.kind,
       description: item.description,
       since: toTime(item.since),
-      wakeAt: item.wakeAt === null ? null : toTime(item.wakeAt),
+      wakeAt: reportedTime(item.wakeAt),
     }));
     if (writer !== null || record.state !== "idle") return { backgroundTasks };
     return {
