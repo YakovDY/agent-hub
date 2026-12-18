@@ -142,10 +142,13 @@ describe("FB-34: sessions that never got a prompt", () => {
     expect(h.inRoster()).toBe(true);
   });
 
-  it("keeps a session resumed from history", () => {
+  it("keeps a session resumed from history while it runs and once it worked (FB-88)", () => {
     const h = setup();
     h.hook("SessionStart", { source: "resume" });
     expect(h.record().prompted).toBe(true);
+    expect(h.inRoster()).toBe(true);
+    h.hook("UserPromptSubmit", { prompt_id: "p1" });
+    h.hook("Stop", { prompt_id: "p1" });
     h.hook("SessionEnd", { reason: "other" });
     expect(h.inRoster()).toBe(true);
   });
