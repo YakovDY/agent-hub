@@ -25,6 +25,7 @@ import {
   ConversationStatusDetails,
   conversationFailureText,
   PinnedRequests,
+  questionsLive,
   streamRefusedText,
 } from "./ConversationPage.tsx";
 import { HistoryList } from "./HistoryPage.tsx";
@@ -607,5 +608,19 @@ describe("setting-change items (FB-72 S2b)", () => {
     );
     expect(named).toContain('<b>Типове</b><span class="setting-note"> (Високе)</span>');
     expect(named).toMatch(/title="Зусилля змінено: Високе → Типове \(Високе\) · [^"]+"/);
+  });
+});
+
+describe("questionsLive (FB-85)", () => {
+  it("follows the roster: loaded not live, then continued", () => {
+    expect(questionsLive(null, { live: true }, false)).toBe(true);
+  });
+  it("follows the roster: loaded live, then stopped", () => {
+    expect(questionsLive(null, { live: false }, true)).toBe(false);
+  });
+  it("falls back to the page flag without a roster session and for a subagent trace", () => {
+    expect(questionsLive(null, undefined, true)).toBe(true);
+    expect(questionsLive(null, undefined, false)).toBe(false);
+    expect(questionsLive("agent-1", { live: true }, false)).toBe(false);
   });
 });

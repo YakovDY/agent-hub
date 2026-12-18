@@ -26,12 +26,7 @@
  */
 import { createHash } from "node:crypto";
 import { isAbsolute } from "node:path";
-import {
-  CONVERSATION_LIMITS,
-  type ConversationItem,
-  type ConversationQuestionAsk,
-  isStatusAsk,
-} from "@agent-hub/contract";
+import { CONVERSATION_LIMITS, type ConversationItem, isStatusAsk } from "@agent-hub/contract";
 import {
   type ConversationReader,
   flatItems,
@@ -45,6 +40,7 @@ import {
   parseQuestionInput,
   parseQuestionResult,
   QUESTION_TOOL,
+  type QuestionSource,
 } from "./question.ts";
 import { locateTranscript, type SegmentStore, stitchOrphans } from "./stitch.ts";
 
@@ -71,7 +67,7 @@ export interface MapOptions {
    * FB-85: `AskUserQuestion` calls seen in earlier reads of this session (by `tool_use` id), so a
    * result in a later, partial read still maps to its question. Read, and filled with this read's.
    */
-  questionCalls?: Map<string, ConversationQuestionAsk[]>;
+  questionCalls?: Map<string, QuestionSource[]>;
   /** FB-85: where the user answered the question of a call (`hub` or `elsewhere`), when known. */
   answeredAt?: (toolUseId: string) => "hub" | "elsewhere" | null;
 }
@@ -175,7 +171,7 @@ function collectResults(messages: readonly unknown[]): Map<string, ResultInfo> {
 /** FB-85: the `AskUserQuestion` calls of the read, by `tool_use` id. */
 function collectQuestionCalls(
   messages: readonly unknown[],
-  into: Map<string, ConversationQuestionAsk[]>,
+  into: Map<string, QuestionSource[]>,
 ): void {
   for (const message of messages) {
     if (!isObject(message) || message.type !== "assistant" || !isObject(message.message)) continue;
@@ -185,24 +181,24 @@ function collectQuestionCalls(
       if (!isObject(block) || block.type !== "tool_use" || block.name !== QUESTION_TOOL) continue;
       const id = str(block.id);
       const parsed = parseQuestionInput(block.input);
-      if (id !== null && parsed !== null) into.set(id, parsed.questions);
+      if (id !== null && parsed !== null) into.set(id, parsed.sources);
     }
   }
 }
 
 /** What the mapping knows about questions while it maps a read (FB-85). */
 interface QuestionCtx {
-  calls: ReadonlyMap<string, readonly ConversationQuestionAsk[]>;
+  calls: ReadonlyMap<string, readonly QuestionSource[]>;
   answeredAt?: (toolUseId: string) => "hub" | "elsewhere" | null;
 }
 
 function questionResult(base: Base, block: Json, ctx: QuestionCtx): ConversationItem | null {
   const toolUseId = str(block.tool_use_id) ?? "";
-  const asks = ctx.calls.get(toolUseId) ?? null;
+  const sources = ctx.calls.get(toolUseId) ?? null;
   const result = resultText(block.content);
   const isError = block.is_error === true;
-  if (asks === null && (isError || !looksLikeQuestionResult(result))) return null;
-  const parsed = parseQuestionResult(result, isError, asks);
+  if (sources === null && (isError || !looksLikeQuestionResult(result))) return null;
+  const parsed = parseQuestionResult(result, isError, sources);
   const { state, answers, note, mode } = parsed;
   let answeredAt: "hub" | "elsewhere" | null = null;
   try {
@@ -548,7 +544,7 @@ export function mapMessages(
   const calls = new Map(options.questionCalls ?? []);
   collectQuestionCalls(messages, calls);
   if (options.questionCalls) {
-    for (const [id, asks] of calls) options.questionCalls.set(id, asks);
+    for (const [id, sources] of calls) options.questionCalls.set(id, sources);
   }
   const questions: QuestionCtx = {
     calls,
@@ -708,8 +704,8 @@ export function createSdkConversationReader(
   }
 
   /** FB-85: a result in a partial read still finds its call (memory only, bounded). */
-  const questionMemory = new Map<string, Map<string, ConversationQuestionAsk[]>>();
-  function questionCallsOf(sessionId: string): Map<string, ConversationQuestionAsk[]> {
+  const questionMemory = new Map<string, Map<string, QuestionSource[]>>();
+  function questionCallsOf(sessionId: string): Map<string, QuestionSource[]> {
     let calls = questionMemory.get(sessionId);
     if (calls === undefined) {
       if (questionMemory.size >= QUESTION_MEMORY_SESSIONS) {
