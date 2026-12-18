@@ -13,8 +13,8 @@
  * P5 read side: `conversation.page`, `conversation.outline`, `history.list`, `commands.list` and
  * `models.list` (see `read-ops.ts`).
  *
- * Sessions and activity still reach the roster through `ClaudeSessions` (the shared store view),
- * not through `session.upsert`: moving them is P5/P6 work (conversation, steer and the gateway).
+ * Sessions reach the core only as `session.batch` events (P4b-2b): `ClaudeSessions` keeps them in a
+ * private store, boots from the core's `sessions.seed` notes and follows `projects.set`.
  */
 
 import type { UsageSnapshot } from "@agent-hub/contract";
@@ -26,6 +26,7 @@ import {
   type ProviderContext,
   ProviderError,
   type ProviderModule,
+  type StoredOwnSession,
 } from "@agent-hub/contract/provider/v2";
 import type { ClaudeCoreDeps } from "@agent-hub/core/internal/providers/claude-seam";
 import { ClaudeContexts } from "./context/service.ts";
@@ -89,6 +90,8 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
     emit: (sessionId) => context?.emit("conversation.changed", { sessionId }),
     log: deps.log,
   });
+  // `sessions.seed` chunks arrive before `prepare` (the runtime sends them right after `welcome`).
+  const seed: StoredOwnSession[] = [];
   // Late-bound: the usage state needs the phases' listing registry, the phases need `rateLimit`.
   let usage: ClaudeUsage | null = null;
   const contexts: ClaudeContexts = new ClaudeContexts({
@@ -104,6 +107,13 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
     contextReported: (sessionId, frame) => contexts.hostReported(sessionId, frame),
     contextHostEnded: (sessionId) => contexts.hostEnded(sessionId),
     contextRead: (sessionId, reading) => contexts.transcriptRead(sessionId, reading),
+    sessionBatch: (batch) => context?.emit("session.batch", batch),
+    seed: () => {
+      // Handed over once: the store owns the rows from here.
+      const rows = [...seed];
+      seed.length = 0;
+      return rows;
+    },
     conversationNotify: (sessionId, path) => watcher.notify(sessionId, path),
     artifactShared: ({ note, ...share }) =>
       context?.emit("artifact.shared", note === null ? share : { ...share, note }),
@@ -184,6 +194,13 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
       },
     },
     notes: {
+      "sessions.seed": (args, ctx) => {
+        context = ctx;
+        seed.push(...args.sessions);
+      },
+      "projects.set": (args) => {
+        phases.projectsSet(args.projects.map((project) => project.projectId));
+      },
       welcome: (args, ctx) => {
         context = ctx;
         usage?.setLocale(args.locale);

@@ -267,7 +267,7 @@ describe("FB-54 ingress fields", () => {
     h.hook("SessionStart", { source: "startup" });
     const sink = {
       roster: h.roster,
-      db: {} as never,
+      schedule: (run) => run(),
       bus: new EventBus({ epoch: "ep_01J9Z3K5V7X8Y9Z0A1B2C3D4E5" }),
       log: createLogger({ dir: null }),
       metrics: {

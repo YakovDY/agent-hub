@@ -1,73 +1,191 @@
 /**
  * The store and Claude's rules as one object, the shape the roster tests were written for:
- * `apply` and Claude's own methods go to `ClaudeSessions`, everything else to the `Roster`.
+ * `apply` and Claude's own methods go to `ClaudeSessions`, everything else to the core `Roster`.
  *
- * P4b-2a: every roster built here also runs the parity harness (`claude-shadow.ts`): Claude's
- * shadow batches feed a second plain `Roster`, and after each Claude call that emitted, both must
- * agree. Core-owned calls the proxy forwards (removal, seen marks, sweeps, counters) are mirrored
- * onto the shadow, since the core, not the plugin, owns them.
+ * P4b-2b: Claude's sessions reach the core only as `session.batch`. This harness stands for the
+ * runtime: every batch `ClaudeSessions` emits is validated against the contract (schema and
+ * `eventBytes`), converted with the runtime's own code (`upsertItemOf`, `endedItemOf`), applied
+ * with `Roster.applyBatch` and read back through `memoryView`, exactly as `ProviderRuntime` does,
+ * and the core's changes are returned to the caller (so a test's `apply(signal)` still yields the
+ * session changes). Core-owned calls (removal, seen marks, titles, sweeps, counters) go to the
+ * core roster only: the plugin does not know about them, as in production.
  */
-
+import type { Session } from "@agent-hub/contract";
+import { EventSchemas, PROVIDER_V2_LIMITS } from "@agent-hub/contract/provider/v2";
 import { ClaudeSessions, type ClaudeSessionsOptions } from "@agent-hub/provider-claude/sessions";
 import type { Signal } from "@agent-hub/provider-claude/signals";
-import { Roster, type RosterOptions } from "../../src/domain/roster.ts";
-import { claudeShadow } from "./claude-shadow.ts";
+import type { MeasuredSignal } from "../../src/domain/metrics/index.ts";
+import { type Change, Roster, type RosterOptions } from "../../src/domain/roster.ts";
+import { storedOwnSession } from "../../src/providers/runtime/seed.ts";
+import {
+  endedItemOf,
+  type MemorySettings,
+  memoryView,
+  type SessionMemory,
+  upsertItemOf,
+} from "../../src/providers/runtime/session-memory.ts";
+import type { SessionRecord } from "../../src/store/sessions.ts";
+
+const CLAUDE = "claude";
+
+/** Record fields only the core knows: a test reads them from, and a direct write goes to, both. */
+const CORE_OWNED = new Set(["removedAt", "hubTitle", "seenTurnEndAt", "warning", "updatedAt"]);
+
+type SettingsWire = (
+  sessionId: string,
+  transcriptModel: string | null,
+  transcriptEffort: string | null,
+) => Partial<Session>;
+
+type OpenHost = {
+  sessionId: string;
+  hostPid: number;
+  claudePid: number | null;
+  origin?: "launch" | "continue";
+};
 
 /** `store` is the plain `Roster`: its `entry` sees every provider, the proxy's only Claude's. */
-export type ClaudeRoster = Roster & ClaudeSessions & { readonly store: Roster };
+export type ClaudeRoster = Omit<
+  Roster & ClaudeSessions,
+  "load" | "setSettingsWire" | "forgetProject"
+> & {
+  readonly store: Roster;
+  /** Raw stored records: the core loads them as stored, the plugin gets them as `sessions.seed`. */
+  load(records: readonly SessionRecord[], now: number, openHosts?: readonly OpenHost[]): void;
+  /** Installs the settings composer (the runtime's `settings` option); test-only. */
+  setSettingsWire(wire: SettingsWire): void;
+  forgetProject(projectId: string): void;
+};
 
-/** `Roster` methods that change what the core owns about a Claude session: the shadow mirrors them. */
-const MIRRORED = new Set([
-  "remove",
-  "removeAsleep",
-  "markSeen",
-  "setHubTitle",
-  "restoreHubTitle",
-  "restoreSeen",
-  "restoreRemovedAt",
-  "sweep",
-  "sweepAsleep",
-  "settingsChanged",
-  "forgetProject",
-  "setAttentionCounter",
-  "setArtifactCounter",
-  "setSubagentCounter",
-]);
+export interface ClaudeRosterOptions
+  extends RosterOptions,
+    Omit<ClaudeSessionsOptions, "roots" | "membership" | "historyMs" | "emit" | "log"> {
+  /** What `main.ts`'s `onSession` does with the core's changes of a batch (rows, events). */
+  onCommit?: (signal: MeasuredSignal, changes: Change[]) => void;
+}
 
-/** Record fields the core, not the plugin, owns: a direct write is mirrored onto the shadow. */
-const CORE_OWNED = new Set(["removedAt", "hubTitle", "seenTurnEndAt"]);
+export function claudeRoster(options: ClaudeRosterOptions): ClaudeRoster {
+  const { onCommit, ...rest } = options;
+  const roster = new Roster(rest);
+  const memory = new Map<string, SessionMemory>();
+  let composer: MemorySettings | undefined;
+  const base = memoryView(memory, (id, model, effort) => composer?.(id, model, effort));
+  roster.provider(CLAUDE, {
+    // Without a composer a session shows no model or effort (the runtime has none for Claude then).
+    wire: (record) => {
+      const wire = base.wire(record);
+      if (composer === undefined) {
+        delete wire.model;
+        delete wire.effort;
+        delete wire.effortSource;
+      }
+      return wire;
+    },
+    warning: base.warning,
+  });
 
-export function claudeRoster(
-  options: RosterOptions & Omit<ClaudeSessionsOptions, "roster" | "onShadowBatch">,
-): ClaudeRoster {
-  const roster = new Roster(options);
-  const shadow = claudeShadow(roster, options);
-  const claude = new ClaudeSessions({ ...options, roster, onShadowBatch: shadow.onBatch });
-  const call = <T>(fn: () => T): T => {
-    const result = fn();
-    shadow.verify(roster);
-    return result;
-  };
-  const apply = (signal: Signal | { kind: "sweep"; at: { wall: number; mono: number } }) => {
-    if (signal.kind === "sweep") {
-      shadow.roster.sweep(signal.at);
-      return roster.sweep(signal.at);
+  /** A boot load's batches are applied silently: nobody listens yet (rows and events skipped). */
+  let loading = false;
+  const emit: ClaudeSessionsOptions["emit"] = (batch, at) => {
+    const parsed = EventSchemas["session.batch"].safeParse(batch);
+    if (!parsed.success) {
+      throw new Error(`batch fails EventSchemas["session.batch"]: ${parsed.error.message}`);
     }
-    return call(() => claude.apply(signal as Signal));
+    const bytes = Buffer.byteLength(JSON.stringify(batch));
+    if (bytes > PROVIDER_V2_LIMITS.eventBytes) {
+      throw new Error(`batch is ${bytes} bytes, over ${PROVIDER_V2_LIMITS.eventBytes}`);
+    }
+    const placed = new Set<string>();
+    const items = parsed.data.items.map((item) => {
+      if (!("upsert" in item)) return endedItemOf(memory, item.ended.sessionId, item.ended);
+      const { upsert } = item;
+      const id = upsert.sessionId;
+      // The runtime rejects a first upsert without `cwd` and `state` for a session it does not hold.
+      if (
+        roster.entry(id) === undefined &&
+        !placed.has(id) &&
+        (upsert.cwd === undefined || upsert.state === undefined)
+      ) {
+        throw new Error(`first item of ${id} lacks cwd or state`);
+      }
+      placed.add(id);
+      return upsertItemOf(memory, id, upsert, () => at.wall);
+    });
+    const changes = roster.applyBatch(CLAUDE, items, at);
+    const origin = parsed.data.origin;
+    if (!loading) {
+      onCommit?.(
+        origin
+          ? {
+              kind: "batch",
+              at: { ...at, wall: Date.parse(origin.at) },
+              source: origin.source,
+              settle: origin.settle === true,
+              ...(origin.sampled === false ? { sampled: false } : {}),
+            }
+          : { kind: "batch", at },
+        changes,
+      );
+    }
+    return changes;
   };
+
+  const claude = new ClaudeSessions({
+    ...rest,
+    roots: rest.roots,
+    membership: roster.membership,
+    ...(rest.historyMs === undefined ? {} : { historyMs: rest.historyMs }),
+    emit,
+  });
+
+  const apply = (signal: Signal | { kind: "sweep"; at: { wall: number; mono: number } }) =>
+    signal.kind === "sweep" ? roster.sweep(signal.at) : claude.apply(signal);
+
   return new Proxy(roster, {
     get(_target, key) {
       if (key === "apply") return apply;
       if (key === "store") return roster;
       if (key === "load") {
-        return (records: Parameters<ClaudeSessions["load"]>[0], ...rest: unknown[]) => {
-          shadow.load(records, rest[0] as number);
-          return call(() => (claude.load as (...args: unknown[]) => void)(records, ...rest));
+        return (
+          records: readonly SessionRecord[],
+          now: number,
+          openHosts?: readonly OpenHost[],
+        ) => {
+          roster.load(
+            records.map((record) => ({ record: { ...record } })),
+            now,
+          );
+          loading = true;
+          try {
+            claude.load(
+              records.map((record) => storedOwnSession(record, record.sessionId)),
+              now,
+              openHosts,
+            );
+          } finally {
+            loading = false;
+          }
+        };
+      }
+      if (key === "setSettingsWire") {
+        return (wire: SettingsWire) => {
+          composer = (id, model, effort) => wire(id, model, effort);
+        };
+      }
+      if (key === "forgetProject") {
+        return (projectId: string) => {
+          roster.forgetProject(projectId);
+          claude.forgetProject(
+            rest
+              .roots()
+              .map((root) => root.projectId)
+              .filter((id) => id !== projectId),
+          );
         };
       }
       if (key === "entry") {
-        // A test that writes a core-owned field straight onto the record stands for the user's
-        // removal, title or seen mark (mirrored calls on the real path): mirror the write.
+        // The plugin's entry, its record showing what only the core knows (removal, hub title,
+        // seen mark, warning, updated time); a direct write of such a field lands in both copies.
         return (sessionId: string) => {
           const entry = claude.entry(sessionId);
           if (!entry) return entry;
@@ -75,40 +193,34 @@ export function claudeRoster(
             get(target, field) {
               if (field !== "record") return Reflect.get(target, field);
               return new Proxy(target.record, {
-                set(record, name, value) {
+                get(record, name) {
                   if (typeof name === "string" && CORE_OWNED.has(name)) {
-                    shadow.mirrorField(sessionId, name, value);
+                    const core = roster.entry(sessionId)?.record;
+                    if (core) return (core as unknown as Record<string, unknown>)[name];
                   }
-                  return Reflect.set(record, name, value);
+                  return Reflect.get(record, name);
+                },
+                set(record, name, value) {
+                  // A test's direct write stands for state both sides already hold (a stored
+                  // row, the user's removal): it lands in both copies, and the plugin takes it
+                  // as already sent.
+                  const core = roster.entry(sessionId)?.record;
+                  if (core && typeof name === "string") {
+                    (core as unknown as Record<string, unknown>)[name] = value;
+                  }
+                  const done = Reflect.set(record, name, value);
+                  claude.resync(sessionId);
+                  return done;
                 },
               });
             },
           });
         };
       }
-      if (key === "setSettingsWire") {
-        return (wire: Parameters<ClaudeSessions["setSettingsWire"]>[0]) => {
-          shadow.setSettings((id, model, effort) => wire(id, model, effort));
-          claude.setSettingsWire(wire);
-        };
-      }
       const inClaude = key in claude;
       const owner = inClaude ? claude : roster;
       const value = (owner as unknown as Record<string | symbol, unknown>)[key];
       if (typeof value !== "function") return value;
-      if (inClaude) {
-        return (...args: unknown[]) =>
-          call(() => (value as (...a: unknown[]) => unknown).apply(owner, args));
-      }
-      if (typeof key === "string" && MIRRORED.has(key)) {
-        return (...args: unknown[]) => {
-          const mirror = (shadow.roster as unknown as Record<string, (...a: unknown[]) => unknown>)[
-            key
-          ];
-          mirror?.apply(shadow.roster, args);
-          return (value as (...a: unknown[]) => unknown).apply(owner, args);
-        };
-      }
       return value.bind(owner);
     },
   }) as unknown as ClaudeRoster;

@@ -49,6 +49,7 @@ import { ConversationService } from "../../src/domain/conversation.ts";
 import { ConversationHub, type ConversationHubOptions } from "../../src/domain/conversation-hub.ts";
 import { ProjectHistory } from "../../src/domain/history.ts";
 import { Metrics } from "../../src/domain/metrics/index.ts";
+import { commitChanges } from "../../src/domain/roster-sink.ts";
 import { SessionSettings } from "../../src/domain/session-settings.ts";
 import { UploadService, type UploadServiceOptions } from "../../src/domain/uploads.ts";
 import { EventBus } from "../../src/events/bus.ts";
@@ -285,6 +286,9 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     historyMs: options.historyMs ?? 90 * 24 * 3_600_000,
     log: capture,
     hasOpenQuestion: (sessionId) => attentionRef?.hasOpenQuestion(sessionId) ?? false,
+    // The batch commits like `main.ts`'s `onSession` (rows, then events under the origin).
+    onCommit: (signal, changes) =>
+      commitChanges({ db, bus, log: capture, metrics }, signal, changes),
   });
   // Open E03 requests carrying an `agentId` pause that subagent's silence clock (AD-64); the
   // attention domain is created below, so the read is late-bound.
@@ -320,11 +324,12 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
   watchdog.boot();
   const sink: RosterSink = {
     roster,
-    db,
     bus,
     log: capture,
     metrics,
     watchdog,
+    // The batch is committed inside `apply`: the observers follow at once.
+    schedule: (run) => run(),
     // As the core: the attention domain sees every signal after the roster and the watchdog.
     afterApply: (signal) => attentionRef?.signal(signal),
   };
