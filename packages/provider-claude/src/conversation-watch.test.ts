@@ -133,3 +133,13 @@ describe("conversation watcher", () => {
     expect(armed[1]?.closed).toBe(false);
   });
 });
+
+it("FB-82 X6: on win32 a transcript path is under the root case-insensitively with either separator", () => {
+  const root = "C:\\Users\\Me\\.claude\\projects";
+  const file = "c:\\users\\me\\.claude\\projects\\p\\s1.jsonl";
+  expect(validTranscriptPath(file, "s1", root, "win32")).toBe(file);
+  expect(validTranscriptPath(file, "s1", "C:\\\\Other", "win32")).toBeNull();
+  expect(validTranscriptPath(file, "s2", root, "win32")).toBeNull();
+  expect(validTranscriptPath(file, "s1", root, "darwin")).toBeNull();
+  expect(validTranscriptPath("/x/p/s1.jsonl", "s1", "/x", "linux")).toBe("/x/p/s1.jsonl");
+});

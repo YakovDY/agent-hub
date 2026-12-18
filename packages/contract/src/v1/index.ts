@@ -313,7 +313,6 @@ export {
   SessionUpdatedData,
 } from "./events.ts";
 export { isIgnoredByAny, matchesIgnoredFolder } from "./ignored-folders.ts";
-export { absolutePath, baseNameAnyOs, isAbsoluteAnyOs, isWindowsDrivePath } from "./paths.ts";
 export { Epoch, Meta } from "./meta.ts";
 export {
   AnswersByDay,
@@ -333,6 +332,7 @@ export {
   WaitsByWaitingFor,
   WeeklyMetrics,
 } from "./metrics.ts";
+export { absolutePath, baseNameAnyOs, isAbsoluteAnyOs, isWindowsDrivePath } from "./paths.ts";
 export { EffortLevel, ProjectModel, ProjectModels } from "./project-models.ts";
 export {
   Color,

@@ -5,13 +5,13 @@
 import { realpathSync, statSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import {
+  baseNameAnyOs,
   Color,
   ErrorCodes,
+  isWindowsDrivePath,
   MAX_IGNORED_FOLDER_LENGTH,
   MAX_IGNORED_FOLDERS,
   PALETTE,
-  baseNameAnyOs,
-  isWindowsDrivePath,
 } from "@agent-hub/contract";
 import { isAbsoluteAnyOs, isFilesystemRoot, nests, samePath } from "./paths.ts";
 

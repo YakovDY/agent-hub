@@ -4,8 +4,9 @@
  * nothing changes there. On win32 the comparison goes through `@agent-hub/platform/paths`:
  * case-insensitive, either separator, trailing separators ignored.
  */
-import { createPaths, isAbsoluteAnyOs } from "@agent-hub/platform/paths";
+
 import { sep, win32 } from "node:path";
+import { createPaths, isAbsoluteAnyOs } from "@agent-hub/platform/paths";
 
 const isWin = (platform: string | undefined): boolean => (platform ?? process.platform) === "win32";
 

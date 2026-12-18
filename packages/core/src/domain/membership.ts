@@ -35,7 +35,10 @@ export function isInIgnoredFolder(
   // case-insensitively there, as the filesystem does.
   if (platform === "win32") {
     const rel = relativeCwd.replaceAll("\\", "/").toLowerCase();
-    return isIgnoredByAny(rel, ignored.map((entry) => entry.toLowerCase()));
+    return isIgnoredByAny(
+      rel,
+      ignored.map((entry) => entry.toLowerCase()),
+    );
   }
   return isIgnoredByAny(relativeCwd.split(sep).join("/"), ignored);
 }

@@ -12,6 +12,7 @@
 import { z } from "zod";
 import { AttentionQuestion } from "../v1/attention.ts";
 import { Time } from "../v1/common.ts";
+import { absolutePath } from "../v1/paths.ts";
 import { EffortLevel, ProjectModels } from "../v1/project-models.ts";
 import {
   ContextCategory,
@@ -34,7 +35,6 @@ import {
   SessionState,
 } from "../v1/sessions.ts";
 import { ConversationOutline, ConversationPage, SteerCapabilities } from "../v1/steer.ts";
-import { absolutePath } from "../v1/paths.ts";
 import { UploadId, UploadKind } from "../v1/uploads.ts";
 import { SubagentEndReason, SubagentShape } from "../v1/watchdog.ts";
 

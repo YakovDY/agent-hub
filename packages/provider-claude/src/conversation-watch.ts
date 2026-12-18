@@ -8,9 +8,9 @@
  */
 import { type FSWatcher, watch as fsWatch } from "node:fs";
 import { homedir } from "node:os";
-import { basename, isAbsolute, join, normalize, sep } from "node:path";
-import { createPaths } from "@agent-hub/platform/paths";
+import { basename, isAbsolute, join, normalize, sep, win32 } from "node:path";
 import type { Logger } from "@agent-hub/core/internal/log";
+import { createPaths } from "@agent-hub/platform/paths";
 
 /** Remembered `transcript_path`s (sessions seen in hooks, not yet watched). */
 const PATH_MEMORY = 512;
@@ -59,9 +59,11 @@ export function validTranscriptPath(
   root: string,
   platform: string = process.platform,
 ): string | null {
-  if (typeof path !== "string" || !isAbsolute(path) || normalize(path) !== path) return null;
-  if (basename(path) !== `${sessionId}.jsonl`) return null;
-  // win32: case-insensitive, either separator (the platform package); elsewhere the plain prefix.
+  // win32: the win32 path rules, case-insensitive either-separator containment (the platform
+  // package); elsewhere the plain POSIX checks, byte for byte as before.
+  const m = platform === "win32" ? win32 : { isAbsolute, normalize, basename };
+  if (typeof path !== "string" || !m.isAbsolute(path) || m.normalize(path) !== path) return null;
+  if (m.basename(path) !== `${sessionId}.jsonl`) return null;
   if (platform === "win32") return createPaths({ platform }).isUnder(path, root) ? path : null;
   const prefix = root.endsWith(sep) ? root : `${root}${sep}`;
   return path.startsWith(prefix) ? path : null;
