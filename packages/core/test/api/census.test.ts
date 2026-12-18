@@ -10,6 +10,7 @@ import { AdminCensus, ErrorEnvelope } from "@agent-hub/contract";
 import type { AgentRow } from "@agent-hub/provider-claude/agents-poller/row";
 import { parseAgentsJson } from "@agent-hub/provider-claude/agents-poller/row";
 import { HookCensus } from "@agent-hub/provider-claude/hook-ingress/census";
+import { memoryStorage } from "@agent-hub/provider-claude/storage";
 import { sessionKeys } from "@agent-hub/provider-claude/transcript/index";
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -36,7 +37,7 @@ describe("admin census route", () => {
     mkdirSync(root);
     lastRowKeys = null;
     listCalls.length = 0;
-    const hookCensus = new HookCensus(api.db, api.log);
+    const hookCensus = new HookCensus(memoryStorage(), api.log);
     hookCensus.add("SessionStart", ["session_id", "cwd", "hook_event_name", "transcript_path"]);
     hookCensus.add("Stop", ["session_id", "prompt_id"]);
     admin = buildAdmin({

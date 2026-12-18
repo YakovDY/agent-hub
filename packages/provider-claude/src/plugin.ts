@@ -32,6 +32,7 @@ import type { ClaudeCoreDeps } from "@agent-hub/core/internal/providers/claude-s
 import { createControlOps } from "./control-ops.ts";
 import { ConversationWatcher } from "./conversation-watch.ts";
 import { createReadOps } from "./read-ops.ts";
+import { MapStorage } from "./storage.ts";
 import { CLAUDE_TEXTS } from "./texts.ts";
 import { ClaudeUsage } from "./usage/service.ts";
 import { createSdkUsage } from "./usage/source.ts";
@@ -90,11 +91,18 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
   });
   // `sessions.seed` chunks arrive before `prepare` (the runtime sends them right after `welcome`).
   const seed: StoredOwnSession[] = [];
+  // The plugin's own storage (AD-105): `welcome` fills it (before the seed and `prepare`); hosts
+  // and the hook census read and write it, every write also goes out as a storage event.
+  const storage = new MapStorage((ev, data) => {
+    if (ev === "storage.put") context?.emit("storage.put", { key: data.key, value: data.value });
+    else context?.emit("storage.delete", { key: data.key });
+  });
   // Late-bound: the usage state needs the phases' listing registry, the phases need `rateLimit`.
   let usage: ClaudeUsage | null = null;
   const phases = createClaudePhases(deps, {
     rateLimit: (frame) => usage?.hostReported(frame.windows, frame.at),
     sessionBatch: (batch) => context?.emit("session.batch", batch),
+    storage,
     seed: () => {
       // Handed over once: the store owns the rows from here.
       const rows = [...seed];
@@ -183,11 +191,16 @@ export function createClaudeModule(deps: ClaudeCoreDeps): ProviderModule {
         context = ctx;
         seed.push(...args.sessions);
       },
+      "sessions.resend": (args, ctx) => {
+        context = ctx;
+        phases.resend(args.sessionIds);
+      },
       "projects.set": (args) => {
         phases.projectsSet(args.projects.map((project) => project.projectId));
       },
       welcome: (args, ctx) => {
         context = ctx;
+        storage.load(args.storage);
         usage?.setLocale(args.locale);
         restored = usage?.restore(args.storage.usage) ?? null;
       },

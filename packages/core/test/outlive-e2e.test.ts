@@ -4,8 +4,10 @@
  * `kill -9`. The hosts and their CLIs keep running and a running turn ends; a host that exits
  * while the core is down is found vanished. The core restarted on the same home links every
  * live host within 5 s of `/api/meta` (live, holder host, real state, a pending request as
- * waiting, the vanished one asleep with its `hosts` row closed) and sent the hosts nothing but
+ * waiting, the vanished one asleep with its host key deleted) and sent the hosts nothing but
  * `hello`; a dev clock jump re-reads the hosts and ends in `resync` with correct states.
+ * An upgrade case (FB-49 P4b-3): a v24 store with open `hosts` rows and no host keys, as the
+ * previous build left it, is migrated by 0025 and its running hosts relink.
  * Every host is stopped by the test.
  */
 import { execFileSync } from "node:child_process";
@@ -335,20 +337,22 @@ describe("hub agents outlive the core (spawned core, real host, fake CLI)", {
       expect(after.filter((line) => line.event === "command")).toEqual([]);
       expect(after.some((line) => line.event === "core_connected")).toBe(true);
     }
-    // The vanished host's row is closed; the live ones stay open.
+    // The vanished host's key is deleted; the live ones keep theirs (plugin storage, P4b-3).
     const db = new DatabaseSync(join(home, "hub.db"), { readOnly: true });
     try {
-      const rows = db
-        .prepare("SELECT session_id, ended_at, exit_reason FROM hosts")
-        .all() as Array<{
-        session_id: string;
-        ended_at: number | null;
-        exit_reason: string | null;
-      }>;
-      const byId = new Map(rows.map((row) => [row.session_id, row]));
-      expect(byId.get(leaving)).toMatchObject({ exit_reason: "vanished" });
-      expect(byId.get(turning)).toMatchObject({ ended_at: null });
-      expect(byId.get(asking)).toMatchObject({ ended_at: null });
+      const keys = (
+        db
+          .prepare("SELECT key FROM provider_state WHERE provider = 'claude' AND key LIKE 'host/%'")
+          .all() as Array<{ key: string }>
+      ).map((row) => row.key);
+      expect(keys.sort()).toEqual([`host/${asking}`, `host/${turning}`].sort());
+      const value = db
+        .prepare("SELECT value_json FROM provider_state WHERE provider = 'claude' AND key = ?")
+        .get(`host/${turning}`) as { value_json: string };
+      expect(JSON.parse(value.value_json)).toMatchObject({
+        hostPid: hostPidOf(turning),
+        origin: "launch",
+      });
     } finally {
       db.close();
     }
@@ -385,6 +389,173 @@ describe("hub agents outlive the core (spawned core, real host, fake CLI)", {
       expect(commandsBefore(id)).toBe(id === turning ? before.turning : before.asking);
     }
     expect(existsSync(join(home, "hosts", `${leaving}.sock`))).toBe(false);
+  });
+
+  it("upgrade: a v24 store with open hosts rows relinks the running hosts, keeps a removal, ends the dead one", async () => {
+    const { core, offset } = await bootFirst();
+    const apiPort = BASE_API + offset;
+    const sock = join(home, "admin.sock");
+    const code = AdminPairingCode.parse(
+      (await adminRequest(sock, "POST", "/admin/v1/pairing-codes")).body,
+    );
+    const client = await DeviceClient.create(fetchHttp(`http://127.0.0.1:${apiPort}`));
+    await client.pair(code.code, "Test");
+    await client.signIn();
+    const project = sandbox.dir("proj");
+    const registered = await client.command("projects.register", {
+      commandId: newCommandId(),
+      path: project,
+    });
+    const { projectId } = ProjectsRegisterAccepted.parse(registered.body).result.project;
+    const snapshot = async () =>
+      Snapshot.parse(
+        (await client.http({ method: "GET", url: "/api/v1/snapshot", token: client.token ?? "" }))
+          .body,
+      );
+    const session = async (id: string): Promise<Session | undefined> =>
+      (await snapshot()).sessions.find((s) => s.sessionId === id);
+    const launch = async (prompt: string) => {
+      const answer = await client.command("sessions.launch", {
+        commandId: newCommandId(),
+        projectId,
+        prompt,
+      });
+      expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+      return SessionsLaunchAccepted.parse(answer.body).result.sessionId;
+    };
+    const idling = await launch("Hi");
+    const asking = await launch("[[perm]]");
+    const dead = await launch("Hi");
+    await until("asking waits", 5000, async () => (await session(asking))?.state === "waiting");
+    await until("idling idle", 5000, async () => (await session(idling))?.state === "idle");
+    await until("dead idle", 5000, async () => (await session(dead))?.state === "idle");
+    const hostPidOf = (id: string) =>
+      Number(hostLog(home, id).find((line) => line.event === "host_started")?.pid);
+    for (const id of [idling, asking, dead]) hostPids.add(hostPidOf(id));
+    // The user removes the idle session; the host keeps running.
+    const removal = await client.command("sessions.remove", {
+      commandId: newCommandId(),
+      sessionId: idling,
+    });
+    expect(removal.status, JSON.stringify(removal.body)).toBe(200);
+    expect(await session(idling)).toBeUndefined();
+
+    // The host keys are written behind (25 ms): wait until all three are stored before the kill.
+    await until("host keys stored", 5000, () => {
+      const reader = new DatabaseSync(join(home, "hub.db"), { readOnly: true });
+      try {
+        const row = reader
+          .prepare(
+            "SELECT COUNT(*) AS n FROM provider_state WHERE provider = 'claude' AND key LIKE 'host/%'",
+          )
+          .get() as { n: number };
+        return row.n === 3;
+      } finally {
+        reader.close();
+      }
+    });
+    core.child.kill("SIGKILL");
+    await core.exit;
+    heldPorts = await holdPorts(offset);
+    const token = readFileSync(join(home, "host.token"), "utf8").trim();
+    await stopHostDirectly(join(home, "hosts", `${dead}.sock`), token);
+    await until("dead host gone", 10_000, () => !alive(hostPidOf(dead)));
+
+    // Put the store back as the previous build left it: open `hosts` rows, no host keys, v24.
+    const store = new DatabaseSync(join(home, "hub.db"));
+    try {
+      const keyed = store
+        .prepare(
+          "SELECT key, value_json FROM provider_state WHERE provider = 'claude' AND key LIKE 'host/%'",
+        )
+        .all() as Array<{ key: string; value_json: string }>;
+      expect(keyed.map((row) => row.key).sort()).toEqual(
+        [idling, asking, dead].map((id) => `host/${id}`).sort(),
+      );
+      const insert = store.prepare(
+        "INSERT INTO hosts (session_id, host_pid, claude_pid, socket_path, origin, started_at) VALUES (?, ?, ?, ?, ?, ?)",
+      );
+      for (const row of keyed) {
+        const value = JSON.parse(row.value_json) as {
+          hostPid: number;
+          claudePid: number | null;
+          socketPath: string;
+          origin: string;
+          startedAt: number;
+        };
+        insert.run(
+          row.key.slice("host/".length),
+          value.hostPid,
+          value.claudePid,
+          value.socketPath,
+          value.origin,
+          value.startedAt,
+        );
+      }
+      store.exec("DELETE FROM provider_state WHERE provider = 'claude' AND key LIKE 'host/%'");
+      store.exec("PRAGMA user_version = 24");
+    } finally {
+      store.close();
+    }
+
+    await heldPorts?.();
+    heldPorts = null;
+    const restarted = start(offset);
+    await waitForMeta(apiPort, restarted, 15_000);
+    await client.signIn();
+    await until("running hosts relinked, the dead one asleep", 8000, async () => {
+      const snap = await snapshot();
+      const find = (id: string) => snap.sessions.find((s) => s.sessionId === id);
+      return (
+        find(asking)?.holder === "host" &&
+        find(asking)?.state === "waiting" &&
+        find(dead)?.state === "asleep"
+      );
+    });
+    const snap = await snapshot();
+    expect(snap.sessions.find((s) => s.sessionId === asking)).toMatchObject({
+      live: true,
+      holder: "host",
+      steer: { stop: true },
+    });
+    expect(snap.sessions.find((s) => s.sessionId === dead)).toMatchObject({
+      live: false,
+      holder: "none",
+      state: "asleep",
+    });
+    // The removal survived the relink: the idle session is still hidden, and its host still runs.
+    expect(snap.sessions.find((s) => s.sessionId === idling)).toBeUndefined();
+    expect(alive(hostPidOf(idling))).toBe(true);
+
+    await until("host keys settled", 5000, () => {
+      const db = new DatabaseSync(join(home, "hub.db"), { readOnly: true });
+      try {
+        const keys = (
+          db
+            .prepare(
+              "SELECT key FROM provider_state WHERE provider = 'claude' AND key LIKE 'host/%'",
+            )
+            .all() as Array<{ key: string }>
+        ).map((row) => row.key);
+        return (
+          keys.includes(`host/${asking}`) &&
+          keys.includes(`host/${idling}`) &&
+          !keys.includes(`host/${dead}`)
+        );
+      } finally {
+        db.close();
+      }
+    });
+    const db = new DatabaseSync(join(home, "hub.db"), { readOnly: true });
+    try {
+      expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 25 });
+      const removed = db
+        .prepare("SELECT removed_at FROM sessions WHERE session_id = ?")
+        .get(idling) as { removed_at: number | null };
+      expect(removed.removed_at).not.toBeNull();
+    } finally {
+      db.close();
+    }
   });
 
   it("a wake during a launch in flight leaves the launch's link alone", async () => {

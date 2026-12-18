@@ -157,8 +157,13 @@ export interface RuntimeOptions {
   /** The registered projects as a plugin sees them. */
   projects: () => readonly ProjectInfo[];
   storage?: ProviderStorage;
-  /** A session fact from a plugin, already prefixed; the core applies and publishes it. */
-  onSession: (change: SessionChange) => void;
+  /**
+   * A session fact from a plugin, already prefixed; the core applies and publishes it. For a
+   * `batch` it may return the core ids of the items it could not apply (P4b-3): the runtime asks
+   * the plugin to send them again (`sessions.resend`).
+   */
+  // biome-ignore lint/suspicious/noConfusingVoidType: a callback that returns nothing stays valid
+  onSession: (change: SessionChange) => void | readonly string[];
   /** The plugin is off or restarting: its live sessions go asleep. */
   onOff: (provider: string) => void;
   onProviderUpdated?: (info: ProviderInfo) => void;
@@ -273,6 +278,8 @@ interface Entry {
   storageBytes: number;
   storageQueue: Map<string, string | null>;
   storageTimer: NodeJS.Timeout | null;
+  /** Core ids of sessions a `sessions.resend` was sent for and no apply of them succeeded since. */
+  resendAsked: Set<string>;
 }
 
 /** `{ provider, ... }` of one row of `GET /admin/v1/providers`. */
@@ -415,6 +422,7 @@ export class ProviderRuntime {
       storageBytes: 0,
       storageQueue: new Map(),
       storageTimer: null,
+      resendAsked: new Set(),
     };
   }
 
@@ -545,7 +553,8 @@ export class ProviderRuntime {
 
   /**
    * Stops applying events (shutdown has begun); `stop()` still ends the plugins. An inline
-   * plugin's `session.batch` applies until then: its hook listener is still closing.
+   * plugin's `session.batch` applies until then (its hook listener is still closing), and so do
+   * its storage writes (`stop()` flushes them).
    */
   mute(): void {
     this.muted = true;
@@ -746,12 +755,14 @@ export class ProviderRuntime {
       this.onResult(entry, message);
       return;
     }
-    // A hook admitted before the ingress closed still stores its session's last state.
-    const lastBatch =
-      !this.stopping &&
-      entry.transport === "inline" &&
-      (message as { ev?: unknown }).ev === "session.batch";
-    if (this.muted && !lastBatch) return;
+    // A hook admitted before the ingress closed still stores its session's last state, and a
+    // host that ends while the core shuts down still deletes its record (an inline plugin's
+    // `storage.put`/`storage.delete` apply until `stop()` flushes them).
+    const ev = (message as { ev?: unknown }).ev;
+    const lastBatch = !this.stopping && entry.transport === "inline" && ev === "session.batch";
+    const lastStorage =
+      entry.transport === "inline" && (ev === "storage.put" || ev === "storage.delete");
+    if (this.muted && !lastBatch && !lastStorage) return;
     if (t === "hello") {
       this.onHello(entry, message);
     } else if (t === "event" || t === "report") {
@@ -1198,19 +1209,58 @@ export class ProviderRuntime {
           : this.endedItem(entry, item.ended);
       if (built) items.push(built);
     }
-    this.options.onSession({
-      provider: id,
-      kind: "batch",
-      origin: data.origin
-        ? {
-            source: data.origin.source,
-            at: Date.parse(data.origin.at),
-            settle: data.origin.settle === true,
-            ...(data.origin.sampled === false ? { sampled: false as const } : {}),
-          }
-        : null,
-      items,
-    });
+    let failed: readonly string[] = [];
+    let thrown: { error: unknown } | null = null;
+    try {
+      failed =
+        this.options.onSession({
+          provider: id,
+          kind: "batch",
+          origin: data.origin
+            ? {
+                source: data.origin.source,
+                at: Date.parse(data.origin.at),
+                settle: data.origin.settle === true,
+                ...(data.origin.sampled === false ? { sampled: false as const } : {}),
+              }
+            : null,
+          items,
+        }) ?? [];
+    } catch (error) {
+      // The whole batch is lost (e.g. the store refused the commit): every item is asked again.
+      thrown = { error };
+      failed = items.map((item) => item.sessionId);
+    }
+    this.askResend(
+      entry,
+      items.map((item) => item.sessionId),
+      failed,
+    );
+    if (thrown) throw thrown.error;
+  }
+
+  /**
+   * P4b-3: asks the plugin to send the sessions it failed to apply again, once each until an
+   * apply of the session succeeds; never while the core stops or is muted.
+   */
+  private askResend(entry: Entry, applied: readonly string[], failed: readonly string[]): void {
+    const failedSet = new Set(failed);
+    for (const coreId of applied) {
+      if (!failedSet.has(coreId)) entry.resendAsked.delete(coreId);
+    }
+    if (this.stopping || this.muted || entry.id === null) return;
+    const ask: string[] = [];
+    for (const coreId of failedSet) {
+      if (entry.resendAsked.has(coreId)) continue;
+      const own = this.ownSessionId(entry.id, coreId);
+      if (own === null) continue;
+      entry.resendAsked.add(coreId);
+      ask.push(own);
+    }
+    const size = PROVIDER_V2_LIMITS.batchItems;
+    for (let at = 0; at < ask.length; at += size) {
+      this.sendNote(entry, "sessions.resend", { sessionIds: ask.slice(at, at + size) });
+    }
   }
 
   private viewOf(entry: Entry): ProviderView {

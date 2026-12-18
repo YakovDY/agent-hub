@@ -19,9 +19,11 @@ import { ClaudeConversation } from "@agent-hub/provider-claude/conversation";
 import { HeldHooks } from "@agent-hub/provider-claude/hook-ingress/held";
 import { HostLinks } from "@agent-hub/provider-claude/host-link/link";
 import { ensureHostToken } from "@agent-hub/provider-claude/host-link/token";
+import { HostStore } from "@agent-hub/provider-claude/host-store";
 import type { Change } from "@agent-hub/provider-claude/sessions";
 import type { HookSignal, HostSignal, Signal } from "@agent-hub/provider-claude/signals";
 import { applyAndCommit, type RosterSink } from "@agent-hub/provider-claude/sink";
+import { memoryStorage } from "@agent-hub/provider-claude/storage";
 import type { FetchFn } from "@agent-hub/provider-claude/swttch/capabilities";
 import { type RegistryFs, SwttchRegistry } from "@agent-hub/provider-claude/swttch/registry";
 import { createSdkConversationReader } from "@agent-hub/provider-claude/transcript/index";
@@ -56,7 +58,6 @@ import { EventBus } from "../../src/events/bus.ts";
 import { createLogger, type Logger } from "../../src/log.ts";
 import { type Db, openStore } from "../../src/store/db.ts";
 import { getDevice, toWireDevice } from "../../src/store/devices.ts";
-import { endHost } from "../../src/store/hosts.ts";
 import { getProject, listProjects } from "../../src/store/projects.ts";
 import {
   deletePush,
@@ -131,6 +132,8 @@ export interface TestApi {
   /** Session hosts: links, launcher and a short home under /tmp (socket paths ≤103 bytes). */
   links: HostLinks;
   launcher: Launcher;
+  /** The host records the launcher keeps (plugin storage, in memory). */
+  hosts: HostStore;
   hostHome: { dir: string; hosts: string; hostToken: string; logs: string; token: string };
   /** Attention requests, fed by the links like the core's. */
   attention: AttentionDomain;
@@ -458,6 +461,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     applyAndCommit(sink, signal);
   };
   let commandsRef: SessionCommandsService | null = null;
+  const hosts = new HostStore(memoryStorage());
   const links = new HostLinks({
     token: hostHome.token,
     coreEpoch: TEST_EPOCH,
@@ -467,10 +471,13 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     onPermission: (sessionId, frame) => attention.hostPermission(sessionId, frame),
     onActivity: (sessionId) => conversationHub.changed(sessionId),
     onCommands: (sessionId, frame) => commandsRef?.hostReported(sessionId, frame),
-    onEnded: (sessionId, reason, at) => endHost(db, sessionId, at, reason),
+    onEnded: (sessionId, reason) => {
+      if (hosts.end(sessionId)) capture.info("host_record_ended", { sessionId, reason });
+    },
   });
   const launcher = new Launcher({
     db,
+    hosts,
     roster,
     links,
     log: capture,
@@ -678,6 +685,7 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     port: () => port,
     links,
     launcher,
+    hosts,
     hostHome,
     attention,
     held,

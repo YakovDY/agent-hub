@@ -3,8 +3,8 @@ title: 'FB-49 P4b-3: hosts and the hook census in plugin storage'
 type: refactor
 ticket: ''
 created: '2026-12-18'
-status: ready-for-dev
-baseline_revision: ''
+status: in-progress
+baseline_revision: '6ab5cb2be1a4135a20581d23616ffa33318b4a47'
 route: full
 route_source: pinned
 risk: high

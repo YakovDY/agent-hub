@@ -542,4 +542,61 @@ describe("batches against the core roster", () => {
     sessions.apply(ready(T0 + 20, { claudePid: null }));
     expect(removedSent(batches)).toEqual([false]);
   });
+
+  it("sessions.resend carries the marks of the last sent item (a cleared removal)", () => {
+    const upserts = (batches: SessionBatchData[]) =>
+      batches.flatMap((batch) =>
+        batch.items.flatMap((item) => ("upsert" in item ? [item.upsert] : [])),
+      );
+    const stored = recordOf(S1, { removedAt: T0 - 1000, live: true, lastHookAt: T0 - 5000 });
+    const { batches, sessions } = shadowed();
+    sessions.load([storedOwnSession(stored, S1)], T0);
+    sessions.expectHost(S1, { title: null, projectId: "prj_A" });
+    sessions.apply(ready(T0 + 10));
+    sessions.apply(ready(T0 + 20));
+    sessions.apply(poll(T0 + 1000, [row()]));
+    expect(removedSent(batches)).toEqual([false]);
+    batches.length = 0;
+    sessions.resend([S1], T0 + 1100);
+    expect(upserts(batches)[0]?.removed).toBe(false);
+    // A later ordinary item replaces the marks: the next resend no longer clears a removal.
+    sessions.apply(poll(T0 + 2000, [row({ status: "busy" })]));
+    batches.length = 0;
+    sessions.resend([S1], T0 + 2100);
+    expect(upserts(batches)[0]?.removed).toBeUndefined();
+  });
+});
+
+describe("sessions.resend (P4b-3)", () => {
+  const upserts = (batches: SessionBatchData[]) =>
+    batches.flatMap((batch) =>
+      batch.items.flatMap((item) => ("upsert" in item ? [item.upsert] : [])),
+    );
+
+  it("sends a session whole again, as a first item, with the origin `resend`", () => {
+    const { batches, sessions } = shadowed();
+    sessions.apply(poll(T0, [row()]));
+    sessions.apply(poll(T0 + 10_000, [row({ status: "busy" })]));
+    batches.length = 0;
+    sessions.resend([S1, "unknown"], T0 + 20_000);
+    expect(batches).toHaveLength(1);
+    expect(batches[0]?.origin).toMatchObject({ source: "resend", sampled: false });
+    const [item] = upserts(batches);
+    expect(item).toMatchObject({ sessionId: S1, cwd: "/w/a", state: "working", live: true });
+    expect(Object.keys(item ?? {})).toEqual(
+      expect.arrayContaining([
+        "cwd",
+        "state",
+        "stateSince",
+        "activity",
+        "holder",
+        "steer",
+        "model",
+      ]),
+    );
+    EventSchemas["session.batch"].parse(batches[0]);
+    // The next ordinary signal diffs from the resent item: nothing new, nothing sent.
+    sessions.apply(poll(T0 + 30_000, [row({ status: "busy" })]));
+    expect(batches).toHaveLength(1);
+  });
 });

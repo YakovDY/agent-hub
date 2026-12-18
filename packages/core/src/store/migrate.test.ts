@@ -74,7 +74,7 @@ describe("store and migration runner", () => {
   it("creates a fresh store at the latest user_version with every table STRICT, in WAL", async () => {
     const db = await openStore({ path: dbPath, backupDir });
     try {
-      expect(readUserVersion(db)).toBe(24);
+      expect(readUserVersion(db)).toBe(25);
       expect(tablesOf(db)).toEqual(E01_TABLES.map((name) => ({ name, strict: 1 })));
       expect(db.prepare("PRAGMA journal_mode").get()).toEqual({ journal_mode: "wal" });
       expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
@@ -125,7 +125,7 @@ describe("store and migration runner", () => {
     old.close();
     const db = await openStore({ path: dbPath, backupDir });
     try {
-      expect(readUserVersion(db)).toBe(24);
+      expect(readUserVersion(db)).toBe(25);
       expect(db.prepare("SELECT shape FROM projects").all()).toEqual([{ shape: "dome" }]);
     } finally {
       db.close();
@@ -147,7 +147,7 @@ describe("store and migration runner", () => {
     old.close();
     const db = await openStore({ path: dbPath, backupDir });
     try {
-      expect(readUserVersion(db)).toBe(24);
+      expect(readUserVersion(db)).toBe(25);
       expect(
         db.prepare("SELECT ignored_folders, sleep_sweep_ms, group_asleep FROM projects").all(),
       ).toEqual([{ ignored_folders: "[]", sleep_sweep_ms: 86_400_000, group_asleep: 1 }]);
@@ -178,7 +178,7 @@ describe("store and migration runner", () => {
     old.close();
     const db = await openStore({ path: dbPath, backupDir });
     try {
-      expect(readUserVersion(db)).toBe(24);
+      expect(readUserVersion(db)).toBe(25);
       expect(db.prepare("SELECT title, hub_title FROM sessions").all()).toEqual([
         { title: "T", hub_title: null },
       ]);
@@ -245,15 +245,147 @@ describe("store and migration runner", () => {
 
     const error = await openStore({ path: dbPath, backupDir }).catch((e) => e);
     expect(error).toBeInstanceOf(StoreTooNewError);
-    expect(error).toMatchObject({ code: "store_too_new", userVersion: 99, highestMigration: 24 });
+    expect(error).toMatchObject({ code: "store_too_new", userVersion: 99, highestMigration: 25 });
     expect(sha256(dbPath)).toBe(before);
     expect(existsSync(`${dbPath}-wal`)).toBe(false);
     expect(existsSync(join(backupDir, "hub-pre-0001.db"))).toBe(false);
   });
 
+  describe("0025 hosts and census into provider_state (FB-49 P4b-3)", () => {
+    const stateOf = (db: Database) =>
+      db
+        .prepare(
+          "SELECT key, value_json FROM provider_state WHERE provider = 'claude' ORDER BY key",
+        )
+        .all() as Array<{ key: string; value_json: string }>;
+
+    async function v24Store(): Promise<Database> {
+      const upTo24 = join(dir, "migrations-24");
+      mkdirSync(upTo24, { recursive: true });
+      for (const m of listMigrations()) {
+        if (m.version <= 24) writeFileSync(join(upTo24, m.name), m.sql);
+      }
+      const old = await openStore({ path: dbPath, backupDir, migrationsDir: upTo24 });
+      expect(readUserVersion(old)).toBe(24);
+      old
+        .prepare(
+          "INSERT INTO projects (id, root_path, name, color, palette_index, created_at, updated_at) VALUES ('prj_a', '/a', 'a', '#E5484D', 0, 1, 1)",
+        )
+        .run();
+      const session = old.prepare(
+        "INSERT INTO sessions (session_id, project_id, cwd, origin, state, state_since, activity_kind, activity_since, live, holder, first_seen_at, last_activity_at, updated_at, prompted) VALUES (?, 'prj_a', '/a', 'cli', 'idle', 1, 'idle', 1, 0, 'none', 1, 1, 1, ?)",
+      );
+      for (const [id, prompted] of [
+        ["s_open", null],
+        ["s_ended", 0],
+        ["s_none", null],
+        ["s_prompted", 1],
+        ["s_zero", 0],
+      ] as const) {
+        session.run(id, prompted);
+      }
+      const host = old.prepare(
+        "INSERT INTO hosts (session_id, host_pid, claude_pid, socket_path, origin, started_at, ended_at, exit_reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      );
+      host.run("s_open", 100, 101, "/h/s_open.sock", "launch", 5, null, null);
+      host.run("s_ended", 200, null, "/h/s_ended.sock", "continue", 6, 9, "idle_stop");
+      host.run("s_zero", 300, null, "/h/s_zero.sock", "continue", 7, null, null);
+      return old;
+    }
+
+    it("copies open hosts and the census, backfills prompted, drops nothing", async () => {
+      const census = '{"v":2,"events":{"Stop":{"cwd":5}}}';
+      const old = await v24Store();
+      setMeta(old, "hook_field_census", census);
+      old.close();
+      const db = await openStore({ path: dbPath, backupDir });
+      try {
+        expect(readUserVersion(db)).toBe(25);
+        const rows = stateOf(db);
+        expect(rows.map((row) => row.key)).toEqual([
+          "hookFieldCensus",
+          "host/s_open",
+          "host/s_zero",
+        ]);
+        expect(JSON.parse(rows[1]?.value_json ?? "")).toEqual({
+          hostPid: 100,
+          claudePid: 101,
+          socketPath: "/h/s_open.sock",
+          origin: "launch",
+          startedAt: 5,
+        });
+        expect(JSON.parse(rows[2]?.value_json ?? "")).toMatchObject({
+          hostPid: 300,
+          claudePid: null,
+          origin: "continue",
+        });
+        expect(rows[0]?.value_json).toBe(census);
+        // Any `hosts` row (open or ended) marks the session prompted; the others keep theirs.
+        expect(
+          db.prepare("SELECT session_id, prompted FROM sessions ORDER BY session_id").all(),
+        ).toEqual([
+          { session_id: "s_ended", prompted: 1 },
+          { session_id: "s_none", prompted: null },
+          { session_id: "s_open", prompted: 1 },
+          { session_id: "s_prompted", prompted: 1 },
+          { session_id: "s_zero", prompted: 1 },
+        ]);
+        // Nothing dropped: the table and the meta key stay as they were.
+        expect(db.prepare("SELECT COUNT(*) AS n FROM hosts").get()).toEqual({ n: 3 });
+        expect(db.prepare("SELECT COUNT(*) AS n FROM hosts WHERE ended_at IS NULL").get()).toEqual({
+          n: 2,
+        });
+        expect(getMeta(db, "hook_field_census")).toBe(census);
+      } finally {
+        db.close();
+      }
+    });
+
+    it("copies the E01 census shape and skips invalid JSON", async () => {
+      const e01 = '{"Stop":["cwd","session_id"]}';
+      const old = await v24Store();
+      setMeta(old, "hook_field_census", e01);
+      old.close();
+      const first = await openStore({ path: dbPath, backupDir });
+      expect(stateOf(first).find((row) => row.key === "hookFieldCensus")?.value_json).toBe(e01);
+      first.close();
+
+      for (const file of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) rmSync(file, { force: true });
+      const old2 = await v24Store();
+      setMeta(old2, "hook_field_census", "{not json");
+      old2.close();
+      const second = await openStore({ path: dbPath, backupDir });
+      try {
+        expect(stateOf(second).map((row) => row.key)).toEqual(["host/s_open", "host/s_zero"]);
+      } finally {
+        second.close();
+      }
+    });
+
+    it("runs again on a store put back to user_version 24 without failing", async () => {
+      const old = await v24Store();
+      old.close();
+      const first = await openStore({ path: dbPath, backupDir });
+      // The plugin ended one host and the older build ran: the table's open rows win again.
+      first.prepare("DELETE FROM provider_state WHERE key = 'host/s_zero'").run();
+      first.prepare("UPDATE provider_state SET value_json = '{}' WHERE key = 'host/s_open'").run();
+      first.exec("PRAGMA user_version = 24");
+      first.close();
+      const db = await openStore({ path: dbPath, backupDir });
+      try {
+        expect(readUserVersion(db)).toBe(25);
+        const rows = stateOf(db);
+        expect(rows.map((row) => row.key)).toEqual(["host/s_open", "host/s_zero"]);
+        expect(JSON.parse(rows[0]?.value_json ?? "")).toMatchObject({ hostPid: 100 });
+      } finally {
+        db.close();
+      }
+    });
+  });
+
   it("lists migrations in order and refuses gaps", () => {
     expect(listMigrations().map((m) => m.version)).toEqual([
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
     ]);
     const gap = migrationsDir({ "0003-gap.sql": "SELECT 1;" });
     expect(() => listMigrations(gap)).toThrow(/numbering/);

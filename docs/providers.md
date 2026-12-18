@@ -72,6 +72,7 @@ Every message is JSON only (no functions, `Date`, `Buffer`). Session ids inside 
 | Op | Args to value | Needs | Timeout |
 |---|---|---|---|
 | `welcome` (note) | `{api, coreVersion, locale, projects[], options, storage}` | always | one-way |
+| `sessions.resend` (note) | `{sessionIds[]}` (1 to 500 own ids): the core could not apply those sessions' last `session.batch` items; send each again, whole (every field, as a first item). Asked once per session until an apply of it succeeds, never while the core stops | always (a plugin may ignore it) | one-way |
 | `projects.set` (note) | `{projects[]}` (root, ignored folders, active) on every change | always | one-way |
 | `start` / `stop` | `{}` / `{graceMs}` | always | 10 s / grace |
 | `reconcile` | `{trigger: start\|wake, budgetMs}` to `{poll: ok\|failed\|skipped}` | always | the budget |

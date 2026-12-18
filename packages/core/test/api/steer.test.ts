@@ -21,7 +21,6 @@ import type { AgentRow } from "@agent-hub/provider-claude/agents-poller/row";
 import { Launcher } from "@agent-hub/provider-claude/control/launcher";
 import { afterEach, describe, expect, it } from "vitest";
 import { applyV1Report } from "../../src/providers/runtime/test-support.ts";
-import { getHost } from "../../src/store/hosts.ts";
 import { createTestApi, pairedDevice, type TestApi, type TestApiOptions } from "../support/api.ts";
 import { type DeviceClient, newCommandId } from "../support/device-client.ts";
 import { createSandbox, type Sandbox } from "../support/sandbox.ts";
@@ -156,7 +155,7 @@ describe("sessions.launch", { timeout: 30_000 }, () => {
     expect(added?.data).toMatchObject({
       session: { sessionId, origin: "hub", holder: "host", live: true },
     });
-    expect(getHost(ctx.api.db, sessionId)).toMatchObject({ origin: "launch", endedAt: null });
+    expect(ctx.api.hosts.get(sessionId)).toMatchObject({ origin: "launch" });
     const snapshot = Snapshot.parse(
       (
         await ctx.client.http({
@@ -538,7 +537,8 @@ describe("sessions.sendMessage / interrupt / stop", { timeout: 30_000 }, () => {
       holder: "none",
       steer: { continue: true, stop: false, reason: "not_live" },
     });
-    expect(getHost(ctx.api.db, sessionId)).toMatchObject({ exitReason: "stop_command" });
+    expect(ctx.api.hosts.get(sessionId)).toBeNull();
+    expect(ctx.api.logLines.join("")).toMatch(/host_record_ended[^\n]*stop_command/);
     await until("host gone", () => hostPids(ctx.api).every((pid) => !alive(pid)));
     expect(existsSync(`${ctx.api.hostHome.hosts}/${sessionId}.sock`)).toBe(false);
     const again = await ctx.client.command("sessions.stop", {

@@ -31,7 +31,7 @@ export interface RosterSink {
   roster: ClaudeSessions;
   bus: EventBus;
   log: Logger;
-  /** Hook field census (`meta.hook_field_census`); absent in tests that need none. */
+  /** Hook field census (plugin storage key `hookFieldCensus`); absent in tests that need none. */
   census?: HookCensus;
   /** Brings the next poll forward (the poller's `requestSoon`). */
   onPollSoon?: () => void;

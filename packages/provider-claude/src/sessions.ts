@@ -460,6 +460,24 @@ export class ClaudeSessions {
     return this.emitter.emit(inputs, origin, { wall: now, mono: 0 });
   }
 
+  /**
+   * `sessions.resend` (P4b-3): the core could not apply these sessions' last items. Sends each
+   * known session whole (as a first item, with the marks of the last item sent); unknown ids are
+   * ignored. Not a signal: no observers run.
+   */
+  resend(ids: Iterable<string>, now: number): void {
+    this.lastNow = now;
+    const inputs: BatchInput[] = [];
+    for (const id of ids) {
+      const entry = this.own.get(id);
+      if (!entry) continue;
+      entry.record.warning = this.warningOf(entry.record);
+      inputs.push(this.inputOf(entry));
+    }
+    const origin: BatchOrigin = { source: "resend", at: toTime(now), sampled: false };
+    this.emitter.emit(inputs, origin, { wall: now, mono: 0 }, true);
+  }
+
   private inputOf(entry: ClaudeEntry): BatchInput {
     const input: BatchInput = {
       record: entry.record,
@@ -542,13 +560,13 @@ export class ClaudeSessions {
    * Builds the store from the plugin's own stored sessions (`sessions.seed`, boot) and sends the
    * corrections as `load` batches. Memory-only fields start fresh. `now` starts the lazy prune.
    *
-   * A live session stored with holder `host` whose `hosts` row is still open (`openHosts`)
+   * A live session stored with holder `host` whose host record is still open (`openHosts`, plugin storage)
    * keeps holder `host` with a held, unlinked host view (E02 story 3): `steer` says
    * `host_unreachable` until the host watcher links it (HL1), HL4 can end it, and it counts
    * against `maxHosts`. Any other stored `host` holder becomes `none`.
    *
    * `warning` (E02 story 4): `continued_in_hub` stays only for such a kept held view (its
-   * `hosts` row has origin `continue`, or the stored warning says so); `second_writer` is
+   * host record has origin `continue`, or the stored warning says so); `second_writer` is
    * dropped and re-detected by HL6; every other session's warning is null.
    */
   load(

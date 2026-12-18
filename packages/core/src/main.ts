@@ -58,7 +58,6 @@ import { RemoteMonitor } from "./remote-check.ts";
 import { type HomePaths, homePaths, readSettings, SettingsError } from "./settings.ts";
 import { type Db, openStore, StoreTooNewError, setMeta } from "./store/db.ts";
 import { getDevice, toWireDevice } from "./store/devices.ts";
-import { openHosts } from "./store/hosts.ts";
 import { MigrationError } from "./store/migrate.ts";
 import { getProject, listProjects } from "./store/projects.ts";
 import {
@@ -265,7 +264,6 @@ async function boot(): Promise<Running> {
     }));
   const roster = new Roster({ roots, rosterWindowMs, historyMs, log });
   try {
-    // Open `hosts` rows keep their sessions held by a (not yet linked) host (E02 story 3).
     // FB-15: a plugin reports its sessions again after a restart; until then they sleep.
     sleepProviderSessions(db, Date.now());
     const now = Date.now();
@@ -320,9 +318,12 @@ async function boot(): Promise<Running> {
     maxTotalBytes: config.uploads.maxTotalBytes,
     sessionExists: (sessionId) =>
       db.prepare("SELECT 1 AS x FROM sessions WHERE session_id = ?").get(sessionId) !== undefined,
-    isLive: (sessionId) =>
-      openHosts(db).some((host) => host.sessionId === sessionId) ||
-      roster.entry(sessionId)?.record.live === true,
+    // A hosted session counts as live even before its first poll (the host's own record is the
+    // Claude plugin's storage, not read here).
+    isLive: (sessionId) => {
+      const record = roster.entry(sessionId)?.record;
+      return record !== undefined && (record.live === true || record.holder === "host");
+    },
   });
   // FB-72: the model and effort each session runs with (host reports, stored effort, switch
   // records). A change re-sends the session; a new record makes open conversations reload.
@@ -425,17 +426,22 @@ async function boot(): Promise<Running> {
           : change.kind === "batch"
             ? { kind: "batch", at }
             : { kind: "provider", at };
+      // P4b-3: a batch item that throws leaves the others applied; its id goes back to the runtime.
+      const failed: string[] = [];
       const changes =
         change.kind === "upsert"
           ? roster.upsert(change.provider, change.sessionId, change.data, at, change.apply)
           : change.kind === "ended"
             ? roster.ended(change.provider, change.sessionId, change.data, at, change.apply)
-            : roster.applyBatch(change.provider, change.items, at);
+            : roster.applyBatch(change.provider, change.items, at, (sessionId) =>
+                failed.push(sessionId),
+              );
       commitChanges(commitSink, signal, changes);
       // Claude's post-commit observers (prompt ledger, watchdog, attention) run after delivery.
       if (change.provider === CLAUDE_PROVIDER_ID) {
         (claudeWiring as ClaudeWiring | null)?.sessionsCommitted(changes);
       }
+      return failed;
     },
     onOff: (provider) => {
       const at = stampOf(systemClock);

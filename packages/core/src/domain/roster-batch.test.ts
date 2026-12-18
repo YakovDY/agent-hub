@@ -54,6 +54,51 @@ describe("applyBatch", () => {
   });
 });
 
+describe("applyBatch with a throwing item (P4b-3)", () => {
+  it("applies the other items, finishes, and reports the failed session", () => {
+    const failed: Array<[string, unknown]> = [];
+    const boom = new Error("boom");
+    const changes = roster.applyBatch(
+      "demo",
+      [
+        first("a"),
+        {
+          ...first("b"),
+          apply: () => {
+            throw boom;
+          },
+        },
+        first("c"),
+      ],
+      at(),
+      (sessionId, error) => failed.push([sessionId, error]),
+    );
+    expect(failed).toEqual([["demo:b", boom]]);
+    const ids = changes.filter((c) => c.kind === "session").map((c) => c.record.sessionId);
+    expect(ids).toContain("demo:a");
+    expect(ids).toContain("demo:c");
+    expect(roster.wireSession("demo:a")).toMatchObject({ state: "working" });
+    expect(roster.wireSession("demo:c")).toMatchObject({ state: "working" });
+  });
+
+  it("still throws nothing without an onError callback", () => {
+    const changes = roster.applyBatch(
+      "demo",
+      [
+        {
+          ...first("b"),
+          apply: () => {
+            throw new Error("x");
+          },
+        },
+        first("c"),
+      ],
+      at(),
+    );
+    expect(changes.some((c) => c.kind === "session" && c.record.sessionId === "demo:c")).toBe(true);
+  });
+});
+
 describe("explicit fields of a provider upsert", () => {
   it("stores explicit times instead of the derived ones, and `at` replaces the receive time", () => {
     roster.applyBatch("demo", [first("a", { at: T0 - 5000 })], at());

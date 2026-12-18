@@ -105,7 +105,7 @@ describe("retention job", () => {
     );
     wd.run("wdg_old", NOW - 401 * DAY);
     wd.run("wdg_new", NOW - 399 * DAY);
-    // Ended host rows past 90 days go; newer ended rows and open rows stay (criterion 10).
+    // The frozen `hosts` table is no longer pruned (P4b-3): the rows stay until the cleanup migration.
     const host = db.prepare(
       "INSERT INTO hosts (session_id, host_pid, socket_path, origin, started_at, ended_at, exit_reason) VALUES (?, 1, '/h.sock', 'launch', 0, ?, ?)",
     );
@@ -145,7 +145,6 @@ describe("retention job", () => {
       attention_requests: 1,
       subagents: 1,
       watchdog_events: 1,
-      hosts: 1,
       hub_messages: 1,
       uploads: 1,
       sessions: 1,
@@ -240,6 +239,7 @@ describe("retention job", () => {
       "hub-pre-0022.db",
       "hub-pre-0023.db",
       "hub-pre-0024.db",
+      "hub-pre-0025.db",
     ]);
     expect(statSync(join(backupDir, "hub-2026-12-20.db")).size).toBeGreaterThan(0);
 

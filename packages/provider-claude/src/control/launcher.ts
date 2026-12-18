@@ -44,11 +44,11 @@ import type { AnswerLedger, PendingAnswer } from "@agent-hub/core/internal/domai
 import { UploadError, type UploadService } from "@agent-hub/core/internal/domain/uploads";
 import type { Logger } from "@agent-hub/core/internal/log";
 import type { Db } from "@agent-hub/core/internal/store/db";
-import { endHost, insertHost } from "@agent-hub/core/internal/store/hosts";
 import { getProject } from "@agent-hub/core/internal/store/projects";
 import { ulid } from "ulid";
 import { type HostLink, type HostLinks, LinkError, type LinkFrame } from "../host-link/link.ts";
 import { probeHostSocket } from "../host-link/probe.ts";
+import type { HostStore } from "../host-store.ts";
 import type { ClaudeSessions } from "../sessions.ts";
 import type { HostSignal } from "../signals.ts";
 import type { TakeOverOutcome } from "./take-over.ts";
@@ -204,6 +204,8 @@ interface RunPlan {
 
 export interface LauncherOptions {
   db: Db;
+  /** The hosts this plugin started and that have not ended (plugin storage, P4b-3). */
+  hosts: HostStore;
   roster: ClaudeSessions;
   links: HostLinks;
   log: Logger;
@@ -706,8 +708,7 @@ export class Launcher {
         throw new LaunchFailure("init", "no_roster_session");
       const readyAt = Date.now();
       try {
-        insertHost(this.options.db, {
-          sessionId,
+        this.options.hosts.put(sessionId, {
           hostPid: child.pid,
           claudePid: link.claudePid,
           socketPath,
@@ -715,7 +716,7 @@ export class Launcher {
           startedAt: readyAt,
         });
       } catch (error) {
-        log.error("host_row_failed", {
+        log.error("host_record_failed", {
           sessionId,
           code: String((error as { code?: unknown }).code ?? "unknown"),
         });
@@ -873,9 +874,11 @@ export class Launcher {
         at,
       });
       try {
-        endHost(this.options.db, sessionId, at.wall, "launch_failed");
+        if (this.options.hosts.end(sessionId)) {
+          this.options.log.info("host_record_ended", { sessionId, reason: "launch_failed" });
+        }
       } catch {
-        // the row may not exist
+        // the record may not exist
       }
     }
   }

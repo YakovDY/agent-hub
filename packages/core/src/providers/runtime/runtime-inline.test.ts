@@ -454,6 +454,139 @@ export default define({
   });
 });
 
+describe("inline storage at shutdown and sessions.resend (P4b-3)", () => {
+  async function setup(options: {
+    onSession: (change: SessionChange) => readonly string[] | undefined;
+    writes?: string[];
+  }) {
+    const dir = mkdtempSync(join(tmpdir(), "ah-resend-"));
+    const lines: Line[] = [];
+    const base = join(dir, "fp");
+    mkdirSync(base);
+    writeFileSync(
+      join(base, "package.json"),
+      JSON.stringify({ name: "fp", type: "module", agentHub: { firstParty: true } }),
+    );
+    const file = join(base, "index.mjs");
+    writeFileSync(
+      file,
+      `${V2_PRELUDE}
+globalThis.__resends = [];
+export default define({
+  manifest: manifest("demo"),
+  ops: { start: () => ({}) },
+  notes: {
+    welcome: (a, ctx) => { globalThis.__emit = (ev, data) => ctx.emit(ev, data); },
+    "sessions.resend": (a) => { globalThis.__resends.push(a.sessionIds); },
+  },
+});`,
+    );
+    const writes = options.writes ?? [];
+    const runtime = new ProviderRuntime({
+      specifiers: [file],
+      providerOptions: {},
+      log: recordingLog(lines),
+      coreVersion: "1",
+      hubPackagesDir: dir,
+      projects: () => [],
+      storage: {
+        load: () => new Map(),
+        put: (_provider, key) => writes.push(`put:${key}`),
+        delete: (_provider, key) => writes.push(`delete:${key}`),
+      },
+      onSession: options.onSession,
+      onOff: () => {},
+    });
+    await runtime.loadFirstParty();
+    await runtime.startInline();
+    const g = globalThis as unknown as {
+      __emit: (ev: string, data: unknown) => void;
+      __resends: string[][];
+    };
+    return {
+      runtime,
+      emit: g.__emit,
+      resends: g.__resends,
+      lines,
+      done: () => rmSync(dir, { recursive: true, force: true }),
+    };
+  }
+
+  const upsert = (id: string) => ({ upsert: { sessionId: id, cwd: ROOT, state: "idle" } });
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+  it("applies a plugin's storage writes between mute and stop and flushes them", async () => {
+    const writes: string[] = [];
+    const t = await setup({ onSession: () => [], writes });
+    try {
+      t.emit("storage.put", { key: "host/a", value: { x: 1 } });
+      await flush();
+      t.runtime.flushAllStorage();
+      t.runtime.mute();
+      t.emit("storage.put", { key: "host/b", value: { x: 2 } });
+      await flush();
+      t.emit("storage.delete", { key: "host/a" });
+      await flush();
+      await t.runtime.stop();
+      expect(writes).toEqual(["put:host/a", "put:host/b", "delete:host/a"]);
+    } finally {
+      await t.runtime.stop();
+      t.done();
+    }
+  });
+
+  it("asks once for a session whose item failed, and again after an apply of it succeeded", async () => {
+    const failing = new Set<string>(["demo:s1"]);
+    const t = await setup({
+      onSession: (change) => (change.kind === "batch" ? [...failing] : undefined),
+    });
+    try {
+      t.emit("session.batch", { items: [upsert("s1"), upsert("s2")] });
+      await until("asked", () => t.resends.length === 1);
+      expect(t.resends).toEqual([["s1"]]);
+      // A second failure in a row is not asked for again.
+      t.emit("session.batch", { items: [upsert("s1")] });
+      await flush();
+      expect(t.resends).toHaveLength(1);
+      // An apply that succeeds clears the mark; the next failure is asked for again.
+      failing.clear();
+      t.emit("session.batch", { items: [upsert("s1")] });
+      await flush();
+      failing.add("demo:s1");
+      t.emit("session.batch", { items: [upsert("s1")] });
+      await until("asked again", () => t.resends.length === 2);
+      expect(t.resends[1]).toEqual(["s1"]);
+    } finally {
+      await t.runtime.stop();
+      t.done();
+    }
+  });
+
+  it("asks for every session of a batch the core threw on, and never once muted", async () => {
+    const fail = true;
+    const t = await setup({
+      onSession: () => {
+        if (fail) throw new Error("disk");
+        return [];
+      },
+    });
+    try {
+      t.emit("session.batch", { items: [upsert("s1"), upsert("s2")] });
+      await until("asked", () => t.resends.length === 1);
+      expect(t.resends[0]).toEqual(["s1", "s2"]);
+      expect(t.lines.some((line) => line.event === "provider_event_failed")).toBe(true);
+      t.runtime.mute();
+      t.emit("session.batch", { items: [upsert("s3")] });
+      await flush();
+      expect(t.resends).toHaveLength(1);
+      expect(fail).toBe(true);
+    } finally {
+      await t.runtime.stop();
+      t.done();
+    }
+  });
+});
+
 describe("inline channel", () => {
   it("delivers asynchronously, one microtask later", async () => {
     const channel = inlineChannel({ strict: false });

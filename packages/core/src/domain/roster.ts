@@ -631,15 +631,30 @@ export class Roster {
 
   /**
    * P4b-1: several facts of one signal through the same logic, one shared touched map and one
-   * `finish`, so the sink commits them as one transaction under one origin.
+   * `finish`, so the sink commits them as one transaction under one origin. P4b-3: an item that
+   * throws is isolated: the others still apply and `finish` always runs; `onError` hears the
+   * failed item's session id (the runtime then asks the plugin to send it again, whole).
    */
-  applyBatch(provider: string, items: readonly ProviderBatchItem[], at: Stamp): Change[] {
+  applyBatch(
+    provider: string,
+    items: readonly ProviderBatchItem[],
+    at: Stamp,
+    onError?: (sessionId: string, error: unknown) => void,
+  ): Change[] {
     const touched: TouchedSessions = new Map();
     for (const item of items) {
-      if (item.kind === "upsert") {
-        this.upsertInto(touched, provider, item.sessionId, item.data, at, item.apply);
-      } else {
-        this.endedInto(touched, provider, item.sessionId, item.data, at, item.apply);
+      try {
+        if (item.kind === "upsert") {
+          this.upsertInto(touched, provider, item.sessionId, item.data, at, item.apply);
+        } else {
+          this.endedInto(touched, provider, item.sessionId, item.data, at, item.apply);
+        }
+      } catch (error) {
+        this.options.log?.error("roster_batch_item_failed", {
+          provider,
+          name: error instanceof Error ? error.name : "unknown",
+        });
+        onError?.(item.sessionId, error);
       }
     }
     return this.finish(touched, at.wall);
